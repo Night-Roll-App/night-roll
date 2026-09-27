@@ -44,6 +44,14 @@ screenshot) · 13 seven edited songs live only in Brave: publish there
 or discard · 14 delete `night-roll-test-songs` whenever · 15 bridge:
 launchd always-on, per-song `--resume`, `--token`.
 
+**Other consoles (Josh, 2026-09-26: "a big selling point")** — chip
+import beyond NSF, in suggested order: Game Boy GBS (same 4-voice
+family; the NSF pipeline ports nearly as is), SNES SPC (standard dumps;
+sample-based, so notes = key-ons + pitch ratio, sample root guessed),
+Genesis VGM (FM register logs), PS1 PSF/SEQ (SEQ is MIDI-like — often
+easy), N64 USF (no standard music format; per game, hardest). Design
+item; nothing built.
+
 **Parked** — 16 Publish all shipping music + chat: DONE on the overnight
 branch · 17 Compare under a chop; saved-only tracks: left as is on
 purpose (chop shifts display ticks and re-applies from rawNotes; a
