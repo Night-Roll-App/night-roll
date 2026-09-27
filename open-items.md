@@ -59,6 +59,14 @@ swap under it is not worth the risk; saved-only tracks have no lane) · 18 in-br
 untested; Claude-by-API-key backend for users · 19 MIDI input
 (Jamstik) v1.1 · 20 on-device model runtime in the shell v1.1.
 
+**Starter content (2026-09-26 night):** `albums/starters/` holds
+Bach's Prelude in C (BWV 846) — 35 bars, three voices, 35 chord labels
+with notes on the interesting bars, six sections, key/tempo/meter —
+generated from the score's chord table and annotated by Claude as demo
+material at Josh's request (the analysis rule is about HIS music). The
+Starters album shows on the site too (public domain) and is the only
+album the packager ships. Two more starter songs are Josh's to pick.
+
 **Tonight, on the branch (Claude alone):** 1, 2, 15 (plist + token),
 16, 17, and a first cut of the classical starter (Bach, Prelude in C
 BWV 846 — 35 bars, public domain, textbook harmony) with full
