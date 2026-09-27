@@ -49,8 +49,15 @@ import beyond NSF, in suggested order: Game Boy GBS (same 4-voice
 family; the NSF pipeline ports nearly as is), SNES SPC (standard dumps;
 sample-based, so notes = key-ons + pitch ratio, sample root guessed),
 Genesis VGM (FM register logs), PS1 PSF/SEQ (SEQ is MIDI-like — often
-easy), N64 USF (no standard music format; per game, hardest). Design
-item; nothing built.
+easy), N64 USF (no standard music format; per game, hardest). Josh
+(same night): "if time permits, just do them all … different
+branches." Five agents started overnight in separate worktrees off
+main: branches `gbs-import`, `spc-import`, `vgm-import`, `psx-import`,
+`n64-import` — each a tools/<console>/ pipeline in the shape of
+tools/nsf/ (RESEARCH.md, parser/emulator, notes.mjs, dump.mjs CLI, a
+synthetic test file + tests/<console>.test.mjs, INTEGRATION.md), no
+index.html changes. Results and branch state: see the morning email
+and each branch's RESEARCH/INTEGRATION docs.
 
 **Parked** — 16 Publish all shipping music + chat: DONE on the overnight
 branch · 17 Compare under a chop; saved-only tracks: left as is on
