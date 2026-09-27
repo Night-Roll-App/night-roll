@@ -44,8 +44,10 @@ screenshot) · 13 seven edited songs live only in Brave: publish there
 or discard · 14 delete `night-roll-test-songs` whenever · 15 bridge:
 launchd always-on, per-song `--resume`, `--token`.
 
-**Parked** — 16 Publish all shipping music + chat · 17 Compare under a
-chop; saved-only tracks · 18 in-browser model on the iPad (WebGPU)
+**Parked** — 16 Publish all shipping music + chat: DONE on the overnight
+branch · 17 Compare under a chop; saved-only tracks: left as is on
+purpose (chop shifts display ticks and re-applies from rawNotes; a
+swap under it is not worth the risk; saved-only tracks have no lane) · 18 in-browser model on the iPad (WebGPU)
 untested; Claude-by-API-key backend for users · 19 MIDI input
 (Jamstik) v1.1 · 20 on-device model runtime in the shell v1.1.
 
