@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { build, sheet, ios, cellsLayer, merge, center, grow, poly } from "./kit.mjs";
 import { wing, HEAD_L } from "./parts.mjs";
-import { FRONT, COIL, CLOSE, RAMPANT, MUZZLES, SNOUTS, frontMuzzle, withThroat, SNOUT_J2, frontArms } from "./poses.mjs";
+import { FRONT, COIL, CLOSE, RAMPANT, MUZZLES, SNOUTS, frontMuzzle, withThroat, SNOUT_J2, frontArms, TINY } from "./poses.mjs";
 
 const N = 32;
 const R = (y, x0, x1, c) => [...Array(x1 - x0 + 1)].map((_, i) => [x0 + i, y, c]);
@@ -155,6 +155,13 @@ for (const [k, line] of Object.entries(AR)) {
   add("D9" + k, "D9j with sharp lower fangs, a shaped torso and two arms: fretting hand on the neck, " + line, D9PAL, [L[0], HALO, ...L.slice(1)]);
   arms.push(out.pop());
 }
+const TT = { n: "two 1x2 upper fangs and two 1-px lower teeth", o: "two 1x2 upper fangs only", p: "D9j's mouth exactly, lower teeth cut to 1-px points" };
+const tiny = [];
+for (const [k, line] of Object.entries(TT)) {
+  const L = frontArms(TINY[k], "m");
+  add("D9" + k, "D9m's body and arms with a D9j-sized mouth and tiny teeth: " + line, D9PAL, [L[0], HALO, ...L.slice(1)]);
+  tiny.push(out.pop());
+}
 out.unshift(out.pop()); // D9 leads the sheet
 
 const d9 = out[0];
@@ -169,6 +176,10 @@ writeFileSync("d9-muzzles.json", JSON.stringify([d9, ...muzzles], null, 1) + "\n
   sheet([j, ...arms], "d9-arms.png", 4, 256);
   for (const s of arms) ios(s, s.id + "-1024.png");
   writeFileSync("d9-arms.json", JSON.stringify([j, ...arms], null, 1) + "\n"); }
+{ const j = snouts.find(m => m.id === "D9j"), m = arms.find(a => a.id === "D9m");
+  sheet([j, m, ...tiny], "d9-teeth.png", 5, 256);
+  for (const s of tiny) ios(s, s.id + "-1024.png");
+  writeFileSync("d9-teeth.json", JSON.stringify([j, m, ...tiny], null, 1) + "\n"); }
 writeFileSync("dragons.json", JSON.stringify(out, null, 1) + "\n");
 sheet(out, "dragons.png", 4, 256);
 for (const s of out) ios(s, s.id + "-1024.png");

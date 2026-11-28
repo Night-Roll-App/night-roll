@@ -347,3 +347,32 @@ export const frontArms = (snout, arm) => [
   cellsLayer(N, PICK_ARMS[arm].filter(c => c[1] > PICK_SPLIT[arm]), { ol: true, keep: KEEP }),
 ];
 const PICK_SPLIT = { k: 21, l: 16, m: 19 };
+
+// ---------- round 4 (D9n-D9p): D9m's body and arms, D9j-sized mouth, tiny teeth ----------
+const TOP3 = ["  FDDDDDDDDF  ", "  qFDDDDDDFq  ", "  qqDnDDnDqq  "];
+export const TINY = {
+  n: [...TOP3, // two 1x2 upper fangs, two 1-px lower teeth
+    "  qOwDDDDwOq  ",
+    "  qOwODDOwOq  ",
+    "  qOOOOOOOOq  ",
+    "  qOOOTTOOOq  ",
+    "   qOwTTwOq   ",
+    "   qddddddq   ",
+    "    qddddq    "],
+  o: [...TOP3, // upper fangs only
+    "  qOwDDDDwOq  ",
+    "  qOwODDOwOq  ",
+    "  qOOOOOOOOq  ",
+    "  qOOOTTOOOq  ",
+    "   qOOTTOOq   ",
+    "   qddddddq   ",
+    "    qddddq    "],
+  p: [...TOP3, // D9j's mouth exactly, lower teeth cut to 1-px points
+    "  qwwDDDDwwq  ",
+    "  qOwGDDGwOq  ",
+    "  qOGOOOOGOq  ",
+    "  qOOOTTOOOq  ",
+    "   qOwTTwOq   ",
+    "   qdGddGdq   ",
+    "    qddddq    "],
+};
