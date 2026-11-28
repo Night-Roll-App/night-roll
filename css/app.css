@@ -1370,20 +1370,42 @@
   body[data-edition="player"] #cmpbar, body[data-edition="player"] #instbar, body[data-edition="player"] #songcrumb,
   body[data-edition="player"] #impcommit, body[data-edition="player"] #importsheet .meta,
   body[data-edition="player"] #dockleft, body[data-edition="player"] #dockright, body[data-edition="player"] #dockbottom { display: none !important; }
-  /* one wrapping row: Library · title · the controls; a phone wraps the controls under the title, a landscape phone or an iPad keeps one line */
-  body[data-edition="player"] #playerbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); flex-shrink: 0; }
+  /* the bar: Library · now playing (song, then game · n of N · time — a tap opens the Queue) · #playertrans ·
+     Roll/Fall · Tracks · Settings. An iPad keeps the transport row above it (Play, bar/beat, speed, volume) and
+     wraps the status line under it; a phone drops that row and plays from #playerplay (the media query below). */
+  body[data-edition="player"] #playerbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); flex-shrink: 0; position: relative; }
+  #playerdock { display: none; }
   body[data-edition="player"] #trackrow { flex-wrap: wrap; row-gap: 6px; padding: 0 8px 6px; }
   body[data-edition="player"] #transport { margin-left: 0; }
   body[data-edition="player"] #timectl { margin-left: auto; padding-right: 0; }
-  #playerbar .prow { display: contents; }
-  #playerbar .pctl button { min-height: 40px; min-width: 44px; padding: 4px 10px; flex: none; font-size: 1.0625rem; }
+  /* one icon style for the whole player: 24-unit stroke icons, round joins; the transport arrows fill */
+  .pico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+  .pico .pfill { fill: currentColor; }
+  .pico.pmini { width: 12px; height: 12px; stroke-width: 2.4; display: inline-block; opacity: .8; }
+  #playerrepeat1 { display: none; }
+  #playerrepeat.one #playerrepeat1 { display: inline; }
+  #playerbar button, #playerdock button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; min-width: 44px; padding: 4px 10px; flex: none; }
+  #playerbar button.on, #playerdock button.on { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: var(--accent); color: #DCE3FF; }
   #playerbar .plbl { font-size: 0.8125rem; }
+  #playertrans { display: contents; }
+  body[data-edition="player"] #playerplay { display: none; } /* an iPad plays from the transport row's ▶ */
+  #playerbar #playernowbtn { flex: 1 1 160px; min-width: 0; flex-direction: column; align-items: flex-start; gap: 1px; padding: 2px 6px; background: none; border-color: transparent; text-align: left; color: var(--text); }
+  #playernow { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.8125rem; color: var(--text); }
+  #playernowbtn .psub { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; font-size: 0.6875rem; color: var(--dim); white-space: nowrap; }
+  #playergame { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #playerpos, #playertime { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  #playerpos:empty, #playertime:empty, #playergame:empty { display: none; }
+  #playergame:not(:empty) ~ #playerpos:not(:empty)::before, #playernowbtn .psub > span:not(:empty) ~ #playertime:not(:empty)::before { content: "·"; margin-right: 6px; }
+  /* Roll / Fall: a two-segment switch, the visual you're watching lit */
+  #playerbar #playerview { gap: 2px; padding: 3px; min-width: 0; }
+  #playerview .pseg { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 6px; color: var(--dim); min-height: 32px; }
+  #playerview .pseg.on { background: var(--accent); color: #fff; }
+  /* the song's progress: a hairline under the bar (iPad, landscape phone) or the dock's top edge (portrait phone) */
+  body[data-edition="player"] #playerbar::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 2px; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; pointer-events: none; }
+  #playerprog { height: 3px; background: var(--grid); margin: 0 -12px; }
+  #playerprogfill { height: 100%; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; }
   #playerbody input[type=search] { min-height: 40px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
-  #playerbar #playerlib { flex: none; }
-  #playerstatus { flex: 1 1 100%; }
-  #playerbar button.on { background: var(--accent); color: #fff; }
-  #playernow { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.8125rem; }
-  #playerstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; min-height: 1.2em; }
+  #playerstatus { flex: 1 1 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; min-height: 1.2em; }
   #playerstatus:empty { display: none; }
   #playertabs { display: flex; gap: 4px; flex-wrap: wrap; }
   #playertabs button { min-height: 40px; padding: 4px 12px; }
@@ -1409,17 +1431,49 @@
   .psname { flex: 0 1 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .psabout { margin: 0; line-height: 1.45; }
   body[data-edition="player"] #playersheet .sheet { width: min(640px, 100%); }
-  /* phones: the LCD keeps bar · beat, the control buttons drop their words (▦ ▤ alone), the sheet's five tabs share one line */
-  @media (max-width: 480px) {
-    body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
-    body[data-edition="player"] #lcdtemposeg, body[data-edition="player"] #lcdmkseg { display: none; }
-    body[data-edition="player"] #playerbar .pctl button { min-width: 40px; padding: 4px 8px; }
+  /* ---- the Retro Player on a phone (Josh, 2026-11-28: "a lot of space up at the top", "horizontal for viewing the
+     music"): no brand row, no transport row (bar/beat, speed, volume — speed and volume are in Settings); the roll
+     gets the screen between one slim bar and, in portrait, a music-app transport at the bottom. Icons only, every one
+     with an aria-label; the status line passes as a toast over the roll. Safe areas: the notch, the home indicator. */
+  @media (max-width: 480px), (max-height: 500px) {
+    body[data-edition="player"] header, body[data-edition="player"] #trackrow { display: none !important; }
+    body[data-edition="player"] #songregion { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+    body[data-edition="player"] #playerbar { flex-wrap: nowrap; gap: 4px; padding: max(2px, env(safe-area-inset-top)) 6px 2px; min-height: 44px; }
     body[data-edition="player"] #playerbar .plbl { display: none; }
-    body[data-edition="player"] #playerbar .pctl { display: flex; flex: 1 1 100%; justify-content: space-between; gap: 4px; }
+    #playerbar button, #playerdock button { background: transparent; border-color: transparent; padding: 4px 6px; min-width: 40px; color: var(--text); }
+    #playerbar button.on, #playerdock button.on { background: transparent; border-color: transparent; color: var(--gold); }
+    #playerbar #playerview { background: var(--panel2); border-color: var(--grid); padding: 2px; }
+    #playerview .pseg { padding: 3px 6px; min-height: 30px; }
+    body[data-edition="player"] #playerplay { display: inline-flex; border-radius: 50%; background: var(--accent); color: #fff; border-color: var(--accent); }
+    #playerplay .pico { width: 22px; height: 22px; }
+    body[data-edition="player"] #playerbar #playerplay.on, body[data-edition="player"] #playerdock #playerplay.on { background: var(--accent); color: #fff; }
+    #playerstatus { position: absolute; top: calc(100% + 6px); left: 8px; right: 8px; z-index: 30; width: auto; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--grid); pointer-events: none; transition: opacity .4s; }
+    #playerstatus.stale { opacity: 0; }
+    body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
     body[data-edition="player"] #playertabs button { flex: 1 1 auto; padding: 4px 6px; font-size: 0.75rem; }
   }
-  /* a landscape phone: the brand row goes, the roll gets the height */
-  @media (max-height: 500px) { body[data-edition="player"] header { display: none; } body[data-edition="player"] #instwrap { height: 104px; } }
+  /* portrait phone: title bar on top, the transport docked at the bottom over the home indicator */
+  @media (max-width: 480px) and (min-height: 501px) {
+    body[data-edition="player"] #playerbar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+    body[data-edition="player"] #playerbar::after { display: none; }
+    body[data-edition="player"] #playertracks { display: none; } /* the title gets the room; Tracks is a tab of the Settings sheet */
+    body[data-edition="player"] #playerdock { display: block; flex-shrink: 0; padding: 0 12px max(6px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--grid); }
+    #playerdock #playertrans { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 2px; }
+    #playerdock button { min-width: 48px; min-height: 48px; }
+    #playerdock .pico { width: 24px; height: 24px; }
+    body[data-edition="player"] #playerdock #playerplay { width: 58px; height: 58px; }
+    #playerdock #playerplay .pico { width: 28px; height: 28px; }
+  }
+  /* landscape phone: ONE strip — Library ⏮ ▶ ⏭ · title · shuffle repeat · Roll/Fall · Tracks · Settings */
+  @media (max-height: 500px) {
+    body[data-edition="player"] #songregion { padding-bottom: env(safe-area-inset-bottom); }
+    body[data-edition="player"] #playerbar { padding-top: max(0px, env(safe-area-inset-top)); padding-bottom: 0; min-height: 44px; max-height: 44px; }
+    #playerbar button { min-height: 40px; }
+    #playerbar #playerlib { order: 1; } #playerbar #playerprev { order: 2; } #playerbar #playerplay { order: 3; width: 38px; height: 38px; min-width: 38px; min-height: 38px; margin: 0 2px; }
+    #playerbar #playernext { order: 4; } #playerbar #playernowbtn { order: 5; } #playerbar #playershuffle { order: 6; } #playerbar #playerrepeat { order: 7; }
+    #playerbar #playerview { order: 8; } #playerbar #playertracks { order: 9; } #playerbar #playersettings { order: 10; } #playerbar #playerstatus { order: 11; }
+    body[data-edition="player"] #instwrap { height: 104px; }
+  }
 .hsubtabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .hsubtabs button{min-height:36px;padding:6px 12px;border-radius:8px;background:#242433;color:#cfcfe0;border:1px solid #3a3a4e;font-size:0.8125rem}
 .hsubtabs button.on{background:#3a3a4e;color:#fff;border-color:var(--gold)}

@@ -24,7 +24,17 @@ The player boots the same src/ with one new module, `src/player/player.js`
   stay for Fall). The status line (#noteinfo, in the hidden footer) is
   mirrored into the player bar.
 - `#playerbar` (markup in index.html, shown only in the player): Library,
-  now-playing title, prev/next, shuffle, repeat, Roll/Fall, Tracks, Settings.
+  now-playing title (song; game · n of N · time — tap = Queue), `#playertrans`
+  (shuffle · prev · play/pause · next · repeat), Roll/Fall switch, Tracks,
+  Settings — one stroke-icon set (`.pico`), every button aria-labelled.
+  Phone (2026-11-28, after Josh saw the screenshots: "a lot of space up at
+  the top", "two of them are just squares", "better horizontal"): the brand
+  row and the transport row (bar/beat, speed, volume) are hidden — speed and
+  volume live in Settings. Landscape (max-height 500px) = ONE 44 px strip;
+  portrait (max-width 480px) = a title bar on top and `#playerdock` at the
+  bottom (progress line + `#playertrans`, moved there by `playerLayout()`).
+  The iPad keeps the transport row and plays from its own ▶. Safe areas via
+  env(safe-area-inset-*); the iPhone shell already allows landscape.
 - `#playersheet` (an `.overlay > .sheet.help`): Library (search, Import
   files…, Recent, games → tracks, Play / Shuffle per game, Remove with a
   second tap), Queue (the run's list, tap to jump), Tracks (per-track M / S /

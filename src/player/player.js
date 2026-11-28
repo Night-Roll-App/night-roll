@@ -13,6 +13,8 @@ import { PLAYER } from "../edition.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { stop, play, playSec, albumStrip } from "../audio/transport.js";
+import { tickToSec } from "../midi/parse.js";
+import { setControl } from "../ui/controls.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { CHIPS } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
@@ -209,17 +211,45 @@ export function playerBar() {
   const run = S.albumRun;
   const now = $("playernow"); if (!now) return;
   const game = S.currentPath ? gameOfPath(playerGames(), S.currentPath) : null;
-  now.textContent = S.currentPath ? songTitleOf(S.currentPath) + (game ? " · " + game.title : "") : "Night Roll Retro Player";
-  $("playerpos").textContent = run ? (run.idx + 1) + "/" + run.list.length : "";
+  now.textContent = S.currentPath ? songTitleOf(S.currentPath) : "Night Roll Retro Player";
+  $("playergame").textContent = game ? game.title : "";
+  $("playerpos").textContent = run ? (run.idx + 1) + " of " + run.list.length : "";
   $("playershuffle").classList.toggle("on", S.player.shuffle);
   $("playershuffle").setAttribute("aria-pressed", String(S.player.shuffle));
   const rep = $("playerrepeat");
   rep.classList.toggle("on", S.player.repeat !== "off");
-  rep.textContent = S.player.repeat === "one" ? "🔂" : "🔁";
-  rep.setAttribute("aria-label", "Repeat: " + (S.player.repeat === "all" ? "all" : S.player.repeat === "one" ? "this song" : "off"));
-  $("playerviewglyph").textContent = S.player.view === "fall" ? "▼" : "▦";
-  $("playerviewlbl").textContent = S.player.view === "fall" ? "Fall" : "Roll";
+  rep.classList.toggle("one", S.player.repeat === "one");
+  setControl("playerrepeat", {aria: "Repeat: " + (S.player.repeat === "all" ? "all" : S.player.repeat === "one" ? "this song" : "off")});
+  const fall = S.player.view === "fall";
+  $("playerseg-roll").classList.toggle("on", !fall);
+  $("playerseg-fall").classList.toggle("on", fall);
+  setControl("playerview", {aria: fall ? "Visual: Fall — tap for Roll" : "Visual: Roll — tap for Fall"});
+  const pb = $("playerplay");
+  pb.classList.toggle("on", !!S.playing);
+  setControl("playerplay", {aria: S.playing ? "Pause" : "Play"});
+  $("playerplayglyph").setAttribute("d", S.playing ? PAUSE_D : PLAY_D);
   nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: game ? game.title : "", album: "Night Roll Retro Player", playing: !!S.playing});
+}
+const PLAY_D = "M7 4.5v15L20 12z", PAUSE_D = "M6 4.5h4v15H6zM14 4.5h4v15h-4z";
+export function fmtClock(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+// the slim progress line and "0:41 / 2:10": the song's own length (a looping song's later passes wrap the line)
+export function playerProgress() {
+  const el = $("playertime"); if (!el) return;
+  const dur = S.song && S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0;
+  const pos = !S.song ? 0 : S.playing ? playSec() : (S.player.pausedAt || 0);
+  el.textContent = dur ? fmtClock(Math.min(pos, dur)) + " / " + fmtClock(dur) : "";
+  const f = dur ? Math.max(0, Math.min(1, pos / dur)) : 0;
+  if (document.body && document.body.style) document.body.style.setProperty("--pprog", f.toFixed(4));
+}
+// a portrait phone keeps the transport at the bottom like a music app; an iPad or a landscape phone keeps it in the
+// one bar (decided from the window's size against fixed limits — moving it never changes that size, so no loop)
+export const PLAYER_PORTRAIT_PHONE = "(max-width: 480px) and (min-height: 501px)";
+export function playerLayout() {
+  const trans = $("playertrans"), dock = $("playerdock"), bar = $("playerbar");
+  if (!trans || !dock || !bar || typeof window === "undefined" || !window.matchMedia) return;
+  const bottom = window.matchMedia(PLAYER_PORTRAIT_PHONE).matches;
+  if (bottom && trans.parentNode !== dock) dock.appendChild(trans);
+  else if (!bottom && trans.parentNode !== bar) bar.insertBefore(trans, $("playerview"));
 }
 function item(label, onTap, cls) {
   const b = document.createElement("button");
@@ -239,6 +269,9 @@ export function playerSheetRender() {
   else if (tab === "settings") renderSettings(body);
   else renderAbout(body);
 }
+// the bar's icon shapes (index.html), for buttons this module builds itself
+const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>'};
+function pico(paths) { return '<svg class="pico" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>"; }
 function head(text) { const h = document.createElement("div"); h.className = "pshead"; h.textContent = text; return h; }
 function renderLibrary(body) {
   const games = playerGames();
@@ -268,8 +301,8 @@ function renderLibrary(body) {
       t.textContent = g.title + (g.system ? "  · " + g.system : "") + "  (" + g.songs.length + ")";
       const tracks = document.createElement("div"); tracks.className = "pstracks"; tracks.style.display = "none";
       t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); });
-      const playAll = document.createElement("button"); playAll.textContent = "▶"; playAll.setAttribute("aria-label", "Play " + g.title); playAll.addEventListener("click", () => playerQueueStart(g.songs, 0));
-      const shuf = document.createElement("button"); shuf.textContent = "🔀"; shuf.setAttribute("aria-label", "Shuffle " + g.title); shuf.addEventListener("click", () => { playerSetShuffle(true); playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); });
+      const playAll = document.createElement("button"); playAll.innerHTML = pico(PICO.play); playAll.setAttribute("aria-label", "Play " + g.title); playAll.addEventListener("click", () => playerQueueStart(g.songs, 0));
+      const shuf = document.createElement("button"); shuf.innerHTML = pico(PICO.shuffle); shuf.setAttribute("aria-label", "Shuffle " + g.title); shuf.addEventListener("click", () => { playerSetShuffle(true); playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); });
       h.append(t, playAll, shuf);
       if (g.local) {
         const del = document.createElement("button"); del.textContent = "✕"; del.setAttribute("aria-label", "Remove " + g.title + " from this device"); del.className = "psdel";
@@ -332,8 +365,23 @@ function renderSettings(body) {
   fade.addEventListener("input", () => { playerSetFade(fade.value); fl.textContent = S.player.fade + " s"; });
   fr.append(fade, fl);
   body.appendChild(fr);
-  body.appendChild(head("SPEED · the speedometer in the top row: 25–200 %, pitch kept"));
-  body.appendChild(head("VISUAL · " + (S.player.view === "fall" ? "Fall: notes drop onto the piano keys as they sound" : "Roll: the piano roll with the playhead") + " — the ▦/▼ button switches"));
+  // speed and volume drive the transport's own sliders (a phone hides the transport row; the iPad keeps both)
+  body.appendChild(head("SPEED · 25–200 %, pitch kept"));
+  body.appendChild(proxySlider("speedsl", "change", "Playback speed", v => v + " %"));
+  body.appendChild(head("VOLUME"));
+  body.appendChild(proxySlider("volsl", "input", "Master volume", v => v + " %"));
+  body.appendChild(head("VISUAL · " + (S.player.view === "fall" ? "Fall: notes drop onto the piano keys as they sound" : "Roll: the piano roll with the playhead") + " — the Roll / Fall switch in the bar changes it"));
+}
+function proxySlider(id, evt, label, fmt) {
+  const src = $(id);
+  const r = document.createElement("div"); r.className = "row";
+  if (!src) return r;
+  const sl = document.createElement("input"); sl.type = "range"; sl.min = src.min; sl.max = src.max; sl.step = src.step; sl.value = src.value; sl.setAttribute("aria-label", label); sl.style.flex = "1";
+  const lbl = document.createElement("span"); lbl.className = "meta"; lbl.textContent = fmt(src.value);
+  sl.addEventListener("input", () => { lbl.textContent = fmt(sl.value); if (evt === "input") { src.value = sl.value; src.dispatchEvent(new Event("input")); } });
+  sl.addEventListener("change", () => { src.value = sl.value; src.dispatchEvent(new Event(evt)); });
+  r.append(sl, lbl);
+  return r;
 }
 function renderAbout(body) {
   const p = (t, cls) => { const d = document.createElement("p"); d.className = cls || "psabout"; d.textContent = t; return d; };
@@ -353,6 +401,8 @@ export function initPlayer1() {
   // the brand mark: icons/icon-192.png, which the --player package fills with Spoony the bard (icons/player/)
   if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
   $("playerlib").addEventListener("click", () => playerSheetOpen("library"));
+  $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
+  $("playerplay").addEventListener("click", () => playerToggle());
   $("playerprev").addEventListener("click", playerPrev);
   $("playernext").addEventListener("click", playerNext);
   $("playershuffle").addEventListener("click", () => playerSetShuffle(!S.player.shuffle));
@@ -367,13 +417,17 @@ export function initPlayer1() {
   jobsOnChange(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
   // the footer (where setInfo writes) is hidden here: its line shows under the bar instead; the same tick keeps the
   // bar and the lock screen current and starts "Capture all" the moment a chip import opens (one tap from Files to music)
-  let lastInfo = null, lastKey = null, lastPlaying = null;
+  // a phone shows the line as a passing toast over the roll (.stale hides it after 4 s); an iPad keeps it under the bar
+  let lastInfo = null, lastKey = null, lastPlaying = null, infoAt = 0;
   setInterval(() => {
-    if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
+    if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; infoAt = Date.now(); $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
+    $("playerstatus").classList.toggle("stale", Date.now() - infoAt > 4000);
+    playerProgress();
     if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved) { S.pianoKeyBase = null; playerFitPiano(); } }
     if (S.nsfSess && !S.nsfSess.playerAuto) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
-  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { S.pianoKeyBase = null; playerFitPiano(); });
+  playerLayout();
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { playerLayout(); S.pianoKeyBase = null; playerFitPiano(); });
   if (S.player.view === "fall") setTimeout(() => playerSetView("fall"), 0); // after initKeyboard2's own reset of fallOn
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
   if (firstRun) { // a fresh device: the Library IS the first screen

@@ -174,6 +174,22 @@ test("player: markup, CSS, module lists and help carry the edition", () => {
   assert.match(readFileSync(path.join(root, "help/help.html"), "utf8"), /Retro Player/);
 });
 
+test("player phone layout: one icon set (no bare glyph buttons), a bottom dock for portrait, a play button, safe areas; the clock reads m:ss", async () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  const bar = html.slice(html.indexOf('<div id="playerbar">'), html.indexOf("<!-- Compare with repo"));
+  for (const id of ["playerplay", "playertrans", "playernowbtn", "playertime", "playerseg-roll", "playerseg-fall"]) assert.match(bar, new RegExp('id="' + id + '"'), id);
+  assert.match(html, /<div id="playerdock">/, "the portrait transport dock");
+  assert.doesNotMatch(bar, /[▦▤▼☰⏮⏭🔀🔁🔂⚙]/u, "no text-glyph buttons in the bar");
+  for (const b of bar.match(/<button [^>]*>/g)) assert.match(b, /aria-label="/, b);
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\s*body\[data-edition="player"\] header, body\[data-edition="player"\] #trackrow \{ display: none !important; \}/, "a phone drops the brand and transport rows");
+  assert.match(css, /#playerdock \{ display: block;[^}]*safe-area-inset-bottom/, "the dock clears the home indicator");
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run("fmtClock(0)"), "0:00");
+  assert.equal(app.run("fmtClock(125.7)"), "2:05");
+  assert.equal(app.run("PLAYER_PORTRAIT_PHONE"), "(max-width: 480px) and (min-height: 501px)");
+});
+
 test("package --player: a store bundle with EDITION player, BUILD.json player: true, starters only", () => {
   const out = mkdtempSync(path.join(tmpdir(), "nr-pkg-player-"));
   const r = spawnSync(process.execPath, [path.join(root, "tools", "package.mjs"), "--player", "--out", out], {encoding: "utf8"});

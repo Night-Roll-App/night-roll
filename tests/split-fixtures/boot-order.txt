@@ -415,6 +415,8 @@ playerPrefsLoad();
 const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null;
 if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
 $("playerlib").addEventListener("click", () => playerSheetOpen("library"));
+$("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
+$("playerplay").addEventListener("click", () => playerToggle());
 $("playerprev").addEventListener("click", playerPrev);
 $("playernext").addEventListener("click", playerNext);
 $("playershuffle").addEventListener("click", () => playerSetShuffle(!S.player.shuffle));
@@ -427,9 +429,10 @@ $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarg
 for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; playerSheetRender(); });
 nowPlayingHandlers({play: () => { if (!S.playing) playerToggle(); }, pause: () => { if (S.playing) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
 jobsOnChange(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
-let lastInfo = null, lastKey = null, lastPlaying = null;
+let lastInfo = null, lastKey = null, lastPlaying = null, infoAt = 0;
 setInterval(() => {
-if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { S.pianoKeyBase = null; playerFitPiano(); });
+playerLayout();
+if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { playerLayout(); S.pianoKeyBase = null; playerFitPiano(); });
 if (S.player.view === "fall") setTimeout(() => playerSetView("fall"), 0);
 let firstRun = false;
 try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
