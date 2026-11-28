@@ -1876,6 +1876,17 @@ test("manifest placement: save adds, move relocates, albums resolve by dir", () 
   assert.equal(mine.songs.find(s => s.path.includes("test-tune")).title, "Test Tune");
 });
 
+test("manifestPlace keeps a renamed title when the same path is saved again", () => {
+  installSong();
+  const out = val(`(() => {
+    const p = "albums/compositions/nightroll/x-ai.mid";
+    const albums = [{title: "Night Roll Sketches", songs: [{title: "Blades Under a Red Moon", path: p}]}];
+    manifestPlace(albums, null, p); // Publish of the renamed song
+    return albums;
+  })()`);
+  assert.deepEqual(out[0].songs, [{title: "Blades Under a Red Moon", path: "albums/compositions/nightroll/x-ai.mid"}]);
+});
+
 test("NSF import helpers: track keys, album titles, manifest, Sync exclusion", () => {
   assert.equal(run(`impTrackKey("solstice", 7)`), "albums/imports/solstice/track-07.mid");
   assert.equal(run(`albumTitleFor("albums/imports/solstice/track-07.mid")`), "Solstice");

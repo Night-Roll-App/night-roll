@@ -319,16 +319,16 @@ export async function updateManifest(h, mutate) { // GET manifest.json, mutate, 
   if (!r.ok) throw new Error("manifest PUT " + r.status);
 }
 export function manifestPlace(albums, dropPath, addPath) { // remove one path, add another; returns changed
-  let changed = false;
+  let changed = false, kept = null; // a re-save of an existing path keeps its title: a rename lives in the manifest entry (renameRepoTitles) and must survive the next Publish
   for (const a of albums) {
     const i = a.songs.findIndex(s => s.path === dropPath || s.path === addPath);
-    if (i >= 0) { a.songs.splice(i, 1); changed = true; }
+    if (i >= 0) { if (a.songs[i].path === addPath) kept = a.songs[i].title; a.songs.splice(i, 1); changed = true; }
   }
   if (addPath) {
     const title = albumTitleFor(addPath);
     let album = albums.find(a => a.title === title);
     if (!album) { album = {title, songs: []}; albums.push(album); }
-    album.songs.push({title: titleCaseSlug(addPath.split("/").pop().replace(/\.mid$/, "")), path: addPath});
+    album.songs.push({title: kept || titleCaseSlug(addPath.split("/").pop().replace(/\.mid$/, "")), path: addPath});
     album.songs.sort((a, b) => a.title.localeCompare(b.title));
     changed = true;
   }
