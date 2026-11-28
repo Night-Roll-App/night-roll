@@ -410,5 +410,29 @@ window.addEventListener("pagehide", usageFlush);
 const cp = document.getElementById("cfgusagecopy");
 if (cp) cp.addEventListener("click", async () => {
 try {
+if (!PLAYER) return;
+playerPrefsLoad();
+const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null;
+if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/mark.svg"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
+$("playerlib").addEventListener("click", () => playerSheetOpen("library"));
+$("playerprev").addEventListener("click", playerPrev);
+$("playernext").addEventListener("click", playerNext);
+$("playershuffle").addEventListener("click", () => playerSetShuffle(!S.player.shuffle));
+$("playerrepeat").addEventListener("click", playerCycleRepeat);
+$("playerview").addEventListener("click", () => playerSetView(S.player.view === "fall" ? "roll" : "fall"));
+$("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
+$("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
+$("playerclose").addEventListener("click", playerSheetClose);
+$("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
+for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; playerSheetRender(); });
+nowPlayingHandlers({play: () => { if (!S.playing) playerToggle(); }, pause: () => { if (S.playing) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
+jobsOnChange(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
+let lastInfo = null, lastKey = null, lastPlaying = null;
+setInterval(() => {
+if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { S.pianoKeyBase = null; playerFitPiano(); });
+if (S.player.view === "fall") setTimeout(() => playerSetView("fall"), 0);
+let firstRun = false;
+try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
+if (firstRun) {
 (async function boot() {
 if (typeof window !== "undefined" && window.__NR_EXPOSE) exposeGlobals();

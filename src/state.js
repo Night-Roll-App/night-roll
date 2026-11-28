@@ -210,6 +210,9 @@ export const S = {
   albumFading: false,
   editOn: false,
   listenerMode: false,
+  // the Retro Player edition (src/player/player.js): queue prefs read from the device at init; `view` is "roll" | "fall"
+  pianoKeyBase: null, // the player's Fall view: a white key's width that fits the song's range (src/ui/piano.js pianoKeyW); null = the finger-size floor
+  player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, view: "roll", queueOrig: null, tab: "library", search: "", armed: null, pausedAt: 0},
   hideDrums: false, // View › Display "Hide drum tracks": this session only, never a track: directive (render/roll.js trackShown)
   viewMode: localStorage.getItem("ff1roll-view") || "roll",
   scoreModel: null,

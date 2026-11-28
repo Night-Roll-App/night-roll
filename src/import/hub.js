@@ -1,5 +1,6 @@
 import { FOLDER_NAMES } from "../model/catalog.js";
 import { S } from "../state.js";
+import { expandZips, isZip, zipName } from "./zip.js";
 import { renameImportDraft } from "./capture.js";
 import { impRowId } from "./capture.js";
 import { chipVaultFileSlug } from "../audio/chip.js";
@@ -263,6 +264,12 @@ export async function createGameFilesRepo(say) {
   return full;
 }
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
+  if (loaded.some(f => isZip(f.bytes) || zipName(f.name))) { // a zip (how rips ship: chip files + .m3u) becomes its files first (src/import/zip.js); no zip, no await (the sf2/MIDI paths stay synchronous up to their own awaits)
+    const z = await expandZips(loaded);
+    loaded = z.files;
+    if (z.skipped.length) setInfo("zip: skipped " + z.skipped.length + " entr" + (z.skipped.length === 1 ? "y" : "ies") + " (" + z.skipped.slice(0, 3).join(", ") + (z.skipped.length > 3 ? ", …" : "") + ")");
+    if (!loaded.length) { setInfo("nothing to import in that archive"); return; }
+  }
   {
     const isM3u = x => /\.m3u8?$/i.test(x.name);
     const m3us = loaded.filter(isM3u);

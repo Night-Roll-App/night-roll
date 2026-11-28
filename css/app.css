@@ -1358,6 +1358,68 @@
 .prow .pnum{display:block;font-family:var(--mono);font-size:0.75rem;opacity:.65}
 .prow small{display:block;font-size:0.75rem;opacity:.75;line-height:1.35}
 /* the analysis guide's parts, one at a time (Terminal #144: "too long") */
+  /* ---- Night Roll Retro Player (src/player/player.js, docs/plans/2026-11-28-retro-player.md).
+     The player edition hides every editor surface and shows its own bar; the DAW never shows #playerbar. */
+  #playerbar { display: none; }
+  body[data-edition="player"] #filesheetbtn, body[data-edition="player"] #editsheetbtn, body[data-edition="player"] #editherebtn,
+  body[data-edition="player"] #makeitminebtn, body[data-edition="player"] #viewsheetbtn, body[data-edition="player"] #askbtn,
+  body[data-edition="player"] #fullappbtn, body[data-edition="player"] #trackzone, body[data-edition="player"] #editrow,
+  body[data-edition="player"] footer, body[data-edition="player"] #panelshow, body[data-edition="player"] .metgroup,
+  body[data-edition="player"] #recbtn, body[data-edition="player"] #seambtn, body[data-edition="player"] #seamaddbtn,
+  body[data-edition="player"] #vellane, body[data-edition="player"] #subtitle, body[data-edition="player"] #albumstrip,
+  body[data-edition="player"] #cmpbar, body[data-edition="player"] #instbar, body[data-edition="player"] #songcrumb,
+  body[data-edition="player"] #impcommit, body[data-edition="player"] #importsheet .meta,
+  body[data-edition="player"] #dockleft, body[data-edition="player"] #dockright, body[data-edition="player"] #dockbottom { display: none !important; }
+  /* one wrapping row: Library · title · the controls; a phone wraps the controls under the title, a landscape phone or an iPad keeps one line */
+  body[data-edition="player"] #playerbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); flex-shrink: 0; }
+  body[data-edition="player"] #trackrow { flex-wrap: wrap; row-gap: 6px; padding: 0 8px 6px; }
+  body[data-edition="player"] #transport { margin-left: 0; }
+  body[data-edition="player"] #timectl { margin-left: auto; padding-right: 0; }
+  #playerbar .prow { display: contents; }
+  #playerbar .pctl button { min-height: 40px; min-width: 44px; padding: 4px 10px; flex: none; font-size: 1.0625rem; }
+  #playerbar .plbl { font-size: 0.8125rem; }
+  #playerbody input[type=search] { min-height: 40px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
+  #playerbar #playerlib { flex: none; }
+  #playerstatus { flex: 1 1 100%; }
+  #playerbar button.on { background: var(--accent); color: #fff; }
+  #playernow { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.8125rem; }
+  #playerstatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; min-height: 1.2em; }
+  #playerstatus:empty { display: none; }
+  #playertabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  #playertabs button { min-height: 40px; padding: 4px 12px; }
+  #playertabs button.on { background: var(--accent); color: #fff; }
+  #playerbody { display: flex; flex-direction: column; gap: 6px; min-height: 40vh; }
+  #playerbody .fitem { width: 100%; text-align: left; min-height: 44px; }
+  #playerbody .fitem.on { color: var(--gold); }
+  #playerbody .fitem.dim { color: var(--dim); }
+  #playerbody .pshead { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; color: var(--dim); padding: 8px 0 2px; }
+  #playerbody .pstatus { margin: 0; }
+  .psgame { border: 1px solid var(--grid); border-radius: 10px; padding: 4px 6px; }
+  .psgamehead { display: flex; align-items: center; gap: 6px; }
+  .psgamehead button { min-height: 44px; }
+  .psgametitle { flex: 1 1 0; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .psdel { color: var(--dim); }
+  .pstracks { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 2px 8px; }
+  .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .pstrack button { min-height: 40px; min-width: 40px; }
+  .pstrack button.on { background: var(--accent); color: #fff; }
+  #playerbody .row button.on { background: var(--accent); color: #fff; }
+  .pstrack input[type=range] { flex: 1 1 80px; min-width: 60px; }
+  .psdot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .psname { flex: 0 1 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .psabout { margin: 0; line-height: 1.45; }
+  body[data-edition="player"] #playersheet .sheet { width: min(640px, 100%); }
+  /* phones: the LCD keeps bar · beat, the control buttons drop their words (▦ ▤ alone), the sheet's five tabs share one line */
+  @media (max-width: 480px) {
+    body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
+    body[data-edition="player"] #lcdtemposeg, body[data-edition="player"] #lcdmkseg { display: none; }
+    body[data-edition="player"] #playerbar .pctl button { min-width: 40px; padding: 4px 8px; }
+    body[data-edition="player"] #playerbar .plbl { display: none; }
+    body[data-edition="player"] #playerbar .pctl { display: flex; flex: 1 1 100%; justify-content: space-between; gap: 4px; }
+    body[data-edition="player"] #playertabs button { flex: 1 1 auto; padding: 4px 6px; font-size: 0.75rem; }
+  }
+  /* a landscape phone: the brand row goes, the roll gets the height */
+  @media (max-height: 500px) { body[data-edition="player"] header { display: none; } body[data-edition="player"] #instwrap { height: 104px; } }
 .hsubtabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .hsubtabs button{min-height:36px;padding:6px 12px;border-radius:8px;background:#242433;color:#cfcfe0;border:1px solid #3a3a4e;font-size:0.8125rem}
 .hsubtabs button.on{background:#3a3a4e;color:#fff;border-color:var(--gold)}

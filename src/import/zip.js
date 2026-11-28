@@ -1,0 +1,76 @@
+// src/import/zip.js (layer 4) — a zip archive picked in the Import hub
+// becomes its loose files (docs/plans/2026-11-28-retro-player.md): rips ship
+// as one zip holding the chip file(s) and their .m3u, and a listener should
+// not have to unpack one first. Only what a rip needs: stored (0) and
+// deflated (8) entries, read from the central directory, inflated by the
+// browser's own DecompressionStream("deflate-raw") — no vendored library.
+// Folders, zero-length entries and entries we cannot read are skipped (said
+// in the returned `skipped` list); names keep their basename only, since the
+// hub routes files by name and bytes, never by path. No encryption, no zip64.
+
+export function isZip(bytes) { return bytes.length > 22 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04; }
+export function zipName(name) { return /\.zip$/i.test(name || ""); }
+
+function findEocd(b) { // the end-of-central-directory record: scan back from the end for its signature
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--)
+    if (b[i] === 0x50 && b[i + 1] === 0x4b && b[i + 2] === 0x05 && b[i + 3] === 0x06) return i;
+  return -1;
+}
+// pure: the central directory's entries — {name, method, csize, usize, offset, dir}
+export function zipEntries(bytes) {
+  const b = bytes, dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const e = findEocd(b);
+  if (e < 0) throw new Error("not a zip archive (no central directory)");
+  const count = dv.getUint16(e + 10, true), cdOff = dv.getUint32(e + 16, true);
+  const out = [];
+  let p = cdOff;
+  const dec = new TextDecoder();
+  for (let i = 0; i < count && p + 46 <= b.length; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const offset = dv.getUint32(p + 42, true);
+    const name = dec.decode(b.subarray(p + 46, p + 46 + nlen));
+    out.push({name, method, csize, usize, offset, dir: name.endsWith("/")});
+    p += 46 + nlen + xlen + clen;
+  }
+  return out;
+}
+export function zipLocalData(bytes, entry) { // the entry's compressed bytes, past its local header
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const p = entry.offset;
+  if (dv.getUint32(p, true) !== 0x04034b50) throw new Error("bad local header for " + entry.name);
+  const nlen = dv.getUint16(p + 26, true), xlen = dv.getUint16(p + 28, true);
+  const start = p + 30 + nlen + xlen;
+  return bytes.subarray(start, start + entry.csize);
+}
+export async function inflateRaw(data, inflater) { // inflater: a test override (node:zlib); the browser's DecompressionStream otherwise
+  if (inflater) return inflater(data);
+  if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot inflate zip entries");
+  const ds = new DecompressionStream("deflate-raw");
+  return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer());
+}
+// [{name, bytes}] for every readable file in the archive (basenames only), plus `skipped` names
+export async function unzip(bytes, inflater) {
+  const files = [], skipped = [];
+  for (const en of zipEntries(bytes)) {
+    if (en.dir || !en.usize || /(^|\/)(__MACOSX\/|\.)/.test(en.name)) { if (!en.dir && en.usize) skipped.push(en.name); continue; }
+    try {
+      const raw = zipLocalData(bytes, en);
+      const out = en.method === 0 ? raw.slice() : en.method === 8 ? await inflateRaw(raw, inflater) : null;
+      if (!out) { skipped.push(en.name); continue; }
+      files.push({name: en.name.split("/").pop(), bytes: out});
+    } catch (err) { skipped.push(en.name); }
+  }
+  return {files, skipped};
+}
+// the hub's picked list with every zip replaced by its contents (a zip inside a zip is left alone)
+export async function expandZips(loaded, inflater) {
+  const out = [], skipped = [];
+  for (const f of loaded) {
+    if (!(isZip(f.bytes) || zipName(f.name))) { out.push(f); continue; }
+    try { const r = await unzip(f.bytes, inflater); out.push(...r.files); skipped.push(...r.skipped); }
+    catch (err) { skipped.push(f.name + " (" + err.message + ")"); }
+  }
+  return {files: out, skipped};
+}

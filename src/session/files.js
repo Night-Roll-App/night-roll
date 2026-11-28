@@ -30,7 +30,7 @@ import { saveDraft } from "../model/versions.js";
 import { readVersions } from "../model/versions.js";
 import { pushVersion } from "../model/versions.js";
 import { filesMirror } from "../model/versions.js";
-import { EDITION } from "../edition.js";
+import { BUNDLED } from "../edition.js";
 import { NR_DIR } from "../model/provenance.js";
 import { serializeRollnotes } from "../model/rollnotes.js";
 import { effTs } from "../model/grid.js";
@@ -186,7 +186,7 @@ export function saveVersion(quiet) { // File → Save Version / ⌘S
   const n = readVersions(S.songKey).length + 1;
   pushVersion(S.songKey, "Version " + n);
   filesMirror(); // the iPad app: the copy in Files follows every Save Version
-  if (!quiet) setInfo("Version saved — only on this " + (EDITION === "app" ? "iPad" : "device"));
+  if (!quiet) setInfo("Version saved — only on this " + (BUNDLED ? "iPad" : "device"));
   return true;
 }
 export const CMP_REPO_MSG = "you're hearing the published copy — switch back to your version first";

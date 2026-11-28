@@ -4,7 +4,7 @@ import { nsfURL } from "../platform/storage.js";
 import { repoApi } from "../platform/storage.js";
 import { apiError } from "../platform/storage.js";
 import { repoName } from "../platform/storage.js";
-import { EDITION } from "../edition.js";
+import { BUNDLED, PLAYER } from "../edition.js";
 import { trackGain } from "./engine.js";
 import { albumMetaFor } from "../model/provenance.js";
 import { isCaptureKey } from "../model/provenance.js";
@@ -95,7 +95,11 @@ export const CHIP_BUDGET_WEB = 2_000_000_000;
 // desktop/browser — GoldenEye (N64) on a phone crashed around here (chipPcmToBuffers' comment, 2026-09-28)
 export const CHIP_RATE_STEPS = [48000, 32000, 24000, 22050];
 // resampled by the renderer's own sampleRate option; 22050 is the floor — never lower
-export function chipRenderBudget() { return (typeof EDITION !== "undefined" && EDITION === "app") ? CHIP_BUDGET_APP : CHIP_BUDGET_WEB; }
+// the player on a PHONE (docs/plans/2026-11-28-retro-player.md): a phone's web view has far less than the iPad's 600 MB —
+// a smaller budget sends the big PS1/PS2 songs to stream mode ("auto") and refuses the rest to synth voices instead of crashing
+export const CHIP_BUDGET_PHONE = 250_000_000;
+export function phoneScreen() { try { const s = typeof screen !== "undefined" && screen; return !!s && Math.min(s.width, s.height) < 500; } catch (err) { return false; } }
+export function chipRenderBudget() { return PLAYER && phoneScreen() ? CHIP_BUDGET_PHONE : BUNDLED ? CHIP_BUDGET_APP : CHIP_BUDGET_WEB; }
 // Pure: the cheapest combination (mono, then a lower sample rate) that fits
 // the budget, in the order CLAUDE.md's fix asked for — (a) drop silent
 // tracks is handled elsewhere (this can't know which tracks are silent

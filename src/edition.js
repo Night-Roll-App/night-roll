@@ -20,3 +20,13 @@ export const SITE_HOME = "https://github.com/Night-Roll-App/night-roll";
 export const SITE_OLD_OWNER = "joshcough";
 // "" when the edition has no site to point at (the store build)
 export const SITE_HELP = SITE_HOME ? SITE_HOME + "/blob/main/docs/HELP.md" : "";
+// Night Roll Retro Player (docs/plans/2026-11-28-retro-player.md): the
+// listening-only edition for iPhone and iPad, `tools/package.mjs --player`
+// rewrites the EDITION line to "player". src/player/player.js is the only
+// module that does anything with it; css/app.css hides the editor under
+// body[data-edition="player"].
+export const PLAYER = EDITION === "player";
+// "bundled" editions carry albums/starters in the package and know no site:
+// the iPad app and the player alike. Every "ships a bundle" test reads this,
+// never EDITION === "app" (push stays the app's alone: the player has none).
+export const BUNDLED = EDITION !== "web";

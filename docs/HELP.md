@@ -41,6 +41,9 @@ The roll/score/tracks canvas is a screen reader's one blind spot in Night Roll �
 **Play / ■ Stop**
 NES-style voices; drum tracks get a real kit. Songs loop at their final bar forever (album play, below, is what ends them). While a song is still loading its sound — the console's voice, game or SoundFont instruments, a recording — Play shows **42%** and waits; tap it then and it plays **by itself the moment the sound is ready** (tap again to cancel); a load that fails lets you play anyway and says why.
 
+**Retro Player**
+**Night Roll Retro Player** is the listening-only edition for iPhone and iPad, built from this same app. Tap **☰ Library** for your games (each import is a game; its tracks are under it), **＋ Import files…** for NSF, NSFe, GBS, SPC, VGM, VGZ, PSF, PSF2, USF, MIDI or a zip of them; tap a track or a game's **▶** to start a queue. Under the transport: **⏮ ⏭** move through the queue, **🔀** shuffles it (the playing song stays), **🔁** cycles repeat all → this song → off, **▦ Roll / ▼ Fall** switches the visual, **▤ Tracks** mutes, solos or turns down any track for this listen (the song is never changed), and **⚙** sets the **loop count** (how many times a looping song plays before the fade — 1, 2, 3 or ∞) and the **fade**. The lock screen and headphone buttons play, pause and skip. Keyboard: the same Space / ⏮ keys as the full app.
+
 **Playing in the background**
 In the installed iPad app, music keeps playing when you leave the app or lock the screen: start a song or an album, then switch away. Come back to see where it is.
 

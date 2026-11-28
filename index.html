@@ -164,7 +164,7 @@
        registered type), while NO accept summons the photo-library sheet.
        application/octet-stream maps to the root "any data" type: Files opens
        directly and everything is selectable — the byte-sniff stays the real gate -->
-  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
+  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.zip,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
   <!-- the ＋∿ chip's own picker: audio only, so iOS opens Files (not the photo library) -->
   <input type="file" id="audioinput" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
   <input type="file" id="stemsinput" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
@@ -217,6 +217,25 @@
   <button id="albumprev" aria-label="Previous song in the album"><svg class="ico txt" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6l-8.5 6zm6.5 2.14L12.97 12 16 9.86v4.28z"/></svg>Prev</button>
   <button id="albumnext" aria-label="Next song in the album"><svg class="ico txt" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 18 8.5-6L6 6v12zm2-8.14L11.03 12 8 14.14V9.86zM16 6h2v12h-2z"/></svg>Next</button>
   <button id="albumleave" aria-label="Leave album — keep playing this song">✕</button>
+</div>
+<!-- Night Roll Retro Player (src/player/player.js, docs/plans/2026-11-28-retro-player.md): shown only when
+     body[data-edition="player"]; the DAW never renders it. Library · now playing · prev/next · shuffle · repeat · visual · tracks · settings -->
+<div id="playerbar">
+  <div class="prow">
+    <button id="playerlib" aria-label="Library">☰ Library</button>
+    <span id="playernow" aria-live="polite">Night Roll Retro Player</span>
+    <span id="playerpos" class="meta"></span>
+  </div>
+  <div class="prow pctl">
+    <button id="playerprev" aria-label="Previous track">⏮</button>
+    <button id="playernext" aria-label="Next track">⏭</button>
+    <button id="playershuffle" aria-label="Shuffle" aria-pressed="false">🔀</button>
+    <button id="playerrepeat" aria-label="Repeat: all">🔁</button>
+    <button id="playerview" aria-label="Switch the visual between Roll and Fall"><span id="playerviewglyph">▦</span> <span class="plbl" id="playerviewlbl">Roll</span></button>
+    <button id="playertracks" aria-label="Tracks: mute, solo, volume">▤ <span class="plbl">Tracks</span></button>
+    <button id="playersettings" aria-label="Player settings">⚙</button>
+  </div>
+  <div id="playerstatus" class="meta" aria-live="polite"></div>
 </div>
 <!-- Compare with repo (Josh, 2026-09-25): the open composition against its last
      save. The bar names what you hear; the roll outlines what differs. -->
@@ -1032,6 +1051,21 @@
   </div>
 </div>
 
+<!-- the Retro Player's one sheet: Library / Queue / Tracks / Settings / About (src/player/player.js renders the body) -->
+<div class="overlay" id="playersheet" role="dialog" aria-label="Player">
+  <div class="sheet help">
+    <button class="sheetx" id="playerclose" aria-label="Close">✕</button>
+    <h2>RETRO PLAYER</h2>
+    <div id="playertabs" role="tablist" aria-label="Player section">
+      <button id="ptab-library" role="tab" aria-selected="true" class="on">Library</button>
+      <button id="ptab-queue" role="tab" aria-selected="false">Queue</button>
+      <button id="ptab-tracks" role="tab" aria-selected="false">Tracks</button>
+      <button id="ptab-settings" role="tab" aria-selected="false">Settings</button>
+      <button id="ptab-about" role="tab" aria-selected="false">About</button>
+    </div>
+    <div id="playerbody"></div>
+  </div>
+</div>
 <div class="overlay" id="helpsheet">
   <div class="sheet help">
     <h2>NIGHT ROLL — WHAT YOU CAN DO</h2>
@@ -1839,6 +1873,9 @@
 <link rel="modulepreload" href="src/platform/usage.js">
 <link rel="modulepreload" href="src/model/jobs.js">
 <link rel="modulepreload" href="src/import/hub.js">
+<link rel="modulepreload" href="src/import/zip.js">
+<link rel="modulepreload" href="src/player/nowplaying.js">
+<link rel="modulepreload" href="src/player/player.js">
 <link rel="modulepreload" href="src/import/capture.js">
 <link rel="modulepreload" href="src/import/stems.js">
 <link rel="modulepreload" href="src/sync/publish.js">

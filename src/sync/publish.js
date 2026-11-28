@@ -4,7 +4,7 @@ import { S } from "../state.js";
 import { folderActive } from "../platform/folder.js";
 import { folderWrite } from "../platform/folder.js";
 import { repoApi, idbRepoPut } from "../platform/storage.js";
-import { EDITION, SITE_REPO, SITE_URL } from "../edition.js";
+import { BUNDLED, SITE_REPO, SITE_URL } from "../edition.js";
 import { forEachClip } from "../audio/clips.js";
 import { idbAudioGet } from "../platform/storage.js";
 import { audioDirFor } from "../audio/clips.js";
@@ -153,7 +153,7 @@ export async function putMidAt(path, h, bytes) { // PUT a .mid (current song unl
   };
   let r = await putOnce();
   if (r.status === 409) r = await putOnce();
-  if (r.ok && EDITION === "app") await idbRepoPut("songs:" + path, new Uint8Array(bytes).buffer); // device copy = what was just published (see putRollnotes)
+  if (r.ok && BUNDLED) await idbRepoPut("songs:" + path, new Uint8Array(bytes).buffer); // device copy = what was just published (see putRollnotes)
   return r;
 }
 // Returns true if the file is gone (deleted, or never there). A failed DELETE
@@ -274,7 +274,7 @@ export async function putRollnotes(path, content, headers) { // PUT with one sta
   if (r.status === 409) r = await putOnce();
   // the app's repoCopy falls back to its device copy when GitHub is slow (>4 s):
   // keep that copy exactly what this device just published, never older
-  if (r.ok && EDITION === "app") await idbRepoPut("analysis:" + path, new TextEncoder().encode(content).buffer);
+  if (r.ok && BUNDLED) await idbRepoPut("analysis:" + path, new TextEncoder().encode(content).buffer);
   return r;
 }
 // opts.keepDraft: annotations went up without the .mid

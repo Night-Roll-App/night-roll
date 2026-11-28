@@ -39,7 +39,7 @@ export const LAYERS = [
   ["platform"],
   ["model", "gen", "export"], // export/: the pure MusicXML + tab writers (docs/plans/2026-11-27-score-tab-export.md) — may import theory, platform, model
   ["audio", "render"],
-  ["input", "ui", "ask", "import", "sync", "session"],
+  ["input", "ui", "ask", "import", "sync", "session", "player"], // player/: the Retro Player edition (docs/plans/2026-11-28-retro-player.md) — imports session/, import/, ui/ at its own layer
   ["main.js", "devtools.js", "wire.js"],
 ];
 

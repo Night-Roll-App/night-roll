@@ -10,6 +10,7 @@
 //   node tools/package.mjs --out /some/dir # elsewhere (tests use a temp dir)
 //   node tools/package.mjs --check         # guards only, write nothing
 //   node tools/package.mjs --store         # the TestFlight/App Store bundle (see STORE below)
+//   node tools/package.mjs --player        # the Retro Player bundle: --store + EDITION "player"
 //
 // --store (Josh #998, 2026-10-24: "not supposed to be shipping any game music
 // and not even the link to my GitHub repo that has the music in it; the
@@ -41,7 +42,10 @@ const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 const OUT = path.resolve(flag("--out", path.join(ROOT, "dist", "night-roll-app")));
 const CHECK_ONLY = argv.includes("--check");
-const STORE = argv.includes("--store");
+// --player (docs/plans/2026-11-28-retro-player.md): the Night Roll Retro Player bundle — everything --store does, with
+// EDITION "player" (src/player/player.js takes over the chrome). The guard below is the same; BUILD.json says player: true.
+const PLAYER = argv.includes("--player");
+const STORE = argv.includes("--store") || PLAYER;
 // what a store bundle may not mention anywhere (path or text), case-insensitive:
 // the site's GitHub, its Pages address, Josh's chip archive, any concrete
 // owner/repo on GitHub's raw host (a template like .../<owner>/<repo> or a
@@ -171,7 +175,7 @@ const fail = m => problems.push(m);
 const srcEdition = readFileSync(path.join(ROOT, "src", "edition.js"), "utf8");
 const EDITION_LINE = 'export const EDITION = "web";';
 if ((srcEdition.match(/export const EDITION = "[a-z]+";/g) || []).length !== 1) fail("src/edition.js must declare EDITION exactly once");
-let appEdition = srcEdition.replace(EDITION_LINE, 'export const EDITION = "app";');
+let appEdition = srcEdition.replace(EDITION_LINE, PLAYER ? 'export const EDITION = "player";' : 'export const EDITION = "app";');
 if (appEdition === srcEdition) fail("EDITION line not found in src/edition.js: " + EDITION_LINE);
 // --store: the site's names go blank — SITE_REPO, SITE_NSF_REPO, SITE_URL, SITE_HOME, SITE_OLD_OWNER
 // (SITE_HELP derives from SITE_HOME at run time, so it needs no line of its own)
@@ -322,7 +326,7 @@ if (!CHECK_ONLY) {
   for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)));
   writeFileSync(path.join(OUT, "albums", "manifest.json"), JSON.stringify(shipManifest, null, 1) + "\n");
   let commit = "unknown"; try { commit = execSync("git rev-parse --short HEAD", {cwd: ROOT}).toString().trim(); } catch (err) { /* no git */ }
-  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: "app", store: STORE, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
+  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
 }
 
 // 3. the guard, over the OUTPUT (or a dry list in --check mode)
@@ -395,4 +399,4 @@ if (problems.length) {
   process.exit(1);
 }
 const size = files.reduce((n, f) => n + statSync(f).size, 0);
-console.log((CHECK_ONLY ? "ship guard: clean (check only)" : "packaged" + (STORE ? " (store)" : "") + " → " + OUT) + "\n  runtime modules: " + RUNTIME.length + "\n  albums: " + (shipManifest.map(a => a.title).join(", ") || "(none yet — add albums/starters/)") + "\n  songs: " + shipManifest.reduce((n, a) => n + a.songs.length, 0) + (CHECK_ONLY ? "" : "\n  files: " + files.length + ", " + (size / 1048576).toFixed(1) + " MB"));
+console.log((CHECK_ONLY ? "ship guard: clean (check only)" : "packaged" + (PLAYER ? " (player)" : STORE ? " (store)" : "") + " → " + OUT) + "\n  runtime modules: " + RUNTIME.length + "\n  albums: " + (shipManifest.map(a => a.title).join(", ") || "(none yet — add albums/starters/)") + "\n  songs: " + shipManifest.reduce((n, a) => n + a.songs.length, 0) + (CHECK_ONLY ? "" : "\n  files: " + files.length + ", " + (size / 1048576).toFixed(1) + " MB"));
