@@ -350,7 +350,8 @@ export function initPlayer1() {
   if (!PLAYER) return;
   playerPrefsLoad();
   const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null; // the vm harness has no querySelector
-  if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/mark.svg"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
+  // the brand mark: icons/icon-192.png, which the --player package fills with Spoony the bard (icons/player/)
+  if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
   $("playerlib").addEventListener("click", () => playerSheetOpen("library"));
   $("playerprev").addEventListener("click", playerPrev);
   $("playernext").addEventListener("click", playerNext);

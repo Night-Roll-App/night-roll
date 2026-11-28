@@ -202,3 +202,28 @@ test("player: Fall on a phone fits the song's range — keys narrow to the windo
   assert.equal(app.run("S.pianoKeyBase = 13; pianoKeyW(390)"), 13, "pianoKeyW reads the player's base");
   assert.equal(app.run("S.pianoKeyBase = null; pianoKeyW(390)"), 36, "null = the DAW's finger floor");
 });
+
+test("chip pipeline modules resolve from the app's root, not from src/audio/ (every PS1 import failed in the packaged app: 'Importing a module script failed')", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run('S.APP_BASE = "capacitor://localhost/"; chipImportURL("./tools/psx/psf.mjs?v=1")'), "capacitor://localhost/tools/psx/psf.mjs?v=1");
+  assert.equal(app.run('S.APP_BASE = "https://example.test/night-roll/"; chipImportURL("./tools/nsf/nsf.mjs")'), "https://example.test/night-roll/tools/nsf/nsf.mjs");
+  assert.equal(app.run('S.APP_BASE = ""; chipImportURL("./tools/nsf/nsf.mjs")'), "./tools/nsf/nsf.mjs", "no base (the vm harness): unchanged");
+});
+
+test("stream mode asks the worker only for the horizon, not the whole segment (FF7 held 490 MB of chunks on a phone)", async () => {
+  const app = await createApp({edition: "player"});
+  // a 127 s loop body from tape 21 s, playing now: a 7 s horizon reaches tape 28 s = chunk 14, +1 slack
+  assert.equal(app.run("chipStreamRequestTo({when: 100, tapeFrom: 21, tapeTo: 148}, 107, 1, 73)"), 15);
+  assert.equal(app.run("chipStreamRequestTo({when: 100, tapeFrom: 21, tapeTo: 24}, 107, 1, 11)"), 11, "a short segment is asked for whole");
+  assert.equal(app.run("chipStreamRequestTo({when: 110, tapeFrom: 21, tapeTo: 148}, 107, 1, 73)"), 11, "a segment past the horizon: its first chunk only (+1)");
+  assert.equal(app.run("chipStreamRequestTo({when: 100, tapeFrom: 0, tapeTo: 100}, 107, 0.5, 49)"), 2, "half speed reaches half as far into the tape");
+});
+
+test("player: an import's album.json is a 404 at once (no repo, nothing in the bundle) — never a load error that sends play into 'trying the console voice again…'", async () => {
+  const app = await createApp({edition: "player"});
+  app.run("S.fetchedUrls = []; globalThis.fetch = async u => { S.fetchedUrls.push(String(u)); throw new TypeError('Load failed'); }");
+  const r = await app.run('S.fetchedUrls.length = 0; readData("songs", "albums/nes/castle-quest/album.json", true).then(r => ({ok: r.ok, status: r.status}))');
+  assert.deepEqual(j(r), {ok: false, status: 404});
+  assert.deepEqual(j(app.run("S.fetchedUrls.filter(u => /castle-quest/.test(u))")), [], "the album.json was never fetched");
+  assert.equal(await app.run('albumMetaFor("albums/nes/castle-quest/track-01.mid").then(m => m === null && !albumMetaFor.lastFail)'), true);
+});

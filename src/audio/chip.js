@@ -882,13 +882,17 @@ export function psfInflater() { // a PSF program is zlib-deflated: the browser's
     ? async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer())
     : null;
 }
+export function chipImportURL(path) { return S.APP_BASE ? new URL(path, S.APP_BASE).href : path; } // "./tools/x.mjs" from the app's root, wherever this module sits
 // where a track's console file lives in the archive
 export async function chipModules(kind, importFn) { // importFn: test-only override of real dynamic import() (tests/night-roll.test.mjs — no real file can be made to fail once then succeed)
   kind = kind || "nsf";
   chipModules.cache = chipModules.cache || {};
   if (!chipModules.cache[kind]) {
     const c = CHIPS[kind];
-    const doImport = importFn || (path => import(path));
+    // the pipeline lives at the app's root (tools/), not beside this module: a bare relative import of tools/… here resolves
+    // against src/audio/ (the split moved this code out of the root app.js) — 404, "Importing a module script failed"
+    // on every PS1 import in the Retro Player's simulator run (2026-11-28). S.APP_BASE is the root the worker uses too.
+    const doImport = importFn || (path => import(chipImportURL(path)));
     // WebKit's own failure ("Importing a module script failed.") names
     // nothing — an iPad black-screen on FFX "Challenge" traced back to this
     // (Josh, 2026-09-30) with no file to blame. Name the path in the rethrow;
