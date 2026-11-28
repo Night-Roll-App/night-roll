@@ -49,7 +49,7 @@ export function ios(s, file) {
   s.px.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== ".") cv.rect(off + x * sc, off + y * sc, sc, sc, hex(s.pal[ch])); }));
   cv.save(file);
 }
-const F = { D: "110101101101110", a: "000011101101011", b: "100100110101110", c: "000011100100011", d: "001001011101011", e: "000111111100011", f: "011100110100100", g: "011101011001110", h: "100100110101101", i: "010000010010010", j: "001000001001110", k: "100101110101101", l: "110010010010111", m: "000111111101101", n: "000110101101101", o: "000010101101010", p: "000110101110100", 0: "111101101101111", 1: "010110010010111", 2: "111001111100111", 3: "111001111001111", 4: "101101111001001", 5: "111100111001111", 6: "111100111101111", 7: "111001001010010", 8: "111101111101111", 9: "111101111001111" };
+const F = { D: "110101101101110", a: "000011101101011", b: "100100110101110", c: "000011100100011", d: "001001011101011", e: "000111111100011", f: "011100110100100", g: "011101011001110", h: "100100110101101", i: "010000010010010", j: "001000001001110", k: "100101110101101", l: "110010010010111", m: "000111111101101", n: "000110101101101", o: "000010101101010", p: "000110101110100", q: "000011101011001", r: "000011100100100", s: "000011110001110", t: "010111010010011", 0: "111101101101111", 1: "010110010010111", 2: "111001111100111", 3: "111001111001111", 4: "101101111001001", 5: "111100111001111", 6: "111100111101111", 7: "111001001010010", 8: "111101111101111", 9: "111101111001111" };
 const label = (cv, text, x, y, sc, c) => [...text].forEach((ch, k) => { const g = F[ch]; if (g) for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) if (g[r * 3 + q] === "1") cv.rect(x + k * 16 + q * sc, y + r * sc, sc, sc, hex(c)); });
 // contact sheet: each at 256 px and at 60 px, labelled
 export function sheet(list, file, cols = 4, BIG = 256) {
@@ -115,3 +115,19 @@ export const grow = (s, p = 1) => {
   s.px = g.map(r => r.join(""));
   return s;
 };
+
+// transparent sprite PNG at `sc`× ('.' = transparent), RGBA
+import { writeFileSync as _wfs } from "node:fs";
+import _zlib from "node:zlib";
+export function spritePng(s, file, sc = 6) {
+  const N = s.px.length, W = N * sc, H = N * sc, raw = Buffer.alloc((W * 4 + 1) * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const ch = s.px[(y / sc) | 0][(x / sc) | 0], o = y * (W * 4 + 1) + 1 + x * 4;
+    if (ch !== ".") { const h = s.pal[ch]; raw[o] = parseInt(h.slice(1, 3), 16); raw[o + 1] = parseInt(h.slice(3, 5), 16); raw[o + 2] = parseInt(h.slice(5, 7), 16); raw[o + 3] = 255; }
+  }
+  const T = [...Array(256)].map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xffffffff; for (const x of b) c = T[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]), c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(W, 0); ih.writeUInt32BE(H, 4); ih[8] = 8; ih[9] = 6;
+  _wfs(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", _zlib.deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]));
+}

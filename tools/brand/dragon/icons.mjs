@@ -1,7 +1,7 @@
 // Dragon-king guitarist icon candidates D1-D8 for the Night Roll family.
 // node icons.mjs  -> dragons.json, dragons.png (contact sheet), D*-1024.png, and prints grids.
 import { writeFileSync } from "node:fs";
-import { build, sheet, ios, cellsLayer, merge, center, grow, poly } from "./kit.mjs";
+import { build, sheet, ios, cellsLayer, merge, center, grow, poly, spritePng } from "./kit.mjs";
 import { wing, HEAD_L } from "./parts.mjs";
 import { FRONT, COIL, CLOSE, RAMPANT, MUZZLES, SNOUTS, frontMuzzle, withThroat, SNOUT_J2, frontArms, TINY } from "./poses.mjs";
 
@@ -162,6 +162,19 @@ for (const [k, line] of Object.entries(TT)) {
   add("D9" + k, "D9m's body and arms with a D9j-sized mouth and tiny teeth: " + line, D9PAL, [L[0], HALO, ...L.slice(1)]);
   tiny.push(out.pop());
 }
+// round 5: moon placement on D9n
+const MOONS = {
+  q: ["full moon top-right, in front of the wing tip, clear of the horns", cellsLayer(N, disc(26, 4, 4, "L", [[25, 3, 0], [28, 6, 0]]), { ol: true, keep: "." })],
+  r: ["full moon top-left, in front of the wing tip, clear of the horns", cellsLayer(N, disc(5, 4, 4, "L", [[4, 3, 0], [7, 6, 0]]), { ol: true, keep: "." })],
+  t: ["gold crescent top-right beside the horn", cellsLayer(N, crescent(26, 4, 4, 2, -1).map(([x, y]) => [x, y, "g"]), { ol: true, keep: "." })],
+  s: ["no moon: plain night background", null],
+};
+const moons = [];
+for (const [k, [line, M]] of Object.entries(MOONS)) {
+  const L = frontArms(TINY.n, "m");
+  add("D9" + k, "D9n, " + line, { ...D9PAL, g: "#E4C36A" }, M ? [L[0], M, ...L.slice(1)] : L);
+  moons.push(out.pop());
+}
 out.unshift(out.pop()); // D9 leads the sheet
 
 const d9 = out[0];
@@ -180,6 +193,11 @@ writeFileSync("d9-muzzles.json", JSON.stringify([d9, ...muzzles], null, 1) + "\n
   sheet([j, m, ...tiny], "d9-teeth.png", 5, 256);
   for (const s of tiny) ios(s, s.id + "-1024.png");
   writeFileSync("d9-teeth.json", JSON.stringify([j, m, ...tiny], null, 1) + "\n"); }
+{ const n = tiny.find(t => t.id === "D9n");
+  sheet([n, ...moons], "d9-moons.png", 5, 256);
+  for (const s of moons) ios(s, s.id + "-1024.png");
+  for (const s of [n, ...moons]) spritePng(s, s.id + "-sprite-6x.png", 6);
+  writeFileSync("d9-moons.json", JSON.stringify([n, ...moons], null, 1) + "\n"); }
 writeFileSync("dragons.json", JSON.stringify(out, null, 1) + "\n");
 sheet(out, "dragons.png", 4, 256);
 for (const s of out) ios(s, s.id + "-1024.png");
