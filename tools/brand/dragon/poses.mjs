@@ -163,3 +163,57 @@ export const CLOSE = {
 };
 
 export const RAMPANT = stub;
+
+// ---------- D9 muzzle variants: F_HEAD rows 0-8 kept, rows 9+ replaced ----------
+// k mouth line / nostril slits, w teeth, O open mouth, T tongue, d lower jaw
+export const MUZZLES = {
+  a: [ // longer, wider snout; closed grin, corners up; two upper fangs down over the lower lip
+    "   DDDDDDDD   ",
+    "  DkkDDDDkkD  ",
+    "  DDDDDDDDDD  ",
+    "  kDDDDDDDDk  ",
+    "   kkkkkkkk   ",
+    "   dwddddwd   ",
+    "    dddddd    ",
+  ],
+  b: [ // open snarl: rows of sharp teeth round a dark mouth
+    "   DDDDDDDD   ",
+    "  DkkDDDDkkD  ",
+    "  DDDDDDDDDD  ",
+    "  wwOwwwwOww  ",
+    "  OOOOOOOOOO  ",
+    "  wOwOOOOwOw  ",
+    "   dddddddd   ",
+  ],
+  c: [ // smirk: right side of the mouth raised, one fang hanging from it
+    "   DDDDDDDD   ",
+    "  DkkDDDDkkD  ",
+    "  DDDDDDDDDD  ",
+    "  DDDDDDDkkk  ",
+    "  kkkkkkkdwd  ",
+    "   ddddddwdd  ",
+    "    ddddddd   ",
+  ],
+  d: [ // heavy jaw wider than the snout, flared slits, tusks from the lower jaw pointing up
+    "   DDDDDDDD   ",
+    "  DkkDDDDkkD  ",
+    "  DwDDDDDDwD  ",
+    " kkwkkkkkkwkk ",
+    " ddwddddddwdd ",
+    " dddddddddddd ",
+    "  dddddddddd  ",
+  ],
+  e: [ // roaring mid-riff: jaw dropped wide open, fangs top and bottom, tongue
+    "   DDDDDDDD   ",
+    "  DkkDDDDkkD  ",
+    "  DwOOOOOOwD  ",
+    "  dOOOOOOOOd  ",
+    "  dOOTTTTOOd  ",
+    "   dwddddwd   ",
+    "    dddddd    ",
+  ],
+};
+export const frontMuzzle = rows => {
+  const head = [...F_HEAD.slice(0, 9), ...rows];
+  return [FRONT.layers[0], merge(N, [[6, 14, F_BODY], [9, 1, head]], { ol: true, keep: ".k" }), ...FRONT.layers.slice(2)];
+};

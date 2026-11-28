@@ -1,7 +1,8 @@
 // Writes dragons.html (same look as docs/brand/mascots/app-icons.html) from dragons.json.
 import { readFileSync, writeFileSync } from "node:fs";
-const list = JSON.parse(readFileSync("dragons.json", "utf8"));
-writeFileSync("dragons.html", `<!doctype html>
+const [src = "dragons.json", dst = "dragons.html", h1 = "Dragon king icons", lede = "D1–D9: an original dragon king (crown of horns, glowing eyes, wings) playing an electric guitar, drawn as 32×32 pixel sprites on the site background #0D1120. Each one large and at the 60 px home-screen size."] = process.argv.slice(2);
+const list = JSON.parse(readFileSync(src, "utf8"));
+writeFileSync(dst, `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dragon Icon Candidates</title>
@@ -25,8 +26,8 @@ writeFileSync("dragons.html", `<!doctype html>
   .strip canvas { border-radius:13px; }
 </style>
 <main>
-  <h1>Dragon king icons</h1>
-  <p class="lede">D1–D8: an original dragon king (crown of horns, glowing eyes, wings) playing an electric guitar, drawn as 32×32 pixel sprites on the site background #0D1120. Each one large and at the 60 px home-screen size.</p>
+  <h1>${h1}</h1>
+  <p class="lede">${lede}</p>
   <div class="grid" id="G"></div>
   <h2>At 60 px, side by side</h2>
   <div class="strip" id="S"></div>

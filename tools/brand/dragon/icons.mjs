@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { build, sheet, ios, cellsLayer, merge, center, grow, poly } from "./kit.mjs";
 import { wing, HEAD_L } from "./parts.mjs";
-import { FRONT, COIL, CLOSE, RAMPANT } from "./poses.mjs";
+import { FRONT, COIL, CLOSE, RAMPANT, MUZZLES, frontMuzzle } from "./poses.mjs";
 
 const N = 32;
 const R = (y, x0, x1, c) => [...Array(x1 - x0 + 1)].map((_, i) => [x0 + i, y, c]);
@@ -124,8 +124,25 @@ add("D8", "The king faces right: violet scales, gold belly, wings raised, red su
 add("D9", "Josh's pick: D4 exactly (violet, mint eyes, crown of horns, wings spread, red superstrat) with D5's full moon behind his horns as a halo",
   { ...FRONT.pal, L: "#DCE4F7", l: "#B4C0DE" },
   [FRONT.layers[0], cellsLayer(N, disc(15, 8, 9, "L", [[8, 5, 1], [22, 11, 1], [21, 3, 1], [8, 12, 1]]), { ol: true, keep: "." }), ...FRONT.layers.slice(1)]);
+const HALO = cellsLayer(N, disc(15, 8, 9, "L", [[8, 5, 1], [22, 11, 1], [21, 3, 1], [8, 12, 1]]), { ol: true, keep: "." });
+const D9PAL = { ...FRONT.pal, L: "#DCE4F7", l: "#B4C0DE", O: "#2A0E24", T: "#C2456A" };
+const MZ = { a: "longer, wider snout with a confident closed grin; two upper fangs down over the lower lip",
+  b: "open snarl: a row of sharp teeth top and bottom round a dark mouth",
+  c: "smirk: one corner raised, a single fang on that side",
+  d: "heavy jaw with flared nostril slits and tusks from the lower jaw pointing up",
+  e: "roaring mid-riff: jaw dropped open, fangs top and bottom, tongue showing" };
+const muzzles = [];
+for (const [k, line] of Object.entries(MZ)) {
+  const L = frontMuzzle(MUZZLES[k]);
+  add("D9" + k, "D9 with a new muzzle — " + line, D9PAL, [L[0], HALO, ...L.slice(1)]);
+  muzzles.push(out.pop());
+}
 out.unshift(out.pop()); // D9 leads the sheet
 
+const d9 = out[0];
+sheet([d9, ...muzzles], "d9-muzzles.png", 6, 256);
+for (const s of muzzles) ios(s, s.id + "-1024.png");
+writeFileSync("d9-muzzles.json", JSON.stringify([d9, ...muzzles], null, 1) + "\n");
 writeFileSync("dragons.json", JSON.stringify(out, null, 1) + "\n");
 sheet(out, "dragons.png", 4, 256);
 for (const s of out) ios(s, s.id + "-1024.png");
