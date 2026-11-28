@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { build, sheet, ios, cellsLayer, merge, center, grow, poly } from "./kit.mjs";
 import { wing, HEAD_L } from "./parts.mjs";
-import { FRONT, COIL, CLOSE, RAMPANT, MUZZLES, SNOUTS, frontMuzzle, withThroat } from "./poses.mjs";
+import { FRONT, COIL, CLOSE, RAMPANT, MUZZLES, SNOUTS, frontMuzzle, withThroat, SNOUT_J2, frontArms } from "./poses.mjs";
 
 const N = 32;
 const R = (y, x0, x1, c) => [...Array(x1 - x0 + 1)].map((_, i) => [x0 + i, y, c]);
@@ -125,7 +125,7 @@ add("D9", "Josh's pick: D4 exactly (violet, mint eyes, crown of horns, wings spr
   { ...FRONT.pal, L: "#DCE4F7", l: "#B4C0DE" },
   [FRONT.layers[0], cellsLayer(N, disc(15, 8, 9, "L", [[8, 5, 1], [22, 11, 1], [21, 3, 1], [8, 12, 1]]), { ol: true, keep: "." }), ...FRONT.layers.slice(1)]);
 const HALO = cellsLayer(N, disc(15, 8, 9, "L", [[8, 5, 1], [22, 11, 1], [21, 3, 1], [8, 12, 1]]), { ol: true, keep: "." });
-const D9PAL = { ...FRONT.pal, L: "#DCE4F7", l: "#B4C0DE", O: "#2A0E24", T: "#C2456A", G: "#AEB8D4", w: "#F3F6FF", q: "#2A2160" };
+const D9PAL = { ...FRONT.pal, L: "#DCE4F7", l: "#B4C0DE", O: "#2A0E24", T: "#C2456A", G: "#AEB8D4", w: "#F3F6FF", q: "#2A2160", E: "#6352B0" };
 const MZ = { a: "longer, wider snout with a confident closed grin; two upper fangs down over the lower lip",
   b: "open snarl: a row of sharp teeth top and bottom round a dark mouth",
   c: "smirk: one corner raised, a single fang on that side",
@@ -148,6 +148,13 @@ for (const [k, line] of Object.entries(SN)) {
   add("D9" + k, "D9e's roar with a new snout — " + line, D9PAL, [L[0], HALO, ...L.slice(1)]);
   snouts.push(out.pop());
 }
+const AR = { k: "strumming over the pickups", l: "pick hand raised mid-strum above the strings", m: "forearm draped across the guitar body, claws at the bridge" };
+const arms = [];
+for (const [k, line] of Object.entries(AR)) {
+  const L = frontArms(SNOUT_J2, k);
+  add("D9" + k, "D9j with sharp lower fangs, a shaped torso and two arms: fretting hand on the neck, " + line, D9PAL, [L[0], HALO, ...L.slice(1)]);
+  arms.push(out.pop());
+}
 out.unshift(out.pop()); // D9 leads the sheet
 
 const d9 = out[0];
@@ -158,6 +165,10 @@ writeFileSync("d9-muzzles.json", JSON.stringify([d9, ...muzzles], null, 1) + "\n
   sheet([e, ...snouts], "d9-snouts.png", 6, 256);
   for (const s of snouts) ios(s, s.id + "-1024.png");
   writeFileSync("d9-snouts.json", JSON.stringify([e, ...snouts], null, 1) + "\n"); }
+{ const j = snouts.find(m => m.id === "D9j");
+  sheet([j, ...arms], "d9-arms.png", 4, 256);
+  for (const s of arms) ios(s, s.id + "-1024.png");
+  writeFileSync("d9-arms.json", JSON.stringify([j, ...arms], null, 1) + "\n"); }
 writeFileSync("dragons.json", JSON.stringify(out, null, 1) + "\n");
 sheet(out, "dragons.png", 4, 256);
 for (const s of out) ios(s, s.id + "-1024.png");

@@ -291,3 +291,59 @@ export const frontMuzzle = rows => {
   const head = [...F_HEAD.slice(0, 9), ...rows];
   return [FRONT.layers[0], merge(N, [[6, 14, F_BODY], [9, 1, head]], { ol: true, keep: ".k" }), ...FRONT.layers.slice(2)];
 };
+
+// ---------- round 3 (D9k-D9m): sharp lower fangs, shaped torso, two real arms ----------
+export const SNOUT_J2 = [ // fangs: upper 2-2-1 px pointing down, lower 1-2-2 px pointing up, grey on the shaded side
+  "  FDDDDDDDDF  ",
+  "  qFDDDDDDFq  ",
+  "  qqDnDDnDqq  ",
+  "  qwwDDDDwwq  ",
+  "  qwGODDOGwq  ",
+  "  qwOOOOOOwq  ",
+  "  qOOwOOwOOq  ",
+  "  qOGwOOwGOq  ",
+  "   qwwTTwwq   ",
+  "    qddddq    ",
+];
+// torso with a chest, a waist and hips instead of a 20-px block; far flank shaded
+const F_BODY2 = [
+  "      DDDDDDDD      ",
+  "      DDDBBDDD      ",
+  "     DDDDBBDDDD     ",
+  "   DDDDDBBBBDDDDD   ",
+  " DDDDDDBBBBBBDDDDDd ",
+  "DDDDDDDbbbbbbDDDDDdd",
+  "DDDDDDDBBBBBBDDDDDd ",
+  " DDDDDDbbbbbbDDDDd  ",
+  "  DDDDDBBBBBBDDDd   ",
+  "   DDDDbbbbbbDDd    ",
+  "   DDDDBBBBBBDDd    ",
+  "  DDDDDbbbbbbDDDd   ",
+  "  DDDDDBBBBBBDDDDd  ",
+  " DDDDDDbbbbbbDDDDDd ",
+  " DDDDDDBBBBBBDDDDDd ",
+  " dDDDDDbbbbbbDDDDDd ",
+];
+// his left arm (viewer's right): shoulder, upper arm down to the elbow, forearm up to the neck
+const KEEP = ".krRwoesS";
+const rowsAt = spec => { const c = []; for (const [y, x0, str] of spec) [...str].forEach((ch, i) => { if (ch !== " ") c.push([x0 + i, y, ch]); }); return c; };
+const UPPER_R = rowsAt([[15, 22, "dDDd"], [16, 22, "dDEDd"], [17, 23, "dEDd"], [18, 23, "dEDd"], [19, 23, "dEDd"], [20, 23, "dEDd"],
+  [21, 23, "dEDd"], [22, 23, "dDDd"], [23, 22, "dDDDd"], [24, 22, "dddd"]]);
+const FORE_R = rowsAt([[19, 18, "c c"], [20, 18, "DDD"], [21, 19, "DEEd"], [22, 20, "dDEd"], [23, 21, "dDE"]]);
+export const PICK_ARMS = {
+  k: rowsAt([[15, 7, "dDDd"], [16, 6, "dDEDd"], [17, 5, "dEDd"], [18, 4, "dEDd"], [19, 3, "dEDd"], [20, 3, "dDDd"],
+    [21, 3, "dDDDd"], [22, 4, "dDDDDd"], [23, 6, "dDDDc"], [24, 8, "c c"]]),
+  l: rowsAt([[15, 7, "dDDd"], [16, 5, "dDEDd"], [17, 3, "dEDd"], [17, 10, "DDD"], [18, 2, "dDDDDDDDDDc"], [19, 2, "dddd"], [19, 11, "c c"]]),
+  m: rowsAt([[15, 7, "dDDd"], [16, 5, "dDEDd"], [17, 4, "dEDd"], [18, 3, "dEDd"], [19, 3, "dDDDd"], [20, 4, "dDDDd"],
+    [21, 5, "dDDDd"], [22, 6, "dDDDd"], [23, 7, "dDDDd"], [24, 8, "dDDDc"], [25, 9, "cDc"]]),
+};
+export const frontArms = (snout, arm) => [
+  FRONT.layers[0],
+  merge(N, [[6, 14, F_BODY2], [9, 1, [...F_HEAD.slice(0, 9), ...snout]]], { ol: true, keep: ".k" }),
+  cellsLayer(N, UPPER_R, { ol: true, keep: ".k" }),
+  cellsLayer(N, PICK_ARMS[arm].filter(c => c[1] <= PICK_SPLIT[arm]), { ol: true, keep: ".k" }),
+  FRONT.layers[2],
+  cellsLayer(N, FORE_R, { ol: true, keep: KEEP }),
+  cellsLayer(N, PICK_ARMS[arm].filter(c => c[1] > PICK_SPLIT[arm]), { ol: true, keep: KEEP }),
+];
+const PICK_SPLIT = { k: 21, l: 16, m: 19 };
