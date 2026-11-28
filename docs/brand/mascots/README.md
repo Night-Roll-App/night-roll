@@ -19,3 +19,7 @@ App icons for the native suite (Josh, 2026-10-12; candidates in `app-icons.json`
 - **Night Roll Guitar:** G6, Nocturno with a red electric superstrat (pointy RG-style headstock) where his staff stood ("G6 is killer"). He asked for an electric: "the juxtaposition makes it funny."
 - **Night Roll Tuner:** T1, Echo above a tuning fork ("I kind of like T1"; T3 and T4 "are cool" — kept).
 - `tools/brand/app-icon-ios.mjs <id> <AppIcon.appiconset dir>` writes the 1024 px icon into an app.
+
+Night Roll Retro Player (Josh, 2026-11-28):
+- **Mascot: Spoony the bard** (replaces #12 Lark, whose drawing Josh didn't like; the name nods to "you spoony bard", the drawing is our own). Eight new bard sketches B1–B8 in `bards.json` / `bards.png` / `bards.html`.
+- **Icon: P20** — B1's Spoony strumming a lute, big headphones over a blue striped nightcap (tip flops right, no pompom), crescent moon and a gold note. Candidates P1–P20 in `player-icons.json` / `.png` / `.html` (P8 → P12/P13 stripes → P17 blue + P5's tip → P20 without the pompom). 1024 px render: `spoony-P20-1024.png`.
