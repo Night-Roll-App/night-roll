@@ -1,4 +1,4 @@
-{ "format": "night-roll-annotations", "version": 2, "song": "ex-ex-battle-theme-snes-ai", "origin": {"kind":"copy","from":"albums/compositions/nightroll/ex-ex-battle-theme-snes.mid","at":"2026-11-28T19:45:15.998Z"}, "stamp": 1795895558613, "notes": [
+{ "format": "night-roll-annotations", "version": 2, "song": "ex-ex-battle-theme-snes-ai", "origin": {"kind":"copy","from":"albums/compositions/nightroll/ex-ex-battle-theme-snes.mid","at":"2026-11-28T19:45:15.998Z"}, "stamp": 1795896199656, "notes": [
   {"at":[1,1],"type":"tempo","bpm":175},
   {"at":[1,1],"type":"lane","lane":35},
   {"at":[1,1],"to":[2,4],"type":"section","label":"Intro"},
