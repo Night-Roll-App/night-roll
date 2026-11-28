@@ -16,7 +16,7 @@ const FILES = [
   "n64-rare", "n64-capture-v2", "sounding", "chip-worker", "instruments", "instruments-export",
   "instruments-sf2", "gestures", "bridge", "ai", "annotate", "ask-storage", "pwa", "package", "m3u-real",
   "migrate-rollnotes", "modules", "controls", "boot-order", "quiz", "theory", "ask-forward", "ask-history",
-  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup",
+  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push",
 ];
 // No --test-force-exit: its process.exit() in the test child drops results
 // still buffered for the parent's pipe (async on macOS) — night-roll reported

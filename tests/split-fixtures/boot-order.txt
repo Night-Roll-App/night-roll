@@ -330,6 +330,13 @@ if (typeof document !== "undefined" && document.addEventListener) {
 for (const [id, k] of [["asktermadvisor", "advisor"], ["asktermbuilder", "builder"]]) document.getElementById(id).addEventListener("change", async e => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { askResumeSoon(300); askInboxPoll(); askStatusPoll(); } });
 askInboxStart();
+if (!pushNative() || S.pushWired) return;
+S.pushWired = true;
+pushListen("registration", t => { S.pushToken = t && t.value; pushTick(); });
+pushListen("registrationError", () => { S.pushRegistered = false; });
+pushListen("pushNotificationActionPerformed", () => pushOpenAI());
+setTimeout(pushTick, 3000);
+setInterval(pushTick, PUSH_TICK_MS);
 (function sheetDrag() {
 S.wm = wmLoad();
 S.wm = wmPurgeId(wmPurgeId(S.wm, "moresheet"), "pubjobsheet");

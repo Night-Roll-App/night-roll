@@ -11438,3 +11438,14 @@ runs in that song's ♪ chat — live context, the `act` tool — instead of the
 ## Usage counter (dev log, Josh #1083)
 
 `src/platform/usage.js`: counts per action id with first/last time seen, in localStorage `nr.usage` (debounced, device-local; no network, never in a song, Publish, the repo or Export everything). No content: an id must match `USAGE_ID_RE` (dotted lower-case, <= 48 chars), so a title or text can never become one. `countUsage(id)` is the one call; hooks live at the central places: `pushUndo` (kind -> `note.add`, `note.delete`, `note.edit`, `anno.edit`, `track.*`…), `editUndoPop/RedoPop` (`edit.undo/redo`), `copySelection/cutSelection/pasteClipboard` (`edit.copy/cut/paste`), `finalizeLasso` (`select.lasso`), `play/stop/seekOrMoveCursor` (`transport.*`), pinch end (`zoom.pinch`), ruler (`ruler.select/cycle/delete/depth/seam`), mixer (`mixer.volume/pan`), `publishJobStart` (`publish`), Save As (`saveas`), Ask `act` (`ask.act.<action name>`), plus one delegated click listener (`ui.<element id>` for every button/menu item) and one keydown listener (`key.<name>`, never inside a text field). Ids match the native app's, so the lists merge. Read it: Settings -> Other -> Copy usage, paste to a file, then `node tools/usage-report.mjs web.json native.json`. Ask parity: not applicable (a dev log).
+
+## Push notifications (the app edition)
+
+`src/ask/push.js` (tests/push.test.mjs): the Capacitor shell gets the bridge's Allow/Deny cards and "reply ready" alerts the way the
+native apps do (vendor BridgeChat's Push.swift). Only when `EDITION === "app"`, running natively, and the AI URL is a bridge
+(`GET /v1/jobs` ok); the site never touches it. `pushTick` (every 15 s from `initPush1`, plus on the token event): permission is asked
+once per launch and only while the AI panel is open; then `PushNotifications.register`; the `registration` token is POSTed to
+`/v1/apns/register` `{app: "night-roll", bundleId, token, env}` with `x-nr-app`. `bundleId` comes from `@capacitor/app` `getInfo()`
+(the dev install `com.joshcough.nightroll` and the store build `.web` each register their own, so the bridge needs no mapping);
+`env` from the shell's own `PushEnv` plugin (AppDelegate.swift: Debug = development, else production). A tap
+(`pushNotificationActionPerformed`) opens the ✦ AI panel. Not applicable to the Ask tool or the help sheet: no user-facing control.
