@@ -38,6 +38,7 @@ import { initPublish1, initPublish2, initPublish3 } from "./sync/publish.js";
 import { initBackend1 } from "./ask/backend.js";
 import { initSheet1, initSheet2, initSheet3 } from "./ask/sheet.js";
 import { initBridge1, initBridge2 } from "./ask/bridge.js";
+import { initPush1 } from "./ask/push.js";
 import { initAnnotate1 } from "./ask/annotate.js";
 import { initAlbum1 } from "./session/album.js";
 import { initBoot1, boot } from "./session/boot.js";
@@ -105,6 +106,7 @@ initChrome15();
 initBridge1();
 initSheet2();
 initBridge2();
+initPush1(); // Apple Push in the app edition: token → the bridge, a tap opens ✦ AI (src/ask/push.js)
 initWm1();
 initSheet3();
 initSheets6();

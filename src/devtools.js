@@ -102,6 +102,7 @@ import * as askHost from "./ask/host.js";
 import * as askAnnotate from "./ask/annotate.js";
 import * as askForward from "./ask/forward.js";
 import * as askHistory from "./ask/history.js";
+import * as askPush from "./ask/push.js";
 import * as uiChrome from "./ui/chrome.js";
 import * as uiTrackbar from "./ui/trackbar.js";
 import * as uiMixer from "./ui/mixer.js";
@@ -146,7 +147,7 @@ export function exposeGlobals() {
                      genDrummer, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputKeyboard,
-                     askBackend, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory,
+                     askBackend, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory, askPush,
                      uiChrome, uiTrackbar, uiMixer, uiVoiceMenu, uiNotes, uiNoteEditor, uiStudySheet, uiCoachSheet, modelCoachComments, uiSheets, uiWm, uiVellane,
                      sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionExportScore, exportMusicxml, exportTab, platformExportCore, uiPerf, platformSw,
                      hooks, wire };

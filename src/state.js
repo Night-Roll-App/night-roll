@@ -153,6 +153,8 @@ export const S = {
   stemsAudio: null,
   stemsNow: null,
   stemsPollMs: 2000,
+  // Push (src/ask/push.js): the APNs device token, the registration this launch already delivered (memory only), the one-time permission ask
+  pushToken: null, pushPosted: null, pushAsked: false, pushRegistered: false, pushBusy: false, pushWired: false,
   logSeq: 0,
   srLastText: "",
   srLastAt: -1e9,
