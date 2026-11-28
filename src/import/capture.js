@@ -202,6 +202,12 @@ export function chipVaultMeta(slug, kind) { // album.json's nsf: block for an im
   return m;
 }
 export function nsfModules() { return chipModules("nsf"); }
+export function impSummary(text, fails) { // the progress/finished line at the top of the import dialog; fails: one line each
+  const el = document.getElementById("impsummary");
+  el.textContent = text;
+  for (const f of fails || []) { const d = document.createElement("div"); d.textContent = "✗ " + f; el.appendChild(d); }
+  el.style.display = text ? "" : "none";
+}
 export const impStatus = s => {
   const err = /⚠|failed|error|can't|cannot/i.test(s);
   if (err) logErr(s);
@@ -387,7 +393,8 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   S.nsfSess = {chip: kind, M, nsf, bytes: perFile ? null : bytes, set, files: fileSet, libs: perFile ? libFiles : null, rows: []};
   document.getElementById("imptitle").textContent =
     ((nsf.name || name) + (nsf.artist && nsf.artist !== "<?>" ? " — " + nsf.artist : "")).toUpperCase();
-  document.getElementById("impslug").value = slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""));
+  document.getElementById("impslug").value = titleCaseSlug(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows; slugify() of it gives the folder slug back
+  impSummary("");
   const list = document.getElementById("implist");
   list.innerHTML = "";
   // an m3u names the MUSIC tracks — an NSF like TMNT2 carries 120 slots of
@@ -447,6 +454,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
       parsed: set ? set[n - 1].parsed : extra ? extra.parsed : null, bytes: set ? set[n - 1].bytes : extra ? extra.bytes : null};
   }
   document.getElementById("impall").textContent = "Capture all"; // fresh import, fresh verb
+  document.getElementById("impall").disabled = false;
   const slotsOf = fileSet && fileSet.length > 1 ? fileSet.map(f => f.name + " (" + f.parsed.songs + ")").join(" + ") : nsf.songs + " NSF slots";
   if (m3uList && m3uList.length) setInfo(S.nsfSess.trackList.length + " songs listed from the playlist (of " + slotsOf + ") — names loaded." +
     (strays.size ? " ⚠ the playlist also names " + [...strays].join(", ") + ", not among the picked files — those lines were skipped (pick that file too to import its songs)." : ""));
@@ -805,6 +813,7 @@ export function initCapture1() {
   };
   document.getElementById("impall").addEventListener("click", e => {
     if (!S.nsfSess) return;
+    if (S.nsfSess.allDone) { document.getElementById("importsheet").classList.remove("on"); return; }
     const btn = e.currentTarget; // currentTarget nulls once the dispatch ends — grab it pre-await
     const list = S.nsfSess.trackList || [];
     // re-capture skips what this session already saved (Josh's rule: a re-run overwrites only what it captures)
@@ -812,9 +821,21 @@ export function initCapture1() {
     const job = captureJobStart(ns, impStatus);
     if (!job) return;
     btn.disabled = true;
+    impSummary("Importing 1 of " + job.items.length + "…");
     const off = jobsOnChange(() => {
-      if (job.state === "running") { btn.textContent = "⏳ " + jobProgress(job).split(" · ")[0]; return; }
-      btn.disabled = false; btn.textContent = "↻ Re-capture all"; off();
+      const sess = S.nsfSess;
+      if (job.state === "running" || job.state === "queued") {
+        btn.textContent = "⏳ " + jobProgress(job).split(" · ")[0];
+        const n = job.items.filter(x => x.st && x.st !== "running" && x.st !== "queued").length;
+        impSummary("Importing " + Math.min(n + 1, job.items.length) + " of " + job.items.length + "…");
+        return;
+      }
+      btn.disabled = false; off();
+      if (!sess || job.state === "interrupted") { btn.textContent = "↻ Re-capture all"; return; }
+      const ok = job.items.filter(x => x.st === "done").length, bad = job.items.filter(x => x.st === "failed");
+      if (job.state === "cancelled") { btn.textContent = "↻ Re-capture all"; impSummary("Cancelled — " + ok + " of " + job.items.length + " imported"); return; }
+      sess.allDone = true; btn.textContent = "Done"; // the whole import is over: the primary button now closes the dialog
+      impSummary("Done — " + ok + (ok === 1 ? " song" : " songs") + " imported" + (bad.length ? ", " + bad.length + " failed" : ""), bad.map(x => x.label + ": " + (x.msg || "failed")));
     });
   });
   document.getElementById("impclose").addEventListener("click", () =>

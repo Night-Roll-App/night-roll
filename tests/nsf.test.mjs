@@ -518,10 +518,15 @@ test("terminal import (tools/import-set.mjs) and the app's own capture (captureJ
   app.el("impsecs").value = String(SECS);
   await app.run("openPickedFiles(__loaded)");
   assert.ok(app.run("!!nsfSess"), "the app opened an import session");
-  const jobId = app.run("(() => { const j = captureJobStart(nsfSess.trackList.map(x => x.n), () => {}); return j ? j.id : null; })()");
-  assert.ok(jobId, "capture job started");
-  while (app.run("jobs.find(j => j.id === " + JSON.stringify(jobId) + ").state") === "running")
-    await new Promise(r => setTimeout(r, 20));
+  { const v = app.el("impslug").value; assert.equal(v, app.run("titleCaseSlug(slugify(" + JSON.stringify(v) + "))"), "the album field shows the library's title, not the slug: " + v); }
+  app.el("impall").click(); // the real Capture all button: the whole import
+  assert.match(app.el("impsummary").textContent, /^Importing \d+ of \d+/, "running: a progress line");
+  while (!app.run("nsfSess.allDone")) await new Promise(r => setTimeout(r, 20));
+  assert.match(app.el("impsummary").textContent, /^Done — \d+ songs? imported/, "finished: a summary line");
+  assert.equal(app.el("impall").textContent, "Done", "the primary button becomes Done");
+  app.run("document.getElementById('importsheet').classList.add('on')");
+  app.el("impall").click();
+  assert.ok(!app.run("document.getElementById('importsheet').classList.contains('on')"), "Done closes the dialog");
   const keyB = app.run("nsfSess.rows[1].key");
   assert.ok(keyB, "track 1 captured a draft");
   const draftB = JSON.parse(app.store.get("ff1roll-draft-" + keyB));
