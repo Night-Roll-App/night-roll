@@ -48,7 +48,8 @@ const STORE = argv.includes("--store");
 // string built from a typed repo is fine), his tailnet, the Rocksmith sites
 const STORE_FORBIDDEN = [/github\.com\/Night-Roll-App/i, /Night-Roll-App\//, /joshcough\//, /night-roll-app\.github\.io/i, /nsf-archive/i,
   /raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\//i, /\bts\.net\b/i, /tail136602/, /100\.73\./, /customsforge/i, /rocksmith/i];
-const STORE_TEXT = /\.(html|js|mjs|json|md|txt|css|webmanifest|svg|xml)$|^[^.]+$/i; // text by extension, or no extension (LICENSE)
+const STORE_VOICE = /Tailscale|Claude Code|Mac offline/i; // user-visible text only: see the scan in the store guard below
+const STORE_TEXT =/\.(html|js|mjs|json|md|txt|css|webmanifest|svg|xml)$|^[^.]+$/i; // text by extension, or no extension (LICENSE)
 // game-audio files; a .mid is music too unless it is one of the starters
 const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gbs|gsf|minigsf|vgm|vgz|gym|2sf|ncsf|ssf|dsf|hes|kss|ay|sap|mod|xm|it|s3m|vab|seq|psarc|wem|sng|mid|midi|wav|m4a|mp3|ogg|flac|caf|aif|aiff|opus)$/i;
 // the same list is in every store app's tools/check-release.sh; rendered audio (wav m4a ...) ships only at an exact path here
@@ -227,7 +228,51 @@ const STORE_HTML_REWRITES = [
   [/Published \u203a Final Fantasy I \u203a Battle Scene/g, "Published \u203a My album \u203a My song"],
   [/Nintendo 64/g, "N64"],
   [/slowing a Final Fantasy track down/g, "slowing a game track down"],
+  // a stranger's own AI server: none of Josh's words (the Mac, Tailscale, Claude Code) in what the store app shows
+  [/Mac offline — turn on Tailscale\. Your message will wait\./g, "AI server offline — your message will wait."],
+  [/What Claude Code is doing — tap for recent/g, "What the AI is doing — tap for recent"],
+  [/title="Claude Code on your Mac — the one session behind every Night Roll app"/g, 'title="The session on your AI server"'],
+  [/ \(Tailscale Serve\)/g, ""],
+  [/ \(on the Mac\)/g, ""],
+  [/Needs the Mac bridge \(File → Settings → AI\)/g, "Needs an AI server that does this (File → Settings → AI)"],
+  [/Needs the Mac bridge \(✦ AI settings\)/g, "Needs an AI server that does this (✦ AI settings)"],
+  [/The split runs on the Mac \(/g, "The split runs on the AI server ("],
+  [/the Mac splits it into/g, "the server splits it into"],
+  [/The Mac splits it into/g, "The server splits it into"],
+  [/the Mac runs one split at a time/g, "the server runs one split at a time"],
+  [/stems on the Mac and make/g, "stems and make"],
+  [/Everything below runs on a Mac \(or any computer\) you own; the iPad then reaches it over your private Tailscale network\./g, "Everything below runs on a computer you own."],
+  [/on the Claude Code bridge the answer keeps coming/g, "on a server that keeps replies the answer keeps coming"],
+  [/ on the Claude Code bridge it also tells the Mac to really start over: without this, the same long-running Claude session kept being resumed underneath a cleared-looking chat\./g, " on a server that keeps sessions it also starts that session over."],
+  [/ \(the ✦ Claude tab grows fast\)/g, ""],
+  [/ on the bridge and shrink it/g, " and shrink it"],
+  [/aria-label="A Claude reply is ready/g, 'aria-label="An AI reply is ready'],
+  [/aria-label="Send a picture of the app to Claude"/g, 'aria-label="Send a picture of the app to the AI"'],
 ];
+// --store, src/ask/** and src/import/stems.js: the same, for words inside "double-quoted" strings (the packager's scrub may change
+// strings and comments, never code). Order matters: the specific sentences first. Every rule must match at least once.
+const STORE_JS_FILES = /^src\/(ask\/[\w-]+|import\/stems)\.js$/;
+const STORE_JS_REWRITES = [
+  [/Mac offline — turn on Tailscale\. Your message will wait\./g, "AI server offline — your message will wait."],
+  [/is Tailscale connected on this device\? \(Open the Tailscale app — it drops sometimes\.\) And is the bridge running on the Mac\?/g, "is the AI server running and reachable? On an iPad the address must be https."],
+  [/ \(Tailscale Serve\)/g, ""],
+  [/is this device on the tailnet\?/g, "is this device on the same network?"],
+  [/the Mac's Claude Code/g, "the server's AI"],
+  [/the one Claude Code session on your Mac behind Night Roll, Guitar and Tuner/g, "the AI session on your server"],
+  [/the Claude Code sessions on your Mac/g, "the AI sessions on your server"],
+  [/^"Claude Code "$/g, '"AI "'],
+  [/Claude Code on the Mac/g, "the AI server"],
+  [/Claude Code is working/g, "the AI is working"],
+  [/the Mac bridge/g, "the AI server"],
+  [/the Mac's/g, "the server's"],
+  [/\bthe Mac\b/g, "the server"],
+  [/\bthe bridge\b/g, "the server"],
+  [/your Mac\b/g, "your server"],
+];
+const STORE_JS_HITS = STORE_JS_REWRITES.map(() => 0);
+function storeJsStrings(text) { // the rewrites, inside double-quoted string literals only
+  return text.replace(/"(?:[^"\\\n]|\\.)*"/g, s => { STORE_JS_REWRITES.forEach(([re, to], i) => { s = s.replace(re, () => { STORE_JS_HITS[i]++; return to; }); }); return s; });
+}
 const HTML_REWRITE_HITS = STORE_HTML_REWRITES.map(() => 0);
 // the code part of a line: string literals and comments removed (what scrubbing must leave untouched)
 const skeleton = l => /^\s*(\/\/|\/\*|\*)/.test(l) ? "" : l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(/\s\/\/\s.*$/, "");
@@ -243,7 +288,10 @@ function scrubGameText(text, rel) {
   if (rel.startsWith("tools/")) {
     if (rel === "tools/n64/ead-usf.mjs") out = out.replace(/title: "[^"]*"/g, 'title: ""'); // the ROM-title table: labels only
     out = out.replace(new RegExp(STORE_NAMES.source, "gi"), (m, p1) => (p1 || "") + "game");
-  } else out = out.replace(/Nintendo 64/g, "N64").replace(/Super Nintendo/g, "Super NES").replace(/Play the FF1 album\./g, "Play the Starters album.");
+  } else {
+    if (STORE_JS_FILES.test(rel)) out = storeJsStrings(out);
+    out = out.replace(/Nintendo 64/g, "N64").replace(/Super Nintendo/g, "Super NES").replace(/Play the FF1 album\./g, "Play the Starters album.");
+  }
   const after = out.split("\n");
   after.forEach((l, i) => { if (l !== before[i] && skeleton(l) !== skeleton(before[i])) fail("store scrub changed code (not a string or comment) in " + rel + ":" + (i + 1) + ": " + before[i].trim().slice(0, 80)); });
   return out;
@@ -268,6 +316,7 @@ if (!CHECK_ONLY) {
   }
   for (const m of RUNTIME) { const dst = path.join(OUT, "tools", m); mkdirSync(path.dirname(dst), {recursive: true}); copyFileSync(path.join(ROOT, "tools", m), dst); }
   if (STORE) for (const f of walk(OUT)) { const r = rel(f); if (r.startsWith("vendor/") || !/\.(html|m?js)$/.test(r)) continue; const t = readFileSync(f, "utf8"), o = scrubGameText(t, r); if (o !== t) writeFileSync(f, o); }
+  if (STORE) STORE_JS_REWRITES.forEach(([re], i) => { if (!STORE_JS_HITS[i]) fail("store: the src/ wording rewrite " + re + " matched nothing (the string changed? update STORE_JS_REWRITES)"); });
   if (STORE) STORE_HTML_REWRITES.forEach(([re], i) => { if (!HTML_REWRITE_HITS[i]) fail("store: the wording rewrite " + re + " matched nothing (the sentence changed? update STORE_HTML_REWRITES)"); });
   mkdirSync(path.join(OUT, "albums"), {recursive: true});
   for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)));
@@ -307,6 +356,17 @@ if (STORE) for (const f of files) {
   if (STORE_TEXT.test(r)) {
     const t = readFileSync(f, "utf8");
     for (const re of STORE_FORBIDDEN) { const m = re.exec(t); if (m) { const line = t.slice(0, m.index).split("\n").length; fail("store: forbidden text in " + r + ":" + line + ": " + m[0]); } }
+  }
+  // Josh's own setup in words a stranger can read (their server is not a Mac on a tailnet, their AI is not Claude Code):
+  // markup, strings and the like, never comments (HTML comments and // /* * lines may name them)
+  if (/^(index\.html|help\/help\.html|src\/.*\.js|vendor\/ai\/web\/.*\.js)$/.test(r)) {
+    const t = readFileSync(f, "utf8");
+    const lines = (/\.html$/.test(r) ? t.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, "")) : t).split("\n");
+    lines.forEach((l, i) => {
+      if (/\.js$/.test(r)) { if (/^\s*(\/\/|\/\*|\*)/.test(l)) return; l = l.replace(/\s\/\/\s.*$/, ""); }
+      const m = STORE_VOICE.exec(l);
+      if (m) fail("store: Josh-specific wording in " + r + ":" + (i + 1) + ": " + m[0]);
+    });
   }
 }
 for (const m of SRC.unresolved) fail("src/" + m + " is imported but does not exist");
