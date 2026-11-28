@@ -213,6 +213,80 @@ export const MUZZLES = {
     "    dddddd    ",
   ],
 };
+// round 2 (D9f-D9j): narrow tapered snouts on D9e's open roar; G = fang shade
+export const SNOUTS = {
+  f: [ // wedge tapering 8 -> 2, slit nostrils near the tip; fangs sit inside the dark mouth
+    "  qDDDDDDDDq  ",
+    "  qqDDDDDDqq  ",
+    "  qqDnDDnDqq  ",
+    "  qwwDDDDwwq  ",
+    "  qOwODDOwOq  ",
+    "  qOGOOOOGOq  ",
+    "  qOOOTTOOOq  ",
+    "   qGOTTOGq   ",
+    "   qwwddwwq   ",
+    "    qddddq    ",
+  ],
+  g: [ // same wedge, jaw dropped further
+    "  qDDDDDDDDq  ",
+    "  qqDDDDDDqq  ",
+    "  qqDnDDnDqq  ",
+    "  qwwDDDDwwq  ",
+    "  qOwODDOwOq  ",
+    "  qOGOOOOGOq  ",
+    "  qOOOOOOOOq  ",
+    "  qOOOTTOOOq  ",
+    "   qGOTTOGq   ",
+    "   qwwTTwwq   ",
+    "    qddddq    ",
+  ],
+  h: [ // narrower still: a beak-like ridge
+    "  qqDDDDDDqq  ",
+    "  qqqDDDDqqq  ",
+    "  qqqnDDnqqq  ",
+    "  qwwqDDqwwq  ",
+    "  qOwOODOwOq  ",
+    "  qOGOOOOGOq  ",
+    "  qOOOTTOOOq  ",
+    "   qGOTTOGq   ",
+    "   qwwddwwq   ",
+    "    qddddq    ",
+  ],
+  i: [ // head turned a touch: wedge drifts right, near cheek wider
+    "  qqDDDDDDDq  ",
+    "  qqqDDDDDDq  ",
+    "  qqqDnDDnDq  ",
+    "  qqwwDDDDwq  ",
+    "  qqOwODDOwq  ",
+    "  qqOGOOOOGq  ",
+    "   qOOOTTOOq  ",
+    "    qGOTTOGq  ",
+    "    qwwddwwq  ",
+    "     qddddq   ",
+  ],
+  j: [ // f with cheek scales stepping in and small teeth along the upper jaw
+    "  FDDDDDDDDF  ",
+    "  qFDDDDDDFq  ",
+    "  qqDnDDnDqq  ",
+    "  qwwDDDDwwq  ",
+    "  qOwGDDGwOq  ",
+    "  qOGOOOOGOq  ",
+    "  qOOOTTOOOq  ",
+    "   qGOTTOGq   ",
+    "   qwwddwwq   ",
+    "    qddddq    ",
+  ],
+};
+// fill beside a narrow snout with dark throat (q), a k line hugging the snout, so the
+// moon doesn't show through under the cheeks and the wedge reads against shadow
+export const withThroat = rows => rows.map((r, i) => {
+  const a = [...r.padEnd(14)], cells = a.map((c, x) => c !== " " ? x : -1).filter(x => x >= 0);
+  if (!cells.length) return r;
+  const lo = Math.min(...cells), hi = Math.max(...cells), t0 = 2 + Math.floor(i / 3), t1 = 11 - Math.floor(i / 3);
+  if (lo - 1 >= t0) a[lo - 1] = "k"; if (hi + 1 <= t1) a[hi + 1] = "k";
+  for (let x = t0; x <= t1; x++) if (a[x] === " ") a[x] = "q";
+  return a.join("");
+});
 export const frontMuzzle = rows => {
   const head = [...F_HEAD.slice(0, 9), ...rows];
   return [FRONT.layers[0], merge(N, [[6, 14, F_BODY], [9, 1, head]], { ol: true, keep: ".k" }), ...FRONT.layers.slice(2)];
