@@ -110,7 +110,7 @@ test("package --store: the TestFlight bundle names no repo, no site, no archive,
   const idx = readFileSync(path.join(out, "index.html"), "utf8").split("\n"), idxRepo = readFileSync(path.join(root, "index.html"), "utf8").split("\n");
   const diff = idxRepo.map((l, i) => l !== idx[i] ? i : -1).filter(i => i >= 0);
   assert.ok(diff.some(i => idxRepo[i].includes("Required Notice")), "the required-notice comment line differs");
-  assert.ok(diff.length <= 8, "besides the notice, only the few reworded game-name sentences differ (" + diff.length + ")");
+  assert.ok(diff.length <= 30, "besides the notice, only the few reworded game-name and AI-wording sentences differ (" + diff.length + ")");
   assert.ok(!existsSync(path.join(out, "vendor", "ai", "README.md")));
   assert.equal(JSON.parse(readFileSync(path.join(out, "BUILD.json"), "utf8")).store, true);
   // nothing anywhere names the site, Josh's archive, his tailnet or the CDLC sites; the starters are the only music
@@ -152,4 +152,25 @@ test("package --store: help and index name no game (FF1, Chrono, Mario ...) and 
   const names = /final[-_ ]?fantasy|mega[-_ ]?man|tmnt|nintendo|castlevania|zelda|metroid|\bff1\b|tetris|zophar|(^|[^#$0-9a-z_])ff([0-9]+| ?(i{1,3}|iv|vi{0,3}|ix|x))\b|\bchrono\b|\bkirby|\bcontra\b|ninja gaiden|super mario|sony's|square's/i;
   for (const f of ["index.html", "help/help.html"]) assert.doesNotMatch(readFileSync(path.join(out, f), "utf8"), names, f + " names a game or maker in the store bundle");
   assert.doesNotMatch(readFileSync(path.join(out, "tools/n64/ead-usf.mjs"), "utf8"), /Super Mario|Zelda|GoldenEye/, "the ROM-title table is blank in the store build");
+});
+
+test("package --store: the AI words are generic (no Mac / Tailscale / Claude Code); the web and Josh's app builds keep theirs", () => {
+  const out = mkdtempSync(path.join(tmpdir(), "nr-pkg-store-voice-"));
+  const r = spawnSync(process.execPath, [tool, "--store", "--out", out], {encoding: "utf8"});
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const idx = readFileSync(path.join(out, "index.html"), "utf8"), help = readFileSync(path.join(out, "help/help.html"), "utf8");
+  assert.match(idx, /id="askoffline"[^>]*>AI server offline — your message will wait\./);
+  assert.match(idx, /id="asknowstrip"[^>]*aria-label="What the AI is doing — tap for recent"/);
+  assert.match(readFileSync(path.join(out, "src/ask/host.js"), "utf8"), /offline: "AI server offline — your message will wait\."/);
+  assert.match(readFileSync(path.join(out, "src/ask/backend.js"), "utf8"), /is the AI server running and reachable\? On an iPad the address must be https/);
+  assert.match(readFileSync(path.join(out, "src/ask/bridge.js"), "utf8"), /"AI " \+ askStatusLine\(\)/);
+  for (const [f, t] of [["index.html", idx], ["help/help.html", help]]) assert.doesNotMatch(t.replace(/<!--[\s\S]*?-->/g, ""), /Tailscale|Claude Code|Mac offline/, f);
+  // the site and Josh's iPad build keep the originals
+  const srcHost = readFileSync(path.join(root, "src/ask/host.js"), "utf8");
+  assert.match(srcHost, /Mac offline — turn on Tailscale/);
+  assert.match(readFileSync(path.join(root, "index.html"), "utf8"), /Mac offline — turn on Tailscale/);
+  const app = mkdtempSync(path.join(tmpdir(), "nr-pkg-app-voice-"));
+  assert.equal(spawnSync(process.execPath, [tool, "--out", app], {encoding: "utf8"}).status, 0);
+  assert.match(readFileSync(path.join(app, "src/ask/host.js"), "utf8"), /Mac offline — turn on Tailscale/);
+  assert.match(readFileSync(path.join(app, "help/help.html"), "utf8"), /Claude Code/);
 });

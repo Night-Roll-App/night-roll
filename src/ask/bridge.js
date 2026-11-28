@@ -561,7 +561,7 @@ export function askTabsApply() {
 export function askInboxStart() { clearInterval(S.askInboxTimer); S.askInboxTimer = setInterval(() => { if (!document.hidden) { askInboxPoll(); askStatusPoll(); askResume(); } }, 60000); askInboxPoll(); askStatusPoll(); askResumeSoon(1500); }
 export function askNoteSeen() { // the notes are on screen: the ✉ light and its footer line go (Josh, 2026-09-29: it stayed up with the panel open)
   document.getElementById("askbtn").classList.remove("hasnote");
-  if (/^✉ a note from your Mac/.test(S.infoFull || "")) setInfo("");
+  if (/^✉ a note from your /.test(S.infoFull || "")) setInfo("");
 }
 
 export function initBridge1() {
