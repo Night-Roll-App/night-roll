@@ -19,3 +19,8 @@ App icons for the native suite (Josh, 2026-10-12; candidates in `app-icons.json`
 - **Night Roll Guitar:** G6, Nocturno with a red electric superstrat (pointy RG-style headstock) where his staff stood ("G6 is killer"). He asked for an electric: "the juxtaposition makes it funny."
 - **Night Roll Tuner:** T1, Echo above a tuning fork ("I kind of like T1"; T3 and T4 "are cool" — kept).
 - `tools/brand/app-icon-ios.mjs <id> <AppIcon.appiconset dir>` writes the 1024 px icon into an app.
+
+Night Roll Retro Player (Josh, 2026-11-28):
+- **Mascot: Spoony the bard** (replaces #12 Lark, whose drawing Josh didn't like; the name nods to "you spoony bard", the drawing is our own). Eight new bard sketches B1–B8 (plus B4a–B4d faces) in `bards.json` / `bards.png` / `bards.html`.
+- **Icon: P27** (final) — bard B4d: Spoony with dark hair, a navy cavalier hat with a white plume, playing a gold harp, eyes open and singing; crescent moon and a gold note on the right. Josh prefers the harp to a lute ("easier to draw"). B4's face was redrawn (B4a–B4d) because the wink read as a punched eye. 1024 px: `spoony/P27-1024.png`. Kept as a runner-up: P23 (B1 with headphones, blue striped nightcap, lute), `spoony/P23-1024.png`. Candidates P1–P27 in `player-icons.json` / `.png` / `.html`.
+- Every Spoony icon candidate is kept at 1024 px in `spoony/P1-1024.png` … `P27-1024.png`. The drawing scripts are in `tools/brand/spoony/` (`node bards.mjs && node player.mjs && node html.mjs`, run from a scratch folder — they write their outputs to the current directory).
