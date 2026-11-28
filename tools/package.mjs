@@ -312,7 +312,7 @@ if (!CHECK_ONLY) {
   mkdirSync(OUT, {recursive: true});
   for (const f of TOP_FILES) if (existsSync(path.join(ROOT, f))) copyFileSync(path.join(ROOT, f), path.join(OUT, f));
   for (const d of TOP_DIRS) if (existsSync(path.join(ROOT, d))) copyDir(path.join(ROOT, d), path.join(OUT, d), d === "vendor" ? [path.join(ROOT, "vendor", "ai", "bridge")] : d === "icons" ? [path.join(ROOT, "icons", "player")] : []);
-  // the Retro Player wears its own icon (Spoony the bard, docs/brand/mascots/spoony-P27-1024.png, Josh 2026-11-28):
+  // the Retro Player wears its own icon (Spoony the bard, docs/brand/mascots/spoony/P27-1024.png, Josh 2026-11-28):
   // icons/player/ replaces the web/PWA icons by name; no other edition ships that folder
   if (PLAYER) for (const f of readdirSync(path.join(ROOT, "icons", "player"))) copyFileSync(path.join(ROOT, "icons", "player", f), path.join(OUT, "icons", f));
   writeFileSync(path.join(OUT, "src", "edition.js"), appEdition); // the one src/ file that isn't a byte-for-byte copy

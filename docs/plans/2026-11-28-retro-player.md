@@ -61,7 +61,7 @@ mixWithOthers (a mixing app never becomes the Now Playing app), no push, no
 mic/camera/speech strings, no CoreMIDI/Screenshot plugins. Scripts grow a
 `--player` mode rather than copies: `build-www.sh --player`,
 `tools/check-release.sh --player` (same bans + player checks), `tools/
-testflight.sh --player <n>`. Icon: Spoony the bard (docs/brand/mascots/spoony-P27-1024.png, Josh's pick 2026-11-28) — the iOS 1024 slot and, via icons/player/, the bundle's web/PWA icons.
+testflight.sh --player <n>`. Icon: Spoony the bard (docs/brand/mascots/spoony/P27-1024.png, Josh's pick 2026-11-28) — the iOS 1024 slot and, via icons/player/, the bundle's web/PWA icons.
 
 ## Decisions (defaults; Josh vetoes)
 - Mute/solo/volume in the player are session-only (a listener does not edit a
