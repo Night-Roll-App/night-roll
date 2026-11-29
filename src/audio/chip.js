@@ -23,7 +23,7 @@ import { seamPassStart } from "./seam.js";
 // (tools/nsf/apu-render.mjs) — one pulse wave changing pitch instead of an
 // oscillator per note, hardware envelopes, real noise. Available while the
 // import session that captured the current draft is still open.
-export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set(), openAt: null};
+export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set(), openAt: null, loudNext: null};
 // openAt: {key, t} — when the console voice was asked for (chipRenderAuto), for the first-sound line (chipLogWait)
 // kp: the keep-pitch session (audio/chip-pitch.js chipKpOpen) — non-null only
 // while the speed is off 100% with pitch kept: {key, rate, mode, cache, srcs,
@@ -632,10 +632,14 @@ export const CHIPS = {
         // hits: the sample channel's notes (DPCM, notes.mjs dpcmHits) — added
         // after the capture's timing is settled, so they never move a bar
         hits: M => M.dpcmHits,
+        // fill: the worker can emulate and render this chip a slice at a time (RUNNERS.nsf.streamRun) — a fill
+        // session, first sound after one chunk (docs/plans/2026-11-29-stream-all-chips.md, chip-stream.js)
+        fill: true,
         parse: M => M.parseNSF, run: M => M.runNSFAsync, midiOpts: () => ({})},
   gbs: {magic: b => String.fromCharCode(...b.subarray(0, 3)) === "GBS" && b[3] === 1, ext: ".gbs", label: "GBS",
         channels: ["pulse1", "pulse2", "wave", "noise"],
         files: ["gbs/gbs", "gbs/notes", "gbs/apu-render"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"],
+        fill: true, // RUNNERS.gbs.streamRun (nsf says what it means)
         parse: M => M.parseGBS, run: M => M.runGBSAsync, midiOpts: M => ({chans: M.GB_CHANNELS, drum: M.gbNoiseDrum, shape: M.GB_SHAPE})}, // GB_SHAPE: capture v2 writes envelope falls as well as rises
   // Super Nintendo (2026-09-27, Josh from bed with the Chrono Trigger zip:
   // "can he just get the Super Nintendo stuff merged so I can test it").
@@ -656,6 +660,7 @@ export const CHIPS = {
         renderRate: 32000, // the chip's own rate: eight voices of a 3-minute song at 48 kHz were ~300 MB twice over
         stereo: true, // {l, r} per voice: VOL L/R, surround voices and the echo's own stereo (tools/spc/apu-render.mjs)
         stereoBudgetMin: 1_000_000_000, // mono under this budget (the iPad app) — tools/chip-worker.mjs RUNNERS.spc says why
+        fill: true, // RUNNERS.spc.streamRun (nsf says what it means)
         parse: M => M.parseSPC,
         run: M => async (spc, n, seconds, onProgress) => {
           const cap = await M.runSPCAsync(spc, seconds, onProgress);

@@ -604,7 +604,7 @@ async function startFill(streams, data, R, post) {
   const tFirst = Date.now();
   st.timing.chunk = tFirst - tPrime;
   st.factor = (st.frontier / streamObj.sampleRate) / Math.max(0.001, (tFirst - tMods) / 1000);
-  post({ready: {id, tracks: streamObj.tracks, seconds: streamObj.seconds, sampleRate: streamObj.sampleRate, frames: streamObj.frames, leadSec: streamObj.leadSec, plan, fill: true, factor: st.factor}});
+  post({ready: {id, tracks: streamObj.tracks, seconds: streamObj.seconds, sampleRate: streamObj.sampleRate, frames: streamObj.frames, leadSec: streamObj.leadSec, plan, fill: true, factor: st.factor, timing: st.timing}});
   st.fillPromise = runFill(streams, id, st, post, tMods);
 }
 // one slice into the kept buffers (capped at `upto`)

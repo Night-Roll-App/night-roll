@@ -33,6 +33,8 @@ import { metClick } from "./metronome.js";
 import { pickupBeats, pickupTicks } from "../model/grid.js";
 import { recOpenEnded } from "../model/song.js";
 import { applyLevels } from "./levels.js";
+import { loudApplyNext } from "./levels.js";
+import { chipStreamAdopt } from "./chip-stream.js";
 import { trackGain } from "./engine.js";
 import { chipActive } from "./chip.js";
 import { hearMidi } from "./chip.js";
@@ -355,6 +357,7 @@ async function playInner(fromSec, opts, gen) {
     // moved on (Josh, 2026-09-29). Real loops keep their OST-CD convention.
     S.albumEndAbs = albumEndSec(S.loopSeg, tickToSec(S.song, S.songEndTick), hasMaterial && !!S.loopSeg.looped, S.albumRun.passes) - S.playOffset;
   }
+  loudApplyNext(); // a whole-song level held back from a mid-play adoption (audio/levels.js)
   applyLevels(); // the song gain for what is about to sound (console / synth / clip), then every fader — audio/levels.js
   S.song.tracks.forEach((_, ti) => trackGain(ti)); // pre-create so gains exist before first event
   if (chip.kp && !chipKeepPitch()) chip.kp = null; // back at 100 % (or tape-style): the stretched chunks go, and chipSeamPump/chipStart take over again
@@ -513,6 +516,7 @@ export function stop() {
   // background album play lives), or while the click is running
   if (!S.albumRun && !document.hidden && !met.on) audioSessionType("ambient");
   chipStopSrcs();
+  chipStreamAdopt(); // a fill session whose whole render is in (or waiting) takes it now (chip-stream.js)
   audioStopSrcs(); // a 3-minute clip would otherwise keep rendering into a disconnected gain
   clearInterval(S.schedTimer);
   cancelAnimationFrame(S.raf);

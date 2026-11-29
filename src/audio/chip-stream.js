@@ -2,10 +2,14 @@ import { PERF_FLAGS } from "../platform/base.js";
 import { chip } from "./chip.js";
 import { chipSourceName } from "./chip.js";
 import { S } from "../state.js";
-import { trackGain } from "./engine.js";
+import { chipPartSrc } from "./chip.js";
+import { chipEarlyRefusal } from "./chip.js";
+import { chipPublish } from "./chip.js";
 import { tickToSec } from "../midi/parse.js";
 import { chipBuffers } from "./chip.js";
 import { playSec } from "./transport.js";
+import { stop } from "./transport.js";
+import { play } from "./transport.js";
 import { seamAt } from "./seam.js";
 import { chipWorkerAvailable } from "./chip.js";
 import { CHIPS } from "./chip.js";
@@ -295,16 +299,10 @@ export function chipStreamScheduleChunk(idx, entry, when, offset, dur, anchor, b
   if (!buffers) buffers = entry.buffers;
   if (rate === undefined) rate = S.playRate;
   for (const [name, buffer] of Object.entries(buffers)) {
-    const ti = S.song.tracks.findIndex(tr => (tr.name || "") === name);
-    if (ti < 0) continue;
-    const vv = S.song.tracks[ti].voice;
-    if (vv && vv !== "auto") continue; // explicit instrument choice overrides the chip for this track, same as chipStart
-    const src = S.audio.createBufferSource();
-    src.buffer = buffer;
-    src.playbackRate.value = rate;
-    let node = src;
-    if (chip.pan && chip.pan[name] !== undefined && S.audio.createStereoPanner) { const p = S.audio.createStereoPanner(); p.pan.value = chip.pan[name]; src.connect(p); node = p; }
-    node.connect(trackGain(ti));
+    // chipStart's own wiring: a part with no track of its own rides its host (NES dpcm → noise/triangle, chipPartTrack),
+    // an explicit instrument choice overrides the chip — a plain name lookup left an old capture's samples silent here
+    const src = chipPartSrc(name, buffer, rate);
+    if (!src) continue;
     const startAt = Math.max(when, S.audio.currentTime + 0.003);
     if (dur > 0) src.start(startAt, offset, dur); else src.start(startAt, offset);
     src.onended = () => { const i = st.srcs.indexOf(src); if (i >= 0) st.srcs.splice(i, 1); };
@@ -435,10 +433,11 @@ export function chipStreamStart(fromSec) {
 // payload) and that this worker KEEPS running after "ready": {chunk}/
 // {silent} replies to later {want}/{idle} calls land on the SAME onmessage,
 // installed once, for the rest of this song's stream session.
-export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget) {
+export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget, mode) {
   return new Promise(resolve => {
     if (S.chipWorker) { try { S.chipWorker.terminate(); } catch (err) { /* gone */ } S.chipWorker = null; }
     let w, workerUrl;
+    const tPost = Date.now();
     try { workerUrl = new URL("tools/chip-worker.mjs" + chipBuster(), S.APP_BASE).href; w = new Worker(workerUrl, {type: "module"}); }
     catch (err) { chipWorkerAvailable.broken = true; console.warn("[chip] no module worker (" + workerUrl + "): " + err.message + " — stream mode unavailable this render"); return resolve({error: String(err && err.message || err)}); }
     S.chipWorker = w;
@@ -455,17 +454,22 @@ export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget) {
     w.onmessage = e => { // installed once; handles the open reply AND every later {chunk}/{silent}/{preview} for this session's whole life
       const m = e.data || {};
       if (m.preview) { const cb = chipPreviewPending.get(m.preview.req); chipPreviewPending.delete(m.preview.req); if (cb) cb(m.preview); return; }
-      if (m.ready) { finish(m.ready); return; }
+      if (m.ready) { finish({...m.ready, tPost}); return; }
       if (m.stream && m.stream.error) { finish({error: m.stream.error}); return; }
       if (m.chunk) { chipStreamOnChunk(m.chunk); return; }
       if (m.silent) { chipStreamOnSilent(m.silent); return; }
+      // a fill session's own messages (tools/chip-worker.mjs, "fill session")
+      if (m.progress && typeof m.progress === "object") { if (chip.stream && chip.stream.key === m.progress.id) chip.progress = m.progress.p; return; }
+      if (m.debug && typeof m.debug === "object") { logDebug(m.debug.message); return; }
+      if (m.filled) { chipStreamOnFilled(m.filled); return; }
+      if (m.done) { chipStreamOnDone(m.done); return; }
     };
     w.onerror = err => finish({error: String(err && err.message || "worker error")});
     const bytes = src.bytes instanceof Uint8Array ? src.bytes.slice() : new Uint8Array(src.bytes).slice(); // a copy: the record keeps its own
     const libs = {}, transfer = [bytes.buffer];
     for (const [name, b] of Object.entries(src.libs || {})) { const c2 = b instanceof Uint8Array ? b.slice() : new Uint8Array(b).slice(); libs[name] = c2; transfer.push(c2.buffer); }
-    w.postMessage({stream: {id: forKey, kind, files: c.files, shared: c.shared || [], own: c.own || [], v: chipBuster(), bytes, libs, secs, rate,
-      chunkFrames: CHIP_STREAM_CHUNK_SEC * rate, overlap: CHIP_STREAM_OVERLAP, budget}}, transfer);
+    w.postMessage({stream: {id: forKey, kind, files: c.files, shared: c.shared || [], own: c.own || [], v: chipBuster(), bytes, libs, n: src.n, secs, rate,
+      chunkFrames: CHIP_STREAM_CHUNK_SEC * rate, overlap: CHIP_STREAM_OVERLAP, budget, mode, title: songTitleOf(forKey)}}, transfer);
   });
 }
 
@@ -487,16 +491,20 @@ export async function chipStreamOpen(auto) {
   const src = await chipSource();
   if (!src) return false;
   const kind = src.chip || "nsf";
+  const secs = Math.ceil(src.secs + 1);
+  const rate = CHIPS[kind] && CHIPS[kind].renderRate || (S.audio ? S.audio.sampleRate : 44100);
+  const fill = !!CHIPS[kind] && !!CHIPS[kind].fill && chipFillAllowed(chipStreamMode());
   // a kind with no stream hook can't stream: asking the worker emulated the whole song only to hear "no stream" back,
   // then the whole render emulated it again — an SNES song's wait on a phone, doubled (2026-11-29)
-  if (!CHIPS[kind] || !CHIPS[kind].stream) { logDebug("chip stream: no stream for " + kind + " — the whole render"); return false; }
-  const secs = Math.ceil(src.secs + 1);
-  const rate = CHIPS[kind].renderRate || (S.audio ? S.audio.sampleRate : 44100);
-  const budget = auto ? chipRenderBudget() : undefined; // only "auto" needs the hypothetical whole-render plan back
-  const w = await chipStreamOpenWorker(kind, src, secs, rate, forKey, budget);
+  if (!CHIPS[kind] || (!CHIPS[kind].stream && !fill)) { logDebug("chip stream: no stream for " + kind + " — the whole render"); return false; }
+  if (fill && chipEarlyRefusal(kind, secs, rate, chipRenderBudget())) return false; // too big for the device: chipRender() refuses it and remembers, as today
+  const budget = auto || fill ? chipRenderBudget() : undefined; // "auto" needs the hypothetical whole-render plan back; a fill renders by it
+  chip.progress = 0;
+  const w = await chipStreamOpenWorker(kind, src, secs, rate, forKey, budget, fill ? "fill" : "window");
   if (S.songKey !== forKey) return false; // stale: a later song is open now
   if (!w || w.error) { logDebug("chip stream: " + (w && w.error || "no worker") + " — falling back to the whole render"); return false; }
-  if (auto) {
+  if (w.fill) logDebug(songTitleOf(forKey) + ": fast start — the console voice fills while it plays (" + w.factor.toFixed(1) + "× real time so far)");
+  else if (auto) {
     const willStream = chipAutoShouldStream(w.plan, rate);
     logDebug(songTitleOf(forKey) + ": " + (willStream ? "streaming" : "whole") + " — " + chipAutoReason(w.plan, rate));
     if (!willStream) { // this song wouldn't downgrade/refuse under the whole path: leave it alone, same as "off"
@@ -509,8 +517,16 @@ export async function chipStreamOpen(auto) {
     tracks: w.tracks, seconds: w.seconds, frames: w.frames, leadSec: w.leadSec,
     silent: new Set(), heard: new Set(), cache: new Map(), pinnedIdx: new Set(), scheduled: new Map(), waiters: new Map(),
     bytes: 0, peakBytes: 0, live: false, srcs: [],
+    // a fill session (chipStreamAdopt, below): the worker renders the whole song behind these chunks, then hands it over
+    fill: !!w.fill, factor: w.factor || 0, filled: false, adopting: false, adopted: null,
   };
   chip.lead = w.leadSec; chip.key = forKey; chip.buffers = null; chip.pcm = null; chip.pan = null; chip.kp = null; // a keep-pitch session (chip-pitch.js) belongs to the render it stretched
+  if (w.fill && w.factor < CHIP_FILL_MIN_FACTOR) { // a device too slow to stay ahead of the music: wait for the whole render, as before (one emulation)
+    logDebug(songTitleOf(forKey) + ": the fill runs at " + w.factor.toFixed(1) + "× real time — waiting for the whole render");
+    const ok = await chipStreamAdoptWait(true);
+    if (ok) chipLogWait(forKey, w.tPost, w.timing, "waited for the whole");
+    return ok;
+  }
   const fromSec = (typeof S.song !== "undefined" && S.song && typeof S.playCursor !== "undefined" && S.playCursor > 0) ? tickToSec(S.song, S.playCursor) : 0;
   const idx0 = chipStreamIdxForTapeSec(chip.lead + fromSec * S.playRate);
   // the song gain's measurement: album.json's, else this device's cache, else
@@ -518,13 +534,79 @@ export async function chipStreamOpen(auto) {
   const pend = chipLoudPending(forKey, src), cached = loudCacheGet(pend.cacheKey);
   chip.kind = kind;
   chip.loud = pend.loud && pend.loud.v === LOUD_VERSION ? {...pend.loud, src: "album"} : cached ? {...cached, src: "cache"} : null;
-  chip.stream.loudAcc = chip.loud ? null : {next: idx0, parts: [], secs: 0, cacheKey: pend.cacheKey};
+  chip.stream.loudAcc = chip.loud ? null : {next: idx0, parts: [], secs: 0, cacheKey: pend.cacheKey, noCache: !!w.fill};
   chipStreamRequestRange(idx0, idx0 + 1);
   await chipStreamWaitFor(idx0);
-  if (S.songKey !== forKey || !chip.stream || chip.stream.key !== forKey) return false; // superseded while waiting
+  if (S.songKey !== forKey || !chip.stream || chip.stream.key !== forKey) return chip.key === forKey && !chip.stream && !!chip.buffers; // superseded while waiting (a fill adopted meanwhile is ready too)
   if (S.chipWorker) S.chipWorker.postMessage({idle: {id: forKey}}); // one state-only sweep so an all-silent track re-enables synth promptly, not only after it happens to fall inside a rendered window
+  if (w.fill) chipLogWait(forKey, w.tPost, w.timing);
   console.log("[chip] stream ready: " + forKey + " — playing the console's own sound (stream mode)");
   return true;
+}
+
+// ---- fill sessions (docs/plans/2026-11-29-stream-all-chips.md) -----------
+// A register chip (CHIPS[kind].fill: nsf, gbs, spc) plays from chunks while the worker renders the whole song behind
+// them; once it is all in, the page ADOPTS it — the kept buffers arrive as a whole-render reply and chipPublish takes
+// them exactly as today, so the chunk path only carries the first seconds. Adoption happens when the song is not
+// playing ({filled} while stopped, the next stop(), or an export); while it plays the whole render waits.
+// chipFillAllowed: which chipStreamMode values open a fill session at all.
+export const CHIP_FILL_MIN_FACTOR = 1.5; // audio seconds per second of work below which chunks would starve: wait for the whole
+export function chipFillAllowed(mode) { return mode === "on"; }
+export function chipStreamAdoptAllowed() {
+  const st = chip.stream;
+  return !!st && st.fill && !S.playing;
+}
+// ask the worker for the whole render, if this session may take it now (force: the slow-device / export wait, which
+// asks before {filled} — the worker answers when the fill ends)
+export function chipStreamAdopt(force) {
+  const st = chip.stream;
+  if (!st || !st.fill || st.key !== S.songKey) return;
+  if (st.adopting || (!st.filled && !force) || (!force && !chipStreamAdoptAllowed())) return;
+  st.adopting = true;
+  if (S.chipWorker) S.chipWorker.postMessage({adopt: {id: st.key}});
+}
+// resolves true once this song's fill is adopted (chipPublish ran), false if it never will be (song changed, failed)
+export function chipStreamAdoptWait(force) {
+  const st = chip.stream;
+  if (!st || !st.fill) return Promise.resolve(!!chip.buffers && chip.key === S.songKey);
+  if (!st.adopted) {
+    let resolve;
+    st.adopted = new Promise(r => { resolve = r; });
+    // a song change (its worker terminated) or a session replaced never answers: false, so chip.rendering clears
+    const watch = setInterval(() => { if (S.songKey !== st.key || chip.stream !== st) settle(chip.key === st.key && !!chip.buffers && S.songKey === st.key); }, 250);
+    const settle = ok => { clearInterval(watch); resolve(ok); };
+    st.adopted.resolve = settle;
+  }
+  chipStreamAdopt(force);
+  return st.adopted;
+}
+export function chipStreamOnFilled(f) {
+  const st = chip.stream;
+  if (!st || st.key !== f.id) return;
+  st.filled = true;
+  logDebug("console voice: filled " + (f.fillMs / 1000).toFixed(1) + " s (" + Math.round(f.factor) + "× real time) — " + songTitleOf(f.id));
+  if (Number.isFinite(f.wholeLeadSec) && Math.abs(f.wholeLeadSec - f.leadSec) > 1e-6) logDebug("console voice: the fast start's lead " + f.leadSec.toFixed(3) + " s differs from the whole capture's " + f.wholeLeadSec.toFixed(3) + " s — " + songTitleOf(f.id));
+  chipStreamAdopt();
+}
+export function chipStreamOnDone(d) {
+  const st = chip.stream;
+  if (!st || st.key !== d.id) return;
+  if (d.error || !d.pcm) { st.adopting = false; logDebug("console voice: adoption failed (" + (d.error || "no audio") + ") — the chunks keep playing"); return; }
+  if (S.playing) { // asked while stopped, then ▶ came first: the worker serves no chunk after {done}, so the whole render takes over now
+    const at = playSec();
+    chipStreamPublishFill(d);
+    if (S.recording || !Number.isFinite(at)) { logDebug("console voice: adopted mid-take — it rejoins at the next ▶"); return; }
+    logDebug("console voice: whole render adopted mid-play: taking over at " + at.toFixed(1) + " s");
+    stop(); play(at, {noCountIn: true});
+    return;
+  }
+  chipStreamPublishFill(d);
+}
+export function chipStreamPublishFill(d) {
+  const st = chip.stream;
+  const ok = chipPublish(st.key, chip.kind, d.pcm, d.sampleRate, d.leadSec, d.pan, d.debug); // drops chip.stream, measures the whole song's level
+  if (st.adopted) st.adopted.resolve(ok);
+  return ok;
 }
 export async function chipRenderAuto() { // chip.renderPromise's entry point — see chipStreamOpen's own comment
   const forKey = S.songKey;

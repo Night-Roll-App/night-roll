@@ -192,3 +192,90 @@ test("a render that lands while ▶ plays synthesized voices takes over in place
   assert.match(a.run("appDebug.map(x => x.msg).join('|')"), /console voice landed mid-play: taking over at [0-9.]+ s/);
   assert.ok((await startAfter(a, 1000)) !== null, "playing again, now on the console's voice");
 });
+
+// ---- fill sessions (docs/plans/2026-11-29-stream-all-chips.md step 4) ----
+// the held worker answers a fill session by hand: {ready} (fill), the wanted chunks, {filled}, {done}
+const FILL_OPEN = (kind, key, mode = "on") => `
+  S.APP_BASE = "http://x/"; chipWorkerAvailable.broken = false; ${HELD_WORKER}
+  localStorage.setItem("ff1roll-chipstream", "${mode}");
+  chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 3, secs: 30, chip: "${kind}", libs: {}});
+  S.songKey = "${key}";
+  globalThis.__p = "pending"; chipRenderAuto().then(v => { globalThis.__p = v; });
+`;
+const answerReady = (a, factor = 20) => a.run(`const w = __workers[0], m = w.msgs[0].stream;
+  w.onmessage({data: {ready: {id: m.id, tracks: ["pulse1", "dpcm"], seconds: 31, sampleRate: m.rate, frames: 31 * m.rate, leadSec: 0.25, plan: {rate: m.rate, mono: false, channels: 1, bytes: 1}, fill: true, factor: ${factor}, timing: {recv: Date.now(), modules: 5, prime: 7, chunk: 3}}}});`);
+const answerWants = a => a.run(`const w = __workers[0]; for (const m of w.msgs.splice(0)) if (m.want) for (let i = m.want.from; i <= m.want.to; i++) w.onmessage({data: {chunk: {id: m.want.id, gen: m.want.gen, idx: i, frames: 4, tracks: {pulse1: Float32Array.of(0.1, 0.2, 0.1, 0)}}}});`);
+const DONE = key => `{done: {id: "${key}", pcm: {pulse1: new Float32Array(64).fill(0.1)}, sampleRate: 44100, leadSec: 0.25, pan: {}, debug: {peakBytes: 256, keptBytes: 256, tracks: 1, groups: 1, fill: true}}}`;
+
+test("fill session (chip stream on): a NES song plays after its first chunk; {filled} while stopped adopts, and {done} publishes the whole render", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  const key = "albums/nes/final-fantasy-i/x.mid";
+  a.run(FILL_OPEN("nsf", key));
+  await flush();
+  assert.equal(a.run("__workers.length"), 1);
+  const msg = a.run("__workers[0].msgs[0].stream");
+  assert.equal(msg.mode, "fill");
+  assert.equal(msg.n, 3, "the song number reaches the worker");
+  assert.ok(msg.budget > 0, "the budget the fill renders by");
+  answerReady(a);
+  await flush();
+  assert.equal(a.run("__p"), "pending", "not before the first chunk");
+  answerWants(a);
+  await flush();
+  assert.equal(a.run("__p"), true, "ready after one chunk");
+  assert.equal(a.run("chip.stream.fill"), true);
+  assert.ok(!a.run("chip.rendering"));
+  assert.match(a.run("appDebug.map(x => x.msg).join('|')"), /console voice: first sound \d+ ms \(source \d+, boot \d+, modules 5, prime 7, chunk 3\)/);
+  a.run(`__workers[0].msgs.length = 0; __workers[0].onmessage({data: {filled: {id: S.songKey, fillMs: 900, factor: 34, leadSec: 0.25, wholeLeadSec: 0.25}}});`);
+  assert.equal(a.run("JSON.stringify(__workers[0].msgs.filter(m => m.adopt).map(m => m.adopt.id))"), JSON.stringify([key]), "stopped: adopt at once");
+  a.run(`__workers[0].onmessage({data: ${DONE(key)}});`);
+  assert.equal(a.run("chip.stream"), null, "the chunk session ends");
+  assert.equal(a.run("chip.key"), key);
+  assert.equal(a.run("chip.lead"), 0.25);
+  assert.ok(a.run("!!(chip.buffers || chip.pcm)"), "the whole render is the song's console voice now");
+});
+
+test("fill session: {done} while playing waits for stop(); a slow device (factor < 1.5) waits for the whole render; a song change mid-wait settles", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  const key = "albums/gb/x/y.mid";
+  a.run(FILL_OPEN("gbs", key));
+  await flush(); answerReady(a); await flush(); answerWants(a); await flush();
+  a.run(`S.playing = true; __workers[0].onmessage({data: {filled: {id: S.songKey, fillMs: 900, factor: 34, leadSec: 0.25, wholeLeadSec: 0.25}}});`);
+  assert.equal(a.run("__workers[0].msgs.filter(m => m.adopt).length"), 0, "playing: no adoption yet (step 4)");
+  a.run(`S.playing = false; chipStreamAdopt(); __workers[0].onmessage({data: ${DONE(key)}});`);
+  assert.equal(a.run("chip.stream"), null);
+  // slow: never plays from chunks
+  const b = await createApp({edition: "player", intervals: true});
+  b.run(FILL_OPEN("spc", "albums/snes/x/slow.mid"));
+  await flush(); answerReady(b, 1.1); await flush();
+  assert.deepEqual(b.run("__workers[0].msgs.filter(m => m.adopt).length"), 1, "asks for the whole render at once");
+  assert.equal(b.run("__workers[0].msgs.filter(m => m.want).length"), 0, "no chunk requested");
+  assert.equal(b.run("__p"), "pending");
+  b.run(`__workers[0].onmessage({data: ${DONE("albums/snes/x/slow.mid")}});`);
+  await flush();
+  assert.equal(b.run("__p"), true);
+  assert.equal(b.run("chip.stream"), null);
+  // a song change while a slow fill is still rendering: false, and the render flag clears
+  const c = await createApp({edition: "player", intervals: true});
+  c.run(FILL_OPEN("spc", "albums/snes/x/slow2.mid"));
+  await flush(); answerReady(c, 1.1); await flush();
+  c.run(`S.songKey = "albums/snes/x/other.mid";`);
+  c.tick(300); await flush(); c.tick(300); await flush();
+  assert.notEqual(c.run("__p"), "pending", "settled");
+  assert.notEqual(c.run("__p"), true);
+});
+
+test("fill session: off and auto open none (step 4: chip stream on only); dpcm's chunks reach its host track", async () => {
+  for (const mode of ["off", "auto"]) {
+    const a = await createApp({edition: "player", intervals: true});
+    a.run(FILL_OPEN("nsf", "albums/nes/x/z.mid", mode));
+    await flush();
+    assert.equal(a.run("__workers[0].msgs.filter(m => m.stream).length"), 0, mode + ": no {stream}");
+    assert.equal(a.run("__workers[0].msgs[0].kind"), "nsf", mode + ": the whole render");
+  }
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: [{name: "pulse1", notes: []}, {name: "noise", notes: []}]};
+         S.songKey = "k"; chip.key = "k"; chip.stream = {key: "k", tracks: ["pulse1", "dpcm"], silent: new Set(), srcs: [], scheduled: new Map()};`);
+  assert.equal(a.run("JSON.stringify([...chipSoundingTracks()].sort())"), "[0,1]", "dpcm sounds on the noise track");
+  a.run("chip.stream = null");
+});
