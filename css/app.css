@@ -1502,6 +1502,19 @@
   .psname { flex: 0 1 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .psabout { margin: 0; line-height: 1.45; }
   body[data-edition="player"] #playersheet .sheet { width: min(640px, 100%); }
+  #playerclose .xl { display: none; }
+  /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
+     (wm.js skips drag/grip/restore there), safe-area padding, a labelled Close */
+  @media (max-width: 480px), (max-height: 500px) {
+    #playersheet.on { padding: 0; align-items: stretch; justify-content: stretch; position: fixed; z-index: 70; }
+    #playersheet .sheet { position: fixed !important; inset: 0; width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
+                          transform: none !important; margin: 0 !important; border: 0; border-radius: 0; box-sizing: border-box; -webkit-overflow-scrolling: touch;
+                          padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+    #playersheet .sheetgrip { display: none; }
+    #playersheet .sheet > h2 { cursor: default; touch-action: auto; }
+    #playerclose { min-height: 44px; padding: 4px 16px; font-weight: 600; }
+    #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
+  }
   /* ---- the Retro Player on a phone (Josh, 2026-11-28: "a lot of space up at the top", "horizontal for viewing the
      music"): no brand row, no transport row (bar/beat, speed, volume — speed and volume are in Settings); the roll
      gets the screen between one slim bar and, in portrait, a music-app transport at the bottom. Icons only, every one

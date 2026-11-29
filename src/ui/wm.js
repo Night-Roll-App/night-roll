@@ -635,6 +635,8 @@ export const MODAL_KEEP = new Set(["confirmsheet"]);
 
 // the import sheet goes full-screen at the Retro Player's phone breakpoints (css/app.css, same query)
 export function impPhone() { return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(max-width: 480px), (max-height: 500px)").matches; }
+// the Retro Player's Library sheet is full-screen on a phone too: no drag, no grip, no stored spot applied
+const playerSheetPhone = el => !!(el && el.closest && el.closest("#playersheet")) && impPhone();
 // Drag any sheet by its title line (and the capture panel by its title row).
 // The offset lives in a transform so the overlay's centering still applies;
 // it resets each time the sheet opens. Pointer capture keeps the drag alive
@@ -643,6 +645,7 @@ export function initWm1() {
   (function sheetDrag() {
     if (typeof document === "undefined" || !document.body) return;
     const handleFor = t => {
+      if (playerSheetPhone(t)) return null;
       if (t.closest && t.closest("button")) return null; // never start a drag from a button tap (a window's Dock control lives inside its h2)
       const h2 = t.closest && t.closest(".sheet > h2");
       if (h2) return {handle: h2, box: h2.parentElement};
@@ -662,6 +665,7 @@ export function initWm1() {
         // divider resizes it instead
         if (e.target.closest && e.target.closest(".overlay.docked")) return;
         if (grip.parentElement.classList.contains("metpanel") && impPhone()) return;
+        if (playerSheetPhone(grip)) return;
         const box = grip.parentElement.classList.contains("metpanel") ? document.getElementById("importsheet") : grip.parentElement;
         const r = box.getBoundingClientRect();
         // a centered sheet grows out from its middle, so the top-left drifts up
@@ -728,6 +732,7 @@ export function initWm1() {
     };
     const restore = box => { // the saved spot, nudged back on screen if the window shrank; nothing saved = centered, as before
       box.style.transform = ""; box.style.width = ""; box.style.height = ""; box.style.maxWidth = ""; box.style.maxHeight = "";
+      if (playerSheetPhone(box)) return; // a phone's Library is the whole screen: the stored spot stays stored, unapplied
       const k = sheetKey(box); let rec = null;
       try { rec = k && JSON.parse(localStorage.getItem(k) || "null"); } catch (err) { rec = null; }
       if (!rec) return;

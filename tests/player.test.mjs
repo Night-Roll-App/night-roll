@@ -417,6 +417,16 @@ test("import sheet: phone full-screen rules, compact rows, the album queue's mar
   assert.match(readFileSync(path.join(root, "src/ui/wm.js"), "utf8"), /if \(row && !impPhone\(\)\)/, "no drag on a phone");
 });
 
+test("library sheet: full-screen on a phone — no grip, no drag, no stored spot, labelled Close", () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), wm = readFileSync(path.join(root, "src/ui/wm.js"), "utf8");
+  assert.match(html, /id="playerclose"[^>]*><span class="xi"[^>]*>✕<\/span><span class="xl">Close<\/span>/, "Close has a text label for phones");
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#playersheet\.on \{[^}]*\}\n\s*#playersheet \.sheet \{ position: fixed !important; inset: 0;[^}]*env\(safe-area-inset-top\)/, "same breakpoints as the import sheet; safe-area padding");
+  assert.match(css, /#playersheet \.sheetgrip \{ display: none; \}/, "no grip on a phone");
+  assert.match(wm, /if \(playerSheetPhone\(t\)\) return null;/, "no drag on a phone");
+  assert.match(wm, /if \(playerSheetPhone\(grip\)\) return;/, "no resize on a phone");
+  assert.match(wm, /if \(playerSheetPhone\(box\)\) return;/, "no stored position applied on a phone");
+});
+
 test("import queue: a sheet closed mid-import stays closed when the next album opens; the queue still runs every album", async () => {
   const app = await importApp();
   // openAlbum stands in for openChipImport, which shows the sheet (classList.add("on")); album 1's "open" is where he taps Close
