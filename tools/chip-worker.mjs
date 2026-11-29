@@ -291,6 +291,9 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     run: (M, parsed, n, secs, prog) => M.runNSFAsync(parsed, n, secs, prog),
     lead: (M, res) => { const ev = M.reconstruct(res.apuLog, res.frames, res.frameSec); return (ev.length ? Math.min(...ev.map(e => e.startFrame)) : 0) * res.frameSec; },
     render: (M, res, o) => M.renderApu(res.apuLog, res.frames, res.frameSec, {...o, prg: res.prg}), // prg: the program image DPCM samples are read from
+    // streamRun (docs/plans/2026-11-29-stream-all-chips.md step 2): the emulator and renderer together, a slice at a
+    // time, from the parsed file — no capture first. undefined on a stale cached module set (the session refuses).
+    streamRun: (M, parsed, n, secs, o) => M.createNsfStream && M.createNsfRun && M.primeLead ? M.createNsfStream(M.createNsfRun(parsed, n), M.nsfFrames(parsed, secs), {sampleRate: o.sampleRate, reconstruct: M.reconstruct, primeLead: M.primeLead}) : undefined,
     channels: ["pulse1", "pulse2", "triangle", "noise", "dpcm"],
     optional: {dpcm: (M, res) => !!(M && M.dmcUsed && res && res.apuLog && M.dmcUsed(res.apuLog))}, // only a song that uses the sample channel renders one
   },
@@ -299,6 +302,7 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     run: (M, parsed, n, secs, prog) => M.runGBSAsync(parsed, n, secs, prog),
     lead: (M, res) => { const ev = M.reconstruct(res.apuLog, res.frames, res.frameSec); return (ev.length ? Math.min(...ev.map(e => e.startFrame)) : 0) * res.frameSec; },
     render: (M, res, o) => M.renderApu(res.apuLog, res.frames, res.frameSec, o),
+    streamRun: (M, parsed, n, secs, o) => M.createGbsStream && M.createGbsRun && M.primeLead ? M.createGbsStream(M.createGbsRun(parsed, n), M.gbsFrames(parsed, secs), {sampleRate: o.sampleRate, reconstruct: M.reconstruct, primeLead: M.primeLead}) : undefined,
     channels: ["pulse1", "pulse2", "wave", "noise"],
   },
   psf: { // PlayStation: the driver's samples through spu-render.mjs; the set's lib arrives in `libs`
@@ -361,6 +365,8 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     run: async (M, parsed, n, secs, prog) => ({cap: await M.runSPCAsync(parsed, secs, prog)}),
     lead: (M, res) => { const r = res.recon || (res.recon = M.reconstruct(res.cap, {})); return (r.events.length ? Math.min(...r.events.map(e => e.startFrame)) : 0) * r.frameSec; }, // res.recon: the preview table (below) reads the same notes
     render: (M, res, o) => M.renderApu(res.cap, {...o, stereo: !o.monoOnly}),
+    // o.monoOnly: the plan's mono (a mono fill renders mono straight away — no pan scan, unlike the whole path's downmix)
+    streamRun: (M, parsed, n, secs, o) => M.createSpcStream && M.createSpcRun && M.primeLead ? M.createSpcStream(M.createSpcRun(parsed), secs, {sampleRate: o.sampleRate, stereo: !o.monoOnly, dsp0: parsed.dsp, reconstruct: M.reconstruct, primeLead: M.primeLead}) : undefined,
     channels: ["voice0", "voice1", "voice2", "voice3", "voice4", "voice5", "voice6", "voice7"],
     stereo: true, // {l, r} per voice (tools/spc/apu-render.mjs): VOL L/R, surround voices, the echo
     // stereo doubles every voice; on a device budget under this the render stays mono (the iPad app:

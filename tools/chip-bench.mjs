@@ -94,12 +94,50 @@ async function bench({kind, bytes, libs, n, secs, rate, budget}) {
   } finally { clearInterval(poll); }
 }
 
+// --stream (docs/plans/2026-11-29-stream-all-chips.md step 2): a register chip's fill session as the worker will run
+// it — R.streamRun (emulator + renderer together), the first 2 s in 0.25 s slices, then 1 s slices into kept
+// buffers. Prints ▶-to-ready (parse + the lead prime), ▶-to-first-chunk (2 s of audio), the real-time factor of
+// that first part (audio seconds per wall second) and the whole fill's time; the plain run above is the "before".
+async function benchStream({kind, bytes, libs, n, secs, rate, budget}) {
+  const R = RUNNERS[kind];
+  if (!R || !R.streamRun) throw new Error("no streamRun for " + kind + " — register chips only (nsf, gbs, spc)");
+  const M = await loadModules(kind);
+  let memPeak = process.memoryUsage().arrayBuffers;
+  const poll = setInterval(() => { memPeak = Math.max(memPeak, process.memoryUsage().arrayBuffers); }, 20);
+  const now = () => Number(process.hrtime.bigint()) / 1e6;
+  try {
+    const t0 = now();
+    const stereo = !!R.stereo && !(R.stereoBudgetMin && budget < R.stereoBudgetMin);
+    const plan = planChipRender({tracks: R.channels.length, seconds: secs, sampleRate: rate, channels: stereo ? 2 : 1, budget, canStream: true});
+    const s = R.streamRun(M, R.parse(M)(bytes, {libs}), n, secs, {sampleRate: plan.rate, monoOnly: !!R.stereo && (!stereo || plan.mono)});
+    const tReady = now();
+    const kept = {};
+    const put = (out, at) => { for (const [name, t] of Object.entries(out)) {
+      if (t.l) { const k = kept[name] || (kept[name] = {l: new Float32Array(s.frames), r: new Float32Array(s.frames)}); k.l.set(t.l, at); k.r.set(t.r, at); }
+      else (kept[name] || (kept[name] = new Float32Array(s.frames))).set(t, at);
+    } };
+    let pos = 0, tFirst = null;
+    const first = Math.min(s.frames, Math.round(2 * s.sampleRate));
+    while (pos < s.frames) {
+      const step = Math.min(s.frames - pos, Math.round((pos < first ? 0.25 : 1) * s.sampleRate));
+      put(s.render(step), pos); pos += step;
+      if (tFirst == null && pos >= first) tFirst = now();
+    }
+    const tDone = now();
+    memPeak = Math.max(memPeak, process.memoryUsage().arrayBuffers);
+    return {kind, plan, leadSec: s.leadSec, frames: s.frames, sampleRate: s.sampleRate,
+      readyMs: tReady - t0, firstChunkMs: tFirst - t0, factor: (first / s.sampleRate) / ((tFirst - t0) / 1000),
+      fillSeconds: (tDone - t0) / 1000, memArrayBuffersPeak: memPeak};
+  } finally { clearInterval(poll); }
+}
+
 function parseArgs(argv) {
-  const opt = {seconds: 10, rate: null, budget: 2_000_000_000, n: 0, json: false};
+  const opt = {seconds: 10, rate: null, budget: 2_000_000_000, n: 0, json: false, stream: false};
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") opt.json = true;
+    else if (a === "--stream") opt.stream = true;
     else if (a === "--seconds") opt.seconds = Number(argv[++i]);
     else if (a === "--rate") opt.rate = Number(argv[++i]);
     else if (a === "--budget") opt.budget = Number(argv[++i]);
@@ -120,6 +158,14 @@ async function main() {
   const libs = {};
   for (const lf of libFiles) libs[path.basename(lf).toLowerCase()] = new Uint8Array(readFileSync(lf));
   const rate = opt.rate || DEFAULT_RATE[kind] || 44100;
+  if (opt.stream) {
+    const s = await benchStream({kind, bytes, libs, n: opt.n, secs: opt.seconds, rate, budget: opt.budget});
+    if (opt.json) { console.log(JSON.stringify(s)); return; }
+    console.log(`${file} (${kind}) --stream: ${s.sampleRate / 1000} kHz${s.plan.mono ? " mono" : ""}, lead ${s.leadSec.toFixed(3)} s`);
+    console.log(`  ▶ to ready: ${s.readyMs.toFixed(0)} ms · to first 2 s of audio: ${s.firstChunkMs.toFixed(0)} ms (${s.factor.toFixed(1)}× real time)`);
+    console.log(`  whole fill: ${s.fillSeconds.toFixed(2)}s · arrayBuffers peak (sampled): ${(s.memArrayBuffersPeak / 1e6).toFixed(1)} MB`);
+    return;
+  }
   const out = await bench({kind, bytes, libs, n: opt.n, secs: opt.seconds, rate, budget: opt.budget});
   if (opt.json) { console.log(JSON.stringify(out)); return; }
   const mb = x => (x / 1e6).toFixed(1);

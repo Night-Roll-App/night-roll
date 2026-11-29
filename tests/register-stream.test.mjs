@@ -21,6 +21,7 @@ import { renderApu as spcRenderApu, createDspRenderer, createSpcStream } from ".
 import { reconstruct as spcReconstruct } from "../tools/spc/notes.mjs";
 import * as FS from "./frozen/spc.mjs";
 import * as FSA from "./frozen/spc-apu-render.mjs";
+import { RUNNERS, loadM } from "../tools/chip-worker.mjs";
 import * as FN from "./frozen/nsf.mjs";
 import * as FNA from "./frozen/nsf-apu-render.mjs";
 
@@ -246,6 +247,36 @@ for (const [label, make, secs] of spcCases) {
         assert.ok(rewrote.size < 8, "most voices compared");
         const whole = s.capture();
         assert.deepEqual(whole.dspLog, cap.dspLog, "capture() is the whole capture");
+      }
+    }
+  });
+}
+
+// ---------------------------------------------------------------- the worker's runners (step 2)
+// RUNNERS[kind].streamRun over the module set the page sends (CHIPS[kind].files/shared/own, src/audio/chip.js)
+// renders what RUNNERS[kind].run + render do, and leads where lead() does.
+const WORKER_SETS = {
+  nsf: [["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"], [], [], () => makeTestNSFDpcm(), 1, 44100],
+  gbs: [["gbs/gbs", "gbs/notes", "gbs/apu-render"], ["nsf/notes", "nsf/midi-write"], ["reconstruct", "toNotesTxt"], () => makeScriptGBS(gbScript()), 1, 44100],
+  spc: [["spc/spc", "spc/notes", "?spc/apu-render", "?spc/preview"], ["nsf/notes", "nsf/midi-write"], ["reconstruct", "toNotesTxt"], () => makeTestSPC(), 1, 32000],
+};
+for (const [kind, [files, shared, own, make, n, rate]] of Object.entries(WORKER_SETS)) {
+  test(`worker RUNNERS.${kind}.streamRun equals run + render and lead`, async () => {
+    const M = await loadM(files, shared, own, "");
+    const R = RUNNERS[kind], secs = 3;
+    const bytes = () => { const b = make(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+    const res = await R.run(M, R.parse(M)(bytes()), n, secs, () => {});
+    const lead = R.lead(M, res);
+    for (const monoOnly of kind === "spc" ? [true, false] : [false]) {
+      const whole = await R.render(M, res, {sampleRate: rate, monoOnly, onProgress: () => {}});
+      const s = R.streamRun(M, R.parse(M)(bytes()), n, secs, {sampleRate: rate, monoOnly});
+      assert.equal(s.leadSec, lead);
+      const out = s.render(s.frames);
+      for (const name of s.tracks) {
+        const w = whole[name], g = out[name];
+        if (!w) { assert.ok(!g || zeros(g.l || g)); continue; }
+        if (w.l) { assert.ok(sameBits(g.l, w.l) && sameBits(g.r, w.r), kind + " " + name); }
+        else assert.ok(sameBits(g, w), kind + " " + name);
       }
     }
   });
