@@ -76,7 +76,9 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Night Roll Web removed (native only)
 - [x] New wording: "Retro music studio · DAW · AI tutor"
 - [x] Tuner review page with video
-- [ ] **Claude:** new Retro screenshots (see Retro Player above)
+- [x] New Retro screenshots
+- [x] App Store badges for all four apps ready on site branch `app-store-links`
+- [ ] **Claude:** put the badges live once all four apps are released
 - [ ] **Claude:** review pages for Fretworks, Retro Player, Night Roll as their videos come in
 
 ## Loose ends
