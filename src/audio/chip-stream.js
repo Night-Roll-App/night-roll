@@ -202,6 +202,7 @@ export function chipStreamOnChunk(c) {
     st.heard.add(name); if (st.silent.delete(name)) unsilenced = true; // audible in this chunk: the console plays it from here on (chipStreamOnSilent says why)
   }
   st.cache.set(c.idx, {buffers, bytes, pinned: st.pinnedIdx.has(c.idx)});
+  if (st.fill) chipFillFrontier(st, Math.min(c.idx * st.chunkFrames + st.chunkFrames + st.overlap, st.frames)); // the worker serves a chunk only once the fill has passed its end
   if (unsilenced && S.levels) applyLevels(); // its level too: play() set it from the silent list, so a late-entering track kept the synth's level all song (Josh, Terminal #323-325 — The Birth of God, ~15 dB quiet)
   loudStreamChunk(c.idx, buffers, st.rate); // an unmeasured song: its first chunks stand in for the whole (audio/levels.js)
   st.bytes = 0; for (const e of st.cache.values()) st.bytes += e.bytes;
@@ -218,9 +219,13 @@ export function chipStreamOnChunk(c) {
 // 17, ~47 s) was reported silent and played on synth for the whole song
 // (Josh, Terminal #295-299). A track ever heard in a chunk (st.heard) is
 // never silent again, whichever message lands first.
+// A fill session knows a track is silent only when the whole song is in (s.final, the worker's {filled}): the first
+// window's sweep called FF6 Spinach Rag's voices 1, 2, 5 and 6 silent (they enter in chunk 2, ~4 s) and the synth
+// played them until their chunk came — on a fill slower than the music, for good (Josh, iPhone, 2026-11-29)
 export function chipStreamOnSilent(s) {
   const st = chip.stream;
   if (!st || st.key !== s.id) return;
+  if (st.fill && !s.final) return;
   st.silent = new Set(s.names.filter(n => !st.heard.has(n)));
   if (S.levels) applyLevels(); // console vs synth level follows the list (chipSoundingTracks)
 }
@@ -375,6 +380,7 @@ export function chipStreamRequestTo(seg, until, playRate, idxTo) {
 export function chipStreamPump(nowCtx) {
   const st = chip.stream;
   if (!S.playing || !st || st.key !== S.songKey) return;
+  if (st.fill && !st.filled && !S.recording && chipFillUnderrun(st, nowCtx)) { chipStreamHold(st, nowCtx); return; } // the fill fell behind the music: hold, never play on without the console
   const horizon = (typeof document !== "undefined" && document.hidden) ? CHIP_STREAM_HORIZON_HIDDEN : CHIP_STREAM_HORIZON_VISIBLE;
   const until = nowCtx + horizon;
   const curSec = playSec();
@@ -464,7 +470,7 @@ export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget, mode
       if (m.chunk) { chipStreamOnChunk(m.chunk); return; }
       if (m.silent) { chipStreamOnSilent(m.silent); return; }
       // a fill session's own messages (tools/chip-worker.mjs, "fill session")
-      if (m.progress && typeof m.progress === "object") { if (chip.stream && chip.stream.key === m.progress.id) chip.progress = m.progress.p; return; }
+      if (m.progress && typeof m.progress === "object") { chipStreamOnProgress(m.progress); return; }
       if (m.debug && typeof m.debug === "object") { logDebug(m.debug.message); return; }
       if (m.filled) { chipStreamOnFilled(m.filled); return; }
       if (m.done) { chipStreamOnDone(m.done); return; }
@@ -524,7 +530,10 @@ export async function chipStreamOpen(auto) {
     bytes: 0, peakBytes: 0, live: false, srcs: [],
     // a fill session (chipStreamAdopt, below): the worker renders the whole song behind these chunks, then hands it over
     fill: !!w.fill, factor: w.factor || 0, filled: false, adopting: false, adopted: null,
+    // how far the worker has rendered (frames / tape seconds) and when, for the head start and the underrun check
+    frontierFrames: 0, frontierSec: 0, fillLog: [], cushion: chipFillCushionFor(S.fillDevice), holding: false,
   };
+  if (w.fill) chipFillFrontier(chip.stream, Math.min(w.frames, CHIP_STREAM_CHUNK_SEC * w.sampleRate + CHIP_STREAM_OVERLAP)); // {ready} comes once the first chunk's frames are in
   chip.lead = w.leadSec; chip.key = forKey; chip.buffers = null; chip.pcm = null; chip.pan = null; chip.kp = null; // a keep-pitch session (chip-pitch.js) belongs to the render it stretched
   if (w.fill && w.factor < CHIP_FILL_MIN_FACTOR) { // a device too slow to stay ahead of the music: wait for the whole render, as before (one emulation)
     logDebug(songTitleOf(forKey) + ": the fill runs at " + w.factor.toFixed(1) + "× real time — waiting for the whole render");
@@ -543,7 +552,7 @@ export async function chipStreamOpen(auto) {
   chipStreamRequestRange(idx0, idx0 + 1);
   await chipStreamWaitFor(idx0);
   if (S.songKey !== forKey || !chip.stream || chip.stream.key !== forKey) return chip.key === forKey && !chip.stream && !!chip.buffers; // superseded while waiting (a fill adopted meanwhile is ready too)
-  if (S.chipWorker) S.chipWorker.postMessage({idle: {id: forKey}}); // one state-only sweep so an all-silent track re-enables synth promptly, not only after it happens to fall inside a rendered window
+  if (S.chipWorker && !w.fill) S.chipWorker.postMessage({idle: {id: forKey}}); // one state-only sweep (not for a fill: its silence is known only at {filled}, chipStreamOnSilent) so an all-silent track re-enables synth promptly, not only after it happens to fall inside a rendered window
   if (w.fill) chipLogWait(forKey, w.tPost, w.timing);
   console.log("[chip] stream ready: " + forKey + " — playing the console's own sound (stream mode)");
   return true;
@@ -598,6 +607,7 @@ export function chipStreamOnFilled(f) {
   const st = chip.stream;
   if (!st || st.key !== f.id) return;
   st.filled = true;
+  chipFillFrontier(st, st.frames);
   logDebug("console voice: filled " + (f.fillMs / 1000).toFixed(1) + " s (" + Math.round(f.factor) + "× real time) — " + songTitleOf(f.id));
   if (Number.isFinite(f.wholeLeadSec) && Math.abs(f.wholeLeadSec - f.leadSec) > 1e-6) logDebug("console voice: the fast start's lead " + f.leadSec.toFixed(3) + " s differs from the whole capture's " + f.wholeLeadSec.toFixed(3) + " s — " + songTitleOf(f.id));
   chipStreamAdopt();
@@ -639,6 +649,112 @@ export function chipStreamPublishFill(d) {
   const ok = chipPublish(st.key, chip.kind, d.pcm, d.sampleRate, d.leadSec, d.pan, d.debug); // drops chip.stream, measures the whole song's level
   if (st.adopted) st.adopted.resolve(ok);
   return ok;
+}
+
+// ---- the head start and the hold (Josh, 2026-11-29: "I'd rather have it on the side of being a little bit slow
+// rather than playing weird sounding notes") ------------------------------------------------------------------------
+// While a fill runs, a console song plays the console or nothing: ▶ waits until the fill is a cushion of audio ahead of
+// the play position AND filling comfortably faster than the music; if it then falls behind mid-song the transport
+// holds (stop, wait, play on from the same spot) instead of playing on. A hold doubles the cushion for the rest of the
+// song, and the device's slowest fill rate sets the next song's starting cushion (S.fillDevice).
+export const CHIP_FILL_CUSHION_SEC = 6; // seconds of audio rendered past the play position before ▶ starts
+export const CHIP_FILL_CUSHION_MAX_SEC = 24;
+export const CHIP_FILL_CUSHION_FACTOR = 2; // the fill rate (× real time, measured over the last 2 s) that counts as comfortable
+export const CHIP_FILL_START_FACTOR = 1.5; // after the wait cap: start below the comfortable rate only at this or above; below it, the whole render
+export const CHIP_FILL_CUSHION_WAIT_MS = 4000; // how long ▶ waits for the comfortable rate before deciding
+export const CHIP_FILL_HOLD_MAX_MS = 25000; // the longest any wait lasts (PLAY_RENDER_WAIT_MS): never strand him
+export const CHIP_FILL_RATE_WINDOW_MS = 2000;
+export const CHIP_FILL_GUARD_SEC = 0.5; // the underrun check looks this far ahead of the playhead (a pump tick is 60 ms)…
+export const CHIP_FILL_GUARD_HIDDEN_SEC = 1.5; // …and further when hidden, where the OS throttles the pump to about a second
+export function chipFillCushionFor(dev) {
+  let c = CHIP_FILL_CUSHION_SEC;
+  const f = dev && dev.worst;
+  if (Number.isFinite(f) && f < 3) c = f > 1 ? 2 * CHIP_FILL_CUSHION_SEC / (f - 1) : CHIP_FILL_CUSHION_MAX_SEC; // 3× → 6 s, 2× → 12 s, 1.5× → 24 s
+  if (dev && dev.holds) c *= 2;
+  return Math.min(CHIP_FILL_CUSHION_MAX_SEC, Math.max(CHIP_FILL_CUSHION_SEC, c));
+}
+export function chipFillFrontier(st, frames) {
+  if (!(frames > st.frontierFrames)) return;
+  st.frontierFrames = frames; st.frontierSec = frames / st.rate;
+  const now = Date.now();
+  st.fillLog.push({t: now, sec: st.frontierSec});
+  while (st.fillLog.length > 2 && st.fillLog[1].t < now - 3 * CHIP_FILL_RATE_WINDOW_MS) st.fillLog.shift();
+}
+// audio seconds rendered per wall second over the last window, up to now (a stalled fill reads as slow); the worker's
+// own factor until the page has seen half a second of it
+export function chipFillRate(st, now = Date.now()) {
+  const log = st.fillLog;
+  if (!log.length) return st.factor;
+  let s0 = log[0];
+  for (const s of log) if (s.t <= now - CHIP_FILL_RATE_WINDOW_MS) s0 = s;
+  if (now - s0.t < 500) return st.factor;
+  return (st.frontierSec - s0.sec) / ((now - s0.t) / 1000);
+}
+export function chipStreamOnProgress(p) {
+  const st = chip.stream;
+  if (!st || st.key !== p.id) return;
+  chip.progress = p.p;
+  if (!st.fill) return;
+  chipFillFrontier(st, Number.isFinite(p.frontier) ? p.frontier : Math.round(p.p * st.frames));
+  const now = Date.now();
+  if (!st.filled && st.fillLog.length > 1 && now - st.fillLog[0].t >= 1500) S.fillDevice.worst = Math.min(S.fillDevice.worst, chipFillRate(st, now));
+}
+// the tape second the music is about to reach without the console's chunk for it (null: covered). A chunk the fill
+// has passed but that has not arrived yet is on its way, not an underrun.
+export function chipFillUnderrun(st, nowCtx) {
+  const guard = (typeof document !== "undefined" && document.hidden) ? CHIP_FILL_GUARD_HIDDEN_SEC : CHIP_FILL_GUARD_SEC;
+  const t = Math.max(nowCtx, S.playT0);
+  for (const dt of [0, guard]) {
+    const tape = chip.lead + playSecAt(t + dt) * S.playRate, idx = chipStreamIdxForTapeSec(tape);
+    if (!st.cache.has(idx) && Math.min(idx * st.chunkFrames + st.chunkFrames + st.overlap, st.frames) > st.frontierFrames) return tape;
+  }
+  return null;
+}
+export function chipStreamHold(st, nowCtx) {
+  const at = playSecAt(nowCtx), rate = chipFillRate(st);
+  st.cushion = Math.min(CHIP_FILL_CUSHION_MAX_SEC, st.cushion * 2);
+  S.fillDevice.holds++;
+  S.fillDevice.worst = Math.min(S.fillDevice.worst, rate);
+  logDebug("console voice: underrun at " + at.toFixed(1) + " s (fill frontier " + st.frontierSec.toFixed(1) + " s, " + rate.toFixed(1) + "× real time) — holding until it is " + st.cushion + " s ahead — " + songTitleOf(st.key));
+  const albumRemain = S.albumEndAbs === null ? null : S.albumEndAbs - Math.max(0, nowCtx - S.playT0); // the album's end stays where it was
+  st.holding = true;
+  stop({hold: true});
+  play(at, {noCountIn: true, keepPos: true, fillHold: true, albumRemain});
+}
+const fillSleep = ms => new Promise(r => setTimeout(r, ms));
+// ▶'s wait on a fill session (playInner): "go" (from the chunks, or whatever voice is in hand now), "whole" (the whole
+// render was adopted), "cancel". onWait(fraction) feeds the button's progress line.
+export async function chipFillWait(fromSec, cancelled, onWait) {
+  const st0 = chip.stream;
+  if (!st0 || !st0.fill || st0.filled || st0.key !== S.songKey) return "go";
+  const t0 = Date.now(), end = st0.frames / st0.rate;
+  let slow = false;
+  for (;;) {
+    const st = chip.stream;
+    if (cancelled()) return "cancel";
+    if (st !== st0 || st.filled) break;
+    const now = Date.now(), el = now - t0, rate = chipFillRate(st, now) / Math.max(0.01, S.playRate);
+    const from = chip.lead + fromSec * S.playRate, need = Math.min(end, from + st.cushion * S.playRate);
+    const ahead = st.frontierSec >= need - 1e-6;
+    if (ahead && (rate >= CHIP_FILL_CUSHION_FACTOR || need >= end - 1e-6)) break;
+    if (el >= CHIP_FILL_CUSHION_WAIT_MS) {
+      if (rate < CHIP_FILL_START_FACTOR) { slow = true; break; }
+      if (ahead) break;
+    }
+    if (el >= CHIP_FILL_HOLD_MAX_MS) break;
+    if (onWait) onWait(Math.max(0, Math.min(1, (st.frontierSec - from) / Math.max(0.001, need - from))));
+    await fillSleep(100);
+  }
+  if (chip.stream === st0) st0.holding = false;
+  if (!slow) return "go";
+  logDebug("console voice: the fill runs at " + chipFillRate(st0).toFixed(1) + "× real time — waiting for the whole render — " + songTitleOf(st0.key));
+  chipStreamAdoptWait(true);
+  while (chip.stream === st0 && Date.now() - t0 < CHIP_FILL_HOLD_MAX_MS) {
+    if (cancelled()) return "cancel";
+    if (onWait) onWait(Math.max(0, Math.min(1, chip.progress || 0)));
+    await fillSleep(100);
+  }
+  return chip.stream === st0 ? "go" : "whole";
 }
 export async function chipRenderAuto() { // chip.renderPromise's entry point — see chipStreamOpen's own comment
   const forKey = S.songKey;

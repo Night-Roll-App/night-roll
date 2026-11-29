@@ -624,7 +624,7 @@ async function runFill(streams, id, st, post, tMods) {
   serveFillQueue(st, id, post);
   while (st.frontier < st.totalFrames && !st.closed) {
     fillSlice(st, step);
-    post({progress: {id, p: st.frontier / st.totalFrames}});
+    post({progress: {id, p: st.frontier / st.totalFrames, frontier: st.frontier}}); // frontier: frames rendered — the page's head start and underrun check
     serveFillQueue(st, id, post);
     await fillYield();
   }
@@ -639,6 +639,9 @@ async function runFill(streams, id, st, post, tMods) {
   let wholeLeadSec = st.leadSec;
   try { wholeLeadSec = st.R.lead(st.M, res); } catch (err) { /* keep the prime's */ }
   if (st.kind === "spc" && st.M.spcPreviewTable && res.recon) live = {id, kind: st.kind, M: st.M, R: st.R, res: null, rate: 32000, spc: st.M.spcPreviewTable(cap, res.recon.events)};
+  // the whole song's silent tracks, now that they are known: the synth may voice only these (the page ignores a fill's
+  // earlier sweeps — a voice that enters late is not silent)
+  post({silent: {id, names: st.tracks.filter(n => !st.kept[n] || chipSilentStreamed(st.kept[n])), final: true}});
   post({filled: {id, fillMs, factor: (st.totalFrames / st.streamObj.sampleRate) / Math.max(0.001, fillMs / 1000), leadSec: st.leadSec, wholeLeadSec}});
   if (st.adoptWanted) adoptFill(streams, id, st, post);
 }

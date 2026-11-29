@@ -1472,6 +1472,32 @@ the whole render and plays it exactly as before.
   (the whole song plays from chunks — the A/B position), except for an export.
   Export (`offlineWaitForAssets`) adopts first. Chunks map a part to its track
   with `chipPartSrc` (NES dpcm rides noise/triangle in old captures).
+- **Console or nothing** (Josh, iPhone, FF6 "Spinach Rag": synth notes partway
+  into the first play; "I'd rather have it a little bit slow than playing
+  weird sounding notes"). While a fill runs, no console track ever plays on the
+  synth: `scheduleNote` treats a fill session as live before its first chunk
+  sounds, and the page ignores the worker's silence sweeps until the fill ends
+  (`{silent:{…, final: true}}` just before `{filled}`) — the open's sweep had
+  called Spinach Rag's voices 1, 2, 5 and 6 silent (they enter in chunk 2,
+  ~4 s) and the synth played them until their chunk came.
+  - **Head start** (`chipFillWait`, awaited by `playInner`): ▶ waits until the
+    fill is `st.cushion` seconds of audio past the play position (6 s,
+    `CHIP_FILL_CUSHION_SEC`) AND fills at ≥ 2× real time over the last 2 s
+    (`chipFillRate`, from `{progress:{…, frontier}}`). After 4 s
+    (`CHIP_FILL_CUSHION_WAIT_MS`): below 1.5× → the whole render (adopt, wait,
+    play it); at or above, start once the cushion is there. No wait lasts past
+    25 s. The button shows "loading the console's voice… N%".
+  - **Hold** (`chipFillUnderrun` / `chipStreamHold`, from the pump): the chunk
+    for now or 0.5 s ahead (1.5 s hidden) is not in and the fill has not passed
+    it → `stop({hold: true})` (no usage count, no announcement, the playback
+    session kept) and `play(at, {fillHold, keepPos, albumRemain})`, which waits
+    as above. Not during a take. Each hold doubles the session's cushion (max
+    24 s). Debug log: `console voice: underrun at T s (fill frontier F s, R×
+    real time) — holding until it is N s ahead`.
+  - **The device's memory** (`S.fillDevice`, this page's life): the slowest
+    fill rate seen and the holds; `chipFillCushionFor` starts the next song at
+    6 s for 3× or faster, 12 s at 2×, 24 s at 1.5× or slower, doubled once a
+    hold has happened.
 - Debug log: `console voice: first sound N ms (source, boot, modules, prime,
   chunk)` and `console voice: filled N s (N× real time)`.
 - Measured (node, this Mac, 30 s): FF1 track 1 first 2 s of audio 42 ms (whole

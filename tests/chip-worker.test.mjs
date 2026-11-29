@@ -538,7 +538,10 @@ test("fill session: {ready} (fill, factor) comes after the first chunk's frames 
   const chunks = msgs.filter(m => m.chunk).map(m => m.chunk);
   assert.deepEqual(chunks.map(c => c.idx), Array.from({length: total}, (_, i) => i), "every chunk, in order, once");
   assert.ok(msgs.some(m => m.filled), "{filled}");
-  assert.ok(msgs.some(m => m.progress && m.progress.id === "f1"), "{progress}");
+  assert.ok(msgs.some(m => m.progress && m.progress.id === "f1" && m.progress.frontier > 0), "{progress} with the frontier");
+  const fin = msgs.find(m => m.silent && m.silent.final);
+  assert.ok(fin && msgs.indexOf(fin) < msgs.findIndex(m => m.filled), "the whole song's silent tracks, just before {filled}");
+  assert.deepEqual(fin.silent.names, ["c"], "only the track that never sounds");
   const continuous = makeFakeStream({tracks: ["a", "b", "c"], frames: 40000, sampleRate: 8000}).render(40000);
   for (const name of ["a", "b"]) {
     const acc = new Float32Array(40000);

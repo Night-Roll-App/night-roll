@@ -295,6 +295,7 @@ test("fill session: off opens none (the whole render, byte for byte as before); 
 async function playingFill(a, mode, key) {
   a.run(FILL_OPEN("nsf", key, mode));
   await flush(); answerReady(a); await flush(); answerWants(a); await flush();
+  a.run(`chipStreamOnProgress({id: S.songKey, p: 0.9, frontier: Math.round(chip.stream.frames * 0.9)});`); // the fill far ahead: no head-start wait
   a.run(`
     Date.now = () => performance.now();
     S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: [{name: "pulse1", notes: [{t: 0, d: 480, p: 60, v: 100}]}]};
@@ -352,4 +353,119 @@ test("mid-play adoption waits under a seam, keep-pitch or a take; plain 'on' nev
   await playingFill(a, "on", "albums/nes/x/on.mid");
   a.run(`__workers[0].msgs.length = 0; __workers[0].onmessage({data: {filled: {id: S.songKey, fillMs: 900, factor: 34, leadSec: 0.25, wholeLeadSec: 0.25}}});`);
   assert.equal(a.run("__workers[0].msgs.filter(m => m.adopt).length"), 0, "on: not while playing");
+});
+
+// ---- a fill slower than the music (Josh, iPhone, FF6 "Spinach Rag", first play: "notes that were not the real
+// sounds from the game"). The rip: voices 0, 3, 4, 7 sound in chunk 0, voices 1, 2, 5, 6 first in chunk 2 (~4 s),
+// so the open's idle sweep called those four silent and the synth played them until their chunk came. Here a fake
+// worker fills at rate(t) × real time (t: wall seconds since {ready}); "pulse2" enters in chunk 2 like those voices.
+// It answers {idle} as the real worker does (silent = no chunk served with it yet).
+const FF_DRIVER = (rate, secs) => `
+  globalThis.__ff = {t: 0, frontier: 0, sr: 0, total: 0, queue: [], gen: null, filled: false, adoptWanted: false, done: false, synth: 0, served: new Set(), C: 0, O: 256};
+  { let sn = 0; Object.defineProperty(S, "synthNotes", {configurable: true, get: () => sn, set: v => { if (v > sn) __ff.synth += v - sn; sn = v; }}); }
+  globalThis.__ffChunk = idx => { const f = __ff, w = __workers[0];
+    const tracks = {pulse1: Float32Array.of(0.1, 0.2, 0.1, 0)}; if (idx >= 2) tracks.pulse2 = Float32Array.of(0.1, 0.2, 0.1, 0);
+    for (const n of Object.keys(tracks)) f.served.add(n);
+    w.onmessage({data: {chunk: {id: S.songKey, gen: f.gen, idx, frames: 4, tracks}}}); };
+  globalThis.__ffServe = () => { const f = __ff, w = __workers[0];
+    for (const m of w.msgs.splice(0)) {
+      if (m.want) { if (m.want.gen !== f.gen) { f.queue = []; f.gen = m.want.gen; } for (let i = m.want.from; i <= m.want.to; i++) f.queue.push(i); }
+      if (m.seek) { f.gen = m.seek.gen; f.queue = []; }
+      if (m.idle) w.onmessage({data: {silent: {id: S.songKey, names: ["pulse1", "pulse2"].filter(n => !f.served.has(n))}}});
+      if (m.adopt) f.adoptWanted = true;
+    }
+    while (f.queue.length && Math.min(f.queue[0] * f.C + f.C + f.O, f.total) <= f.frontier) __ffChunk(f.queue.shift());
+    if (f.filled && f.adoptWanted && !f.done) { f.done = true;
+      w.onmessage({data: {done: {id: S.songKey, pcm: {pulse1: new Float32Array(64).fill(0.1), pulse2: new Float32Array(64).fill(0.1)}, sampleRate: f.sr, leadSec: 0, pan: {}, debug: {peakBytes: 1, keptBytes: 1, tracks: 2, groups: 2}}}}); } };
+  globalThis.__ffReady = factor => { const f = __ff, w = __workers[0], m = w.msgs.shift().stream;
+    f.sr = m.rate; f.C = m.chunkFrames; f.total = ${secs} * m.rate; f.frontier = f.C + f.O;
+    w.onmessage({data: {ready: {id: m.id, tracks: ["pulse1", "pulse2"], seconds: ${secs}, sampleRate: m.rate, frames: f.total, leadSec: 0, plan: {rate: m.rate, mono: false, channels: 1, bytes: 1}, fill: true, factor, timing: {recv: Date.now(), modules: 5, prime: 7, chunk: 3}}}}); };
+  globalThis.__ffStep = dt => { const f = __ff, w = __workers[0];
+    if (!w || !f.sr) return;
+    f.t += dt / 1000;
+    if (!f.filled) {
+      f.frontier = Math.min(f.total, f.frontier + Math.round((${rate})(f.t) * dt / 1000 * f.sr));
+      w.onmessage({data: {progress: {id: S.songKey, p: f.frontier / f.total, frontier: f.frontier}}});
+      if (f.frontier >= f.total) { f.filled = true; w.onmessage({data: {filled: {id: S.songKey, fillMs: f.t * 1000, factor: 1, leadSec: 0, wholeLeadSec: 0}}}); }
+    }
+    __ffServe(); };
+`;
+// a song on two console tracks, a note every half second for `secs`; pulse2's notes begin at 4 s (its chunk 2)
+const FF_SONG = secs => `
+  Date.now = () => performance.now();
+  S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: [
+    {name: "pulse1", notes: Array.from({length: ${secs} * 2}, (_, i) => ({t: i * 480, d: 240, p: 60, v: 100}))},
+    {name: "pulse2", notes: Array.from({length: ${secs} * 2 - 8}, (_, i) => ({t: (i + 8) * 480, d: 240, p: 64, v: 100}))}]};
+  S.songEndTick = 480 * ${secs} * 2; S.trackState = [{muted: false, solo: false}, {muted: false, solo: false}]; S.currentPath = S.songKey; S.songLoading = false;
+`;
+async function fillRun(rate, {secs = 60, factor = 3, key = "albums/nes/x/fill.mid"} = {}) {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(FILL_OPEN("nsf", key) + FF_DRIVER(rate, secs));
+  await flush();
+  a.run(`__ffReady(${factor})`);
+  await flush();
+  a.run("__ffServe()"); await flush(); a.run("__ffServe()"); await flush();
+  a.run(FF_SONG(secs) + `chip.rendering = null; chip.renderPromise = Promise.resolve(true); globalThis.__ffP = play(0, {noCountIn: true});`);
+  const step = async ms => { for (let t = 0; t < ms; t += 100) { a.tick(100); a.run("__ffStep(100)"); await flush(4); } };
+  return {a, step};
+}
+const debugLines = a => a.run("appDebug.map(x => x.msg).join('|')");
+const startedBy = async (a, step, maxMs) => { for (let t = 0; t <= maxMs; t += 100) { if (a.run("S.playing")) return t; await step(100); } return null; };
+
+test("fill at a steady 3× real time: ▶ waits for the head-start cushion, then plays the console's chunks through with no hold and no synthesized note", async () => {
+  const {a, step} = await fillRun("t => 3");
+  const t = await startedBy(a, step, 8000);
+  assert.ok(t !== null && t >= 1000 && t <= 4000, "▶ started after a head start: " + t + " ms");
+  const ahead = a.run("chip.stream.frontierSec - playSec()");
+  assert.ok(ahead >= a.run("CHIP_FILL_CUSHION_SEC") - 0.5, "the fill was a cushion ahead: " + ahead);
+  assert.ok(a.run("chip.stream.srcs.length") > 0, "playing from chunks");
+  await step(30000);
+  assert.equal(a.run("S.playing"), true);
+  assert.doesNotMatch(debugLines(a), /underrun/);
+  assert.equal(a.run("chip.stream"), null, "the whole render was adopted mid-play");
+  assert.equal(a.run("__ff.synth"), 0, "no synthesized note in a console song");
+});
+
+test("fill dips to 0.8× mid-song: the transport holds at the underrun (logged), resumes from the console's chunks once the fill is ahead again, and the cushion doubles", async () => {
+  // 3× for 3 s, then 0.8× until a second after the hold, then 3× again (a phone's thermal dip that passes)
+  const {a, step} = await fillRun("t => t < 3 || (__ff.heldAt != null && t > __ff.heldAt + 1) ? 3 : 0.8", {secs: 120});
+  assert.ok((await startedBy(a, step, 8000)) !== null);
+  const base = a.run("chip.stream.cushion");
+  let held = null;
+  for (let i = 0; i < 700 && held === null; i++) { await step(100); if (/underrun/.test(debugLines(a))) { held = i; a.run("__ff.heldAt = __ff.t"); } }
+  assert.ok(held !== null, "an underrun was caught");
+  assert.match(debugLines(a), /console voice: underrun at [0-9.]+ s \(fill frontier [0-9.]+ s, [0-9.]+× real time\)/);
+  assert.equal(a.run("S.playing"), false, "held, not playing on");
+  assert.equal(a.run("play.waiting"), true, "▶ shows the wait");
+  assert.ok(a.run("chip.stream.cushion") >= base * 2, "the cushion doubled");
+  assert.ok(a.run("S.fillDevice.holds") >= 1);
+  assert.ok((await startedBy(a, step, 15000)) !== null, "resumed");
+  assert.ok(a.run("chip.stream === null || chip.stream.srcs.length > 0"), "on the console's voice");
+  assert.ok(a.run("chip.stream === null || chip.stream.frontierSec - playSec() >= chip.stream.cushion - 0.5"), "resumed a (doubled) cushion ahead");
+  assert.equal(a.run("__ff.synth"), 0, "no synthesized note in a console song, before, during or after the hold");
+  // the next song on this device starts with the cushion its fill rate earned
+  assert.ok(a.run("chipFillCushionFor(S.fillDevice)") > a.run("CHIP_FILL_CUSHION_SEC"), "a slower device's next song waits longer");
+});
+
+test("fill slow from the start (1.1× real time): after the wait cap ▶ falls back to the whole render and plays it, never synth or chunks it would outrun", async () => {
+  { // slower than the music: before the fix, 2 synthesized notes in 8 s (pulse2's first notes, ahead of its chunk)
+    const {a, step} = await fillRun("t => 0.9", {secs: 20, factor: 1.6}); await step(8000); assert.equal(a.run("__ff.synth"), 0, "0.9×: no synthesized note"); }
+  const {a, step} = await fillRun("t => 1.1", {secs: 20, factor: 1.6});
+  await step(4300);
+  assert.equal(a.run("S.playing"), false, "not on chunks the fill can't stay ahead of");
+  assert.ok(a.run("__ff.adoptWanted"), "asked for the whole render");
+  assert.ok((await startedBy(a, step, 25000)) !== null, "plays once the whole render is in");
+  assert.equal(a.run("chip.stream"), null, "on the whole render");
+  assert.ok(a.run("chip.srcs.length") > 0);
+  assert.equal(a.run("__ff.synth"), 0, "no synthesized note in a console song");
+});
+
+test("during a fill session the console never hands a track to the synth: before its first chunk sounds, nor a voice that enters after the first window", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(FF_SONG(10) + `chip.key = S.songKey = "k"; chip.stream = {key: "k", fill: true, filled: false, tracks: ["pulse1", "pulse2"], silent: new Set(), heard: new Set(["pulse1"]), live: false, srcs: [], scheduled: new Map()};`);
+  a.run(`chipStreamOnSilent({id: "k", names: ["pulse2"]});`);
+  assert.equal(a.run(`chipHas("pulse2")`), true, "a voice not heard yet is not silent while the fill runs");
+  a.run(`chipStreamOnSilent({id: "k", names: ["pulse2"], final: true});`);
+  assert.equal(a.run(`chipHas("pulse2")`), false, "the finished fill's own verdict stands");
+  a.run("chip.stream = null; chip.key = null");
 });

@@ -278,8 +278,9 @@ loop after each so `want` / `seek` / `preview` / `adopt` messages are served.
   `chipPartSrc` → `trackGain(ti)`; mute / solo / volume / pan / meters and the
   per-track voice override are untouched in both phases.
 - **Seek during a fill**: behind the frontier, instant (copy). Ahead of it,
-  the console joins when the fill gets there (synth voices carry those
-  seconds, as a PS1 stream's seek latency does today). After adoption: today's.
+  ▶ waits for the fill (superseded 2026-11-29: no synth carries a fill
+  session's seconds — NIGHT-ROLL.md "Console or nothing", the head start and
+  the hold). After adoption: today's.
 - **Loops**: `chipSegments` already repeats the loop body from chunks and pins
   the loop start; after adoption the native loop takes over.
 - **Seams** (`seamNext` / `seamArmed`): the stream pump already plays seam
