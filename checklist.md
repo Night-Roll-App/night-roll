@@ -82,4 +82,4 @@ Getting it to the store (all **Claude** unless marked):
 
 - Retro Player: album pictures (from the zip, or "Choose picture…"), favorites
 - Retro Player: background capture worker
-- Native + web share one import engine (native runs the web's import code) so features can't drift
+- Fable audit: go through web, Retro and native and list everything that should be extracted into shared code (import first) so features can't drift; plan it, then build
