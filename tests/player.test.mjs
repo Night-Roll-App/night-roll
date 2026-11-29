@@ -860,3 +860,24 @@ test("player: removing the album that holds the open song stops it and leaves no
   assert.equal(app.run("S.albumRun.idx"), 0);
   assert.deepEqual(j(app.run("S.player.queueOrig.map(s => s[1])")), [k5, k6]);
 });
+
+test("player: no bridge status poll (no /v1/status request) in the player; the DAW still polls", async () => {
+  const calls = {};
+  for (const edition of ["web", "player"]) {
+    const app = await createApp(edition === "web" ? {} : {edition});
+    calls[edition] = 0;
+    app.context.__count = () => { calls[edition]++; };
+    app.run(`S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: []};
+      aiUrl = () => "http://localhost:8788"; S.askStatusNo = "";
+      globalThis.fetch = async (u) => { if (!String(u).includes("/v1/status")) return Promise.reject(new Error("no network in tests"));
+        __count(); return {ok: false, status: 404, json: async () => ({})}; };`);
+    await app.run("askStatusPoll()");
+  }
+  assert.equal(calls.web, 1, "the DAW asks its bridge");
+  assert.equal(calls.player, 0, "the player never does");
+});
+
+test("player: the Up next / Tracks hint lines wrap (.meta is nowrap) — they ran off a phone's right edge", () => {
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /#playerbody \.pstatus \{[^}]*white-space: normal/);
+});
