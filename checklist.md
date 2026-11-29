@@ -91,6 +91,9 @@ Getting it to the store (all **Claude** unless marked):
 
 ## After launch (not today)
 
+- EU: set up the EU trader (DSA) status if you want Night Roll + Retro sold in the EU (both off there now, plus China)
+- (optional) Retro Player → Pricing and Availability: turn off "available in new territories" to match Night Roll (API can't)
+
 - Retro Player: album pictures (from the zip, or "Choose picture…"), favorites
 - Retro Player: background capture worker
 - Fable audit: go through web, Retro and native and list everything that should be extracted into shared code (import first) so features can't drift; plan it, then build
