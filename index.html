@@ -1056,7 +1056,7 @@
   </div>
 </div>
 
-<!-- the Retro Player's one sheet: Library / Up next / Tracks / Settings / About (src/player/player.js renders the body) -->
+<!-- the Retro Player's one sheet: Library / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
 <div class="overlay" id="playersheet" role="dialog" aria-label="Player">
   <div class="sheet help">
     <button class="sheetx" id="playerclose" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
@@ -1066,7 +1066,7 @@
       <button id="ptab-queue" role="tab" aria-selected="false">Up next</button>
       <button id="ptab-tracks" role="tab" aria-selected="false">Tracks</button>
       <button id="ptab-settings" role="tab" aria-selected="false">Settings</button>
-      <button id="ptab-about" role="tab" aria-selected="false">About</button>
+      <button id="ptab-help" role="tab" aria-selected="false">Help</button>
     </div>
     <div id="playerbody"></div>
   </div>
@@ -1888,6 +1888,9 @@
 <link rel="modulepreload" href="src/import/hub.js">
 <link rel="modulepreload" href="src/import/zip.js">
 <link rel="modulepreload" href="src/player/nowplaying.js">
+<link rel="modulepreload" href="src/player/help-corpus.js">
+<link rel="modulepreload" href="src/player/help-prompt.js">
+<link rel="modulepreload" href="src/player/help-model.js">
 <link rel="modulepreload" href="src/player/player.js">
 <link rel="modulepreload" href="src/import/capture.js">
 <link rel="modulepreload" href="src/import/stems.js">

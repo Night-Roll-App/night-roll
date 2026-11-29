@@ -175,7 +175,7 @@ test("zip: entries, stored and deflated, basenames only, junk skipped; openPicke
 
 test("player: markup, CSS, module lists and help carry the edition", () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8");
-  for (const id of ["playerbar", "playersheet", "playerlib", "playerprev", "playernext", "playershuffle", "playerrepeat", "playertracks", "playersettings", "ptab-library", "ptab-queue", "ptab-tracks", "ptab-settings", "ptab-about"]) assert.match(html, new RegExp('id="' + id + '"'), id);
+  for (const id of ["playerbar", "playersheet", "playerlib", "playerprev", "playernext", "playershuffle", "playerrepeat", "playertracks", "playersettings", "ptab-library", "ptab-queue", "ptab-tracks", "ptab-settings", "ptab-help"]) assert.match(html, new RegExp('id="' + id + '"'), id);
   for (const m of ["src/player/player.js", "src/player/nowplaying.js", "src/import/zip.js"]) {
     assert.match(html, new RegExp('modulepreload" href="' + m.replace(/\//g, "\\/") + '"'), m + " preloaded");
     assert.match(readFileSync(path.join(root, "sw.js"), "utf8"), new RegExp('"' + m.replace(/\//g, "\\/") + '"'), m + " in APP_MODULES");

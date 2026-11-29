@@ -78,3 +78,29 @@ iPhone 6.9" (1320×2868) and iPad 13" (2064×2752), from homebrew or the starter
 3. Library with search
 4. Tracks sheet (mute / solo / volume)
 5. Settings (loop count, fade) + lock-screen controls
+
+## DRAFT — changes for the build with on-device help (not in effect)
+
+Built on branch `retro-ai` (docs/plans/2026-11-29-retro-player-ai-help.md). Nothing above changes, and no store
+build with the Help tab's Ask field goes to review, until Josh has used it on his own devices. When he says go,
+apply these to the sections above:
+
+- **Description**, new bullet: "Ask how to import files, set the loop count or use Up next — answered on your
+  device, from the app's own Help."
+- **Description**, existing text: remove the Fall view sentence (the player has no Fall view since #1229) and
+  screenshot 2.
+- **Privacy** line becomes: "Data Not Collected. The player makes no network requests of its own (the packaged
+  bundle has no site and no repo). Its Help tab can answer questions with the AI built into the device; the
+  question and the answer stay on the device and are not stored."
+- **App Review note**, replace "credited in About" with "credited at the bottom of the Help tab", and add:
+  "The Help tab has an Ask field on devices that support Apple's on-device Foundation Models framework (iOS 26
+  or later, Apple Intelligence on). It answers questions about using the app, only from the app's own Help
+  text; it runs entirely on the device, sends nothing anywhere, keeps no history, and has no account. It does
+  not suggest where to get music or game files: such a question gets a fixed reply and is never sent to the
+  model, and any answer containing a web address is replaced. To test: open the Library, tap the Help tab, tap
+  'How do I import files?'. On a device without the model the tab is a searchable Help page."
+- **Age rating**: re-answer the questionnaire if it asks about AI-generated content (answers are short,
+  grounded in the Help text, with the system model's own safety filters).
+- Before submitting: read Apple's acceptable-use requirements for the Foundation Models framework once more.
+- Wording Josh can veto: the line shown when the model is switched off names "Apple Intelligence" ("Turn on
+  Apple Intelligence in Settings to ask questions here."); everywhere else the app says "the built-in AI".

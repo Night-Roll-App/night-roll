@@ -28,9 +28,14 @@ import { draftStoreKey, idbDraftDelete } from "../platform/storage.js";
 import { jobsOnChange, jobsFind } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
+import { HELP_URL } from "../ui/notes.js";
+import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
+import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
+import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
-export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "about"];
+export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
+export function playerTabOf(t) { return t === "about" ? "help" : PLAYER_TABS.includes(t) ? t : "library"; } // "about" was this tab's name: anything that still holds it opens Help
 export const REPEAT_MODES = ["all", "one", "off"];
 export const FORMATS = "NSF · NSFe · GBS · SPC · VGM · VGZ · PSF · PSF2 · USF · MIDI · zip";
 
@@ -169,7 +174,8 @@ export function playerRemoveGame(game) {
 // ---- the bar under the transport and the sheet
 const $ = id => document.getElementById(id);
 export function playerSheetOpen(tab) {
-  if (tab) S.player.tab = tab;
+  if (tab) S.player.tab = playerTabOf(tab);
+  if (S.player.tab === "help") S.player.help.stale = true;
   $("playersheet").classList.add("on");
   playerSheetRender();
 }
@@ -248,6 +254,7 @@ function item(label, onTap, cls) {
 }
 export function playerSheetRender() {
   const body = $("playerbody"); if (!body) return;
+  S.player.tab = playerTabOf(S.player.tab);
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
   body.innerHTML = "";
   const tab = S.player.tab;
@@ -255,7 +262,7 @@ export function playerSheetRender() {
   else if (tab === "queue") renderQueue(body);
   else if (tab === "tracks") renderTracks(body);
   else if (tab === "settings") renderSettings(body);
-  else renderAbout(body);
+  else renderHelp(body);
 }
 // the bar's icon shapes (index.html), for buttons this module builds itself
 const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>'};
@@ -396,9 +403,102 @@ function proxySlider(id, evt, label, fmt) {
   r.append(sl, lbl);
   return r;
 }
-function renderAbout(body) {
+// ---- Help (was About): ask the model built into the device when it has one (./help-model.js), search the player's
+// help entries (help/help.html's data-player-help ones) always, About at the bottom. The model only talks; what it
+// may lead to is a chip the page chose from the best-matching entry, never something the model named.
+export const PLAYER_HELP_ACTIONS = {
+  open_import: {gloss: "＋ Import files…", run: () => { playerSheetOpen("library"); $("fileinput").click(); }}, // on the tap itself: a file picker needs the gesture
+  show_up_next: {gloss: "Show Up next", run: () => playerSheetOpen("queue")},
+  show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
+};
+export const PLAYER_HELP_SUGGESTED = ["How do I import files?", "What is Up next?", "How do I make a song loop longer?", "Does it play with the screen locked?"];
+export function playerHelpLoad() { // fetched once; a failed load tries again the next time Help opens
+  const h = S.player.help;
+  if (h.load) return h.load;
+  h.load = (async () => {
+    try { const r = await fetch(HELP_URL); if (!r.ok) throw new Error("HTTP " + r.status); h.entries = playerHelpParse(await r.text()); }
+    catch (err) { h.load = null; h.entries = []; }
+    return h.entries;
+  })();
+  return h.load;
+}
+// what the model is told about this moment: settings and counts only — never a song or game title (a title comes from
+// an imported file, and a file must not be able to put words in the instructions)
+export function playerHelpState() {
+  const p = S.player, lines = [];
+  lines.push(!S.currentPath ? "No song is open." : S.playing ? "A song is playing." : "A song is open and paused.");
+  const next = S.albumRun ? playerUpNext().length : 0;
+  lines.push("Up next: " + (S.albumRun ? next + " track" + (next === 1 ? "." : "s.") : "empty."));
+  lines.push("Loop count: " + (p.passes === Infinity ? "∞" : p.passes) + ". Fade: " + p.fade + " s. Repeat: " + (p.repeat === "one" ? "this song" : p.repeat) + ". Shuffle: " + (p.shuffle ? "on" : "off") + ".");
+  lines.push("Games in the Library: " + playerGames().length + ".");
+  if (jobsFind("capture", null, true)) lines.push("An import is running.");
+  return lines.join("\n");
+}
+function helpRefresh() { const el = $("playersheet"); if (el && el.classList.contains("on") && S.player.tab === "help") playerSheetRender(); }
+export async function playerHelpSubmit(question) {
+  const h = S.player.help, q = String(question || "").trim();
+  if (!q) return;
+  if (playerHelpSourceBlocked(q)) { h.answer = {q, text: PLAYER_HELP_SOURCE_ANSWER, busy: false, action: "open_import", from: ""}; helpRefresh(); return; }
+  const built = playerHelpBuild(h.entries || [], q, h.history, playerHelpState());
+  const mine = h.answer = {q, text: "", busy: true, action: built.top ? built.top.action : "", from: built.top ? built.top.title : ""};
+  helpRefresh();
+  try {
+    const r = await playerHelpAsk(built.instructions, built.prompt, text => { if (h.answer !== mine) return; mine.text = text; const el = $("playeranswer"); if (el) el.textContent = text; });
+    mine.text = r.text;
+    if (r.stopped === "link") { mine.action = "open_import"; mine.from = ""; } // the fixed answer took its place: nothing of the model's is kept
+    else h.history = h.history.concat([{user: true, text: q}, {user: false, text: r.text}]).slice(-6);
+  } catch (err) { mine.text = playerHelpFailedLine(err && err.code); mine.action = ""; mine.from = ""; }
+  mine.busy = false;
+  if (h.answer === mine) helpRefresh();
+}
+function renderHelp(body) {
+  const h = S.player.help;
   const p = (t, cls) => { const d = document.createElement("p"); d.className = cls || "psabout"; d.textContent = t; return d; };
-  body.appendChild(head("NIGHT ROLL RETRO PLAYER"));
+  if (!h.entries) playerHelpLoad().then(helpRefresh);
+  if (!h.status || h.stale) { // the last answer stays on screen while the device is asked again
+    h.stale = false;
+    if (!h.status) h.status = {available: false, reason: "none"};
+    playerHelpStatus().then(st => { const same = st.available === h.status.available && st.reason === h.status.reason; h.status = st; if (!same) helpRefresh(); });
+  }
+  const st = h.status;
+  if (st.available) {
+    const row = document.createElement("div"); row.className = "row";
+    const ask = document.createElement("input"); ask.type = "text"; ask.id = "playerask"; ask.placeholder = PLAYER_HELP_PLACEHOLDER; ask.maxLength = 600; ask.enterKeyHint = "send"; ask.setAttribute("aria-label", "Ask about the player"); ask.style.flex = "1";
+    const go = document.createElement("button"); go.className = "primary"; go.id = "playeraskgo"; go.textContent = "Ask";
+    go.addEventListener("click", () => playerHelpSubmit(ask.value));
+    ask.addEventListener("keydown", e => { if (e.key === "Enter") playerHelpSubmit(ask.value); });
+    row.append(ask, go);
+    body.appendChild(row);
+    if (!h.answer) for (const q of PLAYER_HELP_SUGGESTED) body.appendChild(item(q, () => playerHelpSubmit(q)));
+  } else if (PLAYER_HELP_UNAVAILABLE[st.reason]) body.appendChild(p(PLAYER_HELP_UNAVAILABLE[st.reason], "meta pstatus"));
+  if (h.answer) {
+    body.appendChild(head("YOU ASKED · " + h.answer.q));
+    const a = p(h.answer.text || "…", "pshelpans"); a.id = "playeranswer"; a.setAttribute("aria-live", "polite");
+    body.appendChild(a);
+    const act = PLAYER_HELP_ACTIONS[h.answer.action];
+    if (!h.answer.busy && h.answer.from) body.appendChild(p("From Help: " + h.answer.from, "meta pstatus"));
+    if (!h.answer.busy && act) { const chip = document.createElement("button"); chip.className = "pshelpchip"; chip.textContent = act.gloss; chip.addEventListener("click", () => act.run()); body.appendChild(chip); }
+  }
+  if (st.available) body.appendChild(p(PLAYER_HELP_FOOTNOTE, "meta pshelpfoot"));
+  const search = document.createElement("input"); search.type = "search"; search.placeholder = "Search Help"; search.value = h.search || ""; search.setAttribute("aria-label", "Search Help");
+  const list = document.createElement("div"); list.id = "playerhelplist";
+  const renderList = () => {
+    list.innerHTML = "";
+    if (!h.entries) { list.appendChild(head("Loading Help…")); return; }
+    if (!h.entries.length) { list.appendChild(head("Help couldn't be loaded")); return; }
+    const shown = playerHelpSearch(h.entries, h.search);
+    if (!shown.length) { list.appendChild(head("No match")); return; }
+    for (const e of shown) {
+      const t = document.createElement("button"); t.className = "psgametitle"; t.textContent = e.title; t.setAttribute("aria-expanded", String(!!h.search));
+      const d = p(e.body); d.style.display = h.search ? "" : "none"; // a search shows its hits
+      t.addEventListener("click", () => { const open = d.style.display === "none"; d.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); });
+      list.append(t, d);
+    }
+  };
+  search.addEventListener("input", () => { h.search = search.value; renderList(); });
+  body.append(head("HELP"), search, list);
+  renderList();
+  body.appendChild(head("ABOUT · NIGHT ROLL RETRO PLAYER"));
   body.appendChild(p("Plays the music files you import — sound-chip formats and MIDI — through its own emulation of the original sound chips, and shows every note on a piano roll while it plays."));
   body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded. Import your own files from Files or any app's share sheet."));
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
@@ -424,7 +524,8 @@ export function initPlayer1() {
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
   $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
-  for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; playerSheetRender(); });
+  for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
+  initPlayerHelpModel();
   nowPlayingHandlers({play: () => { if (!S.playing) playerToggle(); }, pause: () => { if (S.playing) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
   jobsOnChange(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
   // the footer (where setInfo writes) is hidden here: its line shows under the bar instead; the same tick keeps the
