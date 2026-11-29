@@ -248,6 +248,19 @@ chip, and the transport/LCD cluster stays pinned to the top row when
 chips wrap (2026-08-15 iPad fixes). `darkreader-lock` meta keeps the
 Dark Reader extension from repainting swatches gray.
 
+**Track row classes** (`fitTrackRow`, src/ui/trackbar.js): `.stacked` —
+the chips don't fit beside the transport and get their own row; the top
+row (`#transport` + `#timectl`) then packs from the LEFT edge (Josh #1242;
+it was centered with auto margins, which right-aligned the transport once
+the time controls wrapped). `.tight` — the row is under `TRACK_ROW_TIGHT`
+(820 px): "+ span" shows its glyph only, gaps and LCD cells close up, so
+both groups share one line beside a docked panel. `.tight` is decided from
+`row.clientWidth` alone and set BEFORE `trackRowNeed()` measures: a class
+that changes button widths must never be decided from those widths (the
+0692e13 blink). About (`#aboutsheet`) carries plain links to
+nightrollapp.com and /support/ — not `data-site`, so the store build
+keeps them.
+
 **Local MIDI imports** (2026-08-15, Josh lost one to a song switch):
 a picked MIDI becomes a device-local draft under `local/<name>.mid` —
 reopens from Open → drafts ("local /" prefix), stays editable

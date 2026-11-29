@@ -158,15 +158,25 @@
   #transport { display: flex; align-items: center; gap: 8px; flex: none; margin-top: 6px; }
   /* chips that don't fit beside the transport get the whole row below it
      (fitTrackRow in src/app.js decides from the row width only) */
-  #trackrow.stacked { flex-wrap: wrap; }
-  /* stacked: transport + time controls share the top row (right-aligned, as
-     one group — moving only #transport left #timectl stranded under the
-     chips, Josh 2026-10-03), the chips get the whole row below */
-  /* stacked: the top row is only transport + time controls — centered (Josh
-     #194/#195: right-justified only made sense with chips beside them); the
-     chips get the full width below, ▾ pinned at the right end (#193) */
-  #trackrow.stacked #transport { margin-left: auto; }
-  #trackrow.stacked #timectl { margin-right: auto; }
+  #trackrow.stacked { flex-wrap: wrap; column-gap: 0; }
+  /* stacked: the top row is only transport + time controls, packed from the
+     LEFT edge (Josh #1242; they were centered, #194/#195). Auto margins took
+     the free space per LINE: once the time controls wrapped, the transport sat
+     at the right end of its own line and the ⟲/⏱/speed/volume group alone on
+     the next, with room for both beside each other. Both carry the same left
+     margin (the row's column gap is 0 here) so a wrapped group starts at the
+     same inset. The chips get the full width below, ▾ at the right end (#193) */
+  #trackrow.stacked #transport, #trackrow.stacked #timectl { margin-left: 8px; margin-right: 0; }
+  /* tight: the row is under TRACK_ROW_TIGHT px wide (fitTrackRow sets it from
+     the row's width alone, never from what fits — nothing here can flip it).
+     The always-reserved "+ span" slot (#1158) shrinks to its glyph and the
+     gaps and LCD cells close up, so the transport and the time controls share
+     one line on an iPad with a panel docked beside the song (#1242) */
+  #trackrow.tight #transport { gap: 6px; }
+  #trackrow.tight #timectl { gap: 6px; padding-right: 4px; }
+  #trackrow.tight .lcdseg { padding: 1px 7px; }
+  #trackrow.tight #timectl #seamaddbtn { font-size: 0; } /* hides the " span" text node; the glyph keeps its own size below */
+  #trackrow.tight #seamaddbtn .ico.glyph { font-size: 1rem; }
   #trackrow.stacked #trackzone { order: 1; flex: 1 1 100%; }
   /* explicit full width, not content-sized growth: the iPad still hugged the
      chips with flex 1 1 auto (Josh #201 — two chips, ▾ two-thirds across) */
