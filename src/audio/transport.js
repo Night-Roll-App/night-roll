@@ -527,7 +527,7 @@ export function stop(opts) {
   // back to mixing — except mid-album (the next song's play() follows at once)
   // or off-screen (an "ambient" session is silenced there, and that is where
   // background album play lives), or while the click is running
-  if (!hold && !S.albumRun && !document.hidden && !met.on) audioSessionType("ambient");
+  if (!hold) { if (!S.albumRun && !document.hidden && !met.on) audioSessionType("ambient"); }
   chipStopSrcs();
   chipStreamAdopt(); // a fill session whose whole render is in (or waiting) takes it now (chip-stream.js)
   audioStopSrcs(); // a 3-minute clip would otherwise keep rendering into a disconnected gain
