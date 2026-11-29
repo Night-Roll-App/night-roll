@@ -137,13 +137,42 @@ export function initBase1() {
 // deletes stored data. Undo history and recorded takes (IndexedDB) ride the
 // same movers a rename in the app uses; Open Recent and "where you left off"
 // are rewritten. Runs every boot; a device that already moved has nothing left.
+// Two stored values describe what this device last published — at the OLD
+// path, which the repo no longer holds (a tab left open across the rename
+// keeps publishing there). Both are re-aimed at the new path's files:
+//   draft      midSig ("this music is already in the repo's .mid") is dropped,
+//              so the next Publish writes the .mid at the new path instead of
+//              trusting a write that went to the old one;
+//   lastsync   marked moved: its text beats the new path's file for as long as
+//              it carries the newer stamp, not for ten minutes — no deploy will
+//              ever bring an old-path publish to the new path (lastSyncPrefer).
+// Anything that does not parse is carried as it is.
+export function movedSongValue(prefix, v) {
+  if (prefix !== "ff1roll-draft-" && prefix !== "ff1roll-lastsync-") return v;
+  try {
+    const d = JSON.parse(v);
+    if (!d || typeof d !== "object") return v;
+    if (prefix === "ff1roll-draft-") { if (d.midSig === undefined) return v; delete d.midSig; }
+    else d.moved = 1;
+    return JSON.stringify(d);
+  } catch (err) { return v; }
+}
+// A song key from anywhere that is not the boot (a restored backup, a chat's
+// stored path, a row drawn before the move): the path the song lives at now,
+// with this device's keys brought along first. Every open goes through it, so
+// the editor never holds a retired path — Publish writes where the key says.
+export function movedSongKey(key) {
+  if (typeof key !== "string" || !Object.prototype.hasOwnProperty.call(MOVED_SONGS, key)) return key;
+  migrateMovedSongs();
+  return MOVED_SONGS[key];
+}
 export function migrateMovedSongs() {
   for (const [op, np] of Object.entries(MOVED_SONGS)) {
     for (const k of Object.keys(localStorage)) {
       if (!k.startsWith("ff1roll-") || !k.endsWith("-" + op)) continue;
       const nk = k.slice(0, k.length - op.length) + np;
       if (localStorage.getItem(nk) !== null) continue;
-      localStorage.setItem(nk, localStorage.getItem(k));
+      localStorage.setItem(nk, movedSongValue(k.slice(0, k.length - op.length), localStorage.getItem(k)));
       localStorage.removeItem(k);
     }
     if (typeof indexedDB !== "undefined") { idbDraftMove(op, np); idbAudioMove(op, np); }

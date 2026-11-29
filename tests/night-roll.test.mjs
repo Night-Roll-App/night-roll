@@ -13425,6 +13425,139 @@ test("Publish: the same song published open and not open — byte-identical .mid
   assert.deepEqual(JSON.parse(tempos).map(t => t.usq), [Math.round(6e7 / 150)], "the baked map, not the file's base tempo");
 });
 
+// A song renamed in the repo (MOVED_SONGS, #1234) while a device holds
+// unpublished work under its old path. The scratch tunes below stand in for
+// the two lengths in play: the song as published (35 bars) and the longer one
+// it was copied from (55 bars), planted everywhere a stale copy could sit.
+test("a renamed song: this device's unpublished work opens at the new path on the published 35 bars, and Publish writes only the new path", async () => {
+  const dir = "albums/compositions/nightroll/";
+  const OLD = dir + "ex-ex-battle-theme-snes-ai.mid", NEW = dir + "blades-under-a-red-moon.mid", SIB = dir + "ex-ex-battle-theme-snes.mid";
+  const oldBase = OLD.replace(/\.mid$/, ""), newBase = NEW.replace(/\.mid$/, "");
+  const a = await pubApp();
+  useFakeFolder(a, "moved"); // the repo
+  const tune = bars => ({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}],
+    tracks: [{name: "pulse1", notes: Array.from({length: bars}, (_, i) => ({t: i * 1920, d: 1920, p: 60 + i % 7, v: 90}))}]});
+  const barsOf = bytes => a.run(`(() => { const s = parseMidi(new Uint8Array(${JSON.stringify([...bytes])}).buffer, {trust: true}); return Math.ceil(Math.max(...s.tracks.flatMap(t => t.notes.map(n => n.t + n.d))) / (4 * s.ppq)); })()`);
+  const mid = bars => a.run(`Array.from(writeMidi(${JSON.stringify(tune(bars))}))`);
+  const T1 = 1795896199656;
+  const head = (song, stamp) => '{ "format": "night-roll-annotations", "version": 2, "song": ' + JSON.stringify(song) + ', "stamp": ' + stamp + ', "notes": [\n';
+  const published = head("ex-ex-battle-theme-snes-ai", T1) +
+    '  {"at":[3,1],"to":[10,4],"type":"section","label":"Intro A"},\n' +
+    '  {"at":[7,1],"to":[8,4],"type":"chord","chord":"D"},\n' +
+    '  {"at":[9,1],"to":[10,4],"type":"chord","chord":"Bm"}\n] }\n';
+  // the repo after the rename: the song at its new name; the 55-bar song it was copied from beside it
+  await a.run(`folderWrite(${JSON.stringify(NEW)}, new Uint8Array(${JSON.stringify(mid(35))}))`);
+  await a.run(`folderWrite(${JSON.stringify(newBase + ".rollnotes.json")}, ${JSON.stringify(published)})`);
+  await a.run(`folderWrite(${JSON.stringify(SIB)}, new Uint8Array(${JSON.stringify(mid(55))}))`);
+  // …and a 55-bar copy at the OLD path stamped far in the future (a tab left open
+  // across the rename re-creating it, a stale cache): nothing may read or write it
+  const hostileNotes = head("ex-ex-battle-theme-snes-ai", 9e12) + '  {"at":[1,1],"to":[55,4],"type":"section","label":"OLD COPY"}\n] }\n';
+  await a.run(`folderWrite(${JSON.stringify(OLD)}, new Uint8Array(${JSON.stringify(mid(55))}))`);
+  await a.run(`folderWrite(${JSON.stringify(oldBase + ".rollnotes.json")}, ${JSON.stringify(hostileNotes)})`);
+
+  // this device, as the build before the rename left it — every key under the
+  // OLD path: the 35-bar draft; unpublished annotation edits (the two-bar D
+  // split into D | Bm, a text note); a 55-bar snapshot in Versions
+  const edits = head("x", 0).replace(', "stamp": 0', "") +
+    '  {"at":[7,1],"to":[7,4],"type":"chord","chord":"D"},\n' +
+    '  {"at":[8,1],"to":[8,4],"type":"chord","chord":"Bm"},\n' +
+    '  {"at":[20,2],"text":"Phrase split."}\n] }\n';
+  a.run(`{
+    const OLD = ${JSON.stringify(OLD)};
+    localStorage.setItem("ff1roll-draft-" + OLD, JSON.stringify({...${JSON.stringify(tune(35))}, dirty: false, savedStamp: ${T1}, midSig: "what the old build wrote to the OLD path"}));
+    localStorage.setItem("ff1roll-notes-" + OLD, JSON.stringify(parseRollnotes(${JSON.stringify(edits)}).map(n =>
+      ({b1: n.b1, q1: n.q1, b2: n.b2, q2: n.q2, text: n.text, chord: n.chord || undefined}))));
+    localStorage.setItem("ff1roll-tombs-" + OLD, JSON.stringify([noteIdentity(parseRollnotes(${JSON.stringify(published)})[1])]));
+    localStorage.setItem("ff1roll-versions-" + OLD, JSON.stringify([{at: 1, label: "the copy, before the cut", draft: ${JSON.stringify(tune(55))}, notes: null}]));
+    localStorage.setItem("ff1roll-lastsong", OLD);
+    appConfirm = async () => { throw new Error("no question may be asked: nothing newer exists at the new path"); };
+  }`);
+
+  // boot: the keys follow; then the OLD link (or a stored old path) opens the song where it lives now
+  a.run(`migrateMovedSongs()`);
+  assert.deepEqual(valOf(a, `Object.keys(localStorage).filter(k => k.endsWith(${JSON.stringify("-" + OLD)}))`), [], "nothing left under the old path");
+  assert.equal(a.run(`localStorage.getItem("ff1roll-lastsong")`), NEW);
+  assert.equal(valOf(a, `"midSig" in JSON.parse(localStorage.getItem(${JSON.stringify("ff1roll-draft-" + NEW)}))`), false,"the draft no longer claims its music is in the repo's .mid — that write went to the old path");
+  assert.equal(valOf(a, `JSON.parse(localStorage.getItem(${JSON.stringify("ff1roll-versions-" + NEW)}))[0].draft.tracks[0].notes.length`), 55, "the old snapshot is kept, in Versions, where only he can bring it back");
+  assert.equal(a.run(`movedSongKey(${JSON.stringify(OLD)})`), NEW);
+  assert.equal(a.run(`movedSongKey(${JSON.stringify(SIB)})`), SIB);
+  const liveBars = `Math.ceil(Math.max(...song.tracks.flatMap(t => t.notes.map(n => n.t + n.d))) / (4 * song.ppq))`;
+  const liveNotes = () => valOf(a, `rollnotes.map(n => noteToJSON(n))`);
+  const hisEdits = (notes, where) => {
+    const has = o => notes.some(n => JSON.stringify(n) === JSON.stringify(o));
+    assert.ok(has({at: [7, 1], to: [7, 4], type: "chord", chord: "D"}), where + ": bar 7 D");
+    assert.ok(has({at: [8, 1], to: [8, 4], type: "chord", chord: "Bm"}), where + ": bar 8 Bm");
+    assert.ok(has({at: [20, 2], text: "Phrase split."}), where + ": the text note at 20.2");
+    assert.ok(!has({at: [7, 1], to: [8, 4], type: "chord", chord: "D"}), where + ": the two-bar D he replaced stays gone");
+    assert.ok(has({at: [9, 1], to: [10, 4], type: "chord", chord: "Bm"}), where + ": what he did not touch is still there");
+    assert.ok(!notes.some(n => n.label === "OLD COPY"), where + ": nothing from the old path's file");
+  };
+  for (const link of [OLD, NEW]) {
+    assert.notEqual(await a.run(`loadSong(${JSON.stringify(link)})`), false, "opens: " + link);
+    await a.run(`song.notesReady`);
+    assert.equal(a.run(`songKey`), NEW, "the editor holds the new path (opened as " + link + ")");
+    assert.equal(a.run(liveBars), 35, "35 bars (opened as " + link + ")");
+    hisEdits(liveNotes(), "editor, opened as " + link);
+    assert.equal(a.run(`isComposition()`), true);
+  }
+  assert.equal(await a.run(`openRecentSong(${JSON.stringify(OLD)})`), true, "a stored old path (a chat's switch, an old row) opens it too");
+  await a.run(`song.notesReady`);
+  assert.equal(a.run(`songKey`), NEW);
+
+  // Publish: the new path's files only, built on the new path's published file
+  const oldMidBefore = [...await folderBytes(a, OLD)], sibBefore = [...await folderBytes(a, SIB)];
+  const res = await a.run(`publishSong(${JSON.stringify(NEW)}, ghHeaders("folder"), () => {})`);
+  assert.equal(res.wroteMid, true, "the .mid is written at the new path, not assumed published");
+  assert.equal(barsOf(await folderBytes(a, NEW)), 35, "the published .mid is the 35-bar song");
+  const anno = JSON.parse(await folderText(a, newBase + ".rollnotes.json"));
+  assert.equal(anno.song, "blades-under-a-red-moon");
+  assert.ok(anno.stamp > T1);
+  hisEdits(anno.notes, "published file");
+  assert.deepEqual([...await folderBytes(a, OLD)], oldMidBefore, "the old path's .mid was not written");
+  assert.equal(await folderText(a, oldBase + ".rollnotes.json"), hostileNotes, "the old path's annotations were not written");
+  assert.equal(await folderText(a, oldBase + ".notes.txt"), null, "no notes.txt appeared at the old path");
+  assert.deepEqual([...await folderBytes(a, SIB)], sibBefore, "the song it was copied from is untouched");
+  const manifest = await folderText(a, "albums/manifest.json");
+  assert.ok(!manifest || !manifest.includes(OLD), "the catalog does not list the old path again");
+  assert.equal(a.run(`localStorage.getItem(${JSON.stringify("ff1roll-draft-" + OLD)})`), null);
+  // a draft stranded under the old path can never be published there
+  a.run(`localStorage.setItem(${JSON.stringify("ff1roll-draft-" + OLD)}, JSON.stringify({...${JSON.stringify(tune(55))}, dirty: true, savedStamp: 0}));`);
+  await assert.rejects(a.run(`publishSong(${JSON.stringify(OLD)}, ghHeaders("folder"), () => {})`), /moved in the repo/);
+  assert.deepEqual([...await folderBytes(a, OLD)], oldMidBefore);
+  // reopen after the publish: still his 35 bars and his annotations
+  await a.run(`loadSong(${JSON.stringify(OLD)})`);
+  await a.run(`song.notesReady`);
+  assert.equal(a.run(`songKey`), NEW);
+  assert.equal(a.run(liveBars), 35);
+  hisEdits(liveNotes(), "after publish and reopen");
+});
+
+test("a renamed song: a publish this device made at the OLD path beats the new path's older file until the repo catches up — by stamp, not by the ten-minute clock", async () => {
+  const dir = "albums/compositions/nightroll/";
+  const OLD = dir + "ex-ex-battle-theme-snes-ai.mid", NEW = dir + "blades-under-a-red-moon.mid";
+  const a = await pubApp();
+  const file = (stamp, label) => '{ "format": "night-roll-annotations", "version": 2, "song": "s", "stamp": ' + stamp + ', "notes": [\n  {"at":[1,1],"type":"section","label":' + JSON.stringify(label) + '}\n] }\n';
+  const atRename = file(1000, "as renamed"), hisLater = file(2000, "published from the open tab, to the old path"), newer = file(3000, "a later publish at the new path");
+  assert.equal(a.run(`rollnotesStamp(${JSON.stringify(hisLater)})`), 2000);
+  assert.equal(a.run(`rollnotesStamp('{"saved": 7, "notes": []}')`), 7, "a v1 file's stamp");
+  assert.equal(a.run(`rollnotesStamp("not json")`), 0);
+  // an hour-old bridge record under the old path: the plain bridge would have expired
+  a.run(`localStorage.setItem(${JSON.stringify("ff1roll-lastsync-" + OLD)}, JSON.stringify({t: Date.now() - 3600e3, text: ${JSON.stringify(hisLater)}})); migrateMovedSongs();`);
+  assert.equal(valOf(a, `JSON.parse(localStorage.getItem(${JSON.stringify("ff1roll-lastsync-" + NEW)})).moved`), 1);
+  assert.equal(a.run(`lastSyncPrefer(${JSON.stringify(NEW)}, ${JSON.stringify(atRename)})`), hisLater, "his later publish stands over the renamed file");
+  assert.equal(a.run(`lastSyncPrefer(${JSON.stringify(NEW)}, null)`), hisLater, "and over a failed read");
+  assert.notEqual(a.run(`localStorage.getItem(${JSON.stringify("ff1roll-lastsync-" + NEW)})`), null, "kept while the repo is behind");
+  assert.equal(a.run(`lastSyncPrefer(${JSON.stringify(NEW)}, ${JSON.stringify(newer)})`), newer, "a newer file at the new path wins");
+  assert.equal(a.run(`localStorage.getItem(${JSON.stringify("ff1roll-lastsync-" + NEW)})`), null, "and retires the record");
+  // equal stamps = the same publish (the merge carried it over): the repo file answers
+  a.run(`localStorage.setItem(${JSON.stringify("ff1roll-lastsync-" + OLD)}, JSON.stringify({t: 1, text: ${JSON.stringify(hisLater)}})); migrateMovedSongs();`);
+  assert.equal(a.run(`lastSyncPrefer(${JSON.stringify(NEW)}, ${JSON.stringify(hisLater)})`), hisLater);
+  assert.equal(a.run(`localStorage.getItem(${JSON.stringify("ff1roll-lastsync-" + NEW)})`), null);
+  // an ordinary (not moved) bridge record still expires on the clock
+  a.run(`localStorage.setItem(${JSON.stringify("ff1roll-lastsync-" + NEW)}, JSON.stringify({t: Date.now() - 3600e3, text: ${JSON.stringify(hisLater)}}));`);
+  assert.equal(a.run(`lastSyncPrefer(${JSON.stringify(NEW)}, ${JSON.stringify(atRename)})`), atRename);
+});
+
 test("Publish: a capture's tempo: annotations are observations, never baked — its .mid tempo map is untouched", async () => {
   const KEY = "albums/nes/mega-man-2/air-man.mid";
   const a = await pubApp();

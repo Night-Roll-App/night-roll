@@ -113,7 +113,7 @@ import { serializeRollnotesStamped } from "../model/rollnotes.js";
 import { notesTxtFor } from "../model/rollnotes.js";
 import { updateChipBtn } from "../hooks.js";
 import { ownFolderPath } from "../model/provenance.js";
-import { LINK_SONGS } from "../platform/base.js";
+import { LINK_SONGS, movedSongKey } from "../platform/base.js";
 import { originOf } from "../model/provenance.js";
 import { updateSubtitle } from "../hooks.js";
 import { refreshKeysetLabel } from "./notes.js";
@@ -1721,6 +1721,7 @@ export function renderOpenRecentRow() {
 // it (src/ask/client.js askSwitchRun) and must not hand off into a song that
 // never arrived; the menu's own tap ignores the result (loadSong says why).
 export async function openRecentSong(key) {
+  key = movedSongKey(key); // a stored path from before a repo rename (a chat's switch, an old row)
   albumClear(); // picking a song by hand ends an album run — Open…'s own rule (fsubFolder), for a local copy too (it skipped the draft branch before 2026-10-05)
   if (localStorage.getItem(draftStoreKey(key)) !== null) { await openDraft(key); return S.songKey === key; }
   S.currentPath = key;

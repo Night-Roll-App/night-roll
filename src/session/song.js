@@ -1,7 +1,7 @@
 import { updateEditButtons } from "../ui/note-editor.js";
 import { undoFlush } from "../model/undo-persist.js";
 import { undoRestore } from "../model/undo-persist.js";
-import { LINK_SONGS } from "../platform/base.js";
+import { LINK_SONGS, movedSongKey } from "../platform/base.js";
 import { studyBeforeSongChange, studyAfterNotesChange } from "../ui/study-sheet.js";
 import { isUnsaved } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
@@ -385,6 +385,7 @@ export async function loadSong(path) {
   }
 }
 export async function loadSongInner(path) {
+  path = movedSongKey(path); // a song renamed in the repo opens where it lives now (base.js MOVED_SONGS)
   const draftRaw = LINK_SONGS ? null : localStorage.getItem("ff1roll-draft-" + path); // a linked song never meets this device's drafts
   if (draftRaw) {
     // cross-device freshness (Josh, 2026-08-16): a Save from another machine
@@ -519,6 +520,7 @@ export function updateSongMetaImpl() { // bpm label shows what you actually hear
     (S.declaredTs ? " · " + S.declaredTs[0] + "/" + S.declaredTs[1] : "");
 }
 export async function openDraft(key) {
+  key = movedSongKey(key);
   const d = await draftRead(key);
   if (!d) { setInfo("⚠ that draft is gone from this device"); return; }
   openDraftDoc(d, key);

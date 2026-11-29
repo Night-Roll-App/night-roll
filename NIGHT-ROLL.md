@@ -3741,6 +3741,19 @@ rules, run from `NightRollNativeApp.init`). Entries stay forever. The
 sidecar's own `"song"` field and the .notes.txt header are rewritten by the
 next Publish / `dump_notes.mjs`; nothing reads them as identity. Test: "a
 song renamed in the repo: …" (also asserts every pair is in the catalog).
+A retired path is never opened or written again: `movedSongKey(key)` (runs
+the migration, answers the new path) fronts `loadSongInner`, `openDraft` and
+`openRecentSong`, and `publishSong` throws for a key in `MOVED_SONGS`. A tab
+left open across the rename keeps the OLD build and keeps publishing to the
+old path (it happened the same night, 22:36 — merged onto the new files by
+git's rename detection, byte-checked). Two stored values are re-aimed by the
+migration for that case (`movedSongValue`): the draft loses `midSig`, so the
+next Publish writes the .mid at the new path; the `ff1roll-lastsync-` record
+is marked `moved`, and `lastSyncPrefer` then lets it stand while its stamp
+is newer than the new path's file (`rollnotesStamp`), not for ten minutes.
+After pushing a rename: pull first (a publish may have landed at the old
+path), and have him reload the app before he publishes again. Tests: "a
+renamed song: …" (two).
 
 **Save names the song; folders are yours (2026-09-27, phase 2).** File →
 New asks tempo/meter only and creates `local/untitled-N.mid`
