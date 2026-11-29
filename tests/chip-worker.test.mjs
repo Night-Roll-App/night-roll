@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createApp } from "./harness.mjs";
-import { createStreamState, handleStream, handleWant, handleSeek, RUNNERS, renderStreamed, planChipRender, loadM } from "../tools/chip-worker.mjs";
+import { createStreamState, handleStream, handleWant, handleSeek, handleAdopt, RUNNERS, renderStreamed, planChipRender, loadM, tallyChipRender } from "../tools/chip-worker.mjs";
 import { createSpuStream, renderSpu } from "../tools/psx/spu-render.mjs";
 import { buildAkaoResult } from "./psx-stream.test.mjs";
 
@@ -496,4 +496,128 @@ test("SNES stereo is web-only: under the stereo budget minimum (the iPad app's 6
   assert.equal(seen.stereo, false);
   R.render(M, {cap: {}}, {sampleRate: 32000});
   assert.equal(seen.stereo, true);
+});
+
+// ---- fill session (docs/plans/2026-11-29-stream-all-chips.md step 3) ------
+// A fake register chip: streamRun hands back makeFakeStream (a pure function of the frame) wrapped to count render
+// calls and frames, sequential like the real three (seek throws).
+function fakeFillRunner(log) {
+  return {
+    parse: () => bytes => bytes,
+    lead: () => 0.125,
+    streamRun: (M, parsed, n, secs, o) => {
+      const s = makeFakeStream({tracks: parsed.tracks, frames: parsed.frames, sampleRate: o.sampleRate});
+      return {...s, leadSec: 0.125, sequential: true,
+        render(k) { log.calls++; log.frames += k; return s.render(k); },
+        seek() { throw new Error("sequential"); }, capture: () => ({})};
+    },
+    channels: ["a", "b", "c"], stereo: true,
+  };
+}
+const FILL_MSG = (id, over = {}) => FAKE_MSG(id, Object.assign({kind: "fakefill", bytes: {tracks: ["a", "b", "c"], frames: 40000, sampleRate: 8000}, secs: 5, chunkFrames: 4000, overlap: 64}, over));
+const nextTurn = () => new Promise(r => setTimeout(r, 0));
+async function fillUntil(st, cond) { for (let i = 0; i < 10000 && !cond(); i++) await nextTurn(); }
+
+test("fill session: {ready} (fill, factor) comes after the first chunk's frames and before the fill ends; a want ahead of the frontier waits until covered; chunks sum to the continuous render", async () => {
+  const log = {calls: 0, frames: 0};
+  RUNNERS.fakefill = fakeFillRunner(log);
+  const streams = createStreamState(), msgs = [];
+  const post = m => msgs.push(m);
+  await handleStream(streams, FILL_MSG("f1"), post);
+  const ready = msgs.find(m => m.ready).ready, st = streams.get("f1");
+  assert.equal(ready.fill, true);
+  assert.ok(Number.isFinite(ready.factor) && ready.factor > 0, "factor reported");
+  assert.equal(ready.leadSec, 0.125);
+  assert.ok(!msgs.some(m => m.filled), "ready before the fill ends");
+  assert.ok(st.frontier >= 4064 && st.frontier < 40000, "the first chunk's frames are in: " + st.frontier);
+  const total = Math.ceil(40000 / 4000);
+  await handleWant(streams, {id: "f1", gen: 1, from: 0, to: total - 1}, post);
+  const early = msgs.filter(m => m.chunk).length;
+  assert.ok(early >= 1 && early < total, "only the covered chunks at once: " + early);
+  await st.fillPromise;
+  const chunks = msgs.filter(m => m.chunk).map(m => m.chunk);
+  assert.deepEqual(chunks.map(c => c.idx), Array.from({length: total}, (_, i) => i), "every chunk, in order, once");
+  assert.ok(msgs.some(m => m.filled), "{filled}");
+  assert.ok(msgs.some(m => m.progress && m.progress.id === "f1"), "{progress}");
+  const continuous = makeFakeStream({tracks: ["a", "b", "c"], frames: 40000, sampleRate: 8000}).render(40000);
+  for (const name of ["a", "b"]) {
+    const acc = new Float32Array(40000);
+    for (const c of chunks) { const t = c.tracks[name]; if (t) for (let i = 0; i < c.frames; i++) acc[c.idx * 4000 + i] += t.l[i]; }
+    for (let i = 0; i < 40000; i += 7) assert.ok(Math.abs(acc[i] - continuous[name].l[i]) < 1e-6, name + "[" + i + "]");
+  }
+  assert.equal(log.frames, 40000, "the song rendered exactly once");
+});
+
+test("fill session: a want behind the frontier is a copy (no re-render); a seek's new gen clears the queue; {adopt} before {filled} is answered at the end with the kept buffers", async () => {
+  const log = {calls: 0, frames: 0};
+  RUNNERS.fakefill = fakeFillRunner(log);
+  const streams = createStreamState(), msgs = [];
+  const post = m => msgs.push(m);
+  await handleStream(streams, FILL_MSG("f2"), post);
+  const st = streams.get("f2");
+  await handleWant(streams, {id: "f2", gen: 1, from: 8, to: 9}, post); // far ahead: queued
+  handleSeek(streams, {id: "f2", gen: 2, idx: 0}, post);
+  await fillUntil(st, () => st.filled);
+  assert.ok(!msgs.some(m => m.chunk && m.chunk.gen === 1), "the stale gen's chunks never came");
+  const calls = log.calls;
+  await handleWant(streams, {id: "f2", gen: 2, from: 0, to: 2}, post);
+  assert.equal(msgs.filter(m => m.chunk && m.chunk.gen === 2).length, 3, "served at once");
+  assert.equal(log.calls, calls, "no render for a chunk behind the frontier");
+  // a new session: adopt mid-fill
+  const msgs2 = [];
+  await handleStream(streams, FILL_MSG("f3"), m => msgs2.push(m));
+  handleAdopt(streams, {id: "f3"}, m => msgs2.push(m));
+  assert.ok(!msgs2.some(m => m.done), "not yet");
+  await fillUntil(streams.get("f3") || {filled: true}, () => msgs2.some(m => m.done));
+  const done = msgs2.find(m => m.done).done;
+  assert.deepEqual(Object.keys(done.pcm).sort(), ["a", "b"], "the silent track dropped");
+  const continuous = makeFakeStream({tracks: ["a", "b", "c"], frames: 40000, sampleRate: 8000}).render(40000);
+  assert.deepEqual(Array.from(done.pcm.a.l.subarray(0, 500)), Array.from(continuous.a.l.subarray(0, 500)));
+  assert.equal(done.leadSec, 0.125);
+  assert.ok(!streams.has("f3"), "the session is gone after {done}");
+});
+
+test("fill session: a refused plan starts no fill; a kind with streamRun but mode 'window' and no stream hook replies the fallback", async () => {
+  const log = {calls: 0, frames: 0};
+  RUNNERS.fakefill = fakeFillRunner(log);
+  const streams = createStreamState(), msgs = [];
+  await handleStream(streams, FILL_MSG("f4", {budget: 1000}), m => msgs.push(m));
+  assert.ok(msgs[0].stream && /too big/.test(msgs[0].stream.error), JSON.stringify(msgs[0]));
+  assert.equal(log.calls, 0, "nothing rendered");
+  await handleStream(streams, FILL_MSG("f5", {mode: "window"}), m => msgs.push(m));
+  assert.ok(msgs[1].stream && /no stream/.test(msgs[1].stream.error));
+});
+
+test("fill session over the real NES / Game Boy / SNES modules: {done} equals today's whole-render reply for the same song", async () => {
+  const { makeTestNSFDpcm } = await import("../tools/nsf/make-test-nsf.mjs");
+  const { makeTestGBS } = await import("../tools/gbs/make-test-gbs.mjs");
+  const { makeTestSPC } = await import("../tools/spc/make-test-spc.mjs");
+  const sets = {
+    nsf: [["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"], [], [], makeTestNSFDpcm, 44100, 2_000_000_000],
+    gbs: [["gbs/gbs", "gbs/notes", "gbs/apu-render"], ["nsf/notes", "nsf/midi-write"], ["reconstruct", "toNotesTxt"], makeTestGBS, 44100, 2_000_000_000],
+    spc: [["spc/spc", "spc/notes", "?spc/apu-render", "?spc/preview"], ["nsf/notes", "nsf/midi-write"], ["reconstruct", "toNotesTxt"], makeTestSPC, 32000, 600_000_000], // the app's budget: mono
+  };
+  for (const [kind, [files, shared, own, make, rate, budget]] of Object.entries(sets)) {
+    const b = make(), bytes = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), secs = 3;
+    const R = RUNNERS[kind], M = await loadM(files, shared, own, "");
+    const res = await R.run(M, R.parse(M)(bytes.slice(0)), 1, secs, () => {});
+    const stereo = !!R.stereo && !(R.stereoBudgetMin && budget < R.stereoBudgetMin);
+    const r = await R.render(M, res, {sampleRate: rate, monoOnly: !!R.stereo && !stereo, onProgress: () => {}});
+    const names = R.channels.filter(name => !R.optional || !R.optional[name] || R.optional[name](M, res));
+    const whole = tallyChipRender(r, names, {mono: false});
+    const streams = createStreamState(), msgs = [];
+    await handleStream(streams, {id: kind, kind, files, shared, own, v: "", bytes: bytes.slice(0), n: 1, secs, rate, chunkFrames: rate * 2, overlap: 256, budget}, m => msgs.push(m));
+    assert.ok(msgs.some(m => m.ready), kind + " ready: " + JSON.stringify(msgs[0]));
+    handleAdopt(streams, {id: kind}, m => msgs.push(m));
+    await fillUntil({}, () => msgs.some(m => m.done));
+    const done = msgs.find(m => m.done).done, filled = msgs.find(m => m.filled).filled;
+    assert.deepEqual(Object.keys(done.pcm).sort(), Object.keys(whole.pcm).sort(), kind + " tracks");
+    for (const name of Object.keys(whole.pcm)) {
+      const a = done.pcm[name], w = whole.pcm[name];
+      const eq = (x, y) => x.length === y.length && Buffer.compare(Buffer.from(x.buffer, x.byteOffset, x.byteLength), Buffer.from(y.buffer, y.byteOffset, y.byteLength)) === 0;
+      assert.ok(w.l ? eq(a.l, w.l) && eq(a.r, w.r) : eq(a, w), kind + " " + name);
+    }
+    assert.equal(done.leadSec, R.lead(M, res), kind + " lead");
+    assert.equal(filled.wholeLeadSec, filled.leadSec, kind + " the prime's lead is the whole capture's");
+  }
 });
