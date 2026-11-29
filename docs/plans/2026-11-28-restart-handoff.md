@@ -38,7 +38,7 @@ Read this first after the restart, then CLAUDE.md's session-start steps.
 | App | ASC id | State |
 |---|---|---|
 | Fretworks | — | build 11 WAITING_FOR_REVIEW ($14.99). Store build still has the WIZARD icon; dragon (D9s) is on main → next release |
-| Tuner | 6826748599 | build 6 WAITING_FOR_REVIEW (free) |
+| Tuner | 6826748599 | build 6 **REJECTED** 2026-11-29 00:53Z (submission a2145aa8-7ee5-4c2a-afa1-7751b9b7dc92, UNRESOLVED_ISSUES). Reason only visible on the App Review page in ASC (API doesn't expose it; Brave isn't logged in to ASC) — get Josh to paste/screenshot it, fix, resubmit. |
 | Night Roll Web | 6826748748 | build 7 WAITING_FOR_REVIEW. Josh: don't release Web, release native only. Withdrawal was blocked by the auto-mode classifier — needs Josh's exact words "withdraw web" (cancel reviewSubmission 0537fe39-ac16-498e-b645-025addef7b6d). Web stays maintained in sync with native. |
 | Night Roll (native) | — | PREPARE_FOR_SUBMISSION, build 8 old. Needs: merge store-prep, new build, screenshots ("Blades Under a Red Moon"), then submit on Josh's "submit native". |
 | Retro Player | 6840432330 | TestFlight only (internal group "Josh only" = joshcough@gmail.com). Build 2 VALID — ready in TestFlight (Josh to update + re-import). $2.99 later; listing draft docs/plans/2026-11-28-retro-player-listing.md |
