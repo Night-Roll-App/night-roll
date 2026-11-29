@@ -111,96 +111,39 @@ Optional features that need the user's own setup and are off by default: publish
 
 ## 2. Night Roll (native SwiftUI iPad app, repo night-roll-ipad)
 
-Build facts: Bundle id com.joshcough.nightroll.native. Home-screen name in the store binary: "Night Roll" (tools/check-release.sh enforces it; project.yml NR_DISPLAY_NAME). The debug build is "NR Native Dev". iPad only (TARGETED_DEVICE_FAMILY 2). Min iOS 17.
+**Updated 2026-11-29 to the website's positioning ("Retro music studio · DAW · AI tutor", "Make the music you grew up on.").** The full text (subtitle, promotional text, description, keywords, What's New, with computed counts) is in docs/plans/2026-11-29-native-store-listing.md; the App Review notes are in docs/plans/2026-11-29-review-notes-native.md; the screenshots are in docs/store/native/screenshots/. The old "piano roll for studying music" wording that was here is superseded.
+
+Build facts: Bundle id com.joshcough.nightroll.native. Home-screen name in the store binary: "Night Roll" (tools/check-release.sh enforces it; project.yml NR_DISPLAY_NAME). The debug build is "NR Native Dev". iPad only (TARGETED_DEVICE_FAMILY 2). Min iOS 17. App Store Connect state: PREPARE_FOR_SUBMISSION. Store build ships the optional AI: no server baked in; with none set the help chat uses Apple's on-device model (Apple Intelligence iPads) and the song chat asks for a server; a server the user types in Settings > AI (Josh's own Mac included) works exactly as in the Dev build.
 
 **Name** (30): Night Roll (10 chars)
-Alternative: Night Roll Native (if App 1 keeps the plain name; also change NR_DISPLAY_NAME and the check in tools/check-release.sh, or leave the home-screen name and only change the App Store name)
 
-**Subtitle** (30), two options:
-- Native piano roll and score (27 chars)
-- Piano roll, score, practice (27 chars)
+**Subtitle** (30): Retro music studio & AI tutor (29). Alternatives: Retro music DAW and AI tutor (28); Make the music you grew up on (29).
 
 **Category**: Music (primary), Education (secondary)
 
 **Price**: $4.99 (USA base; other territories auto-equalized).
 
-**Age rating answers**: All content questions None (violence, sexual content, profanity, horror, mature themes, alcohol/tobacco/drugs, gambling, contests). Medical/health: No. Unrestricted web access: No. User-generated content shared with others: No. Messaging/chat: YES, because the app contains an AI chat that returns free text from a model the user chooses (honest answer; Apple sets the resulting rating, expected 12+ or higher). In-app purchases: none. Ads: none. Parental controls / age assurance: not used.
+**Age rating answers**: All content questions None. Medical/health: No. Unrestricted web access: No. User-generated content shared with others: No. Messaging/chat: YES (the AI chat returns free text from a model the user connects; Apple sets the rating). In-app purchases: none. Ads: none.
 
 **Privacy nutrition label**: Data Not Collected. No account, no ads, no tracking, no analytics, no third-party SDKs.
 
-**Promotional text** (170):
+**Promotional text** (170): Make the music you grew up on. Bring in the game soundtracks you own: every chip channel becomes its own track to loop, slow down, study, re-voice and build on. (160)
 
-A native iPad piano roll and score for studying music. Loop, slow down, mark sections and chords you hear, write your own, and import your own MIDI and sound files.
+**Keywords** (100): chiptune,8-bit,16-bit,piano roll,daw,midi editor,composer,sheet music,musicxml,soundfont,transcribe (99)
 
-(164 / 170 chars)
+**Description**: see docs/plans/2026-11-29-native-store-listing.md (3986 / 4000).
 
-**Description** (4000):
+**What's New**: First release of Night Roll for iPad.
 
-```
-Night Roll is a piano roll and a score for studying music, built natively for iPad.
+**Support URL**: https://nightrollapp.com/support/ (the store build's About links there).
 
-OPEN A SONG, SEE EVERY VOICE
-The sidebar lists albums and My songs. Open a song and each track appears on a piano roll, as an engraved score, or as one lane per track. Tap a note to read its name, bar and beat and hear it. Under a chord label you wrote, the note is spelled by its place in that chord. Lasso a group of notes to list them.
-
-PRACTICE
-Loop any span. Play at 50% to 150% speed. Use the metronome with accents and subdivisions and a one-bar count-in. Set loop points A and B, or hear a loop's seam: the bars before the jump and the bars after it, over and over. The mixer sets volume, pan, mute, solo and instrument for every track. Music keeps playing when you leave the app.
-
-MARK WHAT YOU HEAR
-Add sections, chords, keys, meter and tempo changes, loop points, a bass pedal point and free notes, each anchored to a beat. They are saved with the song. Learning mode is on by default: the app does not name keys, chords or meters for you, and a lasso lists the notes and nothing more. Normal mode (View > Mode) shows estimates labelled as estimates. The circle of fifths and a pitch finder are in the View menu.
-
-WRITE AND EDIT
-Published pieces are read-only. Tap Edit a copy to make your own, then add, move, resize and delete notes, change velocity, undo and redo, and choose the grid. Edits save by themselves; Save Version keeps a snapshot and Versions restores one of the last 20. The Drummer and the Bassist sketch a part from the structure you declared. Play on the on-screen piano or guitar neck, or a MIDI keyboard.
-
-IMPORT YOUR OWN FILES
-Open MIDI files from Files or the import screen. Import audio files (wav, mp3, m4a, aif, flac) and SoundFont (.sf2) banks. Chip-music sound files (NSF, GBS, SPC, VGM, PSF, USF and related formats) are read note by note and become songs you can study. Night Roll ships none of these files; you bring your own. Songs exported from the web version of Night Roll can be copied in too.
-
-EXPORT
-Export a song's score as a PDF, MusicXML (opens in Guitar Pro and MuseScore), text tab, or MIDI. Choose which parts, per part or as one file, Letter or A4. Nothing is added for you: a key signature appears only where you declared one.
-
-AN AI ASSISTANT YOU CONNECT YOURSELF
-Optional. Ask about the song that is open. It uses Apple's on-device model on devices with Apple Intelligence, or a server address you enter. It gives hints first and does not name keys, chords or meters unless you ask. Notifications come from your own server when you connect one.
-
-STARTER SONGS
-Four public-domain piano pieces come with the app, annotated as demo material: Bach's Prelude in C, Satie's Gymnopedie No. 1, Beethoven's Fur Elise and the first movement of the Moonlight Sonata.
-
-No account. No ads. No tracking. Your songs stay on your iPad.
-```
-
-(2863 / 4000 chars)
-
-**Keywords** (100):
-
-```
-music theory,midi editor,sheet music,chiptune,8-bit,ear training,transcription,annotate,musicxml
-```
-
-(96 / 100 chars)
-
-**What's New**: First release.
-
-**Support URL**: https://night-roll-app.github.io/night-roll/
-
-**Privacy policy URL**: https://night-roll-app.github.io/night-roll/privacy.html  (see Missing: this page covers only the web site and the Night Roll iPad apps)
+**Privacy policy URL**: see Missing item 3.
 
 **Copyright**: 2026 Josh Cough
 
-**App Review notes**:
+**App Review notes**: docs/plans/2026-11-29-review-notes-native.md (video placeholder https://nightrollapp.com/review/night-roll/).
 
-```
-No login, no account, no server. Everything is bundled; the app works fully offline.
-How to see it work: the sidebar lists the starter album; open a piece and press Play (the big button in the bottom bar). Open View to switch between roll, score and tracks. Tap Edit a copy to try editing, then the Edit switch.
-Import: File > Import accepts .mid files, audio files, SoundFont banks and sound files the user owns. The app ships no game music and no third-party songs; the four starters are public-domain pieces transcribed by us.
-Microphone/speech permissions are requested only if the user dictates; nothing is uploaded.
-AI assistant (optional): on Apple Intelligence devices it uses Apple's on-device model with no setup (Settings > AI); otherwise the user enters their own server address. The app ships no key and runs no AI service. It asks about the open song, gives hints first and does not name keys or chords unless asked. Notifications come only from the user's own server when connected.
-```
-
-**Screenshot shot list** (iPad 13 inch, 2064x2752 or 2048x2732; public-domain starters or the app's own content only; none shows a game, a console or a third-party song):
-1. Starter piece on the piano roll with section and chord bands and the bottom transport bar.
-2. The engraved score view of the same bars.
-3. Tracks view with the mixer sheet open (volume, pan, mute, solo).
-4. Annotation window docked beside the roll with a chord band selected.
-5. Edit a copy: the edit row, the grid and the velocity lane.
-6. The export sheet with Pages, MusicXML, Tab and MIDI ticked and the part chips.
+**Screenshots**: docs/store/native/screenshots/ (five shots, 2064×2752 portrait, Release build, iPad Pro 13-inch simulator; the song shown is Blades Under a Red Moon, an original song by Josh Cough; no game, console or company name in any frame).
 
 
 ## 3. Night Roll Fretworks (guitar practice, repo night-roll-guitar, target NightRollGuitarProd)
