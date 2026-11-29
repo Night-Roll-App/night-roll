@@ -29,7 +29,7 @@ Testing on Retro Dev:
 - [x] Import screen: a card per album, a bar per song, titles up front
 - [x] Deleting the playing album stops it
 - [x] Retro Dev opens on the iPhone (cert trust fixed)
-- [ ] **Josh:** lock screen shows the Retro Player icon + the game name
+- [x] Lock screen shows the Retro Player icon + the song name (Josh confirmed)
 - [ ] **Josh:** opens on Moonlight Sonata
 - [ ] **Josh:** zoomed all the way out shows the bottom key
 - [ ] **Josh:** import list glides instead of jumping
