@@ -438,3 +438,29 @@ test("import queue: a sheet closed mid-import stays closed when the next album o
   assert.equal(app.run("S.impQueue.done"), true);
   assert.equal(app.run(`impBrowsing()`), false, "a closed sheet is nobody browsing");
 });
+
+test("player: removing the album that holds the open song stops it and leaves nothing playing; removing another album only trims Up next (Josh, FF4/FF5)", async () => {
+  const draft = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const k4 = "albums/snes/ff4/track-01.mid", k5 = "albums/snes/ff5/track-01.mid", k6 = "albums/snes/ff5/track-02.mid";
+  const mk = () => createApp({edition: "player", storage: {["ff1roll-draft-" + k4]: draft("Four"), ["ff1roll-draft-" + k5]: draft("Five"), ["ff1roll-draft-" + k6]: draft("Five b")}});
+  // the open song's album goes: no run, no current song, nothing to resume, no jump
+  let app = await mk();
+  app.run(`S.currentPath = "${k4}"; S.albumRun = {album: "queue", list: [["Four", "${k4}"], ["Five", "${k5}"]], idx: 0, passes: 2, gen: 0}; S.player.pausedAt = 12`);
+  app.run(`playerRemoveGame(playerGames().find(g => g.id === "loc:snes/ff4"))`);
+  assert.equal(app.run("S.albumRun"), null);
+  assert.ok(!app.run("S.currentPath"), "nothing is open");
+  assert.equal(app.run("S.player.pausedAt"), 0);
+  // a lone song (no run) that is open must stop too — it kept playing after its album was deleted
+  app = await mk();
+  app.run(`S.currentPath = "${k5}"; S.albumRun = null`);
+  app.run(`playerRemoveGame(playerGames().find(g => g.id === "loc:snes/ff5"))`);
+  assert.ok(!app.run("S.currentPath"));
+  // another album: the open song stays, its tracks leave Up next
+  app = await mk();
+  app.run(`S.currentPath = "${k5}"; S.player.queueOrig = [["Four", "${k4}"], ["Five", "${k5}"], ["Five b", "${k6}"]]; S.albumRun = {album: "queue", list: [["Four", "${k4}"], ["Five", "${k5}"], ["Five b", "${k6}"]], idx: 1, passes: 2, gen: 0}`);
+  app.run(`playerRemoveGame(playerGames().find(g => g.id === "loc:snes/ff4"))`);
+  assert.equal(app.run("S.currentPath"), k5);
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[1])")), [k5, k6]);
+  assert.equal(app.run("S.albumRun.idx"), 0);
+  assert.deepEqual(j(app.run("S.player.queueOrig.map(s => s[1])")), [k5, k6]);
+});

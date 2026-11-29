@@ -125,6 +125,7 @@ export function playerQueueFromCurrent() { // Prev/Next with no run: the game th
 export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerBar(); }
 export function playerPrev() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumPrev(); playerBar(); }
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
+  if (!S.currentPath && S.song) return; // a song still loaded but nothing open: its album was removed, so ▶ has nothing to play
   if (S.playing) { S.player.pausedAt = playSec(); stop(); }
   else { const at = S.player.pausedAt || 0; S.player.pausedAt = 0; play(at, {noCountIn: true}).catch(playerPlayFailed); } // the player has no other ▶ to say why. (pausedAt was zeroed on the pause too, so a resume restarted the song.)
   playerBar();
@@ -163,7 +164,16 @@ export function playerTrackVol(ti, v) { const tr = S.song && S.song.tracks[ti]; 
 export function playerRemoveGame(game) {
   if (!game || !game.local) return;
   const keys = game.songs.map(([, k]) => k);
-  if (S.albumRun && S.albumRun.list.some(([, p]) => keys.includes(p))) { stop(); albumClear(); }
+  if (S.currentPath && keys.includes(S.currentPath)) { // the open song goes with its album: stop, drop the run, leave nothing open (never a jump to another album's song)
+    stop(); albumClear();
+    S.currentPath = ""; S.player.pausedAt = 0; S.player.np = null;
+  } else if (S.albumRun) { // another album: the open song plays on, its tracks leave Up next
+    const run = S.albumRun, cur = run.list[run.idx] && run.list[run.idx][1];
+    run.list = run.list.filter(([, p]) => !keys.includes(p));
+    run.idx = Math.max(0, run.list.findIndex(([, p]) => p === cur));
+    if (S.player.queueOrig) S.player.queueOrig = S.player.queueOrig.filter(([, p]) => !keys.includes(p));
+    if (!run.list.length) albumClear(); else albumStrip();
+  }
   for (const k of keys) {
     for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"]) { try { localStorage.removeItem(pre + k); } catch (err) { /* private mode */ } }
     idbDraftDelete(k);
@@ -208,7 +218,7 @@ export function playerBar() {
 //   paused: where ▶ resumes (S.player.pausedAt), on the length last shown for this song
 // null = no song, or no length known: the lock screen then shows the title alone.
 export function playerNowTimes() {
-  if (!S.song) return null;
+  if (!S.song || !S.currentPath) return null;
   const whole = S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0;
   const fit = (duration, position) => Number.isFinite(duration) && duration > 0 ? {duration, position: Math.max(0, Math.min(duration, position || 0))} : null;
   if (!S.playing) { const np = S.player.np; return fit(np && np.key === S.currentPath && np.duration > 0 ? np.duration : whole, S.player.pausedAt); }
