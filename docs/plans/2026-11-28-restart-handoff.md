@@ -65,9 +65,11 @@ Sending anything to Apple needs Josh's explicit words ("upload", "submit", "with
   Profile "com.joshcough.nightroll.player AppStore" exists (78299a82…).
 - **Native store prep** — `~/work/night-roll/ipad-store-prep` [store-prep] 1e0be6b: neutral store AI wording, Josh's server still works in Release
   (StoreAITests), song chat says "needs an AI server" without one, Stems hidden without a server, HELP.md refreshed, release guard.
-  NOT merged. Then claude-bridge 3851d55 (pushed) made BridgeChat's offline/unreachable wording neutral; the builder was re-vendoring it into
-  store-prep and into night-roll-guitar on branch `bridge-words` (worktree under ~/work/night-roll/, look for it) when the session ended —
-  check both: `tools/bridgechat-sync.sh --check` and `tools/check-release.sh` must pass; remove the VENDOR_VOICE allowlist in ipad check-release.
+  + 8da94c0: re-vendored BridgeChat 3851d55 (claude-bridge, pushed: neutral offline/unreachable wording, `BridgeWords.agent`
+  = "AI" in the store), VENDOR_VOICE allowlist removed; check-release passes, 39 targeted tests pass. NOT merged.
+  Fretworks: `~/work/night-roll/guitar-bridge-words` [bridge-words] 6545390 (same re-vendor, `BridgeWords.agent = "AI"` under PRODUCTION);
+  check-release passes but NO guitar tests run yet, and the vendor jump 5057a99→3851d55 also brings unrelated BridgeChat changes
+  (chat-forwards) — run the guitar targeted tests before merging.
   Josh's Mac/Tailscale connection MUST keep working in every build (he called it very important).
 - **Website** — `~/work/night-roll/night-roll-site` → repo Night-Roll-App/site (ssh remote), GitHub Pages, custom domain nightrollapp.com
   (Namecheap DNS: 4 A records 185.199.108-111.153 + CNAME www → night-roll-app.github.io), HTTPS enforced. Push = live in ~1 min.
