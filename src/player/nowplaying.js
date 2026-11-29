@@ -15,8 +15,10 @@ export const REMOTE_COMMANDS = ["play", "pause", "toggle", "next", "prev", "stop
 export function nowPlayingNative() { // the shell, not a browser
   try { const C = typeof window !== "undefined" && window.Capacitor; return !!(C && C.isNativePlatform && C.isNativePlatform()); } catch (err) { return false; }
 }
+// In the shell the native plugin is the only road: WebKit publishes navigator.mediaSession to the same lock
+// screen, picture-less, and it covered the plugin's app-icon artwork (Josh, iPhone)
 export function nowPlayingUpdate(info) { // {title, artist, album, playing, position, duration} — any field may be missing
-  if (typeof navigator !== "undefined" && navigator.mediaSession) {
+  if (!nowPlayingNative() && typeof navigator !== "undefined" && navigator.mediaSession) {
     try {
       if (typeof MediaMetadata !== "undefined") navigator.mediaSession.metadata = new MediaMetadata({title: info.title || "", artist: info.artist || "", album: info.album || ""});
       navigator.mediaSession.playbackState = info.playing ? "playing" : "paused";
@@ -27,7 +29,7 @@ export function nowPlayingUpdate(info) { // {title, artist, album, playing, posi
   if (nowPlayingNative()) nativeCall("NowPlaying", "update", info).catch(() => { /* an older shell without the plugin */ });
 }
 export function nowPlayingHandlers(h) { // h: {play, pause, toggle, next, prev, stop} — each optional
-  if (typeof navigator !== "undefined" && navigator.mediaSession && navigator.mediaSession.setActionHandler) {
+  if (!nowPlayingNative() && typeof navigator !== "undefined" && navigator.mediaSession && navigator.mediaSession.setActionHandler) {
     const map = {play: "play", pause: "pause", previoustrack: "prev", nexttrack: "next", stop: "stop"};
     for (const [action, name] of Object.entries(map)) { try { navigator.mediaSession.setActionHandler(action, () => { if (h[name]) h[name](); }); } catch (err) { /* unsupported action */ } }
   }
