@@ -54,8 +54,8 @@ Getting it to the store (all **Claude** unless marked):
 - [ ] **Josh:** record a review video (play Blades, show the AI)
 - [x] Store build installed on the iPad as "NR Store Test" (no TestFlight)
 - [x] Zips in native import (several at once, each its own album)
-- [ ] **Claude:** compare Retro vs native import side by side (zips, many systems, grouping) before submit
-- [ ] **Josh:** test import in NR Store Test
+- [x] Native import matches Retro: zips, many systems at once, every album + song in Jobs
+- [x] Josh tested import in NR Store Test (zips, many systems, Jobs view; an FF6 song plays)
 - [ ] **Josh:** say "submit native" → upload + submit to App Review (no TestFlight testers)
 
 ## Website (nightrollapp.com)
