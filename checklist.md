@@ -50,7 +50,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Build 3 submitted: WAITING FOR REVIEW
 - [ ] Apple approves: **Josh** says "release retro"
 
-## Night Roll (native iPad app): not submitted yet
+## Night Roll (native iPad app): waiting for Apple's review
 
 - [x] Store-ready settings merged (your Mac AI connection still works)
 - [x] **Claude:** Release check on the current build (help chat text has no console names)
@@ -64,10 +64,11 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Native import matches Retro: zips, many systems at once, every album + song in Jobs
 - [x] Josh tested import in NR Store Test (zips, many systems, Jobs view; an FF6 song plays)
 - [x] Josh said "submit native"
-- [ ] **Claude:** upload build 9 (running)
+- [x] Build 9 uploaded
 - [x] App Privacy: "Data Not Collected", published (Josh)
 - [x] Store listing: text, screenshots, review notes, $4.99, age rating 4+
-- [ ] **Claude:** attach build 9 + submit to App Review
+- [x] Build 9 submitted: WAITING FOR REVIEW
+- [ ] Apple approves: **Josh** says "release native"
 
 ## Website (nightrollapp.com)
 
