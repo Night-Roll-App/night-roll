@@ -1,0 +1,122 @@
+{
+ "nsf": {
+  "sha256": "d3069c703cc28facac59bd14060804d892991b44002229e0a15f3338ce8dff8b",
+  "length": 148,
+  "bpm": 120,
+  "secs": 2.512489,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": []
+ },
+ "nsf-loop": {
+  "sha256": "276c2617f6844304dda38b0df47257fb0fd0583c295999b5abcdbfdc6d996620",
+  "length": 116,
+  "bpm": 120,
+  "secs": 1.99668,
+  "looped": true,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": []
+ },
+ "nsf-vibrato": {
+  "sha256": "0df25c0d752af623d1334f496b8362e4b2387e77f08e08a6a21b4662effad35f",
+  "length": 207,
+  "bpm": 120,
+  "secs": 11.996719,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": []
+ },
+ "nsf-dpcm": {
+  "silent": true
+ },
+ "gbs": {
+  "sha256": "fdae5751b5dc71083a2f7c05a4c4b27b9b542080fa77b29688e359ab3fb1840e",
+  "length": 210,
+  "bpm": 120,
+  "secs": 2.528148651123047,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": []
+ },
+ "spc": {
+  "sha256": "bb81ac080b3c95b1f85a07306e7c647d80ea185cc90afcefd8f9af6ae392ea0b",
+  "length": 259,
+  "bpm": 120,
+  "secs": 10,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": []
+ },
+ "vgm": {
+  "sha256": "3dc293f63c69c5e4df30508364dc481d0bbd54152e7e87d6acf84ed445eb4801",
+  "length": 182,
+  "bpm": 120,
+  "secs": 2.05,
+  "looped": true,
+  "snapped": false,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": []
+ },
+ "psf": {
+  "sha256": "14add98b671355415be9a3efba31847a4a1b97b3d1441d74b3917ad4689131e7",
+  "length": 97,
+  "bpm": 120,
+  "secs": 0.5,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "AKAO header layout 1 (0x14 bytes); tick clock 0x43d1 (243.86 Hz) assumed — the driver code is not in this image",
+   "no tempo at tick 0; 120bpm assumed until the first tempo event",
+   "no time signature at tick 0; 4/4 assumed",
+   "song: the song's own file"
+  ]
+ },
+ "psf2-sq": {
+  "sha256": "a4d14acb434598e2e19f4120b3bf870a176e8c4ec1651ee8cda54a85a2140238",
+  "length": 140,
+  "bpm": 120,
+  "secs": 2,
+  "looped": true,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "no time-signature meta in SQ: 4/4 assumed"
+  ]
+ },
+ "psf2-bgm": {
+  "sha256": "44c6aa563faff8c07066b37370cf71da6d69236e6d23387e845322f6bf262eaf",
+  "length": 137,
+  "bpm": 100,
+  "secs": 2.1,
+  "looped": true,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "2 note(s) carry a pitch bend (0x5C): split in the roll and slid in the console voice at ±2 semitones; the .mid's bends use the track's own range (0x5D)",
+   "channel(s) 2 bend before their first bend range (0x5D): the driver's default range is not known, so those bends are not written"
+  ]
+ },
+ "flow-nsf-loop": {
+  "key": "albums/nes/night-roll-test-tune-looping/track-01.mid",
+  "status": "✓ saved · 2.0s · 120bpm · loop",
+  "stub": "{\"savedStamp\":0,\"dirty\":true,\"title\":\"track-01\",\"capture\":true,\"ppq\":480,\"timesig\":[4,4],\"tempos\":[{\"tick\":0,\"usq\":500000,\"sec\":0}],\"tracks\":[{\"name\":\"pulse1\",\"notes\":[{\"t\":0,\"d\":480,\"p\":60,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":480,\"d\":480,\"p\":64,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":960,\"d\":480,\"p\":67,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":1440,\"d\":480,\"p\":72,\"v\":127,\"ch\":0,\"duty\":0}]}]}",
+  "draftSha256": "bfca872416b2cbb60112df6966768c514ca0c8aec4074fe965aac21b3a2767ec",
+  "notes": 4,
+  "anns": null
+ }
+}
