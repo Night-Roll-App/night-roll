@@ -533,17 +533,20 @@
   body[data-edition="player"] #importsheet .metpanel { display: flex !important; height: 100%; box-sizing: border-box; border: 0; border-radius: 0; box-shadow: none;
                  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   body[data-edition="player"] #importsheet .metpanel > :not(#impplayer) { display: none !important; }
-  body[data-edition="player"] #impplayer { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; width: 100%; max-width: 640px; margin: 0 auto; }
-  #impptitle { font-size: 1.125rem; font-weight: 700; }
-  #imppgame { font-size: 0.875rem; color: var(--dim); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #imppbar { height: 10px; border-radius: 5px; }
-  #impplist { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 14px; padding: 0 0 12px; }
-  /* overflow: clip (not hidden) rounds the card's corners without making it a scroll container, which would break the sticky header */
-  #impplist .ipg { flex: none; display: flex; flex-direction: column; border-radius: 10px; overflow: clip; background: var(--panel); border: 1px solid var(--grid); }
-  #impplist .ipg[data-st="importing"] { box-shadow: inset 3px 0 0 var(--gold); }
-  #impplist .ipgh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: color-mix(in srgb, var(--accent) 18%, var(--panel)); box-shadow: 0 -16px 0 0 var(--panel2); position: sticky; top: 0; z-index: 2; color: inherit; text-align: left; font: inherit; }
+  body[data-edition="player"] #impplayer { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; min-width: 0; box-sizing: border-box; width: 100%; max-width: 640px; margin: 0 auto; }
+  #impplayer > * { box-sizing: border-box; max-width: 100%; }
+  #impptitle { font-size: 0.875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #imppgame { font-size: 0.875rem; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #imppbar { width: 100%; height: 4px; border-radius: 2px; }
+  /* the cards: every game's header on the main screen, the open game's songs in a window of their own (--ipwin,
+     capture.js impWindow) that scrolls inside its card — nothing scrolls under a header, so nothing shows through it */
+  #impplist { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; padding: 0 0 12px; }
+  #impplist .ipg { flex: none; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; background: var(--panel); border: 1px solid var(--grid); }
+  #impplist .ipgh { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 6px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 0; background: var(--panel); color: inherit; text-align: left; font: inherit; }
+  #impplist .ipg[data-st="importing"] .ipgh { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
   #impplist .ipgh::before { content: "▾"; flex: none; width: 12px; color: var(--dim); font-size: 0.75rem; }
   #impplist .ipgh[aria-expanded="false"]::before { content: "▸"; }
+  #impplist .ipgbar { flex: 0 0 100%; height: 3px; }
   #impplist .ipgn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 0.9375rem; }
   #impplist .ipg:is([data-st="waiting"], [data-st="skipped"]) .ipgn { color: var(--dim); font-weight: 400; }
   #impplist .ipgc { flex: none; font-size: 0.75rem; color: var(--dim); }
@@ -551,12 +554,13 @@
   #impplist .ipg[data-st="done"] .ipgm, #impplist .ips[data-st="done"] .ipsm { color: var(--accent); }
   #impplist .ipg[data-st="failed"] .ipgm, #impplist .ips[data-st="failed"] .ipsm { color: #E66767; }
   #impplist .ips:is([data-st="waiting"], [data-st="skipped"]) .ipsm { font-size: 0.75rem; }
-  #impplist .ips[data-st="importing"] .ipsm::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { #impplist .ips[data-st="importing"] .ipsm::before { animation: none; border-color: var(--gold); } }
+  #impplist :is(.ips[data-st="importing"] .ipsm, .ipg[data-st="importing"] .ipgm)::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { #impplist :is(.ips[data-st="importing"] .ipsm, .ipg[data-st="importing"] .ipgm)::before { animation: none; border-color: var(--gold); } }
   #impplist :is(.ipgerr, .ipserr) { font-size: 0.8125rem; line-height: 1.4; color: #E66767; overflow-wrap: anywhere; }
   #impplist .ipgerr { padding: 6px 12px 8px 24px; }
-  #impplist .ipgsongs { display: flex; flex-direction: column; padding: 0 12px 8px 24px; }
-  #impplist .ips { display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-top: 1px solid var(--grid); }
+  #impplist .ipgsongs { position: relative; display: flex; flex-direction: column; max-height: var(--ipwin, 394px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 12px 4px 24px; border-top: 1px solid var(--grid); }
+  #impplist .ips { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-top: 1px solid var(--grid); }
+  #impplist .ips:first-child { border-top: 0; }
   #impplist .ipstop { display: flex; align-items: center; gap: 8px; min-height: 22px; }
   #impplist .ipsn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
   #impplist .ips:is([data-st="waiting"], [data-st="skipped"]) .ipsn { color: var(--dim); }

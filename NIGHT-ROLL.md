@@ -1531,10 +1531,20 @@ together, before the list is on screen — built later they would push the
 headings down under his finger. `impPlayerSongPaint` writes a row only where
 its state, whole percent or message changed, and a finished album is painted
 once more then left alone. Taps reach one delegated listener on the
-markup's `#impplist` (`impPlayerTap`, `data-act="fold"`). `impFollow` keeps
-the running song in view (only when the running song changes); a scroll
-that is not ours (`q.scrollSet`) sets `q.follow` to whether the running
-song is in view, so scrolling away stops it and back resumes it. Each album
+markup's `#impplist` (`impPlayerTap`, `data-act="fold"`). **Cards** (round 4,
+Josh: "see the progress of all albums on the main page"): every game is a
+card whose header (name, count, its own bar `a.ui.bar`) sits outside its
+songs' window `.ipgsongs` — a fixed-height box that scrolls inside the card
+(`--ipwin`, `impWindow`: rows that leave room for every header, 4–10). No
+sticky header, nothing scrolls under one. `impOpen(a)`: the importing game
+is open, every other one folded; a tap holds his choice (`a.open`,
+`a.openSt`) until the game's state changes. `impFollow` keeps the running
+song in view by scrolling that window, not the page (only when the running
+song changes); a window scroll that is not ours (`a.scrollSet`) sets
+`a.follow` to whether the running song is in view, so scrolling away stops
+it and back resumes it. Scroll does not bubble: `#impplist` hears its
+windows' scrolls with a capture-phase listener. The page scrolls the next
+game's card into view once when its turn comes (`q.cardCur`). Each album
 keeps its job (`a.job`, set in `impProgress`). **Taps on this screen** (Josh,
 iPad: "every fifth or tenth click"): the Library he imported from stays open
 underneath, and player.js re-rendered it (innerHTML, every button) on every

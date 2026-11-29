@@ -461,18 +461,25 @@ const importScreen = async edition => {
 // every word the screen shows, its nodes walked (the stub keeps a node's own text and its children apart)
 const allText = (app, id) => app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.textContent) out.push(el.textContent); for (const c of el.children || []) walk(c); }; walk(document.getElementById(${JSON.stringify(id)})); return out.join("\\n"); })()`);
 
-test("player import screen: a heading per game and a row per song under it, each song with its own bar; one bar and a song count on top; no ✕ while it runs; no Details anywhere", async () => {
+test("player import screen: a card per game — header with its own bar and count, the importing game open, the waiting one folded to its header — a row per song with its own bar; one thin line and bar on top; no ✕ while it runs; no Details anywhere", async () => {
   const app = await importScreen("player");
   const ui = i => "S.impQueue.albums[" + i + "].ui";
   const song = (g, i) => ui(g) + ".rows[" + i + "]";
   assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true);
-  assert.equal(app.el("impptitle").textContent, "Importing 1 of 5 songs");
-  assert.equal(app.el("imppgame").textContent, "Alpha Quest · game 1 of 2");
-  assert.equal(app.run(`document.getElementById("impplist").children.length`), 2, "one heading per game");
+  assert.equal(app.el("impptitle").textContent, "Album 1 of 2 · 0 of 5 songs", "one thin line for the whole pick");
+  assert.equal(app.el("imppgame").style.display, "none", "while it runs the cards say which game");
+  assert.equal(app.run(`document.getElementById("impplist").children.length`), 2, "one card per game");
   assert.equal(app.run(ui(0) + ".name.textContent"), "Alpha Quest");
-  assert.equal(app.run(ui(0) + ".head.dataset.act"), "fold", "a game's heading is the one thing in the list to tap");
-  assert.equal(app.run(ui(1) + ".count.textContent"), "2 songs");
-  assert.deepEqual(j(app.run(`${ui(1)}.rows.map(r => [r.name.textContent, r.row.dataset.st, r.bar.children[0].style.width])`)), [["Title", "waiting", "0%"], ["Village", "waiting", "0%"]], "a game not opened yet lists its songs already, waiting");
+  assert.equal(app.run(ui(0) + ".head.dataset.act"), "fold", "a game's header is the one thing in the list to tap");
+  assert.equal(app.run(ui(0) + ".head.children[3]") === app.run(ui(0) + ".bar"), true, "the header carries the game's own bar");
+  assert.equal(app.run(ui(0) + ".bar.children[0].style.width"), "0%");
+  assert.equal(app.run(ui(0) + ".count.textContent"), "0 of 3");
+  assert.equal(app.run(ui(0) + ".songs.style.display"), "", "the game being imported is open");
+  assert.equal(app.run(ui(0) + ".head.getAttribute('aria-expanded')"), "true");
+  assert.equal(app.run(ui(1) + ".count.textContent"), "Waiting · 2 songs");
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "none", "a waiting game is its header only");
+  assert.equal(app.run(ui(1) + ".head.getAttribute('aria-expanded')"), "false");
+  assert.deepEqual(j(app.run(`${ui(1)}.rows.map(r => [r.name.textContent, r.row.dataset.st, r.bar.children[0].style.width])`)), [["Title", "waiting", "0%"], ["Village", "waiting", "0%"]], "a game not opened yet has its songs already, waiting, for when it is opened");
   // every song of the game under its heading, each with its own bar; queued ones wait with an empty bar
   assert.equal(app.run(ui(0) + ".songs.children.length"), 3);
   assert.deepEqual(j(app.run(`[0, 1, 2].map(i => ${ui(0)}.rows[i].row.children[0].children[0].textContent)`)), ["Opening", "Field", "Battle"]);
@@ -511,6 +518,8 @@ test("player import screen: a heading per game and a row per song under it, each
   assert.equal(app.run(song(0, 1) + ".err.style.display"), "");
   assert.equal(app.run(song(0, 2) + ".err.textContent"), "This song is silent — skipped");
   assert.equal(app.run(ui(0) + ".count.textContent"), "3 of 3");
+  assert.equal(app.run(ui(0) + ".bar.children[0].style.width"), "100%", "the game's bar: its songs so far");
+  assert.equal(app.el("impptitle").textContent, "Album 1 of 2 · 3 of 5 songs");
   assert.equal(app.run(ui(0) + ".err.style.display"), "none", "the game's own line is for a game that could not be read at all");
   // none of the capture's words, anywhere on the screen; no Details, no Open, no re-capture
   assert.doesNotMatch(allText(app, "impplayer"), /bpm|tagged|raw timing|tempo|temperament|warning|hits|drum|kit|loop|Details|saved|⚠/i);
@@ -521,7 +530,11 @@ test("player import screen: a heading per game and a row per song under it, each
   assert.match(css, /body\[data-edition="player"\] #importsheet \.metpanel > :not\(#impplayer\) \{ display: none !important; \}/, "the editor's rows — ✕, the track list and its open / ↻ buttons, the status line — are not in the player");
   assert.match(css, /body\[data-edition="player"\] #importsheet \{ position: fixed !important; left: 0 !important; top: 0 !important; right: 0; bottom: 0;[^}]*z-index: 70;/, "the whole screen, over everything but a confirm");
   assert.match(css, /#impplayer \{ display: none; \}/, "the web and app editions never show it");
-  assert.match(css, /#impplist \{[^}]*position: relative;/, "the list is its rows' offsetParent: the follow scroll measures against it");
+  assert.match(css, /#impplist \{[^}]*position: relative;/, "the list is its cards' offsetParent: the next game's card is scrolled into view against it");
+  assert.match(css, /#impplist \.ipgsongs \{ position: relative;[^}]*max-height: var\(--ipwin, [^}]*overflow-y: auto;/, "a game's songs scroll in a window of their own, the rows' offsetParent");
+  assert.doesNotMatch(css, /position: sticky; top: 0; z-index: 2/, "no sticky header: nothing scrolls under a header, so nothing shows through it");
+  assert.doesNotMatch(css, /\.ipg\[data-st="importing"\] \{ box-shadow: inset/, "no gold stripe: the header's spinner and bar say which game is coming in");
+  assert.match(css, /#imppbar \{ width: 100%; height: 4px;/, "the overall bar is a thin line");
   assert.doesNotMatch(css, /ipgdet|ipgprob/, "no Details, no problem button");
   for (const id of ["impplayer", "impptitle", "imppgame", "imppbar", "impplist", "imppstop", "imppdone"]) assert.match(html, new RegExp('id="' + id + '"'), id);
   assert.match(html, /<button id="imppstop"[^>]*>Stop import<\/button>/);
@@ -555,10 +568,10 @@ test("player import screen: a tap in the list between progress paints lands ever
     if (k % 2) { app.run(`__ctl[0].api.update(${k}, {st: "done", pct: 1})`); app.tick(100); }
     assert.equal(app.run(`S.impQueue.albums[0].ui.head`) === head, true, "the heading is the node that was there");
     assert.equal(app.run(`document.getElementById("impplist").children[0].children[0]`) === head, true, "and it is still in the list");
-    // the tap: the finger's target is the heading; the click reaches the list's one listener
+    // the tap: the finger's target is the card's header; the click reaches the list's one listener
     app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: S.impQueue.albums[0].ui.head})`);
     folded = !folded;
-    assert.equal(app.run(`!!S.impQueue.albums[0].fold`), folded, "tap " + (k + 1) + " landed");
+    assert.equal(app.run(`!impOpen(S.impQueue.albums[0])`), folded, "tap " + (k + 1) + " landed");
     assert.equal(app.run(`S.impQueue.albums[0].ui.songs.style.display`), folded ? "none" : "");
     assert.equal(app.run(`S.impQueue.albums[0].ui.head.getAttribute("aria-expanded")`), String(!folded));
   }
@@ -574,29 +587,50 @@ test("player import screen: a tap in the list between progress paints lands ever
   assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /jobsOnChange\(\(\) => \{ if \(S\.impQueue && !S\.impQueue\.done\) return;/, "the Library's job listener waits while the import screen covers it");
 });
 
-test("player import screen: the song being imported stays in view as the list grows, until he scrolls away; scrolled back to it, it follows again", async () => {
+test("player import screen: the song being imported stays in view in its game's own window, until he scrolls that window away; scrolled back to it, it follows again; the page itself is not moved", async () => {
   const app = await importScreen("player");
-  // the stub has no layout: give the list a height and each song row a place
-  app.run(`(() => { const box = document.getElementById("impplist"); box.clientHeight = 200; box.scrollTop = 0;
+  // the stub has no layout: give the game's window a height and each song row a place in it
+  app.run(`(() => { const list = document.getElementById("impplist"); list.scrollTop = 0; const box = S.impQueue.albums[0].ui.songs; box.clientHeight = 200; box.scrollTop = 0;
     S.impQueue.albums[0].ui.rows.forEach((r, i) => { r.row.offsetTop = 40 + i * 300; r.row.offsetHeight = 40; }); })()`);
-  const top = () => app.run(`document.getElementById("impplist").scrollTop`);
+  const top = () => app.run(`S.impQueue.albums[0].ui.songs.scrollTop`);
+  // scroll does not bubble: the list hears its windows' scrolls in the capture phase, the window as the target
+  const scroll = () => app.run(`document.getElementById("impplist").dispatchEvent({type: "scroll", target: S.impQueue.albums[0].ui.songs})`);
   app.run(`__ctl[0].api.update(0, {st: "running", pct: 0.1})`);
   app.tick(100);
   assert.equal(top(), 0, "the first song is in view: nothing moves");
   app.run(`__song(__ctl[0], 0, "done", "✓ saved"); __ctl[0].api.update(1, {st: "running", pct: 0.1})`);
   app.tick(100);
-  assert.equal(top(), 340 - Math.round(200 / 3), "the next song scrolls into view");
-  app.run(`document.getElementById("impplist").dispatchEvent({type: "scroll"})`); // the event our own scroll raises
-  assert.equal(app.run("S.impQueue.follow"), undefined, "our own scroll is not his");
-  // he scrolls back to the top to look at the first song
-  app.run(`document.getElementById("impplist").scrollTop = 0; document.getElementById("impplist").dispatchEvent({type: "scroll"})`);
-  assert.equal(app.run("S.impQueue.follow"), false);
+  assert.equal(top(), 340 - Math.round(200 / 3), "the next song scrolls into view in the game's window");
+  assert.equal(app.run(`document.getElementById("impplist").scrollTop`), 0, "the page is not scrolled for a song");
+  scroll(); // the event our own scroll raises
+  assert.equal(app.run("S.impQueue.albums[0].follow"), undefined, "our own scroll is not his");
+  app.run(`document.getElementById("impplist").dispatchEvent({type: "scroll", target: document.getElementById("impplist")})`);
+  assert.equal(app.run("S.impQueue.albums[0].follow"), undefined, "the cards scrolling is not the window scrolling");
+  // he scrolls the window back to the top to look at the first song
+  app.run(`S.impQueue.albums[0].ui.songs.scrollTop = 0`); scroll();
+  assert.equal(app.run("S.impQueue.albums[0].follow"), false);
   app.run(`__song(__ctl[0], 1, "done", "✓ saved"); __ctl[0].api.update(2, {st: "running", pct: 0.1})`);
   app.tick(100);
-  assert.equal(top(), 0, "scrolled away: the list stays where he left it");
+  assert.equal(top(), 0, "scrolled away: the window stays where he left it");
   // he scrolls to the song being imported: it follows again from the next song
-  app.run(`document.getElementById("impplist").scrollTop = 600; document.getElementById("impplist").dispatchEvent({type: "scroll"})`);
-  assert.equal(app.run("S.impQueue.follow"), true);
+  app.run(`S.impQueue.albums[0].ui.songs.scrollTop = 600`); scroll();
+  assert.equal(app.run("S.impQueue.albums[0].follow"), true);
+  // folded and opened again by a tap on its header: it shows the song coming in
+  app.run(`S.impQueue.albums[0].ui.songs.scrollTop = 0`); scroll();
+  for (let k = 0; k < 2; k++) app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: S.impQueue.albums[0].ui.head})`);
+  assert.equal(app.run("S.impQueue.albums[0].follow"), true);
+  assert.equal(top(), 640 - Math.round(200 / 3));
+});
+
+test("player import screen: the songs' window fits every game's header beside the open one — ten rows at most, four at least", async () => {
+  const app = await importScreen("player");
+  const rows = (h, n) => app.run(`(() => { const q = {albums: Array.from({length: ${n}}, () => ({}))}, box = {clientHeight: ${h}, style: {setProperty(k, v) { box.set = [k, v]; }}}; impWindow(q, box); return [q.winRows, box.set]; })()`);
+  assert.deepEqual(j(rows(900, 3)), [10, ["--ipwin", 10 * 39 + 4 + "px"]], "a tall screen: ten");
+  assert.equal(j(rows(500, 3))[0], 7, "room for the other headers first");
+  assert.equal(j(rows(300, 3))[0], 4, "a small phone: four, and the cards scroll");
+  assert.equal(j(rows(0, 3))[0], null, "not on screen yet: nothing measured");
+  assert.equal(app.run(`S.impQueue.winRows`), 10, "the screen's own list was measured");
+  assert.equal(app.run(`document.getElementById("impplist").style.getPropertyValue("--ipwin")`), "394px");
 });
 
 // Josh, 2026-11-29, three albums at once: "the other two albums have like 65 songs and 82 songs but when I click
@@ -619,20 +653,30 @@ test("player import screen: three games queued — the waiting ones list every s
   assert.equal(app.run(ui(1) + ".songs.children.length"), 65, "every song of a waiting game is in the list");
   assert.equal(app.run(ui(1) + ".rows[64].name.textContent"), "Two 65");
   assert.equal(app.run(`${ui(1)}.rows.every(r => r.row.dataset.st === "waiting" && r.mark.textContent === "waiting" && r.bar.children[0].style.width === "0%")`), true, "each waiting, its bar empty");
-  assert.equal(app.run(ui(1) + ".songs.style.display"), "", "shown open: nothing to tap first");
-  assert.equal(app.run(ui(1) + ".count.textContent"), "65 songs");
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "none", "a waiting game shows its header only");
+  assert.equal(app.run(ui(1) + ".count.textContent"), "Waiting · 65 songs");
   assert.deepEqual(j(app.run(`${ui(2)}.rows.map(r => r.name.textContent)`)), ["Song 1", "Song 2", "Song 3"], "only a count known: placeholders");
-  assert.equal(app.el("impptitle").textContent, "Importing 1 of 70 songs");
-  // a waiting game folded and unfolded keeps its rows
+  assert.equal(app.el("impptitle").textContent, "Album 1 of 3 · 0 of 70 songs");
+  // a tap on a waiting game's header opens its window, the same rows; a second folds it
+  app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: ${ui(1)}.head})`);
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "", "tapped: its songs, waiting, in the window");
+  assert.equal(app.run(ui(0) + ".songs.style.display"), "", "the importing game stays open beside it");
   const row0 = app.run(ui(2) + ".rows[0].row"), name0 = app.run(ui(2) + ".rows[0].name");
   for (let k = 0; k < 2; k++) app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: ${ui(2)}.head})`);
-  assert.equal(app.run(ui(2) + ".songs.style.display"), "");
+  assert.equal(app.run(ui(2) + ".songs.style.display"), "none");
   assert.equal(app.run(ui(2) + ".rows[0].row") === row0, true);
   // games one and two finish; three opens: the real names are written into the rows that were there
   app.run("__finish(__ctl[0])");
   await flush();
+  app.tick(100);
+  assert.equal(app.run(ui(0) + ".songs.style.display"), "none", "a finished game folds to its header");
+  assert.equal(app.run(ui(0) + ".count.textContent"), "2 songs");
+  assert.equal(app.run(ui(0) + ".mark.textContent"), "✓");
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "", "the next game opens as its turn comes");
   app.run("__finish(__ctl[1])");
   await flush();
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "none", "finished: folded, though he had opened it while it waited");
+  assert.equal(app.run(ui(1) + ".bar.children[0].style.width"), "100%");
   assert.equal(app.run("__ctl.length"), 3);
   app.run(`__ctl[2].api.update(0, {st: "running", pct: 0.5})`);
   app.tick(100);
@@ -740,10 +784,10 @@ test("player import screen: an import left to finish says so — every game ✓,
   await flush();
   assert.equal(app.run("__ctl.length"), 2, "the next game starts by itself");
   app.tick(100);
-  assert.equal(app.el("impptitle").textContent, "Importing 4 of 5 songs");
-  assert.equal(app.el("imppgame").textContent, "Beta Saga · game 2 of 2");
+  assert.equal(app.el("impptitle").textContent, "Album 2 of 2 · 3 of 5 songs");
   assert.equal(app.run("S.impQueue.albums[0].ui.mark.textContent"), "✓");
-  assert.equal(app.run("S.impQueue.albums[0].ui.count.textContent"), "3 songs");
+  assert.equal(app.run("S.impQueue.albums[0].ui.count.textContent"), "3 songs", "a finished game: name, ✓, its song count");
+  assert.equal(app.run("S.impQueue.albums[0].ui.songs.style.display"), "none");
   app.run(`__song(__ctl[1], 0, "done", "✓ saved"); __song(__ctl[1], 1, "failed", "failed: x", "this song needs its library file beta.psflib — pick it together with the songs"); __end(__ctl[1])`);
   await flush();
   await app.run("__run");
@@ -751,6 +795,12 @@ test("player import screen: an import left to finish says so — every game ✓,
   assert.equal(app.el("imppgame").textContent, "4 songs in your Library · 1 couldn't be read");
   assert.equal(app.run("S.impQueue.albums[1].ui.rows[1].err.textContent"), "Missing its library file beta.psflib — pick it together with the songs", "the one cause he can fix, in plain words");
   assert.equal(app.run("S.impQueue.albums[1].ui.rows[1].mark.textContent"), "✗");
+  assert.equal(app.run("S.impQueue.albums[1].ui.count.textContent"), "1 of 2 · 1 couldn't be read", "a game with a failure says so on its folded header");
+  assert.equal(app.run("S.impQueue.albums[1].ui.songs.style.display"), "none");
+  app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: S.impQueue.albums[1].ui.head})`);
+  assert.equal(app.run("S.impQueue.albums[1].ui.songs.style.display"), "", "opened: the song that could not be read, with why");
+  assert.equal(app.run("S.impQueue.albums[1].ui.rows[1].err.style.display"), "");
+  assert.equal(app.el("imppgame").style.display, "");
   assert.equal(app.el("imppdone").style.display, "");
   assert.equal(app.el("imppstop").style.display, "none");
   assert.equal(app.run("__wake.released"), 1);
