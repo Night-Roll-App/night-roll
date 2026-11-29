@@ -11020,6 +11020,17 @@ allowed to grow, so it gets `min-height: 0` back. Nothing else in
 tick — `#jobsnow` and the strip itself only flip `display` on bridge
 presence, not per update, and ✦ AI's own visual is gone entirely (6, above).
 
+*2026-11-28 (Josh: the top of the AI panel was "so full"):* the strip now
+shows only while `askStatusWorking()` (not idle, the line under
+`ASK_STATUS_STALE_MS` = 30 min old, or a stems job running), while it warns
+("queued — …"), or while Recent is open — so the log does move once when
+work starts or ends. The header's ⋯ (`#askmore` → `askMoreShow`, state
+`S.askMoreOpen`) opens `#askmorerow`: the advisors/builders pickers
+(`#asktermmodels`, ✦ Claude tab only) and **Recent activity**
+(`askStatusToggle`), the way back to an idle strip. Native BridgeChat has the
+same under its ⋯ menu, and there resolved permission cards ("Allowed: …") no
+longer show; the web never drew those.
+
 **8. fitReadline's ResizeObserver loop.** A ⚠ "ResizeObserver loop
 completed with undelivered notifications" showed up — caused by
 `fitReadline()` being the RO/MO callback directly: its own write

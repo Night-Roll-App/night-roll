@@ -324,6 +324,7 @@ export const S = {
   askStatusRecent: [],
   askStatusNo: "",
   askStatusRecentOpen: false,
+  askMoreOpen: false, // the AI header's ⋯ row (model pickers, Recent activity) is showing (src/ask/bridge.js askMoreShow)
   askStatusCommits: null,
   askStatusCommitsAt: 0,
   askQuota: null,

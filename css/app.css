@@ -1128,6 +1128,9 @@
      (first of its two taps) it lights, same accent tint as native. */
   #asksheet-h2 #askclear { order: 1; margin-left: 6px; min-height: 28px; padding: 2px 9px; font-size: 0.75rem; letter-spacing: 0; white-space: nowrap; }
   #askclear.armed { background: rgba(230, 192, 96, 0.18); border-color: var(--gold); color: var(--gold); }
+  /* ⋯ beside Clear chat, same pill: opens #askmorerow (model pickers, Recent activity) */
+  #asksheet-h2 #askmore { order: 1; margin-left: 6px; min-height: 28px; padding: 2px 9px; font-size: 0.75rem; letter-spacing: 0; }
+  #askmore[aria-expanded="true"] { border-color: var(--gold); color: var(--gold); }
   #wmmenu {
     display: none; position: fixed; z-index: 63;
     background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px;

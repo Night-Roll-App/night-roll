@@ -3226,7 +3226,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "their own full-width row under it",
     "swipe sideways on the strips",
     "Beat subdivisions", "Volume slider", "Publish button", "song gain",
-    "Playing in the background", "<b>play with the noise track</b>", "+ Song note", "Every song's row has the same three buttons", "Screenshot to Claude", "from Photos", "counts in from wherever it starts", "Tap ⏱ to turn the click on or off", "<b>H</b> hides the track", "lit <b>H</b>", "Claude tab models", "the <b>Apple Pencil</b> can too", "<b>⌘D</b> duplicates the selection", "every track change: <b>voice, color, volume, pan", "<b>without moving the cursor</b>", "the model Claude gives its <b>advisors</b>", "shows <b>42%</b> and waits", "led by <b>Published</b> or <b>Local</b>", "Debug log", "Metronome", "Speed slider", "Lasso", "Chord?", "Challenge?", "Learning mode", "View type", "+ New note",
+    "Playing in the background", "<b>play with the noise track</b>", "+ Song note", "Every song's row has the same three buttons", "Screenshot to Claude", "from Photos", "counts in from wherever it starts", "Tap ⏱ to turn the click on or off", "<b>H</b> hides the track", "lit <b>H</b>", "Claude tab models", "the <b>Apple Pencil</b> can too", "<b>⌘D</b> duplicates the selection", "every track change: <b>voice, color, volume, pan", "<b>without moving the cursor</b>", "the model Claude gives its <b>advisors</b>", "<b>Recent activity</b> button brings back the status line","shows <b>42%</b> and waits", "led by <b>Published</b> or <b>Local</b>", "Debug log", "Metronome", "Speed slider", "Lasso", "Chord?", "Challenge?", "Learning mode", "View type", "+ New note",
     "What the synth plays from a MIDI file", "Glide (notes that carry on)", "makes room", "Edit patch…", "Patches ›",
     "find:", "Circle of fifths", "key: picker", "mode?", "Instrument panel",
     "triangle (NES)", "File under",
@@ -9887,10 +9887,27 @@ test("status: /v1/status is polled like the inbox — the strip shows in EVERY t
     assert.equal(val(`document.getElementById("askbtn").classList.contains("working")`), true, "and ✦ AI's aria-label says so");
     assert.equal(val(`document.getElementById("askbtn").getAttribute("aria-label")`), "Talk to the AI tutor — Claude Code is working: running tests");
     assert.equal(val(`document.getElementById("jobsnow").textContent`), "Now: running tests");
-    // no current line: idle, still shown (the bridge is there) — but the class is off
+    assert.equal(val(`document.getElementById("askmore").style.display`), "", "the bridge is there: ⋯ is offered");
+    // a working line gone stale (a session that stopped without saying idle) is not work: no row
+    run(`askStatusNow = {text: "running tests", t: Date.now() - ASK_STATUS_STALE_MS - 1000}; askStatusRender();`);
+    assert.equal(val(`document.getElementById("asknowstrip").style.display`), "none", "stale: hidden");
+    // no current line: idle — the strip hides (Josh 2026-11-28: the top of the panel was full), the class is off
     run(`globalThis.fetch = async (u) => !String(u).includes("/v1/status") ? Promise.reject(new Error("no network in tests"))
          : {ok: true, status: 200, json: async () => ({now: null, recent: []})};`);
     await run(`askStatusPoll()`);
+    assert.equal(val(`document.getElementById("asknowstrip").style.display`), "none", "idle: no status row");
+    // ⋯ → Recent activity brings it back on request, and a second tap puts it away
+    assert.equal(val(`document.getElementById("askmorerow").style.display`), "none");
+    run(`document.getElementById("askmore").click();`);
+    assert.equal(val(`document.getElementById("askmorerow").style.display`), "");
+    assert.equal(val(`document.getElementById("askmore").getAttribute("aria-expanded")`), "true");
+    run(`document.getElementById("askrecentbtn").click();`);
+    assert.equal(val(`document.getElementById("asknowstrip").style.display`), "");
+    assert.equal(val(`document.getElementById("asknowstrip").textContent`), "Claude Code idle");
+    assert.equal(val(`document.getElementById("askrecentbtn").getAttribute("aria-pressed")`), "true");
+    run(`document.getElementById("askrecentbtn").click(); document.getElementById("askmore").click();`);
+    assert.equal(val(`document.getElementById("asknowstrip").style.display`), "none");
+    assert.equal(val(`document.getElementById("askmorerow").style.display`), "none");
     assert.equal(val(`document.getElementById("askbtn").classList.contains("working")`), false, "idle: no working class");
     assert.equal(val(`document.getElementById("askbtn").getAttribute("aria-label")`), "Talk to the AI tutor");
     assert.equal(val(`document.getElementById("jobsnow").style.display`), "none");
@@ -12090,7 +12107,7 @@ test("Clear chat is two taps on the header button, no dialog (Josh #1009/#1010/#
   `);
   const btn = `document.getElementById("askclear")`;
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(html, /<h2 id="asksheet-h2"><span class="wmtitle" id="asksheet-title">AI<\/span><button id="askclear"[^>]*>Clear chat<\/button><\/h2>/, "lives in the panel header, not the row under Send; the title has its own span so the dialog's name stays \"AI\"");
+  assert.match(html, /<h2 id="asksheet-h2"><span class="wmtitle" id="asksheet-title">AI<\/span><button id="askmore"[^>]*>⋯<\/button><button id="askclear"[^>]*>Clear chat<\/button><\/h2>/, "lives in the panel header, not the row under Send; the title has its own span so the dialog's name stays \"AI\"");
   assert.doesNotMatch(html.slice(html.indexOf('id="asksend"')), /id="askclear"/, "nothing named Clear chat after Send in the panel");
   assert.match(html, /id="askclear"[^>]*aria-pressed="false"/, "a two-state button: aria-pressed from the start");
   assert.match(html, /id="askstatus" role="status"/, "the armed warning lands on a live region");
