@@ -48,7 +48,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] App Privacy: "Data Not Collected" (Josh)
 - [x] Store listing: text, screenshots, review notes, $2.99, age rating 4+
 - [x] Build 3 submitted, then pulled: it had the slow-play/rapid-Next bug
-- [ ] Build 4 (the fix) uploading → replaces build 3 in review (running)
+- [x] Build 4 (the fix) submitted: WAITING FOR REVIEW
 - [ ] Apple approves: **Josh** says "release retro"
 
 ## Night Roll (native iPad app): waiting for Apple's review
