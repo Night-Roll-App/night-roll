@@ -6,6 +6,7 @@
 import { pitchName, toNotesTxt as nsfToNotesTxt, collapseSlides,
          detectLoop, detectLoopAsync, backportTiming, fitBpm,
          lastRegisterChangeFrame, trimSustainedTail } from "../nsf/notes.mjs";
+import { microYield } from "../nsf/nsf.mjs"; // an export every cached copy of nsf.mjs has: this file's nested imports carry no ?v buster
 import { makeMidi as nsfMakeMidi } from "../nsf/midi-write.mjs";
 import { GB_CLOCK } from "./gbs.mjs";
 
@@ -55,7 +56,21 @@ export function waveCycles(ram) { // ram: 32 nibbles
 //                the note before (glide link; never on noise)
 export const GB_SHAPE = {falls: true, tol: 1, floor: 8}; // makeMidi's shape opts: a GB envelope steps one level at a time
 const panOf = (nr51, i) => { const l = (nr51 >> (4 + i)) & 1, r = (nr51 >> i) & 1; return l && r ? 64 : l ? 1 : r ? 127 : 64; };
+// reconstructSteps pauses every 2048 log entries; reconstruct() drains it, reconstruct.yielding() hands the
+// thread back between slices (tools/nsf/notes.mjs says why the twin hangs off the function)
 export function reconstruct(apuLog, frames, frameSec) {
+  const g = reconstructSteps(apuLog, frames, frameSec);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+reconstruct.yielding = async (apuLog, frames, frameSec, budgetMs = 12) => {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const g = reconstructSteps(apuLog, frames, frameSec);
+  let r, last = now();
+  while (!(r = g.next()).done) if (now() - last >= budgetMs) { await microYield(); last = now(); }
+  return r.value;
+};
+function* reconstructSteps(apuLog, frames, frameSec) {
   const mk = (base, kind) => ({
     base, kind, on: false, dac: false, routed: true,
     len: 0, lenMax: kind === "wave" ? 256 : 64, lenEnable: false,
@@ -213,7 +228,9 @@ export function reconstruct(apuLog, frames, frameSec) {
     }
   };
 
+  let step = 0;
   for (const w of apuLog) {
+    if ((++step & 2047) === 0) yield;
     const {addr, value, frame} = w;
     advanceTo(frame * frameSec + (w.cycle || 0) / GB_CLOCK);
     if (addr === 0xFF26) { // NR52: power. Off clears every register.
