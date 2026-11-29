@@ -37,9 +37,9 @@ Testing on Retro Dev:
 
 Getting it to the store (all **Claude** unless marked):
 - [x] Merge the Retro Player work into main (1578 tests pass, pushed)
-- [ ] App Store screenshots (made-up song names only, muted)
-- [ ] Store listing text + review notes
-- [ ] Retake the website's Retro screenshots; update the press kit
+- [x] App Store screenshots (made-up song names only, muted) — upload 01, 03, 04, 05; not 02
+- [x] Store listing text + review notes ($2.99)
+- [x] Retake the website's Retro screenshots; update the press kit
 - [ ] **Josh:** record a review video (an import, then playback)
 - [ ] **Josh:** say "upload retro" → store build goes to TestFlight
 - [ ] **Josh:** check it in TestFlight, then say "submit retro"
@@ -47,10 +47,11 @@ Getting it to the store (all **Claude** unless marked):
 ## Night Roll (native iPad app): not submitted yet
 
 - [x] Store-ready settings merged (your Mac AI connection still works)
-- [ ] **Claude:** Release check + tests on the current build
-- [ ] **Claude:** App Store screenshots (Blades Under a Red Moon, display only)
-- [ ] **Claude:** Store listing in the new "Retro music studio · DAW · AI tutor" wording
-- [ ] **Claude:** Review notes
+- [x] **Claude:** Release check on the current build (help chat text has no console names)
+- [ ] **Claude:** tests on the current build — targeted tests: no test.sh in night-roll-ipad; Release build compiles
+- [x] **Claude:** App Store screenshots (Blades Under a Red Moon, display only)
+- [x] **Claude:** Store listing in the new "Retro music studio · DAW · AI tutor" wording
+- [x] **Claude:** Review notes
 - [ ] **Josh:** record a review video (play Blades, show the AI)
 - [ ] **Josh:** say "upload native" → store build goes to TestFlight
 - [ ] **Josh:** check it in TestFlight, then say "submit native"

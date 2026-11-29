@@ -16,8 +16,8 @@ Night Roll Retro Player   (23)
 Chip music on a piano roll   (26)
 
 ## Price
-Free (the caller's brief for this submission, 2026-11-29). NOTE: the website (retro-player/, press kit, home card)
-and the 2026-11-28 report still say $2.99 — change one or the other before release.
+$2.99 (paid up front; no in-app purchases, no ads) — matches the website (retro-player/, press kit, home card)
+and docs/plans/2026-11-28-retro-player-listing.md.
 
 ## Category
 Music (primary), Entertainment (secondary).
@@ -82,17 +82,17 @@ messaging/chat No (the Help answers come only from the app's own help text, on t
 anyone). If the questionnaire asks about AI-generated content, answer Yes, with the explanation in the review notes.
 
 ## Screenshots
-iPhone 6.9" (1320×2868), docs/store/retro/screenshots/iphone/, and iPad 13" (2064×2752), .../ipad/, in this order:
+iPhone 6.9" (1320×2868), docs/store/retro/screenshots/iphone/, and iPad 13" (2064×2752), .../ipad/.
+UPLOAD ORDER: 01, 03, 04, 05 (four per device). 02 is NOT for upload.
 1. 01-playing.png — "Into the Caverns" playing on the roll (4 channels in color, transport at the bottom on iPhone)
-2. 02-library.png — Library: three made-up albums (Crystal Caverns, Moonlit Keep, Sky Harbor Racers) + Starters
+2. 02-library.png — NOT FOR UPLOAD: the Library labels each imported album with a console name. Kept for the record.
 3. 03-import.png — import screen: a card per album, a bar per song, mid-import
 4. 04-upnext.png — Up next for the playing album
 5. 05-help.png — Help tab: topics and About
 
 Every song on screen is a made-up chip tune written for these screenshots (docs/store/retro/tools/gen-albums.mjs);
-no real game, company or composer name is in any frame. One caveat: the Library (02) labels each imported album
-with the app's console label for NSF files ("NES"). It is the app's real text; drop 02 from the upload if that
-label should not appear in store screenshots (the website already leaves 02 out).
+no real game, company or composer name is in any uploaded frame. 02 is left out because the Library labels each
+imported album with the app's console label for its file type (the website leaves 02 out too).
 
 How they were made: the packaged player bundle (`build-www.sh --player`, daw-player 1eb52a17) in headless Chromium
 at the store sizes, WebAudio stubbed and the browser muted (nothing audible), the three made-up albums imported
