@@ -1742,17 +1742,19 @@
 
 <div id="importsheet">
   <div class="metpanel">
-    <div class="row" style="align-items:center">
+    <div class="row imphead" style="align-items:center">
       <h2 id="imptitle" style="margin:0;font-size:0.8125rem;letter-spacing:.1em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">NSF IMPORT</h2>
-      <button id="impclose" style="min-height:32px;padding:4px 10px" aria-label="Close">✕</button>
+      <button id="impclose" style="min-height:32px;padding:4px 10px" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
     </div>
     <div id="impsummary" role="status" style="display:none;font-weight:600;padding:4px 2px"></div>
-    <div class="row">
+    <div id="impbar" class="impbar" style="display:none" aria-hidden="true"><div></div></div>
+    <div id="impqueue" style="display:none" aria-label="Albums in this import"></div>
+    <div class="row impalbum">
       <span class="lbl">album</span>
-      <input type="text" id="impslug" style="flex:1;min-width:120px;min-height:36px">
-      <span class="lbl">capture</span>
+      <input type="text" id="impslug" style="flex:1;min-width:120px;min-height:36px" aria-label="Album name">
+      <span id="impsecswrap"><span class="lbl">capture</span>
       <input type="number" id="impsecs" value="75" min="10" max="300" style="width:64px;min-height:36px" aria-label="Seconds per track">
-      <span class="lbl">s</span>
+      <span class="lbl">s</span></span>
     </div>
     <div class="row">
       <button class="primary" id="impall">Capture all</button>

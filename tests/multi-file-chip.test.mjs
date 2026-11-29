@@ -104,16 +104,12 @@ test("openPickedFiles: a one-file pick with a playlist that also names a sibling
   run(`nsfSess = null;`);
 });
 
-test("openPickedFiles: two chip files and no playlist list each file's slots on their own, the second file's rows titled by it", async () => {
+test("openPickedFiles: two whole-soundtrack files with no playlist naming them together are two albums, queued (Josh, 2026-11-28)", async () => {
   app.context.__loaded = [{name: "a.nsf", bytes: TUNE}, {name: "b.nsf", bytes: PAD}];
-  const infos = [];
-  app.context.__info = (s) => infos.push(String(s));
-  run(`setInfo = s => __info(s);`);
+  run(`__q = null; __realQueue = impQueueRun; impQueueRun = async albums => { __q = albums.map(a => [a.label, a.files.map(f => f.name)]); };`);
   await run(`openPickedFiles(__loaded)`);
-  assert.deepEqual(val(`nsfSess.trackList.map(e => [e.n, e.slot, e.file, e.title])`), [[1, 1, 0, null], [2, 1, 1, "b track-01"]]);
-  assert.deepEqual(val(`[nsfSess.rows[1].name.value, nsfSess.rows[2].name.value]`), ["track-01", "b track-01"], "no silent merge, no slug collision between the files' default names");
-  assert.match(infos.join(" | "), /2 NSF files, no playlist/);
-  run(`nsfSess = null;`);
+  assert.deepEqual(val(`__q`), [["Night Roll test tune", ["a.nsf"]], ["Night Roll test tune (vibrato pa", ["b.nsf"]]], "each NSF (its header name: 32 bytes) is its own soundtrack — they used to merge into one album");
+  run(`impQueueRun = __realQueue; nsfSess = null;`);
 });
 
 test("chipSource: a published track with its own vault fetches THAT file, caches it in its entry, keeps its slot; its siblings fetch the album's", async () => {

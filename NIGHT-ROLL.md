@@ -1463,6 +1463,29 @@ writes it and uploads the album's NSF to the archive; FF1's album.json
 maps all 19 tracks to ff1.nsf, so the whole analysis album plays with
 the console's own voice on any device with the token.
 
+**Several albums in one pick** (2026-11-28, Josh on the iPhone: two SNES
+zips + an NSF became one 174-track album named after the first zip's game,
+the NSF dropped). `openPickedFiles` no longer takes "every chip file of the
+first one's kind": `importTagged` reads each chip file's kind and game (a
+one-song file's game tag — ID666, PSF `game=`, GD3; a whole soundtrack's
+header name), the libraries it names (`_lib`) and the files each playlist
+names; the pure `importAlbums` groups them — a zip (from `expandZips`, which
+now keeps each entry's `zip` and `dir`) is one album, one per folder when its
+folders hold different games; an NSF/GBS is one album unless the source's
+playlists, together, name it with another picked file (the Tetris shape
+below); loose one-song files group by game tag (untagged: together, named
+after the first file); a library rides with the albums whose songs name it.
+One album opens the sheet as before; several go to `impQueueRun`
+(import/capture.js, state `S.impQueue`), which opens each in turn, starts
+its Capture all (`impCaptureAll`, the button's old body) and waits for the
+job, painting `#impqueue` (every album: waiting/importing/done/failed),
+`#impsummary` ("Importing X · n of N · album i of K") and `#impbar`; the
+last album's end says "Done — K albums, M songs" and turns the button into
+Done. On a phone (the player's breakpoints, `impPhone()` in ui/wm.js) the
+sheet is full-screen and undraggable, and each track row is one line —
+name, `.ic` state icon (`impRowState`), `…` (`impRowToggle`) folding the
+details, ↻ and open.
+
 **A rip with more than one chip file** (2026-10-04,
 docs/plans/2026-10-04-multi-file-chip-sets.md — Zophar's GB Tetris ships
 DMG-TRA-0.gbs v1.0 and DMG-TRA-1.gbs v1.1, one of 18 playlist lines naming

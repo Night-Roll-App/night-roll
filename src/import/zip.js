@@ -6,7 +6,9 @@
 // browser's own DecompressionStream("deflate-raw") — no vendored library.
 // Folders, zero-length entries and entries we cannot read are skipped (said
 // in the returned `skipped` list); names keep their basename only, since the
-// hub routes files by name and bytes, never by path. No encryption, no zip64.
+// hub routes files by name and bytes — the folder rides beside it as `dir`
+// and the archive's own name as `zip`, so the hub can tell one game's files
+// from another's (hub.js importAlbums). No encryption, no zip64.
 
 export function isZip(bytes) { return bytes.length > 22 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04; }
 export function zipName(name) { return /\.zip$/i.test(name || ""); }
@@ -59,17 +61,17 @@ export async function unzip(bytes, inflater) {
       const raw = zipLocalData(bytes, en);
       const out = en.method === 0 ? raw.slice() : en.method === 8 ? await inflateRaw(raw, inflater) : null;
       if (!out) { skipped.push(en.name); continue; }
-      files.push({name: en.name.split("/").pop(), bytes: out});
+      files.push({name: en.name.split("/").pop(), bytes: out, dir: en.name.split("/").slice(0, -1).join("/")});
     } catch (err) { skipped.push(en.name); }
   }
   return {files, skipped};
 }
-// the hub's picked list with every zip replaced by its contents (a zip inside a zip is left alone)
+// the hub's picked list with every zip replaced by its contents, each tagged with its zip (a zip inside a zip is left alone)
 export async function expandZips(loaded, inflater) {
   const out = [], skipped = [];
   for (const f of loaded) {
     if (!(isZip(f.bytes) || zipName(f.name))) { out.push(f); continue; }
-    try { const r = await unzip(f.bytes, inflater); out.push(...r.files); skipped.push(...r.skipped); }
+    try { const r = await unzip(f.bytes, inflater); for (const x of r.files) out.push({...x, zip: f.name}); skipped.push(...r.skipped); }
     catch (err) { skipped.push(f.name + " (" + err.message + ")"); }
   }
   return {files: out, skipped};

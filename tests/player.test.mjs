@@ -243,3 +243,106 @@ test("player: an import's album.json is a 404 at once (no repo, nothing in the b
   assert.deepEqual(j(app.run("S.fetchedUrls.filter(u => /castle-quest/.test(u))")), [], "the album.json was never fetched");
   assert.equal(await app.run('albumMetaFor("albums/nes/castle-quest/track-01.mid").then(m => m === null && !albumMetaFor.lastFail)'), true);
 });
+
+// ---- one album per game (Josh, iPhone, 2026-11-28: two SNES zips + an NSF picked
+// together became ONE album named after the first zip's game, the NSF dropped; then
+// "one album per file — but what if you just select multiple single song files? Be
+// careful."). hub.js importAlbums: a zip is an album, a whole-soundtrack file is an
+// album, loose one-song files group by the game tag inside them, a minipsf keeps its
+// psflib. Synthetic files only: makeTestSPC with ID666 tags written in, hand-built PSFs.
+const storedZip = entries => { // [[path, bytes]] -> a zip of stored (method 0) entries: the vm has no DecompressionStream
+  const enc = new TextEncoder(), parts = [], cd = [];
+  const u16 = n => [n & 255, n >> 8], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  let off = 0;
+  for (const [name, data] of entries) {
+    const nb = enc.encode(name);
+    const local = new Uint8Array([0x50, 0x4b, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(0), ...u32(data.length), ...u32(data.length), ...u16(nb.length), 0, 0, ...nb, ...data]);
+    cd.push(new Uint8Array([0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(0), ...u32(data.length), ...u32(data.length), ...u16(nb.length), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(off), ...nb]));
+    parts.push(local); off += local.length;
+  }
+  const cdBytes = Buffer.concat(cd.map(c => Buffer.from(c)));
+  const eocd = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(entries.length), ...u16(entries.length), ...u32(cdBytes.length), ...u32(off), 0, 0]);
+  return new Uint8Array(Buffer.concat([...parts.map(p => Buffer.from(p)), cdBytes, Buffer.from(eocd)]));
+};
+const importApp = async () => {
+  const app = await createApp({edition: "player"});
+  app.context.__SPC = {...(await import("../tools/spc/spc.mjs"))};
+  app.context.__PSF = {...(await import("../tools/psx/psf.mjs"))};
+  app.context.__NSF = {...(await import("../tools/nsf/nsf.mjs"))};
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {spc: __SPC, psf: __PSF, nsf: __NSF})"); // the vm has no dynamic import()
+  return app;
+};
+const { makeTestSPC } = await import("../tools/spc/make-test-spc.mjs");
+const { makeTestNSF } = await import("../tools/nsf/make-test-nsf.mjs");
+const spcTagged = (game, title) => { // an ID666 text tag: title at 0x2E, game at 0x4E
+  const d = new Uint8Array(makeTestSPC()); d[0x23] = 26;
+  const put = (o, n, s) => { for (let i = 0; i < n; i++) d[o + i] = i < s.length ? s.charCodeAt(i) : 0; };
+  put(0x2E, 32, title); put(0x4E, 32, game); put(0xA9, 3, "8");
+  return d;
+};
+const psfFile = tags => { // a PSF1 with an empty program and a [TAG] block — enough for parsePSF's tags and _lib
+  const tagText = new TextEncoder().encode("[TAG]" + Object.entries(tags).map(([k, v]) => k + "=" + v).join("\n") + "\n");
+  return new Uint8Array([0x50, 0x53, 0x46, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...tagText]);
+};
+const albumsOf = async (app, loaded) => { app.context.__loose = loaded; return j(await app.run("importTagged(__loose).then(importAlbums).then(as => as.map(a => ({kind: a.kind, label: a.label, count: a.count, files: a.files.map(f => f.name)})))")); };
+
+test("import: two zips picked together are two albums, never merged; an NSF beside them is a third (the queue gets all three)", async () => {
+  const app = await importApp();
+  app.context.__loaded = [
+    {name: "Alpha Quest (SNES).zip", bytes: storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")], ["Alpha Quest (SNES)/03 Battle.spc", spcTagged("Alpha Quest", "Battle")]])},
+    {name: "Beta Saga (SNES).zip", bytes: storedZip([["Beta Saga (SNES)/01 Title.spc", spcTagged("Beta Saga", "Title")], ["Beta Saga (SNES)/02 Village.spc", spcTagged("Beta Saga", "Village")]])},
+    {name: "Gamma Tune (NES).nsf", bytes: makeTestNSF()},
+  ];
+  app.run("impQueueRun = async albums => { S.__queued = albums.map(a => ({kind: a.kind, label: a.label, count: a.count, files: a.files.map(f => f.name)})); }");
+  await app.run("openPickedFiles(__loaded)");
+  const q = j(app.run("S.__queued"));
+  assert.equal(q.length, 3, "one album per zip and one for the NSF — 82 + 92 used to become one 174-track album");
+  assert.deepEqual(q.map(a => [a.kind, a.label, a.count]), [["spc", "Alpha Quest", 3], ["spc", "Beta Saga", 2], ["nsf", "Night Roll test tune", 0]]);
+  assert.deepEqual(q[1].files, ["01 Title.spc", "02 Village.spc"], "each album holds only its own zip's songs");
+  // one zip alone: no queue, the sheet opens on it as before
+  assert.equal((await albumsOf(app, [{name: "x.spc", bytes: spcTagged("Alpha Quest", "Opening")}])).length, 1);
+});
+
+test("import: loose single-song files group by their game tag — five SPCs of one game are one album, two games are two", async () => {
+  const app = await importApp();
+  const five = ["Opening", "Field", "Town", "Battle", "Ending"].map((t, i) => ({name: "0" + (i + 1) + " " + t + ".spc", bytes: spcTagged("Alpha Quest", t)}));
+  let a = await albumsOf(app, five);
+  assert.equal(a.length, 1, "one game's loose songs never split");
+  assert.equal(a[0].label, "Alpha Quest");
+  assert.equal(a[0].count, 5);
+  a = await albumsOf(app, [...five.slice(0, 3), {name: "01 Title.spc", bytes: spcTagged("Beta Saga", "Title")}, {name: "02 Village.spc", bytes: spcTagged("Beta Saga", "Village")}]);
+  assert.deepEqual(a.map(x => [x.label, x.count]), [["Alpha Quest", 3], ["Beta Saga", 2]], "different game tags: separate albums, in pick order");
+  // untagged loose songs: one album, named after the first file
+  const untagged = () => { const d = new Uint8Array(makeTestSPC()); d[0x23] = 0; return d; }; // no ID666 block at all
+  a = await albumsOf(app, [{name: "song a.spc", bytes: untagged()}, {name: "song b.spc", bytes: untagged()}]);
+  assert.deepEqual(a.map(x => [x.label, x.count]), [["song a", 2]]);
+  // a zip holding two games' folders: one album per folder; one game's Disc 1/Disc 2 folders: one album
+  a = await albumsOf(app, [{name: "01.spc", bytes: spcTagged("Alpha Quest", "A"), zip: "pack.zip", dir: "Alpha"}, {name: "01.spc", bytes: spcTagged("Beta Saga", "B"), zip: "pack.zip", dir: "Beta"}]);
+  assert.deepEqual(a.map(x => x.label), ["Alpha Quest", "Beta Saga"]);
+  a = await albumsOf(app, [{name: "01.spc", bytes: spcTagged("Alpha Quest", "A"), zip: "aq.zip", dir: "Disc 1"}, {name: "02.spc", bytes: spcTagged("Alpha Quest", "B"), zip: "aq.zip", dir: "Disc 2"}]);
+  assert.deepEqual(a.map(x => [x.label, x.count]), [["Alpha Quest", 2]]);
+});
+
+test("import: a minipsf stays with the psflib it names; two loose PS1 games each keep their own library", async () => {
+  const app = await importApp();
+  const a = await albumsOf(app, [
+    {name: "g01.minipsf", bytes: psfFile({title: "One", game: "Gee", _lib: "gee.psflib"})},
+    {name: "h01.minipsf", bytes: psfFile({title: "Uno", game: "Aitch", _lib: "aitch.psflib"})},
+    {name: "gee.psflib", bytes: psfFile({})},
+    {name: "g02.minipsf", bytes: psfFile({title: "Two", game: "Gee", _lib: "gee.psflib"})},
+    {name: "aitch.psflib", bytes: psfFile({})},
+  ]);
+  assert.deepEqual(a.map(x => [x.label, x.files]), [["Gee", ["g01.minipsf", "g02.minipsf", "gee.psflib"]], ["Aitch", ["h01.minipsf", "aitch.psflib"]]]);
+  assert.deepEqual(a.map(x => x.count), [2, 1], "a library is not a song");
+  const one = await albumsOf(app, [{name: "x.psflib", bytes: psfFile({})}, {name: "x01.minipsf", bytes: psfFile({game: "Ex", _lib: "x.psflib"})}]);
+  assert.deepEqual(one.map(x => x.files), [["x01.minipsf", "x.psflib"]], "picked lib-first, still one album");
+});
+
+test("import sheet: phone full-screen rules, compact rows, the album queue's markup, and the player hides the seconds knob", () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  for (const id of ["impqueue", "impbar", "impsecswrap"]) assert.match(html, new RegExp('id="' + id + '"'), id);
+  assert.match(css, /body\[data-edition="player"\] #impsecswrap \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#importsheet \{ position: fixed !important;/, "same breakpoints as the player's phone layout");
+  assert.match(css, /#implist \.row:not\(\.open\) \.st/, "a phone row's details fold under …");
+  assert.match(readFileSync(path.join(root, "src/ui/wm.js"), "utf8"), /if \(row && !impPhone\(\)\)/, "no drag on a phone");
+});

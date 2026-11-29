@@ -633,6 +633,8 @@ export function wmSideDividerize(divId, side) {
 // question and has to get an answer.
 export const MODAL_KEEP = new Set(["confirmsheet"]);
 
+// the import sheet goes full-screen at the Retro Player's phone breakpoints (css/app.css, same query)
+export function impPhone() { return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(max-width: 480px), (max-height: 500px)").matches; }
 // Drag any sheet by its title line (and the capture panel by its title row).
 // The offset lives in a transform so the overlay's centering still applies;
 // it resets each time the sheet opens. Pointer capture keeps the drag alive
@@ -645,7 +647,7 @@ export function initWm1() {
       const h2 = t.closest && t.closest(".sheet > h2");
       if (h2) return {handle: h2, box: h2.parentElement};
       const row = t.closest && t.closest("#importsheet .row:first-child");
-      if (row) return {handle: row, box: document.getElementById("importsheet")};
+      if (row && !impPhone()) return {handle: row, box: document.getElementById("importsheet")}; // a phone's import sheet is the whole screen: nothing to drag
       return null;
     };
     let drag = null, size = null;
@@ -659,6 +661,7 @@ export function initWm1() {
         // a docked sheet is fixed by the dock, not by drag-and-resize — its
         // divider resizes it instead
         if (e.target.closest && e.target.closest(".overlay.docked")) return;
+        if (grip.parentElement.classList.contains("metpanel") && impPhone()) return;
         const box = grip.parentElement.classList.contains("metpanel") ? document.getElementById("importsheet") : grip.parentElement;
         const r = box.getBoundingClientRect();
         // a centered sheet grows out from its middle, so the top-left drifts up

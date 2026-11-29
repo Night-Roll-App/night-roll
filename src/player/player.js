@@ -424,7 +424,7 @@ export function initPlayer1() {
     $("playerstatus").classList.toggle("stale", Date.now() - infoAt > 4000);
     playerProgress();
     if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved) { S.pianoKeyBase = null; playerFitPiano(); } }
-    if (S.nsfSess && !S.nsfSess.playerAuto) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
+    if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
   playerLayout();
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { playerLayout(); S.pianoKeyBase = null; playerFitPiano(); });

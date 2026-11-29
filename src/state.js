@@ -290,6 +290,7 @@ export const S = {
   instNav: {sys: null, game: null, sub: null},
   instNavToken: 0,
   nsfSess: null,
+  impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
   dpPattern: null,
   drTakes: [],
   drActive: -1,

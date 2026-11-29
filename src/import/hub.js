@@ -25,6 +25,8 @@ import { streamedAudioMagic } from "./capture.js";
 import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
+import { impQueueRun } from "./capture.js";
+import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
 import { nativeFs } from "../platform/folder.js";
@@ -263,6 +265,100 @@ export async function createGameFilesRepo(say) {
   say("✓ " + full + (have.ok ? " (already there) " : " created ") + "— your game files and instruments go there from now on. If your token only lists some repos, add this one to it.");
   return full;
 }
+// ---- which picked files make one album (Josh, 2026-11-28: two SNES zips and an
+// NSF picked together on his iPhone became ONE album named after the first zip's
+// game, the NSF dropped; then "one album per file — but what if you just select
+// multiple single song files? Be careful."). The rule, by what the files ARE:
+//  · a zip is one album — one per game folder when it holds several (folders whose
+//    songs share one game tag, Disc 1/Disc 2, stay one); two zips never merge
+//  · a whole-soundtrack chip file (NSF, GBS) is one album, unless a picked playlist
+//    names it together with another picked file or both carry one game name (two ROM
+//    revisions of one rip — the Game Boy Tetris shape, tests/multi-file-chip)
+//  · loose one-song-per-file chips (SPC, VGM, PSF, USF…) group by the game tag in
+//    the files, untagged ones by their folder, else together — one game's loose
+//    songs never split
+//  · a set's library (.psflib) rides with every album whose songs name it (all of
+//    its source's albums of that kind when none does); a playlist with the album
+//    holding a file it names, else its source's first album
+// Pure: items are importTagged's {name, bytes, zip, dir, kind, game, lib, libRefs,
+// m3u: lower-cased file names a playlist names | null}; albums come in pick order.
+export function importAlbums(items) {
+  const norm = x => String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const groups = [], byKey = new Map();
+  const srcOf = it => it.zip ? "z:" + it.zip : "loose";
+  for (const it of items.filter(x => x.kind && !x.lib)) {
+    const per = !!(CHIPS[it.kind] && CHIPS[it.kind].perFile);
+    const sub = it.zip ? "d:" + (it.dir || "") : per ? (it.game ? "g:" + norm(it.game) : "d:" + (it.dir || "")) : "n:" + (norm(it.game) || norm(it.name));
+    const key = srcOf(it) + "|" + it.kind + "|" + sub;
+    let g = byKey.get(key);
+    if (!g) { g = {src: srcOf(it), kind: it.kind, zip: it.zip || "", dirs: new Set(), games: new Map(), files: [], m3us: [], libs: []}; byKey.set(key, g); groups.push(g); }
+    g.files.push(it); g.dirs.add(it.dir || "");
+    if (it.game) g.games.set(norm(it.game), it.game);
+  }
+  const merge = (a, b) => { a.files.push(...b.files); for (const d of b.dirs) a.dirs.add(d); for (const [k, v] of b.games) a.games.set(k, v); groups.splice(groups.indexOf(b), 1); };
+  for (let i = 0; i < groups.length; i++) for (let j = groups.length - 1; j > i; j--) { // one zip's folders of one game are one album
+    const a = groups[i], b = groups[j];
+    if (a.zip && a.src === b.src && a.kind === b.kind && a.games.size === 1 && b.games.size === 1 && [...a.games.keys()][0] === [...b.games.keys()][0]) merge(a, b);
+  }
+  const holds = (g, f) => g.files.some(x => x.name.toLowerCase() === f);
+  { // a source's playlists, together, naming two of its whole-soundtrack files: one rip (Game Boy rips ship one .m3u per track)
+    const named = new Map();
+    for (const m of items.filter(x => x.m3u)) { const set = named.get(srcOf(m)) || new Set(); m.m3u.forEach(f => set.add(f)); named.set(srcOf(m), set); }
+    for (const [src, files] of named) {
+      const hit = groups.filter(g => g.src === src && !(CHIPS[g.kind] && CHIPS[g.kind].perFile) && [...files].some(f => holds(g, f)));
+      for (const b of hit.slice(1)) if (b.kind === hit[0].kind) merge(hit[0], b);
+    }
+  }
+  if (!groups.length) return [];
+  for (const m of items.filter(x => x.m3u)) {
+    const mine = groups.filter(g => g.src === srcOf(m));
+    (mine.find(g => m.m3u.some(f => holds(g, f))) || mine[0] || groups[0]).m3us.push(m);
+  }
+  for (const l of items.filter(x => x.kind && x.lib)) {
+    const kin = groups.filter(g => g.src === srcOf(l) && g.kind === l.kind);
+    const named = kin.filter(g => g.files.some(f => (f.libRefs || []).includes(l.name.toLowerCase())));
+    for (const g of named.length ? named : kin.length ? kin : groups.filter(g => g.kind === l.kind)) g.libs.push(l);
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, {numeric: true});
+  return groups.map(g => {
+    const base = g.zip.replace(/\.zip$/i, ""), dir = [...g.dirs][0] || "";
+    const multiDir = g.zip && groups.some(o => o !== g && o.src === g.src);
+    const label = g.games.size === 1 ? [...g.games.values()][0] : g.zip ? base + (multiDir && dir ? " — " + dir.split("/").pop() : "") : g.files[0].name.replace(/\.[a-z0-9]+$/i, "");
+    const per = !!(CHIPS[g.kind] && CHIPS[g.kind].perFile);
+    return {kind: g.kind, label, count: per ? g.files.length : 0,
+            files: g.files.slice().sort(byName).concat(g.libs).map(f => ({name: f.name, bytes: f.bytes})),
+            m3us: g.m3us.slice().sort(byName).map(f => ({name: f.name, bytes: f.bytes}))};
+  });
+}
+// the picked files with what importAlbums groups by: each chip file's kind and
+// game (a one-song file's game tag; a whole soundtrack's own name), a library's
+// flag, the libraries a song names, the files a playlist names
+export async function importTagged(loaded) {
+  const out = [];
+  for (const f of loaded) {
+    const it = {name: f.name, bytes: f.bytes, zip: f.zip || "", dir: f.dir || "", kind: null, game: "", lib: false, libRefs: [], m3u: null};
+    out.push(it);
+    if (/\.m3u8?$/i.test(f.name)) { it.m3u = parseM3u(decodeM3u(f.bytes)).map(e => String(e.file || "").toLowerCase()).filter(Boolean); continue; }
+    it.kind = chipKindOf(f.bytes, f.name);
+    if (!it.kind) continue;
+    const c = CHIPS[it.kind];
+    it.lib = !!(c.libFile && c.libFile(f.name));
+    if (it.lib) continue;
+    try {
+      const M = await chipModules(it.kind);
+      const p = c.parseAsync ? await c.parseAsync(M)(f.bytes, f.name) : c.parse(M)(f.bytes);
+      const g = String((c.perFile ? p.game : p.name) || "").trim();
+      it.game = g === "<?>" ? "" : g;
+      it.libRefs = (p.libs || []).map(x => String(x).toLowerCase());
+    } catch (err) { /* unreadable here — openChipImport says so for its album */ }
+  }
+  return out;
+}
+// one album from importAlbums into the import sheet; true once its session is open
+export async function openChipAlbum(a) {
+  const names = a.m3us.length ? [].concat(...a.m3us.map(x => parseM3u(decodeM3u(x.bytes)))) : null;
+  return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files));
+}
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
   if (loaded.some(f => isZip(f.bytes) || zipName(f.name))) { // a zip (how rips ship: chip files + .m3u) becomes its files first (src/import/zip.js); no zip, no await (the sf2/MIDI paths stay synchronous up to their own awaits)
     const z = await expandZips(loaded);
@@ -294,16 +390,11 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
       S.audioReplaceTi = null;
       await importAudioFiles(audios.map(x => ({name: x.name, bytes: x.bytes, type: ""})));
       if (freshSong) setInfo("new song — Edit → Pencil to write notes against the recording. It lives on this device until Save.");
-    } else if (nsfs.length) { // a chip-music file (NSF or GBS) is an album by itself
-      // every chip file of the first one's kind, in name order (numeric, so
-      // DMG-TRA-0 precedes DMG-TRA-1 and "2" precedes "10"): a per-file set's
-      // tracks, or — for a one-file-per-album kind — a rip that ships more
-      // than one file (two ROM revisions). The first by name is the album's
-      // vault; the importer used to take nsfs[0] alone and silently drop the rest.
-      const kind = chipKindOf(nsfs[0].bytes, nsfs[0].name);
-      const same = nsfs.filter(x => chipKindOf(x.bytes, x.name) === kind).sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
-      if (rest.length > same.length) setInfo("importing the " + CHIPS[kind].label + " file" + (same.length === 1 ? "" : "s") + "; pick other formats separately");
-      await openChipImport(kind, same[0].bytes, same[0].name, names, same);
+    } else if (nsfs.length) { // chip music: every album the pick holds (importAlbums), one after another
+      const albums = importAlbums(await importTagged(loaded.filter(x => isM3u(x) || chipKindOf(x.bytes, x.name))));
+      if (rest.length > nsfs.length) setInfo("importing the chip-music files; pick other formats separately");
+      if (albums.length > 1) await impQueueRun(albums, openChipAlbum);
+      else { S.impQueue = null; await openChipAlbum(albums[0]); }
     } else if (sf2s.length) { // a SoundFont: parse, keep a device copy, push to the archive — its presets become track voices, no song open needed
       if (sf2s.length < rest.length) setInfo("importing the SoundFont" + (sf2s.length === 1 ? "" : "s") + "; pick other formats separately");
       for (const f of sf2s) await importSf2File(f);

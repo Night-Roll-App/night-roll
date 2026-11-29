@@ -61,6 +61,8 @@ import { jobsOnChange } from "../model/jobs.js";
 import { publishJobStart } from "../sync/publish.js";
 import { fileStatus } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
+import { PLAYER } from "../edition.js";
+import { jobFraction, jobBarSet } from "../model/jobs.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -372,7 +374,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     }
     set = chipTrackOrder(parsedFiles.filter(f => f.parsed));
     var libFiles = libs;
-    if (!set.length) { setInfo("⚠ none of those " + CHIPS[kind].label + " files could be read"); return; }
+    if (!set.length) { setInfo("⚠ none of those " + CHIPS[kind].label + " files could be read"); return false; }
     const first = set[0].parsed;
     nsf = {name: first.game || name.replace(/\.[a-z0-9]+$/i, ""), artist: first.artist, songs: set.length};
   } else nsf = CHIPS[kind].parse(M)(bytes);
@@ -421,22 +423,39 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     const {n, title} = e;
     const row = document.createElement("div");
     row.className = "row";
+    row.dataset.st = "queued";
     const lbl = document.createElement("input"); // editable: type the real name once you recognize the tune
     lbl.type = "text";
+    lbl.className = "rname";
     lbl.value = title || ("track-" + String(n).padStart(2, "0"));
-    lbl.style.cssText = "flex:2 1 200px;min-width:160px;max-width:40%;min-height:32px;font-family:var(--mono);font-size:0.75rem"; // the name gets room but not the row: 150px cut tag titles, the first widening took too much (Josh, 2026-09-27, both)
+    lbl.setAttribute("aria-label", "Track name");
+    if (PLAYER) { lbl.readOnly = true; lbl.tabIndex = -1; lbl.addEventListener("click", () => impRowToggle(row)); } // a listener's row: a tap opens its details, no keyboard
     lbl.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); lbl.blur(); } });
     lbl.addEventListener("change", () => impRename(n));
     const st = document.createElement("span");
     st.className = "st";
     st.textContent = "—";
     st.addEventListener("click", () => { if (st.title) setInfo("ⓘ " + st.title.split("\n").join(" · ")); }); // touch has no tooltip: a tap shows the warnings in the footer
+    // a phone's row is one line — name + this icon; the details, ↻ and open fold under … (Josh, iPhone, 2026-11-28)
+    const ic = document.createElement("span");
+    ic.className = "ic";
+    ic.textContent = "·";
+    ic.setAttribute("aria-hidden", "true");
+    const more = document.createElement("button");
+    more.className = "more";
+    more.type = "button";
+    more.textContent = "…";
+    more.setAttribute("aria-label", "Details, re-capture and open");
+    more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", () => impRowToggle(row));
+    row.impMore = more;
     const cap = document.createElement("button");
-    cap.style.cssText = "min-height:32px;padding:4px 10px;flex:none";
+    cap.className = "rcap";
     cap.textContent = "capture";
     cap.addEventListener("click", () => captureJobStart([n], impStatus)); // one row = a one-item job
     const open = document.createElement("button");
-    open.style.cssText = "min-height:32px;padding:4px 10px;flex:none;display:none";
+    open.className = "ropen";
+    open.style.display = "none";
     open.textContent = "open";
     open.addEventListener("click", () => { // key pinned at capture time — slug edits later don't orphan it
       const k = S.nsfSess.rows[n] && S.nsfSess.rows[n].key;
@@ -444,13 +463,13 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
       stop();
       openDraft(k);
     });
-    row.append(lbl, st, cap, open);
+    row.append(lbl, ic, more, st, cap, open);
     list.appendChild(row);
     // a row of a non-first file carries that file (parsed, bytes, name) so
     // capture and chip audio run it, not the album's; first-file rows leave
     // parsed/bytes null and fall through to S.nsfSess.nsf/.bytes as always
     const extra = e.file ? fileSet[e.file] : null;
-    S.nsfSess.rows[n] = {name: lbl, st, open, cap, slot: e.slot != null ? e.slot : n, file: e.file || 0, srcName: extra ? extra.name : null,
+    S.nsfSess.rows[n] = {el: row, ic, more, name: lbl, st, open, cap, slot: e.slot != null ? e.slot : n, file: e.file || 0, srcName: extra ? extra.name : null,
       parsed: set ? set[n - 1].parsed : extra ? extra.parsed : null, bytes: set ? set[n - 1].bytes : extra ? extra.bytes : null};
   }
   document.getElementById("impall").textContent = "Capture all"; // fresh import, fresh verb
@@ -471,7 +490,17 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   const missingLibs = libNames.filter(n => !(S.nsfSess.libs && S.nsfSess.libs[n.toLowerCase()]));
   const pace = kind === "gbs" ? (nsf.timerMode ? " · Game Boy, timer " + Math.round(nsf.playRateHz) + " Hz" : " · Game Boy") : kind === "spc" ? " · Super Nintendo (synth voices; no console audio yet)" : kind === "vgm" ? " · Genesis (synth voices; no console audio yet)" : kind === "psf" ? " · PlayStation (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "psf2" ? " · PlayStation 2 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "usf" ? " · Nintendo 64 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : "";
   { const b = document.getElementById("impcommit"); b.textContent = publishLabel("kept tracks"); b.disabled = !publishDest(); }
-  impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + " — Capture all, audition, then publish the keepers.");
+  impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + (PLAYER ? "" : " — Capture all, audition, then publish the keepers."));
+  return true;
+}
+export function impRowToggle(row) {
+  const on = row.classList.toggle("open");
+  if (row.impMore) row.impMore.setAttribute("aria-expanded", on ? "true" : "false");
+}
+// a row's one-glance state: the icon a phone shows (data-st drives its colour and the spinner)
+export function impRowState(row, st, icon) {
+  if (row.el) row.el.dataset.st = st;
+  if (row.ic) row.ic.textContent = icon;
 }
 export function openNsfImport(bytes, name, m3uList) { return openChipImport("nsf", bytes, name, m3uList); }
 export async function impCapture(n, api, i) { // api/i: the capture job and this track's item, when run as one
@@ -493,6 +522,7 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
   // fixed here because the slug is typed before capture, not at listing
   row.vault = row.file ? chipExtraVault(chipVaultMeta(slug, S.nsfSess.chip), row.srcName) : null;
   row.st.textContent = "capturing…";
+  impRowState(row, "running", "");
   row.open.style.display = "none";
   item({st: "running", pct: 0, msg: "capturing…"});
   await new Promise(r => setTimeout(r)); // let the label paint before the CPU burn
@@ -515,7 +545,7 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
       secs = 300;
       cap = await captureChipTrack(S.nsfSess.chip, S.nsfSess.M, row.parsed || S.nsfSess.nsf, slot, secs, tick("no loop — 300s: "));
     }
-    if (!cap) { row.st.textContent = "silent — nothing to keep"; item({st: "silent", msg: "silent"}); return; }
+    if (!cap) { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); item({st: "silent", msg: "silent"}); return; }
     let raw = row.name.value.trim() || "track-" + String(n).padStart(2, "0");
     let base = slugify(raw) || "track-" + String(n).padStart(2, "0");
     // two rows of THIS import with one title are two songs, not a mistake:
@@ -587,6 +617,7 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
                          (cap.warnings && cap.warnings.length ? " · " + cap.warnings.length + " warning" + (cap.warnings.length === 1 ? "" : "s") + " (tap to read)" : ""); // "1 note" read as one musical note (Josh, 2026-09-27)
     if (cap.warnings && cap.warnings.length) { row.st.title = cap.warnings.join("\n"); console.log("[import] " + raw + ":\n" + cap.warnings.join("\n")); }
+    impRowState(row, cap.warnings && cap.warnings.length ? "warn" : "done", cap.warnings && cap.warnings.length ? "⚠ " + cap.warnings.length : "✓");
     row.open.style.display = "";
     row.cap.textContent = "↻"; // captured: tapping again re-runs and overwrites this draft
     row.cap.setAttribute("aria-label", "Re-capture this track");
@@ -595,6 +626,7 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
   } catch (err) {
     const cancelled = /cancelled/.test(err.message);
     row.st.textContent = cancelled ? "cancelled" : "failed: " + err.message;
+    impRowState(row, cancelled ? "cancelled" : "failed", cancelled ? "–" : "✗");
     item({st: cancelled ? "cancelled" : "failed", msg: cancelled ? "" : err.message});
   }
   return false;
@@ -611,7 +643,7 @@ export function captureJobStart(ns, statusFn) { // ns: track numbers to capture,
     let saved = 0;
     for (let i = 0; i < ns.length; i++) {
       if (api.aborted) { for (let j = i; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
-      statusFn && statusFn("capturing " + (i + 1) + "/" + ns.length + "… (close this panel any time — ⏳ in the footer keeps the progress)");
+      statusFn && statusFn("capturing " + (i + 1) + "/" + ns.length + "…" + (PLAYER ? "" : " (close this panel any time — ⏳ in the footer keeps the progress)")); // the player has no footer
       if (await impCapture(ns[i], api, i)) saved++;
       if (api.aborted && api.job.items[i].st !== "done") { for (let j = i + 1; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
     }
@@ -796,6 +828,115 @@ export async function commitImports(status, keys) { // ONE commit for the whole 
   } catch (err) { status("Publish failed: " + err.message); }
 }
 
+// "Capture all" for the open album: the job, and the sheet's progress line + bar
+// and the primary button's verb kept in step with it. Inside a queue
+// (impQueueRun) the queue says Done once its last album is over.
+export function impCaptureAll() {
+  const btn = document.getElementById("impall");
+  const list = S.nsfSess.trackList || [];
+  // re-capture skips what this session already saved (Josh's rule: a re-run overwrites only what it captures)
+  const job = captureJobStart(list.map(x => x.n), impStatus);
+  if (!job) return null;
+  btn.disabled = true;
+  impProgress(job);
+  const off = jobsOnChange(() => {
+    const sess = S.nsfSess;
+    if (job.state === "running" || job.state === "queued") { btn.textContent = "⏳ " + jobProgress(job).split(" · ")[0]; impProgress(job); return; }
+    btn.disabled = false; off();
+    if (S.impQueue && !S.impQueue.done) return; // the queue moves on to its next album and closes the run itself
+    impBar(null);
+    if (!sess || job.state === "interrupted") { btn.textContent = "↻ Re-capture all"; return; }
+    const ok = job.items.filter(x => x.st === "done").length, bad = job.items.filter(x => x.st === "failed");
+    if (job.state === "cancelled") { btn.textContent = "↻ Re-capture all"; impSummary("Cancelled — " + ok + " of " + job.items.length + " imported"); return; }
+    sess.allDone = true; btn.textContent = "Done"; // the whole import is over: the primary button now closes the dialog
+    impSummary("Done — " + ok + (ok === 1 ? " song" : " songs") + " imported" + (bad.length ? ", " + bad.length + " failed" : ""), bad.map(x => x.label + ": " + (x.msg || "failed")));
+  });
+  return job;
+}
+export function impBar(frac) { // the thin progress bar under the sheet's header; null hides it
+  const bar = document.getElementById("impbar");
+  if (!bar) return;
+  bar.style.display = frac == null ? "none" : "";
+  if (frac != null) jobBarSet(bar, frac);
+}
+// "Importing Chrono Trigger · 12 of 92 · album 2 of 3" and the bar: the whole pick's progress
+export function impProgress(job) {
+  const q = S.impQueue && S.impQueue.albums.length > 1 && !S.impQueue.done ? S.impQueue : null;
+  const N = job.items.length, n = job.items.filter(x => x.st && x.st !== "running" && x.st !== "queued").length;
+  const title = (document.getElementById("impslug").value || "").trim() || "album";
+  impSummary("Importing " + title + " · " + Math.min(n + 1, N) + " of " + N + (q ? " · album " + (q.cur + 1) + " of " + q.albums.length : ""));
+  const f = jobFraction(job);
+  impBar(q ? (q.cur + f) / q.albums.length : f);
+  if (q && q.albums[q.cur]) { q.albums[q.cur].ok = job.items.filter(x => x.st === "done").length; impQueuePaint(); }
+}
+// Several albums in one pick (hub.js importAlbums): each opens in the sheet and
+// captures in turn; the list above the tracks shows every album — waiting,
+// importing, done or failed — so a listener is never left looking at one of them.
+export async function impQueueRun(albums, openAlbum) {
+  const q = {albums: albums.map(a => ({label: a.label, count: a.count || 0, st: "waiting", ok: 0, bad: [], msg: "", src: a})), cur: -1, done: false};
+  S.impQueue = q;
+  document.getElementById("importsheet").classList.add("on");
+  impQueuePaint();
+  for (let i = 0; i < q.albums.length; i++) {
+    if (S.impQueue !== q) return; // a newer pick took the sheet over
+    const a = q.albums[i];
+    q.cur = i; a.st = "importing"; impQueuePaint();
+    let opened = false;
+    try { opened = await openAlbum(a.src); } catch (err) { a.msg = err.message; }
+    if (S.impQueue !== q) return;
+    if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; impQueuePaint(); continue; }
+    a.label = (document.getElementById("impslug").value || "").trim() || a.label;
+    a.count = (S.nsfSess.trackList || []).length;
+    S.nsfSess.playerAuto = true; // the queue starts each capture itself (player.js would otherwise click Capture all too)
+    impQueuePaint();
+    const job = impCaptureAll();
+    if (!job) { a.st = "failed"; a.msg = "another capture was running"; impQueuePaint(); continue; }
+    await new Promise(res => {
+      if (job.state !== "running" && job.state !== "queued") { res(); return; }
+      const off = jobsOnChange(() => { if (job.state === "running" || job.state === "queued") return; off(); res(); });
+    });
+    a.ok = job.items.filter(x => x.st === "done").length;
+    a.bad = job.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"));
+    if (job.state === "cancelled" || job.state === "interrupted") { a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) b.st = "skipped"; break; }
+    a.st = a.ok ? "done" : "failed";
+    if (!a.ok) a.msg = "no songs captured";
+    impQueuePaint();
+  }
+  if (S.impQueue !== q) return;
+  q.done = true; q.cur = -1;
+  const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
+  const lost = q.albums.filter(a => a.st !== "done").length;
+  const fails = q.albums.flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
+  impSummary("Done — " + albumsOk + " album" + (albumsOk === 1 ? "" : "s") + ", " + songs + " song" + (songs === 1 ? "" : "s") + (lost ? " · " + lost + " not imported" : ""), fails);
+  impBar(1);
+  document.getElementById("imptitle").textContent = "IMPORT — " + q.albums.length + " ALBUMS";
+  const btn = document.getElementById("impall");
+  btn.textContent = "Done"; btn.disabled = false;
+  if (S.nsfSess) S.nsfSess.allDone = true;
+  impQueuePaint();
+}
+const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", failed: "failed", cancelled: "cancelled", skipped: "skipped"};
+export function impQueuePaint() {
+  const box = document.getElementById("impqueue");
+  if (!box) return;
+  const q = S.impQueue;
+  box.innerHTML = "";
+  box.style.display = q && q.albums.length > 1 ? "" : "none";
+  if (!q || q.albums.length < 2) return;
+  q.albums.forEach((a, i) => {
+    const r = document.createElement("div");
+    r.className = "iq";
+    r.dataset.st = a.st;
+    if (i === q.cur) r.setAttribute("aria-current", "true");
+    const nm = document.createElement("span"); nm.className = "iqn"; nm.textContent = a.label;
+    const ct = document.createElement("span"); ct.className = "iqc";
+    ct.textContent = a.st === "done" ? a.ok + (a.ok === 1 ? " song" : " songs") : a.st === "importing" && a.count ? a.ok + " of " + a.count : a.count ? a.count + " tracks" : "";
+    const st = document.createElement("span"); st.className = "iqs"; st.textContent = IMPQ_WORD[a.st] || a.st;
+    if (a.st === "failed" && a.msg) st.title = a.msg;
+    r.append(nm, ct, st);
+    box.appendChild(r);
+  });
+}
 export function initCapture1() {
   JOB_KINDS.capture = {
     label: j => "Capture · " + j.title,
@@ -811,32 +952,10 @@ export function initCapture1() {
       captureJobStart(left, impStatus);
     },
   };
-  document.getElementById("impall").addEventListener("click", e => {
+  document.getElementById("impall").addEventListener("click", e => { // e unused; kept so tools/split/boot-order's snapshot line is unchanged
+    if ((S.nsfSess && S.nsfSess.allDone) || (S.impQueue && S.impQueue.done)) { document.getElementById("importsheet").classList.remove("on"); return; }
     if (!S.nsfSess) return;
-    if (S.nsfSess.allDone) { document.getElementById("importsheet").classList.remove("on"); return; }
-    const btn = e.currentTarget; // currentTarget nulls once the dispatch ends — grab it pre-await
-    const list = S.nsfSess.trackList || [];
-    // re-capture skips what this session already saved (Josh's rule: a re-run overwrites only what it captures)
-    const ns = list.map(x => x.n);
-    const job = captureJobStart(ns, impStatus);
-    if (!job) return;
-    btn.disabled = true;
-    impSummary("Importing 1 of " + job.items.length + "…");
-    const off = jobsOnChange(() => {
-      const sess = S.nsfSess;
-      if (job.state === "running" || job.state === "queued") {
-        btn.textContent = "⏳ " + jobProgress(job).split(" · ")[0];
-        const n = job.items.filter(x => x.st && x.st !== "running" && x.st !== "queued").length;
-        impSummary("Importing " + Math.min(n + 1, job.items.length) + " of " + job.items.length + "…");
-        return;
-      }
-      btn.disabled = false; off();
-      if (!sess || job.state === "interrupted") { btn.textContent = "↻ Re-capture all"; return; }
-      const ok = job.items.filter(x => x.st === "done").length, bad = job.items.filter(x => x.st === "failed");
-      if (job.state === "cancelled") { btn.textContent = "↻ Re-capture all"; impSummary("Cancelled — " + ok + " of " + job.items.length + " imported"); return; }
-      sess.allDone = true; btn.textContent = "Done"; // the whole import is over: the primary button now closes the dialog
-      impSummary("Done — " + ok + (ok === 1 ? " song" : " songs") + " imported" + (bad.length ? ", " + bad.length + " failed" : ""), bad.map(x => x.label + ": " + (x.msg || "failed")));
-    });
+    impCaptureAll();
   });
   document.getElementById("impclose").addEventListener("click", () =>
     document.getElementById("importsheet").classList.remove("on")); // captures live on as drafts
