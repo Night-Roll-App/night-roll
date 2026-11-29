@@ -96,7 +96,7 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 |---|---|---|---|---|
 | Play / Stop / Back to start | — | yes (see note on iPad sound below) | `playback {action:"play"\|"stop"\|"start", from_bar?, beat?}` | S |
 | Cycle a range (ruler selection) | — | yes | `select {from_bar, to_bar, cycle:true}` | S |
-| Loop seam ⟲ — the tail before the jump then the head after it, over and over; or any spans (2026-10-27) | `play_seam {spans?, bars?, off?}` | yes | shipped | S |
+| Loop seam ⟲ — the tail before the jump then the head after it, over and over; or any spans (2026-10-27) | `play_seam {spans?, bars?, set?, off?}` | yes | shipped | S |
 | Speed slider, master volume | — | yes | `set_playback {speed?, volume?}` | S |
 | View › Display › Publish button (hide/show the footer Publish, Josh #1088) | — | yes (a device pref) | `set_pref {name:"publish_button", value}` | S |
 | View › Display › Volume slider (show the top bar's 🔊, 2026-10-07; the level itself is automatic — the song gain) | — | yes (a device pref) | `set_pref {name:"volume_slider", value}` | S |

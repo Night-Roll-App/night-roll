@@ -3232,7 +3232,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "triangle (NES)", "File under",
     "says why: the drum it mostly is",
     "Usage counter", "Copy usage",
-    "Fall", "Loop seam", "Drag an edge of either amber span", "💬", "Chop", "Loop points", "Sections", "Chords", "expansion sound chip",
+    "Fall", "Loop seam", "Drag an edge of either amber span", "■ stops and keeps the seam", "💬", "Chop", "Loop points", "Sections", "Chords", "expansion sound chip",
     "Roll zoom-out limit", "Score zoom limit", "Pencil", "undo",
     "New song", "Save As", "Move to…", "moved from", "Download .mid", "Open…", "Open Recent", "Score entry", "inbox", "Outline new notes", "always starts with undo, redo, cut, copy, paste and delete", "chips move to their own row", "16 empty bars past its end", "remembers its ruler selection", "asks for a name and folder first", "remembers its zoom", "AI setup, step by step", "Remove duplicate notes", "Hide notes strip", "Hear sound", "These are drums", "Not drums", "Update countdown", "Not now", "Backups on your Mac",
     "Share a song", "File → 🔗 Share link", "link preview", "type your own", "minor scale", "no MIDI inputs found", "MIDI blocked",
@@ -17569,7 +17569,7 @@ test("loop seam over a whole console render: chipSeamPump starts one source per 
   });
 }
 
-test("loop seam controls: ⟲ starts the loop's seam and leaves it; + span banks a ruler span, the next armed span completes the pair; Ask play_seam", async () => {
+test("loop seam controls: ⟲ sets the seam without playing, ■ keeps it, ⟲ again clears it; + span banks a ruler span, the next armed span completes the pair; Ask play_seam", async () => {
   const t = await seamApp();
   const { a, arun } = t, aval = c => t.aval(c);
   const ask = async c => JSON.parse(JSON.stringify(await a.run(c)));
@@ -17590,13 +17590,31 @@ test("loop seam controls: ⟲ starts the loop's seam and leaves it; + span banks
   assert.equal(aval(`seam.kind`), "pair");
   assert.equal(aval(`seam.spans.length`), 2);
   assert.equal(aval(`seamPending`), null);
-  assert.ok(a.el("seambtn").classList.contains("active"), "⟲ lit while the seam is armed");
+  assert.ok(a.el("seambtn").classList.contains("active"), "⟲ lit while the seam is set");
+  // Josh #1241: ⟲ only sets the seam — nothing plays until ▶, and ■ / Space keep it
+  for (let i = 0; i < 5; i++) { a.tick(100); await new Promise(r => setTimeout(r, 0)); }
+  assert.equal(aval(`playing`), false, "⟲ does not start playback");
+  assert.equal(aval(`playCursor`), 6 * 1920, "the cursor waits at the first span's top");
+  assert.equal(aval(`rangeSel`), null, "setting a seam clears the ruler selection");
+  // at rest an edge still drags (the ruler handles): span 2's right end one bar out
+  arun(`seam.spans = dragSeamEdge(seam.spans, 1, "b", 3 * 1920, {min: 480, end: songEndTick});`);
+  assert.deepEqual(aval(`seam.spans[1]`), {a: 0, b: 3 * 1920});
+  const tapPlay = () => arun(`document.getElementById("playbtn").dispatchEvent({type: "click"});`);
+  tapPlay();
   for (let i = 0; i < 40 && !aval(`playing`); i++) { a.tick(100); await new Promise(r => setTimeout(r, 0)); }
-  assert.equal(aval(`playing`), true);
-  assert.equal(aval(`rangeSel`), null, "starting a seam clears the ruler selection");
-  arun(`seamTap();`); // tap again: leave
+  assert.equal(aval(`playing`), true, "▶ plays the seam");
+  assert.equal(aval(`loopSeg.spans.length`), 2, "…over its spans, the stretched one included");
+  assert.ok(Math.abs(aval(`loopSeg.spans[1].end - loopSeg.spans[1].start`) - aval(`tickToSec(song, 3 * 1920)`)) < 1e-6);
+  tapPlay(); // ■
+  assert.equal(aval(`playing`), false);
+  assert.equal(aval(`seam.spans.length`), 2, "■ stops and keeps the seam");
+  assert.ok(a.el("seambtn").classList.contains("active"));
+  tapPlay(); // ▶ again: the same seam
+  for (let i = 0; i < 40 && !aval(`playing`); i++) { a.tick(100); await new Promise(r => setTimeout(r, 0)); }
+  assert.equal(aval(`loopSeg.spans.length`), 2);
+  arun(`seamTap();`); // ⟲ again: clear
   assert.equal(aval(`seam`), null);
-  assert.equal(aval(`playing`), false, "leaving also stops");
+  assert.equal(aval(`playing`), false, "clearing also stops");
   // the loop: annotation path
   arun(`rollnotes = parseRollnotes("[7.1]\\nloop: 2.1\\n").map(resolveNote); finalizeNotes(); rangeSel = null; seamUiUpdate();`);
   assert.equal(a.el("seambtn").style.display, "", "a song with a loop: shows ⟲");
@@ -17605,8 +17623,14 @@ test("loop seam controls: ⟲ starts the loop's seam and leaves it; + span banks
   // Ask: spans validated, bar.beat parsed, off leaves; facts only
   assert.match((await ask(`askAct({do: [{action: "play_seam", spans: [{from: "7.1", to: "8.3"}, {from: "1.1", to: "3.1"}]}]})`)).final, /^⟲ seam: 7\.1–8\.3 then 1\.1–3\.1, over and over$/);
   assert.deepEqual(aval(`seam.spans`), [{a: 6 * 1920, b: 7 * 1920 + 960}, {a: 0, b: 2 * 1920}]);
+  assert.match((await ask(`askAct({do: [{action: "stop"}]})`)).final, /stopped|already stopped/);
+  assert.equal(aval(`seam.spans.length`), 2, "Ask's stop keeps the seam too");
   assert.equal((await ask(`askAct({do: [{action: "play_seam", off: true}]})`)).final, "seam off");
   assert.equal(aval(`seam`), null);
+  assert.match((await ask(`askAct({do: [{action: "play_seam", set: true}]})`)).final, /^⟲ seam set, not playing: 5\.1–7\.1 then 2\.1–4\.1$/);
+  assert.equal(aval(`playing`), false, "set: true marks the ruler only");
+  assert.equal(aval(`seam.kind`), "loop");
+  arun(`seamLeave(true);`);
   assert.match((await ask(`askAct({do: [{action: "play_seam"}]})`)).final, /^⟲ seam: 5\.1–7\.1 then 2\.1–4\.1, over and over$/, "no spans = around the loop");
   await assert.rejects(a.run(`askAct({do: [{action: "play_seam", spans: [{from: "9.1", to: "10.1"}]}]})`), /past the end of the song/);
   await assert.rejects(a.run(`askAct({do: [{action: "play_seam", spans: [{from: "3.1", to: "2.1"}]}]})`), /to must be after from/);

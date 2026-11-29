@@ -3975,7 +3975,12 @@ stretched chunks from the same `chipSegments` (chip-pitch.js).
 Controls (`#seambtn` ⟲, `#seamaddbtn` + span, in #timectl): ⟲ shows for a
 song with a `loop:` annotation (seam = 2 bars before the jump → the jump, then
 the return point → 2 bars after: `loopSeamSpans()`), a banked span, or a
-running seam; tap = start, again = leave (■, Space, Esc also leave). + span
+set seam. ⟲ only SETS the seam (Josh #1241, `seamArm`): spans on the ruler,
+cursor at the first span's top, nothing sounds until ▶; ■ / Space stop and
+KEEP it (its edges drag at rest too — the next ▶ plays the new lengths, from
+the span the cursor is in, else the first span's top). Only ⟲ again, Esc or
+Ask `play_seam {off}` clear it. Ask `play_seam` sets and plays (`seamStart`);
+`play_seam {set: true}` sets only. + span
 shows while a ruler cycle span is armed: it banks the span (drawn dimmed
 amber) and frees the ruler; the next armed span + ⟲ starts first-then-second.
 Both spans draw in the cycle's amber on the ruler (`drawRuler`) and tint the
