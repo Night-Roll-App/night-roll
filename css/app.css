@@ -537,27 +537,29 @@
   #impptitle { font-size: 1.125rem; font-weight: 700; }
   #imppgame { font-size: 0.875rem; color: var(--dim); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #imppbar { height: 10px; border-radius: 5px; }
-  #impplist { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
-  #impplist .ipg { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 8px 12px; border-radius: 8px; background: var(--panel); }
+  #impplist { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+  #impplist .ipg { flex: none; display: flex; flex-direction: column; border-radius: 8px; background: var(--panel); }
   #impplist .ipg[data-st="importing"] { box-shadow: inset 3px 0 0 var(--gold); }
-  #impplist .ipgtop { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  #impplist .ipgh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; font: inherit; }
+  #impplist .ipgh::before { content: "▾"; flex: none; width: 12px; color: var(--dim); font-size: 0.75rem; }
+  #impplist .ipgh[aria-expanded="false"]::before { content: "▸"; }
   #impplist .ipgn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.9375rem; }
   #impplist .ipg:is([data-st="waiting"], [data-st="skipped"]) .ipgn { color: var(--dim); font-weight: 400; }
   #impplist .ipgc { flex: none; font-size: 0.75rem; color: var(--dim); }
-  #impplist .ipgm { flex: none; min-width: 20px; display: inline-flex; justify-content: center; align-items: center; font-size: 1rem; color: var(--dim); }
-  #impplist .ipg[data-st="done"] .ipgm { color: var(--accent); }
-  #impplist .ipg[data-st="failed"] .ipgm { color: #E66767; }
-  #impplist .ipg[data-st="importing"] .ipgm::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { #impplist .ipg[data-st="importing"] .ipgm::before { animation: none; border-color: var(--gold); } }
-  #impplist .ipgbar { height: 4px; }
-  #impplist .ipg:is([data-st="waiting"], [data-st="skipped"]) .ipgbar { visibility: hidden; }
-  #impplist :is(.ipgprob, .ipgdet) { align-self: flex-start; min-height: 40px; padding: 4px 10px; margin-left: -10px; border: 0; background: transparent; font-size: 0.8125rem; text-align: left; }
-  #impplist .ipgprob { color: var(--gold); font-weight: 600; }
-  #impplist .ipgprob::after { content: " ▸"; }
-  #impplist .ipgprob[aria-expanded="true"]::after { content: " ▾"; }
-  #impplist .ipgdet { color: var(--dim); }
-  #impplist :is(.ipgreasons, .ipgdetbody) { display: flex; flex-direction: column; gap: 3px; padding: 0 0 4px; font-size: 0.8125rem; line-height: 1.4; overflow-wrap: anywhere; }
-  #impplist .ipgdetbody { font-family: var(--mono); font-size: 0.6875rem; color: var(--dim); }
+  #impplist :is(.ipgm, .ipsm) { flex: none; min-width: 20px; display: inline-flex; justify-content: center; align-items: center; font-size: 1rem; color: var(--dim); }
+  #impplist .ipg[data-st="done"] .ipgm, #impplist .ips[data-st="done"] .ipsm { color: var(--accent); }
+  #impplist .ipg[data-st="failed"] .ipgm, #impplist .ips[data-st="failed"] .ipsm { color: #E66767; }
+  #impplist .ips:is([data-st="waiting"], [data-st="skipped"]) .ipsm { font-size: 0.75rem; }
+  #impplist .ips[data-st="importing"] .ipsm::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { #impplist .ips[data-st="importing"] .ipsm::before { animation: none; border-color: var(--gold); } }
+  #impplist :is(.ipgerr, .ipserr) { font-size: 0.8125rem; line-height: 1.4; color: #E66767; overflow-wrap: anywhere; }
+  #impplist .ipgerr { padding: 0 12px 8px 32px; }
+  #impplist .ipgsongs { display: flex; flex-direction: column; padding: 0 12px 8px 32px; }
+  #impplist .ips { display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-top: 1px solid var(--grid); }
+  #impplist .ipstop { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+  #impplist .ipsn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+  #impplist .ips:is([data-st="waiting"], [data-st="skipped"]) .ipsn { color: var(--dim); }
+  #impplist .ipsbar { height: 3px; }
   #imppfoot { flex: none; display: flex; justify-content: center; padding-top: 4px; }
   #imppfoot button { min-height: 50px; width: 100%; max-width: 360px; font-size: 1rem; font-weight: 600; border-radius: 10px; }
   /* a phone (the Retro Player's phone breakpoints): the import sheet is the whole screen — no floating, no

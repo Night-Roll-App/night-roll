@@ -3294,6 +3294,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "game songs too", "Keep pitch when the speed changes", // a slowed game song keeps its pitch (Josh 2026-10-25/11-27; audio/chip-pitch.js) + the Settings › Other switch
     "Several albums at once", "one game per album", "neither moves nor resizes", // 2026-11-28: hub.js importAlbums + capture.js impQueueRun; the phone's full-screen import panel
     "Importing 12 of 82 songs", "Stop import", // 2026-11-29: the Retro Player's import screen (capture.js impPlayerPaint / impStopAsk)
+    "Each song has its own bar", "This song is silent — skipped", // 2026-11-29 pm: a row + bar per song, failures only, in plain words (capture.js impPlayerSong / impPlainSong)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));

@@ -1508,13 +1508,28 @@ panel under `body[data-edition="player"]`, the sheet fixed over the whole
 window at z-index 70, below `#confirmsheet`'s 80). `impPlayerPaint` (called
 from `impQueuePaint` and `impProgress`, so it rides `impPaintSoon`'s
 once-a-frame paint) writes `#impptitle` ("Importing 12 of 82 songs"),
-`#imppgame`, `#imppbar` and one `.ipg` line per album: name, count, ✓, a
-small bar, a problem button ("2 songs couldn't be read" → the reasons) and a
-Details button (→ `impDetailLines`: each finished song's capture words and
-warnings; snapshotted to `a.details` when the album ends, the session let
-go). Lines are built once per queue (`impPlayerLine`, refs on `a.ui`) and
-updated in place — a button rebuilt mid-tap loses the tap. Each album keeps
-its job (`a.job`, set in `impProgress`). `impModal` makes `#playerbar`,
+`#imppgame`, `#imppbar` and one `.ipg` block per album: a heading button
+(`.ipgh`, name, count, ✓; a tap folds its songs — `a.fold`), the game's own
+failure (`.ipgerr`, `impPlainGame`: only when its files could not be read)
+and one `.ips` row per song (`impPlayerSong`: name, mark — waiting / spinner
+/ ✓ / ✗ —, its own bar, its failure). Only failures are shown, in plain
+words (`impPlainSong`: "Couldn't read this song", "This song is silent —
+skipped", or the missing library file); the capture's words (length, tempo,
+timing, warnings) never reach the player (Details is gone — Josh, "just a
+whole bunch of junk"). Game blocks are built once per queue
+(`impPlayerLine`, refs on `a.ui`), song rows once per album when its job
+first lists them (`a.ui.rows`); `impPlayerSongPaint` writes a row only where
+its state, whole percent or message changed, and a finished album is painted
+once more then left alone. Taps reach one delegated listener on the
+markup's `#impplist` (`impPlayerTap`, `data-act="fold"`). `impFollow` keeps
+the running song in view (only when the running song changes); a scroll
+that is not ours (`q.scrollSet`) sets `q.follow` to whether the running
+song is in view, so scrolling away stops it and back resumes it. Each album
+keeps its job (`a.job`, set in `impProgress`). **Taps on this screen** (Josh,
+iPad: "every fifth or tenth click"): the Library he imported from stays open
+underneath, and player.js re-rendered it (innerHTML, every button) on every
+job change — a hundred a song. Its `jobsOnChange` listener now returns while
+`S.impQueue` runs; Done opens the Library, which draws it then. `impModal` makes `#playerbar`,
 `#playerdock`, `#trackrow` inert while the screen is up; `impSheetClose`
 refuses while `impRunning()`; `impWake` holds a screen Wake Lock
 (`S.impWakeLock`, re-asked on `visibilitychange`). Stop import
