@@ -296,6 +296,7 @@ export const S = {
   impPerf: null, // ?perf=1: the stage times (ms) of the song being captured (capture.js impStage); null = not measuring
   impPerfForce: null, // null = follow ?perf=1; a test sets true/false
   impPaintJob: null, impPaintDue: false, // capture.js impPaintSoon: the job whose progress the next frame paints
+  impWakeLock: null, // capture.js impWake: the screen wake lock held while the Retro Player imports
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
   drTakes: [],

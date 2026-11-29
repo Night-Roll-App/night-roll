@@ -514,6 +514,42 @@
   #impsummary > div { font-weight: 400; font-size: 0.75rem; color: #E66767; }
   /* the player hides what only an editor needs: the seconds-per-track knob (tags size each capture) */
   body[data-edition="player"] #impsecswrap { display: none; }
+  /* The Retro Player's import is one screen of its own (capture.js impPlayerPaint; Josh, 2026-11-29): the whole
+     window on every device, over everything but a confirm (z-index 80), so nothing behind it takes a tap while
+     songs come in. The editor's rows are not shown there — no ✕, no track list, no open / ↻, no status line. */
+  #impplayer { display: none; }
+  body[data-edition="player"] #importsheet { position: fixed !important; left: 0 !important; top: 0 !important; right: 0; bottom: 0; width: auto !important; height: auto !important;
+                 max-width: none !important; max-height: none !important; transform: none !important; z-index: 70; background: var(--panel2); touch-action: manipulation; overscroll-behavior: contain; }
+  body[data-edition="player"] #importsheet .metpanel { display: flex !important; height: 100%; box-sizing: border-box; border: 0; border-radius: 0; box-shadow: none;
+                 padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  body[data-edition="player"] #importsheet .metpanel > :not(#impplayer) { display: none !important; }
+  body[data-edition="player"] #impplayer { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; width: 100%; max-width: 640px; margin: 0 auto; }
+  #impptitle { font-size: 1.125rem; font-weight: 700; }
+  #imppgame { font-size: 0.875rem; color: var(--dim); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #imppbar { height: 10px; border-radius: 5px; }
+  #impplist { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+  #impplist .ipg { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 8px 12px; border-radius: 8px; background: var(--panel); }
+  #impplist .ipg[data-st="importing"] { box-shadow: inset 3px 0 0 var(--gold); }
+  #impplist .ipgtop { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  #impplist .ipgn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.9375rem; }
+  #impplist .ipg:is([data-st="waiting"], [data-st="skipped"]) .ipgn { color: var(--dim); font-weight: 400; }
+  #impplist .ipgc { flex: none; font-size: 0.75rem; color: var(--dim); }
+  #impplist .ipgm { flex: none; min-width: 20px; display: inline-flex; justify-content: center; align-items: center; font-size: 1rem; color: var(--dim); }
+  #impplist .ipg[data-st="done"] .ipgm { color: var(--accent); }
+  #impplist .ipg[data-st="failed"] .ipgm { color: #E66767; }
+  #impplist .ipg[data-st="importing"] .ipgm::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { #impplist .ipg[data-st="importing"] .ipgm::before { animation: none; border-color: var(--gold); } }
+  #impplist .ipgbar { height: 4px; }
+  #impplist .ipg:is([data-st="waiting"], [data-st="skipped"]) .ipgbar { visibility: hidden; }
+  #impplist :is(.ipgprob, .ipgdet) { align-self: flex-start; min-height: 40px; padding: 4px 10px; margin-left: -10px; border: 0; background: transparent; font-size: 0.8125rem; text-align: left; }
+  #impplist .ipgprob { color: var(--gold); font-weight: 600; }
+  #impplist .ipgprob::after { content: " ▸"; }
+  #impplist .ipgprob[aria-expanded="true"]::after { content: " ▾"; }
+  #impplist .ipgdet { color: var(--dim); }
+  #impplist :is(.ipgreasons, .ipgdetbody) { display: flex; flex-direction: column; gap: 3px; padding: 0 0 4px; font-size: 0.8125rem; line-height: 1.4; overflow-wrap: anywhere; }
+  #impplist .ipgdetbody { font-family: var(--mono); font-size: 0.6875rem; color: var(--dim); }
+  #imppfoot { flex: none; display: flex; justify-content: center; padding-top: 4px; }
+  #imppfoot button { min-height: 50px; width: 100%; max-width: 360px; font-size: 1rem; font-weight: 600; border-radius: 10px; }
   /* a phone (the Retro Player's phone breakpoints): the import sheet is the whole screen — no floating, no
      resize — and every track is one line: name, state icon, … (Josh, iPhone, 2026-11-28: "the capture window
      needs to take up the whole window", "tons of space in between each song"). The DAW on a phone gets it too. */

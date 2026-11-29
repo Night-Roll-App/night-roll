@@ -65,6 +65,8 @@ import { PLAYER } from "../edition.js";
 import { jobFraction, jobBarSet, yieldTask } from "../model/jobs.js";
 import { PERF_FLAGS } from "../platform/base.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
+import { jobCancel } from "../ui/sheets.js";
+import { setControl } from "../ui/controls.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -571,7 +573,9 @@ export function impKeep(label) {
   document.getElementById("importsheet").classList.add("keeping");
 }
 export function impSheetClose() { // Close: the sheet goes, the queue and its captures run on; a held album is let go
+  if (PLAYER && impRunning()) return; // the player's import screen leaves by Stop import or Done, nothing else
   document.getElementById("importsheet").classList.remove("on");
+  impModal(false);
   impKeepDrop();
 }
 export function impKeepDrop() {
@@ -755,7 +759,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + cap.bpm + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
-                         (cap.warnings && cap.warnings.length ? " · " + cap.warnings.length + " warning" + (cap.warnings.length === 1 ? "" : "s") + " (tap to read)" : ""); // "1 note" read as one musical note (Josh, 2026-09-27)
+                         (cap.warnings && cap.warnings.length ? " · " + cap.warnings.length + " warning" + (cap.warnings.length === 1 ? "" : "s") + (PLAYER ? "" : " (tap to read)") : ""); // the player lists them under Details: nothing there to tap // "1 note" read as one musical note (Josh, 2026-09-27)
     if (cap.warnings && cap.warnings.length) { row.st.title = cap.warnings.join("\n"); console.log("[import] " + raw + ":\n" + cap.warnings.join("\n")); }
     impRowState(row, cap.warnings && cap.warnings.length ? "warn" : "done", cap.warnings && cap.warnings.length ? "⚠ " + cap.warnings.length : "✓");
     row.open.style.display = "";
@@ -1014,6 +1018,7 @@ export function impBar(frac) { // the thin progress bar under the sheet's header
 }
 // "Importing Chrono Trigger · 12 of 92 · album 2 of 3" and the bar: the whole pick's progress
 export function impProgress(job) {
+  if (PLAYER && impRunning() && S.impQueue.albums[S.impQueue.cur]) S.impQueue.albums[S.impQueue.cur].job = job; // the player's screen reads each game's own job
   const q = S.impQueue && S.impQueue.albums.length > 1 && !S.impQueue.done ? S.impQueue : null;
   const N = job.items.length, n = job.items.filter(x => x.st && x.st !== "running" && x.st !== "queued").length;
   const title = (document.getElementById("impslug").value || "").trim() || "album";
@@ -1021,6 +1026,7 @@ export function impProgress(job) {
   const f = jobFraction(job);
   impBar(q ? (q.cur + f) / q.albums.length : f);
   if (q && q.albums[q.cur]) { q.albums[q.cur].ok = job.items.filter(x => x.st === "done").length; impQueuePaint(); }
+  else impPlayerPaint();
 }
 // Several albums in one pick (hub.js importAlbums): each opens in the sheet and
 // captures in turn; the list above the tracks shows every album — waiting,
@@ -1030,30 +1036,37 @@ export async function impQueueRun(albums, openAlbum) {
   S.impQueue = q;
   impKeepDrop();
   document.getElementById("importsheet").classList.add("on");
+  impModal(true);
+  impWake(true);
   impQueuePaint();
   for (let i = 0; i < q.albums.length; i++) {
     if (S.impQueue !== q) return; // a newer pick took the sheet over
     const a = q.albums[i];
+    if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
     q.cur = i; a.st = "importing"; impQueuePaint();
     let opened = false;
     const shown = document.getElementById("importsheet").classList.contains("on");
-    if (i && impBrowsing()) impKeep(q.albums[i - 1].label); // he is in the finished album: it stays in view
+    if (i && !PLAYER && impBrowsing()) impKeep(q.albums[i - 1].label); // he is in the finished album: it stays in view
     try { opened = await openAlbum(a.src); } catch (err) { a.msg = err.message; }
     if (!shown) document.getElementById("importsheet").classList.remove("on"); // closed stays closed: opening the next album must not bring the sheet back
     if (S.impQueue !== q) return;
+    if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; }
     if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; impQueuePaint(); continue; }
     a.label = (document.getElementById("impslug").value || "").trim() || a.label;
     a.count = (S.nsfSess.trackList || []).length;
     S.nsfSess.playerAuto = true; // the queue starts each capture itself (player.js would otherwise click Capture all too)
+    if (PLAYER) a.sess = S.nsfSess; // Details read this album's rows while it runs
     impQueuePaint();
     const job = impCaptureAll();
-    if (!job) { a.st = "failed"; a.msg = "another capture was running"; impQueuePaint(); continue; }
+    if (!job) { a.st = "failed"; a.msg = "another capture was running"; a.sess = null; impQueuePaint(); continue; }
+    if (q.stop) jobCancel(job.id);
     await new Promise(res => {
       if (job.state !== "running" && job.state !== "queued") { res(); return; }
       const off = jobsOnChange(() => { if (job.state === "running" || job.state === "queued") return; off(); res(); });
     });
     a.ok = job.items.filter(x => x.st === "done").length;
     a.bad = job.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"));
+    if (a.sess) { a.details = impDetailLines(a.sess); a.sess = null; } // the words outlive the session; its files do not stay held
     if (job.state === "cancelled" || job.state === "interrupted") { a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) b.st = "skipped"; break; }
     a.st = a.ok ? "done" : "failed";
     if (!a.ok) a.msg = "no songs captured";
@@ -1061,6 +1074,7 @@ export async function impQueueRun(albums, openAlbum) {
   }
   if (S.impQueue !== q) return;
   q.done = true; q.cur = -1;
+  impWake(false);
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
   const lost = q.albums.filter(a => a.st !== "done").length;
   const fails = q.albums.flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
@@ -1073,7 +1087,151 @@ export async function impQueueRun(albums, openAlbum) {
   impQueuePaint();
 }
 const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", failed: "failed", cancelled: "cancelled", skipped: "skipped"};
+// ---- The Retro Player's import screen (Josh, 2026-11-29, after importing FF4 + FF5 on the device). The player
+// shows none of the editor's panel: every pick goes through the queue (hub.js), and the queue is drawn here as
+// one screen — a count and a bar for the whole pick, a line per game, Stop import while it runs, Done after.
+// Nothing behind it takes a tap (css: the whole window; impModal makes the bars inert), and nothing closes it
+// while songs come in (impSheetClose). A game's line is built once and updated in place: this paints every frame
+// of a capture, and a button rebuilt between finger-down and finger-up loses its tap.
+export function impRunning() { const q = S.impQueue; return !!(q && !q.done); }
+export function impModal(on) {
+  if (!PLAYER) return;
+  for (const id of ["playerbar", "playerdock", "trackrow"]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (on) el.setAttribute("inert", ""); else el.removeAttribute("inert");
+  }
+}
+// The screen stays awake while songs come in (Wake Lock: WKWebView from iOS 16.4). Refused or missing, the
+// import runs on. The system drops the lock when the page is hidden; initCapture1 asks again when it is back.
+export async function impWake(on) {
+  if (!PLAYER) return;
+  if (!on) {
+    const w = S.impWakeLock;
+    S.impWakeLock = null;
+    if (w && w.release) try { await w.release(); } catch (err) { /* already let go */ }
+    return;
+  }
+  if (S.impWakeLock || typeof navigator === "undefined" || !navigator.wakeLock) return;
+  const hold = S.impWakeLock = {}; // stands in while the request is out: a second ask makes no second lock
+  try {
+    const w = await navigator.wakeLock.request("screen");
+    if (S.impWakeLock === hold) S.impWakeLock = w; else w.release().catch(() => { /* gone */ });
+  } catch (err) { if (S.impWakeLock === hold) S.impWakeLock = null; }
+}
+// what the capture said about each finished song of a session — length, tempo, timing, warnings: Details' text
+export function impDetailLines(sess) {
+  const out = [];
+  for (const e of sess.trackList || []) {
+    const r = sess.rows[e.n], st = r && r.el && r.el.dataset.st;
+    if (!r || !st || st === "queued" || st === "running") continue;
+    out.push((r.name.value || impTrackLabel(e) || "track " + e.n) + ": " + r.st.textContent);
+    for (const w of (r.st.title || "").split("\n")) if (w) out.push("⚠ " + w);
+  }
+  return out;
+}
+export const impPut = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+export const impShow = (el, on) => { const v = on ? "" : "none"; if (el.style.display !== v) el.style.display = v; };
+export const impFold = (btn, on) => { const v = on ? "true" : "false"; if (btn.getAttribute("aria-expanded") !== v) btn.setAttribute("aria-expanded", v); };
+export const impLines = (box, lines) => { // one div a line, rebuilt only when the words change
+  const sig = lines.join("\n");
+  if (box.impSig === sig) return;
+  box.impSig = sig;
+  box.innerHTML = "";
+  for (const t of lines) { const d = document.createElement("div"); d.textContent = t; box.appendChild(d); }
+};
+export const impSongs = n => n + (n === 1 ? " song" : " songs");
+export const impSeen = a => a.job ? a.job.items.filter(x => x.st === "done" || x.st === "failed" || x.st === "silent").length : 0;
+export function impPlayerLine(a) { // one game: name, count, mark / bar / its problem (a button) + reasons / Details (a button) + the capture's words
+  const mk = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
+  const row = mk("div", "ipg"), top = mk("div", "ipgtop"), name = mk("span", "ipgn"), count = mk("span", "ipgc"), mark = mk("span", "ipgm");
+  const bar = mk("div", "impbar ipgbar"), prob = mk("button", "ipgprob"), reasons = mk("div", "ipgreasons"), det = mk("button", "ipgdet"), detBody = mk("div", "ipgdetbody");
+  prob.type = det.type = "button";
+  mark.setAttribute("aria-hidden", "true");
+  bar.setAttribute("aria-hidden", "true");
+  prob.addEventListener("click", () => { a.probOpen = !a.probOpen; impPlayerPaint(); });
+  det.addEventListener("click", () => { a.detOpen = !a.detOpen; impPlayerPaint(); });
+  top.append(name, count, mark);
+  row.append(top, bar, prob, reasons, det, detBody);
+  a.ui = {row, name, count, mark, bar, prob, reasons, det, detBody};
+  return row;
+}
+export function impPlayerAlbum(a) {
+  const u = a.ui, items = a.job ? a.job.items : [], N = items.length || a.count || 0, seen = impSeen(a);
+  const ok = items.filter(x => x.st === "done").length, bad = items.filter(x => x.st === "failed");
+  if (u.row.dataset.st !== a.st) u.row.dataset.st = a.st;
+  impPut(u.name, a.label);
+  impPut(u.count, a.st === "importing" ? (a.job ? seen + " of " + N : "reading…") : a.st === "done" ? impSongs(ok)
+    : a.st === "cancelled" ? "stopped at " + ok + " of " + N : a.st === "skipped" ? "not imported" : a.st === "waiting" && a.count ? impSongs(a.count) : "");
+  impPut(u.mark, a.st === "done" ? "✓" : a.st === "failed" ? "✗" : a.st === "cancelled" || a.st === "skipped" ? "–" : "");
+  jobBarSet(u.bar, a.st === "importing" ? (a.job ? jobFraction(a.job) : 0) : a.st === "waiting" || a.st === "skipped" ? 0 : a.st === "cancelled" ? (N ? seen / N : 0) : 1);
+  // the problem in plain words; the reasons (the capture's own) only on a tap
+  const whole = a.st === "failed" && !bad.length; // the game itself — its files — not one song of it
+  const prob = whole ? "This game couldn't be read" : bad.length ? impSongs(bad.length) + " couldn't be read" : "";
+  if (!prob) a.probOpen = false;
+  impPut(u.prob, prob);
+  impShow(u.prob, !!prob);
+  impFold(u.prob, !!a.probOpen);
+  impShow(u.reasons, !!a.probOpen);
+  if (a.probOpen) impLines(u.reasons, whole ? [a.msg || "its files could not be read"] : bad.map(x => x.label + ": " + (x.msg || "it could not be read")));
+  const has = !!(a.details ? a.details.length : a.sess); // nothing to unfold before the game has started
+  if (!has) a.detOpen = false;
+  impPut(u.det, a.detOpen ? "Details ▾" : "Details ▸");
+  impShow(u.det, has);
+  impFold(u.det, !!a.detOpen);
+  impShow(u.detBody, !!a.detOpen);
+  if (a.detOpen) { const lines = a.details || impDetailLines(a.sess); impLines(u.detBody, lines.length ? lines : ["Nothing yet."]); }
+}
+export function impPlayerPaint() {
+  if (!PLAYER) return;
+  const q = S.impQueue, box = document.getElementById("impplist");
+  if (!q || !box) return;
+  if (!q.lines) { q.lines = true; box.innerHTML = ""; for (const a of q.albums) box.appendChild(impPlayerLine(a)); }
+  let total = 0, seen = 0, weight = 0, ok = 0, bad = 0;
+  for (const a of q.albums) {
+    impPlayerAlbum(a);
+    const N = a.job ? a.job.items.length : a.st === "waiting" || a.st === "importing" ? a.count || 0 : 0, s = impSeen(a); // a game that never opened has no songs to count
+    total += N; seen += s;
+    weight += a.st === "importing" && a.job ? jobFraction(a.job) * N : a.st === "done" || a.st === "failed" ? N : s;
+    if (a.job) { ok += a.job.items.filter(x => x.st === "done").length; bad += a.job.items.filter(x => x.st === "failed").length; }
+  }
+  const cur = q.albums[q.cur], n = q.albums.length;
+  const vague = q.albums.some(a => a.st === "waiting" && !a.count); // a file that only says how many songs it holds once it is opened
+  const stopped = !!q.stop || q.albums.some(a => a.st === "cancelled");
+  impPut(document.getElementById("impptitle"), q.done ? (stopped ? "Import stopped" : ok ? "Import finished" : "Nothing was imported")
+    : q.stop ? "Stopping…"
+    : cur && cur.job ? (vague ? "Importing song " + (seen + 1) : "Importing " + Math.min(seen + 1, total) + " of " + impSongs(total))
+    : cur ? "Reading " + cur.label + "…" : "Getting ready…");
+  impPut(document.getElementById("imppgame"), q.done ? (ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : "")
+    : cur ? cur.label + (n > 1 ? " · game " + (q.cur + 1) + " of " + n : "") : "");
+  jobBarSet(document.getElementById("imppbar"), q.done && !stopped ? 1
+    : vague ? (Math.max(0, q.cur) + (cur && cur.job ? jobFraction(cur.job) : 0)) / n : total ? weight / total : 0);
+  const stop = document.getElementById("imppstop"), label = q.stop ? "Stopping…" : "Stop import";
+  if (q.stopLabel !== label) { q.stopLabel = label; setControl("imppstop", {label}); }
+  stop.disabled = !!q.stop;
+  impShow(stop, !q.done);
+  impShow(document.getElementById("imppdone"), !!q.done);
+}
+// Stop import: asked first, in the app's own confirm. Yes cancels the game being imported through its job (the
+// capture stops at its next step; songs already in keep their drafts) and the queue starts none of the rest.
+export async function impStopAsk() {
+  const q = S.impQueue;
+  if (!q || q.done || q.stop) return;
+  if (!(await appConfirm("Stop importing?", "Songs already imported stay in your Library.", "Stop import", "Keep importing"))) return;
+  if (S.impQueue !== q || q.done) return; // it finished while the question was up
+  q.stop = true;
+  const a = q.albums[q.cur];
+  if (a && a.job && (a.job.state === "running" || a.job.state === "queued")) jobCancel(a.job.id);
+  impPlayerPaint();
+}
+export function impPlayerDone() { // Done: the screen goes and the Library — where the songs landed — opens
+  if (impRunning()) return;
+  impSheetClose();
+  const lib = document.getElementById("playerlib");
+  if (lib) lib.click();
+}
 export function impQueuePaint() {
+  if (PLAYER) { impPlayerPaint(); return; } // the player's own screen; the editor's album list is not shown there
   const box = document.getElementById("impqueue");
   if (!box) return;
   const q = S.impQueue;
@@ -1116,6 +1274,11 @@ export function initCapture1() {
   });
   document.getElementById("impclose").addEventListener("click", () =>
     impSheetClose()); // captures live on as drafts
+  document.getElementById("imppstop").addEventListener("click", () => { impStopAsk(); });
+  document.getElementById("imppdone").addEventListener("click", () => impPlayerDone());
+  if (PLAYER) document.addEventListener("visibilitychange", () => { // back on screen mid-import: the system let the wake lock go while the page was hidden
+    if (document.visibilityState === "visible" && impRunning()) { S.impWakeLock = null; impWake(true); }
+  });
   document.getElementById("impcommit").addEventListener("click", e => {
     const btn = e.currentTarget;
     const slug = S.nsfSess && S.nsfSess.slug;

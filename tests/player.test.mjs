@@ -439,6 +439,173 @@ test("import queue: a sheet closed mid-import stays closed when the next album o
   assert.equal(app.run(`impBrowsing()`), false, "a closed sheet is nobody browsing");
 });
 
+// ---- the Retro Player's import screen (Josh, 2026-11-29, after importing FF4 + FF5 on the device: taps felt
+// wrong, ✕ did not say whether it stops the import, Open was no use, the messages were ours, "tap to read" could
+// not be tapped). A fake album opener and a job the test steps by hand stand in for the capture; the queue, the
+// paint and the buttons are the app's own.
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+const importScreen = async edition => {
+  const app = await createApp(edition ? {edition} : {});
+  app.run(`__ctl = []; __wake = {asked: 0, released: 0};
+    navigator.wakeLock = {request: async kind => { __wake.asked++; __wake.kind = kind; return {release: async () => { __wake.released++; }}; }};
+    __sess = titles => ({trackList: titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...titles.map(t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {st: "queued"}}}))]});
+    __openAlbum = async a => { S.nsfSess = __sess(a.titles); document.getElementById("impslug").value = a.label; return true; };
+    captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res, sess: S.nsfSess}); }));
+    __song = (c, i, st, text, msg, warn) => { const r = c.sess.rows[i + 1]; r.el.dataset.st = st; r.st.textContent = text; r.st.title = warn || ""; c.api.update(i, {st: st === "warn" ? "done" : st, pct: 1, msg: msg || ""}); };
+    __end = c => { if (c.api.aborted) { c.api.job.items.forEach((it, i) => { if (it.st === "queued" || it.st === "running") c.api.update(i, {st: "cancelled"}); }); c.api.cancel(); } c.res(); };`);
+  app.run(`__run = impQueueRun([{label: "Alpha Quest", count: 3, titles: ["Opening", "Field", "Battle"]}, {label: "Beta Saga", count: 2, titles: ["Title", "Village"]}], __openAlbum)`);
+  await flush();
+  return app;
+};
+
+test("player import screen: one progress bar and a song count on top, a line per game, no Open buttons, no ✕ while it runs; Details stay folded", async () => {
+  const app = await importScreen("player");
+  const ui = i => "S.impQueue.albums[" + i + "].ui";
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true);
+  assert.equal(app.el("impptitle").textContent, "Importing 1 of 5 songs");
+  assert.equal(app.el("imppgame").textContent, "Alpha Quest · game 1 of 2");
+  assert.equal(app.run(`document.getElementById("impplist").children.length`), 2, "one line per game");
+  assert.equal(app.run(ui(0) + ".name.textContent"), "Alpha Quest");
+  assert.equal(app.run(ui(1) + ".count.textContent"), "2 songs");
+  assert.equal(app.el("imppstop").style.display, "", "Stop import is there while it runs");
+  assert.equal(app.el("imppdone").style.display, "none");
+  assert.equal(app.run("impRunning()"), true);
+  app.run("impSheetClose()");
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true, "nothing closes the screen while a job runs");
+  for (const id of ["playerbar", "playerdock", "trackrow"]) assert.equal(app.el(id).hasAttribute("inert"), true, id + " is inert behind the screen");
+  assert.equal(app.run("__wake.asked"), 1, "the screen is kept awake");
+  assert.equal(app.run("__wake.kind"), "screen");
+  // two songs in: one saved with the capture's own words, one that failed
+  app.run(`__song(__ctl[0], 0, "warn", "✓ saved · 12.3s · 150bpm · tagged length · raw timing (tempo shifts) · 1 warning", "", "a held note was cut at the loop"); __song(__ctl[0], 1, "failed", "failed: bad data", "bad data")`);
+  assert.equal(app.el("impptitle").textContent, "Importing 1 of 5 songs", "a job change paints nothing by itself: the next frame does");
+  const line0 = app.run(ui(0) + ".row");
+  app.tick(100);
+  assert.equal(app.el("impptitle").textContent, "Importing 3 of 5 songs");
+  assert.equal(app.run(ui(0) + ".row") === line0, true, "a game's line is updated in place, never rebuilt under a finger");
+  assert.equal(app.run(ui(0) + ".count.textContent"), "2 of 3");
+  // the problem, in plain words, is a button: a tap opens the reasons
+  assert.equal(app.run(ui(0) + ".prob.textContent"), "1 song couldn't be read");
+  assert.equal(app.run(ui(0) + ".prob.style.display"), "");
+  assert.equal(app.run(ui(0) + ".reasons.style.display"), "none");
+  app.run(ui(0) + ".prob.click()");
+  assert.equal(app.run(ui(0) + ".reasons.style.display"), "");
+  assert.equal(app.run(ui(0) + `.prob.getAttribute("aria-expanded")`), "true");
+  assert.deepEqual(j(app.run(ui(0) + ".reasons.children.map(c => c.textContent)")), ["Field: bad data"]);
+  assert.equal(app.run(ui(1) + ".prob.style.display"), "none", "a game with no problem shows no problem line");
+  // the capture's own words (length, tempo, timing, warnings) sit behind Details, folded
+  assert.equal(app.run(ui(0) + ".det.textContent"), "Details ▸");
+  assert.equal(app.run(ui(0) + `.det.getAttribute("aria-expanded")`), "false");
+  assert.equal(app.run(ui(0) + ".detBody.style.display"), "none");
+  assert.equal(app.run(ui(0) + ".detBody.children.length"), 0, "a folded Details builds nothing");
+  for (const part of ["name", "count", "mark", "prob"]) assert.doesNotMatch(app.run(ui(0) + "." + part + ".textContent"), /bpm|tagged|raw timing|tempo/);
+  app.run(ui(0) + ".det.click()");
+  assert.equal(app.run(ui(0) + ".det.textContent"), "Details ▾");
+  assert.deepEqual(j(app.run(ui(0) + ".detBody.children.map(c => c.textContent)")),
+    ["Opening: ✓ saved · 12.3s · 150bpm · tagged length · raw timing (tempo shifts) · 1 warning", "⚠ a held note was cut at the loop", "Field: failed: bad data"]);
+  // no Open, no re-capture, nothing per song: a game's line holds exactly these
+  assert.deepEqual(j(app.run(ui(0) + ".row.children.length")), 6);
+  assert.equal(app.run(`Object.values(${ui(0)}).some(el => /^(open|↻|capture)$/i.test(el.textContent || ""))`), false);
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8"), html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(css, /body\[data-edition="player"\] #importsheet \.metpanel > :not\(#impplayer\) \{ display: none !important; \}/, "the editor's rows — ✕, the track list and its open / ↻ buttons, the status line — are not in the player");
+  assert.match(css, /body\[data-edition="player"\] #importsheet \{ position: fixed !important; left: 0 !important; top: 0 !important; right: 0; bottom: 0;[^}]*z-index: 70;/, "the whole screen, over everything but a confirm");
+  assert.match(css, /#impplayer \{ display: none; \}/, "the web and app editions never show it");
+  for (const id of ["impplayer", "impptitle", "imppgame", "imppbar", "impplist", "imppstop", "imppdone"]) assert.match(html, new RegExp('id="' + id + '"'), id);
+  assert.match(html, /<button id="imppstop"[^>]*>Stop import<\/button>/);
+  assert.match(html, /<button class="primary" id="imppdone"[^>]*>Done<\/button>/);
+});
+
+test("player import screen: Stop import asks first, then cancels what is left and keeps what is in; Done closes it and opens the Library", async () => {
+  const app = await importScreen("player");
+  app.store.set("ff1roll-draft-albums/snes/alpha-quest/opening.mid", "{}");
+  app.run(`__song(__ctl[0], 0, "done", "✓ saved · 9.0s · 120bpm · loop")`);
+  app.tick(100);
+  app.el("imppstop").click();
+  assert.equal(app.run(`document.getElementById("confirmsheet").classList.contains("on")`), true, "an in-app confirm, not a native one");
+  assert.equal(app.el("cfTitle").textContent, "Stop importing?");
+  assert.equal(app.el("cfBody").textContent, "Songs already imported stay in your Library.");
+  assert.equal(app.el("cfOk").textContent, "Stop import");
+  app.el("cfCancel").onclick();
+  await flush();
+  assert.equal(app.run("__ctl[0].api.aborted"), false, "Keep importing: nothing is cancelled");
+  assert.equal(app.run("impRunning()"), true);
+  app.el("imppstop").click();
+  app.el("cfOk").onclick();
+  await flush();
+  assert.equal(app.run("__ctl[0].api.aborted"), true, "the job's own abort");
+  assert.equal(app.el("impptitle").textContent, "Stopping…");
+  assert.equal(app.el("imppstop").disabled, true);
+  app.run("__end(__ctl[0])");
+  await flush();
+  await app.run("__run");
+  assert.equal(app.run("impRunning()"), false);
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => a.st)")), ["cancelled", "skipped"]);
+  assert.equal(app.run("__ctl.length"), 1, "the second game never started");
+  assert.equal(app.run("__ctl[0].api.job.items[0].st"), "done", "the song already in stays in");
+  assert.equal(app.store.get("ff1roll-draft-albums/snes/alpha-quest/opening.mid"), "{}", "and its draft is not touched");
+  assert.equal(app.el("impptitle").textContent, "Import stopped");
+  assert.equal(app.el("imppgame").textContent, "1 song in your Library");
+  assert.equal(app.run("S.impQueue.albums[0].ui.count.textContent"), "stopped at 1 of 3");
+  assert.equal(app.run("S.impQueue.albums[1].ui.count.textContent"), "not imported");
+  assert.equal(app.el("imppstop").style.display, "none");
+  assert.equal(app.el("imppdone").style.display, "");
+  assert.equal(app.run("__wake.released"), 1, "the screen may sleep again");
+  app.el("imppdone").click();
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false);
+  assert.equal(app.run(`document.getElementById("playersheet").classList.contains("on")`), true, "Done lands in the Library");
+  assert.equal(app.run("S.player.tab"), "library");
+  for (const id of ["playerbar", "playerdock", "trackrow"]) assert.equal(app.el(id).hasAttribute("inert"), false, id);
+});
+
+test("player import screen: an import left to finish says so — every game ✓, the count in the Library, Done; a game that cannot be read says why on a tap", async () => {
+  const app = await importScreen("player");
+  app.run(`for (let i = 0; i < 3; i++) __song(__ctl[0], i, "done", "✓ saved"); __end(__ctl[0])`);
+  await flush();
+  assert.equal(app.run("__ctl.length"), 2, "the next game starts by itself");
+  app.tick(100);
+  assert.equal(app.el("impptitle").textContent, "Importing 4 of 5 songs");
+  assert.equal(app.el("imppgame").textContent, "Beta Saga · game 2 of 2");
+  assert.equal(app.run("S.impQueue.albums[0].ui.mark.textContent"), "✓");
+  assert.equal(app.run("S.impQueue.albums[0].ui.count.textContent"), "3 songs");
+  app.run(`__song(__ctl[1], 0, "done", "✓ saved"); __song(__ctl[1], 1, "failed", "failed: no notes", "no notes"); __end(__ctl[1])`);
+  await flush();
+  await app.run("__run");
+  assert.equal(app.el("impptitle").textContent, "Import finished");
+  assert.equal(app.el("imppgame").textContent, "4 songs in your Library · 1 couldn't be read");
+  assert.equal(app.run("S.impQueue.albums[1].ui.prob.textContent"), "1 song couldn't be read");
+  assert.equal(app.el("imppdone").style.display, "");
+  assert.equal(app.el("imppstop").style.display, "none");
+  assert.equal(app.run("__wake.released"), 1);
+  // a game whose files cannot be opened at all
+  app.run(`__run = impQueueRun([{label: "Gamma", count: 4}], async () => { throw new Error("not a music file"); })`);
+  await app.run("__run");
+  assert.equal(app.el("impptitle").textContent, "Nothing was imported");
+  assert.equal(app.run("S.impQueue.albums[0].ui.prob.textContent"), "This game couldn't be read");
+  app.run("S.impQueue.albums[0].ui.prob.click()");
+  assert.deepEqual(j(app.run("S.impQueue.albums[0].ui.reasons.children.map(c => c.textContent)")), ["not a music file"]);
+  assert.equal(app.run(`document.getElementById("impplist").children.length`), 1, "a new pick replaces the list");
+});
+
+test("web and app editions: the import panel is the editor's — no player screen is built, Close closes it mid-import, nothing is made inert, no wake lock; one picked album opens with no queue", async () => {
+  for (const edition of [null, "app"]) {
+    const app = await importScreen(edition);
+    assert.equal(app.run("PLAYER"), false);
+    app.run(`__song(__ctl[0], 0, "done", "✓ saved")`);
+    app.tick(100);
+    assert.equal(app.run(`document.getElementById("impplist").children.length`), 0);
+    assert.equal(app.run("S.impQueue.albums[0].ui"), undefined);
+    assert.equal(app.el("impptitle").textContent, "");
+    assert.match(app.el("impsummary").textContent, /^Importing Alpha Quest · 2 of 3 · album 1 of 2$/);
+    assert.equal(app.run(`document.getElementById("impqueue").children.length`), 2, "the editor's album list");
+    assert.equal(app.el("playerbar").hasAttribute("inert"), false);
+    assert.equal(app.run("__wake.asked"), 0);
+    app.run("impSheetClose()");
+    assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false, "Close leaves the import running");
+    assert.equal(app.run("__ctl[0].api.aborted"), false);
+  }
+  const src = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
+  assert.match(src, /if \(albums\.length > 1 \|\| PLAYER\) await impQueueRun\(albums, openChipAlbum\);\n\s*else \{ S\.impQueue = null; await openChipAlbum\(albums\[0\]\); \}/, "only the player sends a lone album through the queue (its screen is the queue's)");
+});
+
 test("player: removing the album that holds the open song stops it and leaves nothing playing; removing another album only trims Up next (Josh, FF4/FF5)", async () => {
   const draft = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
   const k4 = "albums/snes/ff4/track-01.mid", k5 = "albums/snes/ff5/track-01.mid", k6 = "albums/snes/ff5/track-02.mid";

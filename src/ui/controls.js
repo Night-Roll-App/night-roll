@@ -85,6 +85,7 @@ export const CONTROLS = {
   // the Retro Player's bar (src/player/player.js): stroke icons in the markup; state is a class + this aria only
   playerplay: {aria: "Play"},
   playerrepeat: {aria: "Repeat: all"},
+  imppstop: {label: "Stop import", aria: null}, // the Retro Player's import screen (import/capture.js impPlayerPaint): "Stopping…" once confirmed
 };
 
 function glyphHtml(glyph, cls) {

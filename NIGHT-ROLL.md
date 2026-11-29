@@ -1486,6 +1486,30 @@ sheet is full-screen and undraggable, and each track row is one line —
 name, `.ic` state icon (`impRowState`), `…` (`impRowToggle`) folding the
 details, ↻ and open.
 
+**The Retro Player's import screen** (2026-11-29, Josh after FF4 + FF5 on
+the device; player edition only — the web and app editions keep the panel
+above). Every pick, one album too, goes through `impQueueRun` (hub.js:
+`albums.length > 1 || PLAYER`), and the queue is drawn in `#impplayer`
+(markup in `#importsheet`; css shows it and hides every other child of the
+panel under `body[data-edition="player"]`, the sheet fixed over the whole
+window at z-index 70, below `#confirmsheet`'s 80). `impPlayerPaint` (called
+from `impQueuePaint` and `impProgress`, so it rides `impPaintSoon`'s
+once-a-frame paint) writes `#impptitle` ("Importing 12 of 82 songs"),
+`#imppgame`, `#imppbar` and one `.ipg` line per album: name, count, ✓, a
+small bar, a problem button ("2 songs couldn't be read" → the reasons) and a
+Details button (→ `impDetailLines`: each finished song's capture words and
+warnings; snapshotted to `a.details` when the album ends, the session let
+go). Lines are built once per queue (`impPlayerLine`, refs on `a.ui`) and
+updated in place — a button rebuilt mid-tap loses the tap. Each album keeps
+its job (`a.job`, set in `impProgress`). `impModal` makes `#playerbar`,
+`#playerdock`, `#trackrow` inert while the screen is up; `impSheetClose`
+refuses while `impRunning()`; `impWake` holds a screen Wake Lock
+(`S.impWakeLock`, re-asked on `visibilitychange`). Stop import
+(`impStopAsk`): `appConfirm`, then `q.stop` + `jobCancel` of the running
+album's job — the capture stops at its next tick, finished songs keep their
+drafts, later albums are `skipped`. Done (`impPlayerDone`) closes the screen
+and clicks `#playerlib`.
+
 **An import must not freeze the app** (2026-11-29, #1236; the slice of
 docs/plans/2026-11-29-capture-worker.md that needs no worker — the worker is
 queued). Everything still runs on the main thread, in blocks with the thread

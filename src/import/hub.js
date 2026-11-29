@@ -98,6 +98,7 @@ import { idbDraftDelete } from "../platform/storage.js";
 import { fileStatus } from "../ui/chrome.js";
 import { folderFromInput } from "../model/provenance.js";
 import { ctlCopy } from "../midi/parse.js";
+import { PLAYER } from "../edition.js";
 
 // ---- Import hub (docs/import-hub-design.md): File → Import… opens one screen,
 // one section per format, instead of the old <label for="fileinput"> that just
@@ -416,7 +417,7 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
     } else if (nsfs.length) { // chip music: every album the pick holds (importAlbums), one after another
       const albums = importAlbums(await importTagged(loaded.filter(x => isM3u(x) || chipKindOf(x.bytes, x.name))));
       if (rest.length > nsfs.length) setInfo("importing the chip-music files; pick other formats separately");
-      if (albums.length > 1) await impQueueRun(albums, openChipAlbum);
+      if (albums.length > 1 || PLAYER) await impQueueRun(albums, openChipAlbum);
       else { S.impQueue = null; await openChipAlbum(albums[0]); }
     } else if (sf2s.length) { // a SoundFont: parse, keep a device copy, push to the archive — its presets become track voices, no song open needed
       if (sf2s.length < rest.length) setInfo("importing the SoundFont" + (sf2s.length === 1 ? "" : "s") + "; pick other formats separately");
