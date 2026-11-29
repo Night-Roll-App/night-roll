@@ -1867,7 +1867,7 @@ export function initChrome5() {
    document.getElementById("playbtn").addEventListener("click", () => {
     if (!S.song) return; // first song still fetching
     if (!S.playing && S.playGateShown) { playGateTick.queued = !playGateTick.queued; playGateTick(); return; } // loading: the tap queues (or cancels) the play; it starts when the sound is ready
-    if (S.playing) { seamLeave(false); stop(); } else play(S.playCursor > 0 ? tickToSec(S.song, S.playCursor) : 0); // in an album run this is pause/resume — the run stays; ■ also leaves a loop seam
+    if (S.playing) stop(); else play(S.playCursor > 0 ? tickToSec(S.song, S.playCursor) : 0); // in an album run this is pause/resume — the run stays; a loop seam stays set too (only ⟲ / Esc clear it, Josh #1241)
   });
   document.getElementById("seambtn").addEventListener("click", seamTap);
   document.getElementById("seamaddbtn").addEventListener("click", seamAddTap);
@@ -2090,7 +2090,7 @@ export function initChrome11() {
               t.isContentEditable || t.tagName === "BUTTON" || t.getAttribute("role") === "button")) return; // typing/tabbing wins
     if (!S.song) return;
     e.preventDefault(); // page must not scroll
-    if (S.playing) { seamLeave(false); stop(); } else document.getElementById("playbtn").click();
+    if (S.playing) stop(); else document.getElementById("playbtn").click();
   });
   document.getElementById("viewsheetbtn").addEventListener("click", e => {
     const sheet = document.getElementById("viewsheet");
