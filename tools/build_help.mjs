@@ -44,7 +44,9 @@ export function buildHelp(html, helpHtml) {
     // <dd[^>]*> (2026-10-05, the analysis guide's data-topic="form" etc. —
     // docs/plans/2026-10-05-analysis-sheet.md §0): a bare <dd> requirement
     // silently dropped every attributed dd's body from this output.
-    for (const m of body.matchAll(/<h3>([\s\S]*?)<\/h3>|<dt>([\s\S]*?)<\/dt>|<dd[^>]*>([\s\S]*?)<\/dd>/g)) {
+    // <dt[^>]*> (2026-11-28): the Retro Player's entries carry data-player-help / data-action (src/player/
+    // help-corpus.js reads them); the attributes stay out of the manual, the titles stay in.
+    for (const m of body.matchAll(/<h3>([\s\S]*?)<\/h3>|<dt[^>]*>([\s\S]*?)<\/dt>|<dd[^>]*>([\s\S]*?)<\/dd>/g)) {
       if (m[1] !== undefined) out += `\n### ${inline(m[1])}\n`;
       else if (m[2] !== undefined) out += `\n**${inline(m[2])}**\n`;
       else out += `${inline(m[3])}\n`;

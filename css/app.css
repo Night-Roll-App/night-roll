@@ -1504,6 +1504,13 @@
   .psdot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
   .psname { flex: 0 1 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .psabout { margin: 0; line-height: 1.45; }
+  /* the Help tab (src/player/player.js renderHelp): the ask field, the answer, the chip the page offers under it */
+  #playerbody input[type=text] { min-height: 40px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
+  #playerbody .pshelpans { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--grid); line-height: 1.45; white-space: pre-wrap; }
+  #playerbody .pshelpchip { align-self: flex-start; min-height: 40px; padding: 4px 14px; }
+  #playerbody .pshelpfoot { margin: 0; font-size: 0.75rem; }
+  #playerhelplist { display: flex; flex-direction: column; gap: 6px; }
+  #playerhelplist .psgametitle { text-align: left; min-height: 44px; }
   body[data-edition="player"] #playersheet .sheet { width: min(640px, 100%); }
   #playerclose .xl { display: none; }
   /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
