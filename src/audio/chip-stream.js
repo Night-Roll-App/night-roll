@@ -9,6 +9,8 @@ import { tickToSec } from "../midi/parse.js";
 import { chipBuffers } from "./chip.js";
 import { playSec } from "./transport.js";
 import { stop } from "./transport.js";
+import { playSecAt } from "./transport.js";
+import { chipStart } from "./chip.js";
 import { play } from "./transport.js";
 import { seamAt } from "./seam.js";
 import { chipWorkerAvailable } from "./chip.js";
@@ -58,8 +60,8 @@ import { chipKpStreamWant } from "./chip-pitch.js";
 // "auto" does once someone picks it.
 export function chipStreamMode() {
   const u = PERF_FLAGS.get("chipstream");
-  if (u === "on" || u === "off" || u === "auto") return u;
-  try { const v = localStorage.getItem("ff1roll-chipstream"); if (v === "on" || v === "off" || v === "auto") return v; } catch (err) { /* private mode: the default */ }
+  if (u === "on" || u === "off" || u === "auto" || u === "auto-fill") return u; // auto-fill: step 5's temporary A/B value (chipFillAllowed)
+  try { const v = localStorage.getItem("ff1roll-chipstream"); if (v === "on" || v === "off" || v === "auto" || v === "auto-fill") return v; } catch (err) { /* private mode: the default */ }
   return "auto"; // default (Josh, 2026-10-01): auto touches only songs the whole path would downgrade or refuse, and falls back to it on any failure
 }
 // Step 5 (docs/streamed-render-plan.md): "auto" streams a song ONLY where
@@ -551,10 +553,17 @@ export async function chipStreamOpen(auto) {
 // playing ({filled} while stopped, the next stop(), or an export); while it plays the whole render waits.
 // chipFillAllowed: which chipStreamMode values open a fill session at all.
 export const CHIP_FILL_MIN_FACTOR = 1.5; // audio seconds per second of work below which chunks would starve: wait for the whole
-export function chipFillAllowed(mode) { return mode === "on"; }
+export const CHIP_ADOPT_LEAD_SEC = 0.25; // a mid-play swap happens this far ahead of now: every source is scheduled before it
+// "auto-fill" (step 5, temporary): "on" with mid-play adoption, so both can be heard
+export function chipFillAllowed(mode) { return mode === "on" || mode === "auto-fill"; }
+export function chipMidPlayAdopt(mode) { return mode === "auto-fill"; }
 export function chipStreamAdoptAllowed() {
   const st = chip.stream;
-  return !!st && st.fill && !S.playing;
+  if (!st || !st.fill) return false;
+  if (!S.playing) return true;
+  // while playing: a seam's spans, a keep-pitch session's stretched chunks and a take belong to the chunks; the whole
+  // render waits for the next stop (or ▶)
+  return chipMidPlayAdopt(chipStreamMode()) && !(S.loopSeg && S.loopSeg.spans) && !chip.kp && !chipKeepPitch() && !S.recording && !S.exporting;
 }
 // ask the worker for the whole render, if this session may take it now (force: the slow-device / export wait, which
 // asks before {filled} — the worker answers when the fill ends)
@@ -592,7 +601,8 @@ export function chipStreamOnDone(d) {
   const st = chip.stream;
   if (!st || st.key !== d.id) return;
   if (d.error || !d.pcm) { st.adopting = false; logDebug("console voice: adoption failed (" + (d.error || "no audio") + ") — the chunks keep playing"); return; }
-  if (S.playing) { // asked while stopped, then ▶ came first: the worker serves no chunk after {done}, so the whole render takes over now
+  if (S.playing && chipStreamAdoptAllowed()) { chipStreamSwap(d); return; }
+  if (S.playing) { // asked while allowed, the conditions changed before {done} (▶, a seam, a take): the worker serves no chunk after {done}, so the whole render takes over now
     const at = playSec();
     chipStreamPublishFill(d);
     if (S.recording || !Number.isFinite(at)) { logDebug("console voice: adopted mid-take — it rejoins at the next ▶"); return; }
@@ -601,6 +611,23 @@ export function chipStreamOnDone(d) {
     return;
   }
   chipStreamPublishFill(d);
+}
+// The seamless mid-play swap: the chunk sources stop at T and the whole render's sources start at T, at the song
+// position T falls on (native loop points and the album end as chipStart sets them). Both hold the same samples, so
+// the join is a hard splice like a loop wrap. The level stays as it is; the whole song's waits for the next ▶.
+export function chipStreamSwap(d) {
+  const st = chip.stream, old = st.srcs, loudNow = chip.loud;
+  st.srcs = []; // chipPublish stops what is in here at once
+  const ok = chipStreamPublishFill(d);
+  const T = S.audio.currentTime + CHIP_ADOPT_LEAD_SEC; // after chipPublish built the buffers: nothing below can start late
+  for (const s of old) { try { s.stop(T); } catch (err) { /* already done */ } }
+  if (!ok) return;
+  chip.loudNext = {key: S.songKey, loud: chip.loud};
+  chip.loud = loudNow;
+  const at = playSecAt(T);
+  chipStart(at, T);
+  chip.srcs.push(...old); // a stop() inside the 0.25 s stops them too
+  logDebug("console voice: whole render adopted mid-play at " + at.toFixed(1) + " s");
 }
 export function chipStreamPublishFill(d) {
   const st = chip.stream;
@@ -612,7 +639,7 @@ export async function chipRenderAuto() { // chip.renderPromise's entry point —
   const forKey = S.songKey;
   chip.openAt = {key: forKey, t: Date.now()};
   const mode = chipStreamMode();
-  if (mode === "on" || mode === "auto") {
+  if (mode === "on" || mode === "auto" || mode === "auto-fill") {
     const ok = await chipStreamOpen(mode === "auto");
     if (ok) return true;
     // superseded while the stream opened: chipRender() reads S.songKey, so it rendered the song open NOW — on top of

@@ -123,9 +123,10 @@ export function albumEndSec(seg, wholeEnd, hasMaterial, passes = ALBUM_PASSES, c
   return Math.min(end, cap);
 }
 
-export function playSec() { // current position on the song timeline, seconds
-  if (S.loopSeg && S.loopSeg.spans) return seamAt(S.loopSeg.spans, S.audio.currentTime - S.playT0).pos; // a seam cycle: spans back to back (seam.js)
-  const s = Math.max(0, S.audio.currentTime - S.playT0) + S.playOffset; // playT0 starts slightly ahead; a count-in holds the playhead at its start, even mid-song
+export function playSec() { return playSecAt(S.audio.currentTime); } // current position on the song timeline, seconds
+export function playSecAt(t) { // …at context time t (a fill session's whole render starts at a T just ahead: chip-stream.js)
+  if (S.loopSeg && S.loopSeg.spans) return seamAt(S.loopSeg.spans, t - S.playT0).pos; // a seam cycle: spans back to back (seam.js)
+  const s = Math.max(0, t - S.playT0) + S.playOffset; // playT0 starts slightly ahead; a count-in holds the playhead at its start, even mid-song
   if (!S.loopSeg || S.loopSeg.end <= S.loopSeg.start) return s;
   return s < S.loopSeg.end ? s : S.loopSeg.start + (s - S.loopSeg.end) % (S.loopSeg.end - S.loopSeg.start);
 }
@@ -397,6 +398,7 @@ async function playInner(fromSec, opts, gen) {
   srAnnounce("Playing" + (S.albumRun && S.currentPath ? " — " + songTitleOf(S.currentPath) : ""));
   albumStrip(); // un-dims on resume
   const pump = () => {
+    if (chip.stream && chip.stream.fill && chip.stream.filled && !chip.stream.adopting) chipStreamAdopt(); // a fill whose adoption waited (a seam, keep-pitch) takes it once allowed
     if (chip.stream) chipStreamPump(S.audio.currentTime); // first (docs/streamed-render-plan.md step 3): independent of schedEvents/loopSeg's note-scheduling below, and gated internally on `playing`/the open song, so it's safe even on a stray tick after stop()
     else if (chip.kp) chipKpPump(S.audio.currentTime); // the whole render as keep-pitch chunks (chip-pitch.js): the same shape, gated the same way
     if (!S.playing) { clearInterval(S.schedTimer); return; } // a stopped transport schedules nothing, ends nothing

@@ -279,3 +279,68 @@ test("fill session: off and auto open none (step 4: chip stream on only); dpcm's
   assert.equal(a.run("JSON.stringify([...chipSoundingTracks()].sort())"), "[0,1]", "dpcm sounds on the noise track");
   a.run("chip.stream = null");
 });
+
+// ---- mid-play adoption (step 5) --------------------------------------------
+// a playing fill session: buffer sources record start/stop, the song plays from chunks, then {filled} → {adopt} →
+// {done} swaps to the whole render at one context time T
+async function playingFill(a, mode, key) {
+  a.run(FILL_OPEN("nsf", key, mode));
+  await flush(); answerReady(a); await flush(); answerWants(a); await flush();
+  a.run(`
+    Date.now = () => performance.now();
+    S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: [{name: "pulse1", notes: [{t: 0, d: 480, p: 60, v: 100}]}]};
+    S.songEndTick = 480 * 64; S.trackState = [{muted: false, solo: false}]; S.currentPath = S.songKey; S.songLoading = false;
+    chip.rendering = null; chip.renderPromise = Promise.resolve(true);
+    globalThis.__srcs = [];
+    play(0, {noCountIn: true});`);
+  await flush();
+  for (let i = 0; i < 20 && !a.run("S.playing"); i++) { a.tick(100); await flush(4); }
+  a.run(`const cb = S.audio.createBuffer.bind(S.audio); S.audio.createBuffer = (ch, len, rate) => Object.assign(cb(ch, len, rate), {duration: len / rate});
+         const mk = S.audio.createBufferSource.bind(S.audio);
+         S.audio.createBufferSource = () => { const n = mk(); n.starts = []; n.stops = []; n.start = (...x) => n.starts.push(x); n.stop = (...x) => n.stops.push(x); __srcs.push(n); return n; };`);
+  answerWants(a);
+  a.tick(500); await flush(4); answerWants(a); a.tick(200); await flush(4);
+}
+
+test("mid-play adoption (chip stream auto-fill): the chunk sources stop at T and the whole render's start at T, at lead + the song position at T; the level waits for the next ▶", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  const key = "albums/nes/x/mid.mid";
+  await playingFill(a, "auto-fill", key);
+  assert.equal(a.run("S.playing"), true);
+  assert.ok(a.run("chip.stream.srcs.length") > 0, "playing from chunks");
+  a.run(`globalThis.__streamSrcs = chip.stream.srcs.slice(); chip.loud = {lufs: -20, peak: -3, src: "stream"};
+         __workers[0].msgs.length = 0;
+         __workers[0].onmessage({data: {filled: {id: S.songKey, fillMs: 900, factor: 34, leadSec: 0.25, wholeLeadSec: 0.25}}});`);
+  assert.equal(a.run("__workers[0].msgs.filter(m => m.adopt).length"), 1, "adopts while playing");
+  a.run(`__srcs.length = 0; __workers[0].onmessage({data: {done: {id: "${key}", pcm: {pulse1: new Float32Array(44100 * 5).fill(0.1)}, sampleRate: 44100, leadSec: 0.25, pan: {}, debug: {peakBytes: 1, keptBytes: 1, tracks: 1, groups: 1}}}});`);
+  assert.equal(a.run("chip.stream"), null);
+  const T = a.run("__streamSrcs[0].stops[0][0]");
+  assert.ok(a.run("__streamSrcs.every(s => s.stops.length === 1 && s.stops[0][0] === " + T + ")"), "every chunk source stops at T");
+  assert.ok(Math.abs(T - (a.run("S.audio.currentTime") + 0.25)) < 0.01, "T = now + 0.25 s");
+  assert.equal(a.run("chip.srcs.filter(x => !__streamSrcs.includes(x)).length"), 1, "the whole render's source (the chunk sources ride along until T, so a stop() inside it stops them)");
+  const [when, offset] = a.run("chip.srcs[0].starts[0]");
+  assert.equal(when, T);
+  const expect = a.run(`chip.lead + playSecAt(${T}) * S.playRate`);
+  assert.ok(Math.abs(offset - expect) < 1e-9, "offset = lead + sec(T) × rate: " + offset + " vs " + expect);
+  assert.equal(a.run("chip.loud.src"), "stream", "no level step mid-song");
+  a.run("stop()");
+  a.run("play(0, {noCountIn: true})"); await flush();
+  for (let i = 0; i < 20 && !a.run("S.playing"); i++) { a.tick(100); await flush(4); }
+  assert.equal(a.run("chip.loudNext"), null, "the next ▶ took the whole song's level");
+  assert.equal(a.run("chip.loud.src"), "measured");
+});
+
+test("mid-play adoption waits under a seam, keep-pitch or a take; plain 'on' never adopts mid-play", async () => {
+  for (const [label, setup] of [["seam", `S.loopSeg = {start: 0, end: 8, looped: true, spans: [{start: 0, end: 4}, {start: 4, end: 8}]};`],
+                                ["keep-pitch", `chipKeepPitch = () => true;`], ["recording", `S.recording = true;`]]) {
+    const a = await createApp({edition: "player", intervals: true});
+    await playingFill(a, "auto-fill", "albums/nes/x/" + label + ".mid");
+    a.run(setup + ` __workers[0].msgs.length = 0;
+      __workers[0].onmessage({data: {filled: {id: S.songKey, fillMs: 900, factor: 34, leadSec: 0.25, wholeLeadSec: 0.25}}});`);
+    assert.equal(a.run("__workers[0].msgs.filter(m => m.adopt).length"), 0, label + ": deferred");
+  }
+  const a = await createApp({edition: "player", intervals: true});
+  await playingFill(a, "on", "albums/nes/x/on.mid");
+  a.run(`__workers[0].msgs.length = 0; __workers[0].onmessage({data: {filled: {id: S.songKey, fillMs: 900, factor: 34, leadSec: 0.25, wholeLeadSec: 0.25}}});`);
+  assert.equal(a.run("__workers[0].msgs.filter(m => m.adopt).length"), 0, "on: not while playing");
+});

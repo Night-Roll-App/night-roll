@@ -467,10 +467,14 @@ export function chipSeamPump(nowCtx, lookahead) {
     chip.seamNext = k + 1;
   }
 }
-export function chipStart(fromSec) {
-  chipStopSrcs();
+// at: start at this context time instead of S.playT0, with fromSec the song position AT it — a fill session's whole
+// render joining mid-play (chip-stream.js chipStreamSwap; never under a seam). The chunk sources keep playing until
+// `at`, so nothing is stopped here then.
+export function chipStart(fromSec, at) {
+  if (at === undefined) chipStopSrcs();
+  const t0 = at === undefined ? S.playT0 : at;
   const seam = S.loopSeg && S.loopSeg.spans;
-  chip.seamArmed = !!seam; chip.seamNext = seam ? S.loopPass : 0; // the pass this play begins in (play() resumes inside a span)
+  if (at === undefined) { chip.seamArmed = !!seam; chip.seamNext = seam ? S.loopPass : 0; } // the pass this play begins in (play() resumes inside a span)
   for (const [name, buffer] of Object.entries(chipBuffers())) {
     if (seam) break; // chipSeamPump starts the sources, pass by pass
     const src = chipPartSrc(name, buffer);
@@ -480,7 +484,7 @@ export function chipStart(fromSec) {
       src.loopStart = Math.min(chip.lead + S.loopSeg.start * S.playRate, buffer.duration);
       src.loopEnd = Math.min(chip.lead + S.loopSeg.end * S.playRate, buffer.duration);
     }
-    src.start(S.playT0, Math.min(chip.lead + fromSec * S.playRate, buffer.duration));
+    src.start(t0, Math.min(chip.lead + fromSec * S.playRate, buffer.duration));
     if (S.albumEndAbs !== null) src.stop(S.playT0 + S.albumEndAbs); // the hardware loop still wraps; album play just ends it
     chip.srcs.push(src);
   }
