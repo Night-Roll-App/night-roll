@@ -5,6 +5,7 @@
 // not music. Musical analysis wants notes on the beats they mean. Raw frame
 // data stays intact upstream (events/.notes internals) if ever needed.
 import { guessKit, uniqueGmKeys } from "../kit-guess.mjs";
+import { microYield } from "./nsf.mjs";
 export const PPQ = 480; // exported: tools/vgm/midi-write.mjs builds on the same track encoder
 
 // snap a beat position to the nearest 16th (k/4) or triplet slot (k/6 —
@@ -331,7 +332,23 @@ export function bendRangeMetas(ch, semis) {
 }
 // `warnings` (an array): where a dropped note is reported — a note MIDI cannot hold (pitch outside
 // 0–127) is never dropped silently; without the array the report goes to console.warn
-export function makeMidi(events, {bpm, tsNum = 4, tsDen = 4, frameSec, snap = true, chans = NES_CHANS, drum = noiseDrum, volMax = 15, shape = undefined, warnings = null}) {
+// makeMidiSteps is the writer as a generator pausing every 256 events and after each track: makeMidi() drains
+// it, makeMidi.yielding() hands the thread back on a time budget (a SNES-sized song — 6,000 notes with their
+// volume, bend, pan and echo series — is 30-50 ms as one block on a Mac). The twin hangs off the function for
+// the reason tools/nsf/notes.mjs gives for reconstruct's.
+export function makeMidi(events, opts) {
+  const g = makeMidiSteps(events, opts);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+makeMidi.yielding = async (events, opts, budgetMs = 12) => {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const g = makeMidiSteps(events, opts);
+  let r, last = now();
+  while (!(r = g.next()).done) if (now() - last >= budgetMs) { await microYield(); last = now(); }
+  return r.value;
+};
+function* makeMidiSteps(events, {bpm, tsNum = 4, tsDen = 4, frameSec, snap = true, chans = NES_CHANS, drum = noiseDrum, volMax = 15, shape = undefined, warnings = null}) {
   chans = {...chans, drums: 9};
   const usq = Math.round(6e7 / bpm);
   // snap:false keeps raw hardware timing — for through-composed pieces with
@@ -352,7 +369,9 @@ export function makeMidi(events, {bpm, tsNum = 4, tsDen = 4, frameSec, snap = tr
   // order (the NES dpcm precedent: no existing track number moves).
   const melodic = new Set(events.filter(e => !e.kit).map(e => e.channel));
   const kitTracks = new Map(); // track name -> {voice, notes}
+  let step = 0;
   for (const e of events) {
+    if ((++step & 255) === 0) yield;
     const t = toTick(e.startFrame);
     const d = Math.max(40, toTick(e.endFrame) - t); // min = a quantized 12th
     const p = e.drum != null ? e.drum : e.channel === "noise" ? drum(e.midi) : e.midi;
@@ -446,6 +465,7 @@ export function makeMidi(events, {bpm, tsNum = 4, tsDen = 4, frameSec, snap = tr
     }
     const kitMetas = kitNames.has(name) ? [kitMetaEvent(), ...(kitMaps.has(name) ? [kitmapMetaEvent(kitMaps.get(name))] : [])] : [];
     tracks.push(trackBytes(name, notes, chans[name], [...kitMetas, ...(rangeOf[name] > 2 ? bendRangeMetas(chans[name], rangeOf[name]) : [])]));
+    yield;
   }
   if (dropped.size) {
     const n = [...dropped.values()].reduce((a, b) => a + b, 0);

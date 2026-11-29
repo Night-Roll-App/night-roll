@@ -164,7 +164,7 @@
        registered type), while NO accept summons the photo-library sheet.
        application/octet-stream maps to the root "any data" type: Files opens
        directly and everything is selectable — the byte-sniff stays the real gate -->
-  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
+  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.nsfe,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.zip,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
   <!-- the ＋∿ chip's own picker: audio only, so iOS opens Files (not the photo library) -->
   <input type="file" id="audioinput" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
   <input type="file" id="stemsinput" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
@@ -217,6 +217,28 @@
   <button id="albumprev" aria-label="Previous song in the album"><svg class="ico txt" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6l-8.5 6zm6.5 2.14L12.97 12 16 9.86v4.28z"/></svg>Prev</button>
   <button id="albumnext" aria-label="Next song in the album"><svg class="ico txt" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 18 8.5-6L6 6v12zm2-8.14L11.03 12 8 14.14V9.86zM16 6h2v12h-2z"/></svg>Next</button>
   <button id="albumleave" aria-label="Leave album — keep playing this song">✕</button>
+</div>
+<!-- Night Roll Retro Player (src/player/player.js, docs/plans/2026-11-28-retro-player.md): shown only when
+     body[data-edition="player"]; the DAW never renders it. One icon set (.pico: 24-unit stroke icons, shapes after
+     Lucide, ISC) so no button is a bare text glyph (Josh: "two of them are just squares"). #playertrans (shuffle ·
+     prev · play/pause · next · repeat) lives in this bar on an iPad or a landscape phone and moves to #playerdock at
+     the bottom on a portrait phone (playerLayout) — the roll gets everything between the two. -->
+<div id="playerbar">
+  <button id="playerlib" aria-label="Library"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h10M3 18h7M20 15V5l-3 1"/><circle cx="17.5" cy="17" r="2.5"/></svg><span class="plbl">Library</span></button>
+  <button id="playernowbtn" aria-label="Now playing — see what is up next">
+    <span id="playernow" aria-live="polite">Night Roll Retro Player</span>
+    <span class="psub"><svg class="pico pmini" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h8M16 15v6l5-3z"/></svg><span id="playergame"></span><span id="playerpos"></span><span id="playertime"></span></span>
+  </button>
+  <div id="playertrans">
+    <button id="playershuffle" aria-label="Shuffle" aria-pressed="false"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/></svg></button>
+    <button id="playerprev" aria-label="Previous track"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M19 5v14L8 12z"/><path d="M5 5v14"/></svg></button>
+    <button id="playerplay" aria-label="Play"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path id="playerplayglyph" class="pfill" d="M7 4.5v15L20 12z"/></svg></button>
+    <button id="playernext" aria-label="Next track"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M5 5v14l11-7z"/><path d="M19 5v14"/></svg></button>
+    <button id="playerrepeat" aria-label="Repeat: all"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/><path id="playerrepeat1" d="M10.5 10.5 12 9.5v5"/></svg></button>
+  </div>
+  <button id="playertracks" aria-label="Tracks of this song: mute, solo, volume"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1.5 14h5M9.5 8h5M17.5 16h5"/></svg><span class="plbl">Tracks</span></button>
+  <button id="playersettings" aria-label="Player settings"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  <div id="playerstatus" class="meta" aria-live="polite"></div>
 </div>
 <!-- Compare with repo (Josh, 2026-09-25): the open composition against its last
      save. The bar names what you hear; the roll outlines what differs. -->
@@ -409,6 +431,8 @@
        notes"; it moved to View ▾ → Panels and was hard to find) -->
   <button class="fitem" id="notesstrip">Hide notes strip</button>
 </div>
+<!-- the Retro Player's bottom transport on a portrait phone: a progress line, then #playertrans (moved here by playerLayout) -->
+<div id="playerdock"><div id="playerprog" aria-hidden="true"><div id="playerprogfill"></div></div></div>
 </div><!-- /songregion -->
 <!-- AI window attachments: ONE ＋ that drops up a two-item menu — the
      iMessage/ChatGPT/Claude-app pattern (Josh, 2026-10-02: "I don't need two
@@ -1038,6 +1062,21 @@
   </div>
 </div>
 
+<!-- the Retro Player's one sheet: Library / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
+<div class="overlay" id="playersheet" role="dialog" aria-label="Player">
+  <div class="sheet help">
+    <button class="sheetx" id="playerclose" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
+    <h2>RETRO PLAYER</h2>
+    <div id="playertabs" role="tablist" aria-label="Player section">
+      <button id="ptab-library" role="tab" aria-selected="true" class="on">Library</button>
+      <button id="ptab-queue" role="tab" aria-selected="false">Up next</button>
+      <button id="ptab-tracks" role="tab" aria-selected="false">Tracks</button>
+      <button id="ptab-settings" role="tab" aria-selected="false">Settings</button>
+      <button id="ptab-help" role="tab" aria-selected="false">Help</button>
+    </div>
+    <div id="playerbody"></div>
+  </div>
+</div>
 <div class="overlay" id="helpsheet">
   <div class="sheet help">
     <h2>NIGHT ROLL — WHAT YOU CAN DO</h2>
@@ -1713,17 +1752,19 @@
 
 <div id="importsheet">
   <div class="metpanel">
-    <div class="row" style="align-items:center">
+    <div class="row imphead" style="align-items:center">
       <h2 id="imptitle" style="margin:0;font-size:0.8125rem;letter-spacing:.1em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">NSF IMPORT</h2>
-      <button id="impclose" style="min-height:32px;padding:4px 10px" aria-label="Close">✕</button>
+      <button id="impclose" style="min-height:32px;padding:4px 10px" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
     </div>
     <div id="impsummary" role="status" style="display:none;font-weight:600;padding:4px 2px"></div>
-    <div class="row">
+    <div id="impbar" class="impbar" style="display:none" aria-hidden="true"><div></div></div>
+    <div id="impqueue" style="display:none" aria-label="Albums in this import"></div>
+    <div class="row impalbum">
       <span class="lbl">album</span>
-      <input type="text" id="impslug" style="flex:1;min-width:120px;min-height:36px">
-      <span class="lbl">capture</span>
+      <input type="text" id="impslug" style="flex:1;min-width:120px;min-height:36px" aria-label="Album name">
+      <span id="impsecswrap"><span class="lbl">capture</span>
       <input type="number" id="impsecs" value="75" min="10" max="300" style="width:64px;min-height:36px" aria-label="Seconds per track">
-      <span class="lbl">s</span>
+      <span class="lbl">s</span></span>
     </div>
     <div class="row">
       <button class="primary" id="impall">Capture all</button>
@@ -1733,6 +1774,16 @@
     </div>
     <div id="implist"></div>
     <div class="meta" style="margin:2px 0 0;white-space:normal;margin-left:0;line-height:1.4">captures are LOCAL copies — audition each, ✕ the duds in Open → drafts, then Commit pushes the keepers to the repo</div>
+    <div id="impplayer" role="dialog" aria-modal="true" aria-label="Import">
+      <div id="impptitle" role="status"></div>
+      <div id="imppgame"></div>
+      <div id="imppbar" class="impbar" aria-hidden="true"><div></div></div>
+      <div id="impplist" aria-label="Games and songs in this import"></div>
+      <div id="imppfoot">
+        <button id="imppstop" type="button">Stop import</button>
+        <button class="primary" id="imppdone" type="button" style="display:none">Done</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1851,6 +1902,12 @@
 <link rel="modulepreload" href="src/platform/usage.js">
 <link rel="modulepreload" href="src/model/jobs.js">
 <link rel="modulepreload" href="src/import/hub.js">
+<link rel="modulepreload" href="src/import/zip.js">
+<link rel="modulepreload" href="src/player/nowplaying.js">
+<link rel="modulepreload" href="src/player/help-corpus.js">
+<link rel="modulepreload" href="src/player/help-prompt.js">
+<link rel="modulepreload" href="src/player/help-model.js">
+<link rel="modulepreload" href="src/player/player.js">
 <link rel="modulepreload" href="src/import/capture.js">
 <link rel="modulepreload" href="src/import/stems.js">
 <link rel="modulepreload" href="src/sync/publish.js">

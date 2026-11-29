@@ -1,7 +1,7 @@
 import { S } from "../state.js";
 import { folderOnly } from "../platform/folder.js";
 import { songsURL } from "../platform/storage.js";
-import { EDITION } from "../edition.js";
+import { BUNDLED } from "../edition.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { albumMetaFor } from "./provenance.js";
 import { folderActive } from "../platform/folder.js";
@@ -56,7 +56,7 @@ export async function initCatalog() {
       if (!res.ok) throw new Error("manifest fetch failed");
       site = await res.json();
     } catch (err) { siteErr = err; }
-    if (EDITION === "app" && !LINK_SONGS) { // the bundled starters list even with the repo unreachable (offline launch)
+    if (BUNDLED && !LINK_SONGS) { // the bundled starters list even with the repo unreachable (offline launch)
       try { const res = await fetch("albums/manifest.json", {cache: "no-cache"}); if (res.ok) bundle = await res.json(); } catch (err) { /* no bundle: dev server */ }
     }
   }

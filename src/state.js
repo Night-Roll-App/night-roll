@@ -210,6 +210,10 @@ export const S = {
   albumFading: false,
   editOn: false,
   listenerMode: false,
+  // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
+  player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, queueOrig: null, tab: "library", search: "", armed: null, pausedAt: 0, np: null,
+    // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
+    help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},
   hideDrums: false, // View › Display "Hide drum tracks": this session only, never a track: directive (render/roll.js trackShown)
   viewMode: localStorage.getItem("ff1roll-view") || "roll",
   scoreModel: null,
@@ -287,6 +291,13 @@ export const S = {
   instNav: {sys: null, game: null, sub: null},
   instNavToken: 0,
   nsfSess: null,
+  impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
+  impTouchAt: 0, // when the import sheet's track list was last touched or scrolled (capture.js impBrowsing)
+  impPerf: null, // ?perf=1: the stage times (ms) of the song being captured (capture.js impStage); null = not measuring
+  impPerfForce: null, // null = follow ?perf=1; a test sets true/false
+  impPaintJob: null, impPaintDue: false, // capture.js impPaintSoon: the job whose progress the next frame paints
+  impWakeLock: null, // capture.js impWake: the screen wake lock held while the Retro Player imports
+  impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
   drTakes: [],
   drActive: -1,

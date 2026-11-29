@@ -1,0 +1,862 @@
+// tests/player.test.mjs — the Night Roll Retro Player edition
+// (docs/plans/2026-11-28-retro-player.md): the player module boots only in
+// its edition, the library/queue model, the zip reader, the loop count /
+// fade / repeat hooks in transport+album, the phone chip budget, and the
+// --player package.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync, rmSync, mkdtempSync } from "node:fs";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createApp } from "./harness.mjs";
+
+const root = path.dirname(new URL("./", import.meta.url).pathname.replace(/\/$/, ""));
+const j = x => JSON.parse(JSON.stringify(x)); // values from the vm realm: plain data for deepEqual
+
+test("player: a no-op in the web and app editions, live in the player edition", async () => {
+  const web = await createApp();
+  assert.equal(web.run("PLAYER"), false);
+  assert.equal(web.run("BUNDLED"), false);
+  const app = await createApp({edition: "app"});
+  assert.equal(app.run("BUNDLED"), true);
+  assert.equal(app.run("PLAYER"), false);
+  const player = await createApp({edition: "player"});
+  assert.equal(player.run("PLAYER"), true);
+  assert.equal(player.run("BUNDLED"), true, "the player ships the starters like the app");
+  assert.equal(player.run("EDITION"), "player");
+  assert.equal(player.run("S.player.passes"), 2);
+  assert.equal(player.run("S.player.repeat"), "all");
+});
+
+test("player: library = catalog albums + this device's imports; search hits games, systems and tracks", async () => {
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-draft-albums/nes/castle-quest/track-01.mid": JSON.stringify({capture: true, title: "Overworld Theme", ppq: 96, timesig: [4, 4], tempos: [], tracks: []}),
+    "ff1roll-draft-albums/nes/castle-quest/track-02.mid": JSON.stringify({capture: true, title: "Boss Fight", ppq: 96, timesig: [4, 4], tempos: [], tracks: []}),
+  }});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"], ["Gymnopédie No. 1", "albums/starters/gymnopedie-no-1.mid"]]}');
+  const games = app.run("playerGames()");
+  assert.deepEqual(j(games).map(g => g.title), ["Castle Quest", "Starters"]);
+  const cq = games[0];
+  assert.equal(cq.local, true);
+  assert.equal(cq.system, "NES");
+  assert.deepEqual(j(cq.songs).map(s => s[0]), ["Overworld Theme", "Boss Fight"]);
+  assert.equal(games[1].local, false);
+  assert.equal(app.run('playerFilter(playerGames(), "boss").length'), 1);
+  assert.deepEqual(j(app.run('playerFilter(playerGames(), "boss")[0].songs.map(s => s[0])')), ["Boss Fight"]);
+  assert.equal(app.run('playerFilter(playerGames(), "nes")[0].songs.length'), 2, "a hit on the system keeps every track");
+  assert.equal(app.run('playerFilter(playerGames(), "zzz").length'), 0);
+  assert.equal(app.run('gameOfPath(playerGames(), "albums/starters/fur-elise.mid").title'), "Starters");
+});
+
+test("player: a play that throws says so — from ▶ and from a library row (an empty catch left a tap with no sound, no cursor, no message)", async () => {
+  const app = await createApp({edition: "player"});
+  const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"]];
+  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0)); // boot's own status lines (the catalog) first
+  app.run("loadSong = async p => { S.currentPath = p; }; play = async () => { throw new Error('the console render died'); }; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}; S.playing = false; S.infoFull = ''");
+  app.run("playerToggle()");
+  for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+  assert.match(app.run("S.infoFull"), /couldn't play: the console render died/, "▶");
+  app.run("S.infoFull = ''");
+  app.run(`playerQueueStart(${JSON.stringify(list)}, 1)`);
+  for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
+  assert.match(app.run("S.infoFull"), /couldn't play: the console render died/, "a library row");
+});
+
+test("player: the queue is an album run over our list; shuffle keeps the playing song first; repeat modes steer the advance", async () => {
+  const app = await createApp({edition: "player"});
+  const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"], ["C", "albums/x/c.mid"], ["D", "albums/x/d.mid"]];
+  app.run("S.loadCalls = []; loadSong = async p => { S.loadCalls.push(p); S.currentPath = p; }; play = async () => {}; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}");
+  app.run(`S.albumRun = {album: "queue", list: ${JSON.stringify(list)}, idx: 1, passes: 2, gen: 0}; S.player.queueOrig = ${JSON.stringify(list)}`);
+  const sh = app.run('shuffled(S.player.queueOrig, "albums/x/c.mid")');
+  assert.equal(sh[0][1], "albums/x/c.mid");
+  assert.equal(sh.length, 4);
+  assert.deepEqual(j(sh).map(s => s[1]).sort(), list.map(s => s[1]).sort());
+  app.run("S.currentPath = 'albums/x/b.mid'; playerSetShuffle(true)");
+  assert.equal(app.run("S.albumRun.list[S.albumRun.idx][1]"), "albums/x/b.mid", "the playing song stays where the index points");
+  app.run("playerSetShuffle(false)");
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[1])")), list.map(s => s[1]));
+  assert.equal(app.run("S.albumRun.idx"), 1);
+  // repeat off: the last song ends the run
+  app.run('S.player.repeat = "off"; S.albumRun.idx = 3; albumAdvanceImpl()');
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(app.run("S.albumRun"), null, "repeat off clears the run after the last song");
+  // repeat one: the same index again
+  app.run(`S.albumRun = {album: "queue", list: ${JSON.stringify(list)}, idx: 2, passes: 2, gen: 0}; S.player.repeat = "one"; S.loadCalls = []; albumAdvanceImpl()`);
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(j(app.run("S.loadCalls")), ["albums/x/c.mid"]);
+  // repeat all: the next one, wrapping
+  app.run(`S.albumRun = {album: "queue", list: ${JSON.stringify(list)}, idx: 3, passes: 2, gen: 0}; S.player.repeat = "all"; S.loadCalls = []; albumAdvanceImpl()`);
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(j(app.run("S.loadCalls")), ["albums/x/a.mid"]);
+  // the repeat switch cycles all → one → off → all and persists
+  app.run('S.player.repeat = "all"; playerCycleRepeat()');
+  assert.equal(app.run("S.player.repeat"), "one");
+  assert.equal(app.store.get("nr-player-repeat"), "one");
+  app.run("playerCycleRepeat(); playerCycleRepeat()");
+  assert.equal(app.run("S.player.repeat"), "all");
+});
+
+test("player: loop count and fade reach the transport (∞ = no end; the fade reads S.player.fade; the DAW keeps ALBUM_FADE)", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run("albumFadeSec()"), 1.5);
+  app.run("playerSetFade(4)");
+  assert.equal(app.run("albumFadeSec()"), 4);
+  assert.equal(app.store.get("nr-player-fade"), "4");
+  app.run("playerSetPasses(Infinity)");
+  assert.equal(app.store.get("nr-player-passes"), "inf");
+  app.run("S.player.passes = 2; playerPrefsLoad()");
+  assert.equal(app.run("S.player.passes"), Infinity, "∞ survives a relaunch");
+  const web = await createApp();
+  web.run("S.player.fade = -1");
+  assert.equal(web.run("albumFadeSec()"), 1.5, "a bad value falls back to the album default");
+  assert.match(readFileSync(path.join(root, "src/audio/transport.js"), "utf8"), /S\.albumRun\.passes !== Infinity/);
+});
+
+test("player: per-track mute/solo/volume are session-only — no track: annotation is written", async () => {
+  const app = await createApp({edition: "player"});
+  app.run('S.song = {tracks: [{name: "pulse 1", notes: []}, {name: "pulse 2", notes: []}], ppq: 96, tempos: [{t: 0, bpm: 120}], timesig: [4, 4]}; S.trackState = [{muted: false, solo: false}, {muted: false, solo: false}]; S.rollnotes = []; updateTrackGains = () => {}; drawImpl = () => {}');
+  app.run("playerTrackMute(0); playerTrackSolo(1); playerTrackVol(1, 0.5)");
+  assert.equal(app.run("S.trackState[0].muted"), true);
+  assert.equal(app.run("S.trackState[1].solo"), true);
+  assert.equal(app.run("S.song.tracks[1].vol"), 0.5);
+  assert.equal(app.run("S.rollnotes.length"), 0, "no annotation");
+  app.run("playerTrackVol(1, 1)");
+  assert.equal(app.run("S.song.tracks[1].vol"), undefined, "1 = the track's own level");
+});
+
+test("player: the phone chip-render budget gates big songs only in the player on a phone", async () => {
+  const web = await createApp();
+  assert.equal(web.run("chipRenderBudget()"), web.run("CHIP_BUDGET_WEB"));
+  const app = await createApp({edition: "app"});
+  assert.equal(app.run("chipRenderBudget()"), app.run("CHIP_BUDGET_APP"));
+  const player = await createApp({edition: "player"});
+  assert.equal(player.run("chipRenderBudget()"), player.run("CHIP_BUDGET_APP"), "an iPad-sized screen keeps the app budget");
+  player.context.screen = {width: 390, height: 844};
+  assert.equal(player.run("chipRenderBudget()"), 250_000_000);
+  // a PS1-sized song (24 tracks × 300 s stereo at 48 k) would refuse under the phone budget and stream instead of crashing
+  const plan = player.run("planChipRender({tracks: 24, seconds: 300, sampleRate: 48000, channels: 2, budget: 250_000_000, canStream: true})");
+  assert.ok(plan.refuse || plan.mono, "the plan downgrades or refuses: stream mode's trigger (chipAutoShouldStream)");
+  assert.equal(player.run(`chipAutoShouldStream(${JSON.stringify(plan)}, 48000)`), true);
+});
+
+test("zip: entries, stored and deflated, basenames only, junk skipped; openPickedFiles expands a zip before routing", async () => {
+  const app = await createApp();
+  // a zip built by hand: one stored .m3u, one deflated .nsf, a __MACOSX junk entry and a folder
+  const enc = new TextEncoder();
+  const files = [["game/game.m3u", enc.encode("game.nsf::NSF,1,Title,1:00\n"), 0], ["game/game.nsf", deflateRawSync(Buffer.from("NESM\x1a" + "x".repeat(200))), 8, 205], ["__MACOSX/._game.nsf", enc.encode("junk"), 0], ["game/", new Uint8Array(0), 0]];
+  const parts = [], cd = [];
+  let off = 0;
+  const u16 = n => [n & 255, n >> 8], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  for (const [name, data, method, usize] of files) {
+    const nb = enc.encode(name);
+    const local = new Uint8Array([0x50, 0x4b, 3, 4, 20, 0, 0, 0, ...u16(method), 0, 0, 0, 0, ...u32(0), ...u32(data.length), ...u32(usize || data.length), ...u16(nb.length), ...u16(0), ...nb, ...data]);
+    cd.push(new Uint8Array([0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, ...u16(method), 0, 0, 0, 0, ...u32(0), ...u32(data.length), ...u32(usize || data.length), ...u16(nb.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off), ...nb]));
+    parts.push(local); off += local.length;
+  }
+  const cdBytes = Buffer.concat(cd.map(c => Buffer.from(c)));
+  const eocd = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cdBytes.length), ...u32(off), 0, 0]);
+  const zip = new Uint8Array(Buffer.concat([...parts.map(p => Buffer.from(p)), cdBytes, Buffer.from(eocd)]));
+  app.run("S.zipBytes = " + JSON.stringify([...zip]));
+  assert.equal(app.run("isZip(new Uint8Array(S.zipBytes))"), true);
+  assert.equal(app.run("zipEntries(new Uint8Array(S.zipBytes)).length"), 4);
+  // the vm has no DecompressionStream: the inflater override is node's
+  app.context.__inflate = d => Promise.resolve(new Uint8Array(inflateRawSync(Buffer.from(d))));
+  const out = await app.run("unzip(new Uint8Array(S.zipBytes), __inflate)");
+  assert.deepEqual(j(out.files.map(f => f.name)), ["game.m3u", "game.nsf"], "basenames, junk and the folder skipped");
+  assert.equal(new TextDecoder().decode(out.files[1].bytes).slice(0, 5), "NESM\x1a");
+  assert.deepEqual(j(out.skipped), ["__MACOSX/._game.nsf"]);
+  const ex = await app.run('expandZips([{name: "notes.txt", bytes: new Uint8Array([1,2,3])}, {name: "rip.zip", bytes: new Uint8Array(S.zipBytes)}], __inflate)');
+  assert.deepEqual(j(ex.files.map(f => f.name)), ["notes.txt", "game.m3u", "game.nsf"]);
+  assert.match(readFileSync(path.join(root, "src/import/hub.js"), "utf8"), /const z = await expandZips\(loaded\)/);
+  assert.match(readFileSync(path.join(root, "index.html"), "utf8"), /\.sf2,\.zip,\.m3u/, "the picker offers .zip");
+});
+
+test("player: markup, CSS, module lists and help carry the edition", () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  for (const id of ["playerbar", "playersheet", "playerlib", "playerprev", "playernext", "playershuffle", "playerrepeat", "playertracks", "playersettings", "ptab-library", "ptab-queue", "ptab-tracks", "ptab-settings", "ptab-help"]) assert.match(html, new RegExp('id="' + id + '"'), id);
+  for (const m of ["src/player/player.js", "src/player/nowplaying.js", "src/import/zip.js"]) {
+    assert.match(html, new RegExp('modulepreload" href="' + m.replace(/\//g, "\\/") + '"'), m + " preloaded");
+    assert.match(readFileSync(path.join(root, "sw.js"), "utf8"), new RegExp('"' + m.replace(/\//g, "\\/") + '"'), m + " in APP_MODULES");
+  }
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /body\[data-edition="player"\] #askbtn/, "the AI button is hidden in the player");
+  assert.match(css, /body\[data-edition="player"\] footer/, "the footer (editor) is hidden in the player");
+  assert.match(css, /body\[data-edition="player"\] #playerbar \{ display: flex/, "the bar shows only in the player");
+  assert.match(css, /^\s*#playerbar \{ display: none; \}/m, "and never in the DAW");
+  assert.match(readFileSync(path.join(root, "help/help.html"), "utf8"), /Retro Player/);
+});
+
+test("player phone layout: one icon set (no bare glyph buttons), a bottom dock for portrait, a play button, safe areas; the clock reads m:ss", async () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  const bar = html.slice(html.indexOf('<div id="playerbar">'), html.indexOf("<!-- Compare with repo"));
+  for (const id of ["playerplay", "playertrans", "playernowbtn", "playertime"]) assert.match(bar, new RegExp('id="' + id + '"'), id);
+  assert.match(html, /<div id="playerdock">/, "the portrait transport dock");
+  assert.doesNotMatch(bar, /[▦▤▼☰⏮⏭🔀🔁🔂⚙]/u, "no text-glyph buttons in the bar");
+  for (const b of bar.match(/<button [^>]*>/g)) assert.match(b, /aria-label="/, b);
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\s*body\[data-edition="player"\] header, body\[data-edition="player"\] #trackrow \{ display: none !important; \}/, "a phone drops the brand and transport rows");
+  assert.match(css, /#playerdock \{ display: block;[^}]*safe-area-inset-bottom/, "the dock clears the home indicator");
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run("fmtClock(0)"), "0:00");
+  assert.equal(app.run("fmtClock(125.7)"), "2:05");
+  assert.equal(app.run("PLAYER_PORTRAIT_PHONE"), "(max-width: 480px) and (min-height: 501px)");
+});
+
+test("package --player: a store bundle with EDITION player, BUILD.json player: true, starters only", () => {
+  const out = mkdtempSync(path.join(tmpdir(), "nr-pkg-player-"));
+  const r = spawnSync(process.execPath, [path.join(root, "tools", "package.mjs"), "--player", "--out", out], {encoding: "utf8"});
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /packaged \(player\)/);
+  const edition = readFileSync(path.join(out, "src", "edition.js"), "utf8");
+  assert.ok(edition.includes('export const EDITION = "player";'));
+  assert.ok(edition.includes('export const SITE_HOME = "";'), "no site in the player either");
+  const build = JSON.parse(readFileSync(path.join(out, "BUILD.json"), "utf8"));
+  assert.equal(build.player, true);
+  assert.equal(build.store, true);
+  assert.equal(build.edition, "player");
+  assert.deepEqual(j(build.albums), ["Starters"]);
+  assert.ok(existsSync(path.join(out, "src/player/player.js")));
+  assert.ok(!existsSync(path.join(out, "vendor", "ai", "README.md")));
+  rmSync(out, {recursive: true, force: true});
+});
+
+test("player: no Fall view — no switch in the bar, no view pref, the piano keeps its finger floor (Josh #1229)", async () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  const bar = html.slice(html.indexOf('<div id="playerbar">'), html.indexOf("<!-- Compare with repo"));
+  assert.doesNotMatch(bar, /playerview|playerseg|Fall/);
+  assert.doesNotMatch(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /playerSetView|fallOn|pianoKeyBase/);
+  const app = await createApp({edition: "player", storage: {"nr-player-view": "fall"}});
+  assert.equal(app.run("S.player.view"), undefined, "a device that had Fall stored opens on the roll");
+  assert.equal(app.run("S.fallOn"), false);
+  assert.equal(app.run("typeof playerSetView"), "undefined");
+  assert.equal(app.run("pianoKeyW(390)"), 36);
+});
+
+test("player: Up next lists what follows this song (repeat all wraps, repeat off does not), says why it is there, and Clear empties it; Tracks is titled with the song", async () => {
+  const app = await createApp({edition: "player"});
+  const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"], ["C", "albums/x/c.mid"], ["D", "albums/x/d.mid"]];
+  assert.deepEqual(j(app.run("playerUpNext()")), [], "no run: nothing");
+  app.run(`S.albumRun = {album: "queue", list: ${JSON.stringify(list)}, idx: 1, passes: 2, gen: 0}; S.player.repeat = "all"`);
+  assert.deepEqual(j(app.run("playerUpNext()")), [2, 3, 0]);
+  app.run('S.player.repeat = "off"');
+  assert.deepEqual(j(app.run("playerUpNext()")), [2, 3]);
+  app.run("S.albumRun.idx = 3");
+  assert.deepEqual(j(app.run("playerUpNext()")), []);
+  const src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  assert.match(src, /head\("UP NEXT · "/);
+  assert.match(src, /Plays after this song\. Starting a track lines up the rest of/);
+  assert.match(src, /clear\.textContent = "Clear"/);
+  assert.match(src, /head\("TRACKS · " \+ \(S\.currentPath \? songTitleOf\(S\.currentPath\)/);
+  assert.doesNotMatch(src, /QUEUE ·|No queue|Clear the queue/);
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /<button id="ptab-queue" role="tab" aria-selected="false">Up next<\/button>/);
+  assert.match(readFileSync(path.join(root, "help/help.html"), "utf8"), /Up next/);
+});
+
+test("player: the lock screen gets a length and a position — a run's every pass, a lone song to its loop end (wrapping), paused where ▶ resumes; re-told only on a wrap or a seek (Josh #1233)", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run("playerNowTimes()"), null, "no song: the title alone");
+  app.run('S.song = {tracks: [{name: "a", notes: []}], ppq: 96, tempos: [{tick: 0, sec: 0, usq: 500000}], timesig: [4, 4]}; S.songEndTick = 96 * 2 * 60; S.currentPath = "albums/x/a.mid"'); // 60 s at 120 bpm
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 60, position: 0}, "stopped: the song's length, at the start");
+  // a run, 2 passes of a 10–60 s loop: ends at 110 s on the song's clock; started from 0, 25 s in
+  app.run('S.playing = true; S.audio = {currentTime: 125}; S.playT0 = 100; S.playOffset = 0; S.loopSeg = {start: 10, end: 60, looped: true}; S.albumRun = {album: "queue", list: [["A", "albums/x/a.mid"]], idx: 0, passes: 2, gen: 0}; S.albumEndAbs = 110');
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 25});
+  app.run("S.audio.currentTime = 175"); // pass 2: the bar keeps going, it does not wrap
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 75});
+  app.run("S.playT0 = 150; S.playOffset = 30; S.albumEndAbs = 80"); // resumed from 30 s: the end is the same place
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 55});
+  // no run (or ∞ loops): to the loop end, the position wraps with the loop
+  app.run("S.albumRun = null; S.albumEndAbs = null; S.playT0 = 100; S.playOffset = 0; S.audio.currentTime = 170");
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 60, position: 20});
+  // told again only when the system's own count is wrong
+  app.run("S.player.np = {key: S.currentPath, playing: true, duration: 60, position: 20, at: Date.now()}");
+  assert.equal(app.run("playerNowDrifted()"), false);
+  app.run("S.audio.currentTime = 200"); // a seek / a wrap
+  assert.equal(app.run("playerNowDrifted()"), true);
+  app.run("S.player.np.position = 50; S.player.np.duration = 110");
+  assert.equal(app.run("playerNowDrifted()"), true, "a length that changed");
+  // paused: where ▶ resumes, on the length last shown
+  app.run("S.playing = false; S.player.pausedAt = 42");
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 42});
+  // both roads carry it
+  const calls = j(app.run('S.__ps = []; navigator.mediaSession = {setPositionState: x => S.__ps.push(x), setActionHandler() {}}; nowPlayingUpdate({title: "A", playing: true, duration: 110, position: 42}); nowPlayingUpdate({title: "A", playing: true}); S.__ps'));
+  assert.deepEqual(calls, [{duration: 110, position: 42, playbackRate: 1}], "no length known: no position state");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /else if \(playerNowDrifted\(\)\) playerBar\(\);/);
+});
+
+test("chip pipeline modules resolve from the app's root, not from src/audio/ (every PS1 import failed in the packaged app: 'Importing a module script failed')", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run('S.APP_BASE = "capacitor://localhost/"; chipImportURL("./tools/psx/psf.mjs?v=1")'), "capacitor://localhost/tools/psx/psf.mjs?v=1");
+  assert.equal(app.run('S.APP_BASE = "https://example.test/night-roll/"; chipImportURL("./tools/nsf/nsf.mjs")'), "https://example.test/night-roll/tools/nsf/nsf.mjs");
+  assert.equal(app.run('S.APP_BASE = ""; chipImportURL("./tools/nsf/nsf.mjs")'), "./tools/nsf/nsf.mjs", "no base (the vm harness): unchanged");
+});
+
+test("stream mode asks the worker only for the horizon, not the whole segment (FF7 held 490 MB of chunks on a phone)", async () => {
+  const app = await createApp({edition: "player"});
+  // a 127 s loop body from tape 21 s, playing now: a 7 s horizon reaches tape 28 s = chunk 14, +1 slack
+  assert.equal(app.run("chipStreamRequestTo({when: 100, tapeFrom: 21, tapeTo: 148}, 107, 1, 73)"), 15);
+  assert.equal(app.run("chipStreamRequestTo({when: 100, tapeFrom: 21, tapeTo: 24}, 107, 1, 11)"), 11, "a short segment is asked for whole");
+  assert.equal(app.run("chipStreamRequestTo({when: 110, tapeFrom: 21, tapeTo: 148}, 107, 1, 73)"), 11, "a segment past the horizon: its first chunk only (+1)");
+  assert.equal(app.run("chipStreamRequestTo({when: 100, tapeFrom: 0, tapeTo: 100}, 107, 0.5, 49)"), 2, "half speed reaches half as far into the tape");
+});
+
+test("player: an import's album.json is a 404 at once (no repo, nothing in the bundle) — never a load error that sends play into 'trying the console voice again…'", async () => {
+  const app = await createApp({edition: "player"});
+  app.run("S.fetchedUrls = []; globalThis.fetch = async u => { S.fetchedUrls.push(String(u)); throw new TypeError('Load failed'); }");
+  const r = await app.run('S.fetchedUrls.length = 0; readData("songs", "albums/nes/castle-quest/album.json", true).then(r => ({ok: r.ok, status: r.status}))');
+  assert.deepEqual(j(r), {ok: false, status: 404});
+  assert.deepEqual(j(app.run("S.fetchedUrls.filter(u => /castle-quest/.test(u))")), [], "the album.json was never fetched");
+  assert.equal(await app.run('albumMetaFor("albums/nes/castle-quest/track-01.mid").then(m => m === null && !albumMetaFor.lastFail)'), true);
+});
+
+// ---- one album per game (Josh, iPhone, 2026-11-28: two SNES zips + an NSF picked
+// together became ONE album named after the first zip's game, the NSF dropped; then
+// "one album per file — but what if you just select multiple single song files? Be
+// careful."). hub.js importAlbums: a zip is an album, a whole-soundtrack file is an
+// album, loose one-song files group by the game tag inside them, a minipsf keeps its
+// psflib. Synthetic files only: makeTestSPC with ID666 tags written in, hand-built PSFs.
+const storedZip = entries => { // [[path, bytes]] -> a zip of stored (method 0) entries: the vm has no DecompressionStream
+  const enc = new TextEncoder(), parts = [], cd = [];
+  const u16 = n => [n & 255, n >> 8], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  let off = 0;
+  for (const [name, data] of entries) {
+    const nb = enc.encode(name);
+    const local = new Uint8Array([0x50, 0x4b, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(0), ...u32(data.length), ...u32(data.length), ...u16(nb.length), 0, 0, ...nb, ...data]);
+    cd.push(new Uint8Array([0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(0), ...u32(data.length), ...u32(data.length), ...u16(nb.length), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(off), ...nb]));
+    parts.push(local); off += local.length;
+  }
+  const cdBytes = Buffer.concat(cd.map(c => Buffer.from(c)));
+  const eocd = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(entries.length), ...u16(entries.length), ...u32(cdBytes.length), ...u32(off), 0, 0]);
+  return new Uint8Array(Buffer.concat([...parts.map(p => Buffer.from(p)), cdBytes, Buffer.from(eocd)]));
+};
+const importApp = async () => {
+  const app = await createApp({edition: "player"});
+  app.context.__SPC = {...(await import("../tools/spc/spc.mjs"))};
+  app.context.__PSF = {...(await import("../tools/psx/psf.mjs"))};
+  app.context.__NSF = {...(await import("../tools/nsf/nsf.mjs"))};
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {spc: __SPC, psf: __PSF, nsf: __NSF})"); // the vm has no dynamic import()
+  return app;
+};
+const { makeTestSPC } = await import("../tools/spc/make-test-spc.mjs");
+const { makeTestNSF } = await import("../tools/nsf/make-test-nsf.mjs");
+const spcTagged = (game, title) => { // an ID666 text tag: title at 0x2E, game at 0x4E
+  const d = new Uint8Array(makeTestSPC()); d[0x23] = 26;
+  const put = (o, n, s) => { for (let i = 0; i < n; i++) d[o + i] = i < s.length ? s.charCodeAt(i) : 0; };
+  put(0x2E, 32, title); put(0x4E, 32, game); put(0xA9, 3, "8");
+  return d;
+};
+const psfFile = tags => { // a PSF1 with an empty program and a [TAG] block — enough for parsePSF's tags and _lib
+  const tagText = new TextEncoder().encode("[TAG]" + Object.entries(tags).map(([k, v]) => k + "=" + v).join("\n") + "\n");
+  return new Uint8Array([0x50, 0x53, 0x46, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...tagText]);
+};
+const albumsOf = async (app, loaded) => { app.context.__loose = loaded; return j(await app.run("importTagged(__loose).then(importAlbums).then(as => as.map(a => ({kind: a.kind, label: a.label, count: a.count, files: a.files.map(f => f.name)})))")); };
+
+test("import: two zips picked together are two albums, never merged; an NSF beside them is a third (the queue gets all three)", async () => {
+  const app = await importApp();
+  app.context.__loaded = [
+    {name: "Alpha Quest (SNES).zip", bytes: storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")], ["Alpha Quest (SNES)/03 Battle.spc", spcTagged("Alpha Quest", "Battle")]])},
+    {name: "Beta Saga (SNES).zip", bytes: storedZip([["Beta Saga (SNES)/01 Title.spc", spcTagged("Beta Saga", "Title")], ["Beta Saga (SNES)/02 Village.spc", spcTagged("Beta Saga", "Village")]])},
+    {name: "Gamma Tune (NES).nsf", bytes: makeTestNSF()},
+  ];
+  app.run("impQueueRun = async albums => { S.__queued = albums.map(a => ({kind: a.kind, label: a.label, count: a.count, files: a.files.map(f => f.name)})); }");
+  await app.run("openPickedFiles(__loaded)");
+  const q = j(app.run("S.__queued"));
+  assert.equal(q.length, 3, "one album per zip and one for the NSF — 82 + 92 used to become one 174-track album");
+  assert.deepEqual(q.map(a => [a.kind, a.label, a.count]), [["spc", "Alpha Quest", 3], ["spc", "Beta Saga", 2], ["nsf", "Night Roll test tune", 0]]);
+  assert.deepEqual(q[1].files, ["01 Title.spc", "02 Village.spc"], "each album holds only its own zip's songs");
+  // one zip alone: no queue, the sheet opens on it as before
+  assert.equal((await albumsOf(app, [{name: "x.spc", bytes: spcTagged("Alpha Quest", "Opening")}])).length, 1);
+});
+
+test("import: loose single-song files group by their game tag — five SPCs of one game are one album, two games are two", async () => {
+  const app = await importApp();
+  const five = ["Opening", "Field", "Town", "Battle", "Ending"].map((t, i) => ({name: "0" + (i + 1) + " " + t + ".spc", bytes: spcTagged("Alpha Quest", t)}));
+  let a = await albumsOf(app, five);
+  assert.equal(a.length, 1, "one game's loose songs never split");
+  assert.equal(a[0].label, "Alpha Quest");
+  assert.equal(a[0].count, 5);
+  a = await albumsOf(app, [...five.slice(0, 3), {name: "01 Title.spc", bytes: spcTagged("Beta Saga", "Title")}, {name: "02 Village.spc", bytes: spcTagged("Beta Saga", "Village")}]);
+  assert.deepEqual(a.map(x => [x.label, x.count]), [["Alpha Quest", 3], ["Beta Saga", 2]], "different game tags: separate albums, in pick order");
+  // untagged loose songs: one album, named after the first file
+  const untagged = () => { const d = new Uint8Array(makeTestSPC()); d[0x23] = 0; return d; }; // no ID666 block at all
+  a = await albumsOf(app, [{name: "song a.spc", bytes: untagged()}, {name: "song b.spc", bytes: untagged()}]);
+  assert.deepEqual(a.map(x => [x.label, x.count]), [["song a", 2]]);
+  // a zip holding two games' folders: one album per folder; one game's Disc 1/Disc 2 folders: one album
+  a = await albumsOf(app, [{name: "01.spc", bytes: spcTagged("Alpha Quest", "A"), zip: "pack.zip", dir: "Alpha"}, {name: "01.spc", bytes: spcTagged("Beta Saga", "B"), zip: "pack.zip", dir: "Beta"}]);
+  assert.deepEqual(a.map(x => x.label), ["Alpha Quest", "Beta Saga"]);
+  a = await albumsOf(app, [{name: "01.spc", bytes: spcTagged("Alpha Quest", "A"), zip: "aq.zip", dir: "Disc 1"}, {name: "02.spc", bytes: spcTagged("Alpha Quest", "B"), zip: "aq.zip", dir: "Disc 2"}]);
+  assert.deepEqual(a.map(x => [x.label, x.count]), [["Alpha Quest", 2]]);
+});
+
+test("import: a minipsf stays with the psflib it names; two loose PS1 games each keep their own library", async () => {
+  const app = await importApp();
+  const a = await albumsOf(app, [
+    {name: "g01.minipsf", bytes: psfFile({title: "One", game: "Gee", _lib: "gee.psflib"})},
+    {name: "h01.minipsf", bytes: psfFile({title: "Uno", game: "Aitch", _lib: "aitch.psflib"})},
+    {name: "gee.psflib", bytes: psfFile({})},
+    {name: "g02.minipsf", bytes: psfFile({title: "Two", game: "Gee", _lib: "gee.psflib"})},
+    {name: "aitch.psflib", bytes: psfFile({})},
+  ]);
+  assert.deepEqual(a.map(x => [x.label, x.files]), [["Gee", ["g01.minipsf", "g02.minipsf", "gee.psflib"]], ["Aitch", ["h01.minipsf", "aitch.psflib"]]]);
+  assert.deepEqual(a.map(x => x.count), [2, 1], "a library is not a song");
+  const one = await albumsOf(app, [{name: "x.psflib", bytes: psfFile({})}, {name: "x01.minipsf", bytes: psfFile({game: "Ex", _lib: "x.psflib"})}]);
+  assert.deepEqual(one.map(x => x.files), [["x01.minipsf", "x.psflib"]], "picked lib-first, still one album");
+});
+
+test("import sheet: phone full-screen rules, compact rows, the album queue's markup, and the player hides the seconds knob", () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  for (const id of ["impqueue", "impbar", "impsecswrap"]) assert.match(html, new RegExp('id="' + id + '"'), id);
+  assert.match(css, /body\[data-edition="player"\] #impsecswrap \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#importsheet \{ position: fixed !important;/, "same breakpoints as the player's phone layout");
+  assert.match(css, /:is\(#implist, #impkeep\) \.row:not\(\.open\) \.st/, "a phone row's details fold under …");
+  assert.match(css, /:is\(#implist, #impkeep\) \.row \{ flex: none; flex-wrap: wrap;/, "a phone row never shrinks: an open row's fold stays inside it, above the next row");
+  assert.match(css, /#importsheet\.keeping #implist \{ display: none !important; \}/, "a held album takes the list's place");
+  assert.match(css, /#impkeep \.rcap \{ display: none !important; \}/, "a held album's rows cannot re-capture into the next album's session");
+  assert.match(readFileSync(path.join(root, "src/ui/wm.js"), "utf8"), /if \(row && !impPhone\(\)\)/, "no drag on a phone");
+});
+
+test("library sheet: full-screen on a phone — no grip, no drag, no stored spot, labelled Close", () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), wm = readFileSync(path.join(root, "src/ui/wm.js"), "utf8");
+  assert.match(html, /id="playerclose"[^>]*><span class="xi"[^>]*>✕<\/span><span class="xl">Close<\/span>/, "Close has a text label for phones");
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#playersheet\.on \{[^}]*\}\n\s*#playersheet \.sheet \{ position: fixed !important; inset: 0;[^}]*env\(safe-area-inset-top\)/, "same breakpoints as the import sheet; safe-area padding");
+  assert.match(css, /#playersheet \.sheetgrip \{ display: none; \}/, "no grip on a phone");
+  assert.match(wm, /if \(playerSheetPhone\(t\)\) return null;/, "no drag on a phone");
+  assert.match(wm, /if \(playerSheetPhone\(grip\)\) return;/, "no resize on a phone");
+  assert.match(wm, /if \(playerSheetPhone\(box\)\) return;/, "no stored position applied on a phone");
+});
+
+test("import queue: a sheet closed mid-import stays closed when the next album opens; the queue still runs every album", async () => {
+  const app = await importApp();
+  // openAlbum stands in for openChipImport, which shows the sheet (classList.add("on")); album 1's "open" is where he taps Close
+  app.run(`__opened = []; __openAlbum = async a => { __opened.push(a.label); const sh = document.getElementById("importsheet");
+    if (__opened.length === 1) sh.classList.remove("on"); else sh.classList.add("on"); return false; }`);
+  await app.run(`impQueueRun([{label: "One"}, {label: "Two"}, {label: "Three"}], __openAlbum)`);
+  assert.deepEqual(j(app.run("__opened")), ["One", "Two", "Three"], "closing the sheet does not stop the queue");
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false, "Close held through albums two and three");
+  assert.equal(app.run("S.impQueue.done"), true);
+  assert.equal(app.run(`impBrowsing()`), false, "a closed sheet is nobody browsing");
+});
+
+// ---- the Retro Player's import screen (Josh, 2026-11-29, after importing FF4 + FF5 on the device: taps felt
+// wrong, ✕ did not say whether it stops the import, Open was no use, the messages were ours, "tap to read" could
+// not be tapped). A fake album opener and a job the test steps by hand stand in for the capture; the queue, the
+// paint and the buttons are the app's own.
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+const importScreen = async edition => {
+  const app = await createApp(edition ? {edition} : {});
+  app.run(`__ctl = []; __wake = {asked: 0, released: 0};
+    navigator.wakeLock = {request: async kind => { __wake.asked++; __wake.kind = kind; return {release: async () => { __wake.released++; }}; }};
+    __sess = titles => ({trackList: titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...titles.map(t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {st: "queued"}}}))]});
+    __openAlbum = async a => { S.nsfSess = __sess(a.titles); document.getElementById("impslug").value = a.label; return true; };
+    captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res, sess: S.nsfSess}); }));
+    __song = (c, i, st, text, msg, warn) => { const r = c.sess.rows[i + 1]; r.el.dataset.st = st; r.st.textContent = text; r.st.title = warn || ""; c.api.update(i, {st: st === "warn" ? "done" : st, pct: 1, msg: msg || ""}); };
+    __end = c => { if (c.api.aborted) { c.api.job.items.forEach((it, i) => { if (it.st === "queued" || it.st === "running") c.api.update(i, {st: "cancelled"}); }); c.api.cancel(); } c.res(); };`);
+  app.run(`__run = impQueueRun([{label: "Alpha Quest", count: 3, titles: ["Opening", "Field", "Battle"]}, {label: "Beta Saga", count: 2, titles: ["Title", "Village"]}], __openAlbum)`);
+  await flush();
+  return app;
+};
+
+// every word the screen shows, its nodes walked (the stub keeps a node's own text and its children apart)
+const allText = (app, id) => app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.textContent) out.push(el.textContent); for (const c of el.children || []) walk(c); }; walk(document.getElementById(${JSON.stringify(id)})); return out.join("\\n"); })()`);
+
+test("player import screen: a card per game — header with its own bar and count, the importing game open, the waiting one folded to its header — a row per song with its own bar; one thin line and bar on top; no ✕ while it runs; no Details anywhere", async () => {
+  const app = await importScreen("player");
+  const ui = i => "S.impQueue.albums[" + i + "].ui";
+  const song = (g, i) => ui(g) + ".rows[" + i + "]";
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true);
+  assert.equal(app.el("impptitle").textContent, "Album 1 of 2 · 0 of 5 songs", "one thin line for the whole pick");
+  assert.equal(app.el("imppgame").style.display, "none", "while it runs the cards say which game");
+  assert.equal(app.run(`document.getElementById("impplist").children.length`), 2, "one card per game");
+  assert.equal(app.run(ui(0) + ".name.textContent"), "Alpha Quest");
+  assert.equal(app.run(ui(0) + ".head.dataset.act"), "fold", "a game's header is the one thing in the list to tap");
+  assert.equal(app.run(ui(0) + ".head.children[3]") === app.run(ui(0) + ".bar"), true, "the header carries the game's own bar");
+  assert.equal(app.run(ui(0) + ".bar.children[0].style.width"), "0%");
+  assert.equal(app.run(ui(0) + ".count.textContent"), "0 of 3");
+  assert.equal(app.run(ui(0) + ".songs.style.display"), "", "the game being imported is open");
+  assert.equal(app.run(ui(0) + ".head.getAttribute('aria-expanded')"), "true");
+  assert.equal(app.run(ui(1) + ".count.textContent"), "Waiting · 2 songs");
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "none", "a waiting game is its header only");
+  assert.equal(app.run(ui(1) + ".head.getAttribute('aria-expanded')"), "false");
+  assert.deepEqual(j(app.run(`${ui(1)}.rows.map(r => [r.name.textContent, r.row.dataset.st, r.bar.children[0].style.width])`)), [["Title", "waiting", "0%"], ["Village", "waiting", "0%"]], "a game not opened yet has its songs already, waiting, for when it is opened");
+  // every song of the game under its heading, each with its own bar; queued ones wait with an empty bar
+  assert.equal(app.run(ui(0) + ".songs.children.length"), 3);
+  assert.deepEqual(j(app.run(`[0, 1, 2].map(i => ${ui(0)}.rows[i].row.children[0].children[0].textContent)`)), ["Opening", "Field", "Battle"]);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(app.run(song(0, i) + ".row.dataset.st"), "waiting");
+    assert.equal(app.run(song(0, i) + ".mark.textContent"), "waiting");
+    assert.equal(app.run(song(0, i) + ".bar.children[0].style.width"), "0%");
+  }
+  assert.equal(app.el("imppstop").style.display, "", "Stop import is there while it runs");
+  assert.equal(app.el("imppdone").style.display, "none");
+  assert.equal(app.run("impRunning()"), true);
+  app.run("impSheetClose()");
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true, "nothing closes the screen while a job runs");
+  for (const id of ["playerbar", "playerdock", "trackrow"]) assert.equal(app.el(id).hasAttribute("inert"), true, id + " is inert behind the screen");
+  assert.equal(app.run("__wake.asked"), 1, "the screen is kept awake");
+  assert.equal(app.run("__wake.kind"), "screen");
+  // the first song capturing: its own bar fills, the others stay empty
+  const row0 = app.run(song(0, 0) + ".row"), bar0 = app.run(song(0, 0) + ".bar.children[0]");
+  app.run(`__ctl[0].api.update(0, {st: "running", pct: 0.4})`);
+  assert.equal(app.run(song(0, 0) + ".bar.children[0].style.width"), "0%", "a job change paints nothing by itself: the next frame does");
+  app.tick(100);
+  assert.equal(app.run(song(0, 0) + ".row.dataset.st"), "importing");
+  assert.equal(app.run(song(0, 0) + ".mark.textContent"), "");
+  assert.equal(app.run(song(0, 0) + ".bar.children[0].style.width"), "40%");
+  assert.equal(app.run(song(0, 1) + ".bar.children[0].style.width"), "0%");
+  // one saved (its capture warned — not shown), one that could not be read, one silent
+  app.run(`__song(__ctl[0], 0, "warn", "✓ saved · 12.3s · 150bpm · tagged length · raw timing (tempo shifts) · 1 warning", "", "a held note was cut at the loop"); __song(__ctl[0], 1, "failed", "failed: bad data", "bad data"); __song(__ctl[0], 2, "silent", "silent — nothing to keep", "silent")`);
+  app.tick(100);
+  assert.equal(app.run(song(0, 0) + ".row") === row0, true, "a song's row is updated in place, never rebuilt under a finger");
+  assert.equal(app.run(song(0, 0) + ".bar.children[0]") === bar0, true);
+  assert.equal(app.run(song(0, 0) + ".mark.textContent"), "✓");
+  assert.equal(app.run(song(0, 0) + ".bar.children[0].style.width"), "100%");
+  assert.equal(app.run(song(0, 0) + ".err.style.display"), "none", "a warning is not a failure: nothing shown");
+  assert.equal(app.run(song(0, 1) + ".mark.textContent"), "✗");
+  assert.equal(app.run(song(0, 1) + ".err.textContent"), "Couldn't read this song");
+  assert.equal(app.run(song(0, 1) + ".err.style.display"), "");
+  assert.equal(app.run(song(0, 2) + ".err.textContent"), "This song is silent — skipped");
+  assert.equal(app.run(ui(0) + ".count.textContent"), "3 of 3");
+  assert.equal(app.run(ui(0) + ".bar.children[0].style.width"), "100%", "the game's bar: its songs so far");
+  assert.equal(app.el("impptitle").textContent, "Album 1 of 2 · 3 of 5 songs");
+  assert.equal(app.run(ui(0) + ".err.style.display"), "none", "the game's own line is for a game that could not be read at all");
+  // none of the capture's words, anywhere on the screen; no Details, no Open, no re-capture
+  assert.doesNotMatch(allText(app, "impplayer"), /bpm|tagged|raw timing|tempo|temperament|warning|hits|drum|kit|loop|Details|saved|⚠/i);
+  assert.equal(app.run(`Object.keys(${ui(0)}).some(k => /^(det|detBody|prob|reasons)$/.test(k))`), false);
+  assert.equal(app.run(`typeof impDetailLines`), "undefined", "the player has no Details to fill");
+  assert.equal(app.run(`${ui(0)}.rows.every(r => r.row.children.length === 3)`), true, "a song row: its line (name + mark), its bar, its failure");
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8"), html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(css, /body\[data-edition="player"\] #importsheet \.metpanel > :not\(#impplayer\) \{ display: none !important; \}/, "the editor's rows — ✕, the track list and its open / ↻ buttons, the status line — are not in the player");
+  assert.match(css, /body\[data-edition="player"\] #importsheet \{ position: fixed !important; left: 0 !important; top: 0 !important; right: 0; bottom: 0;[^}]*z-index: 70;/, "the whole screen, over everything but a confirm");
+  assert.match(css, /#impplayer \{ display: none; \}/, "the web and app editions never show it");
+  assert.match(css, /#impplist \{[^}]*position: relative;/, "the list is its cards' offsetParent: the next game's card is scrolled into view against it");
+  assert.match(css, /#impplist \.ipgsongs \{ position: relative;[^}]*max-height: var\(--ipwin, [^}]*overflow-y: auto;/, "a game's songs scroll in a window of their own, the rows' offsetParent");
+  assert.doesNotMatch(css, /position: sticky; top: 0; z-index: 2/, "no sticky header: nothing scrolls under a header, so nothing shows through it");
+  assert.doesNotMatch(css, /\.ipg\[data-st="importing"\] \{ box-shadow: inset/, "no gold stripe: the header's spinner and bar say which game is coming in");
+  assert.match(css, /#imppbar \{ width: 100%; height: 4px;/, "the overall bar is a thin line");
+  assert.doesNotMatch(css, /ipgdet|ipgprob/, "no Details, no problem button");
+  for (const id of ["impplayer", "impptitle", "imppgame", "imppbar", "impplist", "imppstop", "imppdone"]) assert.match(html, new RegExp('id="' + id + '"'), id);
+  assert.match(html, /<button id="imppstop"[^>]*>Stop import<\/button>/);
+  assert.match(html, /<button class="primary" id="imppdone"[^>]*>Done<\/button>/);
+});
+
+// Josh, iPad, 2026-11-29: "I'm trying to close the details window … most of my clicks don't work … every fifth or
+// tenth click". The cause was not the screen: the Library he imported from stayed open behind it, and player.js
+// rebuilt the whole Library (innerHTML, every game and song a new button) on EVERY job change — a hundred a song.
+// The main thread was busy rebuilding a sheet nobody could see, and WebKit drops a tap whose page is changing
+// visible, tappable content under it (it reads the tap as a hover). Now the Library waits for the import to end,
+// and the import screen's own nodes stay put: one delegated listener, rows written in place.
+test("player import screen: a tap in the list between progress paints lands every time; the Library behind it is not rebuilt while songs come in", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`playerSheetOpen("library")`); // where Import files… is: he picks from the Library
+  const libFirst = app.run(`document.getElementById("playerbody").children[0]`);
+  assert.ok(libFirst, "the Library drew");
+  app.run(`__ctl = []; __rendered = 0;
+    __sess = titles => ({trackList: titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...titles.map(t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {st: "queued"}}}))]});
+    __openAlbum = async a => { S.nsfSess = __sess(a.titles); document.getElementById("impslug").value = a.label; return true; };
+    captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res}); }));
+    __run = impQueueRun([{label: "Long Album", count: 90, titles: Array.from({length: 90}, (_, i) => "Song " + (i + 1))}], __openAlbum)`);
+  for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+  const head = app.run(`S.impQueue.albums[0].ui.head`), list = app.run(`document.getElementById("impplist")`);
+  assert.equal(app.run(`S.impQueue.albums[0].ui.rows.length`), 90, "every song of a long album has its row");
+  let folded = false;
+  for (let k = 0; k < 12; k++) {
+    // progress between taps: a song's percent, a song finished, the frame's paint
+    app.run(`__ctl[0].api.update(${k}, {st: "running", pct: 0.3}); __ctl[0].api.update(${k}, {pct: 0.7})`);
+    app.tick(16);
+    if (k % 2) { app.run(`__ctl[0].api.update(${k}, {st: "done", pct: 1})`); app.tick(100); }
+    assert.equal(app.run(`S.impQueue.albums[0].ui.head`) === head, true, "the heading is the node that was there");
+    assert.equal(app.run(`document.getElementById("impplist").children[0].children[0]`) === head, true, "and it is still in the list");
+    // the tap: the finger's target is the card's header; the click reaches the list's one listener
+    app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: S.impQueue.albums[0].ui.head})`);
+    folded = !folded;
+    assert.equal(app.run(`!impOpen(S.impQueue.albums[0])`), folded, "tap " + (k + 1) + " landed");
+    assert.equal(app.run(`S.impQueue.albums[0].ui.songs.style.display`), folded ? "none" : "");
+    assert.equal(app.run(`S.impQueue.albums[0].ui.head.getAttribute("aria-expanded")`), String(!folded));
+  }
+  assert.equal(app.run(`document.getElementById("impplist")`) === list, true);
+  assert.equal(app.run(`document.getElementById("playerbody").children[0]`) === libFirst, true, "the Library behind the screen was not rebuilt while the import ran");
+  // the import ends: Done lands in a Library drawn fresh, with the new songs
+  app.run(`__ctl[0].api.job.items.forEach((it, i) => { if (it.st !== "done") __ctl[0].api.update(i, {st: "done", pct: 1}); }); __ctl[0].res()`);
+  for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+  await app.run("__run");
+  app.el("imppdone").click();
+  assert.equal(app.run(`document.getElementById("playersheet").classList.contains("on")`), true);
+  assert.equal(app.run(`document.getElementById("playerbody").children[0]`) === libFirst, false, "Done draws the Library again");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /jobsOnChange\(\(\) => \{ if \(S\.impQueue && !S\.impQueue\.done\) return;/, "the Library's job listener waits while the import screen covers it");
+});
+
+test("player import screen: the song being imported stays in view in its game's own window, until he scrolls that window away; scrolled back to it, it follows again; the page itself is not moved", async () => {
+  const app = await importScreen("player");
+  // the stub has no layout: give the game's window a height and each song row a place in it
+  app.run(`(() => { const list = document.getElementById("impplist"); list.scrollTop = 0; const box = S.impQueue.albums[0].ui.songs; box.clientHeight = 200; box.scrollTop = 0;
+    S.impQueue.albums[0].ui.rows.forEach((r, i) => { r.row.offsetTop = 40 + i * 300; r.row.offsetHeight = 40; }); })()`);
+  const top = () => app.run(`S.impQueue.albums[0].ui.songs.scrollTop`);
+  // scroll does not bubble: the list hears its windows' scrolls in the capture phase, the window as the target
+  const scroll = () => app.run(`document.getElementById("impplist").dispatchEvent({type: "scroll", target: S.impQueue.albums[0].ui.songs})`);
+  app.run(`__ctl[0].api.update(0, {st: "running", pct: 0.1})`);
+  app.tick(100);
+  assert.equal(top(), 0, "the first song is in view: nothing moves");
+  app.run(`__song(__ctl[0], 0, "done", "✓ saved"); __ctl[0].api.update(1, {st: "running", pct: 0.1})`);
+  app.tick(100);
+  assert.equal(top(), 340 - Math.round(200 / 3), "the next song scrolls into view in the game's window");
+  assert.equal(app.run(`document.getElementById("impplist").scrollTop`), 0, "the page is not scrolled for a song");
+  scroll(); // the event our own scroll raises
+  assert.equal(app.run("S.impQueue.albums[0].follow"), undefined, "our own scroll is not his");
+  app.run(`document.getElementById("impplist").dispatchEvent({type: "scroll", target: document.getElementById("impplist")})`);
+  assert.equal(app.run("S.impQueue.albums[0].follow"), undefined, "the cards scrolling is not the window scrolling");
+  // he scrolls the window back to the top to look at the first song
+  app.run(`S.impQueue.albums[0].ui.songs.scrollTop = 0`); scroll();
+  assert.equal(app.run("S.impQueue.albums[0].follow"), false);
+  app.run(`__song(__ctl[0], 1, "done", "✓ saved"); __ctl[0].api.update(2, {st: "running", pct: 0.1})`);
+  app.tick(100);
+  assert.equal(top(), 0, "scrolled away: the window stays where he left it");
+  // he scrolls to the song being imported: it follows again from the next song
+  app.run(`S.impQueue.albums[0].ui.songs.scrollTop = 600`); scroll();
+  assert.equal(app.run("S.impQueue.albums[0].follow"), true);
+  // folded and opened again by a tap on its header: it shows the song coming in
+  app.run(`S.impQueue.albums[0].ui.songs.scrollTop = 0`); scroll();
+  for (let k = 0; k < 2; k++) app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: S.impQueue.albums[0].ui.head})`);
+  assert.equal(app.run("S.impQueue.albums[0].follow"), true);
+  assert.equal(top(), 640 - Math.round(200 / 3));
+});
+
+test("player import screen: the songs' window fits every game's header beside the open one — ten rows at most, four at least", async () => {
+  const app = await importScreen("player");
+  const rows = (h, n) => app.run(`(() => { const q = {albums: Array.from({length: ${n}}, () => ({}))}, box = {clientHeight: ${h}, style: {setProperty(k, v) { box.set = [k, v]; }}}; impWindow(q, box); return [q.winRows, box.set]; })()`);
+  assert.deepEqual(j(rows(900, 3)), [10, ["--ipwin", 10 * 39 + 4 + "px"]], "a tall screen: ten");
+  assert.equal(j(rows(500, 3))[0], 7, "room for the other headers first");
+  assert.equal(j(rows(300, 3))[0], 4, "a small phone: four, and the cards scroll");
+  assert.equal(j(rows(0, 3))[0], null, "not on screen yet: nothing measured");
+  assert.equal(app.run(`S.impQueue.winRows`), 10, "the screen's own list was measured");
+  assert.equal(app.run(`document.getElementById("impplist").style.getPropertyValue("--ipwin")`), "394px");
+});
+
+// Josh, 2026-11-29, three albums at once: "the other two albums have like 65 songs and 82 songs but when I click
+// their triangle to expand them none of the song names are there or progress bars … it already knows how many songs
+// there are" — and "it would be better if it could somehow figure out the titles ahead of time".
+test("player import screen: three games queued — the waiting ones list every song by name with an empty bar before their turn; a game known only by its count shows 'Song N', and its real names land in the same rows", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`__ctl = [];
+    __sess = titles => ({trackList: titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...titles.map(t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {st: "queued"}}}))]});
+    __openAlbum = async a => { S.nsfSess = __sess(a.real || a.titles); document.getElementById("impslug").value = a.label; return true; };
+    captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res}); }));
+    __finish = c => { c.api.job.items.forEach((it, i) => c.api.update(i, {st: "done", pct: 1})); c.res(); };
+    __run = impQueueRun([{label: "One", titles: ["A1", "A2"]},
+      {label: "Two", count: 65, titles: Array.from({length: 65}, (_, i) => "Two " + (i + 1))},
+      {label: "Three", count: 3, real: ["Prelude", "Town", "Boss"]}], __openAlbum)`);
+  await flush();
+  const ui = i => "S.impQueue.albums[" + i + "].ui";
+  assert.equal(app.run("__ctl.length"), 1, "game one is importing; two and three wait");
+  assert.equal(app.run(ui(1) + ".rows.length"), 65);
+  assert.equal(app.run(ui(1) + ".songs.children.length"), 65, "every song of a waiting game is in the list");
+  assert.equal(app.run(ui(1) + ".rows[64].name.textContent"), "Two 65");
+  assert.equal(app.run(`${ui(1)}.rows.every(r => r.row.dataset.st === "waiting" && r.mark.textContent === "waiting" && r.bar.children[0].style.width === "0%")`), true, "each waiting, its bar empty");
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "none", "a waiting game shows its header only");
+  assert.equal(app.run(ui(1) + ".count.textContent"), "Waiting · 65 songs");
+  assert.deepEqual(j(app.run(`${ui(2)}.rows.map(r => r.name.textContent)`)), ["Song 1", "Song 2", "Song 3"], "only a count known: placeholders");
+  assert.equal(app.el("impptitle").textContent, "Album 1 of 3 · 0 of 70 songs");
+  // a tap on a waiting game's header opens its window, the same rows; a second folds it
+  app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: ${ui(1)}.head})`);
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "", "tapped: its songs, waiting, in the window");
+  assert.equal(app.run(ui(0) + ".songs.style.display"), "", "the importing game stays open beside it");
+  const row0 = app.run(ui(2) + ".rows[0].row"), name0 = app.run(ui(2) + ".rows[0].name");
+  for (let k = 0; k < 2; k++) app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: ${ui(2)}.head})`);
+  assert.equal(app.run(ui(2) + ".songs.style.display"), "none");
+  assert.equal(app.run(ui(2) + ".rows[0].row") === row0, true);
+  // games one and two finish; three opens: the real names are written into the rows that were there
+  app.run("__finish(__ctl[0])");
+  await flush();
+  app.tick(100);
+  assert.equal(app.run(ui(0) + ".songs.style.display"), "none", "a finished game folds to its header");
+  assert.equal(app.run(ui(0) + ".count.textContent"), "2 songs");
+  assert.equal(app.run(ui(0) + ".mark.textContent"), "✓");
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "", "the next game opens as its turn comes");
+  app.run("__finish(__ctl[1])");
+  await flush();
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "none", "finished: folded, though he had opened it while it waited");
+  assert.equal(app.run(ui(1) + ".bar.children[0].style.width"), "100%");
+  assert.equal(app.run("__ctl.length"), 3);
+  app.run(`__ctl[2].api.update(0, {st: "running", pct: 0.5})`);
+  app.tick(100);
+  assert.deepEqual(j(app.run(`${ui(2)}.rows.map(r => r.name.textContent)`)), ["Prelude", "Town", "Boss"]);
+  assert.equal(app.run(ui(2) + ".rows[0].row") === row0, true, "the same row");
+  assert.equal(app.run(ui(2) + ".rows[0].name") === name0, true, "the same name node, its text replaced");
+  assert.equal(app.run(ui(2) + ".songs.children.length"), 3, "no row added");
+  assert.equal(app.run(ui(2) + ".rows[0].bar.children[0].style.width"), "50%");
+  assert.equal(app.run(ui(2) + ".rows[1].row.dataset.st"), "waiting");
+  app.run("__finish(__ctl[2])");
+  await flush();
+  await app.run("__run");
+  assert.equal(app.el("impptitle").textContent, "Import finished");
+  assert.equal(app.el("imppgame").textContent, "70 songs in your Library");
+});
+
+test("player import screen: the capture lists more or fewer songs than the queue guessed — a row is added for a new one, a guessed one with no song is hidden", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`__ctl = [];
+    __sess = titles => ({trackList: titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...titles.map(t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {st: "queued"}}}))]});
+    __openAlbum = async a => { S.nsfSess = __sess(a.real); document.getElementById("impslug").value = a.label; return true; };
+    captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res}); }));
+    __run = impQueueRun([{label: "Few", count: 3, real: ["X", "Y"]}, {label: "More", titles: ["P"], real: ["P", "Q"]}], __openAlbum)`);
+  await flush();
+  app.tick(100);
+  const ui = i => "S.impQueue.albums[" + i + "].ui";
+  assert.equal(app.run(ui(0) + ".rows.length"), 2);
+  assert.equal(app.run(ui(0) + ".songs.children[2].style.display"), "none");
+  app.run(`__ctl[0].api.job.items.forEach((it, i) => __ctl[0].api.update(i, {st: "done", pct: 1})); __ctl[0].res()`);
+  await flush();
+  app.tick(100);
+  assert.deepEqual(j(app.run(`${ui(1)}.rows.map(r => r.name.textContent)`)), ["P", "Q"]);
+  assert.equal(app.run(ui(1) + ".songs.children.length"), 2);
+});
+
+test("import: every picked album carries its song titles at queue start — one-song files' tag titles, a playlist's titles, slot names otherwise — the names its own list gives once it opens", async () => {
+  const app = await importApp();
+  const enc = s => new TextEncoder().encode(s);
+  app.context.__loose = [
+    {name: "02 Field.spc", bytes: spcTagged("Alpha Quest", "Field"), zip: "aq.zip", dir: "Alpha Quest"},
+    {name: "01 Opening.spc", bytes: spcTagged("Alpha Quest", "Opening"), zip: "aq.zip", dir: "Alpha Quest"},
+    {name: "03 Battle Theme.spc", bytes: spcTagged("Alpha Quest", ""), zip: "aq.zip", dir: "Alpha Quest"},
+    {name: "Delta.nsf", bytes: makeTestNSF(), zip: "delta.zip"},
+    {name: "Delta.m3u", bytes: enc("Delta.nsf::NSF,1,Delta - Someone - Overture,0:01:00,,\n"), zip: "delta.zip"},
+    {name: "Gamma Tune (NES).nsf", bytes: makeTestNSF()},
+  ];
+  const titles = j(await app.run("importTagged(__loose).then(importAlbums).then(as => { __albums = as; return as.map(a => a.titles); })"));
+  assert.equal(titles.length, 3);
+  assert.deepEqual(titles[0].slice(0, 2), ["Opening", "Field"], "the SPC's ID666 titles, in track order");
+  assert.ok(titles[0][2], "an untagged song is named from its file");
+  assert.deepEqual(titles[1], ["Overture"], "the playlist's title");
+  assert.deepEqual(titles[2], ["track 1"], "no playlist: the slot, as the capture names it");
+  for (let i = 0; i < 3; i++) {
+    assert.equal(await app.run(`openChipAlbum(__albums[${i}])`), true);
+    assert.deepEqual(j(app.run("S.nsfSess.trackList.map(impTrackLabel)")), titles[i], "album " + i + ": the queue's names are the open album's");
+  }
+  assert.equal(app.run("importAlbumTitles([{name: 'x.nsf', parsed: null}], false, [])"), null, "an unreadable album: no titles, the queue shows its count");
+});
+
+test("player import screen: Stop import asks first, then cancels what is left and keeps what is in; Done closes it and opens the Library", async () => {
+  const app = await importScreen("player");
+  app.store.set("ff1roll-draft-albums/snes/alpha-quest/opening.mid", "{}");
+  app.run(`__song(__ctl[0], 0, "done", "✓ saved · 9.0s · 120bpm · loop")`);
+  app.tick(100);
+  app.el("imppstop").click();
+  assert.equal(app.run(`document.getElementById("confirmsheet").classList.contains("on")`), true, "an in-app confirm, not a native one");
+  assert.equal(app.el("cfTitle").textContent, "Stop importing?");
+  assert.equal(app.el("cfBody").textContent, "Songs already imported stay in your Library.");
+  assert.equal(app.el("cfOk").textContent, "Stop import");
+  app.el("cfCancel").onclick();
+  await flush();
+  assert.equal(app.run("__ctl[0].api.aborted"), false, "Keep importing: nothing is cancelled");
+  assert.equal(app.run("impRunning()"), true);
+  app.el("imppstop").click();
+  app.el("cfOk").onclick();
+  await flush();
+  assert.equal(app.run("__ctl[0].api.aborted"), true, "the job's own abort");
+  assert.equal(app.el("impptitle").textContent, "Stopping…");
+  assert.equal(app.el("imppstop").disabled, true);
+  app.run("__end(__ctl[0])");
+  await flush();
+  await app.run("__run");
+  assert.equal(app.run("impRunning()"), false);
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => a.st)")), ["cancelled", "skipped"]);
+  assert.equal(app.run("__ctl.length"), 1, "the second game never started");
+  assert.equal(app.run("__ctl[0].api.job.items[0].st"), "done", "the song already in stays in");
+  assert.equal(app.store.get("ff1roll-draft-albums/snes/alpha-quest/opening.mid"), "{}", "and its draft is not touched");
+  assert.equal(app.el("impptitle").textContent, "Import stopped");
+  assert.equal(app.el("imppgame").textContent, "1 song in your Library");
+  assert.equal(app.run("S.impQueue.albums[0].ui.count.textContent"), "stopped at 1 of 3");
+  assert.equal(app.run("S.impQueue.albums[1].ui.count.textContent"), "not imported");
+  assert.equal(app.el("imppstop").style.display, "none");
+  assert.equal(app.el("imppdone").style.display, "");
+  assert.equal(app.run("__wake.released"), 1, "the screen may sleep again");
+  app.el("imppdone").click();
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false);
+  assert.equal(app.run(`document.getElementById("playersheet").classList.contains("on")`), true, "Done lands in the Library");
+  assert.equal(app.run("S.player.tab"), "library");
+  for (const id of ["playerbar", "playerdock", "trackrow"]) assert.equal(app.el(id).hasAttribute("inert"), false, id);
+});
+
+test("player import screen: an import left to finish says so — every game ✓, the count in the Library, Done; a song or a game that cannot be read says so in plain words", async () => {
+  const app = await importScreen("player");
+  app.run(`for (let i = 0; i < 3; i++) __song(__ctl[0], i, "done", "✓ saved"); __end(__ctl[0])`);
+  await flush();
+  assert.equal(app.run("__ctl.length"), 2, "the next game starts by itself");
+  app.tick(100);
+  assert.equal(app.el("impptitle").textContent, "Album 2 of 2 · 3 of 5 songs");
+  assert.equal(app.run("S.impQueue.albums[0].ui.mark.textContent"), "✓");
+  assert.equal(app.run("S.impQueue.albums[0].ui.count.textContent"), "3 songs", "a finished game: name, ✓, its song count");
+  assert.equal(app.run("S.impQueue.albums[0].ui.songs.style.display"), "none");
+  app.run(`__song(__ctl[1], 0, "done", "✓ saved"); __song(__ctl[1], 1, "failed", "failed: x", "this song needs its library file beta.psflib — pick it together with the songs"); __end(__ctl[1])`);
+  await flush();
+  await app.run("__run");
+  assert.equal(app.el("impptitle").textContent, "Import finished");
+  assert.equal(app.el("imppgame").textContent, "4 songs in your Library · 1 couldn't be read");
+  assert.equal(app.run("S.impQueue.albums[1].ui.rows[1].err.textContent"), "Missing its library file beta.psflib — pick it together with the songs", "the one cause he can fix, in plain words");
+  assert.equal(app.run("S.impQueue.albums[1].ui.rows[1].mark.textContent"), "✗");
+  assert.equal(app.run("S.impQueue.albums[1].ui.count.textContent"), "1 of 2 · 1 couldn't be read", "a game with a failure says so on its folded header");
+  assert.equal(app.run("S.impQueue.albums[1].ui.songs.style.display"), "none");
+  app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: S.impQueue.albums[1].ui.head})`);
+  assert.equal(app.run("S.impQueue.albums[1].ui.songs.style.display"), "", "opened: the song that could not be read, with why");
+  assert.equal(app.run("S.impQueue.albums[1].ui.rows[1].err.style.display"), "");
+  assert.equal(app.el("imppgame").style.display, "");
+  assert.equal(app.el("imppdone").style.display, "");
+  assert.equal(app.el("imppstop").style.display, "none");
+  assert.equal(app.run("__wake.released"), 1);
+  // a game whose files cannot be opened at all
+  app.run(`__run = impQueueRun([{label: "Gamma", count: 4}], async () => { throw new Error("not a music file"); })`);
+  await app.run("__run");
+  assert.equal(app.el("impptitle").textContent, "Nothing was imported");
+  assert.equal(app.run("S.impQueue.albums[0].ui.err.textContent"), "This game couldn't be read", "plain words, not the reader's");
+  assert.equal(app.run("S.impQueue.albums[0].ui.err.style.display"), "");
+  assert.equal(app.run("S.impQueue.albums[0].ui.songs.style.display"), "none", "its waiting songs go: the game's line says why");
+  assert.equal(app.run(`document.getElementById("impplist").children.length`), 1, "a new pick replaces the list");
+});
+
+test("web and app editions: the import panel is the editor's — no player screen is built, Close closes it mid-import, nothing is made inert, no wake lock; one picked album opens with no queue", async () => {
+  for (const edition of [null, "app"]) {
+    const app = await importScreen(edition);
+    assert.equal(app.run("PLAYER"), false);
+    app.run(`__song(__ctl[0], 0, "done", "✓ saved")`);
+    app.tick(100);
+    assert.equal(app.run(`document.getElementById("impplist").children.length`), 0);
+    assert.equal(app.run("S.impQueue.albums[0].ui"), undefined);
+    assert.equal(app.el("impptitle").textContent, "");
+    assert.match(app.el("impsummary").textContent, /^Importing Alpha Quest · 2 of 3 · album 1 of 2$/);
+    assert.equal(app.run(`document.getElementById("impqueue").children.length`), 2, "the editor's album list");
+    assert.equal(app.el("playerbar").hasAttribute("inert"), false);
+    assert.equal(app.run("__wake.asked"), 0);
+    app.run("impSheetClose()");
+    assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false, "Close leaves the import running");
+    assert.equal(app.run("__ctl[0].api.aborted"), false);
+  }
+  const src = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
+  assert.match(src, /if \(albums\.length > 1 \|\| PLAYER\) await impQueueRun\(albums, openChipAlbum\);\n\s*else \{ S\.impQueue = null; await openChipAlbum\(albums\[0\]\); \}/, "only the player sends a lone album through the queue (its screen is the queue's)");
+});
+
+test("player: removing the album that holds the open song stops it and leaves nothing playing; removing another album only trims Up next (Josh, FF4/FF5)", async () => {
+  const draft = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const k4 = "albums/snes/ff4/track-01.mid", k5 = "albums/snes/ff5/track-01.mid", k6 = "albums/snes/ff5/track-02.mid";
+  const mk = () => createApp({edition: "player", storage: {["ff1roll-draft-" + k4]: draft("Four"), ["ff1roll-draft-" + k5]: draft("Five"), ["ff1roll-draft-" + k6]: draft("Five b")}});
+  // the open song's album goes: no run, no current song, nothing to resume, no jump
+  let app = await mk();
+  app.run(`S.currentPath = "${k4}"; S.albumRun = {album: "queue", list: [["Four", "${k4}"], ["Five", "${k5}"]], idx: 0, passes: 2, gen: 0}; S.player.pausedAt = 12`);
+  app.run(`playerRemoveGame(playerGames().find(g => g.id === "loc:snes/ff4"))`);
+  assert.equal(app.run("S.albumRun"), null);
+  assert.ok(!app.run("S.currentPath"), "nothing is open");
+  assert.equal(app.run("S.player.pausedAt"), 0);
+  // a lone song (no run) that is open must stop too — it kept playing after its album was deleted
+  app = await mk();
+  app.run(`S.currentPath = "${k5}"; S.albumRun = null`);
+  app.run(`playerRemoveGame(playerGames().find(g => g.id === "loc:snes/ff5"))`);
+  assert.ok(!app.run("S.currentPath"));
+  // another album: the open song stays, its tracks leave Up next
+  app = await mk();
+  app.run(`S.currentPath = "${k5}"; S.player.queueOrig = [["Four", "${k4}"], ["Five", "${k5}"], ["Five b", "${k6}"]]; S.albumRun = {album: "queue", list: [["Four", "${k4}"], ["Five", "${k5}"], ["Five b", "${k6}"]], idx: 1, passes: 2, gen: 0}`);
+  app.run(`playerRemoveGame(playerGames().find(g => g.id === "loc:snes/ff4"))`);
+  assert.equal(app.run("S.currentPath"), k5);
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[1])")), [k5, k6]);
+  assert.equal(app.run("S.albumRun.idx"), 0);
+  assert.deepEqual(j(app.run("S.player.queueOrig.map(s => s[1])")), [k5, k6]);
+});

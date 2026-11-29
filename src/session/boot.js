@@ -19,12 +19,17 @@ import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { reflectSongURL } from "./song.js";
 import { loadSong } from "./song.js";
 import { nativeOpenHook } from "../import/hub.js";
+import { PLAYER } from "../edition.js";
 // The first song a fresh device sees. Overworld on the web; the app edition
 // ships only the starter albums (FF1 rips are not ours to sell), so a
 // hardcoded path would fail there (Josh, 2026-09-27: "Couldn't open
 // Overworld. Load failed" on the packaged shell's first launch).
-export function homeSong(all) {
+// The Retro Player opens on Moonlight Sonata (Josh, 2026-11-29); the catalog
+// sorts starters by title, so all[0] would be Für Elise — the DAW editions keep that.
+export const PLAYER_HOME = "albums/starters/moonlight-sonata-1.mid";
+export function homeSong(all, player = PLAYER) {
   const ow = "albums/nes/final-fantasy-i/songs/overworld.mid";
+  if (player && all.includes(PLAYER_HOME)) return PLAYER_HOME;
   return all.includes(ow) ? ow : (all[0] || ow);
 }
 

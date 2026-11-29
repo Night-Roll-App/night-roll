@@ -40,6 +40,18 @@ export function jobFraction(job) { // 0..1: finished items + the running item's 
   const cur = items.find(it => it.st === "running" || it.st === "interrupted");
   return Math.max(0, Math.min(1, (done + (cur ? (cur.pct || 0) : 0)) / items.length));
 }
+// Hand the main thread back between two blocks of work, so a tap, a scroll or a frame lands between them
+// instead of after both (the import's capture and commit stages). A MessageChannel task: not clamped to 4 ms
+// the way nested setTimeout(0) is, so a 92-song import pays nothing for its yields. setTimeout where there is
+// no MessageChannel (the vm tests).
+export function yieldTask() {
+  return new Promise(res => {
+    if (typeof MessageChannel !== "function") { setTimeout(res, 0); return; }
+    const c = new MessageChannel();
+    c.port1.onmessage = () => { c.port1.close(); res(); };
+    c.port2.postMessage(0);
+  });
+}
 export const JOBS_AUTOCLEAR_MS = 10000;
 export function jobsList() { return S.jobs.slice(); }
 export function jobsFind(kind, slug, live) { // the newest matching job; live = still running/queued

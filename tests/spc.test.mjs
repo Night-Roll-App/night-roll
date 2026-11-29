@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { makeTestSPC, TEST_ROOT_HZ, TEST_MELODY_MIDI, TEST_TICKS_PER_NOTE, TEST_TICK_TARGET } from "../tools/spc/make-test-spc.mjs";
 import { parseSPC, runSPC, parseXid6, parseTrackName } from "../tools/spc/spc.mjs";
-import { reconstruct, toNotesTxt, estimateRoot, pitchName, TICK_SEC, SAMPLE_RATE, DRUM_MIN_HITS, DRUM_MAX_MEDIAN_DUR_SEC, spcRebin, SPC_SHAPE, PAN_STEP, rootFallback, isSpcKitGroup, SPC_KIT_PER_VOICE, SPC_KIT_GM_KEYS } from "../tools/spc/notes.mjs";
+import { reconstruct, reconstructAsync, toNotesTxt, estimateRoot, pitchName, TICK_SEC, SAMPLE_RATE, DRUM_MIN_HITS, DRUM_MAX_MEDIAN_DUR_SEC, spcRebin, SPC_SHAPE, PAN_STEP, rootFallback, isSpcKitGroup, SPC_KIT_PER_VOICE, SPC_KIT_GM_KEYS } from "../tools/spc/notes.mjs";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -760,4 +760,14 @@ test("SNES PITCH bytes a sample apart: a vibrato across 0x0fff/0x1000 stays one 
   const slide = dspCapture([...voiceRegs(0, 0, {pitch: 0x1000}), ...kon(0, 0.1), [0.3, 2, 0x00], [0.3 + S1, 3, 0x20], ...koff(0, 0.7)], 1.0);
   const sv = reconstruct(slide).events.filter(e => e.voice === 0);
   assert.equal(sv.length, 2); assert.equal(sv[1].legato, true);
+});
+
+test("reconstructAsync (the page's yielding twin) returns exactly what reconstruct does", async () => {
+  const cap = runSPC(parseSPC(makeTestSPC()), 5);
+  const a = reconstruct(cap), b = await reconstructAsync(cap, {}, 0); // budget 0: it yields at every step
+  assert.ok(a.events.length > 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(b)), JSON.parse(JSON.stringify(a)));
+  const ev = spcRebin(a.events, 5);
+  const { fitBpm, fitBpmAsync } = await import("../tools/nsf/notes.mjs");
+  assert.equal(await fitBpmAsync(ev, a.frameSec * 5, 120, 0), fitBpm(ev, a.frameSec * 5, 120), "and the tempo fit's twin picks the same bpm");
 });

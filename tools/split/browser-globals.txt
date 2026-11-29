@@ -179,3 +179,4 @@ Capacitor
 # ---- test/tooling seams (never real browser globals, but legitimately
 # free in code written to run identically under tests/harness.mjs) ----
 __wav
+MediaMetadata

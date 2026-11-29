@@ -359,6 +359,14 @@ export function chipNoteSlice(tr, pitch, tick) {
 // keeps the loop's own start pinned. Safe to call when not playing or
 // between songs — every real action below is gated on chip.stream actually
 // being this song's live session.
+// the last chunk a pump tick asks the worker for: the horizon's reach into this segment (+1 chunk of slack), never the
+// whole segment — asking for every chunk to the loop end filled the cache with the song (FF7 Bombing Mission: 74 chunks,
+// 490 MB of AudioBuffers within 5 s of Play; the Retro Player's iPhone simulator run, 2026-11-28). Eviction only frees
+// what is behind the playhead, so the request is where the bound has to be.
+export function chipStreamRequestTo(seg, until, playRate, idxTo) {
+  const reach = seg.tapeFrom + Math.max(0, until - seg.when) * playRate;
+  return Math.min(idxTo, chipStreamIdxForTapeSec(reach) + 1);
+}
 export function chipStreamPump(nowCtx) {
   const st = chip.stream;
   if (!S.playing || !st || st.key !== S.songKey) return;
@@ -374,7 +382,7 @@ export function chipStreamPump(nowCtx) {
     if (seg.when >= until) break;
     const idxFrom = chipStreamIdxForTapeSec(seg.tapeFrom);
     const idxTo = chipStreamIdxForTapeSec(Math.max(seg.tapeFrom, seg.tapeTo - 1e-9));
-    chipStreamRequestRange(idxFrom, idxTo);
+    chipStreamRequestRange(idxFrom, chipStreamRequestTo(seg, until, S.playRate, idxTo));
     for (let idx = idxFrom; idx <= idxTo; idx++) {
       const entry = st.cache.get(idx);
       if (!entry) continue; // not back from the worker yet — the next tick retries

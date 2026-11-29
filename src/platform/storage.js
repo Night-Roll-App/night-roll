@@ -1,5 +1,5 @@
 import { S } from "../state.js";
-import { EDITION, SITE_REPO, SITE_NSF_REPO, SITE_OLD_OWNER } from "../edition.js";
+import { BUNDLED, SITE_REPO, SITE_NSF_REPO, SITE_OLD_OWNER } from "../edition.js";
 import { LINK_SONGS } from "./base.js";
 import { logErr } from "../hooks.js";
 
@@ -270,7 +270,7 @@ export async function idbFsPut(handle) { // null forgets the folder
 export function readBase(which) { // "songs" | "analysis": the explicit base, else (app edition) the configured repo, else this site
   const c = cfg(), explicit = which === "analysis" ? c.analysisBase : c.songsBase;
   if (explicit) return explicit;
-  if (EDITION === "app") return rawBase(which === "analysis" ? c.analysisRepo : c.songsRepo); // no repo named: "" = the bundle (starters only)
+  if (BUNDLED) return rawBase(which === "analysis" ? c.analysisRepo : c.songsRepo); // no repo named: "" = the bundle (starters only)
   return "";
 }
 // GitHub's raw file host for an owner/repo's main branch; "" for no repo

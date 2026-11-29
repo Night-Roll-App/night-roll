@@ -1476,6 +1476,119 @@ writes it and uploads the album's NSF to the archive; FF1's album.json
 maps all 19 tracks to ff1.nsf, so the whole analysis album plays with
 the console's own voice on any device with the token.
 
+**Several albums in one pick** (2026-11-28, Josh on the iPhone: two SNES
+zips + an NSF became one 174-track album named after the first zip's game,
+the NSF dropped). `openPickedFiles` no longer takes "every chip file of the
+first one's kind": `importTagged` reads each chip file's kind and game (a
+one-song file's game tag — ID666, PSF `game=`, GD3; a whole soundtrack's
+header name), the libraries it names (`_lib`) and the files each playlist
+names; the pure `importAlbums` groups them — a zip (from `expandZips`, which
+now keeps each entry's `zip` and `dir`) is one album, one per folder when its
+folders hold different games; an NSF/GBS is one album unless the source's
+playlists, together, name it with another picked file (the Tetris shape
+below); loose one-song files group by game tag (untagged: together, named
+after the first file); a library rides with the albums whose songs name it.
+One album opens the sheet as before; several go to `impQueueRun`
+(import/capture.js, state `S.impQueue`), which opens each in turn, starts
+its Capture all (`impCaptureAll`, the button's old body) and waits for the
+job, painting `#impqueue` (every album: waiting/importing/done/failed),
+`#impsummary` ("Importing X · n of N · album i of K") and `#impbar`; the
+last album's end says "Done — K albums, M songs" and turns the button into
+Done. On a phone (the player's breakpoints, `impPhone()` in ui/wm.js) the
+sheet is full-screen and undraggable, and each track row is one line —
+name, `.ic` state icon (`impRowState`), `…` (`impRowToggle`) folding the
+details, ↻ and open.
+
+**The Retro Player's import screen** (2026-11-29, Josh after FF4 + FF5 on
+the device; player edition only — the web and app editions keep the panel
+above). Every pick, one album too, goes through `impQueueRun` (hub.js:
+`albums.length > 1 || PLAYER`), and the queue is drawn in `#impplayer`
+(markup in `#importsheet`; css shows it and hides every other child of the
+panel under `body[data-edition="player"]`, the sheet fixed over the whole
+window at z-index 70, below `#confirmsheet`'s 80). `impPlayerPaint` (called
+from `impQueuePaint` and `impProgress`, so it rides `impPaintSoon`'s
+once-a-frame paint) writes `#impptitle` ("Importing 12 of 82 songs"),
+`#imppgame`, `#imppbar` and one `.ipg` block per album: a heading button
+(`.ipgh`, name, count, ✓; a tap folds its songs — `a.fold`), the game's own
+failure (`.ipgerr`, `impPlainGame`: only when its files could not be read)
+and one `.ips` row per song (`impPlayerSong`: name, mark — waiting / spinner
+/ ✓ / ✗ —, its own bar, its failure). Only failures are shown, in plain
+words (`impPlainSong`: "Couldn't read this song", "This song is silent —
+skipped", or the missing library file); the capture's words (length, tempo,
+timing, warnings) never reach the player (Details is gone — Josh, "just a
+whole bunch of junk"). Game blocks and every game's song rows are built
+once, at queue start (`impPlayerLine`, refs on `a.ui`, rows `a.ui.rows`), so a
+waiting game lists its songs with empty bars (Josh, three albums: "it already
+knows how many songs there are"). The names come from `importAlbums`'
+`titles` (`importAlbumTitles`: `impTrackPlan` — the same list
+`openChipImport` builds — over what `importTagged` already parsed: a one-song
+file's tag title (SPC ID666/xid6, PSF [TAG], VGM GD3) or its file name, a
+whole soundtrack's playlist titles (NSFe: its tlbl via `nsfeExpand`'s m3u) or
+"track N"); no titles, only a count: "Song N". When the album's job arrives
+`impPlayerNames` writes its labels into those rows (same nodes), adds a row
+for an unexpected song, hides a guessed one with none. All rows go in
+together, before the list is on screen — built later they would push the
+headings down under his finger. `impPlayerSongPaint` writes a row only where
+its state, whole percent or message changed, and a finished album is painted
+once more then left alone. Taps reach one delegated listener on the
+markup's `#impplist` (`impPlayerTap`, `data-act="fold"`). **Cards** (round 4,
+Josh: "see the progress of all albums on the main page"): every game is a
+card whose header (name, count, its own bar `a.ui.bar`) sits outside its
+songs' window `.ipgsongs` — a fixed-height box that scrolls inside the card
+(`--ipwin`, `impWindow`: rows that leave room for every header, 4–10). No
+sticky header, nothing scrolls under one. `impOpen(a)`: the importing game
+is open, every other one folded; a tap holds his choice (`a.open`,
+`a.openSt`) until the game's state changes. `impFollow` keeps the running
+song in view by scrolling that window, not the page (only when the running
+song changes); a window scroll that is not ours (`a.scrollSet`) sets
+`a.follow` to whether the running song is in view, so scrolling away stops
+it and back resumes it. Scroll does not bubble: `#impplist` hears its
+windows' scrolls with a capture-phase listener. The page scrolls the next
+game's card into view once when its turn comes (`q.cardCur`). Each album
+keeps its job (`a.job`, set in `impProgress`). **Taps on this screen** (Josh,
+iPad: "every fifth or tenth click"): the Library he imported from stays open
+underneath, and player.js re-rendered it (innerHTML, every button) on every
+job change — a hundred a song. Its `jobsOnChange` listener now returns while
+`S.impQueue` runs; Done opens the Library, which draws it then. `impModal` makes `#playerbar`,
+`#playerdock`, `#trackrow` inert while the screen is up; `impSheetClose`
+refuses while `impRunning()`; `impWake` holds a screen Wake Lock
+(`S.impWakeLock`, re-asked on `visibilitychange`). Stop import
+(`impStopAsk`): `appConfirm`, then `q.stop` + `jobCancel` of the running
+album's job — the capture stops at its next tick, finished songs keep their
+drafts, later albums are `skipped`. Done (`impPlayerDone`) closes the screen
+and clicks `#playerlib`.
+
+**An import must not freeze the app** (2026-11-29, #1236; the slice of
+docs/plans/2026-11-29-capture-worker.md that needs no worker — the worker is
+queued). Everything still runs on the main thread, in blocks with the thread
+handed back between them:
+- `yieldTask()` (model/jobs.js): one MessageChannel task (setTimeout where
+  there is none). Use it between two blocks of import work.
+- `impCapture` = `impCaptureRun` (emulate → MIDI → `parseMidi` → the draft's
+  tracks; needs no name) then `impCaptureCommit` (name and key read HERE, so
+  a title typed during the capture is the one saved; stale loop note
+  removed; `draftWrite`; annotations + `idbNsfPut`; the row). A yield sits
+  after each of those blocks; after one, commit reads `row.key` again.
+- Long stages have yielding twins that hang off the sync function, not the
+  module: `M.reconstruct.yielding` (NES, Game Boy) and `M.makeMidi.yielding`.
+  An exported `reconstructAsync` in tools/nsf/notes.mjs would replace the
+  SNES one of that name in every merged module set (`CHIPS[kind].shared`).
+  The sync forms drain the same generator, so the bytes cannot differ;
+  tests/capture-golden.test.mjs pins them (SHA-256 per kind + one whole
+  import). A deliberate capture change deletes
+  tests/fixtures/capture-golden.json and re-records it in the same commit.
+- Progress: a row's percent and its job item change only when the whole
+  percent does; `impPaintSoon(job)` paints the summary, bar, button and
+  album list once per frame (rAF with a 100 ms timer behind it).
+- Opening an album: `importTagged` and `openChipImport` hand the thread back
+  every 8 ms; rows go in 24 at a time (one fragment); Capture all stays
+  disabled until the list is whole; `S.impOpenSeq` lets a newer open win.
+- A one-file album's bytes go to `idbNsfPut` with the session's first track
+  only (`sess.bytesStored`); later tracks pass null and the record keeps them.
+- `?perf=1`: one `[imp-perf] <song>: emulate … · store … · total … ms` debug
+  line per song (`impStage`, `S.impPerf`). Sync stages are single blocks;
+  emulate/reconstruct/loop/fit/midi are wall time, yields included.
+
 **A rip with more than one chip file** (2026-10-04,
 docs/plans/2026-10-04-multi-file-chip-sets.md — Zophar's GB Tetris ships
 DMG-TRA-0.gbs v1.0 and DMG-TRA-1.gbs v1.1, one of 18 playlist lines naming
@@ -2018,7 +2131,10 @@ below is the old one-file section map, kept for the vocabulary; the
 sections are these modules now.
 
 - `main.js` — entry, wiring only (phase 2 step 13, 2026-10-04): `installHooks();` first (every hooks.js port throws `hook X not installed` before it), then the 66 `init*()` calls in the original top-level order — `initBase1`, `initBoot1`, `initMode1`, `initPerf1`, `initRoll1`, `initBase2`, `initChrome2` … `initSw1`, `initSheets9` — then `boot()`, then (if `window.__NR_EXPOSE`) `exposeGlobals()`. Adding a new piece of boot-time wiring means a new `export function init<Module><N>()` in its module and one call here at the right spot; nothing else in src/ may run at module-evaluation time (check.mjs rule 4). The order is the contract: tests/boot-order.test.mjs compares main.js's expanded statement sequence against tests/split-fixtures/boot-order.txt (re-snapshot with `node tools/split/boot-order.mjs --write` only when a boot-order change is intended).
-- `edition.js` — `export const EDITION = "web"`; tools/package.mjs rewrites this one line to `"app"` for the store build (index.html itself is now copied byte-for-byte, no transform).
+- `edition.js` — `export const EDITION = "web"`; tools/package.mjs rewrites this one line to `"app"` for the store build (index.html itself is now copied byte-for-byte, no transform). `--player` rewrites it to `"player"` (the Night Roll Retro Player); `PLAYER` and `BUNDLED` (any non-web edition: ships albums/starters, knows no site) derive from it — "ships a bundle" tests read `BUNDLED`, never `EDITION === "app"`.
+- `player/player.js` + `player/nowplaying.js` (layer 4, 2026-11-28) — the Retro Player edition: `initPlayer1()` is a no-op unless `PLAYER`; css/app.css hides the editor under `body[data-edition="player"]`; library (catalog + local imports as games → tracks), queue = `S.albumRun` over its own list (repeat via `S.player.repeat` in session/album.js, ∞ passes and `S.player.fade` in audio/transport.js), session-only mute/solo/volume (the Tracks tab is titled with the song), the queue shown as "Up next" (`playerUpNext()`: what follows this song, with a Clear button; any track start lines up its whole game), roll visual only (the Fall view was removed from the player 2026-11-28, Josh #1229), lock screen via mediaSession or the shell's NowPlaying plugin (`nr-remote-command` window event). Plan: docs/plans/2026-11-28-retro-player.md.
+- `player/help-corpus.js` + `player/help-prompt.js` + `player/help-model.js` (layer 4, 2026-11-28) — the player's **Help** tab (was About; `playerTabOf("about")` → `"help"`) and "Ask about the player". The help text is help/help.html's `<dt data-player-help="ID" data-action="ACTION?">` entries (six: overview, import, playlists, up-next, loop-fade, lock-screen — tools/build_help.mjs keeps the attributes out of docs/HELP.md); help-corpus parses and ranks them (title hit 5, body ≤ 4 per word; no hit → overview). help-prompt owns every word: instructions, budgets (`PLAYER_HELP_BUDGET`: help ≤ 3000, everything ≤ 6500 chars, 400 tokens out), the source guard (a where-to-get-files question gets a fixed answer, the model is not called), the link guard and the repeat cutoff (run on the whole answer so far), the unavailable lines. help-model talks to the shell's `HelpModel` plugin (app-player AppDelegate.swift, Foundation Models, iOS 26+, weak-linked): `status` → `{available, reason}`, `ask` → `{id, text}` with whole-text snapshots as the `nr-help-snapshot` window event (Capacitor puts the payload on the event itself, not `detail`), `cancel`; a new ask, a hidden page or a tripped guard cancels. No shell / older shell / `?helpai=off` → search only. Nothing is stored (`S.player.help`, memory only) and no song or game title goes into the prompt (`playerHelpState()`: settings and counts). Chips under an answer are `PLAYER_HELP_ACTIONS` (open_import, show_up_next, show_settings), picked by the page from the best-ranked entry — not `ASK_ACTIONS`. Plan: docs/plans/2026-11-29-retro-player-ai-help.md.
+- `import/zip.js` — a picked .zip becomes its files before `openPickedFiles` routes them (central directory + DecompressionStream deflate-raw; stored/deflated only, no zip64/encryption).
 - `state.js` — `export const S`: every piece of mutable app state (step 1, promote-state.mjs, 2026-10-02 — ~257 former top-level `let`/`var` names in app.js). No imports, so it evaluates first; every `S` field exists before any app code runs, which removes the boot-path TDZ class of bug for state by construction (see "Project conventions" below — the old per-site TDZ note is retired as a live risk, kept here for history).
 - `app.js` — **deleted** (phase 2 step 13, 2026-10-04). It was the whole pre-split app (step 0b's cutover, 2026-10-02, verbatim from the old inline `<script>`), shrank step by step as real modules were carved out of it (15,054 lines after phase 1; 5,865 after phase 2 step 10; zero declarations after step 11; 66 init stubs after step 12), and its stub list became main.js. Its generated `__nrExpose$` e2e footer and the tools that wrote it (tools/split/e2e-footer.mjs, regen-e2e-footer.mjs, cutover.mjs) went with it; devtools.js mirrors real exports only.
 - `devtools.js` — `exposeGlobals()`: window accessors for every module's exports (GET-only — an ES module's exported binding can't be assigned by an importer) and for every `S` field (GET+SET, step 1 — `song = …`/`mode = …` in a `page.evaluate()` write `S.song`/`S.mode`), so Playwright's bare-name reads and assignments keep working (module bindings aren't window properties); tools/split/check-e2e-globals.mjs proves statically that every bare name tests/e2e/ evaluates is covered. A new module needs its `import * as` line here (rule 8). Gated by `window.__NR_EXPOSE`; never touches production otherwise.

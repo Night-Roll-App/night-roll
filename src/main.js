@@ -41,6 +41,7 @@ import { initBridge1, initBridge2 } from "./ask/bridge.js";
 import { initPush1 } from "./ask/push.js";
 import { initAnnotate1 } from "./ask/annotate.js";
 import { initAlbum1 } from "./session/album.js";
+import { initPlayer1 } from "./player/player.js";
 import { initBoot1, boot } from "./session/boot.js";
 
 installHooks(); // docs/split-phase2-plan.md §1 M1: before any init*() / top-level effect — every S.hooks port throws if called first
@@ -118,6 +119,7 @@ initChrome16();
 initSw1();
 initUsage1(); // the on-device usage counter's two delegated listeners (clicks, shortcuts)
 initSheets9();
+initPlayer1(); // the Retro Player edition's bar, sheet and lock-screen handlers — a no-op in every other edition (src/player/player.js)
 boot();
 
 if (typeof window !== "undefined" && window.__NR_EXPOSE) exposeGlobals();

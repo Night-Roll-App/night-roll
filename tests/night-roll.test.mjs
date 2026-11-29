@@ -3233,7 +3233,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "says why: the drum it mostly is",
     "Usage counter", "Copy usage",
     "About, website and support", "nightrollapp.com", "start at the left edge",
-    "Fall", "Loop seam", "Drag an edge of either amber span", "■ stops and keeps the seam", "💬", "Chop", "Loop points", "Sections", "Chords", "expansion sound chip",
+    "Retro Player", "Ask about the player", "Fall", "Loop seam", "Drag an edge of either amber span", "■ stops and keeps the seam", "💬", "Chop", "Loop points", "Sections", "Chords", "expansion sound chip",
     "Roll zoom-out limit", "Score zoom limit", "Pencil", "undo",
     "New song", "Save As", "Move to…", "moved from", "Download .mid", "Open…", "Open Recent", "Score entry", "inbox", "Outline new notes", "always starts with undo, redo, cut, copy, paste and delete", "chips move to their own row", "16 empty bars past its end", "remembers its ruler selection", "asks for a name and folder first", "remembers its zoom", "AI setup, step by step", "Remove duplicate notes", "Hide notes strip", "Hear sound", "These are drums", "Not drums", "Update countdown", "Not now", "Backups on your Mac",
     "Share a song", "File → 🔗 Share link", "link preview", "type your own", "minor scale", "no MIDI inputs found", "MIDI blocked",
@@ -3292,6 +3292,9 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "a lasso of exactly one note reads like a tap", "never lands on a row another drum track", // #1134: the lasso readout's track, the kit guess's lengths + taken rows
     "Select all notes", "Drums checkbox", "the mark is cleared instead", // #1140: the voice menu's action row + one Drums checkbox over the three drum states
     "game songs too", "Keep pitch when the speed changes", // a slowed game song keeps its pitch (Josh 2026-10-25/11-27; audio/chip-pitch.js) + the Settings › Other switch
+    "Several albums at once", "one game per album", "neither moves nor resizes", // 2026-11-28: hub.js importAlbums + capture.js impQueueRun; the phone's full-screen import panel
+    "Album 1 of 3 · 40 of 212 songs", "Waiting · 82 songs", "Stop import", // 2026-11-29: the Retro Player's import screen, cards per game (capture.js impPlayerPaint / impStopAsk)
+    "Each song has its own bar", "This song is silent — skipped", // 2026-11-29 pm: a row + bar per song, failures only, in plain words (capture.js impPlayerSong / impPlainSong)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));
@@ -10336,6 +10339,21 @@ test("audio wake outside a tap: a clock that won't move is a debug line with wha
     assert.equal(val(`appErrors.length`), 0, "no ⚠ error");
     assert.match(val(`appDebug.map(x => x.msg).join("|")`), /clock not moving, no tap to wake it \(state running, clock 5\.000s → 5\.000s over \d+ ms, app (visible|hidden), (playing|stopped)\)/);
     assert.equal(val(`audio.currentTime`), 5, "the same context: nothing rebuilt");
+  } finally { run(`audio = globalThis.__realAudio; gestureActive = globalThis.__realGA; appErrors.length = 0; appDebug.length = 0;`); }
+});
+
+test("audio wake: a resume() that never settles (WebKit outside a tap) cannot hang resumeAudio — play() would wait on it forever, silent, cursor still", async () => {
+  // measured 2026-11-28, iOS Safari (simulator, iOS 26.5): AudioContext.resume() called with no tap stays pending —
+  // never resolved, never rejected — so `await S.audio.resume()` with no bound froze play() before S.playing was set
+  run(`appErrors.length = 0; appDebug.length = 0;
+       globalThis.__realAudio = audio;
+       audio = {state: "suspended", currentTime: 0, resume: () => new Promise(() => {}), close: async () => {}};
+       globalThis.__realGA = gestureActive; gestureActive = () => false;`);
+  try {
+    run(`globalThis.__woke = false; resumeAudio().then(() => { globalThis.__woke = true; })`);
+    for (let i = 0; i < 200 && !val(`globalThis.__woke`); i++) { app.tick(50); await new Promise(r => setImmediate(r)); }
+    assert.equal(val(`globalThis.__woke`), true, "resumeAudio returned although resume() never settled");
+    assert.match(val(`appDebug.map(x => x.msg).join("|")`), /no tap to wake it \(state suspended/);
   } finally { run(`audio = globalThis.__realAudio; gestureActive = globalThis.__realGA; appErrors.length = 0; appDebug.length = 0;`); }
 });
 

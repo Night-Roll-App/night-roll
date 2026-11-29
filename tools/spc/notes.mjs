@@ -6,6 +6,7 @@
 // instrument so a corrected root moves every note on it together.
 import { snapBeat } from "../nsf/midi-write.mjs";
 import { pitchName } from "../nsf/notes.mjs";
+import { microYield } from "../nsf/nsf.mjs";
 import { DspVoices, OFF, ATTACK, RELEASE, ENV_MAX } from "./dsp-state.mjs";
 
 export { pitchName };
@@ -263,9 +264,28 @@ export function markSpcKits(events) {
 //              EVOL side, 0 while FLG bit 5 disables echo writes
 // The notes themselves (start, end, pitch, velocity) are decided exactly as
 // before; nothing here moves a note.
-export function reconstruct(capture, {roots = {}} = {}) {
+// reconstructSteps is the work itself as a generator that pauses ("yield") every
+// few thousand log entries: reconstruct() drains it in one go (Node, tests, the
+// worker), reconstructAsync() hands the thread back between slices — on a phone
+// a 3-minute song's log (800k writes) was 2-3 s as ONE block, and a tap on the
+// import sheet's Close waited behind it (Josh, iPhone, 2026-11-28).
+export function reconstruct(capture, opts) {
+  const g = reconstructSteps(capture, opts);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+export async function reconstructAsync(capture, opts, budgetMs = 12) {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const g = reconstructSteps(capture, opts);
+  let r, last = now();
+  while (!(r = g.next()).done) if (now() - last >= budgetMs) { await microYield(); last = now(); }
+  return r.value;
+}
+function* reconstructSteps(capture, {roots = {}} = {}) {
   const {dspLog, dsp0, samples, instruments, ram} = capture;
-  const insts = resolveRoots(instruments, roots);
+  const insts = [];
+  for (const inst of instruments.values()) { insts.push(...resolveRoots([inst], roots)); yield; } // one sample's root estimate per step
+  insts.sort((x, y) => x.id - y.id);
   const byKey = new Map(insts.map(i => [i.key, i]));
   const regs = Uint8Array.from(dsp0);
   const dsp = new DspVoices(ram, regs);
@@ -412,7 +432,9 @@ export function reconstruct(capture, {roots = {}} = {}) {
     lastSample = sample;
   };
 
+  let step = 0;
   for (const w of dspLog) {
+    if ((++step & 1023) === 0) yield;
     if (w.sample > lastSample) advanceTo(w.sample);
     const {addr: reg, value} = w;
     const col = reg & 0x0F, v = reg >> 4;
@@ -436,6 +458,7 @@ export function reconstruct(capture, {roots = {}} = {}) {
   }
   advanceTo(samples);
   for (let v = 0; v < 8; v++) close(v, samples);
+  yield;
 
   // Phantom notes (Q20, docs/plans/2026-10-07-capture-audit-2-and-glide.md): a
   // driver preloads the NEXT note's PITCH while the voice is still fading out

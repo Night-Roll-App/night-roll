@@ -80,6 +80,36 @@ All builders were stopped mid-work. "dirty=N" = N uncommitted tracked files left
 - App Store release: 2026-11-28 Fretworks 11, Tuner 6 submitted (WAITING_FOR_REVIEW); Night Roll Web 7 (iPad-only) auto-submits once processed; native held until Josh has tested it. China mainland removed from all four (its AI/security compliance forms). Store builds' chat shows BridgeChat wording ("Claude on the Mac", Tailscale errors) in native + Fretworks — neutral wording next build.
 - Phone player + game soundtracks (Josh, 2026-11-28): separate player-only app for iPhone + iPad. Reports: docs/plans/2026-11-28-player-app-report.md (Fable: build as a 2–3 week experiment on the Capacitor web shell, $2.99, submit 2–4 weeks after the web DAW is approved; day-one risk = memory/first-play on a real iPhone) and docs/plans/2026-11-28-free-game-music.md (free native-format music exists for NES, Genesis, Game Boy only; SNES/PS1/PS2/N64 none). Josh OK'd his song "Blades Under a Red Moon" (was "XX Battle Theme SNES AI"; bars 31 through 32 rewritten with the AI, he likes it) for store screenshots/video. Waiting on Josh's go to plan/build.
 
+## 2026-11-28 Night Roll Retro Player — BUILT on branch retro-player (daw-player + app-player worktrees), not merged
+Plan docs/plans/2026-11-28-retro-player.md; listing draft 2026-11-28-retro-player-listing.md. Engine fixes found on the way (they help the DAW too):
+chip pipeline imports resolved against src/audio/ (chipImportURL — every PS1 import failed in the packaged app), stream mode asked
+the worker for the whole loop body (chipStreamRequestTo — FF7 held 490 MB of chunks). Fall view REMOVED from the player (Josh #1229), queue shown as
+"Up next" with Clear, Tracks titled with the song, lock screen has length + position (#1233; no scrubbing — a song is a loop). Open: SPC whole render peaks ~490-780 MB footprint for a moment on the iPhone simulator; PS2/N64 not
+measured (no local rips); App Store profile "com.joshcough.nightroll.player AppStore" must exist before testflight.sh --player.
+
+## 2026-11-29 Chip import freezes the app (#1236) — MITIGATED on branch retro-player, capture worker QUEUED (not closed)
+Plan docs/plans/2026-11-29-capture-worker.md as revised by review: the slice without a worker is built (NIGHT-ROLL.md "An import must not
+freeze the app"). Capture still runs on the main thread, in blocks with the thread handed back between them: impCapture split into
+impCaptureRun + impCaptureCommit with yields; yielding twins for NES/Game Boy reconstruct and the MIDI writer; progress painted once a frame;
+albums open in chunks (8 ms budget, rows 24 at a time); a one-file album's bytes stored once; `?perf=1` → one `[imp-perf]` line per song.
+Capture bytes pinned (tests/capture-golden). Measured on a Mac only (FF1 NSF: reconstruct 30-45 ms/song was the longest sync stage; the
+emulators' own slices are 35 ms). NOT measured: iPhone/iPad, real SNES/PS1/N64 sets (no rips on the Mac) — the sequence chips' own capture
+(PSF/PSF2/USF) still barely yields. Awaiting Josh's device check: import two SNES zips on the iPhone, tap Close / scroll / … mid-import;
+on the WEB build, `?perf=1` + Settings → Debug log lists the per-song stage times in the ⚠ sheet (paste them to size the worker). The
+installed app has no way to pass `?perf=1` yet — a device-local switch for it is part of the queued work.
+Queued: phases 1 + 3 of the plan (pure capture core, tools/capture-worker.mjs, src/import/capwork.js), the input-delay HUD and
+tools/capture-bench.mjs (0.2/0.3), the CI-only responsiveness spec (5.1). e2e smoke not run locally (CI only).
+
+## 2026-11-28 Retro Player on-device help (#1237) — minimum slice BUILT on branch retro-ai (daw-player-ai worktree + app-player), not merged
+Plan docs/plans/2026-11-29-retro-player-ai-help.md as revised by review. About tab → Help: Ask field (on-device Foundation Models, iOS 26+,
+weak-linked), six searchable help entries, About at the bottom; three chips (open_import, show_up_next, show_settings). Awaiting Josh's device
+check (4 suggested questions; a "where can I download…" question → fixed answer; lock mid-answer stops cleanly with music playing; Apple
+Intelligence off → the line + search). Defaults picked, his to veto: the off line names "Apple Intelligence"; the tab is called Help.
+Not built (cut from the slice): iPad ? button, Library empty-state link, a show-help-section chip, prewarm, play_song by tool calling.
+Listing/privacy/review-note changes are a DRAFT section in 2026-11-28-retro-player-listing.md — no store build with Ask goes to review before he has used it.
+Found on the way, NOT fixed: src/player/nowplaying.js reads `e.detail.name` from `nr-remote-command`, but Capacitor's triggerJSEvent puts
+the payload on the event itself (`e.name`) — if lock-screen/headphone buttons do nothing in the shell, that is why (help-model.js reads `e.detail || e`).
+
 ## 2026-11-28 found while checking #1234: the "newer save exists" check reads a field v2 files do not have — QUEUED, not fixed
 `loadSongInner` (session/song.js), `loadNotes`' stamp adoption and ui/sheets.js read the repo file's `saved`; every file published since annotations v2 (2026-10-01) carries `stamp` instead, so the repo stamp reads as 0 and a device's draft ALWAYS wins over a newer publish from another device, with no question. A second device still holding an older draft of a song (the 55-bar copy, say) would open it over the repo's version and could publish it. Not made worse by the rename; `rollnotesStamp(text)` (model/rollnotes.js) now reads both fields. Default when built: read through `rollnotesStamp` in all three places, and in the silent "clean draft, newer repo" branch stop removing `ff1roll-notes-<path>` (unpublished annotations merge onto the newer file anyway) — turning the check back on as it stands would delete them. Needs a plan + review: it changes what every draft on every device does at open.
 

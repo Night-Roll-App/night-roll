@@ -487,9 +487,125 @@
   }
   #importsheet .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   #importsheet .lbl { font-family: var(--mono); font-size: 0.75rem; color: var(--dim); }
-  #implist { max-height: 42vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-  #implist .row { flex-wrap: nowrap; }
-  #implist .st { font-family: var(--mono); font-size: 0.6875rem; line-height: 1.35; color: var(--dim); flex: 3 1 160px; min-width: 0; white-space: normal; }
+  :is(#implist, #impkeep) { max-height: 42vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  :is(#implist, #impkeep) .row { flex-wrap: nowrap; }
+  :is(#implist, #impkeep) .st { font-family: var(--mono); font-size: 0.6875rem; line-height: 1.35; color: var(--dim); flex: 3 1 160px; min-width: 0; white-space: normal; }
+  :is(#implist, #impkeep) .rname { flex: 2 1 200px; min-width: 160px; max-width: 40%; min-height: 32px; font-family: var(--mono); font-size: 0.75rem; } /* the name gets room but not the row: 150px cut tag titles, the first widening took too much (Josh, 2026-09-27, both) */
+  :is(#implist, #impkeep) .rcap, :is(#implist, #impkeep) .ropen { min-height: 32px; padding: 4px 10px; flex: none; }
+  /* a row's one-glance state and its … fold: shown on a phone only (the media query below) */
+  :is(#implist, #impkeep) .ic, :is(#implist, #impkeep) .more { display: none; }
+  :is(#implist, #impkeep) .ic { flex: none; min-width: 22px; justify-content: center; align-items: center; font-family: var(--mono); font-size: 0.75rem; color: var(--dim); }
+  :is(#implist, #impkeep) .row[data-st="done"] .ic { color: var(--accent); }
+  :is(#implist, #impkeep) .row[data-st="warn"] .ic { color: var(--gold); }
+  :is(#implist, #impkeep) .row[data-st="failed"] .ic { color: #E66767; }
+  :is(#implist, #impkeep) .row[data-st="running"] .ic::before { content: ""; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
+  @keyframes impspin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { :is(#implist, #impkeep) .row[data-st="running"] .ic::before { animation: none; border-color: var(--gold); } }
+  #impclose .xl { display: none; }
+  /* a finished album held on screen while the queue imports the next one (capture.js impKeep): its rows, a bar that names it */
+  #importsheet.keeping #implist { display: none !important; }
+  #impkeep .keepbar { display: flex; align-items: center; gap: 8px; flex: none; position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--panel2); }
+  #impkeep .keepbar .kn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; font-weight: 600; }
+  #impkeep .keepbar button { flex: none; min-height: 34px; padding: 4px 10px; }
+  #impkeep .rcap { display: none !important; }
+  /* the pick's progress: a hairline bar under the header, the album list under that */
+  .impbar { height: 3px; border-radius: 2px; background: var(--grid); overflow: hidden; flex: none; }
+  .impbar > div { height: 100%; width: 0%; background: var(--gold); transition: width 0.2s linear; }
+  #impqueue { display: flex; flex-direction: column; gap: 2px; max-height: 26vh; overflow-y: auto; flex: none; }
+  #impqueue .iq { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 2px 10px; border-radius: 6px; background: var(--panel); font-size: 0.8125rem; }
+  #impqueue .iq[aria-current="true"] { box-shadow: inset 3px 0 0 var(--gold); background: var(--grid-soft); }
+  #impqueue .iqn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #impqueue .iqc { flex: none; font-family: var(--mono); font-size: 0.6875rem; color: var(--dim); }
+  #impqueue .iqs { flex: none; width: 5.5em; text-align: right; font-family: var(--mono); font-size: 0.625rem; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  #impqueue .iq[data-st="importing"] .iqs { color: var(--gold); }
+  #impqueue .iq[data-st="done"] .iqs { color: var(--accent); }
+  #impqueue .iq[data-st="failed"] .iqs, #impqueue .iq[data-st="cancelled"] .iqs { color: #E66767; }
+  #impqueue .iq[data-st="waiting"] .iqn, #impqueue .iq[data-st="skipped"] .iqn { color: var(--dim); font-weight: 400; }
+  #impsummary > div { font-weight: 400; font-size: 0.75rem; color: #E66767; }
+  /* the player hides what only an editor needs: the seconds-per-track knob (tags size each capture) */
+  body[data-edition="player"] #impsecswrap { display: none; }
+  /* The Retro Player's import is one screen of its own (capture.js impPlayerPaint; Josh, 2026-11-29): the whole
+     window on every device, over everything but a confirm (z-index 80), so nothing behind it takes a tap while
+     songs come in. The editor's rows are not shown there — no ✕, no track list, no open / ↻, no status line. */
+  #impplayer { display: none; }
+  body[data-edition="player"] #importsheet { position: fixed !important; left: 0 !important; top: 0 !important; right: 0; bottom: 0; width: auto !important; height: auto !important;
+                 max-width: none !important; max-height: none !important; transform: none !important; z-index: 70; background: var(--panel2); touch-action: manipulation; overscroll-behavior: contain; }
+  body[data-edition="player"] #importsheet .metpanel { display: flex !important; height: 100%; box-sizing: border-box; border: 0; border-radius: 0; box-shadow: none;
+                 padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  body[data-edition="player"] #importsheet .metpanel > :not(#impplayer) { display: none !important; }
+  body[data-edition="player"] #impplayer { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; min-width: 0; box-sizing: border-box; width: 100%; max-width: 640px; margin: 0 auto; }
+  #impplayer > * { box-sizing: border-box; max-width: 100%; }
+  #impptitle { font-size: 0.875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #imppgame { font-size: 0.875rem; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #imppbar { width: 100%; height: 4px; border-radius: 2px; }
+  /* the cards: every game's header on the main screen, the open game's songs in a window of their own (--ipwin,
+     capture.js impWindow) that scrolls inside its card — nothing scrolls under a header, so nothing shows through it */
+  #impplist { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; padding: 0 0 12px; }
+  #impplist .ipg { flex: none; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; background: var(--panel); border: 1px solid var(--grid); }
+  #impplist .ipgh { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 6px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 0; background: var(--panel); color: inherit; text-align: left; font: inherit; }
+  #impplist .ipg[data-st="importing"] .ipgh { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+  #impplist .ipgh::before { content: "▾"; flex: none; width: 12px; color: var(--dim); font-size: 0.75rem; }
+  #impplist .ipgh[aria-expanded="false"]::before { content: "▸"; }
+  #impplist .ipgbar { flex: 0 0 100%; height: 3px; }
+  #impplist .ipgn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 0.9375rem; }
+  #impplist .ipg:is([data-st="waiting"], [data-st="skipped"]) .ipgn { color: var(--dim); font-weight: 400; }
+  #impplist .ipgc { flex: none; font-size: 0.75rem; color: var(--dim); }
+  #impplist :is(.ipgm, .ipsm) { flex: none; min-width: 20px; display: inline-flex; justify-content: center; align-items: center; font-size: 1rem; color: var(--dim); }
+  #impplist .ipg[data-st="done"] .ipgm, #impplist .ips[data-st="done"] .ipsm { color: var(--accent); }
+  #impplist .ipg[data-st="failed"] .ipgm, #impplist .ips[data-st="failed"] .ipsm { color: #E66767; }
+  #impplist .ips:is([data-st="waiting"], [data-st="skipped"]) .ipsm { font-size: 0.75rem; }
+  #impplist :is(.ips[data-st="importing"] .ipsm, .ipg[data-st="importing"] .ipgm)::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { #impplist :is(.ips[data-st="importing"] .ipsm, .ipg[data-st="importing"] .ipgm)::before { animation: none; border-color: var(--gold); } }
+  #impplist :is(.ipgerr, .ipserr) { font-size: 0.8125rem; line-height: 1.4; color: #E66767; overflow-wrap: anywhere; }
+  #impplist .ipgerr { padding: 6px 12px 8px 24px; }
+  #impplist .ipgsongs { position: relative; display: flex; flex-direction: column; max-height: var(--ipwin, 394px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 12px 4px 24px; border-top: 1px solid var(--grid); }
+  #impplist .ips { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-top: 1px solid var(--grid); }
+  #impplist .ips:first-child { border-top: 0; }
+  #impplist .ipstop { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+  #impplist .ipsn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+  #impplist .ips:is([data-st="waiting"], [data-st="skipped"]) .ipsn { color: var(--dim); }
+  #impplist .ipsbar { height: 3px; }
+  #imppfoot { flex: none; display: flex; justify-content: center; padding-top: 4px; }
+  #imppfoot button { min-height: 50px; width: 100%; max-width: 360px; font-size: 1rem; font-weight: 600; border-radius: 10px; }
+  /* a phone (the Retro Player's phone breakpoints): the import sheet is the whole screen — no floating, no
+     resize — and every track is one line: name, state icon, … (Josh, iPhone, 2026-11-28: "the capture window
+     needs to take up the whole window", "tons of space in between each song"). The DAW on a phone gets it too. */
+  @media (max-width: 480px), (max-height: 500px) {
+    #importsheet { position: fixed !important; left: 0 !important; top: 0 !important; right: 0; bottom: 0; width: auto !important; height: auto !important;
+                   max-width: none !important; max-height: none !important; transform: none !important; z-index: 70; }
+    #importsheet .metpanel { height: 100%; box-sizing: border-box; border: 0; border-radius: 0; box-shadow: none; gap: 6px;
+                             padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+    #importsheet .sheetgrip { display: none; }
+    #importsheet .row.imphead { cursor: default; touch-action: auto; flex-wrap: nowrap; min-height: 44px; }
+    #imptitle { font-size: 0.875rem !important; }
+    #impclose { min-height: 40px !important; padding: 4px 14px !important; font-weight: 600; }
+    #impclose .xi { display: none; } #impclose .xl { display: inline; }
+    #impsummary { padding: 0 2px !important; font-size: 0.875rem; }
+    #importsheet .row.impalbum { flex-wrap: nowrap; }
+    #importsheet .row.impalbum #impslug { min-width: 0 !important; min-height: 34px !important; }
+    #importsheet .row:has(#impall) { flex-wrap: nowrap; }
+    #impstatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    :is(#implist, #impkeep) { flex: 1 1 auto; min-height: 0; max-height: none; gap: 0; -webkit-overflow-scrolling: touch; }
+    :is(#implist, #impkeep) .row { flex: none; flex-wrap: wrap; gap: 0 6px; min-height: 42px; padding: 2px 0; border-bottom: 1px solid var(--grid-soft); } /* flex none: a row with a min-height may shrink to it, and an open row's fold then spilled under the next row (Josh, iPhone, 2026-11-28) */
+    :is(#implist, #impkeep) .rname { flex: 1 1 0; min-width: 0; max-width: none; min-height: 38px; border: 0; background: transparent; padding: 0 2px;
+                      text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 0.8125rem; color: var(--text); }
+    :is(#implist, #impkeep) .row[data-st="queued"] .rname { color: var(--dim); }
+    :is(#implist, #impkeep) .ic { display: inline-flex; min-height: 38px; font-size: 0.875rem; }
+    :is(#implist, #impkeep) .more { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 40px; min-height: 38px; padding: 0 8px; }
+    :is(#implist, #impkeep) .row:not(.open) .st, :is(#implist, #impkeep) .row:not(.open) .rcap, :is(#implist, #impkeep) .row:not(.open) .ropen { display: none !important; }
+    :is(#implist, #impkeep) .row.open { background: var(--grid-soft); border-radius: 6px; padding-bottom: 8px; }
+    :is(#implist, #impkeep) .row.open .st { flex: 1 1 100%; order: 5; padding: 2px 4px 6px; }
+    :is(#implist, #impkeep) .row.open .rcap, :is(#implist, #impkeep) .row.open .ropen { order: 6; min-height: 36px; }
+    #impqueue { max-height: 32vh; }
+  }
+  /* landscape phone: the album list and the tracks share the short screen side by side */
+  @media (max-height: 500px) and (min-width: 600px) {
+    #importsheet .metpanel { display: grid; grid-template-columns: minmax(200px, 38%) 1fr; grid-template-rows: auto auto auto auto auto 1fr; column-gap: 14px; align-content: stretch; }
+    #importsheet .metpanel > * { grid-column: 1 / -1; }
+    #importsheet .metpanel > :is(#implist, #impkeep) { grid-row: 6; }
+    #importsheet .metpanel > #impqueue { grid-column: 1; grid-row: 6; max-height: none; align-self: stretch; }
+    #importsheet .metpanel:has(> #impqueue:not([style*="none"])) > :is(#implist, #impkeep) { grid-column: 2; }
+  }
 
   #editsheet, #viewsheet {
     display: none;
@@ -1371,6 +1487,137 @@
 .prow .pnum{display:block;font-family:var(--mono);font-size:0.75rem;opacity:.65}
 .prow small{display:block;font-size:0.75rem;opacity:.75;line-height:1.35}
 /* the analysis guide's parts, one at a time (Terminal #144: "too long") */
+  /* ---- Night Roll Retro Player (src/player/player.js, docs/plans/2026-11-28-retro-player.md).
+     The player edition hides every editor surface and shows its own bar; the DAW never shows #playerbar. */
+  #playerbar { display: none; }
+  body[data-edition="player"] #filesheetbtn, body[data-edition="player"] #editsheetbtn, body[data-edition="player"] #editherebtn,
+  body[data-edition="player"] #makeitminebtn, body[data-edition="player"] #viewsheetbtn, body[data-edition="player"] #askbtn,
+  body[data-edition="player"] #fullappbtn, body[data-edition="player"] #trackzone, body[data-edition="player"] #editrow,
+  body[data-edition="player"] footer, body[data-edition="player"] #panelshow, body[data-edition="player"] .metgroup,
+  body[data-edition="player"] #recbtn, body[data-edition="player"] #seambtn, body[data-edition="player"] #seamaddbtn,
+  body[data-edition="player"] #vellane, body[data-edition="player"] #subtitle, body[data-edition="player"] #albumstrip,
+  body[data-edition="player"] #cmpbar, body[data-edition="player"] #instbar, body[data-edition="player"] #songcrumb,
+  body[data-edition="player"] #impcommit, body[data-edition="player"] #importsheet .meta,
+  body[data-edition="player"] #dockleft, body[data-edition="player"] #dockright, body[data-edition="player"] #dockbottom { display: none !important; }
+  /* the bar: Library · now playing (song, then game · n of N · time — a tap opens Up next) · #playertrans ·
+     Tracks · Settings. An iPad keeps the transport row above it (Play, bar/beat, speed, volume) and
+     wraps the status line under it; a phone drops that row and plays from #playerplay (the media query below). */
+  body[data-edition="player"] #playerbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); flex-shrink: 0; position: relative; }
+  #playerdock { display: none; }
+  body[data-edition="player"] #trackrow { flex-wrap: wrap; row-gap: 6px; padding: 0 8px 6px; }
+  body[data-edition="player"] #transport { margin-left: 0; }
+  body[data-edition="player"] #timectl { margin-left: auto; padding-right: 0; }
+  /* one icon style for the whole player: 24-unit stroke icons, round joins; the transport arrows fill */
+  .pico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+  .pico .pfill { fill: currentColor; }
+  .pico.pmini { width: 12px; height: 12px; stroke-width: 2.4; display: inline-block; opacity: .8; }
+  #playerrepeat1 { display: none; }
+  #playerrepeat.one #playerrepeat1 { display: inline; }
+  #playerbar button, #playerdock button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; min-width: 44px; padding: 4px 10px; flex: none; }
+  #playerbar button.on, #playerdock button.on { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: var(--accent); color: #DCE3FF; }
+  #playerbar .plbl { font-size: 0.8125rem; }
+  #playertrans { display: contents; }
+  body[data-edition="player"] #playerplay { display: none; } /* an iPad plays from the transport row's ▶ */
+  #playerbar #playernowbtn { flex: 1 1 160px; min-width: 0; flex-direction: column; align-items: flex-start; gap: 1px; padding: 2px 6px; background: none; border-color: transparent; text-align: left; color: var(--text); }
+  #playernow { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.8125rem; color: var(--text); }
+  #playernowbtn .psub { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; font-size: 0.6875rem; color: var(--dim); white-space: nowrap; }
+  #playergame { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #playerpos, #playertime { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  #playerpos:empty, #playertime:empty, #playergame:empty { display: none; }
+  #playergame:not(:empty) ~ #playerpos:not(:empty)::before, #playernowbtn .psub > span:not(:empty) ~ #playertime:not(:empty)::before { content: "·"; margin-right: 6px; }
+  /* the song's progress: a hairline under the bar (iPad, landscape phone) or the dock's top edge (portrait phone) */
+  body[data-edition="player"] #playerbar::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 2px; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; pointer-events: none; }
+  #playerprog { height: 3px; background: var(--grid); margin: 0 -12px; }
+  #playerprogfill { height: 100%; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; }
+  #playerbody input[type=search] { min-height: 40px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
+  #playerstatus { flex: 1 1 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; min-height: 1.2em; }
+  #playerstatus:empty { display: none; }
+  #playertabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  #playertabs button { min-height: 40px; padding: 4px 12px; }
+  #playertabs button.on { background: var(--accent); color: #fff; }
+  #playerbody { display: flex; flex-direction: column; gap: 6px; min-height: 40vh; }
+  #playerbody .fitem { width: 100%; text-align: left; min-height: 44px; }
+  #playerbody .fitem.on { color: var(--gold); }
+  #playerbody .fitem.dim { color: var(--dim); }
+  #playerbody .pshead { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; color: var(--dim); padding: 8px 0 2px; }
+  #playerbody .pstatus { margin: 0; }
+  #playerbody .psnext { align-items: center; }
+  #playerbody #playerclear { min-height: 40px; padding: 4px 14px; flex: none; }
+  .psgame { border: 1px solid var(--grid); border-radius: 10px; padding: 4px 6px; }
+  .psgamehead { display: flex; align-items: center; gap: 6px; }
+  .psgamehead button { min-height: 44px; }
+  .psgametitle { flex: 1 1 0; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .psdel { color: var(--dim); }
+  .pstracks { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 2px 8px; }
+  .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .pstrack button { min-height: 40px; min-width: 40px; }
+  .pstrack button.on { background: var(--accent); color: #fff; }
+  #playerbody .row button.on { background: var(--accent); color: #fff; }
+  .pstrack input[type=range] { flex: 1 1 80px; min-width: 60px; }
+  .psdot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .psname { flex: 0 1 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .psabout { margin: 0; line-height: 1.45; }
+  /* the Help tab (src/player/player.js renderHelp): the ask field, the answer, the chip the page offers under it */
+  #playerbody input[type=text] { min-height: 40px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
+  #playerbody .pshelpans { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--grid); line-height: 1.45; white-space: pre-wrap; }
+  #playerbody .pshelpchip { align-self: flex-start; min-height: 40px; padding: 4px 14px; }
+  #playerbody .pshelpfoot { margin: 0; font-size: 0.75rem; }
+  #playerhelplist { display: flex; flex-direction: column; gap: 6px; }
+  #playerhelplist .psgametitle { text-align: left; min-height: 44px; }
+  body[data-edition="player"] #playersheet .sheet { width: min(640px, 100%); }
+  #playerclose .xl { display: none; }
+  /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
+     (wm.js skips drag/grip/restore there), safe-area padding, a labelled Close */
+  @media (max-width: 480px), (max-height: 500px) {
+    #playersheet.on { padding: 0; align-items: stretch; justify-content: stretch; position: fixed; z-index: 70; }
+    #playersheet .sheet { position: fixed !important; inset: 0; width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
+                          transform: none !important; margin: 0 !important; border: 0; border-radius: 0; box-sizing: border-box; -webkit-overflow-scrolling: touch;
+                          padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+    #playersheet .sheetgrip { display: none; }
+    #playersheet .sheet > h2 { cursor: default; touch-action: auto; }
+    #playerclose { min-height: 44px; padding: 4px 16px; font-weight: 600; }
+    #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
+  }
+  /* ---- the Retro Player on a phone (Josh, 2026-11-28: "a lot of space up at the top", "horizontal for viewing the
+     music"): no brand row, no transport row (bar/beat, speed, volume — speed and volume are in Settings); the roll
+     gets the screen between one slim bar and, in portrait, a music-app transport at the bottom. Icons only, every one
+     with an aria-label; the status line passes as a toast over the roll. Safe areas: the notch, the home indicator. */
+  @media (max-width: 480px), (max-height: 500px) {
+    body[data-edition="player"] header, body[data-edition="player"] #trackrow { display: none !important; }
+    body[data-edition="player"] #songregion { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+    body[data-edition="player"] #playerbar { flex-wrap: nowrap; gap: 4px; padding: max(2px, env(safe-area-inset-top)) 6px 2px; min-height: 44px; }
+    body[data-edition="player"] #playerbar .plbl { display: none; }
+    #playerbar button, #playerdock button { background: transparent; border-color: transparent; padding: 4px 6px; min-width: 40px; color: var(--text); }
+    #playerbar button.on, #playerdock button.on { background: transparent; border-color: transparent; color: var(--gold); }
+    body[data-edition="player"] #playerplay { display: inline-flex; border-radius: 50%; background: var(--accent); color: #fff; border-color: var(--accent); }
+    #playerplay .pico { width: 22px; height: 22px; }
+    body[data-edition="player"] #playerbar #playerplay.on, body[data-edition="player"] #playerdock #playerplay.on { background: var(--accent); color: #fff; }
+    #playerstatus { position: absolute; top: calc(100% + 6px); left: 8px; right: 8px; z-index: 30; width: auto; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--grid); pointer-events: none; transition: opacity .4s; }
+    #playerstatus.stale { opacity: 0; }
+    body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
+    body[data-edition="player"] #playertabs button { flex: 1 1 auto; padding: 4px 6px; font-size: 0.75rem; }
+  }
+  /* portrait phone: title bar on top, the transport docked at the bottom over the home indicator */
+  @media (max-width: 480px) and (min-height: 501px) {
+    body[data-edition="player"] #playerbar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+    body[data-edition="player"] #playerbar::after { display: none; }
+    body[data-edition="player"] #playertracks { display: none; } /* the title gets the room; Tracks is a tab of the Settings sheet */
+    body[data-edition="player"] #playerdock { display: block; flex-shrink: 0; padding: 0 12px max(6px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--grid); }
+    #playerdock #playertrans { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 2px; }
+    #playerdock button { min-width: 48px; min-height: 48px; }
+    #playerdock .pico { width: 24px; height: 24px; }
+    body[data-edition="player"] #playerdock #playerplay { width: 58px; height: 58px; }
+    #playerdock #playerplay .pico { width: 28px; height: 28px; }
+  }
+  /* landscape phone: ONE strip — Library ⏮ ▶ ⏭ · title · shuffle repeat · Tracks · Settings */
+  @media (max-height: 500px) {
+    body[data-edition="player"] #songregion { padding-bottom: env(safe-area-inset-bottom); }
+    body[data-edition="player"] #playerbar { padding-top: max(0px, env(safe-area-inset-top)); padding-bottom: 0; min-height: 44px; max-height: 44px; }
+    #playerbar button { min-height: 40px; }
+    #playerbar #playerlib { order: 1; } #playerbar #playerprev { order: 2; } #playerbar #playerplay { order: 3; width: 38px; height: 38px; min-width: 38px; min-height: 38px; margin: 0 2px; }
+    #playerbar #playernext { order: 4; } #playerbar #playernowbtn { order: 5; } #playerbar #playershuffle { order: 6; } #playerbar #playerrepeat { order: 7; }
+    #playerbar #playertracks { order: 9; } #playerbar #playersettings { order: 10; } #playerbar #playerstatus { order: 11; }
+  }
 .hsubtabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .hsubtabs button{min-height:36px;padding:6px 12px;border-radius:8px;background:#242433;color:#cfcfe0;border:1px solid #3a3a4e;font-size:0.8125rem}
 .hsubtabs button.on{background:#3a3a4e;color:#fff;border-color:var(--gold)}

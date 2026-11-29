@@ -6,6 +6,8 @@
 // picks the window — the keys never squeeze to the song's range any more.
 // Everything here is pure arithmetic over (W, scroll) so the drawing, the
 // hit-test, the Fall view and the vm tests all agree on where a key is.
+import { S } from "../state.js";
+
 export const PIANO_LO = 21;  // A0
 export const PIANO_HI = 108; // C8
 export const PIANO_WHITE_PCS = [0, 2, 4, 5, 7, 9, 11];

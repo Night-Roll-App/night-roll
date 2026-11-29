@@ -61,6 +61,12 @@ import { jobsOnChange } from "../model/jobs.js";
 import { publishJobStart } from "../sync/publish.js";
 import { fileStatus } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
+import { PLAYER } from "../edition.js";
+import { jobFraction, jobBarSet, yieldTask } from "../model/jobs.js";
+import { PERF_FLAGS } from "../platform/base.js";
+import { logDebugImpl as logDebug } from "../ui/chrome.js";
+import { jobCancel } from "../ui/sheets.js";
+import { setControl } from "../ui/controls.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -118,8 +124,8 @@ export function impTrackLabel(e) { return (e && (e.title || e.name)) || ("track 
 // the v1.0 title. A playlist that names none of the picked files (a rip
 // whose m3u spells the file name differently) applies to the first file as
 // it always did; a line naming no file is the first file's.
-export function impFileIndex(fileName, list) {
-  const files = S.nsfSess && S.nsfSess.files;
+export function impFileIndex(fileName, list) { return impFileIndexIn(S.nsfSess && S.nsfSess.files, fileName, list); }
+export function impFileIndexIn(files, fileName, list) {
   if (!files || !fileName) return 0;
   const i = files.findIndex(f => f.name.toLowerCase() === fileName.toLowerCase());
   if (i >= 0) return i;
@@ -282,6 +288,25 @@ export async function computeImportAlbumJson(slug, h, songTitles, nsfTracks, chi
   return {path, text: JSON.stringify(meta, null, 1) + "\n"};
 }
 
+// ?perf=1: where one song's import time goes (docs/plans/2026-11-29-capture-worker.md 0.1). impStage times a
+// stage of the song being captured into S.impPerf — a sync stage's time is one block of the main thread; an async
+// stage (emulate, reconstruct, loop, fit) is timed until its promise settles, yields included. impCapture writes
+// them as ONE [imp-perf] debug line per song. Off (S.impPerf null): the stage runs bare.
+export function impPerfOn() { return S.impPerfForce != null ? !!S.impPerfForce : PERF_FLAGS.get("perf") === "1"; }
+export function impStage(name, fn) {
+  const rec = S.impPerf;
+  if (!rec) return fn();
+  const t = performance.now();
+  const end = () => { rec[name] = (rec[name] || 0) + performance.now() - t; };
+  let r;
+  try { r = fn(); } catch (err) { end(); throw err; }
+  if (r && typeof r.then === "function") return r.then(v => { end(); return v; }, err => { end(); throw err; });
+  end();
+  return r;
+}
+export function impPerfLine(label, rec, totalMs) {
+  logDebug("[imp-perf] " + label + ": " + Object.entries(rec).map(([k, ms]) => k + " " + Math.round(ms)).join(" · ") + " · total " + Math.round(totalMs) + " ms");
+}
 export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress) { // dump-all.mjs recipe, minus the FF1 reference data
   // async runner yields to the event loop — a 300s emulation as one sync
   // block froze the tab long enough for iOS Safari's watchdog to force a
@@ -290,14 +315,17 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
   // watchdog force-reloads it — an honest error beats a dead page
   const run = CHIPS[kind || "nsf"].run(M);
   if (!run || !M.detectLoopAsync) throw new Error("pipeline update still deploying — close the import panel and retry in a minute");
-  const res = await run(nsf, track, seconds, onProgress);
+  const res = await impStage("emulate", () => run(nsf, track, seconds, onProgress));
   const {apuLog, frames, frameSec} = res;
-  let events = res.events || M.reconstruct(apuLog, frames, frameSec); // a chip whose runner already reconstructed (SPC) hands its events over
+  // a chip whose runner already reconstructed (SPC) hands its events over; NES and Game Boy reconstruct here, on
+  // the yielding twin their reconstruct carries (tools/nsf/notes.mjs) — one block per song otherwise
+  let events = res.events || await impStage("reconstruct", () => M.reconstruct.yielding ? M.reconstruct.yielding(apuLog, frames, frameSec) : M.reconstruct(apuLog, frames, frameSec));
   if (!events.length) return null; // silent slot (SFX banks have them)
-  const t0 = Math.min(...events.map(ev => ev.startFrame));
+  let t0 = Infinity; // a loop, not Math.min(...events): spreading every event as an argument overflows the stack on a long song
+  for (const ev of events) if (ev.startFrame < t0) t0 = ev.startFrame;
   events = events.map(ev => ({...ev, startFrame: ev.startFrame - t0, endFrame: ev.endFrame - t0}));
   if (onProgress && !CHIPS[kind || "nsf"].tagged) onProgress("scan"); // emulation done — the loop scan is its own beacon phase
-  const loop = CHIPS[kind || "nsf"].tagged ? null : await M.detectLoopAsync(events, frames - t0, null); // yielding twin: the sync scan froze the tab post-100%; a tagged set's length is the tag's
+  const loop = CHIPS[kind || "nsf"].tagged ? null : await impStage("loop", () => M.detectLoopAsync(events, frames - t0, null)); // yielding twin: the sync scan froze the tab post-100%; a tagged set's length is the tag's
   let keptFrames = frames - t0;
   if (loop) { // trim to intro + one pass, timing backported from later passes
     events = M.backportTiming(events, loop.period);
@@ -328,7 +356,7 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
     const until = loop ? loop.onsets - 3 : keptFrames;
     hits = hits.filter(h => h.startFrame < until).map(h => ({...h, endFrame: Math.min(h.endFrame, keptFrames)})).filter(h => h.endFrame > h.startFrame);
   }
-  const bpm = M.fitBpm(events, frameSec, 120);
+  const bpm = await impStage("fit", () => M.fitBpmAsync ? M.fitBpmAsync(events, frameSec, 120) : M.fitBpm(events, frameSec, 120)); // the yielding twin (tools/nsf/notes.mjs)
   const statedLoop = !loop && res.loopFrame != null && res.loopFrame > t0 ? res.loopFrame - t0 : null; // a log format (VGM) states its loop point; no scan needed
   // snap-residual gate: a through-composed track with a mid-song tempo
   // change fits ONE grid — snapping the off-grid section audibly warps it
@@ -346,7 +374,7 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
   const snap = far / Math.max(1, timed) < 0.12;
   // the runner's own warnings (SPC: a root that fell back to the default) and any note the MIDI could not hold
   const warnings = [...(res.warnings || [])];
-  const bytes = M.makeMidi(hits.length ? events.concat(hits) : events, {bpm, tsNum: 4, tsDen: 4, frameSec, snap, ...CHIPS[kind || "nsf"].midiOpts(M), warnings});
+  const bytes = await impStage("midi", () => (M.makeMidi.yielding || M.makeMidi)(hits.length ? events.concat(hits) : events, {bpm, tsNum: 4, tsDen: 4, frameSec, snap, ...CHIPS[kind || "nsf"].midiOpts(M), warnings})); // the yielding twin (tools/nsf/midi-write.mjs)
   const beatSec = 60 / bpm;
   const backBeats = loop ? (loop.keep - loop.period) * frameSec / beatSec : statedLoop != null ? statedLoop * frameSec / beatSec : 0;
   const bq = beats => { // beats-from-zero -> [bar, beat] on the 16th grid (4/4 until re-barred)
@@ -358,21 +386,47 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
           loopAnchor: loops && backBeats > 0.4 ? bq(keptFrames * frameSec / beatSec) : null,
           loopTarget: loops && backBeats > 0.4 ? bq(backBeats) : null, ...(warnings.length ? {warnings} : {})};
 }
+// An album's songs in the order the capture runs them, with their titles: set (one file per song, ordered by
+// chipTrackOrder) or fileSet (whole-soundtrack files, each with parsed.songs and its offset) with the playlist's
+// lines. Pure: openChipImport lists the album with it, and the hub (importAlbums) lists every picked album
+// with it at queue start, from the tags importTagged already read — the Retro Player's import screen shows a
+// waiting game's songs by name before its turn, and the names it shows are the ones the capture will use.
+export function impTrackPlan(M, set, fileSet, m3uList, strays) {
+  const fileBase = f => f.name.replace(/\.[a-z0-9]+$/i, "");
+  if (set) return set.map((f, i) => { const t = M && M.parseTrackName ? M.parseTrackName(f.name) : null; return {n: i + 1, slot: 1, title: f.parsed.name || (t && t.title) || fileBase(f), len: f.parsed.tags && f.parsed.tags.seconds || 0}; });
+  if (m3uList && m3uList.length) return m3uList.map(e => {
+    const fi = impFileIndexIn(fileSet, e.file, m3uList);
+    if (fi < 0) { if (strays) strays.add(e.file); return null; }
+    return {n: fileSet[fi].offset + e.n, slot: e.n, file: fi, title: e.title, len: e.len};
+  }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs);
+  return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
+}
 export async function openChipImport(kind, bytes, name, m3uList, files) {
   kind = kind || "nsf";
   const M = await chipModules(kind);
   const perFile = !!CHIPS[kind].perFile;
+  // Opening a 92-file album parsed every file and built every row in one block. Now the thread is handed back
+  // whenever 8 ms have gone by (breathe); a newer open that started in such a gap wins, and this one stops.
+  const seq = ++S.impOpenSeq;
+  let last = performance.now();
+  const breathe = async () => {
+    if (performance.now() - last < 8) return true;
+    await yieldTask();
+    last = performance.now();
+    return S.impOpenSeq === seq;
+  };
   let set = null, nsf;
   if (perFile) { // one file per track: parse them all, order the set, the first one names the album
     const parsedFiles = [], libs = {};
     for (const f of files || []) {
+      if (!(await breathe())) return false;
       if (CHIPS[kind].libFile && CHIPS[kind].libFile(f.name)) { libs[f.name.toLowerCase()] = f; continue; } // a set's shared library rides beside the songs, not as a row
       let parsed = null; try { parsed = CHIPS[kind].parseAsync ? await CHIPS[kind].parseAsync(M)(f.bytes, f.name) : CHIPS[kind].parse(M)(f.bytes); } catch (err) { parsed = null; }
       parsedFiles.push({name: f.name, bytes: f.bytes, parsed});
     }
     set = chipTrackOrder(parsedFiles.filter(f => f.parsed));
     var libFiles = libs;
-    if (!set.length) { setInfo("⚠ none of those " + CHIPS[kind].label + " files could be read"); return; }
+    if (!set.length) { setInfo("⚠ none of those " + CHIPS[kind].label + " files could be read"); return false; }
     const first = set[0].parsed;
     nsf = {name: first.game || name.replace(/\.[a-z0-9]+$/i, ""), artist: first.artist, songs: set.length};
   } else nsf = CHIPS[kind].parse(M)(bytes);
@@ -385,6 +439,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     fileSet = [];
     for (const f of (files && files.length ? files : [{name, bytes}])) {
       if (f.bytes === bytes) { fileSet.push({name: f.name, bytes, parsed: nsf}); continue; }
+      if (!(await breathe())) return false;
       try { fileSet.push({name: f.name, bytes: f.bytes, parsed: CHIPS[kind].parse(M)(f.bytes)}); }
       catch (err) { setInfo("⚠ " + f.name + " not imported: " + err.message); }
     }
@@ -395,8 +450,10 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     ((nsf.name || name) + (nsf.artist && nsf.artist !== "<?>" ? " — " + nsf.artist : "")).toUpperCase();
   document.getElementById("impslug").value = titleCaseSlug(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows; slugify() of it gives the folder slug back
   impSummary("");
+  if (!S.impQueue || S.impQueue.done) impKeepDrop(); // a fresh import outside a queue: nothing is held
   const list = document.getElementById("implist");
   list.innerHTML = "";
+  list.onpointerdown = list.onscroll = () => { S.impTouchAt = Date.now(); }; // impBrowsing: he is in this list
   // an m3u names the MUSIC tracks — an NSF like TMNT2 carries 120 slots of
   // which 95 are sound effects; with a playlist we list only the songs, in
   // album order, pre-named. Without one: every slot, as before. A per-file
@@ -407,54 +464,76 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   // rows titled by their file so two "track-02"s never collide. Row entries
   // carry {n: row id, slot, file: index into fileSet}.
   const strays = new Set();
-  const fileBase = f => f.name.replace(/\.[a-z0-9]+$/i, "");
-  S.nsfSess.trackList = perFile
-    ? set.map((f, i) => { const t = M.parseTrackName ? M.parseTrackName(f.name) : null; return {n: i + 1, slot: 1, title: f.parsed.name || (t && t.title) || f.name.replace(/\.[a-z0-9]+$/i, ""), len: f.parsed.tags && f.parsed.tags.seconds || 0}; })
-    : m3uList && m3uList.length
-    ? m3uList.map(e => {
-        const fi = impFileIndex(e.file, m3uList);
-        if (fi < 0) { strays.add(e.file); return null; }
-        return {n: fileSet[fi].offset + e.n, slot: e.n, file: fi, title: e.title, len: e.len};
-      }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs)
-    : fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
-  for (const e of S.nsfSess.trackList) {
+  S.nsfSess.trackList = impTrackPlan(M, set, fileSet, m3uList, strays);
+  const sess = S.nsfSess;
+  // rows go in 24 at a time (one fragment, one layout) with a breath between batches; Capture all waits for the
+  // last of them — the session's rows and trackList are complete before this function returns
+  const all = document.getElementById("impall");
+  all.disabled = true;
+  if (sess.trackList.length > 24) impStatus("listing " + sess.trackList.length + " tracks…");
+  let frag = document.createDocumentFragment ? document.createDocumentFragment() : null, held = 0; // the vm harness's document has no fragments: its rows go straight in
+  for (const e of sess.trackList) {
+    if (held >= 24) {
+      if (frag) list.appendChild(frag);
+      held = 0;
+      if (!(await breathe()) || S.nsfSess !== sess) return false;
+    }
+    held++;
     const {n, title} = e;
     const row = document.createElement("div");
     row.className = "row";
+    row.dataset.st = "queued";
     const lbl = document.createElement("input"); // editable: type the real name once you recognize the tune
     lbl.type = "text";
+    lbl.className = "rname";
     lbl.value = title || ("track-" + String(n).padStart(2, "0"));
-    lbl.style.cssText = "flex:2 1 200px;min-width:160px;max-width:40%;min-height:32px;font-family:var(--mono);font-size:0.75rem"; // the name gets room but not the row: 150px cut tag titles, the first widening took too much (Josh, 2026-09-27, both)
+    lbl.setAttribute("aria-label", "Track name");
+    if (PLAYER) { lbl.readOnly = true; lbl.tabIndex = -1; lbl.addEventListener("click", () => impRowToggle(row)); } // a listener's row: a tap opens its details, no keyboard
     lbl.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); lbl.blur(); } });
-    lbl.addEventListener("change", () => impRename(n));
+    lbl.addEventListener("change", () => { if (S.nsfSess === sess) impRename(n); });
     const st = document.createElement("span");
     st.className = "st";
     st.textContent = "—";
     st.addEventListener("click", () => { if (st.title) setInfo("ⓘ " + st.title.split("\n").join(" · ")); }); // touch has no tooltip: a tap shows the warnings in the footer
+    // a phone's row is one line — name + this icon; the details, ↻ and open fold under … (Josh, iPhone, 2026-11-28)
+    const ic = document.createElement("span");
+    ic.className = "ic";
+    ic.textContent = "·";
+    ic.setAttribute("aria-hidden", "true");
+    const more = document.createElement("button");
+    more.className = "more";
+    more.type = "button";
+    more.textContent = "…";
+    more.setAttribute("aria-label", "Details, re-capture and open");
+    more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", () => impRowToggle(row));
+    row.impMore = more;
     const cap = document.createElement("button");
-    cap.style.cssText = "min-height:32px;padding:4px 10px;flex:none";
+    cap.className = "rcap";
     cap.textContent = "capture";
-    cap.addEventListener("click", () => captureJobStart([n], impStatus)); // one row = a one-item job
+    cap.addEventListener("click", () => { if (S.nsfSess === sess) captureJobStart([n], impStatus); }); // one row = a one-item job; a held album's row (impKeep) is no longer the session
     const open = document.createElement("button");
-    open.style.cssText = "min-height:32px;padding:4px 10px;flex:none;display:none";
+    open.className = "ropen";
+    open.style.display = "none";
     open.textContent = "open";
     open.addEventListener("click", () => { // key pinned at capture time — slug edits later don't orphan it
-      const k = S.nsfSess.rows[n] && S.nsfSess.rows[n].key;
+      const k = sess.rows[n] && sess.rows[n].key; // the row's own session: a held album's row (impKeep) outlives S.nsfSess
       if (!k) return;
       stop();
       openDraft(k);
     });
-    row.append(lbl, st, cap, open);
-    list.appendChild(row);
+    row.append(lbl, ic, more, st, cap, open);
+    (frag || list).appendChild(row);
     // a row of a non-first file carries that file (parsed, bytes, name) so
     // capture and chip audio run it, not the album's; first-file rows leave
     // parsed/bytes null and fall through to S.nsfSess.nsf/.bytes as always
     const extra = e.file ? fileSet[e.file] : null;
-    S.nsfSess.rows[n] = {name: lbl, st, open, cap, slot: e.slot != null ? e.slot : n, file: e.file || 0, srcName: extra ? extra.name : null,
+    S.nsfSess.rows[n] = {el: row, ic, more, name: lbl, st, open, cap, slot: e.slot != null ? e.slot : n, file: e.file || 0, srcName: extra ? extra.name : null,
       parsed: set ? set[n - 1].parsed : extra ? extra.parsed : null, bytes: set ? set[n - 1].bytes : extra ? extra.bytes : null};
   }
-  document.getElementById("impall").textContent = "Capture all"; // fresh import, fresh verb
-  document.getElementById("impall").disabled = false;
+  if (frag) list.appendChild(frag);
+  all.textContent = "Capture all"; // fresh import, fresh verb
+  all.disabled = false;
   const slotsOf = fileSet && fileSet.length > 1 ? fileSet.map(f => f.name + " (" + f.parsed.songs + ")").join(" + ") : nsf.songs + " NSF slots";
   if (m3uList && m3uList.length) setInfo(S.nsfSess.trackList.length + " songs listed from the playlist (of " + slotsOf + ") — names loaded." +
     (strays.size ? " ⚠ the playlist also names " + [...strays].join(", ") + ", not among the picked files — those lines were skipped (pick that file too to import its songs)." : ""));
@@ -471,77 +550,135 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   const missingLibs = libNames.filter(n => !(S.nsfSess.libs && S.nsfSess.libs[n.toLowerCase()]));
   const pace = kind === "gbs" ? (nsf.timerMode ? " · Game Boy, timer " + Math.round(nsf.playRateHz) + " Hz" : " · Game Boy") : kind === "spc" ? " · Super Nintendo (synth voices; no console audio yet)" : kind === "vgm" ? " · Genesis (synth voices; no console audio yet)" : kind === "psf" ? " · PlayStation (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "psf2" ? " · PlayStation 2 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "usf" ? " · Nintendo 64 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : "";
   { const b = document.getElementById("impcommit"); b.textContent = publishLabel("kept tracks"); b.disabled = !publishDest(); }
-  impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + " — Capture all, audition, then publish the keepers.");
+  impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + (PLAYER ? "" : " — Capture all, audition, then publish the keepers."));
+  return true;
+}
+// The queue moves on while he is still in the album that just finished (Josh, iPhone, 2026-11-28: the sheet jumped
+// to the next album under his finger). Browsing = the sheet is up and a row is open, or the list was touched or
+// scrolled in the last 20 s. Then impKeep moves that album's rows into #impkeep, shown in the list's place under a
+// bar that names it, and the next album builds its rows in the hidden #implist; the album list (impQueuePaint)
+// shows its progress. "Now importing" on the bar, Close, or a new pick drops the held rows.
+export function impBrowsing() {
+  const sheet = document.getElementById("importsheet"), list = document.getElementById("implist");
+  if (!sheet.classList.contains("on") || !list.querySelector(".row")) return false;
+  return !!list.querySelector(".row.open") || Date.now() - S.impTouchAt < 20000;
+}
+export function impKeep(label) {
+  if (document.getElementById("impkeep")) return; // already holding an earlier album: he is still in it
+  const list = document.getElementById("implist");
+  const keep = document.createElement("div");
+  keep.id = "impkeep";
+  const bar = document.createElement("div"); bar.className = "keepbar";
+  const nm = document.createElement("span"); nm.className = "kn"; nm.textContent = label + " — imported";
+  const go = document.createElement("button"); go.type = "button"; go.textContent = "Now importing ›";
+  go.addEventListener("click", impKeepDrop);
+  bar.append(nm, go);
+  keep.append(bar, ...list.children);
+  for (const inp of keep.querySelectorAll(".rname")) inp.readOnly = true; // its session is over: no rename
+  list.before(keep);
+  document.getElementById("importsheet").classList.add("keeping");
+}
+export function impSheetClose() { // Close: the sheet goes, the queue and its captures run on; a held album is let go
+  if (PLAYER && impRunning()) return; // the player's import screen leaves by Stop import or Done, nothing else
+  document.getElementById("importsheet").classList.remove("on");
+  impModal(false);
+  impKeepDrop();
+}
+export function impKeepDrop() {
+  const keep = document.getElementById("impkeep");
+  if (keep) keep.remove();
+  document.getElementById("importsheet").classList.remove("keeping");
+}
+export function impRowToggle(row) {
+  const on = row.classList.toggle("open");
+  if (row.impMore) row.impMore.setAttribute("aria-expanded", on ? "true" : "false");
+}
+// a row's one-glance state: the icon a phone shows (data-st drives its colour and the spinner)
+export function impRowState(row, st, icon) {
+  if (row.el) row.el.dataset.st = st;
+  if (row.ic) row.ic.textContent = icon;
 }
 export function openNsfImport(bytes, name, m3uList) { return openChipImport("nsf", bytes, name, m3uList); }
+// One track, in two halves (docs/plans/2026-11-29-capture-worker.md 2.1). impCaptureRun is the work that needs
+// no name: the emulation, the MIDI, its parse and the draft's tracks. impCaptureCommit names the song and stores
+// it. Both hand the thread back between their blocks (yieldTask), so a tap on the sheet lands between two of
+// them rather than after all of them.
 export async function impCapture(n, api, i) { // api/i: the capture job and this track's item, when run as one
   if (!S.nsfSess) return;
+  const sess = S.nsfSess;
+  const item = patch => { if (api) api.update(i, patch); };
+  const perf = S.impPerf = impPerfOn() ? {} : null, began = performance.now();
+  try {
+    const res = await impCaptureRun(sess, n, api, i);
+    if (!res) return;
+    await impCaptureCommit(sess, n, res, api, i);
+    return true;
+  } catch (err) {
+    const row = sess.rows[n];
+    const cancelled = /cancelled/.test(err.message);
+    row.st.textContent = cancelled ? "cancelled" : "failed: " + err.message;
+    impRowState(row, cancelled ? "cancelled" : "failed", cancelled ? "–" : "✗");
+    item({st: cancelled ? "cancelled" : "failed", msg: cancelled ? "" : err.message});
+  } finally {
+    if (perf) { impPerfLine(impTrackLabel((sess.trackList || []).find(e => e.n === n)), perf, performance.now() - began); if (S.impPerf === perf) S.impPerf = null; }
+  }
+  return false;
+}
+// → {cap, parsed, tracks, secs, tagged, slug}, or null for a silent slot (the row already says so)
+export async function impCaptureRun(sess, n, api, i) {
   const slug = slugify(document.getElementById("impslug").value) || "import";
-  S.nsfSess.slug = slug; // the job's Open/↻ find this session by slug
+  sess.slug = slug; // the job's Open/↻ find this session by slug
   const item = patch => { if (api) api.update(i, patch); };
   let secs = Math.max(10, Math.min(300, +document.getElementById("impsecs").value || 75));
   // the playlist knows each track's length: size the capture to it (a 10s
   // jingle should not produce a 300s draft), and skip the 300s no-loop
   // retry for known-short jingles — they are through-composed by nature
-  const meta = (S.nsfSess.trackList || []).find(e => e.n === n);
+  const meta = (sess.trackList || []).find(e => e.n === n);
   const isJingle = meta && meta.len && meta.len <= 22;
-  const tagged = !!CHIPS[S.nsfSess.chip || "nsf"].tagged;
+  const tagged = !!CHIPS[sess.chip || "nsf"].tagged;
   if (meta && meta.len) secs = tagged ? Math.max(12, Math.min(300, Math.ceil(meta.len + 1))) : Math.max(12, Math.min(300, Math.ceil(meta.len * 2.5 + 4)));
-  const row = S.nsfSess.rows[n];
+  const row = sess.rows[n];
   const slot = row.slot != null ? row.slot : n; // the song index inside the row's own chip file (impRowId: the row id is offset + slot)
   // a row of a set's non-first file: its own archive path (chipExtraVault),
   // fixed here because the slug is typed before capture, not at listing
-  row.vault = row.file ? chipExtraVault(chipVaultMeta(slug, S.nsfSess.chip), row.srcName) : null;
+  row.vault = row.file ? chipExtraVault(chipVaultMeta(slug, sess.chip), row.srcName) : null;
   row.st.textContent = "capturing…";
+  impRowState(row, "running", "");
   row.open.style.display = "none";
   item({st: "running", pct: 0, msg: "capturing…"});
   await new Promise(r => setTimeout(r)); // let the label paint before the CPU burn
   // progress goes to the row (the panel may be hidden — it still exists) and
   // to the job (the ⏳ list, the mirror a reload reads); ✕ on the job aborts
   // at the next tick, inside the emulation
-  const tick = (label) => p => {
-    if (api && api.aborted) throw new Error("cancelled");
-    if (p === "scan") { row.st.textContent = label + "detecting loop…"; item({msg: label + "detecting loop…"}); }
-    else { row.st.textContent = label + "capturing… " + Math.round(p * 100) + "%"; item({pct: p, msg: label + "capturing…"}); }
+  // The emulators report progress every slice (a thousand times a song): the row and the job change only when
+  // the whole percent does, so the sheet repaints a hundred times a song, not a thousand.
+  const tick = (label) => {
+    let shown = -1;
+    return p => {
+      if (api && api.aborted) throw new Error("cancelled");
+      if (p === "scan") { row.st.textContent = label + "detecting loop…"; item({msg: label + "detecting loop…"}); return; }
+      const whole = Math.round(p * 100);
+      if (whole === shown) return;
+      shown = whole;
+      row.st.textContent = label + "capturing… " + whole + "%"; item({pct: p, msg: label + "capturing…"});
+    };
   };
   const pct = tick("");
-  try {
-    const own = CHIPS[S.nsfSess.chip || "nsf"].capture; // a sequence reader (PSF) writes its MIDI itself
-    let cap = own ? await own(S.nsfSess.M, row.parsed, secs, pct, S.nsfSess) : await captureChipTrack(S.nsfSess.chip, S.nsfSess.M, row.parsed || S.nsfSess.nsf, slot, secs, pct);
+  {
+    const own = CHIPS[sess.chip || "nsf"].capture; // a sequence reader (PSF) writes its MIDI itself
+    let cap = own ? await own(sess.M, row.parsed, secs, pct, sess) : await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, pct);
     // the detector needs intro + TWO full passes in frame — a 35s loop with an
     // intro already busts 75s. No loop found? ONE retry straight at the 300s
     // ceiling (a doubling ladder just re-emulates the same song extra times)
     if (cap && !cap.looped && secs < 300 && !isJingle && !tagged && !own) {
       secs = 300;
-      cap = await captureChipTrack(S.nsfSess.chip, S.nsfSess.M, row.parsed || S.nsfSess.nsf, slot, secs, tick("no loop — 300s: "));
+      cap = await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, tick("no loop — 300s: "));
     }
-    if (!cap) { row.st.textContent = "silent — nothing to keep"; item({st: "silent", msg: "silent"}); return; }
-    let raw = row.name.value.trim() || "track-" + String(n).padStart(2, "0");
-    let base = slugify(raw) || "track-" + String(n).padStart(2, "0");
-    // two rows of THIS import with one title are two songs, not a mistake:
-    // real rips name many different pieces alike (Ocarina of Time has 20
-    // "Hyrule Field"s, Banjo-Kazooie 18 "Gruntilda's Lair"s). The old guard
-    // failed the second one "name taken" and it was silently missing from
-    // the album (49 songs across three games — docs/release-sweep-2026-09-29.md).
-    // Number them instead: "Hyrule Field", "Hyrule Field (2)", …, by row
-    // order, so a re-import names them the same way. A draft left by an
-    // earlier import of the same album is still simply overwritten — that's
-    // what re-importing means (Josh 2026-08-16).
-    const dir = impDirFor(S.nsfSess.chip) + slug + "/";
-    const taken = k => S.nsfSess.rows.some((r, j) => r && j !== n && r.key === k);
-    if (taken(dir + base + ".mid")) {
-      let i = 2;
-      while (taken(dir + base + "-" + i + ".mid")) i++;
-      base = base + "-" + i; raw = raw + " (" + i + ")";
-    }
-    const key = dir + base + ".mid";
-    row.key = key;
-    localStorage.removeItem("ff1roll-notes-" + key); // stale loop note dies with the old capture
-    const parsed = parseMidi(cap.bytes.buffer, {trust: true}); // our own bytes: the corrupt-file guards (8-bar notes, 32-bar tacets) must not cut real music
-    draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
-      tempos: parsed.tempos,
-      tracks: parsed.tracks.map(tr => ({name: tr.name,
+    if (!cap) { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); item({st: "silent", msg: "silent"}); return null; }
+    await yieldTask();
+    const parsed = impStage("parse", () => parseMidi(cap.bytes.buffer, {trust: true})); // our own bytes: the corrupt-file guards (8-bar notes, 32-bar tacets) must not cut real music
+    await yieldTask();
+    const tracks = impStage("draft", () => parsed.tracks.map(tr => ({name: tr.name,
         ...(tr.offset ? {offset: tr.offset} : {}), // tools/sounding.mjs: the roll shows the sounding pitch — carried through so a tap keeps sounding right, and so commitImports' re-serialized .mid keeps it
         ...(tr.midiPan !== undefined ? {midiPan: tr.midiPan} : {}), // CC10 — the capture's own channel pan (open-items.md "FORMATS AUDIT" #1: commitImports used to drop this)
         ...(tr.kit ? {kit: true} : {}),
@@ -556,48 +693,86 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
           if (nt.duties) o.duties = nt.duties.map(q => ({...q})); // duty changes inside the note survive
           if (nt.lg) o.lg = 1; // glide link (CC84): plays on from the note before it
           return o;
-        })}))});
-    { // capture-time annotations: the hardware loop point (same rule as the FF1
+        })})));
+    await yieldTask();
+    return {cap, parsed, tracks, secs, tagged, slug};
+  }
+}
+// Names the song and stores it. The name is read HERE, after the capture: a title typed while the song was
+// capturing is the one it is saved under. A yield sits between the draft, the annotations + chip files, and the
+// row; after one, the row's key is read again (a rename in that gap moved the draft — impRename).
+export async function impCaptureCommit(sess, n, res, api, i) {
+  const {cap, parsed, tracks, secs, tagged, slug} = res;
+  const item = patch => { if (api) api.update(i, patch); };
+  const row = sess.rows[n];
+  const slot = row.slot != null ? row.slot : n;
+  {
+    let raw = row.name.value.trim() || "track-" + String(n).padStart(2, "0");
+    let base = slugify(raw) || "track-" + String(n).padStart(2, "0");
+    // two rows of THIS import with one title are two songs, not a mistake:
+    // real rips name many different pieces alike (Ocarina of Time has 20
+    // "Hyrule Field"s, Banjo-Kazooie 18 "Gruntilda's Lair"s). The old guard
+    // failed the second one "name taken" and it was silently missing from
+    // the album (49 songs across three games — docs/release-sweep-2026-09-29.md).
+    // Number them instead: "Hyrule Field", "Hyrule Field (2)", …, by row
+    // order, so a re-import names them the same way. A draft left by an
+    // earlier import of the same album is still simply overwritten — that's
+    // what re-importing means (Josh 2026-08-16).
+    const dir = impDirFor(sess.chip) + slug + "/";
+    const taken = k => sess.rows.some((r, j) => r && j !== n && r.key === k);
+    if (taken(dir + base + ".mid")) {
+      let i = 2;
+      while (taken(dir + base + "-" + i + ".mid")) i++;
+      base = base + "-" + i; raw = raw + " (" + i + ")";
+    }
+    const key = dir + base + ".mid";
+    row.key = key;
+    localStorage.removeItem("ff1roll-notes-" + key); // stale loop note dies with the old capture
+    impStage("write", () => draftWrite(key, {
+      savedStamp: 0, dirty: true, title: raw, capture: true, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      tempos: parsed.tempos,
+      tracks}));
+    await yieldTask();
+    impStage("store", () => { // capture-time annotations: the hardware loop point (same rule as the FF1
       // dumps) and, for sequence chips with no sound of their own, a soft voice
       // for pad tracks — every note 8+ quarters long, a handful of them — so a
       // held chord hums on a sine instead of buzzing on a saw (Josh, FF7 "You
       // Can Hear the Cry of the Planet": three detuned D2 drones, 2026-09-27)
       const anns = [];
       if (cap.loopAnchor) anns.push({b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]});
-      if (!CHIPS[S.nsfSess.chip || "nsf"].render) parsed.tracks.forEach((tr, ti) => {
+      if (!CHIPS[sess.chip || "nsf"].render) parsed.tracks.forEach((tr, ti) => {
         if (tr.notes.length && tr.notes.length <= 6 && tr.notes.every(x => x.d >= parsed.ppq * 8) && !tr.notes.some(x => x.ch === 9))
           anns.push({b1: 1, q1: 1, b2: null, q2: null, text: "track: tr" + (ti + 1) + " voice=sine"});
       });
-      if (anns.length) localStorage.setItem("ff1roll-notes-" + key, JSON.stringify(anns));
-    }
+      if (anns.length) localStorage.setItem("ff1roll-notes-" + row.key, JSON.stringify(anns)); // row.key: where the draft is NOW
     row.secs = cap.secs; // chip-audio render length for this track
-    if (chip.key === key) { chip.key = null; updateChipBtn(); } // re-capture invalidates rendered audio
+    if (chip.key === row.key) { chip.key = null; updateChipBtn(); } // re-capture invalidates rendered audio
     // NSF bytes + track number persist on this device so chip audio outlives
-    // the session (never the repo — *.nsf is gitignored ROM music)
-    if (row.vault) idbNsfPut(slug, null, {[base]: {n: slot, secs: cap.secs, vault: row.vault, bytes: row.bytes}}, S.nsfSess.chip); // a non-first file's track: its file rides in its entry, the album's record bytes stay the first file's
-    else if (S.nsfSess.bytes) idbNsfPut(slug, S.nsfSess.bytes, {[base]: {n: slot, secs: cap.secs}}, S.nsfSess.chip);
-    else if (row.bytes && CHIPS[S.nsfSess.chip || "nsf"].keepBytes) idbNsfPut(slug, null, {[base]: {n: 1, secs: cap.secs, bytes: row.bytes}}, S.nsfSess.chip); // a per-file set with a renderer: the track's own file rides in its entry (64 KB an .spc)
-    if (S.nsfSess.libs && Object.keys(S.nsfSess.libs).length && S.nsfSess.libsStored !== slug) { // the set's shared library, once: chip audio after a reload needs it too
-      const libs = {}; for (const [k, f] of Object.entries(S.nsfSess.libs)) libs[k] = f.bytes;
-      S.nsfSess.libsStored = slug;
-      idbNsfPut(slug, null, {}, S.nsfSess.chip, libs);
+    // the session (never the repo — *.nsf is gitignored ROM music).
+    // A one-file album's bytes go in with the session's first track only: idbNsfPutNow keeps the record's bytes
+    // when handed none, and re-sending the whole file with every track was a full copy of it each time.
+    const first = sess.bytesStored !== slug;
+    if (row.vault) idbNsfPut(slug, null, {[base]: {n: slot, secs: cap.secs, vault: row.vault, bytes: row.bytes}}, sess.chip); // a non-first file's track: its file rides in its entry, the album's record bytes stay the first file's
+    else if (sess.bytes) { sess.bytesStored = slug; idbNsfPut(slug, first ? sess.bytes : null, {[base]: {n: slot, secs: cap.secs}}, sess.chip); }
+    else if (row.bytes && CHIPS[sess.chip || "nsf"].keepBytes) idbNsfPut(slug, null, {[base]: {n: 1, secs: cap.secs, bytes: row.bytes}}, sess.chip); // a per-file set with a renderer: the track's own file rides in its entry (64 KB an .spc)
+    if (sess.libs && Object.keys(sess.libs).length && sess.libsStored !== slug) { // the set's shared library, once: chip audio after a reload needs it too
+      const libs = {}; for (const [k, f] of Object.entries(sess.libs)) libs[k] = f.bytes;
+      sess.libsStored = slug;
+      idbNsfPut(slug, null, {}, sess.chip, libs);
     }
+    });
+    await yieldTask();
     row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + cap.bpm + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
-                         (cap.warnings && cap.warnings.length ? " · " + cap.warnings.length + " warning" + (cap.warnings.length === 1 ? "" : "s") + " (tap to read)" : ""); // "1 note" read as one musical note (Josh, 2026-09-27)
+                         (cap.warnings && cap.warnings.length ? " · " + cap.warnings.length + " warning" + (cap.warnings.length === 1 ? "" : "s") + (PLAYER ? "" : " (tap to read)") : ""); // the player shows no capture words at all: nothing there to tap // "1 note" read as one musical note (Josh, 2026-09-27)
     if (cap.warnings && cap.warnings.length) { row.st.title = cap.warnings.join("\n"); console.log("[import] " + raw + ":\n" + cap.warnings.join("\n")); }
+    impRowState(row, cap.warnings && cap.warnings.length ? "warn" : "done", cap.warnings && cap.warnings.length ? "⚠ " + cap.warnings.length : "✓");
     row.open.style.display = "";
     row.cap.textContent = "↻"; // captured: tapping again re-runs and overwrites this draft
     row.cap.setAttribute("aria-label", "Re-capture this track");
-    item({st: "done", pct: 1, msg: "", key});
-    return true;
-  } catch (err) {
-    const cancelled = /cancelled/.test(err.message);
-    row.st.textContent = cancelled ? "cancelled" : "failed: " + err.message;
-    item({st: cancelled ? "cancelled" : "failed", msg: cancelled ? "" : err.message});
+    item({st: "done", pct: 1, msg: "", key: row.key});
   }
-  return false;
 }
 export function captureJobStart(ns, statusFn) { // ns: track numbers to capture, in order
   if (!S.nsfSess) return null;
@@ -611,7 +786,7 @@ export function captureJobStart(ns, statusFn) { // ns: track numbers to capture,
     let saved = 0;
     for (let i = 0; i < ns.length; i++) {
       if (api.aborted) { for (let j = i; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
-      statusFn && statusFn("capturing " + (i + 1) + "/" + ns.length + "… (close this panel any time — ⏳ in the footer keeps the progress)");
+      statusFn && statusFn("capturing " + (i + 1) + "/" + ns.length + "…" + (PLAYER ? "" : " (close this panel any time — ⏳ in the footer keeps the progress)")); // the player has no footer
       if (await impCapture(ns[i], api, i)) saved++;
       if (api.aborted && api.job.items[i].st !== "done") { for (let j = i + 1; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
     }
@@ -796,6 +971,410 @@ export async function commitImports(status, keys) { // ONE commit for the whole 
   } catch (err) { status("Publish failed: " + err.message); }
 }
 
+// "Capture all" for the open album: the job, and the sheet's progress line + bar
+// and the primary button's verb kept in step with it. Inside a queue
+// (impQueueRun) the queue says Done once its last album is over.
+export function impCaptureAll() {
+  const btn = document.getElementById("impall");
+  const list = S.nsfSess.trackList || [];
+  // re-capture skips what this session already saved (Josh's rule: a re-run overwrites only what it captures)
+  const job = captureJobStart(list.map(x => x.n), impStatus);
+  if (!job) return null;
+  btn.disabled = true;
+  impProgress(job);
+  const off = jobsOnChange(() => {
+    const sess = S.nsfSess;
+    if (job.state === "running" || job.state === "queued") { impPaintSoon(job); return; }
+    btn.disabled = false; off();
+    if (S.impQueue && !S.impQueue.done) return; // the queue moves on to its next album and closes the run itself
+    impBar(null);
+    if (!sess || job.state === "interrupted") { btn.textContent = "↻ Re-capture all"; return; }
+    const ok = job.items.filter(x => x.st === "done").length, bad = job.items.filter(x => x.st === "failed");
+    if (job.state === "cancelled") { btn.textContent = "↻ Re-capture all"; impSummary("Cancelled — " + ok + " of " + job.items.length + " imported"); return; }
+    sess.allDone = true; btn.textContent = "Done"; // the whole import is over: the primary button now closes the dialog
+    impSummary("Done — " + ok + (ok === 1 ? " song" : " songs") + " imported" + (bad.length ? ", " + bad.length + " failed" : ""), bad.map(x => x.label + ": " + (x.msg || "failed")));
+  });
+  return job;
+}
+// A running capture changes its job a hundred times a song. The sheet's progress — the summary line, the bar,
+// the button's count, the album list (impQueuePaint rebuilds it) — is painted once per frame from the job as it
+// is then, not once per change. A timer stands behind the frame: a hidden page gets no frames. A job that has
+// ended is not painted: its last word is the listener's (impCaptureAll), which runs at once.
+export function impPaintSoon(job) {
+  S.impPaintJob = job;
+  if (S.impPaintDue) return;
+  S.impPaintDue = true;
+  const paint = () => {
+    if (!S.impPaintDue) return;
+    S.impPaintDue = false;
+    const j = S.impPaintJob;
+    S.impPaintJob = null;
+    if (!j || (j.state !== "running" && j.state !== "queued")) return;
+    document.getElementById("impall").textContent = "⏳ " + jobProgress(j).split(" · ")[0];
+    impProgress(j);
+  };
+  requestAnimationFrame(paint);
+  setTimeout(paint, 100);
+}
+export function impBar(frac) { // the thin progress bar under the sheet's header; null hides it
+  const bar = document.getElementById("impbar");
+  if (!bar) return;
+  bar.style.display = frac == null ? "none" : "";
+  if (frac != null) jobBarSet(bar, frac);
+}
+// "Importing Chrono Trigger · 12 of 92 · album 2 of 3" and the bar: the whole pick's progress
+export function impProgress(job) {
+  if (PLAYER && impRunning() && S.impQueue.albums[S.impQueue.cur]) S.impQueue.albums[S.impQueue.cur].job = job; // the player's screen reads each game's own job
+  const q = S.impQueue && S.impQueue.albums.length > 1 && !S.impQueue.done ? S.impQueue : null;
+  const N = job.items.length, n = job.items.filter(x => x.st && x.st !== "running" && x.st !== "queued").length;
+  const title = (document.getElementById("impslug").value || "").trim() || "album";
+  impSummary("Importing " + title + " · " + Math.min(n + 1, N) + " of " + N + (q ? " · album " + (q.cur + 1) + " of " + q.albums.length : ""));
+  const f = jobFraction(job);
+  impBar(q ? (q.cur + f) / q.albums.length : f);
+  if (q && q.albums[q.cur]) { q.albums[q.cur].ok = job.items.filter(x => x.st === "done").length; impQueuePaint(); }
+  else impPlayerPaint();
+}
+// Several albums in one pick (hub.js importAlbums): each opens in the sheet and
+// captures in turn; the list above the tracks shows every album — waiting,
+// importing, done or failed — so a listener is never left looking at one of them.
+export async function impQueueRun(albums, openAlbum) {
+  const q = {albums: albums.map(a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: "waiting", ok: 0, bad: [], msg: "", src: a})), cur: -1, done: false};
+  S.impQueue = q;
+  impKeepDrop();
+  document.getElementById("importsheet").classList.add("on");
+  impModal(true);
+  impWake(true);
+  impQueuePaint();
+  for (let i = 0; i < q.albums.length; i++) {
+    if (S.impQueue !== q) return; // a newer pick took the sheet over
+    const a = q.albums[i];
+    if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
+    q.cur = i; a.st = "importing"; impQueuePaint();
+    let opened = false;
+    const shown = document.getElementById("importsheet").classList.contains("on");
+    if (i && !PLAYER && impBrowsing()) impKeep(q.albums[i - 1].label); // he is in the finished album: it stays in view
+    try { opened = await openAlbum(a.src); } catch (err) { a.msg = err.message; }
+    if (!shown) document.getElementById("importsheet").classList.remove("on"); // closed stays closed: opening the next album must not bring the sheet back
+    if (S.impQueue !== q) return;
+    if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; }
+    if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; impQueuePaint(); continue; }
+    a.label = (document.getElementById("impslug").value || "").trim() || a.label;
+    a.count = (S.nsfSess.trackList || []).length;
+    S.nsfSess.playerAuto = true; // the queue starts each capture itself (player.js would otherwise click Capture all too)
+    impQueuePaint();
+    const job = impCaptureAll();
+    if (!job) { a.st = "failed"; a.msg = "another capture was running"; impQueuePaint(); continue; }
+    if (q.stop) jobCancel(job.id);
+    await new Promise(res => {
+      if (job.state !== "running" && job.state !== "queued") { res(); return; }
+      const off = jobsOnChange(() => { if (job.state === "running" || job.state === "queued") return; off(); res(); });
+    });
+    a.ok = job.items.filter(x => x.st === "done").length;
+    a.bad = job.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"));
+    if (job.state === "cancelled" || job.state === "interrupted") { a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) b.st = "skipped"; break; }
+    a.st = a.ok ? "done" : "failed";
+    if (!a.ok) a.msg = "no songs captured";
+    impQueuePaint();
+  }
+  if (S.impQueue !== q) return;
+  q.done = true; q.cur = -1;
+  impWake(false);
+  const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
+  const lost = q.albums.filter(a => a.st !== "done").length;
+  const fails = q.albums.flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
+  impSummary("Done — " + albumsOk + " album" + (albumsOk === 1 ? "" : "s") + ", " + songs + " song" + (songs === 1 ? "" : "s") + (lost ? " · " + lost + " not imported" : ""), fails);
+  impBar(1);
+  document.getElementById("imptitle").textContent = "IMPORT — " + q.albums.length + " ALBUMS";
+  const btn = document.getElementById("impall");
+  btn.textContent = "Done"; btn.disabled = false;
+  if (S.nsfSess) S.nsfSess.allDone = true;
+  impQueuePaint();
+}
+const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", failed: "failed", cancelled: "cancelled", skipped: "skipped"};
+// ---- The Retro Player's import screen (Josh, 2026-11-29, after importing FF4 + FF5 on the device). The player
+// shows none of the editor's panel: every pick goes through the queue (hub.js), and the queue is drawn here as
+// one screen — one thin line and bar for the whole pick, then a card per game: its header (name, "12 of 65", its
+// own bar) and under it its songs, each with its own bar, in a window of their own that scrolls inside the card
+// (Josh, round 4: "see the progress of all albums on the main page"). The game being imported is open and its
+// window follows the song coming in; a finished game folds to its header, a waiting one shows only its header;
+// a tap on a header opens or folds it. Stop import while it runs, Done after. Nothing behind it takes a tap (css:
+// the whole window; impModal makes the bars inert), and nothing closes it while songs come in (impSheetClose).
+// The rows are built once — every game's songs with its line, at queue start, from the titles the hub read out of
+// the files' tags and playlists ("Song 12" where only the count is known) so a waiting game lists its songs with
+// empty bars — and after that only what changed is written: a placeholder's name is replaced in its own node when
+// the game's job names it, and this paints every frame of a capture; a node replaced between finger-down and
+// finger-up loses its tap. All rows go in at once, before the list is on screen: built later, a waiting game's rows
+// would push the headings under them down while he taps them. Taps reach one listener on #impplist (initCapture1, impPlayerTap), a node of the markup that never moves.
+// Only real failures are shown, in plain words: a song that could not be read, a silent one, a missing library
+// file. The capture's own words (length, tempo, timing, warnings) are the editor's (Josh: "unless there's an
+// error importing a song, we should just get rid of all this").
+export function impRunning() { const q = S.impQueue; return !!(q && !q.done); }
+export function impModal(on) {
+  if (!PLAYER) return;
+  for (const id of ["playerbar", "playerdock", "trackrow"]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (on) el.setAttribute("inert", ""); else el.removeAttribute("inert");
+  }
+}
+// The screen stays awake while songs come in (Wake Lock: WKWebView from iOS 16.4). Refused or missing, the
+// import runs on. The system drops the lock when the page is hidden; initCapture1 asks again when it is back.
+export async function impWake(on) {
+  if (!PLAYER) return;
+  if (!on) {
+    const w = S.impWakeLock;
+    S.impWakeLock = null;
+    if (w && w.release) try { await w.release(); } catch (err) { /* already let go */ }
+    return;
+  }
+  if (S.impWakeLock || typeof navigator === "undefined" || !navigator.wakeLock) return;
+  const hold = S.impWakeLock = {}; // stands in while the request is out: a second ask makes no second lock
+  try {
+    const w = await navigator.wakeLock.request("screen");
+    if (S.impWakeLock === hold) S.impWakeLock = w; else w.release().catch(() => { /* gone */ });
+  } catch (err) { if (S.impWakeLock === hold) S.impWakeLock = null; }
+}
+export const impPut = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+export const impShow = (el, on) => { const v = on ? "" : "none"; if (el.style.display !== v) el.style.display = v; };
+export const impSongs = n => n + (n === 1 ? " song" : " songs");
+export const impSeen = a => a.job ? a.job.items.filter(x => x.st === "done" || x.st === "failed" || x.st === "silent").length : 0;
+// a failure in plain words: the one cause he can fix himself is named (a library file left out of the pick)
+export function impPlainLib(msg) { const m = /needs its library file (\S+)/.exec(msg || ""); return m ? "Missing its library file " + m[1] + " — pick it together with the songs" : ""; }
+export function impPlainSong(msg) { return impPlainLib(msg) || "Couldn't read this song"; }
+export function impPlainGame(a) {
+  const items = a.job ? a.job.items : [];
+  if (items.some(x => x.st === "failed")) return ""; // its songs say why, each on its own row
+  if (items.length && items.every(x => x.st === "silent")) return "No music in this game — nothing imported";
+  if (/another capture/.test(a.msg || "")) return "Another import was running — pick this game again after it";
+  return impPlainLib(a.msg) || "This game couldn't be read";
+}
+const mkEl = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
+export function impPlayerLine(a, gi) { // one game's card: its header (a button: a tap opens or folds its songs, with its own bar), a failure of the game itself, its songs' window
+  const row = mkEl("div", "ipg"), head = mkEl("button", "ipgh"), name = mkEl("span", "ipgn"), count = mkEl("span", "ipgc"), mark = mkEl("span", "ipgm");
+  const bar = mkEl("div", "impbar ipgbar"), err = mkEl("div", "ipgerr"), songs = mkEl("div", "ipgsongs");
+  head.type = "button";
+  head.dataset.act = "fold";
+  head.dataset.g = String(gi);
+  mark.setAttribute("aria-hidden", "true");
+  bar.setAttribute("aria-hidden", "true");
+  err.style.display = "none";
+  head.append(name, count, mark, bar);
+  row.append(head, err, songs);
+  const n = a.titles ? a.titles.length : a.count || 0;
+  const rows = Array.from({length: n}, (_, i) => impPlayerSong({label: (a.titles && a.titles[i]) || "Song " + (i + 1)}));
+  for (const r of rows) songs.appendChild(r.row);
+  a.ui = {row, head, name, count, mark, bar, err, songs, rows: n ? rows : null, named: false, painted: null, w: -1};
+  return row;
+}
+// open: the game being imported; folded: every other one. A tap holds his choice until the game's state changes
+// (a game he opened while it waited folds when it is done, like the rest)
+export function impOpen(a) { return a.open != null && a.openSt === a.st ? a.open : a.st === "importing"; }
+// the game's job is here: its songs as the capture names them, written into the rows already there (same nodes);
+// a song the queue did not know of gets a row, a row the capture has no song for is hidden
+export function impPlayerNames(a) {
+  const u = a.ui, items = a.job.items, rows = u.rows || [];
+  items.forEach((it, i) => {
+    if (rows[i]) { impPut(rows[i].name, it.label || ""); return; }
+    const r = impPlayerSong(it);
+    rows.push(r);
+    u.songs.appendChild(r.row);
+  });
+  for (const r of rows.splice(items.length)) impShow(r.row, false);
+  u.rows = rows;
+  u.named = true;
+}
+export function impPlayerSong(it) { // one song: its name, its mark, its own bar, and what went wrong if anything did
+  const row = mkEl("div", "ips"), top = mkEl("div", "ipstop"), name = mkEl("span", "ipsn"), mark = mkEl("span", "ipsm"), bar = mkEl("div", "impbar ipsbar"), err = mkEl("div", "ipserr");
+  name.textContent = it.label || "";
+  mark.setAttribute("aria-hidden", "true");
+  bar.setAttribute("aria-hidden", "true");
+  err.style.display = "none";
+  top.append(name, mark);
+  row.append(top, bar, err);
+  return {row, name, mark, bar, err, st: null, w: -1, msg: ""};
+}
+const IMPP_ST = {running: "importing", done: "done", failed: "failed", silent: "silent", cancelled: "skipped", interrupted: "skipped"};
+const IMPP_MARK = {waiting: "waiting", importing: "", done: "✓", failed: "✗", silent: "–", skipped: "not imported"};
+export function impPlayerSongPaint(r, it) { // writes only what changed since the last frame
+  const st = IMPP_ST[it.st] || "waiting";
+  if (r.st !== st) { r.st = st; r.row.dataset.st = st; r.mark.textContent = IMPP_MARK[st]; }
+  const w = st === "importing" ? Math.round((it.pct || 0) * 100) : st === "waiting" || st === "skipped" ? 0 : 100;
+  if (r.w !== w) { r.w = w; jobBarSet(r.bar, w / 100); }
+  const msg = st === "failed" ? impPlainSong(it.msg) : st === "silent" ? "This song is silent — skipped" : "";
+  if (r.msg !== msg) { r.msg = msg; r.err.textContent = msg; r.err.style.display = msg ? "" : "none"; }
+}
+export function impPlayerAlbum(a) {
+  const u = a.ui, items = a.job ? a.job.items : [], N = items.length || a.count || 0, seen = impSeen(a);
+  const ok = items.filter(x => x.st === "done").length, bad = items.filter(x => x.st === "failed").length;
+  const badText = bad ? ok + " of " + N + " · " + bad + " couldn't be read" : "";
+  if (u.row.dataset.st !== a.st) u.row.dataset.st = a.st;
+  impPut(u.name, a.label);
+  impPut(u.count, a.st === "importing" ? (a.job ? seen + " of " + N : "reading…") : a.st === "done" ? badText || impSongs(ok)
+    : a.st === "cancelled" ? "stopped at " + ok + " of " + N : a.st === "skipped" ? "not imported" : a.st === "failed" ? badText
+    : a.st === "waiting" ? "Waiting" + (a.count ? " · " + impSongs(a.count) : "") : "");
+  impPut(u.mark, a.st === "done" ? "✓" : a.st === "failed" ? "✗" : a.st === "cancelled" || a.st === "skipped" ? "–" : "");
+  const w = Math.round(100 * (a.st === "importing" ? (a.job ? jobFraction(a.job) : 0) : a.st === "done" ? 1 : a.job && N ? seen / N : 0));
+  if (u.w !== w) { u.w = w; jobBarSet(u.bar, w / 100); }
+  if (a.job && !u.named) impPlayerNames(a);
+  if (u.rows && (a.st === "importing" || u.painted !== a.st)) { // a finished game is painted once more, then left alone
+    u.painted = a.st;
+    const none = {st: a.st === "skipped" || a.st === "cancelled" ? "cancelled" : ""}; // a game that never opened: its songs wait, or were not imported
+    u.rows.forEach((r, i) => impPlayerSongPaint(r, a.job ? items[i] : none));
+  }
+  const gerr = a.st === "failed" ? impPlainGame(a) : "";
+  impPut(u.err, gerr);
+  impShow(u.err, !!gerr);
+  const open = impOpen(a);
+  impShow(u.songs, open && !(a.st === "failed" && !a.job)); // a game that could not be opened lists nothing: its line says why
+  const exp = open ? "true" : "false";
+  if (u.head.getAttribute("aria-expanded") !== exp) u.head.setAttribute("aria-expanded", exp);
+}
+// The songs' window: as many rows as leave room for every game's header beside the open game's window — ten at
+// most, four at least (a small phone scrolls the cards themselves). Worked out again when the screen's height changes.
+export const IMP_ROW = 39, IMP_HEAD = 58, IMP_GAP = 10;
+export function impWindow(q, box) {
+  const H = box.clientHeight || 0, n = q.albums.length;
+  if (!H || (q.winH === H && q.winN === n)) return;
+  q.winH = H; q.winN = n;
+  const avail = H - n * IMP_HEAD - (n - 1) * IMP_GAP - 20;
+  q.winRows = Math.max(4, Math.min(10, Math.floor(avail / IMP_ROW)));
+  box.style.setProperty("--ipwin", q.winRows * IMP_ROW + 4 + "px");
+}
+// the song being imported stays in view in its game's window — until he scrolls that window away; scrolled back
+// to it, it follows again. The page itself is not scrolled for a song: only the window is.
+export function impActiveRow(q) {
+  const a = q.albums[q.cur];
+  if (!a || !a.ui || !a.ui.rows || !a.job || !impOpen(a)) return null;
+  const i = a.job.items.findIndex(x => x.st === "running");
+  return i < 0 || !a.ui.rows[i] ? null : {a, key: i, row: a.ui.rows[i].row};
+}
+export function impInView(box, row) {
+  const top = row.offsetTop || 0, h = row.offsetHeight || 0, at = box.scrollTop || 0;
+  return top >= at && top + h <= at + (box.clientHeight || 0);
+}
+export function impFollow(q) {
+  const act = impActiveRow(q);
+  if (!act) return;
+  const a = act.a, box = a.ui.songs;
+  if (a.followKey === act.key) return;
+  a.followKey = act.key;
+  if (a.follow === false) return;
+  // the current song rides a third of the way down, one row per song, gliding: waiting until it fell out of
+  // view and then moving it a third of a window read as a jump (Josh, iPhone)
+  const target = Math.max(0, Math.round((act.row.offsetTop || 0) - (box.clientHeight || 0) / 3));
+  if (Math.abs(target - (box.scrollTop || 0)) < 2) return;
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!still && typeof box.scrollTo === "function") {
+    a.glideUntil = Date.now() + 700; // a smooth scroll fires many scroll events; they are ours, not his
+    box.scrollTo({top: target, behavior: "smooth"});
+    a.scrollSet = target;
+  } else {
+    box.scrollTop = target;
+    a.scrollSet = box.scrollTop; // the scroll event this raises is ours, not his (read back: the browser clamps it)
+  }
+}
+// a game's window scrolled (scroll does not bubble: #impplist hears it in the capture phase); the list itself
+// scrolling is no song's business
+export function impPlayerScroll(e) {
+  const q = S.impQueue, box = e && e.target;
+  if (!PLAYER || !q || q.done || !box) return;
+  const a = q.albums.find(x => x.ui && x.ui.songs === box);
+  if (!a) return;
+  if (a.glideUntil && Date.now() < a.glideUntil) return;
+  if (a.scrollSet != null && Math.abs((box.scrollTop || 0) - a.scrollSet) <= 2) { a.scrollSet = null; return; }
+  a.scrollSet = null;
+  const act = impActiveRow(q);
+  if (act && act.a === a) a.follow = impInView(box, act.row);
+}
+// every tap in the list lands here (delegated: a song's row is never a button, a game's header is)
+export function impPlayerTap(e) {
+  const q = S.impQueue, t = e && e.target && (e.target.closest ? e.target.closest("[data-act]") : e.target);
+  if (!PLAYER || !q || !t || !t.dataset || t.dataset.act !== "fold") return;
+  const a = q.albums[+t.dataset.g];
+  if (!a || !a.ui || a.ui.head !== t) return;
+  a.open = !impOpen(a); a.openSt = a.st;
+  if (a.open) { a.follow = true; a.followKey = null; } // opened again: it shows the song coming in
+  impPlayerPaint();
+}
+export function impPlayerPaint() {
+  if (!PLAYER) return;
+  const q = S.impQueue, box = document.getElementById("impplist");
+  if (!q || !box) return;
+  if (!q.lines) { q.lines = true; box.innerHTML = ""; box.scrollTop = 0; q.albums.forEach((a, i) => box.appendChild(impPlayerLine(a, i))); }
+  impWindow(q, box);
+  let total = 0, seen = 0, weight = 0, ok = 0, bad = 0;
+  for (const a of q.albums) {
+    impPlayerAlbum(a);
+    const N = a.job ? a.job.items.length : a.st === "waiting" || a.st === "importing" ? a.count || 0 : 0, s = impSeen(a); // a game that never opened has no songs to count
+    total += N; seen += s;
+    weight += a.st === "importing" && a.job ? jobFraction(a.job) * N : a.st === "done" || a.st === "failed" ? N : s;
+    if (a.job) { ok += a.job.items.filter(x => x.st === "done").length; bad += a.job.items.filter(x => x.st === "failed").length; }
+  }
+  const cur = q.albums[q.cur], n = q.albums.length;
+  const vague = q.albums.some(a => a.st === "waiting" && !a.count); // a file that only says how many songs it holds once it is opened
+  const stopped = !!q.stop || q.albums.some(a => a.st === "cancelled");
+  const lead = cur && n > 1 ? "Album " + (q.cur + 1) + " of " + n + " · " : "";
+  impPut(document.getElementById("impptitle"), q.done ? (stopped ? "Import stopped" : ok ? "Import finished" : "Nothing was imported")
+    : q.stop ? "Stopping…"
+    : cur && cur.job ? (lead || "Importing ") + (vague ? "song " + (seen + 1) : seen + " of " + impSongs(total))
+    : cur ? lead + (lead ? "reading " : "Reading ") + cur.label + "…" : "Getting ready…");
+  const game = document.getElementById("imppgame"); // after the import: what it left in the Library (while it runs the cards say it)
+  impPut(game, q.done && ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : "");
+  impShow(game, !!q.done);
+  jobBarSet(document.getElementById("imppbar"), q.done && !stopped ? 1
+    : vague ? (Math.max(0, q.cur) + (cur && cur.job ? jobFraction(cur.job) : 0)) / n : total ? weight / total : 0);
+  const stop = document.getElementById("imppstop"), label = q.stop ? "Stopping…" : "Stop import";
+  if (q.stopLabel !== label) { q.stopLabel = label; setControl("imppstop", {label}); }
+  stop.disabled = !!q.stop;
+  impShow(stop, !q.done);
+  impShow(document.getElementById("imppdone"), !!q.done);
+  if (cur && cur.ui && q.cardCur !== q.cur) { // the next game's turn: its card is brought into view once, if it is below the fold
+    q.cardCur = q.cur;
+    const r = cur.ui.row, top = r.offsetTop || 0, at = box.scrollTop || 0;
+    if (top < at || top + (r.offsetHeight || 0) > at + (box.clientHeight || 0)) box.scrollTop = top;
+  }
+  if (!q.done) impFollow(q);
+}
+// Stop import: asked first, in the app's own confirm. Yes cancels the game being imported through its job (the
+// capture stops at its next step; songs already in keep their drafts) and the queue starts none of the rest.
+export async function impStopAsk() {
+  const q = S.impQueue;
+  if (!q || q.done || q.stop) return;
+  if (!(await appConfirm("Stop importing?", "Songs already imported stay in your Library.", "Stop import", "Keep importing"))) return;
+  if (S.impQueue !== q || q.done) return; // it finished while the question was up
+  q.stop = true;
+  const a = q.albums[q.cur];
+  if (a && a.job && (a.job.state === "running" || a.job.state === "queued")) jobCancel(a.job.id);
+  impPlayerPaint();
+}
+export function impPlayerDone() { // Done: the screen goes and the Library — where the songs landed — opens
+  if (impRunning()) return;
+  impSheetClose();
+  const lib = document.getElementById("playerlib");
+  if (lib) lib.click();
+}
+export function impQueuePaint() {
+  if (PLAYER) { impPlayerPaint(); return; } // the player's own screen; the editor's album list is not shown there
+  const box = document.getElementById("impqueue");
+  if (!box) return;
+  const q = S.impQueue;
+  box.innerHTML = "";
+  box.style.display = q && q.albums.length > 1 ? "" : "none";
+  if (!q || q.albums.length < 2) return;
+  q.albums.forEach((a, i) => {
+    const r = document.createElement("div");
+    r.className = "iq";
+    r.dataset.st = a.st;
+    if (i === q.cur) r.setAttribute("aria-current", "true");
+    const nm = document.createElement("span"); nm.className = "iqn"; nm.textContent = a.label;
+    const ct = document.createElement("span"); ct.className = "iqc";
+    ct.textContent = a.st === "done" ? a.ok + (a.ok === 1 ? " song" : " songs") : a.st === "importing" && a.count ? a.ok + " of " + a.count : a.count ? a.count + " tracks" : "";
+    const st = document.createElement("span"); st.className = "iqs"; st.textContent = IMPQ_WORD[a.st] || a.st;
+    if (a.st === "failed" && a.msg) st.title = a.msg;
+    r.append(nm, ct, st);
+    box.appendChild(r);
+  });
+}
 export function initCapture1() {
   JOB_KINDS.capture = {
     label: j => "Capture · " + j.title,
@@ -811,35 +1390,20 @@ export function initCapture1() {
       captureJobStart(left, impStatus);
     },
   };
-  document.getElementById("impall").addEventListener("click", e => {
+  document.getElementById("impall").addEventListener("click", e => { // e unused; kept so tools/split/boot-order's snapshot line is unchanged
+    if ((S.nsfSess && S.nsfSess.allDone) || (S.impQueue && S.impQueue.done)) { document.getElementById("importsheet").classList.remove("on"); return; }
     if (!S.nsfSess) return;
-    if (S.nsfSess.allDone) { document.getElementById("importsheet").classList.remove("on"); return; }
-    const btn = e.currentTarget; // currentTarget nulls once the dispatch ends — grab it pre-await
-    const list = S.nsfSess.trackList || [];
-    // re-capture skips what this session already saved (Josh's rule: a re-run overwrites only what it captures)
-    const ns = list.map(x => x.n);
-    const job = captureJobStart(ns, impStatus);
-    if (!job) return;
-    btn.disabled = true;
-    impSummary("Importing 1 of " + job.items.length + "…");
-    const off = jobsOnChange(() => {
-      const sess = S.nsfSess;
-      if (job.state === "running" || job.state === "queued") {
-        btn.textContent = "⏳ " + jobProgress(job).split(" · ")[0];
-        const n = job.items.filter(x => x.st && x.st !== "running" && x.st !== "queued").length;
-        impSummary("Importing " + Math.min(n + 1, job.items.length) + " of " + job.items.length + "…");
-        return;
-      }
-      btn.disabled = false; off();
-      if (!sess || job.state === "interrupted") { btn.textContent = "↻ Re-capture all"; return; }
-      const ok = job.items.filter(x => x.st === "done").length, bad = job.items.filter(x => x.st === "failed");
-      if (job.state === "cancelled") { btn.textContent = "↻ Re-capture all"; impSummary("Cancelled — " + ok + " of " + job.items.length + " imported"); return; }
-      sess.allDone = true; btn.textContent = "Done"; // the whole import is over: the primary button now closes the dialog
-      impSummary("Done — " + ok + (ok === 1 ? " song" : " songs") + " imported" + (bad.length ? ", " + bad.length + " failed" : ""), bad.map(x => x.label + ": " + (x.msg || "failed")));
-    });
+    impCaptureAll();
   });
   document.getElementById("impclose").addEventListener("click", () =>
-    document.getElementById("importsheet").classList.remove("on")); // captures live on as drafts
+    impSheetClose()); // captures live on as drafts
+  document.getElementById("imppstop").addEventListener("click", () => { impStopAsk(); });
+  document.getElementById("imppdone").addEventListener("click", () => impPlayerDone());
+  document.getElementById("impplist").addEventListener("click", e => impPlayerTap(e));
+  document.getElementById("impplist").addEventListener("scroll", e => impPlayerScroll(e), true);
+  if (PLAYER) document.addEventListener("visibilitychange", () => { // back on screen mid-import: the system let the wake lock go while the page was hidden
+    if (document.visibilityState === "visible" && impRunning()) { S.impWakeLock = null; impWake(true); }
+  });
   document.getElementById("impcommit").addEventListener("click", e => {
     const btn = e.currentTarget;
     const slug = S.nsfSess && S.nsfSess.slug;

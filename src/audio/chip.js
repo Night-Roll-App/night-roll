@@ -4,7 +4,7 @@ import { nsfURL } from "../platform/storage.js";
 import { repoApi } from "../platform/storage.js";
 import { apiError } from "../platform/storage.js";
 import { repoName } from "../platform/storage.js";
-import { EDITION } from "../edition.js";
+import { BUNDLED, PLAYER } from "../edition.js";
 import { trackGain } from "./engine.js";
 import { albumMetaFor } from "../model/provenance.js";
 import { isCaptureKey } from "../model/provenance.js";
@@ -95,7 +95,11 @@ export const CHIP_BUDGET_WEB = 2_000_000_000;
 // desktop/browser — GoldenEye (N64) on a phone crashed around here (chipPcmToBuffers' comment, 2026-09-28)
 export const CHIP_RATE_STEPS = [48000, 32000, 24000, 22050];
 // resampled by the renderer's own sampleRate option; 22050 is the floor — never lower
-export function chipRenderBudget() { return (typeof EDITION !== "undefined" && EDITION === "app") ? CHIP_BUDGET_APP : CHIP_BUDGET_WEB; }
+// the player on a PHONE (docs/plans/2026-11-28-retro-player.md): a phone's web view has far less than the iPad's 600 MB —
+// a smaller budget sends the big PS1/PS2 songs to stream mode ("auto") and refuses the rest to synth voices instead of crashing
+export const CHIP_BUDGET_PHONE = 250_000_000;
+export function phoneScreen() { try { const s = typeof screen !== "undefined" && screen; return !!s && Math.min(s.width, s.height) < 500; } catch (err) { return false; } }
+export function chipRenderBudget() { return PLAYER && phoneScreen() ? CHIP_BUDGET_PHONE : BUNDLED ? CHIP_BUDGET_APP : CHIP_BUDGET_WEB; }
 // Pure: the cheapest combination (mono, then a lower sample rate) that fits
 // the budget, in the order CLAUDE.md's fix asked for — (a) drop silent
 // tracks is handled elsewhere (this can't know which tracks are silent
@@ -638,7 +642,7 @@ export const CHIPS = {
         parse: M => M.parseSPC,
         run: M => async (spc, n, seconds, onProgress) => {
           const cap = await M.runSPCAsync(spc, seconds, onProgress);
-          const r = M.reconstruct(cap, {});
+          const r = M.reconstructAsync ? await M.reconstructAsync(cap, {}) : M.reconstruct(cap, {}); // the yielding twin: one block of 2-3 s on a phone otherwise (tools/spc/notes.mjs)
           const k = 5; // 2 ms ticks → 10 ms frames (SNES capture v2's series ride along — spcRebin)
           const events = M.spcRebin(r.events, k);
           return {apuLog: cap, frames: Math.round(r.frames / k), frameSec: r.frameSec * k, events, warnings: r.warnings};
@@ -878,13 +882,17 @@ export function psfInflater() { // a PSF program is zlib-deflated: the browser's
     ? async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer())
     : null;
 }
+export function chipImportURL(path) { return S.APP_BASE ? new URL(path, S.APP_BASE).href : path; } // "./tools/x.mjs" from the app's root, wherever this module sits
 // where a track's console file lives in the archive
 export async function chipModules(kind, importFn) { // importFn: test-only override of real dynamic import() (tests/night-roll.test.mjs — no real file can be made to fail once then succeed)
   kind = kind || "nsf";
   chipModules.cache = chipModules.cache || {};
   if (!chipModules.cache[kind]) {
     const c = CHIPS[kind];
-    const doImport = importFn || (path => import(path));
+    // the pipeline lives at the app's root (tools/), not beside this module: a bare relative import of tools/… here resolves
+    // against src/audio/ (the split moved this code out of the root app.js) — 404, "Importing a module script failed"
+    // on every PS1 import in the Retro Player's simulator run (2026-11-28). S.APP_BASE is the root the worker uses too.
+    const doImport = importFn || (path => import(chipImportURL(path)));
     // WebKit's own failure ("Importing a module script failed.") names
     // nothing — an iPad black-screen on FFX "Challenge" traced back to this
     // (Josh, 2026-09-30) with no file to blame. Name the path in the rethrow;

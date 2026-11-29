@@ -17,7 +17,24 @@ function midiFromFreq(f) { return Math.round(69 + 12 * Math.log2(f / 440)); }
 // A channel sounds when: enabled in $4015, its volume is audible, and its
 // period is in range. A new note begins when the derived MIDI pitch changes
 // or the channel comes back from silence.
+// reconstructSteps is the work itself as a generator pausing every 2048 log entries (the pattern of
+// tools/spc/notes.mjs): reconstruct() drains it in one go, reconstruct.yielding() hands the thread back between
+// slices — a 300 s capture's log is 30–45 ms as one block on a Mac, several times that on a phone.
+// The twin hangs off the function, not the module: every chip's merged module set (src/audio/chip.js CHIPS
+// `shared`) carries this file, so an exported reconstructAsync here would replace the SNES one of that name.
 export function reconstruct(apuLog, frames, frameSec) {
+  const g = reconstructSteps(apuLog, frames, frameSec);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+reconstruct.yielding = (apuLog, frames, frameSec, budgetMs) => drainYielding(reconstructSteps(apuLog, frames, frameSec), budgetMs);
+async function drainYielding(g, budgetMs = 12) { // run a steps generator, handing the thread back every budgetMs
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let r, last = now();
+  while (!(r = g.next()).done) if (now() - last >= budgetMs) { await microYield(); last = now(); }
+  return r.value;
+}
+function* reconstructSteps(apuLog, frames, frameSec) {
   const ch = {
     pulse1: {base: 0x4000, on: false, midi: null, vol: 0, period: 0, enabled: false},
     pulse2: {base: 0x4004, on: false, midi: null, vol: 0, period: 0, enabled: false},
@@ -115,7 +132,9 @@ export function reconstruct(apuLog, frames, frameSec) {
     }
   };
 
+  let step = 0;
   for (const w of apuLog) {
+    if ((++step & 2047) === 0) yield;
     const {addr, value, frame} = w;
     triAdvance(ch.triangle, 4 * frame);
     if (addr === 0x4015) {
@@ -541,7 +560,21 @@ export function backportTiming(events, period) {
 // Seeded ±15% around the transcription's bpm — an open sweep locks onto
 // subharmonics (half tempo snaps the same grid), and matching the MIDI's
 // bar numbering is the point.
+// fitBpmSteps is the fit as a generator pausing between candidates (1,800 of them over every onset: 200 ms as one
+// block on a long song, twice that on a phone): fitBpm drains it, fitBpmAsync yields the thread on a time budget.
 export function fitBpm(events, frameSec, seedBpm) {
+  const g = fitBpmSteps(events, frameSec, seedBpm);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+export async function fitBpmAsync(events, frameSec, seedBpm, budgetMs = 12) {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const g = fitBpmSteps(events, frameSec, seedBpm);
+  let r, last = now();
+  while (!(r = g.next()).done) if (now() - last >= budgetMs) { await microYield(); last = now(); }
+  return r.value;
+}
+function* fitBpmSteps(events, frameSec, seedBpm) {
   const onsets = events.filter(e => e.channel !== "noise").map(e => e.startFrame * frameSec);
   if (onsets.length < 8) return seedBpm;
   const cands = [];
@@ -554,7 +587,7 @@ export function fitBpm(events, frameSec, seedBpm) {
     }
     cands.push({bpm: +bpm.toFixed(2), err});
   };
-  for (let bpm = seedBpm * 0.85; bpm <= seedBpm * 1.15; bpm += 0.02) tryBpm(bpm);
+  for (let bpm = seedBpm * 0.85; bpm <= seedBpm * 1.15; bpm += 0.02) { tryBpm(bpm); yield; }
   // A seed from a transcription lands in that window — but a COLD capture
   // seeds a guess, and the true tempo (MM2: 150/180) can sit far outside it.
   // NES drivers count in whole frames, so also test the chip-native family:
@@ -564,6 +597,7 @@ export function fitBpm(events, frameSec, seedBpm) {
   for (let u = 3; u <= 18; u += 0.5) {
     const bpm = 60 / (4 * u * frameSec);
     if (bpm >= 40 && bpm <= 320) tryBpm(bpm);
+    yield;
   }
   // near-ties are grid RELATIVES (double/half: 75 vs 150 over the same
   // onsets) — timing-identical, different note labels. Among them prefer the

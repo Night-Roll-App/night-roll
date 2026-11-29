@@ -107,6 +107,8 @@ export function audioStopSrcs() {
 // Nothing pops mid-run — a newer repo save is kept out of the way, not asked about.
 export const CYCLE_MIN_SEC = 0.25; // a ruler cycle shorter than this plays as no cycle (native LoopRange.minLength)
 export const ALBUM_PASSES = 2, ALBUM_CAP_SEC = 300, ALBUM_FADE = 1.5, ALBUM_MAX_FAILS = 3;
+// the Retro Player sets its own fade (Settings → Fade, S.player.fade); album play on the DAW keeps ALBUM_FADE
+export function albumFadeSec() { const f = S.player && S.player.fade; return Number.isFinite(f) && f >= 0 ? f : ALBUM_FADE; }
 // no autoplay without a gesture — a reload with ?album=, or a relaunch with a run
 // remembered (ff1roll-lastalbum, Josh #205/#206), re-arms it (armAlbumLink) paused at
 // the start of the song it was on; ▶ carries on
@@ -323,7 +325,8 @@ export async function play(fromSec = 0, opts = {}) {
   // album play: this song ends after its passes (2 of the loop body after the
   // intro; once through if nothing loops), then the next one loads
   S.albumEndAbs = null; S.albumFading = false;
-  if (S.albumRun && !cycling) { // cycling: the song loops the cycle and the album waits
+  // ∞ passes (the player's loop count "∞"): no end at all — the song loops in hardware until Next
+  if (S.albumRun && !cycling && S.albumRun.passes !== Infinity) { // cycling: the song loops the cycle and the album waits
     const wi = S.schedEvents.findIndex(e => e.sec >= S.loopSeg.start);
     const hasMaterial = wi >= 0 && S.schedEvents[wi].sec < S.loopSeg.end;
     // extra passes only make sense for a REAL loop: annotation — a
@@ -383,12 +386,13 @@ export async function play(fromSec = 0, opts = {}) {
     if (S.albumRun && S.albumEndAbs !== null) { // fade into the end of the last pass, then the next song.
       // Here, on the scheduler's timer, not the rAF tick: a background tab
       // gets no frames, and an album must keep going while Josh is in another tab
-      if (!S.albumFading && now >= S.albumEndAbs - ALBUM_FADE) {
+      const fade = albumFadeSec();
+      if (!S.albumFading && now >= S.albumEndAbs - fade) {
         S.albumFading = true;
         const at = S.audio.currentTime;
         S.master.gain.cancelScheduledValues(at);
         S.master.gain.setValueAtTime(S.master.gain.value, at);
-        S.master.gain.linearRampToValueAtTime(0, at + ALBUM_FADE);
+        S.master.gain.linearRampToValueAtTime(0, at + fade);
       }
       if (now >= S.albumEndAbs) { albumAdvance(); return; }
     }

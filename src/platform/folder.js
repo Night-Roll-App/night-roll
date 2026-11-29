@@ -1,7 +1,7 @@
 import { LINK_SONGS } from "./base.js";
 import { analysisURL } from "./storage.js";
 import { songsURL } from "./storage.js";
-import { EDITION } from "../edition.js";
+import { BUNDLED, PLAYER } from "../edition.js";
 import { idbFsGet } from "./storage.js";
 import { idbRepoGet } from "./storage.js";
 import { idbRepoPut } from "./storage.js";
@@ -140,15 +140,20 @@ export async function readData(which, path, bust) {
   const net = async (ms) => {
     const i = {cache: "no-cache"};
     if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) i.signal = AbortSignal.timeout(ms || 12000);
-    if (EDITION === "app" && bundledPath(path)) { // the app ships the starters: the repo copy (annotations published there) wins, the bundle answers otherwise
+    if (BUNDLED && bundledPath(path)) { // the app ships the starters: the repo copy (annotations published there) wins, the bundle answers otherwise
       let r = null;
       try { r = await fetch(url, i); } catch (err) { r = null; }
       if (r && r.ok) return r;
       return fetch(path + (bust ? "?t=" + Date.now() : ""), i); // relative: the <base> is the bundle
     }
+    // the Retro Player has no repo (no Settings to name one; the package blanks the site's), so a non-starter path (an
+    // import's album.json) points into the bundle, where a missing file is a load ERROR in the app's web view, not a
+    // 404 — read as "the album's info didn't load" and a "trying the console voice again…" on every imported song.
+    // Nothing but the starters is there: answer 404 at once.
+    if (PLAYER) return {ok: false, status: 404, json: async () => null, text: async () => "", arrayBuffer: async () => new ArrayBuffer(0)};
     return fetch(url, i);
   };
-  if (EDITION === "app") return repoCopy(which + ":" + path, net, bust);
+  if (BUNDLED) return repoCopy(which + ":" + path, net, bust);
   return net(); // the web: sw.js keeps its copies
 }
 // The app has no service worker (capacitor://), so every open went to GitHub
