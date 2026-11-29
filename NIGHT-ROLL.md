@@ -1516,9 +1516,19 @@ and one `.ips` row per song (`impPlayerSong`: name, mark — waiting / spinner
 words (`impPlainSong`: "Couldn't read this song", "This song is silent —
 skipped", or the missing library file); the capture's words (length, tempo,
 timing, warnings) never reach the player (Details is gone — Josh, "just a
-whole bunch of junk"). Game blocks are built once per queue
-(`impPlayerLine`, refs on `a.ui`), song rows once per album when its job
-first lists them (`a.ui.rows`); `impPlayerSongPaint` writes a row only where
+whole bunch of junk"). Game blocks and every game's song rows are built
+once, at queue start (`impPlayerLine`, refs on `a.ui`, rows `a.ui.rows`), so a
+waiting game lists its songs with empty bars (Josh, three albums: "it already
+knows how many songs there are"). The names come from `importAlbums`'
+`titles` (`importAlbumTitles`: `impTrackPlan` — the same list
+`openChipImport` builds — over what `importTagged` already parsed: a one-song
+file's tag title (SPC ID666/xid6, PSF [TAG], VGM GD3) or its file name, a
+whole soundtrack's playlist titles (NSFe: its tlbl via `nsfeExpand`'s m3u) or
+"track N"); no titles, only a count: "Song N". When the album's job arrives
+`impPlayerNames` writes its labels into those rows (same nodes), adds a row
+for an unexpected song, hides a guessed one with none. All rows go in
+together, before the list is on screen — built later they would push the
+headings down under his finger. `impPlayerSongPaint` writes a row only where
 its state, whole percent or message changed, and a finished album is painted
 once more then left alone. Taps reach one delegated listener on the
 markup's `#impplist` (`impPlayerTap`, `data-act="fold"`). `impFollow` keeps

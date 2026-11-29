@@ -124,8 +124,8 @@ export function impTrackLabel(e) { return (e && (e.title || e.name)) || ("track 
 // the v1.0 title. A playlist that names none of the picked files (a rip
 // whose m3u spells the file name differently) applies to the first file as
 // it always did; a line naming no file is the first file's.
-export function impFileIndex(fileName, list) {
-  const files = S.nsfSess && S.nsfSess.files;
+export function impFileIndex(fileName, list) { return impFileIndexIn(S.nsfSess && S.nsfSess.files, fileName, list); }
+export function impFileIndexIn(files, fileName, list) {
   if (!files || !fileName) return 0;
   const i = files.findIndex(f => f.name.toLowerCase() === fileName.toLowerCase());
   if (i >= 0) return i;
@@ -386,6 +386,21 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
           loopAnchor: loops && backBeats > 0.4 ? bq(keptFrames * frameSec / beatSec) : null,
           loopTarget: loops && backBeats > 0.4 ? bq(backBeats) : null, ...(warnings.length ? {warnings} : {})};
 }
+// An album's songs in the order the capture runs them, with their titles: set (one file per song, ordered by
+// chipTrackOrder) or fileSet (whole-soundtrack files, each with parsed.songs and its offset) with the playlist's
+// lines. Pure: openChipImport lists the album with it, and the hub (importAlbums) lists every picked album
+// with it at queue start, from the tags importTagged already read — the Retro Player's import screen shows a
+// waiting game's songs by name before its turn, and the names it shows are the ones the capture will use.
+export function impTrackPlan(M, set, fileSet, m3uList, strays) {
+  const fileBase = f => f.name.replace(/\.[a-z0-9]+$/i, "");
+  if (set) return set.map((f, i) => { const t = M && M.parseTrackName ? M.parseTrackName(f.name) : null; return {n: i + 1, slot: 1, title: f.parsed.name || (t && t.title) || fileBase(f), len: f.parsed.tags && f.parsed.tags.seconds || 0}; });
+  if (m3uList && m3uList.length) return m3uList.map(e => {
+    const fi = impFileIndexIn(fileSet, e.file, m3uList);
+    if (fi < 0) { if (strays) strays.add(e.file); return null; }
+    return {n: fileSet[fi].offset + e.n, slot: e.n, file: fi, title: e.title, len: e.len};
+  }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs);
+  return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
+}
 export async function openChipImport(kind, bytes, name, m3uList, files) {
   kind = kind || "nsf";
   const M = await chipModules(kind);
@@ -449,16 +464,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   // rows titled by their file so two "track-02"s never collide. Row entries
   // carry {n: row id, slot, file: index into fileSet}.
   const strays = new Set();
-  const fileBase = f => f.name.replace(/\.[a-z0-9]+$/i, "");
-  S.nsfSess.trackList = perFile
-    ? set.map((f, i) => { const t = M.parseTrackName ? M.parseTrackName(f.name) : null; return {n: i + 1, slot: 1, title: f.parsed.name || (t && t.title) || f.name.replace(/\.[a-z0-9]+$/i, ""), len: f.parsed.tags && f.parsed.tags.seconds || 0}; })
-    : m3uList && m3uList.length
-    ? m3uList.map(e => {
-        const fi = impFileIndex(e.file, m3uList);
-        if (fi < 0) { strays.add(e.file); return null; }
-        return {n: fileSet[fi].offset + e.n, slot: e.n, file: fi, title: e.title, len: e.len};
-      }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs)
-    : fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
+  S.nsfSess.trackList = impTrackPlan(M, set, fileSet, m3uList, strays);
   const sess = S.nsfSess;
   // rows go in 24 at a time (one fragment, one layout) with a breath between batches; Capture all waits for the
   // last of them — the session's rows and trackList are complete before this function returns
@@ -1032,7 +1038,7 @@ export function impProgress(job) {
 // captures in turn; the list above the tracks shows every album — waiting,
 // importing, done or failed — so a listener is never left looking at one of them.
 export async function impQueueRun(albums, openAlbum) {
-  const q = {albums: albums.map(a => ({label: a.label, count: a.count || 0, st: "waiting", ok: 0, bad: [], msg: "", src: a})), cur: -1, done: false};
+  const q = {albums: albums.map(a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: "waiting", ok: 0, bad: [], msg: "", src: a})), cur: -1, done: false};
   S.impQueue = q;
   impKeepDrop();
   document.getElementById("importsheet").classList.add("on");
@@ -1090,9 +1096,12 @@ const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", fai
 // one screen — a count and a bar for the whole pick, a heading per game and under it a row per song with its own
 // bar, Stop import while it runs, Done after. Nothing behind it takes a tap (css: the whole window; impModal makes
 // the bars inert), and nothing closes it while songs come in (impSheetClose).
-// The rows are built once — a game's songs when its job first shows them — and after that only what changed is
-// written: this paints every frame of a capture, and a node replaced between finger-down and finger-up loses its
-// tap. Taps reach one listener on #impplist (initCapture1, impPlayerTap), a node of the markup that never moves.
+// The rows are built once — every game's songs with its line, at queue start, from the titles the hub read out of
+// the files' tags and playlists ("Song 12" where only the count is known) so a waiting game lists its songs with
+// empty bars — and after that only what changed is written: a placeholder's name is replaced in its own node when
+// the game's job names it, and this paints every frame of a capture; a node replaced between finger-down and
+// finger-up loses its tap. All rows go in at once, before the list is on screen: built later, a waiting game's rows
+// would push the headings under them down while he taps them. Taps reach one listener on #impplist (initCapture1, impPlayerTap), a node of the markup that never moves.
 // Only real failures are shown, in plain words: a song that could not be read, a silent one, a missing library
 // file. The capture's own words (length, tempo, timing, warnings) are the editor's (Josh: "unless there's an
 // error importing a song, we should just get rid of all this").
@@ -1148,8 +1157,25 @@ export function impPlayerLine(a, gi) { // one game: its heading (a button: a tap
   err.style.display = "none";
   head.append(name, count, mark);
   row.append(head, err, songs);
-  a.ui = {row, head, name, count, mark, err, songs, rows: null, painted: null};
+  const n = a.titles ? a.titles.length : a.count || 0;
+  const rows = Array.from({length: n}, (_, i) => impPlayerSong({label: (a.titles && a.titles[i]) || "Song " + (i + 1)}));
+  for (const r of rows) songs.appendChild(r.row);
+  a.ui = {row, head, name, count, mark, err, songs, rows: n ? rows : null, named: false, painted: null};
   return row;
+}
+// the game's job is here: its songs as the capture names them, written into the rows already there (same nodes);
+// a song the queue did not know of gets a row, a row the capture has no song for is hidden
+export function impPlayerNames(a) {
+  const u = a.ui, items = a.job.items, rows = u.rows || [];
+  items.forEach((it, i) => {
+    if (rows[i]) { impPut(rows[i].name, it.label || ""); return; }
+    const r = impPlayerSong(it);
+    rows.push(r);
+    u.songs.appendChild(r.row);
+  });
+  for (const r of rows.splice(items.length)) impShow(r.row, false);
+  u.rows = rows;
+  u.named = true;
 }
 export function impPlayerSong(it) { // one song: its name, its mark, its own bar, and what went wrong if anything did
   const row = mkEl("div", "ips"), top = mkEl("div", "ipstop"), name = mkEl("span", "ipsn"), mark = mkEl("span", "ipsm"), bar = mkEl("div", "impbar ipsbar"), err = mkEl("div", "ipserr");
@@ -1159,7 +1185,7 @@ export function impPlayerSong(it) { // one song: its name, its mark, its own bar
   err.style.display = "none";
   top.append(name, mark);
   row.append(top, bar, err);
-  return {row, mark, bar, err, st: null, w: -1, msg: ""};
+  return {row, name, mark, bar, err, st: null, w: -1, msg: ""};
 }
 const IMPP_ST = {running: "importing", done: "done", failed: "failed", silent: "silent", cancelled: "skipped", interrupted: "skipped"};
 const IMPP_MARK = {waiting: "waiting", importing: "", done: "✓", failed: "✗", silent: "–", skipped: "not imported"};
@@ -1179,12 +1205,16 @@ export function impPlayerAlbum(a) {
   impPut(u.count, a.st === "importing" ? (a.job ? seen + " of " + N : "reading…") : a.st === "done" ? impSongs(ok)
     : a.st === "cancelled" ? "stopped at " + ok + " of " + N : a.st === "skipped" ? "not imported" : a.st === "waiting" && a.count ? impSongs(a.count) : "");
   impPut(u.mark, a.st === "done" ? "✓" : a.st === "failed" ? "✗" : a.st === "cancelled" || a.st === "skipped" ? "–" : "");
-  if (a.job && !u.rows) { u.rows = items.map(impPlayerSong); for (const r of u.rows) u.songs.appendChild(r.row); } // once, when its songs are known
-  if (u.rows && (a.st === "importing" || u.painted !== a.st)) { u.painted = a.st; items.forEach((it, i) => { if (u.rows[i]) impPlayerSongPaint(u.rows[i], it); }); } // a finished game is painted once more, then left alone
+  if (a.job && !u.named) impPlayerNames(a);
+  if (u.rows && (a.st === "importing" || u.painted !== a.st)) { // a finished game is painted once more, then left alone
+    u.painted = a.st;
+    const none = {st: a.st === "skipped" || a.st === "cancelled" ? "cancelled" : ""}; // a game that never opened: its songs wait, or were not imported
+    u.rows.forEach((r, i) => impPlayerSongPaint(r, a.job ? items[i] : none));
+  }
   const gerr = a.st === "failed" ? impPlainGame(a) : "";
   impPut(u.err, gerr);
   impShow(u.err, !!gerr);
-  impShow(u.songs, !a.fold);
+  impShow(u.songs, !a.fold && !(a.st === "failed" && !a.job)); // a game that could not be opened lists nothing: its line says why
   const exp = a.fold ? "false" : "true";
   if (u.head.getAttribute("aria-expanded") !== exp) u.head.setAttribute("aria-expanded", exp);
 }

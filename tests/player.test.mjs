@@ -472,7 +472,7 @@ test("player import screen: a heading per game and a row per song under it, each
   assert.equal(app.run(ui(0) + ".name.textContent"), "Alpha Quest");
   assert.equal(app.run(ui(0) + ".head.dataset.act"), "fold", "a game's heading is the one thing in the list to tap");
   assert.equal(app.run(ui(1) + ".count.textContent"), "2 songs");
-  assert.equal(app.run(ui(1) + ".rows"), null, "a game not opened yet has no song rows: its songs are not known");
+  assert.deepEqual(j(app.run(`${ui(1)}.rows.map(r => [r.name.textContent, r.row.dataset.st, r.bar.children[0].style.width])`)), [["Title", "waiting", "0%"], ["Village", "waiting", "0%"]], "a game not opened yet lists its songs already, waiting");
   // every song of the game under its heading, each with its own bar; queued ones wait with an empty bar
   assert.equal(app.run(ui(0) + ".songs.children.length"), 3);
   assert.deepEqual(j(app.run(`[0, 1, 2].map(i => ${ui(0)}.rows[i].row.children[0].children[0].textContent)`)), ["Opening", "Field", "Battle"]);
@@ -599,6 +599,99 @@ test("player import screen: the song being imported stays in view as the list gr
   assert.equal(app.run("S.impQueue.follow"), true);
 });
 
+// Josh, 2026-11-29, three albums at once: "the other two albums have like 65 songs and 82 songs but when I click
+// their triangle to expand them none of the song names are there or progress bars … it already knows how many songs
+// there are" — and "it would be better if it could somehow figure out the titles ahead of time".
+test("player import screen: three games queued — the waiting ones list every song by name with an empty bar before their turn; a game known only by its count shows 'Song N', and its real names land in the same rows", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`__ctl = [];
+    __sess = titles => ({trackList: titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...titles.map(t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {st: "queued"}}}))]});
+    __openAlbum = async a => { S.nsfSess = __sess(a.real || a.titles); document.getElementById("impslug").value = a.label; return true; };
+    captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res}); }));
+    __finish = c => { c.api.job.items.forEach((it, i) => c.api.update(i, {st: "done", pct: 1})); c.res(); };
+    __run = impQueueRun([{label: "One", titles: ["A1", "A2"]},
+      {label: "Two", count: 65, titles: Array.from({length: 65}, (_, i) => "Two " + (i + 1))},
+      {label: "Three", count: 3, real: ["Prelude", "Town", "Boss"]}], __openAlbum)`);
+  await flush();
+  const ui = i => "S.impQueue.albums[" + i + "].ui";
+  assert.equal(app.run("__ctl.length"), 1, "game one is importing; two and three wait");
+  assert.equal(app.run(ui(1) + ".rows.length"), 65);
+  assert.equal(app.run(ui(1) + ".songs.children.length"), 65, "every song of a waiting game is in the list");
+  assert.equal(app.run(ui(1) + ".rows[64].name.textContent"), "Two 65");
+  assert.equal(app.run(`${ui(1)}.rows.every(r => r.row.dataset.st === "waiting" && r.mark.textContent === "waiting" && r.bar.children[0].style.width === "0%")`), true, "each waiting, its bar empty");
+  assert.equal(app.run(ui(1) + ".songs.style.display"), "", "shown open: nothing to tap first");
+  assert.equal(app.run(ui(1) + ".count.textContent"), "65 songs");
+  assert.deepEqual(j(app.run(`${ui(2)}.rows.map(r => r.name.textContent)`)), ["Song 1", "Song 2", "Song 3"], "only a count known: placeholders");
+  assert.equal(app.el("impptitle").textContent, "Importing 1 of 70 songs");
+  // a waiting game folded and unfolded keeps its rows
+  const row0 = app.run(ui(2) + ".rows[0].row"), name0 = app.run(ui(2) + ".rows[0].name");
+  for (let k = 0; k < 2; k++) app.run(`document.getElementById("impplist").dispatchEvent({type: "click", target: ${ui(2)}.head})`);
+  assert.equal(app.run(ui(2) + ".songs.style.display"), "");
+  assert.equal(app.run(ui(2) + ".rows[0].row") === row0, true);
+  // games one and two finish; three opens: the real names are written into the rows that were there
+  app.run("__finish(__ctl[0])");
+  await flush();
+  app.run("__finish(__ctl[1])");
+  await flush();
+  assert.equal(app.run("__ctl.length"), 3);
+  app.run(`__ctl[2].api.update(0, {st: "running", pct: 0.5})`);
+  app.tick(100);
+  assert.deepEqual(j(app.run(`${ui(2)}.rows.map(r => r.name.textContent)`)), ["Prelude", "Town", "Boss"]);
+  assert.equal(app.run(ui(2) + ".rows[0].row") === row0, true, "the same row");
+  assert.equal(app.run(ui(2) + ".rows[0].name") === name0, true, "the same name node, its text replaced");
+  assert.equal(app.run(ui(2) + ".songs.children.length"), 3, "no row added");
+  assert.equal(app.run(ui(2) + ".rows[0].bar.children[0].style.width"), "50%");
+  assert.equal(app.run(ui(2) + ".rows[1].row.dataset.st"), "waiting");
+  app.run("__finish(__ctl[2])");
+  await flush();
+  await app.run("__run");
+  assert.equal(app.el("impptitle").textContent, "Import finished");
+  assert.equal(app.el("imppgame").textContent, "70 songs in your Library");
+});
+
+test("player import screen: the capture lists more or fewer songs than the queue guessed — a row is added for a new one, a guessed one with no song is hidden", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`__ctl = [];
+    __sess = titles => ({trackList: titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...titles.map(t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {st: "queued"}}}))]});
+    __openAlbum = async a => { S.nsfSess = __sess(a.real); document.getElementById("impslug").value = a.label; return true; };
+    captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res}); }));
+    __run = impQueueRun([{label: "Few", count: 3, real: ["X", "Y"]}, {label: "More", titles: ["P"], real: ["P", "Q"]}], __openAlbum)`);
+  await flush();
+  app.tick(100);
+  const ui = i => "S.impQueue.albums[" + i + "].ui";
+  assert.equal(app.run(ui(0) + ".rows.length"), 2);
+  assert.equal(app.run(ui(0) + ".songs.children[2].style.display"), "none");
+  app.run(`__ctl[0].api.job.items.forEach((it, i) => __ctl[0].api.update(i, {st: "done", pct: 1})); __ctl[0].res()`);
+  await flush();
+  app.tick(100);
+  assert.deepEqual(j(app.run(`${ui(1)}.rows.map(r => r.name.textContent)`)), ["P", "Q"]);
+  assert.equal(app.run(ui(1) + ".songs.children.length"), 2);
+});
+
+test("import: every picked album carries its song titles at queue start — one-song files' tag titles, a playlist's titles, slot names otherwise — the names its own list gives once it opens", async () => {
+  const app = await importApp();
+  const enc = s => new TextEncoder().encode(s);
+  app.context.__loose = [
+    {name: "02 Field.spc", bytes: spcTagged("Alpha Quest", "Field"), zip: "aq.zip", dir: "Alpha Quest"},
+    {name: "01 Opening.spc", bytes: spcTagged("Alpha Quest", "Opening"), zip: "aq.zip", dir: "Alpha Quest"},
+    {name: "03 Battle Theme.spc", bytes: spcTagged("Alpha Quest", ""), zip: "aq.zip", dir: "Alpha Quest"},
+    {name: "Delta.nsf", bytes: makeTestNSF(), zip: "delta.zip"},
+    {name: "Delta.m3u", bytes: enc("Delta.nsf::NSF,1,Delta - Someone - Overture,0:01:00,,\n"), zip: "delta.zip"},
+    {name: "Gamma Tune (NES).nsf", bytes: makeTestNSF()},
+  ];
+  const titles = j(await app.run("importTagged(__loose).then(importAlbums).then(as => { __albums = as; return as.map(a => a.titles); })"));
+  assert.equal(titles.length, 3);
+  assert.deepEqual(titles[0].slice(0, 2), ["Opening", "Field"], "the SPC's ID666 titles, in track order");
+  assert.ok(titles[0][2], "an untagged song is named from its file");
+  assert.deepEqual(titles[1], ["Overture"], "the playlist's title");
+  assert.deepEqual(titles[2], ["track 1"], "no playlist: the slot, as the capture names it");
+  for (let i = 0; i < 3; i++) {
+    assert.equal(await app.run(`openChipAlbum(__albums[${i}])`), true);
+    assert.deepEqual(j(app.run("S.nsfSess.trackList.map(impTrackLabel)")), titles[i], "album " + i + ": the queue's names are the open album's");
+  }
+  assert.equal(app.run("importAlbumTitles([{name: 'x.nsf', parsed: null}], false, [])"), null, "an unreadable album: no titles, the queue shows its count");
+});
+
 test("player import screen: Stop import asks first, then cancels what is left and keeps what is in; Done closes it and opens the Library", async () => {
   const app = await importScreen("player");
   app.store.set("ff1roll-draft-albums/snes/alpha-quest/opening.mid", "{}");
@@ -667,7 +760,7 @@ test("player import screen: an import left to finish says so — every game ✓,
   assert.equal(app.el("impptitle").textContent, "Nothing was imported");
   assert.equal(app.run("S.impQueue.albums[0].ui.err.textContent"), "This game couldn't be read", "plain words, not the reader's");
   assert.equal(app.run("S.impQueue.albums[0].ui.err.style.display"), "");
-  assert.equal(app.run("S.impQueue.albums[0].ui.rows"), null, "no songs to list");
+  assert.equal(app.run("S.impQueue.albums[0].ui.songs.style.display"), "none", "its waiting songs go: the game's line says why");
   assert.equal(app.run(`document.getElementById("impplist").children.length`), 1, "a new pick replaces the list");
 });
 

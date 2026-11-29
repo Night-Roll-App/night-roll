@@ -25,7 +25,7 @@ import { streamedAudioMagic } from "./capture.js";
 import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
-import { impQueueRun } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder } from "./capture.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -282,7 +282,8 @@ export async function createGameFilesRepo(say) {
 //    its source's albums of that kind when none does); a playlist with the album
 //    holding a file it names, else its source's first album
 // Pure: items are importTagged's {name, bytes, zip, dir, kind, game, lib, libRefs,
-// m3u: lower-cased file names a playlist names | null}; albums come in pick order.
+// m3u: lower-cased file names a playlist names | null, parsed: {name} | {songs} | null}; albums come in pick order,
+// each with its song titles (importAlbumTitles).
 export function importAlbums(items) {
   const norm = x => String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
   const groups = [], byKey = new Map();
@@ -326,10 +327,26 @@ export function importAlbums(items) {
     const multiDir = g.zip && groups.some(o => o !== g && o.src === g.src);
     const label = g.games.size === 1 ? [...g.games.values()][0] : g.zip ? base + (multiDir && dir ? " — " + dir.split("/").pop() : "") : g.files[0].name.replace(/\.[a-z0-9]+$/i, "");
     const per = !!(CHIPS[g.kind] && CHIPS[g.kind].perFile);
-    return {kind: g.kind, label, count: per ? g.files.length : 0,
-            files: g.files.slice().sort(byName).concat(g.libs).map(f => ({name: f.name, bytes: f.bytes})),
-            m3us: g.m3us.slice().sort(byName).map(f => ({name: f.name, bytes: f.bytes}))};
+    const files = g.files.slice().sort(byName), m3us = g.m3us.slice().sort(byName);
+    return {kind: g.kind, label, count: per ? g.files.length : 0, titles: importAlbumTitles(files, per, m3us),
+            files: files.concat(g.libs).map(f => ({name: f.name, bytes: f.bytes})),
+            m3us: m3us.map(f => ({name: f.name, bytes: f.bytes}))};
   });
+}
+// An album's song titles before it opens, in capture order, as the capture's job will name them: openChipImport's
+// own list (impTrackPlan) over what importTagged already read — a one-song file's tag title (SPC ID666/xid6, PSF
+// [TAG], VGM GD3) or its file name, a whole soundtrack's slot count and its playlist's titles. No file is read
+// again. null when nothing could be read (the queue then shows the count, the game's line says what failed).
+export function importAlbumTitles(files, per, m3us) {
+  try {
+    if (per) { const set = chipTrackOrder(files.filter(f => f.parsed)); return set.length ? impTrackPlan(null, set).map(impTrackLabel) : null; }
+    const fileSet = [];
+    let off = 0;
+    for (const f of files) if (f.parsed) { fileSet.push({name: f.name, parsed: f.parsed, offset: off}); off += f.parsed.songs || 0; }
+    if (!files.length || !files[0].parsed) return null; // the first file names the album: unreadable, the album does not open
+    const lines = m3us.length ? [].concat(...m3us.map(m => parseM3u(decodeM3u(m.bytes)))) : null;
+    return impTrackPlan(null, null, fileSet, lines).map(impTrackLabel);
+  } catch (err) { return null; }
 }
 // the picked files with what importAlbums groups by: each chip file's kind and
 // game (a one-song file's game tag; a whole soundtrack's own name), a library's
@@ -353,6 +370,8 @@ export async function importTagged(loaded) {
       const g = String((c.perFile ? p.game : p.name) || "").trim();
       it.game = g === "<?>" ? "" : g;
       it.libRefs = (p.libs || []).map(x => String(x).toLowerCase());
+      const t = c.perFile && M.parseTrackName ? M.parseTrackName(f.name) : null; // what importAlbumTitles lists before the album opens: the title openChipImport gives the song
+      it.parsed = c.perFile ? {name: p.name || (t && t.title) || ""} : {songs: p.songs || 0};
     } catch (err) { /* unreadable here — openChipImport says so for its album */ }
   }
   return out;
