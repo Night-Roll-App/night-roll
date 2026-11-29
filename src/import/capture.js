@@ -1258,9 +1258,20 @@ export function impFollow(q) {
   const a = act.a, box = a.ui.songs;
   if (a.followKey === act.key) return;
   a.followKey = act.key;
-  if (a.follow === false || impInView(box, act.row)) return;
-  box.scrollTop = Math.max(0, Math.round((act.row.offsetTop || 0) - (box.clientHeight || 0) / 3));
-  a.scrollSet = box.scrollTop; // the scroll event this raises is ours, not his (read back: the browser clamps it)
+  if (a.follow === false) return;
+  // the current song rides a third of the way down, one row per song, gliding: waiting until it fell out of
+  // view and then moving it a third of a window read as a jump (Josh, iPhone)
+  const target = Math.max(0, Math.round((act.row.offsetTop || 0) - (box.clientHeight || 0) / 3));
+  if (Math.abs(target - (box.scrollTop || 0)) < 2) return;
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!still && typeof box.scrollTo === "function") {
+    a.glideUntil = Date.now() + 700; // a smooth scroll fires many scroll events; they are ours, not his
+    box.scrollTo({top: target, behavior: "smooth"});
+    a.scrollSet = target;
+  } else {
+    box.scrollTop = target;
+    a.scrollSet = box.scrollTop; // the scroll event this raises is ours, not his (read back: the browser clamps it)
+  }
 }
 // a game's window scrolled (scroll does not bubble: #impplist hears it in the capture phase); the list itself
 // scrolling is no song's business
@@ -1269,6 +1280,7 @@ export function impPlayerScroll(e) {
   if (!PLAYER || !q || q.done || !box) return;
   const a = q.albums.find(x => x.ui && x.ui.songs === box);
   if (!a) return;
+  if (a.glideUntil && Date.now() < a.glideUntil) return;
   if (a.scrollSet != null && Math.abs((box.scrollTop || 0) - a.scrollSet) <= 2) { a.scrollSet = null; return; }
   a.scrollSet = null;
   const act = impActiveRow(q);
