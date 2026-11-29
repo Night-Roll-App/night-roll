@@ -47,6 +47,12 @@ export function updateTrackMore() {
 // (0692e13, reverted). Unstacking needs TRACK_ROW_SLACK more room, so a
 // width right at the threshold can't flip back and forth either.
 export const TRACK_ROW_SLACK = 60;
+// under this width the row is "tight" (css/app.css: "+ span" shows its glyph
+// only, gaps and LCD cells close up) so the transport and the time controls
+// share one line beside a docked panel (Josh #1242). A fixed number, compared
+// with the row's width only: a class that changes button widths must never be
+// decided from those widths, or it feeds trackRowNeed and blinks like 0692e13.
+export const TRACK_ROW_TIGHT = 820;
 export function trackRowNeed() {
   const tp = document.getElementById("transport"), bar = document.getElementById("trackbar"), tog = document.getElementById("tracktoggle");
   const kids = el => [...el.children].filter(c => c.offsetParent !== null || c.style.display !== "none");
@@ -58,6 +64,7 @@ export function trackRowNeed() {
 export function fitTrackRow() {
   const row = document.getElementById("trackrow");
   if (!row || !row.clientWidth) return;
+  row.classList.toggle("tight", row.clientWidth < TRACK_ROW_TIGHT); // before measuring: the need below is then a function of the width alone
   const stacked = row.classList.contains("stacked"), need = trackRowNeed(), w = row.clientWidth;
   const stack = stacked ? w < need + TRACK_ROW_SLACK : w < need;
   if (stack !== stacked) { row.classList.toggle("stacked", stack); updateTrackMore(); }

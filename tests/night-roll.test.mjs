@@ -3232,6 +3232,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "triangle (NES)", "File under",
     "says why: the drum it mostly is",
     "Usage counter", "Copy usage",
+    "About, website and support", "nightrollapp.com", "start at the left edge",
     "Retro Player", "Ask about the player", "Fall", "Loop seam", "Drag an edge of either amber span", "■ stops and keeps the seam", "💬", "Chop", "Loop points", "Sections", "Chords", "expansion sound chip",
     "Roll zoom-out limit", "Score zoom limit", "Pencil", "undo",
     "New song", "Save As", "Move to…", "moved from", "Download .mid", "Open…", "Open Recent", "Score entry", "inbox", "Outline new notes", "always starts with undo, redo, cut, copy, paste and delete", "chips move to their own row", "16 empty bars past its end", "remembers its ruler selection", "asks for a name and folder first", "remembers its zoom", "AI setup, step by step", "Remove duplicate notes", "Hide notes strip", "Hear sound", "These are drums", "Not drums", "Update countdown", "Not now", "Backups on your Mac",
@@ -8734,6 +8735,34 @@ test("a song renamed in the repo: old links open the new path and this device's 
   assert.equal(run(`askForwardPath({song: ${JSON.stringify(OLD)}, songTitle: "Blades Under a Red Moon"})`), NEW);
   assert.equal(run(`askForwardPath({song: "Some Title", songTitle: "Some Title"})`), "Some Title");
   run(`for (const p of ${JSON.stringify(pres)}) for (const k of ${JSON.stringify([OLD, NEW, SIB])}) localStorage.removeItem(p + k);`);
+  run(`const keep = ${JSON.stringify(keep)}; for (const [k, v] of [["ff1roll-lastsong", keep[0]], ["ff1roll-recent", keep[1]]]) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }`);
+});
+
+// Josh's iPad, 2026-11-29: the app edition there was packaged before the
+// rename, so it kept the song open at the old path all night. These are the
+// keys it held (read off the device). The first launch of a build that knows
+// the move must carry every one — three of them end in a word AFTER the path.
+test("a song renamed in the repo: a device that worked on at the old path all night brings every key along, the ♪ chat's -epoch/-seen/-sentctx too", () => {
+  const dir = "albums/compositions/nightroll/";
+  const OLD = dir + "ex-ex-battle-theme-snes-ai.mid", NEW = dir + "blades-under-a-red-moon.mid", SIB = dir + "ex-ex-battle-theme-snes.mid";
+  const held = ["ff1roll-ask-@-epoch", "ff1roll-ask-@-seen", "ff1roll-ask-@-sentctx", "ff1roll-draft-@", "ff1roll-origin-@", "ff1roll-ts-@", "ff1roll-view-roll-@"];
+  const keep = val(`[localStorage.getItem("ff1roll-lastsong"), localStorage.getItem("ff1roll-recent")]`);
+  run(`for (const k of ${JSON.stringify(held)}) { localStorage.setItem(k.replace("@", ${JSON.stringify(OLD)}), "his:" + k); localStorage.setItem(k.replace("@", ${JSON.stringify(SIB)}), "sib:" + k); }
+       localStorage.setItem("ff1roll-ask-" + ${JSON.stringify(OLD)} + "x-seen", "not this song");
+       localStorage.setItem("ff1roll-lastsong", ${JSON.stringify(OLD)});`);
+  assert.equal(run(`movedSongKey(localStorage.getItem("ff1roll-lastsong"))`), NEW, "the relaunch opens the new path");
+  for (const k of held) {
+    assert.equal(run(`localStorage.getItem(${JSON.stringify(k.replace("@", NEW))})`), "his:" + k, k + " followed");
+    assert.equal(run(`localStorage.getItem(${JSON.stringify(k.replace("@", OLD))})`), null, k + " left the old path");
+    assert.equal(run(`localStorage.getItem(${JSON.stringify(k.replace("@", SIB))})`), "sib:" + k, k + " sibling untouched");
+  }
+  assert.equal(val(`Object.keys(localStorage).filter(k => k.includes(${JSON.stringify(OLD)}))`).join(), "ff1roll-ask-" + OLD + "x-seen", "only a key that is not this song's still names the old path");
+  assert.equal(run(`localStorage.getItem("ff1roll-lastsong")`), NEW);
+  // the new path already holds one: it wins, and the old copy stays where it was
+  run(`localStorage.setItem("ff1roll-ask-" + ${JSON.stringify(OLD)} + "-seen", "older"); migrateMovedSongs();`);
+  assert.equal(run(`localStorage.getItem("ff1roll-ask-" + ${JSON.stringify(NEW)} + "-seen")`), "his:ff1roll-ask-@-seen");
+  assert.equal(run(`localStorage.getItem("ff1roll-ask-" + ${JSON.stringify(OLD)} + "-seen")`), "older");
+  run(`for (const k of Object.keys(localStorage)) if (k.includes(${JSON.stringify(OLD)}) || k.includes(${JSON.stringify(NEW)}) || k.includes(${JSON.stringify(SIB)})) localStorage.removeItem(k);`);
   run(`const keep = ${JSON.stringify(keep)}; for (const [k, v] of [["ff1roll-lastsong", keep[0]], ["ff1roll-recent", keep[1]]]) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }`);
 });
 
@@ -19242,4 +19271,28 @@ test("#1177/#1179 shared fixture: tests/fixtures/pedal-until.rollnotes.json (byt
     assert.throws(() => run(`askEditAnnotation({bar: 1, beat: 1, text: "A", until: "2.3"})`), /until belongs on a chord annotation/);
     assert.throws(() => run(`askEditAnnotation({bar: 1, beat: 1, text: "A", pedal: true})`), /pedal belongs on a chord annotation/);
   } finally { run(`localStorage.removeItem("ff1roll-draft-" + songKey); localStorage.removeItem(notesStoreKey()); rollnotes = []; finalizeNotes(); songKey = null;`); }
+});
+
+// Josh #1242: the stacked transport row packs from the left (auto margins had
+// split it over two lines with room to spare), and a row under TRACK_ROW_TIGHT
+// closes up so transport + time controls share one line beside a docked panel.
+test("transport row: stacked packs left, tight comes from the row width alone (#1242)", () => {
+  const css = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
+  assert.match(css, /#trackrow\.stacked #transport, #trackrow\.stacked #timectl \{ margin-left: 8px; margin-right: 0; \}/, "both groups start at the left inset");
+  assert.doesNotMatch(css, /#trackrow\.stacked #(transport|timectl)[^{]*\{[^}]*margin-(left|right): auto/, "no auto margin: it right-aligned a transport whose time controls had wrapped");
+  assert.match(css, /#trackrow\.tight #timectl #seamaddbtn \{ font-size: 0; \}/, "the reserved + span slot is glyph-wide on a tight row");
+  assert.match(css, /#trackrow\.tight \.lcdseg \{ padding: 1px 7px; \}/);
+  const src = readFileSync(new URL("../src/ui/trackbar.js", import.meta.url), "utf8");
+  assert.match(src, /row\.classList\.toggle\("tight", row\.clientWidth < TRACK_ROW_TIGHT\);[^\n]*\n\s*const stacked = /, "tight is set from the width, before the need is measured");
+  assert.equal(val(`TRACK_ROW_TIGHT`), 820);
+  // the sweep: tight is a pure function of the width, so no width can flip it back and forth
+  assert.deepEqual([390, 744, 819, 820, 834, 1024, 1050, 1194, 1366].map(w => w < val(`TRACK_ROW_TIGHT`)), [true, true, true, false, false, false, false, false, false]);
+});
+
+test("About links to the website and to support (nightrollapp.com)", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const about = /<div class="overlay" id="aboutsheet">[\s\S]*?\n<\/div>\n/.exec(html)[0];
+  assert.match(about, /Website: <a href="https:\/\/nightrollapp\.com\/" target="_blank" rel="noopener"[^>]*>nightrollapp\.com<\/a>/);
+  assert.match(about, /<a href="https:\/\/nightrollapp\.com\/support\/" target="_blank" rel="noopener"[^>]*>Support<\/a>/);
+  assert.doesNotMatch(about, /data-site[^>]*>nightrollapp/, "plain links: siteLinks strips only the GitHub ones in the store build");
 });
