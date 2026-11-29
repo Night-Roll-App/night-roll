@@ -132,7 +132,9 @@ export function initBase1() {
 // fifth wave (2026-11-28): MOVED_SONGS. Every stored key that ENDS in the old
 // path follows, whatever its prefix (draft, notes, versions, the ♪ chat and
 // its unsent draft, view-<mode>-, section depth, …): a prefix list here would
-// miss the next per-song key someone adds. Whatever already sits at the new
+// miss the next per-song key someone adds. So does a key that carries a
+// "-word" after the path (the ♪ chat's -epoch/-seen/-sentctx: Josh's iPad
+// held three of them, 2026-11-29). Whatever already sits at the new
 // path wins and the old key is then left where it is — a migration never
 // deletes stored data. Undo history and recorded takes (IndexedDB) ride the
 // same movers a rename in the app uses; Open Recent and "where you left off"
@@ -169,10 +171,13 @@ export function movedSongKey(key) {
 export function migrateMovedSongs() {
   for (const [op, np] of Object.entries(MOVED_SONGS)) {
     for (const k of Object.keys(localStorage)) {
-      if (!k.startsWith("ff1roll-") || !k.endsWith("-" + op)) continue;
-      const nk = k.slice(0, k.length - op.length) + np;
+      const at = k.startsWith("ff1roll-") ? k.indexOf("-" + op) : -1;
+      if (at < 0) continue;
+      const pre = k.slice(0, at + 1), tail = k.slice(at + 1 + op.length); // tail: the ♪ chat's own records (-epoch, -seen, -sentctx)
+      if (tail && tail[0] !== "-") continue;
+      const nk = pre + np + tail;
       if (localStorage.getItem(nk) !== null) continue;
-      localStorage.setItem(nk, movedSongValue(k.slice(0, k.length - op.length), localStorage.getItem(k)));
+      localStorage.setItem(nk, tail ? localStorage.getItem(k) : movedSongValue(pre, localStorage.getItem(k)));
       localStorage.removeItem(k);
     }
     if (typeof indexedDB !== "undefined") { idbDraftMove(op, np); idbAudioMove(op, np); }
