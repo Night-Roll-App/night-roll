@@ -52,7 +52,9 @@
 // BRR data comes from the END-of-capture RAM (what runSPC returns): a
 // driver that streams or rewrites sample memory mid-song (rare — none of
 // the five Square/Nintendo sets) renders the final contents for the whole
-// capture. Voices mid-note at dump time without a KON bit stay silent, as
+// capture; a fill session (createSpcStream, below) reads it live, about one
+// slice ahead of the sample rendered — identical for those sets, and its tests
+// compare on fixtures that never rewrite samples. Voices mid-note at dump time without a KON bit stay silent, as
 // in every SPC player (the dumped KON is replayed at sample 0 by spc.mjs).
 import { microYield } from "../nsf/nsf.mjs";
 import { decodeBlock } from "./brr.mjs";
@@ -122,20 +124,21 @@ export function noiseStep(n) {
 }
 export const NOISE_SEED = 0x4000;
 
-export async function renderApu(capture, opts = {}) {
-  const sampleRate = opts.sampleRate || 44100;
+// The renderer with its state kept between calls (docs/plans/2026-11-29-stream-all-chips.md step 1c). renderApu
+// below is a loop over it; a fill session (createSpcStream) drives it a slice at a time behind the emulator.
+//   renderChip(c1): chip samples [cw, c1) into the work slice (at most CHUNK of them; the previous slice must be
+//     drained). Every DSP write with sample <= c1 - 1 must be in dspLog already: the emulator at cycles >= c1 × 32.
+//   resample(bufs, jBase, jMax): output samples j (to jMax and N) whose two chip neighbours are rendered, into
+//     bufs[c][j - jBase]; drained once every such j is out (the last chip sample waits for the next slice, as before).
+//   tail(bufs, jBase, jMax): after the last chip sample, the outputs it has no right-hand neighbour for: held.
+// capture: {dspLog, dsp0, ram} — dspLog may grow while this runs; ram is read live (BRR data, the sample directory).
+// Values never depend on where a slice ends: the voices, decode rings, noise, echo rings, the resampler's position
+// and its held-over sample all carry over.
+export function createDspRenderer(capture, {sampleRate = 44100, stereo: st = false, echo: echoOn = true, keep} = {}) {
   const {dspLog, dsp0, ram} = capture;
-  const keep = Math.min(opts.keepSamples || capture.samples, capture.samples);
-  const seconds = keep / DSP_RATE;
-  const N = Math.round(keep * sampleRate / DSP_RATE); // round, not ceil: 2.2 × 44100 is 97020.00000000001 in floating point
-  const out = {sampleRate, seconds};
-  const stereo = !!opts.stereo, useEcho = opts.echo !== false;
+  const N = Math.round(keep * sampleRate / DSP_RATE);
+  const stereo = !!st, useEcho = echoOn !== false;
   const NCH = stereo ? 16 : 8; // output channel c: voice c >> 1, side c & 1 (stereo); voice c (mono)
-  const bufs = [];
-  for (let v = 0; v < 8; v++) {
-    if (stereo) { const l = new Float32Array(N), r = new Float32Array(N); out["voice" + v] = {l, r}; bufs.push(l, r); }
-    else bufs.push(out["voice" + v] = new Float32Array(N));
-  }
   const kOut = stereo ? Math.SQRT1_2 / 32768 : 0.5 / 32768;
 
   const regs = Uint8Array.from(dsp0);
@@ -170,8 +173,6 @@ export async function renderApu(capture, opts = {}) {
   };
 
   let noise = NOISE_SEED, noiseCounter = 0;
-  const vol = new Int32Array(8); // scratch: this sample's post-envelope output per voice (PMON source)
-  const CHUNK = 4096;            // 128 ms of chip time per slice
   const work = [];
   for (let c = 0; c < NCH; c++) work.push(new Float32Array(CHUNK + 1)); // [0] = the previous slice's last sample
 
@@ -186,8 +187,7 @@ export async function renderApu(capture, opts = {}) {
   const fir = new Int8Array(8);
   const ratio = DSP_RATE / sampleRate;
   let j = 0; // next output sample to write
-  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  let last = now();
+  let c0w = 0, cw = 0, drained = true, rolled = true; // the work slice holds chip samples [c0w, cw); rolled: work[0] holds cw - 1
 
   // voice v's output for this sample from the current position and envelope
   const voiceOut = (vc, non) => {
@@ -201,8 +201,9 @@ export async function renderApu(capture, opts = {}) {
     return ((raw * vc.env) >> 11) & ~1;
   };
 
-  for (let c0 = 0; c0 < keep; c0 += CHUNK) {
-    const c1 = Math.min(keep, c0 + CHUNK);
+  const renderChip = (c1) => {
+    if (!rolled) { for (let c = 0; c < NCH; c++) work[c][0] = work[c][cw - c0w]; rolled = true; }
+    const c0 = cw;
     for (let s = c0; s < c1; s++) {
       while (wi < writes.length && writes[wi].sample <= s) { applyWrite(writes[wi].addr, writes[wi].value); wi++; }
       const flg = regs[0x6C], mute = flg & 0x40, non = regs[0x3D], pmon = regs[0x2D] & 0xFE;
@@ -270,30 +271,116 @@ export async function renderApu(capture, opts = {}) {
       if (useEcho) { echoOff += 4; if (echoOff >= echoLen) echoOff = 0; }
       dsp.sample++;
     }
-    // resample this slice: output j covers chip time t = j × ratio while both
-    // neighbours t and t+1 are rendered (the last one waits for the next slice)
-    const limit = c1 - 1;
+    c0w = c0; cw = c1; drained = false; rolled = ratio === 1; // ratio 1 never reads the held-over sample
+  };
+  // resample this slice: output j covers chip time t = j × ratio while both
+  // neighbours t and t+1 are rendered (the last one waits for the next slice)
+  const resample = (bufs, jBase, jMax) => {
+    const top = Math.min(N, jMax);
     if (ratio === 1) {
-      for (let c = 0; c < NCH; c++) bufs[c].set(work[c].subarray(1, c1 - c0 + 1), c0);
-      j = c1;
-    } else {
-      for (; j < N; j++) {
-        const t = j * ratio;
-        const i = Math.floor(t);
-        if (i >= limit) break;
-        const f = t - i, k = i - c0 + 1; // work index of chip sample i (k = 0 is c0 - 1, held over)
-        for (let c = 0; c < NCH; c++) { const w = work[c]; bufs[c][j] = w[k] + (w[k + 1] - w[k]) * f; }
-      }
-      for (let c = 0; c < NCH; c++) work[c][0] = work[c][c1 - c0];
+      const to = Math.min(cw, top);
+      if (to > j) for (let c = 0; c < NCH; c++) bufs[c].set(work[c].subarray(j - c0w + 1, to - c0w + 1), j - jBase);
+      j = Math.max(j, to);
+      if (j >= cw || j >= N) drained = true;
+      return;
     }
+    const limit = cw - 1;
+    for (; j < top; j++) {
+      const t = j * ratio;
+      const i = Math.floor(t);
+      if (i >= limit) { drained = true; return; }
+      const f = t - i, k = i - c0w + 1; // work index of chip sample i (k = 0 is c0w - 1, held over)
+      for (let c = 0; c < NCH; c++) { const w = work[c]; bufs[c][j - jBase] = w[k] + (w[k + 1] - w[k]) * f; }
+    }
+    if (j >= N) drained = true;
+  };
+  // the tail: the final chip sample has no right-hand neighbour; hold it
+  const tail = (bufs, jBase, jMax) => {
+    const top = Math.min(N, jMax), at = rolled ? 0 : cw - c0w;
+    for (; j < top; j++) for (let c = 0; c < NCH; c++) bufs[c][j - jBase] = work[c][at];
+  };
+  return {
+    renderChip, resample, tail, N, NCH, stereo, keep,
+    get j() { return j; }, get cw() { return cw; }, get drained() { return drained; },
+  };
+}
+const CHUNK = 4096; // 128 ms of chip time per slice
+
+export async function renderApu(capture, opts = {}) {
+  const sampleRate = opts.sampleRate || 44100;
+  const keep = Math.min(opts.keepSamples || capture.samples, capture.samples);
+  const seconds = keep / DSP_RATE;
+  const core = createDspRenderer(capture, {sampleRate, stereo: opts.stereo, echo: opts.echo, keep});
+  const N = core.N; // round, not ceil: 2.2 × 44100 is 97020.00000000001 in floating point
+  const out = {sampleRate, seconds};
+  const bufs = [];
+  for (let v = 0; v < 8; v++) {
+    if (core.stereo) { const l = new Float32Array(N), r = new Float32Array(N); out["voice" + v] = {l, r}; bufs.push(l, r); }
+    else bufs.push(out["voice" + v] = new Float32Array(N));
+  }
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let last = now();
+  for (let c0 = 0; c0 < keep; c0 += CHUNK) {
+    const c1 = Math.min(keep, c0 + CHUNK);
+    core.renderChip(c1);
+    core.resample(bufs, 0, N);
     if (now() - last >= 35) {
       if (opts.onProgress) opts.onProgress(c1 / keep);
       await microYield();
       last = now();
     }
   }
-  // the tail: the final chip sample has no right-hand neighbour; hold it
-  for (; j < N; j++) for (let c = 0; c < NCH; c++) bufs[c][j] = work[c][0];
+  core.tail(bufs, 0, N);
   if (opts.onProgress) opts.onProgress(1);
   return out;
+}
+
+// The fill session's SNES stream (docs/plans/2026-11-29-stream-all-chips.md step 2): the SPC700 and the S-DSP
+// renderer together, a slice at a time — the CPU always at least one slice ahead of the chip samples rendered.
+// run: spc.mjs createSpcRun(spc) (nothing run yet); secs: the capture's length; stereo: as the whole render
+// (monoOnly when false); reconstruct (spc/notes.mjs) and primeLead (nsf/notes.mjs) for the lead — passed in, not
+// imported (a nested import carries no ?v buster). Same output as renderApu over runSPC's capture, bit for bit, for
+// a driver that never rewrites sample memory (all five Square / Nintendo sets checked in the header): the BRR data
+// is read from the RAM as it is about one slice ahead of the sample being rendered, not from the end of the capture
+// (a driver that does rewrite it streams closer to the hardware than the whole render does).
+export function createSpcStream(run, secs, {sampleRate = 32000, stereo = false, echo = true, reconstruct, primeLead, dsp0} = {}) {
+  const CPU_HZ = 1_024_000, totalCycles = Math.round(secs * CPU_HZ), keep = Math.round(secs * DSP_RATE);
+  const core = createDspRenderer({dspLog: run.dspLog, dsp0, ram: run.ram}, {sampleRate, stereo, echo, keep});
+  const N = core.N, names = Array.from({length: 8}, (_, v) => "voice" + v);
+  const SLICE = 2048; // 64 ms of chip time: the first sound sooner than renderApu's 4096
+  let pos = 0;
+  const cyclesTo = c => run.runUntil(Math.min(totalCycles, c));
+  const leadOf = () => {
+    if (!reconstruct) return 0;
+    const r = reconstruct(run.result(Math.min(secs, run.cpu.cycles / CPU_HZ)), {});
+    return r.events.length ? Math.min(...r.events.map(e => e.startFrame)) * r.frameSec : null;
+  };
+  const leadSec = primeLead ? primeLead(sec => cyclesTo(Math.round(sec * CPU_HZ)), leadOf, secs) : 0;
+  return {
+    sampleRate, seconds: keep / DSP_RATE, frames: N, tracks: names.slice(), leadSec, sequential: true,
+    render(n) {
+      n = Math.max(0, Math.min(n, N - pos));
+      const bufs = [], out = {};
+      for (const name of names) {
+        if (stereo) { const l = new Float32Array(n), r = new Float32Array(n); out[name] = {l, r}; bufs.push(l, r); }
+        else bufs.push(out[name] = new Float32Array(n));
+      }
+      const jMax = pos + n;
+      while (core.j < jMax) {
+        if (core.drained) {
+          if (core.cw >= keep) { core.tail(bufs, pos, jMax); break; }
+          const c1 = Math.min(keep, core.cw + SLICE);
+          cyclesTo(c1 * 32);
+          core.renderChip(c1);
+        }
+        core.resample(bufs, pos, jMax);
+      }
+      pos = jMax;
+      return out;
+    },
+    seek(frame) { if (frame !== pos) throw new Error("a register stream only plays forward (seek " + frame + " at " + pos + ")"); },
+    snapshot() { return null; }, restore() {},
+    capture() { cyclesTo(totalCycles); return run.result(secs); }, // the whole capture: runSPC's return (the CPU runs to the end first)
+    get pos() { return pos; },
+  };
 }

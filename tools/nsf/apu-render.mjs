@@ -28,7 +28,7 @@
 // with no ref/unref, 2026-09-30, kept tools/chip-bench.mjs hanging after a
 // render long enough to yield once; nsf.mjs's own copy already carries the
 // Node ref/unref fix this one lacked).
-import { microYield, createNsfRun, nsfFrames, primeLead } from "./nsf.mjs";
+import { microYield } from "./nsf.mjs";
 
 const CPU = 1789773; // NTSC 2A03 CPU clock, Hz
 
@@ -394,10 +394,11 @@ export function renderApu(apuLog, frames, frameSec, opts = {}) {
 // bit for bit, but the first seconds exist after a few hundred milliseconds. render(n) steps the emulator just far
 // enough (every write of the frames the slice reaches), feeds the new writes in (frame, order) order, renders n
 // samples. leadSec comes from the prime (primeLead). dpcm appears in a slice only once the song touches the channel.
-// opts.reconstruct: nsf/notes.mjs's, for the lead.
-export function createNsfStream(nsf, song, secs, {sampleRate = 44100, reconstruct} = {}) {
-  const run = createNsfRun(nsf, song);
-  const total = nsfFrames(nsf, secs), frameSec = run.frameSec;
+// run: nsf.mjs createNsfRun(nsf, song) (nothing run yet); total: nsfFrames(nsf, secs); reconstruct / primeLead:
+// nsf/notes.mjs's, for the lead. All passed in, not imported: a nested import carries no ?v buster, so a stale
+// cached nsf.mjs without the new names would fail this whole module (CHIPS' own `shared` comment).
+export function createNsfStream(run, total, {sampleRate = 44100, reconstruct, primeLead} = {}) {
+  const frameSec = run.frameSec;
   const N = Math.ceil(total * frameSec * sampleRate);
   const r = createApuRenderer({sampleRate, frameSec, prg: run.prg, dmc: "auto"});
   let ai = 0, bi = 0, pos = 0;
@@ -416,7 +417,7 @@ export function createNsfStream(nsf, song, secs, {sampleRate = 44100, reconstruc
     const ev = reconstruct(run.apuLog, run.frames, frameSec);
     return ev.length ? Math.min(...ev.map(e => e.startFrame)) * frameSec : null;
   };
-  const leadSec = primeLead(sec => emulateTo(Math.ceil(sec / frameSec)), leadOf, total * frameSec);
+  const leadSec = primeLead ? primeLead(sec => emulateTo(Math.ceil(sec / frameSec)), leadOf, total * frameSec) : 0;
   return {
     sampleRate, seconds: total * frameSec, frames: N, tracks: NES_PARTS.slice(), leadSec, sequential: true,
     render(n) {

@@ -234,8 +234,12 @@ function makeRun(spc) {
     samples: Math.round(seconds * SAMPLE_RATE),
     instruments, voiceInstruments, portOut, halted: cpu.halted, cycles: cpu.cycles,
   });
-  return {cpu, runUntil, result};
+  return {cpu, runUntil, result, dspLog, ram};
 }
+// The emulator a slice at a time (docs/plans/2026-11-29-stream-all-chips.md step 1c): runUntil(cycle) runs on from
+// where it stopped; dspLog and ram are live (the fill session's renderer reads both as the CPU goes); result(seconds)
+// is runSPC's return for the capture so far.
+export const createSpcRun = spc => makeRun(spc);
 
 export function runSPC(spc, seconds) {
   const st = makeRun(spc);

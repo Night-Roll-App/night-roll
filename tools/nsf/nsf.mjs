@@ -169,20 +169,6 @@ export function createNsfRun(nsf, songIndex1Based) {
 }
 export const nsfFrames = (nsf, seconds) => Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
 
-// A fill session's song time zero before the song is captured (docs/plans/2026-11-29-stream-all-chips.md, "the
-// lead"): the whole path takes the first note onset of the whole capture. Here: emulate 2 s and look; no onset yet,
-// double the window (4, 8, … up to the song); once one shows, emulate 2 s past it and look again, so a note cut by
-// the window's end cannot move it. emulateTo(sec) runs the capture at least that far; leadOf() is the earliest
-// onset of the capture so far in seconds, or null for none. A song with no note at all leads 0, as the whole path.
-// Shared by the NES, Game Boy and SNES streams.
-export function primeLead(emulateTo, leadOf, totalSec) {
-  for (let w = Math.min(2, totalSec); ; w = Math.min(totalSec, w * 2)) {
-    emulateTo(w);
-    const l = leadOf();
-    if (l != null) { emulateTo(Math.min(totalSec, l + 2)); const l2 = leadOf(); return l2 != null ? l2 : l; }
-    if (w >= totalSec) return 0;
-  }
-}
 
 export function runNSF(nsf, songIndex1Based, seconds) {
   const run = createNsfRun(nsf, songIndex1Based);

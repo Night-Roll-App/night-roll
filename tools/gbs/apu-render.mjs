@@ -20,16 +20,13 @@ const DUTY = [
 ];
 const SEQ_CYCLES = GB_CLOCK / 512; // frame-sequencer period in T-states
 
-export async function renderApu(apuLog, frames, frameSec, opts = {}) {
-  const sampleRate = opts.sampleRate || 44100;
-  const keepFrames = opts.keepFrames || frames;
-  const seconds = keepFrames * frameSec;
-  const N = Math.ceil(seconds * sampleRate);
-  const out = {
-    pulse1: new Float32Array(N), pulse2: new Float32Array(N),
-    wave: new Float32Array(N), noise: new Float32Array(N),
-    sampleRate, seconds,
-  };
+// The renderer with its state kept between calls (docs/plans/2026-11-29-stream-all-chips.md step 1b): renderApu
+// below is one call over the whole song, a fill session (createGbsStream) calls it a slice at a time. A write lands
+// on output sample floor((frame × frameSec + cycle / GB_CLOCK) × sampleRate); writes not yet applied are kept sorted
+// by (that sample, log order), exactly the old global sort, so before rendering up to sample s every write that can
+// land at or before s must have been pushed. The 20 Hz DC high-pass keeps its state per channel across slices.
+export const GB_PARTS = ["pulse1", "pulse2", "wave", "noise"];
+export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
   const cps = GB_CLOCK / sampleRate; // T-states per output sample
 
   // ---- channel states
@@ -135,13 +132,9 @@ export async function renderApu(apuLog, frames, frameSec, opts = {}) {
     if (seqStep === 7) { clockEnv(p[0]); clockEnv(p[1]); clockEnv(n); }
   };
 
-  // ---- register writes sorted and indexed by sample position
-  const writes = [];
-  for (const wr of apuLog) {
-    const t = wr.frame * frameSec + (wr.cycle || 0) / GB_CLOCK;
-    writes.push({i: Math.floor(t * sampleRate), addr: wr.addr, value: wr.value, order: writes.length});
-  }
-  writes.sort((a, b) => a.i - b.i || a.order - b.order);
+  // ---- register writes, indexed by sample position; `pend` holds the ones not yet applied, sorted
+  let pend = [], pi = 0, count = 0;
+  const cmp = (a, b) => a.i - b.i || a.order - b.order;
 
   // DAC: 0-15 -> -1..+1 while on, 0 when off. Panning folds to mono: both
   // sides 1, one side ½, unrouted 0; NR50 scales by (L+1 + R+1)/16.
@@ -151,63 +144,144 @@ export async function renderApu(apuLog, frames, frameSec, opts = {}) {
     const lv = ((nr50 >> 4) & 7) + 1, rv = (nr50 & 7) + 1;
     return 0.25 * (l * lv + r * rv) / 16; // 0.25: four channels sum inside ±1
   };
+  // the console's output stage is AC-coupled: strip the DAC's DC step (a
+  // silent channel sits at -1 otherwise, and that pops on mute/solo)
+  const hp = Math.exp(-2 * Math.PI * 20 / sampleRate);
+  const fst = {};
+  for (const name of GB_PARTS) fst[name] = {pi: 0, po: 0};
 
-  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  let last = now(), wi = 0;
-  for (let i = 0; i < N; i++) {
-    while (wi < writes.length && writes[wi].i <= i) { write(writes[wi].addr, writes[wi].value); wi++; }
-    seqAcc += cps;
-    while (seqAcc >= SEQ_CYCLES) { seqAcc -= SEQ_CYCLES; seqTick(); }
-    // pulses: duty step every (2048 - period) * 4 T-states
-    for (let k = 0; k < 2; k++) {
-      const ch = p[k];
-      if (ch.dac && power) {
-        ch.timer -= cps;
-        while (ch.timer <= 0) { ch.timer += (2048 - ch.period) * 4; ch.pos = (ch.pos + 1) & 7; }
-        const v = ch.on ? DUTY[ch.duty][ch.pos] * ch.env.vol : 0;
-        out[k ? "pulse2" : "pulse1"][i] = dac(v) * gain(k);
-      }
-    }
-    // wave: one 4-bit sample every (2048 - period) * 2 T-states, 32 per pass
-    if (w.dac && power) {
-      w.timer -= cps;
-      while (w.timer <= 0) { w.timer += (2048 - w.period) * 2; w.pos = (w.pos + 1) & 31; }
-      const s = w.on && w.level ? w.ram[w.pos] >> (w.level - 1) : 0;
-      out.wave[i] = dac(s) * gain(2);
-    }
-    // noise: LFSR clocked every (div ? 16*div : 8) << shift T-states
-    if (n.dac && power) {
-      if (n.shift < 14) {
-        n.timer -= cps;
-        const per = (n.div ? 16 * n.div : 8) << n.shift;
-        while (n.timer <= 0) {
-          n.timer += per;
-          const x = ((n.lfsr ^ (n.lfsr >> 1)) & 1) ^ 1; // XNOR of bits 0,1 feeds bit 15 (and 7 in short mode)
-          n.lfsr = (n.lfsr & 0x7FFF) | (x << 15);
-          if (n.width) n.lfsr = (n.lfsr & ~0x80) | (x << 7);
-          n.lfsr >>= 1;
+  let pos = 0;
+  const renderInto = (out, offset, cnt) => {
+    const base = offset - pos;
+    const end = pos + cnt;
+    for (let i = pos; i < end; i++) {
+      while (pi < pend.length && pend[pi].i <= i) { write(pend[pi].addr, pend[pi].value); pi++; }
+      seqAcc += cps;
+      while (seqAcc >= SEQ_CYCLES) { seqAcc -= SEQ_CYCLES; seqTick(); }
+      const o = i + base;
+      // pulses: duty step every (2048 - period) * 4 T-states
+      for (let k = 0; k < 2; k++) {
+        const ch = p[k];
+        if (ch.dac && power) {
+          ch.timer -= cps;
+          while (ch.timer <= 0) { ch.timer += (2048 - ch.period) * 4; ch.pos = (ch.pos + 1) & 7; }
+          const v = ch.on ? DUTY[ch.duty][ch.pos] * ch.env.vol : 0;
+          out[k ? "pulse2" : "pulse1"][o] = dac(v) * gain(k);
         }
       }
-      const v = n.on && (n.lfsr & 1) ? n.env.vol : 0;
-      out.noise[i] = dac(v) * gain(3);
+      // wave: one 4-bit sample every (2048 - period) * 2 T-states, 32 per pass
+      if (w.dac && power) {
+        w.timer -= cps;
+        while (w.timer <= 0) { w.timer += (2048 - w.period) * 2; w.pos = (w.pos + 1) & 31; }
+        const s = w.on && w.level ? w.ram[w.pos] >> (w.level - 1) : 0;
+        out.wave[o] = dac(s) * gain(2);
+      }
+      // noise: LFSR clocked every (div ? 16*div : 8) << shift T-states
+      if (n.dac && power) {
+        if (n.shift < 14) {
+          n.timer -= cps;
+          const per = (n.div ? 16 * n.div : 8) << n.shift;
+          while (n.timer <= 0) {
+            n.timer += per;
+            const x = ((n.lfsr ^ (n.lfsr >> 1)) & 1) ^ 1; // XNOR of bits 0,1 feeds bit 15 (and 7 in short mode)
+            n.lfsr = (n.lfsr & 0x7FFF) | (x << 15);
+            if (n.width) n.lfsr = (n.lfsr & ~0x80) | (x << 7);
+            n.lfsr >>= 1;
+          }
+        }
+        const v = n.on && (n.lfsr & 1) ? n.env.vol : 0;
+        out.noise[o] = dac(v) * gain(3);
+      }
     }
-    if ((i & 0x3FFF) === 0 && now() - last >= 35) {
-      if (opts.onProgress) opts.onProgress(i / N);
+    for (const name of GB_PARTS) {
+      const buf = out[name], f = fst[name];
+      let prevIn = f.pi, prevOut = f.po;
+      for (let i = offset; i < offset + cnt; i++) {
+        const x = buf[i];
+        const y = x - prevIn + hp * prevOut;
+        prevIn = x; prevOut = y; buf[i] = y;
+      }
+      f.pi = prevIn; f.po = prevOut;
+    }
+    pos = end;
+    return out;
+  };
+
+  return {
+    push(list) { // APU log entries, in log order, after every entry pushed before
+      if (pi) { pend = pend.slice(pi); pi = 0; }
+      const fresh = [];
+      for (const wr of list) {
+        const t = wr.frame * frameSec + (wr.cycle || 0) / GB_CLOCK;
+        fresh.push({i: Math.floor(t * sampleRate), addr: wr.addr, value: wr.value, order: count++});
+      }
+      pend = pend.length ? pend.concat(fresh) : fresh;
+      pend.sort(cmp);
+    },
+    renderInto,
+    render(cnt) { return renderInto({pulse1: new Float32Array(cnt), pulse2: new Float32Array(cnt), wave: new Float32Array(cnt), noise: new Float32Array(cnt)}, 0, cnt); },
+    get pos() { return pos; },
+  };
+}
+
+export async function renderApu(apuLog, frames, frameSec, opts = {}) {
+  const sampleRate = opts.sampleRate || 44100;
+  const keepFrames = opts.keepFrames || frames;
+  const seconds = keepFrames * frameSec;
+  const N = Math.ceil(seconds * sampleRate);
+  const out = {
+    pulse1: new Float32Array(N), pulse2: new Float32Array(N),
+    wave: new Float32Array(N), noise: new Float32Array(N),
+    sampleRate, seconds,
+  };
+  const r = createGbApuRenderer({sampleRate, frameSec});
+  r.push(apuLog);
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let last = now();
+  for (let i = 0; i < N; i += 0x4000) {
+    r.renderInto(out, i, Math.min(0x4000, N - i));
+    if (i + 0x4000 < N && now() - last >= 35) {
+      if (opts.onProgress) opts.onProgress((i + 0x4000) / N);
       await microYield();
       last = now();
     }
   }
-  // the console's output stage is AC-coupled: strip the DAC's DC step (a
-  // silent channel sits at -1 otherwise, and that pops on mute/solo)
-  const hp = Math.exp(-2 * Math.PI * 20 / sampleRate);
-  for (const name of ["pulse1", "pulse2", "wave", "noise"]) {
-    const buf = out[name];
-    let prevIn = 0, prevOut = 0;
-    for (let i = 0; i < N; i++) {
-      const x = buf[i];
-      const y = x - prevIn + hp * prevOut;
-      prevIn = x; prevOut = y; buf[i] = y;
-    }
-  }
   return out;
+}
+
+// The fill session's Game Boy stream (docs/plans/2026-11-29-stream-all-chips.md step 2) — createNsfStream's twin:
+// render(n) runs play calls until no frame still to come can land a write inside the slice (a frame's writes land
+// at or after its own start), feeds them, renders n samples. Same output as renderApu over runGBS's whole capture,
+// bit for bit. run: gbs.mjs createGbsRun(gbs, song); total: gbsFrames(gbs, secs); reconstruct (gbs/notes.mjs) and
+// primeLead (nsf/notes.mjs), for the lead — passed in, not imported (createNsfStream says why).
+export function createGbsStream(run, total, {sampleRate = 44100, reconstruct, primeLead} = {}) {
+  const frameSec = run.frameSec;
+  const N = Math.ceil(total * frameSec * sampleRate);
+  const r = createGbApuRenderer({sampleRate, frameSec});
+  let fed = 0, pos = 0;
+  const feed = () => { if (run.apuLog.length > fed) { r.push(run.apuLog.slice(fed)); fed = run.apuLog.length; } };
+  const stepTo = f => { f = Math.min(total, f); if (f > run.frames) { run.step(f - run.frames); feed(); } };
+  feed(); // the player's power-on writes and INIT's
+  const leadOf = () => {
+    if (!reconstruct) return 0;
+    const ev = reconstruct(run.apuLog, run.frames, frameSec);
+    return ev.length ? Math.min(...ev.map(e => e.startFrame)) * frameSec : null;
+  };
+  const leadSec = primeLead ? primeLead(sec => stepTo(Math.ceil(sec / frameSec)), leadOf, total * frameSec) : 0;
+  return {
+    sampleRate, seconds: total * frameSec, frames: N, tracks: GB_PARTS.slice(), leadSec, sequential: true,
+    render(cnt) {
+      cnt = Math.max(0, Math.min(cnt, N - pos));
+      const end = pos + cnt;
+      // the next frame's earliest write lands on floor(((F+1) × frameSec + 0) × rate): render below it only
+      while (run.frames < total && Math.floor(((run.frames + 1) * frameSec + 0 / GB_CLOCK) * sampleRate) < end) stepTo(run.frames + 1);
+      const out = r.render(cnt);
+      pos = end;
+      return out;
+    },
+    seek(frame) { if (frame !== pos) throw new Error("a register stream only plays forward (seek " + frame + " at " + pos + ")"); },
+    snapshot() { return null; }, restore() {},
+    capture() { return {apuLog: run.apuLog, frames: run.frames, frameSec}; },
+    get pos() { return pos; },
+  };
 }
