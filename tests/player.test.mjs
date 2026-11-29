@@ -283,7 +283,7 @@ test("player: the lock screen gets a length and a position — a run's every pas
   // both roads carry it
   const calls = j(app.run('S.__ps = []; navigator.mediaSession = {setPositionState: x => S.__ps.push(x), setActionHandler() {}}; nowPlayingUpdate({title: "A", playing: true, duration: 110, position: 42}); nowPlayingUpdate({title: "A", playing: true}); S.__ps'));
   assert.deepEqual(calls, [{duration: 110, position: 42, playbackRate: 1}], "no length known: no position state");
-  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /else if \(playerNowDrifted\(\)\) playerBar\(\);/);
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /else if \(!!play\.waiting !== lastWaiting \|\| playerNowDrifted\(\)\) playerBar\(\);/);
 });
 
 test("chip pipeline modules resolve from the app's root, not from src/audio/ (every PS1 import failed in the packaged app: 'Importing a module script failed')", async () => {

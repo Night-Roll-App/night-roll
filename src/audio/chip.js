@@ -23,12 +23,13 @@ import { seamPassStart } from "./seam.js";
 // (tools/nsf/apu-render.mjs) — one pulse wave changing pitch instead of an
 // oscillator per note, hardware envelopes, real noise. Available while the
 // import session that captured the current draft is still open.
-export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null};
+export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set()};
 // kp: the keep-pitch session (audio/chip-pitch.js chipKpOpen) — non-null only
 // while the speed is off 100% with pitch kept: {key, rate, mode, cache, srcs,
 // scheduled, live, …}; chipKpStart/chipStreamPump read it, chipStopSrcs stops
 // its sources, a new render/stream session drops it.
 // refusedKey: the song key whose render the memory budget refused (planChipRender plan.refuse) — hear-sound says "not available" for it instead of "still loading"
+// refused: every song key refused this session — the budget is the device's, so a refusal is final: song open and ▶ never re-render it
 // kind/loud: the render's chip and its loudness ({lufs, peak, synth?, src}) for the song gain (audio/levels.js); pendingLoud: {key, loud, cacheKey} from chipSource, until the render publishes
 // no toggle: chip audio is automatic wherever a source resolves
 // stream: non-null only in stream mode (docs/streamed-render-plan.md step 3,
@@ -100,6 +101,21 @@ export const CHIP_RATE_STEPS = [48000, 32000, 24000, 22050];
 export const CHIP_BUDGET_PHONE = 250_000_000;
 export function phoneScreen() { try { const s = typeof screen !== "undefined" && screen; return !!s && Math.min(s.width, s.height) < 500; } catch (err) { return false; } }
 export function chipRenderBudget() { return PLAYER && phoneScreen() ? CHIP_BUDGET_PHONE : BUNDLED ? CHIP_BUDGET_APP : CHIP_BUDGET_WEB; }
+export const CHIP_REFUSED_RE = /^too big for this device's memory/;
+// The budget's refusal BEFORE any emulation, for a chip whose track count is fixed (its channel list, less the parts that
+// may not be used — so this count never exceeds the real one and never refuses what the render would keep). The plan
+// otherwise runs only after the whole song is emulated: on a phone an 11-minute SNES song (FF6 "Dancing Mad (Full)")
+// emulated for a long while, then refused, then did it all again inline on the page's thread, on every ▶ (2026-11-29).
+// The message, or null.
+export function chipEarlyRefusal(kind, secs, rate, budget) {
+  const c = CHIPS[kind];
+  if (!c || !c.channels || !c.channels.length) return null;
+  const opt = c.optional || {};
+  const tracks = c.channels.filter(n => !opt[n]).length;
+  const stereo = !!c.stereo && !(c.stereoBudgetMin && budget < c.stereoBudgetMin);
+  const plan = planChipRender({tracks, seconds: secs, sampleRate: rate, channels: stereo ? 2 : 1, budget, canStream: !!c.stream});
+  return plan.refuse ? "too big for this device's memory: " + Math.round(plan.bytes / 1e6) + " MB" : null;
+}
 // Pure: the cheapest combination (mono, then a lower sample rate) that fits
 // the budget, in the order CLAUDE.md's fix asked for — (a) drop silent
 // tracks is handled elsewhere (this can't know which tracks are silent
@@ -956,6 +972,8 @@ export async function chipRender() {
   // caught inline below and return false without touching anything.
   try {
     const budget = chipRenderBudget();
+    const early = chipEarlyRefusal(kind, secs, rate, budget);
+    if (early) { chip.refusedKey = forKey; chip.refused.add(forKey); throw new Error(early); }
     if (chipWorkerAvailable()) {
       // Off the main thread when the browser can (module workers: every
       // current Safari/Chrome): the page stays fluid, the first Play after
@@ -963,6 +981,7 @@ export async function chipRender() {
       // terminates the worker. The inline path below is the fallback.
       const w = await chipRenderInWorker(kind, src, secs, rate, forKey, budget);
       if (w === "stale") return false;
+      if (w && w.refused) { chip.refusedKey = forKey; chip.refused.add(forKey); throw new Error(w.refused); }
       if (w) { return chipPublish(forKey, kind, w.pcm, w.sampleRate, w.leadSec, w.pan, w.debug); }
       // a worker failure falls through to the inline render, once, and says so
     }
@@ -990,7 +1009,7 @@ export async function chipRender() {
     const canStream = !!CHIPS[kind].stream;
     const stereo = !!CHIPS[kind].stereo && !(CHIPS[kind].stereoBudgetMin && budget < CHIPS[kind].stereoBudgetMin);
     const plan = planChipRender({tracks, seconds: secs, sampleRate: rate, channels: stereo ? 2 : 1, budget, canStream});
-    if (plan.refuse) { chip.refusedKey = forKey; throw new Error("too big for this device's memory: " + Math.round(plan.bytes / 1e6) + " MB"); }
+    if (plan.refuse) { chip.refusedKey = forKey; chip.refused.add(forKey); throw new Error("too big for this device's memory: " + Math.round(plan.bytes / 1e6) + " MB"); }
     if (plan.rate !== rate || plan.mono) logDebug(songTitleOf(forKey) + ": console voice rendered at " + (plan.rate / 1000) + " kHz" + (plan.mono ? " mono" : "") + " to fit memory (~" + Math.round(plan.bytes / 1e6) + " MB)");
     if (canStream) { // chunk by chunk, straight into the kept buffers (2026-09-30: peak ≈ kept + one chunk, not ~3x — chipRenderStreamed's own comment)
       let out;
@@ -1089,7 +1108,7 @@ export function chipRenderInWorker(kind, src, secs, rate, forKey, budget) {
     S.chipWorker = w;
     w.__key = forKey; // from the start: an SNES worker answers note previews while it renders (chip-worker.mjs); the others reply null until their set is kept
     const c = CHIPS[kind];
-    const watch = setInterval(() => { if (S.songKey !== forKey) { finish("stale"); } }, 250); // a song change ends the render at once
+    const watch = setInterval(() => { if (S.songKey !== forKey || S.chipWorker !== w) { finish("stale"); } }, 250); // a song change ends the render at once; so does a worker someone else replaced (terminated: it never answers)
     const finish = out => { // a finished render keeps its worker (and the loaded set) for note previews; anything else ends it
       clearInterval(watch);
       if (out && out.pcm) { w.__key = forKey; resolve(out); return; }
@@ -1102,6 +1121,7 @@ export function chipRenderInWorker(kind, src, secs, rate, forKey, budget) {
       if (m.preview) { const cb = chipPreviewPending.get(m.preview.req); chipPreviewPending.delete(m.preview.req); if (cb) cb(m.preview); return; }
       if (typeof m.progress === "number") { chip.progress = m.progress; return; }
       if (m.debug) { logDebug(m.debug); return; } // the worker's own budget-plan line (planChipRender ran in there, not here)
+      if (m.error && CHIP_REFUSED_RE.test(m.error)) return finish({refused: m.error}); // the budget's verdict, not a worker fault: the inline render would emulate the whole song again on the page's own thread only to refuse it too
       if (m.error) { console.warn("[chip] worker (" + workerUrl + "): " + m.error + " — rendering inline"); return finish(null); } // this render only: a latched flag sent every later song of the session onto the main thread (FF7 froze 90 s after Challenge's failure, 2026-09-30)
       if (m.done) return finish(m.done);
     };

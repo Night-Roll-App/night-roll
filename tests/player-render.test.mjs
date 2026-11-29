@@ -1,0 +1,194 @@
+// tests/player-render.test.mjs — the console render under a listener's taps (Josh, iPhone, 2026-11-29, FF6 SPC set:
+// a long silence between songs, then after quick Next taps every ▶ waited ~30 s, even a resume, across a relaunch).
+// Fake workers answer by hand; the vm clock moves only on tick().
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./harness.mjs";
+import { handleStream, createStreamState, RUNNERS } from "../tools/chip-worker.mjs";
+
+const flush = async (n = 8) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+
+// a worker that holds every message until the test answers it
+const HELD_WORKER = `
+  globalThis.__workers = [];
+  globalThis.Worker = class {
+    constructor() { this.msgs = []; this.dead = false; globalThis.__workers.push(this); }
+    postMessage(m) { this.msgs.push(m); }
+    terminate() { this.dead = true; }
+  };
+`;
+
+test("a stream attempt overtaken by Next never renders the song that is open now (it killed that song's own worker: every ▶ after waited 25 s)", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(`
+    S.APP_BASE = "http://x/"; chipWorkerAvailable.broken = false;
+    localStorage.setItem("ff1roll-chipstream", "auto");
+    chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 1, secs: 30, chip: "psf", libs: {}});
+    ${HELD_WORKER}
+    S.songKey = "albums/ps1/x/a.mid";
+    globalThis.__pA = "pending"; chipRenderAuto().then(v => { globalThis.__pA = v; });
+  `);
+  await flush();
+  a.run(`S.songKey = "albums/ps1/x/b.mid"; globalThis.__pB = "pending"; chipRenderAuto().then(v => { globalThis.__pB = v; });`);
+  await flush();
+  assert.equal(a.run("__workers.length"), 2, "a's stream worker, then b's");
+  a.tick(300); // a's watch sees the song change
+  await flush();
+  a.tick(300);
+  await flush();
+  assert.equal(a.run("__pA"), false, "a's render gives way");
+  assert.equal(a.run("__workers[1].dead"), false, "b's own worker is still running");
+  assert.equal(a.run("__workers.length"), 2, "no whole render was started on a's behalf");
+  // b's worker answers: b's render completes
+  a.run(`const w = __workers[1], m = w.msgs[0].stream;
+         w.onmessage({data: {ready: {id: m.id, tracks: ["pulse1"], seconds: 30, sampleRate: m.rate, frames: 30 * m.rate, leadSec: 0, plan: {rate: m.rate, mono: true, channels: 1, bytes: 1}}}});`);
+  await flush();
+  a.run(`const w = __workers[1]; for (const m of w.msgs) if (m.want) for (let i = m.want.from; i <= m.want.to; i++) w.onmessage({data: {chunk: {id: m.want.id, gen: m.want.gen, idx: i, frames: 4, tracks: {pulse1: new Float32Array(4)}}}});`);
+  await flush();
+  assert.equal(a.run("__pB"), true, "b streams");
+  assert.equal(a.run("chip.key"), "albums/ps1/x/b.mid");
+});
+
+test("a render whose worker was replaced settles instead of hanging (chip.rendering never stays stuck)", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(`S.APP_BASE = "http://x/"; chipWorkerAvailable.broken = false; ${HELD_WORKER}
+         S.songKey = "albums/snes/x/a.mid";
+         globalThis.__p = "pending"; chipRenderInWorker("spc", {bytes: new Uint8Array(1)}, 10, 32000, S.songKey, 250e6).then(v => { globalThis.__p = v; });
+         S.chipWorker = {terminate() {}};`); // someone else's worker took the slot
+  a.tick(300);
+  await flush();
+  assert.equal(a.run("__p"), "stale");
+});
+
+test("an SNES song opens no stream attempt: the kind can't stream, and asking emulated the whole song once for nothing", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(`S.APP_BASE = "http://x/"; chipWorkerAvailable.broken = false; ${HELD_WORKER}
+         localStorage.setItem("ff1roll-chipstream", "auto");
+         chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 1, secs: 164, chip: "spc", libs: {}});
+         S.songKey = "albums/snes/final-fantasy-6/dark-world.mid";
+         chipRenderAuto();`);
+  await flush();
+  assert.equal(a.run("__workers.length"), 1);
+  assert.equal(a.run("__workers[0].msgs.filter(m => m.stream).length"), 0, "no {stream} message");
+  assert.equal(a.run("__workers[0].msgs[0].kind"), "spc", "straight to the whole render");
+});
+
+test("worker: a kind with no stream hook answers before running the song", async () => {
+  let runs = 0;
+  RUNNERS.fakecount = {parse: () => b => b, run: async () => { runs++; return {}; }, lead: () => 0};
+  const replies = [];
+  await handleStream(createStreamState(), {id: "n", kind: "fakecount", files: [], shared: [], own: [], v: "", bytes: {}, libs: null, secs: 1, rate: 8000, chunkFrames: 64, overlap: 8}, m => replies.push(m));
+  assert.deepEqual(replies, [{stream: {id: "n", error: "no stream for fakecount"}}]);
+  assert.equal(runs, 0, "the song was never emulated");
+  delete RUNNERS.fakecount;
+});
+
+test("the memory budget refuses an 11-minute SNES song before emulating it, never inline after a worker refusal, and never again on ▶", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  // the phone budget: Dancing Mad (Full), 683 s + its fade, eight voices, mono at the floor rate is ~490 MB
+  assert.match(String(a.run(`chipEarlyRefusal("spc", 692, 32000, CHIP_BUDGET_PHONE)`)), /^too big for this device's memory/);
+  assert.equal(a.run(`chipEarlyRefusal("spc", 165, 32000, CHIP_BUDGET_PHONE)`), null, "Dark World fits");
+  assert.equal(a.run(`chipEarlyRefusal("psf", 9999, 44100, CHIP_BUDGET_PHONE)`), null, "a kind whose track count is per song can't be judged early");
+  a.run(`S.APP_BASE = "http://x/"; chipWorkerAvailable.broken = false; ${HELD_WORKER}
+         chipRenderBudget = () => CHIP_BUDGET_PHONE;
+         chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 1, secs: 691, chip: "spc", libs: {}});
+         S.songKey = "albums/snes/final-fantasy-6/dancing-mad-full.mid";
+         globalThis.__err = null; chipRender().catch(e => { globalThis.__err = e.message; });`);
+  await flush();
+  assert.match(String(a.run("__err")), /^too big/);
+  assert.equal(a.run("__workers.length"), 0, "no worker, no emulation");
+  assert.equal(a.run("chip.refused.has(S.songKey)"), true);
+  // a worker's own refusal (a kind judged only after its run) ends there too: no inline render on the page's thread
+  a.run(`chipEarlyRefusal = () => null; globalThis.__inline = 0; CHIPS.spc.parse = () => () => { globalThis.__inline++; return {}; };
+         S.songKey = "albums/snes/x/long.mid"; globalThis.__err = null; chipRender().catch(e => { globalThis.__err = e.message; });`);
+  await flush();
+  a.run(`__workers[0].onmessage({data: {error: "too big for this device's memory: 900 MB"}});`);
+  await flush();
+  assert.match(String(a.run("__err")), /^too big/);
+  assert.equal(a.run("__inline"), 0, "the inline fallback never ran");
+  // a refused song: opening it again or ▶ starts no render
+  a.run(`__workers.length = 0; chip.fail = {key: S.songKey, why: "too big"}; S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000}], timesig: [4, 4], tracks: []};`);
+  await a.run("updateChipBtn()");
+  await flush();
+  assert.equal(a.run("chip.rendering === S.songKey"), false, "no render on open");
+  assert.equal(a.run("__workers.length"), 0);
+});
+
+// the transport's waits, against a render that never finishes
+function stuckRender(a) {
+  a.run(`
+    Date.now = () => performance.now(); // the waits read Date.now(): onto the fake clock
+    S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: [{name: "voice0", notes: [{t: 0, d: 480, p: 60, v: 100}]}]};
+    S.songEndTick = 480 * 64; S.trackState = [{muted: false, solo: false}];
+    S.songKey = "albums/snes/x/slow.mid"; S.currentPath = S.songKey; S.songLoading = false;
+    chip.rendering = S.songKey; chip.renderPromise = new Promise(() => {}); chip.key = null; chip.resolving = null; chip.fail = null;
+  `);
+}
+const startAfter = async (a, maxMs) => { // fake ms until S.playing, ticking 200 ms at a time
+  for (let t = 0; t <= maxMs; t += 200) { if (a.run("S.playing")) return t; a.tick(200); await flush(4); }
+  return null;
+};
+
+test("▶ waits for a running render once per song: a resume after the wait ran out starts at once", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  stuckRender(a);
+  a.run("play(0, {noCountIn: true})");
+  await flush();
+  const first = await startAfter(a, 40000);
+  assert.ok(first >= 24000 && first <= 26000, "the first ▶ waits the render out to its cap: " + first);
+  a.run("stop()");
+  a.run("play(3, {noCountIn: true})");
+  await flush();
+  assert.ok((await startAfter(a, 40000)) <= 200, "the resume starts at once");
+  // a voice already in hand never waits, even with a render marked for the song
+  a.run(`stop(); chip.key = S.songKey; chip.pcm = {}; play.waitedKey = null; play(0, {noCountIn: true})`);
+  await flush();
+  assert.ok((await startAfter(a, 40000)) <= 200);
+});
+
+test("player ▶ during the wait shows at once and a second tap cancels it (it began another 25 s wait)", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  stuckRender(a);
+  a.run("playerToggle()");
+  await flush();
+  assert.equal(a.run("play.waiting"), true);
+  assert.equal(a.run(`document.getElementById("playerplay").classList.contains("on")`), true, "the button took the tap");
+  a.run("playerToggle()");
+  await flush();
+  assert.equal(a.run("play.waiting"), false);
+  assert.equal(await startAfter(a, 30000), null, "nothing starts later");
+  assert.equal(a.run(`document.getElementById("playerplay").classList.contains("on")`), false);
+});
+
+test("the album's next song starts within one 15 s budget, not three waits in a row (up to a minute of silence between songs)", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  stuckRender(a);
+  a.run(`
+    loadSong = async () => {};
+    updateChipBtn = async () => {};
+    S.albumRun = {album: "queue", list: [["Slow", S.songKey]], idx: 0, passes: 2, gen: 0};
+    albumPlayIdx(0);
+  `);
+  await flush();
+  const t = await startAfter(a, 70000);
+  assert.ok(t !== null && t <= a.run("ALBUM_WAIT_MS") + 400, "started after " + t + " ms");
+});
+
+test("a render that lands while ▶ plays synthesized voices takes over in place", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  stuckRender(a);
+  a.run(`chip.rendering = null; chip.renderPromise = null;
+         chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 1, secs: 60, chip: "spc", libs: {}});
+         chipRenderAuto = () => new Promise(r => { globalThis.__land = r; });
+         updateChipBtn();`);
+  await flush();
+  assert.equal(a.run("chip.rendering === S.songKey"), true, "the render runs");
+  a.run("play(0, {noCountIn: true})");
+  await flush();
+  assert.ok((await startAfter(a, 30000)) !== null, "the wait ran out: synthesized voices");
+  a.tick(4000); await flush();
+  a.run(`appDebug.length = 0; chip.key = S.songKey; chip.buffers = {}; __land(true);`);
+  await flush();
+  assert.match(a.run("appDebug.map(x => x.msg).join('|')"), /console voice landed mid-play: taking over at [0-9.]+ s/);
+  assert.ok((await startAfter(a, 1000)) !== null, "playing again, now on the console's voice");
+});

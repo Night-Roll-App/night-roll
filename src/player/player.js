@@ -13,7 +13,7 @@ import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
-import { stop, play, playSec, albumStrip } from "../audio/transport.js";
+import { stop, play, playSec, albumStrip, playCancel } from "../audio/transport.js";
 import { tickToSec } from "../midi/parse.js";
 import { setControl } from "../ui/controls.js";
 import { updateTrackGains } from "../audio/engine.js";
@@ -126,6 +126,7 @@ export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === n
 export function playerPrev() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumPrev(); playerBar(); }
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
   if (!S.currentPath && S.song) return; // a song still loaded but nothing open: its album was removed, so ▶ has nothing to play
+  if (play.waiting && !S.playing) { playCancel(); playerBar(); return; } // a play still waiting on the console's voice: this tap is the stop
   if (S.playing) { S.player.pausedAt = playSec(); stop(); }
   else { const at = S.player.pausedAt || 0; S.player.pausedAt = 0; play(at, {noCountIn: true}).catch(playerPlayFailed); } // the player has no other ▶ to say why. (pausedAt was zeroed on the pause too, so a resume restarted the song.)
   playerBar();
@@ -204,9 +205,11 @@ export function playerBar() {
   rep.classList.toggle("one", S.player.repeat === "one");
   setControl("playerrepeat", {aria: "Repeat: " + (S.player.repeat === "all" ? "all" : S.player.repeat === "one" ? "this song" : "off")});
   const pb = $("playerplay");
-  pb.classList.toggle("on", !!S.playing);
-  setControl("playerplay", {aria: S.playing ? "Pause" : "Play"});
-  $("playerplayglyph").setAttribute("d", S.playing ? PAUSE_D : PLAY_D);
+  const waiting = !S.playing && !!play.waiting; // tapped, still loading the console's voice: shows as started at once (the tap took), and a tap now cancels
+  pb.classList.toggle("on", !!S.playing || waiting);
+  pb.classList.toggle("loading", waiting);
+  setControl("playerplay", {aria: S.playing ? "Pause" : waiting ? "Loading — tap to cancel" : "Play"});
+  $("playerplayglyph").setAttribute("d", S.playing || waiting ? PAUSE_D : PLAY_D);
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
   nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
@@ -545,13 +548,14 @@ export function initPlayer1() {
   // the footer (where setInfo writes) is hidden here: its line shows under the bar instead; the same tick keeps the
   // bar and the lock screen current and starts "Capture all" the moment a chip import opens (one tap from Files to music)
   // a phone shows the line as a passing toast over the roll (.stale hides it after 4 s); an iPad keeps it under the bar
-  let lastInfo = null, lastKey = null, lastPlaying = null, infoAt = 0;
+  let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, infoAt = 0;
   setInterval(() => {
     if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; infoAt = Date.now(); $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
     $("playerstatus").classList.toggle("stale", Date.now() - infoAt > 4000);
     playerProgress();
     if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; if (moved) { S.player.np = null; S.player.pausedAt = 0; } playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
-    else if (playerNowDrifted()) playerBar();
+    else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
+    lastWaiting = !!play.waiting;
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
   playerLayout();

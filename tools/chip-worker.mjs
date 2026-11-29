@@ -512,10 +512,10 @@ export async function handleStream(streams, data, post) {
   try {
     const R = RUNNERS[kind];
     if (!R) { post({stream: {id, error: "no worker runner for " + kind}}); return; }
+    if (!R.stream) { post({stream: {id, error: "no stream for " + kind}}); return; } // before the run: an SNES song was emulated whole just to learn this, then again by the whole render (2026-11-29)
     const M = await loadM(files, shared, own, v);
     const parsed = R.parse(M)(bytes, libs);
     const res = await R.run(M, parsed, undefined, secs, () => {});
-    if (!R.stream) { post({stream: {id, error: "no stream for " + kind}}); return; }
     const streamObj = R.stream(M, res, {sampleRate: rate});
     const leadSec = R.lead(M, res);
     const {wIn, wOut} = fadeWeights(overlap);
