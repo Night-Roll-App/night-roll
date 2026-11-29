@@ -1,5 +1,7 @@
 # Open Items
 
+> **RESTART 2026-11-28:** read docs/plans/2026-11-28-restart-handoff.md first (bridge, watcher, Gmail cron, Xcode 27 switch, in-flight branches).
+
 Standing list of things agreed but not done, and questions asked but not
 answered. Prune as items close; add as they appear. (Claude: check this at
 session start alongside the quiz.)

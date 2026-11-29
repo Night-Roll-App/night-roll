@@ -1,0 +1,25 @@
+RESTART — read this first (written 2026-11-28 before the macOS 26.7.3 / Xcode 27.2 update)
+
+Tell Claude:  "read RESTART.txt and bring everything back up"
+
+The full notes are in docs/plans/2026-11-28-restart-handoff.md — read that file completely, then:
+
+1. Bridge: curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8787/v1/terminal?since=0"  → 200
+   else: launchctl kickstart -k gui/$(id -u)/com.nightroll.bridge
+2. Watcher (one copy, background, timeout 7200000): zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh
+3. Recreate the Gmail App Store watch cron (every :13 and :43) — wording in the handoff, section 1.
+4. Xcode 27.2: open it once, install components, make it the default (handoff section 2), then check
+   xcrun devicectl list devices shows the iPhone and the iPad.
+5. First jobs:
+   - Tuner: Apple asked for info (Guideline 2.1). Notes ready in docs/plans/2026-11-28-review-notes-tuner.md.
+     Josh records a ~1 min iPad screen recording; host it, paste notes + link, resubmit on Josh's "submit".
+     Draft the same notes for Fretworks and native Night Roll.
+   - Retro Player: TestFlight build 2 is ready; ask Josh whether Play works on imported songs and whether the screen flashes.
+   - Native Night Roll: merge ipad-store-prep (store-prep), new build, screenshots, submit on Josh's "submit native".
+   - Night Roll Web: withdraw from review only on Josh's words "withdraw web"; keep web in sync with native.
+   - Fretworks: guitar-bridge-words needs its targeted tests before merging.
+   - Tuner: branch mic-settings (night-roll-tuner) adds an "Open Settings" link when the mic is off — NOT built/tested yet;
+     run its targeted tests, merge, include in the next Tuner build. (Resubmit build 6 as-is with the review notes; no new build needed.)
+   - Retro Player: NSFe done on retro-player (c3c8b161, 7a83c04d); still register .nsfe in the iOS shell's document types.
+   - Native: store-prep IS merged into night-roll-ipad master (50ec0ea, clean merge); re-run CaptureTests + StoreAITests on master (was interrupted).
+   - Fretworks: bridge-words (worktree guitar-bridge-words, 6545390) NOT merged — run the guitar chat tests + check-release, then merge + push.
