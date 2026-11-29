@@ -553,24 +553,35 @@ export function playGateTick() {
 // the jump, then the head after the return target, over and over — without
 // sitting through the middle. S.seam = {spans: [{a, b}] ticks, kind}; play()
 // turns it into loopSeg.spans (seam.js) and the one pump wraps through them.
-// ⟲ (#seambtn): leave the seam when one is on; else, with a span banked, the
+// ⟲ (#seambtn): clear the seam when one is set; else, with a span banked, the
 // armed ruler span is the second; else the song's loop: annotation gives
 // "2 bars before the jump → the jump" then "return point → 2 bars after".
-// + span (#seamaddbtn): bank the armed ruler span as the first of two.
-// ■ / Space also leave it (chrome.js). Learning mode: spans are positions only.
+// ⟲ only SETS it (Josh #1241): the spans go on the ruler, nothing sounds until
+// ▶, and ■ / Space stop without clearing — the edges drag at rest too. Only ⟲
+// again, Esc or Ask's off clear it. + span (#seamaddbtn): bank the armed ruler
+// span as the first of two. Learning mode: spans are positions only.
 export function seamArmedSpan() { // the ruler span a ▶ would cycle, in ticks, or null
   const r = S.rangeSel;
   return r && r.cycle && !r.off && r.b > r.a ? {a: r.a, b: r.b} : null;
 }
-export function seamStart(spans, kind) {
+// the spans onto the ruler, the cursor to the first one's top, silent; returns the kept spans (null: none)
+export function seamArm(spans, kind) {
   countUsage("ruler.seam");
   const clean = spans.filter(s => s.b > s.a);
-  if (!S.song || !clean.length) return Promise.resolve();
+  if (!S.song || !clean.length) return null;
   S.seam = {spans: clean, kind}; S.seamPending = null; S.rangeSel = null; // the ruler is the seam's now: a leftover selection would sit under its spans (Josh, 2026-10-28)
   seamUiUpdate();
   if (S.playing) stop();
-  setInfo("seam: " + seamSpansText(clean, barTicks(), beatTicks(), pickupTicks()) + ", over and over — ⟲ or ■ to leave");
+  S.playCursor = clean[0].a; // ▶ starts at the first span's top
+  setInfo("seam set: " + seamSpansText(clean, barTicks(), beatTicks(), pickupTicks()) + " — ▶ plays it over and over, drag an edge to stretch, ⟲ again clears");
+  updateSubtitle();
   draw();
+  return clean;
+}
+export function seamStart(spans, kind) { // set AND play (Ask's play_seam)
+  const clean = seamArm(spans, kind);
+  if (!clean) return Promise.resolve();
+  setInfo("seam: " + seamSpansText(clean, barTicks(), beatTicks(), pickupTicks()) + ", over and over — ⟲ clears");
   return play(0, {noCountIn: true, seamTop: true});
 }
 // a dragged span edge while the seam sounds: resume inside the span the playhead
@@ -598,8 +609,8 @@ export function seamTap() { // #seambtn
   if (!S.song) return;
   if (S.seam) { seamLeave(true); setInfo("seam off"); return; }
   const armed = seamArmedSpan(), loop = loopSeamSpans();
-  if (S.seamPending && armed) { seamStart([S.seamPending, armed], "pair"); return; }
-  if (loop) { seamStart(loop, "loop"); return; }
+  if (S.seamPending && armed) { seamArm([S.seamPending, armed], "pair"); return; }
+  if (loop) { seamArm(loop, "loop"); return; }
   setInfo(S.seamPending ? "span 1 is kept — drag the second span on the ruler, then tap ⟲" : "this song has no loop: point — drag a span on the ruler, tap + span, drag another, tap ⟲");
 }
 export function seamAddTap() { // #seamaddbtn

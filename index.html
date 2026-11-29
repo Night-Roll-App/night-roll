@@ -1591,7 +1591,7 @@
 <div id="asksheet-home" style="display:contents">
 <div class="overlay" id="asksheet">
   <div class="sheet ask">
-    <h2 id="asksheet-h2"><span class="wmtitle" id="asksheet-title">AI</span><button id="askclear" data-short="Clear" aria-pressed="false" title="Two taps: the first arms it for a few seconds">Clear chat</button></h2><!-- Clear chat in the header, the far end from Send (Josh #1009/#1090: under Send it caught stray taps); native matches. The title has its own span so the dialog's aria-labelledby names "AI", not "AIClear chat" -->
+    <h2 id="asksheet-h2"><span class="wmtitle" id="asksheet-title">AI</span><button id="askmore" style="display:none" aria-expanded="false" aria-controls="askmorerow" aria-label="More: models and recent activity" title="Models and recent activity">⋯</button><button id="askclear" data-short="Clear" aria-pressed="false" title="Two taps: the first arms it for a few seconds">Clear chat</button></h2><!-- Clear chat in the header, the far end from Send (Josh #1009/#1090: under Send it caught stray taps); native matches. The title has its own span so the dialog's aria-labelledby names "AI", not "AIClear chat" -->
 
     <div class="chiprow" id="askmoderow" role="tablist" aria-label="Which chat">
       <button id="askmodesong" role="tab" class="active" aria-selected="true">♪ this song</button>
@@ -1599,9 +1599,14 @@
     </div>
     <div class="status" id="asknowstrip" style="display:none;cursor:pointer" role="button" tabindex="0" aria-label="What Claude Code is doing — tap for recent"></div>
     <div id="asknowrecent" style="display:none"></div>
-    <div class="row" id="asktermmodels" style="display:none;gap:6px;flex-wrap:wrap">
-      <span class="status">advisors</span><select id="asktermadvisor" aria-label="Model for the Worker's advisors"></select>
-      <span class="status">builders</span><select id="asktermbuilder" aria-label="Model for the Worker's builders"></select>
+    <!-- behind the header's ⋯ (Josh 2026-11-28: the top of the panel was full): the model pickers and the way back to the
+         status line, which hides itself while the AI is idle. Native has the same two under its ⋯ menu. -->
+    <div class="row" id="askmorerow" style="display:none;gap:6px;flex-wrap:wrap">
+      <div class="row" id="asktermmodels" style="display:none;gap:6px;flex-wrap:wrap;margin:0">
+        <span class="status">advisors</span><select id="asktermadvisor" aria-label="Model for the Worker's advisors"></select>
+        <span class="status">builders</span><select id="asktermbuilder" aria-label="Model for the Worker's builders"></select>
+      </div>
+      <button id="askrecentbtn" aria-pressed="false" style="min-height:32px;padding:4px 10px">Recent activity</button>
     </div>
     <div class="status" id="asksessionline" style="display:none"></div>
     <div id="asklog"></div>

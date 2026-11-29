@@ -242,14 +242,21 @@ export function askStatusLine() { // "working: …" or "idle", from the bridge's
   if (askStatusIdle()) return "idle" + (S.askStatusNow && S.askStatusNow.text && /^idle\W+(.+)/i.test(S.askStatusNow.text) ? " — " + S.askStatusNow.text.replace(/^idle\W+/i, "") : "") + stems;
   return "working: " + S.askStatusNow.text + stems;
 }
+export const ASK_STATUS_STALE_MS = 30 * 60000; // a working line older than this is left over from a session that stopped without saying idle
+export function askStatusWorking() { // not idle, and said recently enough to believe (a line with no time on it is believed); a running stems job counts
+  if (S.stemsNow && S.stemsNow.running) return true;
+  return !askStatusIdle() && (!S.askStatusNow.t || Date.now() - S.askStatusNow.t < ASK_STATUS_STALE_MS);
+}
 export function askStatusRender() {
   const strip = document.getElementById("asknowstrip");
-  if (strip) { // every tab, whenever the bridge is there (was the song-free chat only)
-    const show = S.askCaps.bridge;
+  if (strip) { // every tab, while the AI works, warns (queued) or Recent was opened from ⋯ — idle says nothing worth a row (Josh 2026-11-28)
+    const queued = S.askTerminal && S.askCaps.terminal && !S.askCaps.terminalLive;
+    const show = S.askCaps.bridge && (askStatusWorking() || queued || S.askStatusRecentOpen);
     strip.style.display = show ? "" : "none";
-    if (show) strip.textContent = (S.askTerminal && S.askCaps.terminal && !S.askCaps.terminalLive ? "queued — the Worker is busy; your message waits. " : "") +
+    if (show) strip.textContent = (queued ? "queued — the Worker is busy; your message waits. " : "") +
       "Claude Code " + askStatusLine() + (S.askStatusNow && S.askStatusNow.t ? " · " + askAgeText(S.askStatusNow.t) : "");
-    if (!show) askStatusRecentShow(false);
+    if (!S.askCaps.bridge) { askStatusRecentShow(false); askMoreShow(false); }
+    const more = document.getElementById("askmore"); if (more) more.style.display = S.askCaps.bridge ? "" : "none";
   }
   // Chrome density pass (2026-10-01): the header's own status chip is gone
   // — ✦ AI gets a small pulsing dot instead, same "bridge connected and not
@@ -271,6 +278,7 @@ export function askStatusRender() {
 export function askStatusRecentShow(on) {
   S.askStatusRecentOpen = !!on;
   const strip = document.getElementById("asknowstrip"); if (strip) strip.classList.toggle("open", !!on); // tapped: the whole line, not the ellipsis
+  const rb = document.getElementById("askrecentbtn"); if (rb) rb.setAttribute("aria-pressed", on ? "true" : "false");
   const el = document.getElementById("asknowrecent");
   if (!el) return;
   el.style.display = on ? "" : "none";
@@ -298,7 +306,12 @@ export function askStatusRecentShow(on) {
     el.appendChild(d);
   }
 }
-export function askStatusToggle() { askStatusRecentShow(!S.askStatusRecentOpen); if (S.askStatusRecentOpen) askStatusFetchCommits(); }
+export function askStatusToggle() { askStatusRecentShow(!S.askStatusRecentOpen); askStatusRender(); if (S.askStatusRecentOpen) askStatusFetchCommits(); } // the render: an idle strip is there only while Recent is open
+export function askMoreShow(on) { // the header's ⋯: the row with the model pickers and Recent activity
+  S.askMoreOpen = !!on;
+  const row = document.getElementById("askmorerow"); if (row) row.style.display = on ? "" : "none";
+  const btn = document.getElementById("askmore"); if (btn) btn.setAttribute("aria-expanded", on ? "true" : "false");
+}
 export async function askStatusFetchCommits() { // origin/main's last 3 subjects, public+unauthenticated, at most once per 5 min; silent on any failure
   if (!SITE_REPO) return; // the store build has no site repo to ask
   if (S.askStatusCommits && Date.now() - S.askStatusCommitsAt < 5 * 60000) return;
@@ -599,6 +612,8 @@ export function initBridge1() {
 }
 
 export function initBridge2() {
+  document.getElementById("askmore").addEventListener("click", () => askMoreShow(!S.askMoreOpen));
+  document.getElementById("askrecentbtn").addEventListener("click", () => askStatusToggle());
   for (const [id, k] of [["asktermadvisor", "advisor"], ["asktermbuilder", "builder"]]) document.getElementById(id).addEventListener("change", async e => {
     try { await aiTerminalPrefsSet(askHost(), {[k]: e.target.value}); askstatus.textContent = k + "s will use " + e.target.value; }
     catch (err) { askstatus.textContent = "⚠ couldn't reach the bridge: " + err.message; }

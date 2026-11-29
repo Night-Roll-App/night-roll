@@ -327,6 +327,8 @@ document.getElementById("askshotx").addEventListener("click", () => { askShotCle
 document.getElementById("askpick").addEventListener("click", () => document.getElementById("askpickfile").click());
 document.getElementById("askpickfile").addEventListener("change", e => {
 if (typeof document !== "undefined" && document.addEventListener) {
+document.getElementById("askmore").addEventListener("click", () => askMoreShow(!S.askMoreOpen));
+document.getElementById("askrecentbtn").addEventListener("click", () => askStatusToggle());
 for (const [id, k] of [["asktermadvisor", "advisor"], ["asktermbuilder", "builder"]]) document.getElementById(id).addEventListener("change", async e => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { askResumeSoon(300); askInboxPoll(); askStatusPoll(); } });
 askInboxStart();

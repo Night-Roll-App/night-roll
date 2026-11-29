@@ -3743,6 +3743,43 @@ Tests, README, WEB-SESSION.md and tools/loop_target_bass.mjs use the
 new paths; the pre-move waves in the boot block still name the old
 ones on purpose (they run first, wave four moves their output).
 
+**One published song renamed in the repo (`MOVED_SONGS`, 2026-11-28, Josh
+#1234).** `src/platform/base.js` holds `MOVED_SONGS` {old .mid path: new
+.mid path} beside `MOVED_DIRS`; `movedPath(p)` answers both (`movedDirPath`
+is the folders-only half wave four uses). `songPathFromURL` therefore opens
+an old link (`?song=` or path form) at the new path, and boot's
+`reflectSongURL` puts the new path in the address bar. Boot's fifth wave,
+`migrateMovedSongs()`, carries this device's state: every localStorage key
+that ENDS in the old path (any prefix — no list to go stale), the IndexedDB
+undo history and recorded takes (`idbDraftMove`/`idbAudioMove`), Open
+Recent and `ff1roll-lastsong`. A key already at the new path wins and the
+old one is left in place — a migration never deletes. `askForwardPath`
+(ask/forward.js) maps a waiting Worker message's song the same way. Not
+carried: the app edition's `repo` device copies (a cache; refetched) and
+the bridge's Claude session for the song (named by path, so the ♪ chat
+starts a fresh session; its log and `.ask.md` follow). Steps to rename a
+published song by hand: `git mv` the .mid/.rollnotes.json/.notes.txt/
+.ask.md, move its title key in album.json, `node tools/build_manifest.mjs`,
+fix the README songs line, add the pair to `MOVED_SONGS` AND to the native
+app's `MovedSongs.table` (night-roll-ipad Sources/LibraryOps.swift — same
+rules, run from `NightRollNativeApp.init`). Entries stay forever. The
+sidecar's own `"song"` field and the .notes.txt header are rewritten by the
+next Publish / `dump_notes.mjs`; nothing reads them as identity. Test: "a
+song renamed in the repo: …" (also asserts every pair is in the catalog).
+A retired path is never opened or written again: `movedSongKey(key)` (runs
+the migration, answers the new path) fronts `loadSongInner`, `openDraft` and
+`openRecentSong`, and `publishSong` throws for a key in `MOVED_SONGS`. A tab
+left open across the rename keeps the OLD build and keeps publishing to the
+old path (it happened the same night, 22:36 — merged onto the new files by
+git's rename detection, byte-checked). Two stored values are re-aimed by the
+migration for that case (`movedSongValue`): the draft loses `midSig`, so the
+next Publish writes the .mid at the new path; the `ff1roll-lastsync-` record
+is marked `moved`, and `lastSyncPrefer` then lets it stand while its stamp
+is newer than the new path's file (`rollnotesStamp`), not for ten minutes.
+After pushing a rename: pull first (a publish may have landed at the old
+path), and have him reload the app before he publishes again. Tests: "a
+renamed song: …" (two).
+
 **Save names the song; folders are yours (2026-09-27, phase 2).** File →
 New asks tempo/meter only and creates `local/untitled-N.mid`
 (`untitledKey()`; `isUnsaved(key)` = under local/, which also covers
@@ -4000,7 +4037,12 @@ stretched chunks from the same `chipSegments` (chip-pitch.js).
 Controls (`#seambtn` ⟲, `#seamaddbtn` + span, in #timectl): ⟲ shows for a
 song with a `loop:` annotation (seam = 2 bars before the jump → the jump, then
 the return point → 2 bars after: `loopSeamSpans()`), a banked span, or a
-running seam; tap = start, again = leave (■, Space, Esc also leave). + span
+set seam. ⟲ only SETS the seam (Josh #1241, `seamArm`): spans on the ruler,
+cursor at the first span's top, nothing sounds until ▶; ■ / Space stop and
+KEEP it (its edges drag at rest too — the next ▶ plays the new lengths, from
+the span the cursor is in, else the first span's top). Only ⟲ again, Esc or
+Ask `play_seam {off}` clear it. Ask `play_seam` sets and plays (`seamStart`);
+`play_seam {set: true}` sets only. + span
 shows while a ruler cycle span is armed: it banks the span (drawn dimmed
 amber) and frees the ruler; the next armed span + ⟲ starts first-then-second.
 Both spans draw in the cycle's amber on the ruler (`drawRuler`) and tint the
@@ -11044,6 +11086,17 @@ allowed to grow, so it gets `min-height: 0` back. Nothing else in
 `askStatusRender()` toggles a size/display that would also jump on a status
 tick — `#jobsnow` and the strip itself only flip `display` on bridge
 presence, not per update, and ✦ AI's own visual is gone entirely (6, above).
+
+*2026-11-28 (Josh: the top of the AI panel was "so full"):* the strip now
+shows only while `askStatusWorking()` (not idle, the line under
+`ASK_STATUS_STALE_MS` = 30 min old, or a stems job running), while it warns
+("queued — …"), or while Recent is open — so the log does move once when
+work starts or ends. The header's ⋯ (`#askmore` → `askMoreShow`, state
+`S.askMoreOpen`) opens `#askmorerow`: the advisors/builders pickers
+(`#asktermmodels`, ✦ Claude tab only) and **Recent activity**
+(`askStatusToggle`), the way back to an idle strip. Native BridgeChat has the
+same under its ⋯ menu, and there resolved permission cards ("Allowed: …") no
+longer show; the web never drew those.
 
 **8. fitReadline's ResizeObserver loop.** A ⚠ "ResizeObserver loop
 completed with undelivered notifications" showed up — caused by

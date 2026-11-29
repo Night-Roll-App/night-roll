@@ -113,7 +113,7 @@ import { serializeRollnotesStamped } from "../model/rollnotes.js";
 import { notesTxtFor } from "../model/rollnotes.js";
 import { updateChipBtn } from "../hooks.js";
 import { ownFolderPath } from "../model/provenance.js";
-import { LINK_SONGS } from "../platform/base.js";
+import { LINK_SONGS, movedSongKey } from "../platform/base.js";
 import { originOf } from "../model/provenance.js";
 import { updateSubtitle } from "../hooks.js";
 import { refreshKeysetLabel } from "./notes.js";
@@ -1721,6 +1721,7 @@ export function renderOpenRecentRow() {
 // it (src/ask/client.js askSwitchRun) and must not hand off into a song that
 // never arrived; the menu's own tap ignores the result (loadSong says why).
 export async function openRecentSong(key) {
+  key = movedSongKey(key); // a stored path from before a repo rename (a chat's switch, an old row)
   albumClear(); // picking a song by hand ends an album run — Open…'s own rule (fsubFolder), for a local copy too (it skipped the draft branch before 2026-10-05)
   if (localStorage.getItem(draftStoreKey(key)) !== null) { await openDraft(key); return S.songKey === key; }
   S.currentPath = key;
@@ -1866,7 +1867,7 @@ export function initChrome5() {
    document.getElementById("playbtn").addEventListener("click", () => {
     if (!S.song) return; // first song still fetching
     if (!S.playing && S.playGateShown) { playGateTick.queued = !playGateTick.queued; playGateTick(); return; } // loading: the tap queues (or cancels) the play; it starts when the sound is ready
-    if (S.playing) { seamLeave(false); stop(); } else play(S.playCursor > 0 ? tickToSec(S.song, S.playCursor) : 0); // in an album run this is pause/resume — the run stays; ■ also leaves a loop seam
+    if (S.playing) stop(); else play(S.playCursor > 0 ? tickToSec(S.song, S.playCursor) : 0); // in an album run this is pause/resume — the run stays; a loop seam stays set too (only ⟲ / Esc clear it, Josh #1241)
   });
   document.getElementById("seambtn").addEventListener("click", seamTap);
   document.getElementById("seamaddbtn").addEventListener("click", seamAddTap);
@@ -2089,7 +2090,7 @@ export function initChrome11() {
               t.isContentEditable || t.tagName === "BUTTON" || t.getAttribute("role") === "button")) return; // typing/tabbing wins
     if (!S.song) return;
     e.preventDefault(); // page must not scroll
-    if (S.playing) { seamLeave(false); stop(); } else document.getElementById("playbtn").click();
+    if (S.playing) stop(); else document.getElementById("playbtn").click();
   });
   document.getElementById("viewsheetbtn").addEventListener("click", e => {
     const sheet = document.getElementById("viewsheet");

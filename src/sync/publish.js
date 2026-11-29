@@ -16,7 +16,7 @@ import { midiBase64 } from "../audio/bounce.js";
 import { folderDelete } from "../platform/folder.js";
 import { fsDirFor } from "../platform/folder.js";
 import { songShareURL } from "../platform/base.js";
-import { LINK_SONGS } from "../platform/base.js";
+import { LINK_SONGS, MOVED_SONGS } from "../platform/base.js";
 import { cfg } from "../platform/storage.js";
 import { linkRepoLabel } from "../platform/base.js";
 import { apiError } from "../platform/storage.js";
@@ -413,6 +413,9 @@ export async function renameRepoTitles(titles, h) { // {key: title} for songs of
 // starters write their .mid once, at capture commit, never again).
 export async function publishSong(key, h, report) {
   report = report || (() => {});
+  // a retired path (base.js MOVED_SONGS) is never written again: a draft left
+  // under one would put a second copy of the song back in the repo
+  if (Object.prototype.hasOwnProperty.call(MOVED_SONGS, key)) throw new Error(songTitleOf(MOVED_SONGS[key]) + " moved in the repo — open it from Open… and publish it there");
   const isOpen = key === S.songKey && !!S.song;
   if (isOpen) {
     if (S.cmp && S.cmp.showing === "repo") throw new Error("You are hearing the published copy — switch back to your version first (the compare bar).");

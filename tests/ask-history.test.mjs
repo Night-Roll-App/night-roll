@@ -163,7 +163,7 @@ test("wiring: the module is in every manifest (modulepreload, sw.js APP_MODULES,
   const html = readFileSync("index.html", "utf8"), sw = readFileSync("sw.js", "utf8");
   assert.match(html, /modulepreload" href="src\/ask\/history\.js"/);
   assert.match(sw, /"src\/ask\/history\.js"/);
-  assert.match(sw, /nr-v58 = src\/ask\/history\.js joins APP_MODULES/); // the bump that brought history.js in (later bumps keep it in the SW_VERSION trail)
+  assert.match(sw, /nr-v58 = src\/ask\/history\.js joins APP_MODULES/); // the bump that shipped it, by its own note — later bumps move SW_VERSION on (nr-v59: push.js)
   assert.match(readFileSync("src/devtools.js", "utf8"), /ask\/history\.js/);
   const css = appCss();
   assert.match(css, /details\.askhist \{/); assert.match(css, /\.askhistdate/); assert.match(css, /\.askhistmore/);

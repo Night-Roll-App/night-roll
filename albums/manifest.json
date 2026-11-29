@@ -113,6 +113,10 @@
     "path": "albums/compositions/nightroll/ambush-2-saving-b-part-for-another-song.mid"
    },
    {
+    "title": "Blades Under a Red Moon",
+    "path": "albums/compositions/nightroll/blades-under-a-red-moon.mid"
+   },
+   {
     "title": "Borrowed Tears",
     "path": "albums/compositions/nightroll/borrowed-tears.mid"
    },
@@ -139,10 +143,6 @@
    {
     "title": "Ex Ex Battle Theme Snes",
     "path": "albums/compositions/nightroll/ex-ex-battle-theme-snes.mid"
-   },
-   {
-    "title": "Blades Under a Red Moon",
-    "path": "albums/compositions/nightroll/ex-ex-battle-theme-snes-ai.mid"
    },
    {
     "title": "Fanfare",

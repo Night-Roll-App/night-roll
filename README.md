@@ -127,6 +127,7 @@ nightly; `node tools/split/check.mjs` enforces the module rules.
 
 - [Ambush](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/ambush)
 - [Ambush 2 Saving B Part For Another Song](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/ambush-2-saving-b-part-for-another-song)
+- [Blades Under a Red Moon](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/blades-under-a-red-moon)
 - [Borrowed Tears](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/borrowed-tears)
 - [Carnival](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/carnival)
 - [Cool Bmaj Progression](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/cool-bmaj-progression)
@@ -134,7 +135,6 @@ nightly; `node tools/split/check.mjs` enforces the module rules.
 - [Ex Battle Theme](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/ex-battle-theme)
 - [Ex Ex Battle Theme](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/ex-ex-battle-theme)
 - [Ex Ex Battle Theme Snes](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/ex-ex-battle-theme-snes)
-- [Ex Ex Battle Theme Snes Ai](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/ex-ex-battle-theme-snes-ai)
 - [Fanfare](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/fanfare)
 - [Graveyard](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/graveyard)
 - [Graveyard 2](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/graveyard-2)

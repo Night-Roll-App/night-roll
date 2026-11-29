@@ -912,11 +912,21 @@ export function mergeLocalAdditions(notes, key, filePickup) {
 // reader of the repo file goes through it — loadNotes AND annotationsFor:
 // publish read past it and wrote the stale copy back (ex-battle-theme,
 // 2026-10-13: five sections lost two minutes after they were published)
+export function rollnotesStamp(text) { // when a rollnotes file was saved: v2 "stamp", v1 "saved"; 0 = unstamped or not JSON
+  try { const j = JSON.parse(text); return (j && (+j.stamp || +j.saved)) || 0; } catch (err) { return 0; }
+}
 export function lastSyncPrefer(key, text) {
   if (LINK_SONGS) return text;
   try {
     const ls = JSON.parse(localStorage.getItem("ff1roll-lastsync-" + key) || "null");
     if (!ls) return text;
+    // published at the song's OLD path (base.js movedSongValue): the file at
+    // the new path only gets that text by another publish, so the clock means
+    // nothing here — the stamps decide. Never an older text over a newer file.
+    if (ls.moved) {
+      if (text !== null && rollnotesStamp(text) >= rollnotesStamp(ls.text)) { localStorage.removeItem("ff1roll-lastsync-" + key); return text; }
+      return typeof ls.text === "string" && ls.text ? ls.text : text;
+    }
     if (text === ls.text || Date.now() - ls.t > 10 * 60e3) { localStorage.removeItem("ff1roll-lastsync-" + key); return text; } // CDN caught up (or bridge expired)
     return ls.text;
   } catch (err) { return text; } // corrupt bridge: ignore
