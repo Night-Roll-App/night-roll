@@ -40,8 +40,11 @@ Getting it to the store (all **Claude** unless marked):
 - [x] App Store screenshots (made-up song names only, muted) — upload 01, 03, 04, 05; not 02
 - [x] Store listing text + review notes ($2.99)
 - [x] Retake the website's Retro screenshots; update the press kit
-- [ ] **Josh:** record a review video (an import, then playback)
-- [ ] **Josh:** say "submit retro" → upload + submit to App Review (no TestFlight testers)
+- [ ] **Josh (optional):** review video: import, then playback
+- [x] Josh said "submit retro"
+- [ ] **Claude:** upload build 3 (running)
+- [ ] **Claude:** fill the store listing: text, screenshots, review notes, $2.99 price, age rating (running)
+- [ ] **Claude:** attach build 3 + submit to App Review
 
 ## Night Roll (native iPad app): not submitted yet
 
@@ -51,12 +54,15 @@ Getting it to the store (all **Claude** unless marked):
 - [x] **Claude:** App Store screenshots (Blades Under a Red Moon, display only)
 - [x] **Claude:** Store listing in the new "Retro music studio · DAW · AI tutor" wording
 - [x] **Claude:** Review notes
-- [ ] **Josh:** record a review video (play Blades, show the AI)
+- [ ] **Josh (optional):** review video: import, play, show the AI
 - [x] Store build installed on the iPad as "NR Store Test" (no TestFlight)
 - [x] Zips in native import (several at once, each its own album)
 - [x] Native import matches Retro: zips, many systems at once, every album + song in Jobs
 - [x] Josh tested import in NR Store Test (zips, many systems, Jobs view; an FF6 song plays)
-- [ ] **Josh:** say "submit native" → upload + submit to App Review (no TestFlight testers)
+- [x] Josh said "submit native"
+- [ ] **Claude:** upload build 9 (running)
+- [ ] **Claude:** fill the store listing: text, screenshots, review notes, age rating, category (running)
+- [ ] **Claude:** attach build 9 + submit to App Review
 
 ## Website (nightrollapp.com)
 
