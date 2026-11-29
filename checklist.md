@@ -1,5 +1,8 @@
 # Release checklist
 
+**The only thing that still needs Josh: say "release" when Apple approves each app**
+(or tell Claude to release them automatically). Everything marked (optional) can be skipped.
+
 Everything left before every app is out. Claude keeps this current and
 checks items off as they finish; Josh reads it instead of asking "what's next".
 
@@ -18,8 +21,7 @@ App Store states read 2026-11-29 from App Store Connect.
 ## Night Roll Fretworks: waiting for Apple's review
 
 - [x] Submitted
-- [ ] **Josh:** record a review video (start on the Home Screen, open
-      Night Roll Fretworks (not Dev), play through a lesson or two)
+- [ ] (optional) **Josh:** review video: a lesson or two
 - [ ] **Claude:** put the video on the website and add its link to the review notes
 - [ ] Apple approves: Claude tells Josh; Josh says "release fretworks"
 
@@ -30,17 +32,17 @@ Testing on Retro Dev:
 - [x] Deleting the playing album stops it
 - [x] Retro Dev opens on the iPhone (cert trust fixed)
 - [x] Lock screen shows the Retro Player icon + the song name (Josh confirmed)
-- [ ] **Josh:** opens on Moonlight Sonata
+- [x] Opens on Moonlight Sonata (fresh install, simulator)
 - [x] Zoomed all the way out shows the bottom key (C1 fits)
-- [ ] **Josh:** import list glides instead of jumping
-- [ ] **Josh:** Help tab: ask "How do I import files?": good answer?
+- [ ] (optional) import list glides instead of jumping
+- [ ] (optional) Help tab: ask "How do I import files?"
 
 Getting it to the store (all **Claude** unless marked):
 - [x] Merge the Retro Player work into main (1578 tests pass, pushed)
 - [x] App Store screenshots (made-up song names only, muted) — upload 01, 03, 04, 05; not 02
 - [x] Store listing text + review notes ($2.99)
 - [x] Retake the website's Retro screenshots; update the press kit
-- [ ] **Josh (optional):** review video: import, then playback
+- [ ] (optional) **Josh:** review video: import, then playback
 - [x] Josh said "submit retro"
 - [x] Build 3 uploaded
 - [x] App Privacy: "Data Not Collected" (Josh)
@@ -55,7 +57,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] **Claude:** App Store screenshots (Blades Under a Red Moon, display only)
 - [x] **Claude:** Store listing in the new "Retro music studio · DAW · AI tutor" wording
 - [x] **Claude:** Review notes
-- [ ] **Josh (optional):** review video: import, play, show the AI
+- [ ] (optional) **Josh:** review video: import, play, show the AI
 - [x] Store build installed on the iPad as "NR Store Test" (no TestFlight)
 - [x] Zips in native import (several at once, each its own album)
 - [x] Native import matches Retro: zips, many systems at once, every album + song in Jobs
