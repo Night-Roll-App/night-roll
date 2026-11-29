@@ -62,7 +62,9 @@ import { publishJobStart } from "../sync/publish.js";
 import { fileStatus } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
 import { PLAYER } from "../edition.js";
-import { jobFraction, jobBarSet } from "../model/jobs.js";
+import { jobFraction, jobBarSet, yieldTask } from "../model/jobs.js";
+import { PERF_FLAGS } from "../platform/base.js";
+import { logDebugImpl as logDebug } from "../ui/chrome.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -284,6 +286,25 @@ export async function computeImportAlbumJson(slug, h, songTitles, nsfTracks, chi
   return {path, text: JSON.stringify(meta, null, 1) + "\n"};
 }
 
+// ?perf=1: where one song's import time goes (docs/plans/2026-11-29-capture-worker.md 0.1). impStage times a
+// stage of the song being captured into S.impPerf — a sync stage's time is one block of the main thread; an async
+// stage (emulate, reconstruct, loop, fit) is timed until its promise settles, yields included. impCapture writes
+// them as ONE [imp-perf] debug line per song. Off (S.impPerf null): the stage runs bare.
+export function impPerfOn() { return S.impPerfForce != null ? !!S.impPerfForce : PERF_FLAGS.get("perf") === "1"; }
+export function impStage(name, fn) {
+  const rec = S.impPerf;
+  if (!rec) return fn();
+  const t = performance.now();
+  const end = () => { rec[name] = (rec[name] || 0) + performance.now() - t; };
+  let r;
+  try { r = fn(); } catch (err) { end(); throw err; }
+  if (r && typeof r.then === "function") return r.then(v => { end(); return v; }, err => { end(); throw err; });
+  end();
+  return r;
+}
+export function impPerfLine(label, rec, totalMs) {
+  logDebug("[imp-perf] " + label + ": " + Object.entries(rec).map(([k, ms]) => k + " " + Math.round(ms)).join(" · ") + " · total " + Math.round(totalMs) + " ms");
+}
 export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress) { // dump-all.mjs recipe, minus the FF1 reference data
   // async runner yields to the event loop — a 300s emulation as one sync
   // block froze the tab long enough for iOS Safari's watchdog to force a
@@ -292,14 +313,17 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
   // watchdog force-reloads it — an honest error beats a dead page
   const run = CHIPS[kind || "nsf"].run(M);
   if (!run || !M.detectLoopAsync) throw new Error("pipeline update still deploying — close the import panel and retry in a minute");
-  const res = await run(nsf, track, seconds, onProgress);
+  const res = await impStage("emulate", () => run(nsf, track, seconds, onProgress));
   const {apuLog, frames, frameSec} = res;
-  let events = res.events || M.reconstruct(apuLog, frames, frameSec); // a chip whose runner already reconstructed (SPC) hands its events over
+  // a chip whose runner already reconstructed (SPC) hands its events over; NES and Game Boy reconstruct here, on
+  // the yielding twin their reconstruct carries (tools/nsf/notes.mjs) — one block per song otherwise
+  let events = res.events || await impStage("reconstruct", () => M.reconstruct.yielding ? M.reconstruct.yielding(apuLog, frames, frameSec) : M.reconstruct(apuLog, frames, frameSec));
   if (!events.length) return null; // silent slot (SFX banks have them)
-  const t0 = Math.min(...events.map(ev => ev.startFrame));
+  let t0 = Infinity; // a loop, not Math.min(...events): spreading every event as an argument overflows the stack on a long song
+  for (const ev of events) if (ev.startFrame < t0) t0 = ev.startFrame;
   events = events.map(ev => ({...ev, startFrame: ev.startFrame - t0, endFrame: ev.endFrame - t0}));
   if (onProgress && !CHIPS[kind || "nsf"].tagged) onProgress("scan"); // emulation done — the loop scan is its own beacon phase
-  const loop = CHIPS[kind || "nsf"].tagged ? null : await M.detectLoopAsync(events, frames - t0, null); // yielding twin: the sync scan froze the tab post-100%; a tagged set's length is the tag's
+  const loop = CHIPS[kind || "nsf"].tagged ? null : await impStage("loop", () => M.detectLoopAsync(events, frames - t0, null)); // yielding twin: the sync scan froze the tab post-100%; a tagged set's length is the tag's
   let keptFrames = frames - t0;
   if (loop) { // trim to intro + one pass, timing backported from later passes
     events = M.backportTiming(events, loop.period);
@@ -330,7 +354,7 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
     const until = loop ? loop.onsets - 3 : keptFrames;
     hits = hits.filter(h => h.startFrame < until).map(h => ({...h, endFrame: Math.min(h.endFrame, keptFrames)})).filter(h => h.endFrame > h.startFrame);
   }
-  const bpm = M.fitBpmAsync ? await M.fitBpmAsync(events, frameSec, 120) : M.fitBpm(events, frameSec, 120); // the yielding twin (tools/nsf/notes.mjs)
+  const bpm = await impStage("fit", () => M.fitBpmAsync ? M.fitBpmAsync(events, frameSec, 120) : M.fitBpm(events, frameSec, 120)); // the yielding twin (tools/nsf/notes.mjs)
   const statedLoop = !loop && res.loopFrame != null && res.loopFrame > t0 ? res.loopFrame - t0 : null; // a log format (VGM) states its loop point; no scan needed
   // snap-residual gate: a through-composed track with a mid-song tempo
   // change fits ONE grid — snapping the off-grid section audibly warps it
@@ -348,7 +372,7 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
   const snap = far / Math.max(1, timed) < 0.12;
   // the runner's own warnings (SPC: a root that fell back to the default) and any note the MIDI could not hold
   const warnings = [...(res.warnings || [])];
-  const bytes = M.makeMidi(hits.length ? events.concat(hits) : events, {bpm, tsNum: 4, tsDen: 4, frameSec, snap, ...CHIPS[kind || "nsf"].midiOpts(M), warnings});
+  const bytes = await impStage("midi", () => (M.makeMidi.yielding || M.makeMidi)(hits.length ? events.concat(hits) : events, {bpm, tsNum: 4, tsDen: 4, frameSec, snap, ...CHIPS[kind || "nsf"].midiOpts(M), warnings})); // the yielding twin (tools/nsf/midi-write.mjs)
   const beatSec = 60 / bpm;
   const backBeats = loop ? (loop.keep - loop.period) * frameSec / beatSec : statedLoop != null ? statedLoop * frameSec / beatSec : 0;
   const bq = beats => { // beats-from-zero -> [bar, beat] on the 16th grid (4/4 until re-barred)
@@ -364,10 +388,21 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   kind = kind || "nsf";
   const M = await chipModules(kind);
   const perFile = !!CHIPS[kind].perFile;
+  // Opening a 92-file album parsed every file and built every row in one block. Now the thread is handed back
+  // whenever 8 ms have gone by (breathe); a newer open that started in such a gap wins, and this one stops.
+  const seq = ++S.impOpenSeq;
+  let last = performance.now();
+  const breathe = async () => {
+    if (performance.now() - last < 8) return true;
+    await yieldTask();
+    last = performance.now();
+    return S.impOpenSeq === seq;
+  };
   let set = null, nsf;
   if (perFile) { // one file per track: parse them all, order the set, the first one names the album
     const parsedFiles = [], libs = {};
     for (const f of files || []) {
+      if (!(await breathe())) return false;
       if (CHIPS[kind].libFile && CHIPS[kind].libFile(f.name)) { libs[f.name.toLowerCase()] = f; continue; } // a set's shared library rides beside the songs, not as a row
       let parsed = null; try { parsed = CHIPS[kind].parseAsync ? await CHIPS[kind].parseAsync(M)(f.bytes, f.name) : CHIPS[kind].parse(M)(f.bytes); } catch (err) { parsed = null; }
       parsedFiles.push({name: f.name, bytes: f.bytes, parsed});
@@ -387,6 +422,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     fileSet = [];
     for (const f of (files && files.length ? files : [{name, bytes}])) {
       if (f.bytes === bytes) { fileSet.push({name: f.name, bytes, parsed: nsf}); continue; }
+      if (!(await breathe())) return false;
       try { fileSet.push({name: f.name, bytes: f.bytes, parsed: CHIPS[kind].parse(M)(f.bytes)}); }
       catch (err) { setInfo("⚠ " + f.name + " not imported: " + err.message); }
     }
@@ -422,7 +458,19 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
       }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs)
     : fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
   const sess = S.nsfSess;
-  for (const e of S.nsfSess.trackList) {
+  // rows go in 24 at a time (one fragment, one layout) with a breath between batches; Capture all waits for the
+  // last of them — the session's rows and trackList are complete before this function returns
+  const all = document.getElementById("impall");
+  all.disabled = true;
+  if (sess.trackList.length > 24) impStatus("listing " + sess.trackList.length + " tracks…");
+  let frag = document.createDocumentFragment ? document.createDocumentFragment() : null, held = 0; // the vm harness's document has no fragments: its rows go straight in
+  for (const e of sess.trackList) {
+    if (held >= 24) {
+      if (frag) list.appendChild(frag);
+      held = 0;
+      if (!(await breathe()) || S.nsfSess !== sess) return false;
+    }
+    held++;
     const {n, title} = e;
     const row = document.createElement("div");
     row.className = "row";
@@ -467,7 +515,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
       openDraft(k);
     });
     row.append(lbl, ic, more, st, cap, open);
-    list.appendChild(row);
+    (frag || list).appendChild(row);
     // a row of a non-first file carries that file (parsed, bytes, name) so
     // capture and chip audio run it, not the album's; first-file rows leave
     // parsed/bytes null and fall through to S.nsfSess.nsf/.bytes as always
@@ -475,8 +523,9 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     S.nsfSess.rows[n] = {el: row, ic, more, name: lbl, st, open, cap, slot: e.slot != null ? e.slot : n, file: e.file || 0, srcName: extra ? extra.name : null,
       parsed: set ? set[n - 1].parsed : extra ? extra.parsed : null, bytes: set ? set[n - 1].bytes : extra ? extra.bytes : null};
   }
-  document.getElementById("impall").textContent = "Capture all"; // fresh import, fresh verb
-  document.getElementById("impall").disabled = false;
+  if (frag) list.appendChild(frag);
+  all.textContent = "Capture all"; // fresh import, fresh verb
+  all.disabled = false;
   const slotsOf = fileSet && fileSet.length > 1 ? fileSet.map(f => f.name + " (" + f.parsed.songs + ")").join(" + ") : nsf.songs + " NSF slots";
   if (m3uList && m3uList.length) setInfo(S.nsfSess.trackList.length + " songs listed from the playlist (of " + slotsOf + ") — names loaded." +
     (strays.size ? " ⚠ the playlist also names " + [...strays].join(", ") + ", not among the picked files — those lines were skipped (pick that file too to import its songs)." : ""));
@@ -540,24 +589,49 @@ export function impRowState(row, st, icon) {
   if (row.ic) row.ic.textContent = icon;
 }
 export function openNsfImport(bytes, name, m3uList) { return openChipImport("nsf", bytes, name, m3uList); }
+// One track, in two halves (docs/plans/2026-11-29-capture-worker.md 2.1). impCaptureRun is the work that needs
+// no name: the emulation, the MIDI, its parse and the draft's tracks. impCaptureCommit names the song and stores
+// it. Both hand the thread back between their blocks (yieldTask), so a tap on the sheet lands between two of
+// them rather than after all of them.
 export async function impCapture(n, api, i) { // api/i: the capture job and this track's item, when run as one
   if (!S.nsfSess) return;
+  const sess = S.nsfSess;
+  const item = patch => { if (api) api.update(i, patch); };
+  const perf = S.impPerf = impPerfOn() ? {} : null, began = performance.now();
+  try {
+    const res = await impCaptureRun(sess, n, api, i);
+    if (!res) return;
+    await impCaptureCommit(sess, n, res, api, i);
+    return true;
+  } catch (err) {
+    const row = sess.rows[n];
+    const cancelled = /cancelled/.test(err.message);
+    row.st.textContent = cancelled ? "cancelled" : "failed: " + err.message;
+    impRowState(row, cancelled ? "cancelled" : "failed", cancelled ? "–" : "✗");
+    item({st: cancelled ? "cancelled" : "failed", msg: cancelled ? "" : err.message});
+  } finally {
+    if (perf) { impPerfLine(impTrackLabel((sess.trackList || []).find(e => e.n === n)), perf, performance.now() - began); if (S.impPerf === perf) S.impPerf = null; }
+  }
+  return false;
+}
+// → {cap, parsed, tracks, secs, tagged, slug}, or null for a silent slot (the row already says so)
+export async function impCaptureRun(sess, n, api, i) {
   const slug = slugify(document.getElementById("impslug").value) || "import";
-  S.nsfSess.slug = slug; // the job's Open/↻ find this session by slug
+  sess.slug = slug; // the job's Open/↻ find this session by slug
   const item = patch => { if (api) api.update(i, patch); };
   let secs = Math.max(10, Math.min(300, +document.getElementById("impsecs").value || 75));
   // the playlist knows each track's length: size the capture to it (a 10s
   // jingle should not produce a 300s draft), and skip the 300s no-loop
   // retry for known-short jingles — they are through-composed by nature
-  const meta = (S.nsfSess.trackList || []).find(e => e.n === n);
+  const meta = (sess.trackList || []).find(e => e.n === n);
   const isJingle = meta && meta.len && meta.len <= 22;
-  const tagged = !!CHIPS[S.nsfSess.chip || "nsf"].tagged;
+  const tagged = !!CHIPS[sess.chip || "nsf"].tagged;
   if (meta && meta.len) secs = tagged ? Math.max(12, Math.min(300, Math.ceil(meta.len + 1))) : Math.max(12, Math.min(300, Math.ceil(meta.len * 2.5 + 4)));
-  const row = S.nsfSess.rows[n];
+  const row = sess.rows[n];
   const slot = row.slot != null ? row.slot : n; // the song index inside the row's own chip file (impRowId: the row id is offset + slot)
   // a row of a set's non-first file: its own archive path (chipExtraVault),
   // fixed here because the slug is typed before capture, not at listing
-  row.vault = row.file ? chipExtraVault(chipVaultMeta(slug, S.nsfSess.chip), row.srcName) : null;
+  row.vault = row.file ? chipExtraVault(chipVaultMeta(slug, sess.chip), row.srcName) : null;
   row.st.textContent = "capturing…";
   impRowState(row, "running", "");
   row.open.style.display = "none";
@@ -566,49 +640,35 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
   // progress goes to the row (the panel may be hidden — it still exists) and
   // to the job (the ⏳ list, the mirror a reload reads); ✕ on the job aborts
   // at the next tick, inside the emulation
-  const tick = (label) => p => {
-    if (api && api.aborted) throw new Error("cancelled");
-    if (p === "scan") { row.st.textContent = label + "detecting loop…"; item({msg: label + "detecting loop…"}); }
-    else { row.st.textContent = label + "capturing… " + Math.round(p * 100) + "%"; item({pct: p, msg: label + "capturing…"}); }
+  // The emulators report progress every slice (a thousand times a song): the row and the job change only when
+  // the whole percent does, so the sheet repaints a hundred times a song, not a thousand.
+  const tick = (label) => {
+    let shown = -1;
+    return p => {
+      if (api && api.aborted) throw new Error("cancelled");
+      if (p === "scan") { row.st.textContent = label + "detecting loop…"; item({msg: label + "detecting loop…"}); return; }
+      const whole = Math.round(p * 100);
+      if (whole === shown) return;
+      shown = whole;
+      row.st.textContent = label + "capturing… " + whole + "%"; item({pct: p, msg: label + "capturing…"});
+    };
   };
   const pct = tick("");
-  try {
-    const own = CHIPS[S.nsfSess.chip || "nsf"].capture; // a sequence reader (PSF) writes its MIDI itself
-    let cap = own ? await own(S.nsfSess.M, row.parsed, secs, pct, S.nsfSess) : await captureChipTrack(S.nsfSess.chip, S.nsfSess.M, row.parsed || S.nsfSess.nsf, slot, secs, pct);
+  {
+    const own = CHIPS[sess.chip || "nsf"].capture; // a sequence reader (PSF) writes its MIDI itself
+    let cap = own ? await own(sess.M, row.parsed, secs, pct, sess) : await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, pct);
     // the detector needs intro + TWO full passes in frame — a 35s loop with an
     // intro already busts 75s. No loop found? ONE retry straight at the 300s
     // ceiling (a doubling ladder just re-emulates the same song extra times)
     if (cap && !cap.looped && secs < 300 && !isJingle && !tagged && !own) {
       secs = 300;
-      cap = await captureChipTrack(S.nsfSess.chip, S.nsfSess.M, row.parsed || S.nsfSess.nsf, slot, secs, tick("no loop — 300s: "));
+      cap = await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, tick("no loop — 300s: "));
     }
-    if (!cap) { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); item({st: "silent", msg: "silent"}); return; }
-    let raw = row.name.value.trim() || "track-" + String(n).padStart(2, "0");
-    let base = slugify(raw) || "track-" + String(n).padStart(2, "0");
-    // two rows of THIS import with one title are two songs, not a mistake:
-    // real rips name many different pieces alike (Ocarina of Time has 20
-    // "Hyrule Field"s, Banjo-Kazooie 18 "Gruntilda's Lair"s). The old guard
-    // failed the second one "name taken" and it was silently missing from
-    // the album (49 songs across three games — docs/release-sweep-2026-09-29.md).
-    // Number them instead: "Hyrule Field", "Hyrule Field (2)", …, by row
-    // order, so a re-import names them the same way. A draft left by an
-    // earlier import of the same album is still simply overwritten — that's
-    // what re-importing means (Josh 2026-08-16).
-    const dir = impDirFor(S.nsfSess.chip) + slug + "/";
-    const taken = k => S.nsfSess.rows.some((r, j) => r && j !== n && r.key === k);
-    if (taken(dir + base + ".mid")) {
-      let i = 2;
-      while (taken(dir + base + "-" + i + ".mid")) i++;
-      base = base + "-" + i; raw = raw + " (" + i + ")";
-    }
-    const key = dir + base + ".mid";
-    row.key = key;
-    localStorage.removeItem("ff1roll-notes-" + key); // stale loop note dies with the old capture
-    const parsed = parseMidi(cap.bytes.buffer, {trust: true}); // our own bytes: the corrupt-file guards (8-bar notes, 32-bar tacets) must not cut real music
-    draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
-      tempos: parsed.tempos,
-      tracks: parsed.tracks.map(tr => ({name: tr.name,
+    if (!cap) { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); item({st: "silent", msg: "silent"}); return null; }
+    await yieldTask();
+    const parsed = impStage("parse", () => parseMidi(cap.bytes.buffer, {trust: true})); // our own bytes: the corrupt-file guards (8-bar notes, 32-bar tacets) must not cut real music
+    await yieldTask();
+    const tracks = impStage("draft", () => parsed.tracks.map(tr => ({name: tr.name,
         ...(tr.offset ? {offset: tr.offset} : {}), // tools/sounding.mjs: the roll shows the sounding pitch — carried through so a tap keeps sounding right, and so commitImports' re-serialized .mid keeps it
         ...(tr.midiPan !== undefined ? {midiPan: tr.midiPan} : {}), // CC10 — the capture's own channel pan (open-items.md "FORMATS AUDIT" #1: commitImports used to drop this)
         ...(tr.kit ? {kit: true} : {}),
@@ -623,32 +683,75 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
           if (nt.duties) o.duties = nt.duties.map(q => ({...q})); // duty changes inside the note survive
           if (nt.lg) o.lg = 1; // glide link (CC84): plays on from the note before it
           return o;
-        })}))});
-    { // capture-time annotations: the hardware loop point (same rule as the FF1
+        })})));
+    await yieldTask();
+    return {cap, parsed, tracks, secs, tagged, slug};
+  }
+}
+// Names the song and stores it. The name is read HERE, after the capture: a title typed while the song was
+// capturing is the one it is saved under. A yield sits between the draft, the annotations + chip files, and the
+// row; after one, the row's key is read again (a rename in that gap moved the draft — impRename).
+export async function impCaptureCommit(sess, n, res, api, i) {
+  const {cap, parsed, tracks, secs, tagged, slug} = res;
+  const item = patch => { if (api) api.update(i, patch); };
+  const row = sess.rows[n];
+  const slot = row.slot != null ? row.slot : n;
+  {
+    let raw = row.name.value.trim() || "track-" + String(n).padStart(2, "0");
+    let base = slugify(raw) || "track-" + String(n).padStart(2, "0");
+    // two rows of THIS import with one title are two songs, not a mistake:
+    // real rips name many different pieces alike (Ocarina of Time has 20
+    // "Hyrule Field"s, Banjo-Kazooie 18 "Gruntilda's Lair"s). The old guard
+    // failed the second one "name taken" and it was silently missing from
+    // the album (49 songs across three games — docs/release-sweep-2026-09-29.md).
+    // Number them instead: "Hyrule Field", "Hyrule Field (2)", …, by row
+    // order, so a re-import names them the same way. A draft left by an
+    // earlier import of the same album is still simply overwritten — that's
+    // what re-importing means (Josh 2026-08-16).
+    const dir = impDirFor(sess.chip) + slug + "/";
+    const taken = k => sess.rows.some((r, j) => r && j !== n && r.key === k);
+    if (taken(dir + base + ".mid")) {
+      let i = 2;
+      while (taken(dir + base + "-" + i + ".mid")) i++;
+      base = base + "-" + i; raw = raw + " (" + i + ")";
+    }
+    const key = dir + base + ".mid";
+    row.key = key;
+    localStorage.removeItem("ff1roll-notes-" + key); // stale loop note dies with the old capture
+    impStage("write", () => draftWrite(key, {
+      savedStamp: 0, dirty: true, title: raw, capture: true, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      tempos: parsed.tempos,
+      tracks}));
+    await yieldTask();
+    impStage("store", () => { // capture-time annotations: the hardware loop point (same rule as the FF1
       // dumps) and, for sequence chips with no sound of their own, a soft voice
       // for pad tracks — every note 8+ quarters long, a handful of them — so a
       // held chord hums on a sine instead of buzzing on a saw (Josh, FF7 "You
       // Can Hear the Cry of the Planet": three detuned D2 drones, 2026-09-27)
       const anns = [];
       if (cap.loopAnchor) anns.push({b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]});
-      if (!CHIPS[S.nsfSess.chip || "nsf"].render) parsed.tracks.forEach((tr, ti) => {
+      if (!CHIPS[sess.chip || "nsf"].render) parsed.tracks.forEach((tr, ti) => {
         if (tr.notes.length && tr.notes.length <= 6 && tr.notes.every(x => x.d >= parsed.ppq * 8) && !tr.notes.some(x => x.ch === 9))
           anns.push({b1: 1, q1: 1, b2: null, q2: null, text: "track: tr" + (ti + 1) + " voice=sine"});
       });
-      if (anns.length) localStorage.setItem("ff1roll-notes-" + key, JSON.stringify(anns));
-    }
+      if (anns.length) localStorage.setItem("ff1roll-notes-" + row.key, JSON.stringify(anns)); // row.key: where the draft is NOW
     row.secs = cap.secs; // chip-audio render length for this track
-    if (chip.key === key) { chip.key = null; updateChipBtn(); } // re-capture invalidates rendered audio
+    if (chip.key === row.key) { chip.key = null; updateChipBtn(); } // re-capture invalidates rendered audio
     // NSF bytes + track number persist on this device so chip audio outlives
-    // the session (never the repo — *.nsf is gitignored ROM music)
-    if (row.vault) idbNsfPut(slug, null, {[base]: {n: slot, secs: cap.secs, vault: row.vault, bytes: row.bytes}}, S.nsfSess.chip); // a non-first file's track: its file rides in its entry, the album's record bytes stay the first file's
-    else if (S.nsfSess.bytes) idbNsfPut(slug, S.nsfSess.bytes, {[base]: {n: slot, secs: cap.secs}}, S.nsfSess.chip);
-    else if (row.bytes && CHIPS[S.nsfSess.chip || "nsf"].keepBytes) idbNsfPut(slug, null, {[base]: {n: 1, secs: cap.secs, bytes: row.bytes}}, S.nsfSess.chip); // a per-file set with a renderer: the track's own file rides in its entry (64 KB an .spc)
-    if (S.nsfSess.libs && Object.keys(S.nsfSess.libs).length && S.nsfSess.libsStored !== slug) { // the set's shared library, once: chip audio after a reload needs it too
-      const libs = {}; for (const [k, f] of Object.entries(S.nsfSess.libs)) libs[k] = f.bytes;
-      S.nsfSess.libsStored = slug;
-      idbNsfPut(slug, null, {}, S.nsfSess.chip, libs);
+    // the session (never the repo — *.nsf is gitignored ROM music).
+    // A one-file album's bytes go in with the session's first track only: idbNsfPutNow keeps the record's bytes
+    // when handed none, and re-sending the whole file with every track was a full copy of it each time.
+    const first = sess.bytesStored !== slug;
+    if (row.vault) idbNsfPut(slug, null, {[base]: {n: slot, secs: cap.secs, vault: row.vault, bytes: row.bytes}}, sess.chip); // a non-first file's track: its file rides in its entry, the album's record bytes stay the first file's
+    else if (sess.bytes) { sess.bytesStored = slug; idbNsfPut(slug, first ? sess.bytes : null, {[base]: {n: slot, secs: cap.secs}}, sess.chip); }
+    else if (row.bytes && CHIPS[sess.chip || "nsf"].keepBytes) idbNsfPut(slug, null, {[base]: {n: 1, secs: cap.secs, bytes: row.bytes}}, sess.chip); // a per-file set with a renderer: the track's own file rides in its entry (64 KB an .spc)
+    if (sess.libs && Object.keys(sess.libs).length && sess.libsStored !== slug) { // the set's shared library, once: chip audio after a reload needs it too
+      const libs = {}; for (const [k, f] of Object.entries(sess.libs)) libs[k] = f.bytes;
+      sess.libsStored = slug;
+      idbNsfPut(slug, null, {}, sess.chip, libs);
     }
+    });
+    await yieldTask();
     row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + cap.bpm + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
@@ -658,15 +761,8 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
     row.open.style.display = "";
     row.cap.textContent = "↻"; // captured: tapping again re-runs and overwrites this draft
     row.cap.setAttribute("aria-label", "Re-capture this track");
-    item({st: "done", pct: 1, msg: "", key});
-    return true;
-  } catch (err) {
-    const cancelled = /cancelled/.test(err.message);
-    row.st.textContent = cancelled ? "cancelled" : "failed: " + err.message;
-    impRowState(row, cancelled ? "cancelled" : "failed", cancelled ? "–" : "✗");
-    item({st: cancelled ? "cancelled" : "failed", msg: cancelled ? "" : err.message});
+    item({st: "done", pct: 1, msg: "", key: row.key});
   }
-  return false;
 }
 export function captureJobStart(ns, statusFn) { // ns: track numbers to capture, in order
   if (!S.nsfSess) return null;
@@ -878,7 +974,7 @@ export function impCaptureAll() {
   impProgress(job);
   const off = jobsOnChange(() => {
     const sess = S.nsfSess;
-    if (job.state === "running" || job.state === "queued") { btn.textContent = "⏳ " + jobProgress(job).split(" · ")[0]; impProgress(job); return; }
+    if (job.state === "running" || job.state === "queued") { impPaintSoon(job); return; }
     btn.disabled = false; off();
     if (S.impQueue && !S.impQueue.done) return; // the queue moves on to its next album and closes the run itself
     impBar(null);
@@ -889,6 +985,26 @@ export function impCaptureAll() {
     impSummary("Done — " + ok + (ok === 1 ? " song" : " songs") + " imported" + (bad.length ? ", " + bad.length + " failed" : ""), bad.map(x => x.label + ": " + (x.msg || "failed")));
   });
   return job;
+}
+// A running capture changes its job a hundred times a song. The sheet's progress — the summary line, the bar,
+// the button's count, the album list (impQueuePaint rebuilds it) — is painted once per frame from the job as it
+// is then, not once per change. A timer stands behind the frame: a hidden page gets no frames. A job that has
+// ended is not painted: its last word is the listener's (impCaptureAll), which runs at once.
+export function impPaintSoon(job) {
+  S.impPaintJob = job;
+  if (S.impPaintDue) return;
+  S.impPaintDue = true;
+  const paint = () => {
+    if (!S.impPaintDue) return;
+    S.impPaintDue = false;
+    const j = S.impPaintJob;
+    S.impPaintJob = null;
+    if (!j || (j.state !== "running" && j.state !== "queued")) return;
+    document.getElementById("impall").textContent = "⏳ " + jobProgress(j).split(" · ")[0];
+    impProgress(j);
+  };
+  requestAnimationFrame(paint);
+  setTimeout(paint, 100);
 }
 export function impBar(frac) { // the thin progress bar under the sheet's header; null hides it
   const bar = document.getElementById("impbar");

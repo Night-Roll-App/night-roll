@@ -291,6 +291,10 @@ export const S = {
   nsfSess: null,
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
   impTouchAt: 0, // when the import sheet's track list was last touched or scrolled (capture.js impBrowsing)
+  impPerf: null, // ?perf=1: the stage times (ms) of the song being captured (capture.js impStage); null = not measuring
+  impPerfForce: null, // null = follow ?perf=1; a test sets true/false
+  impPaintJob: null, impPaintDue: false, // capture.js impPaintSoon: the job whose progress the next frame paints
+  impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
   drTakes: [],
   drActive: -1,

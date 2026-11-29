@@ -1486,6 +1486,37 @@ sheet is full-screen and undraggable, and each track row is one line —
 name, `.ic` state icon (`impRowState`), `…` (`impRowToggle`) folding the
 details, ↻ and open.
 
+**An import must not freeze the app** (2026-11-29, #1236; the slice of
+docs/plans/2026-11-29-capture-worker.md that needs no worker — the worker is
+queued). Everything still runs on the main thread, in blocks with the thread
+handed back between them:
+- `yieldTask()` (model/jobs.js): one MessageChannel task (setTimeout where
+  there is none). Use it between two blocks of import work.
+- `impCapture` = `impCaptureRun` (emulate → MIDI → `parseMidi` → the draft's
+  tracks; needs no name) then `impCaptureCommit` (name and key read HERE, so
+  a title typed during the capture is the one saved; stale loop note
+  removed; `draftWrite`; annotations + `idbNsfPut`; the row). A yield sits
+  after each of those blocks; after one, commit reads `row.key` again.
+- Long stages have yielding twins that hang off the sync function, not the
+  module: `M.reconstruct.yielding` (NES, Game Boy) and `M.makeMidi.yielding`.
+  An exported `reconstructAsync` in tools/nsf/notes.mjs would replace the
+  SNES one of that name in every merged module set (`CHIPS[kind].shared`).
+  The sync forms drain the same generator, so the bytes cannot differ;
+  tests/capture-golden.test.mjs pins them (SHA-256 per kind + one whole
+  import). A deliberate capture change deletes
+  tests/fixtures/capture-golden.json and re-records it in the same commit.
+- Progress: a row's percent and its job item change only when the whole
+  percent does; `impPaintSoon(job)` paints the summary, bar, button and
+  album list once per frame (rAF with a 100 ms timer behind it).
+- Opening an album: `importTagged` and `openChipImport` hand the thread back
+  every 8 ms; rows go in 24 at a time (one fragment); Capture all stays
+  disabled until the list is whole; `S.impOpenSeq` lets a newer open win.
+- A one-file album's bytes go to `idbNsfPut` with the session's first track
+  only (`sess.bytesStored`); later tracks pass null and the record keeps them.
+- `?perf=1`: one `[imp-perf] <song>: emulate … · store … · total … ms` debug
+  line per song (`impStage`, `S.impPerf`). Sync stages are single blocks;
+  emulate/reconstruct/loop/fit/midi are wall time, yields included.
+
 **A rip with more than one chip file** (2026-10-04,
 docs/plans/2026-10-04-multi-file-chip-sets.md — Zophar's GB Tetris ships
 DMG-TRA-0.gbs v1.0 and DMG-TRA-1.gbs v1.1, one of 18 playlist lines naming

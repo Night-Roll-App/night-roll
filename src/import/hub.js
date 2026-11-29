@@ -93,7 +93,7 @@ import { jobsFind } from "../model/jobs.js";
 import { titleCaseSlug } from "../model/catalog.js";
 import { publishJobStart } from "../sync/publish.js";
 import { openPubJobSheet } from "../ui/sheets.js";
-import { jobsOnChange } from "../model/jobs.js";
+import { jobsOnChange, yieldTask } from "../model/jobs.js";
 import { idbDraftDelete } from "../platform/storage.js";
 import { fileStatus } from "../ui/chrome.js";
 import { folderFromInput } from "../model/provenance.js";
@@ -335,7 +335,9 @@ export function importAlbums(items) {
 // flag, the libraries a song names, the files a playlist names
 export async function importTagged(loaded) {
   const out = [];
+  let last = performance.now(); // every file of the pick is parsed here: hand the thread back each 8 ms of it (a 92-file album was one block)
   for (const f of loaded) {
+    if (performance.now() - last >= 8) { await yieldTask(); last = performance.now(); }
     const it = {name: f.name, bytes: f.bytes, zip: f.zip || "", dir: f.dir || "", kind: null, game: "", lib: false, libRefs: [], m3u: null};
     out.push(it);
     if (/\.m3u8?$/i.test(f.name)) { it.m3u = parseM3u(decodeM3u(f.bytes)).map(e => String(e.file || "").toLowerCase()).filter(Boolean); continue; }
