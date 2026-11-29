@@ -88,6 +88,7 @@ import { SCORE_INTRO_W } from "../render/score.js";
 import { viewRestore } from "../render/roll.js";
 import { pxqFloor } from "../ui/chrome.js";
 import { rowHFloor } from "../ui/chrome.js";
+import { songFitRowH } from "../ui/chrome.js";
 import { topRow } from "../render/roll.js";
 import { dispPitchExtent } from "../ui/chrome.js";
 import { ROLL_AIR } from "../ui/chrome.js";
@@ -504,7 +505,7 @@ export function fitViewImpl() { // on song load: the whole song flush on screen 
   if (S.viewMode === "score") { S.view.x = -SCORE_INTRO_W; S.view.y = 0; return; }
   if (viewRestore()) return;
   S.view.pxq = pxqFloor();
-  S.view.rowH = rowHFloor();
+  S.view.rowH = Math.max(rowHFloor(), songFitRowH()); // the song framed; the player's floor (the whole keyboard) can sit below it
   S.view.x = 0;
   // tracks view has no pitch scroll: the roll's fit put the lanes above the
   // screen after a reload in Tracks (first finalizeNotes re-fits, unclamped)

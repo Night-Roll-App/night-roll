@@ -226,6 +226,7 @@ import { recordRealtimeAudio } from "../audio/bounce.js";
 import { deliverAudioFile } from "../audio/bounce.js";
 import { openSyncSheet } from "./sheets.js";
 import { EDITION } from "../edition.js";
+import { PLAYER } from "../edition.js";
 import { countUsage } from "../platform/usage.js";
 
 export function publishBtnShown() { // device-local pref nr.showPublish; absent = shown
@@ -735,6 +736,7 @@ export function resize() {
   canvas.height = wrap.clientHeight * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (typeof updateTrackMore === "function") updateTrackMore(); // wrap point moves with width
+  if (PLAYER) clampView(); // a rotation or the bar moving changes the height: the floor and the bottom row follow it
   draw();
 }
 export function drawImpl() { S.sceneValid = false; seamUiUpdate(); rangeSelPersist(); viewPersistSoon(); drawFull(false); }
@@ -1045,10 +1047,19 @@ export function pxqFloor() { // px/quarter where bar 1..last bar fill the width,
   if (!S.song || !S.songEndTick) return 8;
   return Math.min(400, Math.max(8, (wrap.clientWidth - 2 * S.RULER_W) / (S.songEndTick / S.song.ppq)));
 }
-export function rowHFloor() { // row height where the display range + air fills the height, less a ruler-height of bottom padding
+export function songFitRowH() { // row height where the display range + air fills the height, less a ruler-height of bottom padding
   if (!S.song) return 6;
   const {lo, hi} = dispPitchExtent();
   return Math.min(32, Math.max(4, (wrap.clientHeight - 2 * S.RULER_H) / (hi - lo + 1 + 2 * ROLL_AIR)));
+}
+// The Retro Player's zoom-out floor is the whole keyboard, top row to bottom row
+// exactly (Josh, 2026-11-29: "If I zoom all the way out, I should be able to see
+// the bottom of the roll"): no 4px minimum, or a short phone would scroll again.
+// The DAW keeps the song-fit floor — an editor zooms to the notes, not the keys.
+export function keyRangeRowH(viewH, rulerH, rows) { return Math.min(32, Math.max(0.5, (viewH - rulerH) / rows)); }
+export function rowHFloor() {
+  if (!S.song) return 6;
+  return PLAYER ? keyRangeRowH(wrap.clientHeight, S.RULER_H, topRow() - botRow() + 1) : songFitRowH();
 }
 export const PAN_TAIL_BARS = 16;
 
