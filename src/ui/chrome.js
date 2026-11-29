@@ -1349,6 +1349,7 @@ export async function updateChipBtnInner() { // name kept for call sites; now ju
            " — no NSF on this device (captures made before NSF storage, or another device's import). " +
            "Re-import the album's NSF once, or commit the album; playing synthesized voices meanwhile.");
   }
+  if (available && chip.refused.has(S.songKey)) { chip.refusedKey = S.songKey; setInfo("this song is too long for this device's memory — synthesized voices"); return; } // the budget already said no this session: another render would only say it again
   if (available && chip.key !== S.songKey && chip.rendering !== S.songKey) {
     if (chip.key && chip.key !== S.songKey) { chipStopSrcs(); chip.buffers = null; chip.pcm = null; chip.key = null; chip.pan = null; chipPreviewCache.clear(); if (S.chipWorker && S.chipWorker.__key !== S.songKey) { try { S.chipWorker.terminate(); } catch (err) { /* gone */ } S.chipWorker = null; } } // free the last song's audio: eight SNES voices are hundreds of MB
     chip.rendering = S.songKey;
@@ -1361,11 +1362,19 @@ export async function updateChipBtnInner() { // name kept for call sites; now ju
       const heap = (typeof performance !== "undefined" && performance.memory && performance.memory.usedJSHeapSize) ? " · heap " + Math.round(performance.memory.usedJSHeapSize / 1e6) + " MB" : "";
       const detail = (err && err.name ? err.name + ": " : "") + (err && err.message || err);
       chip.fail = {key: forKey, why: "the console render failed for " + songTitleOf(forKey) + " (" + detail + ")" + heap};
-      if (S.songKey === forKey) setInfo("⚠ the console voice didn't load: " + chip.fail.why + " — tap ▶ to try again");
+      if (S.songKey === forKey) setInfo(chip.refused.has(forKey) ? "this song is too long for this device's memory — synthesized voices" : "⚠ the console voice didn't load: " + chip.fail.why + " — tap ▶ to try again");
       logDebug("render failed: " + chip.fail.why);
       return false;
     }) // not renderable: synth carries the song, and says so
-      .finally(() => { if (chip.rendering === forKey) chip.rendering = null; });
+      .finally(() => { if (chip.rendering === forKey) chip.rendering = null; })
+      .then(ok => { // ▶ stopped waiting and the song is on synth voices: the console takes over in place the moment it lands
+        if (ok !== true || !S.playing || S.recording || S.songKey !== forKey || chip.key !== forKey || chip.stream || chip.srcs.length || hearMidi()) return ok;
+        const at = playSec();
+        if (!Number.isFinite(at)) return ok;
+        logDebug("console voice landed mid-play: taking over at " + at.toFixed(1) + " s");
+        stop(); play(at, {noCountIn: true});
+        return ok;
+      });
   }
 }
 

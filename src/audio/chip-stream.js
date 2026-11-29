@@ -442,7 +442,7 @@ export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget) {
     S.chipWorker = w;
     const c = CHIPS[kind];
     let settled = false;
-    const watch = setInterval(() => { if (S.songKey !== forKey) finish({error: "stale render: " + forKey.split("/").pop()}); }, 250); // a song change ends this attempt at once, same as chipRenderInWorker
+    const watch = setInterval(() => { if (S.songKey !== forKey || S.chipWorker !== w) finish({error: "stale render: " + forKey.split("/").pop()}); }, 250); // a song change ends this attempt at once, same as chipRenderInWorker; so does a worker someone else replaced (terminated: it never answers)
     const finish = out => {
       if (settled) return; settled = true;
       clearInterval(watch);
@@ -485,6 +485,9 @@ export async function chipStreamOpen(auto) {
   const src = await chipSource();
   if (!src) return false;
   const kind = src.chip || "nsf";
+  // a kind with no stream hook can't stream: asking the worker emulated the whole song only to hear "no stream" back,
+  // then the whole render emulated it again — an SNES song's wait on a phone, doubled (2026-11-29)
+  if (!CHIPS[kind] || !CHIPS[kind].stream) { logDebug("chip stream: no stream for " + kind + " — the whole render"); return false; }
   const secs = Math.ceil(src.secs + 1);
   const rate = CHIPS[kind].renderRate || (S.audio ? S.audio.sampleRate : 44100);
   const budget = auto ? chipRenderBudget() : undefined; // only "auto" needs the hypothetical whole-render plan back
@@ -522,10 +525,15 @@ export async function chipStreamOpen(auto) {
   return true;
 }
 export async function chipRenderAuto() { // chip.renderPromise's entry point — see chipStreamOpen's own comment
+  const forKey = S.songKey;
   const mode = chipStreamMode();
   if (mode === "on" || mode === "auto") {
     const ok = await chipStreamOpen(mode === "auto");
     if (ok) return true;
+    // superseded while the stream opened: chipRender() reads S.songKey, so it rendered the song open NOW — on top of
+    // that song's own render, whose worker it terminated, leaving its promise unsettled and chip.rendering stuck: every
+    // ▶ after waited the full 25 s, and each Next carried it on to the next song (Josh, iPhone, 2026-11-29, FF6)
+    if (S.songKey !== forKey) return false;
   }
   return chipRender();
 }

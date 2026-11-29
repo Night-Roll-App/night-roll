@@ -216,7 +216,24 @@ export async function play(fromSec = 0, opts = {}) {
     return;
   }
   const gen = ++play.gen; // a later play() supersedes this one while it waits below
-  if (chip.fail && chip.fail.key === S.songKey) { // the last attempt failed: ▶ is the retry
+  play.waiting = true; // until the transport starts or this call gives way: the player's ▶ shows it at once and a second tap cancels (playCancel)
+  try { await playInner(fromSec, opts, gen); } finally { if (play.gen === gen) play.waiting = false; }
+}
+// ▶ again while a play still waits on the console's voice: the wait ends and nothing starts (it restarted the wait
+// before — Josh, 2026-11-29: "pausing seems slow", the tap that meant stop began another 25 s)
+export function playCancel() {
+  if (!play.waiting) return;
+  play.gen++; play.waiting = false;
+  S.pendingPlay = false;
+  setPlayBtn("play", "Play");
+  setInfo("");
+}
+// how long ▶ waits for a render still running: once per song — a second ▶ (a resume after the first wait ran out)
+// starts at once on synthesized voices, and the console joins at the ▶ after its render lands
+export const PLAY_RENDER_WAIT_MS = 25000;
+async function playInner(fromSec, opts, gen) {
+  const waitMs = Number.isFinite(opts.renderWaitMs) ? opts.renderWaitMs : play.waitedKey === S.songKey ? 0 : PLAY_RENDER_WAIT_MS;
+  if (chip.fail && chip.fail.key === S.songKey && !chip.refused.has(S.songKey)) { // the last attempt failed: ▶ is the retry (never for the budget's refusal: that answer is final)
     logDebug("play: retrying the console voice (" + chip.fail.why + ")");
     setInfo("trying the console voice again…");
     chip.fail = null; updateChipBtn();
@@ -230,26 +247,27 @@ export async function play(fromSec = 0, opts = {}) {
   // fine after Stop/⏮/Play): a synth pass under a render is starved and
   // garbled, so wait for the render instead — with its progress — and let a
   // second tap (Stop) during the wait win
-  if (chip.resolving && chip.resolving.key === S.songKey && chip.rendering !== S.songKey) { // still finding the console file: the render hasn't started yet
+  if (waitMs > 0 && chip.resolving && chip.resolving.key === S.songKey && chip.rendering !== S.songKey) { // still finding the console file: the render hasn't started yet
     logDebug("play: waiting for the console file to resolve");
     setPlayBtn("play", "…");
     setInfo("loading the console's voice…");
-    await Promise.race([chip.resolving.p.catch(() => {}), new Promise(r => setTimeout(r, 25000))]);
+    await Promise.race([chip.resolving.p.catch(() => {}), new Promise(r => setTimeout(r, waitMs))]);
     if (gen !== play.gen || S.playing) return;
     setInfo("");
   }
-  logDebug("play: " + (chip.rendering === S.songKey ? "waiting for the console render" : chip.key === S.songKey ? "console voice ready" : "synth voices (no console source)"));
-  if (chip.rendering === S.songKey && chip.renderPromise) {
+  const rendering = () => chip.rendering === S.songKey && chip.key !== S.songKey; // a voice already in hand never waits on a render
+  logDebug("play: " + (rendering() ? "waiting for the console render" : chip.key === S.songKey ? "console voice ready" : "synth voices (no console source)"));
+  if (waitMs > 0 && rendering() && chip.renderPromise) {
     setPlayBtn("play", "…");
     const t0 = Date.now();
-    while (chip.rendering === S.songKey && Date.now() - t0 < 25000) {
+    while (rendering() && Date.now() - t0 < waitMs) {
       setInfo("rendering the console's voice… " + Math.round((chip.progress || 0) * 100) + "%");
       await new Promise(r => setTimeout(r, 200));
       if (gen !== play.gen || S.playing) return; // stopped or restarted meanwhile
     }
-    if (chip.rendering === S.songKey) logErr("console render still running after 25 s (" + Math.round((chip.progress || 0) * 100) + "%) — playing synthesized voices; the chip joins at the next ▶");
+    if (rendering()) { play.waitedKey = S.songKey; logErr("console render still running after " + Math.round(waitMs / 1000) + " s (" + Math.round((chip.progress || 0) * 100) + "%) — playing synthesized voices; the chip joins at the next ▶"); }
     setInfo("");
-  }
+  } else if (rendering()) setInfo("the console's voice is still rendering — synthesized voices until the next ▶");
   openMaster();
   buildSchedule();
   stretchEnsureAll(); // takes at a non-native rate need their stretched copies (no-op at 100% / tape-style)

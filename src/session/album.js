@@ -21,6 +21,7 @@ import { chip } from "../audio/chip.js";
 import { audioReady } from "../audio/clips.js";
 import { playGateWait } from "../audio/transport.js";
 
+export const ALBUM_WAIT_MS = 15000;
 export function albumPos(path) { // which album holds this song, and where
   for (const [album, list] of Object.entries(S.CATALOG)) {
     const idx = list.findIndex(([, p]) => p === path);
@@ -97,20 +98,24 @@ export async function albumPlayIdx(idx) {
   if (S.song && S.song.notesReady) await S.song.notesReady; // the loop: directive must be in before play() reads it
   if (stale()) return;
   await updateChipBtn(); // kicks the console render when there is one
+  // ONE budget for every wait below, play()'s own included: three caps in a row (15 s render + 15 s gate + play()'s
+  // 25 s) left up to a minute of silence between songs while a slow render ran (Josh, iPhone, 2026-11-29, FF6). Past
+  // it the song starts on synthesized voices and the console takes over in place when its render lands.
+  const deadline = Date.now() + ALBUM_WAIT_MS, left = () => Math.max(0, deadline - Date.now());
   if (chip.rendering === S.songKey && chip.renderPromise) { // worth the wait: the chip is the real sound
     setInfo("rendering the console's voice for " + title + "…");
     const said = S.statusSeq;
-    await Promise.race([chip.renderPromise, new Promise(r => setTimeout(r, 15000))]);
+    await Promise.race([chip.renderPromise, new Promise(r => setTimeout(r, left()))]);
     if (stale()) return;
     if (S.statusSeq === said) setInfo(""); // done waiting: the line must not sit there through the song (Josh, Terminal #313); a newer line stays
   }
   if (songHasAudio()) { // same wait for a take's decode, or its first pass plays silent
-    await Promise.race([audioReady(), new Promise(r => setTimeout(r, 15000))]);
+    await Promise.race([audioReady(), new Promise(r => setTimeout(r, left()))]);
     if (stale()) return;
   }
-  await playGateWait(15000); // instruments too: the same gate ▶ shows
+  await playGateWait(left()); // instruments too: the same gate ▶ shows
   if (stale()) return;
-  await play(0, {noCountIn: true});
+  await play(0, {noCountIn: true, renderWaitMs: left()});
 }
 export function albumAdvanceImpl() { // from the scheduler timer, once the pass count is spent; idempotent
   const run = S.albumRun;

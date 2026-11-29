@@ -1392,10 +1392,27 @@ render, byte for byte, same as "off". One `logDebug` line either way
 (`chipAutoReason`): "Challenge: streaming — whole render would drop to 24
 kHz mono", or "small: whole — whole render fits as-is". A kind with no
 stream hook at all (today: everything but psf/psf2) never reaches this
-decision — the worker's pre-existing `{stream:{error:"no stream for
-<kind>"}}` reply (the same fallback "on" mode already relies on) sends it
-straight to the whole path, logged by the existing error branch; the page
-still never hardcodes which kinds qualify.
+decision — `chipStreamOpen` reads the kind's own `CHIPS[kind].stream` hook
+and goes straight to the whole render without opening a worker (2026-11-29:
+asking the worker emulated an SNES song whole just to hear "no stream for
+spc" back, doubling every SNES wait on a phone); the worker's own
+`{stream:{error:"no stream for <kind>"}}` reply now comes before any run.
+
+Render waits under a listener's taps (Retro Player, 2026-11-29, FF6 on the
+iPhone): a stream attempt overtaken by a song change returns `false` and
+never calls `chipRender()` (which reads `S.songKey` — it rendered the NEW
+song, terminated that song's own worker and left its promise unsettled, so
+`chip.rendering` stuck and every ▶ waited its full cap); a worker replaced
+under a render settles "stale". The memory budget's refusal is final: a
+fixed-channel kind is refused before any emulation (`chipEarlyRefusal`), a
+worker's refusal never falls through to the inline render, and
+`chip.refused` keeps open/▶ from retrying it. `play()` waits for a running
+render once per song (`play.waitedKey`; never when a voice is in hand); a
+render that lands while the song plays on synth takes over in place
+(`updateChipBtnInner`); `play.waiting` + `playCancel()` let the player's ▶
+show the tap at once and cancel on a second tap; album advance has ONE
+15 s budget (`ALBUM_WAIT_MS`) across all its waits, play()'s included.
+Tests: tests/player-render.test.mjs.
 
 Tests: tests/chip-worker.test.mjs — `{ready}.plan` present and matching
 `planChipRender` exactly when a `budget` is given, `null` without one (a
