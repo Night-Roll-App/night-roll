@@ -87,6 +87,19 @@ the worker for the whole loop body (chipStreamRequestTo — FF7 held 490 MB of c
 "Up next" with Clear, Tracks titled with the song, lock screen has length + position (#1233; no scrubbing — a song is a loop). Open: SPC whole render peaks ~490-780 MB footprint for a moment on the iPhone simulator; PS2/N64 not
 measured (no local rips); App Store profile "com.joshcough.nightroll.player AppStore" must exist before testflight.sh --player.
 
+## 2026-11-29 Chip import freezes the app (#1236) — MITIGATED on branch retro-player, capture worker QUEUED (not closed)
+Plan docs/plans/2026-11-29-capture-worker.md as revised by review: the slice without a worker is built (NIGHT-ROLL.md "An import must not
+freeze the app"). Capture still runs on the main thread, in blocks with the thread handed back between them: impCapture split into
+impCaptureRun + impCaptureCommit with yields; yielding twins for NES/Game Boy reconstruct and the MIDI writer; progress painted once a frame;
+albums open in chunks (8 ms budget, rows 24 at a time); a one-file album's bytes stored once; `?perf=1` → one `[imp-perf]` line per song.
+Capture bytes pinned (tests/capture-golden). Measured on a Mac only (FF1 NSF: reconstruct 30-45 ms/song was the longest sync stage; the
+emulators' own slices are 35 ms). NOT measured: iPhone/iPad, real SNES/PS1/N64 sets (no rips on the Mac) — the sequence chips' own capture
+(PSF/PSF2/USF) still barely yields. Awaiting Josh's device check: import two SNES zips on the iPhone, tap Close / scroll / … mid-import;
+on the WEB build, `?perf=1` + Settings → Debug log lists the per-song stage times in the ⚠ sheet (paste them to size the worker). The
+installed app has no way to pass `?perf=1` yet — a device-local switch for it is part of the queued work.
+Queued: phases 1 + 3 of the plan (pure capture core, tools/capture-worker.mjs, src/import/capwork.js), the input-delay HUD and
+tools/capture-bench.mjs (0.2/0.3), the CI-only responsiveness spec (5.1). e2e smoke not run locally (CI only).
+
 ## 2026-11-28 Retro Player on-device help (#1237) — minimum slice BUILT on branch retro-ai (daw-player-ai worktree + app-player), not merged
 Plan docs/plans/2026-11-29-retro-player-ai-help.md as revised by review. About tab → Help: Ask field (on-device Foundation Models, iOS 26+,
 weak-linked), six searchable help entries, About at the bottom; three chips (open_import, show_up_next, show_settings). Awaiting Josh's device
