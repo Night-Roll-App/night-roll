@@ -58,7 +58,7 @@ Sending anything to Apple needs Josh's explicit words ("upload", "submit", "with
   Open bug: imported songs did nothing on Play on Josh's iPhone (build 1). Not reproduced anywhere; suspect = memory
   (WebContent ~1 GB after publish, ~1.4 GB during capture+play; a real iPhone can kill and Capacitor silently reloads).
   Ask Josh: does the screen flash/reload when he presses Play? With Xcode 27: `xcrun devicectl device info files --domain-type systemCrashLogs` → look for JetsamEvent.
-  Other open: Library sheet still floats with a resize grip on phone; "NSFe" claimed in About but unsupported → ADD NSFe support (picked);
+  Other open: Library sheet still floats with a resize grip on phone; NSFe support DONE on the branch (c3c8b161, 7a83c04d; tests pass) — still to do: add .nsfe to the iOS shell's registered document types so Files offers it, and run the night-roll suite;
   SPC render peak; Fall keys narrow on wide songs; lock screen/background audio untested on device; App Store screenshots not made.
   Install on iPad: build-www.sh --player (NIGHT_ROLL_REPO=daw-player, must contain origin/main), cap sync, xcodebuild Debug to the iPad id, devicectl install.
   TestFlight: `cd ~/work/night-roll/app-player && NIGHT_ROLL_REPO=$HOME/work/night-roll/daw-player bash tools/testflight.sh --player <n>` (next n = 3), then set usesNonExemptEncryption=false.
