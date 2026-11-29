@@ -16,6 +16,8 @@ import { logDebug } from "../hooks.js";
 import { songTitleOf } from "../hooks.js";
 import { chipRender } from "./chip.js";
 import { chipLoudPending } from "./chip.js";
+import { chipBuster } from "./chip.js";
+import { chipLogWait } from "./chip.js";
 import { loudStreamChunk } from "./levels.js";
 import { loudCacheGet } from "./levels.js";
 import { applyLevels } from "./levels.js";
@@ -437,7 +439,7 @@ export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget) {
   return new Promise(resolve => {
     if (S.chipWorker) { try { S.chipWorker.terminate(); } catch (err) { /* gone */ } S.chipWorker = null; }
     let w, workerUrl;
-    try { workerUrl = new URL("tools/chip-worker.mjs?v=" + Date.now(), S.APP_BASE).href; w = new Worker(workerUrl, {type: "module"}); }
+    try { workerUrl = new URL("tools/chip-worker.mjs" + chipBuster(), S.APP_BASE).href; w = new Worker(workerUrl, {type: "module"}); }
     catch (err) { chipWorkerAvailable.broken = true; console.warn("[chip] no module worker (" + workerUrl + "): " + err.message + " — stream mode unavailable this render"); return resolve({error: String(err && err.message || err)}); }
     S.chipWorker = w;
     const c = CHIPS[kind];
@@ -462,7 +464,7 @@ export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget) {
     const bytes = src.bytes instanceof Uint8Array ? src.bytes.slice() : new Uint8Array(src.bytes).slice(); // a copy: the record keeps its own
     const libs = {}, transfer = [bytes.buffer];
     for (const [name, b] of Object.entries(src.libs || {})) { const c2 = b instanceof Uint8Array ? b.slice() : new Uint8Array(b).slice(); libs[name] = c2; transfer.push(c2.buffer); }
-    w.postMessage({stream: {id: forKey, kind, files: c.files, shared: c.shared || [], own: c.own || [], v: "?v=" + Date.now(), bytes, libs, secs, rate,
+    w.postMessage({stream: {id: forKey, kind, files: c.files, shared: c.shared || [], own: c.own || [], v: chipBuster(), bytes, libs, secs, rate,
       chunkFrames: CHIP_STREAM_CHUNK_SEC * rate, overlap: CHIP_STREAM_OVERLAP, budget}}, transfer);
   });
 }
@@ -526,6 +528,7 @@ export async function chipStreamOpen(auto) {
 }
 export async function chipRenderAuto() { // chip.renderPromise's entry point — see chipStreamOpen's own comment
   const forKey = S.songKey;
+  chip.openAt = {key: forKey, t: Date.now()};
   const mode = chipStreamMode();
   if (mode === "on" || mode === "auto") {
     const ok = await chipStreamOpen(mode === "auto");

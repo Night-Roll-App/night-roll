@@ -651,13 +651,16 @@ if (typeof self !== "undefined") self.onmessage = async e => {
   if (e.data && e.data.idle) { handleIdle(streamSessions, e.data.idle, (m, t) => self.postMessage(m, t)); return; }
   const {id, kind, files, shared, own, v, bytes, libs, n, secs, rate, budget, title} = e.data;
   const post = m => self.postMessage(Object.assign({id}, m));
+  const tRecv = Date.now(); // the wait's phases, for the page's first-sound line (chip.js chipLogWait)
   try {
     const R = RUNNERS[kind];
     if (!R) throw new Error("no worker runner for " + kind);
     const M = await loadM(files, shared, own, v); // retries once on a failed import (Aeon Battle crash, 2026-09-30) — see loadM's own comment
     if (!M.renderApu && !M.renderSpu && !M.renderN64) throw new Error("no renderer for " + kind);
+    const tMods = Date.now();
     const parsed = R.parse(M)(bytes, libs);
     const res = await R.run(M, parsed, n, secs, p => post({progress: p * 0.3}));
+    const tRun = Date.now();
     const leadSec = R.lead(M, res);
     // SNES: keep a compact per-note register table (tools/spc/preview.mjs) so a
     // note preview works from here on — during the render below too, since the
@@ -686,6 +689,7 @@ if (typeof self !== "undefined") self.onmessage = async e => {
       ({pcm, pan, transfer, peakBytes, keptBytes} = tallyChipRender(r, names, plan)); outRate = r.sampleRate; groups = names.length;
     }
     if (kind !== "spc") live = (kind === "psf" || kind === "psf2" || kind === "usf") ? {id, kind, M, R, res, rate: plan.rate} : null; // kept for note previews (spc's was kept before the render, above)
-    post({done: {pcm, sampleRate: outRate, leadSec, pan, debug: {peakBytes, keptBytes, tracks, groups}}}, transfer);
+    const timing = {recv: tRecv, modules: tMods - tRecv, emulate: tRun - tMods, render: Date.now() - tRun};
+    post({done: {pcm, sampleRate: outRate, leadSec, pan, debug: {peakBytes, keptBytes, tracks, groups, timing}}}, transfer);
   } catch (err) { post({error: String(err && err.message || err)}); }
 };
