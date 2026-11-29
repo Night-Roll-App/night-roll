@@ -1,0 +1,76 @@
+# Release checklist
+
+Everything left before every app is out. Claude keeps this current and
+checks items off as they finish; Josh reads it instead of asking "what's next".
+
+**Josh** = only Josh can do it. **Claude** = Claude does it, no input needed.
+Apple's review itself usually takes 1–2 days after submitting, so "released
+today" really means "everything submitted today".
+
+App Store states read 2026-11-29 from App Store Connect.
+
+## Night Roll Tuner: waiting for Apple's review
+
+- [x] Listening fix (it dropped to "Listening" mid-note), build 7
+- [x] Review video + notes, submitted (says the app is free)
+- [ ] Apple approves: Claude tells Josh; Josh says "release tuner" (or it goes out automatically)
+
+## Night Roll Fretworks: waiting for Apple's review
+
+- [x] Submitted
+- [ ] **Josh:** record a review video (start on the Home Screen, open
+      Night Roll Fretworks (not Dev), play through a lesson or two)
+- [ ] **Claude:** put the video on the website and add its link to the review notes
+- [ ] Apple approves: Claude tells Josh; Josh says "release fretworks"
+
+## Night Roll Retro Player: not submitted yet
+
+Testing on Retro Dev:
+- [x] Import screen: a card per album, a bar per song, titles up front
+- [x] Deleting the playing album stops it
+- [x] Retro Dev opens on the iPhone (cert trust fixed)
+- [ ] **Josh:** lock screen shows the Retro Player icon + the game name
+- [ ] **Josh:** opens on Moonlight Sonata
+- [ ] **Josh:** zoomed all the way out shows the bottom key
+- [ ] **Josh:** import list glides instead of jumping
+- [ ] **Josh:** Help tab: ask "How do I import files?": good answer?
+
+Getting it to the store (all **Claude** unless marked):
+- [ ] Merge the Retro Player work into main (tests, push)
+- [ ] App Store screenshots (made-up song names only, muted)
+- [ ] Store listing text + review notes
+- [ ] Retake the website's Retro screenshots; update the press kit
+- [ ] **Josh:** record a review video (an import, then playback)
+- [ ] **Josh:** say "upload retro" → store build goes to TestFlight
+- [ ] **Josh:** check it in TestFlight, then say "submit retro"
+
+## Night Roll (native iPad app): not submitted yet
+
+- [x] Store-ready settings merged (your Mac AI connection still works)
+- [ ] **Claude:** Release check + tests on the current build
+- [ ] **Claude:** App Store screenshots (Blades Under a Red Moon, display only)
+- [ ] **Claude:** Store listing in the new "Retro music studio · DAW · AI tutor" wording
+- [ ] **Claude:** Review notes
+- [ ] **Josh:** record a review video (play Blades, show the AI)
+- [ ] **Josh:** say "upload native" → store build goes to TestFlight
+- [ ] **Josh:** check it in TestFlight, then say "submit native"
+
+## Website (nightrollapp.com)
+
+- [x] Night Roll Web removed (native only)
+- [x] New wording: "Retro music studio · DAW · AI tutor"
+- [x] Tuner review page with video
+- [ ] **Claude:** new Retro screenshots (see Retro Player above)
+- [ ] **Claude:** review pages for Fretworks, Retro Player, Night Roll as their videos come in
+
+## Loose ends
+
+- [x] Night Roll Web withdrawn from review
+- [ ] "Night Roll Legacy" (com.joshcough.nightroll), an old app record that
+      was never submitted: Claude's default is to leave it alone (it's invisible
+      to customers); **Josh** says "remove legacy" if you want it gone
+
+## After launch (not today)
+
+- Retro Player: album pictures (from the zip, or "Choose picture…"), favorites
+- Retro Player: background capture worker
