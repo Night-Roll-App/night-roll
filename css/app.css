@@ -537,13 +537,14 @@
   #impptitle { font-size: 1.125rem; font-weight: 700; }
   #imppgame { font-size: 0.875rem; color: var(--dim); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #imppbar { height: 10px; border-radius: 5px; }
-  #impplist { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-  #impplist .ipg { flex: none; display: flex; flex-direction: column; border-radius: 8px; background: var(--panel); }
+  #impplist { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 14px; padding: 4px 0 12px; }
+  #impplist .ipg { flex: none; display: flex; flex-direction: column; border-radius: 10px; background: var(--panel); border: 1px solid var(--grid); }
   #impplist .ipg[data-st="importing"] { box-shadow: inset 3px 0 0 var(--gold); }
-  #impplist .ipgh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; font: inherit; }
+  #impplist .ipgh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 9px 9px 0 0; background: color-mix(in srgb, var(--accent) 18%, var(--panel)); position: sticky; top: 0; z-index: 2; color: inherit; text-align: left; font: inherit; }
+  #impplist .ipgh[aria-expanded="false"] { border-radius: 9px; }
   #impplist .ipgh::before { content: "▾"; flex: none; width: 12px; color: var(--dim); font-size: 0.75rem; }
   #impplist .ipgh[aria-expanded="false"]::before { content: "▸"; }
-  #impplist .ipgn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.9375rem; }
+  #impplist .ipgn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 0.9375rem; }
   #impplist .ipg:is([data-st="waiting"], [data-st="skipped"]) .ipgn { color: var(--dim); font-weight: 400; }
   #impplist .ipgc { flex: none; font-size: 0.75rem; color: var(--dim); }
   #impplist :is(.ipgm, .ipsm) { flex: none; min-width: 20px; display: inline-flex; justify-content: center; align-items: center; font-size: 1rem; color: var(--dim); }
@@ -553,8 +554,8 @@
   #impplist .ips[data-st="importing"] .ipsm::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--grid); border-top-color: var(--gold); animation: impspin 0.8s linear infinite; }
   @media (prefers-reduced-motion: reduce) { #impplist .ips[data-st="importing"] .ipsm::before { animation: none; border-color: var(--gold); } }
   #impplist :is(.ipgerr, .ipserr) { font-size: 0.8125rem; line-height: 1.4; color: #E66767; overflow-wrap: anywhere; }
-  #impplist .ipgerr { padding: 0 12px 8px 32px; }
-  #impplist .ipgsongs { display: flex; flex-direction: column; padding: 0 12px 8px 32px; }
+  #impplist .ipgerr { padding: 6px 12px 8px 24px; }
+  #impplist .ipgsongs { display: flex; flex-direction: column; padding: 0 12px 8px 24px; }
   #impplist .ips { display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-top: 1px solid var(--grid); }
   #impplist .ipstop { display: flex; align-items: center; gap: 8px; min-height: 22px; }
   #impplist .ipsn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
