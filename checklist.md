@@ -42,7 +42,8 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Retake the website's Retro screenshots; update the press kit
 - [ ] **Josh (optional):** review video: import, then playback
 - [x] Josh said "submit retro"
-- [ ] **Claude:** upload build 3 (running)
+- [x] Build 3 uploaded
+- [x] App Privacy: "Data Not Collected" (Josh)
 - [ ] **Claude:** fill the store listing: text, screenshots, review notes, $2.99 price, age rating (running)
 - [ ] **Claude:** attach build 3 + submit to App Review
 
@@ -61,6 +62,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Josh tested import in NR Store Test (zips, many systems, Jobs view; an FF6 song plays)
 - [x] Josh said "submit native"
 - [ ] **Claude:** upload build 9 (running)
+- [x] App Privacy: "Data Not Collected", published (Josh)
 - [ ] **Claude:** fill the store listing: text, screenshots, review notes, age rating, category (running)
 - [ ] **Claude:** attach build 9 + submit to App Review
 
