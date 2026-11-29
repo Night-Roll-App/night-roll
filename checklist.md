@@ -36,7 +36,7 @@ Testing on Retro Dev:
 - [ ] **Josh:** Help tab: ask "How do I import files?": good answer?
 
 Getting it to the store (all **Claude** unless marked):
-- [ ] Merge the Retro Player work into main (tests, push)
+- [x] Merge the Retro Player work into main (1578 tests pass, pushed)
 - [ ] App Store screenshots (made-up song names only, muted)
 - [ ] Store listing text + review notes
 - [ ] Retake the website's Retro screenshots; update the press kit
