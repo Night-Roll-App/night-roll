@@ -31,7 +31,7 @@ Testing on Retro Dev:
 - [x] Retro Dev opens on the iPhone (cert trust fixed)
 - [x] Lock screen shows the Retro Player icon + the song name (Josh confirmed)
 - [ ] **Josh:** opens on Moonlight Sonata
-- [ ] **Josh:** zoomed all the way out shows the bottom key
+- [x] Zoomed all the way out shows the bottom key (C1 fits)
 - [ ] **Josh:** import list glides instead of jumping
 - [ ] **Josh:** Help tab: ask "How do I import files?": good answer?
 
@@ -69,6 +69,11 @@ Getting it to the store (all **Claude** unless marked):
 - [ ] "Night Roll Legacy" (com.joshcough.nightroll), an old app record that
       was never submitted: Claude's default is to leave it alone (it's invisible
       to customers); **Josh** says "remove legacy" if you want it gone
+
+## Last, after every app is submitted
+
+- [ ] Retro Player: when zoomed all the way out, a small gap + line under C1
+      (and at the top) so the end of the keyboard is obvious
 
 ## After launch (not today)
 
