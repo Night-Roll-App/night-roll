@@ -209,7 +209,7 @@ export function playerBar() {
   $("playerplayglyph").setAttribute("d", S.playing ? PAUSE_D : PLAY_D);
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
-  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: game ? game.title : "", album: "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
+  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
 }
 // The lock screen's progress bar and length (Josh #1233: "no progress bar or song length"). Seconds, at the speed in
 // force (a speed change rescales the song's own clock, so the rate the system counts at stays 1).
