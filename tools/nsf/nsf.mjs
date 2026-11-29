@@ -154,15 +154,41 @@ function makeRun(nsf) { // shared machine state for the sync and async runners
   return {apuLog, prg, callsub, setFrame(f) { frame = f; order = 0; }};
 }
 
-export function runNSF(nsf, songIndex1Based, seconds) {
+// The capture a play call at a time (docs/plans/2026-11-29-stream-all-chips.md): INIT runs here, step(k) runs k more
+// play calls and appends to apuLog / prg.bankLog. runNSF / runNSFAsync are loops over it; the fill session
+// (apu-render.mjs createNsfStream) steps it just ahead of the renderer.
+export function createNsfRun(nsf, songIndex1Based) {
   const state = makeRun(nsf);
   state.callsub(nsf.initAddr, songIndex1Based - 1, 0); // A = song, X = 0 (NTSC)
-  const frames = Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
-  for (let f = 1; f <= frames; f++) {
-    state.setFrame(f);
-    state.callsub(nsf.playAddr, 0, 0);
+  let f = 0;
+  return {
+    apuLog: state.apuLog, prg: state.prg, frameSec: nsf.playSpeedNTSC / 1_000_000,
+    get frames() { return f; },
+    step(k = 1) { for (let i = 0; i < k; i++) { f++; state.setFrame(f); state.callsub(nsf.playAddr, 0, 0); } return f; },
+  };
+}
+export const nsfFrames = (nsf, seconds) => Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
+
+// A fill session's song time zero before the song is captured (docs/plans/2026-11-29-stream-all-chips.md, "the
+// lead"): the whole path takes the first note onset of the whole capture. Here: emulate 2 s and look; no onset yet,
+// double the window (4, 8, … up to the song); once one shows, emulate 2 s past it and look again, so a note cut by
+// the window's end cannot move it. emulateTo(sec) runs the capture at least that far; leadOf() is the earliest
+// onset of the capture so far in seconds, or null for none. A song with no note at all leads 0, as the whole path.
+// Shared by the NES, Game Boy and SNES streams.
+export function primeLead(emulateTo, leadOf, totalSec) {
+  for (let w = Math.min(2, totalSec); ; w = Math.min(totalSec, w * 2)) {
+    emulateTo(w);
+    const l = leadOf();
+    if (l != null) { emulateTo(Math.min(totalSec, l + 2)); const l2 = leadOf(); return l2 != null ? l2 : l; }
+    if (w >= totalSec) return 0;
   }
-  return {apuLog: state.apuLog, frames, frameSec: nsf.playSpeedNTSC / 1_000_000, prg: state.prg};
+}
+
+export function runNSF(nsf, songIndex1Based, seconds) {
+  const run = createNsfRun(nsf, songIndex1Based);
+  const frames = nsfFrames(nsf, seconds);
+  run.step(frames);
+  return {apuLog: run.apuLog, frames, frameSec: run.frameSec, prg: run.prg};
 }
 
 // Unthrottled yield: background tabs clamp setTimeout to ~1/sec, which turned
@@ -192,18 +218,16 @@ export async function runNSFAsync(nsf, songIndex1Based, seconds, onProgress, bud
   // machine is seconds per chunk on an iPad — and iOS Safari's watchdog kills
   // the tab anyway (the 2026-08-16 crash chain). ~35ms keeps any device fluid.
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  const state = makeRun(nsf);
-  state.callsub(nsf.initAddr, songIndex1Based - 1, 0);
-  const frames = Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
+  const run = createNsfRun(nsf, songIndex1Based);
+  const frames = nsfFrames(nsf, seconds);
   let last = now();
   for (let f = 1; f <= frames; f++) {
-    state.setFrame(f);
-    state.callsub(nsf.playAddr, 0, 0);
+    run.step(1);
     if (now() - last >= budgetMs) {
       if (onProgress) onProgress(f / frames);
       await microYield(); // breathe: let the UI paint, keep the watchdog calm
       last = now();
     }
   }
-  return {apuLog: state.apuLog, frames, frameSec: nsf.playSpeedNTSC / 1_000_000, prg: state.prg};
+  return {apuLog: run.apuLog, frames, frameSec: run.frameSec, prg: run.prg};
 }
