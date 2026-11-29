@@ -31,7 +31,8 @@ there is no account, no server and no build step — `index.html`,
 - **Exports what it shows.** The score as printable pages, MusicXML (with
   a TAB staff — opens in Guitar Pro, MuseScore, the guitar app), plain-text
   guitar tab per part, MIDI — for the shown tracks, all of them, or one file
-  per part; one share sheet. A key or meter only where one is declared.
+  per part; one song or a whole album, several files as one zip with an
+  index page. A key or meter only where one is declared.
 - **A small DAW.** Pencil and drag note entry on a 16th/triplet grid,
   multi-note editing (move, resize, split, join, velocity), chord and
   progression insertion, a drum lane with a Drummer and a Bassist that

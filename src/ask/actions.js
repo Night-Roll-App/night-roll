@@ -31,7 +31,7 @@ import { askReadBars } from "./tools.js";
 import { askWriteNotes } from "./tools.js";
 import { askCopyBars } from "./tools.js";
 import { stemsSplitOpenSong, STEMS_MODELS, STEMS_DRUMS, STEMS_PRESETS } from "../import/stems.js";
-import { exportReqFromWords, runScoreExport } from "../session/export-score.js";
+import { exportReqFromWords, runExportRequest } from "../session/export-score.js";
 import { askFindTrackIndex } from "./tools.js";
 import { askInsertBars } from "./tools.js";
 import { askDeleteBars } from "./tools.js";
@@ -344,14 +344,15 @@ export const ASK_ACTIONS = [
   // ---- export (docs/plans/2026-11-27-score-tab-export.md §5, phase 1): File ▾ →
   // Export score / tab… as an action. Song scope only — album/folder refuse
   // out loud until phase 2 (never silently export the song instead).
-  {name: "export", args: "what? formats? parts? split? tab_for? paper?", gloss: "export score pages, MusicXML, guitar tab or MIDI for this song",
-   example: "Export tab and MusicXML for this song, each part its own file.", say: "Say which formats (pages, MusicXML, tab, MIDI — the default is pages, MusicXML and tab), which parts (as shown, all, or track names), whether each part gets its own file, which tracks get tab, and Letter or A4.",
-   spec: "export {what?, formats?, parts?, split?, tab_for?, paper?}: exports the open song the way File → Export score / tab… does, every file in one share sheet (a browser downloads them). what = song (the default; album and folder come in a later build and are refused for now, saying so). formats = a list of pages (the printable score), musicxml (opens in Guitar Pro, MuseScore and the guitar app; carries a TAB staff for the tab_for tracks), tab (one ASCII .txt per melodic part — standard tuning, 24 frets, notes off the neck folded by an octave and starred), midi — default pages, musicxml, tab. parts = shown (default — exactly the tracks the score view shows) | all | a list of track names. split = together (default — one file per format) | per_part (one file per chosen track; the kit stays one staff). tab_for = melodic (default — every chosen non-drum track) | a list of track names. paper = letter | a4 (the remembered device setting otherwise). Never changes the song; the files carry nothing the user didn't declare — a key signature only where a key: annotation governs, meter digits only when a timesig: annotation does, no chord or section names (Learning mode is the law). Only when the user asks to export.",
+  {name: "export", args: "what? album? formats? parts? split? tab_for? in_staff? paper?", gloss: "export score pages, MusicXML, guitar tab, MIDI or notes text for this song, its album or its folder — several files come as one zip", song: false,
+   example: "Export tab and MusicXML for this whole album, each part its own file.", say: "Say what (this song, its album, its folder, or an album by name), which formats (pages, MusicXML, tab, MIDI, notes text — the default is pages, MusicXML and tab), which parts (as shown, all, or track names), whether each part gets its own file, which tracks get tab, whether the pages draw TAB under the staff, and Letter or A4.",
+   spec: "export {what?, album?, formats?, parts?, split?, tab_for?, in_staff?, paper?}: exports the way File → Export score / tab… does. One file goes out as itself; more than one (several formats, per-part files, an album) goes out as ONE zip (\"<Song> – export.zip\" / \"<Album> – export.zip\", a folder per song inside). what = song (default — the open song) | album (the open song's album, or the album named by album=, which needs no open song) | folder (the open local song's folder). An album or folder runs as a ⏳ job: it opens each song in turn (the screen flips through them; the song that was open comes back at the end), adds an index.html and a manifest.json, and says where the zip landed. formats = a list of pages (the printable score), musicxml (opens in Guitar Pro, MuseScore and the guitar app; carries a TAB staff for the tab_for tracks), tab (one ASCII .txt per melodic part — standard tuning, 24 frets, notes off the neck folded by an octave and starred), midi, notes (the .notes.txt text dump) — default pages, musicxml, tab. parts = shown (default — exactly the tracks the score view shows; per song for an album) | all | a list of track names (one song only). split = together (default — one file per format) | per_part (one file per chosen track; the kit stays one staff). tab_for = melodic (default — every chosen non-drum track) | a list of track names (one song only). in_staff = true draws a TAB staff under each tab_for staff on the pages (default: the remembered setting, off at first). paper = letter | a4 (the remembered device setting otherwise). Never changes a song; the files carry nothing the user didn't declare — a key signature only where a key: annotation governs, meter digits only when a timesig: annotation does, no chord or section names (Learning mode is the law). Only when the user asks to export.",
    async run(a) {
      const req = exportReqFromWords(a, askFindTrackIndex);
-     const out = await runScoreExport(req);
-     if (!out) throw new Error(S.statusHistory.length ? S.statusHistory[S.statusHistory.length - 1].text : "nothing exported"); // the refusal runScoreExport put on the status line
-     return "exported " + out.files.length + (out.files.length === 1 ? " file: " : " files: ") + out.files.join(", ");
+     const out = await runExportRequest(req);
+     if (out && out.refused) throw new Error(out.refused);
+     if (!out) throw new Error(S.statusHistory.length ? S.statusHistory[S.statusHistory.length - 1].text : "nothing exported"); // the refusal the run put on the status line
+     return out.line;
    }},
   {name: "help", args: "name?", gloss: "the action list, or one action's full text", song: false,
    example: "What can you do?", say: "That lists them; \"help with drummer\" gives one action's details.",

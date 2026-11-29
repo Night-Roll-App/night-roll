@@ -2213,7 +2213,8 @@ sections are these modules now.
 - `render/cof.js` — circle-of-fifths drawing, step 11 (2026-10-04): `cofCanvas`/`cofCtx`, `cofMinor`/`cofDim`/`cofSigLabel`/`cofMajorName`, `wrapSf`, `drawCof`. The wheel's own drag interaction (`cofAngle`/`cofRelease`, the pointerdown/move/up wiring) stays in app.js — gesture territory, step 12. **Step 12 (2026-10-04) confirms the call is right but not for the reason expected: `cofRelease` itself is blocker-free (only `wrapSf`/`drawCof`, this file, plus `S`), but its four top-level `cofCanvas.addEventListener(...)` listeners need §2.2's `init<Module><N>()` wrapping to move, and `verbatim.mjs` has no tolerance for that mechanism's own structural lines — a real tooling gap, not a logic one; see docs/split-plan.md "Deviations (12)" and open-items.md.**
 - `export/musicxml.js` — Export score / tab (2026-11-27, layer 2 "export"): `MXL_DIVISIONS` (8), `MXL_TYPE_DIV`/`MXL_TYPE_NAME`, `xmlEsc`, `mxlPieceDivisions`, `mxlRestPieces` (bar-tail padding), `mxlPitch` (step/alter/octave from the view's spelling), `mxlDrumKey`, `musicXmlDocument` (the whole MusicXML 4.0 partwise file: parts, attributes, TAB staff, kit voices, tempo directions). Pure; imports only `export/tab.js`. See "Export score / tab".
 - `export/tab.js` — Export score / tab (2026-11-27, layer 2): `TAB_TUNING`/`TAB_STRING_NAMES`/`TAB_FRETS`/`TAB_WINDOW`, `tabFold`, `tabCandidates`, `tabAssign` (the window rule + chord DFS), `tabBarsPerSystem`, `asciiTab` (the .txt). Imports nothing; `render/instrument.js`'s `GTR_*`/`gtrFold` come from here.
-- `session/export-score.js` — Export score / tab (2026-11-27, layer 4): `EXPORT_PREFS_KEY`/`EXPORT_FORMATS`/`EXPORT_MIME`, `exportPrefs`/`exportPrefsSave` (device prefs), `exportPartsOf`/`exportTabTracksOf`/`exportSafeName`/`exportFileBase`/`exportTrackName`, `buildExportFiles(req, {engrave})` (model per group → pages / MusicXML / tab / MIDI files), `runScoreExport` (build → `deliverFiles` → status line), `exportReqFromWords` (the Ask action's parser), the sheet (`exportSheetOpen`/`Close`/`Render`/`Read`, `initExport1`). Imports the layer-4 impls (`setInfoImpl`, `logErrImpl`, `songTitleOfImpl`) per rule 10.
+- `session/export-score.js` — Export score / tab (2026-11-27, layer 4): `EXPORT_PREFS_KEY`/`EXPORT_FORMATS`/`EXPORT_MIME`, `exportPrefs`/`exportPrefsSave` (device prefs), `exportPartsOf`/`exportTabTracksOf`/`exportSafeName`/`exportFileBase`/`exportTrackName`, `buildExportFiles(req, {engrave})` (model per group → pages / MusicXML / tab / MIDI / notes files), `exportBundle`/`exportZipName` (more than one file → one zip), `runScoreExport` (build → one file or one zip → `deliverFiles` → status line), phase 2's `exportAlbumSource`/`exportFolderSource`/`exportScopes`/`exportSongFolder`/`exportFileLabel`/`exportAlbumIndexHtml`/`exportAlbumManifest`/`exportAlbumRun`/`exportLoadSong`/`exportAlbumStart` (the ⏳ album job, `JOB_KINDS.export`), `runExportRequest` (song or album/folder), `exportReqFromWords` (the Ask action's parser), the sheet (`exportSheetOpen`/`Close`/`Render`/`Read`, `initExport1`).
+- `platform/zip-write.js` — a zip writer (2026-11-29, layer 1): `zipWriter({deflate, now})` → `add(path, data)` / `parts()` / `bytes()`, `zipCrc32`, `zipDosTime`, `zipDeflateRaw` (CompressionStream). Stored or deflated, UTF-8 names, no zip64. Used by Export score / tab's one-zip delivery and Export everything's `zipSink`; `import/zip.js` reads what it writes. Imports the layer-4 impls (`setInfoImpl`, `logErrImpl`, `songTitleOfImpl`) per rule 10.
 - `render/score-print.js` — Export score (DAW F6, 2026-10-04): `PAPER`/`PRINT_*` (page geometry in CSS px), `paginateScore` + `scorePageLayout` (pure: measures → whole-measure systems → pages), `engraveScorePages` (VexFlow's SVG backend into an off-screen host, one `<svg>` per page, black ink, track-name staff labels — through `render/score.js`'s `engraveMeasure`, the view's own engraver), `scoreHtmlDocument` (the self-contained page with its `@page` rule), `scoreAlbumLine`, `exportScore` (the flow: model → layout → pages → document → `audio/bounce.js`'s `deliverAudioFile`). Imports `buildScoreModelImpl` directly (same layer — rule 10). See "Export score — printable pages".
 - `render/compare.js` — Compare with repo's pure outline-drawing + diff math, step 11 (2026-10-04): `cmpTrackKey`, `cmpDiff`, `drawCompare`. **`cmpEnter`/`cmpExit`/`cmpShow`/`cmpBar` did NOT move** — each reaches `setInfo`/`readData`/`draw()` (the last one `render/roll.js`'s own permanent blocker, above).
 - `input/gestures.js` — pointer gesture math, step 12 (2026-10-04): `evtPos`, `posToTickPitch`, `cursorHandleHit`, `cursorHit`, `tickAtX`, `rulerSnapX`, `armNoteEdit` (pure coordinate/hit-test helpers). **The canvas pointer/pinch/hold-to-grab/lasso state machine (`pointerdown`/`pointermove`/`pointerup` on `canvas`, `endPointer`, `tap`, `finalizeLasso`, `toggleSel`, `scoreLassoTap`, `scrubTo`, `seekOrMoveCursor`, `placePencilNote`, `clearMultiSel`) did NOT move** — every one of them calls `setInfo()` and/or `draw()`/`drawFull()` directly or through still-bare app.js names (`refreshSelInfo`/`renderTrackbar`/`openVoiceMenu`/`saveVoices`/`hitNote`/`hitTracksNote`/`hitTracksClip`/`annoSnapshot`/`setAnchorBQ`/`setEndBQ`/`updateSubtitle`) — `ui/*` is step 14, `draw` is render's own permanent block (step 11). Every `document.addEventListener("keydown", …)` block in this region (arrow/⌘ editing shortcuts, Space = play/stop, Escape-closes-topmost-overlay) stayed for the same `setInfo`/`draw`/`stop`/`ui/wm.js` reasons. The circle-of-fifths wheel's drag interaction (`cofAngle`/`cofRelease`, `render/cof.js`'s own entry above) is genuinely blocker-free too but stayed — not a logic block, a `verbatim.mjs` tooling gap against the `init<Module><N>()` wrapping its top-level listeners would need; see docs/split-plan.md "Deviations (12)".
@@ -9932,11 +9933,55 @@ melodic track where the web keeps a composition's — a pre-existing model
 difference, so a native export of a composition with an empty track has one
 part fewer.
 
-**Phase 2 (queued):** whole albums through the live loader as a ⏳ job, the
-album `index.html` + `manifest.json`, `.notes.txt` as a format, TAB
-engraved under the staff on the pages (VexFlow `TabStave`), `This folder`.
-Phase 3: `Fingering.assign`, a headless resolver, his annotations opt-in,
-tunings/capo. Phase 4 (only if asked): Guitar Pro `.gp`.
+**Phase 2 (2026-11-29): albums, folders, one zip, TAB under the staff.**
+- **One zip** (Josh, 2026-11-29: "multiple export types at once … just give
+  me a zip file with everything"): a run that makes ONE file hands it over as
+  itself; more than one (several formats, per part, any album) is ONE zip
+  through `deliverFiles` — `exportBundle(files, title)` →
+  `<Song> – export.zip` with every file under `<Song>/`. The writer is
+  `platform/zip-write.js` (`zipWriter({deflate, now})`: stored entries, or
+  deflated through `CompressionStream("deflate-raw")` when the platform has it
+  and the bytes shrink; UTF-8 names; no zip64) — Export everything's
+  `zipSink` writes through it too. `import/zip.js`'s reader is its test oracle.
+- **What** row: `This song` | `This album (<name>, N songs)` (the open song's
+  catalog album, `exportAlbumSource`) | `This folder (<name>, N songs)` (this
+  device's copies in the open non-catalog song's folder, `exportFolderSource`,
+  A–Z). Album/folder: the chips give way to "parts are chosen per song: as
+  shown/all", tab for every melodic part, the button reads `Export N songs…`.
+- **The job** (`JOB_KINDS.export`, `exportAlbumStart`): sets `S.exportRun`,
+  walks the list through the LIVE loader (`exportLoadSong` = `loadSong` +
+  `notesReady` — the annotation resolver runs only on the open song), builds
+  each song's files with `buildExportFiles`, zips them as
+  `<Album>/<nn> <Song>/…` (`exportSongFolder`: `nn` only when the album has
+  track data and Game order, zero-padded to the count's width), then
+  `<Album>/index.html` (`exportAlbumIndexHtml`, self-contained, a link per
+  file) + `<Album>/manifest.json` (`exportAlbumManifest`: format
+  `nightroll-score-export` v1, the request, totals, per song its files with
+  size + sha256 and any `problem`). A song that fails is recorded and the run
+  goes on; ✕ stops after the current song and hands over nothing. At the end
+  the song (and `S.view`) that was open is reopened, then one zip goes out.
+  `S.exportRun` makes the loader behave as under `S.albumRun` (never the
+  NEWER SAVE question, the draft kept and said once) and keeps the flip out
+  of Open Recent. The screen flips through the songs meanwhile — the headless
+  resolver (phase 3) removes that. `exportAlbumRun(req, src, {load, build,
+  api})` takes its collaborators so the vm suite drives it with a fake loader.
+- **Notes text** (`notes`, `.notes.txt`, off by default): `notesTxtForDoc` over
+  the chosen tracks — no key stated, his declared meter or "4/4? (not
+  declared)".
+- **TAB under the staff on the pages** (`in_staff`, the `inStaff` device pref,
+  off by default): `engraveMeasure`'s `opts.tab = {tracks, positions}` adds a
+  `VF.TabStave` (`TAB_STAVE_DY` under the stave, `TAB_STAVE_H` tall) under
+  each tab part, the same `tabAssign` frets as the `.txt` (rests and tied
+  continuations are `GhostNote`s, folded notes `5*`), aligned by
+  `Stave.formatBegModifiers` and formatted with the staves' own voices;
+  `scoreStaffOffsets(model, tabTracks)` gives every staff's y, and
+  `scorePageLayout(…, tabTracks)` the taller systems. The view never passes it.
+- **Ask:** `export {what?, album?, …, in_staff?}` is `song: false` now — the
+  song-free chat can export an album by name; a song export without an open
+  song refuses. Track names for parts/tab_for are refused for an album.
+
+Phase 3: `Fingering.assign`, a headless resolver (then `Everything`, Q56),
+his annotations opt-in, tunings/capo. Phase 4 (only if asked): Guitar Pro `.gp`.
 
 ## Export score — printable pages (DAW F6, 2026-10-04)
 

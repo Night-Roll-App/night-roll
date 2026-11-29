@@ -1502,12 +1502,19 @@
   <div class="sheet">
     <h2 id="exportsheet-h2">EXPORT SCORE / TAB</h2>
     <div class="status" id="exTitle"></div>
+    <div class="row"><span class="lbl">what</span>
+      <div class="seg" id="exWhat" role="radiogroup" aria-label="What to export">
+        <button id="exWhatSong" role="radio" class="active" aria-checked="true">This song</button>
+        <button id="exWhatAlbum" role="radio" aria-checked="false" hidden>This album</button>
+        <button id="exWhatFolder" role="radio" aria-checked="false" hidden>This folder</button></div></div>
     <div class="row"><span class="lbl">formats</span>
       <label><input type="checkbox" id="exFmtPages" checked> Pages</label>
       <label><input type="checkbox" id="exFmtMusicxml" checked> MusicXML</label>
       <label><input type="checkbox" id="exFmtTab" checked> Tab</label>
-      <label><input type="checkbox" id="exFmtMidi"> MIDI</label></div>
+      <label><input type="checkbox" id="exFmtMidi"> MIDI</label>
+      <label><input type="checkbox" id="exFmtNotes"> Notes text</label></div>
     <div class="status">Tab: standard tuning, 24 frets — one .txt file per part, and a TAB staff inside the MusicXML.</div>
+    <div class="row"><label><input type="checkbox" id="exInStaff"> TAB under the staff on the pages</label></div>
     <div class="row"><span class="lbl">parts</span>
       <button id="exShown" class="exlink">As shown</button>
       <button id="exAll" class="exlink">All</button>
@@ -1518,7 +1525,7 @@
     <div class="row"><span class="lbl">paper</span>
       <select id="exPaper" aria-label="Paper size"><option value="letter">Letter</option><option value="a4">A4</option></select>
       <button class="primary" id="exGo">Export</button></div>
-    <div class="status">This song only — whole albums come in the next build. The files go to the share sheet (a browser downloads them).</div>
+    <div class="status">One file goes out as itself; more than one comes as one zip (the share sheet, or a download). An album or folder runs as a ⏳ job — the app opens each song in turn, then comes back to this one.</div>
   </div>
 </div>
 
@@ -1971,6 +1978,7 @@
 <link rel="modulepreload" href="src/export/musicxml.js">
 <link rel="modulepreload" href="src/export/tab.js">
 <link rel="modulepreload" href="src/platform/export-core.js">
+<link rel="modulepreload" href="src/platform/zip-write.js">
 <link rel="modulepreload" href="src/ui/perf.js">
 <link rel="modulepreload" href="src/platform/sw.js">
 <link rel="modulepreload" href="src/wire.js">

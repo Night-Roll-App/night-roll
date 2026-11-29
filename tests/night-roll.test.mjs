@@ -3269,6 +3269,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "drag the tag to scrub",
     "Export score",
     "Export score / tab", "Each part its own file", "-tab.txt", // docs/plans/2026-11-27-score-tab-export.md phase 1
+    "– export.zip", "This album", "TAB under the staff on the pages", // phase 2: albums, one zip, in-staff tab
     "Play</b> / <b>Scroll", "two-finger", "‹ ›</b> octave buttons", "lock</b> pins the keys", "Sustain</b> is the piano's pedal",
     "Save last 60s</b>", "Velocity lane</dt>", "Shape (volume inside a note)</dt>", // docs/plans/2026-10-06-in-note-dynamics.md
     "fills the panel", "Drag its middle", "Go to bar", "hold it still",
@@ -7665,7 +7666,7 @@ test("act: one tool, one index line per registered action in name order, byte-id
   assert.ok(expected.includes("go_to") && expected.includes("play") && expected.includes("stop") && expected.includes("select") && expected.includes("undo") && expected.includes("drummer") && expected.includes("help"));
   // the general chat: only what needs no song (help); the song-only tools are gone as before
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open)
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["export", "help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: export (an album by name, phase 2), help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open)
   assert.ok(val(`askToolsNow().some(t => t.function.name === "act")`) && !val(`askActOffered("write_notes")`));
   run(`askGeneral = false;`);
   // the cost, measured the way the bridge pastes it (toolInstructions: "- name: description\n  schema: {…}"), printed so every batch shows its number, capped so a long-winded entry fails here
@@ -8332,7 +8333,7 @@ test("batch 3: the menu is act alone (ASK_TOOLS empty, every former tool one ind
   const index = val(`askActTool(false).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]);
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "list_songs", "read_song", "read_notes", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars", "drummer", "open_song", "help"]) assert.ok(index.includes(n), n + " is in the song chat's index");
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["export", "help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: exporting an album by name, reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars"]) assert.ok(!val(`askActOffered(${JSON.stringify(n)})`), n + " hidden in the general chat");
   run(`askGeneral = false;`);
   const menuOf = tools => tools.map(t => `- ${t.function.name}: ${t.function.description}\n  schema: ${JSON.stringify(t.function.parameters || {})}`).join("\n");
@@ -18837,18 +18838,27 @@ test("Export score / tab: buildExportFiles — the part filter (hidden track out
     assert.equal((mid[10] << 8) | mid[11], 3, "meta track + the two chosen tracks");
     assert.throws(() => val(`buildExportFiles({parts: [], formats: {tab: true}}, {engrave: globalThis.__engrave})`), /no parts chosen/);
     assert.throws(() => val(`buildExportFiles({parts: "all", formats: {}}, {engrave: globalThis.__engrave})`), /pick at least one format/);
-    // the whole flow: one share sheet for every file (setInfo captured: an earlier test leaves it stubbed anyway — line 16175's note)
+    // the whole flow: more than one file → ONE zip, one share sheet (Josh 2026-11-29) (setInfo captured: an earlier test leaves it stubbed anyway — line 16175's note)
     run(`globalThis.__said = []; setInfo = m => { globalThis.__said.push(m); };`);
     const out = await aval(`runScoreExport({parts: "shown", split: "together", formats: {pages: true, musicxml: true, tab: true, midi: false}, tab_for: "melodic", paper: "a4"}, {engrave: globalThis.__engrave})`);
     assert.deepEqual(out.files, ["export-test-score.html", "export-test.musicxml", "export-test-lead-tab.txt", "export-test-bass-tab.txt", "export-test-pad-tab.txt"]);
+    assert.equal(out.zip, "Export Test – export.zip");
     const calls = val(`globalThis.__calls`);
-    assert.deepEqual(calls.map(c => c[1]), ["writeFile", "writeFile", "writeFile", "writeFile", "writeFile", "share"], "five writes, ONE share");
-    assert.deepEqual(calls[5][2].files, out.files.map(n => "file:///cache/" + n));
-    assert.equal(calls[5][2].title, "5 files");
-    assert.match(Buffer.from(calls[0][2].data, "base64").toString(), /@page \{ size: A4/, "the pages file took the paper");
-    assert.match(Buffer.from(calls[1][2].data, "base64").toString(), /^<\?xml version="1\.0"/);
+    assert.deepEqual(calls.map(c => c[1]), ["writeFile", "share"], "one zip written, ONE share");
+    assert.deepEqual(calls[1][2].files, ["file:///cache/Export Test – export.zip"]);
+    run(`globalThis.__zip = Uint8Array.from(atob(${JSON.stringify(calls[0][2].data)}), c => c.charCodeAt(0));`);
+    const inZip = await aval(`unzip(globalThis.__zip).then(r => r.files.map(f => ({path: f.dir + "/" + f.name, text: new TextDecoder().decode(f.bytes)})))`);
+    assert.deepEqual(inZip.map(f => f.path), out.files.map(n => "Export Test/" + n), "every file inside, under one folder named for the song");
+    assert.match(inZip[0].text, /@page \{ size: A4/, "the pages file took the paper");
+    assert.match(inZip[1].text, /^<\?xml version="1\.0"/);
     const said = re => val(`globalThis.__said.some(m => ${re}.test(m))`);
-    assert.ok(said(`/exported 5 files: export-test-score\\.html, export-test\\.musicxml/`), "the status line says what landed");
+    assert.ok(said(`/exported Export Test – export\\.zip \\(5 files: export-test-score\\.html, export-test\\.musicxml/`), "the status line says what landed");
+    // one file goes out as itself — no zip
+    run(`globalThis.__calls = [];`);
+    const one = await aval(`runScoreExport({parts: "all", formats: {musicxml: true}}, {engrave: globalThis.__engrave})`);
+    assert.equal(one.zip, null);
+    assert.deepEqual(val(`globalThis.__calls`).find(c => c[1] === "share")[2].files, ["file:///cache/export-test.musicxml"]);
+    assert.equal(one.line, "exported 1 file: export-test.musicxml");
     // refusals
     run(`globalThis.__calls = []; song.tracks.forEach(t => t.notes = []);`);
     assert.equal(await aval(`runScoreExport({parts: "all", formats: {musicxml: true}}, {engrave: globalThis.__engrave})`), null);
@@ -18861,12 +18871,16 @@ test("Export score / tab: buildExportFiles — the part filter (hidden track out
     installExportSong();
     run(`localStorage.removeItem("ff1roll-export"); localStorage.removeItem("ff1roll-score-paper");`);
     const req = a => val(`exportReqFromWords(${a}, askFindTrackIndex)`);
-    assert.deepEqual(req(`{}`), {parts: "shown", split: "together", formats: {pages: true, musicxml: true, tab: true, midi: false}, tab_for: "melodic", paper: "letter"}, "the defaults (device prefs untouched here)");
-    assert.deepEqual(req(`{formats: "tab, midi", parts: ["lead", "drums"], split: "per part", tab_for: "lead", paper: "A4"}`), {parts: [0, 3], split: "per_part", formats: {pages: false, musicxml: false, tab: true, midi: true}, tab_for: [0], paper: "a4"});
-    assert.deepEqual(req(`{formats: ["MusicXML"], parts: "all"}`).formats, {pages: false, musicxml: true, tab: false, midi: false});
-    assert.throws(() => req(`{what: "album"}`), /album export comes in the next build/, "never silently the song instead");
-    assert.throws(() => req(`{what: "folder"}`), /next build/);
-    assert.throws(() => req(`{formats: "pdf"}`), /formats must be from pages, musicxml, tab, midi/);
+    assert.deepEqual(req(`{}`), {what: "song", parts: "shown", split: "together", formats: {pages: true, musicxml: true, tab: true, midi: false, notes: false}, tab_for: "melodic", in_staff: false, paper: "letter"}, "the defaults (device prefs untouched here)");
+    assert.deepEqual(req(`{formats: "tab, midi, notes text", parts: ["lead", "drums"], split: "per part", tab_for: "lead", in_staff: "yes", paper: "A4"}`), {what: "song", parts: [0, 3], split: "per_part", formats: {pages: false, musicxml: false, tab: true, midi: true, notes: true}, tab_for: [0], in_staff: true, paper: "a4"});
+    assert.deepEqual(req(`{formats: ["MusicXML"], parts: "all"}`).formats, {pages: false, musicxml: true, tab: false, midi: false, notes: false});
+    assert.equal(req(`{what: "the whole album"}`).what, "album");
+    assert.deepEqual([req(`{album: "Final Fantasy"}`).what, req(`{album: "Final Fantasy"}`).album], ["album", "Final Fantasy"], "an album name alone means what: album");
+    assert.equal(req(`{what: "folder", parts: "all"}`).parts, "all");
+    assert.throws(() => req(`{what: "album", parts: "lead"}`), /track names pick parts of one song/, "an album takes shown or all — never a per-song name");
+    assert.throws(() => req(`{what: "album", tab_for: "lead"}`), /one song/);
+    assert.throws(() => req(`{what: "everything"}`), /what must be song, album or folder/, "Q56: no Everything");
+    assert.throws(() => req(`{formats: "pdf"}`), /formats must be from pages, musicxml, tab, midi, notes/);
     assert.throws(() => req(`{parts: "flute"}`), /no track named "flute"/);
     assert.throws(() => req(`{paper: "legal"}`), /paper must be letter or a4/);
   } finally { run(`delete window.Capacitor; delete globalThis.__engrave; delete globalThis.__models; song = null; songKey = null;`); }
@@ -18885,7 +18899,15 @@ test("Export score / tab: the sheet — File ▾ → Export score / tab… opens
     run(`document.getElementById("filedlscore").click()`);
     assert.ok(val(`document.getElementById("exportsheet").classList.contains("on")`), "the sheet opens");
     assert.ok(!val(`filesheet.classList.contains("on")`), "the File menu closes");
-    assert.match(run(`document.getElementById("exTitle").textContent`), /Export Test — this song/);
+    assert.equal(run(`document.getElementById("exTitle").textContent`), "Export Test");
+    assert.deepEqual(val(`["exWhatSong", "exWhatAlbum", "exWhatFolder"].map(id => [document.getElementById(id).hidden, document.getElementById(id).getAttribute("aria-checked")])`), [[false, "true"], [true, "false"], [false, "false"]], "a composition outside the catalog: no album button; its folder holds this device's copy, so This folder");
+    assert.match(run(`document.getElementById("exWhatFolder").textContent`), /^This folder \(.+, \d+ songs?\)$/, "(earlier tests leave their own drafts in this folder — the count is theirs too)");
+    const nFolder = val(`exportFolderSource().list.length`);
+    run(`document.getElementById("exWhatFolder").click()`);
+    assert.equal(run(`document.getElementById("exGo").textContent`), "Export " + nFolder + (nFolder === 1 ? " song…" : " songs…"));
+    assert.match(run(`document.getElementById("exParts").children[0].textContent`), /parts are chosen per song: as shown/);
+    run(`document.getElementById("exWhatSong").click()`);
+    assert.equal(run(`document.getElementById("exGo").textContent`), "Export");
     const chips = () => val(`[...document.getElementById("exParts").children].map(b => [b.dataset.ti, b.className.includes(" selected"), b.textContent])`);
     assert.deepEqual(chips(), [["0", true, "✓ lead"], ["1", true, "✓ bass"], ["2", true, "✓ pad"], ["3", true, "✓ drums · kit"]], "every note track, all ticked (as shown), the kit named");
     const tabChips = () => val(`[...document.getElementById("exTab").children].map(b => b.dataset.ti)`);
@@ -18909,12 +18931,14 @@ test("Export score / tab: the sheet — File ▾ → Export score / tab… opens
     run(`document.getElementById("exGo").click()`);
     for (let i = 0; i < 40 && val(`globalThis.__calls.filter(c => c[0] === "Share").length`) === 0; i++) await new Promise(r => setTimeout(r, 5));
     assert.ok(!val(`document.getElementById("exportsheet").classList.contains("on")`), "Export closes the sheet");
-    assert.deepEqual(JSON.parse(run(`localStorage.getItem("ff1roll-export")`)), {pages: false, musicxml: true, tab: true, midi: true, split: "per_part"}, "device prefs, not song state");
+    assert.deepEqual(JSON.parse(run(`localStorage.getItem("ff1roll-export")`)), {pages: false, musicxml: true, tab: true, midi: true, notes: false, split: "per_part", inStaff: false}, "device prefs, not song state");
     assert.equal(run(`localStorage.getItem("ff1roll-score-paper")`), "a4", "the paper keeps Export score's own key");
     const calls = val(`globalThis.__calls`);
     const share = calls.find(c => c[0] === "Share");
     assert.ok(share, "one share sheet");
-    assert.deepEqual(share[2].files.map(u => u.replace("file:///cache/", "")),
+    assert.deepEqual(share[2].files, ["file:///cache/Export Test – export.zip"], "nine files → one zip");
+    run(`globalThis.__zip = Uint8Array.from(atob(${JSON.stringify(calls.find(c => c[0] === "Filesystem")[2].data)}), c => c.charCodeAt(0));`);
+    assert.deepEqual(await aval(`unzip(globalThis.__zip).then(r => r.files.map(f => f.name))`),
       ["export-test — lead.musicxml", "export-test-lead-tab.txt", "export-test — lead.mid", "export-test — bass.musicxml", "export-test-bass-tab.txt", "export-test — bass.mid", "export-test — pad.musicxml", "export-test-pad-tab.txt", "export-test — pad.mid"], "per part: the kit un-ticked by As shown under hide-drums; three parts × (MusicXML, tab, MIDI)");
     assert.equal(calls.filter(c => c[0] === "Share").length, 1);
     // reopening resets parts to as shown; the prefs persist
@@ -18924,15 +18948,125 @@ test("Export score / tab: the sheet — File ▾ → Export score / tab… opens
     run(`document.getElementById("exportsheet").classList.remove("on");`);
     // the registry
     assert.ok(val(`askActOffered("export")`), "offered in the song chat");
-    assert.ok(!val(`askActList(true).some(d => d.name === "export")`), "not in the song-free chat (a song export needs the open song)");
-    assert.match(val(`askActSpec("export")`), /album and folder come in a later build/);
-    await assert.rejects(askActRun(`askAct({do: [{action: "export", what: "album"}]})`), /album export comes in the next build/);
+    assert.ok(val(`askActList(true).some(d => d.name === "export")`), "in the song-free chat too: an album by name needs no open song");
+    assert.match(val(`askActSpec("export")`), /goes out as ONE zip/);
+    await assert.rejects(askActRun(`askAct({do: [{action: "export", what: "album"}]})`), /this song isn't in an album/);
     run(`globalThis.__calls = [];`);
     const r = await askActRun(`askAct({do: [{action: "export", formats: "tab", parts: "lead"}]})`);
     assert.equal(typeof r === "string" ? r : r.final, "exported 1 file: export-test-lead-tab.txt");
     assert.equal(val(`globalThis.__calls.filter(c => c[0] === "Share").length`), 1);
     assert.match(helpSource(), /Export score \/ tab/, "the help sheet names the feature (FEATURES keyword)");
   } finally { run(`delete window.Capacitor; localStorage.removeItem("ff1roll-export"); localStorage.removeItem("ff1roll-score-paper"); exportSheet = null; song = null; songKey = null;`); }
+});
+
+// ---------------------------------------------------------------- Export score / tab (phase 2 + one zip)
+test("zip-write.js: stored entries round-trip through import/zip.js's reader (names incl. non-ASCII and folders, bytes, an empty file, CRC); deflated ones too where the platform has CompressionStream; Export everything's zipSink writes through it", async () => {
+  run(`globalThis.__zw = zipWriter({now: new Date(2026, 10, 29, 12, 30, 10)});`);
+  await aval(`(async () => { await __zw.add("Album/01 Prélude/a.txt", "hello"); await __zw.add("Album/empty.txt", ""); await __zw.add("Album/b.bin", new Uint8Array([0, 1, 2, 255])); return __zw.count; })()`);
+  const ents = val(`zipEntries(__zw.bytes()).map(e => [e.name, e.method, e.usize])`);
+  assert.deepEqual(ents, [["Album/01 Prélude/a.txt", 0, 5], ["Album/empty.txt", 0, 0], ["Album/b.bin", 0, 4]]);
+  const files = await aval(`unzip(__zw.bytes()).then(r => r.files.map(f => [f.dir, f.name, Array.from(f.bytes)]))`);
+  assert.deepEqual(files, [["Album/01 Prélude", "a.txt", [104, 101, 108, 108, 111]], ["Album", "b.bin", [0, 1, 2, 255]]], "the reader skips zero-length entries by design; everything else is back byte for byte");
+  assert.equal(val(`zipCrc32(new TextEncoder().encode("hello")).toString(16)`), "3610a686", "the standard CRC-32 of \"hello\"");
+  assert.deepEqual(val(`zipDosTime(new Date(2026, 10, 29, 12, 30, 10))`), [(12 << 11) | (30 << 5) | 5, (46 << 9) | (11 << 5) | 29]);
+  if (val(`typeof CompressionStream`) === "function") {
+    run(`globalThis.__zd = zipWriter({deflate: true});`);
+    await aval(`__zd.add("x.txt", "abc".repeat(200)).then(() => 1)`);
+    assert.equal(val(`zipEntries(__zd.bytes())[0].method`), 8, "deflated: it shrank");
+    assert.equal(await aval(`unzip(__zd.bytes()).then(r => new TextDecoder().decode(r.files[0].bytes))`), "abc".repeat(200));
+  }
+  run(`globalThis.__zs = zipSink("NR");`);
+  await aval(`__zs.write("songs/x.mid", new Uint8Array([77, 84])).then(() => 1)`);
+  assert.equal(val(`typeof __zs.finish`), "function");
+  run(`delete globalThis.__zw; delete globalThis.__zd; delete globalThis.__zs;`);
+});
+
+test("Export score / tab phase 2: TAB under the staff hands the engraver the tab parts and their frets and makes each such system taller; the notes text is a fifth format (no key stated, the meter labelled undeclared)", () => {
+  installExportSong();
+  run(`globalThis.__seen = []; globalThis.__engrave = (layout, model, tab) => { globalThis.__seen.push({h: layout.systemH, tab: tab ? [...tab.tracks] : null, pos: tab ? [...tab.positions.keys()] : null}); return layout.pages.map(() => "<svg></svg>"); };`);
+  try {
+    run(`buildExportFiles({parts: "all", formats: {pages: true}}, {engrave: globalThis.__engrave}); buildExportFiles({parts: "all", formats: {pages: true}, in_staff: true, tab_for: [0, 1]}, {engrave: globalThis.__engrave});`);
+    const [plain, tabbed] = val(`globalThis.__seen`);
+    assert.equal(plain.tab, null, "off by default: notation only");
+    assert.deepEqual(tabbed.tab, [0, 1], "the tab_for parts, never the kit");
+    assert.deepEqual(tabbed.pos, [0, 1], "their window-rule frets ride along");
+    assert.equal(tabbed.h - plain.h, 2 * val(`TAB_STAVE_H`), "two TAB staves → the system is two TAB staves taller");
+    assert.deepEqual(val(`scoreStaffOffsets(buildScoreModelFor(null), new Set([0])).offs`), [0, 100 + val(`TAB_STAVE_H`), 200 + val(`TAB_STAVE_H`), 300 + val(`TAB_STAVE_H`)]);
+    assert.deepEqual(val(`scoreStaffOffsets(buildScoreModelFor(null), null).offs`), [0, 100, 200, 300], "no tab: the view's own spacing");
+    const notes = val(`buildExportFiles({parts: "all", formats: {notes: true}}, {engrave: globalThis.__engrave})`);
+    assert.deepEqual(notes.map(f => f.name), ["export-test.notes.txt"]);
+    assert.match(notes[0].data, /^# Export Test — 4\/4\? \(not declared\)/);
+    assert.match(notes[0].data, /no key stated/);
+    assert.match(notes[0].data, /## track 1 \(lead\)/);
+  } finally { run(`delete globalThis.__engrave; delete globalThis.__seen; song = null; songKey = null;`); }
+});
+
+test("Export score / tab phase 2: an album — the source by name (exact, then contains; ambiguous names each match) or from the open song, numbered only in game order; exportAlbumRun walks the shown order through the loader, one zip of <Album>/<nn> <Song>/ folders + index.html + manifest.json, a failing song recorded and skipped, ✕ stops after the current song and writes nothing", async () => {
+  installExportSong();
+  run(`
+    globalThis.__savedCatalog = CATALOG;
+    CATALOG = {"Test Album": [["Zeta Song", "albums/test/zeta.mid"], ["Alpha Song", "albums/test/alpha.mid"], ["Broken", "albums/test/broken.mid"]], "Test Album II": [["Only", "albums/test2/only.mid"]]};
+    globalThis.__loaded = [];
+    globalThis.__load = async key => { globalThis.__loaded.push(key); if (key.endsWith("broken.mid")) throw new Error("fetch failed: " + key); songKey = key; };
+  `);
+  try {
+    assert.deepEqual(val(`exportAlbumSource("test album")`).name, "Test Album", "an exact name wins over the one it is part of");
+    assert.match(val(`exportAlbumSource("test").error`), /matches 2 albums: Test Album, Test Album II/);
+    assert.match(val(`exportAlbumSource("nope").error`), /no album named "nope"/);
+    assert.equal(val(`exportAlbumSource("ii").name`), "Test Album II");
+    assert.match(val(`exportAlbumSource().error`), /isn't in an album/, "the open composition is not in the catalog");
+    const src = val(`exportAlbumSource("Test Album")`);
+    assert.deepEqual(src.list.map(x => x[0]), ["Alpha Song", "Broken", "Zeta Song"], "no track data: A–Z, the album's shown order");
+    assert.equal(src.numbered, false, "A–Z order: no numbers");
+    assert.equal(val(`exportSongFolder(2, 12, "Frog's Theme: Reprise", true)`), "03 Frog's Theme- Reprise");
+    assert.equal(val(`exportSongFolder(2, 120, "x", true)`), "003 x");
+    // the run, stored (no deflate) so the test reads it plainly
+    run(`globalThis.__src = exportAlbumSource("Test Album"); globalThis.__src.numbered = true;`);
+    const out = await aval(`exportAlbumRun({parts: "shown", formats: {musicxml: true, tab: true}, tab_for: "melodic"}, __src, {load: __load, deflate: false, now: new Date("2026-11-29T10:00:00Z")}).then(o => (globalThis.__out = o, {cancelled: o.cancelled, name: o.name, manifest: o.manifest}))`);
+    assert.equal(out.cancelled, false);
+    assert.equal(out.name, "Test Album – export.zip");
+    assert.deepEqual(val(`__loaded`), ["albums/test/alpha.mid", "albums/test/broken.mid", "albums/test/zeta.mid"], "the shown order");
+    const m = out.manifest;
+    assert.equal(m.format, "nightroll-score-export");
+    assert.deepEqual(m.totals, {songs: 3, files: 8, bytes: m.totals.bytes, errors: 1});
+    assert.deepEqual(m.request.formats, ["musicxml", "tab"]);
+    assert.equal(m.songs[1].problem, "fetch failed: albums/test/broken.mid");
+    assert.deepEqual(m.songs[0].files.map(f => f.path), ["01 Alpha Song/alpha.musicxml", "01 Alpha Song/alpha-lead-tab.txt", "01 Alpha Song/alpha-bass-tab.txt", "01 Alpha Song/alpha-pad-tab.txt"]);
+    assert.ok(m.songs[0].files.every(f => /^[0-9a-f]{64}$/.test(f.sha256) && f.size > 0));
+    const names = await aval(`__out.blob.arrayBuffer().then(b => zipEntries(new Uint8Array(b)).map(e => e.name))`);
+    assert.deepEqual(names, ["Test Album/01 Alpha Song/alpha.musicxml", "Test Album/01 Alpha Song/alpha-lead-tab.txt", "Test Album/01 Alpha Song/alpha-bass-tab.txt", "Test Album/01 Alpha Song/alpha-pad-tab.txt",
+      "Test Album/03 Zeta Song/zeta.musicxml", "Test Album/03 Zeta Song/zeta-lead-tab.txt", "Test Album/03 Zeta Song/zeta-bass-tab.txt", "Test Album/03 Zeta Song/zeta-pad-tab.txt", "Test Album/index.html", "Test Album/manifest.json"]);
+    const index = await aval(`__out.blob.arrayBuffer().then(b => unzip(new Uint8Array(b))).then(r => new TextDecoder().decode(r.files.find(f => f.name === "index.html").bytes))`);
+    assert.match(index, /<h1>Test Album<\/h1>/);
+    assert.match(index, /3 songs · exported 2026-11-29/);
+    assert.match(index, /<a href="01%20Alpha%20Song\/alpha.musicxml">MusicXML<\/a> · <a href="01%20Alpha%20Song\/alpha-lead-tab.txt">Tab — lead<\/a>/);
+    assert.match(index, /Broken<\/span> <span class="skip">skipped — fetch failed/);
+    assert.doesNotMatch(index, /<script|<link|https?:/, "self-contained");
+    // ✕ after the first song: the second never loads, nothing is handed back
+    run(`globalThis.__loaded = []; globalThis.__updates = []; globalThis.__api = {aborted: false, update(i, p) { globalThis.__updates.push([i, p.st]); if (p.st === "done") this.aborted = true; }};`);
+    const cancelled = await aval(`exportAlbumRun({parts: "shown", formats: {musicxml: true}}, __src, {load: __load, api: __api, deflate: false}).then(o => ({cancelled: o.cancelled, blob: !!o.blob}))`);
+    assert.deepEqual(cancelled, {cancelled: true, blob: false});
+    assert.deepEqual(val(`__loaded`), ["albums/test/alpha.mid"]);
+    assert.deepEqual(val(`__updates`), [[0, "running"], [0, "done"], [1, "cancelled"], [2, "cancelled"]]);
+    // the request entry: a second export while one runs is refused; an album request with per-song track names is refused
+    run(`globalThis.__said = []; setInfo = m => { globalThis.__said.push(m); }; exportRun = {name: "x"};`);
+    assert.equal(val(`exportAlbumStart({}, __src)`), null);
+    assert.match(val(`__said.join("|")`), /an export is already running/);
+    run(`exportRun = null;`);
+    assert.match((await aval(`runExportRequest({what: "album", album: "Test Album", parts: [0]})`)).refused, /track names pick parts of one song/, "the refusal comes back as text (the Ask action throws it)");
+    assert.match(val(`__said.join("|")`), /track names pick parts of one song/);
+    assert.ok((await aval(`runExportRequest({what: "folder"})`)).refused);
+    assert.match(val(`__said.join("|")`), /this song is in the album Test Album — export the album/, "the loader left an album song open: folder scope is for local songs");
+    assert.equal(val(`typeof JOB_KINDS.export.label`), "function", "the ⏳ kind is registered");
+    assert.equal(val(`JOB_KINDS.export.label({title: "Test Album"})`), "Export · Test Album");
+  } finally { run(`CATALOG = globalThis.__savedCatalog; exportRun = null; ["__savedCatalog", "__loaded", "__load", "__src", "__out", "__api", "__updates"].forEach(k => delete globalThis[k]); song = null; songKey = null;`); }
+});
+
+test("Export score / tab phase 2: the live loader never asks and keeps the draft under exportRun (as an album run), and the flip through an album stays out of Open Recent", () => {
+  const src = readFileSync(new URL("../src/session/song.js", import.meta.url), "utf8");
+  assert.match(src, /!S\.albumRun && !S\.exportRun && await appConfirm\("NEWER SAVE EXISTS"/, "the newer-save question is skipped");
+  assert.match(src, /if \(S\.albumRun \|\| S\.exportRun\) setInfo\("draft kept/, "…and the draft kept, said once");
+  assert.match(src, /if \(!S\.exportRun\) rememberRecentSong\(key\)/);
 });
 
 // ---- pedal point (Josh #1177): a chord band with `pedal: true`, label "<root> ped.", drawn under every chord row

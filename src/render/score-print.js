@@ -1,5 +1,5 @@
 import { S } from "../state.js";
-import { VF, STAVE_H, SCORE_TOP, SCORE_INTRO_W, engraveMeasure, buildScoreModelImpl } from "./score.js";
+import { VF, STAVE_H, SCORE_TOP, SCORE_INTRO_W, engraveMeasure, buildScoreModelImpl, scoreStaffOffsets } from "./score.js";
 import { songTitleOf, setInfo, logErr } from "../hooks.js";
 import { deliverAudioFile } from "../audio/bounce.js";
 
@@ -48,15 +48,16 @@ export function paginateScore(nMeasures, perSystem, firstPageSystems, nextPageSy
 // a system comes from the view's proportional bar width (pxqMin, the densest
 // bar's own floor, never under PRINT_PXQ_MIN); the bars are then justified
 // to fill the line, as engraved systems are. A bar wider than the paper
-// prints alone, shrunk.
-export function scorePageLayout(model, ppq, paper) {
+// prints alone, shrunk. tabTracks (a Set of track indices, Export score / tab's
+// "TAB under the staff") makes those staves a TAB staff taller.
+export function scorePageLayout(model, ppq, paper, tabTracks = null) {
   const p = PAPER[paper] || PAPER.letter;
   const contentW = p.w - 2 * PRINT_MARGIN;
   const pxq = Math.max(PRINT_PXQ_MIN, model.pxqMin || 0);
   const lineW = contentW - SCORE_INTRO_W; // the clef column rides the first bar
   const measuresPerSystem = Math.max(1, Math.floor(lineW / Math.ceil(model.bt / ppq * pxq)));
   const measureW = Math.floor(lineW / measuresPerSystem);
-  const systemH = SCORE_TOP + model.staves.length * STAVE_H + PRINT_SYSTEM_GAP;
+  const systemH = SCORE_TOP + scoreStaffOffsets(model, tabTracks).height + PRINT_SYSTEM_GAP;
   const bodyH = p.h - 2 * PRINT_MARGIN;
   const firstPageSystems = Math.max(1, Math.floor((bodyH - PRINT_HEADER_H) / systemH));
   const nextPageSystems = Math.max(1, Math.floor((bodyH - PRINT_HEADER_H_NEXT) / systemH));
@@ -68,8 +69,10 @@ export function scorePageLayout(model, ppq, paper) {
 // div parked off-screen (attached: a display:none or detached host makes
 // getBBox() report zeros for any text it measures). Black ink; each page's
 // first system labels its staves with the track names. `model` defaults to
-// the view's; Export score / tab passes its part-filtered one.
-export function engraveScorePages(layout, model = S.scoreModel) {
+// the view's; Export score / tab passes its part-filtered one, and `tab`
+// ({tracks, positions} — engraveMeasure's opts.tab) for TAB under the staff.
+export function engraveScorePages(layout, model = S.scoreModel, tab = null) {
+  const offs = scoreStaffOffsets(model, tab && tab.tracks).offs;
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-20000px;top:0;width:1px;height:1px;overflow:hidden";
   if (document.body) document.body.appendChild(host);
@@ -87,7 +90,7 @@ export function engraveScorePages(layout, model = S.scoreModel) {
         for (let mi = sys.from; mi < sys.to; mi++) {
           const first = mi === sys.from;
           const mw = first ? layout.measureW + SCORE_INTRO_W : layout.measureW;
-          engraveMeasure(ctx2, mi, x, y0, mw, {ink: "#000", intro: first ? {time: mi === 0} : null, model});
+          engraveMeasure(ctx2, mi, x, y0, mw, {ink: "#000", intro: first ? {time: mi === 0} : null, model, tab});
           x += mw;
         }
         if (k === 0) {
@@ -95,7 +98,7 @@ export function engraveScorePages(layout, model = S.scoreModel) {
           model.staves.forEach((st, si) => {
             const tr = S.song.tracks[st.ti];
             // baseline 12 px into the stave's 40 px headroom: above the treble clef's reach
-            ctx2.fillText((tr && tr.name) || "Track " + (st.ti + 1), 2, y0 + SCORE_TOP + si * STAVE_H + 12);
+            ctx2.fillText((tr && tr.name) || "Track " + (st.ti + 1), 2, y0 + SCORE_TOP + offs[si] + 12);
           });
         }
       });
