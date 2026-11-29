@@ -13,6 +13,49 @@ import { CPU6502 } from "./cpu6502.mjs";
 // anyway (research, the header byte is still reported as `expansion`).
 export const NSF_EXPANSION = [[0x01, "VRC6"], [0x02, "VRC7"], [0x04, "FDS"], [0x08, "MMC5"], [0x10, "Namco 163"], [0x20, "Sunsoft 5B"]];
 export function nsfExpansion(mask) { return {mask, names: NSF_EXPANSION.filter(([bit]) => mask & bit).map(([, name]) => name)}; }
+// NSFe (the chunked NSF container): rebuilt as the plain NSF the pipeline
+// already takes — a 0x80-byte header in front of DATA — plus what only NSFe
+// carries (auth names, tlbl titles, time/fade lengths, plst order) for the
+// import's playlist path. Chunks: [u32 LE length][4-char id][data]; a
+// lowercase-first id may be skipped, an unknown uppercase one may not.
+export function nsfeToNsf(buf) {
+  const d = new Uint8Array(buf);
+  if (String.fromCharCode(...d.subarray(0, 4)) !== "NSFE") throw new Error("not an NSFe file");
+  const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const strs = b => { const out = []; let cur = ""; for (const c of b) { if (c) cur += String.fromCharCode(c); else { out.push(cur); cur = ""; } } if (cur) out.push(cur); return out; };
+  let info = null, data = null, bank = null, rate = null, auth = [], tlbl = [], time = [], fade = [], plst = null;
+  for (let o = 4; o + 8 <= d.length;) {
+    const len = dv.getUint32(o, true), id = String.fromCharCode(...d.subarray(o + 4, o + 8)), body = d.subarray(o + 8, o + 8 + len);
+    o += 8 + len;
+    if (id === "NEND") break;
+    if (id === "INFO") info = body;
+    else if (id === "DATA") data = body;
+    else if (id === "BANK") bank = body;
+    else if (id === "RATE") rate = body;
+    else if (id === "auth") auth = strs(body);
+    else if (id === "tlbl") tlbl = strs(body);
+    else if (id === "time" || id === "fade") { const a = []; for (let i = 0; i + 4 <= body.length; i += 4) a.push(new DataView(body.buffer, body.byteOffset + i, 4).getInt32(0, true)); if (id === "time") time = a; else fade = a; }
+    else if (id === "plst") plst = [...body];
+    else if (id[0] >= "A" && id[0] <= "Z") throw new Error("NSFe chunk " + id + " not supported");
+  }
+  if (!info || info.length < 9 || !data) throw new Error("NSFe file without INFO/DATA");
+  const songs = info.length > 9 ? info[9] || 1 : 1, start = info.length > 10 ? info[10] : 0;
+  const h = new Uint8Array(0x80 + data.length);
+  h.set([0x4E, 0x45, 0x53, 0x4D, 0x1A, 1, songs, start + 1]);
+  h.set(info.subarray(0, 6), 0x08); // load, init, play
+  const put = (off, s) => { for (let i = 0; i < Math.min(31, s.length); i++) h[off + i] = s.charCodeAt(i) & 0xFF; };
+  put(0x0E, auth[0] || ""); put(0x2E, auth[1] || ""); put(0x4E, auth[2] || "");
+  const u16 = (off, v) => { h[off] = v & 0xFF; h[off + 1] = v >> 8; };
+  u16(0x6E, rate && rate.length >= 2 ? rate[0] | rate[1] << 8 : 16639);
+  if (bank) h.set(bank.subarray(0, 8), 0x70);
+  u16(0x78, rate && rate.length >= 4 ? rate[2] | rate[3] << 8 : 19997);
+  h[0x7A] = info[6]; h[0x7B] = info[7];
+  h.set(data, 0x80);
+  const order = plst && plst.length ? plst.filter(i => i < songs) : [...Array(songs).keys()];
+  const tracks = order.map(i => ({n: i + 1, title: tlbl[i] || "", ms: time[i] != null && time[i] >= 0 ? time[i] : -1, fadeMs: fade[i] != null && fade[i] >= 0 ? fade[i] : -1}));
+  return {bytes: h, game: auth[0] || "", artist: auth[1] || "", copyright: auth[2] || "", ripper: auth[3] || "",
+          tracks, listed: !!(tlbl.length || time.length || (plst && plst.length))};
+}
 export function parseNSF(buf, opts = {}) {
   const d = new Uint8Array(buf);
   const magic = String.fromCharCode(...d.subarray(0, 5));

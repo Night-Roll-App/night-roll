@@ -359,6 +359,26 @@ export async function openChipAlbum(a) {
   const names = a.m3us.length ? [].concat(...a.m3us.map(x => parseM3u(decodeM3u(x.bytes)))) : null;
   return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files));
 }
+// NSFe in a pick: each becomes the plain NSF the import takes plus a
+// playlist beside it, written in the Zophar line shape parseM3u reads, so
+// its titles/lengths/order ride the M3U path (the game name from auth is
+// the NSF header's, which names the album). Track lengths: time, fade kept
+// in the fade field as m3u lines do.
+export async function nsfeExpand(loaded) {
+  if (!loaded.some(f => f.bytes.length > 8 && String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) return loaded;
+  const M = await chipModules("nsf"), out = [];
+  for (const f of loaded) {
+    if (!(f.bytes.length > 8 && String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) { out.push(f); continue; }
+    const e = M.nsfeToNsf(f.bytes), base = f.name.replace(/\.nsfe$/i, "");
+    out.push({...f, name: base + ".nsf", bytes: e.bytes});
+    if (!e.listed) continue;
+    const clean = s => String(s || "?").replace(/ - /g, " – ").replace(/,/g, "\\,");
+    const hms = ms => { const t = Math.max(0, ms) / 1000; return Math.floor(t / 3600) + ":" + String(Math.floor(t / 60) % 60).padStart(2, "0") + ":" + (t % 60).toFixed(3).padStart(6, "0"); };
+    const lines = e.tracks.map(t => base + ".nsf::NSF," + t.n + "," + clean(e.game) + " - " + clean(e.artist) + " - " + clean(t.title || "Track " + t.n) + "," + hms(t.ms) + ",," + (t.fadeMs >= 0 ? Math.round(t.fadeMs / 1000) : ""));
+    out.push({...f, name: base + ".m3u", bytes: new TextEncoder().encode(lines.join("\n") + "\n")});
+  }
+  return out;
+}
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
   if (loaded.some(f => isZip(f.bytes) || zipName(f.name))) { // a zip (how rips ship: chip files + .m3u) becomes its files first (src/import/zip.js); no zip, no await (the sf2/MIDI paths stay synchronous up to their own awaits)
     const z = await expandZips(loaded);
@@ -366,6 +386,7 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
     if (z.skipped.length) setInfo("zip: skipped " + z.skipped.length + " entr" + (z.skipped.length === 1 ? "y" : "ies") + " (" + z.skipped.slice(0, 3).join(", ") + (z.skipped.length > 3 ? ", …" : "") + ")");
     if (!loaded.length) { setInfo("nothing to import in that archive"); return; }
   }
+  if (loaded.some(f => /\.nsfe$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) try { loaded = await nsfeExpand(loaded); } catch (err) { setInfo("⚠ " + err.message); return; }
   {
     const isM3u = x => /\.m3u8?$/i.test(x.name);
     const m3us = loaded.filter(isM3u);
@@ -433,7 +454,7 @@ export async function nativeOpenUrl(url) {
   stop();
   closeFileMenus();
   try {
-    if (!chipKindOf(bytes, name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name)) localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), name);
+    if (!chipKindOf(bytes, name) && !/\.nsfe$/i.test(name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name)) localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), name);
     else await openPickedFiles([{name, bytes}]);
   } catch (err) { setInfo("could not import " + name + ": " + err.message); return false; }
   if (/\/Inbox\//.test(url)) fs.deleteFile({path: url}).catch(() => {});
