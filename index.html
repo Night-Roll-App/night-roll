@@ -431,8 +431,13 @@
        notes"; it moved to View ▾ → Panels and was hard to find) -->
   <button class="fitem" id="notesstrip">Hide notes strip</button>
 </div>
-<!-- the Retro Player's bottom transport on a portrait phone: a progress line, then #playertrans (moved here by playerLayout) -->
-<div id="playerdock"><div id="playerprog" aria-hidden="true"><div id="playerprogfill"></div></div></div>
+<!-- the Retro Player's bottom dock, every layout: the scrubber (elapsed · the bar with its round thumb · remaining —
+     drag or tap it, src/player/player.js initPlayerScrub); on a portrait phone #playertrans follows it (playerLayout) -->
+<div id="playerdock"><div id="playerscrub">
+  <span id="pscrubpos" aria-hidden="true">0:00</span>
+  <div id="playerprog" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div id="pscrubtrack"><div id="playerprogfill"></div><div id="pscrubthumb"></div></div></div>
+  <span id="pscrubrem" aria-hidden="true"></span>
+</div></div>
 </div><!-- /songregion -->
 <!-- AI window attachments: ONE ＋ that drops up a two-item menu — the
      iMessage/ChatGPT/Claude-app pattern (Josh, 2026-10-02: "I don't need two

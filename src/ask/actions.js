@@ -10,6 +10,7 @@ import { seamStart, seamArm, seamLeave, loopSeamSpans } from "../audio/transport
 import { seamParsePos, seamSpansText } from "../audio/seam.js";
 import { jumpToTick } from "../input/gestures.js";
 import { jumpBarCap } from "../input/gestures.js";
+import { playerSeek, playerSongLen, fmtClock } from "../player/player.js";
 import { editUndoPop } from "../ui/note-editor.js";
 import { editRedoPop } from "../ui/note-editor.js";
 import { editorFollowSelection } from "../ui/note-editor.js";
@@ -113,6 +114,21 @@ export const ASK_ACTIONS = [
      // and the reply is the intent — a stop in the SAME call is nonsense anyway
      play(tickToSec(S.song, tick), {fromHere: true, noCountIn: true}).catch(() => {});
      return "▶ playing from " + label;
+   }},
+  {name: "seek", args: "at", gloss: "jump to a time in the song (the Retro Player's scrubber)", quiet: true,
+   example: "Skip to 1:30.", say: "Say a time (\"1:30\", \"45 seconds\") or a share of the song (\"halfway\" = 50%).",
+   spec: "seek {at}: moves the playhead to a time in the song, like dragging the scrubber at the bottom of the Retro Player: \"m:ss\", seconds (90), or a percent of the song's length (\"50%\"). While playing, playback continues from there; paused, ▶ resumes there. Clamped to the song's length.",
+   run(a) {
+     if (!S.song) throw new Error("no song is open");
+     const len = playerSongLen(), v = String(a.at === undefined ? "" : a.at).trim();
+     let sec;
+     const mmss = /^(\d+):([0-5]?\d(?:\.\d+)?)$/.exec(v), pct = /^(\d+(?:\.\d+)?)\s*%$/.exec(v);
+     if (mmss) sec = +mmss[1] * 60 + +mmss[2];
+     else if (pct) sec = Math.min(100, +pct[1]) / 100 * len;
+     else if (v !== "" && Number.isFinite(+v)) sec = +v;
+     else throw new Error("at must be \"m:ss\", seconds, or a percent like \"50%\"");
+     playerSeek(sec);
+     return "at " + fmtClock(S.player.pausedAt) + (len ? " of " + fmtClock(len) : "");
    }},
   {name: "play_seam", args: "spans? bars? set? off?", gloss: "loop a seam: one span then the next, over and over", quiet: true,
    example: "Play the loop seam.", say: "\"Play the loop seam\" for the tail before the jump and the head after it; or name two spans (\"bars 25.1 to 27.3, then 3.1 to 5.1\"); \"set the loop seam, don't play\" only marks it on the ruler; \"clear the seam\" removes it.",

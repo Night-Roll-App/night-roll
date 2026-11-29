@@ -53,11 +53,14 @@ A game's music file often comes with a **.m3u** playlist: a small text file that
 **Retro Player: Up next**
 Starting a track lines up the rest of its game behind it as **Up next**, so the music carries on. Tap the **song title** to see it (the title shows the game, which track of how many, and the time): the list is what plays after this song, tap one to jump to it, and **Clear** empties it (this song keeps playing). **Shuffle** reorders it and keeps the playing song; with repeat all the list wraps round to the earlier tracks, and with repeat off it stops after the last one.
 
+**Retro Player: scrubbing (jump forward or back)**
+The bar at the bottom of the player is the whole song, start to end, whatever the roll's zoom. **Drag its round thumb** forward or back — the times on either side (how far in, how much is left) follow your finger, and the roll scrolls to the spot — and the song picks up where you let go. **Tap anywhere on the bar** to jump straight there (the middle is halfway). Paused, it moves the place ▶ resumes from. While a console's sound is still loading, a jump past what is ready waits for it instead of playing stand-in voices. The bar on the roll's top edge (the ruler) is still for picking a range to loop. Keyboard: focus the bar (Tab), then **← / →** jump 5 seconds, **Home** goes to the start.
+
 **Retro Player: loop count, fade, speed**
 The **gear** (Settings) sets the **loop count**: how many times a looping song plays before the next one — 1, 2, 3 or ∞ (∞ loops forever; Next moves on). **Fade** is the seconds of fade-out before the next song, 0 to 10. The same tab has **speed** (25–200 %, pitch kept) and **volume**.
 
 **Retro Player: lock screen and headphones**
-The music keeps playing with the screen locked. The lock screen and headphone buttons play, pause and skip, and the lock screen shows the song's length and how far in you are (a looping song counts every loop it will play). There is no scrubbing: a song is a loop with a chosen loop count, not a fixed-length file.
+The music keeps playing with the screen locked. The lock screen and headphone buttons play, pause and skip, and the lock screen shows the song's length and how far in you are (a looping song counts every loop it will play). The lock screen has no scrubber (a song is a loop with a chosen loop count, not a fixed-length file): drag the one at the bottom of the player instead.
 
 **Retro Player: on a phone**
 The music gets the screen: turn it sideways and the notes fill everything under one slim strip (Library, previous, play/pause, next, the title, shuffle, repeat, Tracks, gear); upright, the title bar sits on top and the play controls at the bottom like a music app, with a thin line showing how far into the song you are (Tracks is a tab in the gear's sheet there). An import fills the screen there as on an iPad: the line for the whole pick, a card per game with its own bar and its songs in a window that scrolls, **Stop import** and then **Done** (see Retro Player: importing files).
@@ -607,6 +610,9 @@ Everything you can tell Ask, one row each — a phrase that works, then how to p
 
 **Ask: read another song's notes (optional bar range)**
 **“Compare this to Ambush.”** Name the other song; add bars ("bars 1 to 8 of Ambush") to keep it short. (act: read_song path from_bar? to_bar?)
+
+**Ask: jump to a time in the song (the Retro Player's scrubber)**
+**“Skip to 1:30.”** Say a time ("1:30", "45 seconds") or a share of the song ("halfway" = 50%). (act: seek at)
 
 **Ask: ruler selection; ▶ loops it unless cycle: false**
 **“Loop bars 5 to 12.”** Say the first and last bar; "select" instead of "loop", or "no cycle", marks them without looping; "clear the selection" drops it. (act: select from_bar to_bar? cycle? clear?)

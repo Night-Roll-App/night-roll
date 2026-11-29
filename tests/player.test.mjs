@@ -905,6 +905,63 @@ test("player: ⏮ restarts the song past its first 3 s and goes to the previous 
   assert.match(src, /prev: playerPrev/);
 });
 
+test("player: the scrubber — drag follows the finger with no seek, the release seeks once; a tap jumps; paused moves the resume spot; ←/→ 5 s; Ask seek (Josh: \"a circle on the head that I could grab and drag\")", async () => {
+  const app = await createApp({edition: "player"});
+  // 200 beats at 120 bpm = 100 s; the stub bar is 800 px wide from x 0
+  app.run(`S.calls = []; play = async (at, o) => { S.calls.push("play " + at + (o && o.fromHere ? " here" : "")); }; stop = () => { S.calls.push("stop"); S.playing = false; };
+    S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200;
+    S.currentPath = "albums/x/a.mid"; ensureAudio();`);
+  const ev = (type, x, id = 1) => app.dispatch("playerprog", {type, clientX: x, pointerId: id});
+  // playing: the drag only moves the bar
+  app.run(`S.playing = true; S.playOffset = 10; S.playT0 = S.audio.currentTime; S.calls = []`);
+  ev("pointerdown", 400);
+  assert.equal(app.run("S.player.scrub.sec"), 50);
+  ev("pointermove", 600);
+  assert.deepEqual(j(app.run("S.calls")), [], "no seek while the finger is down");
+  assert.equal(app.el("pscrubpos").textContent, "1:15");
+  assert.equal(app.el("pscrubrem").textContent, "−0:25");
+  assert.equal(app.el("playerprog").getAttribute("aria-valuenow"), "75");
+  assert.equal(app.el("playerprog").classList.contains("scrubbing"), true);
+  ev("pointerup", 600);
+  assert.deepEqual(j(app.run("S.calls")), ["stop", "play 75 here"], "one seek, on release");
+  assert.equal(app.run("S.player.scrub"), null);
+  // paused: a tap moves where ▶ resumes, nothing plays
+  app.run(`S.playing = false; S.calls = []`);
+  ev("pointerdown", 200); ev("pointerup", 200);
+  assert.deepEqual(j(app.run("S.calls")), []);
+  assert.equal(app.run("S.player.pausedAt"), 25);
+  assert.equal(app.run("S.playCursor"), 480 * 50, "the cursor shows the spot");
+  // a cancelled touch leaves it
+  ev("pointerdown", 700); ev("pointercancel", 700);
+  assert.equal(app.run("S.player.pausedAt"), 25);
+  assert.equal(app.run("S.playCursor"), 480 * 50);
+  // an iPad keyboard
+  app.dispatch("playerprog", {type: "keydown", key: "ArrowRight"});
+  assert.equal(app.run("S.player.pausedAt"), 30);
+  app.dispatch("playerprog", {type: "keydown", key: "ArrowLeft"}); app.dispatch("playerprog", {type: "keydown", key: "ArrowLeft"});
+  assert.equal(app.run("S.player.pausedAt"), 20);
+  // the very end stops short of ending the song
+  ev("pointerdown", 800); ev("pointerup", 800);
+  assert.ok(app.run("S.player.pausedAt") < 100);
+  // Ask's seek: m:ss, seconds, a percent
+  const r = await app.run(`runActions([{action: "seek", args: {at: "1:30"}}], false)`);
+  assert.deepEqual(j(r.lines), ["at 1:30 of 1:40"]);
+  await app.run(`runActions([{action: "seek", args: {at: "50%"}}], false)`);
+  assert.equal(app.run("S.player.pausedAt"), 50);
+  const bad = await app.run(`runActions([{action: "seek", args: {at: "soon"}}], false)`);
+  assert.ok(bad.failed, "a time it can't read is refused");
+});
+
+test("player: the scrubber is the dock's own progress bar (no second bar), in every layout, with a 44 px slider", () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(html, /<div id="playerdock"><div id="playerscrub">[\s\S]*?<div id="playerprog" role="slider" tabindex="0"[^>]*><div id="pscrubtrack"><div id="playerprogfill"><\/div><div id="pscrubthumb"><\/div>/);
+  assert.equal((html.match(/id="playerprog"/g) || []).length, 1);
+  assert.doesNotMatch(css, /#playerbar::after/, "the hairline under the top bar is gone: the dock's bar is the one bar");
+  assert.match(css, /#playerprog \{[^}]*height: 44px[^}]*touch-action: none/);
+  assert.match(css, /#pscrubthumb \{[^}]*border-radius: 50%/);
+});
+
 test("player: the Up next / Tracks hint lines wrap (.meta is nowrap) — they ran off a phone's right edge", () => {
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /#playerbody \.pstatus \{[^}]*white-space: normal/);

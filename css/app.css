@@ -1525,10 +1525,21 @@
   #playerpos, #playertime { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
   #playerpos:empty, #playertime:empty, #playergame:empty { display: none; }
   #playergame:not(:empty) ~ #playerpos:not(:empty)::before, #playernowbtn .psub > span:not(:empty) ~ #playertime:not(:empty)::before { content: "·"; margin-right: 6px; }
-  /* the song's progress: a hairline under the bar (iPad, landscape phone) or the dock's top edge (portrait phone) */
-  body[data-edition="player"] #playerbar::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 2px; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; pointer-events: none; }
-  #playerprog { height: 3px; background: var(--grid); margin: 0 -12px; }
-  #playerprogfill { height: 100%; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; }
+  /* the scrubber, at the bottom in every layout (Josh, iPhone: "a circle on the head that I could grab and drag"):
+     elapsed · the bar · remaining. The bar's hit area is 44 px tall around a 4 px track; the thumb sits on the head
+     and grows under the finger. --pprog is the fraction (playerProgress: the song's own, or the finger's while dragging) */
+  body[data-edition="player"] #playerdock { display: block; flex-shrink: 0; padding: 0 12px max(2px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--grid); }
+  #playerscrub { display: flex; align-items: center; gap: 10px; }
+  #pscrubpos, #pscrubrem { flex: none; min-width: 3.2em; font-family: var(--mono); font-size: 0.75rem; font-variant-numeric: tabular-nums; color: var(--dim); }
+  #pscrubrem { text-align: right; }
+  #playerprog { flex: 1 1 auto; min-width: 0; height: 44px; display: flex; align-items: center; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; outline: none; }
+  #pscrubtrack { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--grid); }
+  #playerprogfill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 2px; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; }
+  #pscrubthumb { position: absolute; top: 50%; left: calc(var(--pprog, 0) * 100%); width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--gold); box-shadow: 0 1px 3px rgba(0,0,0,.5); transition: left .5s linear, transform .12s; }
+  #playerprog.scrubbing #playerprogfill, #playerprog.scrubbing #pscrubthumb { transition: none; }
+  #playerprog.scrubbing #pscrubthumb { transform: scale(1.45); }
+  #playerprog:focus-visible #pscrubthumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #playerprog.scrubbing ~ #pscrubrem, #playerscrub:has(.scrubbing) #pscrubpos { color: var(--text); }
   #playerbody input[type=search] { min-height: 40px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
   #playerstatus { flex: 1 1 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; min-height: 1.2em; }
   #playerstatus:empty { display: none; }
@@ -1600,10 +1611,9 @@
   /* portrait phone: title bar on top, the transport docked at the bottom over the home indicator */
   @media (max-width: 480px) and (min-height: 501px) {
     body[data-edition="player"] #playerbar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
-    body[data-edition="player"] #playerbar::after { display: none; }
     body[data-edition="player"] #playertracks { display: none; } /* the title gets the room; Tracks is a tab of the Settings sheet */
-    body[data-edition="player"] #playerdock { display: block; flex-shrink: 0; padding: 0 12px max(6px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--grid); }
-    #playerdock #playertrans { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 2px; }
+    body[data-edition="player"] #playerdock { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+    #playerdock #playertrans { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 2px; }
     #playerdock button { min-width: 48px; min-height: 48px; }
     #playerdock .pico { width: 24px; height: 24px; }
     body[data-edition="player"] #playerdock #playerplay { width: 58px; height: 58px; }
@@ -1612,6 +1622,7 @@
   /* landscape phone: ONE strip — Library ⏮ ▶ ⏭ · title · shuffle repeat · Tracks · Settings */
   @media (max-height: 500px) {
     body[data-edition="player"] #songregion { padding-bottom: env(safe-area-inset-bottom); }
+    body[data-edition="player"] #playerdock { padding-bottom: 0; } /* #songregion already clears the home indicator */
     body[data-edition="player"] #playerbar { padding-top: max(0px, env(safe-area-inset-top)); padding-bottom: 0; min-height: 44px; max-height: 44px; }
     #playerbar button { min-height: 40px; }
     #playerbar #playerlib { order: 1; } #playerbar #playerprev { order: 2; } #playerbar #playerplay { order: 3; width: 38px; height: 38px; min-width: 38px; min-height: 38px; margin: 0 2px; }

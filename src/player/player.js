@@ -14,7 +14,10 @@ import { PLAYER } from "../edition.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { stop, play, playSec, albumStrip, playCancel } from "../audio/transport.js";
-import { tickToSec } from "../midi/parse.js";
+import { tickToSec, secToTick } from "../midi/parse.js";
+import { clampViewImpl as clampView } from "../ui/chrome.js";
+import { canvas, pxPerTick } from "../render/roll.js";
+import { countUsage } from "../platform/usage.js";
 import { setControl } from "../ui/controls.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { CHIPS } from "../audio/chip.js";
@@ -256,14 +259,93 @@ export function playerNowDrifted() {
 }
 const PLAY_D = "M7 4.5v15L20 12z", PAUSE_D = "M6 4.5h4v15H6zM14 4.5h4v15h-4z";
 export function fmtClock(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
-// the slim progress line and "0:41 / 2:10": the song's own length (a looping song's later passes wrap the line)
+// the scrubber and "0:41 / 2:10": the song's own length, whatever the roll's zoom (a looping song's later passes wrap
+// the bar); while a finger holds the thumb, the finger's spot
+export function playerSongLen() { return S.song && S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0; }
 export function playerProgress() {
   const el = $("playertime"); if (!el) return;
-  const dur = S.song && S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0;
-  const pos = !S.song ? 0 : S.playing ? playSec() : (S.player.pausedAt || 0);
-  el.textContent = dur ? fmtClock(Math.min(pos, dur)) + " / " + fmtClock(dur) : "";
-  const f = dur ? Math.max(0, Math.min(1, pos / dur)) : 0;
+  const dur = playerSongLen();
+  const scrub = S.player.scrub;
+  const pos = !S.song ? 0 : scrub ? scrub.sec : S.playing ? playSec() : (S.player.pausedAt || 0);
+  const at = dur ? Math.max(0, Math.min(pos, dur)) : 0;
+  el.textContent = dur ? fmtClock(at) + " / " + fmtClock(dur) : "";
+  const f = dur ? at / dur : 0;
   if (document.body && document.body.style) document.body.style.setProperty("--pprog", f.toFixed(4));
+  const bar = $("playerprog"), lp = $("pscrubpos"), lr = $("pscrubrem");
+  if (lp) lp.textContent = fmtClock(at);
+  if (lr) lr.textContent = dur ? "−" + fmtClock(dur - Math.floor(at)) : "";
+  if (bar) {
+    bar.setAttribute("aria-valuemax", String(Math.floor(dur)));
+    bar.setAttribute("aria-valuenow", String(Math.floor(at)));
+    bar.setAttribute("aria-valuetext", dur ? fmtClock(at) + " of " + fmtClock(dur) : "no song");
+  }
+}
+// ---- the scrubber (Josh, iPhone, 2026-11-29: "a circle on the head that I could grab and drag forward or
+// backwards"): the dock's bar is a slider over the whole song. Drag the thumb or tap anywhere on the bar; the song
+// seeks once, where the finger lifts — a seek per move would restart the console's render on every pixel. While the
+// finger is down only the bar, its times and the roll's view follow it. A seek past what a fill session has rendered
+// holds in play() (chip-stream.js chipFillWait), never synth.
+export const SCRUB_KEY_SEC = 5;
+export function scrubFrac(clientX, rect) { return rect && rect.width > 0 ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) : 0; }
+export function playerSeek(sec) {
+  if (!S.song) return false;
+  const dur = playerSongLen();
+  sec = Math.max(0, Math.min(dur > 0 ? dur - 0.25 : Infinity, +sec || 0)); // the very end would end the song: the album would move on
+  countUsage("player.seek");
+  S.player.pausedAt = sec; // where ▶ resumes, and what the bar shows while a held play waits
+  const rolling = S.playing || !!play.waiting;
+  if (S.playing) stop(); else if (play.waiting) playCancel(); // a play still waiting on the console's voice restarts at the new spot
+  if (rolling) play(sec, {fromHere: true, noCountIn: true}).catch(playerPlayFailed);
+  else { S.playCursor = secToTick(S.song, sec); draw(); }
+  scrubView(sec);
+  playerProgress();
+  playerBar();
+  return true;
+}
+function scrubView(sec) { // bring the spot into the roll's view a third of the way in (the transport's follow rule); a scroll and a draw
+  if (!S.song || !S.view) return;
+  const x = secToTick(S.song, sec) * pxPerTick(), W = ((canvas && canvas.clientWidth) || 800) - S.RULER_W;
+  if (x < S.view.x || x > S.view.x + W) { S.view.x = Math.max(0, x - W * 0.3); S.followFree = !!S.playing; clampView(); draw(); }
+}
+function scrubMove(sec) {
+  const sc = S.player.scrub; if (!sc) return;
+  sc.sec = sec;
+  if (!S.playing) { S.playCursor = secToTick(S.song, sec); }
+  scrubView(sec);
+  if (!S.playing) draw();
+  playerProgress();
+}
+export function initPlayerScrub() {
+  const bar = $("playerprog"), track = $("pscrubtrack");
+  if (!bar || !track) return;
+  const secAt = e => scrubFrac(e.clientX, track.getBoundingClientRect()) * playerSongLen();
+  const end = (e, commit) => {
+    const sc = S.player.scrub;
+    if (!sc || sc.id !== e.pointerId) return;
+    S.player.scrub = null;
+    bar.classList.remove("scrubbing");
+    if (commit) playerSeek(sc.sec);
+    else { if (!S.playing) { S.playCursor = sc.cursor; draw(); } playerProgress(); } // a cancelled touch (a system gesture) leaves the song where it was
+  };
+  bar.addEventListener("pointerdown", e => {
+    if (!S.song || !(playerSongLen() > 0) || S.player.scrub) return;
+    e.preventDefault();
+    try { bar.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    S.player.scrub = {id: e.pointerId, sec: 0, cursor: S.playCursor};
+    bar.classList.add("scrubbing");
+    scrubMove(secAt(e));
+  });
+  bar.addEventListener("pointermove", e => { const sc = S.player.scrub; if (sc && sc.id === e.pointerId) scrubMove(secAt(e)); });
+  bar.addEventListener("pointerup", e => end(e, true));
+  bar.addEventListener("pointercancel", e => end(e, false));
+  bar.addEventListener("keydown", e => { // an iPad keyboard: ←/→ five seconds, Home the start
+    const step = e.key === "ArrowLeft" || e.key === "ArrowDown" ? -SCRUB_KEY_SEC : e.key === "ArrowRight" || e.key === "ArrowUp" ? SCRUB_KEY_SEC : 0;
+    if (!step && e.key !== "Home") return;
+    e.preventDefault(); e.stopPropagation(); // the DAW's arrows move the cursor by bars
+    if (!S.song) return;
+    const now = S.playing ? playSec() : (S.player.pausedAt || 0);
+    playerSeek(e.key === "Home" ? 0 : Math.min(now, playerSongLen()) + step);
+  });
 }
 // a portrait phone keeps the transport at the bottom like a music app; an iPad or a landscape phone keeps it in the
 // one bar (decided from the window's size against fixed limits — moving it never changes that size, so no loop)
@@ -575,6 +657,7 @@ export function initPlayer1() {
     lastWaiting = !!play.waiting;
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
+  initPlayerScrub();
   playerLayout();
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }

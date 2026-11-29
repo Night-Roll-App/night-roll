@@ -460,6 +460,26 @@ test("fill slow from the start (1.1× real time): after the wait cap ▶ falls b
   assert.equal(a.run("__ff.synth"), 0, "no synthesized note in a console song");
 });
 
+test("the scrubber dragged past the fill's frontier: the seek waits for the console's voice there, then plays its chunks — never a synthesized note", async () => {
+  const {a, step} = await fillRun("t => 3", {secs: 120});
+  assert.ok((await startedBy(a, step, 8000)) !== null);
+  await step(1000);
+  const frontier = a.run("chip.stream.frontierSec");
+  assert.ok(frontier < 60, "the fill is behind the spot: " + frontier);
+  // the stub bar is 800 px from x 0: 60 s of 120 is x 400
+  a.dispatch("playerprog", {type: "pointerdown", clientX: 100, pointerId: 7});
+  a.dispatch("playerprog", {type: "pointermove", clientX: 400, pointerId: 7});
+  assert.equal(a.run("S.playing"), true, "still playing where it was while the finger is down");
+  a.dispatch("playerprog", {type: "pointerup", clientX: 400, pointerId: 7});
+  await flush(4);
+  assert.equal(a.run("S.playing"), false, "held at the new spot");
+  assert.equal(a.run("S.player.pausedAt"), 60);
+  assert.ok((await startedBy(a, step, 40000)) !== null, "plays once the fill is there");
+  assert.ok(Math.abs(a.run("playSec()") - 60) < 2, "from the spot: " + a.run("playSec()"));
+  await step(2000);
+  assert.equal(a.run("__ff.synth"), 0, "no synthesized note before, during or after the seek");
+});
+
 test("during a fill session the console never hands a track to the synth: before its first chunk sounds, nor a voice that enters after the first window", async () => {
   const a = await createApp({edition: "player", intervals: true});
   a.run(FF_SONG(10) + `chip.key = S.songKey = "k"; chip.stream = {key: "k", fill: true, filled: false, tracks: ["pulse1", "pulse2"], silent: new Set(), heard: new Set(["pulse1"]), live: false, srcs: [], scheduled: new Map()};`);

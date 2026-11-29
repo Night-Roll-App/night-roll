@@ -213,6 +213,7 @@ export const S = {
   listenerMode: false,
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, queueOrig: null, tab: "library", search: "", armed: null, pausedAt: 0, np: null,
+    scrub: null, // the scrubber while a finger holds it: {id, sec, cursor} — the seek waits for the release
     // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
     help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},
   hideDrums: false, // View › Display "Hide drum tracks": this session only, never a track: directive (render/roll.js trackShown)
