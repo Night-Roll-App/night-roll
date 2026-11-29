@@ -3215,6 +3215,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // one recognizable keyword per shipped feature; a missing one means the
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
+    "restarts the song once it has played more than 3 seconds",
     "Hide drum tracks",
     "↓ latest",
     "Roman numeral and no 5",

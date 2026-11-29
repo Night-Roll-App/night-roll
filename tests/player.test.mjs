@@ -877,6 +877,34 @@ test("player: no bridge status poll (no /v1/status request) in the player; the D
   assert.equal(calls.player, 0, "the player never does");
 });
 
+test("player: ⏮ restarts the song past its first 3 s and goes to the previous song inside them — the button and the lock screen alike (Josh: it always went back a song)", async () => {
+  const app = await createApp({edition: "player"});
+  const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"]];
+  app.run(`S.calls = []; albumPrevImpl = () => S.calls.push("prev"); albumPrev = () => S.calls.push("prev");
+    play = async (at, o) => { S.calls.push("play " + at); }; stop = () => { S.calls.push("stop"); S.playing = false; };
+    S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200;
+    S.currentPath = "albums/x/b.mid"; S.albumRun = {album: "queue", list: ${JSON.stringify(list)}, idx: 1, passes: 2, gen: 0};
+    ensureAudio();`);
+  // playing, 10 s in: restart
+  app.run(`S.playing = true; S.playOffset = 4; S.playT0 = S.audio.currentTime - 6; S.calls = []; playerPrev()`);
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(j(app.run("S.calls")), ["stop", "play 0"]);
+  assert.equal(app.run("S.albumRun.idx"), 1, "the same song");
+  // playing, 2 s in: the previous song
+  app.run(`S.playing = true; S.playOffset = 0; S.playT0 = S.audio.currentTime - 2; S.calls = []; playerPrev()`);
+  assert.deepEqual(j(app.run("S.calls")), ["prev"]);
+  // paused at 40 s: back to the start, still paused
+  app.run(`S.playing = false; S.player.pausedAt = 40; S.calls = []; playerPrev()`);
+  assert.deepEqual(j(app.run("S.calls")), []);
+  assert.equal(app.run("S.player.pausedAt"), 0);
+  // paused at 1 s: the previous song
+  app.run(`S.player.pausedAt = 1; S.calls = []; playerPrev()`);
+  assert.deepEqual(j(app.run("S.calls")), ["prev"]);
+  // the lock screen's previous-track is the same handler
+  const src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  assert.match(src, /prev: playerPrev/);
+});
+
 test("player: the Up next / Tracks hint lines wrap (.meta is nowrap) — they ran off a phone's right edge", () => {
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /#playerbody \.pstatus \{[^}]*white-space: normal/);

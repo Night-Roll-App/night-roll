@@ -123,7 +123,24 @@ export function playerQueueFromCurrent() { // Prev/Next with no run: the game th
   return at;
 }
 export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerBar(); }
-export function playerPrev() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumPrev(); playerBar(); }
+// ⏮ (the button and the lock screen's previous-track): a music player's rule — past the first 3 s of the song it
+// restarts the song (paused stays paused, at the start); inside them it goes to the previous song (Josh, 2026-11-29:
+// it always went back a song)
+export const PLAYER_PREV_RESTART_SEC = 3;
+export function playerSongPos() { // seconds into this listen of the song (a loop's later passes count on)
+  if (S.playing && S.audio) return Math.max(0, S.audio.currentTime - S.playT0) + S.playOffset;
+  return play.waiting ? 0 : S.player.pausedAt || 0;
+}
+export function playerPrev() {
+  if (S.currentPath && S.song && playerSongPos() > PLAYER_PREV_RESTART_SEC) {
+    if (S.playing) { stop(); play(0, {noCountIn: true}).catch(playerPlayFailed); }
+    else { S.player.pausedAt = 0; S.playCursor = 0; draw(); }
+    playerBar();
+    return;
+  }
+  if (!S.albumRun && playerQueueFromCurrent() === null) return;
+  albumPrev(); playerBar();
+}
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
   if (!S.currentPath && S.song) return; // a song still loaded but nothing open: its album was removed, so ▶ has nothing to play
   if (play.waiting && !S.playing) { playCancel(); playerBar(); return; } // a play still waiting on the console's voice: this tap is the stop
