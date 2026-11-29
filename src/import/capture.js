@@ -330,7 +330,7 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
     const until = loop ? loop.onsets - 3 : keptFrames;
     hits = hits.filter(h => h.startFrame < until).map(h => ({...h, endFrame: Math.min(h.endFrame, keptFrames)})).filter(h => h.endFrame > h.startFrame);
   }
-  const bpm = M.fitBpm(events, frameSec, 120);
+  const bpm = M.fitBpmAsync ? await M.fitBpmAsync(events, frameSec, 120) : M.fitBpm(events, frameSec, 120); // the yielding twin (tools/nsf/notes.mjs)
   const statedLoop = !loop && res.loopFrame != null && res.loopFrame > t0 ? res.loopFrame - t0 : null; // a log format (VGM) states its loop point; no scan needed
   // snap-residual gate: a through-composed track with a mid-song tempo
   // change fits ONE grid — snapping the off-grid section audibly warps it
@@ -397,8 +397,10 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     ((nsf.name || name) + (nsf.artist && nsf.artist !== "<?>" ? " — " + nsf.artist : "")).toUpperCase();
   document.getElementById("impslug").value = titleCaseSlug(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows; slugify() of it gives the folder slug back
   impSummary("");
+  if (!S.impQueue || S.impQueue.done) impKeepDrop(); // a fresh import outside a queue: nothing is held
   const list = document.getElementById("implist");
   list.innerHTML = "";
+  list.onpointerdown = list.onscroll = () => { S.impTouchAt = Date.now(); }; // impBrowsing: he is in this list
   // an m3u names the MUSIC tracks — an NSF like TMNT2 carries 120 slots of
   // which 95 are sound effects; with a playlist we list only the songs, in
   // album order, pre-named. Without one: every slot, as before. A per-file
@@ -419,6 +421,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
         return {n: fileSet[fi].offset + e.n, slot: e.n, file: fi, title: e.title, len: e.len};
       }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs)
     : fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
+  const sess = S.nsfSess;
   for (const e of S.nsfSess.trackList) {
     const {n, title} = e;
     const row = document.createElement("div");
@@ -431,7 +434,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     lbl.setAttribute("aria-label", "Track name");
     if (PLAYER) { lbl.readOnly = true; lbl.tabIndex = -1; lbl.addEventListener("click", () => impRowToggle(row)); } // a listener's row: a tap opens its details, no keyboard
     lbl.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); lbl.blur(); } });
-    lbl.addEventListener("change", () => impRename(n));
+    lbl.addEventListener("change", () => { if (S.nsfSess === sess) impRename(n); });
     const st = document.createElement("span");
     st.className = "st";
     st.textContent = "—";
@@ -452,13 +455,13 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     const cap = document.createElement("button");
     cap.className = "rcap";
     cap.textContent = "capture";
-    cap.addEventListener("click", () => captureJobStart([n], impStatus)); // one row = a one-item job
+    cap.addEventListener("click", () => { if (S.nsfSess === sess) captureJobStart([n], impStatus); }); // one row = a one-item job; a held album's row (impKeep) is no longer the session
     const open = document.createElement("button");
     open.className = "ropen";
     open.style.display = "none";
     open.textContent = "open";
     open.addEventListener("click", () => { // key pinned at capture time — slug edits later don't orphan it
-      const k = S.nsfSess.rows[n] && S.nsfSess.rows[n].key;
+      const k = sess.rows[n] && sess.rows[n].key; // the row's own session: a held album's row (impKeep) outlives S.nsfSess
       if (!k) return;
       stop();
       openDraft(k);
@@ -492,6 +495,40 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   { const b = document.getElementById("impcommit"); b.textContent = publishLabel("kept tracks"); b.disabled = !publishDest(); }
   impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + (PLAYER ? "" : " — Capture all, audition, then publish the keepers."));
   return true;
+}
+// The queue moves on while he is still in the album that just finished (Josh, iPhone, 2026-11-28: the sheet jumped
+// to the next album under his finger). Browsing = the sheet is up and a row is open, or the list was touched or
+// scrolled in the last 20 s. Then impKeep moves that album's rows into #impkeep, shown in the list's place under a
+// bar that names it, and the next album builds its rows in the hidden #implist; the album list (impQueuePaint)
+// shows its progress. "Now importing" on the bar, Close, or a new pick drops the held rows.
+export function impBrowsing() {
+  const sheet = document.getElementById("importsheet"), list = document.getElementById("implist");
+  if (!sheet.classList.contains("on") || !list.querySelector(".row")) return false;
+  return !!list.querySelector(".row.open") || Date.now() - S.impTouchAt < 20000;
+}
+export function impKeep(label) {
+  if (document.getElementById("impkeep")) return; // already holding an earlier album: he is still in it
+  const list = document.getElementById("implist");
+  const keep = document.createElement("div");
+  keep.id = "impkeep";
+  const bar = document.createElement("div"); bar.className = "keepbar";
+  const nm = document.createElement("span"); nm.className = "kn"; nm.textContent = label + " — imported";
+  const go = document.createElement("button"); go.type = "button"; go.textContent = "Now importing ›";
+  go.addEventListener("click", impKeepDrop);
+  bar.append(nm, go);
+  keep.append(bar, ...list.children);
+  for (const inp of keep.querySelectorAll(".rname")) inp.readOnly = true; // its session is over: no rename
+  list.before(keep);
+  document.getElementById("importsheet").classList.add("keeping");
+}
+export function impSheetClose() { // Close: the sheet goes, the queue and its captures run on; a held album is let go
+  document.getElementById("importsheet").classList.remove("on");
+  impKeepDrop();
+}
+export function impKeepDrop() {
+  const keep = document.getElementById("impkeep");
+  if (keep) keep.remove();
+  document.getElementById("importsheet").classList.remove("keeping");
 }
 export function impRowToggle(row) {
   const on = row.classList.toggle("open");
@@ -875,6 +912,7 @@ export function impProgress(job) {
 export async function impQueueRun(albums, openAlbum) {
   const q = {albums: albums.map(a => ({label: a.label, count: a.count || 0, st: "waiting", ok: 0, bad: [], msg: "", src: a})), cur: -1, done: false};
   S.impQueue = q;
+  impKeepDrop();
   document.getElementById("importsheet").classList.add("on");
   impQueuePaint();
   for (let i = 0; i < q.albums.length; i++) {
@@ -882,7 +920,10 @@ export async function impQueueRun(albums, openAlbum) {
     const a = q.albums[i];
     q.cur = i; a.st = "importing"; impQueuePaint();
     let opened = false;
+    const shown = document.getElementById("importsheet").classList.contains("on");
+    if (i && impBrowsing()) impKeep(q.albums[i - 1].label); // he is in the finished album: it stays in view
     try { opened = await openAlbum(a.src); } catch (err) { a.msg = err.message; }
+    if (!shown) document.getElementById("importsheet").classList.remove("on"); // closed stays closed: opening the next album must not bring the sheet back
     if (S.impQueue !== q) return;
     if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; impQueuePaint(); continue; }
     a.label = (document.getElementById("impslug").value || "").trim() || a.label;
@@ -958,7 +999,7 @@ export function initCapture1() {
     impCaptureAll();
   });
   document.getElementById("impclose").addEventListener("click", () =>
-    document.getElementById("importsheet").classList.remove("on")); // captures live on as drafts
+    impSheetClose()); // captures live on as drafts
   document.getElementById("impcommit").addEventListener("click", e => {
     const btn = e.currentTarget;
     const slug = S.nsfSess && S.nsfSess.slug;

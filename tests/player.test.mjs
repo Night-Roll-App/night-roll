@@ -357,6 +357,21 @@ test("import sheet: phone full-screen rules, compact rows, the album queue's mar
   for (const id of ["impqueue", "impbar", "impsecswrap"]) assert.match(html, new RegExp('id="' + id + '"'), id);
   assert.match(css, /body\[data-edition="player"\] #impsecswrap \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#importsheet \{ position: fixed !important;/, "same breakpoints as the player's phone layout");
-  assert.match(css, /#implist \.row:not\(\.open\) \.st/, "a phone row's details fold under …");
+  assert.match(css, /:is\(#implist, #impkeep\) \.row:not\(\.open\) \.st/, "a phone row's details fold under …");
+  assert.match(css, /:is\(#implist, #impkeep\) \.row \{ flex: none; flex-wrap: wrap;/, "a phone row never shrinks: an open row's fold stays inside it, above the next row");
+  assert.match(css, /#importsheet\.keeping #implist \{ display: none !important; \}/, "a held album takes the list's place");
+  assert.match(css, /#impkeep \.rcap \{ display: none !important; \}/, "a held album's rows cannot re-capture into the next album's session");
   assert.match(readFileSync(path.join(root, "src/ui/wm.js"), "utf8"), /if \(row && !impPhone\(\)\)/, "no drag on a phone");
+});
+
+test("import queue: a sheet closed mid-import stays closed when the next album opens; the queue still runs every album", async () => {
+  const app = await importApp();
+  // openAlbum stands in for openChipImport, which shows the sheet (classList.add("on")); album 1's "open" is where he taps Close
+  app.run(`__opened = []; __openAlbum = async a => { __opened.push(a.label); const sh = document.getElementById("importsheet");
+    if (__opened.length === 1) sh.classList.remove("on"); else sh.classList.add("on"); return false; }`);
+  await app.run(`impQueueRun([{label: "One"}, {label: "Two"}, {label: "Three"}], __openAlbum)`);
+  assert.deepEqual(j(app.run("__opened")), ["One", "Two", "Three"], "closing the sheet does not stop the queue");
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false, "Close held through albums two and three");
+  assert.equal(app.run("S.impQueue.done"), true);
+  assert.equal(app.run(`impBrowsing()`), false, "a closed sheet is nobody browsing");
 });

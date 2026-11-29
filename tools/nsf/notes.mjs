@@ -541,7 +541,21 @@ export function backportTiming(events, period) {
 // Seeded ±15% around the transcription's bpm — an open sweep locks onto
 // subharmonics (half tempo snaps the same grid), and matching the MIDI's
 // bar numbering is the point.
+// fitBpmSteps is the fit as a generator pausing between candidates (1,800 of them over every onset: 200 ms as one
+// block on a long song, twice that on a phone): fitBpm drains it, fitBpmAsync yields the thread on a time budget.
 export function fitBpm(events, frameSec, seedBpm) {
+  const g = fitBpmSteps(events, frameSec, seedBpm);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+export async function fitBpmAsync(events, frameSec, seedBpm, budgetMs = 12) {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const g = fitBpmSteps(events, frameSec, seedBpm);
+  let r, last = now();
+  while (!(r = g.next()).done) if (now() - last >= budgetMs) { await microYield(); last = now(); }
+  return r.value;
+}
+function* fitBpmSteps(events, frameSec, seedBpm) {
   const onsets = events.filter(e => e.channel !== "noise").map(e => e.startFrame * frameSec);
   if (onsets.length < 8) return seedBpm;
   const cands = [];
@@ -554,7 +568,7 @@ export function fitBpm(events, frameSec, seedBpm) {
     }
     cands.push({bpm: +bpm.toFixed(2), err});
   };
-  for (let bpm = seedBpm * 0.85; bpm <= seedBpm * 1.15; bpm += 0.02) tryBpm(bpm);
+  for (let bpm = seedBpm * 0.85; bpm <= seedBpm * 1.15; bpm += 0.02) { tryBpm(bpm); yield; }
   // A seed from a transcription lands in that window — but a COLD capture
   // seeds a guess, and the true tempo (MM2: 150/180) can sit far outside it.
   // NES drivers count in whole frames, so also test the chip-native family:
@@ -564,6 +578,7 @@ export function fitBpm(events, frameSec, seedBpm) {
   for (let u = 3; u <= 18; u += 0.5) {
     const bpm = 60 / (4 * u * frameSec);
     if (bpm >= 40 && bpm <= 320) tryBpm(bpm);
+    yield;
   }
   // near-ties are grid RELATIVES (double/half: 75 vs 150 over the same
   // onsets) — timing-identical, different note labels. Among them prefer the

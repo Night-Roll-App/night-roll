@@ -642,7 +642,7 @@ export const CHIPS = {
         parse: M => M.parseSPC,
         run: M => async (spc, n, seconds, onProgress) => {
           const cap = await M.runSPCAsync(spc, seconds, onProgress);
-          const r = M.reconstruct(cap, {});
+          const r = M.reconstructAsync ? await M.reconstructAsync(cap, {}) : M.reconstruct(cap, {}); // the yielding twin: one block of 2-3 s on a phone otherwise (tools/spc/notes.mjs)
           const k = 5; // 2 ms ticks → 10 ms frames (SNES capture v2's series ride along — spcRebin)
           const events = M.spcRebin(r.events, k);
           return {apuLog: cap, frames: Math.round(r.frames / k), frameSec: r.frameSec * k, events, warnings: r.warnings};

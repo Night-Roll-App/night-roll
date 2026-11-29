@@ -291,6 +291,7 @@ export const S = {
   instNavToken: 0,
   nsfSess: null,
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
+  impTouchAt: 0, // when the import sheet's track list was last touched or scrolled (capture.js impBrowsing)
   dpPattern: null,
   drTakes: [],
   drActive: -1,
