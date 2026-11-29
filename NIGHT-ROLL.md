@@ -1425,6 +1425,60 @@ logs its one line. The DEFAULT stays "off" either way — Josh hasn't
 A/B-listened to stream mode for real yet (his weekend list has it); this
 step only changes what "auto" itself does once someone picks it.
 
+**Fast start: fill sessions for NES, Game Boy and SNES** (2026-11-29,
+docs/plans/2026-11-29-stream-all-chips.md). A register chip used to emulate
+the whole song (CPU → register log) and then render it (log → PCM) before the
+first note; an SNES song on a phone waited many seconds. Now, under Chip
+stream **Auto** (the default) and **On**, the worker runs the emulator and the
+renderer together, a slice at a time, and the song plays from 2 s chunks after
+the first one is in; the rest fills while it plays, then the page **adopts**
+the whole render and plays it exactly as before.
+- Cores (each rebuilt so the whole-song function is a loop over the new
+  pieces, bit-identical — tests/register-stream.test.mjs compares against
+  frozen copies of the old modules in tests/frozen/, never edited):
+  `createNsfRun` / `createApuRenderer` / `createNsfStream`
+  (tools/nsf/), `createGbsRun` / `createGbApuRenderer` / `createGbsStream`
+  (tools/gbs/), `createSpcRun` / `createDspRenderer` / `createSpcStream`
+  (tools/spc/). The streams take the run, the frame count, `reconstruct` and
+  `primeLead` (nsf/notes.mjs) as arguments, never by nested import (a nested
+  import has no ?v buster).
+- **The lead** (song time zero = the first note onset): `primeLead` emulates
+  2 s, doubles the window until an onset shows, then runs 2 s past it and looks
+  again. `{filled}` carries the whole capture's lead; a difference is logged.
+- **SNES sample memory** is read live as the CPU leaves it, about one slice
+  ahead, where the whole render read the end-of-capture RAM. Identical for a
+  driver that never rewrites samples; CT "Last Battle" rewrites sample 16
+  ($1DB4) and its voices playing that sample differ by design (closer to the
+  hardware). A mono plan (the app's budget) renders mono straight away, with no
+  pan scan.
+- **Worker** (tools/chip-worker.mjs, "fill session"): `RUNNERS.*.streamRun`;
+  `{stream:{…, mode}}` fills when the kind has `streamRun` (mode "window" keeps
+  the windowed session). First chunk's frames in 0.25 s slices, then 1 s,
+  yielding between. `{ready:{…, fill, factor, timing}}`, `{progress}`, a want
+  ahead of the frontier queues (a new gen clears it), one behind it is a copy,
+  `{filled}`, `{adopt}` → `{done}` = the whole-render reply (kept buffers
+  transferred, silent tracks dropped, dpcm only if used). A refused plan starts
+  no fill. After `{done}` the session serves no chunk.
+- **Page** (audio/chip-stream.js): `CHIPS[kind].fill`; `chipFillAllowed(mode)`
+  (auto, on); the early memory refusal first; factor < `CHIP_FILL_MIN_FACTOR`
+  (1.5) → wait for the whole render (one emulation). Adoption
+  (`chipStreamAdopt`): on `{filled}`, on `stop()`, from the pump; allowed when
+  stopped, or under Auto while playing with no seam, no keep-pitch, no take, no
+  export. Mid-play it is a hard splice (`chipStreamSwap`): T = now + 0.25 s,
+  every chunk source `stop(T)`, `chipStart(playSecAt(T), T)`. The level does
+  not step mid-song: the whole song's measurement waits in `chip.loudNext`
+  for the next ▶ (`loudApplyNext`). A `{done}` that lands when the swap is not
+  allowed takes over with stop/play at the same position. **On** never adopts
+  (the whole song plays from chunks — the A/B position), except for an export.
+  Export (`offlineWaitForAssets`) adopts first. Chunks map a part to its track
+  with `chipPartSrc` (NES dpcm rides noise/triangle in old captures).
+- Debug log: `console voice: first sound N ms (source, boot, modules, prime,
+  chunk)` and `console voice: filled N s (N× real time)`.
+- Measured (node, this Mac, 30 s): FF1 track 1 first 2 s of audio 42 ms (whole
+  render 0.36 s); FF6 "The Phantom Train" 154 ms (whole 0.78 s); CT "Last
+  Battle" 218 ms (whole 0.71 s). `node tools/chip-bench.mjs <kind> <file>
+  --stream`.
+
 **Chip audio** (2026-08-17, `chip` button in the transport during an
 import session): the captured APU register log rendered through a
 pure-JS 2A03 DSP (tools/nsf/apu-render.mjs — duty sequencers, hardware

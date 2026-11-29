@@ -1725,7 +1725,7 @@
         <option value="auto">Auto</option>
         <option value="on">On</option>
       </select></div>
-    <div class="status cfgind">Experimental (docs/streamed-render-plan.md): console audio for a PlayStation/PlayStation 2 song arrives a couple of seconds at a time instead of rendering the whole song up front — the fix for a big song (FFX "Challenge") crashing the iPad's memory. <b>Off</b>: today's whole-render behavior, unchanged. <b>On</b>: stream mode for every song whose chip supports it; any failure falls back to the whole render for that song. <b>Auto</b> (default): streams only a song that would otherwise have to downgrade quality (mono, or a lower sample rate) or refuse to fit this device's memory — every other PS1/PS2 song, and every other console, plays the unchanged whole render.</div>
+    <div class="status cfgind"><b>Auto</b> (default): Console songs start right away; the rest loads while you listen. <b>On</b>: Always play console songs in pieces (for testing). <b>Off</b>: Load the whole console song before it plays.</div>
     <div class="row"><label style="font-size:0.8125rem;display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer;flex:1">
       <input type="checkbox" id="cfgkeeppitch" style="width:20px;height:20px"> Keep pitch when the speed changes</label></div>
     <div class="status cfgind">On (default): a game song's console audio and your recordings are time-stretched at any speed but 100%, so slowing down never lowers the pitch. Off: tape-style — slower is lower, faster is higher, like a record. MIDI voices keep their pitch either way.</div>

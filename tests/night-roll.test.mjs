@@ -3263,7 +3263,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "A long label is cut off", // #1180: band labels clip to the band's drawn width
     "Annotate this song", "comes back after a relaunch",
     "VoiceOver",
-    "Chip stream (experimental)",
+    "Chip stream", "console songs start right away", // fast start (docs/plans/2026-11-29-stream-all-chips.md)
     "Game order", "more than one chip file",
     "without touching your cycle",
     "drag the tag to scrub",

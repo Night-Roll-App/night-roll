@@ -80,6 +80,14 @@ All builders were stopped mid-work. "dirty=N" = N uncommitted tracked files left
 - App Store release: 2026-11-28 Fretworks 11, Tuner 6 submitted (WAITING_FOR_REVIEW); Night Roll Web 7 (iPad-only) auto-submits once processed; native held until Josh has tested it. China mainland removed from all four (its AI/security compliance forms). Store builds' chat shows BridgeChat wording ("Claude on the Mac", Tailscale errors) in native + Fretworks — neutral wording next build.
 - Phone player + game soundtracks (Josh, 2026-11-28): separate player-only app for iPhone + iPad. Reports: docs/plans/2026-11-28-player-app-report.md (Fable: build as a 2–3 week experiment on the Capacitor web shell, $2.99, submit 2–4 weeks after the web DAW is approved; day-one risk = memory/first-play on a real iPhone) and docs/plans/2026-11-28-free-game-music.md (free native-format music exists for NES, Genesis, Game Boy only; SNES/PS1/PS2/N64 none). Josh OK'd his song "Blades Under a Red Moon" (was "XX Battle Theme SNES AI"; bars 31 through 32 rewritten with the AI, he likes it) for store screenshots/video. Waiting on Josh's go to plan/build.
 
+## 2026-11-29 Fast start for NES / Game Boy / SNES songs — steps 0-6 BUILT on branch stream-all-chips, not merged
+Plan docs/plans/2026-11-29-stream-all-chips.md (NIGHT-ROLL.md "Fast start: fill sessions"). Chip stream Auto (default) now
+plays a register-chip song after its first 2 s chunk and adopts the whole render behind it. Picked the plan's Q1/Q2 defaults
+(on by default; the three status lines). Owed: Brave check (FF1, a GB album, CT, ?chipstream=on vs off: mute/solo mid-play,
+ruler seek, loop wrap, seam, 75 % pitch kept, Download audio); Josh's ear check on iPhone + iPad (no tick at chunk joins on
+the FF1 triangle, no click at adoption, loop wrap, lock screen during an album's first seconds). Next: step 7 (native
+nr-render-worker), step 8 (over-budget songs stay streamed), step 9 (PS1/PS2 fast start).
+
 ## 2026-11-28 Night Roll Retro Player — BUILT on branch retro-player (daw-player + app-player worktrees), not merged
 Plan docs/plans/2026-11-28-retro-player.md; listing draft 2026-11-28-retro-player-listing.md. Engine fixes found on the way (they help the DAW too):
 chip pipeline imports resolved against src/audio/ (chipImportURL — every PS1 import failed in the packaged app), stream mode asked

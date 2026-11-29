@@ -221,7 +221,6 @@ const STORE_HTML_REWRITES = [
   [/Sony's standard driver \(SQ\/HD\/BD\) and Square Enix's own \(BGM\/WD [—-] Final Fantasy X\)/g, "the standard SQ/HD/BD driver and the maker's own BGM/WD one"],
   [/Sony's stock driver \(SQ\/HD\/BD\) and Square Enix's own \(BGM\/WD [—-] Final Fantasy X\)/g, "the stock SQ/HD/BD driver and the maker's own BGM/WD one"],
   [/Super Mario Bros\. 3, Castlevania II, Contra, Kirby's Adventure, both Ninja Gaidens/g, "some NES games"],
-  [/ \(FFX "Challenge"\)/g, ""],
   [/captures and FF1 songs too/g, "captures and other songs too"],
   [/\(FF1 Shop's pulse 2 swells inside each bar\)/g, "(a pulse channel's swells inside each bar)"],
   [/ — Zophar's Game Boy Tetris is DMG-TRA-0\.gbs and DMG-TRA-1\.gbs/g, ""],

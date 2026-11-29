@@ -34,6 +34,9 @@ import { chipKpStreamBuffers } from "./chip-pitch.js";
 import { chipKpStreamWant } from "./chip-pitch.js";
 
 // -------------------------------------------- chip stream mode (step 3) ---
+// 2026-11-29: NES, Game Boy and SNES songs open FILL sessions under Auto (the default) and On — first sound after one
+// chunk, the whole render adopted behind it ("fill sessions", below; NIGHT-ROLL.md "Fast start"). What follows is the
+// windowed session's history, still true for PS1/PS2.
 // docs/streamed-render-plan.md step 3 — a SECOND way to get console audio
 // playing, added entirely behind a switch that defaults OFF. With the
 // switch off, nothing above this comment runs any differently than before
@@ -60,9 +63,9 @@ import { chipKpStreamWant } from "./chip-pitch.js";
 // "auto" does once someone picks it.
 export function chipStreamMode() {
   const u = PERF_FLAGS.get("chipstream");
-  if (u === "on" || u === "off" || u === "auto" || u === "auto-fill") return u; // auto-fill: step 5's temporary A/B value (chipFillAllowed)
-  try { const v = localStorage.getItem("ff1roll-chipstream"); if (v === "on" || v === "off" || v === "auto" || v === "auto-fill") return v; } catch (err) { /* private mode: the default */ }
-  return "auto"; // default (Josh, 2026-10-01): auto touches only songs the whole path would downgrade or refuse, and falls back to it on any failure
+  if (u === "on" || u === "off" || u === "auto") return u;
+  try { const v = localStorage.getItem("ff1roll-chipstream"); if (v === "on" || v === "off" || v === "auto") return v; } catch (err) { /* private mode: the default */ }
+  return "auto"; // default (Josh, 2026-10-01; fill sessions 2026-11-29): any failure falls back to the whole render
 }
 // Step 5 (docs/streamed-render-plan.md): "auto" streams a song ONLY where
 // the whole-render path would itself have to downgrade (mono, or a lower
@@ -554,12 +557,14 @@ export async function chipStreamOpen(auto) {
 // chipFillAllowed: which chipStreamMode values open a fill session at all.
 export const CHIP_FILL_MIN_FACTOR = 1.5; // audio seconds per second of work below which chunks would starve: wait for the whole
 export const CHIP_ADOPT_LEAD_SEC = 0.25; // a mid-play swap happens this far ahead of now: every source is scheduled before it
-// "auto-fill" (step 5, temporary): "on" with mid-play adoption, so both can be heard
-export function chipFillAllowed(mode) { return mode === "on" || mode === "auto-fill"; }
-export function chipMidPlayAdopt(mode) { return mode === "auto-fill"; }
+// Auto (the default): a fill session, adopted as soon as allowed. On: a fill session that is never adopted (the whole
+// song plays from chunks — the A/B and debugging position; an export still adopts). Off: chipRender() only.
+export function chipFillAllowed(mode) { return mode === "on" || mode === "auto"; }
+export function chipMidPlayAdopt(mode) { return mode === "auto"; }
 export function chipStreamAdoptAllowed() {
   const st = chip.stream;
   if (!st || !st.fill) return false;
+  if (chipStreamMode() === "on") return false;
   if (!S.playing) return true;
   // while playing: a seam's spans, a keep-pitch session's stretched chunks and a take belong to the chunks; the whole
   // render waits for the next stop (or ▶)
@@ -639,7 +644,7 @@ export async function chipRenderAuto() { // chip.renderPromise's entry point —
   const forKey = S.songKey;
   chip.openAt = {key: forKey, t: Date.now()};
   const mode = chipStreamMode();
-  if (mode === "on" || mode === "auto" || mode === "auto-fill") {
+  if (mode === "on" || mode === "auto") {
     const ok = await chipStreamOpen(mode === "auto");
     if (ok) return true;
     // superseded while the stream opened: chipRender() reads S.songKey, so it rendered the song open NOW — on top of
