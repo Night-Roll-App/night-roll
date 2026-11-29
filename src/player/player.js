@@ -103,8 +103,11 @@ export function playerQueueStart(songs, idx) {
   S.albumRun = {album: "queue", list, idx: Math.max(0, at), passes: S.player.passes, gen: 0};
   albumStrip();
   playerSheetClose();
-  return albumPlayIdx(Math.max(0, at));
+  return albumPlayIdx(Math.max(0, at)).catch(playerPlayFailed);
 }
+// a play that throws must say so: the player's ▶ and its library rows are the only controls, and a swallowed rejection
+// left a tap with no sound, no moving cursor and no message
+export function playerPlayFailed(err) { setInfo("couldn't play: " + (err && err.message || err)); }
 export function playerQueueFromCurrent() { // Prev/Next with no run: the game the open song belongs to becomes the queue
   const games = playerGames();
   const g = gameOfPath(games, S.currentPath);
@@ -121,7 +124,7 @@ export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === n
 export function playerPrev() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumPrev(); playerBar(); }
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
   if (S.playing) { S.player.pausedAt = playSec(); stop(); }
-  else play(S.player.pausedAt || 0, {noCountIn: true}).catch(() => { /* audio context refusal: ▶ in the app says so */ });
+  else play(S.player.pausedAt || 0, {noCountIn: true}).catch(playerPlayFailed); // the player has no other ▶ to say why
   S.player.pausedAt = 0;
   playerBar();
 }

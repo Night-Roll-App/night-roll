@@ -10245,6 +10245,21 @@ test("audio wake outside a tap: a clock that won't move is a debug line with wha
   } finally { run(`audio = globalThis.__realAudio; gestureActive = globalThis.__realGA; appErrors.length = 0; appDebug.length = 0;`); }
 });
 
+test("audio wake: a resume() that never settles (WebKit outside a tap) cannot hang resumeAudio — play() would wait on it forever, silent, cursor still", async () => {
+  // measured 2026-11-28, iOS Safari (simulator, iOS 26.5): AudioContext.resume() called with no tap stays pending —
+  // never resolved, never rejected — so `await S.audio.resume()` with no bound froze play() before S.playing was set
+  run(`appErrors.length = 0; appDebug.length = 0;
+       globalThis.__realAudio = audio;
+       audio = {state: "suspended", currentTime: 0, resume: () => new Promise(() => {}), close: async () => {}};
+       globalThis.__realGA = gestureActive; gestureActive = () => false;`);
+  try {
+    run(`globalThis.__woke = false; resumeAudio().then(() => { globalThis.__woke = true; })`);
+    for (let i = 0; i < 200 && !val(`globalThis.__woke`); i++) { app.tick(50); await new Promise(r => setImmediate(r)); }
+    assert.equal(val(`globalThis.__woke`), true, "resumeAudio returned although resume() never settled");
+    assert.match(val(`appDebug.map(x => x.msg).join("|")`), /no tap to wake it \(state suspended/);
+  } finally { run(`audio = globalThis.__realAudio; gestureActive = globalThis.__realGA; appErrors.length = 0; appDebug.length = 0;`); }
+});
+
 test("album play: two overlapping play() calls leave no orphaned scheduler — after stop(), nothing advances the album (the album that flashed through every song in a second)", async () => {
   const app = await createApp({intervals: true}); const run = c => app.run(c), val = c => JSON.parse(run(`JSON.stringify(${c})`));
   run(`song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: []}; songKey = "midi/test.mid"; keyRegions = []; previewSf = null; playCursor = 0;`);

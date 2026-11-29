@@ -356,16 +356,20 @@ export function rebuildAudio(why) {
   ensureAudio(); // rebuilds + re-warms (covers the first-quantum glitch)
   logDebug("audio engine rebuilt (" + why + "; gesture " + (gestureActive() ? "active" : "lapsed") + ")");
 }
+// WebKit leaves resume() pending — never resolved, never rejected — when it won't start the context (no tap; measured in
+// iOS Safari 2026-11-28): an unbounded await froze play() before the transport started, silent, no message
+export const RESUME_WAIT_MS = 1500;
+export function resumeBounded() { return Promise.race([S.audio.resume().catch(() => {}), new Promise(r => setTimeout(r, RESUME_WAIT_MS))]); }
 export async function resumeAudio() {
   if (!S.audio) return;
   const tapped = gestureActive(); // read NOW: transient activation lapses during the awaits below
-  await S.audio.resume().catch(() => {});
+  await resumeBounded();
   if (await clockAlive()) return;
-  await S.audio.resume().catch(() => {});
+  await resumeBounded();
   if (await clockAlive()) return;
   if (!tapped) { logDebug("audio clock not moving, no tap to wake it (" + clockProbeText() + ")"); return; } // never rebuild here: see above
   rebuildAudio("clock not moving inside a tap: " + clockProbeText());
-  await S.audio.resume().catch(() => {});
+  await resumeBounded();
   if (!(await clockAlive())) { // a real silence: rebuilt inside a tap and still dead — this one he can act on
     setInfo("audio asleep — tap ▶ again");
     logErr("audio asleep: rebuilt the engine inside your tap and its clock still doesn't move (" + clockProbeText() + ") — tap ▶ again; if it stays silent, relaunch the app");

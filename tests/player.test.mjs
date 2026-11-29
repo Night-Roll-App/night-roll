@@ -50,6 +50,20 @@ test("player: library = catalog albums + this device's imports; search hits game
   assert.equal(app.run('gameOfPath(playerGames(), "albums/starters/fur-elise.mid").title'), "Starters");
 });
 
+test("player: a play that throws says so — from ▶ and from a library row (an empty catch left a tap with no sound, no cursor, no message)", async () => {
+  const app = await createApp({edition: "player"});
+  const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"]];
+  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0)); // boot's own status lines (the catalog) first
+  app.run("loadSong = async p => { S.currentPath = p; }; play = async () => { throw new Error('the console render died'); }; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}; S.playing = false; S.infoFull = ''");
+  app.run("playerToggle()");
+  for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+  assert.match(app.run("S.infoFull"), /couldn't play: the console render died/, "▶");
+  app.run("S.infoFull = ''");
+  app.run(`playerQueueStart(${JSON.stringify(list)}, 1)`);
+  for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
+  assert.match(app.run("S.infoFull"), /couldn't play: the console render died/, "a library row");
+});
+
 test("player: the queue is an album run over our list; shuffle keeps the playing song first; repeat modes steer the advance", async () => {
   const app = await createApp({edition: "player"});
   const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"], ["C", "albums/x/c.mid"], ["D", "albums/x/d.mid"]];
