@@ -82,8 +82,8 @@ All builders were stopped mid-work. "dirty=N" = N uncommitted tracked files left
 ## 2026-11-28 Night Roll Retro Player — BUILT on branch retro-player (daw-player + app-player worktrees), not merged
 Plan docs/plans/2026-11-28-retro-player.md; listing draft 2026-11-28-retro-player-listing.md. Engine fixes found on the way (they help the DAW too):
 chip pipeline imports resolved against src/audio/ (chipImportURL — every PS1 import failed in the packaged app), stream mode asked
-the worker for the whole loop body (chipStreamRequestTo — FF7 held 490 MB of chunks). Open: Fall keys get narrow (12 px) for
-wide-range songs on a phone; SPC whole render peaks ~490-780 MB footprint for a moment on the iPhone simulator; PS2/N64 not
+the worker for the whole loop body (chipStreamRequestTo — FF7 held 490 MB of chunks). Fall view REMOVED from the player (Josh #1229), queue shown as
+"Up next" with Clear, Tracks titled with the song, lock screen has length + position (#1233; no scrubbing — a song is a loop). Open: SPC whole render peaks ~490-780 MB footprint for a moment on the iPhone simulator; PS2/N64 not
 measured (no local rips); App Store profile "com.joshcough.nightroll.player AppStore" must exist before testflight.sh --player.
 
 ## 2026-11-28 #1206 bar edits lost published annotation shifts; chord over a published chord came back stacked — DONE

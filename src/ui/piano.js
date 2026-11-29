@@ -42,10 +42,8 @@ export const PIANO_WHITES = (() => {
 // to fill it instead of leaving the right third empty (2026-10-04, a 3440
 // px window) — the finger size is a floor, never a ceiling, and with
 // everything in view there is nothing left to scroll.
-// S.pianoKeyBase: the Retro Player's Fall view on a phone fits the song's range in the window (src/player/player.js
-// playerFitPiano) — a listener never plays these keys, so the finger floor gives way to seeing every note land
 export function pianoKeyW(W) {
-  const base = S.pianoKeyBase || (W < 480 ? 36 : 44);
+  const base = W < 480 ? 36 : 44;
   return W >= PIANO_WHITES.length * base ? W / PIANO_WHITES.length : base;
 }
 export function pianoVisibleWhites(W) { return W / pianoKeyW(W); }

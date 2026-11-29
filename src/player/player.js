@@ -5,9 +5,10 @@
 // door (the Library), a queue over album play (S.albumRun with the queue as
 // its list — pass counting, fade, prev/next and wrap already live there),
 // shuffle/repeat, a loop count and fade, per-track mute/solo/volume for the
-// SESSION (never a track: annotation — a listener does not edit a song), the
-// Roll/Fall visual, and the lock-screen controls (./nowplaying.js). Every
-// init here is a no-op outside the player edition.
+// SESSION (never a track: annotation — a listener does not edit a song), and
+// the lock-screen controls (./nowplaying.js). The visual is the roll only (the
+// falling-keys view was removed here, Josh #1229: a narrow band he could not
+// scroll). Every init here is a no-op outside the player edition.
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
@@ -25,13 +26,10 @@ import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
 import { draftStoreKey, idbDraftDelete } from "../platform/storage.js";
 import { jobsOnChange, jobsFind } from "../model/jobs.js";
-import { applyInst } from "../ui/chrome.js";
 import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
-import { instRange, drawInst } from "../render/instrument.js";
 import { trackColor } from "../render/roll.js";
-import { PIANO_WHITES } from "../ui/piano.js";
 
-const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle, view (UI toggles, never song state)
+const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "about"];
 export const REPEAT_MODES = ["all", "one", "off"];
 export const FORMATS = "NSF · NSFe · GBS · SPC · VGM · VGZ · PSF · PSF2 · USF · MIDI · zip";
@@ -43,7 +41,6 @@ export function playerPrefsLoad() {
     const fade = localStorage.getItem(PREF + "fade"); if (fade !== null && Number.isFinite(+fade)) p.fade = Math.max(0, Math.min(10, +fade));
     const rep = localStorage.getItem(PREF + "repeat"); if (REPEAT_MODES.includes(rep)) p.repeat = rep;
     p.shuffle = localStorage.getItem(PREF + "shuffle") === "1";
-    p.view = localStorage.getItem(PREF + "view") === "fall" ? "fall" : "roll";
   } catch (err) { /* private mode: defaults */ }
 }
 export function playerPrefsSave() {
@@ -53,7 +50,6 @@ export function playerPrefsSave() {
     localStorage.setItem(PREF + "fade", String(p.fade));
     localStorage.setItem(PREF + "repeat", p.repeat);
     localStorage.setItem(PREF + "shuffle", p.shuffle ? "1" : "0");
-    localStorage.setItem(PREF + "view", p.view);
   } catch (err) { /* private mode */ }
 }
 
@@ -87,7 +83,8 @@ export function playerFilter(games, q) { // a search hits the game, its system, 
 }
 export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path)) || null; }
 
-// ---- the queue: an album run whose list is ours
+// ---- the queue ("Up next" on screen): an album run whose list is ours. Starting ANY track lines up its whole game
+// (playerQueueStart(g.songs, i)) so the music carries on after the song — the sheet says so in words
 export function shuffled(list, firstPath) { // Fisher–Yates; the song that is playing stays first so the ear hears no jump
   const rest = list.filter(([, p]) => p !== firstPath);
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
@@ -124,8 +121,7 @@ export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === n
 export function playerPrev() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumPrev(); playerBar(); }
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
   if (S.playing) { S.player.pausedAt = playSec(); stop(); }
-  else play(S.player.pausedAt || 0, {noCountIn: true}).catch(playerPlayFailed); // the player has no other ▶ to say why
-  S.player.pausedAt = 0;
+  else { const at = S.player.pausedAt || 0; S.player.pausedAt = 0; play(at, {noCountIn: true}).catch(playerPlayFailed); } // the player has no other ▶ to say why. (pausedAt was zeroed on the pause too, so a resume restarted the song.)
   playerBar();
 }
 export function playerSetShuffle(on) {
@@ -145,7 +141,7 @@ export function playerCycleRepeat() {
   S.player.repeat = REPEAT_MODES[(REPEAT_MODES.indexOf(S.player.repeat) + 1) % REPEAT_MODES.length];
   playerPrefsSave();
   playerBar();
-  setInfo(S.player.repeat === "all" ? "repeat: the whole queue, round and round" : S.player.repeat === "one" ? "repeat: this song" : "repeat off: the queue stops after its last song");
+  setInfo(S.player.repeat === "all" ? "repeat all: after the last song it starts over" : S.player.repeat === "one" ? "repeat: this song" : "repeat off: stops after the last song up next");
 }
 export function playerSetPasses(n) { // 1…9 or Infinity; a running queue takes it from its next song
   S.player.passes = n;
@@ -153,38 +149,6 @@ export function playerSetPasses(n) { // 1…9 or Infinity; a running queue takes
   playerPrefsSave();
 }
 export function playerSetFade(sec) { S.player.fade = Math.max(0, Math.min(10, +sec || 0)); playerPrefsSave(); }
-export function playerSetView(v) { // "roll" | "fall": Fall is the Synthesia-style drop onto the piano keys (render/roll.js drawFall)
-  S.player.view = v === "fall" ? "fall" : "roll";
-  const fall = S.player.view === "fall";
-  S.fallOn = fall;
-  if (fall) S.instTab = "piano";
-  S.instOpen = fall;
-  applyInst();
-  draw();
-  playerFitPiano();
-  playerPrefsSave();
-  playerBar();
-}
-
-// Fall on a phone: the keys narrow until the song's whole range fits the window (every note lands on a key you can
-// see) — never wider than the finger size, never narrower than 12 px; Roll puts the DAW's own key width back
-export function playerFitPianoBase(W, lo, hi) {
-  const n = PIANO_WHITES.filter(p => p >= lo && p <= hi).length + 1;
-  return Math.max(12, Math.min(W < 480 ? 36 : 44, W / Math.max(1, n)));
-}
-export function playerFitPiano() {
-  if (S.player.view !== "fall") { if (S.pianoKeyBase) { S.pianoKeyBase = null; draw(); drawInst(); } return; }
-  const wrap = $("instwrap"); const W = (wrap && wrap.clientWidth) || 0;
-  if (!W) return;
-  const [lo, hi] = instRange();
-  const base = playerFitPianoBase(W, lo, hi);
-  if (base === S.pianoKeyBase) return;
-  S.pianoKeyBase = base;
-  S.instScroll = null; // instScrollNow: the window starts at the range's low C
-  draw();
-  drawInst();
-}
-
 // ---- per-track mute / solo / volume: this session only
 export function playerTrackMute(ti) { const st = S.trackState[ti] || (S.trackState[ti] = {muted: false, solo: false}); st.muted = !st.muted; updateTrackGains(); draw(); }
 export function playerTrackSolo(ti) { const st = S.trackState[ti] || (S.trackState[ti] = {muted: false, solo: false}); st.solo = !st.solo; updateTrackGains(); draw(); }
@@ -223,15 +187,36 @@ export function playerBar() {
   rep.classList.toggle("on", S.player.repeat !== "off");
   rep.classList.toggle("one", S.player.repeat === "one");
   setControl("playerrepeat", {aria: "Repeat: " + (S.player.repeat === "all" ? "all" : S.player.repeat === "one" ? "this song" : "off")});
-  const fall = S.player.view === "fall";
-  $("playerseg-roll").classList.toggle("on", !fall);
-  $("playerseg-fall").classList.toggle("on", fall);
-  setControl("playerview", {aria: fall ? "Visual: Fall — tap for Roll" : "Visual: Roll — tap for Fall"});
   const pb = $("playerplay");
   pb.classList.toggle("on", !!S.playing);
   setControl("playerplay", {aria: S.playing ? "Pause" : "Play"});
   $("playerplayglyph").setAttribute("d", S.playing ? PAUSE_D : PLAY_D);
-  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: game ? game.title : "", album: "Night Roll Retro Player", playing: !!S.playing});
+  const times = playerNowTimes();
+  S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
+  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: game ? game.title : "", album: "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
+}
+// The lock screen's progress bar and length (Josh #1233: "no progress bar or song length"). Seconds, at the speed in
+// force (a speed change rescales the song's own clock, so the rate the system counts at stays 1).
+//   in a run with a loop count: the whole listen — every pass, to where the next song starts (S.albumEndAbs)
+//   otherwise (one song, or ∞ loops): the song to its loop end; the position wraps with the loop
+//   paused: where ▶ resumes (S.player.pausedAt), on the length last shown for this song
+// null = no song, or no length known: the lock screen then shows the title alone.
+export function playerNowTimes() {
+  if (!S.song) return null;
+  const whole = S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0;
+  const fit = (duration, position) => Number.isFinite(duration) && duration > 0 ? {duration, position: Math.max(0, Math.min(duration, position || 0))} : null;
+  if (!S.playing) { const np = S.player.np; return fit(np && np.key === S.currentPath && np.duration > 0 ? np.duration : whole, S.player.pausedAt); }
+  if (S.albumRun && S.albumEndAbs !== null) return fit(S.albumEndAbs + S.playOffset, Math.max(0, S.audio.currentTime - S.playT0) + S.playOffset);
+  const seg = S.loopSeg;
+  return fit(seg && !seg.spans && seg.end > seg.start ? seg.end : whole, playSec());
+}
+// the system counts the position forward by itself from the last report; a loop wrap, a seek or a length that
+// arrived late (the run's end is set when play really starts) puts it wrong, and only then is it told again
+export function playerNowDrifted() {
+  const np = S.player.np, t = playerNowTimes();
+  if (!np || !t) return !!t !== !!(np && np.duration);
+  const expected = np.position + (np.playing ? (Date.now() - np.at) / 1000 : 0);
+  return Math.abs(t.duration - np.duration) > 0.5 || Math.abs(t.position - Math.min(expected, np.duration)) > 1.5;
 }
 const PLAY_D = "M7 4.5v15L20 12z", PAUSE_D = "M6 4.5h4v15H6zM14 4.5h4v15h-4z";
 export function fmtClock(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
@@ -252,7 +237,7 @@ export function playerLayout() {
   if (!trans || !dock || !bar || typeof window === "undefined" || !window.matchMedia) return;
   const bottom = window.matchMedia(PLAYER_PORTRAIT_PHONE).matches;
   if (bottom && trans.parentNode !== dock) dock.appendChild(trans);
-  else if (!bottom && trans.parentNode !== bar) bar.insertBefore(trans, $("playerview"));
+  else if (!bottom && trans.parentNode !== bar) bar.insertBefore(trans, $("playertracks"));
 }
 function item(label, onTap, cls) {
   const b = document.createElement("button");
@@ -326,16 +311,42 @@ function renderLibrary(body) {
   };
   renderList();
 }
+// Up next: what plays after this song, in play order (repeat all wraps round to the earlier tracks; repeat off never
+// reaches them, so they are not listed). The words say where the list came from — Josh #1229: "a bunch of stuff in
+// my queue and I don't quite know why".
+export function playerUpNext() {
+  const run = S.albumRun;
+  if (!run) return [];
+  const out = [];
+  for (let i = run.idx + 1; i < run.list.length; i++) out.push(i);
+  if (S.player.repeat === "all") for (let i = 0; i < run.idx; i++) out.push(i);
+  return out;
+}
 function renderQueue(body) {
   const run = S.albumRun;
-  if (!run) { body.appendChild(head("No queue — pick a game or a track in the Library")); return; }
-  body.appendChild(head("QUEUE · " + run.list.length + " tracks" + (S.player.shuffle ? " · shuffled" : "") + " · repeat " + S.player.repeat));
-  run.list.forEach(([title, path], i) => body.appendChild(item((i === run.idx ? "▶ " : (i + 1) + ". ") + title, () => { albumPlayIdx(i); playerSheetClose(); }, i === run.idx ? "on" : "")));
-  body.appendChild(item("✕ Clear the queue (this song keeps playing)", () => { albumClear(); playerBar(); playerSheetRender(); }, "dim"));
+  if (!run) { body.appendChild(head("NOTHING UP NEXT · pick a game or a track in the Library")); return; }
+  const cur = run.list[run.idx];
+  const game = cur ? gameOfPath(playerGames(), cur[1]) : null;
+  const next = playerUpNext();
+  body.appendChild(head("NOW PLAYING"));
+  if (cur) body.appendChild(item("▶ " + cur[0], null, "on"));
+  const row = document.createElement("div"); row.className = "row psnext";
+  const h = head("UP NEXT · " + next.length + " track" + (next.length === 1 ? "" : "s") + (S.player.shuffle ? " · shuffled" : "")); h.style.flex = "1";
+  const clear = document.createElement("button"); clear.id = "playerclear"; clear.textContent = "Clear"; clear.setAttribute("aria-label", "Clear Up next (this song keeps playing)");
+  clear.addEventListener("click", () => { albumClear(); playerBar(); playerSheetRender(); setInfo("Up next cleared — this song keeps playing"); });
+  row.append(h, clear);
+  body.appendChild(row);
+  const why = document.createElement("p"); why.className = "meta pstatus";
+  why.textContent = "Plays after this song. Starting a track lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
+  body.appendChild(why);
+  if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
+  next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerSheetClose(); })));
 }
 function renderTracks(body) {
   if (!S.song) { body.appendChild(head("No song open")); return; }
-  body.appendChild(head("TRACKS · M mutes · S solos · the slider is this track's volume (for this listen)"));
+  body.appendChild(head("TRACKS · " + (S.currentPath ? songTitleOf(S.currentPath) : "this song"))); // named, so it is plainly the song that is playing (Josh #1229)
+  const how = document.createElement("p"); how.className = "meta pstatus"; how.textContent = "M mutes · S solos · the slider is that track's volume. For this listen only — the song is not changed.";
+  body.appendChild(how);
   S.song.tracks.forEach((tr, ti) => {
     const st = S.trackState[ti] || {muted: false, solo: false};
     const row = document.createElement("div"); row.className = "pstrack";
@@ -373,7 +384,6 @@ function renderSettings(body) {
   body.appendChild(proxySlider("speedsl", "change", "Playback speed", v => v + " %"));
   body.appendChild(head("VOLUME"));
   body.appendChild(proxySlider("volsl", "input", "Master volume", v => v + " %"));
-  body.appendChild(head("VISUAL · " + (S.player.view === "fall" ? "Fall: notes drop onto the piano keys as they sound" : "Roll: the piano roll with the playhead") + " — the Roll / Fall switch in the bar changes it"));
 }
 function proxySlider(id, evt, label, fmt) {
   const src = $(id);
@@ -410,7 +420,6 @@ export function initPlayer1() {
   $("playernext").addEventListener("click", playerNext);
   $("playershuffle").addEventListener("click", () => playerSetShuffle(!S.player.shuffle));
   $("playerrepeat").addEventListener("click", playerCycleRepeat);
-  $("playerview").addEventListener("click", () => playerSetView(S.player.view === "fall" ? "roll" : "fall"));
   $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
@@ -426,12 +435,12 @@ export function initPlayer1() {
     if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; infoAt = Date.now(); $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
     $("playerstatus").classList.toggle("stale", Date.now() - infoAt > 4000);
     playerProgress();
-    if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved) { S.pianoKeyBase = null; playerFitPiano(); } }
+    if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; if (moved) { S.player.np = null; S.player.pausedAt = 0; } playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
+    else if (playerNowDrifted()) playerBar();
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
   playerLayout();
-  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { playerLayout(); S.pianoKeyBase = null; playerFitPiano(); });
-  if (S.player.view === "fall") setTimeout(() => playerSetView("fall"), 0); // after initKeyboard2's own reset of fallOn
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
   if (firstRun) { // a fresh device: the Library IS the first screen
     const t0 = Date.now();

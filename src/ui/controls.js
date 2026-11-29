@@ -85,7 +85,6 @@ export const CONTROLS = {
   // the Retro Player's bar (src/player/player.js): stroke icons in the markup; state is a class + this aria only
   playerplay: {aria: "Play"},
   playerrepeat: {aria: "Repeat: all"},
-  playerview: {aria: "Visual: Roll — tap for Fall"},
 };
 
 function glyphHtml(glyph, cls) {

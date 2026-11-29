@@ -5,8 +5,10 @@
 // NowPlaying native plugin (MPNowPlayingInfoCenter + MPRemoteCommandCenter —
 // Web Audio alone never makes a WKWebView the system's "now playing" app),
 // which sends every remote command back as a `nr-remote-command` window
-// event {detail: {name}}. Nothing here touches the transport: the player
-// hands in the handlers it wants run.
+// event {detail: {name}}. Both take a length and a position (the lock screen's
+// progress bar; the system counts forward from each report by itself — the
+// player re-reports on a wrap or a seek, player.js playerNowDrifted). Nothing
+// here touches the transport: the player hands in the handlers it wants run.
 import { nativeCall } from "../platform/native.js";
 
 export const REMOTE_COMMANDS = ["play", "pause", "toggle", "next", "prev", "stop"];

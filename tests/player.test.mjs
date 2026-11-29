@@ -175,7 +175,7 @@ test("zip: entries, stored and deflated, basenames only, junk skipped; openPicke
 
 test("player: markup, CSS, module lists and help carry the edition", () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8");
-  for (const id of ["playerbar", "playersheet", "playerlib", "playerprev", "playernext", "playershuffle", "playerrepeat", "playerview", "playertracks", "playersettings", "ptab-library", "ptab-queue", "ptab-tracks", "ptab-settings", "ptab-about"]) assert.match(html, new RegExp('id="' + id + '"'), id);
+  for (const id of ["playerbar", "playersheet", "playerlib", "playerprev", "playernext", "playershuffle", "playerrepeat", "playertracks", "playersettings", "ptab-library", "ptab-queue", "ptab-tracks", "ptab-settings", "ptab-about"]) assert.match(html, new RegExp('id="' + id + '"'), id);
   for (const m of ["src/player/player.js", "src/player/nowplaying.js", "src/import/zip.js"]) {
     assert.match(html, new RegExp('modulepreload" href="' + m.replace(/\//g, "\\/") + '"'), m + " preloaded");
     assert.match(readFileSync(path.join(root, "sw.js"), "utf8"), new RegExp('"' + m.replace(/\//g, "\\/") + '"'), m + " in APP_MODULES");
@@ -191,7 +191,7 @@ test("player: markup, CSS, module lists and help carry the edition", () => {
 test("player phone layout: one icon set (no bare glyph buttons), a bottom dock for portrait, a play button, safe areas; the clock reads m:ss", async () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8");
   const bar = html.slice(html.indexOf('<div id="playerbar">'), html.indexOf("<!-- Compare with repo"));
-  for (const id of ["playerplay", "playertrans", "playernowbtn", "playertime", "playerseg-roll", "playerseg-fall"]) assert.match(bar, new RegExp('id="' + id + '"'), id);
+  for (const id of ["playerplay", "playertrans", "playernowbtn", "playertime"]) assert.match(bar, new RegExp('id="' + id + '"'), id);
   assert.match(html, /<div id="playerdock">/, "the portrait transport dock");
   assert.doesNotMatch(bar, /[▦▤▼☰⏮⏭🔀🔁🔂⚙]/u, "no text-glyph buttons in the bar");
   for (const b of bar.match(/<button [^>]*>/g)) assert.match(b, /aria-label="/, b);
@@ -222,15 +222,68 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   rmSync(out, {recursive: true, force: true});
 });
 
-test("player: Fall on a phone fits the song's range — keys narrow to the window, never past the finger size, never under 12 px; the DAW keeps its floor", async () => {
+test("player: no Fall view — no switch in the bar, no view pref, the piano keeps its finger floor (Josh #1229)", async () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  const bar = html.slice(html.indexOf('<div id="playerbar">'), html.indexOf("<!-- Compare with repo"));
+  assert.doesNotMatch(bar, /playerview|playerseg|Fall/);
+  assert.doesNotMatch(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /playerSetView|fallOn|pianoKeyBase/);
+  const app = await createApp({edition: "player", storage: {"nr-player-view": "fall"}});
+  assert.equal(app.run("S.player.view"), undefined, "a device that had Fall stored opens on the roll");
+  assert.equal(app.run("S.fallOn"), false);
+  assert.equal(app.run("typeof playerSetView"), "undefined");
+  assert.equal(app.run("pianoKeyW(390)"), 36);
+});
+
+test("player: Up next lists what follows this song (repeat all wraps, repeat off does not), says why it is there, and Clear empties it; Tracks is titled with the song", async () => {
   const app = await createApp({edition: "player"});
-  // C2..C6 = 29 whites (+1 slack) in a 390 px window: 13 px keys; a one-octave song keeps the 36 px phone floor
-  assert.equal(app.run("Math.round(playerFitPianoBase(390, 36, 84) * 10) / 10"), 13);
-  assert.equal(app.run("playerFitPianoBase(390, 60, 71)"), 36);
-  assert.equal(app.run("playerFitPianoBase(390, 21, 108)"), 12, "a whole-piano song on a phone floors at 12 px");
-  assert.equal(app.run("playerFitPianoBase(900, 60, 71)"), 44);
-  assert.equal(app.run("S.pianoKeyBase = 13; pianoKeyW(390)"), 13, "pianoKeyW reads the player's base");
-  assert.equal(app.run("S.pianoKeyBase = null; pianoKeyW(390)"), 36, "null = the DAW's finger floor");
+  const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"], ["C", "albums/x/c.mid"], ["D", "albums/x/d.mid"]];
+  assert.deepEqual(j(app.run("playerUpNext()")), [], "no run: nothing");
+  app.run(`S.albumRun = {album: "queue", list: ${JSON.stringify(list)}, idx: 1, passes: 2, gen: 0}; S.player.repeat = "all"`);
+  assert.deepEqual(j(app.run("playerUpNext()")), [2, 3, 0]);
+  app.run('S.player.repeat = "off"');
+  assert.deepEqual(j(app.run("playerUpNext()")), [2, 3]);
+  app.run("S.albumRun.idx = 3");
+  assert.deepEqual(j(app.run("playerUpNext()")), []);
+  const src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  assert.match(src, /head\("UP NEXT · "/);
+  assert.match(src, /Plays after this song\. Starting a track lines up the rest of/);
+  assert.match(src, /clear\.textContent = "Clear"/);
+  assert.match(src, /head\("TRACKS · " \+ \(S\.currentPath \? songTitleOf\(S\.currentPath\)/);
+  assert.doesNotMatch(src, /QUEUE ·|No queue|Clear the queue/);
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /<button id="ptab-queue" role="tab" aria-selected="false">Up next<\/button>/);
+  assert.match(readFileSync(path.join(root, "help/help.html"), "utf8"), /Up next/);
+});
+
+test("player: the lock screen gets a length and a position — a run's every pass, a lone song to its loop end (wrapping), paused where ▶ resumes; re-told only on a wrap or a seek (Josh #1233)", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run("playerNowTimes()"), null, "no song: the title alone");
+  app.run('S.song = {tracks: [{name: "a", notes: []}], ppq: 96, tempos: [{tick: 0, sec: 0, usq: 500000}], timesig: [4, 4]}; S.songEndTick = 96 * 2 * 60; S.currentPath = "albums/x/a.mid"'); // 60 s at 120 bpm
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 60, position: 0}, "stopped: the song's length, at the start");
+  // a run, 2 passes of a 10–60 s loop: ends at 110 s on the song's clock; started from 0, 25 s in
+  app.run('S.playing = true; S.audio = {currentTime: 125}; S.playT0 = 100; S.playOffset = 0; S.loopSeg = {start: 10, end: 60, looped: true}; S.albumRun = {album: "queue", list: [["A", "albums/x/a.mid"]], idx: 0, passes: 2, gen: 0}; S.albumEndAbs = 110');
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 25});
+  app.run("S.audio.currentTime = 175"); // pass 2: the bar keeps going, it does not wrap
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 75});
+  app.run("S.playT0 = 150; S.playOffset = 30; S.albumEndAbs = 80"); // resumed from 30 s: the end is the same place
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 55});
+  // no run (or ∞ loops): to the loop end, the position wraps with the loop
+  app.run("S.albumRun = null; S.albumEndAbs = null; S.playT0 = 100; S.playOffset = 0; S.audio.currentTime = 170");
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 60, position: 20});
+  // told again only when the system's own count is wrong
+  app.run("S.player.np = {key: S.currentPath, playing: true, duration: 60, position: 20, at: Date.now()}");
+  assert.equal(app.run("playerNowDrifted()"), false);
+  app.run("S.audio.currentTime = 200"); // a seek / a wrap
+  assert.equal(app.run("playerNowDrifted()"), true);
+  app.run("S.player.np.position = 50; S.player.np.duration = 110");
+  assert.equal(app.run("playerNowDrifted()"), true, "a length that changed");
+  // paused: where ▶ resumes, on the length last shown
+  app.run("S.playing = false; S.player.pausedAt = 42");
+  assert.deepEqual(j(app.run("playerNowTimes()")), {duration: 110, position: 42});
+  // both roads carry it
+  const calls = j(app.run('S.__ps = []; navigator.mediaSession = {setPositionState: x => S.__ps.push(x), setActionHandler() {}}; nowPlayingUpdate({title: "A", playing: true, duration: 110, position: 42}); nowPlayingUpdate({title: "A", playing: true}); S.__ps'));
+  assert.deepEqual(calls, [{duration: 110, position: 42, playbackRate: 1}], "no length known: no position state");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /else if \(playerNowDrifted\(\)\) playerBar\(\);/);
 });
 
 test("chip pipeline modules resolve from the app's root, not from src/audio/ (every PS1 import failed in the packaged app: 'Importing a module script failed')", async () => {

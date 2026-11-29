@@ -1443,8 +1443,8 @@
   body[data-edition="player"] #cmpbar, body[data-edition="player"] #instbar, body[data-edition="player"] #songcrumb,
   body[data-edition="player"] #impcommit, body[data-edition="player"] #importsheet .meta,
   body[data-edition="player"] #dockleft, body[data-edition="player"] #dockright, body[data-edition="player"] #dockbottom { display: none !important; }
-  /* the bar: Library · now playing (song, then game · n of N · time — a tap opens the Queue) · #playertrans ·
-     Roll/Fall · Tracks · Settings. An iPad keeps the transport row above it (Play, bar/beat, speed, volume) and
+  /* the bar: Library · now playing (song, then game · n of N · time — a tap opens Up next) · #playertrans ·
+     Tracks · Settings. An iPad keeps the transport row above it (Play, bar/beat, speed, volume) and
      wraps the status line under it; a phone drops that row and plays from #playerplay (the media query below). */
   body[data-edition="player"] #playerbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); flex-shrink: 0; position: relative; }
   #playerdock { display: none; }
@@ -1469,10 +1469,6 @@
   #playerpos, #playertime { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
   #playerpos:empty, #playertime:empty, #playergame:empty { display: none; }
   #playergame:not(:empty) ~ #playerpos:not(:empty)::before, #playernowbtn .psub > span:not(:empty) ~ #playertime:not(:empty)::before { content: "·"; margin-right: 6px; }
-  /* Roll / Fall: a two-segment switch, the visual you're watching lit */
-  #playerbar #playerview { gap: 2px; padding: 3px; min-width: 0; }
-  #playerview .pseg { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 6px; color: var(--dim); min-height: 32px; }
-  #playerview .pseg.on { background: var(--accent); color: #fff; }
   /* the song's progress: a hairline under the bar (iPad, landscape phone) or the dock's top edge (portrait phone) */
   body[data-edition="player"] #playerbar::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 2px; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; pointer-events: none; }
   #playerprog { height: 3px; background: var(--grid); margin: 0 -12px; }
@@ -1489,6 +1485,8 @@
   #playerbody .fitem.dim { color: var(--dim); }
   #playerbody .pshead { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; color: var(--dim); padding: 8px 0 2px; }
   #playerbody .pstatus { margin: 0; }
+  #playerbody .psnext { align-items: center; }
+  #playerbody #playerclear { min-height: 40px; padding: 4px 14px; flex: none; }
   .psgame { border: 1px solid var(--grid); border-radius: 10px; padding: 4px 6px; }
   .psgamehead { display: flex; align-items: center; gap: 6px; }
   .psgamehead button { min-height: 44px; }
@@ -1515,8 +1513,6 @@
     body[data-edition="player"] #playerbar .plbl { display: none; }
     #playerbar button, #playerdock button { background: transparent; border-color: transparent; padding: 4px 6px; min-width: 40px; color: var(--text); }
     #playerbar button.on, #playerdock button.on { background: transparent; border-color: transparent; color: var(--gold); }
-    #playerbar #playerview { background: var(--panel2); border-color: var(--grid); padding: 2px; }
-    #playerview .pseg { padding: 3px 6px; min-height: 30px; }
     body[data-edition="player"] #playerplay { display: inline-flex; border-radius: 50%; background: var(--accent); color: #fff; border-color: var(--accent); }
     #playerplay .pico { width: 22px; height: 22px; }
     body[data-edition="player"] #playerbar #playerplay.on, body[data-edition="player"] #playerdock #playerplay.on { background: var(--accent); color: #fff; }
@@ -1537,15 +1533,14 @@
     body[data-edition="player"] #playerdock #playerplay { width: 58px; height: 58px; }
     #playerdock #playerplay .pico { width: 28px; height: 28px; }
   }
-  /* landscape phone: ONE strip — Library ⏮ ▶ ⏭ · title · shuffle repeat · Roll/Fall · Tracks · Settings */
+  /* landscape phone: ONE strip — Library ⏮ ▶ ⏭ · title · shuffle repeat · Tracks · Settings */
   @media (max-height: 500px) {
     body[data-edition="player"] #songregion { padding-bottom: env(safe-area-inset-bottom); }
     body[data-edition="player"] #playerbar { padding-top: max(0px, env(safe-area-inset-top)); padding-bottom: 0; min-height: 44px; max-height: 44px; }
     #playerbar button { min-height: 40px; }
     #playerbar #playerlib { order: 1; } #playerbar #playerprev { order: 2; } #playerbar #playerplay { order: 3; width: 38px; height: 38px; min-width: 38px; min-height: 38px; margin: 0 2px; }
     #playerbar #playernext { order: 4; } #playerbar #playernowbtn { order: 5; } #playerbar #playershuffle { order: 6; } #playerbar #playerrepeat { order: 7; }
-    #playerbar #playerview { order: 8; } #playerbar #playertracks { order: 9; } #playerbar #playersettings { order: 10; } #playerbar #playerstatus { order: 11; }
-    body[data-edition="player"] #instwrap { height: 104px; }
+    #playerbar #playertracks { order: 9; } #playerbar #playersettings { order: 10; } #playerbar #playerstatus { order: 11; }
   }
 .hsubtabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .hsubtabs button{min-height:36px;padding:6px 12px;border-radius:8px;background:#242433;color:#cfcfe0;border:1px solid #3a3a4e;font-size:0.8125rem}

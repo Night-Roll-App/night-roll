@@ -122,7 +122,7 @@ export function albumAdvanceImpl() { // from the scheduler timer, once the pass 
   // the Retro Player's repeat switch (S.player.repeat): "one" replays this song, "off" ends the queue at its last song; "all" (and the DAW) wraps
   const rep = S.player && S.player.repeat;
   if (rep === "one") return albumPlayIdx(run.idx);
-  if (rep === "off" && run.idx + 1 >= run.list.length) { albumClear(); setInfo("end of the queue"); return; }
+  if (rep === "off" && run.idx + 1 >= run.list.length) { albumClear(); setInfo("that was the last song up next"); return; }
   albumPlayIdx(run.idx + 1);
 }
 
