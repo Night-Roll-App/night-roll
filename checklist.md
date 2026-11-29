@@ -41,8 +41,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Store listing text + review notes ($2.99)
 - [x] Retake the website's Retro screenshots; update the press kit
 - [ ] **Josh:** record a review video (an import, then playback)
-- [ ] **Josh:** say "upload retro" → store build goes to TestFlight
-- [ ] **Josh:** check it in TestFlight, then say "submit retro"
+- [ ] **Josh:** say "submit retro" → upload + submit to App Review (no TestFlight testers)
 
 ## Night Roll (native iPad app): not submitted yet
 
@@ -53,8 +52,9 @@ Getting it to the store (all **Claude** unless marked):
 - [x] **Claude:** Store listing in the new "Retro music studio · DAW · AI tutor" wording
 - [x] **Claude:** Review notes
 - [ ] **Josh:** record a review video (play Blades, show the AI)
-- [ ] **Josh:** say "upload native" → store build goes to TestFlight
-- [ ] **Josh:** check it in TestFlight, then say "submit native"
+- [x] Store build installed on the iPad as "NR Store Test" (no TestFlight)
+- [ ] **Josh:** test import in NR Store Test
+- [ ] **Josh:** say "submit native" → upload + submit to App Review (no TestFlight testers)
 
 ## Website (nightrollapp.com)
 
