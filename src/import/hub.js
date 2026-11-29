@@ -374,7 +374,7 @@ export async function nsfeExpand(loaded) {
     if (!e.listed) continue;
     const clean = s => String(s || "?").replace(/ - /g, " – ").replace(/,/g, "\\,");
     const hms = ms => { const t = Math.max(0, ms) / 1000; return Math.floor(t / 3600) + ":" + String(Math.floor(t / 60) % 60).padStart(2, "0") + ":" + (t % 60).toFixed(3).padStart(6, "0"); };
-    const lines = e.tracks.map(t => base + ".nsf::NSF," + t.n + "," + clean(e.game) + " - " + clean(e.artist) + " - " + clean(t.title || "Track " + t.n) + "," + hms(t.ms) + ",," + (t.fadeMs >= 0 ? Math.round(t.fadeMs / 1000) : ""));
+    const lines = e.tracks.map(t => base + ".nsf::NSF," + t.n + "," + clean(e.game) + " - " + clean(e.artist) + " - " + String(t.title || "Track " + t.n).replace(/,/g, "\\,") + "," + hms(t.ms) + ",," + (t.fadeMs >= 0 ? Math.round(t.fadeMs / 1000) : ""));
     out.push({...f, name: base + ".m3u", bytes: new TextEncoder().encode(lines.join("\n") + "\n")});
   }
   return out;

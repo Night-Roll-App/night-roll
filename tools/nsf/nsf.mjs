@@ -38,8 +38,8 @@ export function nsfeToNsf(buf) {
     else if (id === "plst") plst = [...body];
     else if (id[0] >= "A" && id[0] <= "Z") throw new Error("NSFe chunk " + id + " not supported");
   }
-  if (!info || info.length < 9 || !data) throw new Error("NSFe file without INFO/DATA");
-  const songs = info.length > 9 ? info[9] || 1 : 1, start = info.length > 10 ? info[10] : 0;
+  if (!info || info.length < 8 || !data) throw new Error("NSFe file without INFO/DATA");
+  const songs = info.length > 8 ? info[8] || 1 : 1, start = info.length > 9 ? info[9] : 0;
   const h = new Uint8Array(0x80 + data.length);
   h.set([0x4E, 0x45, 0x53, 0x4D, 0x1A, 1, songs, start + 1]);
   h.set(info.subarray(0, 6), 0x08); // load, init, play

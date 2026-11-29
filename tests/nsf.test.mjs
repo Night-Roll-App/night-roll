@@ -1059,3 +1059,61 @@ test("triangle (real rip): Zelda's triangle notes never sound where the chip's o
     assert.ok(gaps > 0, `track ${trk}: some notes end before the next begins (${gaps}/${ev.length})`);
   }
 });
+
+// NSFe: the chunked container, wrapped around the synthetic NSF's own bytes
+// (INFO from its header, DATA = its PRG, BANK, auth/tlbl/time/fade, NEND).
+function nsfeOf(nsfBytes, {songs = 2, chunks = []} = {}) {
+  const d = new Uint8Array(nsfBytes), parts = [new TextEncoder().encode("NSFE")];
+  const chunk = (id, body) => { const h = new Uint8Array(8); new DataView(h.buffer).setUint32(0, body.length, true); h.set([...id].map(c => c.charCodeAt(0)), 4); parts.push(h, body); };
+  const strs = a => new TextEncoder().encode(a.map(s => s + "\0").join(""));
+  const s32 = a => { const b = new Uint8Array(a.length * 4); a.forEach((v, i) => new DataView(b.buffer).setInt32(i * 4, v, true)); return b; };
+  chunk("INFO", new Uint8Array([...d.subarray(0x08, 0x0E), d[0x7A], d[0x7B], songs, 0]));
+  chunk("DATA", d.subarray(0x80));
+  chunk("BANK", d.subarray(0x70, 0x78));
+  chunk("auth", strs(["NSFe Test Game", "Test Composer", "2026 Nobody", "a ripper"]));
+  chunk("tlbl", strs(["Opening, Part 1", "Battle - Boss"]));
+  chunk("time", s32([65000, -1]));
+  chunk("fade", s32([5000, -1]));
+  for (const [id, body] of chunks) chunk(id, body);
+  chunk("NEND", new Uint8Array(0));
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+test("NSFe: converts to the plain NSF — same header fields, same notes for a short capture", async () => {
+  const { nsfeToNsf } = await import("../tools/nsf/nsf.mjs");
+  const plain = makeTestNSF();
+  const e = nsfeToNsf(nsfeOf(plain));
+  const a = parseNSF(plain.buffer), b = parseNSF(e.bytes.buffer);
+  assert.equal(b.songs, 2);
+  assert.equal(b.startSong, 1);
+  assert.equal(b.name, "NSFe Test Game");
+  assert.equal(b.artist, "Test Composer");
+  for (const k of ["loadAddr", "initAddr", "playAddr", "playSpeedNTSC", "banked"]) assert.equal(b[k], a[k], k);
+  assert.deepEqual([...b.data], [...a.data]);
+  const notes = n => { const r = runNSF(n, 1, 3); return reconstruct(r.apuLog, r.frames, r.frameSec).map(x => [x.channel, x.midi, x.start, x.dur]); };
+  assert.deepEqual(notes(b), notes(a), "capture runs the same as the plain NSF");
+  assert.deepEqual(e.tracks, [{n: 1, title: "Opening, Part 1", ms: 65000, fadeMs: 5000}, {n: 2, title: "Battle - Boss", ms: -1, fadeMs: -1}]);
+  assert.throws(() => nsfeToNsf(nsfeOf(plain, {chunks: [["VRC7", new Uint8Array(1)]]})), /NSFe chunk VRC7 not supported/);
+  assert.doesNotThrow(() => nsfeToNsf(nsfeOf(plain, {chunks: [["xtra", new Uint8Array(3)]]})), "a lowercase chunk is skippable");
+});
+
+test("NSFe import: the pick becomes the NSF plus a playlist — track count, titles, lengths, album name", async () => {
+  const app = await createApp();
+  app.context.__M = {...(await import("../tools/nsf/nsf.mjs")), ...(await import("../tools/nsf/notes.mjs")),
+                     ...(await import("../tools/nsf/midi-write.mjs")), ...(await import("../tools/nsf/apu-render.mjs"))};
+  app.run(`chipModules.cache = Object.assign(chipModules.cache || {}, {nsf: __M});`);
+  app.context.__loaded = [{name: "Test Game.nsfe", bytes: nsfeOf(makeTestNSF())}];
+  await app.run(`nsfeExpand(__loaded).then(x => { __out = x; })`);
+  const val = c => JSON.parse(app.run(`JSON.stringify(${c})`));
+  assert.deepEqual(val(`__out.map(f => f.name)`), ["Test Game.nsf", "Test Game.m3u"]);
+  assert.equal(val(`chipKindOf(__out[0].bytes, __out[0].name)`), "nsf");
+  const list = val(`parseM3u(decodeM3u(__out[1].bytes))`);
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map(x => [x.file, x.n, x.title, x.len]), [["Test Game.nsf", 1, "Opening, Part 1", 65], ["Test Game.nsf", 2, "Battle - Boss", 0]]);
+  await app.run(`importTagged(__out).then(x => { __tagged = x; })`);
+  assert.equal(val(`__tagged[0].game`), "NSFe Test Game", "auth's game names the album");
+  const albums = val(`importAlbums(__tagged).map(a => [a.kind, a.files.length, a.m3us.length])`);
+  assert.deepEqual(albums, [["nsf", 1, 1]], "one album: the NSF with its playlist");
+});
