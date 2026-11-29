@@ -53,7 +53,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] **Claude:** Review notes
 - [ ] **Josh:** record a review video (play Blades, show the AI)
 - [x] Store build installed on the iPad as "NR Store Test" (no TestFlight)
-- [ ] **Claude:** zips in native import (being built)
+- [x] Zips in native import (several at once, each its own album)
 - [ ] **Claude:** compare Retro vs native import side by side (zips, many systems, grouping) before submit
 - [ ] **Josh:** test import in NR Store Test
 - [ ] **Josh:** say "submit native" → upload + submit to App Review (no TestFlight testers)
