@@ -1540,7 +1540,7 @@
   #playerbody .fitem.on { color: var(--gold); }
   #playerbody .fitem.dim { color: var(--dim); }
   #playerbody .pshead { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; color: var(--dim); padding: 8px 0 2px; }
-  #playerbody .pstatus { margin: 0; }
+  #playerbody .pstatus { margin: 0; white-space: normal; } /* .meta is nowrap; these hints are sentences that must wrap at phone width */
   #playerbody .psnext { align-items: center; }
   #playerbody #playerclear { min-height: 40px; padding: 4px 14px; flex: none; }
   .psgame { border: 1px solid var(--grid); border-radius: 10px; padding: 4px 6px; }

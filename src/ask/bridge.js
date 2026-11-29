@@ -3,7 +3,7 @@ import { askStoreKey } from "./sheet.js";
 import { appErrors } from "../model/jobs.js";
 import { appDebug } from "../model/jobs.js";
 import { S } from "../state.js";
-import { SITE_REPO } from "../edition.js";
+import { SITE_REPO, PLAYER } from "../edition.js";
 import { cfg } from "../platform/storage.js";
 import { songTitleOfImpl as songTitleOf } from "./context.js";
 import { baseName } from "../model/rollnotes.js";
@@ -527,6 +527,7 @@ function askBridgeSeen(url) { // only a URL that has answered as the bridge can 
   try { return localStorage.getItem("ff1roll-ask-bridge-seen") === url; } catch (err) { return false; }
 }
 export async function askStatusPoll() {
+  if (PLAYER) return; // the Retro Player has no bridge AI (its Help AI is on-device): no status request, ever
   if (!askInboxAllowed() || !S.song) return; // same gate as the inbox: a host allowed for Ask, and a song open (Ask itself needs one)
   const url = aiUrl();
   if (S.askStatusNo === url) return;
