@@ -8686,6 +8686,55 @@ test("save names the song: New makes Untitled N under local/; Save picks folder 
        for (const k of Object.keys(localStorage)) if (k.includes("untitled") || k.includes("graveyard") || k.includes("nes/covers")) localStorage.removeItem(k);`);
 });
 
+test("a song renamed in the repo: old links open the new path and this device's per-song state follows (MOVED_SONGS, #1234)", () => {
+  const dir = "albums/compositions/nightroll/";
+  const OLD = dir + "ex-ex-battle-theme-snes-ai.mid", NEW = dir + "blades-under-a-red-moon.mid", SIB = dir + "ex-ex-battle-theme-snes.mid";
+  assert.equal(run(`movedPath(${JSON.stringify(OLD)})`), NEW);
+  assert.equal(run(`movedPath(${JSON.stringify(SIB)})`), null, "the song it was copied from keeps its path");
+  assert.equal(run(`movedPath(${JSON.stringify(NEW)})`), null);
+  assert.equal(run(`movedPath("constructor")`), null);
+  run(`APP_BASE = "https://night-roll-app.github.io/night-roll/";`);
+  const base = "https://night-roll-app.github.io/night-roll/";
+  assert.equal(run(`songPathFromURL(${JSON.stringify(base + "?song=albums%2Fcompositions%2Fnightroll%2Fex-ex-battle-theme-snes-ai.mid&sw=0")})`), NEW, "the link Josh shared");
+  assert.equal(run(`songPathFromURL(${JSON.stringify(base + OLD.replace(/\.mid$/, ""))})`), NEW, "the old path-form link");
+  assert.equal(run(`songShareURL(songPathFromURL(${JSON.stringify(base + "?song=" + OLD)}))`), base + dir + "blades-under-a-red-moon", "what the address bar then shows");
+  // the repo: four files at the new name, none at the old; the catalog lists the new path under its title
+  for (const ext of [".mid", ".rollnotes.json", ".notes.txt", ".ask.md"]) {
+    assert.ok(existsSync(new URL("../" + NEW.replace(/\.mid$/, ext), import.meta.url)), "new " + ext);
+    assert.ok(!existsSync(new URL("../" + OLD.replace(/\.mid$/, ext), import.meta.url)), "old " + ext + " is gone");
+  }
+  const listed = JSON.parse(readFileSync(new URL("../albums/manifest.json", import.meta.url), "utf8")).flatMap(a => a.songs);
+  assert.equal(listed.find(s => s.path === NEW).title, "Blades Under a Red Moon");
+  assert.ok(!listed.some(s => s.path === OLD));
+  for (const [op, np] of Object.entries(val(`MOVED_SONGS`))) {
+    assert.ok(listed.some(s => s.path === np), np + " is in the catalog");
+    assert.ok(!listed.some(s => s.path === op), op + " left the catalog");
+  }
+  // this device: every key ending in the old path follows, whatever its prefix; a sibling's keys stay
+  const keep = val(`[localStorage.getItem("ff1roll-lastsong"), localStorage.getItem("ff1roll-recent")]`);
+  const pres = ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-versions-", "ff1roll-tombs-", "ff1roll-origin-", "ff1roll-ask-", "ff1roll-askdraft-", "ff1roll-view-roll-", "ff1roll-secdepth-", "ff1roll-lastsync-"];
+  run(`for (const p of ${JSON.stringify(pres)}) { localStorage.setItem(p + ${JSON.stringify(OLD)}, "v:" + p); localStorage.setItem(p + ${JSON.stringify(SIB)}, "sib:" + p); }
+       localStorage.setItem("ff1roll-lastsong", ${JSON.stringify(OLD)});
+       localStorage.setItem("ff1roll-recent", JSON.stringify([{key: ${JSON.stringify(SIB)}, title: "Sib"}, {key: ${JSON.stringify(OLD)}, title: "Blades Under a Red Moon"}]));
+       migrateMovedSongs();`);
+  for (const p of pres) {
+    assert.equal(run(`localStorage.getItem(${JSON.stringify(p + NEW)})`), "v:" + p, p + " followed");
+    assert.equal(run(`localStorage.getItem(${JSON.stringify(p + OLD)})`), null, p + " left the old path");
+    assert.equal(run(`localStorage.getItem(${JSON.stringify(p + SIB)})`), "sib:" + p, p + " sibling untouched");
+  }
+  assert.equal(run(`localStorage.getItem("ff1roll-lastsong")`), NEW, "a relaunch reopens it");
+  assert.deepEqual(val(`recentSongs().map(r => r.key)`), [SIB, NEW], "Open Recent keeps its row, in place");
+  // something already stored at the new path wins, and the old copy is kept — a migration deletes nothing
+  run(`localStorage.setItem("ff1roll-draft-" + ${JSON.stringify(OLD)}, "older"); migrateMovedSongs();`);
+  assert.equal(run(`localStorage.getItem(${JSON.stringify("ff1roll-draft-" + NEW)})`), "v:ff1roll-draft-");
+  assert.equal(run(`localStorage.getItem(${JSON.stringify("ff1roll-draft-" + OLD)})`), "older");
+  // a Worker message forwarded to the song before the rename still finds its chat
+  assert.equal(run(`askForwardPath({song: ${JSON.stringify(OLD)}, songTitle: "Blades Under a Red Moon"})`), NEW);
+  assert.equal(run(`askForwardPath({song: "Some Title", songTitle: "Some Title"})`), "Some Title");
+  run(`for (const p of ${JSON.stringify(pres)}) for (const k of ${JSON.stringify([OLD, NEW, SIB])}) localStorage.removeItem(p + k);`);
+  run(`const keep = ${JSON.stringify(keep)}; for (const [k, v] of [["ff1roll-lastsong", keep[0]], ["ff1roll-recent", keep[1]]]) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }`);
+});
+
 test("console folders: old links and keys redirect; captures are read-only by marker, not by folder name", () => {
   assert.equal(run(`movedPath("albums/final-fantasy-i/songs/overworld.mid")`), "albums/nes/final-fantasy-i/songs/overworld.mid");
   assert.equal(run(`movedPath("albums/imports/chrono-trigger/corridors-of-time.mid")`), "albums/snes/chrono-trigger/corridors-of-time.mid");

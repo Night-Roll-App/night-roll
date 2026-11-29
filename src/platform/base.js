@@ -1,5 +1,5 @@
 import { S } from "../state.js";
-import { idbDraftMove } from "./storage.js";
+import { idbDraftMove, idbAudioMove } from "./storage.js";
 
 /* ============================================================================
    NIGHT ROLL — one file, by design (tests extract this script; no build step).
@@ -70,7 +70,15 @@ export const MOVED_DIRS = {"albums/final-fantasy-i/": "albums/nes/final-fantasy-
                     "albums/imports/tmnt-2/": "albums/nes/tmnt-2/",
                     "albums/imports/chrono-trigger/": "albums/snes/chrono-trigger/",
                     "albums/imports/final-fantasy-legend/": "albums/game-boy/final-fantasy-legend/"};
-export function movedPath(p) { for (const [a, b] of Object.entries(MOVED_DIRS)) if (p.startsWith(a)) return b + p.slice(a.length); return null; }
+export function movedDirPath(p) { for (const [a, b] of Object.entries(MOVED_DIRS)) if (p.startsWith(a)) return b + p.slice(a.length); return null; }
+// One song renamed in the repo so its link matches its title (Josh #1234).
+// Same contract as MOVED_DIRS, per file: an old link opens the song at its new
+// path (the address bar then shows the new one) and every per-song key on a
+// device follows (boot, fifth wave). To rename a published song by hand:
+// git mv its files, move its album.json title key, rebuild the manifest, add
+// the pair here. Keep every entry forever, and never reuse an old path.
+export const MOVED_SONGS = {"albums/compositions/nightroll/ex-ex-battle-theme-snes-ai.mid": "albums/compositions/nightroll/blades-under-a-red-moon.mid"};
+export function movedPath(p) { return (typeof p === "string" && Object.prototype.hasOwnProperty.call(MOVED_SONGS, p) ? MOVED_SONGS[p] : null) || movedDirPath(String(p)); }
 export function songPathFromURL(href) { // "albums/…/x.mid" from ?song= (either form) or the path form; null if neither
   try {
     const u = new URL(href);
@@ -119,6 +127,33 @@ export function initBase1() {
       document.head.insertBefore(b, document.head.firstChild);
     }
   } catch (e) {}
+}
+
+// fifth wave (2026-11-28): MOVED_SONGS. Every stored key that ENDS in the old
+// path follows, whatever its prefix (draft, notes, versions, the ♪ chat and
+// its unsent draft, view-<mode>-, section depth, …): a prefix list here would
+// miss the next per-song key someone adds. Whatever already sits at the new
+// path wins and the old key is then left where it is — a migration never
+// deletes stored data. Undo history and recorded takes (IndexedDB) ride the
+// same movers a rename in the app uses; Open Recent and "where you left off"
+// are rewritten. Runs every boot; a device that already moved has nothing left.
+export function migrateMovedSongs() {
+  for (const [op, np] of Object.entries(MOVED_SONGS)) {
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith("ff1roll-") || !k.endsWith("-" + op)) continue;
+      const nk = k.slice(0, k.length - op.length) + np;
+      if (localStorage.getItem(nk) !== null) continue;
+      localStorage.setItem(nk, localStorage.getItem(k));
+      localStorage.removeItem(k);
+    }
+    if (typeof indexedDB !== "undefined") { idbDraftMove(op, np); idbAudioMove(op, np); }
+    const list = recentSongs();
+    if (list.some(r => r && r.key === op)) {
+      const had = list.some(r => r && r.key === np); // both listed: the new row stays, the old one goes (same song)
+      saveRecentSongsRaw(list.filter(r => !(had && r && r.key === op)).map(r => r && r.key === op ? {...r, key: np} : r));
+    }
+    if (localStorage.getItem("ff1roll-lastsong") === op) localStorage.setItem("ff1roll-lastsong", np);
+  }
 }
 
 export function initBase2() {
@@ -173,7 +208,7 @@ export function initBase2() {
     for (const k of Object.keys(localStorage)) {
       const m = k.match(/^(ff1roll-(?:notes|edits|ts|draft|tombs|lastsync|save|stash|ask)-)(.+)$/);
       if (!m) continue;
-      const np = movedPath(m[2]);
+      const np = movedDirPath(m[2]);
       if (!np) continue;
       let v = localStorage.getItem(k);
       if (m[1] === "ff1roll-draft-" && m[2].startsWith("albums/imports/")) {
@@ -184,6 +219,7 @@ export function initBase2() {
       localStorage.removeItem(k);
     }
     const last4 = localStorage.getItem("ff1roll-lastsong");
-    if (last4 && movedPath(last4)) rememberLastSong(movedPath(last4));
+    if (last4 && movedDirPath(last4)) rememberLastSong(movedDirPath(last4));
+    migrateMovedSongs();
   })();
 }

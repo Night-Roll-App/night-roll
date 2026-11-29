@@ -3718,6 +3718,30 @@ Tests, README, WEB-SESSION.md and tools/loop_target_bass.mjs use the
 new paths; the pre-move waves in the boot block still name the old
 ones on purpose (they run first, wave four moves their output).
 
+**One published song renamed in the repo (`MOVED_SONGS`, 2026-11-28, Josh
+#1234).** `src/platform/base.js` holds `MOVED_SONGS` {old .mid path: new
+.mid path} beside `MOVED_DIRS`; `movedPath(p)` answers both (`movedDirPath`
+is the folders-only half wave four uses). `songPathFromURL` therefore opens
+an old link (`?song=` or path form) at the new path, and boot's
+`reflectSongURL` puts the new path in the address bar. Boot's fifth wave,
+`migrateMovedSongs()`, carries this device's state: every localStorage key
+that ENDS in the old path (any prefix — no list to go stale), the IndexedDB
+undo history and recorded takes (`idbDraftMove`/`idbAudioMove`), Open
+Recent and `ff1roll-lastsong`. A key already at the new path wins and the
+old one is left in place — a migration never deletes. `askForwardPath`
+(ask/forward.js) maps a waiting Worker message's song the same way. Not
+carried: the app edition's `repo` device copies (a cache; refetched) and
+the bridge's Claude session for the song (named by path, so the ♪ chat
+starts a fresh session; its log and `.ask.md` follow). Steps to rename a
+published song by hand: `git mv` the .mid/.rollnotes.json/.notes.txt/
+.ask.md, move its title key in album.json, `node tools/build_manifest.mjs`,
+fix the README songs line, add the pair to `MOVED_SONGS` AND to the native
+app's `MovedSongs.table` (night-roll-ipad Sources/LibraryOps.swift — same
+rules, run from `NightRollNativeApp.init`). Entries stay forever. The
+sidecar's own `"song"` field and the .notes.txt header are rewritten by the
+next Publish / `dump_notes.mjs`; nothing reads them as identity. Test: "a
+song renamed in the repo: …" (also asserts every pair is in the catalog).
+
 **Save names the song; folders are yours (2026-09-27, phase 2).** File →
 New asks tempo/meter only and creates `local/untitled-N.mid`
 (`untitledKey()`; `isUnsaved(key)` = under local/, which also covers
