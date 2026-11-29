@@ -38,18 +38,20 @@ test("player zoom floor: all the way out, the whole keyboard fills the roll — 
   const app = await createApp({edition: "player"});
   installSong(app);
   const rows = app.run(`topRow() - botRow() + 1`);
+  const PAD = app.run(`rollEndPad()`);
+  assert.equal(PAD, 10, "a visible dark pad past each end of the keyboard");
   for (const h of HEIGHTS) {
     app.run(`wrap.clientHeight = ${h}; view.rowH = 0.1; view.y = 1e9; clampView();`);
     const R = app.run(`RULER_H`), rowH = app.run(`view.rowH`);
-    assert.ok(Math.abs(rows * rowH - (h - R)) < 1e-9, `h=${h}: ${rows} rows x ${rowH} fill ${h - R}px exactly`);
+    assert.ok(Math.abs(rows * rowH - (h - R - 2 * PAD)) < 1e-9, `h=${h}: ${rows} rows x ${rowH} fill ${h - R} less a pad at each end`);
     assert.equal(app.run(`rowHFloor()`), rowH);
-    assert.ok(Math.abs(app.run(`view.y`)) < 1e-9, `h=${h}: nothing to scroll at the floor`);
+    assert.equal(app.run(`view.y`), -PAD, `h=${h}: nothing to scroll at the floor; the top pad shows under the ruler`);
     // zoomed in: scrolling stops with the bottom row's lower edge on the roll's bottom edge, and the top row under the ruler
     app.run(`view.rowH = 20; view.y = 1e9; clampView();`);
     const bottomEdge = app.run(`RULER_H + (topRow() - botRow() + 1) * view.rowH - view.y`);
-    assert.ok(Math.abs(bottomEdge - h) < 1e-9, `h=${h}: bottom row ends at ${bottomEdge}, not ${h}`);
+    assert.ok(Math.abs(bottomEdge - (h - PAD)) < 1e-9, `h=${h}: bottom row ends at ${bottomEdge}, not ${h - PAD} (a pad below it)`);
     app.run(`view.y = -50; clampView();`);
-    assert.equal(app.run(`view.y`), 0, `h=${h}: the top row stops under the ruler`);
+    assert.equal(app.run(`view.y`), -PAD, `h=${h}: the top row stops a pad under the ruler`);
   }
   app.run(`wrap.clientHeight = 600;`);
 });
@@ -72,6 +74,9 @@ test("DAW zoom floor unchanged: the song's notes + air, not the keyboard", async
   const web = await createApp();
   installSong(web);
   assert.equal(web.run(`rowHFloor()`), web.run(`songFitRowH()`));
+  assert.equal(web.run(`rollEndPad()`), 0, "no end pad in the DAW");
+  web.run(`view.y = -50; clampView();`);
+  assert.equal(web.run(`view.y`), 0, "the DAW's top row still stops flush under the ruler");
   const R = web.run(`RULER_H`);
   assert.equal(web.run(`rowHFloor()`), Math.min(32, Math.max(4, (600 - 2 * R) / (72 - 48 + 1 + 6))));
 });

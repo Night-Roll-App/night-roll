@@ -937,6 +937,7 @@ export function drawFull(skipCursor) {
   });
   ctx.globalAlpha = 1;
   if (S.cmp) drawCompare(ppt, rowH, W, H);
+  if (rollEndPad()) drawRollEndPads(W, H);
 
   // playhead / cursor — the line only; its handle is the tag in the playhead
   // strip (drawStripPlayhead, after drawRuler), gold while rolling. The old
@@ -1032,8 +1033,9 @@ export function clampViewImpl() {
     : S.viewMode === "score" && S.scoreModel
     ? scoreContentH()
     : (topRow() - botRow() + 1) * S.view.rowH;
-  const maxY = contentH - (wrap.clientHeight - S.RULER_H);
-  S.view.y = Math.min(Math.max(0, maxY), Math.max(0, S.view.y));
+  const pad = rollEndPad(), minY = pad ? -pad : 0; // not -0: the DAW's view.y stays a plain 0
+  const maxY = contentH - (wrap.clientHeight - S.RULER_H) + pad;
+  S.view.y = Math.min(Math.max(minY, maxY), Math.max(minY, S.view.y));
 }
 
 // manual scroll during playback suspends auto-follow
@@ -1059,7 +1061,23 @@ export function songFitRowH() { // row height where the display range + air fill
 export function keyRangeRowH(viewH, rulerH, rows) { return Math.min(32, Math.max(0.5, (viewH - rulerH) / rows)); }
 export function rowHFloor() {
   if (!S.song) return 6;
-  return PLAYER ? keyRangeRowH(wrap.clientHeight, S.RULER_H, topRow() - botRow() + 1) : songFitRowH();
+  return PLAYER ? keyRangeRowH(wrap.clientHeight - 2 * rollEndPad(), S.RULER_H, topRow() - botRow() + 1) : songFitRowH();
+}
+// The player's roll scrolls a few px past each end of the keyboard into a dark
+// pad with a 1px line on the keyboard's edge (Josh, 2026-11-29: C1 "crammed up
+// against the bottom… doesn't look like we've zoomed all the way out"). The
+// row→screen mapping is unchanged: view.y simply reaches -pad and max + pad.
+export const ROLL_END_PAD = 10;
+export function rollEndPad() { return PLAYER && S.viewMode !== "tracks" && S.viewMode !== "score" ? ROLL_END_PAD : 0; }
+function drawRollEndPads(W, H) {
+  const top = S.RULER_H - S.view.y; // the top row's upper edge
+  const bot = S.RULER_H + (topRow() - botRow() + 1) * S.view.rowH - S.view.y; // the bottom row's lower edge
+  ctx.fillStyle = "rgba(0,0,0,0.45)"; // darker than --bg, over the grid lines drawn beneath it
+  if (top > S.RULER_H) ctx.fillRect(S.RULER_W, S.RULER_H, W - S.RULER_W, top - S.RULER_H);
+  if (bot < H) ctx.fillRect(S.RULER_W, bot, W - S.RULER_W, H - bot);
+  ctx.fillStyle = css("--dim"); // --grid vanished at this size
+  if (top >= S.RULER_H) ctx.fillRect(S.RULER_W, top - 1, W - S.RULER_W, 1);
+  if (bot <= H) ctx.fillRect(S.RULER_W, bot, W - S.RULER_W, 1);
 }
 export const PAN_TAIL_BARS = 16;
 
