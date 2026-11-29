@@ -53,6 +53,8 @@ Getting it to the store (all **Claude** unless marked):
 - [x] **Claude:** Review notes
 - [ ] **Josh:** record a review video (play Blades, show the AI)
 - [x] Store build installed on the iPad as "NR Store Test" (no TestFlight)
+- [ ] **Claude:** zips in native import (being built)
+- [ ] **Claude:** compare Retro vs native import side by side (zips, many systems, grouping) before submit
 - [ ] **Josh:** test import in NR Store Test
 - [ ] **Josh:** say "submit native" → upload + submit to App Review (no TestFlight testers)
 
@@ -80,3 +82,4 @@ Getting it to the store (all **Claude** unless marked):
 
 - Retro Player: album pictures (from the zip, or "Choose picture…"), favorites
 - Retro Player: background capture worker
+- Native + web share one import engine (native runs the web's import code) so features can't drift
