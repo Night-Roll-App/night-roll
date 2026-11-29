@@ -25,7 +25,7 @@ App Store states read 2026-11-29 from App Store Connect.
 - [ ] **Claude:** put the video on the website and add its link to the review notes
 - [ ] Apple approves: Claude tells Josh; Josh says "release fretworks"
 
-## Night Roll Retro Player: not submitted yet
+## Night Roll Retro Player: waiting for Apple's review
 
 Testing on Retro Dev:
 - [x] Import screen: a card per album, a bar per song, titles up front
@@ -46,8 +46,9 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Josh said "submit retro"
 - [x] Build 3 uploaded
 - [x] App Privacy: "Data Not Collected" (Josh)
-- [ ] **Claude:** fill the store listing: text, screenshots, review notes, $2.99 price, age rating (running)
-- [ ] **Claude:** attach build 3 + submit to App Review
+- [x] Store listing: text, screenshots, review notes, $2.99, age rating 4+
+- [x] Build 3 submitted: WAITING FOR REVIEW
+- [ ] Apple approves: **Josh** says "release retro"
 
 ## Night Roll (native iPad app): not submitted yet
 
@@ -65,7 +66,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Josh said "submit native"
 - [ ] **Claude:** upload build 9 (running)
 - [x] App Privacy: "Data Not Collected", published (Josh)
-- [ ] **Claude:** fill the store listing: text, screenshots, review notes, age rating, category (running)
+- [x] Store listing: text, screenshots, review notes, $4.99, age rating 4+
 - [ ] **Claude:** attach build 9 + submit to App Review
 
 ## Website (nightrollapp.com)
