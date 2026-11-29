@@ -97,4 +97,5 @@ Getting it to the store (all **Claude** unless marked):
 
 - Retro Player: album pictures (from the zip, or "Choose picture…"), favorites
 - Retro Player: background capture worker
+- Retro Player: the "too long for this device's memory" message shows its numbers (length, MB) so a wrong refusal is easy to spot
 - Fable audit: go through web, Retro and native and list everything that should be extracted into shared code (import first) so features can't drift; plan it, then build
