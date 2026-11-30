@@ -903,7 +903,13 @@ test it here").** The third chip behind the same panel, and the first
 PER-FILE one: an SNES set is one .spc per track (`CHIPS.spc.perFile`),
 so the picker takes every .spc picked, `openChipImport(kind, …, files)`
 parses them all, `chipTrackOrder` sorts by `parseTrackName` (disc,
-track, part; 99/999 "unlisted" last; unparsable names after), the first
+track, part; 99/999 "unlisted" last; a name with no number falls back to
+the xid6 OST disc/track tag — `chipTagTrack`, #1257: a title-only set
+was A–Z; unnumbered either way after), every capture's draft records its
+place in that list as `order` (the Retro Player's Library sorts a local
+album by it — `playerLocalOrder`; A–Z only where no draft has one; a
+capture job the app died in is listed in the Library by
+`playerStoppedImports` until OK or a later import of the slug), the first
 file's game/artist name the album, each row's title is the tag's
 (`spc.name`, xid6 over the 32-byte header) and its tagged length sizes
 the capture like an m3u length. `rows[n].parsed` is that row's file;

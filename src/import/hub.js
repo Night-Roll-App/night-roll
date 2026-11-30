@@ -371,7 +371,7 @@ export async function importTagged(loaded) {
       it.game = g === "<?>" ? "" : g;
       it.libRefs = (p.libs || []).map(x => String(x).toLowerCase());
       const t = c.perFile && M.parseTrackName ? M.parseTrackName(f.name) : null; // what importAlbumTitles lists before the album opens: the title openChipImport gives the song
-      it.parsed = c.perFile ? {name: p.name || (t && t.title) || ""} : {songs: p.songs || 0};
+      it.parsed = c.perFile ? {name: p.name || (t && t.title) || "", ...(p.ext ? {ext: p.ext} : {})} : {songs: p.songs || 0}; // ext: the tag's track number orders the list (chipTrackOrder)
     } catch (err) { /* unreadable here — openChipImport says so for its album */ }
   }
   return out;

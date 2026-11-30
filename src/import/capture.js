@@ -190,9 +190,20 @@ export function monoWavBytes(buffer) { // 16-bit PCM mono WAV: lossless for a mo
   return new Uint8Array(out);
 }
 export const AUDIO_SIZE_GATE = 20e6; // bytes: RAM is paid at import, git at Save — nudge, don't wall
-export function chipTrackOrder(files) { // a set's files in disc/track/part order, unlisted (99/999) last; anything unparsable by name
+// A file's own tag numbers it when its name does not: SPC's extended ID666 carries the soundtrack's disc and track
+// (Chrono Trigger's set names its files by title only, so a name-only order was A–Z — Josh #1257). Track 0 = none.
+export function chipTagTrack(parsed) {
+  const x = parsed && parsed.ext;
+  return x && x.ostTrack > 0 ? {disc: x.ostDisc || 0, track: x.ostTrack, part: x.ostTrackChar || ""} : null;
+}
+export function chipTrackOrder(files) { // a set's files in disc/track/part order (the name's number, else the tag's), unlisted (99/999) last; anything unnumbered by name
   const M = chipModules.cache && chipModules.cache.spc;
-  const key = f => { const t = M && M.parseTrackName ? M.parseTrackName(f.name) : null; return t ? [t.unlisted ? 1 : 0, t.disc || 0, t.track, t.part || ""] : [2, 0, 0, f.name]; };
+  const key = f => {
+    const t = M && M.parseTrackName ? M.parseTrackName(f.name) : null;
+    if (t) return [t.unlisted ? 1 : 0, t.disc || 0, t.track, t.part || ""];
+    const g = chipTagTrack(f.parsed);
+    return g ? [0, g.disc, g.track, g.part] : [2, 0, 0, f.name];
+  };
   return files.slice().sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 4; i++) { if (x[i] < y[i]) return -1; if (x[i] > y[i]) return 1; } return a.name.localeCompare(b.name, undefined, {numeric: true}); });
 }
 export function chipKindOf(bytes, name) { for (const k of Object.keys(CHIPS)) if (bytes.length > 8 && CHIPS[k].magic(bytes, name)) return k; return null; }
@@ -728,8 +739,11 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     const key = dir + base + ".mid";
     row.key = key;
     localStorage.removeItem("ff1roll-notes-" + key); // stale loop note dies with the old capture
+    // order: the row's place in the album as listed (file/tag numbers, the playlist, the slots) — the Retro Player's
+    // library lists a local album by it; the key alone is the title, i.e. A–Z (Josh #1257)
+    const order = (sess.trackList || []).findIndex(e => e.n === n) + 1;
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();

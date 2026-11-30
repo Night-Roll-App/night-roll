@@ -28,7 +28,7 @@ import { segTitle, titleCaseSlug, folderOf, FOLDER_NAMES } from "../model/catalo
 import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
 import { draftStoreKey, idbDraftDelete } from "../platform/storage.js";
-import { jobsOnChange, jobsFind } from "../model/jobs.js";
+import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
@@ -72,11 +72,35 @@ export function playerGames() {
   for (const [folder, keys] of Object.entries(folders)) {
     if (!keys.length) continue;
     const capture = keys.every(isCaptureKey);
-    const songs = keys.slice().sort((a, b) => capture ? a.localeCompare(b, undefined, {numeric: true}) : songTitleOf(a).localeCompare(songTitleOf(b))).map(k => [songTitleOf(k), k]);
+    const songs = playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]);
     const top = folder.split("/")[0];
     out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: FOLDER_NAMES[top] || "", local: true, songs});
   }
   return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
+}
+// An import the app was closed or reloaded in the middle of (jobsLoad marks it "interrupted") stops where it was and
+// nothing resumes it — the Library said nothing, and Chrono Trigger looked complete at 44 of 92 (Josh #1257).
+// Listed until dismissed or until a later import of the same game.
+export function playerStoppedImports() {
+  return S.jobs.filter(j => j.kind === "capture" && j.state === "interrupted" && !S.jobs.some(o => o !== j && o.kind === "capture" && o.slug === j.slug && o.started > j.started));
+}
+export function playerStoppedDismiss(id) { S.jobs = S.jobs.filter(j => j.id !== id); jobsSave(true); jobsNotify(); } // = sheets.js jobsDismiss
+export function playerStoppedLine(j) {
+  const items = j.items || [], done = items.filter(it => it.st === "done").length;
+  return "⚠ " + j.title + ": the import stopped at " + done + " of " + items.length + " songs — the app closed while it ran. Import the same files again to bring in the rest.";
+}
+// A local album in its game's order: the place each capture recorded (draft.order — impCaptureCommit), unrecorded
+// songs after the recorded ones; A–Z (by key for a capture, by title otherwise) only where nothing records one
+export function playerDraftOrder(key) {
+  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && d.order > 0 ? d.order : null; } catch (err) { return null; }
+}
+export function playerLocalOrder(keys, capture) {
+  const ord = new Map(keys.map(k => [k, playerDraftOrder(k)]));
+  return keys.slice().sort((a, b) => {
+    const x = ord.get(a), y = ord.get(b);
+    if (x != null || y != null) { if (x == null) return 1; if (y == null) return -1; if (x !== y) return x - y; }
+    return capture ? a.localeCompare(b, undefined, {numeric: true}) : songTitleOf(a).localeCompare(songTitleOf(b));
+  });
 }
 export function playerFilter(games, q) { // a search hits the game, its system, or a track title; a hit on the game keeps every track
   q = (q || "").trim().toLowerCase();
@@ -390,6 +414,12 @@ function renderLibrary(body) {
   body.appendChild(row);
   const live = jobsFind("capture", null, true);
   if (live) { const p = document.createElement("div"); p.className = "meta pstatus"; p.textContent = "⏳ importing " + live.title + " — tracks appear as they finish"; body.appendChild(p); }
+  for (const j of playerStoppedImports()) {
+    const p = document.createElement("div"); p.className = "row pstopped";
+    const t = document.createElement("div"); t.className = "meta pstatus"; t.style.flex = "1"; t.textContent = playerStoppedLine(j);
+    const ok = document.createElement("button"); ok.textContent = "OK"; ok.setAttribute("aria-label", "Dismiss this note"); ok.addEventListener("click", () => { playerStoppedDismiss(j.id); playerSheetRender(); });
+    p.append(t, ok); body.appendChild(p);
+  }
   const list = document.createElement("div"); list.id = "playerlist"; body.appendChild(list);
   const renderList = () => {
     list.innerHTML = "";

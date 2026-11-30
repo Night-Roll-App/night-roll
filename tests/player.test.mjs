@@ -390,6 +390,69 @@ test("import: loose single-song files group by their game tag — five SPCs of o
   assert.deepEqual(a.map(x => [x.label, x.count]), [["Alpha Quest", 2]]);
 });
 
+// an xid6 chunk after the 64 KB RAM + DSP: OST disc (0x11) and track (0x12, number << 8 | suffix), both "type 0" (the value is the length field)
+const spcOst = (game, title, disc, track) => {
+  const d = spcTagged(game, title), base = 0x10200;
+  const x = new Uint8Array(base + 16); x.set(d.subarray(0, Math.min(d.length, base)));
+  const t = track << 8;
+  x.set([0x78, 0x69, 0x64, 0x36, 8, 0, 0, 0, 0x11, 0, disc, 0, 0x12, 0, t & 255, t >> 8], base);
+  return x;
+};
+test("import: a set named by title only takes its order from the tags' disc/track (Chrono Trigger: A–Z, Josh #1257); a capture records its place; untagged songs come after", async () => {
+  const app = await importApp();
+  const files = [["zeal-palace.spc", "Zeal Palace", 3, 5], ["ayla-s-theme.spc", "Ayla's Theme", 2, 19], ["time-vortex.spc", "Time Vortex", 0, 0], ["peaceful-days.spc", "Peaceful Days", 1, 4], ["presentiment.spc", "Presentiment", 1, 1]]
+    .map(([name, t, disc, track]) => ({name, bytes: track ? spcOst("Chrono Trigger", t, disc, track) : spcTagged("Chrono Trigger", t)}));
+  const want = ["Presentiment", "Peaceful Days", "Ayla's Theme", "Zeal Palace", "Time Vortex"];
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout; // the open and the commit yield on the clock (as tools/import-set.mjs does)
+  app.context.__loose = files;
+  assert.deepEqual(j(await app.run("importTagged(__loose).then(importAlbums).then(as => as[0].titles)")), want, "the queue's titles before the album opens");
+  assert.equal(await app.run("openChipImport('spc', null, 'x.spc', null, __loose)"), true);
+  assert.deepEqual(j(app.run("S.nsfSess.trackList.map(e => e.title)")), want, "the capture list, in that order");
+  // a file's NAME number still wins over its tag (Zophar/snesmusic "101 Title.spc")
+  assert.deepEqual(j(app.run(`chipTrackOrder([{name: "202 B.spc", parsed: {ext: {ostDisc: 1, ostTrack: 1}}}, {name: "101 A.spc", parsed: {ext: {ostDisc: 3, ostTrack: 9}}}]).map(f => f.name)`)), ["101 A.spc", "202 B.spc"]);
+  // the capture writes its place into the draft
+  app.run(`document.getElementById("impslug").value = "Chrono Trigger"`);
+  const res = `{cap: {secs: 1, bpm: 120, looped: false, snapped: true, warnings: []}, parsed: {ppq: 96, tempos: [], tracks: []}, tracks: [], secs: 1, tagged: true, slug: "chrono-trigger"}`;
+  for (const n of [4, 1]) await app.run(`(async () => { const r = ${res}; await impCaptureCommit(S.nsfSess, ${n}, r); })()`);
+  const order = k => app.run(`(JSON.parse(localStorage.getItem(draftStoreKey(S.nsfSess.rows[${k}].key))) || {}).order`);
+  assert.equal(order(4), 4);
+  assert.equal(order(1), 1);
+});
+
+test("player: a local album lists in its recorded order, unrecorded songs after it A–Z; an album with no order is A–Z as before; Up next follows the list", async () => {
+  const d = (t, order) => JSON.stringify({capture: true, title: t, ...(order ? {order} : {}), ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const ct = "albums/snes/chrono-trigger/", ff = "albums/snes/ff4/";
+  const app = await createApp({edition: "player", storage: {
+    ["ff1roll-draft-" + ct + "zeal-palace.mid"]: d("Zeal Palace", 3),
+    ["ff1roll-draft-" + ct + "ayla-s-theme.mid"]: d("Ayla's Theme", 2),
+    ["ff1roll-draft-" + ct + "presentiment.mid"]: d("Presentiment", 1),
+    ["ff1roll-draft-" + ct + "time-vortex.mid"]: d("Time Vortex"),
+    ["ff1roll-draft-" + ct + "earthquake.mid"]: d("Earthquake"),
+    ["ff1roll-draft-" + ff + "theme-of-love.mid"]: d("Theme of Love"),
+    ["ff1roll-draft-" + ff + "battle.mid"]: d("Battle"),
+  }});
+  app.run("S.CATALOG = {}");
+  const g = id => app.run(`playerGames().find(g => g.id === ${JSON.stringify(id)})`);
+  assert.deepEqual(j(g("loc:snes/chrono-trigger").songs.map(s => s[0])), ["Presentiment", "Ayla's Theme", "Zeal Palace", "Earthquake", "Time Vortex"]);
+  assert.deepEqual(j(g("loc:snes/ff4").songs.map(s => s[0])), ["Battle", "Theme of Love"], "nothing records an order: A–Z");
+  app.run(`S.player.shuffle = false; albumPlayIdx = async () => {}`);
+  app.run(`playerQueueStart(playerGames().find(g => g.id === "loc:snes/chrono-trigger").songs, 0)`);
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[0])")), ["Presentiment", "Ayla's Theme", "Zeal Palace", "Earthquake", "Time Vortex"]);
+});
+
+test("player: an import the app closed in the middle of says so in the Library — how far it got and what to do — until OK or a later import of that game (Chrono Trigger stopped at 44 of 92 and looked complete, Josh #1257)", async () => {
+  const items = n => Array.from({length: 92}, (_, i) => ({label: "s" + i, st: i < n ? "done" : i === n ? "running" : "queued", pct: 0, msg: ""}));
+  const job = {id: "j1", kind: "capture", title: "Chrono Trigger", slug: "chrono-trigger", state: "running", items: items(44), started: 1, ended: 0};
+  const app = await createApp({edition: "player", storage: {"ff1roll-jobs": JSON.stringify([job])}});
+  app.run("jobsLoad()");
+  assert.equal(app.run("playerStoppedImports().length"), 1);
+  assert.equal(app.run("playerStoppedLine(playerStoppedImports()[0])"), "⚠ Chrono Trigger: the import stopped at 44 of 92 songs — the app closed while it ran. Import the same files again to bring in the rest.");
+  app.run(`S.jobs.push({id: "j2", kind: "capture", title: "Chrono Trigger", slug: "chrono-trigger", state: "done", items: [], started: 2, ended: 3})`);
+  assert.equal(app.run("playerStoppedImports().length"), 0, "a later import of the game retires the note");
+  app.run(`S.jobs.pop(); playerStoppedDismiss("j1")`);
+  assert.equal(app.run("playerStoppedImports().length"), 0, "OK dismisses it");
+});
+
 test("import: a minipsf stays with the psflib it names; two loose PS1 games each keep their own library", async () => {
   const app = await importApp();
   const a = await albumsOf(app, [
