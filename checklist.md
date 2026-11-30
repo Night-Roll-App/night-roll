@@ -90,12 +90,17 @@ Getting it to the store (all **Claude** unless marked):
 
 ## Last, after every app is submitted
 
-- [ ] Retro Player: when zoomed all the way out, a small gap + line under C1
-      (and at the top) so the end of the keyboard is obvious
+- [x] Retro Player: when zoomed all the way out, a small gap + line under C1
+      (and at the top) so the end of the keyboard is obvious (branch `c1-margin`, on Retro Dev)
 
-## Next release
+## Next release (built on branches; nothing merges until Apple answers)
 
-- Retro Player (+ Night Roll web): stream SNES/NES/Game Boy songs too, so a song starts in seconds instead of after "rendering the console's voice" (Josh: top priority)
+Merge order after the apps are released, one at a time:
+- [ ] Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
+- [ ] Native streaming + album export (night-roll-ipad branch `next`; on NR Native Dev)
+- [ ] Album export + one zip, web (branch `export-albums`; owed: Brave check at phone width)
+- [ ] Connect your AI, "Paste a key" (branches `byo-ai`, web + native; being built)
+- [ ] Then: Retro + native 1.1 to Apple; web updates itself from main
 
 ## After launch (not today)
 

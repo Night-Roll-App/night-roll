@@ -1,0 +1,41 @@
+name: howto-video
+# Records the how-to videos (tools/video/README.md) on GitHub's machines — never on Josh's
+# (2026-08-23: local Playwright pinned his CPU). Dispatch only; the result is a workflow
+# artifact (mp4 + srt + txt) and is never uploaded anywhere public.
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "which video (a tools/video/<name>.video.mjs spec); empty = all"
+        required: false
+        default: ""
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci || npm install
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: fixtures (our own CC0 demo tunes)
+        run: node tools/video/fixtures.mjs
+      - name: package the Retro Player
+        run: node tools/package.mjs --player --out dist/player
+      - name: record
+        run: npx playwright test -c tools/video/playwright.config.mjs ${{ inputs.video && format('{0}.video.mjs', inputs.video) || '' }}
+      - name: finish (soundtrack, captions, mp4)
+        run: |
+          for d in tmp/video-out/*/; do node tools/video/finish.mjs "$(basename "$d")"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: howto-videos
+          path: |
+            tmp/video-out/
+            tmp/video-results/
+          retention-days: 14
