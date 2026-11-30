@@ -52,7 +52,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Build 4 (the fix) submitted: WAITING FOR REVIEW
 - [ ] Apple approves: **Josh** says "release retro"
 
-## Night Roll (native iPad app): waiting for Apple's review
+## Night Roll (native iPad app): LIVE on the App Store (approved 2026-11-30, released automatically) — https://apps.apple.com/app/id6826748263
 
 - [x] Store-ready settings merged (your Mac AI connection still works)
 - [x] **Claude:** Release check on the current build (help chat text has no console names)
@@ -70,7 +70,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] App Privacy: "Data Not Collected", published (Josh)
 - [x] Store listing: text, screenshots, review notes, $4.99, age rating 4+
 - [x] Build 9 submitted: WAITING FOR REVIEW
-- [ ] Apple approves: **Josh** says "release native"
+- [x] Apple approved; released automatically
 
 ## Website (nightrollapp.com)
 
