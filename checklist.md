@@ -18,12 +18,13 @@ App Store states read 2026-11-29 from App Store Connect; no Apple replies yet as
 - [x] Review video + notes, submitted (says the app is free)
 - [ ] Apple approves: Claude tells Josh; Josh says "release tuner" (or it goes out automatically)
 
-## Night Roll Fretworks: waiting for Apple's review
+## Night Roll Fretworks: LIVE on the App Store (approved 2026-11-30, released automatically)
 
 - [x] Submitted
+- [x] Approved + live: https://apps.apple.com/app/night-roll-fretworks/id6826748497
 - [ ] (optional) **Josh:** review video: a lesson or two
 - [ ] **Claude:** put the video on the website and add its link to the review notes
-- [ ] Apple approves: Claude tells Josh; Josh says "release fretworks"
+- [x] Apple approved: Claude told Josh
 
 ## Night Roll Retro Player: waiting for Apple's review
 
