@@ -96,7 +96,8 @@ Getting it to the store (all **Claude** unless marked):
 ## Next release (built on branches; nothing merges until Apple answers)
 
 Merge order after the apps are released, one at a time:
-- [ ] Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
+- [ ] Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar + game order + imports resume (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
+- [ ] Retro shell KeepAwake (app-player branch `import-resume`, local; `retro-player` = build 4 in review — a rejection fix branches from `retro-player`)
 - [ ] Native streaming + album export (night-roll-ipad branch `next`; on NR Native Dev)
 - [ ] Album export + one zip, web (branch `export-albums`; owed: Brave check at phone width)
 - [ ] Connect your AI, "Paste a key" (branches `byo-ai`, web + native; being built)
