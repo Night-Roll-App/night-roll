@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { buildGbs, GB_ALBUM } from "./gb.mjs";
 import { buildNsf, NES_ALBUM } from "./nes.mjs";
+import { buildSpcAlbum, SPC_ALBUM } from "./spc.mjs";
 
 const out = process.argv[2] || fileURLToPath(new URL("../../albums-demo/", import.meta.url));
 const put = (name, bytes) => {
@@ -22,3 +23,7 @@ const nes = buildNsf();
 put(NES_ALBUM.file + ".nsf", nes.nsf);
 put(NES_ALBUM.file + ".m3u", new TextEncoder().encode(nes.m3u));
 put(NES_ALBUM.file + ".nsfe", nes.nsfe);
+
+const snes = buildSpcAlbum();
+put(SPC_ALBUM.file + ".zip", snes.zip);
+for (const f of snes.files) console.log("  in the zip:", f.name, f.bytes.length, "bytes");

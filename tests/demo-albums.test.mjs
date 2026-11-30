@@ -15,6 +15,11 @@ import { buildNsf, NES_ALBUM, NES_SPEED_US } from "../tools/demo-albums/nes.mjs"
 import { parseNSF, runNSF, nsfeToNsf } from "../tools/nsf/nsf.mjs";
 import { reconstruct as nesReconstruct } from "../tools/nsf/notes.mjs";
 import { renderApu as nesRender } from "../tools/nsf/apu-render.mjs";
+import { buildSpcAlbum, SPC_ALBUM, SPC_TICK_SEC } from "../tools/demo-albums/spc.mjs";
+import { parseSPC, runSPC } from "../tools/spc/spc.mjs";
+import { reconstruct as spcReconstruct } from "../tools/spc/notes.mjs";
+import { renderApu as spcRender } from "../tools/spc/apu-render.mjs";
+import { inflateRawSync } from "node:zlib";
 
 const enc = s => new TextEncoder().encode(s);
 const rms = a => { let s = 0; for (const v of a) s += v * v; return Math.sqrt(s / Math.max(1, a.length)); };
@@ -114,7 +119,7 @@ function compareCapture(capBytes, bpm, song, frameSec) {
   C.__b = capBytes;
   const tracks = val(`(() => { const s = parseMidi(__b.buffer); return {ppq: s.ppq, tracks: s.tracks.map(t => ({name: t.name, notes: t.notes.map(n => [n.t, n.d, n.p])}))}; })()`);
   const got = tracks.tracks.flatMap(t => t.notes.map(([t0, , p]) => ({t: t0 / tracks.ppq * 60 / bpm, p})));
-  const want = Object.values(song.lines).flat().map(n => ({t: n.s * frameSec, p: n.midi}));
+  const want = (song.notes || Object.values(song.lines).flat()).filter(n => !song.until || n.s < song.until).map(n => ({t: n.s * frameSec, p: n.midi}));
   const w0 = Math.min(...want.map(n => n.t)), g0 = Math.min(...got.map(n => n.t));
   let hit = 0;
   for (const w of want) if (got.some(g => g.p === w.p && Math.abs((g.t - g0) - (w.t - w0)) < 0.08)) hit++;
@@ -159,4 +164,57 @@ test("Lantern Keep in the app: .nsf + .m3u, and the .nsfe alone, each open as ON
     const r = compareCapture(cap.bytes, cap.bpm, songs[i], NES_SPEED_US / 1e6);
     assert.ok(r.hit / r.want >= 0.97 && Math.abs(r.got - r.want) <= r.want * 0.03, "song " + (i + 1) + ": " + JSON.stringify(r));
   }
+});
+
+// ---- SNES: one tagged .spc per piece, all eight voices, no thinning
+test("Glass Meridian (SNES): four tagged SPCs, every starter note on its voice, roots read exactly, no real names", async () => {
+  const {files} = buildSpcAlbum();
+  files.forEach((f, i) => {
+    const p = parseSPC(f.bytes.buffer);
+    assert.deepEqual([p.tags.title, p.tags.game, p.tags.artist, p.tags.dumper, p.tags.comment, p.tags.seconds],
+      [SPC_ALBUM.titles[i], "Glass Meridian", "Night Roll", "Night Roll", "2026 Night Roll (public domain)", f.seconds]);
+    assert.ok(f.seconds + 1 <= f.song.cutSec, "the tagged length (+ the importer's 1 s) stays inside one pass");
+    const a = arrange(PIECES[i]);
+    const source = a.tracks.reduce((n, t) => n + t.notes.length, 0);
+    assert.equal(f.song.notes.length, source, "every note before the cut, none thinned");
+    assert.equal(f.song.stolen, 0, "eight voices were enough");
+    const r = spcReconstruct(runSPC(p, 2 * f.song.cutSec + 1));
+    assert.deepEqual(r.warnings, []);
+    assert.ok(r.instruments.every(x => x.root.confidence === "high"), "roots: " + r.instruments.map(x => x.root.rootHz));
+    for (const pass of [0, 1]) {
+      const off = pass * f.song.loopTicks;
+      const got = r.events.filter(e => e.startFrame >= off - 1 && e.startFrame < off + f.song.loopTicks - 1);
+      assert.equal(got.length, f.song.notes.length, f.name + " pass " + pass);
+      for (const n of f.song.notes) {
+        const g = got.find(e => e.voice === n.voice && Math.abs(e.startFrame - (n.s + off)) <= 1);
+        assert.ok(g && g.midi === n.midi && Math.abs(g.endFrame - (n.e + off)) <= 3, f.name + " " + JSON.stringify(n) + " got " + JSON.stringify(g && [g.startFrame, g.endFrame, g.midi]));
+      }
+    }
+  });
+});
+
+test("Glass Meridian: the S-DSP renderer makes sound on the voices it uses", async () => {
+  const {files} = buildSpcAlbum();
+  const f = files[3];
+  const a = await spcRender(runSPC(parseSPC(f.bytes.buffer), 4), {sampleRate: 22050});
+  const used = [...new Set(f.song.notes.filter(n => n.s < 1500).map(n => n.voice))];
+  assert.ok(used.length >= 3);
+  for (const v of used) assert.ok(rms(a["voice" + v]) > 0.002, "voice " + v + " is not silent: " + rms(a["voice" + v]));
+});
+
+test("Glass Meridian in the app: the zip opens as ONE album named Glass Meridian, songs in track order by their tag titles; a capture matches", async () => {
+  const parts = await Promise.all(["spc/spc", "spc/notes", "spc/apu-render", "nsf/notes", "nsf/midi-write"].map(f => import("../tools/" + f + ".mjs")));
+  C.__MS = Object.assign({}, ...parts, {reconstruct: parts[1].reconstruct, toNotesTxt: parts[1].toNotesTxt});
+  app.run(`chipModules.cache = Object.assign(chipModules.cache || {}, {spc: __MS});`);
+  const {zip, files} = buildSpcAlbum();
+  C.__loaded = [{name: "glass-meridian.zip", bytes: zip}];
+  C.__inflate = d => new Uint8Array(inflateRawSync(d));
+  C.__albums = await app.run(`(async () => { const z = await expandZips(__loaded, __inflate); return importAlbums(await importTagged(z.files)); })()`);
+  assert.deepEqual(val(`__albums.map(a => [a.kind, a.label, a.count, a.titles])`), [["spc", "Glass Meridian", 4, SPC_ALBUM.titles]]);
+  const f = files[0];
+  C.__spc = parseSPC(f.bytes.buffer);
+  const secs = Math.ceil(f.seconds + 1); // the import's tagged length
+  const cap = await app.run(`captureChipTrack('spc', __MS, __spc, 1, ${secs}, null)`);
+  const r = compareCapture(cap.bytes, cap.bpm, {notes: f.song.notes, until: secs / SPC_TICK_SEC}, SPC_TICK_SEC);
+  assert.ok(r.hit / r.want >= 0.97 && Math.abs(r.got - r.want) <= r.want * 0.03, JSON.stringify(r));
 });
