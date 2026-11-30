@@ -39,6 +39,44 @@ The workflow: fixtures → `node tools/package.mjs --player --out dist/player` �
 the specs → `finish.mjs` for every `tmp/video-out/*/` → artifact `howto-videos`.
 It is `workflow_dispatch` only and never uploads anywhere public.
 
+## v2: the real app in the iOS Simulator (`tools/video/ios/`)
+
+Crisp native-resolution, 60 fps video of the actual Retro Player (the Retro Dev build) on an iPhone simulator,
+driven by an XCUITest. This is the path for the store videos; the Playwright path above stays for quick drafts.
+
+```
+node tools/video/ios/run.mjs import-songs                     # → tmp/video-out/import-songs-ios/import-songs.mp4
+node tools/video/ios/run.mjs import-songs --no-build          # reuse the last app build
+node tools/video/ios/run.mjs import-songs --no-build --repack # reuse it, with a fresh web bundle (video-hook.js, scrubber)
+node tools/video/ios/run.mjs --explore --no-build             # element tree + screenshots (dump-*) for writing a test
+```
+
+Run run.mjs itself at normal priority: it lowers its heavy children (packaging, builds, finishing) with
+`taskpolicy -c background`, but `simctl` and an `xcodebuild` that names a simulator stall under it (CoreSimulator).
+Each take reboots the simulator first (a killed take leaves a recording open inside it). `xcodebuild.log` in the
+output folder is written live; on a failure the test leaves `dump-fail.{txt,png}`.
+
+WebKit's accessibility tree can miss a sheet opened over a dialog (the import screen); the probe therefore also lists
+the page's visible buttons by text, and `pageButton("Done")` taps by that rect.
+
+| File | Does |
+|---|---|
+| `ios/run.mjs` | Packages the player bundle from `$VIDEO_WEB_REPO` (default `~/work/night-roll/scrubber`), injects `video-hook.js` into that copy only, builds Retro Dev for the simulator from `$VIDEO_SHELL` (default `~/work/night-roll/app-player`, derived data `build/video-sim`; the device install script is untouched), boots "NR HowTo iPhone" (iPhone 17 Pro, iOS 27.2), **pins its audio to BlackHole at volume 0 and refuses to go on unless it can prove it**, fresh-installs, puts the demo zips in Files › On My iPhone › Downloads, records with `simctl io recordVideo --codec=h264` while the UI test runs, then calls `finish-ios.mjs`. |
+| `ios/video-hook.js` | Video copy only: routes all page audio through a gain of 0 (third silence layer) and publishes what is playing (song, second, as runs) as an invisible element's accessibility label the test reads. |
+| `ios/Driver/` | xcodegen spec + an empty host app + the UI tests (`<Name>Video.swift`, shared helpers in `Video.swift`). The tests drive the installed app by bundle id; the app's own project gets no test target. |
+| `ios/finish-ios.mjs <name>` | Recording + the test's timeline → `<name>.mp4` (1080×1920, 60 fps, H.264/AAC): cut to the intro card, plays that waited on the console's voice cut out, the import screen sped up, every quiet gap cut down to the test's own `pause()` holds (XCUITest's element lookups and idle waits vanish; the music jumps with the picture), title cards / captions / finger dots burned in from a generated `overlay.ass`, the offline-rendered soundtrack (`../audio.mjs`) laid where the probe saw each song play. Plus `<name>.txt`. Captions are burned in only (no .srt). |
+| `ios/videos.mjs` | Each video's upload words and frame settings (caption band, status-bar crop, import cap). |
+| `ios/audio-devices.swift` | Lists the Mac's audio devices (UID, name), so run.mjs can prove the sink is BlackHole. |
+
+Silence: the simulator's output goes to the virtual BlackHole device (volume 0), and the page itself is muted. devicectl
+maps an UNKNOWN device UID to some real speaker without an error, so run.mjs checks the echo and the Mac's device list
+before every take. No BlackHole, no recording.
+
+Add the next video: write `ios/Driver/UITests/<Name>Video.swift` (class `<Name>Video: VideoCase`, method
+`testVideo`; `card`, `caption`, `tap`, `drag`, `mark("waitFrom"/"waitTo")` around a wait to cut it, `writeTimeline`
+in a `defer`), add its entry to `ios/videos.mjs`, run `run.mjs <name>`. Use `--explore` (or `dump("step")` in your
+test) to see the element tree of a screen.
+
 ## Rules for what is on screen
 
 - Only our own material: the CC0 demo tunes in `fixtures.mjs`, the bundled

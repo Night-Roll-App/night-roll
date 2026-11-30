@@ -1,0 +1,42 @@
+# The how-to videos' iOS driver: a UI-test bundle that drives the INSTALLED Retro Dev app by bundle id
+# (XCUIApplication(bundleIdentifier:)), so the app's own Xcode project gets no test target. The host app is an empty
+# stand-in Xcode needs for a UI-test bundle. run.mjs generates the .xcodeproj (xcodegen, untracked) and runs one test.
+name: VideoDriver
+options:
+  bundleIdPrefix: com.nightroll.video
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  VideoDriverHost:
+    type: application
+    platform: iOS
+    sources: [Host]
+    info:
+      path: Host/Info.plist
+      properties:
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nightroll.video.host
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: NO
+  VideoDriverUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: VideoDriverHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nightroll.video.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+        TEST_TARGET_NAME: VideoDriverHost
+schemes:
+  VideoDriver:
+    build:
+      targets:
+        VideoDriverHost: all
+        VideoDriverUITests: [test]
+    test:
+      targets: [VideoDriverUITests]
