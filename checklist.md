@@ -123,7 +123,7 @@ Videos + demo albums (nothing posted; Josh decides what goes on YouTube):
 
 - [x] Mac stays awake (sleep off); bridge + Tailscale come back by themselves
 - [x] Josh-only TestFlight groups exist ("Me"; Retro "Josh only")
-- [ ] **Claude + Josh:** one trial build to the Josh-only group; Josh confirms it shows in TestFlight on the iPad
+- [x] Trial build: Retro build 5 to "Josh only" via TestFlight; Josh installed it away from home (2026-11-30)
 
 ## After launch (not today)
 
