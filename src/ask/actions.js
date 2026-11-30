@@ -1,3 +1,5 @@
+import { openConnectSheet } from "./connect.js";
+import { AI_PROVIDERS } from "../../vendor/ai/web/providers.js";
 import { S } from "../state.js";
 import { barTicks } from "../model/rollnotes.js";
 import { beatTicks } from "../model/grid.js";
@@ -323,6 +325,17 @@ export const ASK_ACTIONS = [
    example: "Turn the debug log on.", say: "Say the name and the value: album_order (game or az), octave_numbers (on/off), debug_log (on/off), chip_stream (on/off/auto), keep_pitch (on/off — off = tape-style: slower is lower), sound (chip or midi — what you hear), beat_subdivisions (true/false — the counter's e/&/a and +NN%), text_jump (true/false — whether the app may put the cursor in a text box by itself, which raises the iPad keyboard), volume_slider (true/false — the top bar's 🔊 master volume), publish_button (true/false — the footer Publish button), or text_size (small/default/large/larger).",
    spec: "set_pref {name, value}: changes one device-local preference, same as the matching Settings-sheet control — never song state. name is album_order (game or az — the album strip's own order switch), octave_numbers (true/false — the 8va ‹›  readout), debug_log (true/false), chip_stream (on/off/auto), keep_pitch (true/false — Settings › Other 'Keep pitch when the speed changes': a game song's console audio and recordings are time-stretched at any speed but 100%; false = tape-style, slower is lower), sound (chip or midi — what you hear), beat_subdivisions (true/false — the counter's e/&/a and +NN%), volume_slider (true/false — the top bar's 🔊 master volume), publish_button (true/false — the footer Publish button), text_jump (true/false — the app may put the cursor in a text box by itself; off by default on touch, where that raises the on-screen keyboard), or text_size (small/default/large/larger, or 0.9/1/1.15/1.3). Learning mode is NOT on this list and never will be — it is a setting only the user flips himself, never through Ask. An unknown name errors listing the choices.",
    run(a) { return askSetPref(a).note; }},
+  // ---- connect_ai (docs/plans/2026-11-29-bring-your-own-ai.md P1): opens the
+  // sheet only. A key is never an argument: the person pastes it themself.
+  {name: "connect_ai", args: "provider?", gloss: "open Connect your AI (paste a key from Anthropic, OpenAI, Google or OpenRouter)", quiet: true, song: false,
+   example: "Connect your AI to OpenAI.", say: "Say which company if you know it: anthropic, openai, google or openrouter.",
+   spec: "connect_ai {provider?}: opens the Connect your AI sheet — Paste a key (provider anthropic, openai, google or openrouter goes straight to that company's key page link and paste box), This device, or Other server. Never takes, reads or repeats a key: the user pastes it into the sheet and taps Test. An unknown provider errors listing the four.",
+   run(a) {
+     const id = askActGiven(a.provider) ? String(a.provider).toLowerCase().replace(/[^a-z]/g, "") : "";
+     if (id && !AI_PROVIDERS.some(p => p.id === id)) throw new Error("provider is one of " + AI_PROVIDERS.map(p => p.id).join(", "));
+     openConnectSheet(id || undefined);
+     return "opened Connect your AI" + (id ? " on " + AI_PROVIDERS.find(p => p.id === id).name : "") + " — paste the key there and tap Test";
+   }},
   // ---- split_stems (docs/plans/stem-splitter.md §5.3): the open song's
   // recording → a stems + notes job on the Mac bridge; no song edit (no gate,
   // no undo) — the result is a NEW local draft that opens when the Mac is done.

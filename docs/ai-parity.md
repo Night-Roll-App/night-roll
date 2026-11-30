@@ -200,6 +200,7 @@ silently.
 | Import… | — | Ask opens the hub; you pick files | `show {what:"import"}` | S |
 | Stems + notes from a recording (on the Mac; docs/plans/stem-splitter.md) | `split_stems {model?, drums?, preset?, onset?, frame?, min_note_ms?, mix?, attach?}` — the open song's recording goes to the Mac bridge; the notes come back as a NEW local song (notes only — no key/chord/meter) | yes | shipped (web 2026-10-30; native phase 3) | S |
 | Settings: folder, GitHub token, data locations, AI model | — | **no** — secrets and file pickers | — | — |
+| Connect your AI (paste a key: Anthropic, OpenAI, Google, OpenRouter; docs/plans/2026-11-29-bring-your-own-ai.md P1) | `connect_ai {provider?}` — opens the sheet (on that company when named); the key is NEVER an argument, read or repeated — the person pastes it and taps Test | yes (opens it) | shipped (web + native, branch byo-ai 2026-11-29) | S |
 | Settings: debug log, chip stream, text size | — | yes (harmless prefs, useful when chasing a bug) | `set_pref {name, value}` (whitelist; Learning mode is NOT on it) | S |
 | Help | — | yes | `show {what:"help", section?}` | S |
 

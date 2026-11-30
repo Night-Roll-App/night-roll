@@ -17,6 +17,7 @@
 //   host.url()/headers()   → optional overrides of aiBaseUrl/aiReqHeaders (an app's
 //                            own delegates, so a test can swap them in one place)
 import { aiSSE } from "./sse.js";
+import { aiProviderOf, aiApiUrl, aiProviderHeaders, aiProviderModelId, aiProviderPick, aiAnthropicBody, aiAnthropicSSE } from "./providers.js";
 
 export function aiStorage(host) { return host.storage || globalThis.localStorage; }
 // aiDeviceId(host): this browser's own id for the bridge (#1189) — a random word kept under host.keys.device (default
@@ -35,11 +36,15 @@ export function aiDeviceId(host) {
 }
 export function aiBaseUrl(host) { return (host.settings().url || "").replace(/\/+$/, ""); }
 export function aiReqHeaders(host) {
-  const h = {"content-type": "application/json"};
   const k = host.apiKey ? host.apiKey() : null;
+  const p = aiProviderOfHost(host);
+  if (p) return aiProviderHeaders(p, k); // a company's own auth (Anthropic: x-api-key), nothing else
+  const h = {"content-type": "application/json"};
   if (k) h.authorization = "Bearer " + k;
   return h;
 }
+// The AI company the saved address belongs to (providers.js), or null for a server of the person's own.
+export function aiProviderOfHost(host) { const s = host.settings(); return s.backend === "browser" ? null : aiProviderOf(aiBaseUrl(host), s.provider); }
 // the host's own delegates when it has them (so an app can stub ONE name and
 // every library call follows), else the library's defaults above
 export function aiUrlOf(host) { return host.url ? host.url() : aiBaseUrl(host); }
@@ -64,13 +69,15 @@ export function aiRemoteBackend(host) { // OpenAI-compatible SSE; the bridge add
   return {
     id: "remote",
     async listModels() {
-      const r = await fetch(url + "/v1/models", {headers: aiHeadersOf(host)});
+      const r = await fetch(aiApiUrl(url, "/v1/models"), {headers: aiHeadersOf(host)});
       if (!r.ok) throw new Error("HTTP " + r.status);
       const j = await r.json();
-      return (j.data || []).map(m => m.id).filter(Boolean);
+      const p = aiProviderOfHost(host);
+      return (j.data || []).map(m => m.id).filter(Boolean).map(id => aiProviderModelId(p, id));
     },
     async chat({system, messages, signal, onDelta, schema, onStatus, tools, onTool, job, onOpen, onRound, onNote}) {
       let model = host.settings().model;
+      if (aiProviderOfHost(host)) job = null; // an AI company keeps no jobs, and its CORS refuses the x-nr-* headers
       const headers = aiHeadersOf(host);
       if (job) { // the bridge keeps a job alive through a dropped connection; Stop kills it explicitly
         headers["x-nr-job"] = job;
@@ -80,7 +87,8 @@ export function aiRemoteBackend(host) { // OpenAI-compatible SSE; the bridge add
       if (!model) {
         const st = host.state;
         if (!st.askModelCache || st.askModelCache.url !== url) st.askModelCache = {url, ids: await this.listModels()};
-        model = st.askModelCache.ids[0];
+        const p = aiProviderOfHost(host);
+        model = p ? aiProviderPick(p, st.askModelCache.ids, "") : st.askModelCache.ids[0];
         if (!model) throw new Error("the server lists no models — load one first");
       }
       // Tool rounds: the model may call the app's tools; the app runs them and
@@ -92,7 +100,7 @@ export function aiRemoteBackend(host) { // OpenAI-compatible SSE; the bridge add
         if (job && round) { headers["x-nr-job"] = job + "-r" + round; if (onRound) onRound(job + "-r" + round); } // a new job per tool round: the same id would replay round one's tool call forever; the caller's marker follows
         if (schema) body.response_format = {type: "json_schema", json_schema: {name: "take", strict: true, schema}};
         if (tools && tools.length && onTool) body.tools = tools;
-        const r = await fetch(url + "/v1/chat/completions", {method: "POST", headers, body: JSON.stringify(body), signal});
+        const r = await fetch(aiApiUrl(url, "/v1/chat/completions"), {method: "POST", headers, body: JSON.stringify(body), signal});
         if (!r.ok) {
           let msg = "HTTP " + r.status;
           try { const j = await r.json(); if (j.error) msg += " — " + (j.error.message || j.error); } catch (err) { /* no body */ }
@@ -147,18 +155,25 @@ export async function aiProbe(host, url, opts) {
   if (typeof location !== "undefined" && location.protocol === "https:" && url.startsWith("http:") && aiHostKindOf(url) !== "local") return {kind: "mixed-content", url};
   const ctl = typeof AbortController === "function" ? new AbortController() : {abort() {}, signal: undefined};
   const timer = setTimeout(() => ctl.abort(), ms);
+  // the company this address belongs to (opts.provider: the one the Connect sheet is testing): its own auth headers and model pick
+  const p = aiProviderOf(url, opts && opts.provider !== undefined ? opts.provider : host.settings().provider);
+  const headers = p ? aiProviderHeaders(p, host.apiKey ? host.apiKey() : null) : aiHeadersOf(host);
   try {
-    const r = await fetch(url + "/v1/models", {headers: aiHeadersOf(host), signal: ctl.signal});
-    if (!r.ok) return {kind: "http", url, status: r.status};
-    const ids = ((await r.json()).data || []).map(m => m.id).filter(Boolean);
+    const r = await fetch(aiApiUrl(url, "/v1/models"), {headers, signal: ctl.signal});
+    if (!r.ok) {
+      let message = "";
+      if (p) try { const j = await r.json(); message = String((j && j.error && (j.error.message || j.error)) || (Array.isArray(j) && j[0] && j[0].error && j[0].error.message) || ""); } catch (err) { /* no body */ }
+      return p ? {kind: "http", url, status: r.status, message, provider: p.id} : {kind: "http", url, status: r.status};
+    }
+    const ids = ((await r.json()).data || []).map(m => m.id).filter(Boolean).map(id => aiProviderModelId(p, id));
     host.state.askModelCache = {url, ids};
     if (!ids.length) return {kind: "empty", url, ids};
-    return {kind: "ok", url, ids, pick: aiPickModel(ids, host.settings().model)};
+    return p ? {kind: "ok", url, ids, pick: aiProviderPick(p, ids, host.settings().model), provider: p.id} : {kind: "ok", url, ids, pick: aiPickModel(ids, host.settings().model)};
   } catch (err) {
     if (err && err.name === "AbortError") return {kind: "timeout", url, ms};
     // reachable-but-CORS-blocked vs unreachable: an opaque no-cors fetch succeeds in the first case only
     let reachable = false;
-    try { await fetch(url + "/v1/models", {mode: "no-cors"}); reachable = true; } catch (err2) { reachable = false; }
+    try { await fetch(aiApiUrl(url, "/v1/models"), {mode: "no-cors"}); reachable = true; } catch (err2) { reachable = false; }
     return {kind: reachable ? "cors" : "unreachable", url, error: String(err && err.message || err)};
   } finally {
     clearTimeout(timer);
@@ -232,7 +247,69 @@ export function aiBrowserBackend(host) {
     },
   };
 }
-export function aiPickBackend(host) { return host.settings().backend === "browser" ? aiBrowserBackend(host) : aiRemoteBackend(host); }
+// ---- Anthropic, with the person's own key, in its own Messages wire (providers.js).
+// The same loop as aiRemoteBackend's — tool rounds, aiToolFinal, at most five rounds —
+// with the model's own content blocks (thinking included) sent back on each tool round.
+// No job / session headers: the company keeps no job; a dropped stream is asked again.
+export function aiAnthropicBackend(host) {
+  const url = aiUrlOf(host);
+  const remote = aiRemoteBackend(host); // the model list is the same {data: [{id}]} shape
+  return {
+    id: "anthropic",
+    listModels: () => remote.listModels(),
+    async chat({system, messages, signal, onDelta, schema, onStatus, tools, onTool, onOpen}) {
+      let model = host.settings().model;
+      if (!model) {
+        const st = host.state;
+        if (!st.askModelCache || st.askModelCache.url !== url) st.askModelCache = {url, ids: await remote.listModels()};
+        model = aiProviderPick(aiProviderOfHost(host), st.askModelCache.ids, "");
+        if (!model) throw new Error("no model listed for this key");
+      }
+      const convo = [...messages];
+      for (let round = 0; round < 5; round++) {
+        const body = aiAnthropicBody({model, system, messages: convo, tools: tools && tools.length && onTool ? tools : null, schema});
+        const r = await fetch(aiApiUrl(url, "/v1/messages"), {method: "POST", headers: aiHeadersOf(host), body: JSON.stringify(body), signal});
+        if (!r.ok) {
+          let msg = "HTTP " + r.status;
+          try { const j = await r.json(); if (j.error) msg += " — " + (j.error.message || j.error); } catch (err) { /* no body */ }
+          throw new Error(msg);
+        }
+        if (onOpen) onOpen();
+        const reader = r.body.getReader(), dec = new TextDecoder(), st = {buf: "", think: 0};
+        let out = "", shown = 0;
+        for (;;) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          for (const t of aiAnthropicSSE(st, dec.decode(value, {stream: true}))) { out += t; onDelta(out); }
+          if (!out && st.think - shown > 400 && onStatus) { shown = st.think; onStatus("thinking… (" + Math.round(st.think / 5) + " words so far)"); }
+          if (st.error) throw new Error(st.error);
+        }
+        if (st.stop === "refusal" && !out.trim()) throw new Error("the model declined to answer that");
+        const blocks = st.blocks.filter(Boolean);
+        const calls = blocks.filter(b => b.type === "tool_use" && b.name);
+        if (!calls.length || !onTool) return out;
+        convo.push({role: "assistant", content: out, _blocks: blocks, tool_calls: calls.map(b => ({id: b.id, type: "function", function: {name: b.name, arguments: JSON.stringify(b.input || {})}}))});
+        const finals = [];
+        for (const b of calls) {
+          if (onStatus) onStatus("⚙ " + b.name + "…");
+          let result;
+          try { result = await onTool(b.name, b.input || {}); } catch (err) { result = {error: String(err && err.message || err)}; }
+          const fin = aiToolFinal(result);
+          if (fin !== null) finals.push(fin);
+          convo.push({role: "tool", tool_call_id: b.id, content: fin !== null ? fin : typeof result === "string" ? result : JSON.stringify(result)});
+        }
+        if (finals.length === calls.length) return aiFinalText(out, finals);
+        onDelta(out ? out + "\n\n…" : "…");
+      }
+      throw new Error("the model kept calling tools without answering — try again");
+    },
+  };
+}
+export function aiPickBackend(host) {
+  if (host.settings().backend === "browser") return aiBrowserBackend(host);
+  const p = aiProviderOfHost(host);
+  return p && p.wire === "anthropic" ? aiAnthropicBackend(host) : aiRemoteBackend(host);
+}
 
 // ---- per-host consent: every message carries the app's own data to that
 // machine, so anything but localhost is asked once (the app words the

@@ -3284,6 +3284,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "to pulse 2, an octave down", // act: edit_notes transpose/move/copy/to_track (docs/ai-parity.md §5 batch 6)
     "Mute the noise channel", // act: set_track/add_track/delete_track/keep_that/album (docs/ai-parity.md §5 batch 7)
     "Turn the debug log on", // act: song_file/set_pref (docs/ai-parity.md §5 batch 8)
+    "Connect your AI", "(act: connect_ai", // paste a key (docs/plans/2026-11-29-bring-your-own-ai.md P1): the sheet + the Ask action
     "Stems + notes from a recording", "(act: split_stems", // Stems + notes on the Mac (docs/plans/stem-splitter.md §5): the hub row + the Ask action
     "? Open questions", // a song note's kind (Josh, Terminal #225/#226)
     "Copy annotations on a locked song", // Terminal #235: lasso → Copy → Paste of chords/sections on a capture
@@ -7665,7 +7666,7 @@ test("act: one tool, one index line per registered action in name order, byte-id
   assert.ok(expected.includes("go_to") && expected.includes("play") && expected.includes("stop") && expected.includes("select") && expected.includes("undo") && expected.includes("drummer") && expected.includes("help"));
   // the general chat: only what needs no song (help); the song-only tools are gone as before
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open)
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["connect_ai", "help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open), connect_ai (opens a sheet)
   assert.ok(val(`askToolsNow().some(t => t.function.name === "act")`) && !val(`askActOffered("write_notes")`));
   run(`askGeneral = false;`);
   // the cost, measured the way the bridge pastes it (toolInstructions: "- name: description\n  schema: {…}"), printed so every batch shows its number, capped so a long-winded entry fails here
@@ -8332,7 +8333,7 @@ test("batch 3: the menu is act alone (ASK_TOOLS empty, every former tool one ind
   const index = val(`askActTool(false).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]);
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "list_songs", "read_song", "read_notes", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars", "drummer", "open_song", "help"]) assert.ok(index.includes(n), n + " is in the song chat's index");
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["connect_ai", "help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars"]) assert.ok(!val(`askActOffered(${JSON.stringify(n)})`), n + " hidden in the general chat");
   run(`askGeneral = false;`);
   const menuOf = tools => tools.map(t => `- ${t.function.name}: ${t.function.description}\n  schema: ${JSON.stringify(t.function.parameters || {})}`).join("\n");
@@ -19297,4 +19298,51 @@ test("About links to the website and to support (nightrollapp.com)", () => {
   assert.match(about, /Website: <a href="https:\/\/nightrollapp\.com\/" target="_blank" rel="noopener"[^>]*>nightrollapp\.com<\/a>/);
   assert.match(about, /<a href="https:\/\/nightrollapp\.com\/support\/" target="_blank" rel="noopener"[^>]*>Support<\/a>/);
   assert.doesNotMatch(about, /data-site[^>]*>nightrollapp/, "plain links: siteLinks strips only the GitHub ones in the store build");
+});
+
+// ---- Connect your AI (docs/plans/2026-11-29-bring-your-own-ai.md P1): paste a
+// key, Test against the company's documented /v1/models (a fake here — no real
+// key, no cost), and the key lands only in ff1roll-aikey.
+test("Connect your AI: Test tries the pasted key, saves company + model + key on success, names a refused key, Remove forgets it; the key never enters the cfg", async () => {
+  const app = await createApp(); const run = c => app.run(c);
+  const val = code => JSON.parse(run(`JSON.stringify(${code})`));
+  run(`globalThis.__reqs = []; globalThis.__realFetch = globalThis.fetch;
+       globalThis.fetch = async (u, o) => {
+         const h = (o && o.headers) || {}; __reqs.push({u: String(u), h});
+         const good = h.authorization === "Bearer sk-good";
+         return good
+           ? {ok: true, status: 200, json: async () => ({data: [{id: "gpt-5-mini-2025-08-07"}, {id: "gpt-5"}, {id: "gpt-5-mini"}, {id: "text-embedding-3-small"}]})}
+           : {ok: false, status: 401, json: async () => ({error: {message: "Incorrect API key provided"}})};
+       };
+       localStorage.removeItem("ff1roll-aikey");`);
+  assert.equal(val(`connectNotSetUp()`), true, "a fresh device: the Ask chat offers Connect");
+  run(`openConnectSheet("openai")`);
+  assert.equal(val(`document.getElementById("connectsheet").classList.contains("on")`), true);
+  assert.equal(val(`document.getElementById("cngetkey").href`), "https://platform.openai.com/api-keys");
+  run(`document.getElementById("cnkeyin").value = "sk-bad";`);
+  assert.equal(await run(`connectTest()`), false);
+  assert.match(val(`document.getElementById("cnstatus").textContent`), /OpenAI refused that key/);
+  assert.equal(val(`localStorage.getItem("ff1roll-aikey")`), null, "a refused key is not kept");
+  run(`document.getElementById("cnkeyin").value = "  sk-good\\n";`);
+  assert.equal(await run(`connectTest()`), true);
+  assert.equal(val(`__reqs.at(-1).u`), "https://api.openai.com/v1/models");
+  assert.equal(val(`Object.keys(__reqs.at(-1).h).filter(k => /^x-nr/i.test(k)).length`), 0, "a company gets its auth only");
+  assert.equal(val(`localStorage.getItem("ff1roll-aikey")`), "sk-good");
+  assert.deepEqual(val(`[cfg().aiUrl, cfg().aiProvider, cfg().aiModel, cfg().aiBackend]`), ["https://api.openai.com/v1", "openai", "gpt-5-mini", "remote"]);
+  assert.doesNotMatch(val(`localStorage.getItem("ff1roll-cfg")`), /sk-good/, "the key never lands in the saved settings");
+  assert.match(val(`document.getElementById("cnstatus").textContent`), /connected to OpenAI · using gpt-5-mini/);
+  assert.equal(val(`connectSaved().id`), "openai");
+  assert.equal(val(`connectNotSetUp()`), false);
+  assert.equal(val(`askHost().settings().provider`), "openai");
+  // the Ask action opens the same sheet and never takes a key
+  run(`document.getElementById("connectsheet").classList.remove("on")`);
+  assert.match((await run(`askAct({do: [{action: "connect_ai", provider: "Anthropic"}]})`)).final, /Connect your AI on Anthropic/);
+  assert.equal(val(`S.connectProvider`), "anthropic");
+  // a typed address of his own is not the connected company
+  run(`document.getElementById("cfgaiurl").value = "http://192.168.1.5:1234"; settingsPersist("cfgaiurl");`);
+  assert.equal(val(`cfg().aiProvider`), "");
+  run(`saveCfg({aiUrl: "https://api.openai.com/v1", aiProvider: "openai"}); connectPick("openai"); connectRemove();`);
+  assert.equal(val(`localStorage.getItem("ff1roll-aikey")`), null);
+  assert.deepEqual(val(`[cfg().aiUrl, cfg().aiProvider]`), ["http://localhost:1234", ""]);
+  run(`globalThis.fetch = __realFetch;`);
 });

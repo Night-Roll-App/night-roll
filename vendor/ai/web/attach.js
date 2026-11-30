@@ -4,13 +4,14 @@
 // a huge one, re-export HEIC as JPEG), and a browser tab's own capture via
 // getDisplayMedia. The pending list and its chip are the window's (an app's
 // until web/window.js); a native shell's capture plugin is the host's.
-import { aiUrlOf, aiHeadersOf } from "./backends.js";
+import { aiUrlOf, aiHeadersOf, aiProviderOfHost } from "./backends.js";
 
 export const AI_SHOT_MAX = 4;
 export const AI_MAX_SHOT_SIDE = 2752, AI_MAX_SHOT_KEEP_BYTES = 2 * 1024 * 1024;
 export function aiB64Bytes(b64) { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 export function aiShotLine(path) { return "(screenshot: " + path + ")"; }
 export async function aiShotUpload(host, bytes, mime) { // shared by a capture and a picked file
+  if (aiProviderOfHost(host)) throw new Error("pictures go to the bridge only — this AI company has no picture upload here");
   const r = await fetch(aiUrlOf(host) + "/v1/shot", {method: "POST", headers: {...aiHeadersOf(host), "content-type": mime}, body: bytes});
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.path) throw new Error(j.error && j.error.message || "HTTP " + r.status);

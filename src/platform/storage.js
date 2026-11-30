@@ -231,6 +231,7 @@ export function cfg() {
       aiBrowserModel: c.aiBrowserModel || "Llama-3.2-1B-Instruct-q4f16_1-MLC",
       aiUrl: c.aiUrl || "http://localhost:1234",
       aiModel: c.aiModel || "",
+      aiProvider: c.aiProvider || "", // the AI company Connect your AI saved (vendor/ai/web/providers.js); "" = a server of his own
       aiWindow: +c.aiWindow || 8192,
     };
   }

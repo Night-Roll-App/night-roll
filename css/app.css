@@ -991,6 +991,22 @@
   #settingssheet .cfgpane { display: none; flex-direction: column; gap: 10px; }
   #settingssheet .cfgpane.on { display: flex; }
   .sheet .cfgsec { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; color: var(--dim); margin-top: 6px; }
+  /* Connect your AI (src/ask/connect.js): three big ways, then one company's key */
+  .connectsheet { max-width: 520px; }
+  .connectsheet #cnchoose, .connectsheet #cnkeypane { display: flex; flex-direction: column; gap: 10px; }
+  .connectsheet .cnway { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; min-height: 64px; padding: 10px 14px; white-space: normal; }
+  .connectsheet .cnway b { font-size: 1rem; }
+  .connectsheet .cnway span { font-size: 0.8125rem; line-height: 1.4; opacity: 0.85; font-weight: 400; }
+  .connectsheet .cnback { align-self: flex-start; min-height: 36px; }
+  .connectsheet .cnstep { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.06em; color: var(--dim); margin-top: 4px; }
+  .connectsheet .cnproviders { display: flex; flex-wrap: wrap; gap: 6px; }
+  .connectsheet .cnproviders button { flex: 1 1 100px; min-height: 44px; }
+  .connectsheet .cnproviders button.on { border-color: var(--gold); color: var(--gold); background: rgba(230, 192, 96, 0.12); }
+  .connectsheet .cnlinks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .connectsheet .cnlinks a { color: var(--gold); min-height: 36px; display: inline-flex; align-items: center; }
+  .connectsheet .cnkey { flex: 1; min-width: 0; min-height: 44px; font-family: var(--mono); }
+  .connectsheet #cntest { min-height: 44px; min-width: 80px; }
+  .connectsheet .cnnote { font-size: 0.8125rem; line-height: 1.45; color: var(--dim); margin: 4px 0 0; }
   .sheet select { font-family: var(--mono); font-size: 0.875rem; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-width: 0; }
   .sheet details summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; list-style: none; }
   .sheet details summary::-webkit-details-marker { display: none; }

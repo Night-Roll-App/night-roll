@@ -313,6 +313,17 @@ document.getElementById("cfgaitest").addEventListener("click", aiRunTest);
 document.getElementById("cfgaitestb").addEventListener("click", aiRunTest);
 document.getElementById("cfgaiurl").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); aiRunTest(); } });
 document.getElementById("cfgaibackend").addEventListener("change", aiBackendRows);
+const list = document.getElementById("cnproviders");
+for (const p of AI_PROVIDERS) {
+document.getElementById("cnpaste").addEventListener("click", () => { connectShow("key"); connectPick(S.connectProvider || AI_PROVIDERS[0].id); });
+document.getElementById("cndevice").addEventListener("click", () => connectToSettings({aiBackend: "browser"}));
+document.getElementById("cnother").addEventListener("click", () => connectToSettings({aiBackend: "remote", aiProvider: ""}));
+document.getElementById("cnback").addEventListener("click", () => connectShow("choose"));
+document.getElementById("cntest").addEventListener("click", connectTest);
+document.getElementById("cnremove").addEventListener("click", connectRemove);
+document.getElementById("cnkeyin").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); connectTest(); } });
+document.getElementById("cfgaiconnect").addEventListener("click", () => { document.getElementById("settingssheet").classList.remove("on"); openConnectSheet(); });
+document.getElementById("askconnect").addEventListener("click", () => openConnectSheet());
 try { const m = localStorage.getItem("ff1roll-ask-mode"); S.askTerminal = m === "terminal" || m === "general"; S.askGeneral = S.askTerminal; } catch (err) { S.askGeneral = S.askTerminal = false; }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { flushBackupNow(); undoFlush(); } });
 if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("pagehide", () => undoFlush());

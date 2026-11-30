@@ -1507,7 +1507,7 @@ export function settingsPersist(id) {
     case "cfgaibrowsermodel": saveCfg({aiBrowserModel: v("cfgaibrowsermodel") || "Llama-3.2-1B-Instruct-q4f16_1-MLC"}); break;
     case "cfgaiurl": {
       const url = (v("cfgaiurl") || "http://localhost:1234").replace(/\/+$/, "");
-      if (url !== cfg().aiUrl) { saveCfg({aiUrl: url}); S.askModelCache = null; aiModelMenu([], cfg().aiModel); }
+      if (url !== cfg().aiUrl) { saveCfg({aiUrl: url, aiProvider: ""}); S.askModelCache = null; aiModelMenu([], cfg().aiModel); } // a typed address is a server of his own, not the connected company
       break;
     }
     case "cfgaimodel": saveCfg({aiModel: v("cfgaimodel")}); break;

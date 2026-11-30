@@ -310,6 +310,7 @@ export const S = {
   askBusy: null,
   askClearArm: null, // Clear chat's first tap armed it: {t: disarm timer, key: the chat it would clear} (src/ask/sheet.js askClearArmSet)
   askPartial: {}, // job id → the words streamed so far (the AI library keeps it; sheet.js aliases it)
+  connectProvider: "", // the company picked in Connect your AI (src/ask/connect.js); the saved one is cfg().aiProvider
   aiHost: null, // the AI library's host adapter, built once by askHost() (src/ask/host.js)
   annotateBusy: false, // ✦ Annotate this song: one run at a time (src/ask/annotate.js)
   annotateLast: null, // the last run's {written, skipped, merged, windows, items} / {error} / {cancelled}

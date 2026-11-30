@@ -120,6 +120,26 @@ aiDraftSaveNow/aiDraftSaveSoon/aiDraftDrop`, `aiRenderLog`, `aiWindowBind`,
 see "Ticks" below; the pure parts are `web/ticks.js`). Runtime fields on
 `host.state`: `askGeneral`, `askTerminal`, `askDraftKey`, `askDraftTimer`.
 
+## Paste a key: AI companies (web/providers.js, swift Provider.swift)
+
+"Connect your AI": a person pastes their own key for Anthropic, OpenAI, Google or OpenRouter and the app calls
+that company straight from the device. `AI_PROVIDERS` / `AIProvider.all` hold the only per-company facts (address,
+auth, key and price pages, a preferred-model pattern); the model list is the company's own, read at Test.
+- The company is found by the address's host name, else by `settings().provider` / `BridgeConfig.providerId` (the
+  id the Connect sheet saved, which is how a 127.0.0.1 test server plays one). Nothing found = a server of the
+  person's own, and every path is exactly as before.
+- Anthropic speaks its own Messages wire (`aiAnthropicBackend`, `AnthropicWire`): `x-api-key` +
+  `anthropic-version` (+ the browser-access header on the web), system on top, tools as `input_schema`, and a tool
+  round sends the model's own content blocks (thinking included) back unchanged. The others speak chat-completions
+  under their own path (`aiApiUrl`: no second `/v1` after Google's `/v1beta/openai`).
+- To a company the library sends its auth only: no `x-nr-*` header, no job id, and every bridge route (jobs, inbox,
+  status, sessions, terminal, shots, push, stems) answers 404 without a request.
+- Native: the key lives in the Keychain (`AIConnect.keyStore`, an app may swap in its own item), never in
+  UserDefaults; `ConnectAIView` is the sheet, `AIConsentCard` the once-per-company Send card before the first message.
+- Tests: `tests/providers.test.mjs` and `swift/Tests/BridgeChatTests/ProviderTests.swift` play each company's
+  documented wire. Unverified without a real key: the companies' live behaviour (tool calling quality, any wire
+  drift since the docs).
+
 ## bridge/
 
 `bridge/server.mjs` exports `startBridge(opts, profile)` and `main(argv,

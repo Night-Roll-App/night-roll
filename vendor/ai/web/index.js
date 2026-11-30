@@ -2,12 +2,16 @@
 // from "<vendored path>/web/index.js".
 export { aiSSE } from "./sse.js";
 export {
-  aiStorage, aiDeviceId, aiBaseUrl, aiReqHeaders, aiUrlOf, aiHeadersOf, aiHostKindOf,
-  aiRemoteBackend, aiBrowserBackend, aiPickBackend,
+  aiStorage, aiDeviceId, aiBaseUrl, aiReqHeaders, aiProviderOfHost, aiUrlOf, aiHeadersOf, aiHostKindOf,
+  aiRemoteBackend, aiAnthropicBackend, aiBrowserBackend, aiPickBackend,
   AI_PROBE_MS, aiPickModel, aiProbe,
   AI_WEBLLM_URL, AI_BROWSER_MODELS, aiWebllmLoad, aiEngineFor, aiHasWebGPU, aiBrowserProbe,
   aiHostsAllowed, aiHostAllowed, aiHostConsent,
 } from "./backends.js";
+export {
+  AI_PROVIDERS, AI_ANTHROPIC_VERSION, AI_ANTHROPIC_MAX_TOKENS, aiProviderById, aiProviderOf, aiApiUrl, aiProviderHeaders, aiProviderModelId, aiProviderPick,
+  aiAnthropicTools, aiAnthropicMessages, aiAnthropicBody, aiAnthropicSSE,
+} from "./providers.js";
 export {
   AI_LOCAL_SOFT, AI_TOTAL_CAP, aiStorageKeys, aiChatKey, aiStripContext,
   aiStoreGet, aiIsChatStore, aiChatKeys, aiUnsavedCount, aiRevertToSaved, aiEvictOthers, aiStoreSave,

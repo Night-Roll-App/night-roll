@@ -7,12 +7,16 @@
 // through host.url()/host.headers() (backends.js's aiUrlOf/aiHeadersOf).
 // Results are {ok, status, body} so a caller can tell a 404 ("this server
 // has no such route — stop asking") from a network error (thrown).
-import { aiUrlOf, aiHeadersOf, aiDeviceId } from "./backends.js";
+import { aiUrlOf, aiHeadersOf, aiDeviceId, aiProviderOfHost } from "./backends.js";
 
 async function aiBody(r) { try { return await r.json(); } catch (err) { return null; } }
 async function aiResult(r) { return {ok: r.ok, status: r.status, body: await aiBody(r)}; }
-export function aiBridgeGet(host, path, opts) { return fetch(aiUrlOf(host) + path, Object.assign({headers: aiHeadersOf(host)}, opts || {})); }
-export function aiBridgePost(host, path, body, opts) { return fetch(aiUrlOf(host) + path, Object.assign({method: "POST", headers: aiHeadersOf(host), body: JSON.stringify(body)}, opts || {})); }
+// An AI company (providers.js) has none of the bridge's routes: every one of them answers
+// 404 here, without a request — the person's key and the song's name never go to a
+// company's unknown paths, and the app's "no such route, stop asking" logic runs as usual.
+function aiNoRoute() { return Promise.resolve(new Response("{}", {status: 404, headers: {"content-type": "application/json"}})); }
+export function aiBridgeGet(host, path, opts) { if (aiProviderOfHost(host)) return aiNoRoute(); return fetch(aiUrlOf(host) + path, Object.assign({headers: aiHeadersOf(host)}, opts || {})); }
+export function aiBridgePost(host, path, body, opts) { if (aiProviderOfHost(host)) return aiNoRoute(); return fetch(aiUrlOf(host) + path, Object.assign({method: "POST", headers: aiHeadersOf(host), body: JSON.stringify(body)}, opts || {})); }
 
 // ---- jobs: GET /v1/jobs answers {ok:true} on a bridge; the answer is
 // cached per URL. true / false / null = unreachable this instant (a reload
@@ -33,14 +37,14 @@ export async function aiJobGet(host, id) { // → {status, job}; job null on 404
   if (r.status === 404) return {status: 404, job: null};
   return {status: r.status, job: await aiBody(r)};
 }
-export function aiJobKill(host, id) { return fetch(aiUrlOf(host) + "/v1/jobs/" + encodeURIComponent(id), {method: "DELETE", headers: aiHeadersOf(host)}).catch(() => {}); }
+export function aiJobKill(host, id) { if (aiProviderOfHost(host)) return aiNoRoute(); return fetch(aiUrlOf(host) + "/v1/jobs/" + encodeURIComponent(id), {method: "DELETE", headers: aiHeadersOf(host)}).catch(() => {}); }
 // ---- inbox + status (polled by the app); each asks for its own app (host.app, default "night-roll") so another app's notes/status never show
 const aiAppOf = host => encodeURIComponent((host && host.app) || "night-roll");
 export async function aiInboxFetch(host, since) { return aiResult(await aiBridgeGet(host, "/v1/inbox?since=" + (+since || 0) + "&app=" + aiAppOf(host), {cache: "no-store"})); }
 export async function aiStatusFetch(host, opts) { return aiResult(await aiBridgeGet(host, "/v1/status?app=" + aiAppOf(host), Object.assign({cache: "no-store"}, opts || {}))); }
 // ---- sessions (one per chat key on the bridge)
 export async function aiSessionGet(host, key) { return aiResult(await aiBridgeGet(host, "/v1/sessions/" + encodeURIComponent(key), {cache: "no-store"})); }
-export function aiSessionDelete(host, key) { return fetch(aiUrlOf(host) + "/v1/sessions/" + encodeURIComponent(key), {method: "DELETE", headers: aiHeadersOf(host)}); }
+export function aiSessionDelete(host, key) { if (aiProviderOfHost(host)) return aiNoRoute(); return fetch(aiUrlOf(host) + "/v1/sessions/" + encodeURIComponent(key), {method: "DELETE", headers: aiHeadersOf(host)}); }
 export async function aiSessionCompact(host, key, model) { return aiResult(await aiBridgePost(host, "/v1/sessions/" + encodeURIComponent(key) + "/compact", {model})); }
 // ---- the terminal queue (another Claude Code session on the Mac reads it) and its prefs
 export async function aiTerminalPost(host, text) { return aiResult(await aiBridgePost(host, "/v1/terminal", {text, app: decodeURIComponent(aiAppOf(host)), device: aiDeviceId(host)})); } // device: this browser's id — a hand-off of this message to a song chat (#1189) runs here alone
@@ -51,6 +55,7 @@ export function aiTerminalPrefsSet(host, patch) { return aiBridgePost(host, "/v1
 export async function aiDeskFetch(host, since) { return aiResult(await aiBridgeGet(host, "/v1/desk?since=" + (+since || 0), {cache: "no-store"})); }
 export async function aiDeskPost(host, text, label) { return aiResult(await aiBridgePost(host, "/v1/terminal", {text, app: "front-desk", src: decodeURIComponent(aiAppOf(host)), label: label || ""})); }
 export async function aiDeskOneOff(host, {system, text, row, job, model}) { // no tools; one shared resumed session on the bridge; the bridge itself writes the answer into the thread
+  if (aiProviderOfHost(host)) return aiResult(await aiNoRoute());
   const headers = Object.assign({}, aiHeadersOf(host), {"x-nr-job": job, "x-nr-song": "front-desk-oneoff", "x-nr-app": "front-desk", "x-nr-desk": String(row)});
   return aiResult(await fetch(aiUrlOf(host) + "/v1/chat/completions", {method: "POST", headers, body: JSON.stringify({model, stream: false, messages: [{role: "system", content: system}, {role: "user", content: text}]})}));
 }

@@ -27,7 +27,12 @@ export function aiSSE(state, chunk) { // OpenAI-style SSE → text deltas; state
     if (Array.isArray(tc)) {
       state.tools = state.tools || [];
       for (const t of tc) {
-        const i = t.index || 0;
+        // no index (Google's compatible stream sends each call whole, unnumbered): a new id is a new call, else the last one continues
+        let i = t.index;
+        if (typeof i !== "number") {
+          const last = state.tools.length - 1;
+          i = last < 0 ? 0 : t.id && state.tools[last].id && state.tools[last].id !== t.id ? last + 1 : last;
+        }
         const slot = state.tools[i] || (state.tools[i] = {id: "", name: "", args: ""});
         if (t.id) slot.id = t.id;
         if (t.function && t.function.name) slot.name += t.function.name;

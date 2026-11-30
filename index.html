@@ -1627,6 +1627,8 @@
       <span class="status" id="askshotcount" style="flex:1">📷 screenshot — sent with your next message</span>
       <button id="askshotx" aria-label="Remove all screenshots">✕</button>
     </div>
+    <div class="row" id="askconnectrow" style="display:none"><button class="primary" id="askconnect">Connect your AI…</button>
+      <span class="status">no AI is set up yet — paste a key from Anthropic, OpenAI, Google or OpenRouter</span></div>
     <div class="row" id="askoffline" role="status" style="display:none">Mac offline — turn on Tailscale. Your message will wait.</div>
     <div class="row" id="askinputrow">
       <textarea id="askinput" placeholder="Ask about what you're looking at…" aria-label="Your question"></textarea>
@@ -1645,6 +1647,30 @@
 </div>
 </div><!-- /asksheet-home -->
 
+<!-- Connect your AI (src/ask/connect.js): three ways, "Paste a key" first; the key pane names one company at a time -->
+<div class="overlay" id="connectsheet">
+  <div class="sheet connectsheet">
+    <h2>Connect your AI</h2>
+    <div id="cnchoose">
+      <button class="cnway primary" id="cnpaste"><b>Paste a key</b><span>Your own account at Anthropic, OpenAI, Google or OpenRouter. You pay them for what you use; nothing goes through Night Roll.</span></button>
+      <button class="cnway" id="cndevice"><b>This device</b><span>A small free model downloads once and runs here. Slower, simpler answers; nothing leaves the device.</span></button>
+      <button class="cnway" id="cnother"><b>Other server</b><span>LM Studio, Ollama, or any OpenAI-compatible address of your own.</span></button>
+    </div>
+    <div id="cnkeypane" style="display:none">
+      <button id="cnback" class="cnback">‹ Other ways</button>
+      <div class="cnstep">1. Pick the company</div>
+      <div class="seg cnproviders" id="cnproviders" role="radiogroup" aria-label="AI company"></div>
+      <div class="cnstep">2. Get a key there and copy it</div>
+      <div class="cnlinks"><a id="cngetkey" target="_blank" rel="noopener">Get a key ↗</a><a id="cnprice" target="_blank" rel="noopener">How much does it cost? ↗</a></div>
+      <div class="cnstep">3. Paste it here and Test</div>
+      <div class="row"><input type="password" id="cnkeyin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Your API key" class="cnkey">
+        <button class="primary" id="cntest">Test</button></div>
+      <div class="status cfgind" id="cnstatus" role="status"></div>
+      <div class="row"><button id="cnremove" style="display:none">Remove key</button></div>
+      <p class="cnnote">The key is kept only in this browser on this device. It is sent only to the company it belongs to — never to Night Roll, your songs or your notes. The first message asks before anything is sent.</p>
+    </div>
+  </div>
+</div>
 <div class="overlay" id="settingssheet">
   <div class="sheet">
     <h2>SETTINGS</h2>
@@ -1672,6 +1698,8 @@
         <input type="checkbox" id="folderonly" style="width:20px;height:20px"> show only this folder's songs (your own list — nothing from the site)</label></div>
     </div>
     <div class="cfgpane" id="cfgpane-ai">
+    <div class="row"><button class="primary" id="cfgaiconnect">Connect your AI…</button>
+      <span class="status cfgind">paste a key from Anthropic, OpenAI, Google or OpenRouter — or set up a server below</span></div>
     <div class="row"><span class="lbl" style="width:70px">runs</span>
       <select id="cfgaibackend" aria-label="Where the AI model runs" style="flex:1;min-height:36px">
         <option value="remote">on a server (LM Studio / Ollama)</option>
@@ -1925,6 +1953,7 @@
 <link rel="modulepreload" href="src/input/record.js">
 <link rel="modulepreload" href="src/input/keyboard.js">
 <link rel="modulepreload" href="vendor/ai/web/sse.js">
+<link rel="modulepreload" href="vendor/ai/web/providers.js">
 <link rel="modulepreload" href="vendor/ai/web/backends.js">
 <link rel="modulepreload" href="vendor/ai/web/store.js">
 <link rel="modulepreload" href="vendor/ai/web/ctx-cache.js">
@@ -1938,6 +1967,7 @@
 <link rel="modulepreload" href="vendor/ai/web/ticks.js">
 <link rel="modulepreload" href="vendor/ai/web/index.js">
 <link rel="modulepreload" href="src/ask/backend.js">
+<link rel="modulepreload" href="src/ask/connect.js">
 <link rel="modulepreload" href="src/ask/tools.js">
 <link rel="modulepreload" href="src/ask/actions.js">
 <link rel="modulepreload" href="src/ask/context.js">

@@ -70,6 +70,10 @@ All builders were stopped mid-work. "dirty=N" = N uncommitted tracked files left
 - PAUSED, waiting on Josh: (1) GitHub Actions minutes exhausted 2026-10-23 (guitar Q28; resets Nov 1, or set an Actions budget) — M3 has never built on Windows and must before merge; (2) Q26 token for night-roll-ear (real pitch detection, tuner on Windows); (3) Q27 Steinberg ASIO agreement (only for the low-latency driver); (4) Steam partner account ($100) + app ID for M4; (5) a test on his Windows PC with his interface (timing check with a cable loop, shared/exclusive).
 - Windows CI is manual-only now (Windows minutes bill 2x; cold Godot builds ~1 h).
 
+### Bring your own AI (docs/plans/2026-11-29-bring-your-own-ai.md)
+- P0 + P1 built on branch `byo-ai` (web, night-roll-ipad, night-roll-guitar, claude-bridge): Connect your AI, paste a key for Anthropic / OpenAI / Google / OpenRouter. Picked: the sheet leads with Paste a key (Q3), those four + Other server (Q6), title "Connect your AI" (Q8).
+- Needs a real key to verify: one chat + one tool round per company; Anthropic thinking replay; real 401/402/429 bodies vs the words.
+
 ### Other agreed, not done
 - Market research: DAWs and guitar apps (#942) — after the native waves.
 - Guitar: realistic hand on the fretboard; CC0 impulse responses for the amp.

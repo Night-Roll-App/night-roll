@@ -7166,6 +7166,28 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   `getElementById` lazily creates any id, so that check reads the raw
   HTML text instead).
 
+## Connect your AI — paste a key (2026-11-29, docs/plans/2026-11-29-bring-your-own-ai.md P1)
+
+- `src/ask/connect.js` + `#connectsheet` (index.html), opened from Settings → AI
+  (`#cfgaiconnect`), from the Ask chat when nothing is set up (`#askconnectrow`,
+  `connectNotSetUp()`: remote backend, default `localhost:1234`, no bridge, no
+  company) and by the Ask action `connect_ai`. Three ways: Paste a key (first),
+  This device (`aiBackend: "browser"`), Other server (Settings → AI).
+- The companies' facts live in the AI library (`vendor/ai/web/providers.js`):
+  address, auth, key/price pages, model pick. Anthropic speaks its Messages wire
+  (`aiAnthropicBackend`); the rest chat-completions under their own path.
+- Saved: `cfg().aiProvider` (the id; `""` = a server of his own; typing an
+  address in Settings clears it), `aiUrl` = the company's address, `aiModel` =
+  the pick. The key is `ff1roll-aikey` only (SECRET_KEYS: never exported), tried
+  by `connectTest()` BEFORE it is stored (a probe host with the pasted key).
+- To a company the library sends its auth only: no `x-nr-*` header (they would
+  fail its CORS preflight and leak the song name), no job, and every bridge
+  route answers 404 without a request. `confirmHost` names the company once
+  ("Send to OpenAI?"). The system prompt, context and tools are the same
+  Learning-mode ones as every other backend — nothing changes per company.
+- Unverified without a real key: live streaming/tool quality per company,
+  Anthropic's thinking-block replay against the real API, real error bodies.
+
 ## ✦ Annotate this song… — AI estimates as annotations, Normal mode only (2026-10-04)
 
 docs/plans/2026-10-04-annotate-song.md (Fable-reviewed), closing open-items'

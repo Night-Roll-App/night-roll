@@ -70,6 +70,8 @@ import { askRenderEarlier } from "./sheet.js";
 import { ASK_FORWARD_KEY } from "./forward.js";
 import { askForwardChat } from "./forward.js";
 import { askForwardChanged } from "./forward.js";
+import { AI_PROVIDERS } from "../../vendor/ai/web/providers.js";
+import { connectAskRow } from "./connect.js";
 
 // The host adapter (docs/ai-library-plan.md §2): the ONE object the AI
 // library (vendor/ai/web) sees of this app. Every app-specific thing — the
@@ -89,16 +91,19 @@ export function askHost() {
     logCursor: () => ({err: askMaxErrId(), status: askMaxStatusId()}), // the newest ⚠/status line ids — what a landed send marks "seen up to"
     status: t => { askstatus.textContent = t; },
     onStoreChanged: () => updateSongBtn(), // the ● follows unsaved chat too
-    settings: () => { const c = cfg(); return {url: c.aiUrl, model: c.aiModel, backend: c.aiBackend, browserModel: c.aiBrowserModel, window: c.aiWindow}; },
+    settings: () => { const c = cfg(); return {url: c.aiUrl, model: c.aiModel, backend: c.aiBackend, browserModel: c.aiBrowserModel, window: c.aiWindow, provider: c.aiProvider}; },
     apiKey: () => localStorage.getItem("ff1roll-aikey"),
     url: () => aiUrl(), // the library's fetches go through THIS app's delegates, so a test's `aiUrl = () => …` reaches every one of them
     headers: () => aiHeaders(),
     sessionName: () => askSessionName(), // one bridge session per song, split by mode (context.js owns the `#normal` suffix)
     chatKey: () => askStoreKey(),
     onSessionEpoch: epoch => askEpochNote(askStoreKey(), epoch), // the bridge's x-nr-session-epoch header (docs/ask-token-plan.md #4/#7)
-    confirmHost: host => appConfirm("Send your notes to " + host + "?", // per-host consent: the payload is his annotations + notes
-      "Every message sends this song's notes and your annotations to " + host + ". Only do this for a machine you trust. Asked once per machine.",
-      "Send", "Cancel"),
+    confirmHost: host => { // per-host consent: the payload is his annotations + notes; an AI company is named, and the key is his
+      const p = AI_PROVIDERS.find(x => x.hosts.includes(host));
+      return p
+        ? appConfirm("Send to " + p.name + "?", "Each message sends your question, this song's notes and your annotations from this device to " + p.name + ", using your key. Nothing goes through Night Roll. Asked once.", "Send", "Cancel")
+        : appConfirm("Send your notes to " + host + "?", "Every message sends this song's notes and your annotations to " + host + ". Only do this for a machine you trust. Asked once per machine.", "Send", "Cancel");
+    },
     // ---- the exchange (step 5): what the model is told, which tools it has,
     // which earlier turns it may see — the Learning law lives in these three
     // (askSys / askContext / askBuildMessages), the library only carries them
@@ -182,6 +187,7 @@ export function openAsk() {
   askSessionRefresh();
   askRender();
   askRefresh();
+  connectAskRow(); // nothing set up yet: the chat offers Connect your AI
   askModeButtons(); // sets the placeholder for the mode (and the "Now:" strip)
   asksheet.classList.add("on");
   wmLayoutAll(); // reopens docked if it was docked (open-items.md "a real windowing system")
