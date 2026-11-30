@@ -102,6 +102,8 @@ Merge order after the apps are released, one at a time:
 - [ ] Native streaming + album export (night-roll-ipad branch `next`; on NR Native Dev)
 - [ ] Album export + one zip, web (branch `export-albums`; owed: Brave check at phone width)
 - [ ] Connect your AI, "Paste a key" (built: web `byo-ai`, iPad `byo-ai`, Fretworks `guitar-byo-ai`, claude-bridge `byo-ai`; owed: one real key test — **Josh:** a few dollars of credit or a free Google key)
+- [ ] "Night Roll apps" section in every app — mascot, one line, price, View in App Store (branches `more-apps` in tuner, guitar, ipad, web; being built)
+- [ ] Each app's next App Store description gets an "Also from Night Roll: …" line
 - [ ] Then: Retro + native 1.1 to Apple; web updates itself from main
 
 Website (site branch `app-store-links`, goes live with the badges):
