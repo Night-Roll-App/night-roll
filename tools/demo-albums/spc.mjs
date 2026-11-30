@@ -54,9 +54,9 @@ export function allocate(id, dir) {
   const notes = [], drums = [];
   const tick = sec => Math.round(sec / SPC_TICK_SEC);
   for (const t of p.tracks) {
-    const kept = cutNotes(t.notes, p.cutSec);
+    const kept = t.role === "drums" ? cutNotes(t.notes, p.cutSec) : cutNotes(t.notes, p.cutSec, p.loopSec);
     if (t.role === "drums") {
-      for (const n of drumLine(kept).line) {
+      for (const n of drumLine(kept, p.loopSec).line) {
         const s = tick(n.start), e = Math.max(s + 1, Math.min(tick(n.end), L - 1));
         if (s < L - 1) drums.push({track: t.name, drum: n.kind, s, e, midi: n.midi, vel: 1, voice: DRUM_VOICE});
       }
@@ -93,11 +93,11 @@ export function allocate(id, dir) {
     n.voice = pick;
     voices[pick] = {until: n.e, inst: n.inst, note: n};
   }
-  return {notes: notes.filter(n => !n.dropped).concat(drums).sort((a, b) => a.s - b.s || a.voice - b.voice), loopTicks: L, cutSec: p.cutSec, stolen, trimmed};
+  return {notes: notes.filter(n => !n.dropped).concat(drums).sort((a, b) => a.s - b.s || a.voice - b.voice), loopTicks: L, loopTick: tick(p.loopSec), loopTo: p.loopTo, loopSec: p.loopSec, cutSec: p.cutSec, stolen, trimmed};
 }
 
 export function spcSong(id, dir, samples = instrumentSamples()) {
-  const {notes, loopTicks, cutSec, stolen} = allocate(id, dir);
+  const {notes, loopTicks, loopTick, loopTo, loopSec, cutSec, stolen} = allocate(id, dir);
   const setup = [
     [0x6C, 0x20], [0x0C, 0x40], [0x1C, 0x40], [0x2C, 0x00], [0x3C, 0x00], [0x5D, DIR_PAGE], [0x3D, 0x00], [0x2D, 0x00],
     [0x4D, 0x00], [0x5C, 0x00], [0x6D, ECHO_PAGE], [0x3D, 1 << DRUM_VOICE],
@@ -108,10 +108,13 @@ export function spcSong(id, dir, samples = instrumentSamples()) {
   const ticks = new Map();
   const at = t => { if (!ticks.has(t)) ticks.set(t, {offs: 0, ons: []}); return ticks.get(t); };
   for (const n of notes) { at(n.s).ons.push(n); at(n.e).offs |= 1 << n.voice; }
-  const state = Array.from({length: 8}, () => ({inst: -1, l: -1, r: -1})); // unknown at the loop point: every pass writes the same
+  const fresh = () => Array.from({length: 8}, () => ({inst: -1, l: -1, r: -1}));
+  let state = fresh(); // unknown at the loop point: from there each voice's first note writes it all again
   const ev = [];
   let seq = 0;
+  let reset = loopTick === 0;
   for (const t of [...ticks.keys()].sort((a, b) => a - b)) {
+    if (!reset && t >= loopTick) { state = fresh(); reset = true; }
     const {offs, ons} = ticks.get(t);
     const w = [[0x5C, offs]];
     let kon = 0;
@@ -139,7 +142,7 @@ export function spcSong(id, dir, samples = instrumentSamples()) {
     if (kon) w.push([0x4C, kon]);
     ev.push({f: t, w, seq: seq++});
   }
-  return {...encodeStream(setup, ev, loopTicks), loopTicks, notes, cutSec, stolen};
+  return {...encodeStream(setup, ev, loopTicks, loopTick), loopTicks, loopTick, loopTo, loopSec, notes, cutSec, stolen};
 }
 
 // The SPC700 player: pointer $00/$01 walks the stream, $02/$03 is the loop

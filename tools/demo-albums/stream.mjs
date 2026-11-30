@@ -2,15 +2,17 @@
 //   $00-$7F r v   write v to the chip register base + r ($4000 / $FF00)
 //   $80-$FE       wait (b - $7F) frames: 1..127 PLAY calls, then go on
 //   $FF           jump to the song's loop point
-// A song is its setup writes, the loop point, then frames 0..loopFrames-1 of
-// writes and waits; the last wait lands exactly on loopFrames, so every pass
+// A song is its setup writes, frames 0..endFrames-1 of writes and waits with
+// the loop point at frame loopFrame (the intro before it plays once), and
+// the last wait landing exactly on endFrames, so every pass after the first
 // is the same length (what the capture's loop scan looks for).
-export function encodeStream(setup, events, loopFrames) {
+export function encodeStream(setup, events, endFrames, loopFrame = 0) {
+  const loopFrames = endFrames;
   const out = [];
   const put = ([r, v]) => { if (r < 0 || r > 0x7F || v < 0 || v > 0xFF) throw new Error("bad write " + r + "," + v); out.push(r, v); };
   const wait = n => { while (n > 0) { const k = Math.min(n, 127); out.push(0x7F + k); n -= k; } };
   setup.forEach(put);
-  const loopOff = out.length;
+  let loopOff = loopFrame === 0 ? out.length : -1;
   const byFrame = new Map();
   for (const e of events) {
     if (e.f < 0 || e.f >= loopFrames) throw new Error("write at frame " + e.f + " outside 0.." + (loopFrames - 1));
@@ -19,9 +21,11 @@ export function encodeStream(setup, events, loopFrames) {
   }
   let cur = 0;
   for (const f of [...byFrame.keys()].sort((a, b) => a - b)) {
+    if (loopOff < 0 && f >= loopFrame) { wait(loopFrame - cur); cur = loopFrame; loopOff = out.length; }
     wait(f - cur); cur = f;
     for (const e of byFrame.get(f).sort((a, b) => a.seq - b.seq)) e.w.forEach(put);
   }
+  if (loopOff < 0) { wait(loopFrame - cur); cur = loopFrame; loopOff = out.length; }
   wait(loopFrames - cur);
   out.push(0xFF);
   return {bytes: out, loopOff};

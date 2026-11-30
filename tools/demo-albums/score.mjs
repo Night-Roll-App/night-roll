@@ -46,18 +46,20 @@ export function drumKind(key) {
   return "snare"; // 37-41, 43, 45, 47, 48: snares, claps, toms
 }
 
-// the song's loop length in quarter notes: his loop marker, else the last
-// note's bar line; never past MAX_SEC
+// the song's loop: his loop marker says where a pass ends (`at`) and where
+// the next one starts (`loop`, "bar.beat"); no marker: the last note's bar
+// line, back to bar 1. Never past MAX_SEC.
 function loopMarker(id, dir) {
   const f = dir + id + ".rollnotes.json";
   if (!existsSync(f)) return {};
   const notes = JSON.parse(readFileSync(f, "utf8")).notes || [];
   const ts = notes.find(n => n.type === "timesig");
   const loop = notes.find(n => n.type === "loop");
-  return {loopAt: loop && loop.at, timesig: ts && ts.timesig};
+  return {loopAt: loop && loop.at, loopTo: loop && String(loop.loop || "1.1").split(".").map(Number), timesig: ts && ts.timesig};
 }
 
-// a song as tracks of notes in seconds: {id, cutSec, barSec(bar), tracks: [{name, role, notes: [{start, end, midi, vel}]}]}
+// a song as tracks of notes in seconds: {id, cutSec, loopSec, loopTo: [bar, beat], barSec(bar), tracks: [{name, role, notes: [{start, end, midi, vel}]}]}
+// cutSec: one pass ends (intro + body); loopSec: where each later pass starts
 export function loadSong(id, dir = SONGS) {
   const smf = readSmf(readFileSync(dir + id + ".mid"));
   const tempos = smf.tempos.length ? smf.tempos.slice().sort((a, b) => a.tick - b.tick) : [{tick: 0, usq: 500000}];
@@ -73,15 +75,26 @@ export function loadSong(id, dir = SONGS) {
   let cutQ = mark.loopAt ? ((mark.loopAt[0] - 1) * num + (mark.loopAt[1] - 1)) * 4 / den : Math.ceil(lastQ / barQ - 0.02) * barQ;
   const qSec = q => sec(Math.round(q * smf.ppq));
   if (qSec(cutQ) > MAX_SEC) { cutQ = Math.floor(cutQ / barQ) * barQ; while (cutQ > barQ && qSec(cutQ) > MAX_SEC) cutQ -= barQ; }
+  const to = mark.loopTo || [1, 1];
+  let loopQ = ((to[0] - 1) * num + ((to[1] || 1) - 1)) * 4 / den;
+  if (!(loopQ > 0 && loopQ < cutQ - 1e-6)) loopQ = 0;
   const tracks = assignRoles(smf.tracks.filter(t => t.notes.length).map(t => ({name: t.name,
     notes: t.notes.map(n => ({start: sec(n.t), end: sec(n.t + n.d), midi: n.p, vel: n.v, ch: n.ch})).sort((a, b) => a.start - b.start || b.midi - a.midi)})));
-  return {id, cutSec: qSec(cutQ), cutQ, barSec: bar => qSec(bar * barQ), tracks};
+  return {id, cutSec: qSec(cutQ), cutQ, loopSec: qSec(loopQ), loopQ, loopTo: loopQ ? to : [1, 1], barSec: bar => qSec(bar * barQ), tracks};
 }
 
 // The notes a song keeps before the cut (a note crossing it ends there): what
-// the chip would play with unlimited voices
-export function cutNotes(notes, cutSec) {
-  return notes.filter(n => n.start < cutSec - EPS).map(n => ({...n, end: Math.min(n.end, cutSec)}));
+// the chip would play with unlimited voices. A note held across the loop
+// start is split there, so the chip is in the same state on every pass.
+export function cutNotes(notes, cutSec, loopSec = 0) {
+  const out = [];
+  for (const n of notes) {
+    if (n.start >= cutSec - EPS) continue;
+    const m = {...n, end: Math.min(n.end, cutSec)};
+    if (loopSec > 0 && m.start < loopSec - EPS && m.end > loopSec + EPS) out.push({...m, end: loopSec}, {...m, start: loopSec, split: true});
+    else out.push(m);
+  }
+  return out.sort((a, b) => a.start - b.start || b.midi - a.midi);
 }
 
 const onsetGroups = notes => {
@@ -121,7 +134,7 @@ export function monoLine(notes, pick) {
 
 // The drum track as ONE noise voice: each onset's strongest kind, ringing its
 // kind's length (cut by the next hit). midi = the GM key the capture reports.
-export function drumLine(notes) {
+export function drumLine(notes, loopSec = 0) {
   const line = [];
   let dropped = 0;
   for (const g of onsetGroups(notes)) {
@@ -132,6 +145,7 @@ export function drumLine(notes) {
     line.push({start: n0.start, end: n0.start + DRUM_KINDS[kind].sec, midi: DRUM_KINDS[kind].gm, vel: n0.vel, kind, src: n0.midi});
   }
   for (let i = 0; i + 1 < line.length; i++) if (line[i].end > line[i + 1].start) line[i].end = line[i + 1].start;
+  for (const n of line) if (loopSec > 0 && n.start < loopSec - EPS && n.end > loopSec) n.end = loopSec; // a ring stops at the loop start
   return {line: line.filter(n => n.end - n.start > EPS), dropped};
 }
 
@@ -141,15 +155,16 @@ export function arrange(id, dir) {
   const p = loadSong(id, dir);
   const lines = {}, report = {source: 0, dropped: 0, leftOut: []};
   for (const t of p.tracks) {
-    const notes = cutNotes(t.notes, p.cutSec);
+    const notes = t.role === "drums" ? cutNotes(t.notes, p.cutSec) : cutNotes(t.notes, p.cutSec, p.loopSec); // a drum hit is never split
     if (t.role === "extra") { report.leftOut.push(t.name); continue; }
-    const {line, dropped} = t.role === "drums" ? drumLine(notes) : monoLine(notes, pickFor(t.role, notes));
+    const {line, dropped} = t.role === "drums" ? drumLine(notes, p.loopSec) : monoLine(notes, pickFor(t.role, notes));
     lines[t.role] = line;
     report.source += notes.length;
     report.dropped += dropped;
   }
   for (const role of ["lead", "second", "bass", "drums"]) lines[role] = lines[role] || [];
-  return {id, cutSec: p.cutSec, lines, report, tracks: p.tracks.map(t => ({name: t.name, role: t.role, notes: cutNotes(t.notes, p.cutSec)}))};
+  return {id, cutSec: p.cutSec, loopSec: p.loopSec, loopTo: p.loopTo, lines, report,
+    tracks: p.tracks.map(t => ({name: t.name, role: t.role, notes: t.role === "drums" ? cutNotes(t.notes, p.cutSec) : cutNotes(t.notes, p.cutSec, p.loopSec)}))};
 }
 
 export const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);

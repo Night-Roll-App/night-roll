@@ -18,8 +18,10 @@ triangle / drums are lead / second / bass / drums (other names fall back to
 pitch); the NES and Game Boy play lead, second, bass on their three pitched
 channels and the drums on noise (one hit per onset), and leave out any
 further tracks; the SNES plays every pitched track on voices 0-6 and the
-drums on voice 7's noise generator. The loop is Josh's loop marker
-(back to bar 1), else the last bar line, never past 90 s. Copyright field:
+drums on voice 7's noise generator. The loop is Josh's loop marker: a pass
+ends at its `at` and the driver jumps back to its `loop` bar (the intro
+plays once, as in the app); a note held across that bar is split there. No
+marker: the last bar line, back to bar 1. Never past 90 s. Copyright field:
 "2026 Night Roll". Josh's picks, track 1 first: Lantern Keep = Graveyard
 (nightroll/graveyard-2), Ambush, Threnody (threnody, the original);
 Pocket Tides = Carnival, Borrowed Tears, Threnody II (nightroll/threnody-2);

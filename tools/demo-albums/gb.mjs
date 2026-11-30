@@ -89,6 +89,7 @@ const SETUP = [
 export function gbSong(id, dir) {
   const a = arrange(id, dir);
   const loopFrames = Math.round(a.cutSec / GB_FRAME_SEC);
+  const loopFrame = Math.round(a.loopSec / GB_FRAME_SEC); // his loop marker: where every pass after the first starts
   const lines = {};
   for (const role of ["lead", "second", "bass", "drums"]) lines[role] = toFrames(a.lines[role] || [], GB_FRAME_SEC, loopFrames);
   const ev = [];
@@ -98,7 +99,7 @@ export function gbSong(id, dir) {
   pulseWrites(PULSE.second, lines.second, ev, seq);
   waveWrites(lines.bass, ev, seq);
   noiseWrites(lines.drums, ev, seq);
-  return {...encodeStream(SETUP, ev, loopFrames), loopFrames, lines, report: a.report, cutSec: a.cutSec};
+  return {...encodeStream(SETUP, ev, loopFrames, loopFrame), loopFrames, loopFrame, loopTo: a.loopTo, lines, report: a.report, cutSec: a.cutSec, loopSec: a.loopSec};
 }
 
 // The SM83 player. INIT (A = song, 0-based) points $C000/1 at the song's

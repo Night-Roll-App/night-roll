@@ -76,6 +76,7 @@ const SETUP = [[0x01, 0x08], [0x05, 0x08], [0x00, 0x30 | PULSE.lead.duty << 6], 
 export function nesSong(id, dir) {
   const a = arrange(id, dir);
   const loopFrames = Math.round(a.cutSec / NES_FRAME_SEC);
+  const loopFrame = Math.round(a.loopSec / NES_FRAME_SEC); // his loop marker: where every pass after the first starts
   const lines = {};
   for (const role of ["lead", "second", "bass", "drums"]) lines[role] = toFrames(a.lines[role] || [], NES_FRAME_SEC, loopFrames);
   const ev = [];
@@ -85,7 +86,7 @@ export function nesSong(id, dir) {
   pulseWrites(PULSE.second, lines.second, ev, seq);
   triWrites(lines.bass, ev, seq);
   noiseWrites(lines.drums, ev, seq);
-  return {...encodeStream(SETUP, ev, loopFrames), loopFrames, lines, report: a.report, cutSec: a.cutSec};
+  return {...encodeStream(SETUP, ev, loopFrames, loopFrame), loopFrames, loopFrame, loopTo: a.loopTo, lines, report: a.report, cutSec: a.cutSec, loopSec: a.loopSec};
 }
 
 // The 6502 player. INIT (A = song, 0-based) copies the song's stream and loop

@@ -79,15 +79,17 @@ const capturedSeq = (events, until, frameSec, off = 0) => {
 const busiest = songs => { const n = songs.map(s => Object.values(arrange(s.id).lines).filter(l => l.length).length); return n.indexOf(Math.max(...n)); };
 
 // the console's own CPU plays the file; the reconstructor hears each voice's line,
-// frame for frame, and the second pass is the first again
+// frame for frame, and the second pass is the first again from his loop
+// marker on (the intro plays once)
 function checkChip(songs, runSong, channels) {
   songs.forEach((s, i) => {
     const {events} = runSong(i, 2 * s.cutSec + 2);
     for (const [role, ch] of Object.entries(channels)) {
-      const want = s.lines[role];
       for (const pass of [0, 1]) {
-        const off = 1 + pass * s.loopFrames; // PLAY call 1 is stream frame 0
-        const got = events.filter(e => e.channel === ch && e.startFrame >= off - 1 && e.startFrame < off + s.loopFrames - 1);
+        const want = pass ? s.lines[role].filter(n => n.s >= s.loopFrame) : s.lines[role];
+        const off = 1 + pass * (s.loopFrames - s.loopFrame); // PLAY call 1 is stream frame 0
+        const from = 1 + pass * s.loopFrames, to = 1 + s.loopFrames + pass * (s.loopFrames - s.loopFrame);
+        const got = events.filter(e => e.channel === ch && e.startFrame >= from - 1 && e.startFrame < to - 1);
         assert.equal(got.length, want.length, "song " + (i + 1) + " " + role + " pass " + pass + ": note count");
         want.forEach((n, k) => {
           const g = got[k];
@@ -197,6 +199,21 @@ function compareCapture(capBytes, bpm, song, frameSec) {
   return {hit, want: want.length, got: got.length};
 }
 
+// the import's loop: the capture names where each later pass starts
+// (loopTarget, bar.beat of its own fitted tempo from the first note); that
+// time is his loop marker's. A song looping to bar 1 has no intro, no target.
+// the kept length: the capture starts at the first note (a song's opening rest is trimmed)
+const leadIn = (song, frameSec) => song.cutSec - Math.min(...Object.values(song.lines).flat().map(n => n.s)) * frameSec;
+function loopAtMarker(cap, song, frameSec, title) {
+  const first = Math.min(...Object.values(song.lines).flat().map(n => n.s));
+  if (!song.loopFrame) { assert.equal(cap.loopTarget, null, title + ": loops to bar 1"); return; }
+  assert.ok(cap.loopTarget, title + ": a loop target (his marker: bar " + song.loopTo.join(".") + ")");
+  const [bar, beat] = cap.loopTarget;
+  const got = ((bar - 1) * 4 + (beat - 1)) * 60 / cap.bpm, want = (song.loopFrame - first) * frameSec;
+  assert.ok(Math.abs(got - want) <= 60 / cap.bpm / 4 + 0.05,
+    title + ": the loop starts at " + got.toFixed(2) + " s, his marker (bar " + song.loopTo.join(".") + ") at " + want.toFixed(2) + " s");
+}
+
 test("Pocket Tides in the app: the .gbs + .m3u open as ONE album named Pocket Tides with the song titles; captures loop and match", async () => {
   const {gbs, m3u, songs} = buildGbs();
   C.__loaded = [{name: "pocket-tides.gbs", bytes: gbs}, {name: "pocket-tides.m3u", bytes: enc(m3u)}];
@@ -207,7 +224,8 @@ test("Pocket Tides in the app: the .gbs + .m3u open as ONE album named Pocket Ti
     const secs = Math.ceil(songs[i].cutSec * 2.5 + 4);
     const cap = await app.run(`captureChipTrack('gbs', __MG, __gbs, ${i + 1}, ${secs}, null)`);
     assert.ok(cap && cap.looped, "song " + (i + 1) + " loop found");
-    assert.ok(Math.abs(cap.secs - songs[i].cutSec) < 1.5, "one pass kept: " + cap.secs + " vs " + songs[i].cutSec);
+    assert.ok(Math.abs(cap.secs - leadIn(songs[i], 70224 / 4194304)) < 1.5, "intro + one pass kept: " + cap.secs + " vs " + songs[i].cutSec);
+    loopAtMarker(cap, songs[i], 70224 / 4194304, GB_ALBUM.titles[i]);
     const r = compareCapture(cap.bytes, cap.bpm, songs[i], 70224 / 4194304);
     assert.ok(r.hit / r.want >= 0.97 && Math.abs(r.got - r.want) <= r.want * 0.03, "song " + (i + 1) + ": " + JSON.stringify(r));
   }
@@ -231,7 +249,8 @@ test("Lantern Keep in the app: .nsf + .m3u, and the .nsfe alone, each open as ON
     const secs = Math.ceil(songs[i].cutSec * 2.5 + 4);
     const cap = await app.run(`captureChipTrack('nsf', __MN, __nsf, ${i + 1}, ${secs}, null)`);
     assert.ok(cap && cap.looped, "song " + (i + 1) + " loop found");
-    assert.ok(Math.abs(cap.secs - songs[i].cutSec) < 1.5, "one pass kept: " + cap.secs + " vs " + songs[i].cutSec);
+    assert.ok(Math.abs(cap.secs - leadIn(songs[i], NES_SPEED_US / 1e6)) < 1.5, "intro + one pass kept: " + cap.secs + " vs " + songs[i].cutSec);
+    loopAtMarker(cap, songs[i], NES_SPEED_US / 1e6, NES_ALBUM.titles[i]);
     const r = compareCapture(cap.bytes, cap.bpm, songs[i], NES_SPEED_US / 1e6);
     assert.ok(r.hit / r.want >= 0.97 && Math.abs(r.got - r.want) <= r.want * 0.03, "song " + (i + 1) + ": " + JSON.stringify(r));
   }
@@ -246,17 +265,21 @@ test("Glass Meridian (SNES): one tagged SPC per song, every pitched note on its 
       [SPC_ALBUM.titles[i], "Glass Meridian", "Night Roll", "Night Roll", "2026 Night Roll", f.seconds]);
     assert.ok(f.seconds + 1 <= f.song.cutSec, "the tagged length (+ the importer's 1 s) stays inside one pass");
     const song = loadSong(SPC_ALBUM.songs[i].id);
-    const source = song.tracks.reduce((n, t) => n + (t.role === "drums" ? drumLine(cutNotes(t.notes, song.cutSec)).line.length : cutNotes(t.notes, song.cutSec).length), 0);
+    const source = song.tracks.reduce((n, t) => n + (t.role === "drums" ? drumLine(cutNotes(t.notes, song.cutSec), song.loopSec).line.length : cutNotes(t.notes, song.cutSec, song.loopSec).length), 0);
     assert.equal(f.song.notes.length, source, "every pitched note before the cut, none thinned; one hit per drum onset");
     assert.equal(f.song.stolen, 0, "eight voices were enough");
     const r = spcReconstruct(runSPC(p, 2 * f.song.cutSec + 1));
     assert.deepEqual(r.warnings, []);
     assert.ok(r.instruments.every(x => x.root.confidence === "high"), "roots: " + r.instruments.map(x => x.root.rootHz));
-    for (const pass of [0, 1]) {
-      const off = pass * f.song.loopTicks;
-      const got = r.events.filter(e => e.startFrame >= off - 1 && e.startFrame < off + f.song.loopTicks - 1);
-      assert.equal(got.length, f.song.notes.length, f.name + " pass " + pass);
-      for (const n of f.song.notes) {
+    const {loopTicks: L, loopTick: LS} = f.song;
+    assert.equal(LS, Math.round(song.loopSec / SPC_TICK_SEC), f.name + ": the loop point is his marker (bar " + song.loopTo.join(".") + ")");
+    for (const pass of [0, 1]) { // the second pass starts at his loop marker
+      const want = pass ? f.song.notes.filter(n => n.s >= LS) : f.song.notes;
+      const off = pass * (L - LS);
+      const from = pass * L, to = L + pass * (L - LS);
+      const got = r.events.filter(e => e.startFrame >= from - 1 && e.startFrame < to - 1);
+      assert.equal(got.length, want.length, f.name + " pass " + pass);
+      for (const n of want) {
         // a key-on in the file's very first tick reads 2 ticks (4 ms) late: the emulator's start-up, first pass only
         const slack = pass === 0 && n.s === 0 ? 2 : 1;
         const g = got.find(e => e.voice === n.voice && Math.abs(e.startFrame - (n.s + off)) <= slack);
