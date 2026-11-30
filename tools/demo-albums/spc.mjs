@@ -1,10 +1,11 @@
-// "Glass Meridian": the SNES demo album — one tagged .spc per starter piece,
+// "Glass Meridian": the SNES demo album — one tagged .spc per song of Josh's,
 // zipped. Each file is a 64 KB sound-RAM image holding our own SPC700 player
 // (reading stream.mjs's register stream, here DSP writes on a 2 ms timer),
 // three instruments synthesized here from sine harmonics and BRR-encoded by
-// tools/spc/brr.mjs, and the song's stream. Eight voices: the starters play
-// as written, no thinning.
-import { PIECES, loadPiece, cutNotes, midiHz } from "./score.mjs";
+// tools/spc/brr.mjs, and the song's stream. Eight voices: seven play every
+// pitched track as written, no thinning; voice 7 plays the drums on the
+// DSP's noise generator, one hit at a time.
+import { loadSong, cutNotes, drumLine, midiHz } from "./score.mjs";
 import { encodeStream } from "./stream.mjs";
 import { encodeBRR } from "../spc/brr.mjs";
 import { makeZip } from "./zip.mjs";
@@ -12,9 +13,11 @@ import { makeZip } from "./zip.mjs";
 export const SPC_TICK_SEC = 0.002;  // timer 0 at 8000 / 16 Hz: tools/spc/notes.mjs's own tick
 export const SPC_ALBUM = {
   file: "glass-meridian", game: "Glass Meridian", artist: "Night Roll", dumper: "Night Roll",
-  comment: "2026 Night Roll (public domain)", date: "11/29/2026",
-  titles: ["Mirror Hall", "Glass Garden", "Meridian Tower", "Observatory"],
+  comment: "2026 Night Roll", date: "11/29/2026",
+  // the track title is the song's own title; PROVISIONAL picks, Josh is choosing
+  songs: [{id: "blades-under-a-red-moon", title: "Blades Under a Red Moon"}, {id: "night-black", title: "Night Black"}],
 };
+SPC_ALBUM.titles = SPC_ALBUM.songs.map(s => s.title);
 
 // Instruments: one looped cycle of summed sine harmonics (root = 32000 / N Hz,
 // exact, so the importer's root estimate has nothing to guess), and an ADSR.
@@ -24,7 +27,13 @@ export const INSTRUMENTS = [
   {name: "soft pad", N: 64, harm: [1, 0.22, 0.09, 0.04], ar: 12, dr: 4, sl: 5, sr: 6, vol: 0x3A, pan: 0.15},
   {name: "round bass", N: 256, harm: [1, 0.45, 0.2, 0.08], ar: 15, dr: 3, sl: 5, sr: 5, vol: 0x60, pan: 0},
 ];
-const ROLE_INST = {lead: 0, second: 1, bass: 2};
+const ROLE_INST = {lead: 0, second: 1, extra: 1, bass: 2};
+// drums: voice 7 with NON set; the noise clock (FLG bits 0-4) picks the drum
+// the capture reads (tools/spc/notes.mjs noiseDrum: <12 kick, <22 snare,
+// else hat); ADSR a quick fall, so a hit dies out even before its key-off
+export const DRUM_VOICE = 7;
+export const SPC_DRUM = {kick: {clock: 8, vol: 0x50}, snare: {clock: 18, vol: 0x40}, hat: {clock: 28, vol: 0x22}, crash: {clock: 26, vol: 0x2C}};
+const DRUM_ADSR = [0x80 | 6 << 4 | 15, 1 << 5 | 18];
 const DIR_PAGE = 0x03, SAMPLE_AT = 0x0400, CODE = 0x0200, ECHO_PAGE = 0xC0, ECHO_EDL = 4; // echo ring $C000-$DFFF
 const RELEASE_TICKS = 5; // KOFF's release (env − 8 per sample) is ≤ 8 ms: a voice is reused after 10 ms
 
@@ -39,27 +48,40 @@ export function instrumentSamples() {
 }
 
 // the piece's notes, each on a voice: [{voice, inst, s, e, midi, vel, vol}], plus the voices it had to cut short
-export function allocate(piece, dir) {
-  const p = loadPiece(piece, dir);
+export function allocate(id, dir) {
+  const p = loadSong(id, dir);
   const L = Math.round(p.cutSec / SPC_TICK_SEC);
-  const notes = [];
+  const notes = [], drums = [];
+  const tick = sec => Math.round(sec / SPC_TICK_SEC);
   for (const t of p.tracks) {
-    const part = piece.parts[t.name];
     const kept = cutNotes(t.notes, p.cutSec);
+    if (t.role === "drums") {
+      for (const n of drumLine(kept).line) {
+        const s = tick(n.start), e = Math.max(s + 1, Math.min(tick(n.end), L - 1));
+        if (s < L - 1) drums.push({track: t.name, drum: n.kind, s, e, midi: n.midi, vel: 1, voice: DRUM_VOICE});
+      }
+      continue;
+    }
     const maxVel = Math.max(1, ...kept.map(n => n.vel));
     for (const n of kept) {
-      const s = Math.round(n.start / SPC_TICK_SEC);
-      const e = Math.max(s + 1, Math.min(Math.round(n.end / SPC_TICK_SEC), L - 1));
+      const s = tick(n.start);
+      const e = Math.max(s + 1, Math.min(tick(n.end), L - 1));
       if (s >= L - 1) continue;
-      notes.push({track: t.name, inst: ROLE_INST[part.role], s, e, midi: n.midi, vel: n.vel / maxVel});
+      notes.push({track: t.name, inst: ROLE_INST[t.role], s, e, midi: n.midi, vel: n.vel / maxVel});
     }
   }
+  for (let i = 0; i + 1 < drums.length; i++) if (drums[i].e > drums[i + 1].s - RELEASE_TICKS) drums[i].e = Math.max(drums[i].s + 1, drums[i + 1].s - RELEASE_TICKS);
   notes.sort((a, b) => a.s - b.s || a.inst - b.inst || b.midi - a.midi);
-  const voices = Array.from({length: 8}, () => ({until: -Infinity, inst: -1, note: null}));
-  let stolen = 0;
+  const voices = Array.from({length: DRUM_VOICE}, () => ({until: -Infinity, inst: -1, note: null}));
+  let stolen = 0, trimmed = 0;
   for (const n of notes) {
     let free = voices.map((v, i) => i).filter(i => voices[i].until + RELEASE_TICKS <= n.s);
-    if (!free.length) { // eight already busy: the one that started longest ago gives way
+    if (!free.length) { // a note ending right here (legato) makes room by ending its release early
+      const ending = voices.map((v, i) => i).filter(i => voices[i].note && voices[i].until <= n.s && n.s - RELEASE_TICKS > voices[i].note.s)
+        .sort((a, b) => voices[a].until - voices[b].until);
+      if (ending.length) { const old = voices[ending[0]].note; old.e = Math.min(old.e, n.s - RELEASE_TICKS); trimmed++; free = [ending[0]]; }
+    }
+    if (!free.length) { // seven already busy: the one that started longest ago gives way
       const i = voices.map((v, k) => k).sort((a, b) => voices[a].note.s - voices[b].note.s)[0];
       const old = voices[i].note;
       if (n.s - RELEASE_TICKS <= old.s) { n.dropped = true; stolen++; continue; } // it only just started: this note gives way instead
@@ -71,14 +93,15 @@ export function allocate(piece, dir) {
     n.voice = pick;
     voices[pick] = {until: n.e, inst: n.inst, note: n};
   }
-  return {notes: notes.filter(n => !n.dropped), loopTicks: L, cutSec: p.cutSec, stolen};
+  return {notes: notes.filter(n => !n.dropped).concat(drums).sort((a, b) => a.s - b.s || a.voice - b.voice), loopTicks: L, cutSec: p.cutSec, stolen, trimmed};
 }
 
-export function spcSong(piece, dir, samples = instrumentSamples()) {
-  const {notes, loopTicks, cutSec, stolen} = allocate(piece, dir);
+export function spcSong(id, dir, samples = instrumentSamples()) {
+  const {notes, loopTicks, cutSec, stolen} = allocate(id, dir);
   const setup = [
     [0x6C, 0x20], [0x0C, 0x40], [0x1C, 0x40], [0x2C, 0x00], [0x3C, 0x00], [0x5D, DIR_PAGE], [0x3D, 0x00], [0x2D, 0x00],
-    [0x4D, 0x00], [0x5C, 0x00], [0x6D, ECHO_PAGE], [0x7D, ECHO_EDL], [0x0D, 0x30],
+    [0x4D, 0x00], [0x5C, 0x00], [0x6D, ECHO_PAGE], [0x3D, 1 << DRUM_VOICE],
+    [DRUM_VOICE * 16 + 4, 0], [DRUM_VOICE * 16 + 5, DRUM_ADSR[0]], [DRUM_VOICE * 16 + 6, DRUM_ADSR[1]], [DRUM_VOICE * 16 + 2, 0x00], [DRUM_VOICE * 16 + 3, 0x10], [0x7D, ECHO_EDL], [0x0D, 0x30],
     [0x0F, 0x7F], [0x1F, 0x00], [0x2F, 0x00], [0x3F, 0x00], [0x4F, 0x00], [0x5F, 0x00], [0x6F, 0x00], [0x7F, 0x00],
     [0x2C, 0x1C], [0x3C, 0x1C], [0x4D, 0xFF], [0x6C, 0x00], // echo: all voices, a soft 64 ms tail
   ];
@@ -93,6 +116,12 @@ export function spcSong(piece, dir, samples = instrumentSamples()) {
     const w = [[0x5C, offs]];
     let kon = 0;
     for (const n of ons) {
+      if (n.drum) { // the noise clock is FLG's low bits; echo writes stay on
+        const d = SPC_DRUM[n.drum], b = n.voice * 16;
+        w.push([0x6C, d.clock], [b + 0, d.vol], [b + 1, d.vol]);
+        kon |= 1 << n.voice;
+        continue;
+      }
       const b = n.voice * 16, ins = samples[n.inst], st = state[n.voice];
       if (st.inst !== n.inst) {
         w.push([b + 4, n.inst], [b + 5, 0x80 | ins.dr << 4 | ins.ar], [b + 6, ins.sl << 5 | ins.sr], [b + 7, 0x00]);
@@ -142,7 +171,7 @@ function player(stream, loop) {
 const putStr = (out, off, s, max) => { for (let i = 0; i < Math.min(max, s.length); i++) out[off + i] = s.charCodeAt(i) & 0x7F; };
 
 export function buildSpcFile(i, dir, samples = instrumentSamples()) {
-  const song = spcSong(PIECES[i], dir, samples);
+  const song = spcSong(SPC_ALBUM.songs[i].id, dir, samples);
   const ram = new Uint8Array(0x10000);
   let at = SAMPLE_AT;
   samples.forEach((s, k) => {
@@ -175,6 +204,6 @@ export function buildSpcFile(i, dir, samples = instrumentSamples()) {
 
 export function buildSpcAlbum(dir) {
   const samples = instrumentSamples();
-  const files = PIECES.map((p, i) => buildSpcFile(i, dir, samples));
+  const files = SPC_ALBUM.songs.map((p, i) => buildSpcFile(i, dir, samples));
   return {files, zip: makeZip(files.map(f => ({name: f.name, bytes: f.bytes})))};
 }

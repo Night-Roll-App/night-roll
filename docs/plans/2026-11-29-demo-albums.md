@@ -9,6 +9,20 @@ download (one .nsf / .nsfe, one .gbs, a folder of .spc, a .minipsf set, a
 .miniusf set), contain no real game or company name anywhere (file names,
 header fields, tags, playlists), and are ours to show on YouTube.
 
+**Changed 2026-11-30 (Josh):** the albums play Josh's own songs, not the
+starters — a track called "Title Screen" playing Moonlight Sonata looked
+broken. Each album lists its songs (`songs: [{id, title}]` in nes.mjs,
+gb.mjs, spc.mjs); the track title is the song's own title. score.mjs reads
+albums/compositions/nightroll/<id>.mid read-only: tracks pulse1 / pulse2 /
+triangle / drums are lead / second / bass / drums (other names fall back to
+pitch); the NES and Game Boy play lead, second, bass on their three pitched
+channels and the drums on noise (one hit per onset), and leave out any
+further tracks; the SNES plays every pitched track on voices 0-6 and the
+drums on voice 7's noise generator. The loop is Josh's loop marker
+(back to bar 1), else the last bar line, never past 90 s. Copyright field:
+"2026 Night Roll". Previews: `node tools/demo-albums/preview.mjs` writes
+10 s of each track to tmp/demo-previews/ through the chip renderers.
+
 ## Short answer
 
 - Build NES, Game Boy and SNES albums with **our own tiny player code**,

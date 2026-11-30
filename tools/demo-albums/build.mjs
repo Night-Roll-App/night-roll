@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes the demo albums (docs/plans/2026-11-29-demo-albums.md) into
-// albums-demo/: our own chip files of the four starters, for the how-to
+// albums-demo/: our own chip files of Josh's songs (read only), for the how-to
 // videos. Usage: node tools/demo-albums/build.mjs [outDir]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

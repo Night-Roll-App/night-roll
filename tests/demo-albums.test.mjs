@@ -1,12 +1,14 @@
 // The demo albums (docs/plans/2026-11-29-demo-albums.md): chip files built
-// by our own players from the four starters, checked through the real
+// by our own players from Josh's songs (read only), checked through the real
 // pipeline — the console's CPU runs the file, the reconstructor reads the
 // register log, the app's import (openPickedFiles + captureChipTrack) names
 // the album and its songs and captures notes that match the arrangement, and
 // the console renderer makes sound. Nothing here plays audio aloud.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PIECES, arrange } from "../tools/demo-albums/score.mjs";
+import { readFileSync } from "node:fs";
+import { arrange, loadSong, drumLine, cutNotes, SONGS, MAX_SEC } from "../tools/demo-albums/score.mjs";
+import { readSmf } from "../tools/capture-diff.mjs";
 import { buildGbs, GB_ALBUM } from "../tools/demo-albums/gb.mjs";
 import { parseGBS, runGBS } from "../tools/gbs/gbs.mjs";
 import { reconstruct as gbReconstruct } from "../tools/gbs/notes.mjs";
@@ -15,7 +17,7 @@ import { buildNsf, NES_ALBUM, NES_SPEED_US } from "../tools/demo-albums/nes.mjs"
 import { parseNSF, runNSF, nsfeToNsf } from "../tools/nsf/nsf.mjs";
 import { reconstruct as nesReconstruct } from "../tools/nsf/notes.mjs";
 import { renderApu as nesRender } from "../tools/nsf/apu-render.mjs";
-import { buildSpcAlbum, SPC_ALBUM, SPC_TICK_SEC } from "../tools/demo-albums/spc.mjs";
+import { buildSpcAlbum, SPC_ALBUM, SPC_TICK_SEC, DRUM_VOICE } from "../tools/demo-albums/spc.mjs";
 import { parseSPC, runSPC } from "../tools/spc/spc.mjs";
 import { reconstruct as spcReconstruct } from "../tools/spc/notes.mjs";
 import { renderApu as spcRender } from "../tools/spc/apu-render.mjs";
@@ -24,19 +26,54 @@ import { inflateRawSync } from "node:zlib";
 const enc = s => new TextEncoder().encode(s);
 const rms = a => { let s = 0; for (const v of a) s += v * v; return Math.sqrt(s / Math.max(1, a.length)); };
 
+const ALBUM_SONGS = [...NES_ALBUM.songs, ...GB_ALBUM.songs, ...SPC_ALBUM.songs];
+
 // every source note before the cut is in the arrangement (same pitch, onset
-// within a roll) or is one the report says was dropped from a chord
-test("demo albums: the arrangement keeps every starter note but the chord notes it reports dropping", () => {
-  for (const p of PIECES) {
-    const a = arrange(p);
-    const all = Object.values(a.lines).flat();
+// within a roll) or is one the report says was dropped from a chord; drums
+// and left-out extra tracks are checked elsewhere
+test("demo albums: the arrangement keeps every note of the lead, second and bass tracks but the chord notes it reports dropping", () => {
+  for (const {id} of ALBUM_SONGS) {
+    const a = arrange(id);
+    const all = Object.entries(a.lines).filter(([r]) => r !== "drums").flatMap(([, l]) => l);
     let missing = 0;
-    for (const t of a.tracks) for (const n of t.notes) if (!all.some(m => m.midi === n.midi && Math.abs(m.start - n.start) < 0.25)) missing++;
-    assert.ok(missing <= a.report.dropped, p.id + ": " + missing + " notes missing, " + a.report.dropped + " reported dropped");
-    for (const line of Object.values(a.lines)) for (let i = 0; i + 1 < line.length; i++) assert.ok(line[i].end <= line[i + 1].start + 1e-9, p.id + ": one voice, one note at a time");
-    assert.ok(a.cutSec > 30 && a.cutSec < 100, p.id + " loops after " + a.cutSec.toFixed(1) + " s");
+    for (const t of a.tracks) if (["lead", "second", "bass"].includes(t.role)) for (const n of t.notes) if (!all.some(m => m.midi === n.midi && Math.abs(m.start - n.start) < 0.25)) missing++;
+    assert.ok(missing <= a.report.dropped, id + ": " + missing + " notes missing, " + a.report.dropped + " reported dropped");
+    for (const line of Object.values(a.lines)) for (let i = 0; i + 1 < line.length; i++) assert.ok(line[i].end <= line[i + 1].start + 1e-9, id + ": one voice, one note at a time");
+    assert.ok(a.cutSec > 2 && a.cutSec <= MAX_SEC, id + " loops after " + a.cutSec.toFixed(1) + " s");
+    assert.ok(a.lines.lead.length > 0, id + " has a lead");
   }
 });
+
+// The source song's melody, read straight from his .mid (not through
+// score.mjs's role picker): the track named pulse1, else the highest one;
+// the top note of each onset, over the first eight bars.
+function sourceLead(id, bars = 8) {
+  const smf = readSmf(readFileSync(SONGS + id + ".mid"));
+  const tracks = smf.tracks.filter(t => t.notes.length && !t.notes.every(n => n.ch === 9) && !/drum/i.test(t.name || ""));
+  const mean = t => t.notes.reduce((s, n) => s + n.p, 0) / t.notes.length;
+  const lead = tracks.find(t => /^pulse ?1$/i.test(t.name || "")) || tracks.sort((a, b) => mean(b) - mean(a))[0];
+  const song = loadSong(id);
+  const until = Math.min(song.barSec(bars), song.cutSec);
+  return topSequence(lead.notes, n => n.t / smf.ppq, until, smf);
+}
+function topSequence(notes, qOf, until, smf) {
+  const tempoSec = q => { // tempo map, as loadSong reads it
+    const tempos = smf.tempos.length ? smf.tempos.slice().sort((a, b) => a.tick - b.tick) : [{tick: 0, usq: 500000}];
+    const tick = q * smf.ppq;
+    let s = 0, t0 = 0, usq = tempos[0].tick === 0 ? tempos[0].usq : 500000;
+    for (const tp of tempos) { if (tp.tick >= tick) break; s += (tp.tick - t0) / smf.ppq * usq / 1e6; t0 = tp.tick; usq = tp.usq; }
+    return s + (tick - t0) / smf.ppq * usq / 1e6;
+  };
+  const by = new Map();
+  for (const n of notes) { const t = tempoSec(qOf(n)); if (t < until - 0.03) by.set(n.t, Math.max(by.get(n.t) ?? -1, n.p)); }
+  return {pitches: [...by.keys()].sort((a, b) => a - b).map(k => by.get(k)), until};
+}
+// a captured voice's pitch sequence over the same span (frame times)
+const capturedSeq = (events, until, frameSec, off = 0) => {
+  const by = new Map();
+  for (const e of events) { const t = (e.startFrame - off) * frameSec; if (t >= -frameSec && t < until - 0.03) by.set(e.startFrame, Math.max(by.get(e.startFrame) ?? -1, e.midi)); }
+  return [...by.keys()].sort((a, b) => a - b).map(k => by.get(k));
+};
 
 // the console's own CPU plays the file; the reconstructor hears each voice's line,
 // frame for frame, and the second pass is the first again
@@ -51,54 +88,85 @@ function checkChip(songs, runSong, channels) {
         assert.equal(got.length, want.length, "song " + (i + 1) + " " + role + " pass " + pass + ": note count");
         want.forEach((n, k) => {
           const g = got[k];
-          assert.ok(g.midi === n.midi && Math.abs(g.startFrame - (n.s + off)) <= 1 && Math.abs(g.endFrame - (n.e + off)) <= 2,
-            "song " + (i + 1) + " " + role + " note " + k + ": want " + JSON.stringify([n.midi, n.s + off, n.e + off]) + " got " + JSON.stringify([g.midi, g.startFrame, g.endFrame]));
+          assert.ok(g.midi === (n.chip ?? n.midi) && Math.abs(g.startFrame - (n.s + off)) <= 1 && Math.abs(g.endFrame - (n.e + off)) <= 2,
+            "song " + (i + 1) + " " + role + " note " + k + ": want " + JSON.stringify([n.chip ?? n.midi, n.s + off, n.e + off]) + " got " + JSON.stringify([g.midi, g.startFrame, g.endFrame]));
         });
       }
     }
   });
 }
 
-test("Pocket Tides (Game Boy): a GBS of four songs, no real names in it, every voice captured as arranged, loops whole", () => {
+test("Pocket Tides (Game Boy): a GBS of Josh's songs, no real names in it, every voice captured as arranged, loops whole", () => {
   const {gbs, m3u, songs} = buildGbs();
   const g = parseGBS(gbs.buffer);
-  assert.deepEqual([g.songs, g.name, g.artist, g.copyright, g.timerMode], [4, "Pocket Tides", "Night Roll", "2026 Night Roll (public domain)", false]);
+  const n = GB_ALBUM.songs.length;
+  assert.deepEqual([g.songs, g.name, g.artist, g.copyright, g.timerMode], [n, "Pocket Tides", "Night Roll", "2026 Night Roll", false]);
   assert.ok(gbs.length < 0x8000 - 0x400, "fits the unbanked ROM: " + gbs.length);
-  assert.equal(m3u.trim().split(/\r?\n/).length, 4);
+  assert.equal(m3u.trim().split(/\r?\n/).length, n);
   checkChip(songs, (i, secs) => { const r = runGBS(g, i + 1, secs); return {events: gbReconstruct(r.apuLog, r.frames, r.frameSec)}; },
-            {lead: "pulse1", second: "pulse2", bass: "wave"});
+            {lead: "pulse1", second: "pulse2", bass: "wave", drums: "noise"});
 });
 
-test("Pocket Tides: the console renderer makes sound on all three voices", async () => {
+test("Pocket Tides: each track's lead is its source song's melody over the first bars", () => {
   const {gbs} = buildGbs();
   const g = parseGBS(gbs.buffer);
-  const r = runGBS(g, 4, 6); // the fourth piece: all three voices from its first bar
-  const a = await gbRender(r.apuLog, r.frames, r.frameSec, {sampleRate: 22050});
-  for (const ch of ["pulse1", "pulse2", "wave"]) assert.ok(rms(a[ch]) > 0.005, ch + " is not silent: " + rms(a[ch]));
+  GB_ALBUM.songs.forEach((s, i) => {
+    const want = sourceLead(s.id);
+    const r = runGBS(g, i + 1, want.until + 1);
+    const ev = gbReconstruct(r.apuLog, r.frames, r.frameSec).filter(e => e.channel === "pulse1");
+    assert.deepEqual(capturedSeq(ev, want.until, r.frameSec, 1), want.pitches, s.title);
+  });
 });
 
-test("Lantern Keep (NES): an NSF of four songs, 2A03 only, every voice captured as arranged, loops whole", () => {
+test("Pocket Tides: the console renderer makes sound on every voice that plays", async () => {
+  const {gbs} = buildGbs();
+  const g = parseGBS(gbs.buffer);
+  const {songs} = buildGbs();
+  const i = GB_ALBUM.songs.findIndex(s => arrange(s.id).lines.drums.length); // a song with all four voices
+  const r = runGBS(g, i + 1, 10);
+  const a = await gbRender(r.apuLog, r.frames, r.frameSec, {sampleRate: 22050});
+  const playing = Object.entries({lead: "pulse1", second: "pulse2", bass: "wave", drums: "noise"}).filter(([role]) => songs[i].lines[role].some(n => n.s * r.frameSec < 9)).map(([, ch]) => ch);
+  assert.ok(playing.length >= 3, "voices in the first 9 s: " + playing);
+  for (const ch of playing) assert.ok(rms(a[ch]) > 0.005, ch + " is not silent: " + rms(a[ch]));
+});
+
+test("Lantern Keep (NES): an NSF of Josh's songs, 2A03 only, every voice captured as arranged, loops whole", () => {
   const {nsf, songs} = buildNsf();
   const n = parseNSF(nsf.buffer);
-  assert.deepEqual([n.songs, n.name, n.artist, n.copyright, n.banked, n.expansion.names.length], [4, "Lantern Keep", "Night Roll", "2026 Night Roll (public domain)", false, 0]);
+  assert.deepEqual([n.songs, n.name, n.artist, n.copyright, n.banked, n.expansion.names.length], [NES_ALBUM.songs.length, "Lantern Keep", "Night Roll", "2026 Night Roll", false, 0]);
   checkChip(songs, (i, secs) => { const r = runNSF(n, i + 1, secs); return {events: nesReconstruct(r.apuLog, r.frames, r.frameSec)}; },
-            {lead: "pulse1", second: "pulse2", bass: "triangle"});
+            {lead: "pulse1", second: "pulse2", bass: "triangle", drums: "noise"});
+});
+
+test("Lantern Keep: each track's lead is its source song's melody over the first bars", () => {
+  const {nsf} = buildNsf();
+  const n = parseNSF(nsf.buffer);
+  NES_ALBUM.songs.forEach((s, i) => {
+    const want = sourceLead(s.id);
+    const r = runNSF(n, i + 1, want.until + 1);
+    const ev = nesReconstruct(r.apuLog, r.frames, r.frameSec).filter(e => e.channel === "pulse1");
+    assert.deepEqual(capturedSeq(ev, want.until, r.frameSec, 1), want.pitches, s.title);
+  });
 });
 
 test("Lantern Keep: the NSFe twin is the same program with the titles and lengths inside", () => {
   const {nsf, nsfe, songs} = buildNsf();
   const e = nsfeToNsf(nsfe);
   assert.deepEqual([...e.bytes.subarray(0x80)], [...nsf.subarray(0x80)], "same program bytes");
-  assert.deepEqual([e.game, e.artist, e.copyright], ["Lantern Keep", "Night Roll", "2026 Night Roll (public domain)"]);
+  assert.deepEqual([e.game, e.artist, e.copyright], ["Lantern Keep", "Night Roll", "2026 Night Roll"]);
   assert.deepEqual(e.tracks.map(t => t.title), NES_ALBUM.titles);
   assert.deepEqual(e.tracks.map(t => t.ms), songs.map(s => Math.round(s.cutSec * 1000)));
 });
 
-test("Lantern Keep: the console renderer makes sound on all three voices", async () => {
+test("Lantern Keep: the console renderer makes sound on every voice that plays", async () => {
   const {nsf} = buildNsf();
-  const r = runNSF(parseNSF(nsf.buffer), 4, 6);
+  const {songs} = buildNsf();
+  const i = NES_ALBUM.songs.findIndex(s => arrange(s.id).lines.drums.length && arrange(s.id).lines.second.length);
+  const r = runNSF(parseNSF(nsf.buffer), i + 1, 10);
   const a = await nesRender(r.apuLog, r.frames, r.frameSec, {sampleRate: 22050});
-  for (const ch of ["pulse1", "pulse2", "triangle"]) assert.ok(rms(a[ch]) > 0.005, ch + " is not silent: " + rms(a[ch]));
+  const playing = Object.entries({lead: "pulse1", second: "pulse2", bass: "triangle", drums: "noise"}).filter(([role]) => songs[i].lines[role].some(n => n.s * r.frameSec < 9)).map(([, ch]) => ch);
+  assert.ok(playing.length >= 3, "voices in the first 9 s: " + playing);
+  for (const ch of playing) assert.ok(rms(a[ch]) > 0.005, ch + " is not silent: " + rms(a[ch]));
 });
 
 // ---- the app's import, as Josh's device runs it
@@ -126,13 +194,13 @@ function compareCapture(capBytes, bpm, song, frameSec) {
   return {hit, want: want.length, got: got.length};
 }
 
-test("Pocket Tides in the app: the .gbs + .m3u open as ONE album named Pocket Tides with the four scene titles; a capture loops and matches", async () => {
+test("Pocket Tides in the app: the .gbs + .m3u open as ONE album named Pocket Tides with the song titles; captures loop and match", async () => {
   const {gbs, m3u, songs} = buildGbs();
   C.__loaded = [{name: "pocket-tides.gbs", bytes: gbs}, {name: "pocket-tides.m3u", bytes: enc(m3u)}];
   C.__albums = await app.run(`(async () => importAlbums(await importTagged(__loaded)))()`);
   assert.deepEqual(val(`__albums.map(a => [a.kind, a.label, a.titles])`), [["gbs", "Pocket Tides", GB_ALBUM.titles]]);
   C.__gbs = parseGBS(gbs.buffer);
-  for (const i of [0, 3]) { // the shortest and a three-voice piece, at the import's playlist-sized length
+  for (let i = 0; i < songs.length; i++) { // at the import's playlist-sized length
     const secs = Math.ceil(songs[i].cutSec * 2.5 + 4);
     const cap = await app.run(`captureChipTrack('gbs', __MG, __gbs, ${i + 1}, ${secs}, null)`);
     assert.ok(cap && cap.looped, "song " + (i + 1) + " loop found");
@@ -142,7 +210,7 @@ test("Pocket Tides in the app: the .gbs + .m3u open as ONE album named Pocket Ti
   }
 });
 
-test("Lantern Keep in the app: .nsf + .m3u, and the .nsfe alone, each open as ONE album with the four scene titles; captures loop and match", async () => {
+test("Lantern Keep in the app: .nsf + .m3u, and the .nsfe alone, each open as ONE album with the song titles; captures loop and match", async () => {
   C.__MN = {
     ...(await import("../tools/nsf/nsf.mjs")), ...(await import("../tools/nsf/notes.mjs")),
     ...(await import("../tools/nsf/midi-write.mjs")), ...(await import("../tools/nsf/apu-render.mjs")),
@@ -156,7 +224,7 @@ test("Lantern Keep in the app: .nsf + .m3u, and the .nsfe alone, each open as ON
   C.__albums = await app.run(`(async () => importAlbums(await importTagged(await nsfeExpand(__loaded))))()`);
   assert.deepEqual(val(`__albums.map(a => [a.kind, a.label, a.titles])`), [["nsf", "Lantern Keep", NES_ALBUM.titles]], "the NSFe's own titles");
   C.__nsf = parseNSF(nsf.buffer);
-  for (const i of [0, 2]) {
+  for (let i = 0; i < songs.length; i++) {
     const secs = Math.ceil(songs[i].cutSec * 2.5 + 4);
     const cap = await app.run(`captureChipTrack('nsf', __MN, __nsf, ${i + 1}, ${secs}, null)`);
     assert.ok(cap && cap.looped, "song " + (i + 1) + " loop found");
@@ -167,16 +235,16 @@ test("Lantern Keep in the app: .nsf + .m3u, and the .nsfe alone, each open as ON
 });
 
 // ---- SNES: one tagged .spc per piece, all eight voices, no thinning
-test("Glass Meridian (SNES): four tagged SPCs, every starter note on its voice, roots read exactly, no real names", async () => {
+test("Glass Meridian (SNES): one tagged SPC per song, every pitched note on its voice, drums on the noise voice, roots read exactly, no real names", async () => {
   const {files} = buildSpcAlbum();
   files.forEach((f, i) => {
     const p = parseSPC(f.bytes.buffer);
     assert.deepEqual([p.tags.title, p.tags.game, p.tags.artist, p.tags.dumper, p.tags.comment, p.tags.seconds],
-      [SPC_ALBUM.titles[i], "Glass Meridian", "Night Roll", "Night Roll", "2026 Night Roll (public domain)", f.seconds]);
+      [SPC_ALBUM.titles[i], "Glass Meridian", "Night Roll", "Night Roll", "2026 Night Roll", f.seconds]);
     assert.ok(f.seconds + 1 <= f.song.cutSec, "the tagged length (+ the importer's 1 s) stays inside one pass");
-    const a = arrange(PIECES[i]);
-    const source = a.tracks.reduce((n, t) => n + t.notes.length, 0);
-    assert.equal(f.song.notes.length, source, "every note before the cut, none thinned");
+    const song = loadSong(SPC_ALBUM.songs[i].id);
+    const source = song.tracks.reduce((n, t) => n + (t.role === "drums" ? drumLine(cutNotes(t.notes, song.cutSec)).line.length : cutNotes(t.notes, song.cutSec).length), 0);
+    assert.equal(f.song.notes.length, source, "every pitched note before the cut, none thinned; one hit per drum onset");
     assert.equal(f.song.stolen, 0, "eight voices were enough");
     const r = spcReconstruct(runSPC(p, 2 * f.song.cutSec + 1));
     assert.deepEqual(r.warnings, []);
@@ -195,9 +263,9 @@ test("Glass Meridian (SNES): four tagged SPCs, every starter note on its voice, 
 
 test("Glass Meridian: the S-DSP renderer makes sound on the voices it uses", async () => {
   const {files} = buildSpcAlbum();
-  const f = files[3];
-  const a = await spcRender(runSPC(parseSPC(f.bytes.buffer), 4), {sampleRate: 22050});
-  const used = [...new Set(f.song.notes.filter(n => n.s < 1500).map(n => n.voice))];
+  const f = files[0];
+  const a = await spcRender(runSPC(parseSPC(f.bytes.buffer), 10), {sampleRate: 22050});
+  const used = [...new Set(f.song.notes.filter(n => n.s < 4000).map(n => n.voice))];
   assert.ok(used.length >= 3);
   for (const v of used) assert.ok(rms(a["voice" + v]) > 0.002, "voice " + v + " is not silent: " + rms(a["voice" + v]));
 });
@@ -210,11 +278,22 @@ test("Glass Meridian in the app: the zip opens as ONE album named Glass Meridian
   C.__loaded = [{name: "glass-meridian.zip", bytes: zip}];
   C.__inflate = d => new Uint8Array(inflateRawSync(d));
   C.__albums = await app.run(`(async () => { const z = await expandZips(__loaded, __inflate); return importAlbums(await importTagged(z.files)); })()`);
-  assert.deepEqual(val(`__albums.map(a => [a.kind, a.label, a.count, a.titles])`), [["spc", "Glass Meridian", 4, SPC_ALBUM.titles]]);
+  assert.deepEqual(val(`__albums.map(a => [a.kind, a.label, a.count, a.titles])`), [["spc", "Glass Meridian", SPC_ALBUM.songs.length, SPC_ALBUM.titles]]);
   const f = files[0];
   C.__spc = parseSPC(f.bytes.buffer);
   const secs = Math.ceil(f.seconds + 1); // the import's tagged length
   const cap = await app.run(`captureChipTrack('spc', __MS, __spc, 1, ${secs}, null)`);
   const r = compareCapture(cap.bytes, cap.bpm, {notes: f.song.notes, until: secs / SPC_TICK_SEC}, SPC_TICK_SEC);
   assert.ok(r.hit / r.want >= 0.97 && Math.abs(r.got - r.want) <= r.want * 0.03, JSON.stringify(r));
+});
+
+test("Glass Meridian: each track's lead is its source song's melody over the first bars", () => {
+  const {files} = buildSpcAlbum();
+  files.forEach((f, i) => {
+    const want = sourceLead(SPC_ALBUM.songs[i].id);
+    const r = spcReconstruct(runSPC(parseSPC(f.bytes.buffer), want.until + 1));
+    const leadVoices = new Set(f.song.notes.filter(n => n.inst === 0).map(n => n.voice));
+    const ev = r.events.filter(e => leadVoices.has(e.voice) && e.noiseClock === undefined && e.srcn === 0);
+    assert.deepEqual(capturedSeq(ev, want.until, SPC_TICK_SEC), want.pitches, f.name);
+  });
 });

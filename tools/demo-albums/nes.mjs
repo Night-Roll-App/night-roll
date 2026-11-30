@@ -1,20 +1,23 @@
-// "Lantern Keep": the NES demo album — one .nsf holding the four starter
-// pieces, its .m3u, and the .nsfe twin (titles and lengths inside the file).
+// "Lantern Keep": the NES demo album — one .nsf holding three of Josh's
+// songs, its .m3u, and the .nsfe twin (titles and lengths inside the file).
 // The player is our own 6502 code (a twin of tools/nsf/make-test-nsf.mjs's
 // makeScriptNSF, reading stream.mjs's compact stream, one per song); 2A03
 // channels only, no expansion chip, no bank switching.
-import { PIECES, arrange, midiHz } from "./score.mjs";
+import { arrange, midiHz } from "./score.mjs";
 import { encodeStream, toFrames } from "./stream.mjs";
 
 const CLOCK = 1789773;
 export const NES_SPEED_US = 16639;                  // NTSC play rate, the header's
 export const NES_FRAME_SEC = NES_SPEED_US / 1e6;    // what runNSF steps by
 export const NES_ALBUM = {
-  file: "lantern-keep", game: "Lantern Keep", artist: "Night Roll", copyright: "2026 Night Roll (public domain)",
-  titles: ["Title Screen", "Village at Dusk", "The Long Stair", "Save Room"],
+  file: "lantern-keep", game: "Lantern Keep", artist: "Night Roll", copyright: "2026 Night Roll",
+  // the track title is the song's own title; PROVISIONAL picks, Josh is choosing
+  songs: [{id: "ex-battle-theme", title: "Battle Theme"}, {id: "fanfare", title: "Fanfare"}, {id: "death-march", title: "Death March"}],
 };
+NES_ALBUM.titles = NES_ALBUM.songs.map(s => s.title);
 
-// lead on pulse 1 (50% duty), second on pulse 2 (25%), bass on the triangle.
+// lead on pulse 1 (50% duty), second on pulse 2 (25%), bass on the triangle,
+// drums on the noise channel.
 // Pulses play in constant-volume mode and fade in software: from V one step
 // every `step` frames down to H, then hold (the capture reads each $4000
 // write as the note's level; tools/nsf/notes.mjs models no hardware envelope).
@@ -51,20 +54,37 @@ function triWrites(notes, out, seq) {
   });
 }
 
-const SETUP = [[0x01, 0x08], [0x05, 0x08], [0x00, 0x30 | PULSE.lead.duty << 6], [0x04, 0x30 | PULSE.second.duty << 6], [0x08, 0x80], [0x0C, 0x30]];
+// a drum hit: noise period index (the capture's noise "pitch": 0-5 hat,
+// 6-11 snare, 12-15 kick — midi-write's noiseDrum), start level, frames per
+// one-step fade
+export const NES_DRUM = {kick: {p: 13, V: 12, step: 1}, snare: {p: 8, V: 11, step: 1}, hat: {p: 2, V: 7, step: 1}, crash: {p: 4, V: 9, step: 3}};
+function noiseWrites(notes, out, seq) {
+  const ctl = lv => 0x30 | lv;
+  notes.forEach(n => {
+    const d = NES_DRUM[n.kind];
+    n.chip = d.p;
+    // the $400F write starts the hit (the capture ends the last one there), the level opens it
+    out.push({f: n.s, w: [[0x0E, d.p], [0x0F, 0x08], [0x0C, ctl(d.V)]], seq: seq()});
+    for (let k = 1; d.V - k >= 1; k++) { const f = n.s + k * d.step; if (f >= n.e) break; out.push({f, w: [[0x0C, ctl(d.V - k)]], seq: seq()}); }
+    out.push({f: n.e, w: [[0x0C, ctl(0)]], seq: seq()});
+  });
+}
+
+const SETUP = [[0x01, 0x08], [0x05, 0x08], [0x00, 0x30 | PULSE.lead.duty << 6], [0x04, 0x30 | PULSE.second.duty << 6], [0x08, 0x80], [0x0C, 0x30], [0x0E, 0x00]];
 // $4001/$4005 = negate, shift 0: no sweep, and no sweep mute of the low notes (period ≥ $400)
 
-export function nesSong(piece, dir) {
-  const a = arrange(piece, dir);
+export function nesSong(id, dir) {
+  const a = arrange(id, dir);
   const loopFrames = Math.round(a.cutSec / NES_FRAME_SEC);
   const lines = {};
-  for (const role of ["lead", "second", "bass"]) lines[role] = toFrames(a.lines[role] || [], NES_FRAME_SEC, loopFrames);
+  for (const role of ["lead", "second", "bass", "drums"]) lines[role] = toFrames(a.lines[role] || [], NES_FRAME_SEC, loopFrames);
   const ev = [];
   let k = 0;
   const seq = () => k++;
   pulseWrites(PULSE.lead, lines.lead, ev, seq);
   pulseWrites(PULSE.second, lines.second, ev, seq);
   triWrites(lines.bass, ev, seq);
+  noiseWrites(lines.drums, ev, seq);
   return {...encodeStream(SETUP, ev, loopFrames), loopFrames, lines, report: a.report, cutSec: a.cutSec};
 }
 
@@ -100,7 +120,7 @@ const hms = sec => { const t = Math.round(sec); return Math.floor(t / 3600) + ":
 
 export function buildNsf(dir) {
   const LOAD = 0x8000;
-  const songs = PIECES.map(p => nesSong(p, dir));
+  const songs = NES_ALBUM.songs.map(s => nesSong(s.id, dir));
   const table = LOAD + player(LOAD, 0).code.length;
   const {code, play} = player(LOAD, table);
   const data = [...code, ...new Array(4 * songs.length).fill(0)];

@@ -1,16 +1,18 @@
-// "Pocket Tides": the Game Boy demo album — one .gbs holding the four starter
-// pieces plus its .m3u. The player is our own SM83 code (a twin of
+// "Pocket Tides": the Game Boy demo album — one .gbs holding three of Josh's
+// songs plus its .m3u. The player is our own SM83 code (a twin of
 // tools/gbs/make-test-gbs.mjs's makeScriptGBS, but reading the compact
-// stream of stream.mjs, one stream per song); the music is the arranged
-// starters. No outside tool, no outside data.
-import { PIECES, arrange, midiHz } from "./score.mjs";
+// stream of stream.mjs, one stream per song); the music is his songs,
+// arranged by score.mjs. No outside tool, no outside data.
+import { arrange, midiHz } from "./score.mjs";
 import { encodeStream, toFrames, m3uField, m3uTime } from "./stream.mjs";
 
 export const GB_FRAME_SEC = 70224 / 4194304; // v-blank: what parseGBS plays a TAC-0 file at
 export const GB_ALBUM = {
-  file: "pocket-tides", game: "Pocket Tides", artist: "Night Roll", copyright: "2026 Night Roll (public domain)",
-  titles: ["Harbor Morning", "Tide Pools", "Lighthouse Steps", "Shell Shop"],
+  file: "pocket-tides", game: "Pocket Tides", artist: "Night Roll", copyright: "2026 Night Roll",
+  // the track title is the song's own title; PROVISIONAL picks, Josh is choosing
+  songs: [{id: "graveyard-3", title: "Graveyard"}, {id: "sunny-day", title: "Sunny Day"}, {id: "carnival", title: "Carnival"}],
 };
+GB_ALBUM.titles = GB_ALBUM.songs.map(s => s.title);
 
 // voices: lead on pulse 1 (50% duty), second on pulse 2 (25%), bass on the
 // wave channel (a triangle). A pulse note starts at level V and falls by the
@@ -46,6 +48,22 @@ function pulseWrites(v, notes, out, seq) {
   });
 }
 
+// a drum hit on the noise channel: clock shift (the capture's noise "pitch":
+// 0-3 hat, 4-6 snare, 7+ kick — gbNoiseDrum), divider, start level and the
+// hardware envelope's pace (slow enough that it never reaches 0 before the
+// hit's own end write)
+export const GB_DRUM = {kick: {s: 7, r: 3, V: 13, pace: 1}, snare: {s: 5, r: 1, V: 11, pace: 1}, hat: {s: 1, r: 1, V: 7, pace: 1}, crash: {s: 3, r: 2, V: 9, pace: 4}};
+function noiseWrites(notes, out, seq) {
+  notes.forEach(n => {
+    const d = GB_DRUM[n.kind];
+    n.chip = d.s;
+    const life = Math.floor((d.V * d.pace - 1) / 64 / GB_FRAME_SEC) - 1; // frames before the envelope can reach 0
+    if (n.e - n.s > life) n.e = n.s + Math.max(1, life);
+    out.push({f: n.s, w: [[0x21, d.V << 4 | d.pace], [0x22, d.s << 4 | d.r], [0x23, 0x80]], seq: seq()});
+    out.push({f: n.e, w: [[0x21, 0x00]], seq: seq()});
+  });
+}
+
 function waveWrites(notes, out, seq) {
   const half = Math.round(0.6 / GB_FRAME_SEC); // a long bass note drops to 50% output after 0.6 s
   notes.forEach((n, i) => {
@@ -63,22 +81,23 @@ function waveWrites(notes, out, seq) {
 
 const SETUP = [
   [0x24, 0x77], [0x25, 0xFF], [0x10, 0x00], [0x11, PULSE.lead.duty << 6], [0x16, PULSE.second.duty << 6],
-  [0x12, 0x00], [0x17, 0x00], [0x21, 0x00],
+  [0x12, 0x00], [0x17, 0x00], [0x21, 0x00], [0x20, 0x00],
   [0x1A, 0x00], ...TRI.map((v, i) => [0x30 + i, v]), [0x1A, 0x80], [0x1C, 0x00],
 ];
 
 // one piece as the GB stream: {bytes, loopOff, loopFrames, lines (in frames), report}
-export function gbSong(piece, dir) {
-  const a = arrange(piece, dir);
+export function gbSong(id, dir) {
+  const a = arrange(id, dir);
   const loopFrames = Math.round(a.cutSec / GB_FRAME_SEC);
   const lines = {};
-  for (const role of ["lead", "second", "bass"]) lines[role] = toFrames(a.lines[role] || [], GB_FRAME_SEC, loopFrames);
+  for (const role of ["lead", "second", "bass", "drums"]) lines[role] = toFrames(a.lines[role] || [], GB_FRAME_SEC, loopFrames);
   const ev = [];
   let k = 0;
   const seq = () => k++;
   pulseWrites(PULSE.lead, lines.lead, ev, seq);
   pulseWrites(PULSE.second, lines.second, ev, seq);
   waveWrites(lines.bass, ev, seq);
+  noiseWrites(lines.drums, ev, seq);
   return {...encodeStream(SETUP, ev, loopFrames), loopFrames, lines, report: a.report, cutSec: a.cutSec};
 }
 
@@ -110,7 +129,7 @@ const ascii = (h, off, s, max = 32) => { for (let i = 0; i < Math.min(max, s.len
 
 export function buildGbs(dir) {
   const LOAD = 0x0400;
-  const songs = PIECES.map(p => gbSong(p, dir));
+  const songs = GB_ALBUM.songs.map(s => gbSong(s.id, dir));
   const probe = player(LOAD, 0);
   const tableAddr = LOAD + probe.code.length;
   const {code, play} = player(LOAD, tableAddr);
