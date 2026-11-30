@@ -25,7 +25,7 @@ import { streamedAudioMagic } from "./capture.js";
 import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot } from "./capture.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -741,6 +741,10 @@ export function fsubImportAlbum(slug) {
 
 // [{name, parsed}] awaiting a destination choice
 export function initHub1() {
+  if (PLAYER) { // an import the app was closed in carries on by itself (capture.js impResumeBoot) — after jobsLoad (initSheets9, later in main.js) and boot's own song open
+    S.impResumeCheck = true;
+    setTimeout(() => impResumeBoot(openChipAlbum).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
+  }
   document.getElementById("cfgnsfcreate").addEventListener("click", async e => {
     const btn = e.currentTarget, out = document.getElementById("cfgnsfstatus");
     btn.disabled = true;

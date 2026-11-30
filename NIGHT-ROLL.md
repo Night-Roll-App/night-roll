@@ -1655,11 +1655,33 @@ job change — a hundred a song. Its `jobsOnChange` listener now returns while
 `S.impQueue` runs; Done opens the Library, which draws it then. `impModal` makes `#playerbar`,
 `#playerdock`, `#trackrow` inert while the screen is up; `impSheetClose`
 refuses while `impRunning()`; `impWake` holds a screen Wake Lock
-(`S.impWakeLock`, re-asked on `visibilitychange`). Stop import
+(`S.impWakeLock`, re-asked on `visibilitychange`) and calls the shell's
+`KeepAwake.set {on}` (`impKeepAwake`; app-player `player/ios/App/App/AppDelegate.swift`
+`KeepAwakePlugin` → `isIdleTimerDisabled`; an older shell just rejects). Stop import
 (`impStopAsk`): `appConfirm`, then `q.stop` + `jobCancel` of the running
 album's job — the capture stops at its next tick, finished songs keep their
 drafts, later albums are `skipped`. Done (`impPlayerDone`) closes the screen
 and clicks `#playerlib`.
+
+**Resume** (#1258: Chrono Trigger stopped at 44 of 92 when the phone closed
+the app). In the Player `impQueueRun` gives the pick an id (`q.id`), keeps the
+albums' files in IndexedDB `impsrc` (storage.js `impSrcPut/Get/Delete`, DB v7,
+one kept pick at a time) before the first song, and tags each album's capture
+job `{src: q.id, album: i}` (via `S.nsfSess.impSrc` → `captureJobStart`'s
+extra). Each ended album is also written to localStorage `ff1roll-impsrc`
+(`impSrcEnd`) — finished jobs auto-clear after 10 s, so they cannot say which
+albums are in. The queue's end (finished or stopped) deletes both; the
+Library's ⚠ note OK (`playerStoppedDismiss`) deletes a kept copy too. Boot:
+`initHub1` sets `S.impResumeCheck` (the note waits) and, 1.5 s later (after
+`jobsLoad`), `impResumeBoot(openChipAlbum)` reruns a kept pick with
+`resume = {id}`: an ended album is shown done and not opened; the album that
+was cut off gets `impResumeSkip` (track n → key of every item its newest job
+saved whose draft still exists), so `captureJobStart(ns, statusFn, skip)`
+lists them done from the start and captures from the next song; the song that
+was cut off is captured again under the same key. The title reads `Resuming
+<game> import — 45 of 92` (`impResumeAt`). `visibilitychange` hidden →
+`impCheckpoint` (`jobsSave(true)`: the throttled mirror written now). No kept
+copy → the ⚠ note (`playerStoppedLine`) as before.
 
 **An import must not freeze the app** (2026-11-29, #1236; the slice of
 docs/plans/2026-11-29-capture-worker.md that needs no worker — the worker is

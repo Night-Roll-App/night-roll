@@ -1008,7 +1008,7 @@ export function jobsLoad() { // boot: what was running when the page last died i
 }
 export function jobStart(kind, title, items, runner, extra) { // runner(api) is async; api.aborted flips on ✕
   const job = Object.assign({id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind, title, state: "running",
-    items: items.map(it => ({label: it.label, st: "queued", pct: 0, msg: "", key: it.key || null})),
+    items: items.map(it => ({label: it.label, st: it.st || "queued", pct: it.st === "done" ? 1 : 0, msg: "", key: it.key || null})), // st: done = saved by an earlier run (capture's resume)
     note: "", started: Date.now(), ended: 0, err: ""}, extra || {});
   S.jobs.push(job);
   jobsSave(true); jobsNotify();

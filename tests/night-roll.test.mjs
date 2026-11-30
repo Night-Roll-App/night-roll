@@ -3216,7 +3216,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
     "restarts the song once it has played more than 3 seconds",
-    "the game's own order", "the import stopped at 44 of 92",
+    "the game's own order", "the import stopped at 44 of 92", "the import carries on by itself from the next song",
     "Hide drum tracks",
     "↓ latest",
     "Roman numeral and no 5",

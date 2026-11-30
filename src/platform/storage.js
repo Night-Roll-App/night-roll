@@ -95,9 +95,10 @@ export const CONSOLE_OF = {nsf: "nes", gbs: "game-boy", spc: "snes", vgm: "genes
 // redistribution. Each device imports the NSF once.
 export function idbOpen() {
   return new Promise((res, rej) => {
-    const rq = indexedDB.open("ff1roll", 6); // v2: "fs" holds the local-folder handle; v3: "audio" clip bytes; v4: "drafts" = import drafts' notes; v5: "sf2" = imported SoundFont bytes; v6: "repo" = the app's device copies of published files (folder.js readData)
+    const rq = indexedDB.open("ff1roll", 7); // v2: "fs" holds the local-folder handle; v3: "audio" clip bytes; v4: "drafts" = import drafts' notes; v5: "sf2" = imported SoundFont bytes; v6: "repo" = the app's device copies of published files (folder.js readData); v7: "impsrc" = a running import's picked files (impSrcPut)
     rq.onupgradeneeded = () => {
       const db = rq.result;
+      if (!db.objectStoreNames.contains("impsrc")) db.createObjectStore("impsrc");
       if (!db.objectStoreNames.contains("nsf")) db.createObjectStore("nsf");
       if (!db.objectStoreNames.contains("fs")) db.createObjectStore("fs");
       if (!db.objectStoreNames.contains("audio")) db.createObjectStore("audio");
@@ -108,6 +109,19 @@ export function idbOpen() {
     rq.onsuccess = () => res(rq.result);
     rq.onerror = () => rej(rq.error);
   });
+}
+// A Retro Player import's picked files, kept while it runs so an import the app was closed in can carry on by itself
+// at the next launch (Josh #1258: Chrono Trigger stopped at 44 of 92). {id, started, albums: [{kind, label, count,
+// titles, files: [{name, bytes}], m3us}]} under its id. One at a time: a new import replaces whatever was kept. Only
+// ever a copy of what he picked — deleted when the import finishes or is stopped; his songs are never in here.
+export async function impSrcPut(rec) {
+  try { const db = await idbOpen(); await new Promise((res, rej) => { const tx = db.transaction("impsrc", "readwrite"), st = tx.objectStore("impsrc"); st.clear(); st.put(rec, rec.id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); db.close(); return true; } catch (err) { return false; }
+}
+export async function impSrcGet() { // the kept import, or null
+  try { const db = await idbOpen(); const all = await new Promise(res => { const r = db.transaction("impsrc").objectStore("impsrc").getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); db.close(); return all.sort((a, b) => (b.started || 0) - (a.started || 0))[0] || null; } catch (err) { return null; }
+}
+export async function impSrcDelete(id) {
+  try { const db = await idbOpen(); await new Promise(res => { const tx = db.transaction("impsrc", "readwrite"); tx.objectStore("impsrc").delete(id); tx.oncomplete = res; tx.onerror = res; }); db.close(); return true; } catch (err) { return false; }
 }
 // The app's device copy of a published file (.mid, album.json, annotations):
 // {bytes: ArrayBuffer, t} under "songs:<path>" / "analysis:<path>". A copy of

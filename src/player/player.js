@@ -27,7 +27,7 @@ import { albumEffectiveOrder } from "../model/album-order.js";
 import { segTitle, titleCaseSlug, folderOf, FOLDER_NAMES } from "../model/catalog.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
-import { draftStoreKey, idbDraftDelete } from "../platform/storage.js";
+import { draftStoreKey, idbDraftDelete, impSrcDelete } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
@@ -81,10 +81,17 @@ export function playerGames() {
 // An import the app was closed or reloaded in the middle of (jobsLoad marks it "interrupted") stops where it was and
 // nothing resumes it — the Library said nothing, and Chrono Trigger looked complete at 44 of 92 (Josh #1257).
 // Listed until dismissed or until a later import of the same game.
+// Since #1258 a kept copy of the picked files lets the import carry on by itself (capture.js impResumeBoot); the note
+// is left for an import with no copy, and waits while boot looks for one.
 export function playerStoppedImports() {
+  if (S.impResumeCheck) return [];
   return S.jobs.filter(j => j.kind === "capture" && j.state === "interrupted" && !S.jobs.some(o => o !== j && o.kind === "capture" && o.slug === j.slug && o.started > j.started));
 }
-export function playerStoppedDismiss(id) { S.jobs = S.jobs.filter(j => j.id !== id); jobsSave(true); jobsNotify(); } // = sheets.js jobsDismiss
+export function playerStoppedDismiss(id) { // = sheets.js jobsDismiss; a kept copy of its files goes too (OK = he is done with that import)
+  const j = S.jobs.find(x => x.id === id);
+  if (j && j.src) impSrcDelete(j.src);
+  S.jobs = S.jobs.filter(x => x.id !== id); jobsSave(true); jobsNotify();
+}
 export function playerStoppedLine(j) {
   const items = j.items || [], done = items.filter(it => it.st === "done").length;
   return "⚠ " + j.title + ": the import stopped at " + done + " of " + items.length + " songs — the app closed while it ran. Import the same files again to bring in the rest.";

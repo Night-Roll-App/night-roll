@@ -445,12 +445,123 @@ test("player: an import the app closed in the middle of says so in the Library �
   const job = {id: "j1", kind: "capture", title: "Chrono Trigger", slug: "chrono-trigger", state: "running", items: items(44), started: 1, ended: 0};
   const app = await createApp({edition: "player", storage: {"ff1roll-jobs": JSON.stringify([job])}});
   app.run("jobsLoad()");
+  // since #1258 boot first looks for a kept copy of the picked files (impResumeBoot); the note waits for that look, and
+  // with no copy (this job is from before there were any) it is what is left
+  assert.equal(app.run("S.impResumeCheck"), true, "boot schedules the look");
+  assert.equal(app.run("playerStoppedImports().length"), 0, "no note while boot looks for a kept copy");
+  app.run(`__opened = 0; __deleted = []; impSrcGet = async () => null; impSrcDelete = async id => { __deleted.push(id); return true; }`);
+  assert.equal(await app.run("impResumeBoot(async () => { __opened++; return true; })"), false, "no kept copy: nothing resumes");
+  assert.equal(app.run("__opened"), 0);
+  assert.equal(app.run("S.impResumeCheck"), false);
   assert.equal(app.run("playerStoppedImports().length"), 1);
   assert.equal(app.run("playerStoppedLine(playerStoppedImports()[0])"), "⚠ Chrono Trigger: the import stopped at 44 of 92 songs — the app closed while it ran. Import the same files again to bring in the rest.");
   app.run(`S.jobs.push({id: "j2", kind: "capture", title: "Chrono Trigger", slug: "chrono-trigger", state: "done", items: [], started: 2, ended: 3})`);
   assert.equal(app.run("playerStoppedImports().length"), 0, "a later import of the game retires the note");
-  app.run(`S.jobs.pop(); playerStoppedDismiss("j1")`);
+  app.run(`S.jobs.pop(); S.jobs[0].src = "imp-x"; playerStoppedDismiss("j1")`);
   assert.equal(app.run("playerStoppedImports().length"), 0, "OK dismisses it");
+  assert.deepEqual(j(app.run("__deleted")), ["imp-x"], "OK also lets a kept copy of its files go");
+});
+
+// ---- resume (Josh #1258): the queue keeps the picked files (impSrcPut) and, at the next launch, carries on from the
+// next uncaptured song. The capture itself is stood in for (impCapture: a draft per song, a gate to cut it off); the
+// queue, the jobs, their mirror, jobsLoad's "interrupted" and the screen are the app's own.
+const resumeApp = async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`__kept = {}; __captured = []; __opened = []; __gate = null;
+    impSrcPut = async rec => { __kept = {[rec.id]: rec}; return true; };
+    impSrcGet = async () => Object.values(__kept)[0] || null;
+    impSrcDelete = async id => { delete __kept[id]; return true; };
+    __row = t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {}}, ic: {textContent: ""}, open: {style: {}}, cap: {}});
+    __openAlbum = async a => { __opened.push([a.label, a.files.map(f => f.name)]); S.nsfSess = {chip: "spc", trackList: a.titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...a.titles.map(__row)]};
+      document.getElementById("impslug").value = a.label; return true; };
+    __cut = null; // [album label, song number]: that song never finishes (the app is closed there)
+    impCapture = async (n, api, i) => {
+      const slug = document.getElementById("impslug").value;
+      if (__cut && __cut[0] === slug && __cut[1] === n) { api.update(i, {st: "running", pct: 0.4}); await new Promise(r => { __gate = r; }); }
+      __captured.push(slug + " " + n);
+      const key = "albums/snes/" + slugify(slug) + "/song-" + n + ".mid";
+      localStorage.setItem(draftStoreKey(key), JSON.stringify({capture: true, title: "Song " + n}));
+      S.nsfSess.rows[n].key = key; api.update(i, {st: "done", pct: 1, key}); return true;
+    };
+    __album = (label, n) => ({kind: "spc", label, count: n, titles: Array.from({length: n}, (_, i) => label + " " + (i + 1)), files: Array.from({length: n}, (_, i) => ({name: label + "-" + (i + 1) + ".spc", bytes: new Uint8Array([i])})), m3us: []});
+    // the app closed: what survives is localStorage (the jobs mirror, the drafts) and the kept copy; boot reads the mirror again
+    __relaunch = () => { S.impQueue = null; S.nsfSess = null; S.impResumeCheck = true; jobsLoad(); };`);
+  return app;
+};
+
+test("player import resume: an import the app was closed in carries on by itself from the next song — the kept files, no re-pick; the songs already in are not captured again; 'Resuming Chrono Trigger import — 3 of 5'; the kept copy goes when it is done; no song is deleted (Josh #1258)", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Chrono Trigger", 3]; __run1 = impQueueRun([__album("Chrono Trigger", 5)], __openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Chrono Trigger 1", "Chrono Trigger 2"]);
+  const kept = j(app.run("Object.values(__kept).map(r => [r.id === S.impQueue.id, r.albums.map(a => [a.label, a.files.map(f => f.name)])])"));
+  assert.deepEqual(kept, [[true, [["Chrono Trigger", ["Chrono Trigger-1.spc", "Chrono Trigger-2.spc", "Chrono Trigger-3.spc", "Chrono Trigger-4.spc", "Chrono Trigger-5.spc"]]]]], "the picked files are kept, keyed to this import, before a song comes in");
+  assert.deepEqual(j(app.run("[S.jobs[0].src === S.impQueue.id, S.jobs[0].album]")), [true, 0], "the album's job says which kept import and which album it is");
+  // the app goes to the background, then iOS ends it
+  app.run("impCheckpoint(); __relaunch(); S.jobs[0].started = 1");
+  assert.equal(app.run("S.jobs[0].state"), "interrupted");
+  assert.deepEqual(j(app.run("S.jobs[0].items.map(x => x.st)")), ["done", "done", "interrupted", "queued", "queued"], "the background checkpoint left the mirror exact");
+  assert.equal(app.run("playerStoppedImports().length"), 0, "no ⚠ note: it is about to carry on");
+  // next launch
+  app.run(`__cut = ["Chrono Trigger", 3]; __run2 = impResumeBoot(__openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__opened.map(o => o[1].length)")), [5, 5], "opened again from the kept files");
+  app.run("impPlayerPaint()");
+  assert.equal(app.el("impptitle").textContent, "Resuming Chrono Trigger import — 3 of 5");
+  assert.deepEqual(j(app.run("S.impQueue.albums[0].job.items.map(x => x.st)")), ["done", "done", "running", "queued", "queued"], "the songs already in are listed done from the start");
+  app.run("__gate()");
+  assert.equal(await app.run("__run2"), true);
+  assert.deepEqual(j(app.run("__captured")), ["Chrono Trigger 1", "Chrono Trigger 2", "Chrono Trigger 3", "Chrono Trigger 4", "Chrono Trigger 5"], "from the song that was cut off on; 1 and 2 not again");
+  const job = j(app.run("S.impQueue.albums[0].job"));
+  assert.equal(job.state, "done");
+  assert.deepEqual(job.items.map(x => x.key), [1, 2, 3, 4, 5].map(n => "albums/snes/chrono-trigger/song-" + n + ".mid"), "one draft per song, none doubled");
+  for (let n = 1; n <= 5; n++) assert.notEqual(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/song-${n}.mid"))`), null, "song " + n + " is in the Library");
+  assert.equal(app.run("Object.keys(__kept).length"), 0, "the finished import's kept copy is deleted");
+  assert.equal(app.run(`localStorage.getItem(IMP_SRC_ENDED)`), null);
+  assert.equal(app.run("playerStoppedImports().length"), 0, "the resumed import retires the old job's note");
+  assert.equal(app.el("impptitle").textContent, "Import finished");
+});
+
+test("player import resume: two games — the first came in before the app closed (its job long cleared), the second was cut off: only the second opens again, from its next song; a song whose draft he deleted since is captured again", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Beta Saga", 3]; __run1 = impQueueRun([__album("Alpha Quest", 2), __album("Beta Saga", 4)], __openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Alpha Quest 1", "Alpha Quest 2", "Beta Saga 1", "Beta Saga 2"]);
+  app.run(`S.jobs = S.jobs.filter(x => x.album !== 0); jobsSave(true)`); // jobsAutoClear: a finished job leaves the list after 10 s
+  app.run(`localStorage.removeItem(draftStoreKey("albums/snes/beta-saga/song-1.mid"))`); // he deleted one of them meanwhile
+  app.run("impCheckpoint(); __relaunch(); __opened = []");
+  app.run(`__cut = null; __run2 = impResumeBoot(__openAlbum)`);
+  assert.equal(await app.run("__run2"), true);
+  assert.deepEqual(j(app.run("__opened.map(o => o[0])")), ["Beta Saga"], "the game already in is not opened again");
+  assert.deepEqual(j(app.run("__captured.slice(4)")), ["Beta Saga 1", "Beta Saga 3", "Beta Saga 4"]);
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.label, a.st, a.ok])")), [["Alpha Quest", "done", 2], ["Beta Saga", "done", 4]]);
+  assert.equal(app.run("Object.keys(__kept).length"), 0);
+});
+
+test("player import resume: Stop import deletes the kept copy (the songs already in stay); the copy left by a closed app is gone once a new import starts", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Chrono Trigger", 2]; __run1 = impQueueRun([__album("Chrono Trigger", 4)], __openAlbum)`);
+  await flush();
+  assert.equal(app.run("Object.keys(__kept).length"), 1);
+  app.run("S.impQueue.stop = true; jobCancel(S.impQueue.albums[0].job.id); __gate()");
+  await app.run("__run1");
+  assert.equal(app.run("S.impQueue.done"), true);
+  assert.equal(app.run("Object.keys(__kept).length"), 0, "stopped: the kept copy goes");
+  assert.notEqual(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/song-1.mid"))`), null, "a song already in stays");
+  assert.equal(await app.run("impResumeBoot(__openAlbum)"), false, "nothing to carry on");
+  // a kept copy, then a new pick: one kept import at a time
+  app.run(`__kept = {"imp-old": {id: "imp-old", started: 1, albums: []}}; __cut = null`);
+  await app.run(`impQueueRun([__album("Alpha Quest", 1)], __openAlbum)`);
+  assert.equal(app.run("Object.keys(__kept).length"), 0);
+});
+
+test("player import resume: the source — the kept copy is the pick's own bytes; the store is IndexedDB 'impsrc'; boot looks after jobsLoad; a hidden page writes the job mirror at once; the screen is kept awake natively too", () => {
+  const cap = readFileSync(path.join(root, "src/import/capture.js"), "utf8"), st = readFileSync(path.join(root, "src/platform/storage.js"), "utf8"), hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
+  assert.match(st, /indexedDB\.open\("ff1roll", 7\)/);
+  assert.match(st, /if \(!db\.objectStoreNames\.contains\("impsrc"\)\) db\.createObjectStore\("impsrc"\);/);
+  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n\s*setTimeout\(\(\) => impResumeBoot\(openChipAlbum\)/);
+  assert.match(cap, /if \(document\.visibilityState === "hidden"\) impCheckpoint\(\);/);
+  assert.match(cap, /nativeCall\("KeepAwake", "set", \{on: !!on\}\)/);
 });
 
 test("import: a minipsf stays with the psflib it names; two loose PS1 games each keep their own library", async () => {
