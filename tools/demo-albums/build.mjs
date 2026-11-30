@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// Writes the demo albums (docs/plans/2026-11-29-demo-albums.md) into
+// albums-demo/: our own chip files of the four starters, for the how-to
+// videos. Usage: node tools/demo-albums/build.mjs [outDir]
+import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { buildGbs, GB_ALBUM } from "./gb.mjs";
+
+const out = process.argv[2] || fileURLToPath(new URL("../../albums-demo/", import.meta.url));
+const put = (name, bytes) => {
+  writeFileSync(out + "/" + name, bytes);
+  console.log(name.padEnd(28), String(bytes.length).padStart(7), "bytes");
+};
+mkdirSync(out, {recursive: true});
+
+const gb = buildGbs();
+put(GB_ALBUM.file + ".gbs", gb.gbs);
+put(GB_ALBUM.file + ".m3u", new TextEncoder().encode(gb.m3u));

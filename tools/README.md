@@ -36,6 +36,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `musicxml-check.sh <file.musicxml> [...]` | Validates MusicXML against the W3C 4.0 XSD vendored in `tests/fixtures/musicxml-xsd/` (xmllint `--nonet`, the schema's own catalog). Exit 0 = well-formed and schema-valid. |
 | `album-order.mjs [--write]` | Orders an album's songs by the game's own track order instead of alphabetically. |
 | `import-set.mjs <zip\|dir\|file> --slug` | The app's Import → Capture all → Publish, headless (the same code the app runs, in the vm harness). |
+| `demo-albums/build.mjs [outDir]` | Builds the how-to videos' demo albums into `albums-demo/` — our own NES / Game Boy / SNES chip files of the four starters, played by our own hand-assembled players (`score.mjs` cuts and arranges, `gb.mjs` / `nes.mjs` / `spc.mjs` write each console's file; plan: docs/plans/2026-11-29-demo-albums.md). |
 | `capture-diff.mjs <old.mid> <new.mid> [--json]` | The re-capture gate: SAME / VELOCITY / ADDED-TRACK / MOVED per song, with reasons, the first differing bar, and the events gained or lost. |
 | `recapture.mjs [--console C] [--album A]` | Re-captures published chip albums from the archive into `/tmp/recap/` and writes a report (verdict, annotations, planned action per song); `--apply --album A` copies one album's planned replacements into albums/. |
 | `nsf/dump-all.mjs <ff1.nsf> [--out dir]` | Builds FF1's songs from the NSF with its verified bar counts (`--out`: anywhere but the album). |
