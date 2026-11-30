@@ -50,6 +50,12 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `brand/app-icon-sheet.mjs` | Renders `docs/brand/mascots/app-icons.png` (contact sheet) from `app-icons.json`: candidate icons for the suite's native apps (G = Night Roll Guitar, T = Night Roll Tuner; G5-G8 electric). |
 | `brand/app-icon-ios.mjs <id> <dir>` | Writes one candidate from `app-icons.json` (e.g. `T1`) as a single-size iOS `AppIcon.appiconset` (1024 px opaque PNG + Contents.json) into `<dir>`. |
 
+## How-to videos
+
+| Folder | Does |
+|---|---|
+| `video/` | Playwright specs that record the how-to videos in CI only (`.github/workflows/howto-video.yml`), plus their CC0 fixture songs, offline soundtrack and mp4/srt finisher — `video/README.md`. |
+
 ## Console audio
 
 | Script | Does |

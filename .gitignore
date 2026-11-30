@@ -9,3 +9,5 @@ dist/
 scratch/
 *.spc
 *.zip
+tmp/video-*/
+tmp/howto-*/
