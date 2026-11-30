@@ -5752,9 +5752,9 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
     whatever the source/gap relationship — before it, after it, or
     overlapping) BEFORE calling `openGapShift` (which mutates live note
     objects in place), then adds the snapshot back at `at_bar` on each
-    note's own track — drums included, nothing filtered (unlike
-    `write_notes`, which refuses a drums track; copying existing drum
-    hits is fine, dictating new ones isn't). The shift's `{mod, anno}`
+    note's own track — drums included, nothing filtered (`write_notes`
+    refused a drums track until #1277; it now places hand hits there
+    too). The shift's `{mod, anno}`
     pair plus the copy's own `{addBatch}` land in ONE `{kind:"group",
     entries: ["mod","anno","addBatch"]}` — one ⟲ undoes the whole thing,
     reversed in order (un-add the copies, restore annotations, restore
@@ -5848,8 +5848,19 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   following the triangle".** Plan: docs/plans/2026-10-05-ask-drummer-tool.md.
   `drummer({from_bar, to_bar | section, energy, busy, hard, fills,
   feel, parts, follow, seed})` (`askDrummer`, src/ask/tools.js) runs
-  the SAME `drGenerate` the Drummer sheet runs — Ask never hand-writes
-  hits. `section` is the exact text of ONE of the user's section
+  the SAME `drGenerate` the Drummer sheet runs (specific hits he asks
+  for go through write_notes on the drum track since #1277 — pitch by
+  drum name via `askDrumPitch`, a hand-marked kit gets its captured
+  pitch). **Beat window (#1277):** `bars: [2,4,6,8]` replaces the range
+  with a list (askDrummerWindow; the run spans min..max), and
+  `from_beat`/`to_beat` (counted beats, to_beat inclusive) become
+  drGenerate's `fromBeat`/`toBeat`: the groove is generated exactly as
+  for whole bars (same rng draws), then the erase and `put()` both skip
+  any onset outside the window — so a kit note starting outside it is
+  byte-identical afterwards, and inside it the hits equal the whole-bar
+  take's. Take chips carry `bars`/`fromBeat`/`toBeat` and replay them;
+  the sheet itself has no window control yet. Native: DrummerOptions
+  `bars`/`fromBeat`/`toBeat`, same rule. `section` is the exact text of ONE of the user's section
   labels, resolved to its bar span the way the sheet prefills it (a
   point section is one bar; a label on two spans, or none, errors
   naming them — never a guess). `energy` is the generator's legacy

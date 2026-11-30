@@ -953,7 +953,7 @@ export function drRefresh() {
       document.getElementById("drto").value = tk.to;
       if (tk.q) { setBeatPair("drfromq", "drfroms", tk.q[0]); setBeatPair("drtoq", "drtos", tk.q[1]); }
       const k = drGenerate(tk.seed, {busy, hard, follow, feel, fillAmt, parts: tk.parts ?? "all", style: tk.style, bass: tk.bass, followTi: tk.followTi, followTis: tk.followTis,
-        fromBar: tk.fromBar ?? tk.from, toBar: tk.toBar ?? tk.to, t0: tk.t0, t1: tk.t1});
+        fromBar: tk.fromBar ?? tk.from, toBar: tk.toBar ?? tk.to, t0: tk.t0, t1: tk.t1, bars: tk.bars, fromBeat: tk.fromBeat, toBeat: tk.toBeat}); // an Ask take may rewrite only some bars / beats
       S.drActive = i;
       drRefresh();
       setInfo("take " + (i + 1) + " — busy " + busy + " · hard " + hard + " · fills " + fillAmt +

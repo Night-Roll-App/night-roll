@@ -54,7 +54,7 @@ The functions are the same; each is an `ASK_ACTIONS` entry now (§2), `ASK_TOOLS
 | `read_song` | reads another song's notes (bar range optional) | yes | yes |
 | `read_notes` | reads another song's annotations | yes | yes |
 | `read_bars` | reads more bars of the open song (live, unsaved edits included) | yes | — |
-| `write_notes` | writes dictated notes onto a named track (optional replace range) | yes | — |
+| `write_notes` | writes notes onto a named track — dictated, or chosen by the AI when he asks it to write or vary them; a drum track takes hand-placed hits by drum name or key number (#1277) (optional replace range) | yes | — |
 | `copy_bars` | repeats bars: inserts a gap and copies the music into it | yes | — |
 | `insert_bars` | inserts empty bars; everything later slides right | yes | — |
 | `delete_bars` | deletes bars; everything later slides left | yes | — |
@@ -350,7 +350,7 @@ and fails if the menu ever grows past half the twelve-tool menu.
 | `keep_that` | track? | edits — **done batch 7** |
 | `coach_comments` | op? (read\|import), text? | answered, on request only — Q30-36 (2026-10-14); her comments are not in the context block |
 | `bassist` | from_bar, to_bar \| section, track?, style?, busy?, octave?, follow?, seed? | edits — **done batch 4** |
-| `drummer` | from_bar, to_bar \| section, energy?, busy?, hard?, fills?, feel?, parts?, follow?, seed?, style? (groove\|march), bass_drum? | edits — done (batch 0, folded into `act` batch 1); `style: "march"` (2026-10-28) = the military snare cadence, same action not a new tool |
+| `drummer` | from_bar, to_bar \| section \| bars, from_beat?, to_beat? (rewrite only those beats of each bar, the rest kept — #1277), energy?, busy?, hard?, fills?, feel?, parts?, follow?, seed?, style? (groove\|march), bass_drum? | edits — done (batch 0, folded into `act` batch 1); `style: "march"` (2026-10-28) = the military snare cadence, same action not a new tool |
 | `song_file` | new\|save_version\|versions\|save_as\|rename\|share_link, title?, label?, folder? | answered — **done batch 8** (`song: false`; its own sub-action arg is also named `action` — a model sends it under `args` to avoid colliding with the item's own, as `album`'s does) |
 | `check` | chord\|key_vs_file\|meter_vs_file, bar?, beat? | answered, on request only |
 | `song_facts` | form\|melody\|rhythm\|bass\|voices, from_bar?, to_bar? | answered, on request only |

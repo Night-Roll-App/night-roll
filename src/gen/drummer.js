@@ -227,8 +227,11 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   // IDENTICAL to v1 for the same seed (hard consumes zero rng draws).
   let busy, hard, follow, feel, parts;
   let march = false, marchBass = false; // style "march": a snare-only cadence (marchPattern) instead of the groove
+  let winBars = null, winFrom, winTo; // per-bar window (Josh #1277): only these bars / counted beats are rewritten
   if (typeof energyOrOpts === "object" && energyOrOpts !== null) {
     const o = energyOrOpts;
+    if (Array.isArray(o.bars) && o.bars.length) winBars = new Set(o.bars);
+    winFrom = o.fromBeat; winTo = o.toBeat;
     busy = o.busy ?? 3; hard = o.hard ?? busy;
     follow = o.follow ?? "bass"; feel = o.feel ?? "normal";
     parts = o.parts ?? "all";
@@ -269,6 +272,18 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
     setInfo("the range crosses a meter change — generate each meter's bars separately");
     return 0;
   }
+  // beat window (Josh #1277, "vary beats 3 and 4, keep my 1 and 2"): fromBeat..toBeat
+  // are counted beats, toBeat inclusive. A kit note starting outside the window
+  // is never erased and no hit lands outside it; the groove itself is generated
+  // as for whole bars, so a window shows exactly what the full take plays there.
+  const windowed = !!winBars || winFrom !== undefined || winTo !== undefined;
+  const winLo = winFrom !== undefined ? (winFrom - 1) * qt : 0, winHi = winTo !== undefined ? winTo * qt : Infinity;
+  const inWin = t => {
+    const b = barAtTick(t);
+    if (winBars && !winBars.has(b)) return false;
+    const off = t - barStartTick(b);
+    return off >= winLo - 1e-6 && off < winHi - 1e-6;
+  };
   let di = S.song.tracks.findIndex((_, ti) => trackIsDrums(ti));
   const madeTrack = di < 0, undoLen = S.editUndo.length;
   if (madeTrack) {
@@ -361,7 +376,7 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   // ---- erase everything the kit holds in the range (idempotent replace) ----
   const erased = [];
   tr.notes.forEach((n, ni) => {
-    if (!n.gone && n.t >= t0 && n.t < t1 &&
+    if (!n.gone && n.t >= t0 && n.t < t1 && (!windowed || inWin(n.t)) &&
         (!scopePcs || scopePcs.has(n.p) || (fillsOn && inFillScope(n.t)))) {
       n.gone = true;
       const rn = S.song.rawNotes && n.ri !== undefined && S.song.rawNotes[di][n.ri];
@@ -373,6 +388,7 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   const hits = []; // {t, p, v, d}
   const put = (t, p, v, d, floor) => {
     if (t < t0 || t >= t1) return;
+    if (windowed && !inWin(t)) return;
     if (scopePcs && !scopePcs.has(p) && !(fillsOn && inFillScope(t))) return; // out-of-scope pieces are KEPT
     if (inLabeledBreak(t)) return; // a declared Break silences its exact span
     let vv = v + HARD_DELTA; // hard: one uniform shift, applied nowhere else
