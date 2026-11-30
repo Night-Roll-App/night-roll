@@ -1140,3 +1140,23 @@ test("player: the Up next / Tracks hint lines wrap (.meta is nowrap) — they ra
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /#playerbody \.pstatus \{[^}]*white-space: normal/);
 });
+
+test("Night Roll apps: all four with their App Store ids; the DAW is 'here' in web/app, the Retro Player in the player; About and the player's Help show the block", async () => {
+  const web = await createApp();
+  assert.deepEqual(j(web.run("NR_APPS.map(a => [a.id, a.storeId])")),
+    [["night-roll", 6826748263], ["fretworks", 6826748497], ["tuner", 6826748599], ["retro-player", 6840432330]]);
+  assert.equal(web.run("nrAppStoreURL(NR_APPS[1])"), "https://apps.apple.com/app/id6826748497");
+  assert.equal(web.run("nrAppHere()"), "night-roll");
+  assert.equal((await createApp({edition: "app"})).run("nrAppHere()"), "night-roll");
+  const player = await createApp({edition: "player"});
+  assert.equal(player.run("nrAppHere()"), "retro-player");
+  for (const app of web.run("NR_APPS.map(a => nrAppIcon(a))")) assert.ok(existsSync(path.join(root, app)), app);
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /<div id="aboutapps"><\/div>\s*<p id="aboutsite"/, "About holds the block above its Website line");
+  const notes = readFileSync(path.join(root, "src/ui/notes.js"), "utf8");
+  assert.match(notes, /nrAppsFill\(document\.getElementById\("aboutapps"\)\)/, "File ▾ About fills it");
+  const pl = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  assert.match(pl, /body\.appendChild\(nrAppsBlock\(null, true\)\)/, "the player's Help ends with it, website included");
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /\.nrappicon \{[^}]*image-rendering: pixelated/, "pixel art is never smoothed");
+});

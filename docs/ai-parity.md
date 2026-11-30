@@ -217,6 +217,7 @@ silently.
 | Screenshot to Claude | — | yes, later — "look at my screen" | `screenshot {}` | M |
 | Install now / Not now (update countdown) | — | no — restarts the app under you | — | — |
 | Speak, Paste, ⧉ copy, Dock, Move a sheet | — | not applicable (your input and window layout) | — | — |
+| Night Roll apps (File ▾ About; the player's Help) — the four apps with App Store links | — | not applicable — store links with no app state to act on; the AI reads the Help entry if asked what else Night Roll makes | — | — |
 | Retro Player: Help tab + "Ask about the player" (on-device model, `src/player/help-*.js`) | — | not applicable — the player edition has no Ask panel; its help model only talks, and the three chips under an answer (`open_import`, `show_up_next`, `show_settings` in `PLAYER_HELP_ACTIONS`) are chosen by the page, not by a model | — | — |
 
 ## 2. Token cost, and the one `act` tool

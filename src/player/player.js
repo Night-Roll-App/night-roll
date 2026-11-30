@@ -32,6 +32,7 @@ import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
+import { nrAppsBlock } from "../ui/more-apps.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -653,6 +654,7 @@ function renderHelp(body) {
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
   body.appendChild(p("Night Roll, the piano-roll editor these tools come from, is a separate iPad app."));
+  body.appendChild(nrAppsBlock(null, true)); // the other Night Roll apps, with App Store links
 }
 
 // ---- wiring

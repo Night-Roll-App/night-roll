@@ -1634,6 +1634,16 @@
 .hsubtabs button.on{background:#3a3a4e;color:#fff;border-color:var(--gold)}
 .sheet.help .hsub{display:none}
 .sheet.help .hsub.on{display:block}
+/* Night Roll apps (src/ui/more-apps.js): About in the DAW, Help in the Retro Player. Pixel-art mascots: never smoothed. */
+.nrapps { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.nrappshead { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; color: var(--dim); }
+.nrapp { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--grid); }
+.nrappicon { width: 48px; height: 48px; flex: none; border-radius: 10px; image-rendering: pixelated; }
+.nrapptext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: 0.8125rem; line-height: 1.35; }
+.nrapptext .meta { white-space: normal; text-align: left; align-self: flex-start; margin: 0; }
+.nrappstore { flex: none; font-size: 0.75rem; font-weight: 600; color: var(--text, #e8e8f0); text-decoration: none; border: 1px solid var(--grid); border-radius: 6px; padding: 8px 10px; min-height: 36px; box-sizing: border-box; }
+.nrapphere { flex: none; font-weight: 600; }
+.nrappsite { color: var(--gold); font-family: var(--mono); font-size: 0.75rem; }
 #helptabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
 #helptabs button{min-height:40px;padding:8px 14px;border-radius:8px;background:#242433;color:#cfcfe0;border:1px solid #3a3a4e;font-size:0.875rem}
 #helptabs button.on{background:var(--gold);color:#151520;border-color:var(--gold);font-weight:600}
