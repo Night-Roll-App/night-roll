@@ -1,5 +1,5 @@
-// The demo albums' music: Josh's own songs (albums/compositions/nightroll,
-// read only — never written) cut at his loop marker and laid out as
+// The demo albums' music: Josh's own songs (albums/compositions/, ids are
+// paths under it like "nightroll/carnival"; read only — never written) cut at his loop marker and laid out as
 // one-note-at-a-time lines for a chip's voices. Pure: a note list in seconds
 // in, a note list in seconds out — each console's writer (gb.mjs, nes.mjs,
 // spc.mjs) turns the lines into its own register writes.
@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readSmf } from "../capture-diff.mjs";
 
-export const SONGS = fileURLToPath(new URL("../../albums/compositions/nightroll/", import.meta.url));
+export const SONGS = fileURLToPath(new URL("../../albums/compositions/", import.meta.url));
 export const MAX_SEC = 90;    // a longer song is cut at the last bar line before this
 export const ROLL_SEC = 0.06; // one rolled chord note to the next
 const EPS = 0.004;
@@ -70,7 +70,7 @@ export function loadSong(id, dir = SONGS) {
   const [num, den] = mark.timesig ? mark.timesig.split("/").map(Number) : smf.timesigs.length ? [smf.timesigs[0].num, smf.timesigs[0].den] : [4, 4];
   const barQ = num * 4 / den;
   const lastQ = Math.max(...smf.tracks.flatMap(t => t.notes.map(n => (n.t + n.d) / smf.ppq)));
-  let cutQ = mark.loopAt ? ((mark.loopAt[0] - 1) * num + (mark.loopAt[1] - 1)) * 4 / den : Math.ceil(lastQ / barQ - 1e-6) * barQ;
+  let cutQ = mark.loopAt ? ((mark.loopAt[0] - 1) * num + (mark.loopAt[1] - 1)) * 4 / den : Math.ceil(lastQ / barQ - 0.02) * barQ;
   const qSec = q => sec(Math.round(q * smf.ppq));
   if (qSec(cutQ) > MAX_SEC) { cutQ = Math.floor(cutQ / barQ) * barQ; while (cutQ > barQ && qSec(cutQ) > MAX_SEC) cutQ -= barQ; }
   const tracks = assignRoles(smf.tracks.filter(t => t.notes.length).map(t => ({name: t.name,

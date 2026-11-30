@@ -20,7 +20,12 @@ channels and the drums on noise (one hit per onset), and leave out any
 further tracks; the SNES plays every pitched track on voices 0-6 and the
 drums on voice 7's noise generator. The loop is Josh's loop marker
 (back to bar 1), else the last bar line, never past 90 s. Copyright field:
-"2026 Night Roll". Previews: `node tools/demo-albums/preview.mjs` writes
+"2026 Night Roll". Josh's picks, track 1 first: Lantern Keep = Graveyard
+(nightroll/graveyard-2), Ambush, Threnody (threnody, the original);
+Pocket Tides = Carnival, Borrowed Tears, Threnody II (nightroll/threnody-2);
+Glass Meridian = Blades Under a Red Moon, Baseball Beach Song (CM6-G7b9),
+Night Black. build.mjs also writes lantern-keep.zip and pocket-tides.zip,
+the zips handed out with glass-meridian.zip. Previews: `node tools/demo-albums/preview.mjs` writes
 10 s of each track to tmp/demo-previews/ through the chip renderers.
 
 ## Short answer

@@ -11,8 +11,8 @@ export const NES_SPEED_US = 16639;                  // NTSC play rate, the heade
 export const NES_FRAME_SEC = NES_SPEED_US / 1e6;    // what runNSF steps by
 export const NES_ALBUM = {
   file: "lantern-keep", game: "Lantern Keep", artist: "Night Roll", copyright: "2026 Night Roll",
-  // the track title is the song's own title; PROVISIONAL picks, Josh is choosing
-  songs: [{id: "ex-battle-theme", title: "Battle Theme"}, {id: "fanfare", title: "Fanfare"}, {id: "death-march", title: "Death March"}],
+  // track 1 first (the album's play button starts there); title = the song's own title
+  songs: [{id: "nightroll/graveyard-2", title: "Graveyard"}, {id: "nightroll/ambush", title: "Ambush"}, {id: "threnody", title: "Threnody"}],
 };
 NES_ALBUM.titles = NES_ALBUM.songs.map(s => s.title);
 

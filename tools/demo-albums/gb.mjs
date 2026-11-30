@@ -9,8 +9,8 @@ import { encodeStream, toFrames, m3uField, m3uTime } from "./stream.mjs";
 export const GB_FRAME_SEC = 70224 / 4194304; // v-blank: what parseGBS plays a TAC-0 file at
 export const GB_ALBUM = {
   file: "pocket-tides", game: "Pocket Tides", artist: "Night Roll", copyright: "2026 Night Roll",
-  // the track title is the song's own title; PROVISIONAL picks, Josh is choosing
-  songs: [{id: "graveyard-3", title: "Graveyard"}, {id: "sunny-day", title: "Sunny Day"}, {id: "carnival", title: "Carnival"}],
+  // track 1 first (the album's play button starts there); title = the song's own title
+  songs: [{id: "nightroll/carnival", title: "Carnival"}, {id: "nightroll/borrowed-tears", title: "Borrowed Tears"}, {id: "nightroll/threnody-2", title: "Threnody II"}],
 };
 GB_ALBUM.titles = GB_ALBUM.songs.map(s => s.title);
 

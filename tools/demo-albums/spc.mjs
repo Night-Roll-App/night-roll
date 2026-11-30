@@ -14,8 +14,8 @@ export const SPC_TICK_SEC = 0.002;  // timer 0 at 8000 / 16 Hz: tools/spc/notes.
 export const SPC_ALBUM = {
   file: "glass-meridian", game: "Glass Meridian", artist: "Night Roll", dumper: "Night Roll",
   comment: "2026 Night Roll", date: "11/29/2026",
-  // the track title is the song's own title; PROVISIONAL picks, Josh is choosing
-  songs: [{id: "blades-under-a-red-moon", title: "Blades Under a Red Moon"}, {id: "night-black", title: "Night Black"}],
+  // track 1 first (the album's play button starts there); title = the song's own title
+  songs: [{id: "nightroll/blades-under-a-red-moon", title: "Blades Under a Red Moon"}, {id: "CM6-G7b9", title: "Baseball Beach Song"}, {id: "nightroll/night-black", title: "Night Black"}],
 };
 SPC_ALBUM.titles = SPC_ALBUM.songs.map(s => s.title);
 
