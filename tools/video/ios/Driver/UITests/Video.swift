@@ -24,8 +24,16 @@ class VideoCase: XCTestCase {
     /// (XCUITest spends seconds finding elements and waiting for the app to idle — none of that is worth watching).
     func pause(_ s: Double) { add("hold", ["s": s]); Thread.sleep(forTimeInterval: s) }
 
-    /// A caption (burned in by finish-ios.mjs) until the next one or captionOff. sub: a smaller second line.
-    func caption(_ text: String, _ sub: String = "") { add("caption", ["text": text, "sub": sub]) }
+    /// A caption (burned in by finish-ios.mjs) until the next one or captionOff. sub: a smaller second line. y: the
+    /// caption's centre as a share of the finished frame's height (nil = the video's captionY in videos.mjs) —
+    /// `Band.top` sits over the roll's title bar, so it covers no notes while a song plays.
+    func caption(_ text: String, _ sub: String = "", y: Double? = nil) {
+        var f: [String: Any] = ["text": text, "sub": sub]
+        if let y { f["y"] = y }
+        add("caption", f)
+    }
+    /// top: over the roll's title bar; low: the roll's bottom rows, above the progress line (for steps on the ruler)
+    enum Band { static let top = 0.055; static let low = 0.8 }
     func captionOff() { add("captionOff") }
     /// A title card over the whole frame for `seconds` (drawn in post, so the app is idle underneath).
     func card(_ kicker: String, _ title: String, _ sub: String, seconds: Double) {
@@ -33,19 +41,53 @@ class VideoCase: XCTestCase {
         pause(seconds)
     }
 
+    /// A full-frame explainer panel (drawn in post): a title, then rows that appear one after another, `every` seconds
+    /// apart. Each row: [head, files (one per line), note]; the last row may be a plain sentence (head only).
+    func panel(_ kicker: String, _ title: String, rows: [[String]], every: Double, tail: Double) {
+        add("panel", ["kicker": kicker, "title": title, "rows": rows, "every": every, "seconds": every * Double(rows.count) + tail])
+        pause(every * Double(rows.count) + tail)
+    }
+
     func center(_ e: XCUIElement) -> CGPoint { let f = e.frame; return CGPoint(x: f.midX, y: f.midY) }
     func at(_ p: CGPoint) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y)) }
 
     /// A finger tap: the dot lands, a ripple with the real tap, the dot lifts. The ripple is timed from the END of
     /// XCUITest's tap call (the call first waits for the app to idle, so its start is not when the finger touched).
+    /// Waits until the element can be hit and has stopped moving (a sheet sliding in moves its rows: a point taken
+    /// mid-slide puts the finger dot on the wrong row and the tap can miss, 2026-11-30).
+    func settle(_ e: XCUIElement, timeout: Double = 5) {
+        var last = CGRect.null, still = 0
+        _ = waitUntil(timeout, poll: 0.12) {
+            // isHittable FAILS the test (not false) on an element with no frame (a stale index-bound one, 2026-11-30)
+            guard e.exists, !e.frame.isInfinite, !e.frame.isEmpty, e.isHittable else { still = 0; return false }
+            let f = e.frame
+            still = f == last ? still + 1 : 0
+            last = f
+            return still >= 2
+        }
+    }
+    /// A stretch to cut out of the finished video, finger dots and all (a tap the app swallowed, before its retry).
+    func dropFrom() { mark("dropFrom") }
+    func dropTo() { mark("dropTo") }
+
     @discardableResult
     func tap(_ e: XCUIElement, before: Double = 0.45, after: Double = 0.6) -> CGPoint {
+        settle(e)
         let p = center(e)
-        tapAt(p, before: before, after: after)
+        tapAt(p, before: before, after: after, frame: e.frame)
         return p
     }
-    func tapAt(_ p: CGPoint, before: Double = 0.45, after: Double = 0.6) {
-        add("dot", ["x": p.x, "y": p.y])
+    /// A Files picker item: the cell spans icon + name + date + size, so its centre is the icon's bottom edge — the
+    /// finger goes on the icon (the cell's square top part) instead.
+    func tapIcon(_ e: XCUIElement, before: Double = 0.45, after: Double = 0.6) {
+        settle(e)
+        let f = e.frame
+        tapAt(CGPoint(x: f.midX, y: f.minY + min(f.width, f.height) * 0.4), before: before, after: after, frame: f)
+    }
+    func tapAt(_ p: CGPoint, before: Double = 0.45, after: Double = 0.6, frame: CGRect? = nil) {
+        var d: [String: Any] = ["x": p.x, "y": p.y]
+        if let f = frame { d["frame"] = [f.minX, f.minY, f.width, f.height] } // the element, for verify-taps.mjs
+        add("dot", d)
         pause(before)
         at(p).tap()
         add("tap", ["x": p.x, "y": p.y])

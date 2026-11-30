@@ -113,9 +113,15 @@ if (!local) die("no Files local storage container in the simulator");
 const downloads = path.join(local.trim(), "File Provider Storage", "Downloads");
 rmSync(downloads, { recursive: true, force: true });
 mkdirSync(downloads, { recursive: true });
-const { DEMO_SET, DEMO_DIR, writeDemoFixtures } = await import("../fixtures.mjs");
-if (!DEMO_SET.every(a => existsSync(path.join(ROOT, DEMO_DIR, a.zip)))) await writeDemoFixtures();
-for (const a of DEMO_SET) cpSync(path.join(ROOT, DEMO_DIR, a.zip), path.join(downloads, a.zip));
+const { DEMO_DIR, ensureDemoFixtures } = await import("../fixtures.mjs");
+const { META } = await import("./videos.mjs");
+const manifest = await ensureDemoFixtures(); // the demo albums as the branch has them now (rebuilt when it moves)
+step("demo albums at " + manifest.ref.slice(0, 8) + ": " + manifest.albums.map(a => a.album + " (" + a.tracks.map(t => t.title).join(", ") + ")").join("; "));
+// what this video finds in Downloads: its own list (paths under DEMO_DIR, from the manifest), else every album's zip
+const files = META[NAME] && META[NAME].downloads ? META[NAME].downloads(manifest) : manifest.albums.map(a => a.zip);
+for (const f of files) cpSync(path.join(ROOT, DEMO_DIR, f), path.join(downloads, path.basename(f)));
+// what the test needs to know of them (it runs in the simulator): each album's files, by system
+const demoEnv = JSON.stringify(manifest.albums.map(a => ({ album: a.album, system: a.system, files: a.files, chip: a.chip, m3u: a.m3u, tracks: a.tracks.map(t => t.title) })));
 run("xcrun", ["simctl", "status_bar", UDID, "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--cellularBars", "4", "--wifiBars", "3"]);
 run("xcrun", ["simctl", "ui", UDID, "appearance", "dark"]);
 // the keyboard's one-time "slide to type" tip would cover the picker
@@ -153,7 +159,7 @@ step("test " + TEST);
 const logPath = path.join(OUT, "xcodebuild.log");
 const test = await new Promise(done => {
   const p = spawn("xcodebuild", [...xcArgs, "test-without-building", "-only-testing:VideoDriverUITests/" + TEST],
-    { env: { ...process.env, TEST_RUNNER_VIDEO_OUT: OUT }, stdio: ["ignore", "pipe", "pipe"] });
+    { env: { ...process.env, TEST_RUNNER_VIDEO_OUT: OUT, TEST_RUNNER_VIDEO_DEMO: demoEnv }, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   const log = d => { appendFileSync(logPath, d); };
   p.stdout.on("data", d => { stdout += d; log(d); });

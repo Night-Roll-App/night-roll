@@ -35,6 +35,23 @@
     prev = { key, sec, t };
     return { key, on, sec, len };
   };
+  // the roll's ruler, in screen points: where a test drags to select bars. bars: [bar number, x of its line] for the
+  // bar lines on screen; sel: the ruler selection [x of its start, x of its end, armed]; cursor: the playhead's x
+  const roll = () => {
+    try {
+      const c = document.getElementById("roll"), s = window.song;
+      if (!c || !s || !window.view) return null;
+      const r = c.getBoundingClientRect(), ppt = window.pxPerTick(), bt = window.barTicks(), x0 = r.x + window.RULER_W - window.view.x;
+      const X = tk => Math.round(x0 + tk * ppt);
+      const bars = [];
+      for (let k = 0; k * bt <= window.songEndTick && bars.length < 40; k++) { const x = X(k * bt); if (x >= r.x + window.RULER_W && x <= r.right) bars.push([k + 1, x]); }
+      const sel = window.rangeSel ? [X(window.rangeSel.a), X(window.rangeSel.b), !!(window.rangeSel.cycle && !window.rangeSel.off)] : null;
+      const selSec = window.rangeSel ? +(window.tickToSec(s, window.rangeSel.b) - window.tickToSec(s, window.rangeSel.a)).toFixed(2) : 0;
+      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), rulerH: window.BASE_RULER_H, bars, sel, selSec, cursor: X(window.playCursor || 0) };
+    } catch (e) { return null; }
+  };
+  // the app's last status lines (what an import or a playlist did), for a test waiting on an outcome
+  const info = () => { try { return (window.statusHistory || []).slice(-4).map(h => String(h.text).slice(0, 120)); } catch (e) { return []; } };
   let el = null, last = "";
   const publish = now => {
     if (!document.body) return;
@@ -53,7 +70,7 @@
       if (text && text.length <= 40 && r.width > 0 && r.height > 0 && b.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) !== false)
         buttons[text] = [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)];
     }
-    const label = "vidstate " + JSON.stringify({ now: { key: now.key, on: now.on, sec: +now.sec.toFixed(2), len: +now.len.toFixed(2) }, buttons, runs: cur ? runs.concat([cur]) : runs });
+    const label = "vidstate " + JSON.stringify({ now: { key: now.key, on: now.on, sec: +now.sec.toFixed(2), len: +now.len.toFixed(2) }, buttons, roll: roll(), info: info(), runs: cur ? runs.concat([cur]) : runs });
     if (label !== last) { el.setAttribute("aria-label", label); last = label; }
   };
   let n = 0;

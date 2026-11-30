@@ -65,7 +65,8 @@ the page's visible buttons by text, and `pageButton("Done")` taps by that rect.
 | `ios/video-hook.js` | Video copy only: routes all page audio through a gain of 0 (third silence layer) and publishes what is playing (song, second, as runs) as an invisible element's accessibility label the test reads. |
 | `ios/Driver/` | xcodegen spec + an empty host app + the UI tests (`<Name>Video.swift`, shared helpers in `Video.swift`). The tests drive the installed app by bundle id; the app's own project gets no test target. |
 | `ios/finish-ios.mjs <name>` | Recording + the test's timeline → `<name>.mp4` (1080×1920, 60 fps, H.264/AAC): cut to the intro card, plays that waited on the console's voice cut out, the import screen sped up, every quiet gap cut down to the test's own `pause()` holds (XCUITest's element lookups and idle waits vanish; the music jumps with the picture), title cards / captions / finger dots burned in from a generated `overlay.ass`, the offline-rendered soundtrack (`../audio.mjs`) laid where the probe saw each song play. Plus `<name>.txt`. Captions are burned in only (no .srt). |
-| `ios/videos.mjs` | Each video's upload words and frame settings (caption band, status-bar crop, import cap). |
+| `ios/videos.mjs` | Each video's upload words and frame settings (caption band, status-bar crop, import cap, what it finds in Downloads). |
+| `ios/verify-taps.mjs <name>` | After a finish: every tap's frame from the mp4, cropped around the point the test touched (red cross) with the tapped element's logged frame (green box) → `verify-taps/sheet.png`. Each dot must sit centred on its cross, the cross on its control. **Run it and look before any video ships.** |
 | `ios/audio-devices.swift` | Lists the Mac's audio devices (UID, name), so run.mjs can prove the sink is BlackHole. |
 
 Silence: the simulator's output goes to the virtual BlackHole device (volume 0), and the page itself is muted. devicectl
@@ -73,9 +74,25 @@ maps an UNKNOWN device UID to some real speaker without an error, so run.mjs che
 before every take. No BlackHole, no recording.
 
 Add the next video: write `ios/Driver/UITests/<Name>Video.swift` (class `<Name>Video: VideoCase`, method
-`testVideo`; `card`, `caption`, `tap`, `drag`, `mark("waitFrom"/"waitTo")` around a wait to cut it, `writeTimeline`
-in a `defer`), add its entry to `ios/videos.mjs`, run `run.mjs <name>`. Use `--explore` (or `dump("step")` in your
-test) to see the element tree of a screen.
+`testVideo`; `card`, `panel` (an explainer drawn in post, rows appearing in turn), `caption(text, sub, y:)`, `tap`,
+`tapIcon` (a Files item: its icon, not the cell's centre), `drag`, `mark("waitFrom"/"waitTo")` around a wait to cut
+it, `writeTimeline` in a `defer`; Library.swift has the shared steps — `launchPlayer`, `openLibrary`, `openGame`,
+`playTrack`, `pickFiles`, `waitImportDone`, `roll()` for the ruler's bar positions), add its entry to `ios/videos.mjs`,
+run `run.mjs <name>`, then `verify-taps.mjs <name>`. Use `--explore` (or `dump("step")` in your test) to see the
+element tree of a screen. Anything done before `mark("start")` (e.g. importing a game the video only uses) is off
+camera.
+
+- **Captions while a song plays** go in `Band.top` (over the roll's title bar) so no notes are covered; steps on the
+  ruler use `Band.low`. Only glyphs the caption font has: ▶ yes, ⏮ no (it draws as ".").
+- **A retried tap** (`openGame`: a tap the app swallowed) is wrapped in `dropFrom`/`dropTo` and cut out, dot and all.
+- **Music at a cut** crossfades over 30 ms (each side overlaps the cut by 15 ms), so a jump never clicks.
+- **Finger dots**: libass anchors a drawing by the box from its origin, so the dot circle is drawn in 0…2r; drawn
+  around (0,0) it sat one radius up and left of the tap (v2's dots, 2026-11-30). The ripple is timed to the touch
+  (the dot's hold ending), not to the tap call's return (that is already the next screen).
+- **Demo albums** come from branch `demo-albums` (`albums-demo/`) through `fixtures.mjs`'s `ensureDemoFixtures`:
+  zips, loose chip files, and `tmp/video-fixtures/demo/manifest.json` (files, track titles and order from each
+  album's .m3u / .spc names), rebuilt whenever the branch moves. run.mjs hands the manifest to the test as
+  `VIDEO_DEMO`, so no test or caption names a track.
 
 ## Rules for what is on screen
 

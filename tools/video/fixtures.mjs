@@ -7,7 +7,7 @@
 //   node tools/video/fixtures.mjs [--out dir]   # default tmp/video-fixtures/
 //
 // Also importable: TUNES (the songs), buildNSF(), buildZip(), FIXTURE names.
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { inflateRawSync } from "node:zlib";
 import path from "node:path";
@@ -204,46 +204,84 @@ export function writeFixtures(dir) {
 
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 
-// The demo albums (branch demo-albums, albums-demo/ — our own public-domain music, built by
-// tools/demo-albums/build.mjs there): three systems, packed the way a real download comes — each game a zip of
-// its chip file and playlist. Read straight from the branch (git show), never merged into this one.
+// The demo albums (branch demo-albums, albums-demo/ — our own music, built by tools/demo-albums/build.mjs there):
+// three systems, packed the way a real download comes — each game a zip of its chip file and playlist (an SNES set:
+// one .spc per song). Read straight from the branch (git show), never merged into this one. Nothing about their
+// contents is written here: the files, track titles and order come from the branch itself (the .m3u for NES/Game
+// Boy, the .spc names for SNES) into DEMO_DIR/manifest.json, rebuilt whenever the branch moves.
 const DEMO_REF = "origin/demo-albums";
 export const DEMO_SET = [
-  { album: "Lantern Keep", system: "NES", zip: "Lantern Keep.zip", kind: "nsf", members: ["lantern-keep.nsf", "lantern-keep.m3u"], chip: "lantern-keep.nsf",
-    tracks: ["Title Screen", "Village at Dusk", "The Long Stair", "Save Room"] },
-  { album: "Pocket Tides", system: "Game Boy", zip: "Pocket Tides.zip", kind: "gbs", members: ["pocket-tides.gbs", "pocket-tides.m3u"], chip: "pocket-tides.gbs",
-    tracks: ["Harbor Morning", "Tide Pools", "Lighthouse Steps", "Shell Shop"] },
-  { album: "Glass Meridian", system: "Super NES", zip: "Glass Meridian.zip", kind: "spc", from: "glass-meridian.zip",
-    tracks: ["Mirror Hall", "Glass Garden", "Meridian Tower", "Observatory"] },
+  { album: "Lantern Keep", system: "NES", slug: "lantern-keep", kind: "nsf", zip: "Lantern Keep.zip" },
+  { album: "Pocket Tides", system: "Game Boy", slug: "pocket-tides", kind: "gbs", zip: "Pocket Tides.zip" },
+  { album: "Glass Meridian", system: "Super NES", slug: "glass-meridian", kind: "spc", zip: "Glass Meridian.zip" },
 ];
 export const DEMO_DIR = path.join("tmp", "video-fixtures", "demo");
-// every song a demo video may play, for the soundtrack: one chip file per song (an SNES set is a file per track)
-export function demoSongs() {
-  return DEMO_SET.flatMap(a => a.tracks.map((title, i) => a.kind === "spc"
-    ? { title, kind: "spc", file: path.join(DEMO_DIR, "chips", String(i + 1).padStart(2, "0") + " " + title + ".spc"), n: 1 }
-    : { title, kind: a.kind, file: path.join(DEMO_DIR, "chips", a.chip), n: i + 1 }));
+const git = args => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 28 });
+export function demoRef() {
+  try { git(["fetch", "-q", "origin", "demo-albums:refs/remotes/origin/demo-albums"]); } catch (e) { /* offline: the ref we have */ }
+  return String(git(["rev-parse", DEMO_REF])).trim();
 }
-export async function writeDemoFixtures(dir = path.join(ROOT, DEMO_DIR)) {
-  const git = args => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 28 });
-  try { git(["rev-parse", "--verify", "-q", DEMO_REF]); } catch (e) { git(["fetch", "--depth", "1", "origin", "demo-albums:refs/remotes/origin/demo-albums"]); }
-  const file = f => new Uint8Array(git(["show", DEMO_REF + ":albums-demo/" + f]));
+// manifest.json: [{album, system, kind, zip, files: [names in the zip], chip, m3u, tracks: [{title, file, n}]}]
+export function demoManifest(dir = path.join(ROOT, DEMO_DIR)) {
+  try { return JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")); } catch (e) { return null; }
+}
+// every song a demo video may play, for the soundtrack: {title, kind, file, n}
+export function demoSongs() {
+  const m = demoManifest();
+  if (!m) throw new Error("no " + DEMO_DIR + "/manifest.json — run node tools/video/fixtures.mjs");
+  return m.albums.flatMap(a => a.tracks.map(t => ({ title: t.title, kind: a.kind, file: path.join(DEMO_DIR, "chips", t.file), n: t.n, album: a.album })));
+}
+// an emu-scene playlist → [{title, n}] in playlist order, n 1-based. Two line shapes: NSF "file::NSF,n,Game - Artist -
+// Title,…" (n from 1) and GBS "file::GBS,n,Title - Artist - Game - ©,…" (n from 0): the title is the part that is not
+// the game, the artist or a "2026 …" copyright
+function m3uTracks(text, album, kind) {
+  return text.split(/\r?\n/).map(l => /^[^#][^:]*::\w+,(\d+),([^,]*)/.exec(l.trim())).filter(Boolean).map(m => {
+    const parts = m[2].split(" - ").map(s => s.trim());
+    const title = parts.find(p => p !== album && p !== ARTIST && !/^\d{4}\b/.test(p)) || parts[parts.length - 1];
+    return { title, n: +m[1] + (kind === "gbs" ? 1 : 0) };
+  });
+}
+// fresh unless the branch moved since they were written
+export async function ensureDemoFixtures() {
+  const ref = demoRef(), m = demoManifest();
+  if (m && m.ref === ref) return m;
+  await writeDemoFixtures(path.join(ROOT, DEMO_DIR), ref);
+  return demoManifest();
+}
+export async function writeDemoFixtures(dir = path.join(ROOT, DEMO_DIR), ref = demoRef()) {
+  const show = f => new Uint8Array(git(["show", ref + ":albums-demo/" + f]));
+  const listed = String(git(["ls-tree", "--name-only", ref, "albums-demo/"])).split("\n").map(f => f.replace(/^albums-demo\//, "")).filter(Boolean);
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(path.join(dir, "chips"), { recursive: true });
   const { unzip } = await import("../../src/import/zip.js");
-  const out = [];
+
+  const albums = [];
   for (const a of DEMO_SET) {
     const zipPath = path.join(dir, a.zip);
-    if (a.from) {
-      const bytes = file(a.from);
+    let files, chip = null, m3u = null, tracks;
+    if (a.kind === "spc") { // the branch's own zip, as is; one song per file, named "NN Title.spc"
+      const bytes = show(a.slug + ".zip");
       writeFileSync(zipPath, bytes);
-      for (const f of (await unzip(bytes, d => new Uint8Array(inflateRawSync(d)))).files) writeFileSync(path.join(dir, "chips", path.basename(f.name)), f.bytes);
-    } else {
-      const entries = a.members.map(name => ({ name, bytes: file(name) }));
-      writeFileSync(zipPath, buildZip(entries));
-      writeFileSync(path.join(dir, "chips", a.chip), entries[0].bytes);
+      const inside = (await unzip(bytes, d => new Uint8Array(inflateRawSync(d)))).files.filter(f => /\.spc$/i.test(f.name));
+      inside.sort((x, y) => path.basename(x.name).localeCompare(path.basename(y.name), undefined, { numeric: true }));
+      for (const f of inside) writeFileSync(path.join(dir, "chips", path.basename(f.name)), f.bytes);
+      files = inside.map(f => path.basename(f.name));
+      tracks = files.map(f => ({ title: f.replace(/\.spc$/i, "").replace(/^\d+\s*[-.]?\s*/, ""), file: f, n: 1 }));
+    } else { // the chip file + its .m3u, zipped the way a download comes; the playlist names and orders the tracks
+      chip = listed.find(f => f === a.slug + "." + a.kind);
+      m3u = listed.find(f => f === a.slug + ".m3u");
+      if (!chip || !m3u) throw new Error(a.album + ": " + a.slug + "." + a.kind + " / .m3u not on " + DEMO_REF);
+      const entries = [chip, m3u].map(name => ({ name, bytes: show(name) }));
+      // the branch's own zip when it ships one (the same two files), else one packed here
+      writeFileSync(zipPath, listed.includes(a.slug + ".zip") ? show(a.slug + ".zip") : buildZip(entries));
+      for (const e of entries) writeFileSync(path.join(dir, "chips", e.name), e.bytes); // loose too (track-names picks them one at a time)
+      files = [chip, m3u];
+      tracks = m3uTracks(new TextDecoder().decode(entries[1].bytes), a.album, a.kind).map(e => ({ ...e, file: chip }));
     }
-    out.push(zipPath);
+    albums.push({ album: a.album, system: a.system, kind: a.kind, zip: a.zip, files, chip, m3u, tracks });
   }
-  return out;
+  writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ ref, albums }, null, 1));
+  return albums.map(a => path.join(dir, a.zip));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
