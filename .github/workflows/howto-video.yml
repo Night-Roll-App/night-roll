@@ -38,4 +38,5 @@ jobs:
           path: |
             tmp/video-out/
             tmp/video-results/
+            !tmp/video-out/*/frames/
           retention-days: 14

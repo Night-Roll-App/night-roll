@@ -57,10 +57,21 @@ test("import your songs", async ({ browser }) => {
   await page.locator("#playersheet.on").waitFor({ timeout: 15_000 });
   await caption(page, tl, "Your album is in the Library");
   await pause(page, 1600);
-  await tap(page, page.locator("#playerbody .psgametitle", { hasText: ALBUM }));
+  // the Library can repaint once more right after Done (a finished job), folding the album back: tap until it stays open
+  const album = page.locator("#playerbody .psgametitle", { hasText: ALBUM });
+  const track = page.locator("#playerbody .pstracks .fitem", { hasText: SONG });
+  for (let i = 0; i < 4 && !(await track.isVisible()); i++) {
+    if (await album.getAttribute("aria-expanded") !== "true") await tap(page, album);
+    await pause(page, 600);
+  }
+  if (!(await track.isVisible())) { // still folded: a search always shows its hits
+    await tap(page, page.locator("#playerbody input[type=search]"));
+    await page.keyboard.type(SONG, { delay: 90 });
+    await pause(page, 800);
+  }
   await caption(page, tl, "Tap a song to play it");
   await pause(page, 1200);
-  await tap(page, page.locator("#playerbody .pstracks .fitem", { hasText: SONG }), { after: 200 });
+  await tap(page, track, { after: 200 });
   await page.waitForFunction(() => { try { return !!window.playing; } catch (e) { return false; } }, null, { timeout: 60_000 });
 
   await caption(page, tl, "It plays through the sound chip it was written for", "and every note lights up on the piano roll");

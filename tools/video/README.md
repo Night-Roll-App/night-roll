@@ -12,7 +12,7 @@ Playwright).
 | `helpers.mjs` | Recording context (`SHORTS` = 360×640 CSS at 3× → 1080×1920), overlays (`titleCard`, `caption`, finger `tap`/`drag`), the audio probe, `finishVideo`. |
 | `fixtures.mjs` | The songs a video imports: three original CC0 demo tunes as one NSF + playlist + zip (`node tools/video/fixtures.mjs` → `tmp/video-fixtures/`). |
 | `audio.mjs` | Renders a fixture song offline through the app's own NSF emulator + APU renderer and lays it on the video's timeline. |
-| `finish.mjs <name>` | `tmp/video-out/<name>/raw.webm` + `timeline.json` → `<name>.mp4` (H.264/AAC, 30 fps), `<name>.srt`, `<name>.txt` (title, description, steps), `audio.wav`. Needs ffmpeg. |
+| `finish.mjs <name>` | `tmp/video-out/<name>/frames/` (the DevTools screencast, device pixels — Playwright's own `recordVideo` captures CSS pixels only) + `timeline.json` → `<name>.mp4` (H.264/AAC, 30 fps), `<name>.srt`, `<name>.txt` (title, description, steps), `audio.wav`. Needs ffmpeg. |
 | `playwright.config.mjs` | Serves `dist/player` (the `--player` package) on :8736; chromium; one worker. |
 
 ## Run it (CI)

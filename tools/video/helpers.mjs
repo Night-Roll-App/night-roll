@@ -4,7 +4,7 @@
 // tools/video/finish.mjs turns into captions (.srt + burned in) and a
 // soundtrack. The overlays are injected by the spec into the page under test
 // only — nothing here ships, and the app's files are never touched.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -71,12 +71,28 @@ export async function createVideo(browser, name, meta, shape = SHORTS) { // shap
   const dir = path.join(OUT_ROOT, name);
   mkdirSync(dir, { recursive: true });
   const { video, ...device } = shape;
-  const context = await browser.newContext({ ...device, serviceWorkers: "block", recordVideo: { dir, size: video } });
+  // midi: the app asks for Web MIDI at boot; a refusal puts a "MIDI blocked" banner on camera
+  const context = await browser.newContext({ ...device, serviceWorkers: "block", permissions: ["midi", "midi-sysex"] });
   await context.addInitScript(overlayInit);
   const tl = new Timeline(name, meta);
-  const page = await context.newPage(); // the recording starts here: t0 is taken right before, in the Timeline
+  const page = await context.newPage();
   tl.t0 = Date.now();
-  return { context, page, tl, dir };
+  // Playwright's recordVideo captures CSS pixels (a 360×640 picture in the corner of a 1080×1920 frame); the
+  // DevTools screencast sends device pixels, each frame with its own wall-clock timestamp — sharp, and the
+  // soundtrack lines up by timestamp instead of by a guessed start
+  const frames = path.join(dir, "frames");
+  rmSync(frames, { recursive: true, force: true });
+  mkdirSync(frames, { recursive: true });
+  const cdp = await context.newCDPSession(page);
+  const shots = [];
+  cdp.on("Page.screencastFrame", f => {
+    const file = String(shots.length).padStart(6, "0") + ".jpg";
+    writeFileSync(path.join(frames, file), Buffer.from(f.data, "base64"));
+    shots.push([file, (f.metadata.timestamp ? f.metadata.timestamp * 1000 : Date.now()) - tl.t0]); // ms since t0
+    cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+  });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: video.width, maxHeight: video.height, everyNthFrame: 1 });
+  return { context, page, tl, dir, cdp, shots };
 }
 
 export const pause = (page, ms) => page.waitForTimeout(ms);
@@ -153,14 +169,11 @@ export async function startAudioProbe(page, tl) {
   }, tl.t0);
 }
 
-export async function finishVideo({ context, page, tl, dir }) {
+export async function finishVideo({ context, page, tl, dir, cdp, shots }) {
   tl.closeCaption();
   tl.mark("end");
   const probe = await page.evaluate(() => window.__vidProbe || []).catch(() => []);
-  const video = page.video();
-  await context.close(); // writes the recording
-  const raw = path.join(dir, "raw.webm");
-  if (video) await video.saveAs(raw);
-  writeFileSync(path.join(dir, "timeline.json"), JSON.stringify({ name: tl.name, meta: tl.meta, marks: tl.marks, captions: tl.captions, probe, raw: "raw.webm" }, null, 1));
-  return raw;
+  await cdp.send("Page.stopScreencast").catch(() => {});
+  await context.close();
+  writeFileSync(path.join(dir, "timeline.json"), JSON.stringify({ name: tl.name, meta: tl.meta, marks: tl.marks, captions: tl.captions, probe, frames: shots }, null, 1));
 }

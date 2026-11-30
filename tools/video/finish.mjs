@@ -1,4 +1,4 @@
-// tools/video/finish.mjs <name> — turns one recorded spec's tmp/video-out/<name>/ (raw.webm + timeline.json)
+// tools/video/finish.mjs <name> — turns one recorded spec's tmp/video-out/<name>/ (frames/*.jpg + timeline.json)
 // into the upload set, in tmp/video-out/<name>/:
 //   <name>.mp4  H.264 + AAC, 30 fps, cut to start at the intro card; captions are already burned in (the page overlay)
 //   <name>.srt  the same captions as a subtitle file
@@ -15,7 +15,7 @@ const name = process.argv[2];
 if (!name) { console.error("usage: node tools/video/finish.mjs <name>"); process.exit(1); }
 const dir = path.join(OUT_ROOT, name);
 const tl = JSON.parse(readFileSync(path.join(dir, "timeline.json"), "utf8"));
-const start = Math.max(0, (tl.marks.start || 0) - 0.15);
+const start = tl.marks.start || 0;
 const total = tl.marks.end - start;
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
@@ -53,8 +53,22 @@ const caps = tl.captions.map(c => ({ ...c, start: c.start - start, end: (c.end ?
 writeFileSync(path.join(dir, name + ".srt"), caps.map((c, i) => (i + 1) + "\n" + stamp(c.start) + " --> " + stamp(c.end) + "\n" + c.text + "\n").join("\n"));
 
 // ---- the mp4
+// the screencast's frames (each shown until the next arrives) → a concat list, cut at the start mark
+const shots = tl.frames.map(([file, ms]) => ({ file, t: ms / 1000 - start }));
+let first = 0;
+for (let i = 0; i < shots.length; i++) if (shots[i].t <= 0) first = i;
+const kept = shots.slice(first);
+if (!kept.length) { console.error("no frames recorded"); process.exit(1); }
+kept[0].t = 0;
+const lines = [];
+kept.forEach((s, i) => {
+  const next = i + 1 < kept.length ? kept[i + 1].t : total;
+  lines.push("file 'frames/" + s.file + "'", "duration " + Math.max(0.001, Math.min(next, total) - s.t).toFixed(4));
+});
+lines.push("file 'frames/" + kept[kept.length - 1].file + "'"); // the concat demuxer drops the last entry's duration without this
+writeFileSync(path.join(dir, "frames.txt"), lines.join("\n") + "\n");
 const mp4 = path.join(dir, name + ".mp4");
-const ff = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", start.toFixed(3), "-i", path.join(dir, tl.raw), "-i", path.join(dir, "audio.wav"),
+const ff = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", path.join(dir, "frames.txt"), "-i", path.join(dir, "audio.wav"),
   "-t", total.toFixed(3), "-map", "0:v:0", "-map", "1:a:0", "-vf", "fps=30,scale=1080:1920:flags=lanczos,format=yuv420p",
   "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-profile:v", "high", "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", mp4], { stdio: "inherit" });
 if (ff.status !== 0) { console.error("ffmpeg failed"); process.exit(1); }
