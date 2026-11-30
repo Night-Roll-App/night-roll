@@ -9,14 +9,21 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { OUT_ROOT, ROOT } from "./helpers.mjs";
-import { renderNsfSong, layTrack, writeWav } from "./audio.mjs";
+import { renderChipSong, layTrack, writeWav } from "./audio.mjs";
 
 const name = process.argv[2];
 if (!name) { console.error("usage: node tools/video/finish.mjs <name>"); process.exit(1); }
 const dir = path.join(OUT_ROOT, name);
 const tl = JSON.parse(readFileSync(path.join(dir, "timeline.json"), "utf8"));
 const start = tl.marks.start || 0;
-const total = tl.marks.end - start;
+// Recorded seconds → video seconds: cut before the intro, and a long import (importStart…importEnd) is sped up
+// to at most FAST_MAX seconds — nothing plays there, only the import screen filling in.
+const FAST_MAX = 9;
+const fa = tl.marks.importStart, fb = tl.marks.importEnd;
+const fast = fa !== undefined && fb !== undefined && fb - fa > FAST_MAX ? { a: fa, b: fb, k: (fb - fa) / FAST_MAX } : null;
+const T = r => !fast || r <= fast.a ? r - start : r >= fast.b ? r - start - (fast.b - fast.a - FAST_MAX) : fast.a - start + (r - fast.a) / fast.k;
+const total = T(tl.marks.end);
+if (fast) console.log("import screen: " + (fb - fa).toFixed(1) + " s shown in " + FAST_MAX + " s (" + fast.k.toFixed(1) + "×)");
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 // ---- soundtrack: the probe's samples → runs of steady playback → segments of one song
@@ -24,21 +31,22 @@ const songOf = key => (tl.meta.songs || []).find(s => slug(key).includes(slug(s.
 const runs = [];
 let cur = null, prev = null;
 for (const [ms, key, on, sec] of tl.probe) {
-  const t = ms / 1000 - start;
+  const t = ms / 1000; // recorded time; mapped below
   const steady = cur && prev && on && key === prev[1] && Math.abs((sec - prev[3]) - (t - prev.t)) < 0.25;
   if (!steady) { if (cur) runs.push(cur); cur = on && songOf(key) ? { key, at: t, from: sec, until: t } : null; }
   if (cur) cur.until = t + 0.05;
   prev = [ms, key, on, sec]; prev.t = t;
 }
 if (cur) runs.push(cur);
-const segs = runs.filter(r => r.until - r.at > 0.2 && r.until > 0);
+const inFast = r => fast && r.until > fast.a && r.at < fast.b; // sped-up picture: its sound would not match, so none
+const segs = runs.filter(r => !inFast(r)).map(r => ({ ...r, at: T(r.at), until: T(r.until) })).filter(r => r.until - r.at > 0.2 && r.until > 0);
 const pcm = new Float32Array(Math.ceil(total * 44100));
 const rendered = {};
 for (const s of segs) {
   const song = songOf(s.key);
   const need = Math.ceil(s.from + (s.until - s.at) + 1);
   const id = song.title;
-  if (!rendered[id] || rendered[id].secs < need) rendered[id] = { secs: need, pcm: renderNsfSong(path.join(ROOT, song.nsf), song.n, need).pcm };
+  if (!rendered[id] || rendered[id].secs < need) rendered[id] = { secs: need, pcm: await renderChipSong(song.kind || "nsf", new Uint8Array(readFileSync(path.join(ROOT, song.file || song.nsf))), song.n || 1, need) };
   const laid = layTrack(rendered[id].pcm, [{ at: s.at, from: s.from, until: Math.min(s.until, total) }], total);
   for (let i = 0; i < pcm.length; i++) pcm[i] += laid[i];
 }
@@ -49,12 +57,12 @@ writeWav(path.join(dir, "audio.wav"), pcm);
 // ---- captions
 const stamp = s => { s = Math.max(0, s); const ms = Math.round(s * 1000); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, sec = Math.floor(ms / 1000) % 60;
   return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0") + "," + String(ms % 1000).padStart(3, "0"); };
-const caps = tl.captions.map(c => ({ ...c, start: c.start - start, end: (c.end ?? tl.marks.end) - start })).filter(c => c.end > 0);
+const caps = tl.captions.map(c => ({ ...c, start: T(c.start), end: T(c.end ?? tl.marks.end) })).filter(c => c.end > 0);
 writeFileSync(path.join(dir, name + ".srt"), caps.map((c, i) => (i + 1) + "\n" + stamp(c.start) + " --> " + stamp(c.end) + "\n" + c.text + "\n").join("\n"));
 
 // ---- the mp4
-// the screencast's frames (each shown until the next arrives) → a concat list, cut at the start mark
-const shots = tl.frames.map(([file, ms]) => ({ file, t: ms / 1000 - start }));
+// the recorded frames (each shown until the next arrives) → a concat list, cut at the start mark
+const shots = tl.frames.map(([file, ms]) => ({ file, t: T(ms / 1000) }));
 let first = 0;
 for (let i = 0; i < shots.length; i++) if (shots[i].t <= 0) first = i;
 const kept = shots.slice(first);

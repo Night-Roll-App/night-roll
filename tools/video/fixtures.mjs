@@ -8,6 +8,8 @@
 //
 // Also importable: TUNES (the songs), buildNSF(), buildZip(), FIXTURE names.
 import { writeFileSync, mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { inflateRawSync } from "node:zlib";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "../psx/psf.mjs";
@@ -201,9 +203,53 @@ export function writeFixtures(dir) {
 }
 
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+
+// The demo albums (branch demo-albums, albums-demo/ — our own public-domain music, built by
+// tools/demo-albums/build.mjs there): three systems, packed the way a real download comes — each game a zip of
+// its chip file and playlist. Read straight from the branch (git show), never merged into this one.
+const DEMO_REF = "origin/demo-albums";
+export const DEMO_SET = [
+  { album: "Lantern Keep", system: "NES", zip: "Lantern Keep.zip", kind: "nsf", members: ["lantern-keep.nsf", "lantern-keep.m3u"], chip: "lantern-keep.nsf",
+    tracks: ["Title Screen", "Village at Dusk", "The Long Stair", "Save Room"] },
+  { album: "Pocket Tides", system: "Game Boy", zip: "Pocket Tides.zip", kind: "gbs", members: ["pocket-tides.gbs", "pocket-tides.m3u"], chip: "pocket-tides.gbs",
+    tracks: ["Harbor Morning", "Tide Pools", "Lighthouse Steps", "Shell Shop"] },
+  { album: "Glass Meridian", system: "Super NES", zip: "Glass Meridian.zip", kind: "spc", from: "glass-meridian.zip",
+    tracks: ["Mirror Hall", "Glass Garden", "Meridian Tower", "Observatory"] },
+];
+export const DEMO_DIR = path.join("tmp", "video-fixtures", "demo");
+// every song a demo video may play, for the soundtrack: one chip file per song (an SNES set is a file per track)
+export function demoSongs() {
+  return DEMO_SET.flatMap(a => a.tracks.map((title, i) => a.kind === "spc"
+    ? { title, kind: "spc", file: path.join(DEMO_DIR, "chips", String(i + 1).padStart(2, "0") + " " + title + ".spc"), n: 1 }
+    : { title, kind: a.kind, file: path.join(DEMO_DIR, "chips", a.chip), n: i + 1 }));
+}
+export async function writeDemoFixtures(dir = path.join(ROOT, DEMO_DIR)) {
+  const git = args => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 28 });
+  try { git(["rev-parse", "--verify", "-q", DEMO_REF]); } catch (e) { git(["fetch", "--depth", "1", "origin", "demo-albums:refs/remotes/origin/demo-albums"]); }
+  const file = f => new Uint8Array(git(["show", DEMO_REF + ":albums-demo/" + f]));
+  mkdirSync(path.join(dir, "chips"), { recursive: true });
+  const { unzip } = await import("../../src/import/zip.js");
+  const out = [];
+  for (const a of DEMO_SET) {
+    const zipPath = path.join(dir, a.zip);
+    if (a.from) {
+      const bytes = file(a.from);
+      writeFileSync(zipPath, bytes);
+      for (const f of (await unzip(bytes, d => new Uint8Array(inflateRawSync(d)))).files) writeFileSync(path.join(dir, "chips", path.basename(f.name)), f.bytes);
+    } else {
+      const entries = a.members.map(name => ({ name, bytes: file(name) }));
+      writeFileSync(zipPath, buildZip(entries));
+      writeFileSync(path.join(dir, "chips", a.chip), entries[0].bytes);
+    }
+    out.push(zipPath);
+  }
+  return out;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const i = process.argv.indexOf("--out");
   const dir = path.resolve(i > 0 ? process.argv[i + 1] : path.join(ROOT, "tmp", "video-fixtures"));
   const r = writeFixtures(dir);
   console.log("wrote " + r.zipPath + "\n  " + TUNES.map(t => t.title + " (" + loopSeconds(t).toFixed(1) + " s loop)").join("\n  "));
+  if (i < 0) console.log("wrote " + (await writeDemoFixtures()).join("\n  "));
 }

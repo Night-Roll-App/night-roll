@@ -11,8 +11,10 @@ import { fileURLToPath } from "node:url";
 export const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 export const OUT_ROOT = path.join(ROOT, "tmp", "video-out");
 
-// Phone portrait for YouTube Shorts: a 360×640 CSS viewport at 3× = a 1080×1920 frame.
-export const SHORTS = { viewport: { width: 360, height: 640 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, video: { width: 1080, height: 1920 } };
+// Phone portrait for YouTube Shorts: a 360×640 CSS viewport, recorded at that size and upscaled 3× to a
+// 1080×1920 frame by finish.mjs. Scale 1: the frames are CSS pixels anyway, and 3× raster work on a
+// background-priority CPU only slows the page.
+export const SHORTS = { viewport: { width: 360, height: 640 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, video: { width: 1080, height: 1920 } };
 
 // The overlay layer, as an init script: present before the app's first paint, above everything, never takes a tap.
 function overlayInit() {
@@ -77,9 +79,10 @@ export async function createVideo(browser, name, meta, shape = SHORTS) { // shap
   const tl = new Timeline(name, meta);
   const page = await context.newPage();
   tl.t0 = Date.now();
-  // Playwright's recordVideo captures CSS pixels (a 360×640 picture in the corner of a 1080×1920 frame); the
-  // DevTools screencast sends device pixels, each frame with its own wall-clock timestamp — sharp, and the
-  // soundtrack lines up by timestamp instead of by a guessed start
+  // The DevTools screencast (what Playwright's recordVideo is built on), driven directly so every frame carries
+  // its own wall-clock timestamp: the soundtrack lines up by timestamp, not by a guessed start. It sends CSS
+  // pixels whatever the device scale (measured 2026-11-29, old and new headless, Emulation `scale` too);
+  // finish.mjs upscales. A screenshot loop gives device pixels but ran at 0.7 fps and starved playback.
   const frames = path.join(dir, "frames");
   rmSync(frames, { recursive: true, force: true });
   mkdirSync(frames, { recursive: true });
@@ -91,7 +94,7 @@ export async function createVideo(browser, name, meta, shape = SHORTS) { // shap
     shots.push([file, (f.metadata.timestamp ? f.metadata.timestamp * 1000 : Date.now()) - tl.t0]); // ms since t0
     cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
   });
-  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: video.width, maxHeight: video.height, everyNthFrame: 1 });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 95, maxWidth: video.width, maxHeight: video.height, everyNthFrame: 1 });
   return { context, page, tl, dir, cdp, shots };
 }
 
@@ -173,7 +176,9 @@ export async function finishVideo({ context, page, tl, dir, cdp, shots }) {
   tl.closeCaption();
   tl.mark("end");
   const probe = await page.evaluate(() => window.__vidProbe || []).catch(() => []);
-  await cdp.send("Page.stopScreencast").catch(() => {});
+  await Promise.race([cdp.send("Page.stopScreencast").catch(() => {}), new Promise(f => setTimeout(f, 5000))]);
+  const secs = shots.length ? (shots[shots.length - 1][1] - shots[0][1]) / 1000 : 0;
+  console.log("recorded " + shots.length + " frames in " + secs.toFixed(1) + " s (" + (shots.length / (secs || 1)).toFixed(1) + " fps)");
+  writeFileSync(path.join(dir, "timeline.json"), JSON.stringify({ name: tl.name, meta: tl.meta, marks: tl.marks, captions: tl.captions, probe, frames: shots.slice() }, null, 1));
   await context.close();
-  writeFileSync(path.join(dir, "timeline.json"), JSON.stringify({ name: tl.name, meta: tl.meta, marks: tl.marks, captions: tl.captions, probe, frames: shots }, null, 1));
 }

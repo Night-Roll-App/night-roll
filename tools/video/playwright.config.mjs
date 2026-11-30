@@ -1,5 +1,6 @@
 // How-to videos (tools/video/README.md): one *.video.mjs spec per video, recorded in CI by
-// .github/workflows/howto-video.yml against the packaged Retro Player (dist/player). Never run locally.
+// .github/workflows/howto-video.yml, or on the Mac by `npm run video -- <name>` (tools/video/run.mjs: low
+// priority, one browser, muted) against the packaged Retro Player (dist/player).
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
@@ -19,6 +20,6 @@ export default defineConfig({
   use: { baseURL: "http://localhost:8736" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"],
-      launchOptions: { args: ["--autoplay-policy=no-user-gesture-required", "--disable-audio-output"] } } },
+      launchOptions: { args: ["--autoplay-policy=no-user-gesture-required", "--disable-audio-output", "--mute-audio"] } } }, // muted: never out loud on Josh's Mac
   ],
 });

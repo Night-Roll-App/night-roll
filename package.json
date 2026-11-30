@@ -9,7 +9,8 @@
     "bridge": "node tools/claude-bridge.mjs",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --project=chromium -g @smoke",
-    "package": "node tools/package.mjs"
+    "package": "node tools/package.mjs",
+    "video": "node tools/video/run.mjs"
   },
   "repository": {
     "type": "git",
