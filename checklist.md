@@ -10,7 +10,7 @@ checks items off as they finish; Josh reads it instead of asking "what's next".
 Apple's review itself usually takes 1–2 days after submitting, so "released
 today" really means "everything submitted today".
 
-App Store states read 2026-11-29 from App Store Connect.
+App Store states read 2026-11-29 from App Store Connect; no Apple replies yet as of 2026-11-30.
 
 ## Night Roll Tuner: waiting for Apple's review
 
@@ -96,11 +96,30 @@ Getting it to the store (all **Claude** unless marked):
 ## Next release (built on branches; nothing merges until Apple answers)
 
 Merge order after the apps are released, one at a time:
-- [ ] Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
+- [ ] Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar + game order + imports resume (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
+- [ ] Retro shell KeepAwake (app-player branch `import-resume`, local; `retro-player` = build 4 in review — a rejection fix branches from `retro-player`)
 - [ ] Native streaming + album export (night-roll-ipad branch `next`; on NR Native Dev)
 - [ ] Album export + one zip, web (branch `export-albums`; owed: Brave check at phone width)
-- [ ] Connect your AI, "Paste a key" (branches `byo-ai`, web + native; being built)
+- [ ] Connect your AI, "Paste a key" (built: web `byo-ai`, iPad `byo-ai`, Fretworks `guitar-byo-ai`, claude-bridge `byo-ai`; owed: one real key test — **Josh:** a few dollars of credit or a free Google key)
 - [ ] Then: Retro + native 1.1 to Apple; web updates itself from main
+
+Website (site branch `app-store-links`, goes live with the badges):
+- [x] "Supported systems" list (NES, Game Boy, SNES, Genesis, PS1, PS2, N64) + not-affiliated line
+- [x] NES/Game Boy: "keep the .m3u playlist or tracks show as numbers" everywhere they appear
+- [ ] **Claude:** look at the pages in Brave before they go live
+
+Videos + demo albums (nothing posted; Josh decides what goes on YouTube):
+- [x] Demo albums: Lantern Keep (NES), Pocket Tides (Game Boy), Glass Meridian (SNES) — branch `demo-albums`; in iCloud › Game Music › Night Roll Demo Albums
+- [x] How-to v2 "Import your songs" (57 s, real app in the simulator) — same iCloud folder
+- [ ] **Claude:** v3 import + "Scrub and loop" + "Track names" (recording)
+- [ ] (optional) **Josh:** listen to the demo albums; watch the videos
+- [ ] Later: "Connect your AI" and "Export an album" videos, once those ship
+
+## Before the trip (Friday 2026-12-04)
+
+- [x] Mac stays awake (sleep off); bridge + Tailscale come back by themselves
+- [x] Josh-only TestFlight groups exist ("Me"; Retro "Josh only")
+- [ ] **Claude + Josh:** one trial build to the Josh-only group; Josh confirms it shows in TestFlight on the iPad
 
 ## After launch (not today)
 
