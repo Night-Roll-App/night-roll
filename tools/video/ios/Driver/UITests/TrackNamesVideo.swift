@@ -37,6 +37,7 @@ final class TrackNamesVideo: VideoCase {
         playTrack(first, what: "the first track")
         caption("No names — just a number", y: 0.16) // below the ruler: the roll's title bar shows the number
         pause(1.5)
+        music("fade"); pause(0.35) // the picker's waits are cut: no song under them
 
         // ---- the playlist on its own: it names the game's tracks
         openLibrary()
@@ -44,7 +45,7 @@ final class TrackNamesVideo: VideoCase {
         pause(0.4)
         let keyBefore = now()["key"] as? String ?? ""
         tap(importButton)
-        pickFiles([m3u], pickCaption: ("Pick the playlist", "The page icon — Files hides its .m3u ending"))
+        pickFiles([m3u], pickCaption: ("Pick the playlist", "The page icon — Files hides its .m3u ending"), captions: false)
         // two ways the app takes a lone playlist: right after the game's import (its session still open) it names the
         // tracks at once (2026-11-30, take 5); later it asks first ("Name them")
         var namePt: CGPoint?

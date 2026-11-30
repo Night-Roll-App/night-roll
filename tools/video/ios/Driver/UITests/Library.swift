@@ -86,8 +86,9 @@ extension VideoCase {
     /// Starts a track and waits (cut from the video) until the console's voice plays it.
     func playTrack(_ track: XCUIElement, what: String) {
         let before = now()["key"] as? String ?? ""
-        tap(track, after: 0.3)
-        mark("waitFrom")
+        // the cut starts at the touch: the player opens on the song it held before (a Starters title) for a few frames
+        // until the new one loads, and the test's tap call returns after that (2026-11-30, track-names take 9)
+        _ = tap(track, after: 0.3, atTouch: { self.mark("waitFrom"); self.music("start") })
         XCTAssertTrue(waitUntil(180, poll: 0.25) { let n = self.now(); return (n["on"] as? Bool ?? false) && (n["key"] as? String ?? "") != before }, what + " plays")
         mark("waitTo")
     }
@@ -118,7 +119,7 @@ extension VideoCase {
                 _ = file(names[0]).waitForExistence(timeout: 2) || downloads.waitForExistence(timeout: 2)
             }
         }
-        if let (t, s) = pickCaption, captions { caption(t, s) }
+        if let (t, s) = pickCaption { caption(t, s) } // shown even with captions: false (a second import skips the steps it already showed)
         let cells = names.map(file)
         for c in cells { XCTAssertTrue(c.waitForExistence(timeout: 10), c.description) }
         for c in cells.sorted(by: { $0.frame.minX < $1.frame.minX }) { tapIcon(c, before: 0.45, after: 0.35) }

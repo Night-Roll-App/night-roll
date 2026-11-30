@@ -20,6 +20,15 @@ class VideoCase: XCTestCase {
         events.append(e)
     }
     func mark(_ name: String) { add("mark", ["name": name]) }
+    /// What the soundtrack does here — the ONLY places its position changes (finish-ios.mjs). The probe also reports
+    /// jumps nobody sees on screen (the player re-seeking itself, a stream restart); those are ignored (Josh, 2026-11-30:
+    /// "skipping around… even in the background when other screens are showing").
+    ///   start  a track was tapped: the next steady run is a new song, from its start
+    ///   seek   a seek the video shows (scrub drag, ruler tap, back button): the last steady run starting within `window` s
+    ///   pause  the song stops (the run playing now ends)
+    ///   loop   ▶ on an armed loop: [a, b) song seconds, repeated seamlessly until the next seek
+    ///   fade   leaving the player while it plays: a 0.3 s fade-out, then silence until the next start
+    func music(_ what: String, _ fields: [String: Any] = [:]) { var d = fields; d["do"] = what; add("music", d) }
     /// A deliberate pause. Recorded as a "hold": finish-ios.mjs keeps the holds and cuts the rest of any quiet gap
     /// (XCUITest spends seconds finding elements and waiting for the app to idle — none of that is worth watching).
     func pause(_ s: Double) { add("hold", ["s": s]); Thread.sleep(forTimeInterval: s) }
@@ -71,10 +80,10 @@ class VideoCase: XCTestCase {
     func dropTo() { mark("dropTo") }
 
     @discardableResult
-    func tap(_ e: XCUIElement, before: Double = 0.45, after: Double = 0.6) -> CGPoint {
+    func tap(_ e: XCUIElement, before: Double = 0.45, after: Double = 0.6, atTouch: (() -> Void)? = nil) -> CGPoint {
         settle(e)
         let p = center(e)
-        tapAt(p, before: before, after: after, frame: e.frame)
+        tapAt(p, before: before, after: after, frame: e.frame, atTouch: atTouch)
         return p
     }
     /// A Files picker item: the cell spans icon + name + date + size, so its centre is the icon's bottom edge — the
@@ -84,11 +93,12 @@ class VideoCase: XCTestCase {
         let f = e.frame
         tapAt(CGPoint(x: f.midX, y: f.minY + min(f.width, f.height) * 0.4), before: before, after: after, frame: f)
     }
-    func tapAt(_ p: CGPoint, before: Double = 0.45, after: Double = 0.6, frame: CGRect? = nil) {
+    func tapAt(_ p: CGPoint, before: Double = 0.45, after: Double = 0.6, frame: CGRect? = nil, atTouch: (() -> Void)? = nil) {
         var d: [String: Any] = ["x": p.x, "y": p.y]
         if let f = frame { d["frame"] = [f.minX, f.minY, f.width, f.height] } // the element, for verify-taps.mjs
         add("dot", d)
         pause(before)
+        atTouch?() // e.g. a cut that must start at the touch itself, before the next screen shows
         at(p).tap()
         add("tap", ["x": p.x, "y": p.y])
         pause(0.25)

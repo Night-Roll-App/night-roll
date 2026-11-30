@@ -46,8 +46,10 @@
       const bars = [];
       for (let k = 0; k * bt <= window.songEndTick && bars.length < 40; k++) { const x = X(k * bt); if (x >= r.x + window.RULER_W && x <= r.right) bars.push([k + 1, x]); }
       const sel = window.rangeSel ? [X(window.rangeSel.a), X(window.rangeSel.b), !!(window.rangeSel.cycle && !window.rangeSel.off)] : null;
-      const selSec = window.rangeSel ? +(window.tickToSec(s, window.rangeSel.b) - window.tickToSec(s, window.rangeSel.a)).toFixed(2) : 0;
-      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), rulerH: window.BASE_RULER_H, bars, sel, selSec, cursor: X(window.playCursor || 0) };
+      // the selection in song seconds: [a, b) is what a cycle repeats — the soundtrack loops exactly these
+      const selAB = window.rangeSel ? [window.tickToSec(s, window.rangeSel.a), window.tickToSec(s, window.rangeSel.b)] : null;
+      const selSec = selAB ? +(selAB[1] - selAB[0]).toFixed(2) : 0;
+      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), rulerH: window.BASE_RULER_H, bars, sel, selSec, selAB, cursor: X(window.playCursor || 0) };
     } catch (e) { return null; }
   };
   // the app's last status lines (what an import or a playlist did), for a test waiting on an outcome

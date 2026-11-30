@@ -36,6 +36,7 @@ final class ScrubAndLoopVideo: VideoCase {
         let len = max(1, n["len"] as? Double ?? 1), sec = n["sec"] as? Double ?? 0
         caption("Drag the round handle to the middle", "The bar at the bottom is the whole song", y: Band.top)
         pause(1.2)
+        music("seek", ["window": 1.3 + 2 * 0.4 + 1.5])
         drag(CGPoint(x: f.minX + f.width * CGFloat(min(1, sec / len)), y: f.midY), CGPoint(x: f.midX, y: f.midY), seconds: 1.3)
         pause(0.4)
         caption("It plays on from halfway", y: Band.top)
@@ -43,7 +44,7 @@ final class ScrubAndLoopVideo: VideoCase {
 
         // ---- the ruler: pause, drag along it over two bars, ▶ loops them
         caption("Pause, then drag along the ruler", "Over the bars you want to loop", y: Band.low)
-        tap(playButton(), after: 0.5)
+        _ = tap(playButton(), after: 0.5, atTouch: { self.music("pause") })
         let r = roll()
         guard let bars = r["bars"] as? [[Double]], bars.count >= 3, let ry = r["y"] as? Double, let rh = r["rulerH"] as? Double else { dump("ruler"); XCTFail("no ruler geometry"); return }
         let cursor = r["cursor"] as? Double ?? bars[bars.count / 2][1]
@@ -58,7 +59,10 @@ final class ScrubAndLoopVideo: VideoCase {
         if !((sel["sel"] as? [Any])?.count == 3) { dump("selected") }
         caption("Tap ▶ — it loops just those bars", y: Band.low)
         pause(0.4)
-        tap(playButton(), after: 0.2)
+        let ab = (roll()["selAB"] as? [Double]) ?? []
+        if ab.count != 2 { dump("loop seconds") }
+        XCTAssertEqual(ab.count, 2, "the loop's seconds")
+        _ = tap(playButton(), after: 0.2, atTouch: { self.music("loop", ["a": ab[0], "b": ab[1]]) })
         mark("waitFrom")
         XCTAssertTrue(waitUntil(60, poll: 0.25) { self.now()["on"] as? Bool ?? false }, "the loop plays")
         mark("waitTo")
@@ -73,11 +77,11 @@ final class ScrubAndLoopVideo: VideoCase {
         let ry2 = (r2["y"] as? Double ?? ry) + rh / 2
         let span = r2["sel"] as? [Any] ?? []
         let sx = span.count == 3 ? ((span[0] as? Double ?? 0) + (span[1] as? Double ?? 0)) / 2 : (bars[k][1] + bars[k + 2][1]) / 2
-        tapAt(CGPoint(x: sx, y: ry2), after: 1.2)
+        tapAt(CGPoint(x: sx, y: ry2), after: 1.2, atTouch: { self.music("seek", ["window": 1.5]) })
         let prev = web.buttons["Previous track"]
         caption("The back button starts the song over", y: Band.top)
         pause(0.4)
-        tap(prev, after: 0.4)
+        _ = tap(prev, after: 0.4, atTouch: { self.music("seek", ["window": 1.5]) })
         pause(2.6)
         captionOff()
         card("Night Roll Retro Player", "That's it", "Drag to jump · drag the ruler to loop · back to start over", seconds: 2.6)

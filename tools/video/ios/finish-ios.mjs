@@ -3,13 +3,14 @@
 //   <name>.mp4  H.264 + AAC, 1080×1920, 60 fps: cut to the intro, dead waits removed (a play waiting on the console's
 //               voice), the import screen sped up; title cards, captions and finger dots burned in (an .ass overlay)
 //   <name>.txt  title + description + chapter steps for the upload page
-//   audio.wav   the soundtrack alone (each song rendered offline, laid where the app's probe saw it play)
+//   audio.wav   the soundtrack alone (each song rendered offline, laid as the test's music() events say: one
+//               continuous piece per song, jumps only at seeks the video shows) + soundtrack.json (verify-audio.mjs)
 // Captions are burned in only — there is no .srt.
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderChipSong, layTrack, writeWav } from "../audio.mjs";
+import { renderChipSong, writeWav } from "../audio.mjs";
 import { demoSongs } from "../fixtures.mjs";
 import { META } from "./videos.mjs";
 
@@ -67,26 +68,64 @@ async function leadOf(key) {
   }
   return leadCache[song.title];
 }
+// ---- the music program (recording seconds): pieces of one song each, continuous from `from`; `loop` [a, b) repeats.
+// Built from the test's music events ONLY (Video.swift music()): the position changes where the video shows a seek and
+// nowhere else. The probe's runs say when and where each change landed; any other jump in them (the player re-seeking
+// itself, a stream restart, a song carrying on behind the Library) is ignored. Josh, 2026-11-30: "the music … is
+// skipping around weirdly" — the old soundtrack followed every run and was cut with every picture cut.
+const songRuns = runs.filter(r => songOf(r.key) && r.until - r.at >= 0.4);
+const pieces = [], jumps = [];
+{
+  let cur = null;
+  const end = (t, fade, why) => { if (cur) { cur.until = Math.max(cur.at, t); cur.fadeOut = fade; cur.endWhy = why; pieces.push(cur); cur = null; } };
+  for (const e of ev.filter(e => e.type === "music").sort((x, y) => x.r - y.r)) {
+    if (e.do === "start" || e.do === "loop") {
+      const r = songRuns.find(r => r.at >= e.r - 0.1);
+      if (!r) { console.warn("music " + e.do + " at " + e.r.toFixed(1) + ": no run after it"); continue; }
+      const change = cur && cur.key !== r.key;
+      end(r.at, change ? 0.3 : 0.01, e.do);
+      cur = { key: r.key, at: r.at, from: r.from, fadeIn: change ? 0.3 : 0.01, why: e.do };
+      if (e.do === "loop") { cur.loop = [e.a, e.b]; cur.from = e.a + Math.max(0, r.from - e.a); }
+      jumps.push({ r: r.at, what: e.do, song: songOf(r.key).title, from: +cur.from.toFixed(2) });
+    } else if (e.do === "seek") {
+      const w = e.window ?? 1.5;
+      const r = songRuns.filter(r => r.at >= e.r - 0.1 && r.at <= e.r + w).pop();
+      if (!r || !cur) { console.warn("music seek at " + e.r.toFixed(1) + ": " + (cur ? "no run in its window" : "nothing playing")); continue; }
+      end(r.at, 0.01, "seek");
+      cur = { key: r.key, at: r.at, from: r.from, fadeIn: 0.01, why: "seek" };
+      jumps.push({ r: r.at, what: "seek", song: songOf(r.key).title, from: +r.from.toFixed(2) });
+    } else if (e.do === "pause") {
+      const r = songRuns.find(r => r.at <= e.r + 0.3 && r.until >= e.r - 0.1);
+      end(r ? Math.min(r.until + 0.05, e.r + 1) : e.r, 0.03, "pause");
+    } else if (e.do === "fade") end(e.r + 0.3, 0.3, "fade");
+  }
+  end(endR, 0.01, "end");
+}
+const musicOn = (a, b) => pieces.some(p => a < p.until && b > p.at);
 const cuts = [];
 for (const e of ev.filter(e => e.type === "mark" && e.name === "waitFrom")) {
   const to = ev.find(x => x.type === "mark" && x.name === "waitTo" && x.r > e.r);
   if (!to) continue;
-  const sound = runs.find(r => r.at > e.r - 0.2 && r.at < to.r + 2);
+  const sound = pieces.find(p => p.at > e.r - 0.2 && p.at < to.r + 2) || runs.find(r => r.at > e.r - 0.2 && r.at < to.r + 2);
   const lead = sound && sound.from < 0.1 ? Math.min(await leadOf(sound.key), sound.until - sound.at - 0.5) : 0;
-  const b = (sound ? sound.at + lead : to.r) - 0.15;
-  if (b - e.r > 0.6) cuts.push({ a: e.r, b, speed: Infinity });
+  // the player shows the new title only once it sounds: a cut ending before the first sound shows the old song's
+  // title for a few frames (2026-11-30) — unless the song's silent lead covers it
+  const b = sound ? sound.at + Math.max(lead - 0.15, 0.08) : to.r - 0.15;
+  // from a little before the mark: the recording's clock and the test's run up to ~0.1 s apart, and a mark at the
+  // touch (playTrack) otherwise lets one frame of the player's previous song through (scrub-and-loop, 2026-11-30)
+  if (b - e.r > 0.6) cuts.push({ a: e.r - 0.12, b, speed: Infinity });
 }
 // dropped stretches (dropFrom … dropTo): a tap the app swallowed, before the test's retry — gone, finger dot and all
 const drops = [];
 for (const e of ev.filter(e => e.type === "mark" && e.name === "dropFrom")) {
   const to = ev.find(x => x.type === "mark" && x.name === "dropTo" && x.r > e.r);
-  if (to) { drops.push({ a: e.r, b: to.r }); cuts.push({ a: e.r, b: to.r, speed: Infinity }); }
+  if (to && !musicOn(e.r, to.r)) { drops.push({ a: e.r, b: to.r }); cuts.push({ a: e.r, b: to.r, speed: Infinity }); }
 }
 const dropped = r => drops.some(d => r >= d.a && r < d.b);
 // the import screen filling in: shown at most FAST_MAX seconds
 const FAST_MAX = meta.importMaxSec ?? 5;
 const ia = markR("importStart"), ib = markR("importEnd");
-if (ia !== undefined && ib !== undefined && ib - ia > FAST_MAX) cuts.push({ a: ia, b: ib, speed: (ib - ia) / FAST_MAX });
+if (ia !== undefined && ib !== undefined && ib - ia > FAST_MAX && !musicOn(ia, ib)) cuts.push({ a: ia, b: ib, speed: (ib - ia) / FAST_MAX });
 // quiet gaps: between two events, keep the deliberate holds (pause() in the test) plus a little, cut the rest — the
 // time XCUITest spent finding elements and waiting for the app to idle
 const SLACK = meta.gapSlack ?? 0.08;
@@ -98,7 +137,7 @@ for (let i = 0; i + 1 < evs.length; i++) {
   const keepTo = a + held + SLACK;
   // a drag is logged when its call returns: the gesture itself is the call's last hold + move + hold
   const nx = evs[i + 1], tail = nx.type === "drag" ? 2 * nx.hold + nx.seconds + 0.15 : 0.05;
-  if (b - tail - keepTo > 0.25 && !covered(keepTo, b - tail)) cuts.push({ a: keepTo, b: b - tail, speed: Infinity });
+  if (b - tail - keepTo > 0.25 && !covered(keepTo, b - tail) && !musicOn(keepTo, b - tail)) cuts.push({ a: keepTo, b: b - tail, speed: Infinity });
 }
 cuts.sort((x, y) => x.a - y.a);
 // segments kept, in order: [a, b) at speed
@@ -116,32 +155,33 @@ const T = r => { // recording second → video second (inside a cut: the cut's p
 const inFast = (a, b) => segs.some(s => s.speed !== 1 && b > s.a && a < s.b);
 console.log("cut: " + segs.map(s => s.a.toFixed(1) + "–" + s.b.toFixed(1) + (s.speed !== 1 ? " ×" + s.speed.toFixed(1) : "")).join(", ") + " → " + total.toFixed(1) + " s");
 
-// ---- soundtrack: the probe's runs, each the song at that second
-// each run is cut where the picture is cut (a jump in the picture is the same jump in the music); sped-up parts are silent
-const laid = [];
-for (const r of runs.filter(r => songOf(r.key))) for (const s of segs) {
-  if (s.speed !== 1) continue;
-  const a = Math.max(r.at, s.a), b = Math.min(r.until, s.b);
-  if (b - a > 0.2) laid.push({ key: r.key, from: r.from + (a - r.at), at: T(a), until: T(b) });
-}
-// at each cut the music jumps: the two sides overlap by XF and crossfade over it (equal ramps — layTrack's fades),
-// so no click and no dip to silence
-const XF = 0.03;
-laid.sort((x, y) => x.at - y.at);
-for (let i = 1; i < laid.length; i++) {
-  const p = laid[i - 1], c = laid[i];
-  if (Math.abs(c.at - p.until) > 0.005) continue;
-  p.until += XF / 2; c.at -= XF / 2; c.from -= XF / 2;
-}
+// ---- soundtrack: each piece of the program is ONE continuous slice of its song's offline render (a loop wraps
+// exactly at its end). Cuts never fall inside a piece (they skip music, above); a piece that starts inside a play's
+// wait cut starts where the cut ends, from the song's start (its silent lead skipped)
 const RATE = 44100, pcm = new Float32Array(Math.ceil(total * RATE));
-const rendered = {};
-for (const s of laid) {
-  const song = songOf(s.key), need = Math.ceil(s.from + (s.until - s.at) + 1);
+const rendered = {}, laid = [];
+for (const p of pieces) {
+  let at = p.at, from = p.from;
+  const c = cuts.find(c => c.speed === Infinity && at >= c.a && at < c.b);
+  if (c) { from += Math.max(0, c.b - at - 0.08); at = c.b; }
+  const inside = cuts.filter(c => c.a > at + 0.01 && c.a < p.until - 0.01);
+  if (inside.length) console.warn("music: a cut inside " + songOf(p.key).title + " at " + inside.map(c => c.a.toFixed(1)).join(", "));
+  const o = T(at), len = T(p.until) - o;
+  if (len <= 0.05) continue;
+  const song = songOf(p.key), need = Math.ceil((p.loop ? p.loop[1] : from + len) + 1);
   if (!rendered[song.title] || rendered[song.title].secs < need)
     rendered[song.title] = { secs: need, pcm: await renderChipSong(song.kind, new Uint8Array(readFileSync(path.join(ROOT, song.file))), song.n || 1, need) };
-  const one = layTrack(rendered[song.title].pcm, [{ at: s.at, from: s.from, until: Math.min(s.until, total) }], total, XF);
-  for (let i = 0; i < pcm.length; i++) pcm[i] += one[i];
+  const src = rendered[song.title].pcm, i0 = Math.round(o * RATE), n = Math.min(pcm.length - i0, Math.round(len * RATE));
+  const fi = Math.max(1, p.fadeIn * RATE), fo = Math.max(1, p.fadeOut * RATE);
+  for (let i = 0; i < n; i++) {
+    let pos = from + i / RATE;
+    if (p.loop && pos >= p.loop[1]) pos = p.loop[0] + ((pos - p.loop[0]) % (p.loop[1] - p.loop[0]));
+    const j = Math.round(pos * RATE);
+    if (j >= 0 && j < src.length) pcm[i0 + i] += src[j] * Math.min(1, i / fi, (n - i) / fo);
+  }
+  laid.push({ key: p.key, song: song.title, file: song.file, kind: song.kind, n: song.n || 1, at: +o.toFixed(3), from: +from.toFixed(3), until: +(o + len).toFixed(3), loop: p.loop, fadeIn: p.fadeIn, fadeOut: p.fadeOut, why: p.why, endWhy: p.endWhy });
 }
+writeFileSync(path.join(dir, "soundtrack.json"), JSON.stringify({ pieces: laid, jumps: jumps.map(j => ({ ...j, at: +T(j.r).toFixed(2) })) }, null, 1));
 const fadeOut = Math.round(1.8 * RATE);
 for (let i = Math.max(0, pcm.length - fadeOut); i < pcm.length; i++) pcm[i] *= (pcm.length - i) / fadeOut;
 writeWav(path.join(dir, "audio.wav"), pcm);
@@ -189,7 +229,7 @@ for (let i = 0; i < order.length; i++) {
   // logged tap (when the call returned) already shows the next screen — ripple and check frame go by the touch
   const h = order[i + 1] && order[i + 1].type === "hold" ? order[i + 1] : null;
   const touch = tap ? T(Math.min(h ? h.r + h.s : tap.r, tap.r)) : a;
-  if (tap) tapLog.push({ at: +Math.max(a + 0.15, touch - 0.12).toFixed(3), // the dot is down, the tap not yet landed: the screen still shows its target
+  if (tap) tapLog.push({ at: +Math.max(a + 0.15, touch - 0.3).toFixed(3), // the dot is down, the tap not yet landed: the screen still shows its target
     x, y, pt: [e.x, e.y], box: e.frame ? [...P(e.frame[0], e.frame[1]), ...P(e.frame[0] + e.frame[2], e.frame[1] + e.frame[3])] : null });
   if (drag) tapLog.push({ at: +(T(drag.r) - drag.hold - 0.05).toFixed(3), x: P(drag.x1, drag.y1)[0], y: P(drag.x1, drag.y1)[1], pt: [drag.x1, drag.y1], drag: true });
   if (tap) { const t0 = touch - 0.08; line(4, t0, t0 + 0.6, "Dot", "{\\an5\\bord5\\shad0\\1a&HFF&\\3c&HFFFFFF&\\pos(" + x + "," + y + ")\\t(0,600,\\fscx250\\fscy250\\3a&HFF&)\\p1}" + circle(DOT) + "{\\p0}"); }

@@ -44,6 +44,7 @@ final class ImportSongsVideo: VideoCase {
         pause(1.6)
 
         for (i, album) in albums.map({ $0.album }).enumerated() {
+            if i > 0 { music("fade"); pause(0.35) } // the song fades on the roll, before the Library (whose waits are cut)
             openLibrary()
             caption(i == 0 ? album : "Next: " + album, "Tap the game, then its first track")
             pause(0.3)
@@ -66,6 +67,7 @@ final class ImportSongsVideo: VideoCase {
         let to = CGPoint(x: f.minX + f.width * 0.7, y: f.midY)
         caption("Drag the round handle to jump ahead", y: Band.top)
         pause(0.5)
+        music("seek", ["window": 1.4 + 2 * 0.4 + 1.5])
         drag(from, to, seconds: 1.4)
         pause(0.6)
         caption("…and it plays on from there", y: Band.top)

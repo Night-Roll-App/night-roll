@@ -64,7 +64,7 @@ the page's visible buttons by text, and `pageButton("Done")` taps by that rect.
 | `ios/run.mjs` | Packages the player bundle from `$VIDEO_WEB_REPO` (default `~/work/night-roll/scrubber`), injects `video-hook.js` into that copy only, builds Retro Dev for the simulator from `$VIDEO_SHELL` (default `~/work/night-roll/app-player`, derived data `build/video-sim`; the device install script is untouched), boots "NR HowTo iPhone" (iPhone 17 Pro, iOS 27.2), **pins its audio to BlackHole at volume 0 and refuses to go on unless it can prove it**, fresh-installs, puts the demo zips in Files › On My iPhone › Downloads, records with `simctl io recordVideo --codec=h264` while the UI test runs, then calls `finish-ios.mjs`. |
 | `ios/video-hook.js` | Video copy only: routes all page audio through a gain of 0 (third silence layer) and publishes what is playing (song, second, as runs) as an invisible element's accessibility label the test reads. |
 | `ios/Driver/` | xcodegen spec + an empty host app + the UI tests (`<Name>Video.swift`, shared helpers in `Video.swift`). The tests drive the installed app by bundle id; the app's own project gets no test target. |
-| `ios/finish-ios.mjs <name>` | Recording + the test's timeline → `<name>.mp4` (1080×1920, 60 fps, H.264/AAC): cut to the intro card, plays that waited on the console's voice cut out, the import screen sped up, every quiet gap cut down to the test's own `pause()` holds (XCUITest's element lookups and idle waits vanish; the music jumps with the picture), title cards / captions / finger dots burned in from a generated `overlay.ass`, the offline-rendered soundtrack (`../audio.mjs`) laid where the probe saw each song play. Plus `<name>.txt`. Captions are burned in only (no .srt). |
+| `ios/finish-ios.mjs <name>` | Recording + the test's timeline → `<name>.mp4` (1080×1920, 60 fps, H.264/AAC): cut to the intro card, plays that waited on the console's voice cut out, the import screen sped up, every quiet gap where no music plays cut down to the test's own `pause()` holds (XCUITest's element lookups and idle waits vanish), title cards / captions / finger dots burned in from a generated `overlay.ass`, the offline-rendered soundtrack (`../audio.mjs`) laid from the test's `music()` events (below) + `soundtrack.json`. Plus `<name>.txt`. Captions are burned in only (no .srt). |
 | `ios/videos.mjs` | Each video's upload words and frame settings (caption band, status-bar crop, import cap, what it finds in Downloads). |
 | `ios/verify-taps.mjs <name>` | After a finish: every tap's frame from the mp4, cropped around the point the test touched (red cross) with the tapped element's logged frame (green box) → `verify-taps/sheet.png`. Each dot must sit centred on its cross, the cross on its control. **Run it and look before any video ships.** |
 | `ios/audio-devices.swift` | Lists the Mac's audio devices (UID, name), so run.mjs can prove the sink is BlackHole. |
@@ -85,7 +85,15 @@ camera.
 - **Captions while a song plays** go in `Band.top` (over the roll's title bar) so no notes are covered; steps on the
   ruler use `Band.low`. Only glyphs the caption font has: ▶ yes, ⏮ no (it draws as ".").
 - **A retried tap** (`openGame`: a tap the app swallowed) is wrapped in `dropFrom`/`dropTo` and cut out, dot and all.
-- **Music at a cut** crossfades over 30 ms (each side overlaps the cut by 15 ms), so a jump never clicks.
+- **Music** (Josh, 2026-11-30: "skipping around weirdly"): the soundtrack changes position ONLY at the test's
+  `music()` events — `start` (playTrack), `seek` (a scrub drag, a ruler tap, the back button: the last steady probe
+  run in its window), `pause`, `loop` (▶ on an armed loop: the probe's `roll().selAB` seconds, repeated exactly),
+  `fade` (leaving the player while it plays: 0.3 s out, then silence). Any other jump the probe reports (the player
+  re-seeking itself, a stream restart, a song carrying on behind other screens) is ignored. Each piece is one
+  continuous slice of the render; no picture cut (gap, drop, import speed-up) falls where music plays — call
+  `music("fade")` before leaving the player if the next screens have waits to cut. Song changes fade 0.3 s.
+  `verify-audio.mjs <name>` checks it: every piece cross-correlated against a fresh render (one lag, corr ≥ 0.9 in
+  every 0.4 s window), silence between pieces. **Run it before any video ships.**
 - **Finger dots**: libass anchors a drawing by the box from its origin, so the dot circle is drawn in 0…2r; drawn
   around (0,0) it sat one radius up and left of the tap (v2's dots, 2026-11-30). The ripple is timed to the touch
   (the dot's hold ending), not to the tap call's return (that is already the next screen).
