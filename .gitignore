@@ -9,3 +9,5 @@ dist/
 scratch/
 *.spc
 *.zip
+# the demo albums are ours (tools/demo-albums/build.mjs writes them), not rips
+!albums-demo/*
