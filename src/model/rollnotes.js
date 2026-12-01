@@ -7,6 +7,7 @@ import { beatTicks } from "./grid.js";
 import { beatsPerBarDisp } from "./grid.js";
 import { snapBeat } from "./grid.js";
 import { pickupTicks, frameBQ, hasEnd } from "./grid.js";
+import { effTs } from "./grid.js";
 import { tombKeyFor, tombstone } from "./edits.js";
 import { noteIdentity } from "./edits.js";
 import { retireEdited } from "./edits.js";
@@ -813,7 +814,7 @@ export function dropLocalKeyAt(bar, q = 1) {
   // a PUBLISHED key (no `added`) dropped without a tombstone came straight back
   // from the repo file on the next load/Publish — two keys at one anchor in a
   // real song. tombstone() skips never-synced notes (they die with saveLocalNotes).
-  S.rollnotes.filter(isHit).forEach(tombstone);
+  S.rollnotes.filter(isHit).forEach(n => tombstone(n)); // not .forEach(tombstone): its second argument is a frame
   S.rollnotes = S.rollnotes.filter(n => !isHit(n));
 }
 
@@ -843,30 +844,38 @@ export function subtractTombstones(notes, key) {
 // derivation (track:/audio:/tempo:/timesig: directives, key: flag) so an
 // unsynced audio: note isn't silently missing its clip when built for a
 // song that isn't open
-export function mergeLocalAdditions(notes, key, filePickup) {
+export function mergeLocalAdditions(notes, key, fileFrame, ppq = 480) {
   let local = [];
   try { local = LINK_SONGS ? [] : JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); }
   catch (err) { /* corrupted local notes */ }
-  // The pickup frame (#1192 review C2). The published file's anchors are in
-  // ITS pickup's frame (filePickup — the caller read it before tombstones
-  // dropped a deleted pickup entry; absent = this list's own). The frame the
-  // merged list must be in is the LOCAL store's pickup when it carries one,
-  // else what survives in the published list. When they differ, the published
-  // layer is reframed through absolute time BEFORE the (b1, q1, text) dedup
-  // below, so every twin matches and nothing stands beside its old-frame
-  // self — in beat units (bt = beats per bar, qt = 1): no ppq needed, so a
-  // not-open song (annotationsFor) merges the same way. The local pickup entry
-  // REPLACES the published one, as the study/songnote branches do.
-  const fileP = filePickup !== undefined && filePickup !== null ? filePickup : (declaredPickupOf(notes) || 0);
-  let localP = null;
-  for (const n of local) { const m = (n.text || "").match(PICKUP_RE); if (m && +m[1] > 0) localP = +m[1]; }
-  const targetP = localP !== null ? localP : (declaredPickupOf(notes) || 0);
-  if (targetP !== fileP) {
-    const tsOf = list => { for (const n of list) { const m = /^timesig:\s*(\d+)\s*\/\s*(\d+)/i.exec(n.text || ""); if (m) return [+m[1], +m[2]]; } return null; };
-    const ts = tsOf(local) || tsOf(notes) || [4, 4];
-    reframeAnchors(notes, fileP, targetP, ts[0], 1);
-  }
-  if (localP !== null) for (let i = notes.length - 1; i >= 0; i--) if (notes[i].pickup !== undefined) notes.splice(i, 1);
+  // The frame (#1192 review C2, data-safety plan §3). A re-bar, a start chop
+  // and a pickup re-express every SYNCED anchor in memory only; the local
+  // store keeps added entries alone. So the published layer arrives in the
+  // FILE's frame (fileFrame — the caller read it before tombstones dropped a
+  // deleted directive; a number = the file's pickup alone, the older call)
+  // and must be re-expressed into the frame memory had: the local store's
+  // directive when it holds one, else what survives tombstones, else neutral
+  // (4/4, no chop, no pickup). reframeList replays the editor's own pure
+  // functions (meter, then chop, then pickup), clamp included, BEFORE the
+  // (b1, q1, text) dedup below, so every twin matches and nothing stands
+  // beside its old-frame self. Pure: a pickup the chop eats is dropped here,
+  // never tombstoned (B6.3 — the editor already did, under the right key).
+  // A local meter / chop / pickup directive REPLACES the published one of
+  // its kind, as the editor's "one per song" filters do.
+  const surv = listFrame(notes, ppq);
+  const from = fileFrame && typeof fileFrame === "object" ? fileFrame
+    : {...surv, P: fileFrame !== undefined && fileFrame !== null ? +fileFrame || 0 : surv.P};
+  const lf = listFrame(local, ppq);
+  const ts = lf.hasTs ? lf.ts : surv.ts;
+  const to = {ts,
+    chopS: lf.hasChop ? listFrame(local, ppq, ts).chopS : surv.hasChop ? listFrame(notes, ppq, from.ts).chopS : 0, // a published chop entry is in the file's meter
+    P: lf.hasP ? lf.P : surv.hasP ? undefined : 0}; // undefined: the published pickup survives and is re-derived the way the editor's shifts derive it
+  if (frameDiffers(from, to)) reframeList(notes, from, to, ppq);
+  const dropKind = re => { for (let i = notes.length - 1; i >= 0; i--) if (re.test(notes[i].text || "")) notes.splice(i, 1); };
+  if (lf.hasTs) dropKind(/^timesig:/i);
+  if (local.some(n => /^chop:\s*start\s*$/i.test(n.text || ""))) dropKind(/^chop:\s*start\s*$/i);
+  if (local.some(n => /^chop:\s*end\s*$/i.test(n.text || ""))) dropKind(/^chop:\s*end\s*$/i);
+  if (lf.hasP) for (let i = notes.length - 1; i >= 0; i--) if (notes[i].pickup !== undefined) notes.splice(i, 1);
   for (const n of local) {
     const st = studyFromText(n.text);
     if (st) {
@@ -945,9 +954,9 @@ export async function annotationsFor(key) {
   // before writing — refusing here, before any merge or write, is what
   // "refuses to publish/overwrite" means for a file a newer Night Roll wrote
   if (notes.readOnly) throw new Error(notes.lockReason || ROLLNOTES_LOCK_MSG);
-  const filePickup = declaredPickupOf(notes) || 0; // the FILE's frame, read before a tombstoned pickup entry is subtracted (#1192 C2)
-  notes = subtractTombstones(notes, key);
-  notes = mergeLocalAdditions(notes, key, filePickup);
+  const fileFrame = listFrame(notes, 480); // the FILE's frame, read before a tombstoned directive is subtracted (#1192 C2); 480: any ppq gives the same bars and beats
+  notes = subtractTombstones(notes, key); // tombstones name notes as the FILE has them (B6), so they are subtracted before the reframe
+  notes = mergeLocalAdditions(notes, key, fileFrame, 480);
   notes.sort((a, b) => (a.b1 - b.b1) || (a.q1 - b.q1));
   return notes; // NOT resolved: resolveNote reads the OPEN song's meter (barTicks/beatTicks), which may not be key's own — a caller that needs .start (bakeTempos) resolves against key's own ppq/timesig itself (resolveNoteWith)
 }
@@ -955,6 +964,15 @@ export async function annotationsFor(key) {
 // open song's — for filling in a NOT-open song's own .start/.end (bakeTempos
 // needs it to place tempo: directives; annotationsFor itself never resolves,
 // since serialization doesn't need ticks at all).
+// a not-open song's list resolved for baking (publishSong, draftFingerprint):
+// under the list's OWN frame — its declared meter (else the file label ts, as
+// before) and its pickup. Called with no pickup, a tempo: under a pickup baked
+// P beats early (review of the data-safety plan). The start chop is bug 2's.
+export function resolveForBake(list, d) {
+  const f = listFrame(list, d.ppq);
+  const ts = f.hasTs ? f.ts : (d.timesig || [4, 4]);
+  return list.map(n => resolveNoteWith({...n}, d.ppq, ts, f.P));
+}
 export function resolveNoteWith(n, ppq, ts, pickupBeats = 0) { // pickupBeats: that song's own `pickup` (declaredPickupOf its list, #1192 C9) — bar 1 starts P beats in
   const bt = ts[0] * 4 / ts[1] * ppq, qt = ppq * 4 / ts[1], T = (pickupBeats || 0) * qt;
   n.start = T + (n.b1 - 1) * bt + (n.q1 - 1) * qt;
@@ -1065,16 +1083,36 @@ export function remapAnchors(list, oldT, newT, bt, qt, f) {
 // a bar before the downbeat) removes the pickup; the caller's warning names
 // it (pickupAfterShift, below, is what the warning reads).
 export function pickupAfterShift(deltaTicks) { // → the pickup length (beats) a shift leaves, or 0 = removed
-  const qt = beatTicks(), P = (pickupTicks() + deltaTicks) / qt;
-  return P > 1e-9 && P <= beatsPerBarDisp() + 1e-9 ? +P.toFixed(4) : 0;
+  return pickupAfterShiftIn(pickupTicks(), deltaTicks, beatTicks(), beatsPerBarDisp());
 }
+function pickupAfterShiftIn(T, deltaTicks, qt, beats) {
+  const P = (T + deltaTicks) / qt;
+  return P > 1e-9 && P <= beats + 1e-9 ? +P.toFixed(4) : 0;
+}
+// The open song's start-chop shift. Returns the pickup entries the shift
+// removed: the CALLER tombstones them (review B6.3), in the frame it read
+// before the shift — the pure shiftAnchorsIn below also runs inside a load.
 export function shiftAnchors(deltaTicks) {
-  const bt = barTicks(), unit = beatTicks(), oldT = pickupTicks();
-  const P = S.declaredPickup ? pickupAfterShift(deltaTicks) : 0;
-  remapAnchors(S.rollnotes, oldT, P * unit, bt, unit, t => Math.max(0, t + deltaTicks)); // an anchor shifted before the song's start lands on it, as before
-  if (S.declaredPickup && P) for (const n of S.rollnotes) if (n.pickup !== undefined) { n.pickup = P; n.text = pickupDirText(P); }
-  if (S.declaredPickup && !P) { for (const n of S.rollnotes) if (n.pickup !== undefined) tombstone(n); S.rollnotes = S.rollnotes.filter(n => n.pickup === undefined); }
-  S.declaredPickup = P || null; // resolveNote reads it; finalizeNotes re-derives it from the list the same way
+  const r = shiftAnchorsIn(S.rollnotes, deltaTicks, effTs(), S.song.ppq, S.declaredPickup || 0);
+  S.declaredPickup = r.P || null; // resolveNote reads it; finalizeNotes re-derives it from the list the same way
+  return r.dropped;
+}
+// Pure over `list` (data-safety plan §3): every non-chop anchor shifts by
+// deltaTicks in DISPLAYED space under meter ts, clamped at the new start (an
+// anchor shifted before the song's start lands on it, as before); a pickup P
+// is re-derived so bar 1 stays on its music, and its entries are spliced out
+// when the shift leaves none. → {P: the pickup after, dropped: entries removed}
+export function shiftAnchorsIn(list, deltaTicks, ts, ppq, P) {
+  const unit = ppq * 4 / ts[1], bt = ts[0] * unit, oldT = (P || 0) * unit;
+  const P2 = P ? pickupAfterShiftIn(oldT, deltaTicks, unit, ts[0]) : 0;
+  remapAnchors(list, oldT, P2 * unit, bt, unit, t => Math.max(0, t + deltaTicks));
+  const dropped = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!P || list[i].pickup === undefined) continue;
+    if (P2) { list[i].pickup = P2; list[i].text = pickupDirText(P2); }
+    else dropped.unshift(...list.splice(i, 1));
+  }
+  return {P: P2, dropped};
 }
 // The meter changes, the downbeat does not (#1192 §3.3): the pickup is
 // rewritten so T in TICKS is preserved (P' = T / qt'). A P' longer than the
@@ -1085,27 +1123,105 @@ export function meterFitsPickup(newTs) { // null = fine, else the plain reason t
   return P <= newTs[0] + 1e-9 ? null : "the pickup is longer than a " + newTs[0] + "/" + newTs[1] + " bar — remove the pickup first";
 }
 export function convertAnchors(oldTs, newTs) {
-  const oldUnit = S.song.ppq * 4 / oldTs[1], newUnit = S.song.ppq * 4 / newTs[1];
+  const P = convertAnchorsIn(S.rollnotes, oldTs, newTs, S.song.ppq, S.declaredPickup || 0);
+  if (S.declaredPickup) S.declaredPickup = P;
+}
+// Pure over `list` (data-safety plan §3): every anchor re-expressed from
+// oldTs to newTs through absolute time; bar 1's tick T (pickup P counted
+// beats of oldTs) is kept, so the pickup entries are rewritten to T in the
+// new beat. Beats are rounded as remapAnchors rounds them, so a conversion
+// and its inverse give the file's bytes back (a tombstone must match them).
+// → the pickup after (0 = none).
+export function convertAnchorsIn(list, oldTs, newTs, ppq, P) {
+  const oldUnit = ppq * 4 / oldTs[1], newUnit = ppq * 4 / newTs[1];
   const oldBt = oldTs[0] * oldUnit, newBt = newTs[0] * newUnit;
-  const T = (S.declaredPickup || 0) * oldUnit; // bar 1's tick, kept
-  const conv = (b, q) => frameBQ(T + (b - 1) * oldBt + (q - 1) * oldUnit, T, newBt, newUnit);
-  for (const n of S.rollnotes) {
+  const T = (P || 0) * oldUnit; // bar 1's tick, kept
+  const conv = (b, q) => { const [b2, q2] = frameBQ(T + (b - 1) * oldBt + (q - 1) * oldUnit, T, newBt, newUnit); return [b2, +q2.toFixed(4)]; };
+  for (const n of list) {
     if (isSongLevelAnno(n)) continue;
     const endTick = hasEnd(n) ? (n.until ? T + (n.until[0] - 1) * oldBt + (n.until[1] - 1) * oldUnit : T + (n.b2 - 1) * oldBt + (n.q2 || oldTs[0]) * oldUnit) : null;
-    [n.b1, n.q1] = conv(n.b1, n.q1);
+    [n.b1, n.q1] = conv(n.b1, n.q1 || 1);
     if (hasEnd(n) && n.chord) setEndUnits(n, endTick, newBt, newUnit, T); // #1179: re-barred, still exact, same to/until rule
     else if (hasEnd(n)) [n.b2, n.q2] = conv(n.b2, n.q2 || oldTs[0]);
-    const lm = n.text.match(/^loop:\s*(\d+)(?:\.(\d+(?:\.\d+)?))?/);
+    const lm = (n.text || "").match(/^loop:\s*(\d+)(?:\.(\d+(?:\.\d+)?))?/);
     if (lm) {
       const [lb, lq] = conv(+lm[1], lm[2] ? +lm[2] : 1);
       n.text = "loop: " + lb + "." + (+lq.toFixed(2)); // the explicit B.Q form (the editor's), stable across conversions
     }
   }
-  if (S.declaredPickup) { // the length in the NEW counted beat; T itself did not move
-    const P = +(T / newUnit).toFixed(4);
-    for (const n of S.rollnotes) if (n.pickup !== undefined) { n.pickup = P; n.text = pickupDirText(P); }
-    S.declaredPickup = P;
+  if (!P) return 0;
+  const P2 = +(T / newUnit).toFixed(4); // the length in the NEW counted beat; T itself did not move
+  for (const n of list) if (n.pickup !== undefined) { n.pickup = P2; n.text = pickupDirText(P2); }
+  return P2;
+}
+// A list's frame, as finalizeNotes derives it: the first timesig: (else
+// neutral 4/4), the first `chop: start` as a RAW tick under that meter (or
+// under `ts` when given: a published chop read after its meter was
+// tombstoned is still in the file's meter), the last pickup. The has* flags
+// tell "declared" from "neutral" for the merge.
+const FRAME_TS_RE = /^timesig:\s*(\d+)\s*\/\s*(\d+)/i;
+export function listFrame(list, ppq, tsOver) {
+  let ts = null, cs = null, P = 0, hasP = false;
+  for (const n of list) {
+    const t = n.text || "";
+    if (!ts) { const m = FRAME_TS_RE.exec(t); if (m) ts = [+m[1], +m[2]]; }
+    if (!cs && /^chop:\s*start\s*$/i.test(t)) cs = n;
+    const pm = n.pickup !== undefined && n.pickup !== null ? +n.pickup : (t.match(PICKUP_RE) ? +t.match(PICKUP_RE)[1] : null);
+    if (pm !== null) { P = pm > 0 ? pm : 0; hasP = pm > 0; }
   }
+  const hasTs = !!ts;
+  ts = ts || [4, 4];
+  const m = tsOver || ts, unit = ppq * 4 / m[1], bt = m[0] * unit;
+  const chopS = cs ? Math.max(0, Math.round((cs.b1 - 1) * bt + ((cs.q1 || 1) - 1) * unit)) : 0;
+  return {ts, chopS, P, hasTs, hasChop: !!cs, hasP};
+}
+// the frame the open song's anchors are in: what finalizeNotes last derived
+// (meter, carve offset, pickup) — not re-read from the list, which the editor
+// changes (a retired directive, a filter) before finalizeNotes runs again
+export function annoFrame() { return {ts: effTs(), chopS: S.chopS || 0, P: S.declaredPickup || 0}; }
+function frameDiffers(a, b) {
+  return a.ts[0] !== b.ts[0] || a.ts[1] !== b.ts[1] || (a.chopS || 0) !== (b.chopS || 0) ||
+    (b.P !== undefined && b.P !== null && Math.abs((a.P || 0) - b.P) > 1e-9);
+}
+// Re-express `list` from frame `from` to frame `to` (both {ts, chopS, P};
+// to.P undefined = re-derive it, as the editor's chop shift does) by the
+// editor's own pure functions: the meter (T kept), then the start chop
+// (clamp and pickup re-derivation included), then the pickup through
+// absolute time. Raw ticks are kept throughout, so the order is free; this
+// one is the order a re-derived pickup needs. → {P, dropped: pickup entries
+// removed}. Never writes storage (review B6.3).
+export function reframeList(list, from, to, ppq) {
+  let P = from.P || 0;
+  const dropped = [];
+  if (from.ts[0] !== to.ts[0] || from.ts[1] !== to.ts[1]) P = convertAnchorsIn(list, from.ts, to.ts, ppq, P);
+  if ((from.chopS || 0) !== (to.chopS || 0)) { const r = shiftAnchorsIn(list, (from.chopS || 0) - (to.chopS || 0), to.ts, ppq, P); P = r.P; dropped.push(...r.dropped); }
+  if (to.P !== undefined && to.P !== null && Math.abs(P - to.P) > 1e-9) {
+    const unit = ppq * 4 / to.ts[1];
+    reframeAnchors(list, P * unit, to.P * unit, to.ts[0] * unit, unit);
+    P = to.P;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].pickup === undefined) continue;
+      if (P) { list[i].pickup = P; list[i].text = pickupDirText(P); }
+      else dropped.unshift(...list.splice(i, 1));
+    }
+  }
+  return {P, dropped};
+}
+// A synced note's identity AS THE PUBLISHED FILE HAS IT (review B6.2): after
+// an unpublished re-bar / chop / pickup the note in memory is in the new
+// frame, the file still in the old; a tombstone of the new-frame bytes
+// matched nothing and the note came back on reload. `from` = the frame the
+// note's anchors are in now (default: the open list's); S.fileFrame is set
+// by loadNotes from the file before tombstones, and by markPublished.
+export function fileIdentity(n, from) {
+  const to = S.fileFrame;
+  if (!to || !S.song || !S.song.ppq) return noteIdentity(n);
+  from = from || annoFrame();
+  if (!frameDiffers(from, to)) return noteIdentity(n);
+  const c = {...n};
+  if (Array.isArray(n.until)) c.until = [...n.until];
+  reframeList([c], from, to, S.song.ppq);
+  return noteIdentity(c);
 }
 // "The song start" for a directive (#1192 review C3): tick 0 — [0, beats − P + 1]
 // with a pickup, [1, 1] without — so a meter/key/tempo declared "at the start"

@@ -33,7 +33,8 @@ import { isComposition } from "../model/provenance.js";
 import { isCompositionKey } from "../model/provenance.js";
 import { annotationsFor } from "../model/rollnotes.js";
 import { draftRead } from "../model/versions.js";
-import { resolveNoteWith } from "../model/rollnotes.js";
+import { resolveForBake } from "../model/rollnotes.js";
+import { annoFrame } from "../model/rollnotes.js";
 import { bakeTempos } from "../model/rollnotes.js";
 import { bakesMeter } from "../model/provenance.js";
 import { bakeMeter } from "../model/rollnotes.js";
@@ -432,7 +433,7 @@ export async function publishSong(key, h, report) {
     const d = await draftRead(key); // whole draft, notes included (tracksRef drafts read through to IndexedDB)
     if (d && d.tracks) {
       const ts = d.timesig || [4, 4];
-      const resolved = notes.map(n => resolveNoteWith({...n}, d.ppq, ts)); // d's OWN meter — never the globally open song's
+      const resolved = resolveForBake(notes, d); // the list's OWN meter and pickup — never the globally open song's
       doc = {ppq: d.ppq, timesig: d.timesig, ...(d.source ? {source: d.source} : {}),
              tempos: bakeTempos(d.tempos, resolved, d.ppq), // d.tempos is the un-baked base (draftDoc's convention) — baked fresh every publish, never accumulated, so removing a tempo: note removes its baked event
              // Q9 (docs/provenance-plan.md): a declared meter bakes wherever
@@ -552,6 +553,7 @@ export function markPublished(key, stamp, content, opts) {
   clearTombstonesFor(key); // the pushed file IS the post-deletion state
   if (key === S.songKey && S.song) {
     S.rollnotes.forEach(n => n.added = false); // now canonical in the repo
+    S.fileFrame = annoFrame(); // the pushed file is in memory's frame now: later tombstones are written in it (data-safety B6)
     saveLocalNotes();
     // Pages deploys lag the commit by ~1 min; a reload in that window fetches
     // the PRE-sync file and the notes look gone. Keep the EXACT pushed content

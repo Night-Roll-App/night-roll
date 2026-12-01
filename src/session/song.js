@@ -17,6 +17,7 @@ import { beatTicks } from "../model/grid.js";
 import { barStartTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { declaredPickupOf } from "../model/rollnotes.js";
+import { listFrame } from "../model/rollnotes.js";
 import { guessKit } from "../model/kit-guess.js";
 import { uniqueGmKeys } from "../model/kit-guess.js";
 import { applyChop } from "../model/rollnotes.js";
@@ -305,7 +306,7 @@ export async function loadNotes() {
   const gen = S.loadGen; // abandon if another song starts loading mid-fetch
   S.rollnotes = [];
   S.rollnotesReadOnly = false; S.rollnotesLockReason = null; S.rollnotesOrigin = null;
-  let filePickup = 0;
+  S.fileFrame = null;
   if (S.songKey) {
     try {
       // ?t= busts the Pages CDN (it caches ~10 min; a reload right after
@@ -320,7 +321,7 @@ export async function loadNotes() {
         S.rollnotesReadOnly = !!parsed.readOnly;
         S.rollnotesLockReason = parsed.lockReason || null;
         S.rollnotesOrigin = parsed.origin || null;
-        filePickup = declaredPickupOf(parsed) || 0; // the FILE's frame, before tombstones and the local store (#1192 C2)
+        S.fileFrame = listFrame(parsed, S.song.ppq); // the FILE's frame, before tombstones and the local store (#1192 C2): the merge re-expresses the file from it, and every tombstone is written in it (data-safety B6)
         S.rollnotes = parsed.map(resolveNote);
         // the file's save stamp is the base this device's draft derives from.
         // It was only ever set by THIS device's own Publish, so any other
@@ -343,7 +344,7 @@ export async function loadNotes() {
     } catch (err) { /* no sidecar */ }
     if (gen !== S.loadGen) return;
     const before = S.rollnotes.length;
-    S.rollnotes = mergeLocalAdditions(S.rollnotes, S.songKey, filePickup);
+    S.rollnotes = mergeLocalAdditions(S.rollnotes, S.songKey, S.fileFrame, S.song.ppq); // no file: null, the frame of what is there
     for (let i = before; i < S.rollnotes.length; i++) resolveNote(S.rollnotes[i]); // only the newly-merged ones need it — the rest were resolved above (finalizeNotes re-resolves all under the pickup anyway)
   }
   finalizeNotes();

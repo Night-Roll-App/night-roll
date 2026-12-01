@@ -28,7 +28,7 @@ import { parseMidi } from "../midi/parse.js";
 import { bakesMeter } from "./provenance.js";
 import { bakesTempo } from "./provenance.js";
 import { annotationsFor } from "./rollnotes.js";
-import { resolveNoteWith } from "./rollnotes.js";
+import { resolveForBake } from "./rollnotes.js";
 import { bakeTempos } from "./rollnotes.js";
 import { bakeMeter } from "./rollnotes.js";
 import { ctlCopy } from "../midi/parse.js";
@@ -340,7 +340,7 @@ export async function draftFingerprint(path, d, repoStamp) {
   if (bakesTempo(path) || bakesMeter(path)) {
     try {
       const ts = d.timesig || [4, 4];
-      const notes = (await annotationsFor(path)).map(n => resolveNoteWith({...n}, d.ppq, ts));
+      const notes = resolveForBake(await annotationsFor(path), d); // the list's own meter and pickup, as publishSong bakes
       if (bakesTempo(path)) dTempos = bakeTempos(d.tempos, notes, d.ppq);
       if (bakesMeter(path)) dTimesigs = bakeMeter([{tick: 0, num: ts[0], den: ts[1]}], notes);
     } catch (err) { /* fetch hiccup: compare on the un-baked base — worst case, the newer-save question gets asked once more */ }

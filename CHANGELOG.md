@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- A meter change, a start chop or a deleted meter/chop on published annotations now stays put after a reload or a Publish; a published annotation deleted after a meter change stays deleted; a tempo change in a song with a pickup publishes at the right beat
 - Opening a console song no longer freezes the app when its sound fails to render in the background: it plays synthesized voices, and ▶ tries again
 - Settings opens full screen
 - Settings: the tab row no longer disappears on long pages

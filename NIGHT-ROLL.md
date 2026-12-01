@@ -1803,16 +1803,33 @@ sheet's **Bar 1 starts at the cursor** / **Remove pickup** button
 CURRENT numbering) or `{kind: "pickup", text: "1"}` (the length);
 `edit_annotation` changes the length, `delete_annotation` removes it. **The
 reload hole (review R1/C2):** `saveLocalNotes` stores only `added` notes, so
-the re-expressed SYNCED anchors live in memory only; `mergeLocalAdditions(
-notes, key, filePickup)` therefore reads the pickup the FILE carries (passed
-by `loadNotes`/`annotationsFor` before `subtractTombstones` can drop a deleted
-entry) and the pickup the local store carries (or, absent, what survives the
-tombstones), and when they differ reframes the published layer — in beat
-units, `bt = beats per bar, qt = 1`, so a not-open song merges the same way —
-BEFORE the `(b1, q1, text)` dedup; the local pickup entry replaces the
-published one. Nothing new goes in the local store, so undo needs no
-tombstone handling. (The meter and the chop have this same hole today —
-queued in open-items.) **Interplay:** a meter change keeps `T` in TICKS and
+the re-expressed SYNCED anchors live in memory only. The same holds for a
+re-bar and a start chop (data-safety plan §3, C2 with B6), and all three
+are closed one way. **The frame** `{ts, chopS, P}` (`listFrame(list, ppq)`:
+the first `timesig:`, else neutral 4/4; the first `chop: start` as a raw
+tick under that meter; the last pickup). `loadNotes`/`annotationsFor` read
+the FILE's frame before `subtractTombstones` (`S.fileFrame` for the open
+song; `markPublished` resets it to memory's), and
+`mergeLocalAdditions(notes, key, fileFrame, ppq)` re-expresses the published
+layer into the frame memory had (the local store's directive when it holds
+one, else what survives tombstones, else neutral) BEFORE the `(b1, q1,
+text)` dedup, through `reframeList` — the editor's own pure functions
+`convertAnchorsIn` (meter, T kept), `shiftAnchorsIn` (start chop, clamp and
+pickup re-derivation) and `reframeAnchors` (pickup), so the reload equals
+memory. A local meter / chop / pickup directive replaces the published one
+of its kind. **Tombstones are in the FILE's frame:** `tombstone(n)` stores
+`fileIdentity(n)` (the note converted from `annoFrame()` — what
+finalizeNotes last derived — back to `S.fileFrame`), and `pruneTombstones`
+and undo compare in that frame too; the editor tombstones a published meter
+or chop it replaces BEFORE converting, and the pickup a chop eats
+(`shiftAnchors` returns it — the pure functions never write storage). A
+re-bar's or chop's effect therefore survives a reload and a Publish made
+without one (`publishSong` reads `annotationsFor`). Not covered: an anchor
+the chop clamped to the start and a later chop moved again (the clamp loses
+where it was; the merge replays one shift). Publish and `draftFingerprint`
+bake `tempo:`/`timesig:` through `resolveForBake(list, d)`: the list's
+declared meter (else `d.timesig`) and its pickup (a tempo under a pickup
+baked P beats early before). **Interplay:** a meter change keeps `T` in TICKS and
 rewrites `P` in the new counted beat (`convertAnchors`; a `P'` longer than the
 new bar refuses the re-bar: `meterFitsPickup`); a changed meter sits at "the
 song start" = tick 0 = `songStartAnchor()` = `[0, beats − P + 1]` with a

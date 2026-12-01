@@ -86,6 +86,7 @@ import { tonicLabel } from "./notes.js";
 import { effTs } from "../model/grid.js";
 import { convertAnchors } from "../model/rollnotes.js";
 import { shiftAnchors } from "../model/rollnotes.js";
+import { annoFrame, fileIdentity } from "../model/rollnotes.js";
 import { clampViewImpl as clampView } from "./chrome.js";
 import { updateSubtitleImpl as updateSubtitle } from "./chrome.js";
 import { tombstone } from "../model/edits.js";
@@ -990,7 +991,7 @@ export function applyEditEntry(u) {
         if (rn) { rn.t = it.t + S.chopS; rn.d = it.d; rn.p = it.p; if (it.v !== undefined) rn.v = it.v; }
       }
     } else if (v.kind === "anno") { // restore the whole annotation layer
-      const was = S.rollnotes.filter(n => !n.added).map(noteIdentity);
+      const was = S.rollnotes.filter(n => !n.added).map(n => fileIdentity(n)); // in the tombstones' frame (the file's), read before the restore changes memory's
       annoRestore(v.json);
       finalizeNotes();
       saveLocalNotes();
@@ -1676,6 +1677,7 @@ export function initNoteEditor4() {
         return;
       }
       S.rebarArmed = false;
+      for (const n of S.rollnotes) if (n.tsdir) tombstone(n); // a published meter it replaces stays gone on reload — tombstoned BEFORE the re-bar rewrites its anchors (data-safety B6.1)
       if (tsChanged) convertAnchors(oldTs, [num, den]);
       S.rollnotes = S.rollnotes.filter(n => !(n.tsdir)); // one meter per song
       const sa = tsChanged ? songStartAnchor([num, den]) : {b1, q1}; // a re-bar sits the meter at the SONG START — tick 0, which is bar 0 with a pickup (#1192 C3), so bakeMeter keeps its one event at 0
@@ -1703,7 +1705,9 @@ export function initNoteEditor4() {
         return;
       }
       S.rebarArmed = false;
-      if (cmode === "start" && delta !== 0) shiftAnchors(delta);
+      const fr = annoFrame(); // the frame before the shift: what a pickup the chop eats is tombstoned in
+      for (const n of S.rollnotes) if (n.chopdir === cmode) tombstone(n); // a published chop it replaces stays gone on reload (data-safety B6.1)
+      if (cmode === "start" && delta !== 0) for (const n of shiftAnchors(delta)) tombstone(n, fr);
       S.rollnotes = S.rollnotes.filter(n => n.chopdir !== cmode); // one chop per side
       const cbt = barTicks();
       fresh = {b1: Math.floor(raw / cbt) + 1, q1: snapBeat((raw % cbt) / beatTicks() + 1),
@@ -1766,6 +1770,11 @@ export function initNoteEditor4() {
   const ndeleteBody = () => { // returns the annotation it removed; falsy = refused or waiting for the confirming second tap
     // P4 (docs/annotations-v2.md): closes P3's known gap — see #nsave's own guard
     if (S.rollnotesReadOnly) { document.getElementById("nstatus").textContent = S.rollnotesLockReason || ROLLNOTES_LOCK_MSG; return; }
+    // synced notes need the deletion to survive a reload: tombstoned as the
+    // file has them, BEFORE a conversion below rewrites the frame (B6.1)
+    const gone = S.editingNote, fr = annoFrame();
+    let tombed = false;
+    const tombGone = () => { if (!tombed && gone) tombstone(gone, fr); tombed = true; };
     // deleting the meter directive re-bars back to neutral 4/4 — same two-tap
     // warning + anchor conversion as declaring one, never a silent move
     if (S.editingNote && S.editingNote.tsdir) {
@@ -1781,6 +1790,7 @@ export function initNoteEditor4() {
         return;
       }
       S.rebarArmed = false;
+      tombGone();
       if (tsChanged) convertAnchors(oldTs, [4, 4]);
     }
     // removing the pickup renumbers from the first note again: every anchor is
@@ -1795,6 +1805,7 @@ export function initNoteEditor4() {
         return;
       }
       S.rebarArmed = false;
+      tombGone();
       reframeAnchors(S.rollnotes, pickupTicks(), 0, barTicks(), beatTicks());
       S.declaredPickup = null; // finalizeNotes below re-derives it from the list, which no longer holds the entry
     }
@@ -1811,10 +1822,10 @@ export function initNoteEditor4() {
         return;
       }
       S.rebarArmed = false;
-      shiftAnchors(S.chopS);
+      tombGone();
+      for (const n of shiftAnchors(S.chopS)) tombstone(n, fr); // a pickup the restored bars push past a bar
     }
-    const gone = S.editingNote;
-    tombstone(S.editingNote); // synced notes need the deletion to survive a reload
+    tombGone();
     S.rollnotes = S.rollnotes.filter(n => n !== S.editingNote);
     finalizeNotes();
     saveLocalNotes();
