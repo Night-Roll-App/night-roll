@@ -47,3 +47,9 @@ Replaces docs/plans/2026-11-28-restart-handoff.md. Read this first after the reb
 ## 6. Questions for Josh (open-items "QUESTIONS FOR JOSH")
 
 Q47–Q53 drum defaults + LM Studio test, Q54 song switching, Q55 floating windows, Q56 more song repos, Q57 speech-to-text (phase 1 built), Q58 simulator crash. Acceptance-criteria lists per app: proposed in the video plan, not started — needs his yes.
+
+## 7. In flight at reboot (restart these agents; each commits per green step)
+
+- **data-safety** (worktree ~/work/night-roll/data-safety, branch pushed): audit 9ec8d90a + C2/B6 b71b5534 DONE. Was building step 3 = bug 2 (chopped drafts; B3/H3/H4/H5, native chop task as a night-roll-ipad plan note). Restart from the branch head; then Fable code review of C2 + bug 2; then bug 1 Step B after Josh runs Settings › Other › Check saved copies on each device (needs the deploy hold lifted). Plan rev 2 + review in docs/plans/2026-12-01-data-safety*.md.
+- **n64-rom** (worktree ~/work/night-roll/n64-rom, branch pushed): Phase A + web wiring cb5ae251, Fable code review cd3d512a (docs/plans/2026-12-01-n64-rom-code-review.md). Was fixing the review in order: H1 slot=id+1, B2 worker test + M1 fallback, M2/M3/L, H2 usf/n64music goldens, test gaps, M4 cherry-pick a1d0e6c9, B3 doc sweep, Brave check. Restart from the branch head. Merge gate needs Josh's own SM64 backups + USF rips (N64_ROM_DIR / N64_USF_DIR). Then native, then OoT/MM.
+- open-items refreshed (0bb3626d). Oddity: /index.html direct load shows "didn't finish starting", / boots fine.
