@@ -249,7 +249,16 @@
 </div>
 <div id="songcenter">
 <div id="dockleftinner"><div id="wmdivider-left-inner" class="wmdivider-x" role="separator" aria-orientation="vertical" aria-label="Resize the docked panel"></div></div>
-<div id="rollwrap"><canvas id="roll" role="application" tabindex="0" aria-label="Night Roll — no song open"></canvas></div>
+<div id="rollwrap"><canvas id="roll" role="application" tabindex="0" aria-label="Night Roll — no song open"></canvas>
+<div id="audstrip" class="audstrip" role="toolbar" aria-label="Drummer audition" style="display:none">
+  <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:center">
+    <button id="audsback" aria-label="Previous take">◀ Back</button><button id="audsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="audsnext">🎲 Next ▸</button><button id="audskeep">✓ Keep</button><button id="audsmine">mine</button>
+  </div>
+  <div class="row audvary" style="flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px">
+    <button id="audssimpler" aria-label="The same take, simpler">− simpler</button><button id="audsbusier" aria-label="The same take, busier">+ busier</button><button id="audsmore" aria-label="More like this take">≈ more like this</button>
+  </div>
+  <div class="status" id="audsline"></div>
+</div></div>
 <div id="dockrightinner"><div id="wmdivider-right-inner" class="wmdivider-x" role="separator" aria-orientation="vertical" aria-label="Resize the docked panel"></div></div>
 </div><!-- /songcenter -->
 <div id="vellane"><canvas id="velcanvas" aria-label="Velocity lane — drag a stalk to set that note's velocity"></canvas></div><!-- src/ui/vellane.js: View ▾ → Panels → Velocity lane; roll view only -->
@@ -956,10 +965,17 @@
       <span class="lbl">beat</span><select id="drtoq"></select><select id="drtos" aria-label="Subdivision"></select>
     </div>
     <div class="row" style="flex-wrap:wrap;gap:10px">
-      <span class="lbl">style</span><div class="seg drseg" id="drstyle" aria-label="Style — groove or march"></div>
-      <div class="chiprow" style="display:inline-flex"><button type="button" id="drmbass" aria-pressed="false" style="display:none" aria-label="Bass drum on alternate beats">bass drum</button></div>
+      <span class="lbl">style</span><div class="seg drseg" id="drstyle" aria-label="Style — groove, march or around my part"></div>
+      <select id="drcadence" style="display:none;min-height:40px" aria-label="Which cadence — Next picks walks the whole book"><option value="auto">Next picks</option></select>
+      <div class="chiprow" style="display:inline-flex"><button type="button" id="drmbass" class="active" aria-pressed="true" style="display:none" aria-label="The cadence's bass drum line">bass drum</button><button type="button" id="drmcym" class="active" aria-pressed="true" style="display:none" aria-label="The cadence's crashes">cymbals</button></div>
     </div>
-    <div class="row" style="flex-wrap:wrap;gap:10px">
+    <div class="row" style="flex-wrap:wrap;gap:6px;display:none" id="draroundrow">
+      <span class="lbl">backbone</span>
+      <select id="drbackbone" aria-label="Which of your parts to keep"><option value="auto">most hits</option><option value="snare">snare</option><option value="kick">kick</option><option value="hats">hats</option></select>
+      <span class="lbl">add</span>
+      <div class="chiprow" id="dradd" style="display:inline-flex" aria-label="What to add around your part"></div>
+    </div>
+    <div class="row" style="flex-wrap:wrap;gap:10px" id="drbusyrow">
       <span class="lbl">busy</span><div class="seg drseg" id="drbusy" aria-label="Busy — how much"></div>
       <span class="lbl">hard</span><div class="seg drseg" id="drhard" aria-label="Hard — how loud"></div>
     </div>
@@ -967,17 +983,27 @@
       <span class="lbl">fills</span><div class="seg drseg" id="drfills" aria-label="Fill amount"></div>
       <span class="lbl">feel</span><div class="seg drseg" id="drfeel" aria-label="Backbeat rate"></div>
     </div>
-    <div class="row" style="flex-wrap:wrap;gap:6px">
+    <div class="row" style="flex-wrap:wrap;gap:6px" id="drfollowrow">
       <span class="lbl">follow</span>
       <select id="drfollow" aria-label="What the kick listens to"></select>
       <span class="lbl">parts</span>
       <div class="chiprow" id="drparts" style="display:inline-flex" aria-label="Which pieces to reroll"></div>
     </div>
     <div class="status" id="drstatus"></div>
+    <div class="status" id="draudline"></div>
     <div class="chiprow" id="drtakes"></div>
-    <p class="meta" style="margin:8px 0 0;white-space:normal">Each take replaces the range's kit notes — one undo brings yours back. (Full guide: Help → 🎲 Drummer.)</p>
-    <div class="row" style="margin-top:10px">
-      <button class="primary" id="drgen">🎲 Generate</button>
+    <p class="meta" style="margin:8px 0 0;white-space:normal">Next plays each take from the range's first bar, looping — every take of one audition is ONE undo step; Keep ends it, mine puts back what was there. (Full guide: Help → 🎲 Drummer.)</p>
+    <div class="row audbar" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+      <button id="draudback" aria-label="Previous take">◀ Back</button>
+      <button id="draudplay" aria-label="Play or stop">▶ / ■</button>
+      <button class="primary" id="drgen">🎲 Next ▸</button>
+      <button id="draudkeep" aria-label="Keep this take">✓ Keep</button>
+      <button id="draudmine" aria-label="Put back what was there before">mine</button>
+    </div>
+    <div class="row audbar" style="margin-top:6px;flex-wrap:wrap;gap:8px">
+      <button id="draudsimpler" aria-label="The same take, simpler">− simpler</button>
+      <button id="draudbusier" aria-label="The same take, busier">+ busier</button>
+      <button id="draudmore" aria-label="More like this take">≈ more like this</button>
     </div>
   </div>
 </div>
@@ -1575,7 +1601,7 @@
       <span class="lbl">busy</span><div class="seg drseg" id="bsbusy" aria-label="Busy"></div>
       <span class="lbl">octave</span><div class="seg drseg" id="bsoct" aria-label="Octave"></div>
     </div>
-    <div class="row" style="flex-wrap:wrap;gap:6px">
+    <div class="row" style="flex-wrap:wrap;gap:6px" id="drfollowrow">
       <span class="lbl">follow</span>
       <select id="bsfollow" aria-label="Rhythm source"></select>
       <span class="lbl">onto</span>
@@ -1912,6 +1938,9 @@
 <link rel="modulepreload" href="src/import/stems.js">
 <link rel="modulepreload" href="src/sync/publish.js">
 <link rel="modulepreload" href="src/gen/drummer.js">
+<link rel="modulepreload" href="src/gen/around.js">
+<link rel="modulepreload" href="src/gen/march.js">
+<link rel="modulepreload" href="src/ui/audition.js">
 <link rel="modulepreload" href="src/gen/bassist.js">
 <link rel="modulepreload" href="src/gen/analysis.js">
 <link rel="modulepreload" href="src/render/roll.js">

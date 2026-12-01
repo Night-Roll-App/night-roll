@@ -54,7 +54,7 @@ The functions are the same; each is an `ASK_ACTIONS` entry now (§2), `ASK_TOOLS
 | `read_song` | reads another song's notes (bar range optional) | yes | yes |
 | `read_notes` | reads another song's annotations | yes | yes |
 | `read_bars` | reads more bars of the open song (live, unsaved edits included) | yes | — |
-| `write_notes` | writes dictated notes onto a named track (optional replace range) | yes | — |
+| `write_notes` | writes notes onto a named track — dictated, or chosen by the AI when he asks it to write or vary them; a drum track takes hand-placed hits by drum name or key number (#1277) (optional replace range) | yes | — |
 | `copy_bars` | repeats bars: inserts a gap and copies the music into it | yes | — |
 | `insert_bars` | inserts empty bars; everything later slides right | yes | — |
 | `delete_bars` | deletes bars; everything later slides left | yes | — |
@@ -167,7 +167,7 @@ silently.
 | Select / Pencil / Erase, pencil drag, score entry | — | no — finger tools; Ask uses exact-beat tools instead | — | — |
 | ♫ Insert chord | — | no — `write_notes` covers dictated chords, and the sheet would also write a chord band (a label) | — | — |
 | 🥁 Drum pattern | — | covered by the Drummer tool | — | — |
-| **Drummer** | **in progress** (being built now; spec in open-items "Ask tool for the Drummer") | yes | `drummer` | — |
+| **Drummer** (+ audition, Around my part, March cadence book) | shipped; audition + Around my part 2026-11-30; cadence book + simpler/busier/more + AI take 2026-11-30 (phase 2) | yes | `drummer {…, style?, cadence?, pattern?, ending4?, ending8?, grid?, cymbals?, backbone?, add?, take: next\|back\|keep\|mine\|simpler\|busier\|more}` | — |
 | 🎸 Bassist | — | yes; pitches come from your declared chords, and Ask's reply never names chords it guessed when there are none | `bassist {from_bar, to_bar, track?, style?, busy?, octave?, follow?}` | M |
 
 #### Annotations and keys
@@ -350,7 +350,7 @@ and fails if the menu ever grows past half the twelve-tool menu.
 | `keep_that` | track? | edits — **done batch 7** |
 | `coach_comments` | op? (read\|import), text? | answered, on request only — Q30-36 (2026-10-14); her comments are not in the context block |
 | `bassist` | from_bar, to_bar \| section, track?, style?, busy?, octave?, follow?, seed? | edits — **done batch 4** |
-| `drummer` | from_bar, to_bar \| section, energy?, busy?, hard?, fills?, feel?, parts?, follow?, seed?, style? (groove\|march), bass_drum? | edits — done (batch 0, folded into `act` batch 1); `style: "march"` (2026-10-28) = the military snare cadence, same action not a new tool |
+| `drummer` | from_bar, to_bar \| section \| bars, from_beat?, to_beat? (rewrite only those beats of each bar, the rest kept — #1277), energy?, busy?, hard?, fills?, feel?, parts?, follow?, seed?, style? (groove\|march), cadence?, pattern?/ending4?/ending8?/grid? (an AI take in the cadence notation), bass_drum?, cymbals?, backbone?, add?, take? | edits — done (batch 0, folded into `act` batch 1); `style: "march"` (2026-10-28; the cadence book 2026-11-30, phase 2) = a cadence from the book through the audition, same action not a new tool |
 | `song_file` | new\|save_version\|versions\|save_as\|rename\|share_link, title?, label?, folder? | answered — **done batch 8** (`song: false`; its own sub-action arg is also named `action` — a model sends it under `args` to avoid colliding with the item's own, as `album`'s does) |
 | `check` | chord\|key_vs_file\|meter_vs_file, bar?, beat? | answered, on request only |
 | `song_facts` | form\|melody\|rhythm\|bass\|voices, from_bar?, to_bar? | answered, on request only |

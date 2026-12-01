@@ -141,6 +141,13 @@ Terms Josh has ENCOUNTERED, with where they live in real music. Rules:
   1 | 1 | 1 3 | 1 2 3 4 over the gallop. FF: *(find one — battle
   intros are the place to look)*.
 
+- **Drum cadence / rudiments (flam, drag, roll)** — a march beat is ONE
+  short snare figure repeated, changed only at phrase ends; rudiments
+  decorate it: a *flam* is one soft grace just before a stroke, a *drag*
+  two, a *roll* a fast even run leading into an accent. — `encountered`
+  2026-11-30 (#1295, the Drummer's March cadence book). Anchor: *(his own
+  march once he keeps one)*. FF: *(find one)*.
+
 ## Melody & motive
 
 - **Pedal tone** — a note held (or restruck) while harmony moves under

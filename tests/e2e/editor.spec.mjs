@@ -392,7 +392,7 @@ test("ruler taps keep the lasso; ➗ divides into triplets", async ({ page }) =>
   expect((await notes(page)).length).toBe(3);
 });
 
-test("Drummer: generate, reroll, take chips replay, one undo restores @smoke", async ({ page }) => {
+test("Drummer: Next, Next, take chips replay, the strip shows, one undo restores the whole audition @smoke", async ({ page }) => {
   await page.evaluate(() => {
     song.tracks[0].notes.push({ t: 1920, d: 1920, p: 64, v: 80 }); // melody sounds in bar 2 too
     song.tracks.push({ name: "triangle", notes: [{ t: 0, d: 960, p: 45, v: 90 }, { t: 1920, d: 1440, p: 41, v: 90 }] });
@@ -407,6 +407,7 @@ test("Drummer: generate, reroll, take chips replay, one undo restores @smoke", a
     const di = song.tracks.findIndex((_, ti) => trackIsDrums(ti));
     return di < 0 ? [] : song.tracks[di].notes.filter(n => !n.gone).map(n => ({ t: n.t, p: n.p, v: n.v }));
   });
+  const mine = await kit();
   await page.click("#drgen");
   const take1 = await kit();
   expect(take1.length).toBeGreaterThan(8);
@@ -419,11 +420,12 @@ test("Drummer: generate, reroll, take chips replay, one undo restores @smoke", a
   });
   expect(await kit()).toEqual(take1);
   await page.click("#drummersheet .sheetx");
-  await page.click("#undobtn"); // one step back to take 2's state
-  expect(await kit()).toEqual(take2);
+  await expect(page.locator("#audstrip")).toBeVisible(); // D7: the audition's buttons float over the roll
+  await page.click("#undobtn"); // the whole audition is ONE step: back to what was there before take 1
+  expect(await kit()).toEqual(mine);
 });
 
-test("Drummer March: snare-only cadence, reroll differs, Groove gives the fills row back", async ({ page }) => {
+test("Drummer March: a cadence from the book (snare, bass drum, crash), Next is a different cadence, Groove gives the fills row back", async ({ page }) => {
   await page.evaluate(() => openDrummer());
   await page.evaluate(() => { document.getElementById("drfrom").value = 1; document.getElementById("drto").value = 2; });
   const kit = () => page.evaluate(() => {
@@ -433,12 +435,18 @@ test("Drummer March: snare-only cadence, reroll differs, Groove gives the fills 
   const fills = () => page.evaluate(() => document.getElementById("drfillsrow").style.pointerEvents);
   await page.click('#drstyle button:has-text("March")');
   expect(await fills()).toBe("none");
+  // the cadence menu lists only the cadences that fit the bar's meter (the walk's own filter)
+  expect(await page.evaluate(() => [...document.getElementById("drcadence").options].map(o => o.value).join("|")))
+    .toBe(await page.evaluate(() => ["auto", ...MARCH_BOOK.filter(c => marchFitsMeter(c, beatsPerBarDisp(), beatTicks(), song.ppq)).map(c => c.name)].join("|")));
   await page.click("#drgen");
   const take1 = await kit();
   expect(take1.length).toBeGreaterThan(4);
-  expect(take1.every(h => h.p === 38)).toBe(true);
+  expect(take1.every(h => [38, 36, 49].includes(h.p)) && take1.some(h => h.p === 38)).toBe(true);
+  const name1 = await page.evaluate(() => drTakes[drTakes.length - 1].cadence);
   await page.click("#drgen");
-  expect((await kit()).map(h => h.t + ":" + h.v).join()).not.toBe(take1.map(h => h.t + ":" + h.v).join());
+  expect(await page.evaluate(() => drTakes[drTakes.length - 1].cadence)).not.toBe(name1);
+  await page.click("#draudsimpler");
+  expect(await page.evaluate(() => drTakes[drTakes.length - 1].busy)).toBe(2);
   await page.click('#drstyle button:has-text("Groove")');
   expect(await fills()).not.toBe("none");
 });
