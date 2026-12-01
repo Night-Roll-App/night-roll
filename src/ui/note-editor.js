@@ -521,7 +521,7 @@ export function micRepeats(s, min = MIC_REPEAT) {
 // dictated text in the AI panel only — the page cannot give Safari a word
 // list. Same table as BridgeChat's DictationText.fixUps.
 export const MIC_FIXUPS = [["get hub", "GitHub"], ["git hub", "GitHub"], ["nitro", "Night Roll"], ["night wall", "Night Roll"],
-  ["night role", "Night Roll"], ["fret works", "Fretworks"], ["test flight", "TestFlight"], ["cloud code", "Claude Code"]];
+  ["night role", "Night Roll"], ["fret works", "Fretworks"], ["test flight", "TestFlight"]];
 export function micFixUp(s) {
   for (const [heard, meant] of MIC_FIXUPS)
     s = s.replace(new RegExp("(?<![\\p{L}\\p{N}])" + heard.split(" ").join("\\s+") + "(?![\\p{L}\\p{N}])", "giu"), meant);
