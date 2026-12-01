@@ -399,8 +399,9 @@ export function impTrackPlan(M, set, fileSet, m3uList, strays) {
     if (fi < 0) { if (strays) strays.add(e.file); return null; }
     return {n: fileSet[fi].offset + e.n, slot: e.n, file: fi, title: e.title, len: e.len};
   }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs);
-  // a kind that names its own rows (an N64 backup's music image: "Sequence N", lengths, the rows it cannot read) carries them in parsed.titles/lens/disabled
-  return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: f.parsed.titles ? f.parsed.titles[i] : fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null,
+  // a kind that names its own rows (an N64 backup's music image: "Sequence N", lengths, the rows it cannot read) carries them in parsed.titles/lens/disabled;
+  // one whose rows carry the game's own numbers (parsed.ids) stores that number as the slot, so a song kept today plays the same sequence after the row rules change
+  return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: f.parsed.ids ? f.parsed.ids[i] + 1 : i + 1, file: fi, title: f.parsed.titles ? f.parsed.titles[i] : fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null,
     ...(f.parsed.lens && f.parsed.lens[i] ? {len: f.parsed.lens[i]} : {}), ...(f.parsed.disabled && f.parsed.disabled[i] ? {disabled: f.parsed.disabled[i]} : {})})));
 }
 export async function openChipImport(kind, bytes, name, m3uList, files) {

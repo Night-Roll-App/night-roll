@@ -835,6 +835,9 @@ export const CHIPS = {
   // (meta.rows: "Sequence N", lengths, the ones the game steers disabled).
   // The image is loaded ONCE per session (parse keeps the set) and every
   // capture reads it through sequenceOfRom — no mini, no ducking, no parked io.
+  // A track number is the game's own: slot = sequence id + 1 (impTrackPlan),
+  // never the row index — the row list is a product of musicRows' rules, and a
+  // stored song must play the same sequence after those rules change (review H1).
   n64music: {magic: b => isMusicImageHead(b), ext: ".n64music", label: "N64 game backup",
         channels: [], tagged: true, keepBytes: true,
         files: ["n64/music-image", "n64/rom", "n64/usf", "n64/ead-usf", "n64/seq-libultra", "n64/notes", "n64/capture", "n64/vadpcm", "n64/bank", "n64/render", "n64/rare"], shared: ["sounding", "note-preview"], own: [],
@@ -844,7 +847,7 @@ export const CHIPS = {
                   disabled: rows.map(r => r.status === "ok" ? null : r.reason || "can't be read"), meta: m, set, bytes};
         },
         run: M => async (parsed, n, secs, onProgress) => {
-          const {seq, res} = M.sequenceOfRom(parsed.set, parsed.ids[n - 1]);
+          const {seq, res} = M.sequenceOfRom(parsed.set, n - 1);
           if (onProgress) onProgress(1);
           return {result: res, set: parsed.set, banks: seq.banks, seconds: secs};
         },
@@ -853,10 +856,10 @@ export const CHIPS = {
         renderRate: 32000,
         stereo: true,
         capture: async (M, parsed, secs, onProgress, sess, slot) => {
-          const p = sess.nsf, why = p.disabled[slot - 1];
-          if (why) throw new Error(why);
+          const p = parsed && parsed.set ? parsed : sess.nsf, row = (p.meta.rows || []).find(r => r.id === slot - 1);
+          if (row && row.status !== "ok") throw new Error(row.reason || "can't be read");
           if (onProgress) onProgress(0.3);
-          return n64SeqCapture(M, p.set, M.sequenceOfRom(p.set, p.ids[slot - 1]), "n64music " + (p.meta.source && p.meta.source.name || ""), onProgress);
+          return n64SeqCapture(M, p.set, M.sequenceOfRom(p.set, slot - 1), "n64music " + (p.meta.source && p.meta.source.name || ""), onProgress);
         }},
 };
 export function isMusicImageHead(b) { const m = "NR64MUSI"; for (let i = 0; i < 8; i++) if (b[i] !== m.charCodeAt(i)) return false; return true; } // tools/n64/music-image.mjs MUSIC_IMAGE_MAGIC: the sniff runs before any pipeline module loads

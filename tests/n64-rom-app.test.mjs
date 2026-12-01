@@ -37,7 +37,7 @@ test("the door: a picked backup becomes its music image before the import sees i
 
 test("rows: 'Sequence N' with lengths from the image; the steered sequence listed but disabled; Capture all passes it by", () => {
   assert.deepEqual(val(`nsfSess.trackList.map(e => [e.n, e.slot, e.title, e.len || 0, e.disabled || null])`),
-    [[1, 1, "Sequence 0", 4, null], [2, 2, "Sequence 1", 1, null], [3, 3, "Sequence 3", 0.5, "The game steers this song — it can't be read from a backup yet"], [4, 4, "Sequence 4", 4, null]]);
+    [[1, 1, "Sequence 0", 4, null], [2, 2, "Sequence 1", 1, null], [3, 4, "Sequence 3", 0.5, "The game steers this song — it can't be read from a backup yet"], [4, 5, "Sequence 4", 4, null]]);
   assert.equal(val(`nsfSess.rows[3].cap.disabled`), true);
   assert.equal(val(`nsfSess.rows[1].cap.disabled`), false);
   assert.equal(val(`impBackupLine(nsfSess.nsf.meta)`), " · N64 game backup — the whole score, dry (a backup holds no reverb settings) · 1 sound-effect sequence left out · 1 the game steers (listed, can't be read from a backup yet) · gaps in the numbering are those");
@@ -49,10 +49,32 @@ test("capture: a row's MIDI comes from the image through sequenceOfRom; a disabl
   app.context.__cap = cap.bytes;
   const parsed = val(`parseMidi(__cap.buffer.slice(__cap.byteOffset, __cap.byteOffset + __cap.byteLength), {trust: true}).tracks.map(t => t.notes.length)`);
   assert.ok(parsed.reduce((a, b) => a + b, 0) > 0, "notes in the MIDI: " + parsed);
-  await assert.rejects(() => run(`CHIPS.n64music.capture(nsfSess.M, null, 30, null, nsfSess, 3)`), /The game steers this song/);
-  // chip audio's run on the same image: track n is row n
+  await assert.rejects(() => run(`CHIPS.n64music.capture(nsfSess.M, null, 30, null, nsfSess, 4)`), /The game steers this song/);
+  // chip audio's run on the same image: track n is sequence n - 1
   const r = await run(`CHIPS.n64music.run(nsfSess.M)(CHIPS.n64music.parse(nsfSess.M)(nsfSess.bytes), 2, 10, null)`);
   assert.equal(r.result.sequenceId, 1);
+  const r5 = await run(`CHIPS.n64music.run(nsfSess.M)(CHIPS.n64music.parse(nsfSess.M)(nsfSess.bytes), 5, 10, null)`);
+  assert.equal(r5.result.sequenceId, 4, "track 5 is Sequence 4, though it is the fourth row");
+});
+
+test("review H1: a stored track number is the sequence id, so a change in which rows are listed never remaps a kept song", async () => {
+  // what a device keeps per song is the row's slot (idbNsfPut {n: slot}); today's import:
+  const before = val(`nsfSess.trackList.map(e => [e.title, e.slot])`);
+  // the same backup under different row rules (Sequence 0 left out, Sequence 1 now steered): same audio files, other rows
+  const set = M.loadMusicImage(run(`nsfSess.bytes`));
+  const meta = JSON.parse(JSON.stringify(set.meta));
+  meta.rows = meta.rows.filter(r => r.id !== 0).map(r => r.id === 1 ? {...r, status: "steered", reason: "The game steers this song — it can't be read from a backup yet"} : r);
+  app.context.__img2 = M.writeMusicImage({meta, rom: set.rom.ranges});
+  run(`__oldSess = nsfSess`);
+  await run(`openPickedFiles([{name: "My Game.n64music", bytes: __img2}])`);
+  const after = val(`nsfSess.trackList.map(e => [e.title, e.slot])`);
+  assert.deepEqual(after, before.filter(([t]) => t !== "Sequence 0"), "every surviving row keeps its number");
+  for (const [title, slot] of before) {
+    const r = await run(`CHIPS.n64music.run(nsfSess.M)(CHIPS.n64music.parse(nsfSess.M)(nsfSess.bytes), ${slot}, 10, null)`);
+    assert.equal(r.result.sequenceId, +title.split(" ")[1], title + " (kept as track " + slot + ") still plays its own sequence on the new image");
+  }
+  await assert.rejects(() => run(`CHIPS.n64music.capture(nsfSess.M, null, 30, null, nsfSess, 2)`), /The game steers this song/, "disabled looked up by id, not row index");
+  run(`nsfSess = __oldSess`);
 });
 
 test("album titles before the album opens come from the image (importTagged → importAlbums)", async () => {

@@ -356,10 +356,10 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     channels: null,
     stereo: true, // n64/render.mjs always returns {l, r} per track
   },
-  n64music: { // an N64 game backup's music image (tools/n64/music-image.mjs): track n is the image's row n
-    parse: M => b => { const set = M.loadMusicImage(b); return {set, ids: ((set.meta && set.meta.rows) || []).map(r => r.id)}; },
+  n64music: { // an N64 game backup's music image (tools/n64/music-image.mjs): track n is sequence n - 1 (the game's own id, never a row index)
+    parse: M => b => ({set: M.loadMusicImage(b)}),
     run: async (M, parsed, n, secs, prog) => {
-      const {seq, res} = M.sequenceOfRom(parsed.set, parsed.ids[n - 1]);
+      const {seq, res} = M.sequenceOfRom(parsed.set, n - 1);
       prog(1);
       return {result: res, set: parsed.set, banks: seq.banks, seconds: secs};
     },
