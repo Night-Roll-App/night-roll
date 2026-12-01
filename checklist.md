@@ -18,12 +18,13 @@ App Store states read 2026-11-29 from App Store Connect; no Apple replies yet as
 - [x] Review video + notes, submitted (says the app is free)
 - [ ] Apple approves: Claude tells Josh; Josh says "release tuner" (or it goes out automatically)
 
-## Night Roll Fretworks: waiting for Apple's review
+## Night Roll Fretworks: LIVE on the App Store (approved 2026-11-30, released automatically)
 
 - [x] Submitted
+- [x] Approved + live: https://apps.apple.com/app/night-roll-fretworks/id6826748497
 - [ ] (optional) **Josh:** review video: a lesson or two
 - [ ] **Claude:** put the video on the website and add its link to the review notes
-- [ ] Apple approves: Claude tells Josh; Josh says "release fretworks"
+- [x] Apple approved: Claude told Josh
 
 ## Night Roll Retro Player: waiting for Apple's review
 
@@ -51,7 +52,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Build 4 (the fix) submitted: WAITING FOR REVIEW
 - [ ] Apple approves: **Josh** says "release retro"
 
-## Night Roll (native iPad app): waiting for Apple's review
+## Night Roll (native iPad app): LIVE on the App Store (approved 2026-11-30, released automatically) — https://apps.apple.com/app/id6826748263
 
 - [x] Store-ready settings merged (your Mac AI connection still works)
 - [x] **Claude:** Release check on the current build (help chat text has no console names)
@@ -69,7 +70,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] App Privacy: "Data Not Collected", published (Josh)
 - [x] Store listing: text, screenshots, review notes, $4.99, age rating 4+
 - [x] Build 9 submitted: WAITING FOR REVIEW
-- [ ] Apple approves: **Josh** says "release native"
+- [x] Apple approved; released automatically
 
 ## Website (nightrollapp.com)
 
@@ -101,6 +102,9 @@ Merge order after the apps are released, one at a time:
 - [ ] Native streaming + album export (night-roll-ipad branch `next`; on NR Native Dev)
 - [ ] Album export + one zip, web (branch `export-albums`; owed: Brave check at phone width)
 - [ ] Connect your AI, "Paste a key" (built: web `byo-ai`, iPad `byo-ai`, Fretworks `guitar-byo-ai`, claude-bridge `byo-ai`; owed: one real key test — **Josh:** a few dollars of credit or a free Google key)
+- [x] "Night Roll apps" section in every app — mascot, one line, price, View in App Store (built: branches `more-apps` in tuner, guitar, ipad (off `next`, local), web (off `scrubber`); screenshots in iCloud › Night Roll Demo Albums › Night Roll apps screenshots)
+- [ ] Merge `more-apps` per app with that app's next update
+- [ ] Each app's next App Store description gets an "Also from Night Roll: …" line
 - [ ] Then: Retro + native 1.1 to Apple; web updates itself from main
 
 Website (site branch `app-store-links`, goes live with the badges):
@@ -119,7 +123,7 @@ Videos + demo albums (nothing posted; Josh decides what goes on YouTube):
 
 - [x] Mac stays awake (sleep off); bridge + Tailscale come back by themselves
 - [x] Josh-only TestFlight groups exist ("Me"; Retro "Josh only")
-- [ ] **Claude + Josh:** one trial build to the Josh-only group; Josh confirms it shows in TestFlight on the iPad
+- [x] Trial build: Retro build 5 to "Josh only" via TestFlight; Josh installed it away from home (2026-11-30)
 
 ## After launch (not today)
 
