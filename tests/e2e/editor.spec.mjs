@@ -435,6 +435,9 @@ test("Drummer March: a cadence from the book (snare, bass drum, crash), Next is 
   const fills = () => page.evaluate(() => document.getElementById("drfillsrow").style.pointerEvents);
   await page.click('#drstyle button:has-text("March")');
   expect(await fills()).toBe("none");
+  // the cadence menu lists only the cadences that fit the bar's meter (the walk's own filter)
+  expect(await page.evaluate(() => [...document.getElementById("drcadence").options].map(o => o.value).join("|")))
+    .toBe(await page.evaluate(() => ["auto", ...MARCH_BOOK.filter(c => marchFitsMeter(c, beatsPerBarDisp(), beatTicks(), song.ppq)).map(c => c.name)].join("|")));
   await page.click("#drgen");
   const take1 = await kit();
   expect(take1.length).toBeGreaterThan(4);

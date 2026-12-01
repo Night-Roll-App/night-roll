@@ -3201,22 +3201,33 @@ data dumped to tests/fixtures/march-book.json, output to march-goldens.json — 
 Gen/March.swift matches both exactly). A cadence = a figure written per PULSE (a beat; a dotted
 quarter in compound meters; two eighths in other x/8, an odd last eighth = one stroke), `grid`
 slots a pulse, tiled from each bar line; `e4`/`e8` replace the bar's last pulses at bar 4 and bar 8
-(the range's last bar takes e8 from 3 bars up, else e4); `bass` / `cym` = allowed lines from
+(the range's last bar takes e8 from 3 bars up, else e4; the bar just before the last never takes an
+ending, so a 5- or 9-bar range has no two endings running); `bass` / `cym` = allowed lines from
 `MARCH_BASS` (36) / `MARCH_CYM` (49). Tokens: `. A x g F f D ~ = 2-5` (header of march.js).
 **Busy is a sea level** (1 bare → 3 as written → 5 every tap; test: each step keeps every stroke of
 the one below). Graces in ms (flam 25, drag 70+35, the `tpm` = ppq·bpm/60000 conversion; dropped
 when the stroke before is closer); rolls ~13 strokes/s, crescendo, to the slot after their last `~`.
-`v` (variation) walks endings / bass line / cymbal plan together; velocity jitter keys on `v` and the
-bar (`drumRng(0x4D4152 + v, k)`). **Choosing**: `marchOrder(seed, {beats, qt, ppq, bpm, feel})` —
-cadences whose family fits (`marchFeel` over every track's note starts in the range, drums included,
-read BEFORE the erase: thirds/sixths → triplet, 16ths → straight, else any; compound meters →
+Graces under one tick are dropped (the accent stays). Bass line 3's pickup sits before the real bar
+end (7/8's odd eighth included). **Variations** (`marchSpace(o, limit)`): mixed radix over the e8,
+e4, bass and cymbal lists (e8 fastest) × 4 ornament changes on the figure (`marchOrnament`: flam ↔
+plain on its last weak accent, a soft tap moved one slot, both), fewest changed lists first (one at a
+time, then two…); only combinations whose notes differ
+at busy 5 in THESE bars count, up to `MARCH_VCAP` (24); `v` indexes that list (0 = as written, wraps).
+Jitter is the same for every variation (`drumRng(0x4D4152, k)`). `S.drLast.vs` = the list's length;
+more like this past it refuses "no more variations of X". **Choosing**: `marchOrder(seed, {beats, qt, ppq, bpm, feel})` —
+cadences whose family fits (`marchFeel` over every track's note starts in the range, drums included, measured from each bar
+line against the PULSE (two eighths in 5/8, 7/8), read BEFORE the erase: thirds/sixths → triplet, 16ths → straight, else any; compound meters →
 triplet only) and meter (`meters`), the tempo band first, each group shuffled by the seed. Take `n`
 = `order[n % len]`, `v = floor(n / len)`. The reading is internal: never shown, written or sent to
-the AI. `S.drLast = {style: "march", cadence, custom, v, busy, summary}`; the audition stores the
+the AI. `S.drLast = {style: "march", cadence, custom, v, vs, busy, summary}`; the audition stores the
 pick into the take (`tk.cadence`, `tk.v`) so Back and chips replay exactly. **AI take**:
 `marchCustom(spec)` checks a cadence the song chat writes (`drummer {pattern, ending4?, ending8?,
-grid?}`) and it plays as `custom` in the same take list. Sheet: cadence menu (`#drcadence`, "Next
-picks" = the walk; a named one = `pinned`, Next walks its variations), bass drum + cymbals chips.
+grid?}`; refused: all rests, more groups than the bar's pulses) and it plays as `custom` in the same take
+list — only while the settings carry it (a later Next with none returns to the book). Sheet: cadence
+menu (`#drcadence`, only the cadences that fit the meter — `marchFitsMeter`, rebuilt by
+`drCadenceOptions`; "Next picks" = the walk; a named one = `pinned`, Next walks its variations from
+the written form on its own counter `S.drAud.pin`/`pv`, reset when the pin changes; the walk's `n`
+waits, so going back to Next picks resumes it), bass drum + cymbals chips.
 Groove output is byte-identical (every march branch is gated).
 
 ### Audition + Around my part (2026-11-30, docs/plans/2026-11-30-drum-generation.md)

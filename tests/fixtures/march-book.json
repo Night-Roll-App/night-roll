@@ -31,7 +31,7 @@
   },
   {
    "name": "flam street beat",
-   "feel": "flams on 1 and 3, an accent on 4",
+   "feel": "flams on the strong beats, an accent before the next one",
    "fam": "straight",
    "grid": 4,
    "bpm": [
@@ -58,7 +58,7 @@
   },
   {
    "name": "roll-off",
-   "feel": "a short roll into 2 and into 4",
+   "feel": "a short roll into every other beat",
    "fam": "straight",
    "grid": 4,
    "bpm": [
@@ -136,7 +136,7 @@
   },
   {
    "name": "call and answer",
-   "feel": "the snare calls on 1 and 2, the bass drum answers on 3 and 4",
+   "feel": "the snare calls, the bass drum answers in the gaps",
    "fam": "any",
    "grid": 2,
    "bpm": [
@@ -242,7 +242,7 @@
    ]
   },
   {
-   "name": "6/8 two-beat march",
+   "name": "two-step march",
    "feel": "an 8th and two quick ones, then two 8ths",
    "fam": "triplet",
    "grid": 6,
@@ -295,7 +295,7 @@
   },
   {
    "name": "slow dirge",
-   "feel": "a dragged stroke on 1, one on 3, a long roll into each phrase",
+   "feel": "a dragged stroke, a plain one, a long roll into each phrase",
    "fam": "any",
    "grid": 2,
    "bpm": [
@@ -372,7 +372,7 @@
   },
   {
    "name": "processional",
-   "feel": "a 3-beat walk: 1, the & of 2, then 3 & a",
+   "feel": "a stately walk: a long first stroke, an offbeat answer, a run into the next bar",
    "fam": "straight",
    "grid": 4,
    "bpm": [
@@ -400,10 +400,10 @@
   }
  ],
  "bass": [
-  "on 1 and 3",
+  "on the strong beats",
   "on every beat",
   "on 1",
-  "on 1 and 3 with a pickup",
+  "on the strong beats with a pickup",
   "answering the snare"
  ],
  "cymbals": [

@@ -137,7 +137,7 @@ import { bsGenerate } from "../gen/bassist.js";
 import { drGenerate } from "../gen/drummer.js";
 import { drAutoBackbone, drBackboneKeys } from "../gen/drummer.js";
 import { AROUND_LAYERS } from "../gen/around.js";
-import { MARCH_BOOK } from "../gen/march.js";
+import { MARCH_BOOK, marchFitsMeter } from "../gen/march.js";
 import { audNext, audReplay, audLabel, audUi } from "./audition.js";
 import { fingerprintOldDrafts } from "../sync/publish.js";
 import { askCommitLog } from "../ask/bridge.js";
@@ -941,6 +941,7 @@ export function drRefresh() {
     document.getElementById("drstatus").textContent = !k ? "no " + piece + " hits in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + " to build around — pencil your part on the drum track first"
       : "keeps " + k + " " + piece + " hit" + (k === 1 ? "" : "s") + " in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + (adds.length ? " · adds " + adds.join(", ") : "");
   } else if (segGet("drstyle") === "march") { // facts only: what is replaced, and which cadence
+    drCadenceOptions();
     const c = MARCH_BOOK.find(x => x.name === document.getElementById("drcadence").value);
     document.getElementById("drstatus").textContent = "replaces " + drKitCountT(r.t0, r.t1) + " kit note(s) in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) +
       (c ? " · " + c.name + ": " + c.feel + " (Next plays its variations)" : " · Next walks the cadence book, a different cadence each time");
@@ -959,6 +960,19 @@ export function drRefresh() {
     b.addEventListener("click", () => { drShowTake(tk); audReplay(i); drRefresh(); });
     row.appendChild(b);
   });
+}
+// The cadence menu lists only the cadences that fit the bar's meter (the walk's own meter filter); a
+// pick that no longer fits falls back to "Next picks".
+export function drCadenceOptions() {
+  const cs = document.getElementById("drcadence");
+  if (!cs || !S.song) return;
+  const names = MARCH_BOOK.filter(c => marchFitsMeter(c, beatsPerBarDisp(), beatTicks(), S.song.ppq)).map(c => c.name);
+  const have = [...cs.options].map(op => op.value).filter(v => v !== "auto");
+  if (have.join("|") === names.join("|")) return;
+  const keep = names.includes(cs.value) ? cs.value : "auto";
+  for (const op of [...cs.options]) if (op.value !== "auto") op.remove();
+  for (const n of names) { const c = MARCH_BOOK.find(x => x.name === n), op = document.createElement("option"); op.value = n; op.textContent = n; op.title = c.feel; cs.appendChild(op); }
+  cs.value = keep;
 }
 export function drBuildControls() {
   if (document.querySelector("#drbusy button")) return;
@@ -988,7 +1002,7 @@ export function drBuildControls() {
   document.getElementById("drbackbone").addEventListener("change", drRefresh);
   for (const id of ["drmbass", "drmcym"]) document.getElementById(id).addEventListener("click", () => { const b = document.getElementById(id); b.classList.toggle("active"); b.setAttribute("aria-pressed", String(b.classList.contains("active"))); drRefresh(); });
   const cs = document.getElementById("drcadence"); // March: one cadence by name, or "Next picks" (the no-repeat walk)
-  for (const c of MARCH_BOOK) { const op = document.createElement("option"); op.value = c.name; op.textContent = c.name; op.title = c.feel; cs.appendChild(op); }
+  drCadenceOptions();
   cs.addEventListener("change", drRefresh);
   mkSeg("drbusy", [1, 2, 3, 4, 5], 3);
   mkSeg("drhard", [1, 2, 3, 4, 5], 3);
@@ -2160,7 +2174,7 @@ export function drShowTake(tk) {
   } else {
     drPartsSet(tk.parts ?? "all");
     for (const [id, on] of [["drmbass", tk.bass !== false], ["drmcym", tk.cymbals !== false]]) { document.getElementById(id).classList.toggle("active", on); document.getElementById(id).setAttribute("aria-pressed", String(on)); }
-    if (tk.style === "march") document.getElementById("drcadence").value = tk.pinned && tk.cadence ? tk.cadence : "auto"; // a walked take leaves "Next picks": Next keeps walking
+    if (tk.style === "march") { drCadenceOptions(); document.getElementById("drcadence").value = tk.pinned && tk.cadence ? tk.cadence : "auto"; } // a walked take leaves "Next picks": Next keeps walking
     segSet("drbusy", tk.busy ?? tk.energy ?? 3);
     segSet("drhard", tk.hard ?? tk.busy ?? 3);
     segSet("drfills", tk.fillAmt ?? 3);

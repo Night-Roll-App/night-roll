@@ -879,7 +879,7 @@ export function askDeleteBars(a) { // {from_bar, count}: removes bars — same g
 // drum-specific) and is reused by askBassist and askSelectRange (batch 4/5).
 import { audNext, audBack, audKeep, audMine, audVary } from "../ui/audition.js";
 import { AROUND_LAYERS } from "../gen/around.js";
-import { MARCH_BOOK, marchCustom } from "../gen/march.js";
+import { MARCH_BOOK, marchCustom, marchFrame } from "../gen/march.js";
 export function askDrummerRange(a) {
   const bt = barTicks(), nBars = askBarsCount();
   if (a.section !== undefined && a.section !== null && String(a.section).trim()) {
@@ -939,7 +939,7 @@ export function askDrTake(t) {
 export function askDrummerAudition(a) {
   const take = askDrTake(a.take);
   const reply = askDrReply;
-  if (take === "simpler" || take === "busier" || take === "more") { if (!audVary(take)) throw new Error(S.drAud && S.drAud.open ? "nothing changed — " + (take === "more" ? "an AI take plays as written, and Around my part has no variations: say next" : "busy is already at its " + (take === "busier" ? "top (5)" : "bottom (1)") + ", or this is Around my part") : "no Drummer audition is open — say next, or the bars first"); return reply(); }
+  if (take === "simpler" || take === "busier" || take === "more") { if (!audVary(take)) throw new Error(S.drAud && S.drAud.why && S.drAud.open ? "nothing changed — " + S.drAud.why : S.drAud && S.drAud.open ? "nothing changed — " + (take === "more" ? "an AI take plays as written, and Around my part has no variations: say next" : "busy is already at its " + (take === "busier" ? "top (5)" : "bottom (1)") + ", or this is Around my part") : "no Drummer audition is open — say next, or the bars first"); return reply(); }
   if (take === "back") { audBack(); return reply(); }
   if (take === "keep") { if (!audKeep()) throw new Error("no Drummer audition is open — nothing to keep"); return reply(); }
   if (take === "mine") { if (!audMine()) throw new Error("no Drummer audition is open"); return reply(); }
@@ -964,7 +964,7 @@ export function askDrummerAudition(a) {
     opts = {style: "around", ...(backbone ? {backbone} : {}), add, fromBar, toBar, t0: barStartTick(fromBar), t1: barStartTick(toBar + 1),
       from: fromBar, to: toBar + 1, q: [1, 1], ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
   } else if (!(S.drAud && S.drAud.template)) throw new Error("say the bars and the backbone first (e.g. backbone snare, from_bar 1, to_bar 8)");
-  if (!audNext(opts)) throw new Error(S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
+  if (!audNext(opts)) throw new Error((S.drAud && S.drAud.why) || S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
   return reply();
 }
 // March (phase 2): a cadence from the book through the audition, so next / simpler / busier / more work
@@ -981,7 +981,7 @@ export function askDrummerMarch(a) {
   let busy = 3;
   if (pick !== undefined && pick !== null && pick !== "") { busy = Math.round(+pick); if (!(busy >= 1 && busy <= 5)) throw new Error("busy must be 1–5"); }
   let cadence, custom;
-  if (given("pattern")) custom = marchCustom({pattern: a.pattern, ending4: a.ending4, ending8: a.ending8, grid: a.grid});
+  if (given("pattern")) custom = marchCustom({pattern: a.pattern, ending4: a.ending4, ending8: a.ending8, grid: a.grid, pulses: marchFrame(beatsPerBarDisp(), beatTicks(), S.song.ppq).N});
   else if (given("cadence")) {
     const want = String(a.cadence).trim().toLowerCase(), c = MARCH_BOOK.find(x => x.name === want) || MARCH_BOOK.find(x => x.name.includes(want));
     if (!c) throw new Error("cadence: " + a.cadence + " — the book: " + MARCH_BOOK.map(x => x.name).join(", "));
@@ -992,7 +992,7 @@ export function askDrummerMarch(a) {
     fromBar, toBar, t0, t1, from: fromBar, to: toBar + 1, q: [1, 1], ...(cadence ? {cadence} : {}), ...(custom ? {custom} : {}),
     ...(given("seed") ? {walkSeed: Math.round(+a.seed) >>> 0} : {}),
     ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
-  if (!audNext(opts)) throw new Error(S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
+  if (!audNext(opts)) throw new Error((S.drAud && S.drAud.why) || S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
   return askDrReply();
 }
 export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat?, to_beat?, energy, busy, hard, fills, feel, parts, follow, seed}

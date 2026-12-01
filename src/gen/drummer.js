@@ -22,7 +22,7 @@ import { buildScoreModel } from "../hooks.js";
 import { clampView } from "../hooks.js";
 import { draw } from "../hooks.js";
 import { aroundPattern } from "./around.js";
-import { marchPattern, marchOrder, marchFeel, marchSummary } from "./march.js";
+import { marchPattern, marchOrder, marchFeel, marchSummary, marchFrame, marchSpace, marchCadence } from "./march.js";
 
 // ---- Drummer: context-aware kit generation (advisor-reviewed design, 2026-08-20) ----
 // Constrained randomness: a fixed skeleton (kick on 1, meter-table backbeat) that
@@ -382,7 +382,7 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   };
   // March reads how the notes divide the beat — his drums included — before the erase below
   const marchOffs = [];
-  if (march) for (const mtr of S.song.tracks) if (mtr.kind !== "audio") for (const n of mtr.notes) if (!n.gone && n.t >= t0 && n.t < t1) marchOffs.push(n.t - barStartTick(fromBar));
+  if (march) for (const mtr of S.song.tracks) if (mtr.kind !== "audio") for (const n of mtr.notes) if (!n.gone && n.t >= t0 && n.t < t1) marchOffs.push((n.t - barStartTick(fromBar)) % bt); // from each bar line
   // ---- erase everything the kit holds in the range (idempotent replace) ----
   const erased = [];
   tr.notes.forEach((n, ni) => {
@@ -419,15 +419,16 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
     const base = barStartTick(fromBar), o = energyOrOpts, bpm = drBpmAt(t0);
     let cadence = o.custom || o.cadence, v = o.v;
     if (!cadence) {
-      const order = marchOrder(seed, {beats, qt, ppq: S.song.ppq, bpm, feel: marchFeel(marchOffs, qt)});
+      const order = marchOrder(seed, {beats, qt, ppq: S.song.ppq, bpm, feel: marchFeel(marchOffs, marchFrame(beats, qt, S.song.ppq).P)}); // read against the pulse: two eighths in 5/8 and 7/8
       const n = Math.max(0, Math.floor(o.n || 0));
       cadence = order[n % order.length];
       if (v === undefined) v = Math.floor(n / order.length);
     }
-    const res = marchPattern({beats, qt, ppq: S.song.ppq, bpm, bars: toBar - fromBar + 1, lo: t0 - base, hi: t1 - base,
-      cadence, v: v || 0, busy, bass: marchBass, cymbals: marchCym});
+    const mo = {beats, qt, ppq: S.song.ppq, bpm, bars: toBar - fromBar + 1, lo: t0 - base, hi: t1 - base, cadence, bass: marchBass, cymbals: marchCym};
+    const res = marchPattern({...mo, v: v || 0, busy});
+    const vs = o.custom ? 1 : marchSpace({...mo, cadence: marchCadence(res.cadence) || cadence}).length; // how many different variations these bars hold (more like this stops there)
     for (const h of res.hits) if (!isBreak(fromBar + Math.floor(h.off / bt))) put(base + h.off, h.p, h.v, h.d);
-    S.drLast = {style: "march", cadence: res.cadence, custom: !!o.custom, v: res.v, busy, summary: marchSummary(res)};
+    S.drLast = {style: "march", cadence: res.cadence, custom: !!o.custom, v: res.v, vs, busy, summary: marchSummary(res)};
   }
   let prevFill = null; // the last fill chosen in THIS take, in bar order — two in a row never match
   for (let bar = fromBar; bar <= toBar && !march; bar++) {

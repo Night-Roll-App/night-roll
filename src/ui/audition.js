@@ -20,7 +20,7 @@ import { drRefresh } from "./sheets.js";
 // back when the audition ends. History: S.drTakes, 16 takes (D5). Session only.
 export const AUD_CAP = 16;
 function aud() {
-  if (!S.drAud) S.drAud = {open: false, entry: null, loopTouched: false, loopWas: null, template: null, seed: 0, n: 0, line: "", gapMs: 0};
+  if (!S.drAud) S.drAud = {open: false, entry: null, loopTouched: false, loopWas: null, template: null, seed: 0, n: 0, pin: null, pv: 0, why: "", line: "", gapMs: 0};
   return S.drAud;
 }
 export function audTop() { // the audition's take is still the newest undo step
@@ -81,23 +81,33 @@ function audSay(tk, k) {
 // Next ▸: a new take with these settings (the sheet's, or the last take's from the strip / the song chat).
 // Groove draws a fresh seed; Around my part and March walk their no-repeat lists (March: the cadence
 // book, every fitting cadence once before any comes back as a variation). A cadence named in the
-// settings (`pinned`) walks its own variations instead; an AI take is played as written.
+// settings (`pinned`) walks its own variations instead, from its written form (a.pin / a.pv: its own
+// counter, reset when the pin changes; the book walk's a.n waits untouched, so "Next picks" resumes
+// where it was); an AI take is played as written, and only when the settings carry it.
 export function audNext(opts) {
   const a = aud();
   const base = opts || a.template;
+  a.why = "";
   if (!base) { setInfo("open the Drummer and pick a style first"); return 0; }
-  if (!audTop()) { a.seed = opts && opts.walkSeed !== undefined ? opts.walkSeed >>> 0 : (Math.random() * 0xFFFFFFFF) >>> 0; a.n = 0; }
+  if (!audTop()) { a.seed = opts && opts.walkSeed !== undefined ? opts.walkSeed >>> 0 : (Math.random() * 0xFFFFFFFF) >>> 0; a.n = 0; a.pin = null; a.pv = 0; }
   const tk = {...base};
   delete tk.walkSeed;
   if (tk.style === "around") { tk.seed = a.seed; tk.n = a.n++; }
   else if (tk.style === "march") {
     tk.seed = a.seed;
     if (opts && opts.custom) { delete tk.cadence; tk.v = 0; }
-    else if ((opts && opts.cadence) || (!opts && base.pinned)) { delete tk.custom; tk.pinned = true; tk.v = a.n++; }
-    else { delete tk.cadence; delete tk.custom; delete tk.v; delete tk.pinned; tk.n = a.n++; }
+    else if ((opts && opts.cadence) || (!opts && base.pinned)) {
+      delete tk.custom; tk.pinned = true;
+      if (a.pin !== tk.cadence) { a.pin = tk.cadence; a.pv = 0; }
+      const L = S.drLast;
+      if (a.pv > 0 && L && L.style === "march" && L.cadence === tk.cadence && L.vs && a.pv >= L.vs) return audRefuse(audNoMore(tk.cadence, L.vs, "set the cadence to Next picks for another"));
+      tk.v = a.pv++;
+    } else { delete tk.cadence; delete tk.custom; delete tk.v; delete tk.pinned; tk.n = a.n++; a.pin = null; }
   } else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
   return audPush(tk);
 }
+function audRefuse(msg) { aud().why = msg; setInfo(msg); return 0; }
+function audNoMore(name, vs, then) { return "no more variations of " + name + " — these bars hold " + vs + (vs === 1 ? " take" : " different ones") + "; " + then; }
 function audPush(tk) { // run a take as the audition's, then add it to the history
   const a = aud(), k = audRun(tk);
   if (!a.open) { if (typeof drRefresh === "function" && document.getElementById("drummersheet").classList.contains("on")) drRefresh(); return 0; }
@@ -117,15 +127,21 @@ function audPush(tk) { // run a take as the audition's, then add it to the histo
 // seed with the same settings. Around my part keeps his part as written — Next gives other layers.
 export function audVary(kind) {
   const a = aud(), cur = S.drTakes[S.drActive];
-  if (!a.open || !cur || !audTop()) { setInfo("no Drummer take to change — tap Next first"); return 0; }
-  if (cur.style === "around") { setInfo("simpler, busier and more like this work in March and Groove — in Around my part, Next gives other layers"); return 0; }
+  a.why = "";
+  if (!a.open || !cur || !audTop()) return audRefuse("no Drummer take to change — tap Next first");
+  if (cur.style === "around") return audRefuse("simpler, busier and more like this work in March and Groove — in Around my part, Next gives other layers");
   const tk = {...cur};
   if (kind === "more") {
-    if (tk.style === "march") { if (tk.custom) { setInfo("an AI take plays as written — ask the song chat for another, or tap Next"); return 0; } tk.v = (tk.v || 0) + 1; }
-    else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
+    if (tk.style === "march") {
+      if (tk.custom) return audRefuse("an AI take plays as written — ask the song chat for another, or tap Next");
+      const L = S.drLast, nv = (tk.v || 0) + 1; // S.drLast is the take on screen: every take and replay sets it
+      if (L && L.style === "march" && L.vs && nv >= L.vs) return audRefuse(audNoMore(tk.cadence, L.vs, "tap Next for another cadence"));
+      tk.v = nv;
+      if (a.pin === tk.cadence) a.pv = Math.max(a.pv, nv + 1); // a pinned Next goes on past it
+    } else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
   } else {
     const b = (tk.busy ?? tk.energy ?? 3) + (kind === "busier" ? 1 : -1);
-    if (b < 1 || b > 5) { setInfo(kind === "busier" ? "already the busiest (busy 5)" : "already the simplest (busy 1)"); return 0; }
+    if (b < 1 || b > 5) return audRefuse(kind === "busier" ? "already the busiest (busy 5)" : "already the simplest (busy 1)");
     if (tk.style !== "march" && tk.hard === undefined) tk.hard = tk.busy ?? tk.energy ?? 3; // the loudness stays where it was
     tk.busy = b;
   }
