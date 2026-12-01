@@ -77,8 +77,26 @@
 // dialogs") — an in-page panel with Reload and Reset cache (?sw=0, the
 // service worker's own kill switch).
 (function() {
+  // Self-heal, once per 30 s (boot stall, 2026-12-01): a module graph that
+  // mixes two builds — the HTTP cache (Pages: max-age=600) or a timed-out
+  // network-first fetch answering with the previous deploy's file — fails
+  // with "does not provide an export named …". Re-fetch every module this
+  // page lists past the HTTP cache, then reload; only a second failure
+  // inside 30 s shows the panel.
+  function nrHeal() {
+    try {
+      if (Date.now() - (+sessionStorage.getItem("nr-boot-heal") || 0) < 30000) return false;
+      sessionStorage.setItem("nr-boot-heal", String(Date.now()));
+    } catch (e) { return false; }
+    var urls = [].map.call(document.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]'), function(el) { return el.href || el.src; });
+    var i = 0;
+    function next() { return i < urls.length ? fetch(urls[i++], {cache: "reload"}).catch(function() {}).then(next) : Promise.resolve(); }
+    Promise.all([next(), next(), next(), next()]).then(function() { location.reload(); });
+    return true;
+  }
   function nrBootFail(detail) {
     if (document.getElementById("nr-boot-panel")) return; // show it once
+    if (nrHeal()) return;
     var panel = document.createElement("div");
     panel.id = "nr-boot-panel";
     panel.style.cssText = "position:fixed;inset:0;z-index:999999;background:#151520;color:#e8e8f0;"
@@ -105,6 +123,25 @@
     if (document.body) attach(); else document.addEventListener("DOMContentLoaded", attach);
   }
   window.__nrBoot = setTimeout(function() { nrBootFail("timed out after 10s — a module may have failed to load"); }, 10000);
+  // A module in main.js's graph that fails to FETCH (a reset connection — a
+  // local python http.server's 5-deep listen queue resets most of the ~130
+  // parallel module requests) fires a plain error at the <script> element,
+  // never an ErrorEvent at window: boot sat 10 s, then "timed out" (2026-12-01).
+  // A failed fetch isn't kept in the module map, so importing the entry again
+  // re-requests just what failed. Capture phase: element errors don't bubble.
+  // Registered before the listener below (tests/night-roll.test.mjs keeps
+  // the last "error" listener it sees).
+  var nrRetries = 0;
+  window.addEventListener("error", function(e) {
+    var el = e && e.target;
+    if (!el || el.tagName !== "SCRIPT" || el.type !== "module" || !window.__nrBoot) return;
+    (function retry() {
+      import(el.src).catch(function(err) {
+        if (++nrRetries < 3) setTimeout(retry, 300 * nrRetries);
+        else nrBootFail("a module failed to load: " + ((err && err.message) || el.src));
+      });
+    })();
+  }, true);
   window.addEventListener("error", function(e) {
     if (!window.__nrBoot) return; // boot() already cleared it: a later runtime error is a normal bug, not a boot failure
     // only OUR files count: browsers inject their own scripts into every page

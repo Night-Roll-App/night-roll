@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- The app no longer sometimes stalls at start ("didn't finish starting") after an update or on a flaky connection: it retries the files that failed and starts
 - Opening a console song no longer freezes the app when its sound fails to render in the background: it plays synthesized voices, and ▶ tries again
 - Settings opens full screen
 - Settings: the tab row no longer disappears on long pages

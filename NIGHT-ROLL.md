@@ -8159,6 +8159,20 @@ dangerous window). `nrBootFail` shows an in-page panel (never a native
 dialog — CLAUDE.md's hard rule): the error text, Reload, and Reset cache
 (`?sw=0`, the kill switch above).
 
+Recovery before the panel (boot stall, 2026-12-01). A module in main.js's
+graph that fails to *fetch* fires only a plain `error` at the
+`<script type="module">` element — no ErrorEvent at window — so the page
+used to sit 10 s and say "timed out". A capture-phase listener catches that
+and `import()`s the entry again (a failed fetch isn't kept in the module
+map; up to 3 tries). A graph mixing two builds (an HTTP-cached module from
+the previous deploy, or a network-first timeout answering from the SW cache)
+fails with "does not provide an export named …"; `nrBootFail` first runs
+`nrHeal()`: re-fetch every modulepreload'd module with `cache: "reload"`,
+then reload — once per 30 s (sessionStorage `nr-boot-heal`), so a real bug
+still reaches the panel. Local repro note: `python3 -m http.server` listens
+with a 5-deep queue and resets most of the ~130 parallel module requests a
+cold load makes; that, not the service worker, was the 4-in-9 stall.
+
 ## Dev channel — removed 2026-09-26
 
 The `?dev=1` in-app dev channel (💬 Feature request → ntfy request
