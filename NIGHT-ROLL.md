@@ -3522,6 +3522,30 @@ on bar notes — located prompts list by type only until then) and S5
    the push-triggered Pages build deploys on its own (manual kicks
    collide with it and email failure noise — only kick if it hangs).
 
+## Changelog (Josh #1289, 2026-11-30)
+
+Every app repo keeps a `CHANGELOG.md`: `## Unreleased` (plain user-facing
+bullets, and the What's New draft for store apps), then released versions
+(`## 1.0 — 2026-11-30`). The web app's lives here; the other apps' live in
+night-roll-ipad, night-roll-guitar, night-roll-tuner and app-player.
+
+**Rule:** a push or PR that touches app code (here: `src/`, `css/`, `vendor/`,
+`icons/`, `index.html`, `sw.js`, `app.webmanifest`, `help/help.html`) must also
+change `CHANGELOG.md` somewhere in the same push. `tools/changelog-check.mjs`
+enforces it in CI (`.github/workflows/changelog.yml`, push to main/master and
+PRs; deliberately separate from `tests`, which ignores `*.md` pushes). Locally:
+`node tools/changelog-check.mjs --range origin/main..HEAD`.
+
+Exempt without a line: tests, `*.md` docs, `tools/`, CI config, and song saves
+(`albums/**`, `.mid`, `.rollnotes*`, `.notes.txt`, `.ask.md`) — the in-app
+"Save … from Night Roll" commits never need one.
+
+**Escape hatch:** a commit-message line `Changelog: none — <reason>` exempts
+that commit's files (refactors, test-only fixes in app dirs, invisible
+plumbing). The script is copied verbatim into every app repo's `tools/`
+(profile picked by marker files, `--profile` overrides) — change it here, then
+re-copy.
+
 ## Shareable links and the document title (2026-09-07, path form 2026-09-14)
 
 **A song's link is its path with no extension**, and the same path with
