@@ -682,7 +682,7 @@ test("review M1: the chop is measured in the app's meter — declared, else 4/4,
   const A = (b1, text) => ({b1, q1: 1, text});
   const chop = (file, local) => val(`auditChop(${JSON.stringify(file)}, ${JSON.stringify(local)}, 480)`);
   // an import labelled 6/8, no meter declared: bar 3 starts 2 bars of 4/4 in (playback's effTs())
-  assert.deepEqual(chop([A(3, "chop: start")], []), {start: 2 * BAR, end: null, active: true, ts: [4, 4]});
+  assert.deepEqual(chop([A(3, "chop: start")], []), {start: 2 * BAR, end: null, active: true, ts: [4, 4], src: "file"});
   // declared 3/4 in the file
   assert.equal(chop([A(1, "timesig: 3/4"), A(3, "chop: start")], []).start, 2 * 1440);
   // a local chop replaces the published one (both present: the local one wins)
@@ -695,4 +695,24 @@ test("review M1: the chop is measured in the app's meter — declared, else 4/4,
   // resolveForBake: an undeclared song bakes at 4/4 whatever d.timesig says
   const r = val(`resolveForBake([{b1: 3, q1: 1, text: "tempo: 90"}], {ppq: 480, timesig: [6, 8]}).map(n => n.start)`);
   assert.deepEqual(r, [2 * BAR]);
+});
+
+test("review M3: an older build published the view itself (published .mid = bars 3 through 6, published chop): a view draft that equals it is NOT taken as whole — unknown, safety Version, notes untouched", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-m3.mid";
+  await putPublished(app, K, VIEW37, [{at: [3, 1], text: "chop: start"}, {at: [7, 1], text: "chop: end"}]); // the shape old builds really wrote
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify(LEGACY_VIEW))});`);
+  const said = await app.run(`legacyChopRepair(${JSON.stringify(K)}, JSON.parse(localStorage.getItem(draftStoreKey(${JSON.stringify(K)}))))`);
+  assert.match(said, /left as it is/);
+  const d = JSON.parse(val(`localStorage.getItem(draftStoreKey(${JSON.stringify(K)}))`));
+  assert.equal(d.whole, undefined, "not marked");
+  assert.deepEqual(d.tracks[0].notes.map(n => n.t), VIEW37.map(n => n.t), "notes untouched");
+  assert.equal(val(`readVersionsRaw(${JSON.stringify(K)}).filter(v => v.safety).length`), 1);
+  // the same draft under HIS OWN unpublished chop: equal to the published copy still proves whole
+  const K2 = "albums/t/ds-m3b.mid";
+  await putPublished(app, K2, VIEW37, []);
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K2)}), ${JSON.stringify(JSON.stringify(LEGACY_VIEW))});
+       localStorage.setItem("ff1roll-notes-${K2}", ${JSON.stringify(JSON.stringify(CHOP37))});`);
+  assert.equal(await app.run(`legacyChopRepair(${JSON.stringify(K2)}, JSON.parse(localStorage.getItem(draftStoreKey(${JSON.stringify(K2)}))))`), null);
+  assert.equal(JSON.parse(val(`localStorage.getItem(draftStoreKey(${JSON.stringify(K2)}))`)).whole, 1);
 });

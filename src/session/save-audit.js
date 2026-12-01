@@ -16,6 +16,7 @@ import { idbDraftGet, draftStoreKey, draftInIdb } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { rollnotesStamp, parseRollnotes, subtractTombstones } from "../model/rollnotes.js";
 import { carveNotes, listFrame } from "../model/rollnotes.js";
+import { isCompositionKey } from "../model/provenance.js";
 import { draftWriteMarked, pushVersionDoc, readVersionsRaw, tracksSig } from "../model/versions.js";
 import { parseMidi } from "../midi/parse.js";
 import { cmpDiff } from "../render/compare.js";
@@ -38,10 +39,11 @@ export function auditChop(fileNotes, local, ppq) {
   const ts = lf.hasTs ? lf.ts : ff.ts;
   const at = (n, m) => { const beat = ppq * 4 / m[1]; return Math.max(0, Math.round((n.b1 - 1) * m[0] * beat + ((n.q1 || 1) - 1) * beat)); };
   const kind = n => ((AUDIT_CHOP_RE.exec(n.text || "") || [])[1] || "").toLowerCase();
-  const pick = k => { const l = local.find(n => kind(n) === k); if (l) return at(l, ts); const f = fileNotes.find(n => kind(n) === k); return f ? at(f, ff.ts) : null; };
+  let mine = false; // any part of the chop from this device's own (unpublished) entries
+  const pick = k => { const l = local.find(n => kind(n) === k); if (l) { mine = true; return at(l, ts); } const f = fileNotes.find(n => kind(n) === k); return f ? at(f, ff.ts) : null; };
   const start = pick("start") || 0, e = pick("end");
   const end = e !== null && e > start ? e : null;
-  return {start, end, active: !!(start || end !== null), ts};
+  return {start, end, active: !!(start || end !== null), ts, src: mine ? "local" : "file"};
 }
 // draft tracks vs published tracks, the way Publish's sheet compares (notes by tick+pitch, length, velocity; ppq-scaled)
 export function auditMusicDiff(draftTracks, draftPpq, pub) {
@@ -50,12 +52,17 @@ export function auditMusicDiff(draftTracks, draftPpq, pub) {
   return cmpDiff(repo, draftTracks);
 }
 // B3's evidence test for a legacy (no `whole` marker) draft under an active chop
-export function auditChopEvidence(d, chop, pub) {
+export function auditChopEvidence(d, chop, pub, key) {
   if (!chop.active) return "no chop";
   if (d.whole) return "whole (marked)";
   if (chop.end !== null && d.tracks.some(tr => tr.notes.some(n => !n.gone && n.t >= chop.end - chop.start))) return "whole (a note past the chop's length)";
   if (!pub) return "unknown (no published copy to compare)";
-  if (!auditMusicDiff(d.tracks, d.ppq, pub).tracks.length) return "whole (equals the published copy)";
+  // equal to the published copy proves whole only when the chop is his own,
+  // unpublished one: under a PUBLISHED chop an older build published the
+  // view itself, and a view draft equals it (code review M3). Only Publish
+  // rewrites a .mid, and only a composition's: a capture's is whole
+  if (!auditMusicDiff(d.tracks, d.ppq, pub).tracks.length)
+    return chop.src === "file" && (!key || isCompositionKey(key)) ? "unknown (equals the published copy, which was published while chopped)" : "whole (equals the published copy)";
   const carved = {ppq: pub.ppq, tracks: pub.tracks.map(t => ({name: t.name, notes: auditCarve(t.notes, Math.round(chop.start * pub.ppq / d.ppq), chop.end === null ? null : Math.round(chop.end * pub.ppq / d.ppq))}))};
   if (!auditMusicDiff(d.tracks, d.ppq, carved).tracks.length) return "VIEW (equals the published copy's carve)";
   return "unknown (matches neither the published copy nor its carve)";
@@ -112,7 +119,7 @@ export async function auditOne(key) {
       }
     } catch (err) { row.music = "read failed"; }
   }
-  row.chopEvidence = auditChopEvidence(d, chop, pub);
+  row.chopEvidence = auditChopEvidence(d, chop, pub, key);
   row.stepB = auditStepB(row);
   return row;
 }
@@ -172,7 +179,7 @@ export async function legacyChopRepair(key, d) {
       else if (r.status !== 404) return null;
     } catch (err) { return null; }
   }
-  const ev = auditChopEvidence(d, chop, pub);
+  const ev = auditChopEvidence(d, chop, pub, key);
   if (/^whole/.test(ev)) return mark();
   const title = key.split("/").pop().replace(/\.midi?$/i, "");
   const verbatim = JSON.parse(JSON.stringify(d));

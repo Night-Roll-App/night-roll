@@ -430,7 +430,7 @@ export async function chopPublishCheck(key, d, notes, isOpen) {
   if (!isOpen && !d.whole) {
     let pub = null;
     try { const r = await readData("songs", key, true); if (r.ok) pub = parseMidi(await r.arrayBuffer()); } catch (err) { pub = null; }
-    if (!/^whole/.test(auditChopEvidence(d, chop, pub))) throw new Error(title + " was saved while chopped by an older version — open it once first");
+    if (!/^whole/.test(auditChopEvidence(d, chop, pub, key))) throw new Error(title + " was saved while chopped by an older version — open it once first");
   }
   if (!nativeHonoursChop()) throw new Error(title + " is chopped: " + CHOP_REFUSAL);
   return {start: chop.start, end: chop.end};
