@@ -26,7 +26,10 @@ const WEB = process.env.VIDEO_WEB_REPO || path.join(os.homedir(), "work/night-ro
 const SHELL = process.env.VIDEO_SHELL || path.join(os.homedir(), "work/night-roll/app-player");
 const WORK = path.join(ROOT, "tmp", "video-ios");
 const OUT = path.join(ROOT, "tmp", "video-out", NAME + "-ios");
-const SIM_NAME = "NR HowTo iPhone", SIM_TYPE = "iPhone 17 Pro", SIM_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2";
+// VIDEO_SIM_RUNTIME=iOS-26-5: 2026-12-01 the Retro shell's web view stalled at launch on every iOS 27.2 iPhone simulator
+// (WebContent parked in Capacitor's synchronous prompt bridge; an iPad and an iOS 26.5 iPhone drew it fine)
+const SIM_RT = process.env.VIDEO_SIM_RUNTIME || "iOS-27-2";
+const SIM_NAME = SIM_RT === "iOS-27-2" ? "NR HowTo iPhone" : "NR HowTo iPhone " + SIM_RT, SIM_TYPE = "iPhone 17 Pro", SIM_RUNTIME = "com.apple.CoreSimulator.SimRuntime." + SIM_RT;
 const APP_ID = "com.joshcough.nightroll.player.dev";
 const SINK_UID = "BlackHole2ch_UID"; // the virtual BlackHole 2ch device: no speaker behind it
 // one test per video: the class is the name in CamelCase + "Video" (import-songs → ImportSongsVideo)
@@ -40,7 +43,10 @@ function run(cmd, argv, opts = {}) {
 }
 // The heavy steps (packaging, builds, ffmpeg) run at background priority. Simulator control must NOT: simctl under
 // `taskpolicy -c background` never answers (2026-11-29), so this script is started plainly and lowers its children.
-const bg = (cmd, argv, opts) => run("taskpolicy", ["-c", "background", cmd, ...argv], opts);
+// VIDEO_CLAMP=utility: a busy Mac can starve the background tier (2026-12-01: a driver build got 6 s of CPU in 12 min);
+// utility still yields to everything he runs at the default tier
+const CLAMP = process.env.VIDEO_CLAMP === "utility" ? "utility" : "background";
+const bg = (cmd, argv, opts) => run("taskpolicy", ["-c", CLAMP, cmd, ...argv], opts);
 const step = s => console.log("== " + s);
 
 // ---- the simulator

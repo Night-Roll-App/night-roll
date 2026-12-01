@@ -33,6 +33,77 @@ export const META = {
     importMaxSec: 3,
     downloads: m => [m.albums.find(a => a.kind === "nsf").zip],
   },
+  "first-minute": {
+    title: "Your first minute · Night Roll Retro Player",
+    description: [
+      "Open Night Roll Retro Player, close the Library and tap ▶: the starter piece plays and every note lights up on the piano roll.",
+      "⏸ pauses; the button at the top left opens the Library, where ＋ Import files… brings in your own music.",
+    ].join("\n"),
+    captionY: 0.79, cropTopPt: 62, downloads: () => [],
+  },
+  "get-files": {
+    title: "Getting files onto your iPhone · Night Roll Retro Player",
+    description: [
+      "Keep your music files in the Files app (On My iPhone or iCloud Drive).",
+      "Press and hold the file, tap Share, then Retro Player: it opens and imports. Or use ＋ Import files… inside the app.",
+      "",
+      "The music in this video (Lantern Keep) is original demo music written for Night Roll and released into the public domain.",
+    ].join("\n"),
+    captionY: 0.79, cropTopPt: 62, importMaxSec: 3,
+    downloads: m => ["chips/" + m.albums.find(a => a.kind === "nsf").chip],
+  },
+  "channels": {
+    title: "Hear each channel · Night Roll Retro Player",
+    description: [
+      "Open the sheet's Tracks tab while a song plays: one row per sound channel. S plays one channel alone,",
+      "M mutes it, the slider sets its volume. For listening only — your files never change.",
+      "(This video has no sound: it shows where the controls are.)",
+      "",
+      "The music in this video (Lantern Keep) is original demo music written for Night Roll and released into the public domain.",
+    ].join("\n"),
+    captionY: 0.79, cropTopPt: 62, importMaxSec: 2,
+    downloads: m => [m.albums.find(a => a.kind === "nsf").zip],
+  },
+  "up-next": {
+    title: "Up next, shuffle and repeat · Night Roll Retro Player",
+    description: [
+      "Start a track and the rest of its game lines up after it. The sheet's Up next tab shows the order; tap one to jump.",
+      "Shuffle mixes the order; Repeat cycles between the whole game, this song, and stopping at the end.",
+      "",
+      "The music in this video (Lantern Keep) is original demo music written for Night Roll and released into the public domain.",
+    ].join("\n"),
+    captionY: 0.79, cropTopPt: 62, importMaxSec: 2,
+    downloads: m => [m.albums.find(a => a.kind === "nsf").zip],
+  },
+  "loop-fade-speed": {
+    title: "Loops, fade and speed · Night Roll Retro Player",
+    description: [
+      "Game music loops forever; Settings decides when the player moves on. Loop count: how many loops before the next song",
+      "(∞ until you tap Next). Fade: seconds of fade-out. Speed: 25–200 %, the pitch stays the same.",
+      "(This video has no sound: it shows where the controls are.)",
+      "",
+      "The music in this video (Lantern Keep) is original demo music written for Night Roll and released into the public domain.",
+    ].join("\n"),
+    captionY: 0.79, cropTopPt: 62, importMaxSec: 2,
+    downloads: m => [m.albums.find(a => a.kind === "nsf").zip],
+  },
+  "manage-library": {
+    title: "Manage your Library · Night Roll Retro Player",
+    description: [
+      "Search finds games and tracks. ✕ removes a game from this device (tap again to be sure) — your files in Files stay.",
+      "Import its zip again to bring it back.",
+      "",
+      "The albums in this video (Lantern Keep, Pocket Tides, Glass Meridian) are original demo music written for Night Roll and released into the public domain.",
+    ].join("\n"),
+    captionY: 0.79, cropTopPt: 62, importMaxSec: 3,
+  },
+  "help-tab": {
+    title: "The Help tab · Night Roll Retro Player",
+    description: [
+      "The sheet's last tab is Help: search it and tap a topic to read it. With Apple Intelligence on, you can also ask in your own words.",
+    ].join("\n"),
+    captionY: 0.79, cropTopPt: 62, downloads: () => [],
+  },
   "track-names": {
     title: "Track names come from the .m3u · Night Roll Retro Player",
     description: [
