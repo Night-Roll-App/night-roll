@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- A chop on your own song is only a view now: this device's copy, Versions and Save As keep the whole song, so reopening a chopped song no longer loses bars; Compare works under a chop; Publish refuses a chopped song until the iPad app can trim it. A song saved while chopped may show as edited once after this update — its published copy was only the chopped part. A copy saved while chopped by an older version is checked once when opened, and the old copy kept in Versions
 - A meter change, a start chop or a deleted meter/chop on published annotations now stays put after a reload or a Publish; a published annotation deleted after a meter change stays deleted; a tempo change in a song with a pickup publishes at the right beat
 - Opening a console song no longer freezes the app when its sound fails to render in the background: it plays synthesized voices, and ▶ tries again
 - Settings opens full screen

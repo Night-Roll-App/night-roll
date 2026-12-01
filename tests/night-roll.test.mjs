@@ -3218,6 +3218,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   const FEATURES = [
     "Hide drum tracks",
     "Check saved copies",
+    "A chop is a view",
     "↓ latest",
     "Roman numeral and no 5",
     "Jump into text boxes",
