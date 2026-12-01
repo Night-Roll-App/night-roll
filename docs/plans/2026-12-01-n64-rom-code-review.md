@@ -268,3 +268,36 @@ is in modulepreload, `sw.js` APP_MODULES (nr-v63) and devtools; `modules` and
 `controls` pass. Help entry, HELP.md, drift keywords, CHANGELOG line,
 ai-parity row and the "Ask: not applicable" commit line are present. New user
 text says "game backup" / "game file", never "ROM", and names no game.
+
+## Resume here (fix pass, 2026-12-01, before a reboot)
+
+Done (branch `n64-rom`, pushed):
+
+- `cc6395d4` H1 — slot = sequence id + 1 (impTrackPlan when `parsed.ids`); run/capture/worker call
+  `sequenceOfRom(set, n - 1)`; disabled by id; L1 (capture reads `parsed` when it has a set). Test: a
+  changed row filter keeps every kept song's sequence.
+- `26a9f955` B2/M1/L4 — `handleN64Prepare(q, post, importFn)` exported + tested (bytes and Blob);
+  `prepareBackupInWorker`: never started (onerror / 20 s silence) → inline with a plain line when the
+  backup is still the page's, transferred buffer → plain refusal; 60 s stall → "stopped answering".
+  Self-check failure shows NO_MUSIC, detail to the log.
+- `1e69c354` M2 (SYNTH_MATCH_DB only — INST_CHIPS NOT added: the extractor reads no image yet, so a
+  backup album would offer a library that does not exist; needs an open-items line), M3 (fs.stat
+  before readFile; zip bytes dropped before prepare), L2, L3, L5, L6, L8. L7 n/a: rows show no length.
+- `4af146ff` H2 — usf + n64music goldens; usf recorded on 690e70c4 (pre-branch) and equal today.
+- `558e0b5a` WIP — make-test-rom options `tblAt`, `monotonicTbl`, `zeroRuns`.
+
+In progress: step 5 (test gaps). Left to write: tbl before ctl / far tbl / two far tbls refuse (L2);
+a second ctl with no own tbl (direct tie-break picks the real pair) and two direct pairs (refuse);
+monotonic tbl as a ctl candidate; musicRows alias + unreadable (mutate `set.loc.sequences`);
+Capture all skips the disabled row (fresh app, real setTimeout as capture-golden does); zip path
+(stored entry, hand-built as player.test.mjs does); native 32 MB refusal via `fs.stat`
+(night-roll.test.mjs's Capacitor stub shape); impBackupTitle published-album branch; L3 no
+reverb warning; T2 constant ties; 64 MB `zeroRuns` speed figure (assert the log, print the time).
+
+Then: step 6 cherry-pick a1d0e6c9 + `package` tests; step 7 doc sweep (NIGHT-ROLL.md,
+tools/n64/INTEGRATION.md, tools/README.md, WEB-SESSION.md; not open-items.md); step 8 Brave check.
+
+Gotchas: the vm harness has a fake clock (`app.tick(ms)`), no Worker, no location (`S.APP_BASE`
+must be set to build the worker URL); music-image meta carries the prepare ms, so compare images
+by meta-sans-ms + ranges. Golden recordings: scratch script `golden-n64.mjs <root> usf|n64music`
+over `git archive` trees.
