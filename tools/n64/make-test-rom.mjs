@@ -65,10 +65,12 @@ export function testBank() {
   return {entry, tbl};
 }
 
-// The ctl (two banks, same bytes) and tbl (repeating entries, as the real one's do)
-export function testCtlTbl() {
+// The ctl (two banks, same bytes) and tbl (repeating entries, as the real one's do;
+// monotonic: one copy per entry, so the tbl also passes the ALSeqFile shape test)
+export function testCtlTbl({monotonic = false} = {}) {
   const {entry, tbl} = testBank();
   const ctl = alSeqFile(1, [entry, entry]);
+  if (monotonic) { const t = alSeqFile(2, [tbl, tbl]); return {ctl, tbl: t}; }
   const hdr = align16(4 + 16);
   const t = new Uint8Array(hdr + align16(tbl.length));
   t.set([...be16(2), ...be16(2), ...be32(hdr), ...be32(tbl.length), ...be32(hdr), ...be32(tbl.length)], 0);
@@ -92,16 +94,25 @@ export const TEST_SEQS = () => [makeTestSeq({loop: true}), jingleSeq(), effectsS
 // test can lay the files somewhere else; `decoys` adds a shape-valid
 // sequence file whose entries are not sequences and a shape-valid ctl whose
 // entry 0 is not a bank, both before the real ones.
-export function makeTestBackup({size = 0x200000, seqAt = 0x123450, ctlAt = 0x80000, tblGap = 0x40, seqs = TEST_SEQS(), decoys = true,
-                                name = "NR TEST ROM", code = "ZZZE", filler = 0x5EED, extra = []} = {}) {
+// tblAt: the tbl's own place (before the ctl, or far after it) instead of tblGap after it.
+// monotonicTbl: see testCtlTbl. zeroRuns: filler with runs of zeros and ALSeqFile-like
+// words every few KB, so the raw-byte pre-filter has candidates to test (a realistic scan).
+export function makeTestBackup({size = 0x200000, seqAt = 0x123450, ctlAt = 0x80000, tblGap = 0x40, tblAt: tblAtIn = null, monotonicTbl = false, seqs = TEST_SEQS(), decoys = true,
+                                name = "NR TEST ROM", code = "ZZZE", filler = 0x5EED, extra = [], zeroRuns = false} = {}) {
   const d = new Uint8Array(size);
   let x = filler >>> 0;
   for (let i = 0x1000; i < size; i++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; d[i] = x >>> 24; }
+  if (zeroRuns) for (let p = 0x2000; p + 0x100 < size; p += 0x1000) {
+    d.fill(0, p, p + 0x80); // a zero run (a real cartridge's padding)
+    x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+    const count = 2 + (x >>> 28), hdr = 4 + 8 * count; // a header the pre-filter passes, whose entries then fail the shape test
+    d.set([0, 1, 0, count, 0, 0, hdr >> 8, hdr & 255, 0xFF, 0xFF, 0xFF, 0xFF], p + 0x80);
+  }
   d.set([0x80, 0x37, 0x12, 0x40], 0);
   for (let i = 0; i < 20; i++) d[0x20 + i] = i < name.length ? name.charCodeAt(i) : 0x20;
   for (let i = 0; i < 4; i++) d[0x3B + i] = code.charCodeAt(i);
-  const {ctl, tbl} = testCtlTbl();
-  const tblAt = align16(ctlAt + ctl.length + tblGap);
+  const {ctl, tbl} = testCtlTbl({monotonic: monotonicTbl});
+  const tblAt = tblAtIn != null ? tblAtIn : align16(ctlAt + ctl.length + tblGap);
   d.set(ctl, ctlAt); d.set(tbl, tblAt);
   d.set(testSeqFile(seqs), seqAt);
   if (decoys) {
