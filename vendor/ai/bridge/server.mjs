@@ -779,6 +779,8 @@ function chatForward(row, opts) {
 }
 // Ask chats cannot write (READ_TOOLS, #644): this marker is how a request reaches the Worker. runClaude adds the text, flushProse strips the lines, relayFinish turns them into terminal rows.
 const RELAY_SYS = "You cannot edit files, run commands or message anyone in this chat. When the user asks for something to be built, changed, fixed or remembered, put ONE line in your reply, alone on its line and not inside a code block: RELAY: <the user's request in his own words, plus the song/bars context you have>. Then tell him in plain words that you passed it to the Worker. Never say you could not hand it over.";
+// Every chat of every app (#1320): the user mostly speaks his messages. An app's own mis-hearings go in its profile's sys.common.
+const DICTATED_SYS = "The user's messages are usually dictated by voice, so expect mis-heard words (\"get hub\" = GitHub, \"cloud code\" = Claude Code, the app's own name spelled as other words) and the odd phrase repeated or out of order. Read for what he means; never act on a mis-heard word literally, and ask only when the meaning really is unclear.";
 const RELAY_MAX = 3; // rows per reply
 const relayCanWork = job => !job.route && !job.desk && WORKERS.includes(job.app); // never the Front Desk's own jobs, never an app the bridge has no Worker for
 function relayFinish(job) { // the Ask chat's hand-off to the Worker: one terminal row per RELAY: line, in the job's OWN app, plus a line in the reply
@@ -964,7 +966,7 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   // JSON (a bad/missing header just means no parts).
   let ctxParts = null;
   if (ctxPartsHeader) { try { ctxParts = JSON.parse(String(ctxPartsHeader)); } catch (err) { ctxParts = null; } }
-  const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + (song && profile.sys.song || profile.sys.read) + "\n" + profile.sys.link) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
+  const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + (song && profile.sys.song || profile.sys.read) + "\n" + profile.sys.link + "\n" + DICTATED_SYS) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
   const args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", resumed ? "--resume" : "--session-id", sess.id, "--model", model || CLAUDE_DEFAULT_MODEL, "--append-system-prompt", sys];
   args.push("--tools", ...(job.route ? ["Read", "Glob", "Grep"] : READ_TOOLS)); // always read-only, whatever --claude says (#644): the terminal session is the one writer
   args.push("--add-dir", SHOTS_DIR, ...(job.route && job.route.dir ? [job.route.dir] : [])); // an uploaded screenshot sits outside the repo; Read needs the directory allowed

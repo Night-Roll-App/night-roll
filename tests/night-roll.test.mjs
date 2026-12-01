@@ -5553,6 +5553,20 @@ test("dictation: micJoin spaces Safari's pause-split segments and closes sentenc
   assert.equal(val(`micJoin(["typed already ", "Dictated next"])`), "typed already. Dictated next");
 });
 
+test("dictation: a block heard twice loses its later copy (his #1257/#1311/#1315/#1320); his own repeats and typed text stay; AI-panel fix-ups", () => {
+  const fx = JSON.parse(readFileSync(new URL("./fixtures/dictation-repeats.json", import.meta.url), "utf8"));
+  for (const [id, [text, want]] of Object.entries(fx)) if (id !== "_about")
+    assert.equal(val(`micRepeats(${JSON.stringify(text)})`), want, "#" + id);
+  assert.match(fx[1311][1], /black anyway, we don't have to ship immediately\. We don't have a game/, "#1311's own mid-sentence repeat stays");
+  // eight words twice is a repeat, seven is speech
+  assert.equal(val(`micRepeats("Play the low G string down to D. Then Play the low G string down to D. Done")`), "Play the low G string down to D. Then Done");
+  assert.equal(val(`micRepeats("Play the G string down to D. Then Play the G string down to D now")`), "Play the G string down to D. Then Play the G string down to D now");
+  // whole words, any case, the AI panel only; the typed base is never touched
+  assert.equal(val(`micFixUp("push nitro and Night Wall to get hub, then test flight; nitrous forget hubs")`), "push Night Roll and Night Roll to GitHub, then TestFlight; nitrous forget hubs");
+  assert.equal(val(`micText("I typed get hub ", "open night role", "on fret works", true)`), "I typed get hub open Night Roll on Fretworks");
+  assert.equal(val(`micText("", "open night role", "", false)`), "open night role", "a note's dictation is not fixed up");
+});
+
 test("dictation: a tapped Stop keeps onresult for Safari's late transcript; Send/close discard it; Ask box grows on input", () => {
   // iPad Safari delivers most of the words AFTER stop(): a plain stop must let them land
   run(`var _rec = {stopped: false, stop() { this.stopped = true; }, onresult: () => {}, onend: () => {}, onerror: () => {}};

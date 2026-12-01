@@ -148,6 +148,11 @@ parity with Night Roll's window (minus song features) is tracked row by row in `
   session line, Compact behind the in-package `BridgeConfirmSheet` (no native dialogs), Clear chat in the header
   as a two-tap button (first tap arms "Tap again to clear" for 3 s; no card — Josh #1009/#1010), screenshot and
   picture attachments, paste, dictation, composing notice. `ChatPanel` is a thin wrapper.
+- Dictation clean-up (`DictationText`, `DictationWords`): the recognizer is told which phrases to expect (shared ones plus
+  `ChatHost.dictationWords()`, at most 100), a known mis-hearing is fixed as it is heard (`DictationText.fixUps` plus the host's
+  `dictationFixUps`), a late result that repeats words already shown is dropped, and when a dictation ends (Stop, Send) a run of
+  8+ words heard twice that starts with a capital loses its later copy. A tapped Stop waits up to 1 s for the last words (`finish()`).
+  Every chat's system prompt says the user's messages are dictated (`DICTATED_SYS`); the watcher prints a `DICTATED:` line.
 - `BridgeMonitor` polls `GET /v1/status` and `GET /v1/inbox`; `TerminalChat` posts `POST /v1/terminal`.
 - Routes used: `POST /v1/chat/completions`, `GET|DELETE /v1/jobs/:id`, `GET /v1/models`, `POST /v1/terminal`,
   `GET /v1/inbox`, `GET /v1/status`, `GET|POST /v1/terminal-prefs`, `GET|DELETE /v1/sessions/:key`,

@@ -491,6 +491,48 @@ export function micJoin(parts) {
   }
   return out;
 }
+// The recognizer sometimes hands a block back twice, word for word (Josh
+// #1257/#1311/#1315/#1320): a run of MIC_REPEAT+ identical words (case and
+// punctuation aside) loses its later copy when that copy starts with a
+// capital, as a recognizer result does. His own repeats are shorter or run
+// on mid-sentence ("...black anyway, we don't have to ship immediately. We
+// don't have" in #1311 stays). Same rule as BridgeChat's DictationText.removeRepeats.
+export const MIC_REPEAT = 8;
+export function micRepeats(s, min = MIC_REPEAT) {
+  for (;;) {
+    const toks = [...s.matchAll(/[\p{L}\p{N}']+/gu)].map(m => ({w: m[0].toLowerCase(), at: m.index, cap: /^\p{Lu}/u.test(m[0])}));
+    let cut = null;
+    for (let j = min; j < toks.length && !cut; j++) {
+      if (!toks[j].cap) continue;
+      let best = 0;
+      for (let i = 0; i < j; i++) {
+        let n = 0;
+        while (i + n < j && j + n < toks.length && toks[i + n].w === toks[j + n].w) n++;
+        if (n > best) best = n;
+      }
+      if (best >= min) cut = [toks[j].at, j + best < toks.length ? toks[j + best].at : s.length];
+    }
+    if (!cut) return s.replace(/\s+$/, "");
+    s = s.slice(0, cut[0]) + s.slice(cut[1]);
+  }
+}
+// Words this suite's names come out as (Josh #1320): whole words, any case,
+// dictated text in the AI panel only — the page cannot give Safari a word
+// list. Same table as BridgeChat's DictationText.fixUps.
+export const MIC_FIXUPS = [["get hub", "GitHub"], ["git hub", "GitHub"], ["nitro", "Night Roll"], ["night wall", "Night Roll"],
+  ["night role", "Night Roll"], ["fret works", "Fretworks"], ["test flight", "TestFlight"], ["cloud code", "Claude Code"]];
+export function micFixUp(s) {
+  for (const [heard, meant] of MIC_FIXUPS)
+    s = s.replace(new RegExp("(?<![\\p{L}\\p{N}])" + heard.split(" ").join("\\s+") + "(?![\\p{L}\\p{N}])", "giu"), meant);
+  return s;
+}
+// The box while dictating: what was there, then the heard text cleaned. It is
+// rebuilt from all results each time, so cleaning it live is the same as at
+// Stop/Send (Send reads the box as it is; Safari's late final can land after Stop).
+export function micText(base, finals, interim, ai) {
+  const heard = micRepeats(micJoin([finals, interim]));
+  return micJoin([base, ai ? micFixUp(heard) : heard]);
+}
 export function micToggle(btn, textarea, statusFn) { // shared dictation: append into any box
   if (S.micRec) { const same = S.micBtn === btn; micStop(!same); if (same) return; } // same button = a tapped Stop: its words still land
   // a stale late result must not overwrite this session's base — and Safari
@@ -500,6 +542,7 @@ export function micToggle(btn, textarea, statusFn) { // shared dictation: append
   if (S.micPrev) { S.micPrev.onresult = null; try { S.micPrev.abort(); } catch (err) { /* already gone */ } S.micPrev = null; }
   const base = textarea.value ? textarea.value.replace(/\s+$/, "") + " " : "";
   let finals = "";
+  const ai = btn.id === "askmic";
   S.micRec = new SPEECH();
   S.micBtn = btn;
   S.micRec.continuous = true;
@@ -508,7 +551,7 @@ export function micToggle(btn, textarea, statusFn) { // shared dictation: append
     const fin = [], mid = [];
     for (let i = 0; i < e.results.length; i++) (e.results[i].isFinal ? fin : mid).push(e.results[i][0].transcript);
     finals = micJoin(fin);
-    textarea.value = micJoin([base, finals, micJoin(mid)]);
+    textarea.value = micText(base, finals, micJoin(mid), ai);
     textarea.dispatchEvent(new Event("input")); // so the box grows/scrolls as it would when typed into
   };
   S.micRec.onerror = e => {

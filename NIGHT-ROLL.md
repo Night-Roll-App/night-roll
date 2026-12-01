@@ -5700,7 +5700,15 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   BEFORE `stop()`: Safari delivers one more result after stop, which used to
   refill the Ask box Send had just cleared (2026-09-26). Dictation fires
   `input` on the box, so `askGrow` sizes `#askinput` to its text (CSS cap
-  33dvh, the log gives way) and keeps the end in view.
+  33dvh, the log gives way) and keeps the end in view. Each result rebuilds
+  the box with `micText` (2026-11-30, #1320 plan phase 1): `micRepeats` drops
+  the later copy of an 8+ word run heard twice that starts with a capital (a
+  recognizer result; his own mid-sentence repeats stay), and in the AI panel
+  only `micFixUp` fixes whole-word mis-hearings (`MIC_FIXUPS`: "get hub" →
+  GitHub, "nitro"/"night wall"/"night role" → Night Roll …). The same rules
+  live in BridgeChat's `DictationText` for the native apps; keep the two
+  tables alike. The page cannot give Safari a word list. Fixture:
+  tests/fixtures/dictation-repeats.json (his real messages).
 - **Measured (2026-09-25, Mac, Qwen 3.6 35B-A3B via LM Studio):** 17 bars
   of Overworld = 3.8k prompt tokens; reply 39 s of which ~34 s hidden
   thinking at 60 tok/s. Slow but usable; a no-think switch is a candidate.
