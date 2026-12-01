@@ -148,3 +148,92 @@ test("prepareBackupInWorker: the real worker branch end to end; never started �
   assert.equal(inl.name, "My Game.n64music");
   assert.deepEqual(said, ["Reading the game file My Game.z64 here (its helper didn't start) — the page may pause."]);
 });
+
+// review T1/T2: the door's other entrances, the title's published branch, the dry render, the sniff constants
+test("the sniff constants on the page match the pipeline's (they run before its modules load)", async () => {
+  const R = await import("../tools/n64/rom.mjs"), I = await import("../tools/n64/music-image.mjs");
+  assert.equal(val(`BACKUP_MAX_BYTES`), R.MAX_BACKUP_BYTES);
+  const {bytes} = makeTestBackup();
+  for (const o of ["z64", "v64", "n64"]) { app.context.__h = (o === "z64" ? bytes : (await import("../tools/n64/make-test-rom.mjs")).toOrder(bytes.subarray(0, 16), o)).slice(0, 4);
+    assert.equal(val(`isBackupHead(__h)`), R.backupOrder(app.context.__h) === o, o); }
+  app.context.__h = new TextEncoder().encode(I.MUSIC_IMAGE_MAGIC + "\0\0\0\0\0\0\0\0");
+  assert.equal(val(`isMusicImageHead(__h)`), true);
+  assert.equal(val(`isMusicImageHead(new Uint8Array(16))`), false);
+});
+
+test("a zipped backup: the zip's entry goes through the door, the zip's own bytes are let go first", async () => {
+  const {bytes} = makeTestBackup();
+  const enc = new TextEncoder(), name = enc.encode("My Game.z64");
+  const u16 = n => [n & 255, n >> 8], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  const local = Uint8Array.from([0x50, 0x4b, 3, 4, 20, 0, 0, 0, ...u16(0), 0, 0, 0, 0, ...u32(0), ...u32(bytes.length), ...u32(bytes.length), ...u16(name.length), ...u16(0), ...name]);
+  const cd = Uint8Array.from([0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 0, ...u16(0), 0, 0, 0, 0, ...u32(0), ...u32(bytes.length), ...u32(bytes.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(0), ...name]);
+  const eocd = Uint8Array.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(1), ...u16(1), ...u32(cd.length), ...u32(local.length + bytes.length), 0, 0]);
+  const zip = new Uint8Array(local.length + bytes.length + cd.length + eocd.length);
+  zip.set(local, 0); zip.set(bytes, local.length); zip.set(cd, local.length + bytes.length); zip.set(eocd, local.length + bytes.length + cd.length);
+  app.context.__picked = [{name: "backup.zip", bytes: zip}];
+  run(`__oldSess2 = nsfSess`);
+  await run(`openPickedFiles(__picked)`);
+  assert.equal(val(`nsfSess.chip`), "n64music");
+  assert.equal(val(`isMusicImageHead(nsfSess.bytes)`), true);
+  assert.equal(app.context.__picked[0].bytes, null, "the caller's zip entry no longer holds the zip");
+  run(`nsfSess = __oldSess2`);
+});
+
+test("iPad hand-over: a backup over 32 MB is refused from its size before readFile brings it in", async () => {
+  const calls = [];
+  app.context.__fs = {async stat({path}) { calls.push(["stat", path]); return {size: 40 * 1024 * 1024}; },
+                      async readFile({path}) { calls.push(["read", path]); return {data: ""}; }, async deleteFile() {}};
+  run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {Filesystem: __fs}};`);
+  infos.length = 0;
+  const url = "file:///private/var/mobile/X/Documents/Inbox/Big%20Game.z64";
+  assert.equal(await run(`nativeOpenUrl(${JSON.stringify(url)})`), false);
+  assert.deepEqual(calls, [["stat", url]], "never read");
+  assert.match(infos.join(" | "), /Big Game\.z64: open a game backup this big from the Import hub instead/);
+  // a small one is read as before (stat says so)
+  calls.length = 0;
+  app.context.__fs.stat = async ({path}) => { calls.push(["stat", path]); return {size: 1024}; };
+  await run(`nativeOpenUrl(${JSON.stringify(url)})`);
+  assert.deepEqual(calls.map(c => c[0]), ["stat", "read"]);
+  run(`delete window.Capacitor;`);
+});
+
+test("album title: a published album of another kind under that name gets '(all sequences)'; a slow or failed ask leaves no album failure behind", async () => {
+  run(`idbNsfGet = async slug => null; __prevAMF = albumMetaFor;`);
+  run(`albumMetaFor = async key => key.includes("/published-game/") ? {nsf: {chip: "usf"}} : (albumMetaFor.lastFail = {dir: key.replace(/\\/x\\.mid$/, ""), why: "offline"}, null);`);
+  assert.equal(await run(`impBackupTitle("Published Game")`), "Published Game (all sequences)");
+  run(`albumMetaFor.lastFail = {dir: "albums/nes/x", why: "earlier"}`);
+  assert.equal(await run(`impBackupTitle("Nothing Here")`), "Nothing Here");
+  assert.deepEqual(val(`albumMetaFor.lastFail`), {dir: "albums/nes/x", why: "earlier"}, "the ask's own miss is not an album failure");
+  // a network that never answers: the fake clock moves past the limit and the title comes back
+  run(`albumMetaFor = () => new Promise(() => {});`);
+  const p = run(`impBackupTitle("Slow Game")`);
+  await new Promise(r => setTimeout(r, 5)); app.tick(val(`IMP_TITLE_ASK_MS`) + 1);
+  assert.equal(await p, "Slow Game");
+  run(`albumMetaFor = __prevAMF;`);
+});
+
+test("review L3: a backup's render is dry by design — no 'not in this rip' warning", async () => {
+  app.context.__img = prepareRom(makeTestBackup().bytes, {fileName: "x.z64", now: () => 0}).image;
+  const res = await run(`CHIPS.n64music.run(__M)(CHIPS.n64music.parse(__M)(__img), 1, 2, null)`);
+  app.context.__res = res;
+  const out = await run(`CHIPS.n64music.render(__M, __res, {sampleRate: 32000})`);
+  assert.ok(Object.keys(out.tracks || out).length, "it rendered");
+  assert.ok(!(out.warnings || []).some(w => /not in this rip/.test(w)), "warnings: " + JSON.stringify(out.warnings));
+});
+
+test("Capture all: every playable row lands, the steered row stays '–' (passed by, never captured)", async () => {
+  const a = await createApp();
+  a.context.setTimeout = setTimeout; a.context.clearTimeout = clearTimeout; // the queue runs on real time (as capture-golden does)
+  a.context.__M = M;
+  a.run(`chipModules.cache = Object.assign(chipModules.cache || {}, {n64music: __M});`);
+  a.context.__rom = makeTestBackup().bytes;
+  await a.run(`openPickedFiles([{name: "My Game.z64", bytes: __rom}])`);
+  a.el("impslug").value = "capall-test";
+  a.el("impall").click();
+  for (let i = 0; i < 1500 && !a.run("nsfSess.allDone"); i++) await new Promise(r => setTimeout(r, 20));
+  assert.ok(a.run("nsfSess.allDone"), "the import finished");
+  const rows = JSON.parse(a.run(`JSON.stringify([1, 2, 3, 4].map(n => [nsfSess.rows[n].key || null, nsfSess.rows[n].el.dataset.st]))`));
+  assert.ok(rows[0][0] && rows[1][0] && rows[3][0], "rows 1, 2, 4 captured: " + JSON.stringify(rows));
+  assert.equal(rows[2][0], null, "row 3 (steered) never captured");
+  assert.equal(rows[2][1], "silent");
+});

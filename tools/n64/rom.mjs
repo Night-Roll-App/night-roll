@@ -134,7 +134,8 @@ export function alSeqCandidates(rom) {
 // first right after the ctl (its own order in the cartridge), then anywhere.
 // Anywhere finds every such header: more than one is {ambiguous: true} — the
 // bank reads only the ctl, so nothing else could tell them apart (never guess).
-export function sampleTableFor(rom, ctl) {
+// skip: the places of files that read as banks (other ctls), never a tbl.
+export function sampleTableFor(rom, ctl, skip = new Set()) {
   const d = rom.bytes, n = d.length, cnt = ctl.count, hdr = 4 + 8 * cnt;
   const u32 = o => ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0;
   const ok = p => {
@@ -145,7 +146,7 @@ export function sampleTableFor(rom, ctl) {
   const near = align16(ctl.end);
   for (let p = near; p < Math.min(n, near + 0x1000); p += 16) if (ok(p)) return readALSeqFile(rom, p);
   const far = [];
-  for (let p = 0; p + hdr <= n; p += 16) if (ok(p)) far.push(p);
+  for (let p = 0; p + hdr <= n; p += 16) if (!skip.has(p) && ok(p)) far.push(p);
   return far.length === 1 ? readALSeqFile(rom, far[0]) : far.length ? {ambiguous: true, at: far} : null;
 }
 
@@ -154,6 +155,8 @@ export function findSm64Music(rom, {maxSeconds = 600} = {}) {
   const files = alSeqCandidates(rom), found = [];
   const seqFiles = files.filter(f => rom.has(f.end, 2) && rom.u16(f.end) === 2 * f.count);
   const ctlFiles = files.filter(f => !seqFiles.includes(f));
+  // the ctl candidates whose entry 0 reads as a bank (readBank reads the ctl alone): never someone's tbl
+  const banky = new Set(ctlFiles.filter(c => { try { readBank(rom, {ctl: c, tbl: c}, 0); return true; } catch { return false; } }).map(c => c.at));
   for (const f of seqFiles) {
     let bankSetEnd, banks;
     try {
@@ -167,7 +170,7 @@ export function findSm64Music(rom, {maxSeconds = 600} = {}) {
     const pairs = [];
     for (const ctl of ctlFiles) {
       if ([...banks].some(b => b >= ctl.count)) continue;
-      const tbl = sampleTableFor(rom, ctl);
+      const tbl = sampleTableFor(rom, ctl, banky);
       if (!tbl) continue;
       const probe = tbl.ambiguous ? readALSeqFile(rom, tbl.at[0]) : tbl; // readBank reads the ctl alone: a far tbl's choice cannot change it
       try { readBank(rom, {ctl, tbl: probe}, 0); for (const b of banks) readBank(rom, {ctl, tbl: probe}, b); } catch { continue; }

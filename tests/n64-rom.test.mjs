@@ -8,10 +8,10 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { prepareRom, normalizeRom, backupOrder, romHeader, titleCase, DenseImage, chooseDialect, findSm64Music, alSeqCandidates, MAX_BACKUP_BYTES,
-         NOT_N64, TOO_BIG, NO_MUSIC, TWO_LAYOUTS, STEERED } from "../tools/n64/rom.mjs";
+import { prepareRom, normalizeRom, backupOrder, romHeader, titleCase, DenseImage, chooseDialect, findSm64Music, alSeqCandidates, musicRows, MAX_BACKUP_BYTES,
+         NOT_N64, TOO_BIG, NO_MUSIC, TWO_LAYOUTS, STEERED, UNREADABLE } from "../tools/n64/rom.mjs";
 import { writeMusicImage, loadMusicImage, isMusicImage, MUSIC_IMAGE_MAGIC } from "../tools/n64/music-image.mjs";
-import { makeTestBackup, toOrder, testSeqFile, TEST_SEQS } from "../tools/n64/make-test-rom.mjs";
+import { makeTestBackup, toOrder, testSeqFile, testCtlTbl, TEST_SEQS } from "../tools/n64/make-test-rom.mjs";
 import { sequenceOfRom, sequenceOfSet } from "../tools/n64/capture.mjs";
 import { parseSequence } from "../tools/n64/seq-libultra.mjs";
 import { toMidi } from "../tools/n64/notes.mjs";
@@ -166,14 +166,67 @@ test("image container: chunks in two spaces round-trip; a newer version is refus
   assert.throws(() => loadMusicImage(newer), /newer than this app reads/);
 });
 
+// review T1: the finder's branches the first fixtures never reached
+test("tbl placement: right after its ctl, before it, or far after it is found; two far candidates refuse (L2)", () => {
+  const before = makeTestBackup({tblAt: 0x60000, decoys: false});
+  assert.equal(findSm64Music(new DenseImage(before.bytes))[0].tbl.at, 0x60000, "a tbl before its ctl (the far scan)");
+  const far = makeTestBackup({tblAt: 0x90000, decoys: false});
+  assert.equal(findSm64Music(new DenseImage(far.bytes))[0].tbl.at, 0x90000, "a tbl more than 0x1000 after its ctl");
+  const m = loadMusicImage(prep(far.bytes).image);
+  assert.deepEqual(m.rom.runs().map(r => r.offset), [far.ctlAt, 0x90000, far.seqAt], "the image keeps the far tbl, not the gap");
+  // the same far tbl twice: nothing tells them apart (readBank reads the ctl alone) — refuse
+  const {tbl} = testCtlTbl();
+  const two = makeTestBackup({tblAt: 0x90000, decoys: false, extra: [{at: 0xA0000, bytes: tbl}]});
+  assert.equal(findSm64Music(new DenseImage(two.bytes))[0].ambiguous, true);
+  assert.throws(() => prep(two.bytes), {message: TWO_LAYOUTS});
+  // a tbl right after its ctl is taken by place, a copy elsewhere never asked about
+  const near = makeTestBackup({decoys: false, extra: [{at: 0xA0000, bytes: tbl}]});
+  assert.equal(findSm64Music(new DenseImage(near.bytes))[0].tbl.at, near.tblAt);
+});
+
+test("ctl/tbl pairs: a tbl whose entries do not repeat is a ctl candidate that never validates; a second ctl without its own tbl loses to the direct pair; two direct pairs refuse", () => {
+  const mono = makeTestBackup({monotonicTbl: true, decoys: false});
+  assert.ok(alSeqCandidates(new DenseImage(mono.bytes)).some(f => f.at === mono.tblAt), "the tbl passes the ALSeqFile shape test");
+  const f = findSm64Music(new DenseImage(mono.bytes));
+  assert.equal(f.length, 1); assert.deepEqual([f[0].ctl.at, f[0].tbl.at], [mono.ctlAt, mono.tblAt]);
+  // a second copy of the ctl, no tbl after it: its far scan finds the real tbl (the real ctl reads as a bank, so it is never a tbl);
+  // two validated pairs, one of them direct (tbl right after its ctl) — the direct one wins
+  const {ctl, tbl} = testCtlTbl();
+  const stray = makeTestBackup({decoys: false, extra: [{at: 0x100000, bytes: ctl}]});
+  const g = findSm64Music(new DenseImage(stray.bytes));
+  assert.equal(g.length, 1); assert.equal(g[0].ambiguous, undefined);
+  assert.deepEqual([g[0].ctl.at, g[0].tbl.at], [stray.ctlAt, stray.tblAt]);
+  // a second complete ctl + tbl pair of the same count: both direct — refuse, never guess
+  const pair = new Uint8Array(0x1000); pair.set(ctl, 0); pair.set(tbl, (ctl.length + 0x40 + 15) & ~15);
+  const both = makeTestBackup({decoys: false, extra: [{at: 0x100000, bytes: pair}]});
+  assert.equal(findSm64Music(new DenseImage(both.bytes))[0].ambiguous, true);
+  assert.throws(() => prep(both.bytes), {message: TWO_LAYOUTS});
+});
+
+test("musicRows: an alias (same bytes, or aliasOf) is left out and counted; a sequence the image cannot read is listed, unreadable", () => {
+  const set = loadMusicImage(prep(makeTestBackup().bytes).image);
+  const loc = set.loc = locateEAD(set), q = loc.sequences;
+  q.push({...q[0], id: q.length}, {...q[1], id: q.length + 1, aliasOf: 1}, {id: q.length + 2, rom: 0x3000000, size: 32});
+  const {rows, skipped} = musicRows(set);
+  assert.deepEqual(skipped, {effects: 1, steered: 1, unreadable: 1, aliases: 2});
+  const bad = rows[rows.length - 1];
+  assert.deepEqual([bad.id, bad.status, bad.reason], [7, "unreadable", UNREADABLE]);
+  assert.match(bad.error, /not in this music image/);
+});
+
 test("speed: a 64 MB backup prepares in a bounded time with allocation-free scans (generated in memory, never committed)", () => {
-  const {bytes} = makeTestBackup({size: 64 * 1024 * 1024, seqAt: 0x3F00000, ctlAt: 0x2000000});
-  let t = 0; const now = () => performance.now();
-  const t0 = now(); const r = prepareRom(bytes, {fileName: "big.z64", now}); t = now() - t0;
-  assert.equal(r.meta.rows.length, 4);
-  assert.match(r.log, /^big\.z64: N64 game file 64\.0 MB → music image 0\.0 MB, 4 sequences, prepare \d+ ms$/);
-  assert.ok(t < 8000, "64 MB in " + Math.round(t) + " ms");
-  console.log("ℹ " + r.log);
+  // two fillers: LCG noise (the scan alone) and noise with a zero run + a header the raw pre-filter passes every
+  // 4 KB (16k candidates that reach the shape test — nearer a cartridge's padding and tables). The time is printed;
+  // the bound is loose (a loaded CI runner), the log line is the assertion.
+  for (const zeroRuns of [false, true]) {
+    const {bytes} = makeTestBackup({size: 64 * 1024 * 1024, seqAt: 0x3F00000, ctlAt: 0x2000000, zeroRuns});
+    const now = () => performance.now();
+    const t0 = now(); const r = prepareRom(bytes, {fileName: "big.z64", now}); const t = now() - t0;
+    assert.equal(r.meta.rows.length, 4);
+    assert.match(r.log, /^big\.z64: N64 game file 64\.0 MB → music image 0\.0 MB, 4 sequences, prepare \d+ ms$/);
+    assert.ok(t < 30000, "64 MB in " + Math.round(t) + " ms");
+    console.log("ℹ " + (zeroRuns ? "pre-filter hits every 4 KB: " : "noise only: ") + r.log);
+  }
 });
 
 // ---- the answer key from his own USF sets (guarded: N64_USF_DIR, read only) ----
