@@ -372,13 +372,34 @@ export async function draftRead(key) { // the whole draft, notes included, or nu
   }
   return d;
 }
+// The iPad app shows a published .mid as is: it never carves a chop. A whole
+// .mid under a chop would put every annotation one chop length early there
+// (review H3), so Publish refuses a chopped composition and the Files mirror
+// holds until it does — this returns true in the commit that follows that
+// native release (night-roll-ipad docs/plans/2026-12-01-chop-as-view.md).
+export function nativeHonoursChop() { return false; }
 export async function filesMirror() {
   const fs = nativeFs();
   if (!fs || !S.song || !S.songKey || !isComposition()) return false;
   const root = nativeDirHandle(fs, "");
   const base = S.songKey.replace(/\.mid$/, "");
+  // Under a chop the mirror follows Publish's rule (code review M2): nothing
+  // is written until the iPad app carves a whole .mid itself (Q10) — the
+  // Files copy keeps its last unchopped state. When it does, the .mid is the
+  // whole song with tempo baked from the list in raw ticks, as publishSong
+  // bakes it (S.song.tempos were baked in the DISPLAYED frame).
+  const chopped = !!(S.song.rawNotes && S.appliedChop !== null && (S.chopS || S.chopE !== null));
+  if (chopped && !nativeHonoursChop()) {
+    if (filesMirror.held !== S.songKey) { filesMirror.held = S.songKey; logDebug("Files copy of " + S.songKey + " not updated while chopped (the iPad app can't trim yet)"); }
+    return false;
+  }
   try {
-    await folderWrite(S.songKey, writeMidi({...S.song, tracks: wholeTracks()}), root); // the whole song (bug 2); notes.txt below stays in the displayed frame
+    let song = S.song;
+    if (chopped) {
+      const d = draftDoc();
+      song = {...S.song, tempos: bakeTempos(d.tempos, resolveForBake(await annotationsFor(S.songKey), d), d.ppq)};
+    }
+    await folderWrite(S.songKey, writeMidi({...song, tracks: wholeTracks()}), root); // the whole song (bug 2); notes.txt below stays in the displayed frame
     await folderWrite(base + ".rollnotes.json", serializeRollnotesStamped(Date.now()), root);
     await folderWrite(base + ".notes.txt", notesTxtFor(), root);
     return true;

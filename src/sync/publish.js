@@ -36,6 +36,7 @@ import { isCompositionKey } from "../model/provenance.js";
 import { annotationsFor } from "../model/rollnotes.js";
 import { draftRead } from "../model/versions.js";
 import { resolveForBake } from "../model/rollnotes.js";
+import { nativeHonoursChop } from "../model/versions.js";
 import { annoFrame } from "../model/rollnotes.js";
 import { bakeTempos } from "../model/rollnotes.js";
 import { bakesMeter } from "../model/provenance.js";
@@ -414,12 +415,9 @@ export async function renameRepoTitles(titles, h) { // {key: title} for songs of
 // an analyzed song with no music draft to publish (annotations only; its
 // .mid is never touched here, per Josh's ruling in the plan: captures and
 // starters write their .mid once, at capture commit, never again).
-// The iPad app shows a published .mid as is: it never carves a chop. A whole
-// .mid under a chop would put every annotation one chop length early there
-// (review H3), so a chopped composition is refused until it does — this
-// returns true in the commit that follows that native release
-// (night-roll-ipad docs/plans/2026-12-01-chop-as-view.md).
-export function nativeHonoursChop() { return false; }
+// The iPad app never carves a chop, so a chopped composition is refused
+// until it does: nativeHonoursChop (model/versions.js — the Files mirror
+// follows the same rule).
 export const CHOP_REFUSAL = "remove the chop to publish, or wait for the iPad update";
 // bug 2 before any write: the song's chop (raw ticks, the list's meter), or
 // null; throws the refusal. A NOT-open draft from an older build (no `whole`

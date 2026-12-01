@@ -484,14 +484,18 @@ test("bug 2 test 9 (H4): an edit before the first carve survives — edit before
   assert.deepEqual(val(`[48, 45].map(p => song.tracks[2].notes.find(n => n.p === p).v)`), [55, 66]);
 });
 
-test("bug 2 test 10: filesMirror writes the whole .mid; notes.txt in the displayed frame with the chop header", async () => {
+test("bug 2 test 10 + review M2: under a chop the Files mirror holds (Publish's rule); once the iPad can trim, it writes the whole .mid with tempo baked in raw ticks; notes.txt in the displayed frame with the chop header", async () => {
   const {app, run} = await folderApp();
   const K = "albums/t/ds-mirror.mid";
-  await openChopped(app, K);
+  await openChopped(app, K, {extra: [{b1: 2, q1: 1, b2: null, q2: null, text: "tempo: 90"}]}); // view bar 2 = bar 4 of the whole song
   run(`globalThis.__w = {}; nativeFs = () => ({}); nativeDirHandle = () => null; folderWrite = async (p, d) => { __w[p] = d; };`);
+  assert.equal(await app.run(`filesMirror()`), false, "held while the iPad can't trim");
+  assert.deepEqual(app.run(`Object.keys(__w).length`), 0, "nothing written");
+  run(`nativeHonoursChop = () => true;`);
   assert.equal(await app.run(`filesMirror()`), true);
   const mid = JSON.parse(app.run(`JSON.stringify(parseMidi(__w[${JSON.stringify(K)}].buffer))`));
   assert.deepEqual(mid.tracks.flatMap(tr => tr.notes.map(n => n.p)), EIGHT.map(n => n.p), "whole");
+  assert.deepEqual(mid.tempos.map(t => t.tick), [0, 3 * BAR], "the tempo at bar 4 of the whole song, not one chop early");
   const txt = app.run(`__w[${JSON.stringify(K.replace(/\.mid$/, ".notes.txt"))}]`);
   assert.match(txt, /# chop: bar 3 through bar 6 of the whole song shown/);
   assert.match(txt, /\nbar 1: 1 G2 1\n/);
