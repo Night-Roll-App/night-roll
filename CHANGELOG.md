@@ -21,6 +21,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Retro Player: albums list their songs in the game's own order, and an import that stopped part-way says so in the Library
 - Retro Player: an import that was cut off when the app closed picks up by itself the next time you open the app
 - Retro Player: a dark margin past each end of the keyboard at full zoom
+- About (File menu) and the Retro Player's Help tab list all four Night Roll apps, each with a View in App Store link
 
 ## 2026-11-30
 
