@@ -1432,3 +1432,216 @@ Plan and reviews: docs/plans/2026-12-01-n64-rom-import.md (+ -review, -code-revi
   rebuilt from the SM64 set's ROM pages finds the same 35 sequences) and
   `N64_ROM_DIR` real-backup check have not yet run on his files (review B1).
 
+### 12.1 Cartridge-form tables (from the decomp) — phase B entry (H5.1)
+
+Read 2026-12-01 from the public decompilations, source only (no ROM read):
+zeldaret/oot @ `62a67e2f` and zeldaret/mm @ `c632c7af`. Links below are
+permalinks; `OOT/` = https://github.com/zeldaret/oot/blob/62a67e2fecc66386f054973d9557dc327da90e30/,
+`MM/` = https://github.com/zeldaret/mm/blob/c632c7afa7c1501e44cff42e5f45f8ef14d40b69/.
+This replaces the from-memory shape the plan carried (review B3/H5).
+
+**Where the four tables live.** All four are in the `code` file, in its
+.rodata, back to back in this order: sound-font table, sequence-font table,
+sequence table, sample-bank table. The build lists the four objects in that
+order (`OOT/spec/spec#L810-L814`, `MM/spec/spec#L774-L777`) and moves each
+table's .data into .rodata (`OOT/Makefile#L1250-L1262`, linker script
+`OOT/linker_scripts/data_with_rodata.ld`), so nothing else sits between them.
+The sequence-font table ends `.balign 16` (`OOT/tools/audio/audio_tablegen.c#L555-L590`),
+so the sequence table's header starts on the next 16-byte boundary. `code` is
+stored **Yaz0-compressed** in both games (`OOT/spec/spec#L509-L512`,
+`MM/spec/spec#L599-L600`); it is not an overlay, it is a plain file in the
+file table.
+
+**Table layout** (`OOT/include/audio.h#L845-L865`, `MM/include/audio/load.h#L20-L35`, identical):
+header 0x10 = `{s16 numEntries; s16 unkMediumParam; u32 romAddr; u8 pad[8]}`,
+then `numEntries` rows of 0x10 = `{u32 romAddr; u32 size; s8 medium; s8
+cachePolicy; s16 shortData1, shortData2, shortData3}`. Medium values
+(`OOT/include/audio.h#L95-L100`): 0 RAM, 1 UNK, **2 CART**, 3 DISK_DRIVE; MM
+adds 5 RAM_UNLOADED (`MM/include/audio/soundfont.h#L47-L53`). cachePolicy
+0..4 (`OOT/include/audio.h#L124-L130`).
+
+**Cartridge form — what the bytes in `code` hold** (`OOT/src/audio/tables/sequence_table.c#L23-L46`,
+`…/soundfont_table.c#L20-L45`, `…/samplebank_table.c#L22-L43`; MM's three files are the same):
+- header: count, `unkMediumParam` **0**, `romAddr` **0**, pad 0.
+- a file row: `romAddr` = the file's **offset inside its segment** (the three
+  audio segments are linked at address 0: `OOT/spec/spec#L126-L295`,
+  `MM/spec/spec#L248-L426`), `size` = its length. Row 0's offset is 0.
+- an alias row (`DEFINE_*_PTR`): `romAddr` = **the index of the real row**,
+  size **0**, its own medium and cachePolicy.
+- sequence and sample-bank rows: the three shorts are 0. Font rows:
+  shortData1 = `sampleBankId1 << 8 | sampleBankId2` (0xFF = none), shortData2 =
+  `numInstruments << 8 | numDrums`, shortData3 = `numSfx`.
+- every row in both games is MEDIUM_CART (`OOT/include/tables/sequence_table.h`
+  110 rows, 1 alias: 87, file select → the Great Fairy sequence; `MM/include/tables/sequence_table.h`
+  128 rows, 5 aliases); sample bank 1 is an alias in both (no
+  `SampleBank_1.o` in either spec).
+- **Rows tile.** Each segment's files are linked consecutively in index order
+  (alias ids are skipped — OoT's spec jumps seq_86 → seq_88). Sequences are
+  `.balign 16` at both ends (`OOT/include/audio/aseq.h#L744-L764`), fonts are
+  `ALIGN(16)` (`OOT/linker_scripts/soundfont.ld`), so a non-alias row starts at
+  `align16(prev.offset + prev.size)` of the previous non-alias row. OoT PAL
+  appends 0x20 bytes of padding after the last font
+  (`OOT/Makefile#L1276-L1278`), so a segment may be slightly longer than the
+  table's extent.
+- The **sequence-font table** is `u16 offset[numSeqs]` from its own start,
+  then per sequence `{u8 count; u8 fontIds[count]}`, then `.balign 16`. Its
+  first u16 is therefore `2 × numSeqs` — the pairing rule ead-usf already uses.
+
+**RAM form — what AudioLoad_InitTable does** (`OOT/src/audio/internal/load.c#L382-L393`,
+`MM/src/audio/lib/load.c#L368-L379`, called from `AudioLoad_Init`
+`OOT/…/load.c#L1372-L1388`, `MM/…/load.c#L1331-L1333`): header
+`unkMediumParam = 0`, header `romAddr = base`; for each row, **add base
+only when `size != 0` and `medium == MEDIUM_CART`**. Alias rows keep the
+index. base = `_AudioseqSegmentRomStart` / `_AudiobankSegmentRomStart` /
+`_AudiotableSegmentRomStart`. Nothing else in OoT writes the rows. MM has
+one more writer, `func_8018FA60` (`MM/src/audio/lib/load.c#L539-L556`): it
+may overwrite romAddr/size of a row whose medium is RAM_UNLOADED (5) — no
+retail row uses 5, so the un-relocation below stays exact; a row with 5 is
+reported, not guessed.
+
+**How the game reads a row** (`OOT/…/load.c#L757-L852`, the same in MM):
+`AudioLoad_GetRealTableIndex` follows one alias hop (`size == 0 → id =
+romAddr`); `AudioLoad_SyncLoad` takes **romAddr and size from the real row
+but medium and cachePolicy from the row asked for** (L775-L779; the sample
+bank loader likewise, L696-L699). The DMA goes straight to the PI with the
+row's address (`AudioLoad_Dma`, L1070-L1100) — not through the file table —
+so the base the game adds must be a **physical** cartridge address. It is
+the linker's (virtual) segment start; the game only works because the
+three audio files sit before every compressed file (makerom, boot, dmadata,
+Audiobank, Audioseq, Audiotable are all stored plain), so vrom = rom for
+them. The finder asserts that (below) instead of assuming it.
+
+**The file table (dmadata)** (`OOT/include/dma.h#L19-L23`,
+`OOT/src/dmadata/dmadata.c`, `MM/include/z64dma.h#L22-L26`): rows of 0x10
+`{u32 vromStart, vromEnd, romStart, romEnd}`, ending with an all-zero row
+(the loader stops at `vromEnd == 0`: `OOT/src/boot/z_std_dma.c#L396-L398`,
+`MM/src/boot/z_std_dma.c#L120-L124`). Row 0 is makerom (its vromEnd = boot's
+start, checked in `DmaMgr_Init`, `OOT/…/z_std_dma.c#L630-L670`), row 1 boot,
+**row 2 the table itself**. `romEnd == 0` = stored plain at romStart
+(`OOT/…/z_std_dma.c#L414-L427`); otherwise compressed in `[romStart,
+romEnd)` and only loadable whole (L436-L462). romStart = romEnd =
+0xFFFFFFFF = a "syms" file not in the cartridge (`OOT/tools/compress.py#L186-L189`;
+MM has several `*_syms` segments). vrom ranges ascend without overlap but
+**are not contiguous**: segments with `romalign 0x1000` leave gaps.
+Compressed files are placed at 16-byte steps (`compress.py#L26-L28`,
+L176-L185).
+
+**Yaz0** (`OOT/src/boot/yaz0.c#L59-L110`, `MM/src/boot/yaz0.c#L71-L95`):
+header 0x10 = `"Yaz0"`, u32 decompressed size (= vromEnd − vromStart), two
+u32 that Yaz0 does not use. Then groups: one code byte, bits MSB first;
+1 = copy one literal byte; 0 = back-reference `NB BB` (distance =
+0xBBB + 1; length = N + 2, or when N = 0 a third byte + 0x12). Stops at the
+decompressed size. MM's decoder checks the magic, OoT's does not; the
+finder checks it.
+
+**OoT vs MM, table side:** no difference in table layout, relocation,
+placement in `code`, file table or Yaz0. MM has more fonts (41), more
+sequences (128) and the RAM_UNLOADED medium; it has no extra table.
+
+**OoT vs MM, sequence side (parseSequence's `mm` mode)** — from the two
+seqplayer.c files:
+- channel ops with arguments start at 0xA0 in MM (`MM/src/audio/lib/seqplayer.c#L62-L110`,
+  L1234) and 0xB0 in OoT (`OOT/src/audio/internal/seqplayer.c#L80-L110`,
+  L1292); MM's A0–A7 touch the sfx channel state, A8 is randptr (s16, s16);
+  BD is s16 in MM and (s16, s16) in OoT; BE is u8 in MM, nothing in OoT.
+  seq-libultra.mjs L493-L509 matches both tables.
+- cdelay 0x0n: OoT always ends the tick; MM keeps running when n = 0
+  (MM L1777-L1783). Matches L545-L546.
+- MM-only: sequence ops C2 (jump through a table) and C3 (mute mask from a
+  table) (MM L2072-L2080, L2111-L2121); layer ops F0/F1 (MM L786-L795);
+  ldsample 0x1n with n ≥ 8. OoT's seqplayer has none of them.
+
+#### Mismatches with the current code
+
+1. `findAudioTables` (ead-usf.mjs L86-L100) is RAM-form only: it rejects
+   `romAddr === 0`, which is every cartridge-form header. Phase B needs its
+   own cartridge test (header romAddr 0, unkMediumParam 0, pad 0, row 0
+   offset 0), not a loosened RAM test.
+2. `readAudioTable` (L114) resolves an alias by copying the real row
+   **including its medium and cachePolicy**; the game keeps the alias row's
+   own medium and cachePolicy and borrows only romAddr and size. Harmless
+   today (every row is CART; cachePolicy is only reported), but the
+   relocation and the answer key must work on the raw rows, not on this
+   resolved view.
+3. `locateEAD` (L146) picks the sequence table as *any* table whose count is
+   `n/2`. The build puts it at the first 16-byte boundary after the
+   sequence-font table; the cartridge finder should require that position
+   (and the sample-bank table at the sequence table's end, as L159 does).
+4. ead-usf.mjs's header comment (L10-L17): "the `code` overlay" — `code` is a
+   compressed file, not an overlay; "the entries hold absolute ROM
+   addresses" — only rows with size ≠ 0 and medium CART (2).
+5. `locateEAD` L161 reports `audioseq/audiobank/audiotable` from the
+   headers' romAddr — 0 in cartridge form; phase B takes the bases from the
+   base resolver.
+6. Dialect separation: the parser accepts the MM-only ops (layer F0/F1
+   seq-libultra.mjs L353-L354, sequence C2/C3 L661) under `oot` too, so a
+   trial parse of OoT songs gets no evidence from them. OoT songs use none
+   of the MM-only ops and rarely BD/BE, so **an OoT backup will most likely
+   tie** between `oot` and `mm` (cdelay 0 changes timing, never throws), and
+   the plan's tie rule (§3.4) would then refuse to pick. Proposed default
+   for the builder (veto-able): `oot` mode rejects the MM-only ops; a tie in
+   which no sequence uses any MM-only op resolves to `oot` (the older
+   dialect, whose op set MM extends — an engine fact, not a game table);
+   any sequence that parses only under `mm` decides `mm`.
+7. The plan's file-table shape said "vrom contiguous" (gaps exist, see
+   above) and "romStart 0xFFFFFFFF = absent" (both romStart and romEnd are
+   0xFFFFFFFF). The plan's header field `s16 medium` is `unkMediumParam`
+   (0). Everything else in plan §3b — the relocation rule, the verbatim
+   span copy, the pairing rule, the sample-bank table at the sequence
+   table's end, "base = physical start" — is confirmed.
+
+#### Phase B finder, by shape (no per-game address)
+
+1. **File table**: scan the plain ROM (16-byte steps, first 1 MB is enough
+   to stay bounded but nothing requires it) for a run of ≥ 3 rows ending in
+   an all-zero row where: row 0 vromStart 0; vrom ranges ascend without
+   overlap; each row is either plain (romEnd 0, romStart = vromStart is the
+   usual case but not required), compressed (romStart < romEnd ≤ ROM size,
+   16-aligned, first 4 bytes `Yaz0`, header size = vromEnd − vromStart), or
+   absent (both 0xFFFFFFFF); and one row's [romStart, romStart + length)
+   covers the table's own bytes. Two passing tables = refuse.
+2. **Views**: plain files first, then compressed files in table order,
+   each decompressed once, bounded by its declared size, nothing kept
+   after the scan.
+3. **Tables in a view, cartridge form**: at each 16-aligned offset, a
+   header `{count 2..0x200, unkMediumParam 0, romAddr 0, pad 0}`; rows with
+   medium ∈ 0..3 (in practice 2), cachePolicy ∈ 0..4; row 0 offset 0,
+   size ≠ 0; alias rows (size 0) hold an index < count that is not itself
+   an alias; non-alias rows **tile** (offset = align16(previous end)). Then
+   the chain: font table F; at `F.end` a sequence-font table whose first
+   u16 = 2·N, every offset < its length, every count ≤ 16 and every font id
+   < F.count; at the next 16-aligned offset after that table's last list a
+   table S with count N; at `S.end` a table B. Font rows' bank ids <
+   B.count or 0xFF. All of it passing = found; two different chains =
+   refuse. Accept RAM form too (H5.4) via the existing `findAudioTables`
+   when the view is a RAM image.
+4. **Bases by content**, the file table as a shortlist: for each of S, F, B
+   the candidates are plain files (romEnd 0) with **vromStart = romStart**
+   (the game's DMA needs it) and length ∈ [extent, extent + 0x1000],
+   extent = max(align16(offset + size)) over non-alias rows. A sequence base
+   passes when every non-alias row's start parses as a sequence; a font
+   base when every font reads (bank.mjs readFont on the unrelocated blob);
+   a sample base by the §3.5 validator. Exactly one passing candidate each,
+   else refuse with a warning.
+5. **Relocate** the span F.start … B.end verbatim into the image's RAM
+   space at a 16-aligned address, then patch exactly as InitTable: header
+   romAddr = base; rows with size ≠ 0 and medium 2 get + base; alias rows
+   untouched. `locateEAD` then sees the same RAM form a USF gives.
+
+#### Answer key from his USF sets (guarded, local, no ROM)
+
+From each oot-generation USF set (OoT, MM), with the existing RAM-form
+locator: take the font table header through the sample-bank table's end
+(F.at … B.end) from RDRAM, **un-relocate** it (each header's romAddr → 0;
+each row with size ≠ 0 and medium 2: romAddr − that table's header romAddr;
+nothing else changes — InitTable is the only writer), and keep the three
+header romAddr values as the expected bases. Phase B on his backup must
+then produce (a) a cartridge span that equals the un-relocated span on
+**every byte the rip carries** (the rips keep only bytes the game read and
+drop zeros; require every header plus ≥ 90 % of rows covered), (b) the
+same three bases, and (c) after its own relocation, the same RAM span. A
+byte mismatch in (a) with matching counts means a different revision of the
+game (the rip's lib has no header to tell): reported as "revision differs —
+shape check only", not as a pass. The chosen dialect must equal `USF_GAMES`'
+`abi` for the set (§3.4 exit test).
+
