@@ -497,3 +497,39 @@ test("SNES stereo is web-only: under the stereo budget minimum (the iPad app's 6
   R.render(M, {cap: {}}, {sampleRate: 32000});
   assert.equal(seen.stereo, true);
 });
+
+// review B2: the door's worker branch, driven the way self.onmessage drives it. Modules come through
+// loadM's importFn seam (the worker's own relative paths, resolved from tools/), the backup as the
+// page sends it: a transferred Uint8Array (a zip entry) or a File/Blob the worker reads itself.
+test("handleN64Prepare: a synthetic backup as bytes and as a Blob comes back as the same music image, with progress", async () => {
+  const { handleN64Prepare } = await import("../tools/chip-worker.mjs");
+  const { makeTestBackup } = await import("../tools/n64/make-test-rom.mjs");
+  const { loadMusicImage } = await import("../tools/n64/music-image.mjs");
+  const base = new URL("../tools/chip-worker.mjs", import.meta.url);
+  const importFn = path => import(new URL(path.replace(/\?.*$/, ""), base).href);
+  const app = await createApp();
+  const c = JSON.parse(app.run(`JSON.stringify({files: CHIPS.n64music.files, shared: CHIPS.n64music.shared, own: CHIPS.n64music.own})`));
+  const go = async src => {
+    const got = [];
+    await handleN64Prepare({name: "My Game.z64", ...c, v: "?v=1", ...src}, (m, t) => got.push({m, t}), importFn);
+    return got;
+  };
+  const viaBytes = await go({bytes: makeTestBackup().bytes});
+  const viaBlob = await go({file: new Blob([makeTestBackup().bytes])});
+  for (const got of [viaBytes, viaBlob]) {
+    const prog = got.filter(x => typeof x.m.progress === "number").map(x => x.m.progress);
+    assert.equal(prog[0], 0, "the first word: modules in (the page's sign the worker started)");
+    assert.equal(prog[prog.length - 1], 1);
+    const done = got[got.length - 1];
+    assert.ok(done.m.n64done, "ends with n64done: " + JSON.stringify(done.m).slice(0, 200));
+    assert.equal(done.m.n64done.name, "My Game.n64music");
+    assert.match(done.m.n64done.log, /My Game\.z64: N64 game file 2\.0 MB → music image/);
+    assert.deepEqual(done.t, [done.m.n64done.image.buffer], "the image goes back by transfer");
+    assert.deepEqual(loadMusicImage(done.m.n64done.image).meta.rows.map(r => r.id), [0, 1, 3, 4]);
+  }
+  const facts = got => { const set = loadMusicImage(got.at(-1).m.n64done.image); set.meta.source.ms = 0; return {meta: set.meta, rom: set.rom.ranges.map(r => [r.offset, [...r.bytes]])}; };
+  assert.deepEqual(facts(viaBytes), facts(viaBlob), "bytes and Blob: one image (the prepare time aside)");
+  const bad = await go({bytes: new Uint8Array(64).fill(7)});
+  assert.deepEqual(bad.map(x => Object.keys(x.m)[0]), ["progress", "error"]);
+  assert.equal(bad[1].m.error, "This doesn't look like an N64 game file.");
+});

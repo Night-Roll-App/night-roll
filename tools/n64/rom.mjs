@@ -236,7 +236,7 @@ export function prepareRom(bytes, {fileName = "game", onProgress = null, now = (
   if (c.gen === "sm64") {
     let files = null; try { files = findAudioFiles(set.rom, loc); } catch { /* below */ }
     if (loc.gen !== "sm64" || loc.seqFile.at !== c.seqFile.at || !files || files.ctl.at !== c.ctl.at || files.tbl.at !== c.tbl.at)
-      throw new Error("the music image does not read back as the files found (self-check)");
+      throw Object.assign(new Error(NO_MUSIC), {detail: "self-check: the music image does not read back as the files found"}); // he sees the plain line; the log keeps why
   }
   step(0.5);
   const {rows, skipped} = musicRows(set, {onRow: (i, n) => step(0.5 + 0.45 * i / Math.max(1, n))});

@@ -423,6 +423,21 @@ export async function loadM(files, shared, own, v, importFn) { // importFn: test
   return M;
 }
 
+// An N64 game backup at the door (src/import/backup.js): q = {name, files, shared, own, v, bytes | file}.
+// {progress: 0} once the modules are in (the page's sign the worker started), then prepare's own
+// progress, then {n64done: {image, name, log}} with the image's buffer transferred — or {error, detail}.
+// The File is read here, so the page never holds the backup. importFn: loadM's test-only override.
+export async function handleN64Prepare(q, post, importFn) {
+  try {
+    const M = await loadM(q.files, q.shared || [], q.own || [], q.v, importFn);
+    post({progress: 0});
+    let bytes = q.bytes || new Uint8Array(await q.file.arrayBuffer());
+    const r = M.prepareRom(bytes, {fileName: q.name, onProgress: p => post({progress: p})});
+    bytes = null;
+    post({n64done: {image: r.image, name: r.name, log: r.log}}, [r.image.buffer]);
+  } catch (err) { post({error: String(err && err.message || err), ...(err && err.detail ? {detail: err.detail} : {})}); }
+}
+
 // A stream session's state, keyed by id. A plain Map so tests can make their
 // own (createStreamState()) instead of sharing the module's real one.
 export function createStreamState() { return new Map(); }
@@ -657,20 +672,8 @@ if (typeof self !== "undefined") self.onmessage = async e => {
   // Streamed protocol (docs/streamed-render-plan.md step 2) — a separate
   // message shape from the whole-render one below; dispatched first so it
   // never falls through into that path.
-  // An N64 game backup at the door (src/import/backup.js): a dedicated instance of this worker, ended
-  // after this one message. The File is read here, so the page never holds the backup; only the
-  // small music image goes back.
-  if (e.data && e.data.n64prepare) {
-    const q = e.data.n64prepare;
-    try {
-      const M = await loadM(q.files, q.shared || [], q.own || [], q.v);
-      let bytes = q.bytes || new Uint8Array(await q.file.arrayBuffer());
-      const r = M.prepareRom(bytes, {fileName: q.name, onProgress: p => self.postMessage({progress: p})});
-      bytes = null;
-      self.postMessage({n64done: {image: r.image, name: r.name, log: r.log}}, [r.image.buffer]);
-    } catch (err) { self.postMessage({error: String(err && err.message || err)}); }
-    return;
-  }
+  // an N64 game backup at the door: a dedicated instance of this worker, ended after this one message
+  if (e.data && e.data.n64prepare) { await handleN64Prepare(e.data.n64prepare, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.stream) { await handleStream(streamSessions, e.data.stream, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.want) { await handleWant(streamSessions, e.data.want, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.seek) { handleSeek(streamSessions, e.data.seek, (m, t) => self.postMessage(m, t)); return; }

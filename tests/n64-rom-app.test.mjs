@@ -101,3 +101,50 @@ test("a refused backup says why and opens nothing", async () => {
   assert.equal(val(`nsfSess`), null);
   assert.match(infos.join(" | "), /Empty\.z64: No music Night Roll can read was found in this file/);
 });
+
+// review B2/M1: the page side of the door's worker, with a stand-in Worker (the vm has none). "pipe"
+// runs the real worker branch (handleN64Prepare); the others fail the way a module 404, a dead
+// worker or a stalled one does.
+test("prepareBackupInWorker: the real worker branch end to end; never started → inline; stalled → a plain refusal", async () => {
+  const { handleN64Prepare } = await import("../tools/chip-worker.mjs");
+  const base = new URL("../tools/chip-worker.mjs", import.meta.url);
+  const importFn = path => import(new URL(path.replace(/\?.*$/, ""), base).href);
+  const fake = mode => url => {
+    const w = {url, dead: false, terminate() { w.dead = true; }, postMessage(msg) {
+      const send = m => setTimeout(() => { if (!w.dead) w.onmessage({data: m}); });
+      if (mode === "pipe") handleN64Prepare(msg.n64prepare, send, importFn);
+      else if (mode === "404") setTimeout(() => w.onerror({message: "module 404", preventDefault() {}}));
+      else if (mode === "stall") send({progress: 0});
+      // "silent": nothing at all
+    }};
+    return w;
+  };
+  for (const m of ["pipe", "404", "silent", "stall"]) app.context["__mk_" + m] = fake(m);
+  app.context.__blob = new Blob([makeTestBackup().bytes]);
+  run(`S.APP_BASE = "http://127.0.0.1/"`); // the vm has no location
+  const r = await run(`prepareBackupInWorker(__blob, "My Game.z64", null, {makeWorker: __mk_pipe})`);
+  assert.equal(r.name, "My Game.n64music");
+  app.context.__img = r.image;
+  assert.equal(val(`isMusicImageHead(__img)`), true);
+  assert.equal(await run(`prepareBackupInWorker(__blob, "x.z64", null, {makeWorker: __mk_404})`), null, "a worker that never loaded: inline (src is still whole)");
+  // the page's timers run on the harness's fake clock: app.tick moves them
+  const realTurn = () => new Promise(r => setTimeout(r, 5));
+  const silent = run(`prepareBackupInWorker(__blob, "x.z64", null, {makeWorker: __mk_silent})`);
+  await realTurn(); app.tick(val(`BACKUP_WORKER_START_MS`) + 1);
+  assert.equal(await silent, null, "no word at all: inline");
+  const stalled = run(`prepareBackupInWorker(__blob, "x.z64", null, {makeWorker: __mk_stall})`);
+  await realTurn(); app.tick(val(`BACKUP_WORKER_START_MS`) + 1); // started (progress 0): the start limit no longer applies
+  await realTurn(); app.tick(val(`BACKUP_WORKER_STALL_MS`) - val(`BACKUP_WORKER_START_MS`));
+  await assert.rejects(stalled, e => e.message === val(`BACKUP_STALLED`));
+  // the caller's own buffer was handed over: no inline copy is left, so it refuses plainly
+  app.context.__own = makeTestBackup().bytes;
+  await assert.rejects(() => run(`prepareBackupInWorker(__own, "x.z64", null, {makeWorker: __mk_404})`), /Couldn't start reading the game file/);
+  // a view of a bigger buffer is copied before it goes: still whole, so inline
+  const big = new Uint8Array(0x210000); big.set(makeTestBackup().bytes); app.context.__view = big.subarray(0, 0x200000);
+  assert.equal(await run(`prepareBackupInWorker(__view, "x.z64", null, {makeWorker: __mk_404})`), null);
+  const said = [];
+  app.context.__say = s => said.push(s);
+  const inl = await run(`prepareBackupInline(__blob, "My Game.z64", null, __say, true)`);
+  assert.equal(inl.name, "My Game.n64music");
+  assert.deepEqual(said, ["Reading the game file My Game.z64 here (its helper didn't start) — the page may pause."]);
+});
