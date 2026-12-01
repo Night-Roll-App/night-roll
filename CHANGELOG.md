@@ -15,6 +15,10 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 - Song chats start leaner: the song's Claude no longer carries the Worker backlog
 - Retro Player: no stuck console render after a quick Next; ▶ waits once and a second tap cancels
+- Export score / tab: choose This song, This album or This folder; an album or folder exports in one go
+- Exporting more than one file (several formats, per-part files, an album) gives you one zip instead of many downloads
+- Export: the printed pages can show TAB under the staff, and "Notes text" is a fifth format
+- Ask AI can export an album by name
 
 ## 2026-11-30
 
