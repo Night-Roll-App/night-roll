@@ -718,3 +718,27 @@ Gotchas:
 - finalizeNotes (song.js:108) already computes the chop's raw tick under
   the declared meter (barTicks after S.declaredTs is set): H5 there is fine.
 - `syncRawNotes` returns early while `appliedChop === null`; that is H4's gap.
+
+### Update: step 3 done (bug 2)
+
+Supersedes the "In progress / What's left" lists above for step 3.
+
+- Code 7b4bdf23; tests 6bc99c24; help/CHANGELOG/NIGHT-ROLL.md 178fcd09;
+  main's a1d0e6c9 cherry-picked as 1a487b02 (store-guard wording).
+- Native task: night-roll-ipad docs/plans/2026-12-01-chop-as-view.md
+  (committed on its master, not pushed). When it ships, flip
+  `nativeHonoursChop()` (src/sync/publish.js) and drop "or wait for the
+  iPad update" from help's Chop entry.
+- Browser (Brave, 127.0.0.1, scratch local/untitled-1 + albums/t/ds-scratch):
+  chop bars 3–7, edit, page reload ×2 and an in-app reopen with a second
+  edit → the view equal each time; chop removed → all eight bars with both
+  edits; Save As copy whole; Publish refused with the Q10 line. Origin
+  restored to its empty baseline.
+- Boot watchdog note: "didn't finish starting" is intermittent (2 of ~7
+  loads, on / and /index.html alike), not tied to the URL. In the stalled
+  load every module had been fetched (200) with no console error, but
+  src/main.js had not executed; a dynamic import("/src/main.js") then ran
+  it and the app booted. Not caused by this change (before boot()); not
+  fixed here.
+
+Next: step 4 (bug 1 Step B) — not started.
