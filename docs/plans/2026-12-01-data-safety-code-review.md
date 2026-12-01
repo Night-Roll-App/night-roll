@@ -363,3 +363,6 @@ differ from main only by save-audit.js; the branch adds import cycles
 this difference blocks the merge until explained.** (An earlier 8649 run
 showed main stalling 7/7: invalid — the HTTP cache served the branch's
 index.html with main's modules.)
+
+## G1 closed (2026-12-01)
+Not the branch. Fresh 127.0.0.1 port per load, main and branch alternated: python server with backlog 5 → branch 4/20, main 4/20 stalls; same server with request_queue_size=128 → 0/20 and 0/20. A stall = one module-graph fetch refused by the server's 5-connection backlog (status 0, never reaches the server); the failure fires `error` on the `<script>` element only, so the window-level watchdog sees nothing until its 10 s timeout. No top-level await in src/ or vendor/ai/web, so the new cycles cannot hang. Mitigation lives on branch `boot-stall` (retry import of main.js); follow-up there: a capture-phase window error listener for SCRIPT targets so the watchdog reports at once. Local test servers should use a large backlog.
