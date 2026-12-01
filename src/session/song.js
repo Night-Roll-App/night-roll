@@ -163,6 +163,7 @@ export function finalizeNotesImpl() {
     S.song.tracks.forEach(tr => {
       delete tr.voice; delete tr.color; delete tr.vol; delete tr.pan; // pan: the directive's; the .mid's own stays in midiPan
       delete tr.drumsMark; delete tr.kitPlay; // These are drums / Not drums: the directive's, re-applied below
+      delete tr.group; // track groups (model/groups.js): the directive's group=, re-applied below
       if (tr.kitSwapped) for (const n of tr.notes) { n.p = fileKey(tr, n); delete n.pKit; } // "Not drums" showed the captured keys; back to the file's GM keys (a transposed or penciled note's too)
       delete tr.kitSwapped;
     });
@@ -187,6 +188,7 @@ export function finalizeNotesImpl() {
       if (n.trackdir.vol !== undefined) S.song.tracks[ti].vol = n.trackdir.vol;
       if (n.trackdir.pan !== undefined) S.song.tracks[ti].pan = n.trackdir.pan;
       if (n.trackdir.drums !== undefined) S.song.tracks[ti].drumsMark = n.trackdir.drums;
+      if (n.trackdir.group) S.song.tracks[ti].group = n.trackdir.group;
       if (S.trackState[ti]) Object.assign(S.trackState[ti], {muted: !!n.trackdir.mute, solo: !!n.trackdir.solo, hidden: !!n.trackdir.hide});
     }
     // Drums marks (docs/plans/2026-10-13-snes-drums-and-track-tools.md §2.4, D3/D4). The .mid is never edited:
@@ -476,6 +478,7 @@ export function setSong(parsed, key) {
   playGateTick.queued = false; // a play queued while the last song loaded is not for this one
   S.trackState = S.song.tracks.map(() => ({muted: false, solo: false}));
   S.selTrack = 0;
+  S.trackPick = null; // select mode belongs to one song's tracks
   loadEdits();
   // raw snapshot (post-edits) that chop directives carve a view out of
   S.song.rawNotes = S.song.tracks.map(tr => tr.notes.map(n => ({...n})));

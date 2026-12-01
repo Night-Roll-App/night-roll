@@ -87,6 +87,7 @@ import * as genDrummer from "./gen/drummer.js";
 import * as genAround from "./gen/around.js";
 import * as genMarch from "./gen/march.js";
 import * as uiAudition from "./ui/audition.js";
+import * as uiGroups from "./ui/groups.js";
 import * as genBassist from "./gen/bassist.js";
 import * as genAnalysis from "./gen/analysis.js";
 import * as renderRoll from "./render/roll.js";
@@ -153,7 +154,7 @@ export function exposeGlobals() {
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
                      importHub, importZip, importCapture, importStems, playerPlayer, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, syncPublish,
-                     genDrummer, genAround, genMarch, uiAudition, genBassist, genAnalysis,
+                     genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputKeyboard,
                      askBackend, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory, askPush,

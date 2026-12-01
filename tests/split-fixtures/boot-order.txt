@@ -49,6 +49,8 @@ if (typeof location !== "undefined" && document.body && new URLSearchParams(loca
 document.addEventListener("pointerdown", function warm() {
 document.addEventListener("pointerdown", e => {
 document.addEventListener("pointerdown", e => {
+document.addEventListener("pointerdown", e => {
+document.addEventListener("keydown", e => {
 play.gen = 0;
 document.getElementById("albumprev").addEventListener("click", albumPrev);
 document.getElementById("albumnext").addEventListener("click", albumNext);

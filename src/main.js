@@ -22,6 +22,7 @@ import {
 } from "./ui/chrome.js";
 import { initTrackbar1 } from "./ui/trackbar.js";
 import { initVoiceMenu1 } from "./ui/voice-menu.js";
+import { initGroups1 } from "./ui/groups.js";
 import { initNotes1, initNotes2, initNotes3 } from "./ui/notes.js";
 import { initStudySheet1 } from "./ui/study-sheet.js";
 import { initCoachSheet1 } from "./ui/coach-sheet.js";
@@ -63,6 +64,7 @@ initPerf2();
 initEngine2();
 initChrome4();
 initVoiceMenu1();
+initGroups1();
 initTransport1();
 initAlbum1();
 initChrome5();

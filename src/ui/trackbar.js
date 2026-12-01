@@ -23,6 +23,7 @@ import { addTrackUndoable } from "../model/edits.js";
 import { trackIsDrums } from "../model/grid.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { prof } from "../state.js";
+import { renderGroupChips, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
 
 export function updateTrackMore() {
   const bar = document.getElementById("trackbar");
@@ -88,24 +89,30 @@ export function setHideDrumTracks(on) {
   return S.hideDrums;
 }
 export function saveVoices() { saveTrackDir(S.voiceMenuTi); }
-export function saveTrackDir(ti) { // upsert this track's "track:" directive — a normal
-  // synced annotation (Josh, 2026-08-15): voice & color are song truths; so
-  // are mute / solo / hide (2026-09-29: DAWs save them with the project)
+export function saveTrackDir(ti) { saveTrackDirs([ti]); } // upsert this track's "track:" directive — a normal
+// synced annotation (Josh, 2026-08-15): voice & color are song truths; so
+// are mute / solo / hide (2026-09-29: DAWs save them with the project)
+// Several tracks' directives as ONE undo step (track groups: "only this group"
+// rewrites every track's hide at once, and ⟲ must bring them all back together).
+export function saveTrackDirs(tis) {
+  // one undo step (DAW review, 2026-09-29: a stray fader drag or voice tap
+  // couldn't be taken back): the directives as they were, before this change
+  pushUndo({kind: "anno", json: annoSnapshot()});
+  for (const ti of tis) writeTrackDir(ti);
+  finalizeNotes(); // re-applies (or reverts) voice/color/mute/solo/hide/group from the directives
+  saveLocalNotes();
+  updateSyncBtn();
+}
+function writeTrackDir(ti) {
   const tr = S.song.tracks[ti];
   const name = tr.name || "tr" + (ti + 1);
   const st = S.trackState[ti] || {};
   const d = {name, voice: tr.voice, color: tr.color, vol: tr.vol !== 1 ? tr.vol : undefined, pan: tr.pan,
-             mute: !!st.muted, solo: !!st.solo, hide: !!st.hidden, drums: tr.drumsMark};
-  // one undo step (DAW review, 2026-09-29: a stray fader drag or voice tap
-  // couldn't be taken back): the directives as they were, before this change
-  pushUndo({kind: "anno", json: annoSnapshot()});
+             mute: !!st.muted, solo: !!st.solo, hide: !!st.hidden, drums: tr.drumsMark, group: tr.group};
   S.rollnotes.forEach(n => { if (n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()) tombstone(n); });
   S.rollnotes = S.rollnotes.filter(n => !(n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()));
   const text = trackDirText(d); // 0 pan is written too: it overrides a .mid's own pan
   if (text !== "track: " + name) S.rollnotes.push(resolveNote({b1: 1, q1: 1, b2: null, q2: null, text, trackdir: d, added: true}));
-  finalizeNotes(); // re-applies (or reverts) voice/color/mute/solo/hide from the directives
-  saveLocalNotes();
-  updateSyncBtn();
 }
 // ti, or null = the whole selection
 export function renameTrack(ti, newName) { // compositions/local drafts only — analysis songs regenerate from NSF
@@ -144,10 +151,13 @@ export function renameTrack(ti, newName) { // compositions/local drafts only —
 export function renderTrackbarImpl() {
   const bar = document.getElementById("trackbar");
   bar.innerHTML = "";
+  if (S.trackPick) S.trackPick = S.trackPick.filter(ti => ti < S.song.tracks.length);
+  renderGroupChips(bar); // track groups (ui/groups.js): their chips lead the bar
   S.song.tracks.forEach((tr, ti) => {
     const chip = document.createElement("div");
     const st = S.trackState[ti] || (S.trackState[ti] = {muted: false, solo: false});
-    chip.className = "chip" + (st.muted || st.hidden || !trackShown(ti) ? " muted" : "") + (ti === S.selTrack ? " selected" : "");
+    const picked = !!S.trackPick && S.trackPick.includes(ti);
+    chip.className = "chip" + (st.muted || st.hidden || !trackShown(ti) ? " muted" : "") + (S.trackPick ? (picked ? " picked" : "") : ti === S.selTrack ? " selected" : "");
     chip.dataset.ti = String(ti); // which track this chip belongs to — the tap-away closer (below) needs it to tell "the menu's own chip" from "a different track"
     chip.setAttribute("role", "button");
     chip.tabIndex = 0;
@@ -179,6 +189,17 @@ export function renderTrackbarImpl() {
       });
       return s;
     };
+    if (S.trackPick) { // select mode: a tick box instead of M / S / H; a tap ticks, S.selTrack stays put
+      const tick = document.createElement("span");
+      tick.className = "tick" + (picked ? " on" : "");
+      tick.textContent = picked ? "✓" : "";
+      chip.setAttribute("aria-pressed", String(picked));
+      chip.setAttribute("aria-label", trName + (picked ? " — ticked" : " — tap to tick"));
+      chip.append(tick, dot, label);
+      chip.addEventListener("click", () => { if (!trackPickJustHeld()) trackPickToggle(ti); });
+      bar.appendChild(chip);
+      return;
+    }
     const mute = mkToggle("M", S.trackState[ti].muted, "Mute", "muted");
     const solo = mkToggle("S", S.trackState[ti].solo, "Solo", "solo");
     chip.append(dot, label, mute, solo);
@@ -191,7 +212,9 @@ export function renderTrackbarImpl() {
       hide.title = "Unhide this track's notes";
       chip.append(hide);
     }
+    longPress(chip, () => { const m = document.getElementById("voicemenu"); m.classList.remove("on"); S.voiceMenuTi = -1; trackPickStart(ti); }); // hold: select mode, this track ticked
     chip.addEventListener("click", e => {
+      if (trackPickJustHeld()) return;
       if (ti === S.selTrack) { openVoiceMenu(ti, chip); return; } // second tap: voice & color
       // a first tap on a DIFFERENT track must not leave the old track's voice
       // menu open behind it (Josh, traced 2026-09-29) — the tap-away closer
@@ -247,6 +270,8 @@ export function renderTrackbarImpl() {
       bar.appendChild(drums);
     }
   }
+  renderPickChip(bar);
+  renderPickStrip();
   updateTrackMore();
   fitTrackRow(); // settle stacking in THIS frame: a frame later the roll shifted under whatever was just measured (a tap, an e2e drag)
 }
