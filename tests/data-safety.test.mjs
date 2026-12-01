@@ -672,3 +672,23 @@ test("review H3: a safety copy over the size cap is refused ('no room'), nothing
   const safe = JSON.parse(c2.val(`localStorage.getItem("ff1roll-versions-${K2}")`)).filter(v => v.safety);
   assert.equal(safe.length, 1, "kept compares the notes, not the header");
 });
+
+test("review M1: the chop is measured in the app's meter — declared, else 4/4, never the file's own label; a local chop or meter replaces the published one", async () => {
+  const {val} = await folderApp();
+  const A = (b1, text) => ({b1, q1: 1, text});
+  const chop = (file, local) => val(`auditChop(${JSON.stringify(file)}, ${JSON.stringify(local)}, 480)`);
+  // an import labelled 6/8, no meter declared: bar 3 starts 2 bars of 4/4 in (playback's effTs())
+  assert.deepEqual(chop([A(3, "chop: start")], []), {start: 2 * BAR, end: null, active: true, ts: [4, 4]});
+  // declared 3/4 in the file
+  assert.equal(chop([A(1, "timesig: 3/4"), A(3, "chop: start")], []).start, 2 * 1440);
+  // a local chop replaces the published one (both present: the local one wins)
+  assert.equal(chop([A(3, "chop: start"), A(7, "chop: end")], [A(5, "chop: start")]).start, 4 * BAR);
+  assert.equal(chop([A(3, "chop: start"), A(7, "chop: end")], [A(5, "chop: start")]).end, 6 * BAR, "the published end stays");
+  // a local meter replaces the published meter; the published chop stays in the file's meter
+  const m = chop([A(1, "timesig: 3/4"), A(3, "chop: start")], [A(1, "timesig: 6/8")]);
+  assert.deepEqual(m.ts, [6, 8]);
+  assert.equal(m.start, 2 * 1440, "published chop measured in the file's 3/4");
+  // resolveForBake: an undeclared song bakes at 4/4 whatever d.timesig says
+  const r = val(`resolveForBake([{b1: 3, q1: 1, text: "tempo: 90"}], {ppq: 480, timesig: [6, 8]}).map(n => n.start)`);
+  assert.deepEqual(r, [2 * BAR]);
+});

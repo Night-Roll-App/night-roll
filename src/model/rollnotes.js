@@ -999,9 +999,11 @@ export async function annotationsFor(key) {
 // directive bakes at display + chopS, chopS at its raw tick under the LIST's
 // meter, as finalizeNotes carves (review H5) — never d.timesig, the file label.
 export function resolveForBake(list, d) {
+  // the meter playback uses: declared, else 4/4 (effTs()) — never the
+  // file's own label d.timesig, which playback ignores (code review M1)
   const f = listFrame(list, d.ppq);
-  const ts = f.hasTs ? f.ts : (d.timesig || [4, 4]);
-  const cs = f.hasChop ? listFrame(list, d.ppq, ts).chopS : 0;
+  const ts = f.ts;
+  const cs = f.hasChop ? f.chopS : 0;
   return list.map(n => {
     const r = resolveNoteWith({...n}, d.ppq, ts, f.P);
     if (cs && !/^chop:/i.test(n.text || "")) { r.start += cs; if (r.end !== null) r.end += cs; }

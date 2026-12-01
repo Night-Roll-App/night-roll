@@ -15,7 +15,7 @@ import { readData } from "../platform/folder.js";
 import { idbDraftGet, draftStoreKey, draftInIdb } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { rollnotesStamp, parseRollnotes, subtractTombstones } from "../model/rollnotes.js";
-import { carveNotes } from "../model/rollnotes.js";
+import { carveNotes, listFrame } from "../model/rollnotes.js";
 import { draftWriteMarked, pushVersionDoc, readVersionsRaw, tracksSig } from "../model/versions.js";
 import { parseMidi } from "../midi/parse.js";
 import { cmpDiff } from "../render/compare.js";
@@ -28,21 +28,19 @@ export const AUDIT_TS_RE = /^timesig:\s*(\d+)\s*\/\s*(\d+)/i;
 
 // applyChop's carve, pure: what the view of `notes` is under a chop [cs, ce)
 export function auditCarve(notes, cs, ce) { return carveNotes(notes, cs, ce); }
-// the chop a song's list declares, in raw ticks — finalizeNotes' rule: the
-// first meter and the first start/end entry of the merged list (file minus
-// tombstones, then this device's additions), meter from the LIST (review H5);
-// tsFallback: the meter when the list declares none (finalizeNotes' effTs():
-// the file's own label), else 4/4
-export function auditChop(fileNotes, local, ppq, tsFallback) {
-  const list = [...fileNotes, ...local];
-  let ts = tsFallback || [4, 4];
-  for (const n of list) { const m = AUDIT_TS_RE.exec(n.text || ""); if (m) { ts = [+m[1], +m[2]]; break; } }
-  const bar = ts[0] * 4 / ts[1] * ppq, beat = ppq * 4 / ts[1];
-  const at = n => Math.max(0, Math.round((n.b1 - 1) * bar + (n.q1 - 1) * beat));
+// the chop a song's list declares, in raw ticks — the app's rule (code
+// review M1): the meter is the declared one, else 4/4 (effTs(); never the
+// file's own label); a local meter or chop entry REPLACES the published one
+// of its kind (mergeLocalAdditions); a published chop entry is measured in
+// the file's meter, a local one in the meter memory has (listFrame)
+export function auditChop(fileNotes, local, ppq) {
+  const ff = listFrame(fileNotes, ppq), lf = listFrame(local, ppq);
+  const ts = lf.hasTs ? lf.ts : ff.ts;
+  const at = (n, m) => { const beat = ppq * 4 / m[1]; return Math.max(0, Math.round((n.b1 - 1) * m[0] * beat + ((n.q1 || 1) - 1) * beat)); };
   const kind = n => ((AUDIT_CHOP_RE.exec(n.text || "") || [])[1] || "").toLowerCase();
-  const cs = list.find(n => kind(n) === "start"), ce = list.find(n => kind(n) === "end");
-  const start = cs ? at(cs) : 0;
-  const end = ce && at(ce) > start ? at(ce) : null;
+  const pick = k => { const l = local.find(n => kind(n) === k); if (l) return at(l, ts); const f = fileNotes.find(n => kind(n) === k); return f ? at(f, ff.ts) : null; };
+  const start = pick("start") || 0, e = pick("end");
+  const end = e !== null && e > start ? e : null;
   return {start, end, active: !!(start || end !== null), ts};
 }
 // draft tracks vs published tracks, the way Publish's sheet compares (notes by tick+pitch, length, velocity; ppq-scaled)
@@ -97,7 +95,7 @@ export async function auditOne(key) {
   }
   let local = [];
   try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
-  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480, d.timesig);
+  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480);
   row.chop = chop.active ? "start " + chop.start + (chop.end !== null ? ", end " + chop.end : "") + " (ticks, " + chop.ts.join("/") + ")" : "none";
   let pub = null;
   if (!key.startsWith("albums/")) row.music = "local only";
@@ -162,7 +160,7 @@ export async function legacyChopRepair(key, d) {
   }
   let local = [];
   try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
-  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480, d.timesig);
+  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480);
   // the stub alone: the stored notes are already right (code review H2)
   const mark = async () => { d.whole = 1; await draftWriteMarked(key, d, false); return null; };
   if (!chop.active) return mark();

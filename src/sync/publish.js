@@ -426,7 +426,7 @@ export const CHOP_REFUSAL = "remove the chop to publish, or wait for the iPad up
 // marker) under a chop publishes only on evidence that it is whole (B3) —
 // the open song was repaired when it opened.
 export async function chopPublishCheck(key, d, notes, isOpen) {
-  const chop = auditChop(notes, [], d.ppq || 480, d.timesig);
+  const chop = auditChop(notes, [], d.ppq || 480);
   if (!chop.active) return null;
   const title = songTitleOf(key);
   if (!isOpen && !d.whole) {
