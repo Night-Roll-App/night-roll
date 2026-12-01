@@ -417,6 +417,20 @@ window.addEventListener("pagehide", usageFlush);
 const cp = document.getElementById("cfgusagecopy");
 if (cp) cp.addEventListener("click", async () => {
 try {
+const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener("click", fn); };
+on("draudback", () => audBack());
+on("audsback", () => audBack());
+on("audsnext", () => audNext());
+on("draudkeep", () => audKeep());
+on("audskeep", () => audKeep());
+on("draudmine", () => audMine());
+on("audsmine", () => audMine());
+const toggle = () => { if (S.playing) stop(); else if (S.drAud && S.drAud.template) { const tk = S.drAud.template; audRestart(tk.t0 !== undefined ? tk.t0 : barStartTick(tk.fromBar), tk.t1 !== undefined ? tk.t1 : barStartTick(tk.toBar + 1)); } };
+on("draudplay", toggle);
+on("audsplay", toggle);
+const sheet = document.getElementById("drummersheet");
+if (sheet && typeof MutationObserver !== "undefined") new MutationObserver(() => audUi()).observe(sheet, {attributes: true, attributeFilter: ["class"]});
+audUi();
 if (!PLAYER) return;
 playerPrefsLoad();
 const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null;

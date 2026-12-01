@@ -392,7 +392,7 @@ test("ruler taps keep the lasso; ➗ divides into triplets", async ({ page }) =>
   expect((await notes(page)).length).toBe(3);
 });
 
-test("Drummer: generate, reroll, take chips replay, one undo restores @smoke", async ({ page }) => {
+test("Drummer: Next, Next, take chips replay, the strip shows, one undo restores the whole audition @smoke", async ({ page }) => {
   await page.evaluate(() => {
     song.tracks[0].notes.push({ t: 1920, d: 1920, p: 64, v: 80 }); // melody sounds in bar 2 too
     song.tracks.push({ name: "triangle", notes: [{ t: 0, d: 960, p: 45, v: 90 }, { t: 1920, d: 1440, p: 41, v: 90 }] });
@@ -407,6 +407,7 @@ test("Drummer: generate, reroll, take chips replay, one undo restores @smoke", a
     const di = song.tracks.findIndex((_, ti) => trackIsDrums(ti));
     return di < 0 ? [] : song.tracks[di].notes.filter(n => !n.gone).map(n => ({ t: n.t, p: n.p, v: n.v }));
   });
+  const mine = await kit();
   await page.click("#drgen");
   const take1 = await kit();
   expect(take1.length).toBeGreaterThan(8);
@@ -419,8 +420,9 @@ test("Drummer: generate, reroll, take chips replay, one undo restores @smoke", a
   });
   expect(await kit()).toEqual(take1);
   await page.click("#drummersheet .sheetx");
-  await page.click("#undobtn"); // one step back to take 2's state
-  expect(await kit()).toEqual(take2);
+  await expect(page.locator("#audstrip")).toBeVisible(); // D7: the audition's buttons float over the roll
+  await page.click("#undobtn"); // the whole audition is ONE step: back to what was there before take 1
+  expect(await kit()).toEqual(mine);
 });
 
 test("Drummer March: snare-only cadence, reroll differs, Groove gives the fills row back", async ({ page }) => {

@@ -3206,6 +3206,28 @@ range's last stroke is accented; graces are dropped when within a grace (ppq/16)
 stroke. `busy` is the energy; hard/fills/feel/follow/parts are ignored (sheet dims them,
 Ask ignores them). Groove output is byte-identical (every march branch is gated).
 
+### Audition + Around my part (2026-11-30, docs/plans/2026-11-30-drum-generation.md)
+**Audition** (src/ui/audition.js, state `S.drAud`): the sheet's 🎲 Next ▸ (#drgen), ◀ Back,
+▶/■, ✓ Keep, mine — and the same buttons in `#audstrip` over the roll while the sheet is
+closed (D7). Every take of one audition is ONE undo entry: `audRun` pops the audition's
+own entry (`S.drAud.entry`, only while it is the top of `S.editUndo` with redo empty),
+applies it silently (`applyEditEntry`, no redo), then `drGenerate` pushes the new take.
+A hand edit or undo in between = the entry is no longer on top = a new audition; the
+edit stays. Each take loops the range (`S.rangeSel`, his own cycle kept when it covers
+the range; the one he had comes back on Keep/mine) and restarts `play(t0, {noCountIn})`.
+History `S.drTakes` caps at 16 (D5); a chip = `audReplay(i)`. Song chat: `drummer
+{take: next|back|keep|mine}` drives the same functions (`askDrummerAudition`).
+**Around my part** (`drGenerate(seed, {style: "around", backbone?, add?, n})` →
+`drAroundGenerate`; pattern PURE in src/gen/around.js `aroundPattern`, goldens
+tests/fixtures/around-goldens.json, native Gen/Around.swift matches exactly). His hits on
+the backbone keys (`DR_BACKBONE`; a snare written only on 40 keeps 40, ornaments go on
+38) are never erased or moved — only `shape` changes their velocity (a `mod` entry).
+Layers: bass drum (36), cymbals (49/57), shape, ornaments (flam 25 ms, drag 70+35 ms
+before his hit, on the other snare key; a roll ~13 strokes/s in phrase-end beats). His
+grid is read from his own offsets (triplets/sixths included); "home" = the commonest bar
+signature, changed beats are his endings — no ornament lands there. Take n walks a
+no-repeat combination list from the seed (`n` = take number in the audition).
+
 ## Perf HUD + session recorder (?perf=1)
 
 The iPad has no Activity Monitor and WebKit has no longtask

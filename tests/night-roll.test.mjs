@@ -3216,6 +3216,8 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
     "Hide drum tracks",
+    "Drummer audition",
+    "Around my part",
     "↓ latest",
     "Roman numeral and no 5",
     "Jump into text boxes",
@@ -6875,7 +6877,7 @@ function installAskDrummerSong() {
           {t: 2400, d: 60, p: 51, v: 77},     // bar 2 — in range, replaced
           {t: 5760, d: 60, p: 49, v: 77}]},   // bar 4 — out of range, kept
       ]};
-    song.rawNotes = null; chopS = 0; selTrack = 0; editUndo = []; editRedo = []; dupPending = null; drTakes = []; drActive = -1;
+    song.rawNotes = null; chopS = 0; selTrack = 0; editUndo = []; editRedo = []; dupPending = null; drTakes = []; drActive = -1; drAud = null; rangeSel = null;
     rollnotes = deriveNoteTypes([{b1: 1, q1: 1, text: "chord: Am", added: true}]).map(resolveNote);
     declaredTs = null; keyRegions = []; previewSf = null;
     trackState = song.tracks.map(() => ({muted: false, solo: false}));
@@ -19338,4 +19340,84 @@ test("About links to the website and to support (nightrollapp.com)", () => {
   assert.match(about, /Website: <a href="https:\/\/nightrollapp\.com\/" target="_blank" rel="noopener"[^>]*>nightrollapp\.com<\/a>/);
   assert.match(about, /<a href="https:\/\/nightrollapp\.com\/support\/" target="_blank" rel="noopener"[^>]*>Support<\/a>/);
   assert.doesNotMatch(about, /data-site[^>]*>nightrollapp/, "plain links: siteLinks strips only the GitHub ones in the store build");
+});
+
+// ---- Drummer audition + Around my part (Josh #1295/#1296, docs/plans/2026-11-30-drum-generation.md)
+test("Around golden: aroundPattern matches tests/fixtures/around-goldens.json (the native port's contract)", () => {
+  installAskDrummerSong();
+  const fx = JSON.parse(readFileSync(new URL("./fixtures/around-goldens.json", import.meta.url), "utf8"));
+  assert.ok(fx.cases.length >= 10);
+  for (const c of fx.cases) assert.deepEqual(val(`aroundPattern(${JSON.stringify(c.o)})`), c.out, c.name);
+});
+
+function installAroundSong() { // a synthetic snare figure in sixths (not his file): 1, 1&, 1+2/3, 1+5/6 on every beat of bars 1 through 8
+  installAskDrummerSong();
+  run(`song.tracks[3].notes = []; for (let b = 0; b < 8; b++) for (let q = 0; q < 4; q++) for (const f of [0, 240, 320, 400]) song.tracks[3].notes.push({t: b * 1920 + q * 480 + f, d: 60, p: 38, v: 80}); finalizeNotes(); playing = false;`);
+}
+const aroundHis = () => val(`song.tracks[3].notes.filter(n => !n.gone && n.p === 38).map(n => [n.t, n.p]).sort((a, b) => a[0] - b[0])`);
+
+test("Around my part: his snare hits are never deleted or moved; layers land around them; 12 Nexts give 12 different takes; the whole audition is ONE undo step", () => {
+  installAroundSong();
+  const before = askDrSnap(), his = aroundHis();
+  const r = val(`askDrummer({from_bar: 1, to_bar: 8, backbone: "snare"})`);
+  assert.match(r.note, /^Drummer: take 1 of 1 · around 1 · kept your 128 snare hits/);
+  const seen = new Set();
+  for (let i = 0; i < 12; i++) {
+    if (i) val(`askDrummer({take: "next"})`);
+    assert.deepEqual(aroundHis(), his, "take " + (i + 1) + ": his hits at the same ticks");
+    seen.add(JSON.stringify(val(`song.tracks[3].notes.filter(n => !n.gone).map(n => [n.t, n.p, n.v])`)));
+    assert.equal(val(`editUndo.length`), 1, "take " + (i + 1) + ": one undo step");
+  }
+  assert.equal(seen.size, 12, "every take differs");
+  assert.equal(val(`drTakes.length`), 12);
+  assert.equal(val(`rangeSel.a + ":" + rangeSel.b + ":" + rangeSel.cycle`), "0:15360:true", "the range loops");
+  run(`editUndoPop();`);
+  assert.deepEqual(askDrSnap(), before, "one undo restores every track");
+});
+
+test("Drummer audition: mine puts back exactly what was there and restores his loop; Keep keeps; Back replays the previous take; 16 takes kept", () => {
+  installAroundSong();
+  run(`rangeSel = {a: 1920, b: 3840, cycle: true};`);
+  const before = askDrSnap();
+  val(`askDrummer({from_bar: 1, to_bar: 4, backbone: "snare"})`);
+  const t1 = askDrSnap();
+  val(`askDrummer({take: "next"})`);
+  assert.notDeepEqual(askDrSnap(), t1);
+  val(`askDrummer({take: "back"})`);
+  assert.deepEqual(askDrSnap(), t1, "Back = take 1 exactly");
+  val(`askDrummer({take: "mine"})`);
+  assert.deepEqual(askDrSnap(), before, "mine = the range as it was");
+  assert.equal(val(`editUndo.length`), 0, "nothing left to undo");
+  assert.equal(val(`rangeSel.a + ":" + rangeSel.b`), "1920:3840", "his loop is back");
+  assert.throws(() => val(`askDrummer({take: "keep"})`), /no Drummer audition is open/);
+  for (let i = 0; i < 18; i++) val(`askDrummer({take: "next"})`);
+  assert.equal(val(`drTakes.length`), 16, "history holds 16");
+  const kept = askDrSnap();
+  val(`askDrummer({take: "keep"})`);
+  assert.deepEqual(askDrSnap(), kept, "Keep leaves the take");
+  assert.equal(val(`editUndo.length`), 1);
+  assert.equal(val(`drAud.open`), false);
+});
+
+test("Drummer audition: a hand edit mid-audition stays — the next Next starts a new audition step; Groove takes audition too", () => {
+  installAroundSong();
+  val(`askDrummer({from_bar: 1, to_bar: 2, backbone: "snare"})`);
+  run(`song.tracks[0].notes.push({t: 0, d: 120, p: 60, v: 80}); pushUndo({kind: "addBatch", items: [{n: song.tracks[0].notes[song.tracks[0].notes.length - 1]}]});`);
+  val(`askDrummer({take: "next"})`);
+  assert.equal(val(`editUndo.length`), 3, "take, hand edit, new take");
+  assert.ok(val(`song.tracks[0].notes.some(n => !n.gone && n.p === 60 && n.t === 0)`), "the hand edit stays");
+  installAskDrummerSong();
+  run(`playing = false; audNext({busy: 3, hard: 3, fillAmt: 3, parts: "all", follow: "bass", feel: "normal", fromBar: 2, toBar: 3});`);
+  run(`audNext();`);
+  assert.equal(val(`editUndo.length`), 1, "two Groove takes, one undo step");
+  assert.equal(val(`drTakes.length`), 2);
+});
+
+test("Around my part: no kit notes in the range refuses with nothing changed", () => {
+  installAskDrummerSong();
+  run(`song.tracks[3].notes = []; finalizeNotes();`);
+  const before = askDrSnap();
+  assert.throws(() => val(`askDrummer({from_bar: 2, to_bar: 3, backbone: "snare"})`), /to build around/);
+  assert.deepEqual(askDrSnap(), before);
+  assert.equal(val(`editUndo.length`), 0);
 });

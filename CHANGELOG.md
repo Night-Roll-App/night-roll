@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Drummer: audition takes with Next / Back / Keep / mine — every take of one audition is one undo, each plays the range from its first bar; new style Around my part keeps your drum part and adds bass drum, cymbals, loudness shape and flams/drags around it
 - Song chats start leaner: the song's Claude no longer carries the Worker backlog
 - Retro Player: no stuck console render after a quick Next; ▶ waits once and a second tap cancels
 - Song chat can write drum hits by hand, by drum name (kick, snare, closed hat) or key number

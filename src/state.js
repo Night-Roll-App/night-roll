@@ -299,7 +299,9 @@ export const S = {
   impWakeLock: null, // capture.js impWake: the screen wake lock held while the Retro Player imports
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
-  drTakes: [],
+  drTakes: [], // the Drummer's take history (16, the audition list; ui/audition.js)
+  drAud: null, // an open Drummer audition: {entry (its own undo step), cur, loopWas, seed, n} — ui/audition.js
+  drLast: null, // the last Drummer take's words: {style, names, kept, piece, hits}
   drActive: -1,
   bsTakes: [],
   bsActive: -1,

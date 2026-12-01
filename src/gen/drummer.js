@@ -21,6 +21,7 @@ import { computeSongEnd } from "../model/song.js";
 import { buildScoreModel } from "../hooks.js";
 import { clampView } from "../hooks.js";
 import { draw } from "../hooks.js";
+import { aroundPattern } from "./around.js";
 
 // ---- Drummer: context-aware kit generation (advisor-reviewed design, 2026-08-20) ----
 // Constrained randomness: a fixed skeleton (kick on 1, meter-table backbeat) that
@@ -225,6 +226,7 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   // listens to, feel = backbeat rate. Legacy positional call maps energy ->
   // busy = hard = energy, and hard 3 / follow bass / feel normal is BIT-
   // IDENTICAL to v1 for the same seed (hard consumes zero rng draws).
+  if (energyOrOpts && typeof energyOrOpts === "object" && energyOrOpts.style === "around") return drAroundGenerate(seed, energyOrOpts);
   let busy, hard, follow, feel, parts;
   let march = false, marchBass = false; // style "march": a snare-only cadence (marchPattern) instead of the groove
   let winBars = null, winFrom, winTo; // per-bar window (Josh #1277): only these bars / counted beats are rewritten
@@ -550,6 +552,83 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   clampView();
   draw();
   return added.length;
+}
+
+// ---- Around my part (Josh #1296): his hits on one kit piece stay exactly as
+// written; aroundPattern (gen/around.js, pure) adds the layers around them.
+// One group undo: the shape's loudness changes (mod), the replaced layer keys
+// (eraseBatch) and the new hits (addBatch). Never makes a track: with no kit
+// notes in the range there is nothing to build around.
+export const DR_BACKBONE = {snare: [38, 37], kick: [36, 35], hats: [42, 44, 46]};
+export function drBackboneKeys(notesInRange, piece) { // → {keys, ornKey}: a snare part written on 40 alone keeps 40 and takes its ornaments on 38
+  if (piece !== "snare") return {keys: DR_BACKBONE[piece], ornKey: 40};
+  const main = notesInRange.some(n => n.p === 38 || n.p === 37);
+  return main || !notesInRange.some(n => n.p === 40) ? {keys: [38, 37], ornKey: 40} : {keys: [40], ornKey: 38};
+}
+export function drAutoBackbone(notesInRange) { // the piece with the most hits there (snare first on a tie)
+  let best = "snare", bestN = -1;
+  for (const piece of ["snare", "kick", "hats"]) {
+    const keys = piece === "snare" ? [38, 37, 40] : DR_BACKBONE[piece];
+    const k = notesInRange.filter(n => keys.includes(n.p)).length;
+    if (k > bestN) { best = piece; bestN = k; }
+  }
+  return best;
+}
+function drRefuse(msg) { S.drLast = {refused: msg}; setInfo(msg); return 0; } // the song chat repeats the refusal word for word
+export function drAroundGenerate(seed, o) {
+  S.drLast = null;
+  if (!editableSong()) return drRefuse("the Drummer works on your own songs — captures are locked");
+  const bt = barTicks(), qt = beatTicks(), beats = beatsPerBarDisp();
+  const fromBar = o.fromBar, toBar = o.toBar;
+  const t0 = o.t0 !== undefined ? o.t0 : barStartTick(fromBar), t1 = o.t1 !== undefined ? o.t1 : barStartTick(toBar + 1);
+  if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1)) return drRefuse("the range crosses a meter change — generate each meter's bars separately");
+  const di = S.song.tracks.findIndex((_, ti) => trackIsDrums(ti));
+  const where = fmtBarBeat(t0) + "–" + fmtBarBeat(t1);
+  if (di < 0) return drRefuse("no kit notes in " + where + " to build around — pencil your part on a drum track first");
+  const tr = S.song.tracks[di];
+  const live = tr.notes.map((n, ni) => ({n, ni})).filter(({n}) => !n.gone && n.t >= t0 && n.t < t1);
+  const piece = o.backbone && DR_BACKBONE[o.backbone] ? o.backbone : drAutoBackbone(live.map(x => x.n));
+  const {keys, ornKey} = drBackboneKeys(live.map(x => x.n), piece);
+  const bb = live.filter(({n}) => keys.includes(n.p)).sort((a, b) => a.n.t - b.n.t || a.n.p - b.n.p);
+  if (!bb.length) return drRefuse("no " + piece + " hits in " + where + " to build around");
+  const base = barStartTick(fromBar), bars = toBar - fromBar + 1;
+  const winOn = (Array.isArray(o.bars) && o.bars.length) || o.fromBeat !== undefined || o.toBeat !== undefined;
+  const win = winOn ? {bars: Array.isArray(o.bars) && o.bars.length ? o.bars.map(b => b - fromBar) : null,
+    lo: o.fromBeat !== undefined ? (o.fromBeat - 1) * qt : 0, hi: o.toBeat !== undefined ? o.toBeat * qt : Infinity} : null;
+  const tp = S.song.tempos || [], ti0 = tp.reduce((k, e, i) => e.tick <= t0 ? i : k, 0);
+  const bpm = tp.length ? Math.round(60e6 / tp[ti0].usq * 1000) / 1000 : 120;
+  const add = Array.isArray(o.add) ? o.add : ["bass_drum", "cymbals", "shape", "ornaments"];
+  const res = aroundPattern({beats, qt, ppq: S.song.ppq, bpm, bars, lo: t0 - base, hi: t1 - base, piece, add, n: o.n || 0, seed, ornKey, win,
+    backbone: bb.map(({n}) => ({off: n.t - base, p: n.p, v: n.v, d: n.d}))});
+  const inWinAbs = t => { if (t < t0 || t >= t1) return false; if (!win) return true; const r = t - base, k = Math.floor(r / bt);
+    if (win.bars && !win.bars.includes(k)) return false; const x = r - k * bt; return x >= win.lo - 1e-6 && x < win.hi - 1e-6; };
+  const eraseKeys = new Set([...(res.combo.bass >= 0 ? [36, 35] : []), ...(res.combo.cymbals >= 0 ? [49, 57] : []), ...(res.combo.ornaments >= 0 ? [ornKey] : [])]);
+  const erased = [], mods = [], added = [], isAdd = !isComposition();
+  for (const {n, ni} of live) {
+    if (keys.includes(n.p) || !eraseKeys.has(n.p) || !inWinAbs(n.t)) continue;
+    n.gone = true;
+    const rn = S.song.rawNotes && n.ri !== undefined && S.song.rawNotes[di][n.ri];
+    if (rn) rn.gone = true;
+    erased.push({ti: di, ni});
+  }
+  for (const {i, v} of res.vel) {
+    const {n, ni} = bb[i];
+    mods.push({ti: di, ni, ...(n.ri !== undefined ? {ri: n.ri} : {}), t: n.t, d: n.d, p: n.p, v: n.v});
+    n.v = v;
+    const rn = S.song.rawNotes && n.ri !== undefined && S.song.rawNotes[di][n.ri];
+    if (rn) rn.v = v;
+  }
+  for (const h of res.hits) {
+    addSongNote(di, {t: base + h.off, d: h.d, p: h.p, v: h.v, added: isAdd});
+    added.push({ti: di, ni: tr.notes.length - 1});
+  }
+  pushUndo({kind: "group", entries: [{kind: "mod", items: mods}, {kind: "eraseBatch", items: erased}, {kind: "addBatch", items: added}]});
+  S.drLast = {style: "around", names: res.names, kept: bb.length, piece, hits: added.length, shaped: mods.length};
+  saveEdits();
+  computeSongEnd();
+  if (S.viewMode === "score") buildScoreModel();
+  draw();
+  return added.length + mods.length;
 }
 
 // ---- March: a snare-only military cadence (Josh, 2026-10-28: "randomly generate

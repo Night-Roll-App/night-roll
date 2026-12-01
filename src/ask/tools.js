@@ -877,6 +877,8 @@ export function askDeleteBars(a) { // {from_bar, count}: removes bars — same g
 // → {fromBar, toBar}: whole bars, or ONE declared section label's span.
 // Despite the name this is generic (bar/section resolution only, nothing
 // drum-specific) and is reused by askBassist and askSelectRange (batch 4/5).
+import { audNext, audBack, audKeep, audMine } from "../ui/audition.js";
+import { AROUND_LAYERS } from "../gen/around.js";
 export function askDrummerRange(a) {
   const bt = barTicks(), nBars = askBarsCount();
   if (a.section !== undefined && a.section !== null && String(a.section).trim()) {
@@ -920,10 +922,45 @@ export function askDrummerWindow(a) {
   }
   return out;
 }
+// take: next|back|keep|mine drives the Drummer's audition (the sheet's own buttons and history, ui/audition.js);
+// backbone runs Around my part (Josh #1296): his hits on that kit piece kept, add = the layers. Plan 2026-11-30 §3.5.
+export function askDrummerAudition(a) {
+  const take = a.take === undefined || a.take === null ? "" : String(a.take).trim().toLowerCase();
+  if (take && !["next", "back", "keep", "mine"].includes(take)) throw new Error("take must be next, back, keep or mine");
+  const reply = () => ({ok: true, note: "Drummer: " + (S.drAud ? S.drAud.line : "") + (S.drAud && S.drAud.open ? " (Keep keeps it; one undo brings back what was there)" : "")});
+  if (take === "back") { audBack(); return reply(); }
+  if (take === "keep") { if (!audKeep()) throw new Error("no Drummer audition is open — nothing to keep"); return reply(); }
+  if (take === "mine") { if (!audMine()) throw new Error("no Drummer audition is open"); return reply(); }
+  let opts = null;
+  const given = k => a[k] !== undefined && a[k] !== null && a[k] !== "";
+  if (given("backbone") || given("add") || given("from_bar") || given("section") || given("bars")) {
+    const win = askDrummerWindow(a);
+    const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
+    let backbone;
+    if (given("backbone")) {
+      const b = String(a.backbone).trim().toLowerCase();
+      const map = {snare: "snare", kick: "kick", "bass drum": "kick", bass_drum: "kick", hats: "hats", hat: "hats", hihat: "hats", "hi-hat": "hats"};
+      if (b !== "auto") { if (!map[b]) throw new Error("backbone: " + b + " — the backbone is a kit piece: snare, kick or hats"); backbone = map[b]; }
+    }
+    let add = AROUND_LAYERS.slice();
+    if (Array.isArray(a.add)) {
+      const want = a.add.map(x => String(x).trim().toLowerCase().replace(/ /g, "_"));
+      const bad = want.filter(x => !AROUND_LAYERS.includes(x) && x !== "endings");
+      if (bad.length) throw new Error("add: " + bad.join(", ") + " — the layers are bass_drum, cymbals, shape, ornaments");
+      add = AROUND_LAYERS.filter(x => want.includes(x));
+    }
+    opts = {style: "around", ...(backbone ? {backbone} : {}), add, fromBar, toBar, t0: barStartTick(fromBar), t1: barStartTick(toBar + 1),
+      from: fromBar, to: toBar + 1, q: [1, 1], ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
+  } else if (!(S.drAud && S.drAud.template)) throw new Error("say the bars and the backbone first (e.g. backbone snare, from_bar 1, to_bar 8)");
+  if (!audNext(opts)) throw new Error(S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
+  return reply();
+}
 export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat?, to_beat?, energy, busy, hard, fills, feel, parts, follow, seed}
   const gate = askWritableGate();
   if (gate) throw new Error(gate);
   a = a || {};
+  if ((a.take !== undefined && a.take !== null && a.take !== "") || (a.backbone !== undefined && a.backbone !== null && a.backbone !== "") || Array.isArray(a.add) || String(a.style || "").trim().toLowerCase() === "around")
+    return askDrummerAudition(a);
   const win = askDrummerWindow(a);
   const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
   const knob = (v, lo, hi, name, def) => {
@@ -974,7 +1011,7 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
     ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
   const k = drGenerate(seed, opts);
   S.drTakes.push({seed, ...opts, from: fromBar, to: toBar + 1, q: [1, 1]}); // the sheet's take chips show and replay it (to = exclusive bar, as the sheet's own fields)
-  if (S.drTakes.length > 8) S.drTakes.shift();
+  if (S.drTakes.length > 16) S.drTakes.shift();
   S.drActive = S.drTakes.length - 1;
   const where = (win.bars ? (win.bars.length === 1 ? "bar " : "bars ") + win.bars.join(", ") : fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar) +
     (win.fromBeat !== undefined ? " (beats " + win.fromBeat + " through " + win.toBeat + " of each bar; the rest kept)" : "");

@@ -135,6 +135,9 @@ import { instLibrary } from "../audio/voices.js";
 import { songRow } from "./chrome.js";
 import { bsGenerate } from "../gen/bassist.js";
 import { drGenerate } from "../gen/drummer.js";
+import { drAutoBackbone, drBackboneKeys } from "../gen/drummer.js";
+import { AROUND_LAYERS } from "../gen/around.js";
+import { audNext, audReplay, audLabel, audUi } from "./audition.js";
 import { fingerprintOldDrafts } from "../sync/publish.js";
 import { askCommitLog } from "../ask/bridge.js";
 import { openDraft } from "../session/song.js";
@@ -524,7 +527,9 @@ export function segSet(id, v) {
   for (const b of document.querySelectorAll("#" + id + " button")) b.classList.toggle("active", b.dataset.v === String(v));
 }
 export function drStyleSync() { // march: a snare-only line — fills, feel, follow and parts stand aside, busy is its energy
-  const march = segGet("drstyle") === "march";
+  const march = segGet("drstyle") === "march", around = segGet("drstyle") === "around";
+  for (const id of ["drbusyrow", "drfillsrow", "drfollowrow"]) { const el = document.getElementById(id); if (el) el.style.display = around ? "none" : ""; }
+  { const el = document.getElementById("draroundrow"); if (el) el.style.display = around ? "" : "none"; } // Around my part: his part + the layers to add
   for (const id of ["drfeel", "drhard", "drfollow", "drparts"]) { const el = document.getElementById(id); if (el) { el.style.opacity = march ? 0.35 : 1; el.style.pointerEvents = march ? "none" : ""; } }
   const fr = document.getElementById("drfillsrow");
   const fon = !march && (!document.querySelector("#drparts button") || drPartsGet().includes("fills")); // off in March, else back to the fills chip's say
@@ -836,12 +841,15 @@ export function openDrummer() {
     [from, q0] = bq(loop.loopTo);
     toBar = to + 1; // whole rest of the song, exclusive end on the bar after
   } else toBar = to + 1;
-  document.getElementById("drfrom").value = from;
-  document.getElementById("drto").value = toBar;
-  setBeatPair("drfromq", "drfroms", q0);
-  setBeatPair("drtoq", "drtos", q1);
+  if (!(S.drAud && S.drAud.open)) { // reopen what was open: an audition keeps its own range and settings
+    document.getElementById("drfrom").value = from;
+    document.getElementById("drto").value = toBar;
+    setBeatPair("drfromq", "drfroms", q0);
+    setBeatPair("drtoq", "drtos", q1);
+  }
   drRefresh();
   document.getElementById("drummersheet").classList.add("on");
+  audUi();
 }
 export function bsBuildControls() {
   if (document.querySelector("#bsstyle button")) return;
@@ -923,42 +931,27 @@ export function drRefresh() {
   }
   const nb = drBoundaries(r.t0, r.t1).size;
   const fillsPicked = !document.querySelector("#drparts button") || drPartsGet().includes("fills");
-  document.getElementById("drstatus").textContent =
+  if (segGet("drstyle") === "around") { // facts only: what stays, what gets added
+    const di = S.song.tracks.findIndex((_, ti) => trackIsDrums(ti));
+    const kit = di < 0 ? [] : S.song.tracks[di].notes.filter(n => !n.gone && n.t >= r.t0 && n.t < r.t1);
+    const bsel = document.getElementById("drbackbone").value, piece = bsel === "auto" ? drAutoBackbone(kit) : bsel;
+    const keys = drBackboneKeys(kit, piece).keys, k = kit.filter(n => keys.includes(n.p)).length;
+    const adds = drAddGet().map(x => x.replace("_", " "));
+    document.getElementById("drstatus").textContent = !k ? "no " + piece + " hits in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + " to build around — pencil your part on the drum track first"
+      : "keeps " + k + " " + piece + " hit" + (k === 1 ? "" : "s") + " in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + (adds.length ? " · adds " + adds.join(", ") : "");
+  } else document.getElementById("drstatus").textContent =
     "replaces " + drKitCountT(r.t0, r.t1) + " kit note(s) in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + " · " + followTxt +
     (fillsPicked ? " · " + nb + " fill spot" + (nb === 1 ? "" : "s") : "");
   const row = document.getElementById("drtakes");
   row.innerHTML = "";
-  S.drTakes.forEach((tk, i) => {
+  S.drTakes.forEach((tk, i) => { // the audition's history (16): a tap plays that take again, as the audition's take
     const b = document.createElement("button");
     b.type = "button";
     const pa = drNormParts(tk.parts ?? "all");
-    const scoped = !["kick", "snare", "hats", "fills"].every(g => pa.includes(g));
-    b.textContent = tk.style === "march" ? "take " + (i + 1) + " · march " + (tk.busy ?? 3) + (tk.bass ? " +bd" : "") : "take " + (i + 1) + " · " + (tk.busy ?? tk.energy ?? 3) + "/" + (tk.hard ?? tk.busy ?? 3) + "/" + (tk.fillAmt ?? 3) +
-      ((tk.feel ?? "normal") === "half" ? " ½" : (tk.feel ?? "normal") === "double" ? " 2×" : "") +
-      (scoped ? " " + pa.map(g => g[0].toUpperCase()).join("+") : "");
+    const scoped = tk.style !== "around" && tk.style !== "march" && !["kick", "snare", "hats", "fills"].every(g => pa.includes(g));
+    b.textContent = "take " + (i + 1) + " · " + audLabel(tk) + (scoped ? " " + pa.map(g => g[0].toUpperCase()).join("+") : "");
     b.classList.toggle("active", i === S.drActive);
-    b.addEventListener("click", () => { // a take is the FULL tuple, not just the seed
-      const busy = tk.busy ?? tk.energy ?? 3, hard = tk.hard ?? busy;
-      const follow = tk.follow ?? "bass", feel = tk.feel ?? "normal", fillAmt = tk.fillAmt ?? 3;
-      drPartsSet(tk.parts ?? "all");
-      segSet("drstyle", tk.style === "march" ? "march" : "groove");
-      document.getElementById("drmbass").classList.toggle("active", !!tk.bass);
-      document.getElementById("drmbass").setAttribute("aria-pressed", String(!!tk.bass));
-      segSet("drbusy", busy);
-      segSet("drhard", hard);
-      segSet("drfills", fillAmt);
-      document.getElementById("drfollow").value = tk.followTis ? "t" + tk.followTis[0] : tk.followTi !== undefined ? "t" + tk.followTi : follow; // an Ask take may follow several tracks: the picker shows the first
-      segSet("drfeel", feel);
-      document.getElementById("drfrom").value = tk.from;
-      document.getElementById("drto").value = tk.to;
-      if (tk.q) { setBeatPair("drfromq", "drfroms", tk.q[0]); setBeatPair("drtoq", "drtos", tk.q[1]); }
-      const k = drGenerate(tk.seed, {busy, hard, follow, feel, fillAmt, parts: tk.parts ?? "all", style: tk.style, bass: tk.bass, followTi: tk.followTi, followTis: tk.followTis,
-        fromBar: tk.fromBar ?? tk.from, toBar: tk.toBar ?? tk.to, t0: tk.t0, t1: tk.t1, bars: tk.bars, fromBeat: tk.fromBeat, toBeat: tk.toBeat}); // an Ask take may rewrite only some bars / beats
-      S.drActive = i;
-      drRefresh();
-      setInfo("take " + (i + 1) + " — busy " + busy + " · hard " + hard + " · fills " + fillAmt +
-              " · " + follow + " · " + feel + " · " + k + " hits (one undo brings the previous back)");
-    });
+    b.addEventListener("click", () => { drShowTake(tk); audReplay(i); drRefresh(); });
     row.appendChild(b);
   });
 }
@@ -976,7 +969,18 @@ export function drBuildControls() {
     });
     segSet(id, def);
   };
-  mkSeg("drstyle", ["groove", "march"], "groove", ["Groove", "March"]);
+  mkSeg("drstyle", ["groove", "march", "around"], "groove", ["Groove", "March", "Around my part"]);
+  const ad = document.getElementById("dradd");
+  for (const layer of AROUND_LAYERS) { // what Around my part adds (D3: all four on)
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.layer = layer;
+    b.textContent = layer.replace("_", " ");
+    b.classList.add("active");
+    b.addEventListener("click", () => { b.classList.toggle("active"); drRefresh(); });
+    ad.appendChild(b);
+  }
+  document.getElementById("drbackbone").addEventListener("change", drRefresh);
   document.getElementById("drmbass").addEventListener("click", () => { const b = document.getElementById("drmbass"); b.classList.toggle("active"); b.setAttribute("aria-pressed", String(b.classList.contains("active"))); drRefresh(); });
   mkSeg("drbusy", [1, 2, 3, 4, 5], 3);
   mkSeg("drhard", [1, 2, 3, 4, 5], 3);
@@ -1921,31 +1925,11 @@ export function initSheets5() {
   });
   for (const id of ["bsfrom", "bsto"]) document.getElementById(id).addEventListener("input", bsRefresh);
   for (const id of ["bsfromq", "bsfroms", "bstoq", "bstos", "bstarget", "bsfollow"]) document.getElementById(id).addEventListener("change", bsRefresh);
-  document.getElementById("drgen").addEventListener("click", () => {
-    const r = drRange();
-    const opts = {
-      busy: parseInt(segGet("drbusy"), 10) || 3,
-      hard: parseInt(segGet("drhard"), 10) || 3,
-      fillAmt: (v => isNaN(v) ? 3 : v)(parseInt(segGet("drfills"), 10)),
-      parts: segGet("drstyle") === "march" ? "all" : drPartsGet(), // March is one snare line: the dimmed parts chips don't scope it
-      follow: (v => v.startsWith("t") ? "bass" : v)(document.getElementById("drfollow").value),
-      followTi: (v => v.startsWith("t") ? parseInt(v.slice(1), 10) : undefined)(document.getElementById("drfollow").value),
-      feel: segGet("drfeel"),
-      ...(segGet("drstyle") === "march" ? {style: "march", bass: document.getElementById("drmbass").classList.contains("active")} : {}),
-      fromBar: r.from, toBar: r.to, t0: r.t0, t1: r.t1,
-    };
-    if (!opts.parts.length) { setInfo("pick at least one part"); return; }
-    const seed = (Math.random() * 0xFFFFFFFF) >>> 0; // the ONLY nondeterminism; takes replay it exactly
-    const k = drGenerate(seed, opts);
-    if (!k) { drRefresh(); return; }
-    S.drTakes.push({seed, ...opts,
-                  from: parseInt(document.getElementById("drfrom").value, 10) || 1,
-                  to: parseInt(document.getElementById("drto").value, 10) || 1,
-                  q: [getBeatPair("drfromq", "drfroms"), getBeatPair("drtoq", "drtos")]});
-    if (S.drTakes.length > 8) S.drTakes.shift();
-    S.drActive = S.drTakes.length - 1;
+  document.getElementById("drgen").addEventListener("click", () => { // 🎲 Next ▸ (the audition, ui/audition.js)
+    const opts = drCurrentOpts();
+    if (!opts) return;
+    audNext(opts);
     drRefresh();
-    setInfo("take " + S.drTakes.length + ": " + k + " hits in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + " (one undo restores what was there)");
   });
   for (const id of ["drfrom", "drto"]) document.getElementById(id).addEventListener("input", drRefresh);
   for (const id of ["drfromq", "drfroms", "drtoq", "drtos", "drfollow"]) document.getElementById(id).addEventListener("change", drRefresh);
@@ -2129,4 +2113,50 @@ export function initSheets9() {
       setTimeout(() => setInfo(msg), 2500); // outlive whatever boot writes over it
     }
   } catch (err) { /* no mirror */ }
+}
+
+export function drAddGet() { return [...document.querySelectorAll("#dradd button.active")].map(b => b.dataset.layer); }
+// The sheet's settings as one take's options (what Next plays); null when nothing can run.
+export function drCurrentOpts() {
+  const r = drRange(), style = segGet("drstyle");
+  if (style === "around") {
+    const bsel = document.getElementById("drbackbone").value;
+    return {style: "around", ...(bsel !== "auto" ? {backbone: bsel} : {}), add: drAddGet(), fromBar: r.from, toBar: r.to, t0: r.t0, t1: r.t1,
+      from: parseInt(document.getElementById("drfrom").value, 10) || 1, to: parseInt(document.getElementById("drto").value, 10) || 1,
+      q: [getBeatPair("drfromq", "drfroms"), getBeatPair("drtoq", "drtos")]};
+  }
+  const opts = {
+    busy: parseInt(segGet("drbusy"), 10) || 3,
+    hard: parseInt(segGet("drhard"), 10) || 3,
+    fillAmt: (v => isNaN(v) ? 3 : v)(parseInt(segGet("drfills"), 10)),
+    parts: style === "march" ? "all" : drPartsGet(), // March is one snare line: the dimmed parts chips don't scope it
+    follow: (v => v.startsWith("t") ? "bass" : v)(document.getElementById("drfollow").value),
+    followTi: (v => v.startsWith("t") ? parseInt(v.slice(1), 10) : undefined)(document.getElementById("drfollow").value),
+    feel: segGet("drfeel"),
+    ...(style === "march" ? {style: "march", bass: document.getElementById("drmbass").classList.contains("active")} : {}),
+    fromBar: r.from, toBar: r.to, t0: r.t0, t1: r.t1,
+    from: parseInt(document.getElementById("drfrom").value, 10) || 1, to: parseInt(document.getElementById("drto").value, 10) || 1,
+    q: [getBeatPair("drfromq", "drfroms"), getBeatPair("drtoq", "drtos")],
+  };
+  if (!opts.parts.length) { setInfo("pick at least one part"); return null; }
+  return opts;
+}
+// A take's settings back into the sheet (a chip tap: the take is the FULL tuple).
+export function drShowTake(tk) {
+  segSet("drstyle", tk.style === "march" ? "march" : tk.style === "around" ? "around" : "groove");
+  if (tk.style === "around") {
+    document.getElementById("drbackbone").value = tk.backbone || "auto";
+    for (const b of document.querySelectorAll("#dradd button")) b.classList.toggle("active", (tk.add || AROUND_LAYERS).includes(b.dataset.layer));
+  } else {
+    drPartsSet(tk.parts ?? "all");
+    document.getElementById("drmbass").classList.toggle("active", !!tk.bass);
+    document.getElementById("drmbass").setAttribute("aria-pressed", String(!!tk.bass));
+    segSet("drbusy", tk.busy ?? tk.energy ?? 3);
+    segSet("drhard", tk.hard ?? tk.busy ?? 3);
+    segSet("drfills", tk.fillAmt ?? 3);
+    document.getElementById("drfollow").value = tk.followTis ? "t" + tk.followTis[0] : tk.followTi !== undefined ? "t" + tk.followTi : tk.follow ?? "bass";
+    segSet("drfeel", tk.feel ?? "normal");
+  }
+  if (tk.from !== undefined) { document.getElementById("drfrom").value = tk.from; document.getElementById("drto").value = tk.to; }
+  if (tk.q) { setBeatPair("drfromq", "drfroms", tk.q[0]); setBeatPair("drtoq", "drtos", tk.q[1]); }
 }
