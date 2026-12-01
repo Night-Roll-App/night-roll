@@ -301,3 +301,13 @@ Gotchas: the vm harness has a fake clock (`app.tick(ms)`), no Worker, no locatio
 must be set to build the worker URL); music-image meta carries the prepare ms, so compare images
 by meta-sans-ms + ranges. Golden recordings: scratch script `golden-n64.mjs <root> usf|n64music`
 over `git archive` trees.
+
+**Update: fix pass finished.** Steps 5–8 done: `d6b610b6` (T1/T2 tests), cherry-pick
+`0968e987` (= main's a1d0e6c9, `package` 7/7 and `player` 36/36 green), doc sweep (B3). Brave on
+127.0.0.1 (64 MB synthetic backup through File → Import's input): worker path ran (prepare 98–104 ms),
+4 rows, Sequence 3 disabled, "1 sound-effect sequence left out"; one capture stored the 1796-byte
+image as track 2 (= Sequence 1); after a reload a silent render from the stored image gave
+Sequence 1, no warnings. Origin storage restored. Still open for merge: B1 (real files), native (§9),
+open-items lines (INST_CHIPS for images; L7 "10:00+" has no UI to show it).
+Gotcha: `python3 -m http.server` drops bursts of module requests (listen backlog 5); use a server
+with a deeper backlog for browser checks or the import fails with "couldn't load module".
