@@ -4259,11 +4259,17 @@ named Drums and 2+ tracks pass `trackIsDrums` without a group word, it adds
 songs and published captures are never edited to add it. Naming that group
 (`setTracksGroup(tis, "Drums")`) saves every member; ungrouping it writes
 `group=none` (`GROUP_NONE`) so it does not come straight back.
-- **Showing a group** is not a new state: "only Melody" = `hidden` on every
-  other track and off on its own (`showOnlyTracks`), ONE undo step via
-  `saveTrackDirs` (several directives, one `anno` snapshot), and the chip's
-  `.only` look is read back from the hide flags (`tracksAreOnly`). Hidden still
-  plays; "Hear only" (`hearOnlyTracks`) is the separate solo switch.
+- **Showing a group** is a VIEW: `S.viewOnly` (the shown track indices, null =
+  all), read by render/roll.js `trackShown`; never a directive, never an undo
+  step, reset by `setSong`. Set by the open box's first button **Only**
+  (`.grponly`, `.on` = gold), the hold menu's Show only, the select strip and
+  Ask `show_group`; `tracksAreOnly` reads it back. Until 2026-12-01 it wrote
+  `hide=1` on every other track, so reopened songs came back hidden;
+  `showOnlyLeftover()` spots that shape (every track hidden but exactly one
+  group's) and setSong reports it in the status line — never auto-unhides,
+  since real hides can match. The hold menu's "Unhide N hidden tracks"
+  (`unhideAllTracks`, one undo step) clears saved hides. Hidden still plays;
+  "Hear only" (`hearOnlyTracks`) is the separate solo switch.
 - **Select mode** = `S.trackPick` (ticked indices, null = off; never saved,
   reset on song open). Long press (500 ms, `longPress`; right-click too) or
   the ☐ chip starts it; `S.trackPickLpAt` swallows the click that ends a

@@ -1628,7 +1628,7 @@ export function askShowGroup(a) {
   a = a || {};
   const has = k => askActGiven(a[k]);
   if (!has("group")) {
-    if (has("only") && !askActTruthy(a.only)) { showAllTracks(); return {ok: true, note: "every track showing again — one undo takes it back"}; }
+    if (has("only") && !askActTruthy(a.only)) { showAllTracks(); return {ok: true, note: "every track showing again (Show only is a view: nothing about the song changed)"}; }
     throw new Error("say which group — " + askGroupsLine());
   }
   const g = groupNamed(a.group);
@@ -1639,10 +1639,11 @@ export function askShowGroup(a) {
   if (has("only") || (!has("hide") && !has("solo"))) {
     const on = has("only") ? askActTruthy(a.only) : true;
     if (on) showOnlyTracks(g.tis); else showAllTracks();
-    notes.push(on ? "shown alone — the other tracks are hidden and still play" : "every track showing again");
+    notes.push(on ? "shown alone — the other tracks are dimmed and still play (a view for this session, never saved)" : "every track showing again");
   }
+  const stepped = S.editUndo.length > undoLen;
   askFoldUndo(undoLen);
-  return {ok: true, note: g.name + ": " + notes.join(", ") + " — one undo takes it back"};
+  return {ok: true, note: g.name + ": " + notes.join(", ") + (stepped ? " — one undo takes it back" : "")};
 }
 // hide_drum_tracks (View › Display "Hide drum tracks"): the session switch that
 // hides every drum track (trackIsDrums) from the roll, score and lanes. It sets
