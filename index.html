@@ -164,7 +164,7 @@
        registered type), while NO accept summons the photo-library sheet.
        application/octet-stream maps to the root "any data" type: Files opens
        directly and everything is selectable — the byte-sniff stays the real gate -->
-  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.nsfe,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.zip,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
+  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.nsfe,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.z64,.n64,.v64,.n64music,.sf2,.zip,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
   <!-- the ＋∿ chip's own picker: audio only, so iOS opens Files (not the photo library) -->
   <input type="file" id="audioinput" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
   <input type="file" id="stemsinput" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
@@ -1455,7 +1455,7 @@
         <div class="row"><button class="fitem" id="ihPs1" data-kind="ps1">Choose files…</button></div></dd>
       <dt>PlayStation 2</dt><dd>Every .minipsf2/.psf2 plus the one .psf2lib, picked together. Reads Sony's standard driver (SQ/HD/BD) and Square Enix's own (BGM/WD — Final Fantasy X) — both play the console's own audio. Streamed-audio rips (Ico, XIII) are refused: "this is streamed audio, not note data — Night Roll reads sequence data (notes), not pre-rendered streams".
         <div class="row"><button class="fitem" id="ihPs2" data-kind="ps2">Choose files…</button></div></dd>
-      <dt>Nintendo 64</dt><dd>The .miniusf files plus the one .usflib.
+      <dt>Nintendo 64</dt><dd>The .miniusf files plus the one .usflib — or a game backup you own (.z64, .n64, .v64): its music becomes an album, one row per sequence. Night Roll includes no game files and does not download or link to any.
         <div class="row"><button class="fitem" id="ihN64" data-kind="n64">Choose files…</button></div></dd>
       <dt>SoundFont</dt><dd>One .sf2 — its presets become track voices, not tied to a song.
         <div class="row"><button class="fitem" id="ihSf2" data-kind="sf2">Choose files…</button></div></dd>
@@ -1903,6 +1903,7 @@
 <link rel="modulepreload" href="src/model/jobs.js">
 <link rel="modulepreload" href="src/import/hub.js">
 <link rel="modulepreload" href="src/import/zip.js">
+<link rel="modulepreload" href="src/import/backup.js">
 <link rel="modulepreload" href="src/player/nowplaying.js">
 <link rel="modulepreload" href="src/player/help-corpus.js">
 <link rel="modulepreload" href="src/player/help-prompt.js">

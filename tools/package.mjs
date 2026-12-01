@@ -55,7 +55,7 @@ const STORE_FORBIDDEN = [/github\.com\/Night-Roll-App/i, /Night-Roll-App\//, /jo
 const STORE_VOICE = /Tailscale|Claude Code|Mac offline/i; // user-visible text only: see the scan in the store guard below
 const STORE_TEXT =/\.(html|js|mjs|json|md|txt|css|webmanifest|svg|xml)$|^[^.]+$/i; // text by extension, or no extension (LICENSE)
 // game-audio files; a .mid is music too unless it is one of the starters
-const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gbs|gsf|minigsf|vgm|vgz|gym|2sf|ncsf|ssf|dsf|hes|kss|ay|sap|mod|xm|it|s3m|vab|seq|psarc|wem|sng|mid|midi|wav|m4a|mp3|ogg|flac|caf|aif|aiff|opus)$/i;
+const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|usflib|z64|n64|v64|n64music|gbs|gsf|minigsf|vgm|vgz|gym|2sf|ncsf|ssf|dsf|hes|kss|ay|sap|mod|xm|it|s3m|vab|seq|psarc|wem|sng|mid|midi|wav|m4a|mp3|ogg|flac|caf|aif|aiff|opus)$/i;
 // the same list is in every store app's tools/check-release.sh; rendered audio (wav m4a ...) ships only at an exact path here
 const ALLOWED_AUDIO_PATHS = [];
 const ALLOWED_ALBUM_DIRS = ["albums/starters"];
@@ -77,7 +77,7 @@ const RUNTIME_ENTRIES = ["chip-worker.mjs",
   "vgm/vgm.mjs", "vgm/notes.mjs",
   "psx/psf.mjs", "psx/akao.mjs", "psx/seq.mjs", "psx/vab.mjs", "psx/notes.mjs", "psx/spu-render.mjs", "psx/capture.mjs",
   "ps2/psf2.mjs", "ps2/sq.mjs", "ps2/hd.mjs", "ps2/bgm.mjs", "ps2/wd.mjs", "ps2/capture.mjs",
-  "n64/usf.mjs", "n64/ead-usf.mjs", "n64/seq-libultra.mjs", "n64/notes.mjs", "n64/capture.mjs", "n64/vadpcm.mjs", "n64/bank.mjs", "n64/render.mjs", "n64/rare.mjs", "instruments/play.mjs", "instruments/sf2.mjs"];
+  "n64/usf.mjs", "n64/rom.mjs", "n64/music-image.mjs", "n64/ead-usf.mjs", "n64/seq-libultra.mjs", "n64/notes.mjs", "n64/capture.mjs", "n64/vadpcm.mjs", "n64/bank.mjs", "n64/render.mjs", "n64/rare.mjs", "instruments/play.mjs", "instruments/sf2.mjs"];
 // Every module the page's CHIPS table names (files: and shared: lists) — the
 // worker dynamic-imports them by these names, so a static scan never sees
 // them. Read from index.html itself: sounding/note-preview were missing from

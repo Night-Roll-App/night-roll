@@ -88,7 +88,7 @@ export function draftStoreKey(key) { return "ff1roll-draft-" + key; }
 // a song (Lagrange Point: 12 of 31 tracks silent, 2026-09-27).
 export const IMP_DIR = "albums/imports/";
 // legacy: where captures landed before the console folders (2026-09-27); still read-only
-export const CONSOLE_OF = {nsf: "nes", gbs: "game-boy", spc: "snes", vgm: "genesis", psf: "ps1", psf2: "ps2", usf: "n64"};
+export const CONSOLE_OF = {nsf: "nes", gbs: "game-boy", spc: "snes", vgm: "genesis", psf: "ps1", psf2: "ps2", usf: "n64", n64music: "n64"};
 // NSFs are NEVER committed (.gitignore *.nsf — ROM music stays out of the
 // public repo). For chip audio across reloads, the bytes persist in THIS
 // device's IndexedDB at import time instead: private, offline, zero

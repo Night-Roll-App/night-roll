@@ -51,7 +51,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // album.json's nsf.chip -> the console folder under albums/ (same map as
 // index.html's CONSOLE_OF, ~line 17864 — small and stable enough to not
 // need importing the inline script).
-const CONSOLE_OF = {nsf: "nes", gbs: "game-boy", spc: "snes", psf: "ps1", psf2: "ps2", usf: "n64"};
+const CONSOLE_OF = {nsf: "nes", gbs: "game-boy", spc: "snes", psf: "ps1", psf2: "ps2", usf: "n64", n64music: "n64"};
 const PERFILE_KINDS = new Set(["spc", "psf", "psf2", "usf"]);
 
 // ---- mirrors (see header) ------------------------------------------------

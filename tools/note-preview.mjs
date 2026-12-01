@@ -62,7 +62,7 @@ export function findTemplateNote(M, kind, inner, groupName, at) {
 // with no seq.ppq).
 export function seqTickOf(kind, inner, tick, ppq) {
   if (tick == null || !ppq) return undefined;
-  if (kind === "usf") return tick * TICKS_PER_BEAT / ppq;
+  if (kind === "usf" || kind === "n64music") return tick * TICKS_PER_BEAT / ppq; // an N64 backup's music image reads the same sequences
   const sppq = inner && inner.seq && inner.seq.ppq;
   return sppq ? tick * sppq / ppq : undefined;
 }

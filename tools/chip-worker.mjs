@@ -356,6 +356,18 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     channels: null,
     stereo: true, // n64/render.mjs always returns {l, r} per track
   },
+  n64music: { // an N64 game backup's music image (tools/n64/music-image.mjs): track n is the image's row n
+    parse: M => b => { const set = M.loadMusicImage(b); return {set, ids: ((set.meta && set.meta.rows) || []).map(r => r.id)}; },
+    run: async (M, parsed, n, secs, prog) => {
+      const {seq, res} = M.sequenceOfRom(parsed.set, parsed.ids[n - 1]);
+      prog(1);
+      return {result: res, set: parsed.set, banks: seq.banks, seconds: secs};
+    },
+    lead: () => 0,
+    render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
+    channels: null,
+    stereo: true,
+  },
   spc: {
     parse: M => b => M.parseSPC(b),
     run: async (M, parsed, n, secs, prog) => ({cap: await M.runSPCAsync(parsed, secs, prog)}),
@@ -645,6 +657,20 @@ if (typeof self !== "undefined") self.onmessage = async e => {
   // Streamed protocol (docs/streamed-render-plan.md step 2) — a separate
   // message shape from the whole-render one below; dispatched first so it
   // never falls through into that path.
+  // An N64 game backup at the door (src/import/backup.js): a dedicated instance of this worker, ended
+  // after this one message. The File is read here, so the page never holds the backup; only the
+  // small music image goes back.
+  if (e.data && e.data.n64prepare) {
+    const q = e.data.n64prepare;
+    try {
+      const M = await loadM(q.files, q.shared || [], q.own || [], q.v);
+      let bytes = q.bytes || new Uint8Array(await q.file.arrayBuffer());
+      const r = M.prepareRom(bytes, {fileName: q.name, onProgress: p => self.postMessage({progress: p})});
+      bytes = null;
+      self.postMessage({n64done: {image: r.image, name: r.name, log: r.log}}, [r.image.buffer]);
+    } catch (err) { self.postMessage({error: String(err && err.message || err)}); }
+    return;
+  }
   if (e.data && e.data.stream) { await handleStream(streamSessions, e.data.stream, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.want) { await handleWant(streamSessions, e.data.want, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.seek) { handleSeek(streamSessions, e.data.seek, (m, t) => self.postMessage(m, t)); return; }
@@ -685,7 +711,7 @@ if (typeof self !== "undefined") self.onmessage = async e => {
       const names = R.channels || Object.keys(r).filter(k => isPcm(r[k]));
       ({pcm, pan, transfer, peakBytes, keptBytes} = tallyChipRender(r, names, plan)); outRate = r.sampleRate; groups = names.length;
     }
-    if (kind !== "spc") live = (kind === "psf" || kind === "psf2" || kind === "usf") ? {id, kind, M, R, res, rate: plan.rate} : null; // kept for note previews (spc's was kept before the render, above)
+    if (kind !== "spc") live = (kind === "psf" || kind === "psf2" || kind === "usf" || kind === "n64music") ? {id, kind, M, R, res, rate: plan.rate} : null; // kept for note previews (spc's was kept before the render, above)
     post({done: {pcm, sampleRate: outRate, leadSec, pan, debug: {peakBytes, keptBytes, tracks, groups}}}, transfer);
   } catch (err) { post({error: String(err && err.message || err)}); }
 };

@@ -1,6 +1,6 @@
 import { CONSOLE_OF } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
-import { isCaptureKey } from "../model/provenance.js";
+import { isCaptureKey, albumMetaFor } from "../model/provenance.js";
 import { S } from "../state.js";
 import { titleCaseSlug } from "../model/catalog.js";
 import { sf2Module } from "../audio/voices.js";
@@ -399,7 +399,9 @@ export function impTrackPlan(M, set, fileSet, m3uList, strays) {
     if (fi < 0) { if (strays) strays.add(e.file); return null; }
     return {n: fileSet[fi].offset + e.n, slot: e.n, file: fi, title: e.title, len: e.len};
   }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs);
-  return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
+  // a kind that names its own rows (an N64 backup's music image: "Sequence N", lengths, the rows it cannot read) carries them in parsed.titles/lens/disabled
+  return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: f.parsed.titles ? f.parsed.titles[i] : fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null,
+    ...(f.parsed.lens && f.parsed.lens[i] ? {len: f.parsed.lens[i]} : {}), ...(f.parsed.disabled && f.parsed.disabled[i] ? {disabled: f.parsed.disabled[i]} : {})})));
 }
 export async function openChipImport(kind, bytes, name, m3uList, files) {
   kind = kind || "nsf";
@@ -445,10 +447,12 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     }
     let off = 0; for (const f of fileSet) { f.offset = off; off += f.parsed.songs; }
   }
+  const slugTitle = kind === "n64music" ? await impBackupTitle(titleCaseSlug(slugify(nsf.name || name.replace(/\.[a-z0-9]+$/i, "")))) : null;
+  if (S.impOpenSeq !== seq) return false;
   S.nsfSess = {chip: kind, M, nsf, bytes: perFile ? null : bytes, set, files: fileSet, libs: perFile ? libFiles : null, rows: []};
   document.getElementById("imptitle").textContent =
     ((nsf.name || name) + (nsf.artist && nsf.artist !== "<?>" ? " — " + nsf.artist : "")).toUpperCase();
-  document.getElementById("impslug").value = titleCaseSlug(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows; slugify() of it gives the folder slug back
+  document.getElementById("impslug").value = slugTitle || titleCaseSlug(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows; slugify() of it gives the folder slug back
   impSummary("");
   if (!S.impQueue || S.impQueue.done) impKeepDrop(); // a fresh import outside a queue: nothing is held
   const list = document.getElementById("implist");
@@ -530,6 +534,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
     const extra = e.file ? fileSet[e.file] : null;
     S.nsfSess.rows[n] = {el: row, ic, more, name: lbl, st, open, cap, slot: e.slot != null ? e.slot : n, file: e.file || 0, srcName: extra ? extra.name : null,
       parsed: set ? set[n - 1].parsed : extra ? extra.parsed : null, bytes: set ? set[n - 1].bytes : extra ? extra.bytes : null};
+    if (e.disabled) { cap.disabled = true; st.textContent = e.disabled; st.title = e.disabled; impRowState(S.nsfSess.rows[n], "silent", "–"); } // listed so he sees it exists; Capture all passes it by
   }
   if (frag) list.appendChild(frag);
   all.textContent = "Capture all"; // fresh import, fresh verb
@@ -548,10 +553,29 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   // a timer-driven GBS runs PLAY at up to 4 kHz: same seconds, a longer emulation
   const libNames = set ? [...new Set(set.flatMap(f => f.parsed.libs || []))] : [];
   const missingLibs = libNames.filter(n => !(S.nsfSess.libs && S.nsfSess.libs[n.toLowerCase()]));
-  const pace = kind === "gbs" ? (nsf.timerMode ? " · Game Boy, timer " + Math.round(nsf.playRateHz) + " Hz" : " · Game Boy") : kind === "spc" ? " · Super Nintendo (synth voices; no console audio yet)" : kind === "vgm" ? " · Genesis (synth voices; no console audio yet)" : kind === "psf" ? " · PlayStation (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "psf2" ? " · PlayStation 2 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "usf" ? " · Nintendo 64 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : "";
+  const pace = kind === "gbs" ? (nsf.timerMode ? " · Game Boy, timer " + Math.round(nsf.playRateHz) + " Hz" : " · Game Boy") : kind === "spc" ? " · Super Nintendo (synth voices; no console audio yet)" : kind === "vgm" ? " · Genesis (synth voices; no console audio yet)" : kind === "psf" ? " · PlayStation (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "psf2" ? " · PlayStation 2 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "usf" ? " · Nintendo 64 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "n64music" ? impBackupLine(nsf.meta) : "";
   { const b = document.getElementById("impcommit"); b.textContent = publishLabel("kept tracks"); b.disabled = !publishDest(); }
   impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + (PLAYER ? "" : " — Capture all, audition, then publish the keepers."));
   return true;
+}
+// An N64 backup's album title against the albums already here (plan M3): the same backup again reopens its own
+// album; an album of another kind under that slug (his USF set of the same game, whose drafts are numbered by
+// other tracks) gets " (all sequences)" so the two never mix. On this device (idbNsfGet) or published (album.json).
+export async function impBackupTitle(title) {
+  const slug = slugify(title);
+  let kind = null;
+  try { const rec = await idbNsfGet(slug); if (rec) kind = rec.chip || "nsf"; } catch (err) { /* no device record */ }
+  if (!kind) try { const m = await albumMetaFor("albums/" + CONSOLE_OF.n64music + "/" + slug + "/x.mid"); if (m && m.nsf) kind = m.nsf.chip || "nsf"; } catch (err) { /* offline: no published album to clash with */ }
+  return kind && kind !== "n64music" ? title + " (all sequences)" : title;
+}
+// the import sheet's status for a backup: what was found, left out and steered (meta from prepareRom)
+export function impBackupLine(meta) {
+  const sk = (meta && meta.skipped) || {}, out = [" · N64 game backup — the whole score, dry (a backup holds no reverb settings)"];
+  if (sk.effects) out.push(sk.effects + " sound-effect sequence" + (sk.effects === 1 ? "" : "s") + " left out");
+  if (sk.steered) out.push(sk.steered + " the game steers (listed, can't be read from a backup yet)");
+  if (sk.unreadable) out.push(sk.unreadable + " couldn't be read");
+  if (sk.effects || sk.aliases) out.push("gaps in the numbering are those");
+  return out.join(" · ");
 }
 // The queue moves on while he is still in the album that just finished (Josh, iPhone, 2026-11-28: the sheet jumped
 // to the next album under his finger). Browsing = the sheet is up and a row is open, or the list was touched or
@@ -666,7 +690,7 @@ export async function impCaptureRun(sess, n, api, i) {
   const pct = tick("");
   {
     const own = CHIPS[sess.chip || "nsf"].capture; // a sequence reader (PSF) writes its MIDI itself
-    let cap = own ? await own(sess.M, row.parsed, secs, pct, sess) : await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, pct);
+    let cap = own ? await own(sess.M, row.parsed, secs, pct, sess, slot) : await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, pct);
     // the detector needs intro + TWO full passes in frame — a 35s loop with an
     // intro already busts 75s. No loop found? ONE retry straight at the 300s
     // ceiling (a doubling ladder just re-emulates the same song extra times)
@@ -978,7 +1002,7 @@ export function impCaptureAll() {
   const btn = document.getElementById("impall");
   const list = S.nsfSess.trackList || [];
   // re-capture skips what this session already saved (Josh's rule: a re-run overwrites only what it captures)
-  const job = captureJobStart(list.map(x => x.n), impStatus);
+  const job = captureJobStart(list.filter(x => !x.disabled).map(x => x.n), impStatus); // a row its kind cannot read (disabled) is listed, never captured
   if (!job) return null;
   btn.disabled = true;
   impProgress(job);

@@ -826,48 +826,84 @@ export const CHIPS = {
           const libs = Object.values(sess && sess.libs || {}); // the lib objects persist across captures, so their parse is cached on them
           const set = M.loadUSF([{name: parsed.fileName, bytes: parsed.bytes, parsed: parsed.usf}, ...libs]);
           if (onProgress) onProgress(0.3);
-          const {game, id, seq, res, present} = M.sequenceOfSet(set);
-          // sounding-pitch offsets (2026-09-28), same as the PS1 path: EAD's
-          // Title Theme inst 3/4 and Cave Dungeon inst 0/6/7, Rare's
-          // keyBase-shifted programs (tools/n64/INTEGRATION.md §9.3/§9.6/§10.6)
-          // — a held note per non-kit channel through the game's own bank/font
-          // (renderN64, which dispatches to renderRare for a Rare driver),
-          // before the MIDI is written. Kit groups never shift.
-          const groups = M.channelGroups(res, {tsNum: 4, tsDen: 4});
-          const offsets = await M.soundingOffsets(groups, (g, key) => M.renderOneNote(
-            M, "usf", res, g.name,
-            (one, o) => M.renderN64(one, {set, banks: seq.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: o.seconds, meter: {tsNum: 4, tsDen: 4}}),
-            {key, vel: 100, ticks: 100000, seconds: 1, sampleRate: 32000}
-          ), {sampleRate: 32000});
-          const shiftWarnings = M.applySoundingOffsets(groups, offsets, "midi");
-          if (onProgress) onProgress(0.6);
-          // N64 capture v2: the envelope each note is held under (the game's own bank/font ADSR, Rare's
-          // sound envelopes) becomes its volume shape; a rip whose bank cannot be read writes none
-          let envelopes = null;
-          try { envelopes = M.noteEnvelopes(res, {set, banks: seq.banks}); } catch (e) { (res.warnings || (res.warnings = [])).push("no volume shapes: " + (e && e.message || e)); }
-          const bytes = M.toMidi(res, {tsNum: 4, tsDen: 4, offsets, envelopes});
-          const tpb = res.ticksPerBeat || 48;
-          { // diagnostic (2026-09-27: the iPad scrambles Mario 64 while the Mac, running this same code, does not): the facts of this capture, into ⚠ so Copy all carries them
-            let cov = 0; for (let i = 0; i < present.length; i++) cov += present[i];
-            const nn = (res.notes || []).length, chs = [...new Set((res.notes || []).map(n => n.ch))].join(" ");
-            const line = "usf " + parsed.fileName + ": game " + (game ? game.id || game.abi : "?") + " seq " + id + " @" + (seq.rom != null ? "rom " + seq.rom.toString(16) : "ram") + " " + seq.size + "B cov " + cov +
-                         " → " + nn + " notes ch[" + chs + "] tpb " + tpb + " ticks " + (res.ticks ?? res.endTick ?? "?") + " " + (res.seconds || 0).toFixed(1) + "s tempo " + (res.tempos && res.tempos[0] ? res.tempos[0].bpm : "?") + (res.loop ? " loop@" + res.loop.tick : " noloop") + " midi " + bytes.length + "B";
-            if (typeof logErr === "function") logErr(line);
-          }
-          const bq = tick => { const b = tick / tpb; return [Math.floor(b / 4) + 1, Math.round((b - Math.floor(b / 4) * 4) * 4) / 4 + 1]; };
-          const loops = !!res.loop;
-          const warnings = [];
-          if (res.truncated) warnings.push("stopped at the length cap");
-          if (res.selfModified) warnings.push("the sequence rewrites itself while playing");
-          if (res.ioReads) warnings.push("reads the game's io ports (" + res.ioReads + "×) — the game would steer this song");
-          if (res.stubbed && res.stubbed.length) warnings.push("sound-shaping ops ignored: " + res.stubbed.join("; "));
-          for (const w of res.warnings || []) warnings.push(w); // toMidi's kit guess: which drum index became which GM drum
-          for (const w of shiftWarnings) warnings.push(w);
+          return n64SeqCapture(M, set, M.sequenceOfSet(set), "usf " + parsed.fileName, onProgress);
+        }},
+  // Nintendo 64 from a game backup he owns (#1352): the door (src/import/
+  // backup.js) turned the backup into a small music image (tools/n64/rom.mjs
+  // prepareRom, in a short-lived worker); nothing after it ever sees the
+  // backup. One image = one album; its rows are the sequences prepare listed
+  // (meta.rows: "Sequence N", lengths, the ones the game steers disabled).
+  // The image is loaded ONCE per session (parse keeps the set) and every
+  // capture reads it through sequenceOfRom — no mini, no ducking, no parked io.
+  n64music: {magic: b => isMusicImageHead(b), ext: ".n64music", label: "N64 game backup",
+        channels: [], tagged: true, keepBytes: true,
+        files: ["n64/music-image", "n64/rom", "n64/usf", "n64/ead-usf", "n64/seq-libultra", "n64/notes", "n64/capture", "n64/vadpcm", "n64/bank", "n64/render", "n64/rare"], shared: ["sounding", "note-preview"], own: [],
+        parse: M => bytes => {
+          const set = M.loadMusicImage(bytes), m = set.meta || {}, rows = m.rows || [];
+          return {name: m.name || "", songs: rows.length, titles: rows.map(r => r.title), lens: rows.map(r => r.secs || 0), ids: rows.map(r => r.id),
+                  disabled: rows.map(r => r.status === "ok" ? null : r.reason || "can't be read"), meta: m, set, bytes};
+        },
+        run: M => async (parsed, n, secs, onProgress) => {
+          const {seq, res} = M.sequenceOfRom(parsed.set, parsed.ids[n - 1]);
           if (onProgress) onProgress(1);
-          return {bytes, bpm: res.tempos && res.tempos[0] ? res.tempos[0].bpm : 120, secs: res.seconds, looped: loops, snapped: true,
-                  loopAnchor: loops && res.loop.tick > 0 ? bq(res.loop.at) : null, loopTarget: loops && res.loop.tick > 0 ? bq(res.loop.tick) : null, warnings};
+          return {result: res, set: parsed.set, banks: seq.banks, seconds: secs};
+        },
+        lead: () => 0,
+        render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
+        renderRate: 32000,
+        stereo: true,
+        capture: async (M, parsed, secs, onProgress, sess, slot) => {
+          const p = sess.nsf, why = p.disabled[slot - 1];
+          if (why) throw new Error(why);
+          if (onProgress) onProgress(0.3);
+          return n64SeqCapture(M, p.set, M.sequenceOfRom(p.set, p.ids[slot - 1]), "n64music " + (p.meta.source && p.meta.source.name || ""), onProgress);
         }},
 };
+export function isMusicImageHead(b) { const m = "NR64MUSI"; for (let i = 0; i < 8; i++) if (b[i] !== m.charCodeAt(i)) return false; return true; } // tools/n64/music-image.mjs MUSIC_IMAGE_MAGIC: the sniff runs before any pipeline module loads
+// The back half of an N64 capture, from a USF set or a backup's music image:
+// got = sequenceOfSet/sequenceOfRom's {game, id, seq, res, present}.
+export async function n64SeqCapture(M, set, got, label, onProgress) {
+  const {game, id, seq, res, present} = got;
+  // sounding-pitch offsets (2026-09-28), same as the PS1 path: EAD's
+  // Title Theme inst 3/4 and Cave Dungeon inst 0/6/7, Rare's
+  // keyBase-shifted programs (tools/n64/INTEGRATION.md §9.3/§9.6/§10.6)
+  // — a held note per non-kit channel through the game's own bank/font
+  // (renderN64, which dispatches to renderRare for a Rare driver),
+  // before the MIDI is written. Kit groups never shift.
+  const groups = M.channelGroups(res, {tsNum: 4, tsDen: 4});
+  const offsets = await M.soundingOffsets(groups, (g, key) => M.renderOneNote(
+    M, "usf", res, g.name,
+    (one, o) => M.renderN64(one, {set, banks: seq.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: o.seconds, meter: {tsNum: 4, tsDen: 4}}),
+    {key, vel: 100, ticks: 100000, seconds: 1, sampleRate: 32000}
+  ), {sampleRate: 32000});
+  const shiftWarnings = M.applySoundingOffsets(groups, offsets, "midi");
+  if (onProgress) onProgress(0.6);
+  // N64 capture v2: the envelope each note is held under (the game's own bank/font ADSR, Rare's
+  // sound envelopes) becomes its volume shape; a rip whose bank cannot be read writes none
+  let envelopes = null;
+  try { envelopes = M.noteEnvelopes(res, {set, banks: seq.banks}); } catch (e) { (res.warnings || (res.warnings = [])).push("no volume shapes: " + (e && e.message || e)); }
+  const bytes = M.toMidi(res, {tsNum: 4, tsDen: 4, offsets, envelopes});
+  const tpb = res.ticksPerBeat || 48;
+  { // diagnostic (2026-09-27: the iPad scrambles Mario 64 while the Mac, running this same code, does not): the facts of this capture, into ⚠ so Copy all carries them
+    let cov = 0; for (let i = 0; i < present.length; i++) cov += present[i];
+    const nn = (res.notes || []).length, chs = [...new Set((res.notes || []).map(n => n.ch))].join(" ");
+    const line = label + ": game " + (game ? game.id || game.abi : "?") + " seq " + id + " @" + (seq.rom != null ? "rom " + seq.rom.toString(16) : "ram") + " " + seq.size + "B cov " + cov +
+                 " → " + nn + " notes ch[" + chs + "] tpb " + tpb + " ticks " + (res.ticks ?? res.endTick ?? "?") + " " + (res.seconds || 0).toFixed(1) + "s tempo " + (res.tempos && res.tempos[0] ? res.tempos[0].bpm : "?") + (res.loop ? " loop@" + res.loop.tick : " noloop") + " midi " + bytes.length + "B";
+    if (typeof logErr === "function") logErr(line);
+  }
+  const bq = tick => { const b = tick / tpb; return [Math.floor(b / 4) + 1, Math.round((b - Math.floor(b / 4) * 4) * 4) / 4 + 1]; };
+  const loops = !!res.loop;
+  const warnings = [];
+  if (res.truncated) warnings.push("stopped at the length cap");
+  if (res.selfModified) warnings.push("the sequence rewrites itself while playing");
+  if (res.ioReads) warnings.push("reads the game's io ports (" + res.ioReads + "×) — the game would steer this song");
+  if (res.stubbed && res.stubbed.length) warnings.push("sound-shaping ops ignored: " + res.stubbed.join("; "));
+  for (const w of res.warnings || []) warnings.push(w); // toMidi's kit guess: which drum index became which GM drum
+  for (const w of shiftWarnings) warnings.push(w);
+  if (onProgress) onProgress(1);
+  return {bytes, bpm: res.tempos && res.tempos[0] ? res.tempos[0].bpm : 120, secs: res.seconds, looped: loops, snapped: true,
+          loopAnchor: loops && res.loop.tick > 0 ? bq(res.loop.at) : null, loopTarget: loops && res.loop.tick > 0 ? bq(res.loop.tick) : null, warnings};
+}
 // The shared back half of a Sony SEQ-shaped capture (PS1 SEQ/AKAO, PS2 SQ):
 // sounding-pitch offsets rendered through the console's own renderSpu (held
 // behind PSX_SOUNDING_ON), the MIDI, and the song's length and loop bars from

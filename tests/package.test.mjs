@@ -82,6 +82,10 @@ test("package: the ship guard refuses a forbidden album planted in the output", 
   assert.ok(re.test("albums/final-fantasy-i/x.mid"));
   assert.ok(re.test("This is Mega Man 2"));
   assert.ok(!re.test("albums/starters/bach-prelude-in-c.mid"));
+  // an N64 game backup or the music image made from one never ships (#1352)
+  const audio = eval(src.match(/const GAME_AUDIO = (\/.*\/i);/)[1]);
+  for (const f of ["x/game.z64", "x/game.n64", "x/game.v64", "n64/game.n64music", "n64/set/x.usflib"]) assert.ok(audio.test(f), f + " is game audio");
+  assert.ok(!audio.test("tools/n64/rom.mjs"));
   rmSync(out, {recursive: true, force: true});
   r = spawnSync(process.execPath, [tool, "--check"], {encoding: "utf8"});
   assert.equal(r.status, 0, r.stderr);

@@ -75,6 +75,7 @@ import * as modelUndoPersist from "./model/undo-persist.js";
 import * as modelJobs from "./model/jobs.js";
 import * as importHub from "./import/hub.js";
 import * as importZip from "./import/zip.js";
+import * as importBackup from "./import/backup.js";
 import * as playerPlayer from "./player/player.js";
 import * as playerNowplaying from "./player/nowplaying.js";
 import * as playerHelpCorpus from "./player/help-corpus.js";
@@ -149,7 +150,7 @@ export function exposeGlobals() {
                      audioEngine, audioVoices, audioTransport, audioSeam,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
-                     importHub, importZip, importCapture, importStems, playerPlayer, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, syncPublish,
+                     importHub, importZip, importBackup, importCapture, importStems, playerPlayer, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, syncPublish,
                      genDrummer, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputKeyboard,

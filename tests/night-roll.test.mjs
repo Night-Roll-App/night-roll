@@ -3297,6 +3297,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Album 1 of 3 · 40 of 212 songs", "Waiting · 82 songs", "Stop import", // 2026-11-29: the Retro Player's import screen, cards per game (capture.js impPlayerPaint / impStopAsk)
     "Each song has its own bar", "This song is silent — skipped", // 2026-11-29 pm: a row + bar per song, failures only, in plain words (capture.js impPlayerSong / impPlainSong)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
+    "Game backups you own", "(all sequences)", // #1352: an N64 game backup becomes a music image at the door (src/import/backup.js, tools/n64/rom.mjs)
   ];
   const missing = FEATURES.filter(k => !help.includes(k));
   assert.deepEqual(missing, [], "features with no help entry: " + missing.join(", "));

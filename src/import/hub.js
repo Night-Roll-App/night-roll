@@ -1,6 +1,7 @@
 import { FOLDER_NAMES } from "../model/catalog.js";
 import { S } from "../state.js";
 import { expandZips, isZip, zipName } from "./zip.js";
+import { readPickedFiles, prepareBackupsIn, isBackupHead, BACKUP_NATIVE_MAX } from "./backup.js";
 import { renameImportDraft } from "./capture.js";
 import { impRowId } from "./capture.js";
 import { chipVaultFileSlug } from "../audio/chip.js";
@@ -371,7 +372,7 @@ export async function importTagged(loaded) {
       it.game = g === "<?>" ? "" : g;
       it.libRefs = (p.libs || []).map(x => String(x).toLowerCase());
       const t = c.perFile && M.parseTrackName ? M.parseTrackName(f.name) : null; // what importAlbumTitles lists before the album opens: the title openChipImport gives the song
-      it.parsed = c.perFile ? {name: p.name || (t && t.title) || ""} : {songs: p.songs || 0};
+      it.parsed = c.perFile ? {name: p.name || (t && t.title) || ""} : {songs: p.songs || 0, ...(p.titles ? {titles: p.titles, lens: p.lens, disabled: p.disabled} : {})}; // a kind that names its rows (an N64 backup's image) lists them by name before it opens
     } catch (err) { /* unreadable here — openChipImport says so for its album */ }
   }
   return out;
@@ -408,6 +409,9 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
     if (z.skipped.length) setInfo("zip: skipped " + z.skipped.length + " entr" + (z.skipped.length === 1 ? "y" : "ies") + " (" + z.skipped.slice(0, 3).join(", ") + (z.skipped.length > 3 ? ", …" : "") + ")");
     if (!loaded.length) { setInfo("nothing to import in that archive"); return; }
   }
+  // an N64 game backup that did not come through the door (a zip's entry, a file the iPad app handed over)
+  // becomes its music image here, before anything groups or parses it (src/import/backup.js)
+  if (loaded.some(f => isBackupHead(f.bytes))) { loaded = await prepareBackupsIn(loaded, setInfo); if (!loaded.length) return; }
   if (loaded.some(f => /\.nsfe$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) try { loaded = await nsfeExpand(loaded); } catch (err) { setInfo("⚠ " + err.message); return; }
   {
     const isM3u = x => /\.m3u8?$/i.test(x.name);
@@ -471,12 +475,14 @@ export async function nativeOpenUrl(url) {
   let bytes;
   try {
     const r = await fs.readFile({path: url});
+    // a big game backup as base64 would be decoded whole on the page: refused before atob runs over it
+    if (typeof r.data === "string" && r.data.length * 3 / 4 > BACKUP_NATIVE_MAX && isBackupHead(Uint8Array.from(atob(r.data.slice(0, 8)), c => c.charCodeAt(0)))) { setInfo(name + ": open a game backup this big from the Import hub instead"); return false; }
     bytes = typeof r.data === "string" ? Uint8Array.from(atob(r.data), c => c.charCodeAt(0)) : new Uint8Array(await r.data.arrayBuffer());
   } catch (err) { setInfo("couldn't read " + name + ": " + err.message); return false; }
   stop();
   closeFileMenus();
   try {
-    if (!chipKindOf(bytes, name) && !/\.nsfe$/i.test(name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name)) localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), name);
+    if (!chipKindOf(bytes, name) && !isBackupHead(bytes) && !/\.nsfe$/i.test(name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name)) localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), name);
     else await openPickedFiles([{name, bytes}]);
   } catch (err) { setInfo("could not import " + name + ": " + err.message); return false; }
   if (/\/Inbox\//.test(url)) fs.deleteFile({path: url}).catch(() => {});
@@ -755,8 +761,8 @@ export function initHub1() {
     closeFileMenus();
     try {
       const loaded = [];
-      for (const f of files) loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer())});
-      await openPickedFiles(loaded);
+      loaded.push(...await readPickedFiles(files, t => { setInfo(t); const hs = document.getElementById("importhubstatus"); if (hs) hs.textContent = t; })); // an N64 game backup becomes its music image at the door (src/import/backup.js)
+      if (loaded.length) await openPickedFiles(loaded); // a refused backup leaves nothing to open (its line already says why)
     } catch (err) { setInfo("could not import: " + err.message); }
     e.target.value = ""; // allow re-picking the same file
   });
@@ -794,8 +800,8 @@ export function initHub1() {
     stop();
     try {
       const loaded = [];
-      for (const f of files) loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer())});
-      await openPickedFiles(loaded);
+      loaded.push(...await readPickedFiles(files, t => { setInfo(t); const hs = document.getElementById("importhubstatus"); if (hs) hs.textContent = t; })); // an N64 game backup becomes its music image at the door (src/import/backup.js)
+      if (loaded.length) await openPickedFiles(loaded); // a refused backup leaves nothing to open (its line already says why)
     } catch (err) { setInfo("could not import: " + err.message); }
     closeFileMenus();
   });
