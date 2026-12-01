@@ -866,6 +866,16 @@ docs/plans/2026-10-09-plugins-and-native.md (advisor, unsteered). Recommends hos
 "I really hate our movement ... we need to review how the other DAWs do it. Something feels wrong." Quick fix shipped (triplet moves/resizes in 16th-triplet steps; a T switched off by hand stays off). Still to do: an advisor review of moving/resizing notes vs Logic / GarageBand / FL (snap to grid vs relative moves, a modifier or second finger for no-snap fine moves, how the grid follows a selection), then a plan.
 
 ## QUESTIONS FOR JOSH — the one list (numbered; answered ones move to DONE)
+Q47–Q53. **Drums (2026-11-30, #1295–#1299)** — plan docs/plans/2026-11-30-drum-generation.md; phase 1 (Next/Back/Keep audition bar + "Around my part") is being built with these defaults; say if you want different:
+  Q47 (D1) each Next restarts playback at the start of the looping range (default) — or swap mid-loop?
+  Q48 (D2) added flams/drags go on a separate snare key (40) so you can see and remove them (default)?
+  Q49 (D3) "Around my part" adds kick + cymbals + accents + flams by default; hi-hats and varied endings off?
+  Q50 (D4) the old random March gets replaced by hand-written march cadences in phase 2 (default), not kept?
+  Q51 (D5) remember the last 16 takes; starred ones kept forever?
+  Q52 (D6) iPad first, web in the same pass?
+  Q53 (D7) the Next/Back/Keep strip floats over the roll so you can watch the notes?
+  Also: free local models (LM Studio) — try a one-session test (3 local models vs Claude, you listen to 5 takes each) before building anything for them? Default: yes, after phase 2.
+Q54. **Song switching (Local vs Published, #1299)** — advisor plan coming in docs/plans/2026-11-30-song-switching.md; its questions land here.
 Q46. **DONE 2026-10-14 (default A, per docs/plans/2026-10-14-open-questions-defaults.md): "triangle (NES)" is in the voice menu's NES / waves family (voice id nesTri, a 32-step 16-level PeriodicWave); no default voice changed.** (Terminal #362/#365, "leave it, but it's pretty annoying") The synth triangle sounds weak on the iPad's speakers — measured: it matches the pulses in LUFS (−17.9 vs −17.5 at C2), so it's the small speaker not playing low bass, not the mix. Options: A. an NES-style 16-step triangle (adds the chip's soft buzz; carries on speakers); B. brighten low notes only; C. leave it. Low-risk try: add A as an extra voice ("triangle (NES)") in the voice menu, default unchanged, and he A/Bs by ear.
 Q40–Q45. Note movement — docs/plans/2026-10-10-note-movement.md §6 Q1–Q6: a note between grid lines keeps its spot when slid? the grid gets finer as you zoom in? the note-length buttons still decide how far a drag moves? T switches on by itself when you grab a triplet? second finger down mid-drag = no grid? a straight up/down drag locks to pitch only?
 Q38. (drum plan §13 Q-F) FF8 Choir Chant: 16 choir recordings the game plays from its drum table. Show each note at the pitch its recording actually sings (default — e.g. one at G3, the next at A3), or all 16 on one line, the way the game's table lists them?
