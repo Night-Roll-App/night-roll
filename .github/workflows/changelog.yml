@@ -1,0 +1,25 @@
+name: changelog
+# Every app keeps a changelog, strictly updated with every change (Josh #1289).
+# Fails when a push/PR touches app code but CHANGELOG.md is unchanged.
+# Separate from `tests` on purpose: that workflow ignores albums/** and *.md
+# pushes, and this check must see a CHANGELOG-only push too. Same file in every
+# app repo (tools/changelog-check.mjs is copied, not shared).
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check CHANGELOG.md
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+        run: node tools/changelog-check.mjs --range "$RANGE"
