@@ -93,3 +93,25 @@ test("all-zero before falls back to the branch point / tip commit", () => {
     assert.equal(res.offenders.length, 1);
   } finally { r.done(); }
 });
+
+test("staged mode (commit-msg hook)", async () => {
+  const { checkStaged } = await import("../tools/changelog-check.mjs");
+  const r = mk();
+  try {
+    r.commit({ "README.md": "a" });
+    const msgFile = join(r.d, ".git", "MSG");
+    const run = (msg, extra = {}) => { writeFileSync(msgFile, msg + "\n# comment\n"); return checkStaged({ cwd: r.d, msgFile, profile: "daw", ...extra }); };
+    mkdirSync(join(r.d, "src"), { recursive: true });
+    writeFileSync(join(r.d, "src/a.js"), "1"); r.git("add", "src/a.js");
+    const bad = run("code");
+    assert.equal(bad.pass, false);
+    assert.deepEqual(bad.offenders[0].files, ["src/a.js"]);
+    assert.equal(run("code\n\nChangelog: none — plumbing").pass, true);
+    assert.equal(run("TestFlight build 8").pass, true);
+    writeFileSync(join(r.d, "CHANGELOG.md"), "## Unreleased\n- a"); r.git("add", "CHANGELOG.md");
+    assert.equal(run("code").pass, true);
+    r.git("reset", "-q", "CHANGELOG.md");
+    writeFileSync(join(r.d, ".git", "MERGE_HEAD"), r.git("rev-parse", "HEAD") + "\n");
+    assert.equal(run("Merge branch x").pass, true);
+  } finally { r.done(); }
+});

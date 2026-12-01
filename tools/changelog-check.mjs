@@ -9,12 +9,13 @@
 //
 //   node tools/changelog-check.mjs --range A..B   (CI: push before..after, PR base..head)
 //   node tools/changelog-check.mjs                 (default: origin/main..HEAD, else HEAD~1..HEAD)
+//   node tools/changelog-check.mjs --staged --msg-file F   (commit-msg hook: the commit being made)
 //
 // Exempt: tests, docs/*.md, CI config, tools/, song saves (albums/, .mid,
 // .rollnotes*, .notes.txt, .ask.md), and any commit whose message has a line
 // `Changelog: none — <reason>`.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -87,6 +88,26 @@ export function check({ cwd = process.cwd(), range, profile } = {}) {
   return { pass, profile, commits: shas.length, changelogTouched, offenders, range: `${a.slice(0, 8)}..${bSha.slice(0, 8)}` };
 }
 
+// commit-msg hook mode (repos with no remote, so no CI): the commit being made.
+// Merge commits and "TestFlight build N" bumps are exempt.
+export function checkStaged({ cwd = process.cwd(), msgFile, profile } = {}) {
+  const git = (...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const root = git("rev-parse", "--show-toplevel");
+  profile = profile || detectProfile(root);
+  if (!profile || !PROFILES[profile]) return { pass: false, error: `unknown repo profile (${profile}); pass --profile ${Object.keys(PROFILES).join("|")}` };
+  const msg = (msgFile ? readFileSync(msgFile, "utf8") : "").split("\n").filter(l => !l.startsWith("#")).join("\n");
+  const subject = msg.trim().split("\n")[0] || "(no message)";
+  const result = (pass, files = []) => ({ pass, profile, commits: 1, changelogTouched: false, range: "staged",
+    offenders: pass ? [] : [{ sha: "staged", subject, files }] });
+  let merging = true;
+  try { git("rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { merging = false; }
+  if (merging || /^TestFlight build\b/i.test(subject) || hasOptOut(msg)) return result(true);
+  const staged = git("diff", "--cached", "--name-only", "--no-renames").split("\n").filter(Boolean);
+  if (staged.includes("CHANGELOG.md")) return { ...result(true), changelogTouched: true };
+  const files = staged.filter(f => needsChangelog(profile, f));
+  return result(files.length === 0, files);
+}
+
 export function report(r) {
   if (r.error) return `changelog-check: ${r.error}`;
   if (r.pass) return `changelog-check ok (${r.profile}, ${r.range}): ${r.commits} commit(s), ${r.changelogTouched ? "CHANGELOG.md updated" : "no app code touched"}.`;
@@ -99,7 +120,9 @@ export function report(r) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2), opt = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-  const r = check({ cwd: opt("--cwd"), range: opt("--range"), profile: opt("--profile") });
+  const r = args.includes("--staged")
+    ? checkStaged({ cwd: opt("--cwd"), msgFile: opt("--msg-file"), profile: opt("--profile") })
+    : check({ cwd: opt("--cwd"), range: opt("--range"), profile: opt("--profile") });
   console[r.pass ? "log" : "error"](report(r));
   process.exit(r.pass ? 0 : 1);
 }
