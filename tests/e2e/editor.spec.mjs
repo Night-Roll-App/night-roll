@@ -425,7 +425,7 @@ test("Drummer: Next, Next, take chips replay, the strip shows, one undo restores
   expect(await kit()).toEqual(mine);
 });
 
-test("Drummer March: snare-only cadence, reroll differs, Groove gives the fills row back", async ({ page }) => {
+test("Drummer March: a cadence from the book (snare, bass drum, crash), Next is a different cadence, Groove gives the fills row back", async ({ page }) => {
   await page.evaluate(() => openDrummer());
   await page.evaluate(() => { document.getElementById("drfrom").value = 1; document.getElementById("drto").value = 2; });
   const kit = () => page.evaluate(() => {
@@ -438,9 +438,12 @@ test("Drummer March: snare-only cadence, reroll differs, Groove gives the fills 
   await page.click("#drgen");
   const take1 = await kit();
   expect(take1.length).toBeGreaterThan(4);
-  expect(take1.every(h => h.p === 38)).toBe(true);
+  expect(take1.every(h => [38, 36, 49].includes(h.p)) && take1.some(h => h.p === 38)).toBe(true);
+  const name1 = await page.evaluate(() => drTakes[drTakes.length - 1].cadence);
   await page.click("#drgen");
-  expect((await kit()).map(h => h.t + ":" + h.v).join()).not.toBe(take1.map(h => h.t + ":" + h.v).join());
+  expect(await page.evaluate(() => drTakes[drTakes.length - 1].cadence)).not.toBe(name1);
+  await page.click("#draudsimpler");
+  expect(await page.evaluate(() => drTakes[drTakes.length - 1].busy)).toBe(2);
   await page.click('#drstyle button:has-text("Groove")');
   expect(await fills()).not.toBe("none");
 });

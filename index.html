@@ -254,6 +254,9 @@
   <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:center">
     <button id="audsback" aria-label="Previous take">◀ Back</button><button id="audsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="audsnext">🎲 Next ▸</button><button id="audskeep">✓ Keep</button><button id="audsmine">mine</button>
   </div>
+  <div class="row audvary" style="flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px">
+    <button id="audssimpler" aria-label="The same take, simpler">− simpler</button><button id="audsbusier" aria-label="The same take, busier">+ busier</button><button id="audsmore" aria-label="More like this take">≈ more like this</button>
+  </div>
   <div class="status" id="audsline"></div>
 </div></div>
 <div id="dockrightinner"><div id="wmdivider-right-inner" class="wmdivider-x" role="separator" aria-orientation="vertical" aria-label="Resize the docked panel"></div></div>
@@ -962,8 +965,9 @@
       <span class="lbl">beat</span><select id="drtoq"></select><select id="drtos" aria-label="Subdivision"></select>
     </div>
     <div class="row" style="flex-wrap:wrap;gap:10px">
-      <span class="lbl">style</span><div class="seg drseg" id="drstyle" aria-label="Style — groove or march"></div>
-      <div class="chiprow" style="display:inline-flex"><button type="button" id="drmbass" aria-pressed="false" style="display:none" aria-label="Bass drum on alternate beats">bass drum</button></div>
+      <span class="lbl">style</span><div class="seg drseg" id="drstyle" aria-label="Style — groove, march or around my part"></div>
+      <select id="drcadence" style="display:none;min-height:40px" aria-label="Which cadence — Next picks walks the whole book"><option value="auto">Next picks</option></select>
+      <div class="chiprow" style="display:inline-flex"><button type="button" id="drmbass" class="active" aria-pressed="true" style="display:none" aria-label="The cadence's bass drum line">bass drum</button><button type="button" id="drmcym" class="active" aria-pressed="true" style="display:none" aria-label="The cadence's crashes">cymbals</button></div>
     </div>
     <div class="row" style="flex-wrap:wrap;gap:6px;display:none" id="draroundrow">
       <span class="lbl">backbone</span>
@@ -995,6 +999,11 @@
       <button class="primary" id="drgen">🎲 Next ▸</button>
       <button id="draudkeep" aria-label="Keep this take">✓ Keep</button>
       <button id="draudmine" aria-label="Put back what was there before">mine</button>
+    </div>
+    <div class="row audbar" style="margin-top:6px;flex-wrap:wrap;gap:8px">
+      <button id="draudsimpler" aria-label="The same take, simpler">− simpler</button>
+      <button id="draudbusier" aria-label="The same take, busier">+ busier</button>
+      <button id="draudmore" aria-label="More like this take">≈ more like this</button>
     </div>
   </div>
 </div>
@@ -1930,6 +1939,7 @@
 <link rel="modulepreload" href="src/sync/publish.js">
 <link rel="modulepreload" href="src/gen/drummer.js">
 <link rel="modulepreload" href="src/gen/around.js">
+<link rel="modulepreload" href="src/gen/march.js">
 <link rel="modulepreload" href="src/ui/audition.js">
 <link rel="modulepreload" href="src/gen/bassist.js">
 <link rel="modulepreload" href="src/gen/analysis.js">

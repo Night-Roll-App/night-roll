@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Drummer March plays from a book of about fifteen hand-written cadences (street beat, dirges, triplet marches…): one repeated figure with endings at bars 4 and 8, a bass drum line and crashes; Next never repeats one until all have played; simpler / busier / more like this change the take you hear; the song chat can write its own cadence as an AI take
 - Drummer: audition takes with Next / Back / Keep / mine — every take of one audition is one undo, each plays the range from its first bar; new style Around my part keeps your drum part and adds bass drum, cymbals, loudness shape and flams/drags around it
 - Song chats start leaner: the song's Claude no longer carries the Worker backlog
 - Retro Player: no stuck console render after a quick Next; ▶ waits once and a second tap cancels

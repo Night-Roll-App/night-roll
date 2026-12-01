@@ -29,7 +29,7 @@ export function audTop() { // the audition's take is still the newest undo step
 }
 export function audLabel(tk) {
   if (tk.style === "around") return "around " + ((tk.n || 0) + 1);
-  if (tk.style === "march") return "march " + (tk.busy ?? 3) + (tk.bass ? " +bd" : "");
+  if (tk.style === "march") return (tk.custom ? "AI take" : tk.cadence || "march") + (tk.v ? " v" + (tk.v + 1) : "") + " · busy " + (tk.busy ?? 3);
   return (tk.busy ?? tk.energy ?? 3) + "/" + (tk.hard ?? tk.busy ?? 3) + "/" + (tk.fillAmt ?? 3) +
     ((tk.feel ?? "normal") === "half" ? " ½" : (tk.feel ?? "normal") === "double" ? " 2×" : "");
 }
@@ -72,27 +72,64 @@ function audSay(tk, k) {
   if (tk.style === "around" && L && L.style === "around") {
     const sum = aroundSummary(L.names);
     s += " · kept your " + L.kept + " " + L.piece + " hits" + (sum ? " · " + sum : "");
-  } else s += " · " + k + " hits";
+  } else if (tk.style === "march" && L && L.style === "march") s = "take " + (S.drActive + 1) + " of " + S.drTakes.length + " · " + L.summary + " · busy " + L.busy + " · " + k + " hits";
+  else s += " · " + k + " hits";
   a.line = s;
   setInfo(s + " (one undo brings back what was there)");
   audUi();
 }
 // Next ▸: a new take with these settings (the sheet's, or the last take's from the strip / the song chat).
-// Groove and March draw a fresh seed; Around my part walks its no-repeat list.
+// Groove draws a fresh seed; Around my part and March walk their no-repeat lists (March: the cadence
+// book, every fitting cadence once before any comes back as a variation). A cadence named in the
+// settings (`pinned`) walks its own variations instead; an AI take is played as written.
 export function audNext(opts) {
   const a = aud();
   const base = opts || a.template;
   if (!base) { setInfo("open the Drummer and pick a style first"); return 0; }
-  if (!audTop()) { a.seed = (Math.random() * 0xFFFFFFFF) >>> 0; a.n = 0; }
+  if (!audTop()) { a.seed = opts && opts.walkSeed !== undefined ? opts.walkSeed >>> 0 : (Math.random() * 0xFFFFFFFF) >>> 0; a.n = 0; }
   const tk = {...base};
-  if (tk.style === "around") { tk.seed = a.seed; tk.n = a.n++; } else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
-  const k = audRun(tk);
+  delete tk.walkSeed;
+  if (tk.style === "around") { tk.seed = a.seed; tk.n = a.n++; }
+  else if (tk.style === "march") {
+    tk.seed = a.seed;
+    if (opts && opts.custom) { delete tk.cadence; tk.v = 0; }
+    else if ((opts && opts.cadence) || (!opts && base.pinned)) { delete tk.custom; tk.pinned = true; tk.v = a.n++; }
+    else { delete tk.cadence; delete tk.custom; delete tk.v; delete tk.pinned; tk.n = a.n++; }
+  } else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
+  return audPush(tk);
+}
+function audPush(tk) { // run a take as the audition's, then add it to the history
+  const a = aud(), k = audRun(tk);
   if (!a.open) { if (typeof drRefresh === "function" && document.getElementById("drummersheet").classList.contains("on")) drRefresh(); return 0; }
+  if (tk.style === "march" && S.drLast && S.drLast.style === "march") { // the walk's pick, kept so Back and the chips replay it exactly
+    if (!tk.custom) tk.cadence = S.drLast.cadence;
+    tk.v = S.drLast.v;
+    delete tk.n;
+  }
   S.drTakes.push(tk);
   if (S.drTakes.length > AUD_CAP) S.drTakes.shift();
   S.drActive = S.drTakes.length - 1;
   audSay(tk, k);
   return k || 1;
+}
+// simpler / busier: the same take one busy step thinner or thicker (March's busy is a sea level:
+// nothing reshuffles); more like this: March = the same cadence, its next variation; Groove = a new
+// seed with the same settings. Around my part keeps his part as written — Next gives other layers.
+export function audVary(kind) {
+  const a = aud(), cur = S.drTakes[S.drActive];
+  if (!a.open || !cur || !audTop()) { setInfo("no Drummer take to change — tap Next first"); return 0; }
+  if (cur.style === "around") { setInfo("simpler, busier and more like this work in March and Groove — in Around my part, Next gives other layers"); return 0; }
+  const tk = {...cur};
+  if (kind === "more") {
+    if (tk.style === "march") { if (tk.custom) { setInfo("an AI take plays as written — ask the song chat for another, or tap Next"); return 0; } tk.v = (tk.v || 0) + 1; }
+    else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
+  } else {
+    const b = (tk.busy ?? tk.energy ?? 3) + (kind === "busier" ? 1 : -1);
+    if (b < 1 || b > 5) { setInfo(kind === "busier" ? "already the busiest (busy 5)" : "already the simplest (busy 1)"); return 0; }
+    if (tk.style !== "march" && tk.hard === undefined) tk.hard = tk.busy ?? tk.energy ?? 3; // the loudness stays where it was
+    tk.busy = b;
+  }
+  return audPush(tk);
 }
 export function audReplay(i) { // a take chip (or Back): that take again, as the audition's take
   const tk = S.drTakes[i];
@@ -145,6 +182,8 @@ export function audUi() { // the sheet's line + buttons and the strip over the r
   if (el("draudline")) el("draudline").textContent = a ? a.line : "";
   for (const id of ["draudkeep", "draudmine", "audskeep", "audsmine"]) if (el(id)) el(id).disabled = !open;
   for (const id of ["draudback", "audsback"]) if (el(id)) el(id).disabled = !(S.drActive > 0);
+  const cur = S.drTakes[S.drActive], vary = open && !!cur && cur.style !== "around";
+  for (const id of ["draudsimpler", "draudbusier", "draudmore", "audssimpler", "audsbusier", "audsmore"]) if (el(id)) el(id).disabled = !vary;
   if (el("audstrip")) el("audstrip").style.display = open && !sheetOn ? "" : "none";
   if (el("audsline")) el("audsline").textContent = a ? a.line.split(" · ").slice(0, 2).join(" · ") : ""; // the strip covers the roll: "take 2 of 3 · around 2"; the info line has the rest
 }
@@ -161,6 +200,8 @@ export function initAudition1() {
   on("audskeep", () => audKeep());
   on("draudmine", () => audMine());
   on("audsmine", () => audMine());
+  for (const [kind, ids] of [["simpler", ["draudsimpler", "audssimpler"]], ["busier", ["draudbusier", "audsbusier"]], ["more", ["draudmore", "audsmore"]]])
+    for (const id of ids) on(id, () => { audVary(kind); if (document.getElementById("drummersheet").classList.contains("on")) drRefresh(); });
   const toggle = () => { if (S.playing) stop(); else if (S.drAud && S.drAud.template) { const tk = S.drAud.template; audRestart(tk.t0 !== undefined ? tk.t0 : barStartTick(tk.fromBar), tk.t1 !== undefined ? tk.t1 : barStartTick(tk.toBar + 1)); } };
   on("draudplay", toggle);
   on("audsplay", toggle);

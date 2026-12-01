@@ -283,6 +283,7 @@ document.getElementById("bsgen").addEventListener("click", () => {
 for (const id of ["bsfrom", "bsto"]) document.getElementById(id).addEventListener("input", bsRefresh);
 for (const id of ["bsfromq", "bsfroms", "bstoq", "bstos", "bstarget", "bsfollow"]) document.getElementById(id).addEventListener("change", bsRefresh);
 document.getElementById("drgen").addEventListener("click", () => {
+document.getElementById("draudback").addEventListener("click", () => setTimeout(drRefresh, 0));
 for (const id of ["drfrom", "drto"]) document.getElementById(id).addEventListener("input", drRefresh);
 for (const id of ["drfromq", "drfroms", "drtoq", "drtos", "drfollow"]) document.getElementById(id).addEventListener("change", drRefresh);
 document.getElementById("drummerbtn").addEventListener("click", openDrummer);
@@ -425,6 +426,7 @@ on("draudkeep", () => audKeep());
 on("audskeep", () => audKeep());
 on("draudmine", () => audMine());
 on("audsmine", () => audMine());
+for (const [kind, ids] of [["simpler", ["draudsimpler", "audssimpler"]], ["busier", ["draudbusier", "audsbusier"]], ["more", ["draudmore", "audsmore"]]])
 const toggle = () => { if (S.playing) stop(); else if (S.drAud && S.drAud.template) { const tk = S.drAud.template; audRestart(tk.t0 !== undefined ? tk.t0 : barStartTick(tk.fromBar), tk.t1 !== undefined ? tk.t1 : barStartTick(tk.toBar + 1)); } };
 on("draudplay", toggle);
 on("audsplay", toggle);

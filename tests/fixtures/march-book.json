@@ -1,0 +1,415 @@
+{
+ "about": "MARCH_BOOK (src/gen/march.js), the cadence book; the native copy (Gen/March.swift) is checked against this file.",
+ "book": [
+  {
+   "name": "street beat",
+   "feel": "an 8th and two 16ths on every beat, the classic street beat",
+   "fam": "straight",
+   "grid": 4,
+   "bpm": [
+    85,
+    140
+   ],
+   "fig": "A.x2 x.x2",
+   "e4": [
+    "x.xx A...",
+    "x.x. A.A."
+   ],
+   "e8": [
+    "x.xx F~~~",
+    "AxAx A..."
+   ],
+   "bass": [
+    0,
+    3,
+    1
+   ],
+   "cym": [
+    1,
+    0
+   ]
+  },
+  {
+   "name": "flam street beat",
+   "feel": "flams on 1 and 3, an accent on 4",
+   "fam": "straight",
+   "grid": 4,
+   "bpm": [
+    80,
+    130
+   ],
+   "fig": "F.x3 x.x. F.x3 A.x.",
+   "e4": [
+    "F.xx A...",
+    "x.xx F..."
+   ],
+   "e8": [
+    "F.F. F~~~",
+    "x.xx A.A."
+   ],
+   "bass": [
+    0,
+    1
+   ],
+   "cym": [
+    1,
+    2
+   ]
+  },
+  {
+   "name": "roll-off",
+   "feel": "a short roll into 2 and into 4",
+   "fam": "straight",
+   "grid": 4,
+   "bpm": [
+    70,
+    130
+   ],
+   "fig": "x.~~ A.x2 x.~~ A.3.",
+   "e4": [
+    "x~~~ A..."
+   ],
+   "e8": [
+    "x.~~ A~~~",
+    "A~~~ ~~~~"
+   ],
+   "bass": [
+    0,
+    2
+   ],
+   "cym": [
+    1,
+    0
+   ]
+  },
+  {
+   "name": "quick-march singles",
+   "feel": "plain 8th-note singles, for quick tempos",
+   "fam": "straight",
+   "grid": 4,
+   "bpm": [
+    110,
+    200
+   ],
+   "fig": "A.x. x.x2 x.x3 x2x.",
+   "e4": [
+    "x.x. A.A."
+   ],
+   "e8": [
+    "xxxx A...",
+    "A.A. A.xx"
+   ],
+   "bass": [
+    0,
+    1
+   ],
+   "cym": [
+    1,
+    2
+   ]
+  },
+  {
+   "name": "parade roll cadence",
+   "feel": "a roll from each strong beat, answered by singles",
+   "fam": "straight",
+   "grid": 4,
+   "bpm": [
+    80,
+    130
+   ],
+   "fig": "A~~x x.x. A~~x x.x3",
+   "e4": [
+    "A~~x A..."
+   ],
+   "e8": [
+    "A~~~ ~~~~",
+    "A~~x A.A."
+   ],
+   "bass": [
+    1,
+    0
+   ],
+   "cym": [
+    2,
+    1
+   ]
+  },
+  {
+   "name": "call and answer",
+   "feel": "the snare calls on 1 and 2, the bass drum answers on 3 and 4",
+   "fam": "any",
+   "grid": 2,
+   "bpm": [
+    60,
+    140
+   ],
+   "fig": "Ax A. .. .3",
+   "e4": [
+    "Ax Ax"
+   ],
+   "e8": [
+    "xx A~",
+    "Ax xx"
+   ],
+   "bass": [
+    4
+   ],
+   "cym": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "long-short-short-short",
+   "feel": "a long stroke, then three quick ones leading into the next beat",
+   "fam": "triplet",
+   "grid": 6,
+   "bpm": [
+    50,
+    110
+   ],
+   "fig": "A..3xx x..3xx",
+   "e4": [
+    "A..xxx A.....",
+    "A.x.x. A....."
+   ],
+   "e8": [
+    "A..xxx F~~~~~",
+    "A.x.x. x.x.A."
+   ],
+   "bass": [
+    1,
+    0,
+    3
+   ],
+   "cym": [
+    1,
+    2
+   ]
+  },
+  {
+   "name": "triplet gallop",
+   "feel": "even triplets with the beat accented",
+   "fam": "triplet",
+   "grid": 6,
+   "bpm": [
+    70,
+    140
+   ],
+   "fig": "A.2.x4 x.2.x4",
+   "e4": [
+    "A.x.xx A....."
+   ],
+   "e8": [
+    "A.x.x. F~~~~~",
+    "x.x.x. A.A.A."
+   ],
+   "bass": [
+    0,
+    1,
+    3
+   ],
+   "cym": [
+    1,
+    0
+   ]
+  },
+  {
+   "name": "long-short swing march",
+   "feel": "long, short on every beat (a lilt), flam on 1",
+   "fam": "triplet",
+   "grid": 6,
+   "bpm": [
+    60,
+    130
+   ],
+   "fig": "F...x. x.3.x. A...x. x.3.x.",
+   "e4": [
+    "A...x. A....."
+   ],
+   "e8": [
+    "A...x. x.x.A.",
+    "x.x.x. A~~~~~"
+   ],
+   "bass": [
+    0,
+    2,
+    1
+   ],
+   "cym": [
+    1,
+    0
+   ]
+  },
+  {
+   "name": "6/8 two-beat march",
+   "feel": "an 8th and two quick ones, then two 8ths",
+   "fam": "triplet",
+   "grid": 6,
+   "bpm": [
+    80,
+    140
+   ],
+   "fig": "A.x.xx A.x.x3",
+   "e4": [
+    "A.x.x. A....."
+   ],
+   "e8": [
+    "Axxxxx A.x.A.",
+    "A.xxxx F~~~~~"
+   ],
+   "bass": [
+    0,
+    1
+   ],
+   "cym": [
+    1,
+    2
+   ]
+  },
+  {
+   "name": "drag pickup",
+   "feel": "long, short, then a dragged pickup into the next strong beat",
+   "fam": "triplet",
+   "grid": 6,
+   "bpm": [
+    60,
+    130
+   ],
+   "fig": "A...x. x...xD",
+   "e4": [
+    "A...x. A....."
+   ],
+   "e8": [
+    "x.x.x. x~~~xD",
+    "A...x. A.x.A."
+   ],
+   "bass": [
+    0,
+    1
+   ],
+   "cym": [
+    1,
+    0
+   ]
+  },
+  {
+   "name": "slow dirge",
+   "feel": "a dragged stroke on 1, one on 3, a long roll into each phrase",
+   "fam": "any",
+   "grid": 2,
+   "bpm": [
+    40,
+    85
+   ],
+   "fig": "D. .. A. .3",
+   "e4": [
+    "A~ ~~"
+   ],
+   "e8": [
+    "A~ ~~",
+    "D. A."
+   ],
+   "bass": [
+    1,
+    2
+   ],
+   "cym": [
+    3,
+    0
+   ]
+  },
+  {
+   "name": "triplet dirge",
+   "feel": "slow long-short strokes, a roll into the phrase",
+   "fam": "triplet",
+   "grid": 6,
+   "bpm": [
+    40,
+    90
+   ],
+   "fig": "D...x. ...... A...x. ..2.xx",
+   "e4": [
+    "A~~~~~ ~~~~~~"
+   ],
+   "e8": [
+    "A...x. A~~~~~",
+    "A~~~~~ ~~~~~~"
+   ],
+   "bass": [
+    1,
+    2
+   ],
+   "cym": [
+    3,
+    0
+   ]
+  },
+  {
+   "name": "muffled funeral beat",
+   "feel": "soft drags over a bass drum on every beat",
+   "fam": "any",
+   "grid": 2,
+   "bpm": [
+    40,
+    90
+   ],
+   "vel": -16,
+   "fig": "D. .. x. .2",
+   "e4": [
+    "x. A~"
+   ],
+   "e8": [
+    "A~ ~~",
+    "A. A."
+   ],
+   "bass": [
+    1
+   ],
+   "cym": [
+    3
+   ]
+  },
+  {
+   "name": "processional",
+   "feel": "a 3-beat walk: 1, the & of 2, then 3 & a",
+   "fam": "straight",
+   "grid": 4,
+   "bpm": [
+    60,
+    120
+   ],
+   "meters": [
+    3
+   ],
+   "fig": "A... x.x3 x.xx",
+   "e4": [
+    "x.xx A..."
+   ],
+   "e8": [
+    "x~~~ ~~~~",
+    "A.A. A..."
+   ],
+   "bass": [
+    2,
+    0
+   ],
+   "cym": [
+    1
+   ]
+  }
+ ],
+ "bass": [
+  "on 1 and 3",
+  "on every beat",
+  "on 1",
+  "on 1 and 3 with a pickup",
+  "answering the snare"
+ ],
+ "cymbals": [
+  "a crash at the top",
+  "a crash every 4 bars",
+  "a crash every 8 bars",
+  "a soft crash at the top"
+ ]
+}

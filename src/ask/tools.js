@@ -877,8 +877,9 @@ export function askDeleteBars(a) { // {from_bar, count}: removes bars — same g
 // → {fromBar, toBar}: whole bars, or ONE declared section label's span.
 // Despite the name this is generic (bar/section resolution only, nothing
 // drum-specific) and is reused by askBassist and askSelectRange (batch 4/5).
-import { audNext, audBack, audKeep, audMine } from "../ui/audition.js";
+import { audNext, audBack, audKeep, audMine, audVary } from "../ui/audition.js";
 import { AROUND_LAYERS } from "../gen/around.js";
+import { MARCH_BOOK, marchCustom } from "../gen/march.js";
 export function askDrummerRange(a) {
   const bt = barTicks(), nBars = askBarsCount();
   if (a.section !== undefined && a.section !== null && String(a.section).trim()) {
@@ -922,12 +923,23 @@ export function askDrummerWindow(a) {
   }
   return out;
 }
-// take: next|back|keep|mine drives the Drummer's audition (the sheet's own buttons and history, ui/audition.js);
-// backbone runs Around my part (Josh #1296): his hits on that kit piece kept, add = the layers. Plan 2026-11-30 §3.5.
+// take: next|back|keep|mine|simpler|busier|more drives the Drummer's audition (the sheet's own buttons and history,
+// ui/audition.js); backbone runs Around my part (Josh #1296): his hits on that kit piece kept, add = the layers.
+// Plan 2026-11-30 §3.5 and §4.6.
+function askDrReply() {
+  return {ok: true, note: "Drummer: " + (S.drAud ? S.drAud.line : "") + (S.drAud && S.drAud.open ? " (Keep keeps it; one undo brings back what was there)" : "")};
+}
+export function askDrTake(t) {
+  const take = t === undefined || t === null ? "" : String(t).trim().toLowerCase().replace(/_/g, " ");
+  const syn = {"more like this": "more", "like this": "more", "more like that": "more", "another like this": "more", simpler: "simpler", busier: "busier", "less busy": "simpler", "more busy": "busier"};
+  const v = syn[take] || take;
+  if (v && !["next", "back", "keep", "mine", "simpler", "busier", "more"].includes(v)) throw new Error("take must be next, back, keep, mine, simpler, busier or more (more like this)");
+  return v;
+}
 export function askDrummerAudition(a) {
-  const take = a.take === undefined || a.take === null ? "" : String(a.take).trim().toLowerCase();
-  if (take && !["next", "back", "keep", "mine"].includes(take)) throw new Error("take must be next, back, keep or mine");
-  const reply = () => ({ok: true, note: "Drummer: " + (S.drAud ? S.drAud.line : "") + (S.drAud && S.drAud.open ? " (Keep keeps it; one undo brings back what was there)" : "")});
+  const take = askDrTake(a.take);
+  const reply = askDrReply;
+  if (take === "simpler" || take === "busier" || take === "more") { if (!audVary(take)) throw new Error(S.drAud && S.drAud.open ? "nothing changed — " + (take === "more" ? "an AI take plays as written, and Around my part has no variations: say next" : "busy is already at its " + (take === "busier" ? "top (5)" : "bottom (1)") + ", or this is Around my part") : "no Drummer audition is open — say next, or the bars first"); return reply(); }
   if (take === "back") { audBack(); return reply(); }
   if (take === "keep") { if (!audKeep()) throw new Error("no Drummer audition is open — nothing to keep"); return reply(); }
   if (take === "mine") { if (!audMine()) throw new Error("no Drummer audition is open"); return reply(); }
@@ -955,12 +967,42 @@ export function askDrummerAudition(a) {
   if (!audNext(opts)) throw new Error(S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
   return reply();
 }
+// March (phase 2): a cadence from the book through the audition, so next / simpler / busier / more work
+// from the chat too. cadence = one by name; pattern (+ ending4 / ending8 / grid) = an "AI take" the
+// chat writes in the cadence notation (gen/march.js), checked and played into the same take list.
+export function askDrummerMarch(a) {
+  const win = askDrummerWindow(a);
+  const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
+  const t0 = barStartTick(fromBar), t1 = barStartTick(toBar + 1);
+  if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1))
+    throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
+  const given = k => a[k] !== undefined && a[k] !== null && a[k] !== "";
+  const pick = given("busy") ? a.busy : a.energy;
+  let busy = 3;
+  if (pick !== undefined && pick !== null && pick !== "") { busy = Math.round(+pick); if (!(busy >= 1 && busy <= 5)) throw new Error("busy must be 1–5"); }
+  let cadence, custom;
+  if (given("pattern")) custom = marchCustom({pattern: a.pattern, ending4: a.ending4, ending8: a.ending8, grid: a.grid});
+  else if (given("cadence")) {
+    const want = String(a.cadence).trim().toLowerCase(), c = MARCH_BOOK.find(x => x.name === want) || MARCH_BOOK.find(x => x.name.includes(want));
+    if (!c) throw new Error("cadence: " + a.cadence + " — the book: " + MARCH_BOOK.map(x => x.name).join(", "));
+    cadence = c.name;
+  }
+  const off = k => a[k] === false || String(a[k]).toLowerCase() === "false";
+  const opts = {style: "march", busy, hard: busy, fillAmt: 0, parts: "all", follow: "bass", feel: "normal", bass: !off("bass_drum"), cymbals: !off("cymbals"),
+    fromBar, toBar, t0, t1, from: fromBar, to: toBar + 1, q: [1, 1], ...(cadence ? {cadence} : {}), ...(custom ? {custom} : {}),
+    ...(given("seed") ? {walkSeed: Math.round(+a.seed) >>> 0} : {}),
+    ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
+  if (!audNext(opts)) throw new Error(S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
+  return askDrReply();
+}
 export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat?, to_beat?, energy, busy, hard, fills, feel, parts, follow, seed}
   const gate = askWritableGate();
   if (gate) throw new Error(gate);
   a = a || {};
   if ((a.take !== undefined && a.take !== null && a.take !== "") || (a.backbone !== undefined && a.backbone !== null && a.backbone !== "") || Array.isArray(a.add) || String(a.style || "").trim().toLowerCase() === "around")
     return askDrummerAudition(a);
+  if (String(a.style || "").trim().toLowerCase() === "march" || (a.pattern !== undefined && a.pattern !== null && a.pattern !== "") || (a.cadence !== undefined && a.cadence !== null && a.cadence !== ""))
+    return askDrummerMarch(a);
   const win = askDrummerWindow(a);
   const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
   const knob = (v, lo, hi, name, def) => {
@@ -975,15 +1017,13 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
   const feel = a.feel === undefined || a.feel === null || a.feel === "" ? "normal" : String(a.feel).trim().toLowerCase();
   if (!["normal", "half", "double"].includes(feel)) throw new Error("feel must be normal, half or double");
   const style = a.style === undefined || a.style === null || a.style === "" ? "groove" : String(a.style).trim().toLowerCase();
-  if (!["groove", "march"].includes(style)) throw new Error("style must be groove or march");
-  const march = style === "march", bass = march && !!a.bass_drum; // march: a snare-only cadence; energy sets density and loudness
+  if (style !== "groove") throw new Error("style must be groove, march or around"); // march and around went their own way above
   let parts = "all";
   if (Array.isArray(a.parts) && a.parts.length) {
     parts = [...new Set(a.parts.map(x => String(x).trim().toLowerCase()))];
     const bad = parts.filter(x => !["kick", "snare", "hats", "fills"].includes(x));
     if (bad.length) throw new Error("parts: " + bad.join(", ") + " — the parts are kick, snare, hats, fills");
   }
-  if (march) parts = "all"; // March is one snare line: parts do not scope it
   const trackName = ti => S.song.tracks[ti].name || "track " + (ti + 1);
   let follow = "bass", followTis, followTxt;
   let f = a.follow;
@@ -1007,7 +1047,7 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
   if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1)) // drGenerate's own refusal, raised BEFORE it erases anything
     throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
   const seed = a.seed !== undefined && a.seed !== null && a.seed !== "" ? (Math.round(+a.seed) >>> 0) : (Math.random() * 0xFFFFFFFF) >>> 0; // the ONLY nondeterminism, same as the sheet's Generate
-  const opts = {busy, hard, fillAmt, feel, parts, follow, followTis, fromBar, toBar, ...(march ? {style, bass} : {}),
+  const opts = {busy, hard, fillAmt, feel, parts, follow, followTis, fromBar, toBar,
     ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
   const k = drGenerate(seed, opts);
   S.drTakes.push({seed, ...opts, from: fromBar, to: toBar + 1, q: [1, 1]}); // the sheet's take chips show and replay it (to = exclusive bar, as the sheet's own fields)
@@ -1015,9 +1055,8 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
   S.drActive = S.drTakes.length - 1;
   const where = (win.bars ? (win.bars.length === 1 ? "bar " : "bars ") + win.bars.join(", ") : fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar) +
     (win.fromBeat !== undefined ? " (beats " + win.fromBeat + " through " + win.toBeat + " of each bar; the rest kept)" : "");
-  const recipe = (march ? "march · energy " + busy + (bass ? " · bass drum on alternate beats" : "") + (parts !== "all" ? " · " + parts.join("+") + " only" : "")
-    : "busy " + busy + " · hard " + hard + " · fills " + fillAmt + (feel !== "normal" ? " · " + feel : "") +
-      (parts !== "all" ? " · " + parts.join("+") + " only" : "") + " · " + followTxt) + " · seed " + seed;
+  const recipe = "busy " + busy + " · hard " + hard + " · fills " + fillAmt + (feel !== "normal" ? " · " + feel : "") +
+    (parts !== "all" ? " · " + parts.join("+") + " only" : "") + " · " + followTxt + " · seed " + seed;
   if (!k) return {ok: true, note: "Drummer: no hits in " + where + " — every bar there is a break (only the followed track plays, or a section labeled break) · " + recipe + " (one undo restores what was there)"};
   return {ok: true, note: "Drummer: " + k + " hit" + (k === 1 ? "" : "s") + " in " + where + " · " + recipe + " (one undo restores what was there)"};
 }

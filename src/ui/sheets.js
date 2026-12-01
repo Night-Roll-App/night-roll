@@ -137,6 +137,7 @@ import { bsGenerate } from "../gen/bassist.js";
 import { drGenerate } from "../gen/drummer.js";
 import { drAutoBackbone, drBackboneKeys } from "../gen/drummer.js";
 import { AROUND_LAYERS } from "../gen/around.js";
+import { MARCH_BOOK } from "../gen/march.js";
 import { audNext, audReplay, audLabel, audUi } from "./audition.js";
 import { fingerprintOldDrafts } from "../sync/publish.js";
 import { askCommitLog } from "../ask/bridge.js";
@@ -526,7 +527,7 @@ export function drRange() { // ticks + whole-bar span from the bar/beat/sub sele
 export function segSet(id, v) {
   for (const b of document.querySelectorAll("#" + id + " button")) b.classList.toggle("active", b.dataset.v === String(v));
 }
-export function drStyleSync() { // march: a snare-only line — fills, feel, follow and parts stand aside, busy is its energy
+export function drStyleSync() { // march: a cadence from the book — fills, feel, follow, hard and parts stand aside, busy is its sea level
   const march = segGet("drstyle") === "march", around = segGet("drstyle") === "around";
   for (const id of ["drbusyrow", "drfillsrow", "drfollowrow"]) { const el = document.getElementById(id); if (el) el.style.display = around ? "none" : ""; }
   { const el = document.getElementById("draroundrow"); if (el) el.style.display = around ? "" : "none"; } // Around my part: his part + the layers to add
@@ -534,7 +535,7 @@ export function drStyleSync() { // march: a snare-only line — fills, feel, fol
   const fr = document.getElementById("drfillsrow");
   const fon = !march && (!document.querySelector("#drparts button") || drPartsGet().includes("fills")); // off in March, else back to the fills chip's say
   fr.style.opacity = fon ? 1 : 0.35; fr.style.pointerEvents = fon ? "" : "none";
-  document.getElementById("drmbass").style.display = march ? "" : "none";
+  for (const id of ["drmbass", "drmcym", "drcadence"]) document.getElementById(id).style.display = march ? "" : "none";
 }
 export function drPartsGet() {
   return [...document.querySelectorAll("#drparts button.active")].map(b => b.dataset.part);
@@ -939,6 +940,10 @@ export function drRefresh() {
     const adds = drAddGet().map(x => x.replace("_", " "));
     document.getElementById("drstatus").textContent = !k ? "no " + piece + " hits in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + " to build around — pencil your part on the drum track first"
       : "keeps " + k + " " + piece + " hit" + (k === 1 ? "" : "s") + " in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + (adds.length ? " · adds " + adds.join(", ") : "");
+  } else if (segGet("drstyle") === "march") { // facts only: what is replaced, and which cadence
+    const c = MARCH_BOOK.find(x => x.name === document.getElementById("drcadence").value);
+    document.getElementById("drstatus").textContent = "replaces " + drKitCountT(r.t0, r.t1) + " kit note(s) in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) +
+      (c ? " · " + c.name + ": " + c.feel + " (Next plays its variations)" : " · Next walks the cadence book, a different cadence each time");
   } else document.getElementById("drstatus").textContent =
     "replaces " + drKitCountT(r.t0, r.t1) + " kit note(s) in " + fmtBarBeat(r.t0) + "–" + fmtBarBeat(r.t1) + " · " + followTxt +
     (fillsPicked ? " · " + nb + " fill spot" + (nb === 1 ? "" : "s") : "");
@@ -981,7 +986,10 @@ export function drBuildControls() {
     ad.appendChild(b);
   }
   document.getElementById("drbackbone").addEventListener("change", drRefresh);
-  document.getElementById("drmbass").addEventListener("click", () => { const b = document.getElementById("drmbass"); b.classList.toggle("active"); b.setAttribute("aria-pressed", String(b.classList.contains("active"))); drRefresh(); });
+  for (const id of ["drmbass", "drmcym"]) document.getElementById(id).addEventListener("click", () => { const b = document.getElementById(id); b.classList.toggle("active"); b.setAttribute("aria-pressed", String(b.classList.contains("active"))); drRefresh(); });
+  const cs = document.getElementById("drcadence"); // March: one cadence by name, or "Next picks" (the no-repeat walk)
+  for (const c of MARCH_BOOK) { const op = document.createElement("option"); op.value = c.name; op.textContent = c.name; op.title = c.feel; cs.appendChild(op); }
+  cs.addEventListener("change", drRefresh);
   mkSeg("drbusy", [1, 2, 3, 4, 5], 3);
   mkSeg("drhard", [1, 2, 3, 4, 5], 3);
   mkSeg("drfills", [0, 1, 2, 3, 4, 5], 3, ["off", "1", "2", "3", "4", "5"]);
@@ -2130,11 +2138,12 @@ export function drCurrentOpts() {
     busy: parseInt(segGet("drbusy"), 10) || 3,
     hard: parseInt(segGet("drhard"), 10) || 3,
     fillAmt: (v => isNaN(v) ? 3 : v)(parseInt(segGet("drfills"), 10)),
-    parts: style === "march" ? "all" : drPartsGet(), // March is one snare line: the dimmed parts chips don't scope it
+    parts: style === "march" ? "all" : drPartsGet(), // March writes the whole kit line: the dimmed parts chips don't scope it
     follow: (v => v.startsWith("t") ? "bass" : v)(document.getElementById("drfollow").value),
     followTi: (v => v.startsWith("t") ? parseInt(v.slice(1), 10) : undefined)(document.getElementById("drfollow").value),
     feel: segGet("drfeel"),
-    ...(style === "march" ? {style: "march", bass: document.getElementById("drmbass").classList.contains("active")} : {}),
+    ...(style === "march" ? {style: "march", bass: document.getElementById("drmbass").classList.contains("active"), cymbals: document.getElementById("drmcym").classList.contains("active"),
+      ...(document.getElementById("drcadence").value !== "auto" ? {cadence: document.getElementById("drcadence").value} : {})} : {}),
     fromBar: r.from, toBar: r.to, t0: r.t0, t1: r.t1,
     from: parseInt(document.getElementById("drfrom").value, 10) || 1, to: parseInt(document.getElementById("drto").value, 10) || 1,
     q: [getBeatPair("drfromq", "drfroms"), getBeatPair("drtoq", "drtos")],
@@ -2150,8 +2159,8 @@ export function drShowTake(tk) {
     for (const b of document.querySelectorAll("#dradd button")) b.classList.toggle("active", (tk.add || AROUND_LAYERS).includes(b.dataset.layer));
   } else {
     drPartsSet(tk.parts ?? "all");
-    document.getElementById("drmbass").classList.toggle("active", !!tk.bass);
-    document.getElementById("drmbass").setAttribute("aria-pressed", String(!!tk.bass));
+    for (const [id, on] of [["drmbass", tk.bass !== false], ["drmcym", tk.cymbals !== false]]) { document.getElementById(id).classList.toggle("active", on); document.getElementById(id).setAttribute("aria-pressed", String(on)); }
+    if (tk.style === "march") document.getElementById("drcadence").value = tk.pinned && tk.cadence ? tk.cadence : "auto"; // a walked take leaves "Next picks": Next keeps walking
     segSet("drbusy", tk.busy ?? tk.energy ?? 3);
     segSet("drhard", tk.hard ?? tk.busy ?? 3);
     segSet("drfills", tk.fillAmt ?? 3);

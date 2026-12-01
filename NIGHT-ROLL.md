@@ -3194,17 +3194,30 @@ crash on the arrival downbeat. Velocity table keeps hats ≥25 under
 the bar's backbeat snare (cap 76). Take chips are session-ephemeral UI
 snapshots of (seed, energy, from, to) — the winning take IS the notes.
 
-### March style (2026-10-28)
-`drGenerate(seed, {style: "march", bass?})` swaps the groove for `marchPattern(seed,
-{beats, qt, ppq, bars, energy, bass})` (src/gen/drummer.js): PURE, snare-only
-(38; 36 only with `bass`, on alternate beats), `[{off, p, v, d}]` ticks from the range
-start, goldens in tests/fixtures/march-goldens.json (the native port matches them
-exactly; regenerate only on a deliberate vocabulary change). Cells are a beat (simple),
-two eighths (x/8 simple: no 32nd runs; an odd last eighth is a lone stroke) or a
-dotted-quarter pulse (compound), on a 24-unit grid. Bars cycle A B A cadence; the
-range's last stroke is accented; graces are dropped when within a grace (ppq/16) of another
-stroke. `busy` is the energy; hard/fills/feel/follow/parts are ignored (sheet dims them,
-Ask ignores them). Groove output is byte-identical (every march branch is gated).
+### March: the cadence book (phase 2, 2026-11-30; replaces the 2026-10-28 random cells)
+`drGenerate(seed, {style: "march", cadence?, custom?, v?, n?, busy, bass?, cymbals?})` plays
+`marchPattern(o)` (src/gen/march.js, PURE): a cadence from `MARCH_BOOK` (15 hand-written entries;
+data dumped to tests/fixtures/march-book.json, output to march-goldens.json — native
+Gen/March.swift matches both exactly). A cadence = a figure written per PULSE (a beat; a dotted
+quarter in compound meters; two eighths in other x/8, an odd last eighth = one stroke), `grid`
+slots a pulse, tiled from each bar line; `e4`/`e8` replace the bar's last pulses at bar 4 and bar 8
+(the range's last bar takes e8 from 3 bars up, else e4); `bass` / `cym` = allowed lines from
+`MARCH_BASS` (36) / `MARCH_CYM` (49). Tokens: `. A x g F f D ~ = 2-5` (header of march.js).
+**Busy is a sea level** (1 bare → 3 as written → 5 every tap; test: each step keeps every stroke of
+the one below). Graces in ms (flam 25, drag 70+35, the `tpm` = ppq·bpm/60000 conversion; dropped
+when the stroke before is closer); rolls ~13 strokes/s, crescendo, to the slot after their last `~`.
+`v` (variation) walks endings / bass line / cymbal plan together; velocity jitter keys on `v` and the
+bar (`drumRng(0x4D4152 + v, k)`). **Choosing**: `marchOrder(seed, {beats, qt, ppq, bpm, feel})` —
+cadences whose family fits (`marchFeel` over every track's note starts in the range, drums included,
+read BEFORE the erase: thirds/sixths → triplet, 16ths → straight, else any; compound meters →
+triplet only) and meter (`meters`), the tempo band first, each group shuffled by the seed. Take `n`
+= `order[n % len]`, `v = floor(n / len)`. The reading is internal: never shown, written or sent to
+the AI. `S.drLast = {style: "march", cadence, custom, v, busy, summary}`; the audition stores the
+pick into the take (`tk.cadence`, `tk.v`) so Back and chips replay exactly. **AI take**:
+`marchCustom(spec)` checks a cadence the song chat writes (`drummer {pattern, ending4?, ending8?,
+grid?}`) and it plays as `custom` in the same take list. Sheet: cadence menu (`#drcadence`, "Next
+picks" = the walk; a named one = `pinned`, Next walks its variations), bass drum + cymbals chips.
+Groove output is byte-identical (every march branch is gated).
 
 ### Audition + Around my part (2026-11-30, docs/plans/2026-11-30-drum-generation.md)
 **Audition** (src/ui/audition.js, state `S.drAud`): the sheet's 🎲 Next ▸ (#drgen), ◀ Back,
@@ -3216,7 +3229,9 @@ A hand edit or undo in between = the entry is no longer on top = a new audition;
 edit stays. Each take loops the range (`S.rangeSel`, his own cycle kept when it covers
 the range; the one he had comes back on Keep/mine) and restarts `play(t0, {noCountIn})`.
 History `S.drTakes` caps at 16 (D5); a chip = `audReplay(i)`. Song chat: `drummer
-{take: next|back|keep|mine}` drives the same functions (`askDrummerAudition`).
+{take: next|back|keep|mine|simpler|busier|more}` drives the same functions (`askDrummerAudition`).
+`audVary(kind)` (phase 2): simpler / busier = the current take with busy ∓ 1 (Groove keeps its hard),
+more = March's next variation / Groove's new seed; each is a new history entry (Around refuses).
 **Around my part** (`drGenerate(seed, {style: "around", backbone?, add?, n})` →
 `drAroundGenerate`; pattern PURE in src/gen/around.js `aroundPattern`, goldens
 tests/fixtures/around-goldens.json, native Gen/Around.swift matches exactly). His hits on
