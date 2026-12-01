@@ -46,6 +46,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `package.mjs [--out <dir>]` | Assembles the product build (default `dist/night-roll-app/`) and refuses to ship anything that is not ours. |
 | `verify-export.mjs <NightRoll-Export-folder>` | Checks a File → "Export everything…" dump: every file's size + sha256, each song's `.mid` re-parsed with the app's own `parseMidi` (note count == the draft's), rollnotes item count == the stored list's. PASS/FAIL per song and a total. |
 | `run-tests.mjs` | `npm test`: every vm test file, one at a time, every file even after a failure. |
+| `changelog-check.mjs [--range A..B]` | CI gate: fails when a commit range touches app code but CHANGELOG.md is unchanged (exempt: tests, docs, tools, song saves, `Changelog: none — <reason>` commits). Same file copied into every app repo's tools/. |
 | `fix_keysigs.py`, `strip_tracks.py`, `trim_loops.py` | MIDI utilities: rewrite key-signature metas, delete tracks by app-visible index, trim a file to its first pass. |
 | `icon-1024.swift` | Redraws the app icon at 1024 px. |
 | `brand/make-icons.mjs [name] [--ios dir]` | Draws every app icon size and `icons/mark.svg` (the header mark) from one mascot in `docs/brand/mascots/sprites.json` (default Nocturno); `--ios` also writes the iPad AppIcon. |
