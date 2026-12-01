@@ -15,6 +15,12 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 - Song chats start leaner: the song's Claude no longer carries the Worker backlog
 - Retro Player: no stuck console render after a quick Next; ▶ waits once and a second tap cancels
+- Retro Player: the bottom progress line is now a real scrubber you can drag to any point in the song
+- Retro Player: ⏮ restarts the song if you are past its first 3 seconds, otherwise goes to the previous song
+- Retro Player: songs start playing sooner on every console (Chip stream is now Auto by default)
+- Retro Player: albums list their songs in the game's own order, and an import that stopped part-way says so in the Library
+- Retro Player: an import that was cut off when the app closed picks up by itself the next time you open the app
+- Retro Player: a dark margin past each end of the keyboard at full zoom
 
 ## 2026-11-30
 
