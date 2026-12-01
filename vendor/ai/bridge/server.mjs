@@ -133,16 +133,20 @@
 // Permission cards (#644 Phase 3): POST /v1/asks {id, kind: permission|blocked,
 // session, tool, summary, detail, repo, agent_type, app, hash, expiresAt} opens a
 // card (same id again = no second card); GET /v1/asks/:id?wait=N (<=25) long-polls
-// it ({status: open|allowed|denied|expired, decision}); GET /v1/asks lists the
-// open ones, and GET /v1/status carries them as `asks`. POST /v1/asks/:id
+// it ({status: open|allowed|denied|expired|gone, decision}); GET /v1/asks lists the
+// open ones, and GET /v1/status carries them as `asks`. A card is "gone" when its
+// asker stopped: a permission card's hook hung up or stopped polling (90 s), or
+// POST /v1/asks-gone {session, agent_id?} (the hook's SubagentStop / SessionEnd).
+// A sweep every 15 s expires cards past their deadline. POST /v1/asks/:id
 // {decision, app?} decides, and is taken ONLY on the decision listener
 // (BRIDGE_DECIDE_ADDR, the Mac's tailnet address, e.g. 100.73.74.71:8788; never
 // 127.0.0.1 or the ts.net proxy, where anything on this Mac can forge the
 // headers): the socket's peer must be one of BRIDGE_APPROVER_IPS, none of this
 // machine's own addresses (BRIDGE_SELF_IPS adds to the interface list), and
 // `tailscale whois` on it must answer BRIDGE_APPROVER; else 403. Unset, every
-// decision is 403. The first decision wins, a late one is 409 and creates
-// nothing; anything but exactly "allow" is a deny. Allowing a `blocked` card
+// decision is 403. The first decision wins, a late one is 409 {status} (a gone
+// card: "already finished") and creates nothing; an unknown id is 404 {status:
+// "gone"} — the apps drop the card on either; anything but exactly "allow" is a deny. Allowing a `blocked` card
 // stores a ten-minute one-time grant IN MEMORY (never a file) for that session,
 // tool and input hash and queues a kind:"grant" terminal row so the watcher wakes
 // the AI; GET /v1/grants?session=&tool=&hash=[&peek=1] consumes it. asks.jsonl is
@@ -851,10 +855,22 @@ const ASK_MAX_MS = 31 * 60 * 1000, GRANT_MS = +process.env.BRIDGE_GRANT_MS || 10
 const csv = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
 const APPROVER = process.env.BRIDGE_APPROVER || "", APPROVER_IPS = csv(process.env.BRIDGE_APPROVER_IPS); // the tailnet login and device addresses a decision must come from
 function asksLog(o) { try { fs.mkdirSync(STATE_DIR, {recursive: true}); fs.appendFileSync(ASKS_LOG, JSON.stringify({t: Date.now(), ...o}) + "\n"); } catch (err) { console.error("asks.jsonl: " + err.message); } }
+// A permission card's hook long-polls it every ≤31 s (wait 25 + retry); no poll for this long means the hook (and the
+// call that asked) is gone. BRIDGE_ASK_STALE_MS: tests only.
+const ASK_STALE_MS = +process.env.BRIDGE_ASK_STALE_MS || 90 * 1000;
+function askGone(a, why) { // the asker stopped: the card closes as "gone" (a deny in effect: nothing is granted)
+  if (a.status !== "open") return false;
+  a.status = "gone"; a.decision = null; a.expiresAt = Math.min(a.expiresAt, Date.now());
+  asksLog({ev: "gone", id: a.id, kind: a.kind, tool: a.tool, why});
+  console.log(`ask ${a.id} gone (${why})`);
+  asksNotify(a);
+  return true;
+}
 function asksSweep() {
   const now = Date.now();
   for (const a of asks.values()) {
     if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); }
+    if (a.status === "open" && a.kind === "permission" && now - (a.polledAt || a.createdAt) > ASK_STALE_MS && ![...asksWaiters].some(w => w.id === a.id)) askGone(a, "its hook stopped waiting");
     if (a.status !== "open" && now - a.expiresAt > 3600000) asks.delete(a.id);
   }
   for (let i = grants.length - 1; i >= 0; i--) if (grants[i].expires <= now) grants.splice(i, 1);
@@ -863,6 +879,7 @@ const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary,
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open").map(askCard); };
 const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null});
 function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } }
+setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
 const normIp = v => { let x = String(v).trim().replace(/^\[|\]$/g, "").replace(/^::ffff:/i, ""); if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(x)) x = x.slice(0, x.lastIndexOf(":")); return x; };
 // Who may decide. Headers prove nothing: the AI runs on this Mac, which reaches 127.0.0.1 directly (any header it
 // likes) and the ts.net proxy with a GENUINE Tailscale-User-Login (the Mac is one of Josh's devices). So decisions are
@@ -1252,7 +1269,7 @@ const server = http.createServer(async (req, res) => {
       const had = asks.get(aid);
       if (had) return json(res, 200, askReply(had)); // the same hook re-POSTing (a restart, a retry): not a second card
       const now = Date.now(), str = (v, n) => String(v == null ? "" : v).slice(0, n);
-      const a = {id: aid, kind: b.kind, session: str(b.session, 80), tool: str(b.tool, 80), summary: str(b.summary, 1000), detail: str(b.detail, 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: str(b.hash, 80), createdAt: now,
+      const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary: str(b.summary, 1000), detail: str(b.detail, 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: str(b.hash, 80), createdAt: now, polledAt: now,
         expiresAt: Math.min(now + ASK_MAX_MS, Math.max(now + 100, +b.expiresAt || now + 600000)), status: "open", decision: null};
       asks.set(aid, a);
       apns.notifyAsk(a, !!b.app).catch(err => console.error("APNs: " + err.message)); // fire and forget; a push failure never blocks the card
@@ -1265,11 +1282,15 @@ const server = http.createServer(async (req, res) => {
       const a = asks.get(id);
       if (!a) return json(res, 404, {error: {message: "no such ask (the bridge may have restarted)"}});
       const wait = Math.min(25, Math.max(0, +(url.searchParams.get("wait") || 0) || 0));
+      if (wait) a.polledAt = Date.now(); // only the hook long-polls (an app's plain GET is not the asker being alive)
       if (a.status !== "open" || !wait) return json(res, 200, askReply(a));
       const w = {id, res, timer: null};
-      w.timer = setTimeout(() => { asksWaiters.delete(w); asksSweep(); json(res, 200, askReply(a)); }, Math.min(wait * 1000, Math.max(0, a.expiresAt - Date.now()) + 50));
+      w.timer = setTimeout(() => { asksWaiters.delete(w); a.polledAt = Date.now(); asksSweep(); json(res, 200, askReply(a)); }, Math.min(wait * 1000, Math.max(0, a.expiresAt - Date.now()) + 50));
       asksWaiters.add(w);
-      res.on("close", () => { clearTimeout(w.timer); asksWaiters.delete(w); });
+      res.on("close", () => {
+        clearTimeout(w.timer); asksWaiters.delete(w);
+        if (!res.writableFinished && a.kind === "permission") askGone(a, "its hook hung up"); // the waiting hook died mid-poll (the call was cancelled, the session ended)
+      });
       return;
     }
     if (id && !id.includes("/") && req.method === "POST") { // {decision: "allow"|"deny", app?}: only the approver's device. First decision wins, a late one gets 409 and creates nothing
@@ -1277,9 +1298,9 @@ const server = http.createServer(async (req, res) => {
       if (why) { asksLog({ev: "refused", id, why}); return json(res, 403, {error: {message: why}}); }
       asksSweep();
       const a = asks.get(id);
-      if (!a) return json(res, 404, {error: {message: "no such ask"}});
+      if (!a) return json(res, 404, {error: {message: "no such ask (already finished, or the bridge restarted)"}, status: "gone"});
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
-      if (a.status !== "open") return json(res, 409, {error: {message: "already " + a.status}, status: a.status});
+      if (a.status !== "open") { asksLog({ev: "late", id, status: a.status}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); }
       const decision = b && b.decision === "allow" ? "allow" : "deny"; // anything but exactly "allow" is a deny
       a.status = decision === "allow" ? "allowed" : "denied"; a.decision = decision;
       const tapped = appIdOf(b && b.app || a.app);
@@ -1295,6 +1316,15 @@ const server = http.createServer(async (req, res) => {
       asksNotify(a);
       return json(res, 200, askReply(a));
     }
+  }
+  if (url.pathname === "/v1/asks-gone" && req.method === "POST") { // {session, agent_id?}: the hook saw that asker stop (SubagentStop: its agent's cards; SessionEnd: the whole session's). Only closes cards, never grants
+    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    const session = String(b && b.session || ""), agent = String(b && b.agent_id || "");
+    if (!session) return json(res, 400, {error: {message: "session required"}});
+    asksSweep();
+    const closed = [...asks.values()].filter(a => a.status === "open" && a.session === session && (!agent || a.agent_id === agent))
+      .filter(a => askGone(a, agent ? "its agent finished" : "its session ended")).map(a => a.id);
+    return json(res, 200, {closed});
   }
   if (url.pathname === "/v1/grants" && req.method === "GET") { // ?session=&tool=&hash=[&peek=1]: is there a live one-time OK for exactly this call? Consumes it unless peek
     asksSweep();

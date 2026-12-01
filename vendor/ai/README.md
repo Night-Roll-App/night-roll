@@ -219,6 +219,12 @@ terminal session writes code.
 - `POST /v1/asks/:id {decision}` is taken only on the decision listener `BRIDGE_DECIDE_ADDR` (the Mac's tailnet
   address, e.g. `100.73.74.71:8788`), from a peer in `BRIDGE_APPROVER_IPS` that `tailscale whois` maps to
   `BRIDGE_APPROVER`; on 127.0.0.1 or the ts.net proxy it is always `403`.
+- A card whose asker stopped closes as `gone` (#1316): a permission card when its hook hangs up mid long-poll or
+  stops polling for 90 s; any card on `POST /v1/asks-gone {session, agent_id?}`, which bridge-hook.mjs sends on
+  `SubagentStop` (that agent's cards) and `SessionEnd` (the session's) — register both events in
+  `~/.claude/settings.json` like `PermissionDenied`. A decision on a gone card is `409 {status:"gone"}` ("already
+  finished"), on an unknown id `404 {status:"gone"}`; BridgeChat closes the card on either. Leave it / Deny close
+  the card on the device at once (kept closed across relaunches while the bridge still lists it), then tell the bridge.
 - CLI: `--done <n> "text"` posts the note to row n's app and marks the row done; `--status "text" --msg <n>` takes
   the app from row n.
 - `--to-chat <n> [--song <path>] ["note"]` (#1189, `POST /v1/terminal/chat {id, song?, text?}`): row n's words belong in its
