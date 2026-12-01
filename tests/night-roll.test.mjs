@@ -6212,6 +6212,43 @@ test("boot watchdog: only errors from Night Roll's own files show the failure pa
   assert.equal(failed.length, 1, "our own file's error still shows the panel");
 });
 
+test("boot watchdog: a module that failed to fetch is imported again at once, and a mixed-build error refetches every module past the HTTP cache and reloads once before the panel (boot stall, 2026-12-01)", async () => {
+  const vm = await import("node:vm");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const src = html.match(/<script id="nr-boot-watchdog">([\s\S]*?)<\/script>/)[1];
+  const listeners = []; const failed = []; const timers = []; const fetched = []; let reloads = 0; const store = {};
+  const els = [{href: "https://x.test/src/state.js"}, {href: "https://x.test/src/ui/chrome.js"}, {src: "https://x.test/src/main.js"}];
+  const document = {getElementById: () => null, body: {appendChild: () => failed.push(1)}, querySelectorAll: () => els,
+    createElement: () => ({style: {}, appendChild() {}}), addEventListener() {}};
+  const window = {addEventListener: (t, f, cap) => { if (t === "error") listeners.push({f, cap}); }};
+  let now = 1e6;
+  const ctx = {window, document, location: {origin: "https://x.test", href: "https://x.test/", reload: () => reloads++},
+    setTimeout: f => (timers.push(f), timers.length), URL, Promise,
+    Date: {now: () => now}, sessionStorage: {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }},
+    fetch: (u, o) => { fetched.push([u, o.cache]); return Promise.resolve(); }};
+  vm.runInNewContext(src, ctx);
+  timers.length = 0; // the 10 s watchdog itself: never fires here
+  const capture = listeners.find(l => l.cap === true), bubble = listeners.find(l => !l.cap);
+  assert.ok(capture && bubble, "a capture-phase listener for element errors beside the ErrorEvent one");
+  // a module fetch failure: plain error event at the <script type=module> element — retried by import(); in this vm import() rejects, so it gives up after 3 tries
+  capture.f({target: {tagName: "SCRIPT", type: "module", src: "https://x.test/src/main.js"}});
+  for (let k = 0; k < 20 && fetched.length === 0; k++) { await new Promise(r => setImmediate(r)); while (timers.length) timers.shift()(); }
+  for (let k = 0; k < 5; k++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(fetched.map(f => f[1]), ["reload", "reload", "reload"], "every listed module refetched past the HTTP cache");
+  assert.deepEqual(fetched.map(f => f[0]).sort(), els.map(e => e.href || e.src).sort());
+  assert.equal(reloads, 1, "then one reload");
+  assert.equal(failed.length, 0, "no panel while healing");
+  // the same failure inside 30 s: the panel, not a reload loop
+  now += 5000;
+  bubble.f({message: "SyntaxError: The requested module './backends.js' does not provide an export named 'aiDeviceId'", filename: "https://x.test/src/ask/backend.js"});
+  await new Promise(r => setImmediate(r));
+  assert.equal(reloads, 1); assert.equal(failed.length, 1, "the panel shows");
+  // a link element's error (a failed modulepreload) alone does nothing — main.js's own error decides
+  const before = fetched.length;
+  capture.f({target: {tagName: "LINK", href: "https://x.test/src/a.js"}});
+  assert.equal(fetched.length, before);
+});
+
 test("metronome following the song still clicks while the song is STOPPED — the song's own tempo from the cursor (Josh, 2026-10-03: Start was silent)", async () => {
   const app = await createApp({intervals: true}); const run = c => app.run(c), val = c => JSON.parse(app.run(`JSON.stringify(${c})`));
   run(`song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "t", notes: []}]};
