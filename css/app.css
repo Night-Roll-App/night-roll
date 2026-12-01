@@ -335,7 +335,7 @@
   /* track groups (src/ui/groups.js): dashed group chips lead the bar; lit gold when only that group shows */
   .chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } /* a held chip opens select mode, not the iOS text callout */
   .chip.grp { border-style: dashed; border-color: var(--dim); padding-left: 9px; }
-  .chip.grp .dia { font-size: 0.6875rem; }
+  .chip .dia { font-size: 0.6875rem; }   /* also the ◆ a member track's chip wears before its name */
   .chip.grp .n { font-size: 0.625rem; color: var(--dim); border: 1px solid var(--grid); border-radius: 8px; padding: 1px 6px; }
   .chip.grp.only { border-style: solid; border-color: var(--gold); color: var(--gold); }
   .chip.grp.only .n { color: var(--gold); border-color: var(--gold); }

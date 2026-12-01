@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Track groups: a track chip in a group shows the group's ◆ (in its colour) before its name, and while a group is tapped "show only" the track row lists just that group's chips (plus the group chips, ☐ and ＋), so you can reach one to change its volume; tap the group again for every chip
 - The app no longer sometimes stalls at start ("didn't finish starting") after an update or on a flaky connection: it retries the files that failed and starts
 - Open is one song list: each album folder holds its published songs and this device's copies together, one row per song; a row has a word only when something here isn't published, and the ✕ says whether it removes this device's copy or deletes a song that was never published
 - A chop on your own song is only a view now: this device's copy, Versions and Save As keep the whole song, so reopening a chopped song no longer loses bars; Compare works under a chop. Until the iPad app update that can trim a song, a song with a chop on can't be published at all — not its music and not its annotations, and Publish all skips it — and its copy in the iPad's Files waits too; take the chop off to publish. A song saved while chopped may show as edited after this update (its published copy was only the chopped part) and stays that way until it can be published. A copy saved while chopped by an older version is checked once when opened, and the old copy kept in Versions

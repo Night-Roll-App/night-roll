@@ -19773,6 +19773,23 @@ test("track groups: tapping a group chip shows only that group (hide=1 on the ot
   assert.deepEqual(val(`trackState.map(s => !!s.hidden)`), [true, true, false, false], "undo brings the only-Drums view back in one step");
 });
 
+test("track groups: a member's chip wears the group's ◆ before its name; while a group is show-only the bar lists just its members, tapping again restores all", () => {
+  installGroupSong();
+  run(`setTracksGroup([0, 1], "Melody"); renderTrackbar();`);
+  const tis = () => val(`grpKids("trackbar").filter(c => c.dataset.ti !== undefined).map(c => c.dataset.ti).join()`);
+  const dia = ti => val(`(() => { const c = grpKids("trackbar").find(c => c.dataset.ti === "${ti}"); const i = c.children.findIndex(k => k.className === "dia"); return i < 0 ? "0:" : "1:" + c.children[i].textContent + "@" + i })()`);
+  assert.equal(tis(), "0,1,2,3", "no group is show-only: every chip");
+  assert.equal(dia(0), "1:◆@1", "after the colour dot, before the name");
+  assert.equal(dia(2), "1:◆@1", "the automatic Drums group counts");
+  run(`grpChip("Melody").dispatchEvent({type: "click"});`);
+  assert.equal(tis(), "0,1", "Melody show-only: just its members' chips");
+  assert.ok(val(`grpChip("Drums") !== undefined && grpChip("Melody").className.includes("only")`), "the group chips stay");
+  run(`trackPickLpAt = 0; grpChip("Melody").dispatchEvent({type: "click"});`);
+  assert.equal(tis(), "0,1,2,3", "tapping again restores every chip");
+  run(`setTracksGroup([0, 1], null); renderTrackbar();`);
+  assert.equal(dia(0), "0:", "a track in no group has no ◆");
+});
+
 test("track groups: select mode ticks chips without moving the selected track; the strip's Group… names them; Mute / Hide act on the ticked tracks", () => {
   installGroupSong();
   run(`trackPickStart(0); trackPickLpAt = 0;`);

@@ -150,6 +150,20 @@ function mkBtn(text, fn, cls) {
   return b;
 }
 
+// the group that is lit "show only" right now (its chip gold), or null
+export function onlyGroup() { return songGroups().find(g => tracksAreOnly(g.tis)) || null; }
+// the ◆ a member track's chip wears before its name, in the group's colour (null = not in a group)
+export function groupMark(ti) {
+  const g = songGroups().find(x => x.tis.includes(ti));
+  if (!g) return null;
+  const d = document.createElement("span");
+  d.className = "dia";
+  d.textContent = "◆";
+  d.title = "In group " + g.name;
+  d.style.color = trackColor(g.tis[0]);
+  return d;
+}
+
 // the group chips at the start of the track bar, then a thin divider
 export function renderGroupChips(bar) {
   const groups = songGroups();
