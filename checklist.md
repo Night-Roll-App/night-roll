@@ -10,7 +10,7 @@ checks items off as they finish; Josh reads it instead of asking "what's next".
 Apple's review itself usually takes 1–2 days after submitting, so "released
 today" really means "everything submitted today".
 
-App Store states read 2026-11-29 from App Store Connect.
+App Store states read 2026-11-29 from App Store Connect; no Apple replies yet as of 2026-11-30.
 
 ## Night Roll Tuner: waiting for Apple's review
 
@@ -18,12 +18,13 @@ App Store states read 2026-11-29 from App Store Connect.
 - [x] Review video + notes, submitted (says the app is free)
 - [ ] Apple approves: Claude tells Josh; Josh says "release tuner" (or it goes out automatically)
 
-## Night Roll Fretworks: waiting for Apple's review
+## Night Roll Fretworks: LIVE on the App Store (approved 2026-11-30, released automatically)
 
 - [x] Submitted
+- [x] Approved + live: https://apps.apple.com/app/night-roll-fretworks/id6826748497
 - [ ] (optional) **Josh:** review video: a lesson or two
 - [ ] **Claude:** put the video on the website and add its link to the review notes
-- [ ] Apple approves: Claude tells Josh; Josh says "release fretworks"
+- [x] Apple approved: Claude told Josh
 
 ## Night Roll Retro Player: waiting for Apple's review
 
@@ -51,7 +52,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Build 4 (the fix) submitted: WAITING FOR REVIEW
 - [ ] Apple approves: **Josh** says "release retro"
 
-## Night Roll (native iPad app): waiting for Apple's review
+## Night Roll (native iPad app): LIVE on the App Store (approved 2026-11-30, released automatically) — https://apps.apple.com/app/id6826748263
 
 - [x] Store-ready settings merged (your Mac AI connection still works)
 - [x] **Claude:** Release check on the current build (help chat text has no console names)
@@ -69,7 +70,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] App Privacy: "Data Not Collected", published (Josh)
 - [x] Store listing: text, screenshots, review notes, $4.99, age rating 4+
 - [x] Build 9 submitted: WAITING FOR REVIEW
-- [ ] Apple approves: **Josh** says "release native"
+- [x] Apple approved; released automatically
 
 ## Website (nightrollapp.com)
 
@@ -90,12 +91,39 @@ Getting it to the store (all **Claude** unless marked):
 
 ## Last, after every app is submitted
 
-- [ ] Retro Player: when zoomed all the way out, a small gap + line under C1
-      (and at the top) so the end of the keyboard is obvious
+- [x] Retro Player: when zoomed all the way out, a small gap + line under C1
+      (and at the top) so the end of the keyboard is obvious (branch `c1-margin`, on Retro Dev)
 
-## Next release
+## Next release (built on branches; nothing merges until Apple answers)
 
-- Retro Player (+ Night Roll web): stream SNES/NES/Game Boy songs too, so a song starts in seconds instead of after "rendering the console's voice" (Josh: top priority)
+Merge order after the apps are released, one at a time:
+- [ ] Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar + game order + imports resume (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
+- [ ] Retro shell KeepAwake (app-player branch `import-resume`, local; `retro-player` = build 4 in review — a rejection fix branches from `retro-player`)
+- [ ] Native streaming + album export (night-roll-ipad branch `next`; on NR Native Dev)
+- [ ] Album export + one zip, web (branch `export-albums`; owed: Brave check at phone width)
+- [ ] Connect your AI, "Paste a key" (built: web `byo-ai`, iPad `byo-ai`, Fretworks `guitar-byo-ai`, claude-bridge `byo-ai`; owed: one real key test — **Josh:** a few dollars of credit or a free Google key)
+- [x] "Night Roll apps" section in every app — mascot, one line, price, View in App Store (built: branches `more-apps` in tuner, guitar, ipad (off `next`, local), web (off `scrubber`); screenshots in iCloud › Night Roll Demo Albums › Night Roll apps screenshots)
+- [ ] Merge `more-apps` per app with that app's next update
+- [ ] Each app's next App Store description gets an "Also from Night Roll: …" line
+- [ ] Then: Retro + native 1.1 to Apple; web updates itself from main
+
+Website (site branch `app-store-links`, goes live with the badges):
+- [x] "Supported systems" list (NES, Game Boy, SNES, Genesis, PS1, PS2, N64) + not-affiliated line
+- [x] NES/Game Boy: "keep the .m3u playlist or tracks show as numbers" everywhere they appear
+- [ ] **Claude:** look at the pages in Brave before they go live
+
+Videos + demo albums (nothing posted; Josh decides what goes on YouTube):
+- [x] Demo albums: Lantern Keep (NES), Pocket Tides (Game Boy), Glass Meridian (SNES) — branch `demo-albums`; in iCloud › Game Music › Night Roll Demo Albums
+- [x] How-to v2 "Import your songs" (57 s, real app in the simulator) — same iCloud folder
+- [ ] **Claude:** v3 import + "Scrub and loop" + "Track names" (recording)
+- [ ] (optional) **Josh:** listen to the demo albums; watch the videos
+- [ ] Later: "Connect your AI" and "Export an album" videos, once those ship
+
+## Before the trip (Friday 2026-12-04)
+
+- [x] Mac stays awake (sleep off); bridge + Tailscale come back by themselves
+- [x] Josh-only TestFlight groups exist ("Me"; Retro "Josh only")
+- [x] Trial build: Retro build 5 to "Josh only" via TestFlight; Josh installed it away from home (2026-11-30)
 
 ## After launch (not today)
 
