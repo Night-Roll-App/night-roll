@@ -1785,6 +1785,8 @@
     <div class="status cfgind">For chasing a problem with Claude. Off, only real problems raise the ⚠ chip; on, the ⚠ sheet also shows what the audio engine measured, marked [debug].</div>
     <div class="row"><button id="cfgusagecopy" style="min-height:36px;padding:4px 10px">Copy usage</button></div>
     <div class="status cfgind">Dev builds count which features you use, on this device only. Copy usage puts the counts (action names and times, never your music or text) on the clipboard.</div>
+    <div class="row"><button id="cfgsaveaudit" style="min-height:36px;padding:4px 10px">Check saved copies</button></div>
+    <div class="status cfgind">For chasing a problem with Claude. Lists every song copy on this device against its published copy — which would ask "newer save exists", which were saved while chopped — and copies the list. Reads only; changes nothing.</div>
     <div class="row"><span class="lbl" style="width:70px">Chip stream</span>
       <select id="cfgchipstream" aria-label="Chip audio streaming" style="flex:1;min-height:36px">
         <option value="off">Off</option>
@@ -2037,6 +2039,7 @@
 <link rel="modulepreload" href="src/session/files.js">
 <link rel="modulepreload" href="src/session/boot.js">
 <link rel="modulepreload" href="src/session/export-all.js">
+<link rel="modulepreload" href="src/session/save-audit.js">
 <link rel="modulepreload" href="src/session/export-score.js">
 <link rel="modulepreload" href="src/export/musicxml.js">
 <link rel="modulepreload" href="src/export/tab.js">

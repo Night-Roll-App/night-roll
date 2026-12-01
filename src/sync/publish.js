@@ -11,6 +11,8 @@ import { audioDirFor } from "../audio/clips.js";
 import { audioBufCache } from "../audio/clips.js";
 import { audioCacheKey } from "../audio/clips.js";
 import { readData } from "../platform/folder.js";
+import { parseMidi } from "../midi/parse.js";
+import { auditChop, auditChopEvidence } from "../session/save-audit.js";
 import { writeMidi } from "../midi/write.js";
 import { midiBase64 } from "../audio/bounce.js";
 import { folderDelete } from "../platform/folder.js";
@@ -33,7 +35,9 @@ import { isComposition } from "../model/provenance.js";
 import { isCompositionKey } from "../model/provenance.js";
 import { annotationsFor } from "../model/rollnotes.js";
 import { draftRead } from "../model/versions.js";
-import { resolveNoteWith } from "../model/rollnotes.js";
+import { resolveForBake } from "../model/rollnotes.js";
+import { nativeHonoursChop } from "../model/versions.js";
+import { annoFrame } from "../model/rollnotes.js";
 import { bakeTempos } from "../model/rollnotes.js";
 import { bakesMeter } from "../model/provenance.js";
 import { bakeMeter } from "../model/rollnotes.js";
@@ -411,6 +415,26 @@ export async function renameRepoTitles(titles, h) { // {key: title} for songs of
 // an analyzed song with no music draft to publish (annotations only; its
 // .mid is never touched here, per Josh's ruling in the plan: captures and
 // starters write their .mid once, at capture commit, never again).
+// The iPad app never carves a chop, so a chopped composition is refused
+// until it does: nativeHonoursChop (model/versions.js — the Files mirror
+// follows the same rule).
+export const CHOP_REFUSAL = "remove the chop to publish, or wait for the iPad update";
+// bug 2 before any write: the song's chop (raw ticks, the list's meter), or
+// null; throws the refusal. A NOT-open draft from an older build (no `whole`
+// marker) under a chop publishes only on evidence that it is whole (B3) —
+// the open song was repaired when it opened.
+export async function chopPublishCheck(key, d, notes, isOpen) {
+  const chop = auditChop(notes, [], d.ppq || 480);
+  if (!chop.active) return null;
+  const title = songTitleOf(key);
+  if (!isOpen && !d.whole) {
+    let pub = null;
+    try { const r = await readData("songs", key, true); if (r.ok) pub = parseMidi(await r.arrayBuffer()); } catch (err) { pub = null; }
+    if (!/^whole/.test(auditChopEvidence(d, chop, pub, key))) throw new Error(title + " was saved while chopped by an older version — open it once first");
+  }
+  if (!nativeHonoursChop()) throw new Error(title + " is chopped: " + CHOP_REFUSAL);
+  return {start: chop.start, end: chop.end};
+}
 export async function publishSong(key, h, report) {
   report = report || (() => {});
   // a retired path (base.js MOVED_SONGS) is never written again: a draft left
@@ -427,12 +451,13 @@ export async function publishSong(key, h, report) {
   let stored = null;
   try { stored = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); } catch (err) { stored = null; }
 
-  let doc = null;
+  let doc = null, chop = null;
   if (hisMusic && stored) {
     const d = await draftRead(key); // whole draft, notes included (tracksRef drafts read through to IndexedDB)
+    if (d && d.tracks) chop = await chopPublishCheck(key, d, notes, isOpen);
     if (d && d.tracks) {
       const ts = d.timesig || [4, 4];
-      const resolved = notes.map(n => resolveNoteWith({...n}, d.ppq, ts)); // d's OWN meter — never the globally open song's
+      const resolved = resolveForBake(notes, d); // the list's OWN meter and pickup — never the globally open song's
       doc = {ppq: d.ppq, timesig: d.timesig, ...(d.source ? {source: d.source} : {}),
              tempos: bakeTempos(d.tempos, resolved, d.ppq), // d.tempos is the un-baked base (draftDoc's convention) — baked fresh every publish, never accumulated, so removing a tempo: note removes its baked event
              // Q9 (docs/provenance-plan.md): a declared meter bakes wherever
@@ -484,7 +509,7 @@ export async function publishSong(key, h, report) {
   }
 
   if (hisMusic && doc) {
-    const r3 = await putSongsText(base + ".notes.txt", notesTxtFor(doc, key), h);
+    const r3 = await putSongsText(base + ".notes.txt", notesTxtFor(doc, key, chop), h); // the displayed frame + a chop header (H3)
     if (!r3.ok) throw new Error(".notes.txt HTTP " + r3.status);
   }
 
@@ -492,7 +517,7 @@ export async function publishSong(key, h, report) {
 
   if (hisMusic) await uploadAudioClipsFor(key, notes, h, report); // recordings ride along, next to the .mid; "local" ones never (Bugs found: Publish all skipped this for a not-open song)
   if (wroteMid) await updateManifest(h, albums => manifestPlace(albums, null, key));
-  if (hisMusic && doc) { if (isOpen) await filesMirror(); else await filesMirrorFor(key, doc, content).catch(() => {}); } // the iPad app: the Files copy follows every Publish, not just the open song's (Bugs found)
+  if (hisMusic && doc) { if (isOpen) await filesMirror(); else await filesMirrorFor(key, doc, content, chop).catch(() => {}); } // the iPad app: the Files copy follows every Publish, not just the open song's (Bugs found)
 
   markPublished(key, stamp, content, {midSig: doc ? midSig : undefined});
   if (isOpen) cmpExit(); // published: the saved copy is now yours, nothing left to compare (Josh, Terminal #390)
@@ -552,6 +577,7 @@ export function markPublished(key, stamp, content, opts) {
   clearTombstonesFor(key); // the pushed file IS the post-deletion state
   if (key === S.songKey && S.song) {
     S.rollnotes.forEach(n => n.added = false); // now canonical in the repo
+    S.fileFrame = annoFrame(); // the pushed file is in memory's frame now: later tombstones are written in it (data-safety B6)
     saveLocalNotes();
     // Pages deploys lag the commit by ~1 min; a reload in that window fetches
     // the PRE-sync file and the notes look gone. Keep the EXACT pushed content

@@ -17,18 +17,21 @@ import { overlayNoteSig } from "./edits.js";
 import { logDebug } from "../hooks.js";
 import { updateClearBtn } from "./edits.js";
 import { idbDraftGet } from "../platform/storage.js";
+import { idbDraftDelete } from "../platform/storage.js";
+import { fnv1a32 } from "../gen/drummer.js";
 import { nativeFs } from "../platform/folder.js";
 import { nativeDirHandle } from "../platform/folder.js";
 import { folderWrite } from "../platform/folder.js";
 import { writeMidi } from "../midi/write.js";
 import { serializeRollnotesStamped } from "./rollnotes.js";
+import { syncRawNotes } from "./rollnotes.js";
 import { notesTxtFor } from "./rollnotes.js";
 import { readData } from "../platform/folder.js";
 import { parseMidi } from "../midi/parse.js";
 import { bakesMeter } from "./provenance.js";
 import { bakesTempo } from "./provenance.js";
 import { annotationsFor } from "./rollnotes.js";
-import { resolveNoteWith } from "./rollnotes.js";
+import { resolveForBake } from "./rollnotes.js";
 import { bakeTempos } from "./rollnotes.js";
 import { bakeMeter } from "./rollnotes.js";
 import { ctlCopy } from "../midi/parse.js";
@@ -77,11 +80,31 @@ export function draftTracks(tracks) { // the notes as a draft stores them (and a
 // stayed safe to widen to include tempo (docs/provenance-plan.md P2: a
 // tempo-only edit must republish the .mid, which needs tempo IN the sig).
 export function musicSig(d) { return JSON.stringify([d.ppq, d.tracks, d.tempos, d.timesigs]); }
+// The whole song, never the chopped view (data-safety bug 2: the draft held
+// the view and every reopen carved it again). With a chop on, rawNotes —
+// synced from the view first — is the song; otherwise the tracks are. A
+// track with no raw list (tests set rawNotes null; M1) keeps its view.
+// The copies drop kitSwapped: raw notes already hold the file's keys.
+export function wholeTracks() {
+  if (!S.song.rawNotes || S.appliedChop === null || !(S.chopS || S.chopE !== null)) return S.song.tracks;
+  syncRawNotes();
+  return S.song.tracks.map((tr, ti) => {
+    const raw = S.song.rawNotes[ti];
+    if (!raw) return tr;
+    const {kitSwapped, ...rest} = tr;
+    return {...rest, notes: raw.filter(n => !n.gone)};
+  });
+}
 export function draftDoc(clean) { // the song as this device stores it (the working copy, or a Save checkpoint)
   const d = {savedStamp: S.song.savedStamp || 0,
     ppq: S.song.ppq, timesig: S.song.timesig || effTs(), tempos: S.song.baseTempos || S.song.tempos,
     ...(S.song.source ? {source: S.song.source} : {}), // the file's OWN meter/key history rides along with every save (docs/declared-vs-learner-spec.md)
-    tracks: draftTracks(S.song.tracks)};
+    tracks: draftTracks(wholeTracks()),
+    // the whole song in raw ticks; a draft without it is from an older build
+    // (legacyChopRepair). "assumed": an older build's chopped copy the repair
+    // could not prove whole or a view — kept as found, and the audit says so
+    // (code review M4)
+    whole: S.song.wholeAssumed ? "assumed" : 1};
   const sig = musicSig(d);
   if (clean) S.song.pubSig = sig; // clean = this IS the published music (a copy just made, or just published)
   d.dirty = clean ? false : S.song.pubSig ? sig !== S.song.pubSig : true; // no fingerprint yet: any edit counts, as before
@@ -107,7 +130,55 @@ export function readVersionsRaw(key) {
   try { const v = JSON.parse(localStorage.getItem(versionsStoreKey(key)) || "[]"); return Array.isArray(v) ? v : []; }
   catch (err) { return []; }
 }
-export function writeVersionsRaw(key, list) { localStorage.setItem(versionsStoreKey(key), JSON.stringify(list.slice(-20))); }
+// the 20 newest plain versions, and EVERY safety copy (`safety: 1`: one the
+// app made before changing his song on its own) — no push evicts one, an AI
+// "Before update" burst included (data-safety Q8); only his ✕ removes one
+export function writeVersionsRaw(key, list) {
+  const keep = new Set(list.filter(v => !v.safety).slice(-20));
+  localStorage.setItem(versionsStoreKey(key), JSON.stringify(list.filter(v => v.safety || keep.has(v))));
+}
+// a version from a doc in hand (the whole draft, tracks included — a stub's
+// IndexedDB tracks would not come along through pushVersion); true once it
+// reads back. A draft whose notes live in IndexedDB (tracksRef) keeps their
+// copy there too, under its own record, read back before the entry is
+// written; the entry holds the stub plus `safetyRec` (code review H3). No
+// entry may add more than VERSION_DOC_CAP chars to localStorage — the store
+// is shared by every song, and safety copies are never trimmed (Q8).
+export const VERSION_DOC_CAP = 300000;
+export function tracksSig(tracks) { const s = JSON.stringify(tracks || []); return s.length + ":" + fnv1a32(s).toString(16); }
+export async function pushVersionDoc(key, label, doc, safety) {
+  const at = Date.now();
+  let notes = null; try { const n = localStorage.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
+  let draft = doc, rec = null;
+  if (doc.tracksRef) {
+    rec = "safety:" + key + "@" + at;
+    const {tracks, ...head} = doc;
+    if (await idbDraftPut(rec, tracks) !== true) return false;
+    const held = await idbDraftGet(rec);
+    if (JSON.stringify(held) !== JSON.stringify(tracks)) { idbDraftDelete(rec); return false; }
+    draft = {...head, safetyRec: rec};
+  }
+  const entry = {at, label, draft, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1, sig: tracksSig(doc.tracks)} : {})};
+  const fail = () => { if (rec) idbDraftDelete(rec); return false; };
+  if (JSON.stringify(entry).length > VERSION_DOC_CAP) return fail();
+  try {
+    const list = migrateVersions(key);
+    list.push(entry);
+    writeVersionsRaw(key, list);
+  } catch (err) { return fail(); }
+  const back = readVersionsRaw(key).find(v => v.at === at && v.label === label);
+  return !!back && JSON.stringify(back.draft) === JSON.stringify(draft) || fail();
+}
+// a Version's draft with its notes in hand: a safetyRec copy is read from
+// IndexedDB (null when it can't be — nothing may be restored then)
+export async function versionDraft(v) {
+  if (!v || !v.draft) return null;
+  if (!v.draft.safetyRec) return v.draft;
+  const tracks = await idbDraftGet(v.draft.safetyRec);
+  if (!Array.isArray(tracks)) return null;
+  const {safetyRec, ...head} = v.draft;
+  return {...head, tracks};
+}
 // Migration (additive — nothing is dropped before it is copied over): the
 // first time this device reads or writes a song's versions, an old Save
 // checkpoint (ff1roll-save-<key>, MUSIC ONLY) becomes a version, and a
@@ -125,7 +196,6 @@ export function migrateVersions(key) {
       list.push({at: d.savedAt || Date.now(), label: "Saved (before versions)",
                  draft: {ppq: d.ppq, timesig: d.timesig, tempos: d.tempos, tracks: d.tracks}, notes: null});
     } catch (err) { /* corrupt checkpoint: nothing worth carrying over */ }
-    localStorage.removeItem("ff1roll-save-" + key);
     changed = true;
   }
   const stashRaw = localStorage.getItem("ff1roll-stash-" + key);
@@ -138,10 +208,15 @@ export function migrateVersions(key) {
         list.push({at: st.at || Date.now(), label: "Unsaved copy (before versions)", draft, notes});
       }
     } catch (err) { /* corrupt stash: nothing worth carrying over */ }
-    localStorage.removeItem("ff1roll-stash-" + key);
     changed = true;
   }
-  if (changed) writeVersionsRaw(key, list);
+  // the list lands FIRST; the old keys go only once it has (a full store
+  // throws here and they stay, to migrate next time — code review H1)
+  if (changed) {
+    writeVersionsRaw(key, list);
+    localStorage.removeItem("ff1roll-save-" + key);
+    localStorage.removeItem("ff1roll-stash-" + key);
+  }
   return list;
 }
 export function readVersions(key) { return migrateVersions(key); }
@@ -168,14 +243,52 @@ export function draftKeys() {
     .map(k => k.slice("ff1roll-draft-".length)).sort();
 }
 
+const WHOLE_MARK_RE = /"whole":(1|"assumed")[,}]/; // a stored stub already carries the marker
 export function draftWrite(key, doc) { // synchronous for the caller; the notes follow through the queue
   if (key.startsWith("local/")) return localDraftWrite(key, doc);
   if (draftInIdb(key)) {
     const {tracks, ...stub} = doc;
     stub.tracksRef = 1;
-    idbDraftPut(key, tracks);
-    localStorage.setItem(draftStoreKey(key), JSON.stringify(stub));
+    const landed = idbDraftPut(key, tracks), sk = draftStoreKey(key);
+    // `whole: 1` must not reach a stored stub before its notes have (code
+    // review H2): a stub that was not yet marked is written unmarked and
+    // marked once the put answers true — if it is still the newest stub
+    const mark = stub.whole;
+    if (mark && !WHOLE_MARK_RE.test(localStorage.getItem(sk) || "")) {
+      delete stub.whole;
+      const plain = JSON.stringify(stub);
+      localStorage.setItem(sk, plain);
+      Promise.resolve(landed).then(ok => {
+        if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
+      });
+    } else localStorage.setItem(sk, JSON.stringify(stub));
   } else localStorage.setItem(draftStoreKey(key), JSON.stringify(doc));
+}
+// The chop repair's write (code review H2): the `whole: 1` marker vouches
+// for the notes, so it never lands ahead of them. Where the notes live in
+// IndexedDB the stub carrying the marker is written only once the put
+// answered true; otherwise the stored draft stays unmarked and the next open
+// checks again. notesChanged false (a draft found whole): only the stub is
+// rewritten — its notes are already right. Answers true once marked.
+export async function draftWriteMarked(key, doc, notesChanged) {
+  const sk = draftStoreKey(key), local = key.startsWith("local/");
+  let stored = null; try { stored = JSON.parse(localStorage.getItem(sk) || "null"); } catch (err) { stored = null; }
+  const inIdb = local ? !!(stored && stored.tracksRef) : draftInIdb(key);
+  const {tracks, seq: oldSeq, ...head} = doc;
+  try {
+    if (!inIdb) { // one synchronous write: marker and notes land together
+      const seq = local ? {seq: ((stored && stored.seq) || 0) + 1} : {}; // local: seq stays the last key (localDraftWrite)
+      localStorage.setItem(sk, JSON.stringify({...head, tracks, ...seq}));
+      return true;
+    }
+    let seq = stored && stored.seq;
+    if (notesChanged || !stored || !stored.tracksRef) {
+      if (local) seq = (seq || 0) + 1;
+      if (await idbDraftPut(key, local ? {seq, tracks} : tracks) !== true) return false;
+    }
+    localStorage.setItem(sk, JSON.stringify({...head, tracksRef: 1, ...(local ? {seq} : {})}));
+    return true;
+  } catch (err) { return false; }
 }
 // Local/ songs (2026-10-02 — see "Local song persistence" in NIGHT-ROLL.md):
 // every edit rewrites the whole draft (saveEdits), and the app can be killed
@@ -206,6 +319,16 @@ export function localDraftWrite(key, doc) {
   if (localDraftWrite.warned !== key) { localDraftWrite.warned = key; logErr(key.split("/").pop() + " is too big to keep whole on this device — its newest edit is safe only a moment after you make it (IndexedDB)"); }
   const {tracks, ...stub} = doc;
   stub.tracksRef = 1;
+  const mark = stub.whole;
+  if (mark && !WHOLE_MARK_RE.test(old)) { // as draftWrite: the marker waits for the notes (code review H2)
+    delete stub.whole;
+    const plain = JSON.stringify(stub), sk = draftStoreKey(key);
+    localStorage.setItem(sk, plain);
+    return Promise.resolve(landed).then(ok => {
+      if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
+      return ok;
+    });
+  }
   localStorage.setItem(draftStoreKey(key), JSON.stringify(stub));
   return landed;
 }
@@ -213,6 +336,7 @@ export function localDraftWrite(key, doc) {
 export function saveDraft(clean) { // clean=true right after a successful Publish; the working copy follows every edit regardless (crash recovery)
   if (!isComposition() && !isLocalDraft()) return;
   if (S.cmp && S.cmp.showing === "repo") return; // the saved copy is swapped in: writing it over the draft would destroy his edits
+  if (S.restoringVersion === S.songKey) return; // a Version is being put back: the song on screen is about to be replaced (M5)
   try {
     const landed = draftWrite(S.songKey, draftDoc(clean));
     if (S.song.overlayFold) retireOldOverlay(S.song.overlayFold, landed);
@@ -256,13 +380,34 @@ export async function draftRead(key) { // the whole draft, notes included, or nu
   }
   return d;
 }
+// The iPad app shows a published .mid as is: it never carves a chop. A whole
+// .mid under a chop would put every annotation one chop length early there
+// (review H3), so Publish refuses a chopped composition and the Files mirror
+// holds until it does — this returns true in the commit that follows that
+// native release (night-roll-ipad docs/plans/2026-12-01-chop-as-view.md).
+export function nativeHonoursChop() { return false; }
 export async function filesMirror() {
   const fs = nativeFs();
   if (!fs || !S.song || !S.songKey || !isComposition()) return false;
   const root = nativeDirHandle(fs, "");
   const base = S.songKey.replace(/\.mid$/, "");
+  // Under a chop the mirror follows Publish's rule (code review M2): nothing
+  // is written until the iPad app carves a whole .mid itself (Q10) — the
+  // Files copy keeps its last unchopped state. When it does, the .mid is the
+  // whole song with tempo baked from the list in raw ticks, as publishSong
+  // bakes it (S.song.tempos were baked in the DISPLAYED frame).
+  const chopped = !!(S.song.rawNotes && S.appliedChop !== null && (S.chopS || S.chopE !== null));
+  if (chopped && !nativeHonoursChop()) {
+    if (filesMirror.held !== S.songKey) { filesMirror.held = S.songKey; logDebug("Files copy of " + S.songKey + " not updated while chopped (the iPad app can't trim yet)"); }
+    return false;
+  }
   try {
-    await folderWrite(S.songKey, writeMidi(S.song), root);
+    let song = S.song;
+    if (chopped) {
+      const d = draftDoc();
+      song = {...S.song, tempos: bakeTempos(d.tempos, resolveForBake(await annotationsFor(S.songKey), d), d.ppq)};
+    }
+    await folderWrite(S.songKey, writeMidi({...song, tracks: wholeTracks()}), root); // the whole song (bug 2); notes.txt below stays in the displayed frame
     await folderWrite(base + ".rollnotes.json", serializeRollnotesStamped(Date.now()), root);
     await folderWrite(base + ".notes.txt", notesTxtFor(), root);
     return true;
@@ -290,7 +435,7 @@ export async function localDraftTracks(key, d) {
 // just built and wrote to the repo — reused here rather than rebuilt so the
 // two copies can't drift. Best-effort like filesMirror, but quietly: this
 // runs inside a batch job, not a single song's own status line.
-export async function filesMirrorFor(key, doc, content) {
+export async function filesMirrorFor(key, doc, content, chop) {
   const fs = nativeFs();
   if (!fs || !key) return false;
   const root = nativeDirHandle(fs, "");
@@ -298,7 +443,7 @@ export async function filesMirrorFor(key, doc, content) {
   try {
     await folderWrite(key, writeMidi(doc), root);
     await folderWrite(base + ".rollnotes.json", content, root);
-    await folderWrite(base + ".notes.txt", notesTxtFor(doc, key), root);
+    await folderWrite(base + ".notes.txt", notesTxtFor(doc, key, chop), root);
     return true;
   } catch (err) { return false; }
 }
@@ -340,7 +485,7 @@ export async function draftFingerprint(path, d, repoStamp) {
   if (bakesTempo(path) || bakesMeter(path)) {
     try {
       const ts = d.timesig || [4, 4];
-      const notes = (await annotationsFor(path)).map(n => resolveNoteWith({...n}, d.ppq, ts));
+      const notes = resolveForBake(await annotationsFor(path), d); // the list's own meter and pickup, as publishSong bakes
       if (bakesTempo(path)) dTempos = bakeTempos(d.tempos, notes, d.ppq);
       if (bakesMeter(path)) dTimesigs = bakeMeter([{tick: 0, num: ts[0], den: ts[1]}], notes);
     } catch (err) { /* fetch hiccup: compare on the un-baked base — worst case, the newer-save question gets asked once more */ }

@@ -419,6 +419,8 @@ document.addEventListener("keydown", e => {
 window.addEventListener("pagehide", usageFlush);
 const cp = document.getElementById("cfgusagecopy");
 if (cp) cp.addEventListener("click", async () => {
+const b = document.getElementById("cfgsaveaudit");
+if (b) b.addEventListener("click", () => { runSaveAudit(); });
 try {
 const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener("click", fn); };
 on("draudback", () => audBack());

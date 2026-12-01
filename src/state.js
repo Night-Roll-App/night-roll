@@ -99,6 +99,7 @@ export const S = {
   keyRegions: [],
   declaredTs: null,
   declaredPickup: null, // the song's `pickup: N` directive (beats before bar 1), set in finalizeNotes beside declaredTs; null = none (#1192)
+  fileFrame: null, // the open song's PUBLISHED list's frame {ts, chopS, P} (listFrame): set by loadNotes and markPublished; tombstones are written in it (data-safety B6)
   previewSf: null,
   RULER_W: null,
   RULER_H: null,
@@ -123,6 +124,7 @@ export const S = {
   lcdCache: "",
   loadGen: 0,
   songLoading: false,
+  restoringVersion: null, // a key whose Version is being put back (goBackToVersion): saveDraft holds for it meanwhile (data-safety review M5)
   pendingPlay: false,
   trackExpand: false,
   sceneCanvas: null,

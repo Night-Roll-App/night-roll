@@ -564,7 +564,7 @@ export function localMidiOpen(parsed, name) {
   // Open → drafts; ✕ there to let it go; never synced to the repo
   const key = "local/" + slugify(name.replace(/\.(midi?|smf|kar|rmi)$/i, "")) + ".mid";
   draftWrite(key, {
-    savedStamp: 0, dirty: true, title: name, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4],
+    savedStamp: 0, dirty: true, whole: 1, title: name, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // whole: a fresh import is the whole file (bug 2)
     ...(parsed.source ? {source: parsed.source} : {}), // the file's OWN meter/key history, kept apart from what he later declares (docs/declared-vs-learner-spec.md)
     tempos: parsed.tempos,
     tracks: parsed.tracks.map(tr => ({name: tr.name,

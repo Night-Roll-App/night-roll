@@ -10,6 +10,7 @@ import { initBase1, initBase2 } from "./platform/base.js";
 import { initMode1 } from "./platform/mode.js";
 import { initSw1 } from "./platform/sw.js";
 import { initUsage1 } from "./platform/usage.js";
+import { initSaveAudit1 } from "./session/save-audit.js";
 import { initRoll1 } from "./render/roll.js";
 import { initEngine1, initEngine2 } from "./audio/engine.js";
 import { initTransport1 } from "./audio/transport.js";
@@ -121,6 +122,7 @@ initSheets8();
 initChrome16();
 initSw1();
 initUsage1(); // the on-device usage counter's two delegated listeners (clicks, shortcuts)
+initSaveAudit1(); // Settings → Other → Check saved copies (read-only, docs/plans/2026-12-01-data-safety.md Step A)
 initSheets9();
 initAudition1(); // the Drummer audition bar + its strip over the roll (ui/audition.js)
 initPlayer1(); // the Retro Player edition's bar, sheet and lock-screen handlers — a no-op in every other edition (src/player/player.js)

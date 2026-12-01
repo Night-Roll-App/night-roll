@@ -111,6 +111,7 @@ import { folderWrite } from "../platform/folder.js";
 import { writeMidi } from "../midi/write.js";
 import { serializeRollnotesStamped } from "../model/rollnotes.js";
 import { notesTxtFor } from "../model/rollnotes.js";
+import { carveNotes } from "../model/rollnotes.js";
 import { updateChipBtn } from "../hooks.js";
 import { ownFolderPath } from "../model/provenance.js";
 import { LINK_SONGS, movedSongKey } from "../platform/base.js";
@@ -1371,7 +1372,6 @@ export async function updateChipBtnInner() { // name kept for call sites; now ju
 
 export async function cmpEnter() {
   if (!S.song || !S.songKey || !isComposition()) { setInfo("compare works on your own saved songs"); return; }
-  if (S.chopS > 0 || S.chopE !== null) { setInfo("turn the chop off first — compare looks at the whole song"); return; }
   const key = S.songKey;
   // Model B: Save Version is device-local history, not a publish baseline —
   // Compare always reads against the published copy.
@@ -1382,7 +1382,13 @@ export async function cmpEnter() {
   const parsed = parseMidi(await res.arrayBuffer());
   if (!S.song || S.songKey !== key) return; // he moved on while it loaded
   const scale = S.song.ppq / parsed.ppq; // same lineage, but be safe
-  const repo = parsed.tracks.map(t => ({name: t.name, notes: t.notes.map(n => scale === 1 ? {...n} : {...n, t: Math.round(n.t * scale), d: Math.round(n.d * scale)})}));
+  // under a chop the roll is the view and the published .mid the whole song
+  // (bug 2): carve it the same way first, or the hidden part reads "removed"
+  const chopped = S.chopS > 0 || S.chopE !== null;
+  const repo = parsed.tracks.map(t => {
+    const notes = t.notes.map(n => scale === 1 ? {...n} : {...n, t: Math.round(n.t * scale), d: Math.round(n.d * scale)});
+    return {name: t.name, notes: chopped ? carveNotes(notes, S.chopS || 0, S.chopE) : notes};
+  });
   S.cmp = {repo, showing: "mine", mine: null, diff: cmpDiff(repo, S.song.tracks)};
   cmpBar();
   draw();

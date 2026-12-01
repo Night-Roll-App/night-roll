@@ -15,6 +15,8 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 - The app no longer sometimes stalls at start ("didn't finish starting") after an update or on a flaky connection: it retries the files that failed and starts
 - Open is one song list: each album folder holds its published songs and this device's copies together, one row per song; a row has a word only when something here isn't published, and the ✕ says whether it removes this device's copy or deletes a song that was never published
+- A chop on your own song is only a view now: this device's copy, Versions and Save As keep the whole song, so reopening a chopped song no longer loses bars; Compare works under a chop. Until the iPad app update that can trim a song, a song with a chop on can't be published at all — not its music and not its annotations, and Publish all skips it — and its copy in the iPad's Files waits too; take the chop off to publish. A song saved while chopped may show as edited after this update (its published copy was only the chopped part) and stays that way until it can be published. A copy saved while chopped by an older version is checked once when opened, and the old copy kept in Versions
+- A meter change, a start chop or a deleted meter/chop on published annotations now stays put after a reload or a Publish; a published annotation deleted after a meter change stays deleted; a tempo change in a song with a pickup publishes at the right beat; in a song whose meter you haven't set, a tempo change publishes where you hear it (counted in 4/4, as playback counts) instead of by the imported file's own meter label
 - Opening a console song no longer freezes the app when its sound fails to render in the background: it plays synthesized voices, and ▶ tries again
 - Settings opens full screen
 - Settings: the tab row no longer disappears on long pages
@@ -27,6 +29,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Song chat's Drummer can redo just some bars, or just some beats inside a bar, and leave every other hit untouched
 - Song chat does what you explicitly ask, even where its defaults would suggest another tool
 - Track groups: hold a track chip (or tap ☐) to tick several tracks, then Group… names them; tap a group's ◆ chip to see only its tracks, tap again for all; hold it to hide it, hear only it, rename or ungroup; songs with two or more drum tracks show them as a Drums group automatically
+- Settings → Other → Check saved copies: lists this device's song copies against their published copies (reads only, changes nothing)
 
 ## 2026-11-30
 

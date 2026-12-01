@@ -17,6 +17,7 @@ import { beatTicks } from "../model/grid.js";
 import { barStartTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { declaredPickupOf } from "../model/rollnotes.js";
+import { listFrame } from "../model/rollnotes.js";
 import { guessKit } from "../model/kit-guess.js";
 import { uniqueGmKeys } from "../model/kit-guess.js";
 import { applyChop } from "../model/rollnotes.js";
@@ -53,6 +54,8 @@ import { notesBase } from "../model/rollnotes.js";
 import { parseRollnotes } from "../model/rollnotes.js";
 import { subtractTombstones } from "../model/rollnotes.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
+import { logDebugImpl as logDebug } from "../ui/chrome.js";
+import { legacyChopRepairSafe } from "./save-audit.js";
 import { cfg } from "../platform/storage.js";
 import { mergeLocalAdditions } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
@@ -307,7 +310,7 @@ export async function loadNotes() {
   const gen = S.loadGen; // abandon if another song starts loading mid-fetch
   S.rollnotes = [];
   S.rollnotesReadOnly = false; S.rollnotesLockReason = null; S.rollnotesOrigin = null;
-  let filePickup = 0;
+  S.fileFrame = null;
   if (S.songKey) {
     try {
       // ?t= busts the Pages CDN (it caches ~10 min; a reload right after
@@ -322,7 +325,7 @@ export async function loadNotes() {
         S.rollnotesReadOnly = !!parsed.readOnly;
         S.rollnotesLockReason = parsed.lockReason || null;
         S.rollnotesOrigin = parsed.origin || null;
-        filePickup = declaredPickupOf(parsed) || 0; // the FILE's frame, before tombstones and the local store (#1192 C2)
+        S.fileFrame = listFrame(parsed, S.song.ppq); // the FILE's frame, before tombstones and the local store (#1192 C2): the merge re-expresses the file from it, and every tombstone is written in it (data-safety B6)
         S.rollnotes = parsed.map(resolveNote);
         // the file's save stamp is the base this device's draft derives from.
         // It was only ever set by THIS device's own Publish, so any other
@@ -345,7 +348,7 @@ export async function loadNotes() {
     } catch (err) { /* no sidecar */ }
     if (gen !== S.loadGen) return;
     const before = S.rollnotes.length;
-    S.rollnotes = mergeLocalAdditions(S.rollnotes, S.songKey, filePickup);
+    S.rollnotes = mergeLocalAdditions(S.rollnotes, S.songKey, S.fileFrame, S.song.ppq); // no file: null, the frame of what is there
     for (let i = before; i < S.rollnotes.length; i++) resolveNote(S.rollnotes[i]); // only the newly-merged ones need it — the rest were resolved above (finalizeNotes re-resolves all under the pickup anyway)
   }
   finalizeNotes();
@@ -400,10 +403,11 @@ export async function loadSongInner(path) {
       if (path.startsWith("local/")) d = await localDraftTracks(path, d);
       else d.tracks = (await idbDraftGet(path)) || [];
     }
-    let repoStamp = 0;
+    let repoStamp = 0, rollText; // rollText: handed to the chop check so it isn't read twice (undefined = unread)
     try {
       const r = await readData("analysis", path.replace(/\.mid$/, "") + ".rollnotes.json", true);
-      if (r.ok) repoStamp = (JSON.parse(await r.text()).saved || 0);
+      if (r.ok) { rollText = await r.text(); repoStamp = (JSON.parse(rollText).saved || 0); }
+      else if (r.status === 404) rollText = "";
     } catch (err) { /* offline / not yet saved: draft wins */ }
     if (d && !d.savedStamp && repoStamp) await draftFingerprint(path, d, repoStamp); // unstamped but identical to the repo: adopt its stamp, no question
     if (d && repoStamp > (d.savedStamp || 0)) {
@@ -424,7 +428,9 @@ export async function loadSongInner(path) {
         // launch — a draft stamped 0 before the loadNotes fix asked forever
         // (Josh, the iPad shell, 2026-09-27)
         d.savedStamp = repoStamp;
+        const said = await legacyChopRepairSafe(path, d, rollText); // bug 2 (B3): an older build's chopped draft, on evidence only
         openDraftDoc(d, path);
+        if (said) { setInfo(said); logDebug(said); }
         if (isComposition() || isLocalDraft()) saveDraft(); // persist the new base with the draft's own dirty state
         return;
       }
@@ -432,7 +438,10 @@ export async function loadSongInner(path) {
       // a draft from before the fingerprint: read the published .mid once so an
       // edit undone back to it stops counting as "edited since last save"
       await draftFingerprint(path, d, repoStamp);
-      openDraftDoc(d, path); return;
+      const said = await legacyChopRepairSafe(path, d, rollText);
+      openDraftDoc(d, path);
+      if (said) { setInfo(said); logDebug(said); }
+      return;
     }
   }
   const gen = ++S.loadGen;
@@ -528,7 +537,9 @@ export async function openDraft(key) {
   key = movedSongKey(key);
   const d = await draftRead(key);
   if (!d) { setInfo("⚠ that draft is gone from this device"); return; }
+  const said = await legacyChopRepairSafe(key, d); // bug 2 (B3) — also every Go back to a Version from before `whole: 1`
   openDraftDoc(d, key);
+  if (said) { setInfo(said); logDebug(said); }
 }
 export function openDraftDoc(d, key) {
   stop(); // a looping chip buffer would otherwise play the OLD song under the new roll
@@ -546,6 +557,7 @@ export function openDraftDoc(d, key) {
   setSong(parsed, key); // rollnotes ride the normal sidecar + local-notes path
   S.song.savedStamp = d.savedStamp || 0;
   S.song.pubSig = d.pubSig || null;
+  S.song.wholeAssumed = d.whole === "assumed"; // kept through every save (code review M4)
   if (S.song.overlayFold) saveDraft(); // an old build's overlay was merged in: the draft takes it now (stamps above first — draftDoc reads them)
   S.currentPath = key;
   rememberLastSong(key);

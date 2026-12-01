@@ -651,3 +651,94 @@ Q9. Audit first, informational, no automatic bridge post (copy + debug
     lines). Default: yes.
 Q10. Chopped compositions refuse to publish until native honours the chop
     (H3). Default: refuse, with the line in section 5.
+
+---
+
+## Resume here (2026-12-01, written before a Mac reboot)
+
+Branch `data-safety`, worktree `/Users/joshuacough/work/night-roll/data-safety`.
+DEPLOY HOLD: push the branch only, never main.
+
+Done:
+- Step 1 (Step A audit + failing reproductions): 9ec8d90a.
+- Step 2 (C2 with B6): b71b5534.
+
+In progress: step 3 (bug 2 with B3, H3, H4, H5, Q5, Q8, Q10). Core code is
+in WIP commit 7b4bdf23 (wholeTracks/whole: 1, H4 in applyChop, H5 in
+resolveForBake, legacyChopRepair in save-audit.js called from
+loadSongInner/openDraft, Q8 writeVersionsRaw + pushVersionDoc, Q10
+nativeHonoursChop()/chopPublishCheck in publish.js, H3 notes.txt header +
+cmpEnter carve). data-safety tests green incl. the bug-2 reproduction; the
+night-roll file had 1 failure (chop test setup) fixed in that commit; the
+FULL suite has not been confirmed green since — rerun it first. Remaining:
+plan §2 tests 1-14, help/CHANGELOG/NIGHT-ROLL.md, browser check, the native
+doc night-roll-ipad docs/plans/2026-12-01-chop-as-view.md (publish.js names it).
+
+What's left for step 3 (the design read so far):
+- H4: `applyChop` (src/model/rollnotes.js:22): when `S.appliedChop === null`
+  (the uncarved run), rebuild `S.song.rawNotes` from the view first
+  (`rawTwin(n, n.t, n.d, tr)`): the view IS the whole song there.
+- `wholeTracks()` in src/model/versions.js: chop active → `syncRawNotes()`,
+  tracks with `rawNotes[ti]` (minus gone) as notes; M1 null-safe.
+  `draftDoc` uses it and marks `whole: 1`; `pushVersion` marks it too.
+  `filesMirror` (versions.js:259) and `forkCurrentSong` (src/session/files.js
+  ~199-214, already reads rawNotes) write from it. Download .mid unchanged (Q5).
+- H5: `resolveForBake` already exists (rollnotes.js; added in step 2). Under
+  a chop, directive ticks must be display + chopS (raw tick under the
+  list's declared meter); publishSong (src/sync/publish.js:415) and
+  `draftFingerprint` (versions.js:313) both use it.
+- B3 legacy drafts: reuse `auditChopEvidence` / `auditChop` /
+  `auditCarve` in src/session/save-audit.js (already evidence-only). Apply
+  in `openDraftDoc` (src/session/song.js:530), `goBackToVersion`
+  (src/ui/sheets.js ~1283) and publishSong for a not-open song. View →
+  safety Version "Saved while chopped (older build)" verbatim, un-shift by
+  chopS, mark whole; whole → marker only; unknown → untouched + safety
+  Version + info line.
+- Q8: `writeVersionsRaw` (versions.js:110) keeps every `safety: 1` entry and
+  trims only unmarked ones to 20.
+- H3: notes.txt stays in the displayed frame with a chop header line;
+  Compare (src/render/compare.js; chrome.js:1383 currently refuses under a
+  chop) carves the published copy first. Q10: publishSong refuses a
+  composition with an active chop ("remove the chop to publish, or wait for
+  the iPad update"); also refuses a not-open legacy chopped draft whose
+  evidence is view/unknown ("open it once first").
+- Native chop task: a short plan section in night-roll-ipad docs (do not
+  build).
+- Tests: remove `todo` from the bug-2 reproduction in
+  tests/data-safety.test.mjs once it passes; add plan §2 tests 1-14
+  (scratch keys only). Run `env -C <worktree> node tools/run-tests.mjs
+  data-safety night-roll`; check "ℹ pass N". Then `node tools/split/check.mjs`.
+- CHANGELOG (M2 line), NIGHT-ROLL.md save-model notes, browser check in
+  Brave on 127.0.0.1 (scratch chopped composition; restore the origin
+  exactly afterwards).
+
+Gotchas:
+- The plan/review live on main only until this commit; when merging main,
+  an add/add on these two files differs only in this appended section.
+- finalizeNotes (song.js:108) already computes the chop's raw tick under
+  the declared meter (barTicks after S.declaredTs is set): H5 there is fine.
+- `syncRawNotes` returns early while `appliedChop === null`; that is H4's gap.
+
+### Update: step 3 done (bug 2)
+
+Supersedes the "In progress / What's left" lists above for step 3.
+
+- Code 7b4bdf23; tests 6bc99c24; help/CHANGELOG/NIGHT-ROLL.md 178fcd09;
+  main's a1d0e6c9 cherry-picked as 1a487b02 (store-guard wording).
+- Native task: night-roll-ipad docs/plans/2026-12-01-chop-as-view.md
+  (committed on its master, not pushed). When it ships, flip
+  `nativeHonoursChop()` (src/sync/publish.js) and drop "or wait for the
+  iPad update" from help's Chop entry.
+- Browser (Brave, 127.0.0.1, scratch local/untitled-1 + albums/t/ds-scratch):
+  chop bars 3–7, edit, page reload ×2 and an in-app reopen with a second
+  edit → the view equal each time; chop removed → all eight bars with both
+  edits; Save As copy whole; Publish refused with the Q10 line. Origin
+  restored to its empty baseline.
+- Boot watchdog note: "didn't finish starting" is intermittent (2 of ~7
+  loads, on / and /index.html alike), not tied to the URL. In the stalled
+  load every module had been fetched (200) with no console error, but
+  src/main.js had not executed; a dynamic import("/src/main.js") then ran
+  it and the app booted. Not caused by this change (before boot()); not
+  fixed here.
+
+Next: step 4 (bug 1 Step B) — not started.

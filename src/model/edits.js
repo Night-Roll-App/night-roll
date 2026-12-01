@@ -1,6 +1,7 @@
 import { S } from "../state.js";
 import { countUndoKind } from "../platform/usage.js";
 import { noteToJSON } from "./rollnotes.js";
+import { fileIdentity } from "./rollnotes.js";
 import { rawTwin } from "./rollnotes.js";
 import { prof } from "../state.js";
 import { notesStoreKey } from "./rollnotes.js";
@@ -76,11 +77,15 @@ annoSnapshot = prof("annoSnapshot", annoSnapshot); // ?perf=1 attribution (docs/
 export function tombKey() { return tombKeyFor(S.songKey); }
 export function tombKeyFor(key) { return "ff1roll-tombs-" + key; } // parameterized: publishSong clears a not-open song's tombstones too (Bugs found, docs/provenance-plan.md)
 export function noteIdentity(n) { return JSON.stringify(noteToJSON(n)); }
-export function tombstone(n) {
+// `frame`: the frame n's anchors are in, when the caller has already changed
+// the list's (shiftAnchors' dropped pickup); default = the open list's. The
+// identity is always the FILE's (fileIdentity, data-safety B6): loadNotes
+// subtracts tombstones from the file as read, before any reframe.
+export function tombstone(n, frame) {
   if (!S.songKey || n.added) return; // never-synced notes die with saveLocalNotes
   try {
     const t = JSON.parse(localStorage.getItem(tombKey()) || "[]");
-    t.push(noteIdentity(n));
+    t.push(fileIdentity(n, frame));
     localStorage.setItem(tombKey(), JSON.stringify(t));
   } catch (err) {}
 }
@@ -190,7 +195,7 @@ export function pruneTombstones(was) { // an undo put notes back: their tombston
   if (!S.songKey) return;
   try {
     const t = JSON.parse(localStorage.getItem(tombKey()) || "[]"), before = t.length;
-    const live = new Set(S.rollnotes.filter(n => !n.added).map(noteIdentity));
+    const live = new Set(S.rollnotes.filter(n => !n.added).map(n => fileIdentity(n))); // the tombstones' frame (the file's), not memory's
     for (const id of was || []) if (!live.has(id) && !t.includes(id)) t.push(id);
     const keep = t.filter(id => !live.has(id));
     if (keep.length !== before || t.length !== before) localStorage.setItem(tombKey(), JSON.stringify(keep));

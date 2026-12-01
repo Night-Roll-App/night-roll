@@ -395,7 +395,12 @@ Chop (2026-08-06, Josh's import-fixup tool): a `chop:` directive
 non-destructively trims the displayed song from either end — see the
 format spec; implementation is a raw-notes snapshot (`song.rawNotes`)
 that applyChop() carves the visible tracks from, so roll, score,
-playback, and loop-at-end all follow for free.
+playback, and loop-at-end all follow for free. Chop is a VIEW of a
+composition, never its storage (data-safety bug 2, 2026-12-01; Save model
+→ "Whole drafts"): the first carve after setSong takes the uncarved view
+(= the whole song, edits made before loadNotes finished included) into
+rawNotes; every draft, Version, Files copy and Save As is written from
+`wholeTracks()`.
 Gold ruler flags; subtitle strip follows playback, with a ⊙ toggle that
 highlights the active note's span (ambient range tints removed — on a
 fully-annotated song they covered everything). The strip is a
@@ -1803,16 +1808,33 @@ sheet's **Bar 1 starts at the cursor** / **Remove pickup** button
 CURRENT numbering) or `{kind: "pickup", text: "1"}` (the length);
 `edit_annotation` changes the length, `delete_annotation` removes it. **The
 reload hole (review R1/C2):** `saveLocalNotes` stores only `added` notes, so
-the re-expressed SYNCED anchors live in memory only; `mergeLocalAdditions(
-notes, key, filePickup)` therefore reads the pickup the FILE carries (passed
-by `loadNotes`/`annotationsFor` before `subtractTombstones` can drop a deleted
-entry) and the pickup the local store carries (or, absent, what survives the
-tombstones), and when they differ reframes the published layer — in beat
-units, `bt = beats per bar, qt = 1`, so a not-open song merges the same way —
-BEFORE the `(b1, q1, text)` dedup; the local pickup entry replaces the
-published one. Nothing new goes in the local store, so undo needs no
-tombstone handling. (The meter and the chop have this same hole today —
-queued in open-items.) **Interplay:** a meter change keeps `T` in TICKS and
+the re-expressed SYNCED anchors live in memory only. The same holds for a
+re-bar and a start chop (data-safety plan §3, C2 with B6), and all three
+are closed one way. **The frame** `{ts, chopS, P}` (`listFrame(list, ppq)`:
+the first `timesig:`, else neutral 4/4; the first `chop: start` as a raw
+tick under that meter; the last pickup). `loadNotes`/`annotationsFor` read
+the FILE's frame before `subtractTombstones` (`S.fileFrame` for the open
+song; `markPublished` resets it to memory's), and
+`mergeLocalAdditions(notes, key, fileFrame, ppq)` re-expresses the published
+layer into the frame memory had (the local store's directive when it holds
+one, else what survives tombstones, else neutral) BEFORE the `(b1, q1,
+text)` dedup, through `reframeList` — the editor's own pure functions
+`convertAnchorsIn` (meter, T kept), `shiftAnchorsIn` (start chop, clamp and
+pickup re-derivation) and `reframeAnchors` (pickup), so the reload equals
+memory. A local meter / chop / pickup directive replaces the published one
+of its kind. **Tombstones are in the FILE's frame:** `tombstone(n)` stores
+`fileIdentity(n)` (the note converted from `annoFrame()` — what
+finalizeNotes last derived — back to `S.fileFrame`), and `pruneTombstones`
+and undo compare in that frame too; the editor tombstones a published meter
+or chop it replaces BEFORE converting, and the pickup a chop eats
+(`shiftAnchors` returns it — the pure functions never write storage). A
+re-bar's or chop's effect therefore survives a reload and a Publish made
+without one (`publishSong` reads `annotationsFor`). Not covered: an anchor
+the chop clamped to the start and a later chop moved again (the clamp loses
+where it was; the merge replays one shift). Publish and `draftFingerprint`
+bake `tempo:`/`timesig:` through `resolveForBake(list, d)`: the list's
+declared meter (else `d.timesig`) and its pickup (a tempo under a pickup
+baked P beats early before). **Interplay:** a meter change keeps `T` in TICKS and
 rewrites `P` in the new counted beat (`convertAnchors`; a `P'` longer than the
 new bar refuses the re-bar: `meterFitsPickup`); a changed meter sits at "the
 song start" = tick 0 = `songStartAnchor()` = `[0, beats − P + 1]` with a
@@ -9589,8 +9611,10 @@ queued: a what-changed list in Save & Commit; an undoable Revert).
   Commit. `cmpEnter` reads the saved .mid through `readData("songs", key,
   bust)` (folder first, then the site — the same door every load uses),
   `parseMidi`s it, rescales ticks if the ppq differs, and stores `cmp =
-  {repo, diff, showing: "mine", mine: null}`. Refuses with a chop applied
-  (`chopS > 0 || chopE !== null`; `appliedChop` is a string key, truthy always) and on a song with no save behind it (404 → "no saved
+  {repo, diff, showing: "mine", mine: null}`. Under a chop (`chopS > 0 ||
+  chopE !== null`) the published copy is the whole song (data-safety bug 2):
+  `carveNotes` trims it with the same chop before the diff, so the hidden
+  bars never read "removed" (until 2026-12-01 it refused instead). Refuses on a song with no save behind it (404 → "no saved
   copy … yet"). `setSong` clears it: compare belongs to one song.
 - **Diff** (`cmpDiff`, pure, vm-tested): tracks matched by name, unnamed
   ones by position (`cmpTrackKey`); a note's identity is tick+pitch
@@ -10402,6 +10426,70 @@ the Import hub tests note above — so it reads `#syncbtn`'s `style.display`
 and walks `#songcrumb`'s `.children` for a `.crumbdot`, not
 `querySelector`); a new `editHereNow` test makes `appConfirm` throw, to
 prove the no-confirm claim.
+
+### Whole drafts: chop is a view (data-safety bug 2, 2026-12-01)
+
+Plan: docs/plans/2026-12-01-data-safety.md §2 (review B3, H3, H4, H5, Q8,
+Q10). Until this, a chopped composition's draft (and its published .mid)
+held the carved VIEW, and every reopen carved it again.
+
+- **`wholeTracks()`** (model/versions.js): under an active chop, rawNotes
+  after `syncRawNotes()` (gone notes dropped, track copies without
+  `kitSwapped`: raw notes hold the file's keys); otherwise the tracks. A
+  track with no raw list keeps its view. `draftDoc` stores it and marks
+  **`whole: 1`**; so do Versions (pushVersion copies the stored draft),
+  `filesMirror` (the .mid), and Save As (draftDoc after forkCurrentSong's
+  finalizeNotes). Download .mid is unchanged: an export of the view (Q5).
+- **H4:** `applyChop`'s first run (`appliedChop === null`) rebuilds
+  rawNotes from the view (view index = raw index) before syncing: an edit
+  made between setSong and the end of loadNotes is no longer lost.
+- **Bake (H5, code review M1):** `resolveForBake` resolves in the meter
+  playback uses — the LIST's declared meter, else 4/4 (`effTs()`; never the
+  file's own label) — and adds the start chop to every non-chop directive,
+  so publishSong and draftFingerprint bake a tempo or meter at display +
+  chopS. `auditChop` reads the same frame (`listFrame`), a local meter or
+  chop replacing the published one of its kind, and reports `src`
+  (local/file).
+- **notes.txt (H3):** stays in the DISPLAYED frame (the open song is the
+  view; a passed whole doc is carved by `carveNotes`) with a `# chop: bar X
+  through bar Y of the whole song shown…` header. Compare carves the
+  published copy the same way.
+- **Publish refuses a chopped composition (Q10):** `chopPublishCheck`
+  (sync/publish.js) runs before any write; `nativeHonoursChop()`
+  (model/versions.js) returns false until the iPad app carves, and
+  `filesMirror` writes nothing under a chop until then (code review M2;
+  once allowed it bakes tempo through `resolveForBake` like Publish) (night-roll-ipad
+  docs/plans/2026-12-01-chop-as-view.md) — the commit after that release
+  flips it. A not-open draft without the marker under a chop publishes only
+  on whole evidence ("open it once first").
+- **Legacy drafts (B3):** `legacyChopRepairSafe(key, d, rollText)`
+  (session/save-audit.js, sharing the audit's evidence test) runs before
+  `openDraftDoc` in loadSongInner (handed the rollnotes it already read) and
+  openDraft, and in goBackToVersion on the copy BEFORE it is written (saves
+  held meanwhile: `S.restoringVersion`). No chop / whole evidence → marker
+  added (the stub alone). VIEW (equals the published copy's carve) → safety
+  Version "Saved while chopped (older build)" verbatim, notes un-shifted by
+  the chop start, marked. Unknown → music untouched, one safety Version,
+  `whole: "assumed"` (kept through every save via `S.song.wholeAssumed`; the
+  audit names it). Under a chop only in the PUBLISHED file, "equals the
+  published copy" is unknown for a composition: an older build published
+  the view (M3). A failed read (4 s, `REPAIR_READ_MS`) changes nothing; a
+  throw opens the draft as read with a line (H1).
+- **The marker waits for the notes (H2):** where notes live in IndexedDB,
+  `whole` reaches the stored stub only after the put answered true —
+  `draftWriteMarked` (the repair) and `draftWrite` / `localDraftWrite`'s
+  stub path (an unmarked stub is written unmarked, then marked).
+- **Safety Versions (Q8):** entries with `safety: 1` are never trimmed by
+  `writeVersionsRaw` (only plain entries keep the 20 cap) — an AI "Before
+  update" burst cannot evict one. `pushVersionDoc(key, label, doc, safety)`
+  (async) pushes a doc in hand and reads it back; a `tracksRef` draft's
+  notes go to their own IndexedDB record (`safety:<key>@<at>`, entry holds
+  `safetyRec`; `versionDraft(v)` reads it back for Go back), and no entry may
+  add more than `VERSION_DOC_CAP` (300k chars) to localStorage (H3). A safety
+  entry carries `sig` (tracks length + hash): a copy is kept once per notes.
+- `whole: 1` is stored only; nothing else reads it but the legacy check. A
+  clean legacy chopped draft shows ● once after the update (its pubSig was
+  over the view; changelog M2 line).
 
 ## Undo history persistence (Josh #1078, 2026-10-29)
 
@@ -11806,6 +11894,10 @@ runs in that song's ♪ chat — live context, the `act` tool — instead of the
 ## Usage counter (dev log, Josh #1083)
 
 `src/platform/usage.js`: counts per action id with first/last time seen, in localStorage `nr.usage` (debounced, device-local; no network, never in a song, Publish, the repo or Export everything). No content: an id must match `USAGE_ID_RE` (dotted lower-case, <= 48 chars), so a title or text can never become one. `countUsage(id)` is the one call; hooks live at the central places: `pushUndo` (kind -> `note.add`, `note.delete`, `note.edit`, `anno.edit`, `track.*`…), `editUndoPop/RedoPop` (`edit.undo/redo`), `copySelection/cutSelection/pasteClipboard` (`edit.copy/cut/paste`), `finalizeLasso` (`select.lasso`), `play/stop/seekOrMoveCursor` (`transport.*`), pinch end (`zoom.pinch`), ruler (`ruler.select/cycle/delete/depth/seam`), mixer (`mixer.volume/pan`), `publishJobStart` (`publish`), Save As (`saveas`), Ask `act` (`ask.act.<action name>`), plus one delegated click listener (`ui.<element id>` for every button/menu item) and one keydown listener (`key.<name>`, never inside a text field). Ids match the native app's, so the lists merge. Read it: Settings -> Other -> Copy usage, paste to a file, then `node tools/usage-report.mjs web.json native.json`. Ask parity: not applicable (a dev log).
+
+## Saved-copies audit (data safety Step A, 2026-12-01)
+
+`src/session/save-audit.js`: `newerSaveAudit()` lists every draft key against its published copy (busted reads; `rollnotesStamp`, v1 and v2), music same/differs (`cmpDiff`), the active chop of the merged list (file minus tombstones, then local additions; meter from the list) and the chop evidence (whole / VIEW / unknown), and what the newer-save fix (Step B) will do at the next open. It writes nothing: it never calls `lastSyncPrefer`, `draftFingerprint`, `pubCompareDraft` or `annotationsFor` (each writes). Settings -> Other -> Check saved copies runs it: [debug] lines plus the clipboard. Plan: docs/plans/2026-12-01-data-safety.md. The bug-1 reproductions are `todo` tests in tests/data-safety.test.mjs until Step B lands; bug 2's passes since its fix (Save model → "Whole drafts"; `legacyChopRepair` lives in this module to share the evidence test, and it is the one function here that writes). Ask parity: not applicable (a diagnostic).
 
 ## Push notifications (the app edition)
 
