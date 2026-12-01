@@ -327,3 +327,226 @@ test("publish bakes a tempo: directive under the list's pickup (review: resolveN
   const notes = `[{b1: 1, q1: 1, text: "pickup: 1", pickup: 1}, {b1: 2, q1: 1, text: "tempo: 90", tempodir: 90}]`;
   assert.deepEqual(val(`bakeTempos([{tick: 0, usq: 500000}], resolveForBake(${notes}, {ppq: 480, timesig: [4, 4]}), 480).map(e => e.tick)`), [0, 2400]);
 });
+
+// ---- bug 2 (plan §2 tests 1–14, review B3 H3 H4 H5 M6, Q8, Q10). Scratch
+// songs under albums/t/ in folder mode (a fake directory: "the repo is a
+// folder"), or the untitled local/ composition; never his music.
+function fakeDir(name = "root") {
+  const dirs = new Map(), files = new Map();
+  const nf = () => Object.assign(new Error("not found"), {name: "NotFoundError"});
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  return {
+    kind: "directory", name,
+    async getDirectoryHandle(n, o) { if (!dirs.has(n)) { if (!o || !o.create) throw nf(); dirs.set(n, fakeDir(n)); } return dirs.get(n); },
+    async getFileHandle(n, o) {
+      if (!files.has(n)) { if (!o || !o.create) throw nf(); files.set(n, {data: ""}); }
+      const f = files.get(n);
+      return {kind: "file", name: n,
+        async getFile() { const bytes = typeof f.data === "string" ? enc.encode(f.data) : new Uint8Array(f.data); return {size: bytes.length, text: async () => dec.decode(bytes), arrayBuffer: async () => bytes.buffer}; },
+        async createWritable() { return {async write(d) { f.data = d; }, async close() {}}; }};
+    },
+    async removeEntry(n) { if (!files.delete(n) && !dirs.delete(n)) throw nf(); },
+    async *entries() { for (const [k, v] of dirs) yield [k, v]; for (const [k] of files) yield [k, {kind: "file", name: k}]; },
+  };
+}
+const BAR = 1920;
+const EIGHT = [0, 1, 2, 3, 4, 5, 6, 7].map(b => ({t: b * BAR, d: 480, p: 41 + b, v: 80})); // bar b+1 → pitch 41+b
+const CHOP37 = [{b1: 3, q1: 1, b2: null, q2: null, text: "chop: start"}, {b1: 7, q1: 1, b2: null, q2: null, text: "chop: end"}];
+const VIEW37 = EIGHT.slice(2, 6).map(n => ({...n, t: n.t - 2 * BAR})); // bars 3 through 6, as an older build stored them
+async function folderApp() {
+  const app = await createApp();
+  const run = c => app.run(c), val = c => JSON.parse(app.run(`JSON.stringify(${c})`));
+  app.context.fakeRoot = fakeDir("F");
+  run(`fsRoot.handle = fakeRoot; fsRoot.name = "F"; fsRoot.mode = "picker"; fsRoot.needsGrant = false;
+       fetch = async () => ({ok: false, status: 404, text: async () => "", arrayBuffer: async () => new ArrayBuffer(0)});
+       appConfirm = async () => true; globalThis.__info = []; setInfo = (s) => { __info.push(String(s)); };
+       globalThis.__mid = notes => writeMidi({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes}]});
+       globalThis.__v2 = (notes, stamp) => JSON.stringify({format: "night-roll-annotations", version: 2, stamp: stamp || 5, notes});`);
+  return {app, run, val};
+}
+// publish a scratch song's "other device" copy straight into the folder
+async function putPublished(app, key, notes, list) {
+  await app.run(`folderWrite(${JSON.stringify(key)}, __mid(${JSON.stringify(notes)}))`);
+  if (list) await app.run(`folderWrite(${JSON.stringify(key.replace(/\.mid$/, ".rollnotes.json"))}, __v2(${JSON.stringify(list)}))`);
+}
+async function folderMid(app, key) { return JSON.parse(await app.run(`folderRead(${JSON.stringify(key)}).then(f => f.arrayBuffer()).then(b => JSON.stringify(parseMidi(b)))`)); }
+async function folderTxt(app, key) { return await app.run(`folderRead(${JSON.stringify(key)}).then(f => f && f.text())`); }
+// open key as his composition: 8 bars, his own chop (local directives) on top
+async function openChopped(app, key, {chop = CHOP37, extra = []} = {}) {
+  app.run(`localStorage.setItem(draftStoreKey(${JSON.stringify(key)}), "{}");
+           setSong({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: ${JSON.stringify(EIGHT)}}]}, ${JSON.stringify(key)});`);
+  await app.run(`song.notesReady`);
+  app.run(`for (const n of ${JSON.stringify([...chop, ...extra])}) rollnotes.push(resolveNote(deriveNoteTypes([{...n}])[0]));
+           rollnotes.forEach(n => { n.added = true; }); finalizeNotes(); saveLocalNotes(); saveDraft();`);
+}
+const draftOf = (app, key) => app.run(`draftRead(${JSON.stringify(key)}).then(d => JSON.stringify(d))`).then(JSON.parse);
+const tp = tr => tr.notes.map(n => [n.t, n.p]);
+
+test("bug 2 tests 1+2: the draft holds the whole song (raw ticks, whole: 1); a view note moved lands at view tick + chop start", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-chop.mid";
+  await openChopped(app, K);
+  assert.deepEqual(val(`chopS`), 2 * BAR, "setup: chopped at bar 3");
+  let d = await draftOf(app, K);
+  assert.equal(d.whole, 1);
+  assert.deepEqual(tp(d.tracks[0]), EIGHT.map(n => [n.t, n.p]), "all eight bars, raw ticks");
+  run(`const n = song.tracks[0].notes.find(n => n.p === 44); n.t = ${BAR + 240}; saveDraft();`);
+  d = await draftOf(app, K);
+  assert.equal(d.tracks[0].notes.find(n => n.p === 44).t, BAR + 240 + 2 * BAR, "view tick + chopS");
+});
+
+test("bug 2 test 4 + Q10: a chopped composition is refused until native carves; with the gate open the .mid is whole and tempo bakes at the raw tick; notes.txt in the displayed frame with the chop header", async () => {
+  const {app, run} = await folderApp();
+  const K = "albums/t/ds-pub.mid";
+  await openChopped(app, K, {extra: [{b1: 2, q1: 1, b2: null, q2: null, text: "tempo: 90"}]});
+  await assert.rejects(app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`), /remove the chop to publish, or wait for the iPad update/);
+  assert.equal(await app.run(`folderRead(${JSON.stringify(K)})`), null, "refused before any write");
+  run(`nativeHonoursChop = () => true;`);
+  await app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`);
+  const mid = await folderMid(app, K);
+  assert.deepEqual(mid.tracks.flatMap(tr => tr.notes.map(n => [n.t, n.p])), EIGHT.map(n => [n.t, n.p]), "the .mid is the whole song");
+  assert.ok(mid.tempos.some(e => e.tick === 3 * BAR && Math.round(6e7 / e.usq) === 90), "tempo: 90 at view bar 2 = raw bar 4: " + JSON.stringify(mid.tempos));
+  const txt = await folderTxt(app, K.replace(/\.mid$/, ".notes.txt"));
+  assert.match(txt, /# chop: bar 3 through bar 6 of the whole song shown, as bars 1 through 4 here; the \.mid holds the whole song/);
+  assert.match(txt, /\nbar 1: 1 G2 1\n/, "displayed bar 1 is raw bar 3 (pitch 43)");
+});
+
+test("bug 2 test 4 (H5): the bake uses the list's meter and pickup, never the file label — declared 3/4 over a 4/4 label, chop at bar 3", async () => {
+  const {val} = await folderApp();
+  const at = (list, d) => val(`resolveForBake(${JSON.stringify(list)}, ${JSON.stringify(d)}).find(n => /^tempo/.test(n.text)).start`);
+  const tempo2 = {b1: 2, q1: 1, text: "tempo: 90"}, chop3 = {b1: 3, q1: 1, text: "chop: start"};
+  assert.equal(at([{b1: 1, q1: 1, text: "timesig: 3/4"}, chop3, tempo2], {ppq: 480, timesig: [4, 4]}), 1440 + 2 * 1440, "3/4 bars: view bar 2 + two raw bars");
+  assert.equal(at([chop3, tempo2], {ppq: 480, timesig: [4, 4]}), BAR + 2 * BAR);
+  assert.equal(at([{b1: 1, q1: 1, text: "pickup: 1", pickup: 1}, chop3, tempo2], {ppq: 480, timesig: [4, 4]}), 480 + BAR + 2 * BAR, "pickup-framed");
+});
+
+test("bug 2 test 5 (B3): a legacy VIEW draft (equals the published copy's carve) is kept verbatim as a safety Version, un-shifted, same view; the second open does nothing more", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-legview.mid";
+  await putPublished(app, K, EIGHT, [{at: [3, 1], text: "chop: start"}, {at: [7, 1], text: "chop: end"}]);
+  const legacy = {savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: VIEW37}]};
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify(legacy))});`);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.deepEqual(val(`song.tracks[0].notes.filter(n => !n.gone).map(n => [n.t, n.p])`), VIEW37.map(n => [n.t, n.p]), "he sees the same view");
+  const vs = val(`readVersions(${JSON.stringify(K)})`);
+  assert.equal(vs.length, 1); assert.equal(vs[0].label, "Saved while chopped (older build)"); assert.equal(vs[0].safety, 1);
+  assert.deepEqual(vs[0].draft, legacy, "verbatim");
+  const d = await draftOf(app, K);
+  assert.equal(d.whole, 1); assert.deepEqual(tp(d.tracks[0]), EIGHT.slice(2, 6).map(n => [n.t, n.p]), "moved back by the chop start");
+  assert.match(val(`__info.join("|")`), /moved back into the whole song/);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.equal(val(`readVersions(${JSON.stringify(K)}).length`), 1, "second open: nothing more");
+  assert.deepEqual(tp(await draftOf(app, K).then(x => x.tracks[0])), EIGHT.slice(2, 6).map(n => [n.t, n.p]));
+});
+
+test("bug 2 test 6 (B3): a legacy WHOLE draft with a chop added later (a note past the chop's length) is marked, never shifted", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-legwhole.mid";
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify({savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: EIGHT}]}))});
+       localStorage.setItem("ff1roll-notes-${K}", ${JSON.stringify(JSON.stringify(CHOP37))});`);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  const d = await draftOf(app, K);
+  assert.equal(d.whole, 1); assert.deepEqual(tp(d.tracks[0]), EIGHT.map(n => [n.t, n.p]), "not shifted");
+  assert.equal(val(`readVersions(${JSON.stringify(K)}).length`), 0, "no Version needed");
+  assert.deepEqual(val(`song.tracks[0].notes.filter(n => !n.gone).map(n => n.p)`), [43, 44, 45, 46]);
+});
+
+test("bug 2 tests 7+8 (B3): a restored pre-chop Version, and a legacy draft with no published copy and no end-chop evidence — untouched, safety Version, info line", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-legknown.mid";
+  await openChopped(app, K, {chop: [CHOP37[0]]}); // start chop only: no end-chop evidence
+  const old = {savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: EIGHT.slice(0, 4)}]};
+  run(`const l = readVersionsRaw(${JSON.stringify(K)}); l.push({at: 1, label: "Version 1", draft: ${JSON.stringify(old)}, notes: ${JSON.stringify([CHOP37[0]])}}); writeVersionsRaw(${JSON.stringify(K)}, l);`);
+  await app.run(`goBackToVersion(${JSON.stringify(K)}, 0)`); await app.run(`song.notesReady`);
+  const d = await draftOf(app, K);
+  assert.ok(!d.whole, "unknown: the music is left exactly as it is");
+  assert.deepEqual(tp(d.tracks[0]), EIGHT.slice(0, 4).map(n => [n.t, n.p]), "not shifted");
+  assert.deepEqual(val(`song.tracks[0].notes.filter(n => !n.gone).map(n => n.p)`), [43, 44], "opens as today: raw bars 3 and 4 in view");
+  assert.ok(val(`readVersions(${JSON.stringify(K)}).some(v => v.safety && v.label === "Saved while chopped (older build)")`), "a safety Version");
+  assert.match(val(`__info.join("|")`), /it was left as it is — check it, and File → Versions… has the copy/);
+  const n = val(`readVersions(${JSON.stringify(K)}).length`);
+  await app.run(`openDraft(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.equal(val(`readVersions(${JSON.stringify(K)}).length`), n, "kept once, not per open");
+});
+
+test("bug 2 test 9 (H4): an edit before the first carve survives — edit before notesReady, resolve, edit again, reopen → both", async () => {
+  const {app, run, val} = await chopApp();
+  run(`for (const n of ${JSON.stringify(CHOP37)}) rollnotes.push(resolveNote({...n, added: true})); finalizeNotes(); saveLocalNotes(); saveDraft();`);
+  run(`globalThis.__k = songKey;`);
+  const d = await app.run(`draftRead(__k).then(d => JSON.stringify(d))`);
+  run(`openDraftDoc(JSON.parse(${JSON.stringify(d)}), __k);`);
+  assert.equal(val(`appliedChop`), null, "setup: not carved yet");
+  run(`song.tracks[2].notes.find(n => n.p === 48).v = 55; saveDraft();`); // raw bar 8: outside the chop, visible only now
+  await app.run(`song.notesReady`);
+  run(`song.tracks[2].notes.find(n => n.p === 45).v = 66; saveDraft();`);
+  await reopen(app);
+  run(`rollnotes = rollnotes.filter(n => !/^chop:/.test(n.text)); finalizeNotes();`);
+  assert.deepEqual(val(`[48, 45].map(p => song.tracks[2].notes.find(n => n.p === p).v)`), [55, 66]);
+});
+
+test("bug 2 test 10: filesMirror writes the whole .mid; notes.txt in the displayed frame with the chop header", async () => {
+  const {app, run} = await folderApp();
+  const K = "albums/t/ds-mirror.mid";
+  await openChopped(app, K);
+  run(`globalThis.__w = {}; nativeFs = () => ({}); nativeDirHandle = () => null; folderWrite = async (p, d) => { __w[p] = d; };`);
+  assert.equal(await app.run(`filesMirror()`), true);
+  const mid = JSON.parse(app.run(`JSON.stringify(parseMidi(__w[${JSON.stringify(K)}].buffer))`));
+  assert.deepEqual(mid.tracks.flatMap(tr => tr.notes.map(n => n.p)), EIGHT.map(n => n.p), "whole");
+  const txt = app.run(`__w[${JSON.stringify(K.replace(/\.mid$/, ".notes.txt"))}]`);
+  assert.match(txt, /# chop: bar 3 through bar 6 of the whole song shown/);
+  assert.match(txt, /\nbar 1: 1 G2 1\n/);
+});
+
+test("bug 2 test 11: a not-open legacy chopped draft (view/unknown) is refused 'open it once first'; another song publishes", async () => {
+  const {app, run} = await folderApp();
+  const A = "albums/t/ds-legpub.mid", B = "albums/t/ds-plain.mid";
+  run(`nativeHonoursChop = () => true;
+       localStorage.setItem(draftStoreKey(${JSON.stringify(A)}), ${JSON.stringify(JSON.stringify({savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: VIEW37}]}))});
+       localStorage.setItem("ff1roll-notes-${A}", ${JSON.stringify(JSON.stringify([CHOP37[0]]))});
+       localStorage.setItem(draftStoreKey(${JSON.stringify(B)}), ${JSON.stringify(JSON.stringify({savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: EIGHT}]}))});`);
+  await assert.rejects(app.run(`publishSong(${JSON.stringify(A)}, ghHeaders("folder"), () => {})`), /saved while chopped by an older version — open it once first/);
+  assert.equal(await app.run(`folderRead(${JSON.stringify(A)})`), null);
+  await app.run(`publishSong(${JSON.stringify(B)}, ghHeaders("folder"), () => {})`);
+  assert.equal((await folderMid(app, B)).tracks[0].notes.length, 8);
+});
+
+test("bug 2 test 12 (M6): Save As under a chop — the copy's first draft is the whole song", async () => {
+  const {app, run} = await chopApp();
+  run(`for (const n of ${JSON.stringify(CHOP37)}) rollnotes.push(resolveNote({...n, added: true})); finalizeNotes(); saveLocalNotes(); saveDraft();`);
+  assert.equal(run(`forkCurrentSong("ds fork", "t")`), true);
+  const d = await draftOf(app, "albums/t/ds-fork.mid");
+  assert.equal(d.whole, 1);
+  assert.deepEqual(d.tracks[2].notes.map(n => n.p), [41, 42, 43, 44, 45, 46, 47, 48]);
+});
+
+test("bug 2 test 13 (H3): Compare under a chop carves the published copy — the hidden bars are not 'removed'", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-cmp.mid";
+  await putPublished(app, K, EIGHT);
+  await openChopped(app, K);
+  await app.run(`cmpEnter()`);
+  assert.deepEqual(val(`[cmp.diff.added, cmp.diff.removed, cmp.diff.changed]`), [0, 0, 0]);
+  run(`song.tracks[0].notes.find(n => n.p === 44).v = 99;`);
+  run(`cmpExit()`); await app.run(`cmpEnter()`);
+  assert.deepEqual(val(`[cmp.diff.added, cmp.diff.removed, cmp.diff.changed]`), [0, 0, 1], "a real change still shows");
+});
+
+test("bug 2 test 14: a local/ song with a chop saves through the same path (whole draft)", async () => {
+  const {app, run, val} = await chopApp();
+  run(`for (const n of ${JSON.stringify(CHOP37)}) rollnotes.push(resolveNote({...n, added: true})); finalizeNotes(); saveLocalNotes(); saveDraft();`);
+  assert.match(val(`songKey`), /^local\//);
+  const d = await app.run(`draftRead(songKey).then(d => JSON.stringify(d))`).then(JSON.parse);
+  assert.equal(d.whole, 1);
+  assert.deepEqual(d.tracks[2].notes.map(n => n.p), [41, 42, 43, 44, 45, 46, 47, 48]);
+});
+
+test("Q8: no push evicts a safety Version — 25 AI 'Before update' pushes later it is still there, plain ones trimmed to 20", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-q8.mid";
+  await openChopped(app, K, {chop: []});
+  assert.equal(val(`pushVersionDoc(${JSON.stringify(K)}, "Saved while chopped (older build)", {ppq: 480, tracks: []}, true)`), true);
+  run(`for (let i = 0; i < 25; i++) pushVersion(${JSON.stringify(K)}, "Before update");`);
+  const vs = val(`readVersions(${JSON.stringify(K)})`);
+  assert.equal(vs.filter(v => v.safety).length, 1, "kept");
+  assert.equal(vs.filter(v => !v.safety).length, 20);
+});
