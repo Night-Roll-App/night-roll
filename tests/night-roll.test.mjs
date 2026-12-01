@@ -114,13 +114,14 @@ test("rollnotes round-trip: parse → serialize → parse is stable", () => {
 test("chop: start/end directives trim the displayed song and renumber", () => {
   installSong();
   run(`
-    song.tracks = [{name: "t", notes: []}];
-    song.rawNotes = [[
+    // as setSong leaves it: the uncarved view IS the whole song, rawNotes its copy (data-safety H4: the first carve takes the view)
+    song.tracks = [{name: "t", notes: [
       {t: 0,    d: 480, p: 60},   // bar 1 (chopped)
       {t: 1920, d: 480, p: 62},   // bar 2 → displayed bar 1
       {t: 1680, d: 480, p: 63},   // straddles the cut: clipped to start
       {t: 5760, d: 480, p: 64},   // bar 4 (chopped by end)
-    ]];
+    ]}];
+    song.rawNotes = song.tracks.map(tr => tr.notes.map(n => ({...n})));
     chopS = 0; chopE = null; appliedChop = null;
     declaredTs = null;
     rollnotes = parseRollnotes("[2.1]\\nchop: start\\n\\n[4.1]\\nchop: end\\n\\n[1.1 - 1.4]\\nchord: C\\n").map(resolveNote);

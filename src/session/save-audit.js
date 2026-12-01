@@ -8,11 +8,15 @@
 // are cache-busted (review B1); in the iPad app's bundle a busted read also
 // refreshes the app's copy of the PUBLISHED file (repoCopy), never a draft.
 // Settings → Other → Check saved copies runs it: the table goes to the ⚠
-// sheet's debug lines and the clipboard.
+// sheet's debug lines and the clipboard. (legacyChopRepair, at the end, is
+// not the audit: it is bug 2's open-time repair and it writes — it lives here
+// to share the evidence test.)
 import { readData } from "../platform/folder.js";
 import { idbDraftGet, draftStoreKey, draftInIdb } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { rollnotesStamp, parseRollnotes, subtractTombstones } from "../model/rollnotes.js";
+import { carveNotes } from "../model/rollnotes.js";
+import { draftWrite, pushVersionDoc, readVersionsRaw } from "../model/versions.js";
 import { parseMidi } from "../midi/parse.js";
 import { cmpDiff } from "../render/compare.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
@@ -23,21 +27,15 @@ export const AUDIT_CHOP_RE = /^chop:\s*(start|end)\s*$/i;
 export const AUDIT_TS_RE = /^timesig:\s*(\d+)\s*\/\s*(\d+)/i;
 
 // applyChop's carve, pure: what the view of `notes` is under a chop [cs, ce)
-export function auditCarve(notes, cs, ce) {
-  return notes.filter(n => !n.gone && n.t + n.d > cs && (ce === null || n.t < ce)).map(n => {
-    let t = n.t, d = n.d;
-    if (t < cs) { d -= cs - t; t = cs; }
-    t -= cs;
-    if (ce !== null && t + d > ce - cs) d = ce - cs - t;
-    return {...n, t, d};
-  });
-}
+export function auditCarve(notes, cs, ce) { return carveNotes(notes, cs, ce); }
 // the chop a song's list declares, in raw ticks — finalizeNotes' rule: the
 // first meter and the first start/end entry of the merged list (file minus
-// tombstones, then this device's additions), meter from the LIST (review H5)
-export function auditChop(fileNotes, local, ppq) {
+// tombstones, then this device's additions), meter from the LIST (review H5);
+// tsFallback: the meter when the list declares none (finalizeNotes' effTs():
+// the file's own label), else 4/4
+export function auditChop(fileNotes, local, ppq, tsFallback) {
   const list = [...fileNotes, ...local];
-  let ts = [4, 4];
+  let ts = tsFallback || [4, 4];
   for (const n of list) { const m = AUDIT_TS_RE.exec(n.text || ""); if (m) { ts = [+m[1], +m[2]]; break; } }
   const bar = ts[0] * 4 / ts[1] * ppq, beat = ppq * 4 / ts[1];
   const at = n => Math.max(0, Math.round((n.b1 - 1) * bar + (n.q1 - 1) * beat));
@@ -99,7 +97,7 @@ export async function auditOne(key) {
   }
   let local = [];
   try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
-  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480);
+  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480, d.timesig);
   row.chop = chop.active ? "start " + chop.start + (chop.end !== null ? ", end " + chop.end : "") + " (ticks, " + chop.ts.join("/") + ")" : "none";
   let pub = null;
   if (!key.startsWith("albums/")) row.music = "local only";
@@ -140,6 +138,54 @@ export function auditText(rows) {
       "; Step B: " + r.stepB);
   }
   return lines.join("\n");
+}
+// ---- bug 2's open-time repair (review B3) — the one writer in this module,
+// sharing the audit's evidence test. A draft from before `whole: 1` may hold
+// the chopped VIEW (old builds stored it). Evidence only, never the missing
+// marker: whole → the marker is added; VIEW → a safety Version keeps the
+// draft verbatim, then every note moves back by the chop start; unknown →
+// the music is left exactly as it is, a safety Version is kept (once), and
+// the line says so. A read that fails (offline) changes nothing: asked again
+// at a later open. Mutates d in place; returns the info line or null.
+export const LEGACY_CHOP_LABEL = "Saved while chopped (older build)";
+export async function legacyChopRepair(key, d) {
+  if (!d || d.whole || !Array.isArray(d.tracks)) return null;
+  if (d.tracksRef && !d.tracks.length) return null; // an empty IndexedDB read is a failed read (M8)
+  const repo = key.startsWith("albums/"), base = key.replace(/\.mid$/, "");
+  let fileNotes = [];
+  if (repo) {
+    try {
+      const r = await readData("analysis", base + ".rollnotes.json", true);
+      if (r.ok) fileNotes = parseRollnotes(await r.text());
+      else if (r.status !== 404) return null;
+    } catch (err) { return null; }
+  }
+  let local = [];
+  try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
+  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480, d.timesig);
+  const mark = () => { d.whole = 1; try { draftWrite(key, d); } catch (err) { /* full: the next edit writes it, marked */ } return null; };
+  if (!chop.active) return mark();
+  let pub = null;
+  if (repo && !(chop.end !== null && d.tracks.some(tr => tr.notes.some(n => !n.gone && n.t >= chop.end - chop.start)))) {
+    try {
+      const r = await readData("songs", key, true);
+      if (r.ok) pub = parseMidi(await r.arrayBuffer());
+      else if (r.status !== 404) return null;
+    } catch (err) { return null; }
+  }
+  const ev = auditChopEvidence(d, chop, pub);
+  if (/^whole/.test(ev)) return mark();
+  const title = key.split("/").pop().replace(/\.midi?$/i, "");
+  const verbatim = JSON.parse(JSON.stringify(d));
+  const kept = readVersionsRaw(key).some(v => v.safety && v.label === LEGACY_CHOP_LABEL && JSON.stringify(v.draft) === JSON.stringify(verbatim));
+  if (!kept && !pushVersionDoc(key, LEGACY_CHOP_LABEL, verbatim, true))
+    return title + ": saved while chopped by an older version — left as it is (no room to keep a copy first)";
+  if (!/^VIEW/.test(ev))
+    return title + ": this song was saved while chopped by an older version; it was left as it is — check it, and File → Versions… has the copy";
+  for (const tr of d.tracks) for (const n of tr.notes) n.t += chop.start;
+  d.whole = 1;
+  try { draftWrite(key, d); } catch (err) { /* the in-memory doc opens whole; the next edit writes it */ }
+  return title + ": saved while chopped by an older version — its notes were moved back into the whole song (same view); the old copy is in File → Versions…";
 }
 export async function runSaveAudit() {
   setInfo("checking saved copies…");

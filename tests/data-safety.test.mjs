@@ -26,7 +26,7 @@ async function reopen(app) {
   await app.run(`(async () => { const k = songKey; const d = await draftRead(k); openDraftDoc(d, k); await song.notesReady; })()`);
 }
 
-test("bug 2 (plan §2 test 3): a chopped composition's view survives reopen, edit, reopen", {todo: "bug 2 not fixed yet: the draft stores the chopped view and every reopen carves it again"}, async () => {
+test("bug 2 (plan §2 test 3): a chopped composition's view survives reopen, edit, reopen", async () => {
   const {app, run, val} = await chopApp();
   // chop start at bar 3, end at bar 7 — his own unpublished directives (the local store)
   run(`rollnotes.push(resolveNote({b1: 3, q1: 1, b2: null, q2: null, text: "chop: start", added: true}));

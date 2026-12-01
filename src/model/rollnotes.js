@@ -29,8 +29,13 @@ export function applyChop(cStart, cEnd) { // docs/split-plan.md §4 step 1 devia
   const sig = cStart + ":" + (cEnd === null ? "" : cEnd);
   if (S.appliedChop === sig) return false;
   if (S.cmp && S.cmp.showing === "repo") return false; // comparing: the roll is the published copy; carve once his version is back
+  const uncarved = S.appliedChop === null;
+  // the uncarved view IS the whole song, and an edit made before loadNotes
+  // finished lives only there (syncRawNotes can't reach it: nothing carries
+  // ri yet) — it becomes rawNotes, view index = raw index (data-safety H4)
+  if (uncarved) S.song.rawNotes = S.song.tracks.map(tr => tr.notes.map((n, ri) => { n.ri = ri; return rawTwin(n, n.t, n.d, tr); }));
   syncRawNotes(); // the old view's edits go back first, or the new carve drops them
-  const oldViews = S.song.tracks.map(tr => tr.notes), uncarved = S.appliedChop === null;
+  const oldViews = S.song.tracks.map(tr => tr.notes);
   S.appliedChop = sig; S.chopS = cStart; S.chopE = cEnd;
   S.song.tracks.forEach((tr, ti) => {
     let notes = S.song.rawNotes[ti].map((n, ri) => ({...n, ri})); // ri: raw index, keeps edit ids stable
@@ -84,7 +89,7 @@ export function remapNoteRefs(oldViews, uncarved) {
 // isn't clipped for good); unlinked ones join raw; a raw note inside the
 // window that no view note claims was spliced out of the view: gone.
 export function syncRawNotes() {
-  if (!S.song || !S.song.rawNotes || S.appliedChop === null) return; // setSong → first finalizeNotes (loadNotes is async): the view isn't carved, so nothing on it carries ri — an edit in that window has no twin to write to and is lost to the first carve (a known gap)
+  if (!S.song || !S.song.rawNotes || S.appliedChop === null) return; // setSong → first finalizeNotes (loadNotes is async): the view isn't carved yet and IS the whole song — applyChop's first run takes it into rawNotes (H4)
   if (S.cmp && S.cmp.showing === "repo") return; // comparing: the roll holds the published notes (cmpShow's clones), not his — writing them back would bury his
   const cs = S.chopS || 0, ce = S.chopE === undefined ? null : S.chopE;
   S.song.tracks.forEach((tr, ti) => {
@@ -107,6 +112,17 @@ export function syncRawNotes() {
       Object.assign(r, twin);
     }
     raw.forEach((r, ri) => { if (!claimed.has(ri) && !r.gone && r.t + r.d > cs && (ce === null || r.t < ce)) r.gone = true; });
+  });
+}
+// applyChop's carve, pure: the view of `notes` under a chop [cs, ce) — Compare,
+// notes.txt and the saved-copies evidence carve a whole song with it
+export function carveNotes(notes, cs, ce) {
+  return notes.filter(n => !n.gone && n.t + n.d > cs && (ce === null || n.t < ce)).map(n => {
+    let t = n.t, d = n.d;
+    if (t < cs) { d -= cs - t; t = cs; }
+    t -= cs;
+    if (ce !== null && t + d > ce - cs) d = ce - cs - t;
+    return {...n, t, d};
   });
 }
 export function rawTwin(n, t, d, tr) { // a view note as rawNotes keeps it: raw ticks, the file's GM key, no link, its own shape arrays
@@ -758,7 +774,13 @@ export function declaredTsForKey(key) {
   }
   return null;
 }
-export function notesTxtFor(doc, key) { // defaults to the open song; Publish all passes another song's draft // the web-session dump: claude.ai reads text, not .mid binaries
+// chop {start, end} (raw ticks): the song is chopped. notes.txt stays in the
+// DISPLAYED frame so its bar numbers match the annotations beside it (review
+// H3); a passed doc is the whole song (the draft) and is carved here, the open
+// song (no doc) is the view already. A header line names the chop.
+export function notesTxtFor(doc, key, chop) { // defaults to the open song; Publish all passes another song's draft // the web-session dump: claude.ai reads text, not .mid binaries
+  if (!doc && S.song && (S.chopS || S.chopE !== null)) chop = {start: S.chopS || 0, end: S.chopE};
+  else if (doc && chop) doc = {...doc, tracks: doc.tracks.map(tr => ({...tr, notes: carveNotes(tr.notes, chop.start, chop.end)}))};
   doc = doc || S.song; key = key || S.songKey;
   const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const pn = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
@@ -776,6 +798,11 @@ export function notesTxtFor(doc, key) { // defaults to the open song; Publish al
   const L = [];
   L.push("# " + (key || "song").split("/").pop() + " — " + tsLabel + ", " +
          Math.round(6e7 / doc.tempos[0].usq) + "bpm, " + nBars + " bars");
+  if (chop) {
+    const qt = doc.ppq * 4 / ts[1], at = t => { const b = Math.floor(t / bt); const q = (t - b * bt) / qt + 1; return "bar " + (b + 1) + (q === 1 ? "" : " beat " + fmt(q)); };
+    L.push("# chop: " + (chop.end === null ? at(chop.start) + " on" : at(chop.start) + " through bar " + Math.ceil(chop.end / bt - 1e-9)) +
+           " of the whole song shown, as bars 1 through " + nBars + " here; the .mid holds the whole song");
+  }
   L.push("# Format: bar N: beat pitch duration-in-quarter-notes");
   // gate-vs-notated: the 08-25 web session read 0.33 gates as triplets and
   // asserted it to Josh twice. Onset spacing is the evidence for rhythm.
@@ -967,11 +994,19 @@ export async function annotationsFor(key) {
 // a not-open song's list resolved for baking (publishSong, draftFingerprint):
 // under the list's OWN frame — its declared meter (else the file label ts, as
 // before) and its pickup. Called with no pickup, a tempo: under a pickup baked
-// P beats early (review of the data-safety plan). The start chop is bug 2's.
+// P beats early (review of the data-safety plan). A start chop: the draft is
+// the whole song (bug 2) and the anchors are in the displayed frame, so every
+// directive bakes at display + chopS, chopS at its raw tick under the LIST's
+// meter, as finalizeNotes carves (review H5) — never d.timesig, the file label.
 export function resolveForBake(list, d) {
   const f = listFrame(list, d.ppq);
   const ts = f.hasTs ? f.ts : (d.timesig || [4, 4]);
-  return list.map(n => resolveNoteWith({...n}, d.ppq, ts, f.P));
+  const cs = f.hasChop ? listFrame(list, d.ppq, ts).chopS : 0;
+  return list.map(n => {
+    const r = resolveNoteWith({...n}, d.ppq, ts, f.P);
+    if (cs && !/^chop:/i.test(n.text || "")) { r.start += cs; if (r.end !== null) r.end += cs; }
+    return r;
+  });
 }
 export function resolveNoteWith(n, ppq, ts, pickupBeats = 0) { // pickupBeats: that song's own `pickup` (declaredPickupOf its list, #1192 C9) — bar 1 starts P beats in
   const bt = ts[0] * 4 / ts[1] * ppq, qt = ppq * 4 / ts[1], T = (pickupBeats || 0) * qt;

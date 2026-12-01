@@ -22,6 +22,7 @@ import { nativeDirHandle } from "../platform/folder.js";
 import { folderWrite } from "../platform/folder.js";
 import { writeMidi } from "../midi/write.js";
 import { serializeRollnotesStamped } from "./rollnotes.js";
+import { syncRawNotes } from "./rollnotes.js";
 import { notesTxtFor } from "./rollnotes.js";
 import { readData } from "../platform/folder.js";
 import { parseMidi } from "../midi/parse.js";
@@ -77,11 +78,27 @@ export function draftTracks(tracks) { // the notes as a draft stores them (and a
 // stayed safe to widen to include tempo (docs/provenance-plan.md P2: a
 // tempo-only edit must republish the .mid, which needs tempo IN the sig).
 export function musicSig(d) { return JSON.stringify([d.ppq, d.tracks, d.tempos, d.timesigs]); }
+// The whole song, never the chopped view (data-safety bug 2: the draft held
+// the view and every reopen carved it again). With a chop on, rawNotes —
+// synced from the view first — is the song; otherwise the tracks are. A
+// track with no raw list (tests set rawNotes null; M1) keeps its view.
+// The copies drop kitSwapped: raw notes already hold the file's keys.
+export function wholeTracks() {
+  if (!S.song.rawNotes || S.appliedChop === null || !(S.chopS || S.chopE !== null)) return S.song.tracks;
+  syncRawNotes();
+  return S.song.tracks.map((tr, ti) => {
+    const raw = S.song.rawNotes[ti];
+    if (!raw) return tr;
+    const {kitSwapped, ...rest} = tr;
+    return {...rest, notes: raw.filter(n => !n.gone)};
+  });
+}
 export function draftDoc(clean) { // the song as this device stores it (the working copy, or a Save checkpoint)
   const d = {savedStamp: S.song.savedStamp || 0,
     ppq: S.song.ppq, timesig: S.song.timesig || effTs(), tempos: S.song.baseTempos || S.song.tempos,
     ...(S.song.source ? {source: S.song.source} : {}), // the file's OWN meter/key history rides along with every save (docs/declared-vs-learner-spec.md)
-    tracks: draftTracks(S.song.tracks)};
+    tracks: draftTracks(wholeTracks()),
+    whole: 1}; // the whole song in raw ticks; a draft without it is from an older build (legacyChopRepair)
   const sig = musicSig(d);
   if (clean) S.song.pubSig = sig; // clean = this IS the published music (a copy just made, or just published)
   d.dirty = clean ? false : S.song.pubSig ? sig !== S.song.pubSig : true; // no fingerprint yet: any edit counts, as before
@@ -107,7 +124,24 @@ export function readVersionsRaw(key) {
   try { const v = JSON.parse(localStorage.getItem(versionsStoreKey(key)) || "[]"); return Array.isArray(v) ? v : []; }
   catch (err) { return []; }
 }
-export function writeVersionsRaw(key, list) { localStorage.setItem(versionsStoreKey(key), JSON.stringify(list.slice(-20))); }
+// the 20 newest plain versions, and EVERY safety copy (`safety: 1`: one the
+// app made before changing his song on its own) — no push evicts one, an AI
+// "Before update" burst included (data-safety Q8); only his ✕ removes one
+export function writeVersionsRaw(key, list) {
+  const keep = new Set(list.filter(v => !v.safety).slice(-20));
+  localStorage.setItem(versionsStoreKey(key), JSON.stringify(list.filter(v => v.safety || keep.has(v))));
+}
+// a version from a doc in hand (the whole draft, tracks included — a stub's
+// IndexedDB tracks would not come along through pushVersion); true once it
+// reads back
+export function pushVersionDoc(key, label, doc, safety) {
+  const list = migrateVersions(key), at = Date.now();
+  let notes = null; try { const n = localStorage.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
+  list.push({at, label, draft: doc, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1} : {})});
+  try { writeVersionsRaw(key, list); } catch (err) { return false; }
+  const back = readVersionsRaw(key).find(v => v.at === at && v.label === label);
+  return !!back && JSON.stringify(back.draft) === JSON.stringify(doc);
+}
 // Migration (additive — nothing is dropped before it is copied over): the
 // first time this device reads or writes a song's versions, an old Save
 // checkpoint (ff1roll-save-<key>, MUSIC ONLY) becomes a version, and a
@@ -262,7 +296,7 @@ export async function filesMirror() {
   const root = nativeDirHandle(fs, "");
   const base = S.songKey.replace(/\.mid$/, "");
   try {
-    await folderWrite(S.songKey, writeMidi(S.song), root);
+    await folderWrite(S.songKey, writeMidi({...S.song, tracks: wholeTracks()}), root); // the whole song (bug 2); notes.txt below stays in the displayed frame
     await folderWrite(base + ".rollnotes.json", serializeRollnotesStamped(Date.now()), root);
     await folderWrite(base + ".notes.txt", notesTxtFor(), root);
     return true;
@@ -290,7 +324,7 @@ export async function localDraftTracks(key, d) {
 // just built and wrote to the repo — reused here rather than rebuilt so the
 // two copies can't drift. Best-effort like filesMirror, but quietly: this
 // runs inside a batch job, not a single song's own status line.
-export async function filesMirrorFor(key, doc, content) {
+export async function filesMirrorFor(key, doc, content, chop) {
   const fs = nativeFs();
   if (!fs || !key) return false;
   const root = nativeDirHandle(fs, "");
@@ -298,7 +332,7 @@ export async function filesMirrorFor(key, doc, content) {
   try {
     await folderWrite(key, writeMidi(doc), root);
     await folderWrite(base + ".rollnotes.json", content, root);
-    await folderWrite(base + ".notes.txt", notesTxtFor(doc, key), root);
+    await folderWrite(base + ".notes.txt", notesTxtFor(doc, key, chop), root);
     return true;
   } catch (err) { return false; }
 }

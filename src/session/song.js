@@ -54,6 +54,8 @@ import { notesBase } from "../model/rollnotes.js";
 import { parseRollnotes } from "../model/rollnotes.js";
 import { subtractTombstones } from "../model/rollnotes.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
+import { logDebugImpl as logDebug } from "../ui/chrome.js";
+import { legacyChopRepair } from "./save-audit.js";
 import { cfg } from "../platform/storage.js";
 import { mergeLocalAdditions } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
@@ -423,7 +425,9 @@ export async function loadSongInner(path) {
         // launch — a draft stamped 0 before the loadNotes fix asked forever
         // (Josh, the iPad shell, 2026-09-27)
         d.savedStamp = repoStamp;
+        const said = await legacyChopRepair(path, d); // bug 2 (B3): an older build's chopped draft, on evidence only
         openDraftDoc(d, path);
+        if (said) { setInfo(said); logDebug(said); }
         if (isComposition() || isLocalDraft()) saveDraft(); // persist the new base with the draft's own dirty state
         return;
       }
@@ -431,7 +435,10 @@ export async function loadSongInner(path) {
       // a draft from before the fingerprint: read the published .mid once so an
       // edit undone back to it stops counting as "edited since last save"
       await draftFingerprint(path, d, repoStamp);
-      openDraftDoc(d, path); return;
+      const said = await legacyChopRepair(path, d);
+      openDraftDoc(d, path);
+      if (said) { setInfo(said); logDebug(said); }
+      return;
     }
   }
   const gen = ++S.loadGen;
@@ -525,7 +532,9 @@ export async function openDraft(key) {
   key = movedSongKey(key);
   const d = await draftRead(key);
   if (!d) { setInfo("⚠ that draft is gone from this device"); return; }
+  const said = await legacyChopRepair(key, d); // bug 2 (B3) — also every Go back to a Version from before `whole: 1`
   openDraftDoc(d, key);
+  if (said) { setInfo(said); logDebug(said); }
 }
 export function openDraftDoc(d, key) {
   stop(); // a looping chip buffer would otherwise play the OLD song under the new roll
