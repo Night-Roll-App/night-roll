@@ -1106,9 +1106,12 @@ parses, emulates and renders per chip (`RUNNERS`: nsf/gbs/spc), drops
 silent voices, and posts `{pcm, sampleRate, leadSec}` back as
 transferables, with `progress` messages feeding `chip.progress`. One
 worker at a time (`chipWorker`); a song change terminates it within
-250 ms ("stale render stopped"); a worker failure logs and falls back to
-the inline path once, and an environment without module workers
-(`chipWorkerAvailable.broken`) stays inline. `chipPublish` is the one
+250 ms ("stale render stopped"); a worker failure (onerror or an
+`{error}` reply) logs and stands down to synthesized voices — ▶ retries
+with a fresh worker — and never re-renders on the page's thread (Josh
+#1303: that path froze the iPad ~4 s per FF4 song once 5edb6630 made the
+inline imports resolve); only an environment without module workers
+(`chipWorkerAvailable.broken`) renders inline. `chipPublish` is the one
 place a finished render (worker or inline) becomes `chip.pcm`. Verified
 in Chrome: Overworld (NES, 3 voices) and Frog's Theme (SNES, 8 voices)
 render in the worker with the page idle; the vm keeps the inline path

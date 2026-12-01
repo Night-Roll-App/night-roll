@@ -2868,7 +2868,7 @@ test("a worker that errors once doesn't send the rest of the session onto the ma
     APP_BASE = "http://x/"; chipWorkerAvailable.broken = false; songKey = "albums/ps1/x/a.mid";
     globalThis.Worker = class { postMessage() { this.onerror && this.onerror({message: "boom"}); } terminate() {} }; /* fires after the handlers are attached — the vm has no running timers */
   `);
-  assert.equal(await a.run(`chipRenderInWorker("nsf", {bytes: new Uint8Array(1)}, 1, 44100, songKey)`), null, "this render falls back");
+  assert.deepEqual({...(await a.run(`chipRenderInWorker("nsf", {bytes: new Uint8Array(1)}, 1, 44100, songKey)`))}, {failed: "boom"}, "this render fails (synth voices; never re-rendered inline — Josh #1303)");
   assert.equal(a.run(`chipWorkerAvailable()`), true, "the next song still gets a worker");
   a.run(`globalThis.Worker = class { constructor() { throw new Error("no module workers"); } };`);
   await a.run(`chipRenderInWorker("nsf", {bytes: new Uint8Array(1)}, 1, 44100, songKey)`);

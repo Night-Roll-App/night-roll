@@ -982,8 +982,12 @@ export async function chipRender() {
       const w = await chipRenderInWorker(kind, src, secs, rate, forKey, budget);
       if (w === "stale") return false;
       if (w && w.refused) { chip.refusedKey = forKey; chip.refused.add(forKey); throw new Error(w.refused); }
+      // a worker that started and then failed never falls through to the inline render: that emulates the whole song
+      // again on the page's own thread, and the app stops answering taps meanwhile (Josh #1303, iPad, FF4 SNES songs:
+      // ~4 s frozen, the render's progress shown twice). It was a dead path until 5edb6630 fixed the inline import URLs.
+      // Synthesized voices carry the song and ▶ retries the worker. Only a browser with no module workers renders inline.
+      if (w && w.failed) throw new Error("the console render's worker failed: " + w.failed);
       if (w) { return chipPublish(forKey, kind, w.pcm, w.sampleRate, w.leadSec, w.pan, w.debug); }
-      // a worker failure falls through to the inline render, once, and says so
     }
     const M = await chipModules(kind);
     const nsfParsed = CHIPS[kind].parse(M)(src.bytes, src);
@@ -1122,10 +1126,10 @@ export function chipRenderInWorker(kind, src, secs, rate, forKey, budget) {
       if (typeof m.progress === "number") { chip.progress = m.progress; return; }
       if (m.debug) { logDebug(m.debug); return; } // the worker's own budget-plan line (planChipRender ran in there, not here)
       if (m.error && CHIP_REFUSED_RE.test(m.error)) return finish({refused: m.error}); // the budget's verdict, not a worker fault: the inline render would emulate the whole song again on the page's own thread only to refuse it too
-      if (m.error) { console.warn("[chip] worker (" + workerUrl + "): " + m.error + " — rendering inline"); return finish(null); } // this render only: a latched flag sent every later song of the session onto the main thread (FF7 froze 90 s after Challenge's failure, 2026-09-30)
+      if (m.error) { console.warn("[chip] worker (" + workerUrl + "): " + m.error + " — synthesized voices"); return finish({failed: m.error}); } // this render only: the next song (or ▶) gets a fresh worker
       if (m.done) return finish(m.done);
     };
-    w.onerror = err => { console.warn("[chip] worker failed (" + workerUrl + "): " + (err && err.message || "error") + " — rendering inline"); finish(null); }; // this render only — only a constructor that throws (no module workers at all) latches
+    w.onerror = err => { const why = err && err.message || "error"; console.warn("[chip] worker failed (" + workerUrl + "): " + why + " — synthesized voices"); finish({failed: why}); }; // this render only — only a constructor that throws (no module workers at all) latches and renders inline
     const bytes = src.bytes instanceof Uint8Array ? src.bytes.slice() : new Uint8Array(src.bytes).slice(); // a copy: the record keeps its own
     const libs = {}, transfer = [bytes.buffer];
     for (const [name, b] of Object.entries(src.libs || {})) { const c2 = b instanceof Uint8Array ? b.slice() : new Uint8Array(b).slice(); libs[name] = c2; transfer.push(c2.buffer); } // a set's shared library (PS1, N64)

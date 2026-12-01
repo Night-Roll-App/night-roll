@@ -192,3 +192,20 @@ test("a render that lands while ▶ plays synthesized voices takes over in place
   assert.match(a.run("appDebug.map(x => x.msg).join('|')"), /console voice landed mid-play: taking over at [0-9.]+ s/);
   assert.ok((await startAfter(a, 1000)) !== null, "playing again, now on the console's voice");
 });
+
+test("a worker that fails mid-render never re-renders the song on the page's thread (Josh #1303: the app froze ~4 s on FF4 songs, progress shown twice)", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(`S.APP_BASE = "http://x/"; chipWorkerAvailable.broken = false; ${HELD_WORKER}
+         chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 1, secs: 30, chip: "spc", libs: {}});
+         chipModules = () => { globalThis.__inline = true; return Promise.reject(new Error("inline render")); };
+         S.songKey = "albums/snes/final-fantasy-4/red-wings.mid";
+         globalThis.__r = "pending"; chipRender().then(v => { globalThis.__r = v; }, err => { globalThis.__r = "threw: " + err.message; });`);
+  await flush();
+  assert.equal(a.run("__workers.length"), 1);
+  a.run(`__workers[0].onmessage({data: {progress: 0.91}}); __workers[0].onerror({message: "out of memory"});`);
+  await flush();
+  assert.match(a.run("__r"), /^threw: the console render's worker failed: out of memory/);
+  assert.equal(a.run("globalThis.__inline"), undefined, "no inline render");
+  assert.equal(a.run("__workers[0].dead"), true, "the failed worker is gone");
+  assert.equal(a.run("chipWorkerAvailable()"), true, "the next song still gets a worker");
+});
