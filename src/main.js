@@ -26,6 +26,7 @@ import { initNotes1, initNotes2, initNotes3 } from "./ui/notes.js";
 import { initStudySheet1 } from "./ui/study-sheet.js";
 import { initCoachSheet1 } from "./ui/coach-sheet.js";
 import { initNoteEditor1, initNoteEditor2, initNoteEditor3, initNoteEditor4, initNoteEditor5, initNoteEditor6 } from "./ui/note-editor.js";
+import { initAudition1 } from "./ui/audition.js";
 import { initSheets1, initSheets2, initSheets3, initSheets4, initSheets5, initSheets6, initSheets7, initSheets8, initSheets9 } from "./ui/sheets.js";
 import { initWm1, initWm2 } from "./ui/wm.js";
 import { initVellane1 } from "./ui/vellane.js";
@@ -119,6 +120,7 @@ initChrome16();
 initSw1();
 initUsage1(); // the on-device usage counter's two delegated listeners (clicks, shortcuts)
 initSheets9();
+initAudition1(); // the Drummer audition bar + its strip over the roll (ui/audition.js)
 initPlayer1(); // the Retro Player edition's bar, sheet and lock-screen handlers — a no-op in every other edition (src/player/player.js)
 boot();
 

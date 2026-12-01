@@ -334,6 +334,12 @@
   .chip .solo.on { color: var(--gold); border-color: var(--gold); }
 
   #rollwrap { flex: 1; position: relative; min-height: 0; min-width: 0; }
+  /* the Drummer audition strip (plan 2026-11-30 D7): over the roll while the sheet is closed and an audition is open */
+  #audstrip { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); z-index: 5; /* left:50% alone shrank it to half the roll's width on a phone */
+    background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
+  #audstrip button { min-height: 44px; }
+  @media (max-width: 480px) { #audstrip .row { gap: 4px !important; } #audstrip { padding: 6px; } #audstrip button { padding: 6px 7px; min-width: 0; } } /* all five in one row on a phone */
+  #audstrip .status { text-align: center; margin-top: 4px; font-size: 0.75rem; }
   #cmpbar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-family: var(--mono); font-size: 0.75rem;
             color: var(--text); background: var(--panel); border-bottom: 1px solid var(--grid); flex-wrap: wrap; }
   #cmpbar button { min-height: 32px; padding: 4px 10px; }
@@ -677,6 +683,7 @@
   /* a group's items sit indented under its ▾ header so the accordion reads as nested */
   #viewsheet > div[id$="Row"] { padding-left: 26px; }
   #drummersheet .sheet { width: min(720px, 100%); } /* the range row wraps at 560 (Josh, from bed) */
+  #drummersheet .sheet > * { flex-shrink: 0; } /* a short phone: .status has a min-height, so it shrank below its text and the lines overlapped; the sheet scrolls instead */
   /* the chat: three quarters of the screen on a tablet — half was hard to
      read (Josh, 2026-09-26); phones keep the full width they already had */
   #asksheet .sheet { width: max(min(560px, 100%), 75vw); max-width: 100%; }

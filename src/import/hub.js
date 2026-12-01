@@ -62,29 +62,20 @@ import { draftWrite } from "../model/versions.js";
 import { openDraft } from "../session/song.js";
 import { iconSvg } from "../ui/icons.js";
 import { filesub } from "../ui/chrome.js";
-import { folderTree } from "../model/catalog.js";
-import { draftKeys } from "../model/versions.js";
 import { subfolderKeys } from "../model/catalog.js";
-import { localLabel } from "../ui/chrome.js";
 import { segTitle } from "../model/catalog.js";
 import { nodeCount } from "../model/catalog.js";
-import { publishedLabel } from "../model/catalog.js";
-import { publishedPaths } from "../model/catalog.js";
 import { nodeAt } from "../model/catalog.js";
 import { parentFolder } from "../model/catalog.js";
 import { folderTitle } from "../model/catalog.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { draftRow } from "../ui/chrome.js";
+import { songListTree, songListRows, songListLabel, hasLocalCopy, openListSong } from "../ui/chrome.js";
 import { songStatus } from "../ui/chrome.js";
-import { groupOf } from "../model/catalog.js";
 import { albumHasTrackData } from "../model/album-order.js";
 import { albumOrderControl } from "../model/album-order.js";
-import { albumEffectiveOrder } from "../model/album-order.js";
 import { albumStart } from "../session/album.js";
 import { albumClear } from "../session/album.js";
-import { rememberLastSong } from "../platform/base.js";
-import { reflectSongURL } from "../session/song.js";
-import { loadSong } from "../session/song.js";
 import { folderOf } from "../model/catalog.js";
 import { importDraftKeys } from "./capture.js";
 import { publishLabel } from "../ui/sheets.js";
@@ -594,7 +585,7 @@ export function localMidiOpen(parsed, name) {
       return o;
     })}))});
   openDraft(key);
-  setInfo(name + " imported — edits stay on this device; reopen from Open → LOCAL");
+  setInfo(name + " imported — edits stay on this device; reopen from Open");
 }
 export function fsubItem(label, onTap, dim, icon) { // icon: an ICON table name — label is always a hardcoded string, never user text, so innerHTML is safe here
   const b = document.createElement("button");
@@ -612,16 +603,10 @@ export function fsubHeader(text) {
   h.textContent = text;
   filesub.appendChild(h);
 }
-export function fsubAlbums() { // File → Open, top: LOCAL's top-level folders, then PUBLISHED's
+export function fsubAlbums() { // File → Open, top: the one list's top-level folders (chrome.js songListTree)
   filesub.innerHTML = "";
-  const local = folderTree(draftKeys());
-  if (subfolderKeys(local).length) {
-    fsubHeader(localLabel());
-    for (const seg of subfolderKeys(local)) fsubItem(segTitle(local.sub[seg].path) + "  (" + nodeCount(local.sub[seg]) + ")  ›", () => fsubFolder("local", local.sub[seg].path));
-  }
-  fsubHeader(publishedLabel());
-  const pub = folderTree(publishedPaths());
-  for (const seg of subfolderKeys(pub)) fsubItem(segTitle(pub.sub[seg].path) + "  (" + nodeCount(pub.sub[seg]) + ")  ›", () => fsubFolder("published", pub.sub[seg].path));
+  const root = songListTree();
+  for (const seg of subfolderKeys(root)) fsubItem(segTitle(root.sub[seg].path) + "  (" + nodeCount(root.sub[seg]) + ")  ›", () => fsubFolder(root.sub[seg].path));
   { // build stamp: which deploy THIS tab is actually running (stale-cache tell)
     // ONE stamp: this runs on every open and every "‹ back", and each run
     // appended another line (Josh, 2026-09-27: "there's two of them … earlier three")
@@ -635,53 +620,41 @@ export function fsubAlbums() { // File → Open, top: LOCAL's top-level folders,
     document.getElementById("filesheet").appendChild(d);
   }
 }
-export function fsubFolder(section, folder) { // one level: subfolders, then this folder's songs
-  const root = folderTree(section === "local" ? draftKeys() : publishedPaths());
-  const node = nodeAt(root, folder);
+export function fsubFolder(folder) { // one level: subfolders, then this folder's songs, one row each
+  const node = nodeAt(songListTree(), folder);
   if (!node) return fsubAlbums();
-  if (section === "local" && node.songs.length && node.songs.every(isCaptureKey) && !subfolderKeys(node).length)
+  if (node.songs.length && node.songs.every(k => hasLocalCopy(k) && isCaptureKey(k)) && !subfolderKeys(node).length)
     return fsubImportAlbum(folder.split("/").pop()); // captures: publish-all + per-track rows
   filesub.innerHTML = "";
   const up = parentFolder(folder);
-  fsubItem("‹ " + (up ? segTitle(up) : "All folders"), () => up ? fsubFolder(section, up) : fsubAlbums(), true);
-  fsubHeader((section === "local" ? localLabel() : publishedLabel()) + "  ·  " + folderTitle(folder));
-  for (const seg of subfolderKeys(node)) fsubItem(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ")  ›", () => fsubFolder(section, node.sub[seg].path));
-  if (section === "local") {
-    const songs = node.songs.slice().sort((a, b) => songTitleOf(a).localeCompare(songTitleOf(b)));
-    const rerender = () => { (nodeAt(folderTree(draftKeys()), folder) || {songs: []}).songs.length ? fsubFolder("local", folder) : fsubAlbums(); };
-    for (const key of songs) draftRow(key, songTitleOf(key) + "  · " + songStatus(key), rerender);
-    return;
-  }
-  const group = node.songs.length && groupOf(node.songs[0]);
-  const oneAlbum = !!(group && node.songs.every(p => groupOf(p) === group)); // this folder is one album: the only way into an album run
-  if (oneAlbum && albumHasTrackData(group)) filesub.appendChild(albumOrderControl(group, () => fsubFolder(section, folder)));
-  const songs = oneAlbum
-    ? albumEffectiveOrder(group).map(([, p]) => p).filter(p => node.songs.includes(p))
-    : node.songs.slice().sort((a, b) => songTitleOf(a).localeCompare(songTitleOf(b)));
-  if (oneAlbum) { // play follows the SAME order the list just showed (Josh: WYSIWYG)
-    const here = songs.indexOf(S.currentPath);
+  fsubItem("‹ " + (up ? segTitle(up) : "All folders"), () => up ? fsubFolder(up) : fsubAlbums(), true);
+  fsubHeader(folderTitle(folder).toUpperCase());
+  for (const seg of subfolderKeys(node)) fsubItem(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ")  ›", () => fsubFolder(node.sub[seg].path));
+  const {group, album, songs} = songListRows(node);
+  if (group && albumHasTrackData(group)) filesub.appendChild(albumOrderControl(group, () => fsubFolder(folder)));
+  if (group) { // play follows the SAME order the list just showed (Josh: WYSIWYG); songs the album does not list yet are not in the run
+    const here = album.indexOf(S.currentPath);
     const from = here >= 0 ? here : 0;
-    fsubItem("Play album" + (here >= 0 ? " from " + (here + 1) + "/" + songs.length : ""),
+    fsubItem("Play album" + (here >= 0 ? " from " + (here + 1) + "/" + album.length : ""),
              () => { closeFileMenus(); albumStart(group, from); }, false, "album");
   }
-  for (const path of songs)
-    fsubItem(songTitleOf(path) + (localStorage.getItem(draftStoreKey(path)) !== null ? "  · local copy" : "") + (path === S.currentPath ? "   ✓" : ""), () => {
+  const rerender = () => fsubFolder(folder); // a ✕ that removed the last song here falls back to the top (nodeAt is null)
+  for (const path of songs) {
+    if (hasLocalCopy(path)) { draftRow(path, songListLabel(path), rerender); continue; }
+    fsubItem(songTitleOf(path) + (path === S.currentPath ? "   ✓" : ""), () => {
       closeFileMenus();
       albumClear(); // picking a song by hand ends an album run
-      S.currentPath = path;
-      rememberLastSong(path);
-      reflectSongURL(path);
-      updateSongBtn();
-      loadSong(path).catch(err => setInfo(err.message));
+      openListSong(path);
     });
+  }
 }
-export function fsubSongs(group) { fsubFolder("published", folderOf(S.CATALOG[group][0][1])); } // an album is its folder
-export function fsubLocalFolder(folder) { return fsubFolder("local", folder); }
+export function fsubSongs(group) { fsubFolder(folderOf(S.CATALOG[group][0][1])); } // an album is its folder
+export function fsubLocalFolder(folder) { return fsubFolder(folder); }
 export function fsubImportAlbum(slug) {
   filesub.innerHTML = "";
   { const f = folderOf(importDraftKeys().find(k => k.split("/")[2] === slug) || "albums/imports/" + slug + "/x.mid");
-    fsubItem("‹ " + (parentFolder(f) ? segTitle(parentFolder(f)) : "All folders"), () => parentFolder(f) ? fsubFolder("local", parentFolder(f)) : fsubAlbums(), true); }
-  fsubHeader(localLabel());
+    fsubItem("‹ " + (parentFolder(f) ? segTitle(parentFolder(f)) : "All folders"), () => parentFolder(f) ? fsubFolder(parentFolder(f)) : fsubAlbums(), true);
+    fsubHeader(folderTitle(f).toUpperCase()); }
   const keys = importDraftKeys().filter(k => k.split("/")[2] === slug);
   const all = document.createElement("button"); // whole folder in one publish
   all.className = "fitem";
@@ -860,6 +833,6 @@ export function initHub1() {
     stop();
     openDraft(firstKey);
     setInfo(count + " song" + (count === 1 ? "" : "s") + " in album \"" + alb +
-            "\" — Open → LOCAL to audition/rename, ⇪ Publish sends it to the songs repo.");
+            "\" — find it in Open to audition/rename, ⇪ Publish sends it to the songs repo.");
   });
 }

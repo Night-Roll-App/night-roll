@@ -17,7 +17,7 @@ import { hasEnd } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barAtTick, fullBarsCount } from "../model/grid.js";
 import { applyPickup, pickupCheck, pickupOthersCount, pickupDirText } from "../model/rollnotes.js";
 import { askKeySpellComment } from "./context.js";
-import { trackIsDrums } from "../model/grid.js";
+import { trackIsDrums, GM_DRUM_NAMES } from "../model/grid.js";
 import { trackAudible } from "../audio/engine.js";
 import { askBarRow } from "./context.js";
 import { askSpanNotesCompact } from "./context.js";
@@ -401,8 +401,9 @@ export function askReadBars(a) {
 // shorthand expansion); the app only validates and lands them. Landing goes
 // through the SAME applyTake (one ⟲ group step) Fill and the Bassist/
 // Drummer generators already use — erase-by-onset within [t0, t1), never a
-// splice. Gate = editableSong(), same as every other writing path; never
-// drums, same as Fill never offered a drums track as a target.
+// splice. Gate = editableSong(), same as every other writing path. A drum
+// track takes hand-placed hits too (Josh #1277: specific hits he asks for —
+// the Drummer only rewrites whole bars); pitch may be a drum's name there.
 export function askNormChip(s) { // common chip-name shorthand → the default track-name spelling, so "square 1"/"sq1" match a track literally named "pulse1"
   return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^square/, "pulse").replace(/^sq/, "pulse").replace(/^tri$/, "triangle");
 }
@@ -428,7 +429,24 @@ export function parsePitch(s) { // letter, up to two ASCII accidentals, octave �
 }
 export function askNoteVel(t, bs) { return Math.abs(((t - bs) / beatTicks()) % 1) < 0.01 ? (Math.abs(t - bs) < 5 ? 96 : 88) : 78; }
 // the Bassist's metric rule, no jitter — the write_notes default when the model omits vel
-export function askWriteNotesValidate(notes, bt, qt, beats) { // → {hits} in display ticks, or {error} naming EVERY bad note (nothing written on any failure)
+// A drum hit by name on a drum track (Josh #1277: "a snare on 3.2"): GM key
+// names and the everyday short words. A hand-marked kit stores its captured
+// pitches (kitPlay maps them to GM keys) — the hit goes in as the captured
+// pitch that plays that drum, so it sounds like his other hits.
+export const ASK_DRUM_WORDS = {kick: 36, bassdrum: 36, bd: 36, snare: 38, sd: 38, rim: 37, sidestick: 37, rimshot: 37, clap: 39,
+  hat: 42, hihat: 42, hh: 42, closedhat: 42, closedhihat: 42, pedalhat: 44, pedalhihat: 44, openhat: 46, openhihat: 46,
+  crash: 49, ride: 51, floortom: 41, lowtom: 45, midtom: 47, tom: 47, hightom: 50, tambourine: 54, cowbell: 56};
+export function askDrumPitch(ti, s) {
+  const w = String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!w) return null;
+  let gm = ASK_DRUM_WORDS[w];
+  if (gm === undefined) for (const [k, name] of Object.entries(GM_DRUM_NAMES)) if (name.toLowerCase().replace(/[^a-z0-9]/g, "") === w) { gm = +k; break; }
+  if (gm === undefined) return null;
+  const kp = S.song.tracks[ti].kitPlay;
+  if (kp) for (const [p, key] of kp) if (key === gm) return p;
+  return gm;
+}
+export function askWriteNotesValidate(notes, bt, qt, beats, drumPitch) { // → {hits} in display ticks, or {error} naming EVERY bad note (nothing written on any failure); drumPitch: a drum track's name → pitch lookup
   if (!Array.isArray(notes) || !notes.length) return {error: "notes must be a non-empty array"};
   if (notes.length > 256) return {error: "more than 256 notes in one call — split it up"};
   const errs = [], hits = [];
@@ -438,8 +456,9 @@ export function askWriteNotesValidate(notes, bt, qt, beats) { // → {hits} in d
     if (!Number.isInteger(n.bar) || n.bar < 1) { errs.push(where + ": bar must be a whole number ≥ 1"); return; }
     if (typeof n.beat !== "number" || !(n.beat >= 1 && n.beat < beats + 1)) { errs.push(where + ": beat must be ≥ 1 and < " + (beats + 1) + " (" + beats + " beats per bar)"); return; }
     if (typeof n.dur_beats !== "number" || !(n.dur_beats > 0)) { errs.push(where + ": dur_beats must be > 0"); return; }
-    const p = parsePitch(n.pitch);
-    if (p === null) { errs.push(where + ": pitch must be like C4, F#3, Bb2 (C4 = middle C), or a MIDI number"); return; }
+    let p = parsePitch(n.pitch);
+    if (p === null && drumPitch) p = drumPitch(n.pitch);
+    if (p === null) { errs.push(where + (drumPitch ? ": pitch must be a drum name (kick, snare, closed hat, crash…) or its MIDI number (36 kick, 38 snare, 42 closed hat)" : ": pitch must be like C4, F#3, Bb2 (C4 = middle C), or a MIDI number")); return; }
     if (p < 24 || p > 108) { errs.push(where + ": pitch out of playable range (C1–C8)"); return; }
     const bs = barStartTick(n.bar), t = bs + (n.beat - 1) * qt;
     const vel = n.vel !== undefined && n.vel !== null && n.vel !== "" ? Math.max(1, Math.min(127, Math.round(+n.vel))) : askNoteVel(t, bs);
@@ -759,9 +778,8 @@ export function askWriteNotes(a) {
   if (gate) throw new Error(gate);
   a = a || {};
   const ti = askFindTrackIndex(a.track);
-  if (trackIsDrums(ti)) throw new Error("\"" + (S.song.tracks[ti].name || "track " + (ti + 1)) + "\" is a drum/noise track — write_notes doesn't write there");
   const bt = barTicks(), qt = beatTicks(), beats = beatsPerBarDisp();
-  const v = askWriteNotesValidate(a.notes, bt, qt, beats);
+  const v = askWriteNotesValidate(a.notes, bt, qt, beats, trackIsDrums(ti) ? s => askDrumPitch(ti, s) : null); // a drum track takes hand-placed hits (Josh #1277)
   if (v.error) throw new Error(v.error);
   let t0 = 0, t1 = 0; // default: erase nothing (t0 === t1 never satisfies applyTake's "t >= t0 && t < t1")
   if (a.replace) {
@@ -849,7 +867,7 @@ export function askDeleteBars(a) { // {from_bar, count}: removes bars — same g
 // on ambush: "rerun the A part with slightly less energy settings", "redo the
 // intro, probably to match pulse one and pulse two rather than following the
 // triangle". Ask speaks the request; the app runs the SAME drGenerate the
-// Drummer sheet runs — never hand-written hits. Everything is validated before
+// Drummer sheet runs (hand-placed hits go through write_notes). Everything is validated before
 // the one call: drGenerate itself makes the kit track when there is none
 // (folded into its undo), erases only kit notes inside the range, and pushes
 // exactly one group undo. Plan: docs/plans/2026-10-05-ask-drummer-tool.md.
@@ -859,6 +877,9 @@ export function askDeleteBars(a) { // {from_bar, count}: removes bars — same g
 // → {fromBar, toBar}: whole bars, or ONE declared section label's span.
 // Despite the name this is generic (bar/section resolution only, nothing
 // drum-specific) and is reused by askBassist and askSelectRange (batch 4/5).
+import { audNext, audBack, audKeep, audMine, audVary } from "../ui/audition.js";
+import { AROUND_LAYERS } from "../gen/around.js";
+import { MARCH_BOOK, marchCustom, marchFrame } from "../gen/march.js";
 export function askDrummerRange(a) {
   const bt = barTicks(), nBars = askBarsCount();
   if (a.section !== undefined && a.section !== null && String(a.section).trim()) {
@@ -879,11 +900,111 @@ export function askDrummerRange(a) {
   if (toBar > nBars) throw new Error("bars " + fromBar + "–" + toBar + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
   return {fromBar, toBar};
 }
-export function askDrummer(a) { // {from_bar, to_bar | section, energy, busy, hard, fills, feel, parts, follow, seed}
+// {bars?, from_beat?, to_beat?} (Josh #1277): a list of bars instead of a
+// range, and/or a counted-beat window inside each targeted bar (to_beat
+// inclusive, the last beat rewritten). → {bars?: sorted ints, fromBeat?, toBeat?}
+export function askDrummerWindow(a) {
+  const out = {}, nBars = askBarsCount(), beats = beatsPerBarDisp();
+  let bars = a.bars;
+  if (typeof bars === "string") bars = bars.split(/[\s,]+/).filter(Boolean);
+  if (typeof bars === "number") bars = [bars];
+  if (Array.isArray(bars) && bars.length) {
+    const nums = [...new Set(bars.map(x => +x))].sort((x, y) => x - y);
+    const bad = nums.filter(b => !Number.isInteger(b) || b < 1 || b > nBars);
+    if (bad.length) throw new Error("bars: " + bad.join(", ") + " — this song has bars 1 through " + nBars);
+    out.bars = nums;
+  }
+  const given = v => v !== undefined && v !== null && v !== "";
+  if (given(a.from_beat) || given(a.to_beat)) {
+    const f = given(a.from_beat) ? +a.from_beat : 1, t = given(a.to_beat) ? +a.to_beat : beats;
+    if (!(f >= 1 && f < beats + 1)) throw new Error("from_beat must be ≥ 1 and < " + (beats + 1) + " (" + beats + " beats per bar)");
+    if (!(t >= f && t <= beats)) throw new Error("to_beat must be from from_beat to " + beats + " (the last beat rewritten)");
+    out.fromBeat = f; out.toBeat = t;
+  }
+  return out;
+}
+// take: next|back|keep|mine|simpler|busier|more drives the Drummer's audition (the sheet's own buttons and history,
+// ui/audition.js); backbone runs Around my part (Josh #1296): his hits on that kit piece kept, add = the layers.
+// Plan 2026-11-30 §3.5 and §4.6.
+function askDrReply() {
+  return {ok: true, note: "Drummer: " + (S.drAud ? S.drAud.line : "") + (S.drAud && S.drAud.open ? " (Keep keeps it; one undo brings back what was there)" : "")};
+}
+export function askDrTake(t) {
+  const take = t === undefined || t === null ? "" : String(t).trim().toLowerCase().replace(/_/g, " ");
+  const syn = {"more like this": "more", "like this": "more", "more like that": "more", "another like this": "more", simpler: "simpler", busier: "busier", "less busy": "simpler", "more busy": "busier"};
+  const v = syn[take] || take;
+  if (v && !["next", "back", "keep", "mine", "simpler", "busier", "more"].includes(v)) throw new Error("take must be next, back, keep, mine, simpler, busier or more (more like this)");
+  return v;
+}
+export function askDrummerAudition(a) {
+  const take = askDrTake(a.take);
+  const reply = askDrReply;
+  if (take === "simpler" || take === "busier" || take === "more") { if (!audVary(take)) throw new Error(S.drAud && S.drAud.why && S.drAud.open ? "nothing changed — " + S.drAud.why : S.drAud && S.drAud.open ? "nothing changed — " + (take === "more" ? "an AI take plays as written, and Around my part has no variations: say next" : "busy is already at its " + (take === "busier" ? "top (5)" : "bottom (1)") + ", or this is Around my part") : "no Drummer audition is open — say next, or the bars first"); return reply(); }
+  if (take === "back") { audBack(); return reply(); }
+  if (take === "keep") { if (!audKeep()) throw new Error("no Drummer audition is open — nothing to keep"); return reply(); }
+  if (take === "mine") { if (!audMine()) throw new Error("no Drummer audition is open"); return reply(); }
+  let opts = null;
+  const given = k => a[k] !== undefined && a[k] !== null && a[k] !== "";
+  if (given("backbone") || given("add") || given("from_bar") || given("section") || given("bars")) {
+    const win = askDrummerWindow(a);
+    const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
+    let backbone;
+    if (given("backbone")) {
+      const b = String(a.backbone).trim().toLowerCase();
+      const map = {snare: "snare", kick: "kick", "bass drum": "kick", bass_drum: "kick", hats: "hats", hat: "hats", hihat: "hats", "hi-hat": "hats"};
+      if (b !== "auto") { if (!map[b]) throw new Error("backbone: " + b + " — the backbone is a kit piece: snare, kick or hats"); backbone = map[b]; }
+    }
+    let add = AROUND_LAYERS.slice();
+    if (Array.isArray(a.add)) {
+      const want = a.add.map(x => String(x).trim().toLowerCase().replace(/ /g, "_"));
+      const bad = want.filter(x => !AROUND_LAYERS.includes(x) && x !== "endings");
+      if (bad.length) throw new Error("add: " + bad.join(", ") + " — the layers are bass_drum, cymbals, shape, ornaments");
+      add = AROUND_LAYERS.filter(x => want.includes(x));
+    }
+    opts = {style: "around", ...(backbone ? {backbone} : {}), add, fromBar, toBar, t0: barStartTick(fromBar), t1: barStartTick(toBar + 1),
+      from: fromBar, to: toBar + 1, q: [1, 1], ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
+  } else if (!(S.drAud && S.drAud.template)) throw new Error("say the bars and the backbone first (e.g. backbone snare, from_bar 1, to_bar 8)");
+  if (!audNext(opts)) throw new Error((S.drAud && S.drAud.why) || S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
+  return reply();
+}
+// March (phase 2): a cadence from the book through the audition, so next / simpler / busier / more work
+// from the chat too. cadence = one by name; pattern (+ ending4 / ending8 / grid) = an "AI take" the
+// chat writes in the cadence notation (gen/march.js), checked and played into the same take list.
+export function askDrummerMarch(a) {
+  const win = askDrummerWindow(a);
+  const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
+  const t0 = barStartTick(fromBar), t1 = barStartTick(toBar + 1);
+  if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1))
+    throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
+  const given = k => a[k] !== undefined && a[k] !== null && a[k] !== "";
+  const pick = given("busy") ? a.busy : a.energy;
+  let busy = 3;
+  if (pick !== undefined && pick !== null && pick !== "") { busy = Math.round(+pick); if (!(busy >= 1 && busy <= 5)) throw new Error("busy must be 1–5"); }
+  let cadence, custom;
+  if (given("pattern")) custom = marchCustom({pattern: a.pattern, ending4: a.ending4, ending8: a.ending8, grid: a.grid, pulses: marchFrame(beatsPerBarDisp(), beatTicks(), S.song.ppq).N});
+  else if (given("cadence")) {
+    const want = String(a.cadence).trim().toLowerCase(), c = MARCH_BOOK.find(x => x.name === want) || MARCH_BOOK.find(x => x.name.includes(want));
+    if (!c) throw new Error("cadence: " + a.cadence + " — the book: " + MARCH_BOOK.map(x => x.name).join(", "));
+    cadence = c.name;
+  }
+  const off = k => a[k] === false || String(a[k]).toLowerCase() === "false";
+  const opts = {style: "march", busy, hard: busy, fillAmt: 0, parts: "all", follow: "bass", feel: "normal", bass: !off("bass_drum"), cymbals: !off("cymbals"),
+    fromBar, toBar, t0, t1, from: fromBar, to: toBar + 1, q: [1, 1], ...(cadence ? {cadence} : {}), ...(custom ? {custom} : {}),
+    ...(given("seed") ? {walkSeed: Math.round(+a.seed) >>> 0} : {}),
+    ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
+  if (!audNext(opts)) throw new Error((S.drAud && S.drAud.why) || S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
+  return askDrReply();
+}
+export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat?, to_beat?, energy, busy, hard, fills, feel, parts, follow, seed}
   const gate = askWritableGate();
   if (gate) throw new Error(gate);
   a = a || {};
-  const {fromBar, toBar} = askDrummerRange(a);
+  if ((a.take !== undefined && a.take !== null && a.take !== "") || (a.backbone !== undefined && a.backbone !== null && a.backbone !== "") || Array.isArray(a.add) || String(a.style || "").trim().toLowerCase() === "around")
+    return askDrummerAudition(a);
+  if (String(a.style || "").trim().toLowerCase() === "march" || (a.pattern !== undefined && a.pattern !== null && a.pattern !== "") || (a.cadence !== undefined && a.cadence !== null && a.cadence !== ""))
+    return askDrummerMarch(a);
+  const win = askDrummerWindow(a);
+  const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
   const knob = (v, lo, hi, name, def) => {
     if (v === undefined || v === null || v === "") return def;
     const n = Math.round(+v);
@@ -896,15 +1017,13 @@ export function askDrummer(a) { // {from_bar, to_bar | section, energy, busy, ha
   const feel = a.feel === undefined || a.feel === null || a.feel === "" ? "normal" : String(a.feel).trim().toLowerCase();
   if (!["normal", "half", "double"].includes(feel)) throw new Error("feel must be normal, half or double");
   const style = a.style === undefined || a.style === null || a.style === "" ? "groove" : String(a.style).trim().toLowerCase();
-  if (!["groove", "march"].includes(style)) throw new Error("style must be groove or march");
-  const march = style === "march", bass = march && !!a.bass_drum; // march: a snare-only cadence; energy sets density and loudness
+  if (style !== "groove") throw new Error("style must be groove, march or around"); // march and around went their own way above
   let parts = "all";
   if (Array.isArray(a.parts) && a.parts.length) {
     parts = [...new Set(a.parts.map(x => String(x).trim().toLowerCase()))];
     const bad = parts.filter(x => !["kick", "snare", "hats", "fills"].includes(x));
     if (bad.length) throw new Error("parts: " + bad.join(", ") + " — the parts are kick, snare, hats, fills");
   }
-  if (march) parts = "all"; // March is one snare line: parts do not scope it
   const trackName = ti => S.song.tracks[ti].name || "track " + (ti + 1);
   let follow = "bass", followTis, followTxt;
   let f = a.follow;
@@ -928,15 +1047,16 @@ export function askDrummer(a) { // {from_bar, to_bar | section, energy, busy, ha
   if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1)) // drGenerate's own refusal, raised BEFORE it erases anything
     throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
   const seed = a.seed !== undefined && a.seed !== null && a.seed !== "" ? (Math.round(+a.seed) >>> 0) : (Math.random() * 0xFFFFFFFF) >>> 0; // the ONLY nondeterminism, same as the sheet's Generate
-  const opts = {busy, hard, fillAmt, feel, parts, follow, followTis, fromBar, toBar, ...(march ? {style, bass} : {})};
+  const opts = {busy, hard, fillAmt, feel, parts, follow, followTis, fromBar, toBar,
+    ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
   const k = drGenerate(seed, opts);
   S.drTakes.push({seed, ...opts, from: fromBar, to: toBar + 1, q: [1, 1]}); // the sheet's take chips show and replay it (to = exclusive bar, as the sheet's own fields)
-  if (S.drTakes.length > 8) S.drTakes.shift();
+  if (S.drTakes.length > 16) S.drTakes.shift();
   S.drActive = S.drTakes.length - 1;
-  const where = fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar;
-  const recipe = (march ? "march · energy " + busy + (bass ? " · bass drum on alternate beats" : "") + (parts !== "all" ? " · " + parts.join("+") + " only" : "")
-    : "busy " + busy + " · hard " + hard + " · fills " + fillAmt + (feel !== "normal" ? " · " + feel : "") +
-      (parts !== "all" ? " · " + parts.join("+") + " only" : "") + " · " + followTxt) + " · seed " + seed;
+  const where = (win.bars ? (win.bars.length === 1 ? "bar " : "bars ") + win.bars.join(", ") : fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar) +
+    (win.fromBeat !== undefined ? " (beats " + win.fromBeat + " through " + win.toBeat + " of each bar; the rest kept)" : "");
+  const recipe = "busy " + busy + " · hard " + hard + " · fills " + fillAmt + (feel !== "normal" ? " · " + feel : "") +
+    (parts !== "all" ? " · " + parts.join("+") + " only" : "") + " · " + followTxt + " · seed " + seed;
   if (!k) return {ok: true, note: "Drummer: no hits in " + where + " — every bar there is a break (only the followed track plays, or a section labeled break) · " + recipe + " (one undo restores what was there)"};
   return {ok: true, note: "Drummer: " + k + " hit" + (k === 1 ? "" : "s") + " in " + where + " · " + recipe + " (one undo restores what was there)"};
 }

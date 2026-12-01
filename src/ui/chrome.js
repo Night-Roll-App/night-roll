@@ -149,7 +149,6 @@ import { folderTree } from "../model/catalog.js";
 import { subfolderKeys } from "../model/catalog.js";
 import { segTitle } from "../model/catalog.js";
 import { nodeCount } from "../model/catalog.js";
-import { publishedLabel } from "../model/catalog.js";
 import { publishedPaths } from "../model/catalog.js";
 import { nodeAt } from "../model/catalog.js";
 import { parentFolder } from "../model/catalog.js";
@@ -381,14 +380,6 @@ export function songRow(label, onTap, dim) {
   row.addEventListener("click", onTap);
   return row;
 }
-export function songHeader(text) { // a section line: LOCAL / PUBLISHED
-  const h = document.createElement("div");
-  h.className = "meta";
-  h.style.cssText = "padding:8px 4px 0;letter-spacing:.1em;white-space:normal;text-align:left";
-  h.textContent = text;
-  return h;
-}
-export function localLabel() { return "LOCAL · " + (nativeFs() ? "this iPad" : "this device"); }
 export function expandKeyName(name) { // "Gm" -> "G minor", "C" -> "C major" — for the keysel label
   const m = /^([A-G][#b]?)(m?)$/.exec(name || "");
   return m ? m[1] + " " + (m[2] === "m" ? "minor" : "major") : (name || "");
@@ -1470,8 +1461,9 @@ export function draftRow(key, label, rerender, extra) { // open + (optional extr
   const open = document.createElement("button");
   open.className = "fitem";
   open.style.flex = "1";
+  open.style.minWidth = "0";
   open.textContent = label + (key === S.currentPath ? "   ✓" : "");
-  open.addEventListener("click", () => { closeFileMenus(); openDraft(key); });
+  open.addEventListener("click", () => { closeFileMenus(); openListSong(key); });
   row.appendChild(open);
   if (extra) row.appendChild(extra);
   const del = document.createElement("button");
@@ -1480,7 +1472,8 @@ export function draftRow(key, label, rerender, extra) { // open + (optional extr
   del.textContent = "✕";
   del.addEventListener("click", () => {
     if (del.textContent === "✕") { // two-tap confirm: unsaved work dies with a draft
-      del.textContent = "sure?";
+      del.textContent = removeConfirm(key);
+      Object.assign(del.style, {whiteSpace: "normal", maxWidth: "50%", textAlign: "right", lineHeight: "1.25"}); // the longer words wrap inside the row, never past the flyout's edge
       del.style.color = "#e66767";
       return;
     }
@@ -1569,65 +1562,75 @@ export function songPitchExtent() { // lowest..highest sounding pitch of the (tr
   }));
   return lo <= hi ? {lo: Math.max(S.PMIN, lo), hi: Math.min(S.PMAX, hi)} : {lo: 55, hi: 79};
 }
-export function renderSongGroups() { // top: LOCAL's top-level folders, then PUBLISHED's
+// One song list (Josh #1299): every path that is published or has a copy on
+// this device, one row per song — the copy and the published file are two
+// states of one path, not two songs. Both pickers (renderFolder here, hub.js
+// fsubFolder) draw it through these helpers so they cannot drift apart.
+export function songListTree() { return folderTree([...new Set([...publishedPaths(), ...draftKeys()])]); }
+export function hasLocalCopy(key) { return localStorage.getItem(draftStoreKey(key)) !== null; }
+export function songListWord(key) { // only when something here is not in the repo; a clean song says nothing, with or without a copy
+  if (!hasLocalCopy(key)) return "";
+  const w = songStatus(key);
+  return w === "published" ? "" : w;
+}
+export function songListLabel(key) { const w = songListWord(key); return songTitleOf(key) + (w ? "  · " + w : ""); }
+export function removeConfirm(key) { // the ✕'s second tap: one list mixes copies of published songs and songs only here
+  return catalogHas(key) ? "sure? remove " + (nativeFs() ? "this iPad's" : "this device's") + " copy" : "sure? delete, it is not published";
+}
+// a folder's song order: when every published song here is one CATALOG group
+// the folder is that album (game order + Play album); songs it does not list
+// yet follow it, A–Z
+export function songListRows(node) {
+  const byTitle = (a, b) => songTitleOf(a).localeCompare(songTitleOf(b));
+  const pub = node.songs.filter(p => catalogHas(p));
+  const group = pub.length ? groupOf(pub[0]) : null;
+  if (!group || !pub.every(p => groupOf(p) === group)) return {group: null, album: [], songs: node.songs.slice().sort(byTitle)};
+  const album = albumEffectiveOrder(group).map(([, p]) => p).filter(p => node.songs.includes(p));
+  return {group, album, songs: album.concat(node.songs.filter(p => !catalogHas(p)).sort(byTitle))};
+}
+// a row's tap: a song only here opens its draft; a published one opens the way
+// it always has (its copy here wins, after the newer-save check)
+export function openListSong(path) {
+  if (!catalogHas(path)) return openDraft(path);
+  S.currentPath = path;
+  rememberLastSong(path);
+  reflectSongURL(path);
+  updateSongBtn();
+  return loadSong(path).catch(e => setInfo(e.message));
+}
+export function renderSongGroups() { // top: the one list's top-level folders
   S.songViewRedraw = () => renderSongGroups();
   document.getElementById("songsheettitle").textContent = "OPEN";
   const rows = document.getElementById("songrows");
   rows.innerHTML = "";
   { const sh = rows.closest ? rows.closest(".sheet") : null; if (sh) sh.scrollTop = 0; songsheet.scrollTop = 0; } // a new folder starts at its top: the ‹ row must be in reach (Josh, 2026-09-28) — unless it holds the song you are on: then that row (below)
-  const local = folderTree(draftKeys());
-  if (subfolderKeys(local).length) {
-    rows.appendChild(songHeader(localLabel()));
-    for (const seg of subfolderKeys(local)) rows.appendChild(songRow(segTitle(local.sub[seg].path) + "  (" + nodeCount(local.sub[seg]) + ") ›", () => renderFolder("local", local.sub[seg].path)));
-  }
-  rows.appendChild(songHeader(publishedLabel()));
-  const pub = folderTree(publishedPaths());
-  for (const seg of subfolderKeys(pub)) rows.appendChild(songRow(segTitle(pub.sub[seg].path) + "  (" + nodeCount(pub.sub[seg]) + ") ›", () => renderFolder("published", pub.sub[seg].path)));
+  const root = songListTree();
+  for (const seg of subfolderKeys(root)) rows.appendChild(songRow(segTitle(root.sub[seg].path) + "  (" + nodeCount(root.sub[seg]) + ") ›", () => renderFolder(root.sub[seg].path)));
 }
-export function renderFolder(section, folder) { // one level: subfolders, then this folder's songs
-  S.songViewRedraw = () => renderFolder(section, folder);
-  const root = folderTree(section === "local" ? draftKeys() : publishedPaths());
-  const node = nodeAt(root, folder);
+export function renderFolder(folder) { // one level: subfolders, then this folder's songs
+  S.songViewRedraw = () => renderFolder(folder);
+  const node = nodeAt(songListTree(), folder);
   if (!node) return renderSongGroups();
   document.getElementById("songsheettitle").textContent = folderTitle(folder).toUpperCase();
   const rows = document.getElementById("songrows");
   rows.innerHTML = "";
   { const sh = rows.closest ? rows.closest(".sheet") : null; if (sh) sh.scrollTop = 0; songsheet.scrollTop = 0; } // a new folder starts at its top: the ‹ row must be in reach (Josh, 2026-09-28) — unless it holds the song you are on: then that row (below)
   const up = parentFolder(folder);
-  rows.appendChild(songRow("‹ " + (up ? segTitle(up) : "All folders"), () => up ? renderFolder(section, up) : renderSongGroups(), true));
-  rows.appendChild(songHeader(section === "local" ? localLabel() : publishedLabel()));
-  for (const seg of subfolderKeys(node)) rows.appendChild(songRow(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ") ›", () => renderFolder(section, node.sub[seg].path)));
-  if (section === "local") {
-    for (const key of node.songs.sort((a, b) => songTitleOf(a).localeCompare(songTitleOf(b))))
-      { const r = songRow(songTitleOf(key) + "  · " + songStatus(key) + (key === S.currentPath ? "   ✓" : ""), () => { songsheet.classList.remove("on"); openDraft(key); }); if (key === S.currentPath) r.dataset.current = "1"; rows.appendChild(r); }
-  } else {
-    // this folder is one album iff every song here maps to the same CATALOG
-    // group — the only case where game order (and the switch) applies
-    const group = node.songs.length && groupOf(node.songs[0]);
-    const oneAlbum = !!(group && node.songs.every(p => groupOf(p) === group));
-    if (oneAlbum && albumHasTrackData(group)) rows.appendChild(albumOrderControl(group, () => renderFolder(section, folder)));
-    const songs = oneAlbum
-      ? albumEffectiveOrder(group).map(([, p]) => p).filter(p => node.songs.includes(p))
-      : node.songs.slice().sort((a, b) => songTitleOf(a).localeCompare(songTitleOf(b)));
-    for (const path of songs) {
-      const local = localStorage.getItem(draftStoreKey(path)) !== null; // the tap opens the local copy (draft wins)
-      const r = songRow(songTitleOf(path) + (local ? "  · local copy" : "") + (path === S.currentPath ? "   ✓" : ""), () => {
-        S.currentPath = path;
-        rememberLastSong(path);
-        reflectSongURL(path);
-        updateSongBtn();
-        songsheet.classList.remove("on");
-        loadSong(path).catch(e => setInfo(e.message));
-      }); if (path === S.currentPath) r.dataset.current = "1"; rows.appendChild(r);
-    }
+  rows.appendChild(songRow("‹ " + (up ? segTitle(up) : "All folders"), () => up ? renderFolder(up) : renderSongGroups(), true));
+  for (const seg of subfolderKeys(node)) rows.appendChild(songRow(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ") ›", () => renderFolder(node.sub[seg].path)));
+  const {group, songs} = songListRows(node);
+  if (group && albumHasTrackData(group)) rows.appendChild(albumOrderControl(group, () => renderFolder(folder)));
+  for (const path of songs) {
+    const r = songRow(songListLabel(path) + (path === S.currentPath ? "   ✓" : ""), () => { songsheet.classList.remove("on"); openListSong(path); });
+    if (path === S.currentPath) r.dataset.current = "1";
+    rows.appendChild(r);
   }
   { const cur = rows.querySelector ? rows.querySelector("[data-current]") : null; if (cur && cur.scrollIntoView) cur.scrollIntoView({block: "center"}); } // the song you are on comes into view; a folder without it starts at the top (Josh, 2026-09-28)
 }
-export function renderSongList(group) { renderFolder("published", folderOf(S.CATALOG[group][0][1])); } // an album is its folder
+export function renderSongList(group) { renderFolder(folderOf(S.CATALOG[group][0][1])); } // an album is its folder
 export function openSongPicker() {
   // open straight into the current song's folder — one less tap for the sweep
-  if (S.currentPath && localStorage.getItem("ff1roll-draft-" + S.currentPath)) renderFolder("local", folderOf(S.currentPath)); // the local copy is what's open
-  else if (S.currentPath && catalogHas(S.currentPath)) renderFolder("published", folderOf(S.currentPath));
+  if (S.currentPath && (hasLocalCopy(S.currentPath) || catalogHas(S.currentPath))) renderFolder(folderOf(S.currentPath));
   else renderSongGroups();
   songsheet.classList.add("on");
   // the published list is re-read on every open (at most once per 20 s), and
@@ -2328,9 +2331,7 @@ export function initChrome12() {
     renderInstSheet();
   });
   document.getElementById("fileopen").addEventListener("click", e => {
-    const group = Object.entries(S.CATALOG).find(([, songs]) => songs.some(([, p]) => p === S.currentPath));
-    if (S.currentPath && localStorage.getItem("ff1roll-draft-" + S.currentPath)) fsubFolder("local", folderOf(S.currentPath)); // the local copy is what's open
-    else if (group) fsubFolder("published", folderOf(S.currentPath));
+    if (S.currentPath && (hasLocalCopy(S.currentPath) || catalogHas(S.currentPath))) fsubFolder(folderOf(S.currentPath)); // the open song's folder
     else fsubAlbums();
     const mr = filesheet.getBoundingClientRect();
     const ir = e.currentTarget.getBoundingClientRect();

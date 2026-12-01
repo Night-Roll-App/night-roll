@@ -21,6 +21,8 @@ import { computeSongEnd } from "../model/song.js";
 import { buildScoreModel } from "../hooks.js";
 import { clampView } from "../hooks.js";
 import { draw } from "../hooks.js";
+import { aroundPattern } from "./around.js";
+import { marchPattern, marchOrder, marchFeel, marchSummary, marchFrame, marchSpace, marchCadence } from "./march.js";
 
 // ---- Drummer: context-aware kit generation (advisor-reviewed design, 2026-08-20) ----
 // Constrained randomness: a fixed skeleton (kick on 1, meter-table backbeat) that
@@ -218,6 +220,10 @@ export function drBackbeats(beats) { // explicit meter table, not "adapted"
   if (beats === 6) return [4];
   return [beats]; // anything else: last beat of the bar
 }
+export function drBpmAt(t) { // the tempo in force at tick t (graces and rolls are placed in milliseconds)
+  const tp = S.song.tempos || [], i0 = tp.reduce((k, e, i) => e.tick <= t ? i : k, 0);
+  return tp.length ? Math.round(60e6 / tp[i0].usq * 1000) / 1000 : 120;
+}
 export function fmtBarBeat(t) { return posShort(posParts(t)); } // the shared position words (model/grid.js)
 
 export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Override, fillAmt) {
@@ -225,14 +231,18 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   // listens to, feel = backbeat rate. Legacy positional call maps energy ->
   // busy = hard = energy, and hard 3 / follow bass / feel normal is BIT-
   // IDENTICAL to v1 for the same seed (hard consumes zero rng draws).
+  if (energyOrOpts && typeof energyOrOpts === "object" && energyOrOpts.style === "around") return drAroundGenerate(seed, energyOrOpts);
   let busy, hard, follow, feel, parts;
-  let march = false, marchBass = false; // style "march": a snare-only cadence (marchPattern) instead of the groove
+  let march = false, marchBass = true, marchCym = true; // style "march": a cadence from the book (gen/march.js) instead of the groove
+  let winBars = null, winFrom, winTo; // per-bar window (Josh #1277): only these bars / counted beats are rewritten
   if (typeof energyOrOpts === "object" && energyOrOpts !== null) {
     const o = energyOrOpts;
+    if (Array.isArray(o.bars) && o.bars.length) winBars = new Set(o.bars);
+    winFrom = o.fromBeat; winTo = o.toBeat;
     busy = o.busy ?? 3; hard = o.hard ?? busy;
     follow = o.follow ?? "bass"; feel = o.feel ?? "normal";
     parts = o.parts ?? "all";
-    march = o.style === "march"; marchBass = !!o.bass;
+    march = o.style === "march"; marchBass = o.bass !== false; marchCym = o.cymbals !== false;
     if (o.followTi !== undefined) follow = "bass"; // an explicit track uses the bass-follow engine
     if (Array.isArray(o.followTis) && o.followTis.length) follow = "bass"; // so does a chosen SET of tracks (Ask's drummer tool)
     fillAmt = o.fillAmt ?? 3;
@@ -256,7 +266,7 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   if (march) fillAmt = 0; // no fills, crashes or phrase marks: the cadence owns its own endings
   if (!fillsOn) fillAmt = 0;
   if (!isAllParts && !partsArr.length) { setInfo("pick at least one part"); return 0; }
-  const HARD_DELTA = march ? 0 : 7 * (hard - 3); // march: energy alone sets the dynamics
+  const HARD_DELTA = march ? 0 : 7 * (hard - 3); // march: the cadence sets its own dynamics
   const energy = busy; // density reads below
   if (!editableSong()) { setInfo("the Drummer works on your own songs — captures are locked"); return 0; }
   const bt = barTicks(), qt = beatTicks(), beats = beatsPerBarDisp();
@@ -269,6 +279,18 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
     setInfo("the range crosses a meter change — generate each meter's bars separately");
     return 0;
   }
+  // beat window (Josh #1277, "vary beats 3 and 4, keep my 1 and 2"): fromBeat..toBeat
+  // are counted beats, toBeat inclusive. A kit note starting outside the window
+  // is never erased and no hit lands outside it; the groove itself is generated
+  // as for whole bars, so a window shows exactly what the full take plays there.
+  const windowed = !!winBars || winFrom !== undefined || winTo !== undefined;
+  const winLo = winFrom !== undefined ? (winFrom - 1) * qt : 0, winHi = winTo !== undefined ? winTo * qt : Infinity;
+  const inWin = t => {
+    const b = barAtTick(t);
+    if (winBars && !winBars.has(b)) return false;
+    const off = t - barStartTick(b);
+    return off >= winLo - 1e-6 && off < winHi - 1e-6;
+  };
   let di = S.song.tracks.findIndex((_, ti) => trackIsDrums(ti));
   const madeTrack = di < 0, undoLen = S.editUndo.length;
   if (madeTrack) {
@@ -358,10 +380,13 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
     for (const mtr of melodic) for (const n of mtr.notes) if (!n.gone && n.t >= a && n.t < b) set.add(n.t);
     return [...set].sort((x, y) => x - y);
   };
+  // March reads how the notes divide the beat — his drums included — before the erase below
+  const marchOffs = [];
+  if (march) for (const mtr of S.song.tracks) if (mtr.kind !== "audio") for (const n of mtr.notes) if (!n.gone && n.t >= t0 && n.t < t1) marchOffs.push((n.t - barStartTick(fromBar)) % bt); // from each bar line
   // ---- erase everything the kit holds in the range (idempotent replace) ----
   const erased = [];
   tr.notes.forEach((n, ni) => {
-    if (!n.gone && n.t >= t0 && n.t < t1 &&
+    if (!n.gone && n.t >= t0 && n.t < t1 && (!windowed || inWin(n.t)) &&
         (!scopePcs || scopePcs.has(n.p) || (fillsOn && inFillScope(n.t)))) {
       n.gone = true;
       const rn = S.song.rawNotes && n.ri !== undefined && S.song.rawNotes[di][n.ri];
@@ -373,6 +398,7 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   const hits = []; // {t, p, v, d}
   const put = (t, p, v, d, floor) => {
     if (t < t0 || t >= t1) return;
+    if (windowed && !inWin(t)) return;
     if (scopePcs && !scopePcs.has(p) && !(fillsOn && inFillScope(t))) return; // out-of-scope pieces are KEPT
     if (inLabeledBreak(t)) return; // a declared Break silences its exact span
     let vv = v + HARD_DELTA; // hard: one uniform shift, applied nowhere else
@@ -387,9 +413,22 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
     put(barStartTick(fromBar), 49, 100 + arng() * 12, 120);
   }
   if (march) { // one pure pattern for the whole range; put() clamps to [t0, t1), scopes parts and honors labeled breaks
-    const base = barStartTick(fromBar);
-    for (const h of marchPattern(seed, {beats, qt, ppq: S.song.ppq, bars: toBar - fromBar + 1, energy: busy, bass: marchBass}))
-      if (!isBreak(fromBar + Math.floor(h.off / bt))) put(base + h.off, h.p, h.v, h.d);
+    // Which cadence: the one asked for (a name, or the song chat's own "AI take"), else take n of the
+    // no-repeat walk — the cadences that fit the meter, the tempo and how the song's notes divide the
+    // beat (read here, used only to pick; never shown or written).
+    const base = barStartTick(fromBar), o = energyOrOpts, bpm = drBpmAt(t0);
+    let cadence = o.custom || o.cadence, v = o.v;
+    if (!cadence) {
+      const order = marchOrder(seed, {beats, qt, ppq: S.song.ppq, bpm, feel: marchFeel(marchOffs, marchFrame(beats, qt, S.song.ppq).P)}); // read against the pulse: two eighths in 5/8 and 7/8
+      const n = Math.max(0, Math.floor(o.n || 0));
+      cadence = order[n % order.length];
+      if (v === undefined) v = Math.floor(n / order.length);
+    }
+    const mo = {beats, qt, ppq: S.song.ppq, bpm, bars: toBar - fromBar + 1, lo: t0 - base, hi: t1 - base, cadence, bass: marchBass, cymbals: marchCym};
+    const res = marchPattern({...mo, v: v || 0, busy});
+    const vs = o.custom ? 1 : marchSpace({...mo, cadence: marchCadence(res.cadence) || cadence}).length; // how many different variations these bars hold (more like this stops there)
+    for (const h of res.hits) if (!isBreak(fromBar + Math.floor(h.off / bt))) put(base + h.off, h.p, h.v, h.d);
+    S.drLast = {style: "march", cadence: res.cadence, custom: !!o.custom, v: res.v, vs, busy, summary: marchSummary(res)};
   }
   let prevFill = null; // the last fill chosen in THIS take, in bar order — two in a row never match
   for (let bar = fromBar; bar <= toBar && !march; bar++) {
@@ -536,128 +575,78 @@ export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Ove
   return added.length;
 }
 
-// ---- March: a snare-only military cadence (Josh, 2026-10-28: "randomly generate
-// different kinds of military beats on the snare drum so I can test them") ----
-// PURE: marchPattern(seed, {beats, qt, ppq, bars, energy, bass}) → [{off, p, v, d}],
-// off in ticks from the range start, sorted. No S, no globals — the native app
-// ports it against tests/fixtures/march-goldens.json. Bars are built from one-
-// beat cells (a dotted-quarter pulse in compound meters), on a 24-unit grid per
-// cell so 16ths, 32nds and triplets share one table. Bars cycle A B A cadence;
-// A and B restate across phrases (a cadence repeats), the 4th bar's last cell
-// and the range's final stroke vary (accented close).
-// Cell tokens: A accent, x normal, g ghost, . rest, F flam on an accent,
-// f flam on a normal, D drag on a normal. {roll}/{buzz} cells carry their own spacing.
-const MARCH_SIMPLE = [ // [tokens (4 = 16ths of a beat; 8 = a 2-beat cell), weight class]
-  ["A...", "acc"], ["x...", "acc"], ["A.x.", "acc"], ["A..x", "acc"], ["x.A.", "acc"], ["A.xx", "acc"],
-  ["Axxx", "run"], ["Axgx", "run"], ["AxxA", "run"], ["xxAx", "run"], ["gxAx", "run"], ["AxAx", "run"],
-  ["AgxxAgxx", "para"], ["xgAxxgAx", "para"],
-  ["F...", "flam"], ["F.x.", "flam"], ["FxFx", "flam"], ["x.F.", "flam"], ["xxxF", "flam"], ["f.xf", "flam"],
-  ["D...", "drag"], ["x.D.", "drag"], ["D.xD", "drag"], ["xxxD", "drag"],
-  [{roll: 5}, "roll5"], [{roll: 7}, "roll7"],
-  [{buzz: 3}, "buzz"], [{buzz: 2}, "buzz"], [{buzz: 3, span: 2}, "buzz"],
-  ["....", "rest"],
-];
-const MARCH_COMPOUND = [ // 6 = 16ths of a dotted-quarter pulse
-  ["A.....", "acc"], ["A..x..", "acc"], ["A.x.x.", "acc"], ["x..A..", "acc"], ["A..xx.", "acc"],
-  ["AxxAxx", "run"], ["AxxA.x", "run"], ["AgxAgx", "run"], ["Axxxxx", "run"], ["A.xxxx", "run"],
-  ["F.....", "flam"], ["F..F..", "flam"], ["x..F..", "flam"], ["f.xf.x", "flam"],
-  ["D.....", "drag"], ["x..D..", "drag"], ["D.xD.x", "drag"],
-  [{roll: 5}, "roll5"], [{roll: 7}, "roll7"],
-  [{buzz: 2}, "buzz"], [{buzz: 2, span: 2}, "buzz"],
-  ["......", "rest"],
-];
-const MARCH_CADENCE = {
-  simple: [["xxxA", "run"], ["x.xF", "flam"], [{roll: 5}, "roll5"], [{roll: 7}, "roll7"], ["gxxD", "drag"]],
-  compound: [["xxxxxA", "run"], ["x..xxF", "flam"], [{roll: 5}, "roll5"], [{roll: 7}, "roll7"]],
-};
-const MARCH_W = { // [energy 1..5] weight per class: low = sparse accents and flams, high = runs and rolls
-  acc: [5, 4, 2, 1, 1], run: [1, 2, 3, 4, 4], para: [0, 1, 2, 2, 2], flam: [4, 3, 2, 1, 1], drag: [1, 2, 2, 2, 1],
-  roll5: [0, 1, 2, 3, 3], roll7: [0, 0, 1, 2, 3], buzz: [0, 0, 1, 2, 3], rest: [1, 1, 1, 0, 0],
-};
-function marchCellEvents(def, n, rng, V, compound) { // → {span, ev: [{u, v, kind}]}, u in 1/24 cell
-  const tok = def[0], ev = [];
-  if (typeof tok === "string") {
-    const span = tok.length / n, per = 24 / n;
-    for (let i = 0; i < tok.length; i++) {
-      const c = tok[i];
-      if (c === ".") continue;
-      const lvl = c === "A" || c === "F" ? "A" : c === "g" ? "g" : "x";
-      ev.push({u: i * per, v: V[lvl] + (lvl === "A" ? 0 : Math.floor(rng() * 7)),
-               kind: c === "F" || c === "f" ? "f" : c === "D" ? "d" : "n"});
-    }
-    return {span, ev};
-  }
-  if (tok.roll) { // an even run of 32nds closed by an accent
-    const sp = compound ? 2 : 3, k = tok.roll === 5 ? 4 : 6;
-    for (let i = 0; i < k; i++) ev.push({u: i * sp, v: Math.round((V.g + V.x) / 2), kind: "n"}); // even, then the accent on the release
-    ev.push({u: k * sp, v: V.A, kind: "n"});
-    return {span: 1, ev};
-  }
-  const span = tok.span || 1, count = Math.round(24 * span / tok.buzz); // buzz: dense and soft, a crescendo
-  for (let i = 0; i < count; i++) ev.push({u: i * tok.buzz, v: V.g - 8 + Math.round((V.x - V.g + 8) * i / (count - 1)) + Math.floor(rng() * 5), kind: "n"});
-  return {span, ev};
+// ---- Around my part (Josh #1296): his hits on one kit piece stay exactly as
+// written; aroundPattern (gen/around.js, pure) adds the layers around them.
+// One group undo: the shape's loudness changes (mod), the replaced layer keys
+// (eraseBatch) and the new hits (addBatch). Never makes a track: with no kit
+// notes in the range there is nothing to build around.
+export const DR_BACKBONE = {snare: [38, 37], kick: [36, 35], hats: [42, 44, 46]};
+export function drBackboneKeys(notesInRange, piece) { // → {keys, ornKey}: a snare part written on 40 alone keeps 40 and takes its ornaments on 38
+  if (piece !== "snare") return {keys: DR_BACKBONE[piece], ornKey: 40};
+  const main = notesInRange.some(n => n.p === 38 || n.p === 37);
+  return main || !notesInRange.some(n => n.p === 40) ? {keys: [38, 37], ornKey: 40} : {keys: [40], ornKey: 38};
 }
-export function marchPattern(seed, o) {
-  const beats = o.beats, qt = o.qt, ppq = o.ppq, bars = o.bars, e = Math.max(1, Math.min(5, Math.round(o.energy ?? 3)));
-  const compound = qt < ppq && beats >= 6 && beats % 3 === 0;
-  const half = !compound && qt < ppq; // x/8 simple meters: a cell is two eighths (no 32nd runs); an odd last eighth is a lone stroke
-  const cellT = compound ? 3 * qt : half ? 2 * qt : qt, units = compound ? beats / 3 : half ? Math.floor(beats / 2) : beats, n = compound ? 6 : 4;
-  const tail = half && beats % 2 === 1;
-  const vocab = compound ? MARCH_COMPOUND : MARCH_SIMPLE, cad = compound ? MARCH_CADENCE.compound : MARCH_CADENCE.simple;
-  const V = {A: 104 + 6 * (e - 3), x: 78 + 4 * (e - 3), g: 46 + 3 * (e - 3)};
-  const grace = Math.max(1, Math.round(ppq / 16)), bt = beats * qt, salt = 0x3A8C17;
-  const dMain = Math.round(ppq * 0.1), dSoft = Math.round(ppq * 0.0625), dGrace = Math.round(ppq * 0.05), dKick = Math.round(ppq * 0.15); // lengths scale with ppq
-  const pick = (rng, pool, left, first, noGrace) => {
-    const ok = pool.filter(d => {
-      const span = typeof d[0] === "string" ? d[0].length / n : d[0].span || 1;
-      if (span > left) return false;
-      if (!first) return true;
-      if (d[1] === "rest" || d[1] === "buzz") return false; // a bar opens on a stroke
-      if (noGrace && (d[1] === "flam" || d[1] === "drag")) return false;
-      return typeof d[0] !== "string" || d[0][0] !== ".";
-    });
-    const w = d => MARCH_W[d[1]][e - 1];
-    const total = ok.reduce((a, d) => a + w(d), 0);
-    let r = rng() * total;
-    for (const d of ok) { r -= w(d); if (r < 0) return d; }
-    return ok[ok.length - 1];
-  };
-  const barCells = (rng, ending, endRng, first, noGrace) => { // → [{at (cell index), cell}]
-    const out = [];
-    let u = 0;
-    const lim = ending ? units - 1 : units;
-    while (u < lim) {
-      const d = pick(rng, vocab, lim - u, u === 0 && first, noGrace);
-      const c = marchCellEvents(d, n, rng, V, compound);
-      out.push({at: u, c}); u += c.span;
-    }
-    if (ending) {
-      const d = cad[Math.floor(endRng() * cad.length)];
-      out.push({at: units - 1, c: marchCellEvents(d, n, endRng, V, compound)});
-    }
-    if (tail) out.push({at: units, c: {span: 0.5, ev: [{u: 0, v: rng() < 0.5 ? V.A : V.x + Math.floor(rng() * 7), kind: "n"}]}});
-    return out;
-  };
-  const hits = [], graces = [];
-  for (let k = 0; k < bars; k++) {
-    const role = [1, 2, 1, 1][k % 4], phrase = Math.floor(k / 4);
-    const isLast = k === bars - 1, ending = k % 4 === 3 || isLast;
-    const rng = drumRng((seed ^ salt) >>> 0, role);
-    const cells = barCells(rng, ending && units > 1, drumRng((seed ^ salt) >>> 0, 100 + phrase * 4 + (isLast ? 1 : 0)), true, k === 0);
-    const bs = k * bt;
-    for (const {at, c} of cells) for (const ev of c.ev) {
-      const off = bs + at * cellT + Math.round(ev.u * cellT / 24);
-      if (ev.kind === "f") graces.push({off: off - grace, p: 38, v: Math.max(1, V.g - 6), d: dGrace});
-      if (ev.kind === "d") graces.push({off: off - 2 * grace, p: 38, v: Math.max(1, V.g - 6), d: dGrace}, {off: off - grace, p: 38, v: Math.max(1, V.g - 4), d: dGrace});
-      hits.push({off, p: 38, v: Math.max(1, Math.min(127, ev.v)), d: ev.kind === "n" && ev.v < V.g ? dSoft : dMain});
-    }
-    if (o.bass) for (let b = 0; b < (compound ? 1 : Math.ceil(beats / 2)); b++)
-      hits.push({off: bs + (compound ? 0 : b * 2 * qt), p: 36, v: 84, d: dKick}); // alternate beats (1 and 3 in four)
+export function drAutoBackbone(notesInRange) { // the piece with the most hits there (snare first on a tie)
+  let best = "snare", bestN = -1;
+  for (const piece of ["snare", "kick", "hats"]) {
+    const keys = piece === "snare" ? [38, 37, 40] : DR_BACKBONE[piece];
+    const k = notesInRange.filter(n => keys.includes(n.p)).length;
+    if (k > bestN) { best = piece; bestN = k; }
   }
-  const snares = hits.filter(h => h.p === 38); // a grace that lands within `grace` ticks of another stroke is dropped, bar lines included
-  for (const g of graces) if (!snares.some(h => Math.abs(h.off - g.off) < grace) && !graces.some(o => o !== g && Math.abs(o.off - g.off) < grace) && g.off >= 0) hits.push(g);
-  let lastI = -1; // the range closes on an accented stroke
-  hits.forEach((h, i) => { if (h.p === 38 && (lastI < 0 || h.off >= hits[lastI].off)) lastI = i; });
-  if (lastI >= 0) hits[lastI].v = Math.min(127, V.A + 8);
-  return hits.sort((a, b) => a.off - b.off || a.p - b.p);
+  return best;
+}
+function drRefuse(msg) { S.drLast = {refused: msg}; setInfo(msg); return 0; } // the song chat repeats the refusal word for word
+export function drAroundGenerate(seed, o) {
+  S.drLast = null;
+  if (!editableSong()) return drRefuse("the Drummer works on your own songs — captures are locked");
+  const bt = barTicks(), qt = beatTicks(), beats = beatsPerBarDisp();
+  const fromBar = o.fromBar, toBar = o.toBar;
+  const t0 = o.t0 !== undefined ? o.t0 : barStartTick(fromBar), t1 = o.t1 !== undefined ? o.t1 : barStartTick(toBar + 1);
+  if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1)) return drRefuse("the range crosses a meter change — generate each meter's bars separately");
+  const di = S.song.tracks.findIndex((_, ti) => trackIsDrums(ti));
+  const where = fmtBarBeat(t0) + "–" + fmtBarBeat(t1);
+  if (di < 0) return drRefuse("no kit notes in " + where + " to build around — pencil your part on a drum track first");
+  const tr = S.song.tracks[di];
+  const live = tr.notes.map((n, ni) => ({n, ni})).filter(({n}) => !n.gone && n.t >= t0 && n.t < t1);
+  const piece = o.backbone && DR_BACKBONE[o.backbone] ? o.backbone : drAutoBackbone(live.map(x => x.n));
+  const {keys, ornKey} = drBackboneKeys(live.map(x => x.n), piece);
+  const bb = live.filter(({n}) => keys.includes(n.p)).sort((a, b) => a.n.t - b.n.t || a.n.p - b.n.p);
+  if (!bb.length) return drRefuse("no " + piece + " hits in " + where + " to build around");
+  const base = barStartTick(fromBar), bars = toBar - fromBar + 1;
+  const winOn = (Array.isArray(o.bars) && o.bars.length) || o.fromBeat !== undefined || o.toBeat !== undefined;
+  const win = winOn ? {bars: Array.isArray(o.bars) && o.bars.length ? o.bars.map(b => b - fromBar) : null,
+    lo: o.fromBeat !== undefined ? (o.fromBeat - 1) * qt : 0, hi: o.toBeat !== undefined ? o.toBeat * qt : Infinity} : null;
+  const bpm = drBpmAt(t0);
+  const add = Array.isArray(o.add) ? o.add : ["bass_drum", "cymbals", "shape", "ornaments"];
+  const res = aroundPattern({beats, qt, ppq: S.song.ppq, bpm, bars, lo: t0 - base, hi: t1 - base, piece, add, n: o.n || 0, seed, ornKey, win,
+    backbone: bb.map(({n}) => ({off: n.t - base, p: n.p, v: n.v, d: n.d}))});
+  const inWinAbs = t => { if (t < t0 || t >= t1) return false; if (!win) return true; const r = t - base, k = Math.floor(r / bt);
+    if (win.bars && !win.bars.includes(k)) return false; const x = r - k * bt; return x >= win.lo - 1e-6 && x < win.hi - 1e-6; };
+  const eraseKeys = new Set([...(res.combo.bass >= 0 ? [36, 35] : []), ...(res.combo.cymbals >= 0 ? [49, 57] : []), ...(res.combo.ornaments >= 0 ? [ornKey] : [])]);
+  const erased = [], mods = [], added = [], isAdd = !isComposition();
+  for (const {n, ni} of live) {
+    if (keys.includes(n.p) || !eraseKeys.has(n.p) || !inWinAbs(n.t)) continue;
+    n.gone = true;
+    const rn = S.song.rawNotes && n.ri !== undefined && S.song.rawNotes[di][n.ri];
+    if (rn) rn.gone = true;
+    erased.push({ti: di, ni});
+  }
+  for (const {i, v} of res.vel) {
+    const {n, ni} = bb[i];
+    mods.push({ti: di, ni, ...(n.ri !== undefined ? {ri: n.ri} : {}), t: n.t, d: n.d, p: n.p, v: n.v});
+    n.v = v;
+    const rn = S.song.rawNotes && n.ri !== undefined && S.song.rawNotes[di][n.ri];
+    if (rn) rn.v = v;
+  }
+  for (const h of res.hits) {
+    addSongNote(di, {t: base + h.off, d: h.d, p: h.p, v: h.v, added: isAdd});
+    added.push({ti: di, ni: tr.notes.length - 1});
+  }
+  pushUndo({kind: "group", entries: [{kind: "mod", items: mods}, {kind: "eraseBatch", items: erased}, {kind: "addBatch", items: added}]});
+  S.drLast = {style: "around", names: res.names, kept: bb.length, piece, hits: added.length, shaped: mods.length};
+  saveEdits();
+  computeSongEnd();
+  if (S.viewMode === "score") buildScoreModel();
+  draw();
+  return added.length + mods.length;
 }

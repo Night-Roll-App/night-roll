@@ -3197,17 +3197,65 @@ crash on the arrival downbeat. Velocity table keeps hats ≥25 under
 the bar's backbeat snare (cap 76). Take chips are session-ephemeral UI
 snapshots of (seed, energy, from, to) — the winning take IS the notes.
 
-### March style (2026-10-28)
-`drGenerate(seed, {style: "march", bass?})` swaps the groove for `marchPattern(seed,
-{beats, qt, ppq, bars, energy, bass})` (src/gen/drummer.js): PURE, snare-only
-(38; 36 only with `bass`, on alternate beats), `[{off, p, v, d}]` ticks from the range
-start, goldens in tests/fixtures/march-goldens.json (the native port matches them
-exactly; regenerate only on a deliberate vocabulary change). Cells are a beat (simple),
-two eighths (x/8 simple: no 32nd runs; an odd last eighth is a lone stroke) or a
-dotted-quarter pulse (compound), on a 24-unit grid. Bars cycle A B A cadence; the
-range's last stroke is accented; graces are dropped when within a grace (ppq/16) of another
-stroke. `busy` is the energy; hard/fills/feel/follow/parts are ignored (sheet dims them,
-Ask ignores them). Groove output is byte-identical (every march branch is gated).
+### March: the cadence book (phase 2, 2026-11-30; replaces the 2026-10-28 random cells)
+`drGenerate(seed, {style: "march", cadence?, custom?, v?, n?, busy, bass?, cymbals?})` plays
+`marchPattern(o)` (src/gen/march.js, PURE): a cadence from `MARCH_BOOK` (15 hand-written entries;
+data dumped to tests/fixtures/march-book.json, output to march-goldens.json — native
+Gen/March.swift matches both exactly). A cadence = a figure written per PULSE (a beat; a dotted
+quarter in compound meters; two eighths in other x/8, an odd last eighth = one stroke), `grid`
+slots a pulse, tiled from each bar line; `e4`/`e8` replace the bar's last pulses at bar 4 and bar 8
+(the range's last bar takes e8 from 3 bars up, else e4; the bar just before the last never takes an
+ending, so a 5- or 9-bar range has no two endings running); `bass` / `cym` = allowed lines from
+`MARCH_BASS` (36) / `MARCH_CYM` (49). Tokens: `. A x g F f D ~ = 2-5` (header of march.js).
+**Busy is a sea level** (1 bare → 3 as written → 5 every tap; test: each step keeps every stroke of
+the one below). Graces in ms (flam 25, drag 70+35, the `tpm` = ppq·bpm/60000 conversion; dropped
+when the stroke before is closer); rolls ~13 strokes/s, crescendo, to the slot after their last `~`.
+Graces under one tick are dropped (the accent stays). Bass line 3's pickup sits before the real bar
+end (7/8's odd eighth included). **Variations** (`marchSpace(o, limit)`): mixed radix over the e8,
+e4, bass and cymbal lists (e8 fastest) × 4 ornament changes on the figure (`marchOrnament`: flam ↔
+plain on its last weak accent, a soft tap moved one slot, both), fewest changed lists first (one at a
+time, then two…); only combinations whose notes differ
+at busy 5 in THESE bars count, up to `MARCH_VCAP` (24); `v` indexes that list (0 = as written, wraps).
+Jitter is the same for every variation (`drumRng(0x4D4152, k)`). `S.drLast.vs` = the list's length;
+more like this past it refuses "no more variations of X". **Choosing**: `marchOrder(seed, {beats, qt, ppq, bpm, feel})` —
+cadences whose family fits (`marchFeel` over every track's note starts in the range, drums included, measured from each bar
+line against the PULSE (two eighths in 5/8, 7/8), read BEFORE the erase: thirds/sixths → triplet, 16ths → straight, else any; compound meters →
+triplet only) and meter (`meters`), the tempo band first, each group shuffled by the seed. Take `n`
+= `order[n % len]`, `v = floor(n / len)`. The reading is internal: never shown, written or sent to
+the AI. `S.drLast = {style: "march", cadence, custom, v, vs, busy, summary}`; the audition stores the
+pick into the take (`tk.cadence`, `tk.v`) so Back and chips replay exactly. **AI take**:
+`marchCustom(spec)` checks a cadence the song chat writes (`drummer {pattern, ending4?, ending8?,
+grid?}`; refused: all rests, more groups than the bar's pulses) and it plays as `custom` in the same take
+list — only while the settings carry it (a later Next with none returns to the book). Sheet: cadence
+menu (`#drcadence`, only the cadences that fit the meter — `marchFitsMeter`, rebuilt by
+`drCadenceOptions`; "Next picks" = the walk; a named one = `pinned`, Next walks its variations from
+the written form on its own counter `S.drAud.pin`/`pv`, reset when the pin changes; the walk's `n`
+waits, so going back to Next picks resumes it), bass drum + cymbals chips.
+Groove output is byte-identical (every march branch is gated).
+
+### Audition + Around my part (2026-11-30, docs/plans/2026-11-30-drum-generation.md)
+**Audition** (src/ui/audition.js, state `S.drAud`): the sheet's 🎲 Next ▸ (#drgen), ◀ Back,
+▶/■, ✓ Keep, mine — and the same buttons in `#audstrip` over the roll while the sheet is
+closed (D7). Every take of one audition is ONE undo entry: `audRun` pops the audition's
+own entry (`S.drAud.entry`, only while it is the top of `S.editUndo` with redo empty),
+applies it silently (`applyEditEntry`, no redo), then `drGenerate` pushes the new take.
+A hand edit or undo in between = the entry is no longer on top = a new audition; the
+edit stays. Each take loops the range (`S.rangeSel`, his own cycle kept when it covers
+the range; the one he had comes back on Keep/mine) and restarts `play(t0, {noCountIn})`.
+History `S.drTakes` caps at 16 (D5); a chip = `audReplay(i)`. Song chat: `drummer
+{take: next|back|keep|mine|simpler|busier|more}` drives the same functions (`askDrummerAudition`).
+`audVary(kind)` (phase 2): simpler / busier = the current take with busy ∓ 1 (Groove keeps its hard),
+more = March's next variation / Groove's new seed; each is a new history entry (Around refuses).
+**Around my part** (`drGenerate(seed, {style: "around", backbone?, add?, n})` →
+`drAroundGenerate`; pattern PURE in src/gen/around.js `aroundPattern`, goldens
+tests/fixtures/around-goldens.json, native Gen/Around.swift matches exactly). His hits on
+the backbone keys (`DR_BACKBONE`; a snare written only on 40 keeps 40, ornaments go on
+38) are never erased or moved — only `shape` changes their velocity (a `mod` entry).
+Layers: bass drum (36), cymbals (49/57), shape, ornaments (flam 25 ms, drag 70+35 ms
+before his hit, on the other snare key; a roll ~13 strokes/s in phrase-end beats). His
+grid is read from his own offsets (triplets/sixths included); "home" = the commonest bar
+signature, changed beats are his endings — no ornament lands there. Take n walks a
+no-repeat combination list from the seed (`n` = take number in the audition).
 
 ## Perf HUD + session recorder (?perf=1)
 
@@ -3864,6 +3912,28 @@ one level per tap (`fsubAlbums`/`fsubFolder(section, folder)` and
 `renderSongGroups`/`renderFolder`), top-level folders sorted by title,
 "‹ All folders" at the top (Josh: the flat chained list was "thrown
 all over the place").
+
+**One song list (2026-11-30, Josh #1299; docs/plans/2026-11-30-song-switching.md
+phase 1 — supersedes the LOCAL / PUBLISHED split above).** Both pickers
+draw ONE tree, `songListTree()` = `folderTree(publishedPaths() ∪
+draftKeys())`, one row per path: the copy here and the published file are
+two states of one song. The shared helpers live in ui/chrome.js so the
+two pickers cannot drift: `songListRows(node)` (a folder whose published
+songs are one CATALOG group is that album — game order, Play album over
+the album's songs only — with songs it does not list yet after it, A–Z),
+`songListWord(key)` / `songListLabel(key)` (a word only when something
+here is not in the repo: never saved / not published / changed since
+publish / annotations changed here; a clean song, copy or not, says
+nothing), `openListSong(path)` (a song only here → `openDraft`; a
+published one → `loadSong`, so its copy still wins after the newer-save
+check), `removeConfirm(key)` (the flyout ✕'s second tap: "sure? remove
+this device's copy" vs "sure? delete, it is not published"; what it
+removes is unchanged — the draft). `renderFolder(folder)` /
+`fsubFolder(folder)` lost their `section` argument; both pickers open in
+the open song's folder whichever kind it is. A folder whose songs are all
+capture drafts still opens `fsubImportAlbum`. No storage, publish, revert
+or Edit-locally change. The native app (night-roll-ipad
+`LibraryIndex.tree`, `SongPicker.folderSongs`) draws the same list.
 
 **Console folders — the batch move (2026-09-27, phase 5; branch
 `console-folders` until Josh says go).** `git mv`: final-fantasy-i →
@@ -5787,9 +5857,9 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
     whatever the source/gap relationship — before it, after it, or
     overlapping) BEFORE calling `openGapShift` (which mutates live note
     objects in place), then adds the snapshot back at `at_bar` on each
-    note's own track — drums included, nothing filtered (unlike
-    `write_notes`, which refuses a drums track; copying existing drum
-    hits is fine, dictating new ones isn't). The shift's `{mod, anno}`
+    note's own track — drums included, nothing filtered (`write_notes`
+    refused a drums track until #1277; it now places hand hits there
+    too). The shift's `{mod, anno}`
     pair plus the copy's own `{addBatch}` land in ONE `{kind:"group",
     entries: ["mod","anno","addBatch"]}` — one ⟲ undoes the whole thing,
     reversed in order (un-add the copies, restore annotations, restore
@@ -5883,8 +5953,19 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   following the triangle".** Plan: docs/plans/2026-10-05-ask-drummer-tool.md.
   `drummer({from_bar, to_bar | section, energy, busy, hard, fills,
   feel, parts, follow, seed})` (`askDrummer`, src/ask/tools.js) runs
-  the SAME `drGenerate` the Drummer sheet runs — Ask never hand-writes
-  hits. `section` is the exact text of ONE of the user's section
+  the SAME `drGenerate` the Drummer sheet runs (specific hits he asks
+  for go through write_notes on the drum track since #1277 — pitch by
+  drum name via `askDrumPitch`, a hand-marked kit gets its captured
+  pitch). **Beat window (#1277):** `bars: [2,4,6,8]` replaces the range
+  with a list (askDrummerWindow; the run spans min..max), and
+  `from_beat`/`to_beat` (counted beats, to_beat inclusive) become
+  drGenerate's `fromBeat`/`toBeat`: the groove is generated exactly as
+  for whole bars (same rng draws), then the erase and `put()` both skip
+  any onset outside the window — so a kit note starting outside it is
+  byte-identical afterwards, and inside it the hits equal the whole-bar
+  take's. Take chips carry `bars`/`fromBeat`/`toBeat` and replay them;
+  the sheet itself has no window control yet. Native: DrummerOptions
+  `bars`/`fromBeat`/`toBeat`, same rule. `section` is the exact text of ONE of the user's section
   labels, resolved to its bar span the way the sheet prefills it (a
   point section is one bar; a label on two spans, or none, errors
   naming them — never a guess). `energy` is the generator's legacy

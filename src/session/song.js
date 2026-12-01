@@ -466,6 +466,7 @@ export function setSong(parsed, key) {
   S.analysisChordLane = S.analysisKeyLane = null;
   S.analyzeTarget = null;
   S.drTakes = []; S.drActive = -1; // Drummer takes replay against THIS song's notes
+  if (S.drAud) { S.drAud.open = false; S.drAud.entry = null; S.drAud.loopTouched = false; S.drAud.template = null; S.drAud.line = ""; } // a new song ends any audition (its notes untouched)
   S.declaredTs = null; S.declaredPickup = null; // meter and pickup reset to neutral until this song's notes declare one
   S.selNote = null;
   S.selClip = null;

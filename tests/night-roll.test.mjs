@@ -3216,6 +3216,8 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
     "Hide drum tracks",
+    "Drummer audition",
+    "Around my part",
     "↓ latest",
     "Roman numeral and no 5",
     "Jump into text boxes",
@@ -3241,7 +3243,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "⌘Z", "Delete track is one undo away", "chains straight on", "picks up its grid", "quarter-note triplets", "naming the grid", "turns the grid off", "Paste to…", "ride along", "reaches up into the ruler", "gold outline", "lane by lane", "Backspace) deletes them", "Add .mid to the end",
     "Web session", "Repo ↗", "Sync", "Silent Mode", "copy chip", "tap it to copy that message", "keeps going if you leave the menu", "Drag any sheet by its title line", "Play album", "Prev</b>, <b>Next</b>, and <b>✕", "✕</b> to leave", "reopens with the strip up",
     "follow song", "trial meter", "Count-in", "LCD readout", "Tempo change", "voice &amp; color", "Pan</b>", "re-reads the published list", "names the open song's album after the fact", "create mine</b>", "Instruments…</b>", "game's own instrument for that track", "Game instruments ›</b>", "Instruments in this song", "SoundFont", "Soundfonts ›",
-    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "LOCAL", "PUBLISHED", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
+    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "one list", "sure? remove this device's copy", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "cadence book", "Drum hits by hand", "just do it", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
     "Tap a note", "nothing to double", "The beat cell counts the 16ths", "Folder on this computer", "Reconnect folder",
     "Status line (footer)", "opens the whole message in a sheet",
     "Audio tracks", "＋∿", "Align first sound", "someone else's recording", "tap again to play from its start",
@@ -6926,7 +6928,7 @@ function installAskDrummerSong() {
           {t: 2400, d: 60, p: 51, v: 77},     // bar 2 — in range, replaced
           {t: 5760, d: 60, p: 49, v: 77}]},   // bar 4 — out of range, kept
       ]};
-    song.rawNotes = null; chopS = 0; selTrack = 0; editUndo = []; editRedo = []; dupPending = null; drTakes = []; drActive = -1;
+    song.rawNotes = null; chopS = 0; selTrack = 0; editUndo = []; editRedo = []; dupPending = null; drTakes = []; drActive = -1; drAud = null; rangeSel = null;
     rollnotes = deriveNoteTypes([{b1: 1, q1: 1, text: "chord: Am", added: true}]).map(resolveNote);
     declaredTs = null; keyRegions = []; previewSf = null;
     trackState = song.tracks.map(() => ({muted: false, solo: false}));
@@ -6935,6 +6937,45 @@ function installAskDrummerSong() {
 }
 const askDrSnap = () => val(`song.tracks.map(tr => tr.notes.filter(n => !n.gone).map(n => [n.t, n.p, n.v, n.d]))`);
 const askDrKit = () => val(`song.tracks[3].notes.filter(n => !n.gone).map(n => ({t: n.t, p: n.p, v: n.v}))`);
+
+test("drummer beat window (#1277): bars [2,4,6,8], beats 3 through 4 — every kit note outside the window stays byte-identical, new hits land only inside it, one undo restores; bad bars/beats refuse with nothing changed", () => {
+  installAskDrummerSong();
+  run(`song.tracks[3].notes = []; for (let b = 0; b < 8; b++) for (let q = 0; q < 4; q++) song.tracks[3].notes.push({t: b * 1920 + q * 480, d: 60, p: q % 2 ? 38 : 36, v: 70 + q}); finalizeNotes();`); // a penciled kick/snare on every beat of bars 1 through 8
+  const inWin = t => [2, 4, 6, 8].includes(Math.floor(t / 1920) + 1) && t % 1920 >= 960;
+  const kitAll = () => JSON.parse(val(`JSON.stringify(song.tracks[3].notes.filter(n => !n.gone).map(({t, d, p, v}) => ({t, d, p, v})))`)); // every field a note sounds with (undo leaves a gone: false behind)
+  const before = kitAll();
+  const r = val(`askDrummer({bars: [8, 2, 6, 4], from_beat: 3, to_beat: 4, fills: 0, seed: 4242})`);
+  assert.match(r.note, /^Drummer: \d+ hits? in bars 2, 4, 6, 8 \(beats 3 through 4 of each bar; the rest kept\) · .* seed 4242 \(one undo/);
+  const after = kitAll();
+  assert.deepEqual(after.filter(n => !inWin(n.t)), before.filter(n => !inWin(n.t)), "beats 1 and 2 of bars 2/4/6/8, and every other bar, untouched — byte-identical");
+  const fresh = after.filter(n => inWin(n.t));
+  assert.ok(fresh.length >= 4, "new hits landed in the windows");
+  assert.ok(!fresh.some(n => n.d === 60 && n.v >= 70 && n.v <= 73 && (n.p === 36 || n.p === 38)), "the penciled window hits were replaced");
+  for (const b of [2, 4, 6, 8]) assert.ok(fresh.some(n => Math.floor(n.t / 1920) + 1 === b), "bar " + b + " got hits");
+  assert.equal(val(`editUndo.length`), 1, "one undo step");
+  run(`editUndoPop();`);
+  assert.deepEqual(kitAll(), before, "one undo restores the kit exactly");
+  // the same seed and window gives the same take as the whole-bar run, clipped to the window
+  val(`askDrummer({from_bar: 2, to_bar: 8, fills: 0, seed: 4242})`);
+  const whole = kitAll().filter(n => inWin(n.t)).map(n => [n.t, n.p]);
+  run(`editUndoPop();`);
+  val(`askDrummer({bars: [2, 4, 6, 8], from_beat: 3, to_beat: 4, fills: 0, seed: 4242})`);
+  assert.deepEqual(kitAll().filter(n => inWin(n.t)).map(n => [n.t, n.p]), whole, "the window shows exactly what the whole-bar take plays there");
+  run(`editUndoPop();`);
+  assert.throws(() => run(`askDrummer({bars: [0, 2]})`), /bars: 0 — this song has bars 1 through 8/);
+  assert.throws(() => run(`askDrummer({from_bar: 2, to_bar: 3, from_beat: 5})`), /from_beat must be ≥ 1 and < 5/);
+  assert.throws(() => run(`askDrummer({from_bar: 2, to_bar: 3, from_beat: 3, to_beat: 2})`), /to_beat must be from from_beat to 4/);
+  assert.deepEqual(kitAll(), before, "nothing changed on the errors");
+});
+
+test("write_notes on a drum track (#1277): hits by drum name or key number land exactly where asked, replace clears only those beats, one undo", () => {
+  installAskDrummerSong();
+  const kit = () => JSON.parse(val(`JSON.stringify(song.tracks[3].notes.filter(n => !n.gone).map(n => [n.t, n.p]).sort((a, b) => a[0] - b[0]))`));
+  const r = val(`askWriteNotes({track: "drums", notes: [{pitch: "snare", bar: 2, beat: 3, dur_beats: 0.25}, {pitch: "Closed hi-hat", bar: 2, beat: 3.5, dur_beats: 0.25}, {pitch: 36, bar: 2, beat: 4, dur_beats: 0.25}], replace: {from_bar: 2, from_beat: 3, to_bar: 2, to_beat: 5}})`);
+  assert.equal(r.note, "wrote 3 notes on drums, bar 2");
+  assert.deepEqual(kit(), [[0, 36], [2400, 51], [2880, 38], [3120, 42], [3360, 36], [5760, 49]], "bar 2 beat 1.5's ride (outside the replace) kept; the three hits where asked");
+  assert.equal(val(`editUndo.length`), 1);
+});
 
 test("drummer: runs the generator on bars 2–3 — hits land only there, out-of-range drums, every other track and the annotations untouched; energy E is the legacy call; ONE undo restores every track exactly", () => {
   installAskDrummerSong();
@@ -6986,64 +7027,244 @@ test("drummer: follow picks the tracks the kick listens to — pulse1+pulse2 kic
   run(`editUndo = []; drTakes = [];`);
 });
 
-// ---- March (2026-10-28): the Drummer's military snare cadence. Pure core: marchPattern ----
-test("March golden: marchPattern matches tests/fixtures/march-goldens.json (the native port's contract)", () => {
+// ---- March (phase 2, 2026-11-30): the cadence book. Pure core: src/gen/march.js ----
+test("March golden: marchPattern / marchOrder / marchFeel / marchCustom match tests/fixtures/march-goldens.json, and MARCH_BOOK matches march-book.json (the native port's contract)", () => {
   installAskDrummerSong();
   const fx = JSON.parse(readFileSync(new URL("./fixtures/march-goldens.json", import.meta.url), "utf8"));
-  assert.ok(fx.cases.length >= 3);
-  for (const c of fx.cases) {
-    const got = val(`marchPattern(${c.seed}, ${JSON.stringify(c.opts)})`);
-    assert.deepEqual(got, c.hits, c.name);
-    assert.ok(got.every(h => h.p === 38 || h.p === 36) && got.every((h, i) => !i || got[i - 1].off <= h.off), c.name + ": snare (and optional kick), sorted");
-    const barT = c.opts.beats * c.opts.qt;
-    assert.ok(got.every(h => h.off >= 0 && h.off < barT * c.opts.bars), c.name + ": fits the range");
+  assert.ok(fx.cases.length >= 50);
+  for (const c of fx.cases) assert.deepEqual(val(`marchPattern(${JSON.stringify(c.o)})`), c.out, c.name);
+  for (const c of fx.spaces) assert.deepEqual(val(`marchSpace(${JSON.stringify(c.o)}, ${c.limit})`), c.out);
+  for (const c of fx.orders) assert.deepEqual(val(`marchOrder(${c.seed}, ${JSON.stringify(c.o)})`), c.out);
+  for (const c of fx.feels) assert.equal(val(`marchFeel(${JSON.stringify(c.offs)}, ${c.qt})`), c.out);
+  for (const c of fx.customs) assert.deepEqual(val(`marchCustom(${JSON.stringify(c.spec)})`), c.out);
+  for (const c of fx.bad) assert.throws(() => run(`marchCustom(${JSON.stringify(c.spec)})`), e => e.message.includes(c.error));
+  const book = JSON.parse(readFileSync(new URL("./fixtures/march-book.json", import.meta.url), "utf8"));
+  assert.deepEqual(val(`MARCH_BOOK`), book.book);
+  assert.deepEqual(val(`MARCH_BASS`), book.bass);
+  assert.deepEqual(val(`MARCH_CYM`), book.cymbals);
+});
+
+test("March cadence book: about 14 hand-written cadences, every one well-formed; one figure repeats (bars 1, 2, 3 identical in time); bar 4 and bar 8 change", () => {
+  installAskDrummerSong();
+  const book = val(`MARCH_BOOK`), tok = val(`MARCH_TOKENS`);
+  assert.ok(book.length >= 12 && book.length <= 16, book.length + " cadences");
+  assert.equal(new Set(book.map(c => c.name)).size, book.length, "names are unique");
+  for (const c of book) {
+    for (const str of [c.fig, ...c.e4, ...c.e8]) for (const p of str.split(" ")) {
+      assert.equal(p.length, c.grid, c.name + ": \"" + p + "\" has " + c.grid + " slots");
+      assert.ok([...p].every(ch => tok.includes(ch)), c.name + ": tokens");
+    }
+    assert.ok(["straight", "triplet", "any"].includes(c.fam) && c.bpm[0] < c.bpm[1] && c.feel && c.bass.length && c.cym.length, c.name);
+    if (c.fam === "any") assert.ok(c.grid <= 2, c.name + ": an 'any' cadence uses beats and halves only");
+    const beats = c.meters ? c.meters[0] : 4, bt = beats * 480; // a cadence written for one meter is heard in it
+    const h = val(`marchPattern({beats: ${beats}, qt: 480, ppq: 480, bpm: 90, bars: 8, cadence: ${JSON.stringify(c.name)}})`).hits.filter(x => x.p === 38);
+    const bar = k => h.filter(x => x.off >= k * bt && x.off < (k + 1) * bt).map(x => x.off - k * bt).join();
+    assert.ok(bar(0) === bar(1) && bar(1) === bar(2) && bar(0) === bar(4), c.name + ": the figure repeats bar for bar");
+    assert.notEqual(bar(3), bar(1), c.name + ": bar 4 has its ending");
+    assert.notEqual(bar(7), bar(1), c.name + ": bar 8 has its ending");
   }
 });
 
-test("March: deterministic per seed, different across seeds, snare-only, accented close; default style unchanged; ONE undo restores the kit", () => {
+test("March: busy is a sea level — each step keeps every stroke of the step below (same times) and busy 1 < busy 5; no two snare strokes overlap, in every meter", () => {
   installAskDrummerSong();
+  for (const [beats, qt, bpm] of [[4, 480, 80], [4, 480, 126], [3, 480, 100], [6, 240, 170], [7, 240, 120], [2, 480, 96], [12, 240, 140]]) {
+    for (const c of val(`MARCH_BOOK.map(c => c.name)`)) {
+      const at = b => val(`marchPattern({beats: ${beats}, qt: ${qt}, ppq: 480, bpm: ${bpm}, bars: 8, cadence: ${JSON.stringify(c)}, busy: ${b}})`).hits.filter(x => x.p === 38);
+      const takes = [1, 2, 3, 4, 5].map(at);
+      for (let b = 0; b < 4; b++) {
+        const up = new Set(takes[b + 1].map(x => x.off));
+        assert.ok(takes[b].every(x => up.has(x.off)), `${c} ${beats}/${qt}: busy ${b + 2} keeps busy ${b + 1}'s strokes`);
+      }
+      assert.ok(takes[0].length < takes[4].length, `${c} ${beats}/${qt}: busy 5 plays more than busy 1`);
+      for (const h of takes) for (let i = 1; i < h.length; i++)
+        assert.ok(h[i - 1].off + h[i - 1].d <= h[i].off, `${c} ${beats}/${qt}: strokes at ${h[i - 1].off} and ${h[i].off} overlap`);
+    }
+  }
+});
+
+test("March: graces are placed in milliseconds from the tempo (a flam 25 ms before, a drag 70 and 35 ms before) and rolls run about 13 strokes a second", () => {
+  installAskDrummerSong();
+  for (const bpm of [60, 80, 140]) {
+    const tpm = 480 * bpm / 60000;
+    const h = val(`marchPattern({beats: 4, qt: 480, ppq: 480, bpm: ${bpm}, bars: 4, cadence: "flam street beat"})`).hits.filter(x => x.p === 38);
+    const g = h.find(x => x.off === 1920 * 1 - Math.round(25 * tpm)); // the flam before bar 2's 1
+    assert.ok(g && g.v < 60, bpm + " bpm: the flam grace sits " + Math.round(25 * tpm) + " ticks before the stroke");
+    const d = val(`marchPattern({beats: 4, qt: 480, ppq: 480, bpm: ${bpm}, bars: 4, cadence: "slow dirge"})`).hits.filter(x => x.p === 38).map(x => x.off);
+    assert.ok(d.includes(1920 - Math.round(70 * tpm)) && d.includes(1920 - Math.round(35 * tpm)), bpm + " bpm: the drag before bar 2's 1");
+    const roll = val(`marchPattern({beats: 4, qt: 480, ppq: 480, bpm: ${bpm}, bars: 4, cadence: "slow dirge"})`).hits.filter(x => x.p === 38 && x.off >= 4 * 1920 - 960 && x.off < 4 * 1920);
+    const perSec = roll.length / (960 / tpm / 1000);
+    assert.ok(perSec > 11 && perSec < 15, bpm + " bpm: " + perSec.toFixed(1) + " roll strokes a second");
+  }
+});
+
+function installMarchSong() { // a synthetic song (not his file): a figure in sixths on the snare, the others on beats and halves
+  installAskDrummerSong();
+  run(`song.tracks[3].notes = []; for (let b = 0; b < 8; b++) for (let q = 0; q < 4; q++) for (const f of [0, 240, 320, 400]) song.tracks[3].notes.push({t: b * 1920 + q * 480 + f, d: 60, p: 38, v: 80}); song.tempos = [{tick: 0, usq: 750000}]; finalizeNotes(); playing = false;`);
+}
+test("March: Next walks the book — only cadences that fit how the song divides the beat, the ones written for its tempo first, no repeat until every one was heard; all ONE undo step", () => {
+  installMarchSong();
   const before = askDrSnap();
-  const kit = () => val(`song.tracks[3].notes.filter(n => !n.gone).map(n => [n.t, n.p, n.v, n.d])`);
-  const r1 = val(`askDrummer({from_bar: 2, to_bar: 5, style: "march", seed: 11})`);
-  assert.match(r1.note, /^Drummer: \d+ hits in bars 2–5 · march · energy 3 · seed 11 /);
-  const a = kit();
-  assert.ok(a.filter(h => h[0] >= 1920 && h[0] < 9600).every(h => h[1] === 38), "snare only inside the range");
-  assert.ok(a.some(h => h[0] === 0 && h[1] === 36), "kit notes outside the range are kept");
-  assert.ok(!a.some(h => h[1] === 51), "the old in-range ride is replaced");
+  const r = val(`askDrummer({from_bar: 1, to_bar: 8, style: "march", seed: 5})`);
+  assert.match(r.note, /^Drummer: take 1 of 1 · .+ · busy 3 · \d+ hits/);
+  const names = [val(`drTakes[0].cadence`)];
+  for (let i = 1; i < 9; i++) { val(`askDrummer({take: "next"})`); names.push(val(`drTakes[drTakes.length - 1].cadence`)); }
+  const book = val(`MARCH_BOOK`), fam = n => book.find(c => c.name === n).fam;
+  assert.equal(new Set(names).size, 9, "nine different cadences: " + names.join(", "));
+  assert.ok(names.every(n => fam(n) !== "straight"), "no 16th-note cadence against thirds and sixths");
+  const band = n => { const c = book.find(x => x.name === n); return 80 >= c.bpm[0] && 80 <= c.bpm[1]; };
+  const firstOut = names.findIndex(n => !band(n));
+  assert.ok(firstOut < 0 || names.slice(firstOut).every(n => !band(n)), "the ones written for 80 bpm come first");
+  assert.equal(val(`editUndo.length`), 1, "nine takes, one undo step");
+  val(`askDrummer({take: "next"})`);
+  assert.equal(val(`drTakes[drTakes.length - 1].cadence`), names[0], "the tenth starts the book again");
+  assert.equal(val(`drTakes[drTakes.length - 1].v`), 1, "as its next variation");
   run(`editUndoPop();`);
   assert.deepEqual(askDrSnap(), before, "one undo restores every track");
-  val(`askDrummer({from_bar: 2, to_bar: 5, style: "march", seed: 11})`);
-  assert.deepEqual(kit(), a, "same seed, same cadence");
-  run(`editUndoPop();`);
-  const seen = new Set();
-  for (let s = 1; s <= 6; s++) { val(`askDrummer({from_bar: 2, to_bar: 5, style: "march", seed: ${s}})`); seen.add(JSON.stringify(kit())); run(`editUndoPop();`); }
-  assert.equal(seen.size, 6, "each seed is a different cadence");
-  const pure = val(`marchPattern(5, {beats: 4, qt: 480, ppq: 480, bars: 4, energy: 3})`);
-  const last = pure.filter(h => h.p === 38).pop();
-  assert.ok(last.v >= 110, "the range closes on an accented stroke");
-  // low energy is sparser than high
-  const n = e => val(`marchPattern(5, {beats: 4, qt: 480, ppq: 480, bars: 8, energy: ${e}})`).length;
-  assert.ok(n(1) < n(5), "energy maps to density");
-  // groove stays the default: with and without an explicit style it is the same take
-  val(`askDrummer({from_bar: 2, to_bar: 3, seed: 5})`); const g1 = kit(); run(`editUndoPop();`);
-  val(`askDrummer({from_bar: 2, to_bar: 3, seed: 5, style: "groove"})`); const g2 = kit(); run(`editUndoPop();`);
-  assert.deepEqual(g1, g2);
-  assert.ok(g1.some(h => h[1] === 42), "the groove still has hats");
-  assert.throws(() => run(`askDrummer({from_bar: 2, to_bar: 3, style: "waltz"})`), /style must be groove or march/);
-  // bass drum option, and a take chip replays style + seed
-  val(`askDrummer({from_bar: 2, to_bar: 3, style: "march", bass_drum: true, seed: 8})`);
-  assert.ok(kit().some(h => h[1] === 36 && h[0] >= 1920), "bass drum on 1 and 3");
-  assert.equal(val(`drTakes[drTakes.length - 1].style`), "march");
-  run(`editUndoPop(); drTakes = [];`);
-  assert.deepEqual(askDrSnap(), before);
+  run(`drTakes = []; drAud = null;`);
 });
 
-test("March: no two snare strokes within a grace of each other (graces included, across bar lines), no duplicate ticks, in every meter at energy 1 and 5", () => {
+test("March: simpler / busier keep the cadence and change only busy; more like this = its next variation; Back replays exactly; a cadence by name; refusals change nothing", () => {
+  installMarchSong();
+  val(`askDrummer({from_bar: 1, to_bar: 4, style: "march", cadence: "triplet gallop"})`);
+  const kit = () => val(`song.tracks[3].notes.filter(n => !n.gone && n.p === 38).map(n => n.t)`);
+  const t1 = askDrSnap(), s1 = kit();
+  assert.equal(val(`drTakes[0].cadence`), "triplet gallop");
+  const r2 = val(`askDrummer({take: "simpler"})`);
+  assert.match(r2.note, /triplet gallop .*· busy 2 ·/);
+  const s2 = kit();
+  assert.ok(s2.length < s1.length && s2.every(t => s1.includes(t)), "simpler = the same strokes, fewer");
+  val(`askDrummer({take: "busier"})`); val(`askDrummer({take: "busier"})`);
+  assert.equal(val(`drTakes[drTakes.length - 1].busy`), 4);
+  assert.ok(kit().length > s1.length);
+  val(`askDrummer({take: "more like this"})`);
+  assert.equal(val(`drTakes[drTakes.length - 1].cadence`), "triplet gallop");
+  assert.equal(val(`drTakes[drTakes.length - 1].v`), 1);
+  for (let i = 0; i < 4; i++) val(`askDrummer({take: "back"})`);
+  assert.deepEqual(askDrSnap(), t1, "Back to take 1 = take 1 exactly");
+  assert.equal(val(`editUndo.length`), 1);
+  run(`editUndoPop(); drTakes = []; drAud = null;`);
+  const s0 = askDrSnap();
+  assert.throws(() => run(`askDrummer({from_bar: 1, to_bar: 4, style: "march", cadence: "polka"})`), /cadence: polka — the book: street beat, /);
+  assert.throws(() => run(`askDrummer({from_bar: 1, to_bar: 4, style: "march", busy: 9})`), /busy must be 1–5/);
+  assert.throws(() => run(`askDrummer({take: "louder"})`), /take must be next, back, keep, mine, simpler, busier or more/);
+  assert.throws(() => run(`askDrummer({take: "busier"})`), /no Drummer audition is open/);
+  assert.throws(() => run(`askDrummer({from_bar: 2, to_bar: 3, style: "waltz"})`), /style must be groove, march or around/);
+  assert.deepEqual(askDrSnap(), s0, "nothing changed after any refused call");
+  assert.equal(val(`editUndo.length`), 0);
+});
+
+test("March: an AI take — the song chat's own cadence in the notation is checked, played as a take in the same list, and Next goes back to the book", () => {
+  installMarchSong();
+  const s0 = askDrSnap();
+  assert.throws(() => run(`askDrummer({from_bar: 1, to_bar: 4, style: "march", pattern: "A..xxx x..xx"})`), /"x..xx" has 5 slots/);
+  assert.throws(() => run(`askDrummer({from_bar: 1, to_bar: 4, pattern: "A.q. x..."})`), /slots are \. A x g/);
+  assert.deepEqual(askDrSnap(), s0, "a bad pattern changes nothing");
+  const r = val(`askDrummer({from_bar: 1, to_bar: 4, style: "march", pattern: "A..3xx x..xxx", ending8: "A~~~~~ ~~~~~~", bass_drum: false})`);
+  assert.match(r.note, /^Drummer: take 1 of 1 · AI take · a crash/);
+  const h = val(`song.tracks[3].notes.filter(n => !n.gone)`);
+  assert.ok(h.some(n => n.p === 38 && n.t === 400) && !h.some(n => n.p === 36), "the figure as written, no bass drum");
+  assert.equal(val(`drTakes[0].custom.fig`), "A..3xx x..xxx");
+  val(`askDrummer({take: "next"})`);
+  assert.ok(val(`!drTakes[1].custom`) && val(`MARCH_BOOK.some(c => c.name === drTakes[1].cadence)`), "Next walks the book again");
+  val(`askDrummer({take: "back"})`);
+  assert.equal(val(`song.tracks[3].notes.filter(n => !n.gone && n.p === 38 && n.t === 400).length`), 1, "Back replays the AI take");
+  assert.equal(val(`editUndo.length`), 1);
+  run(`editUndoPop(); drTakes = []; drAud = null;`);
+  assert.deepEqual(askDrSnap(), s0);
+});
+
+test("March: more like this — every variation up to the cap plays different notes (endings, bass drum, cymbals and ornaments vary on their own), and past the last one it says so instead of repeating", () => {
   installAskDrummerSong();
-  for (const [beats, qt] of [[4, 480], [3, 480], [5, 480], [7, 240], [3, 240], [6, 240], [12, 240]]) for (const e of [1, 5]) for (let s = 1; s <= 60; s++) {
-    const h = val(`marchPattern(${s}, {beats: ${beats}, qt: ${qt}, ppq: 480, bars: 6, energy: ${e}})`).filter(x => x.p === 38);
-    for (let i = 1; i < h.length; i++) assert.ok(h[i].off - h[i - 1].off >= 30, `${beats}x${qt} e${e} seed ${s}: strokes at ${h[i - 1].off} and ${h[i].off} collide`);
+  for (const c of val(`MARCH_BOOK.map(c => c.name)`)) {
+    const o = `{beats: 4, qt: 480, ppq: 480, bpm: 100, bars: 8, cadence: ${JSON.stringify(c)}`;
+    const vs = val(`marchSpace(${o}}).length`);
+    assert.ok(vs >= 4 && vs <= val(`MARCH_VCAP`), c + ": " + vs + " variations");
+    const seen = new Set();
+    for (let v = 0; v < vs; v++) seen.add(JSON.stringify(val(`marchPattern({...${o}}, busy: 5, v: ${v}}).hits`)));
+    assert.equal(seen.size, vs, c + ": every variation is different");
+    assert.equal(val(`marchPattern({...${o}}, v: ${vs}}).v`), 0, c + ": past the last it wraps (the walk's second round)");
   }
+  const combos = val(`marchSpace({beats: 4, qt: 480, ppq: 480, bpm: 100, bars: 8, cadence: "street beat"})`);
+  assert.ok(combos.some(x => x.e4 !== 0 && x.e8 === 0) && combos.some(x => x.e8 !== 0 && x.e4 === 0), "the endings change on their own, not in lockstep");
+  assert.ok(val(`marchSpace({beats: 4, qt: 480, ppq: 480, bpm: 100, bars: 8, cadence: "flam street beat"})`).slice(0, 10).some(x => x.orn !== 0), "ornament changes count, among the first changes");
+  assert.equal(val(`marchOrnament("F.x3 x.x. F.x3 A.x.", 1)`), "F.x3 x.x. F.x3 F.x.", "flam on the last weak accent");
+  assert.equal(val(`marchOrnament("A.2.x4 x.2.x4", 2)`), "A..2x4 x.2.x4", "a soft tap moves one slot inside its pulse");
+  // through the audition: the take list runs out, the line says so, nothing changes
+  installMarchSong();
+  val(`askDrummer({from_bar: 1, to_bar: 8, style: "march", cadence: "muffled funeral beat"})`);
+  const vs = val(`drLast.vs`);
+  for (let i = 1; i < vs; i++) val(`askDrummer({take: "more"})`);
+  assert.equal(val(`drTakes[drTakes.length - 1].v`), vs - 1);
+  const before = askDrSnap(), n = val(`drTakes.length`);
+  assert.throws(() => run(`askDrummer({take: "more like this"})`), /no more variations of muffled funeral beat — these bars hold \d+ different ones; tap Next for another cadence/);
+  assert.deepEqual(askDrSnap(), before, "no identical take labelled new");
+  assert.equal(val(`drTakes.length`), n);
+  run(`editUndoPop(); drTakes = []; drAud = null;`);
+});
+
+test("March: pinning a cadence mid-audition starts it as written (its own counter); back to Next picks the walk resumes where it was", () => {
+  installMarchSong();
+  val(`askDrummer({from_bar: 1, to_bar: 8, style: "march", seed: 5})`);
+  for (let i = 0; i < 4; i++) val(`askDrummer({take: "next"})`);
+  const order = val(`drTakes.map(t => t.cadence)`); // the walk alone, for reference
+  run(`editUndoPop(); drTakes = []; drAud = null;`);
+  val(`askDrummer({from_bar: 1, to_bar: 8, style: "march", seed: 5})`);
+  for (let i = 0; i < 3; i++) val(`askDrummer({take: "next"})`);
+  const walked = val(`drTakes.map(t => t.cadence)`);
+  assert.deepEqual(walked, order.slice(0, 4));
+  const tmpl = val(`drAud.template`);
+  run(`audNext({...drAud.template, cadence: "triplet gallop", pinned: true})`);
+  assert.equal(val(`drTakes[drTakes.length - 1].cadence`), "triplet gallop");
+  assert.equal(val(`drTakes[drTakes.length - 1].v`), 0, "a newly pinned cadence starts at its written form, not at the walk's count");
+  run(`audNext()`);
+  assert.equal(val(`drTakes[drTakes.length - 1].v`), 1, "the next pinned Next is its next variation");
+  run(`audNext({...drAud.template, cadence: "drag pickup", pinned: true})`);
+  assert.equal(val(`drTakes[drTakes.length - 1].v`), 0, "another pin starts over");
+  const t = {...tmpl}; delete t.cadence; delete t.pinned; delete t.v;
+  run(`audNext(${JSON.stringify(t)})`);
+  assert.equal(val(`drTakes[drTakes.length - 1].cadence`), order[4], "Next picks resumes the walk: the fifth cadence (" + walked.join(", ") + " came first)");
+  assert.equal(val(`editUndo.length`), 1);
+  run(`editUndoPop(); drTakes = []; drAud = null;`);
+});
+
+test("March: a range of 5 or 9 bars never plays two endings running; odd x/8 meters read the feel against the pulse; graces too short to place drop, the accent stays", () => {
+  installAskDrummerSong();
+  const bar = (h, k, bt) => h.filter(x => x.p === 38 && x.off >= k * bt && x.off < (k + 1) * bt).map(x => x.off - k * bt).join();
+  for (const bars of [5, 9, 13]) for (const c of ["street beat", "triplet gallop", "slow dirge"]) {
+    const h = val(`marchPattern({beats: 4, qt: 480, ppq: 480, bpm: 100, bars: ${bars}, cadence: ${JSON.stringify(c)}, busy: 3}).hits`);
+    assert.equal(bar(h, bars - 2, 1920), bar(h, 0, 1920), `${c}, ${bars} bars: the bar before the last plays the figure`);
+    assert.notEqual(bar(h, bars - 1, 1920), bar(h, 0, 1920), `${c}, ${bars} bars: the last bar has its ending`);
+  }
+  // 7/8: the pulse is two eighths. Notes on the 16th inside each pulse read straight; against the eighth they would read as nothing
+  const offs = []; for (let b = 0; b < 4; b++) for (let p = 0; p < 3; p++) offs.push(b * 1680 + p * 480 + 120);
+  assert.equal(val(`marchFeel(${JSON.stringify(offs.map(o => o % 1680))}, 480)`), "straight");
+  assert.equal(val(`marchFeel(${JSON.stringify(offs.map(o => o % 1680))}, 240)`), "any", "against the eighth the same notes say nothing");
+  // ppq 24 at 30 bpm: a 25 ms flam is under a tick — the accent stays at full strength
+  const lo = val(`marchPattern({beats: 4, qt: 24, ppq: 24, bpm: 30, bars: 2, cadence: "flam street beat", busy: 3, bass: false, cymbals: false}).hits`);
+  assert.ok(lo.some(x => x.off === 0 && x.v >= 104), "the flam's accent on 1 plays: " + JSON.stringify(lo.slice(0, 3)));
+  // the pickup bass line lands before the real bar end in 7/8 (the odd eighth), not before the last full pulse
+  const pk = val(`marchPattern({beats: 7, qt: 240, ppq: 480, bpm: 120, bars: 2, cadence: "street beat", v: 0, busy: 3, cymbals: false})`);
+  const sp = val(`marchSpace({beats: 7, qt: 240, ppq: 480, bpm: 120, bars: 2, cadence: "street beat", cymbals: false})`);
+  const vi = sp.findIndex(x => x.bass === 3);
+  assert.ok(vi > 0 && pk.combo.bass === 0);
+  const kicks = val(`marchPattern({beats: 7, qt: 240, ppq: 480, bpm: 120, bars: 2, cadence: "street beat", v: ${vi}, cymbals: false}).hits.filter(x => x.p === 36).map(x => x.off)`);
+  assert.ok(kicks.includes(1680 - 240) && !kicks.includes(1440 - 240), "pickup at " + kicks.join(","));
+});
+
+test("March: names and menu lines never state a meter; the cadence menu lists only the cadences that fit the bar; an AI take refuses all rests and a figure longer than the bar", () => {
+  installAskDrummerSong();
+  const book = val(`MARCH_BOOK`);
+  for (const c of book) assert.doesNotMatch(c.name + " " + c.feel, /\d+\/\d+|\d-beat|on 1 and 3|on 3|on 4\b/, c.name);
+  for (const b of val(`MARCH_BASS`)) assert.doesNotMatch(b, /\d+\/\d+|1 and 3/, b);
+  const fits = (beats, qt) => val(`MARCH_BOOK.filter(c => marchFitsMeter(c, ${beats}, ${qt}, 480)).map(c => c.name)`);
+  assert.ok(!fits(4, 480).includes("processional") && fits(3, 480).includes("processional"));
+  assert.ok(fits(6, 240).every(n => book.find(c => c.name === n).fam === "triplet"));
+  assert.match(appSource(), /drCadenceOptions\(\);\s*const c = MARCH_BOOK\.find/, "the sheet rebuilds the menu from marchFitsMeter (e2e checks the options)");
+  installMarchSong();
+  const s0 = askDrSnap();
+  assert.throws(() => run(`askDrummer({from_bar: 1, to_bar: 4, pattern: ".... ...."})`), /is all rests/);
+  assert.throws(() => run(`askDrummer({from_bar: 1, to_bar: 4, pattern: "A.x2 x.x2 x.x2 x.x2 x.x2"})`), /5 beats, but a bar here holds 4/);
+  assert.deepEqual(askDrSnap(), s0);
 });
 
 test("drummer: a section label resolves to its bars (a point section is one bar); an ambiguous or unknown label, a bad knob, an unknown follow track, a drum follow track and a meter change all error with nothing changed", () => {
@@ -7094,7 +7315,7 @@ test("drummer: refuses on a locked capture with nothing changed; hidden from the
   // registered as an ACTION of the act tool (docs/ai-parity.md §2; Josh via Ask #449: the standalone schema cost ~350 tokens a message) — never a tool of its own
   assert.ok(!val(`ASK_TOOLS.some(t => t.function.name === "drummer")`), "no standalone drummer tool");
   assert.ok(val(`ASK_ACTIONS.some(d => d.name === "drummer")`), "registered as an action");
-  assert.match(val(`askActTool(false).function.description`), /\ndrummer from_bar to_bar\|section [^\n]* — run the Drummer/, "one index line in the song chat's act tool");
+  assert.match(val(`askActTool(false).function.description`), /\ndrummer from_bar to_bar\|section\|bars [^\n]* — run the Drummer/, "one index line in the song chat's act tool");
   run(`askGeneral = true;`);
   assert.doesNotMatch(val(`askActTool(true).function.description`), /drummer/, "drummer hidden in the general chat (needs the open song)");
   run(`askGeneral = false;`);
@@ -8396,7 +8617,9 @@ test("batch 3: the menu is act alone (ASK_TOOLS empty, every former tool one ind
   assert.match(sys, /ONE app tool, act/);
   assert.doesNotMatch(sys, /twelve app tools/);
   assert.match(sys, /never on your own initiative/);
-  assert.match(sys, /never a chord, key or note of your own choosing/);
+  assert.match(sys, /never put a chord, key or note of your own choosing into their song/);
+  assert.match(sys, /no rule here stops an explicit request/, "#1278: an explicit request is never blocked by a rule");
+  assert.doesNotMatch(sys, /drummer for ANY drum request/);
 });
 
 test("batch 3: annotations through act — add (chord; the new meter and chop kinds), edit, delete; results quote the user's own words; a bad kind, a bad meter, a stale id and an ambiguous target are errors carrying the spec; nothing is written on an error", async () => {
@@ -8440,7 +8663,7 @@ test("batch 3: notes and bars through act — write_notes (strings for numbers a
   assert.equal(await aval(`askAct({do: [{action: "write_notes", track: "pulse 1", notes: '[{"pitch":"G4","bar":3,"beat":1,"dur_beats":1}]'}]})`), "wrote 1 note on pulse1, bar 3", "a JSON string where the list was meant");
   await assert.rejects(run(`askAct({do: [{action: "write_notes", track: "bassoon", notes: [{pitch: "C4", bar: 2, beat: 1, dur_beats: 1}]}]})`), /no track named "bassoon" — this song's tracks: pulse1, drums[\s\S]*write_notes \{track, notes/);
   await assert.rejects(run(`askAct({do: [{action: "write_notes", track: "pulse1", notes: [{pitch: "Q4", bar: 2, beat: 1, dur_beats: 1}]}]})`), /pitch must be like C4/);
-  await assert.rejects(run(`askAct({do: [{action: "write_notes", track: "drums", notes: [{pitch: "C4", bar: 2, beat: 1, dur_beats: 1}]}]})`), /drum\/noise track/);
+  await assert.rejects(run(`askAct({do: [{action: "write_notes", track: "drums", notes: [{pitch: "kazoo", bar: 2, beat: 1, dur_beats: 1}]}]})`), /pitch must be a drum name/, "a drum track takes hits now (#1277); an unknown drum name still refuses");
   assert.equal(val(`editUndo.length`), 2, "nothing landed on the errors");
   assert.equal(await aval(`askAct({do: [{action: "copy_bars", from_bar: 2, to_bar: 3, at_bar: 4}]})`), "copied bars 2–3 to bar 4; everything after moved 2 bars later");
   assert.equal(val(`editUndo.length`), 3);
@@ -8920,6 +9143,48 @@ test("pan: the track: directive and the .mid's CC10 place a track; the directive
   assert.equal(val(`chipSilent([{l: new Float32Array(30), r: (() => { const a = new Float32Array(30); a[13] = 0.5; return a; })()}])`), false, "a live right side counts (the check samples every 13th value)");
   assert.equal(val(`chipIsPcm({l: new Float32Array(2), r: new Float32Array(2)}) && chipIsPcm(new Float32Array(2)) && !chipIsPcm({l: 1})`), true);
   run(`chip.pcm = null; chip.buffers = null; audio = null;`);
+});
+
+test("Open is one list (Josh #1299): a folder holds its published songs and this device's copies, one row each, a word only when something here is not published; ✕ says what it removes and a published song stays listed", () => {
+  const dir = "albums/zz-switch/"; // a folder no other test writes drafts into
+  run(`CATALOG = {"ZZ Switch": [["Ambush", "${dir}ambush.mid"], ["Carnival", "${dir}carnival.mid"], ["Sunny Day", "${dir}sunny-day.mid"]]};
+       localStorage.setItem(draftStoreKey("${dir}ambush.mid"), JSON.stringify({dirty: true, savedStamp: 5, tracks: []}));
+       localStorage.setItem(draftStoreKey("${dir}carnival.mid"), JSON.stringify({dirty: false, savedStamp: 5, tracks: []}));
+       localStorage.setItem(draftStoreKey("${dir}new-idea.mid"), JSON.stringify({dirty: true, savedStamp: 0, tracks: []}));
+       currentPath = null; catalogRefreshedAt = Date.now(); filesub.children.length = 0;`);
+  try {
+    assert.deepEqual(val(`nodeAt(songListTree(), "zz-switch").songs.slice().sort()`),
+      [`${dir}ambush.mid`, `${dir}carnival.mid`, `${dir}new-idea.mid`, `${dir}sunny-day.mid`], "published ∪ this device's copies, each path once");
+    run(`fsubAlbums()`);
+    assert.equal(val(`filesub.children.filter(c => c.className === "meta").length`), 0, "no LOCAL / PUBLISHED headers at the top");
+    assert.ok(val(`filesub.children.map(c => c.textContent)`).includes("ZZ Switch  (4)  ›"), "the folder's count is the merged count");
+    run(`fsubFolder("zz-switch")`);
+    const rows = JSON.parse(run(`JSON.stringify(filesub.children.map(c => c.children && c.children.length ? c.children[0].textContent : c.textContent))`));
+    const songs = rows.filter(t => /Ambush|Carnival|Sunny Day|New Idea/i.test(t));
+    assert.deepEqual(songs.slice(0, 3), ["Ambush  · changed since publish", "Carnival", "Sunny Day"], "the album's songs in its order; a clean copy says nothing");
+    assert.match(songs[3], /^New Idea.*  · not published$/i, "a song only here follows the album, with its word");
+    assert.equal(songs.length, 4, "one row per song");
+    assert.ok(!rows.some(t => /LOCAL|PUBLISHED|local copy/.test(t)), "no section words left");
+    // ✕ on a copy of a published song: the second tap removes the copy; the song stays, now plain
+    const xOf = re => `filesub.children.find(c => c.children && c.children.length && ${re}.test(c.children[0].textContent)).children.slice(-1)[0]`;
+    run(`${xOf("/^Ambush/")}.dispatchEvent({type: "click"})`);
+    assert.match(val(`${xOf("/^Ambush/")}.textContent`), /^sure\? remove this (device|iPad)'s copy$/);
+    run(`${xOf("/^New Idea/i")}.dispatchEvent({type: "click"})`);
+    assert.equal(val(`${xOf("/^New Idea/i")}.textContent`), "sure? delete, it is not published");
+    run(`${xOf("/^Ambush/")}.dispatchEvent({type: "click"})`);
+    assert.equal(val(`localStorage.getItem(draftStoreKey("${dir}ambush.mid"))`), null, "the copy is gone from this device");
+    const after = JSON.parse(run(`JSON.stringify(filesub.children.map(c => c.children && c.children.length ? c.children[0].textContent : c.textContent))`));
+    assert.ok(after.includes("Ambush"), "the published song is still listed, now with nothing to say");
+    // the crumb's sheet: same list, opens in the open song's folder
+    run(`currentPath = "${dir}new-idea.mid"; openSongPicker();`);
+    assert.equal(val(`document.getElementById("songsheettitle").textContent`), "ZZ SWITCH", "opens in the open song's folder, whichever kind it is");
+    const sheet = JSON.parse(run(`JSON.stringify(document.getElementById("songrows").children.map(c => c.children && c.children.length ? c.children[0].textContent : c.textContent))`));
+    assert.deepEqual(sheet.filter(t => /Ambush|Carnival|Sunny Day|New Idea/i.test(t)).map(t => t.replace(/ +✓$/, "")).slice(0, 3), ["Ambush", "Carnival", "Sunny Day"]);
+    assert.ok(sheet.some(t => /^New Idea.*  · not published +✓$/i.test(t)), "the song only here, marked as the open one");
+  } finally {
+    run(`for (const k of ["ambush", "carnival", "new-idea"]) localStorage.removeItem(draftStoreKey("${dir}" + k + ".mid"));
+         CATALOG = {}; currentPath = null; filesub.children.length = 0; songsheet.classList.remove("on");`);
+  }
 });
 
 test("Open re-reads the published list each time it opens (once per 20 s) and redraws only when it changed", async () => {
@@ -10512,7 +10777,7 @@ test("Game order: albumHasTrackData is false (and the switch never builds) when 
   try {
     assert.equal(val(`albumHasTrackData("N")`), false, "n/secs are the chip's own slot + length, not a soundtrack position");
     assert.deepEqual(val(`albumEffectiveOrder("N").map(e => e[0])`), ["One", "Two"], "falls back to A–Z");
-    run(`fsubFolder("published", "n")`); // the File ▸ Open list for this (single-album) folder
+    run(`fsubFolder("n")`); // the File ▸ Open list for this (single-album) folder
     assert.equal(val(`filesub.children.some(c => c.className === "seg albumorderseg")`), false,
       "no track data anywhere in the album: the Game order / A–Z switch is never built");
   } finally { run(`CATALOG = {}; delete albumMetaCache["albums/n"]; filesub.children.length = 0;`); }
@@ -10522,7 +10787,7 @@ test("Game order: the switch builds when track data exists, and tapping A–Z fl
   run(`CATALOG = {"G": [["Beta", "albums/g2/beta.mid"], ["Alpha", "albums/g2/alpha.mid"]]};
        albumMetaCache["albums/g2"] = {nsf: {tracks: {beta: {track: 1}, alpha: {track: 2}}}};
        albumOrderPref = "game"; filesub.children.length = 0;
-       fsubFolder("published", "g2");`);
+       fsubFolder("g2");`);
   try {
     assert.equal(val(`filesub.children.some(c => c.className === "seg albumorderseg")`), true, "track data present: the switch is built");
     let texts = val(`filesub.children.map(c => c.textContent)`);
@@ -19362,4 +19627,84 @@ test("Settings opens full screen: sheet fills the overlay, only the pane scrolls
   assert.match(css, /#settingssheet \.sheet \{\s*width: 100% !important;[^}]*height: 100% !important;[^}]*overflow: hidden;/);
   assert.match(css, /#settingssheet \.cfgpane\.on \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/);
   assert.match(css, /env\(safe-area-inset-top\)/);
+});
+
+// ---- Drummer audition + Around my part (Josh #1295/#1296, docs/plans/2026-11-30-drum-generation.md)
+test("Around golden: aroundPattern matches tests/fixtures/around-goldens.json (the native port's contract)", () => {
+  installAskDrummerSong();
+  const fx = JSON.parse(readFileSync(new URL("./fixtures/around-goldens.json", import.meta.url), "utf8"));
+  assert.ok(fx.cases.length >= 10);
+  for (const c of fx.cases) assert.deepEqual(val(`aroundPattern(${JSON.stringify(c.o)})`), c.out, c.name);
+});
+
+function installAroundSong() { // a synthetic snare figure in sixths (not his file): 1, 1&, 1+2/3, 1+5/6 on every beat of bars 1 through 8
+  installAskDrummerSong();
+  run(`song.tracks[3].notes = []; for (let b = 0; b < 8; b++) for (let q = 0; q < 4; q++) for (const f of [0, 240, 320, 400]) song.tracks[3].notes.push({t: b * 1920 + q * 480 + f, d: 60, p: 38, v: 80}); finalizeNotes(); playing = false;`);
+}
+const aroundHis = () => val(`song.tracks[3].notes.filter(n => !n.gone && n.p === 38).map(n => [n.t, n.p]).sort((a, b) => a[0] - b[0])`);
+
+test("Around my part: his snare hits are never deleted or moved; layers land around them; 12 Nexts give 12 different takes; the whole audition is ONE undo step", () => {
+  installAroundSong();
+  const before = askDrSnap(), his = aroundHis();
+  const r = val(`askDrummer({from_bar: 1, to_bar: 8, backbone: "snare"})`);
+  assert.match(r.note, /^Drummer: take 1 of 1 · around 1 · kept your 128 snare hits/);
+  const seen = new Set();
+  for (let i = 0; i < 12; i++) {
+    if (i) val(`askDrummer({take: "next"})`);
+    assert.deepEqual(aroundHis(), his, "take " + (i + 1) + ": his hits at the same ticks");
+    seen.add(JSON.stringify(val(`song.tracks[3].notes.filter(n => !n.gone).map(n => [n.t, n.p, n.v])`)));
+    assert.equal(val(`editUndo.length`), 1, "take " + (i + 1) + ": one undo step");
+  }
+  assert.equal(seen.size, 12, "every take differs");
+  assert.equal(val(`drTakes.length`), 12);
+  assert.equal(val(`rangeSel.a + ":" + rangeSel.b + ":" + rangeSel.cycle`), "0:15360:true", "the range loops");
+  run(`editUndoPop();`);
+  assert.deepEqual(askDrSnap(), before, "one undo restores every track");
+});
+
+test("Drummer audition: mine puts back exactly what was there and restores his loop; Keep keeps; Back replays the previous take; 16 takes kept", () => {
+  installAroundSong();
+  run(`rangeSel = {a: 1920, b: 3840, cycle: true};`);
+  const before = askDrSnap();
+  val(`askDrummer({from_bar: 1, to_bar: 4, backbone: "snare"})`);
+  const t1 = askDrSnap();
+  val(`askDrummer({take: "next"})`);
+  assert.notDeepEqual(askDrSnap(), t1);
+  val(`askDrummer({take: "back"})`);
+  assert.deepEqual(askDrSnap(), t1, "Back = take 1 exactly");
+  val(`askDrummer({take: "mine"})`);
+  assert.deepEqual(askDrSnap(), before, "mine = the range as it was");
+  assert.equal(val(`editUndo.length`), 0, "nothing left to undo");
+  assert.equal(val(`rangeSel.a + ":" + rangeSel.b`), "1920:3840", "his loop is back");
+  assert.throws(() => val(`askDrummer({take: "keep"})`), /no Drummer audition is open/);
+  for (let i = 0; i < 18; i++) val(`askDrummer({take: "next"})`);
+  assert.equal(val(`drTakes.length`), 16, "history holds 16");
+  const kept = askDrSnap();
+  val(`askDrummer({take: "keep"})`);
+  assert.deepEqual(askDrSnap(), kept, "Keep leaves the take");
+  assert.equal(val(`editUndo.length`), 1);
+  assert.equal(val(`drAud.open`), false);
+});
+
+test("Drummer audition: a hand edit mid-audition stays — the next Next starts a new audition step; Groove takes audition too", () => {
+  installAroundSong();
+  val(`askDrummer({from_bar: 1, to_bar: 2, backbone: "snare"})`);
+  run(`song.tracks[0].notes.push({t: 0, d: 120, p: 60, v: 80}); pushUndo({kind: "addBatch", items: [{n: song.tracks[0].notes[song.tracks[0].notes.length - 1]}]});`);
+  val(`askDrummer({take: "next"})`);
+  assert.equal(val(`editUndo.length`), 3, "take, hand edit, new take");
+  assert.ok(val(`song.tracks[0].notes.some(n => !n.gone && n.p === 60 && n.t === 0)`), "the hand edit stays");
+  installAskDrummerSong();
+  run(`playing = false; audNext({busy: 3, hard: 3, fillAmt: 3, parts: "all", follow: "bass", feel: "normal", fromBar: 2, toBar: 3});`);
+  run(`audNext();`);
+  assert.equal(val(`editUndo.length`), 1, "two Groove takes, one undo step");
+  assert.equal(val(`drTakes.length`), 2);
+});
+
+test("Around my part: no kit notes in the range refuses with nothing changed", () => {
+  installAskDrummerSong();
+  run(`song.tracks[3].notes = []; finalizeNotes();`);
+  const before = askDrSnap();
+  assert.throws(() => val(`askDrummer({from_bar: 2, to_bar: 3, backbone: "snare"})`), /to build around/);
+  assert.deepEqual(askDrSnap(), before);
+  assert.equal(val(`editUndo.length`), 0);
 });
