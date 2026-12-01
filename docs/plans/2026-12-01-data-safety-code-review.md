@@ -334,3 +334,32 @@ Shared assumptions and gaps:
    repair).
 5. M1 and M2 before `nativeHonoursChop()` flips; M1's audit part now.
 6. M3 through M6 with step 4, or before it.
+
+---
+
+## Fixes (builder, 2026-12-01)
+
+H1 6eeb7641 · H2 04cc0bf1 · H3 61a28286 · M1 75fba3cd · M2 af84e29b ·
+M3 d0e3b139 · M4+M5 b887c920 · M6+M7 2853564f · docs 6f0ff59d. Tests:
+data-safety pass 39 / fail 0 / todo 2; night-roll 726/0; modules 93/0;
+boot-order 2/0; pickup 17/0; split/check 0 violations.
+
+G2 (Brave, 127.0.0.1, scratch albums/t/ds-g2*, deleted after; origins
+restored): C2 re-bar → reload equal (one meter); re-bar + delete synced C →
+reload: stays gone, not-open list equal; published start chop deleted →
+reload equal; start chop added → reload equal; legacy VIEW draft → same
+view, stored whole (+3840), one verbatim safety Version, line shown; reload:
+same view, still one Version.
+
+G1 (same python http.server, fresh origin per tree, main and branch loads
+alternated, 20 each, watchdog text after 11 s): **main 0/20, branch 3/20**.
+All three branch stalls were its first three loads on the fresh origin; loads
+4–20 clean. Other runs: branch warm 0/20; fresh-origin first loads, branch
+1 stall in 2 cold starts, main 0 in 3. A stall: every module fetched (all
+by ~250 ms), no error, no SW controller yet, src/main.js not evaluated; a
+dynamic import('/src/main.js') then runs it in ~240 ms. index.html/sw.js
+differ from main only by save-audit.js; the branch adds import cycles
+(song↔save-audit, sheets↔save-audit, publish→versions→drummer). **Per G1
+this difference blocks the merge until explained.** (An earlier 8649 run
+showed main stalling 7/7: invalid — the HTTP cache served the branch's
+index.html with main's modules.)
