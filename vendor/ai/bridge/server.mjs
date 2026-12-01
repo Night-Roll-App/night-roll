@@ -233,7 +233,10 @@
 //     label: "my-app bridge",            // startup banner / log prefix
 //     repo: "/default/repo/path",        // optional fallback for --repo
 //     stateDirName: ".my-app-bridge",    // under $HOME; jobs/sessions/inbox/backups/shots live here by default
-//     sys: {common, read, full, link},   // system-prompt fragments (read/full should already carry any app-specific convention baked in)
+//     sys: {common, read, full, link, song}, // system-prompt fragments (read/full should already carry any app-specific convention baked in); song (optional) replaces read in a song chat
+//     isSongChat: key => bool,           // optional: which chat keys are song chats (default: a .mid path or "draft:…"). A song chat runs
+//                                        // --safe-mode without auto-memory (no CLAUDE.md, MEMORY.md, plugins, hooks) and a NEW one starts
+//                                        // at the newest inbox note (no Worker backlog); later notes still reach it
 //     shapes: {route, dirEnv, defaultDir} // optional: mounts one extra read-only static-file tree under `route`
 //   }
 // No dependencies. Node 18+.
@@ -409,6 +412,13 @@ const TAKE_SEG = /^[\w.-]{1,80}$/;
 const TURN_MS = 20 * 60 * 1000;
 const READ_TOOLS = ["Read", "Glob", "Grep", "WebFetch", "WebSearch"]; // every claude child the bridge starts gets exactly these (#644): the one AI in the terminal is the only writer
 const childEnv = () => ({...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1"}); // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
+// A song chat's Claude runs without this Mac's coding setup (song-chat-context plan step 1): --safe-mode drops
+// CLAUDE.md, plugins and their hooks, skills and MCP but keeps the subscription login and --tools (--bare would
+// drop the login); auto-memory (MEMORY.md) is switched off by setting and env. The rules a song chat needs from
+// that setup live in profile.sys.song instead. Front Desk, quick answers and route judges keep the full setup.
+const SONG_CHAT_ARGS = ["--safe-mode", "--settings", '{"autoMemoryEnabled":false}'];
+const songChatEnv = () => ({...childEnv(), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"});
+const isSongChat = profile.isSongChat || (key => /\.mid(_\w+)?$/i.test(key) || /^draft:/.test(key)); // a song path (web and native key a song's chat by it; "#normal" arrives as "_normal"), or the web's unsaved draft
 const MODEL_CLAUDE = "claude-code";
 const CLAUDE_MODELS = ["opus", "sonnet", "haiku", "fable"];
 const AUTO_UPSTREAMS = [{name: "lmstudio", url: "http://localhost:1234"}, {name: "ollama", url: "http://localhost:11434"}];
@@ -620,7 +630,7 @@ function startAutoCompact(key, model, ctxTokens) {
   if (!before || !before.id) return; // nothing to compact
   const p = (async () => {
     try {
-      const r = await runCompact(before.id, model);
+      const r = await runCompact(before.id, model, key);
       const totalCost = typeof r.cost === "number" ? r.cost : null;
       // the delta logic, not /compact's own raw total_cost_usd (also a running total)
       const costDelta = totalCost == null ? 0 : (before.lastCumCost == null || totalCost < before.lastCumCost) ? totalCost : totalCost - before.lastCumCost;
@@ -928,21 +938,24 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
   const sess = sessionFor(songKey);
   const resumed = sess.turns > 0;
   const {system, prompt: tail} = resumed ? flattenTail(body.messages) : flatten(body.messages);
-  const prompt = (job.route ? "" : notesPreface(sess, job.app)) + tail; // a route judge sees no inbox history
+  const song = !job.route && !job.desk && !job.quick && isSongChat(songKey);
   const noteLast = inboxAll().last;
+  // a new song chat starts at the newest note: the Worker's backlog is not about this song (it once cost 13,500 tokens a chat)
+  const prompt = (job.route ? "" : notesPreface(song && !resumed ? {...sess, noteSeen: Math.max(sess.noteSeen || 0, noteLast)} : sess, job.app)) + tail; // a route judge sees no inbox history
   // the request's optional x-nr-ctx-parts header (JSON part→chars) — stored
   // as-is in this turn's ring row, no parsing of its shape beyond valid
   // JSON (a bad/missing header just means no parts).
   let ctxParts = null;
   if (ctxPartsHeader) { try { ctxParts = JSON.parse(String(ctxPartsHeader)); } catch (err) { ctxParts = null; } }
-  const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + profile.sys.read + "\n" + profile.sys.link) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
+  const sys = (job.route ? profile.sys.common : profile.sys.common + "\n" + (song && profile.sys.song || profile.sys.read) + "\n" + profile.sys.link) + (relayCanWork(job) ? "\n\n" + RELAY_SYS : "") + (system ? "\n\nTHE APP'S OWN INSTRUCTIONS:\n" + system : "") + toolInstructions(body.tools);
   const args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", resumed ? "--resume" : "--session-id", sess.id, "--model", model || CLAUDE_DEFAULT_MODEL, "--append-system-prompt", sys];
   args.push("--tools", ...(job.route ? ["Read", "Glob", "Grep"] : READ_TOOLS)); // always read-only, whatever --claude says (#644): the terminal session is the one writer
   args.push("--add-dir", SHOTS_DIR, ...(job.route && job.route.dir ? [job.route.dir] : [])); // an uploaded screenshot sits outside the repo; Read needs the directory allowed
   // a lean base: no MCP servers (browser/Gmail/Drive tool definitions) and
   // no skills list — the chat client uses neither.
   args.push("--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands");
-  const child = spawn(CLAUDE_BIN, args, {cwd: job.route && job.route.dir || REPO, stdio: ["pipe", "pipe", "pipe"], env: childEnv()});
+  if (song) args.push(...SONG_CHAT_ARGS);
+  const child = spawn(CLAUDE_BIN, args, {cwd: job.route && job.route.dir || REPO, stdio: ["pipe", "pipe", "pipe"], env: song ? songChatEnv() : childEnv()});
   job.child = child;
   let buf = "", err = "", sawText = false, held = "", holding = true, pend = "", turnUsage = null, lastAssistantUsage = null, apiCalls = 0;
   const text = t => { // hold the first characters back: a one-line tool call must not stream as prose
@@ -1064,10 +1077,11 @@ function runClaude(job, body, songKey, model, ctxPartsHeader, retry = true) {
 // closing "result" line with total_cost_usd for this compaction turn. Not
 // a chat job (nothing to stream to a client; the caller awaits this
 // directly).
-function runCompact(sessionId, model) {
+function runCompact(sessionId, model, key) {
   return new Promise((resolve, reject) => {
-    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, "/compact"]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
-    const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env: childEnv()});
+    const song = isSongChat(key || ""); // a song chat compacts as it runs: no CLAUDE.md/memory re-attached after the compact
+    const args = ["-p", "--resume", sessionId, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", READ_TOOLS.join(","), "--model", model || CLAUDE_DEFAULT_MODEL, ...(song ? SONG_CHAT_ARGS : []), "/compact"]; // --tools is variadic: it eats every bare word after it, "/compact" included (checked on the CLI 2026-10-20: `--tools a,b Bash` lists Bash as a tool) — a flag must sit between it and the positional
+    const child = spawn(CLAUDE_BIN, args, {cwd: REPO, stdio: ["pipe", "pipe", "pipe"], env: song ? songChatEnv() : childEnv()});
     let buf = "", err = "", pre = null, post = null, cost = 0, sawResult = false;
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("compact took longer than 3 min")); }, 3 * 60 * 1000);
     child.stdout.on("data", d => {
@@ -1171,7 +1185,7 @@ const server = http.createServer(async (req, res) => {
       let b = {}; try { b = JSON.parse(await readBody(req) || "{}"); } catch (err) { /* default model */ }
       const before = sessionUsageView(sess);
       try {
-        const r = await runCompact(sess.id, b.model);
+        const r = await runCompact(sess.id, b.model, key);
         sessionUpdate(key, {id: sess.id /* the compacted session — never lost to a concurrent rewrite */, turns: 1, tokensIn: 0, tokensOut: 0, cacheRead: 0, cacheCreate: 0, costUsd: (sess.costUsd || 0) + r.cost, lastCompact: {at: Date.now(), preTokens: r.preTokens, postTokens: r.postTokens, cost: r.cost}});
         return json(res, 200, {ok: true, turnsBefore: before.turns, turnsAfter: 1, tokensBefore: r.preTokens != null ? r.preTokens : before.tokens, tokensAfter: r.postTokens, cost: r.cost});
       } catch (err) { return json(res, 500, {error: {message: String((err && err.message) || err).slice(0, 500)}}); }
