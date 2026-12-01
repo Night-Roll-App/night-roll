@@ -1140,3 +1140,45 @@ test("player: the Up next / Tracks hint lines wrap (.meta is nowrap) — they ra
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /#playerbody \.pstatus \{[^}]*white-space: normal/);
 });
+
+test("player: a zip handed over by another app (share sheet / Open in) imports like ＋ Import files… — an album per zip, zips shared together in one queue; a zip with no music says so (Retro 1.0 parsed it as a MIDI and failed)", async () => {
+  const app = await importApp();
+  const inbox = "file:///private/var/mobile/Containers/Data/Application/X/Documents/Inbox/";
+  const files = new Map([
+    [inbox + "Alpha%20Quest%20(SNES).zip", storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")]])],
+    [inbox + "Beta%20Saga%20(SNES).zip", storedZip([["Beta Saga (SNES)/01 Title.spc", spcTagged("Beta Saga", "Title")]])],
+    [inbox + "notes.zip", storedZip([["readme.txt", new TextEncoder().encode("not music")]])],
+  ]);
+  const calls = [];
+  app.context.capOpen = {Filesystem: {
+    async readFile({path: p}) { calls.push(["read", p]); return {data: Buffer.from(files.get(p)).toString("base64")}; },
+    async deleteFile({path: p}) { calls.push(["delete", p]); },
+  }};
+  app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {Filesystem: capOpen.Filesystem}};`);
+  app.run("S.__queued = []; impQueueRun = async albums => { S.__queued.push(albums.map(a => ({kind: a.kind, label: a.label, count: a.count, files: a.files.map(f => f.name)}))); }");
+  const opened = async expr => { // hand-overs gather for 400 ms (the fake clock), then import as one pick
+    const p = app.run(expr);
+    await new Promise(r => setImmediate(r));
+    app.tick(400);
+    return p;
+  };
+  // one zip: one album, never the MIDI path
+  const [alpha, beta] = [...files.keys()];
+  assert.equal(await opened(`nativeOpenUrl(${JSON.stringify(alpha)})`), true);
+  let q = j(app.run("S.__queued"));
+  assert.deepEqual(q.map(r => r.map(a => [a.kind, a.label, a.count])), [[["spc", "Alpha Quest", 2]]]);
+  assert.ok(calls.some(c => c[0] === "delete" && c[1] === alpha), "the Inbox copy goes");
+  // two zips shared together (iOS opens each URL in turn): one queue, an album each
+  app.run("S.__queued = []");
+  assert.deepEqual(j(await opened(`Promise.all([nativeOpenUrl(${JSON.stringify(alpha)}), nativeOpenUrl(${JSON.stringify(beta)})])`)), [true, true]);
+  q = j(app.run("S.__queued"));
+  assert.equal(q.length, 1, "one pick — a second queue would take the first over");
+  assert.deepEqual(q[0].map(a => [a.label, a.count]), [["Alpha Quest", 2], ["Beta Saga", 1]]);
+  // a zip with no music: a plain message, no import, no MIDI sheet
+  app.run("S.__queued = []");
+  assert.equal(await opened(`nativeOpenUrl(${JSON.stringify(inbox + "notes.zip")})`), true);
+  assert.deepEqual(j(app.run("S.__queued")), []);
+  assert.equal(app.run(`document.getElementById("midisheet").classList.contains("on")`), false);
+  assert.equal(app.run("S.infoFull"), "nothing to import in that archive — no music files in it", "was: could not import notes.zip: not a MIDI file");
+  app.run("delete window.Capacitor");
+});

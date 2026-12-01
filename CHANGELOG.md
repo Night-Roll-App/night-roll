@@ -21,6 +21,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Retro Player: albums list their songs in the game's own order, and an import that stopped part-way says so in the Library
 - Retro Player: an import that was cut off when the app closed picks up by itself the next time you open the app
 - Retro Player: a dark margin past each end of the keyboard at full zoom
+- Retro Player: a zip shared or opened from another app (share sheet, Open in) imports like ＋ Import files — an album per zip; a zip with no music says so
 
 ## 2026-11-30
 

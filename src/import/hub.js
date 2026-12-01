@@ -406,7 +406,10 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
     const z = await expandZips(loaded);
     loaded = z.files;
     if (z.skipped.length) setInfo("zip: skipped " + z.skipped.length + " entr" + (z.skipped.length === 1 ? "y" : "ies") + " (" + z.skipped.slice(0, 3).join(", ") + (z.skipped.length > 3 ? ", …" : "") + ")");
-    if (!loaded.length) { setInfo("nothing to import in that archive"); return; }
+    // an archive with no music in it says so, not "not a MIDI file" from the MIDI route below
+    const music = f => chipKindOf(f.bytes, f.name) || /\.(nsfe|m3u8?)$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE" ||
+      sf2Magic(f.bytes) || audioMagic(f.bytes) || streamedAudioMagic(f.bytes) || f.bytes.some((b, i) => b === 0x4d && f.bytes[i + 1] === 0x54 && f.bytes[i + 2] === 0x68 && f.bytes[i + 3] === 0x64);
+    if (!loaded.some(music)) { setInfo("nothing to import in that archive — no music files in it"); return; }
   }
   if (loaded.some(f => /\.nsfe$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) try { loaded = await nsfeExpand(loaded); } catch (err) { setInfo("⚠ " + err.message); return; }
   {
@@ -463,7 +466,9 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
 // (iOS copies it into Documents/Inbox — documents are not opened in place).
 // Read it through the Filesystem plugin, open it like a picked file, drop
 // the Inbox copy. A lone MIDI skips the import sheet and becomes a local
-// draft straight away: one tap from Files to the roll (hands hurt).
+// draft straight away: one tap from Files to the roll (hands hurt). A zip
+// goes to openPickedFiles like one picked in ＋ Import files… (it used to be
+// parsed as a MIDI and fail — Retro 1.0, a zip from the share sheet).
 export async function nativeOpenUrl(url) {
   const fs = nativeFs();
   if (!fs || !url || !/^file:/i.test(url)) return false;
@@ -476,11 +481,25 @@ export async function nativeOpenUrl(url) {
   stop();
   closeFileMenus();
   try {
-    if (!chipKindOf(bytes, name) && !/\.nsfe$/i.test(name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name)) localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), name);
-    else await openPickedFiles([{name, bytes}]);
+    if (!isZip(bytes) && !zipName(name) && !chipKindOf(bytes, name) && !/\.nsfe$/i.test(name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name)) localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), name);
+    else await nativeOpenBatch({name, bytes});
   } catch (err) { setInfo("could not import " + name + ": " + err.message); return false; }
   if (/\/Inbox\//.test(url)) fs.deleteFile({path: url}).catch(() => {});
   return true;
+}
+// Hand-overs that arrive together (several zips shared at once: iOS opens each
+// URL in turn) are one pick, so each zip is its own album in ONE import queue —
+// a pick per URL would take the queue over from the album before it.
+function nativeOpenBatch(file) {
+  let b = S.nativeOpenBatch;
+  if (!b) {
+    b = S.nativeOpenBatch = {files: [], timer: 0, go: null};
+    b.done = new Promise((res, rej) => { b.go = () => { S.nativeOpenBatch = null; openPickedFiles(b.files).then(res, rej); }; });
+  }
+  b.files.push(file);
+  clearTimeout(b.timer);
+  b.timer = setTimeout(b.go, 400);
+  return b.done;
 }
 export function nativeOpenHook() { // boot, after the first song: the cold-start hand-over, then every later one
   try {
