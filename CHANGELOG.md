@@ -19,6 +19,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Song chats start leaner: the song's Claude no longer carries the Worker backlog
 - Retro Player: no stuck console render after a quick Next; ▶ waits once and a second tap cancels
 - Speak: a stretch of eight or more words the recognizer hands back twice is dropped, and in the AI panel "get hub", "night role" and similar mis-hearings become GitHub and Night Roll
+- Settings → Other → Check saved copies: lists this device's song copies against their published copies (reads only, changes nothing)
 
 ## 2026-11-30
 

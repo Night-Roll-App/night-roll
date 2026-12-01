@@ -3216,6 +3216,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
     "Hide drum tracks",
+    "Check saved copies",
     "↓ latest",
     "Roman numeral and no 5",
     "Jump into text boxes",
