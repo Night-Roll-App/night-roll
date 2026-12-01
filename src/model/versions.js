@@ -135,10 +135,13 @@ export function writeVersionsRaw(key, list) {
 // IndexedDB tracks would not come along through pushVersion); true once it
 // reads back
 export function pushVersionDoc(key, label, doc, safety) {
-  const list = migrateVersions(key), at = Date.now();
+  const at = Date.now();
   let notes = null; try { const n = localStorage.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
-  list.push({at, label, draft: doc, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1} : {})});
-  try { writeVersionsRaw(key, list); } catch (err) { return false; }
+  try {
+    const list = migrateVersions(key);
+    list.push({at, label, draft: doc, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1} : {})});
+    writeVersionsRaw(key, list);
+  } catch (err) { return false; }
   const back = readVersionsRaw(key).find(v => v.at === at && v.label === label);
   return !!back && JSON.stringify(back.draft) === JSON.stringify(doc);
 }
@@ -159,7 +162,6 @@ export function migrateVersions(key) {
       list.push({at: d.savedAt || Date.now(), label: "Saved (before versions)",
                  draft: {ppq: d.ppq, timesig: d.timesig, tempos: d.tempos, tracks: d.tracks}, notes: null});
     } catch (err) { /* corrupt checkpoint: nothing worth carrying over */ }
-    localStorage.removeItem("ff1roll-save-" + key);
     changed = true;
   }
   const stashRaw = localStorage.getItem("ff1roll-stash-" + key);
@@ -172,10 +174,15 @@ export function migrateVersions(key) {
         list.push({at: st.at || Date.now(), label: "Unsaved copy (before versions)", draft, notes});
       }
     } catch (err) { /* corrupt stash: nothing worth carrying over */ }
-    localStorage.removeItem("ff1roll-stash-" + key);
     changed = true;
   }
-  if (changed) writeVersionsRaw(key, list);
+  // the list lands FIRST; the old keys go only once it has (a full store
+  // throws here and they stay, to migrate next time — code review H1)
+  if (changed) {
+    writeVersionsRaw(key, list);
+    localStorage.removeItem("ff1roll-save-" + key);
+    localStorage.removeItem("ff1roll-stash-" + key);
+  }
   return list;
 }
 export function readVersions(key) { return migrateVersions(key); }

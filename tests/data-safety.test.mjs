@@ -550,3 +550,36 @@ test("Q8: no push evicts a safety Version — 25 AI 'Before update' pushes later
   assert.equal(vs.filter(v => v.safety).length, 1, "kept");
   assert.equal(vs.filter(v => !v.safety).length, 20);
 });
+
+// ---- code review (docs/plans/2026-12-01-data-safety-code-review.md)
+const LEGACY_VIEW = {savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: VIEW37}]};
+async function legacyViewApp(K) {
+  const ctx = await folderApp();
+  await putPublished(ctx.app, K, EIGHT, [{at: [3, 1], text: "chop: start"}, {at: [7, 1], text: "chop: end"}]);
+  ctx.run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify(LEGACY_VIEW))});`);
+  return ctx;
+}
+const songStore = (app, K) => JSON.stringify(["ff1roll-draft-", "ff1roll-versions-", "ff1roll-notes-", "ff1roll-save-"].map(p => app.store.get(p + K) ?? null));
+
+test("review H1: a repair that throws still opens the song, unrepaired, with a line; the stored song is untouched", async () => {
+  const {app, run, val} = await legacyViewApp("albums/t/ds-h1.mid");
+  const K = "albums/t/ds-h1.mid", before = songStore(app, K);
+  run(`auditChopEvidence = () => { throw new Error("boom"); };`);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.equal(val(`songKey`), K, "the song opened");
+  assert.equal(songStore(app, K), before, "draft, Versions, notes byte-identical");
+  assert.match(val(`__info.join("|")`), /couldn't check how this song was saved — opened as it is/);
+});
+
+test("review H1: a full store during the repair keeps the old Save checkpoint (migrateVersions writes before it removes) and leaves the draft as it is", async () => {
+  const {app, run, val} = await legacyViewApp("albums/t/ds-h1b.mid");
+  const K = "albums/t/ds-h1b.mid";
+  run(`localStorage.setItem("ff1roll-save-${K}", JSON.stringify({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: []}], savedAt: 1}));
+       const set0 = localStorage.setItem.bind(localStorage);
+       localStorage.setItem = (k, v) => { if (k.startsWith("ff1roll-versions-")) throw new Error("QuotaExceededError"); return set0(k, v); };`);
+  const before = songStore(app, K);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.equal(val(`songKey`), K);
+  assert.equal(songStore(app, K), before, "nothing removed, nothing rewritten (the checkpoint included)");
+  assert.match(val(`__info.join("|")`), /left as it is \(no room to keep a copy first\)/);
+});

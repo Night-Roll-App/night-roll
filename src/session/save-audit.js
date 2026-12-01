@@ -187,6 +187,28 @@ export async function legacyChopRepair(key, d) {
   try { draftWrite(key, d); } catch (err) { /* the in-memory doc opens whole; the next edit writes it */ }
   return title + ": saved while chopped by an older version — its notes were moved back into the whole song (same view); the old copy is in File → Versions…";
 }
+// The repair is best-effort and must never keep him out of a song (code
+// review H1): anything it throws opens the draft exactly as it was read —
+// restored from a copy taken first — with a line, and it is tried again at
+// the next open (the draft is still unmarked).
+// Not async: a marked draft (every draft this build wrote) answers at once,
+// adding no turn to the open — callers that don't await the open (the iPad
+// hand-over) rely on that.
+export function legacyChopRepairSafe(key, d) {
+  if (!d || d.whole) return null;
+  const failed = err => {
+    logDebug("chop check on " + key + " failed: " + (err && err.message || err));
+    return key.split("/").pop().replace(/\.midi?$/i, "") + ": couldn't check how this song was saved — opened as it is";
+  };
+  let before;
+  try { before = JSON.stringify(d); } catch (err) { return failed(err); }
+  return legacyChopRepair(key, d).catch(err => {
+    const back = JSON.parse(before);
+    for (const k of Object.keys(d)) delete d[k];
+    Object.assign(d, back);
+    return failed(err);
+  });
+}
 export async function runSaveAudit() {
   setInfo("checking saved copies…");
   const text = auditText(await newerSaveAudit());
