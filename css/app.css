@@ -995,6 +995,22 @@
   #cfgtabs button.on { background: var(--grid); color: var(--text); }
   #settingssheet .cfgpane { display: none; flex-direction: column; gap: 10px; }
   #settingssheet .cfgpane.on { display: flex; }
+  /* Settings opens full screen at every width (Josh #1300: floating "kind of
+     nasty"): header (✕ = Done, title) and the tab row stay put, the open pane
+     scrolls below. !important beats the inline transform/size a drag or the
+     ◢ grip may have left on the sheet. Safe-area insets pad the sheet itself. */
+  #settingssheet.on { padding: 0; align-items: stretch; justify-content: stretch; }
+  #settingssheet .sheet {
+    width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important;
+    transform: none !important; margin: 0 !important; border: 0; border-radius: 0; overflow: hidden;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  #settingssheet .sheetgrip { display: none; }
+  #settingssheet .sheet > h2 { cursor: default; touch-action: auto; }
+  #settingssheet .cfgpane.on { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #settingssheet .cfgpane > * { flex-shrink: 0; } /* the pane is height-bound now: rows keep their height, the pane scrolls */
+  #settingssheet .sheetx { font-size: 0; min-width: 72px; } /* reads "Done"; aria-label stays Close */
+  #settingssheet .sheetx::before { content: "Done"; font-size: 0.875rem; }
   .sheet .cfgsec { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; color: var(--dim); margin-top: 6px; }
   .sheet select { font-family: var(--mono); font-size: 0.875rem; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-width: 0; }
   .sheet details summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; list-style: none; }

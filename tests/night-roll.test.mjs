@@ -19305,3 +19305,10 @@ test("sheets: children keep their height so #cfgtabs never collapses", () => {
   const css = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
   assert.match(css, /:where\(\.sheet\) > :where\(\*\) \{ flex-shrink: 0; \}/);
 });
+
+test("Settings opens full screen: sheet fills the overlay, only the pane scrolls (Josh #1300)", () => {
+  const css = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
+  assert.match(css, /#settingssheet \.sheet \{\s*width: 100% !important;[^}]*height: 100% !important;[^}]*overflow: hidden;/);
+  assert.match(css, /#settingssheet \.cfgpane\.on \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/);
+  assert.match(css, /env\(safe-area-inset-top\)/);
+});
