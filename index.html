@@ -135,6 +135,7 @@
   window.addEventListener("error", function(e) {
     var el = e && e.target;
     if (!el || el.tagName !== "SCRIPT" || el.type !== "module" || !window.__nrBoot) return;
+    try { console.warn("night-roll boot: " + (el.src || "").replace(location.origin + "/", "") + " failed to load; retrying"); } catch (x) {}
     (function retry() {
       import(el.src).catch(function(err) {
         if (++nrRetries < 3) setTimeout(retry, 300 * nrRetries);
