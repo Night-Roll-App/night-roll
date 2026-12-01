@@ -214,9 +214,45 @@ export function draftWrite(key, doc) { // synchronous for the caller; the notes 
   if (draftInIdb(key)) {
     const {tracks, ...stub} = doc;
     stub.tracksRef = 1;
-    idbDraftPut(key, tracks);
-    localStorage.setItem(draftStoreKey(key), JSON.stringify(stub));
+    const landed = idbDraftPut(key, tracks), sk = draftStoreKey(key);
+    // `whole: 1` must not reach a stored stub before its notes have (code
+    // review H2): a stub that was not yet marked is written unmarked and
+    // marked once the put answers true — if it is still the newest stub
+    if (stub.whole && !/"whole":1[,}]/.test(localStorage.getItem(sk) || "")) {
+      delete stub.whole;
+      const plain = JSON.stringify(stub);
+      localStorage.setItem(sk, plain);
+      Promise.resolve(landed).then(ok => {
+        if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: 1})); } catch (err) { /* the next edit marks it */ }
+      });
+    } else localStorage.setItem(sk, JSON.stringify(stub));
   } else localStorage.setItem(draftStoreKey(key), JSON.stringify(doc));
+}
+// The chop repair's write (code review H2): the `whole: 1` marker vouches
+// for the notes, so it never lands ahead of them. Where the notes live in
+// IndexedDB the stub carrying the marker is written only once the put
+// answered true; otherwise the stored draft stays unmarked and the next open
+// checks again. notesChanged false (a draft found whole): only the stub is
+// rewritten — its notes are already right. Answers true once marked.
+export async function draftWriteMarked(key, doc, notesChanged) {
+  const sk = draftStoreKey(key), local = key.startsWith("local/");
+  let stored = null; try { stored = JSON.parse(localStorage.getItem(sk) || "null"); } catch (err) { stored = null; }
+  const inIdb = local ? !!(stored && stored.tracksRef) : draftInIdb(key);
+  const {tracks, seq: oldSeq, ...head} = doc;
+  try {
+    if (!inIdb) { // one synchronous write: marker and notes land together
+      const seq = local ? {seq: ((stored && stored.seq) || 0) + 1} : {}; // local: seq stays the last key (localDraftWrite)
+      localStorage.setItem(sk, JSON.stringify({...head, tracks, ...seq}));
+      return true;
+    }
+    let seq = stored && stored.seq;
+    if (notesChanged || !stored || !stored.tracksRef) {
+      if (local) seq = (seq || 0) + 1;
+      if (await idbDraftPut(key, local ? {seq, tracks} : tracks) !== true) return false;
+    }
+    localStorage.setItem(sk, JSON.stringify({...head, tracksRef: 1, ...(local ? {seq} : {})}));
+    return true;
+  } catch (err) { return false; }
 }
 // Local/ songs (2026-10-02 — see "Local song persistence" in NIGHT-ROLL.md):
 // every edit rewrites the whole draft (saveEdits), and the app can be killed
@@ -247,6 +283,15 @@ export function localDraftWrite(key, doc) {
   if (localDraftWrite.warned !== key) { localDraftWrite.warned = key; logErr(key.split("/").pop() + " is too big to keep whole on this device — its newest edit is safe only a moment after you make it (IndexedDB)"); }
   const {tracks, ...stub} = doc;
   stub.tracksRef = 1;
+  if (stub.whole && !/"whole":1[,}]/.test(old)) { // as draftWrite: the marker waits for the notes (code review H2)
+    delete stub.whole;
+    const plain = JSON.stringify(stub), sk = draftStoreKey(key);
+    localStorage.setItem(sk, plain);
+    return Promise.resolve(landed).then(ok => {
+      if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: 1})); } catch (err) { /* the next edit marks it */ }
+      return ok;
+    });
+  }
   localStorage.setItem(draftStoreKey(key), JSON.stringify(stub));
   return landed;
 }

@@ -16,7 +16,7 @@ import { idbDraftGet, draftStoreKey, draftInIdb } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { rollnotesStamp, parseRollnotes, subtractTombstones } from "../model/rollnotes.js";
 import { carveNotes } from "../model/rollnotes.js";
-import { draftWrite, pushVersionDoc, readVersionsRaw } from "../model/versions.js";
+import { draftWriteMarked, pushVersionDoc, readVersionsRaw } from "../model/versions.js";
 import { parseMidi } from "../midi/parse.js";
 import { cmpDiff } from "../render/compare.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
@@ -163,7 +163,8 @@ export async function legacyChopRepair(key, d) {
   let local = [];
   try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
   const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480, d.timesig);
-  const mark = () => { d.whole = 1; try { draftWrite(key, d); } catch (err) { /* full: the next edit writes it, marked */ } return null; };
+  // the stub alone: the stored notes are already right (code review H2)
+  const mark = async () => { d.whole = 1; await draftWriteMarked(key, d, false); return null; };
   if (!chop.active) return mark();
   let pub = null;
   if (repo && !(chop.end !== null && d.tracks.some(tr => tr.notes.some(n => !n.gone && n.t >= chop.end - chop.start)))) {
@@ -184,7 +185,9 @@ export async function legacyChopRepair(key, d) {
     return title + ": this song was saved while chopped by an older version; it was left as it is — check it, and File → Versions… has the copy";
   for (const tr of d.tracks) for (const n of tr.notes) n.t += chop.start;
   d.whole = 1;
-  try { draftWrite(key, d); } catch (err) { /* the in-memory doc opens whole; the next edit writes it */ }
+  // marked only once the notes landed; a failed put leaves the stored draft
+  // unmarked — the song still opens repaired, the next open checks again
+  if (!(await draftWriteMarked(key, d, true))) logDebug("chop repair on " + key + ": notes not stored yet — the draft stays unmarked");
   return title + ": saved while chopped by an older version — its notes were moved back into the whole song (same view); the old copy is in File → Versions…";
 }
 // The repair is best-effort and must never keep him out of a song (code

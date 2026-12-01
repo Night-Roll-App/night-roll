@@ -583,3 +583,48 @@ test("review H1: a full store during the repair keeps the old Save checkpoint (m
   assert.equal(songStore(app, K), before, "nothing removed, nothing rewritten (the checkpoint included)");
   assert.match(val(`__info.join("|")`), /left as it is \(no room to keep a copy first\)/);
 });
+
+// The harness has no IndexedDB: draftInIdb / idbDraftGet / idbDraftPut are
+// stood in for, the put answering `ok` (H2).
+async function idbLegacyApp(K, ok) {
+  const ctx = await legacyViewApp(K);
+  const {tracks, ...stub} = LEGACY_VIEW;
+  ctx.run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify({...stub, tracksRef: 1}))});
+    globalThis.__idb = {[${JSON.stringify(K)}]: ${JSON.stringify(tracks)}}; globalThis.__puts = [];
+    draftInIdb = k => k === ${JSON.stringify(K)};
+    idbDraftGet = async k => JSON.parse(JSON.stringify(__idb[k] || null));
+    idbDraftPut = async (k, tr) => { __puts.push(k); if (${ok}) __idb[k] = JSON.parse(JSON.stringify(tr)); return ${ok}; };`);
+  return ctx;
+}
+const stubOf = (val, K) => JSON.parse(val(`localStorage.getItem(draftStoreKey(${JSON.stringify(K)}))`));
+
+test("review H2: an IndexedDB draft whose notes put fails is NOT marked whole; the song still opens repaired; the next open tries again", async () => {
+  const K = "albums/t/ds-h2.mid";
+  const {app, val} = await idbLegacyApp(K, false);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`); await app.run(`S._idbQueue`); await new Promise(r => setTimeout(r, 0));
+  assert.ok(val(`__puts.length`) >= 1, "the put was tried");
+  const stub = stubOf(val, K);
+  assert.equal(stub.whole, undefined, "no marker without the notes");
+  assert.equal(stub.tracksRef, 1);
+  assert.deepEqual(val(`__idb[${JSON.stringify(K)}][0].notes.map(n => n.t)`), VIEW37.map(n => n.t), "stored notes still the old view");
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.t)`), VIEW37.map(n => n.t), "the same view shows");
+  assert.match(val(`__info.join("|")`), /moved back into the whole song/);
+});
+
+test("review H2: once the put lands the stub carries the marker, and the stored notes are whole", async () => {
+  const K = "albums/t/ds-h2b.mid";
+  const {app, val} = await idbLegacyApp(K, true);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`); await app.run(`S._idbQueue`); await new Promise(r => setTimeout(r, 0));
+  assert.equal(stubOf(val, K).whole, 1);
+  assert.deepEqual(val(`__idb[${JSON.stringify(K)}][0].notes.map(n => n.t)`), VIEW37.map(n => n.t + 2 * BAR), "the whole song's ticks (moved back by bars 1 and 2)");
+});
+
+test("review H2: a whole IndexedDB draft is marked by rewriting the stub alone (no re-put)", async () => {
+  const K = "albums/t/ds-h2c.mid";
+  const {app, val} = await idbLegacyApp(K, true);
+  await putPublished(app, K, EIGHT, []); // no chop anywhere: the draft is whole as stored
+  const said = await app.run(`legacyChopRepair(${JSON.stringify(K)}, {...JSON.parse(localStorage.getItem(draftStoreKey(${JSON.stringify(K)}))), tracks: __idb[${JSON.stringify(K)}]})`);
+  assert.equal(said, null);
+  assert.equal(val(`__puts.length`), 0, "no notes written");
+  assert.equal(stubOf(val, K).whole, 1);
+});
