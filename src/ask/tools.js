@@ -114,6 +114,7 @@ import { askActGiven } from "./actions.js";
 import { saveTrackDir } from "../ui/trackbar.js";
 import { setHideDrumTracks } from "../ui/trackbar.js";
 import { renameTrack } from "../ui/trackbar.js";
+import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks } from "../ui/groups.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { transposeTrack } from "../model/selection.js";
 import { VOICES } from "../audio/voices.js";
@@ -1442,8 +1443,9 @@ export function askSetTrack(a) {
   const tr = S.song.tracks[ti];
   const trackName = () => tr.name || "track " + (ti + 1);
   const given = k => askActGiven(a[k]);
-  if (!["mute", "solo", "hide", "volume", "pan", "voice", "patch", "color", "name", "octave"].some(given))
-    throw new Error("say what to change: mute, solo, hide, volume, pan, voice, patch, color, name, or octave");
+  if (!["mute", "solo", "hide", "volume", "pan", "voice", "patch", "color", "name", "octave", "group"].some(given))
+    throw new Error("say what to change: mute, solo, hide, volume, pan, voice, patch, color, name, octave, or group");
+  const groupTo = given("group") ? askGroupArg(a.group) : undefined;
   if (given("voice") && given("patch")) throw new Error("say voice or patch, not both — a patch IS the track's voice");
   // every value is checked before anything changes: a bad one used to land
   // the earlier settings in S.trackState without their track: annotation,
@@ -1492,6 +1494,7 @@ export function askSetTrack(a) {
   if (color !== undefined) { tr.color = color; touchedDir = true; notes.push("color " + color); }
   if (voice !== undefined) { tr.voice = voice === "auto" ? undefined : voice; touchedDir = true; notes.push("voice " + askVoiceLabel(voice)); }
   if (touchedDir) saveTrackDir(ti);
+  if (groupTo !== undefined) { setTracksGroup([ti], groupTo); notes.push(groupTo ? "in group " + groupTo : "in no group"); }
   if (oct !== undefined) {
     const k = transposeTrack(ti, oct === "-1" ? -12 : 12);
     if (k) notes.push("octave " + (oct === "-1" ? "down" : "up") + " (" + k + " note" + (k === 1 ? "" : "s") + ")");
@@ -1590,6 +1593,56 @@ export function askMarkDrums(a) {
   saveTrackDir(ti);
   buildScoreModel(); updateTrackGains(); draw();
   return {ok: true, note: "\"" + name + "\" " + (mark === true ? "marked: these are drums" : mark === false ? "marked: not drums" : "back to auto (what the file says)") + " — one undo takes it back"};
+}
+// Track groups (ui/groups.js): a group is the group= word on each member's
+// track: annotation. Annotation-only, so like H it works on a capture too.
+function askGroupArg(v) { // a group name, or null for "no group"
+  const s = String(v === undefined || v === null ? "" : v).trim();
+  if (!s || /^(none|no|false|off|nothing|ungroup)$/i.test(s)) return null;
+  const name = groupNameClean(s);
+  if (!name) throw new Error("a group name is one word (letters, numbers, - or _), like Melody or Counter");
+  return name;
+}
+function askGroupsLine() {
+  const gs = songGroups();
+  return gs.length ? "groups: " + gs.map(g => g.name + (g.auto ? " (made automatically, not saved)" : "") + " = " + g.tis.map(ti => S.song.tracks[ti].name || "track " + (ti + 1)).join(", ")).join("; ") : "no groups yet";
+}
+function askGroupGate() {
+  if (!S.song) throw new Error("no song open");
+  if (LINK_SONGS) throw new Error("this song is being viewed from a link to another repo — read-only here");
+}
+export function askGroupTracks(a) {
+  askGroupGate();
+  a = a || {};
+  const list = Array.isArray(a.tracks) ? a.tracks : String(a.tracks === undefined || a.tracks === null ? "" : a.tracks).split(",");
+  const names = list.map(x => String(x).trim()).filter(Boolean);
+  if (!names.length) throw new Error("say which tracks go in the group");
+  const tis = [...new Set(names.map(askFindTrackIndex))];
+  const name = askGroupArg(a.group);
+  setTracksGroup(tis, name);
+  const who = tis.map(ti => S.song.tracks[ti].name || "track " + (ti + 1)).join(", ");
+  return {ok: true, note: (name ? who + " in group " + name : who + " taken out of their group") + " — one undo takes it back. " + askGroupsLine()};
+}
+export function askShowGroup(a) {
+  askGroupGate();
+  a = a || {};
+  const has = k => askActGiven(a[k]);
+  if (!has("group")) {
+    if (has("only") && !askActTruthy(a.only)) { showAllTracks(); return {ok: true, note: "every track showing again — one undo takes it back"}; }
+    throw new Error("say which group — " + askGroupsLine());
+  }
+  const g = groupNamed(a.group);
+  if (!g) throw new Error("no group named “" + String(a.group).trim() + "” — " + askGroupsLine());
+  const notes = [], undoLen = S.editUndo.length;
+  if (has("hide")) { const on = askActTruthy(a.hide); setTracksFlag(g.tis, "hidden", on); notes.push(on ? "hidden (still plays)" : "shown"); }
+  if (has("solo")) { const on = hearOnlyTracks(g.tis, askActTruthy(a.solo)); notes.push(on ? "heard alone (every other track's solo off)" : "solos cleared — every track heard"); }
+  if (has("only") || (!has("hide") && !has("solo"))) {
+    const on = has("only") ? askActTruthy(a.only) : true;
+    if (on) showOnlyTracks(g.tis); else showAllTracks();
+    notes.push(on ? "shown alone — the other tracks are hidden and still play" : "every track showing again");
+  }
+  askFoldUndo(undoLen);
+  return {ok: true, note: g.name + ": " + notes.join(", ") + " — one undo takes it back"};
 }
 // hide_drum_tracks (View › Display "Hide drum tracks"): the session switch that
 // hides every drum track (trackIsDrums) from the roll, score and lanes. It sets

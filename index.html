@@ -246,6 +246,8 @@
     <div class="meta" id="songmeta" style="display:none"></div>
   </div>
 </div>
+<!-- track groups' select mode (src/ui/groups.js renderPickStrip): Group… Hide Show only Mute Solo Done -->
+<div id="trackpick" role="toolbar" aria-label="Selected tracks"></div>
 <!-- album play: exists only while an album is running — the transport keeps
      meaning "this song"; this strip is the album (advisor's ruling, 2026-09-14) -->
 <div id="albumstrip" style="display:none">
@@ -1405,6 +1407,7 @@
 </div>
 <div id="filesub"></div>
 <div id="voicemenu"></div>
+<div id="grouppop" role="dialog" aria-label="Track group"></div>
 <!-- Note menu (DAW F2, 2026-10-04): a grabbed note held STILL ~600 ms longer
      opens this at the finger (src/input/gestures.js openNoteMenu). Every item
      proxies the edit row's own button / handler — no edit logic of its own.
@@ -2018,6 +2021,7 @@
 <link rel="modulepreload" href="src/ask/push.js">
 <link rel="modulepreload" href="src/ui/chrome.js">
 <link rel="modulepreload" href="src/ui/trackbar.js">
+<link rel="modulepreload" href="src/ui/groups.js">
 <link rel="modulepreload" href="src/ui/mixer.js">
 <link rel="modulepreload" href="src/ui/voice-menu.js">
 <link rel="modulepreload" href="src/ui/notes.js">

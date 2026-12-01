@@ -214,6 +214,9 @@ export const S = {
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, queueOrig: null, tab: "library", search: "", armed: null, pausedAt: 0, np: null,
     // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
     help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},
+  trackPick: null, // track groups' select mode (ui/groups.js): the ticked track indices, null = off; never saved
+  trackPickLpAt: 0, // when the last long press fired: the click that ends it is not a tap
+  groupPop: null, // the group popover while open: {kind: "name"|"menu", …}
   hideDrums: false, // View › Display "Hide drum tracks": this session only, never a track: directive (render/roll.js trackShown)
   viewMode: localStorage.getItem("ff1roll-view") || "roll",
   scoreModel: null,

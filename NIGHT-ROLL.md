@@ -4226,6 +4226,32 @@ switch covers songs opened later in the session; hidden tracks still play.
 `setHideDrumTracks` lives in ui/trackbar.js. Test: "View › Display "Hide drum
 tracks"" in tests/night-roll.test.mjs.
 
+### Track groups (2026-12-01; Josh #1181/#1183/#1345 — option B of the mockups, docs/plans/2026-12-01-track-groups.md; Ask `group_tracks`, `show_group`)
+
+src/ui/groups.js. A group is one word on each member's `track:` directive
+(`group=Melody`; JSON `"group": "Melody"`), written by `saveTrackDir`/`saveTrackDirs`
+like voice and H, re-applied by finalizeNotes onto `tr.group`. One group per
+track. `songGroups()` derives the list in track order; when no saved group is
+named Drums and 2+ tracks pass `trackIsDrums` without a group word, it adds
+`{name: "Drums", auto: true}` — derived on every call, written nowhere, so his
+songs and published captures are never edited to add it. Naming that group
+(`setTracksGroup(tis, "Drums")`) saves every member; ungrouping it writes
+`group=none` (`GROUP_NONE`) so it does not come straight back.
+- **Showing a group** is not a new state: "only Melody" = `hidden` on every
+  other track and off on its own (`showOnlyTracks`), ONE undo step via
+  `saveTrackDirs` (several directives, one `anno` snapshot), and the chip's
+  `.only` look is read back from the hide flags (`tracksAreOnly`). Hidden still
+  plays; "Hear only" (`hearOnlyTracks`) is the separate solo switch.
+- **Select mode** = `S.trackPick` (ticked indices, null = off; never saved,
+  reset on song open). Long press (500 ms, `longPress`; right-click too) or
+  the ☐ chip starts it; `S.trackPickLpAt` swallows the click that ends a
+  press. `#trackpick` (index.html, under `#trackrow`) is the action strip;
+  `#grouppop` is the Group… / Rename / group-menu popover (tap-away closes).
+- Ask: `group_tracks {group, tracks}`, `show_group {group?, only?, hide?,
+  solo?}`, and `set_track`'s `group`; the context block's "track groups:" line
+  appears only when a song has one. Tests: "track groups…" ×6 in
+  tests/night-roll.test.mjs. Native: `TrackGroups.swift` (same rules).
+
 ## Loop seam — hear the join (2026-10-27; ⟲ and + span under the transport, Ask `play_seam {spans?, off?}`)
 
 Josh: "listen to the loop transitions … bars 25 through 27.3, then bars 3

@@ -3243,7 +3243,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "⌘Z", "Delete track is one undo away", "chains straight on", "picks up its grid", "quarter-note triplets", "naming the grid", "turns the grid off", "Paste to…", "ride along", "reaches up into the ruler", "gold outline", "lane by lane", "Backspace) deletes them", "Add .mid to the end",
     "Web session", "Repo ↗", "Sync", "Silent Mode", "copy chip", "tap it to copy that message", "keeps going if you leave the menu", "Drag any sheet by its title line", "Play album", "Prev</b>, <b>Next</b>, and <b>✕", "✕</b> to leave", "reopens with the strip up",
     "follow song", "trial meter", "Count-in", "LCD readout", "Tempo change", "voice &amp; color", "Pan</b>", "re-reads the published list", "names the open song's album after the fact", "create mine</b>", "Instruments…</b>", "game's own instrument for that track", "Game instruments ›</b>", "Instruments in this song", "SoundFont", "Soundfonts ›",
-    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "one list", "sure? remove this device's copy", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "cadence book", "Drum hits by hand", "just do it", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
+    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "one list", "sure? remove this device's copy", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "Track groups", "show only that group", "Hear only", "cadence book", "Drum hits by hand", "just do it", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
     "Tap a note", "nothing to double", "The beat cell counts the 16ths", "Folder on this computer", "Reconnect folder",
     "Status line (footer)", "opens the whole message in a sheet",
     "Audio tracks", "＋∿", "Align first sound", "someone else's recording", "tap again to play from its start",
@@ -8115,7 +8115,7 @@ test("set_track: mute/solo/hide/volume/pan/voice/color/name/octave each land as 
 test("set_track: solo/hide, an unknown track, an unknown voice (lists the choices), a bad volume/pan/color/octave, no args given, and a drum track refusing octave — all error with nothing changed", () => {
   installActSong();
   assert.throws(() => run(`askSetTrack({track: "nope"})`), /no track named "nope" — this song's tracks: pulse1, drums/);
-  assert.throws(() => run(`askSetTrack({track: "pulse1"})`), /say what to change: mute, solo, hide, volume, pan, voice, patch, color, name, or octave/);
+  assert.throws(() => run(`askSetTrack({track: "pulse1"})`), /say what to change: mute, solo, hide, volume, pan, voice, patch, color, name, octave, or group/);
   assert.throws(() => run(`askSetTrack({track: "pulse1", voice: "bagpipes"})`), /no voice named "bagpipes" — choices: auto, /);
   assert.throws(() => run(`askSetTrack({track: "pulse1", volume: 200})`), /volume must be 0–150%/);
   assert.throws(() => run(`askSetTrack({track: "pulse1", pan: 2})`), /pan must be -1 \(left\) to 1 \(right\)/);
@@ -16747,7 +16747,7 @@ test("patches Ask: set_track patch takes a preset name or key=value changes, one
   assert.equal(val(`song.tracks[0].voice`), "patch:organ:organ:env0.01,0,1,0.05");
   assert.equal(val(`editUndo.length`), 1, "one undo through act too");
   const reg = readFileSync(new URL("../src/ask/actions.js", import.meta.url), "utf8");
-  assert.match(reg, /name: "set_track", args: "track mute\? solo\? hide\? volume\? pan\? voice\? patch\? color\? name\? octave\?"/);
+  assert.match(reg, /name: "set_track", args: "track mute\? solo\? hide\? volume\? pan\? voice\? patch\? color\? name\? octave\? group\?"/);
 });
 
 test("convertAnchors: a span with no end beat ends on the old meter's last beat (was a ReferenceError on oldBpb)", () => {
@@ -19707,4 +19707,105 @@ test("Around my part: no kit notes in the range refuses with nothing changed", (
   assert.throws(() => val(`askDrummer({from_bar: 2, to_bar: 3, backbone: "snare"})`), /to build around/);
   assert.deepEqual(askDrSnap(), before);
   assert.equal(val(`editUndo.length`), 0);
+});
+
+// ---- Track groups (Josh #1345; option B of the 2026-11-27 mockups, docs/plans/2026-12-01-track-groups.md)
+function installGroupSong() { // a capture-like song: two pitched tracks, two drum tracks (by name), not editable
+  installSong();
+  run(`
+    songKey = "albums/test-album/group-test.mid";
+    song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}],
+      tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 72, v: 80}]}, {name: "harmony", notes: [{t: 0, d: 480, p: 67, v: 80}]},
+               {name: "noise", notes: [{t: 0, d: 60, p: 38, v: 80}]}, {name: "dpcm", notes: [{t: 480, d: 60, p: 36, v: 80}]}]};
+    song.rawNotes = null; chopS = 0; selTrack = 0; editUndo = []; editRedo = []; rollnotes = []; declaredTs = null; keyRegions = []; rangeSel = null; playCursor = 0;
+    if (playing) stop();
+    trackState = song.tracks.map(() => ({muted: false, solo: false})); trackPick = null;
+    finalizeNotes(); computeSongEnd();
+  `);
+  grpHelpers();
+}
+// the vm DOM stub has no querySelector: walk .children
+const grpHelpers = () => run(`globalThis.grpKids = id => document.getElementById(id).children;
+  globalThis.grpAll = id => { const out = [], walk = e => { for (const k of e.children || []) { out.push(k); walk(k); } }; walk(document.getElementById(id)); return out; };
+  globalThis.grpChip = name => grpKids("trackbar").find(c => c.dataset.group === name);`);
+const grpDirs = () => val(`rollnotes.filter(n => n.trackdir && !n.gone).map(n => n.text).sort()`);
+
+test("track groups: two or more drum tracks show as an automatic Drums group that writes nothing; one drum track makes none", () => {
+  installGroupSong();
+  assert.deepEqual(val(`songGroups()`), [{name: "Drums", tis: [2, 3], auto: true}]);
+  assert.deepEqual(grpDirs(), [], "derived on open: no annotation written");
+  run(`renderTrackbar();`);
+  assert.equal(val(`grpKids("trackbar").filter(c => c.dataset.group).map(c => c.dataset.group).join()`), "Drums");
+  run(`song.tracks[3].name = "bass"; delete song.tracks[3].drums; finalizeNotes();`);
+  assert.deepEqual(val(`songGroups()`), [], "one drum track: no automatic group");
+});
+
+test("track groups: Group… writes group= on each member's track: line as ONE undo step; the text and JSON forms round-trip", () => {
+  installGroupSong();
+  run(`setTracksGroup([0, 1], "Melody")`);
+  assert.deepEqual(grpDirs(), ["track: harmony group=Melody", "track: lead group=Melody"]);
+  assert.equal(val(`editUndo.length`), 1);
+  assert.deepEqual(val(`songGroups().map(g => g.name + ":" + g.tis.join("+") + (g.auto ? "*" : ""))`), ["Melody:0+1", "Drums:2+3*"]);
+  const j = val(`noteToJSON(rollnotes.find(n => n.trackdir && n.trackdir.name === "lead"))`);
+  assert.equal(j.group, "Melody");
+  assert.equal(val(`jsonToRawNote(${JSON.stringify(j)}).text`), "track: lead group=Melody");
+  run(`editUndoPop();`);
+  assert.deepEqual(grpDirs(), []);
+  assert.equal(val(`song.tracks[0].group === undefined`), true);
+});
+
+test("track groups: tapping a group chip shows only that group (hide=1 on the others, one undo); tapping again shows all; hidden still plays", () => {
+  installGroupSong();
+  run(`setTracksGroup([0, 1], "Melody")`);
+  run(`editUndo = [];`);
+  run(`renderTrackbar(); grpChip("Drums").dispatchEvent({type: "click"});`);
+  assert.deepEqual(val(`trackState.map(s => !!s.hidden)`), [true, true, false, false]);
+  assert.equal(val(`editUndo.length`), 1, "one undo step for every track's hide");
+  assert.deepEqual(val(`trackState.map(s => !!s.muted)`), [false, false, false, false], "hidden is not muted");
+  assert.ok(val(`grpChip("Drums").className.includes("only")`));
+  assert.deepEqual(grpDirs(), ["track: harmony hide=1 group=Melody", "track: lead hide=1 group=Melody"], "the automatic Drums group is still not written");
+  run(`trackPickLpAt = 0; grpChip("Drums").dispatchEvent({type: "click"});`);
+  assert.deepEqual(val(`trackState.map(s => !!s.hidden)`), [false, false, false, false]);
+  run(`editUndoPop();`);
+  assert.deepEqual(val(`trackState.map(s => !!s.hidden)`), [true, true, false, false], "undo brings the only-Drums view back in one step");
+});
+
+test("track groups: select mode ticks chips without moving the selected track; the strip's Group… names them; Mute / Hide act on the ticked tracks", () => {
+  installGroupSong();
+  run(`trackPickStart(0); trackPickLpAt = 0;`);
+  assert.ok(val(`document.getElementById("trackpick").classList.contains("on")`));
+  run(`grpKids("trackbar").find(c => c.dataset.ti === "1").dispatchEvent({type: "click"});`);
+  assert.deepEqual(val(`trackPick`), [0, 1]);
+  assert.equal(val(`selTrack`), 0, "the editing track doesn't jump");
+  run(`grpKids("trackpick").find(b => b.textContent === "Mute").dispatchEvent({type: "click"});`);
+  assert.deepEqual(val(`trackState.map(s => !!s.muted)`), [true, true, false, false]);
+  run(`grpKids("trackpick").find(b => b.textContent === "Group…").dispatchEvent({type: "click"});`);
+  assert.ok(val(`document.getElementById("grouppop").classList.contains("on")`));
+  run(`grpAll("grouppop").find(e => e.id === "groupname").value = "Counter melody"; grpAll("grouppop").find(b => b.textContent === "Done").dispatchEvent({type: "click"});`);
+  assert.equal(val(`trackPick`), null, "Group… ends select mode");
+  assert.deepEqual(val(`songGroups().map(g => g.name)`), ["Counter-melody", "Drums"], "spaces become one word");
+});
+
+test("track groups: naming the automatic Drums group saves it whole; ungrouping it writes group=none so it stays gone; names are one word", () => {
+  installGroupSong();
+  run(`setTracksGroup([2], "Drums")`);
+  assert.deepEqual(grpDirs(), ["track: dpcm group=Drums", "track: noise group=Drums"], "both members saved, not just the one named");
+  run(`setTracksGroup([2, 3], null)`);
+  assert.deepEqual(grpDirs(), ["track: dpcm group=none", "track: noise group=none"]);
+  assert.deepEqual(val(`songGroups()`), []);
+  assert.equal(val(`groupNameClean("none")`), null);
+  assert.equal(val(`groupNameClean("a=b")`), null);
+  assert.equal(val(`groupNameClean(" Melody ")`), "Melody");
+});
+
+test("track groups (Ask): group_tracks and show_group through act; set_track takes group; errors name the song's groups", async () => {
+  installGroupSong();
+  assert.match(await aval(`askAct({do: [{action: "group_tracks", group: "Melody", tracks: ["lead", "harmony"]}]})`), /lead, harmony in group Melody — one undo/);
+  assert.match(await aval(`askAct({do: [{action: "show_group", group: "drums"}]})`), /Drums: shown alone/);
+  assert.deepEqual(val(`trackState.map(s => !!s.hidden)`), [true, true, false, false]);
+  assert.match(await aval(`askAct({do: [{action: "show_group", group: "Melody", solo: true}]})`), /heard alone/);
+  assert.deepEqual(val(`trackState.map(s => !!s.solo)`), [true, true, false, false]);
+  await assert.rejects(run(`askAct({do: [{action: "show_group", group: "Bass"}]})`), /no group named “Bass” — groups: Melody = lead, harmony; Drums \(made automatically, not saved\) = noise, dpcm/);
+  assert.match(await aval(`askAct({do: [{action: "show_group", only: false}]})`), /every track showing again/);
+  assert.deepEqual(val(`trackState.map(s => !!s.hidden)`), [false, false, false, false]);
 });

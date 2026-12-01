@@ -26,6 +26,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Song chat can write drum hits by hand, by drum name (kick, snare, closed hat) or key number
 - Song chat's Drummer can redo just some bars, or just some beats inside a bar, and leave every other hit untouched
 - Song chat does what you explicitly ask, even where its defaults would suggest another tool
+- Track groups: hold a track chip (or tap ☐) to tick several tracks, then Group… names them; tap a group's ◆ chip to see only its tracks, tap again for all; hold it to hide it, hear only it, rename or ungroup; songs with two or more drum tracks show them as a Drums group automatically
 
 ## 2026-11-30
 

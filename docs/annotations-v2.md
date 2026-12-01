@@ -151,6 +151,11 @@ A track entry may carry the optional boolean `"drums"` (2026-10-13): `true` =
 the song's own mark and never changes the .mid. An older build keeps it as an
 unknown field and writes it back.
 
+A track entry may carry the optional string `"group"` (2026-12-01, track
+groups): one word naming the track group it belongs to (`"Melody"`); `"none"`
+= kept out of the automatic Drums group. Absent = no group. An older build
+keeps it as an unknown field and writes it back.
+
 A track's `"voice"` may be a **patch** since 2026-10-06 (patches v1,
 NIGHT-ROLL.md "Patches") — no new type and no new field: the patch is
 the voice string itself, so every reader, writer, store and undo path

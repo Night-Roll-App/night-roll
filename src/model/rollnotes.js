@@ -149,7 +149,7 @@ export function parseRollnotes(text) {
 // got "", and deriveNoteTypes dropped the entry — a silent delete).
 export const ROLLNOTES_FIELDS = new Set(["at", "to", "type", "text", "note", "label", "chord", "key", "timesig", "bpm",
   "track", "voice", "color", "vol", "pan", "mute", "solo", "hide", "loop", "file", "offset", "len", "local", "chop", "lane",
-  "until", "item", "done", "ai", "title", "kind", "roman", "no5", "layer", "pedal", "drums", "topic", "pickup"]);
+  "until", "item", "done", "ai", "title", "kind", "roman", "no5", "layer", "pedal", "drums", "group", "topic", "pickup"]);
 // "File under" chips (docs/plans/2026-10-05-analysis-sheet.md §3b): the
 // Analysis-sheet prompts a bar note can be listed under — the located ones
 // (form, harmony, melody; the song-level prompts take an answer instead).
@@ -263,7 +263,7 @@ export function jsonToRawNote(j, bar0 = false) { // schema entry -> the raw shap
     case "key": n.text = "key: " + (j.key || "") + att; break;
     case "timesig": n.text = "timesig: " + (j.timesig || "") + att; break;
     case "tempo": n.text = "tempo: " + j.bpm + att; break;
-    case "track": n.text = trackDirText({name: j.track || "", voice: j.voice, color: j.color, vol: j.vol, pan: j.pan, mute: j.mute, solo: j.solo, hide: j.hide, drums: j.drums === true || j.drums === 1 ? true : j.drums === false || j.drums === 0 ? false : undefined}) + att; break;
+    case "track": n.text = trackDirText({name: j.track || "", voice: j.voice, color: j.color, vol: j.vol, pan: j.pan, mute: j.mute, solo: j.solo, hide: j.hide, drums: j.drums === true || j.drums === 1 ? true : j.drums === false || j.drums === 0 ? false : undefined, group: typeof j.group === "string" ? j.group : undefined}) + att; break;
     case "loop": n.text = "loop: " + (j.loop || "") + att; break;
     case "audio": n.text = audioDirText({track: j.track || "", file: j.file || "", offset: j.offset || 0, len: j.len || null, local: !!j.local}) + att; break;
     case "chop": n.text = "chop: " + (j.chop || ""); break;
@@ -382,6 +382,7 @@ export function deriveNoteTypes(out) {
         if (k === "pan") d.pan = Math.min(1, Math.max(-1, parseFloat(v))); // −1 left … +1 right; overrides the .mid's CC10
         if (k === "mute" || k === "solo" || k === "hide") d[k] = v === "1"; // saved with the song, the DAW way (2026-09-29)
         if (k === "drums" && (v === "1" || v === "0")) d.drums = v === "1"; // These are drums (1) / Not drums (0); absent = what the .mid says
+        if (k === "group" && v) d.group = v; // track groups (model/groups.js): one word; "none" = kept out of the automatic Drums group
       }
       n.trackdir = d;
       n.text = trackDirText(d);
@@ -564,6 +565,7 @@ export function noteToJSONBase(n) {
       if (k === "pan") j.pan = parseFloat(v);
       if ((k === "mute" || k === "solo" || k === "hide") && v === "1") j[k] = true;
       if (k === "drums" && (v === "1" || v === "0")) j.drums = v === "1";
+      if (k === "group" && v) j.group = v;
     }
     return withNote(j);
   }
@@ -664,7 +666,7 @@ export function trackDirText(d) {
   return "track: " + d.name + (d.voice && d.voice !== "auto" ? " voice=" + d.voice : "") + (d.color ? " color=" + d.color : "") +
     (d.vol !== undefined && isFinite(d.vol) ? " vol=" + d.vol : "") + (d.pan !== undefined && isFinite(d.pan) ? " pan=" + d.pan : "") +
     (d.mute ? " mute=1" : "") + (d.solo ? " solo=1" : "") + (d.hide ? " hide=1" : "") +
-    (d.drums === true ? " drums=1" : d.drums === false ? " drums=0" : "");
+    (d.drums === true ? " drums=1" : d.drums === false ? " drums=0" : "") + (d.group ? " group=" + d.group : "");
 }
 
 export function isDirective(n) { // anything that isn't a plain text note
