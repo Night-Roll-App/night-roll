@@ -39,7 +39,7 @@
 import { tickSeconds } from "./seq-libultra.mjs";
 import { channelGroups } from "./notes.mjs";
 import { findAudioFiles, readBank, DEFAULT_ENVELOPE, DEFAULT_RELEASE_RATE, readFont, ootMemory, OOT_DEFAULT_ENVELOPE, OOT_DEFAULT_DECAY_INDEX } from "./bank.mjs";
-import { rdramOf } from "./usf.mjs";
+import { ramOf } from "./usf.mjs";
 import { findSynthesisReverb, findOotReverbs, locateEAD } from "./ead-usf.mjs";
 import { renderRare } from "./rare.mjs";
 
@@ -57,7 +57,7 @@ export function reverbFor(opts, result) {
   if (opts.reverb === null || opts.reverb === false) return {reverb: null, why: null};
   if (opts.reverb) return {reverb: {window: opts.reverb.window, gain: opts.reverb.gain}, why: null};
   let st = result && result.reverb !== undefined ? result.reverb : undefined;
-  if (st === undefined && opts.set && opts.set.state) { try { st = findSynthesisReverb(rdramOf(opts.set.state).ram); } catch { st = null; } }
+  if (st === undefined && opts.set && (opts.set.ram || opts.set.state)) { try { st = findSynthesisReverb(ramOf(opts.set)); } catch { st = null; } }
   if (!st) return {reverb: null, why: "reverb state not in this rip"};
   if (st.useReverb === 0) return {reverb: null, why: null};
   return {reverb: {window: st.window, gain: st.gain}, why: null};

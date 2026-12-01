@@ -31,7 +31,7 @@
 // each record says how much of it is really present.
 import { findALSeqFiles, readALSeqFile, readAudioTable, findSoundFontList } from "./ead-usf.mjs";
 import { expandBook, decodeSample } from "./vadpcm.mjs";
-import { rdramOf } from "./usf.mjs";
+import { ramOf } from "./usf.mjs";
 
 // SM64 US: gDefaultEnvelope (data.c) and sequence_channel_init's release
 // rate — what a channel plays with before any instrument is set.
@@ -230,7 +230,7 @@ export const OOT_DEFAULT_ENVELOPE = [[1, 32000], [1000, 32000], [-1, 0]]; // gDe
 export const OOT_DEFAULT_DECAY_INDEX = 0xF0;                              // AudioSeq_InitSequenceChannel: adsr.decayIndex
 
 export function ootMemory(set) {
-  const {ram} = rdramOf(set.state), rom = set.rom;
+  const ram = ramOf(set), rom = set.rom;
   const img = a => (a >>> 0) >= 0x80000000 ? [ram, (a >>> 0) & 0x1FFFFFFF] : [rom, a >>> 0];
   return {ram, rom, view: byteView({read: (o, n) => { const [m, x] = img(o); return m.read(x, n); },
                                     coverage: (o, n) => { const [m, x] = img(o); return m.coverage(x, n); }})};

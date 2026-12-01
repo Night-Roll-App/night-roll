@@ -169,3 +169,24 @@ export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
   }
   return {game, loc, id, seq, res, present, ducked};
 }
+
+// A music image's sequence `id` (music-image.mjs: a set made from a game
+// backup, `set.meta` from prepare). The backup twin of sequenceOfSet: there
+// is no mini, so no mini id, no per-area ducking and no parked io ports —
+// skipped here by the code path, not by fields happening to be absent. The
+// dialect is the one prepare measured (rom.mjs chooseDialect), never a name.
+export function sequenceOfRom(set, id, {maxSeconds = 600} = {}) {
+  if (!set || !set.image || !set.meta) throw new Error("not a music image set");
+  const loc = set.loc || (set.loc = locateEAD(set));
+  if (!loc.gen) throw new Error("no music tables in this music image");
+  const seq = loc.sequences[id];
+  if (!seq || !seq.size || seq.rom == null) throw new Error("sequence " + id + " is not in this music image");
+  if (set.rom.coverage(seq.rom, seq.size) < 1) throw new Error("sequence " + id + "'s bytes are not in this music image");
+  const bytes = set.rom.read(seq.rom, seq.size);
+  const loadSeq = n => { const q = loc.sequences[n]; return q && q.size && q.rom != null && set.rom.coverage(q.rom, q.size) === 1 ? {bytes: set.rom.read(q.rom, q.size), present: null} : null; };
+  const res = parseSequence(bytes, {abi: set.meta.dialect || loc.abi, loadSeq, variation: 0, maxSeconds, stopAtLoop: true});
+  res.io = null; res.sequenceId = id; res.variation = 0; res.gen = loc.gen; res.ducked = [];
+  // no saved session: the reverb is not in a backup's tables (the render says "dry")
+  if (loc.gen === "oot") res.reverbs = []; else res.reverb = null;
+  return {game: null, loc, id, seq, res, present: new Uint8Array(seq.size).fill(1), ducked: {channels: [], marked: []}};
+}

@@ -167,3 +167,6 @@ export function rdramOf(state) {
   }
   return {size, ram};
 }
+// A set's RAM: a music image (music-image.mjs) carries its own small RAM
+// space and no save state; a USF set rebuilds RDRAM from its state.
+export function ramOf(set) { return set.ram || rdramOf(set.state).ram; }

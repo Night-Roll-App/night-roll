@@ -20,7 +20,7 @@
 // USF rips only carry the ROM bytes the game read while the ripper played
 // every track, so a sequence is "present" when its whole ROM range is in
 // the image; sm64's sequence 0 (the sound-effect player) never is.
-import { PJ64_RDRAM, rdramOf } from "./usf.mjs";
+import { PJ64_RDRAM, rdramOf, ramOf } from "./usf.mjs";
 
 const align16 = v => (v + 15) & ~15;
 
@@ -35,7 +35,7 @@ export function readALSeqFile(img, at) {
   return {at, revision, count, entries, end: at + align16(last.offset + last.len)};
 }
 
-function plausibleALSeqFile(img, p) {
+export function plausibleALSeqFile(img, p) {
   if (img.coverage(p, 12) < 1) return null;
   const rev = img.u16(p), count = img.u16(p + 2);
   if (rev > 3 || count < 2 || count > 0x100) return null;
@@ -137,7 +137,7 @@ export function locateEAD(set) {
     return {gen: "sm64", abi: "sm64", sequences, seqFile: f, bankSets: sm.bankSets,
             otherFiles: sm.files.filter(x => x !== f).map(x => ({at: x.at, revision: x.revision, count: x.count, end: x.end}))};
   }
-  const {ram} = rdramOf(set.state);
+  const ram = ramOf(set);
   const tables = findAudioTables(ram);
   for (const font of tables) {
     if (ram.coverage(font.end, 2) < 1) continue;
