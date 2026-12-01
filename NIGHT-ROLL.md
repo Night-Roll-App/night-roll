@@ -3865,6 +3865,28 @@ one level per tap (`fsubAlbums`/`fsubFolder(section, folder)` and
 "‹ All folders" at the top (Josh: the flat chained list was "thrown
 all over the place").
 
+**One song list (2026-11-30, Josh #1299; docs/plans/2026-11-30-song-switching.md
+phase 1 — supersedes the LOCAL / PUBLISHED split above).** Both pickers
+draw ONE tree, `songListTree()` = `folderTree(publishedPaths() ∪
+draftKeys())`, one row per path: the copy here and the published file are
+two states of one song. The shared helpers live in ui/chrome.js so the
+two pickers cannot drift: `songListRows(node)` (a folder whose published
+songs are one CATALOG group is that album — game order, Play album over
+the album's songs only — with songs it does not list yet after it, A–Z),
+`songListWord(key)` / `songListLabel(key)` (a word only when something
+here is not in the repo: never saved / not published / changed since
+publish / annotations changed here; a clean song, copy or not, says
+nothing), `openListSong(path)` (a song only here → `openDraft`; a
+published one → `loadSong`, so its copy still wins after the newer-save
+check), `removeConfirm(key)` (the flyout ✕'s second tap: "sure? remove
+this device's copy" vs "sure? delete, it is not published"; what it
+removes is unchanged — the draft). `renderFolder(folder)` /
+`fsubFolder(folder)` lost their `section` argument; both pickers open in
+the open song's folder whichever kind it is. A folder whose songs are all
+capture drafts still opens `fsubImportAlbum`. No storage, publish, revert
+or Edit-locally change. The native app (night-roll-ipad
+`LibraryIndex.tree`, `SongPicker.folderSongs`) draws the same list.
+
 **Console folders — the batch move (2026-09-27, phase 5; branch
 `console-folders` until Josh says go).** `git mv`: final-fantasy-i →
 nes/final-fantasy-i, imports/{mega-man-2,tmnt-2} → nes/, imports/

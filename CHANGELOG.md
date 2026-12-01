@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Open is one song list: each album folder holds its published songs and this device's copies together, one row per song; a row has a word only when something here isn't published, and the ✕ says whether it removes this device's copy or deletes a song that was never published
 - Opening a console song no longer freezes the app when its sound fails to render in the background: it plays synthesized voices, and ▶ tries again
 - Settings opens full screen
 - Settings: the tab row no longer disappears on long pages

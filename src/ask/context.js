@@ -60,8 +60,8 @@ export function songTitleOfImpl(path) {
   } catch (err) { /* corrupt draft */ }
   return titleCaseSlug(base);
 }
-// Published or Local, meaning what Open's two sections mean: a copy on this
-// device is Local, even of a published song (Josh, 2026-09-29). Shared by
+// Published or Local: what is open is this device's copy (Local, even of a
+// published song — Josh, 2026-09-29) or the repo's file (Published). Shared by
 // updateSongBtn's breadcrumb below and askOpenSongLine (the bridge context
 // block's compact song summary for the general/Terminal tabs, which have no
 // other song context) — one wording, never duplicated (Josh, 2026-09-30).

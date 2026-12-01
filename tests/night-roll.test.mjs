@@ -3241,7 +3241,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "⌘Z", "Delete track is one undo away", "chains straight on", "picks up its grid", "quarter-note triplets", "naming the grid", "turns the grid off", "Paste to…", "ride along", "reaches up into the ruler", "gold outline", "lane by lane", "Backspace) deletes them", "Add .mid to the end",
     "Web session", "Repo ↗", "Sync", "Silent Mode", "copy chip", "tap it to copy that message", "keeps going if you leave the menu", "Drag any sheet by its title line", "Play album", "Prev</b>, <b>Next</b>, and <b>✕", "✕</b> to leave", "reopens with the strip up",
     "follow song", "trial meter", "Count-in", "LCD readout", "Tempo change", "voice &amp; color", "Pan</b>", "re-reads the published list", "names the open song's album after the fact", "create mine</b>", "Instruments…</b>", "game's own instrument for that track", "Game instruments ›</b>", "Instruments in this song", "SoundFont", "Soundfonts ›",
-    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "LOCAL", "PUBLISHED", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
+    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "one list", "sure? remove this device's copy", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
     "Tap a note", "nothing to double", "The beat cell counts the 16ths", "Folder on this computer", "Reconnect folder",
     "Status line (footer)", "opens the whole message in a sheet",
     "Audio tracks", "＋∿", "Align first sound", "someone else's recording", "tap again to play from its start",
@@ -8885,6 +8885,48 @@ test("pan: the track: directive and the .mid's CC10 place a track; the directive
   run(`chip.pcm = null; chip.buffers = null; audio = null;`);
 });
 
+test("Open is one list (Josh #1299): a folder holds its published songs and this device's copies, one row each, a word only when something here is not published; ✕ says what it removes and a published song stays listed", () => {
+  const dir = "albums/zz-switch/"; // a folder no other test writes drafts into
+  run(`CATALOG = {"ZZ Switch": [["Ambush", "${dir}ambush.mid"], ["Carnival", "${dir}carnival.mid"], ["Sunny Day", "${dir}sunny-day.mid"]]};
+       localStorage.setItem(draftStoreKey("${dir}ambush.mid"), JSON.stringify({dirty: true, savedStamp: 5, tracks: []}));
+       localStorage.setItem(draftStoreKey("${dir}carnival.mid"), JSON.stringify({dirty: false, savedStamp: 5, tracks: []}));
+       localStorage.setItem(draftStoreKey("${dir}new-idea.mid"), JSON.stringify({dirty: true, savedStamp: 0, tracks: []}));
+       currentPath = null; catalogRefreshedAt = Date.now(); filesub.children.length = 0;`);
+  try {
+    assert.deepEqual(val(`nodeAt(songListTree(), "zz-switch").songs.slice().sort()`),
+      [`${dir}ambush.mid`, `${dir}carnival.mid`, `${dir}new-idea.mid`, `${dir}sunny-day.mid`], "published ∪ this device's copies, each path once");
+    run(`fsubAlbums()`);
+    assert.equal(val(`filesub.children.filter(c => c.className === "meta").length`), 0, "no LOCAL / PUBLISHED headers at the top");
+    assert.ok(val(`filesub.children.map(c => c.textContent)`).includes("ZZ Switch  (4)  ›"), "the folder's count is the merged count");
+    run(`fsubFolder("zz-switch")`);
+    const rows = JSON.parse(run(`JSON.stringify(filesub.children.map(c => c.children && c.children.length ? c.children[0].textContent : c.textContent))`));
+    const songs = rows.filter(t => /Ambush|Carnival|Sunny Day|New Idea/i.test(t));
+    assert.deepEqual(songs.slice(0, 3), ["Ambush  · changed since publish", "Carnival", "Sunny Day"], "the album's songs in its order; a clean copy says nothing");
+    assert.match(songs[3], /^New Idea.*  · not published$/i, "a song only here follows the album, with its word");
+    assert.equal(songs.length, 4, "one row per song");
+    assert.ok(!rows.some(t => /LOCAL|PUBLISHED|local copy/.test(t)), "no section words left");
+    // ✕ on a copy of a published song: the second tap removes the copy; the song stays, now plain
+    const xOf = re => `filesub.children.find(c => c.children && c.children.length && ${re}.test(c.children[0].textContent)).children.slice(-1)[0]`;
+    run(`${xOf("/^Ambush/")}.dispatchEvent({type: "click"})`);
+    assert.match(val(`${xOf("/^Ambush/")}.textContent`), /^sure\? remove this (device|iPad)'s copy$/);
+    run(`${xOf("/^New Idea/i")}.dispatchEvent({type: "click"})`);
+    assert.equal(val(`${xOf("/^New Idea/i")}.textContent`), "sure? delete, it is not published");
+    run(`${xOf("/^Ambush/")}.dispatchEvent({type: "click"})`);
+    assert.equal(val(`localStorage.getItem(draftStoreKey("${dir}ambush.mid"))`), null, "the copy is gone from this device");
+    const after = JSON.parse(run(`JSON.stringify(filesub.children.map(c => c.children && c.children.length ? c.children[0].textContent : c.textContent))`));
+    assert.ok(after.includes("Ambush"), "the published song is still listed, now with nothing to say");
+    // the crumb's sheet: same list, opens in the open song's folder
+    run(`currentPath = "${dir}new-idea.mid"; openSongPicker();`);
+    assert.equal(val(`document.getElementById("songsheettitle").textContent`), "ZZ SWITCH", "opens in the open song's folder, whichever kind it is");
+    const sheet = JSON.parse(run(`JSON.stringify(document.getElementById("songrows").children.map(c => c.children && c.children.length ? c.children[0].textContent : c.textContent))`));
+    assert.deepEqual(sheet.filter(t => /Ambush|Carnival|Sunny Day|New Idea/i.test(t)).map(t => t.replace(/ +✓$/, "")).slice(0, 3), ["Ambush", "Carnival", "Sunny Day"]);
+    assert.ok(sheet.some(t => /^New Idea.*  · not published +✓$/i.test(t)), "the song only here, marked as the open one");
+  } finally {
+    run(`for (const k of ["ambush", "carnival", "new-idea"]) localStorage.removeItem(draftStoreKey("${dir}" + k + ".mid"));
+         CATALOG = {}; currentPath = null; filesub.children.length = 0; songsheet.classList.remove("on");`);
+  }
+});
+
 test("Open re-reads the published list each time it opens (once per 20 s) and redraws only when it changed", async () => {
   // Josh, 2026-09-28: "I have to completely close the app and restart it in
   // order for it to get new songs in the open menu"
@@ -10475,7 +10517,7 @@ test("Game order: albumHasTrackData is false (and the switch never builds) when 
   try {
     assert.equal(val(`albumHasTrackData("N")`), false, "n/secs are the chip's own slot + length, not a soundtrack position");
     assert.deepEqual(val(`albumEffectiveOrder("N").map(e => e[0])`), ["One", "Two"], "falls back to A–Z");
-    run(`fsubFolder("published", "n")`); // the File ▸ Open list for this (single-album) folder
+    run(`fsubFolder("n")`); // the File ▸ Open list for this (single-album) folder
     assert.equal(val(`filesub.children.some(c => c.className === "seg albumorderseg")`), false,
       "no track data anywhere in the album: the Game order / A–Z switch is never built");
   } finally { run(`CATALOG = {}; delete albumMetaCache["albums/n"]; filesub.children.length = 0;`); }
@@ -10485,7 +10527,7 @@ test("Game order: the switch builds when track data exists, and tapping A–Z fl
   run(`CATALOG = {"G": [["Beta", "albums/g2/beta.mid"], ["Alpha", "albums/g2/alpha.mid"]]};
        albumMetaCache["albums/g2"] = {nsf: {tracks: {beta: {track: 1}, alpha: {track: 2}}}};
        albumOrderPref = "game"; filesub.children.length = 0;
-       fsubFolder("published", "g2");`);
+       fsubFolder("g2");`);
   try {
     assert.equal(val(`filesub.children.some(c => c.className === "seg albumorderseg")`), true, "track data present: the switch is built");
     let texts = val(`filesub.children.map(c => c.textContent)`);

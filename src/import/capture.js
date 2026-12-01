@@ -791,7 +791,7 @@ export function captureJobStart(ns, statusFn) { // ns: track numbers to capture,
       if (api.aborted && api.job.items[i].st !== "done") { for (let j = i + 1; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
     }
     api.note(saved + " saved");
-    statusFn && statusFn(saved + " track" + (saved === 1 ? "" : "s") + " saved as local drafts — folder \"" + titleCaseSlug(slug) + "\" in Open → LOCAL. Re-capturing overwrites them.");
+    statusFn && statusFn(saved + " track" + (saved === 1 ? "" : "s") + " saved as local drafts — folder \"" + titleCaseSlug(slug) + "\" in Open. Re-capturing overwrites them.");
   }, {slug, ns, chip: S.nsfSess.chip || "nsf"});
 }
 // One commit for many files: blobs -> tree -> commit -> ref (Git Data API).
