@@ -19298,3 +19298,10 @@ test("About links to the website and to support (nightrollapp.com)", () => {
   assert.match(about, /<a href="https:\/\/nightrollapp\.com\/support\/" target="_blank" rel="noopener"[^>]*>Support<\/a>/);
   assert.doesNotMatch(about, /data-site[^>]*>nightrollapp/, "plain links: siteLinks strips only the GitHub ones in the store build");
 });
+
+// Settings tab row vanished when a tall pane overflowed the sheet: overflow-set
+// flex children shrink to 0. Sheet children must not shrink.
+test("sheets: children keep their height so #cfgtabs never collapses", () => {
+  const css = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
+  assert.match(css, /:where\(\.sheet\) > :where\(\*\) \{ flex-shrink: 0; \}/);
+});

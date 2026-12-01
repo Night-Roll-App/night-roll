@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Settings: the tab row no longer disappears on long pages
 - Song chats start leaner: the song's Claude no longer carries the Worker backlog
 - Retro Player: no stuck console render after a quick Next; ▶ waits once and a second tap cancels
 

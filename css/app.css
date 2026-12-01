@@ -862,6 +862,11 @@
     flex-direction: column;
     gap: 10px;
   }
+  /* The sheet scrolls as one block, so its children keep their natural height:
+     an overflow-set child (the #cfgtabs row) has min-height 0 and otherwise
+     shrinks to nothing when a tall pane overflows. :where() = zero specificity,
+     so every explicit flex rule (scrolling bodies, docked windows) still wins. */
+  :where(.sheet) > :where(*) { flex-shrink: 0; }
   /* ✕ pinned to the top of every sheet: the notes list is long enough that
      finding Close meant scrolling to the bottom (Josh, 2026-08-25) */
   .sheet .sheetx {
