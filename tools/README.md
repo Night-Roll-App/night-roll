@@ -88,7 +88,7 @@ file or the save state, never from a per-game table.
 | `vgm/` | Sega Genesis / Mega Drive — `.vgm` / `.vgz` (the file already is the register-write log). |
 | `psx/` | PlayStation — SEQ/SEP + VAB, PSF (AKAO and the stock driver), SPU render. |
 | `ps2/` | PlayStation 2 — PSF2/minipsf2 (Square BGM/WD, Sony SQ/HD/BD). |
-| `n64/` | Nintendo 64 — USF (EAD and Rare drivers, VADPCM). |
+| `n64/` | Nintendo 64 — USF (EAD and Rare drivers, VADPCM); game backups: `rom.mjs` (find a backup's music, `prepareRom`), `music-image.mjs` (the `.n64music` container and its one loader), `make-test-rom.mjs` (synthetic backups for the tests — no game data). |
 | `instruments/` | The driver-neutral instrument library: extract from any rip, verify, play, export to SF2/SFZ. |
 
 ## Module-split tooling

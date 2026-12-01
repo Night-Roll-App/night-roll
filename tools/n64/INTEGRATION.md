@@ -1406,3 +1406,29 @@ now imports usf.mjs (native module imports resolve it). Visible changes:
 the "sound-shaping ops ignored" warning shrinks to E9 (note priority) on
 most songs, and the MM ocarina minis now fail the capture with "this song
 plays no sequence…" instead of importing Pirates' Fortress.
+
+## 12. Game backups he owns (#1352, 2026-12-01)
+
+The app's second N64 door: a whole cartridge backup instead of a USF set.
+Plan and reviews: docs/plans/2026-12-01-n64-rom-import.md (+ -review, -code-review).
+
+- `rom.mjs` — `backupOrder` (z64/v64/n64 from the first word), `normalizeRom` (in
+  place), `romHeader`, `DenseImage` (SparseImage's read API over one buffer, no
+  per-read copy), `alSeqCandidates` (raw-byte pre-filter, then
+  `plausibleALSeqFile`), `sampleTableFor` (tbl right after its ctl, else every
+  header anywhere with the ctl's count, skipping files that read as banks; more
+  than one = ambiguous), `findSm64Music` (sequence files with a bank-set table,
+  dialect by `chooseDialect`, ctl/tbl pairs validated by `readBank`, the direct
+  pair wins a tie, otherwise refuse), `musicRows`, `prepareRom`.
+- `music-image.mjs` — the kept part: the sequence file + bank sets, ctl and tbl
+  at their own offsets, the meta prepare measured. `locateEAD`/`findAudioFiles`
+  read it like a USF's ROM pages (`ramOf` serves its RAM space).
+- `capture.mjs` `sequenceOfRom(set, id)` — the image path: no mini id, no
+  ducking, no parked io, reverb null (the render says "dry"). A stored track is
+  `id + 1`.
+- Only the first table generation (sm64-style, plain in the cartridge) is
+  found; OoT/MM keep their tables inside compressed files — a later step.
+- Gates: tests/n64-rom.test.mjs's guarded `N64_USF_DIR` answer key (a backup
+  rebuilt from the SM64 set's ROM pages finds the same 35 sequences) and
+  `N64_ROM_DIR` real-backup check have not yet run on his files (review B1).
+

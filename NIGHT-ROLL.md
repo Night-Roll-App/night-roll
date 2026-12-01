@@ -1096,6 +1096,51 @@ melody, pan/reverb/vibrato, level 9–14 dB hot. Tests:
 tests/n64-rare.test.mjs (synthetic) + the guarded GE tests in
 tests/n64-real.test.mjs; INTEGRATION.md §10.
 
+**N64 game backups (#1352, 2026-12-01; plan docs/plans/2026-12-01-n64-rom-import.md,
+reviews beside it).** A backup he owns (`.z64`/`.n64`/`.v64`, 8–64 MB, byte order
+from the first word, never the extension) is turned ONCE into a small **music image**
+and only the image is ever kept — IndexedDB, the archive (`n64/<slug>.n64music`), the
+chip cache, the worker. The pieces:
+- **The door** `src/import/backup.js`: `readPickedFiles` sniffs 4 bytes with
+  `File.slice`; a backup's File goes unread to a dedicated short-lived chip-worker
+  (`handleN64Prepare` in tools/chip-worker.mjs, `{n64prepare}` message, terminated after)
+  and the image comes back by transfer. Before the worker's first word (`{progress: 0}`
+  once its modules load), an `onerror` or 20 s of silence means it never started: the
+  backup is read inline when it is still the page's (a File, a copied view) with a
+  plain status line; a buffer already transferred refuses plainly. 60 s with no
+  progress after it started refuses ("stopped answering"). Zip entries and iPad
+  hand-overs reach the door through `openPickedFiles` → `prepareBackupsIn` (the zip's
+  own bytes are let go first); `nativeOpenUrl` asks `fs.stat` and refuses a backup
+  over 32 MB before `readFile` (base64 on the page). Over 80 MB refuses from the size.
+- **The finder** `tools/n64/rom.mjs` `prepareRom`: normalise in place, scan for
+  first-generation EAD files by shape (sequence file + bank-set table, ctl, tbl),
+  validate (sequences parse, banks read), two validated layouts or two candidate tbls
+  refuse (never guess), dialect by trial parse, self-check that the image alone
+  locates the same files, then `musicRows`: one row per distinct sequence, effects
+  players left out and counted, game-steered ones listed disabled, a parse that throws
+  listed unreadable. No game name, code or address anywhere (CLAUDE.md "No one-time
+  hacks"); the header name only titles the album.
+- **The container** `tools/n64/music-image.mjs`: `NR64MUSI` + JSON meta (rows, lengths,
+  dialect, the backup's file name) + the audio files at their cartridge offsets. One
+  loader (`loadMusicImage`) for a fresh import and a reload.
+- **The kind** `CHIPS.n64music` (src/audio/chip.js) + `RUNNERS.n64music`: a one-file
+  album; capture and chip audio go through `sequenceOfRom` (tools/n64/capture.mjs — no
+  mini, no ducking, no parked io; `sequenceOfSet` refuses an image) and the shared
+  `n64SeqCapture` back half; the render is dry by design (`reverb: null`). **A track
+  number is the game's own: slot = sequence id + 1** (impTrackPlan uses `parsed.ids`),
+  never the row index, so a stored song plays the same sequence after `musicRows`'
+  rules change. Loudness: `SYNTH_MATCH_DB.n64music` = usf's figure. Not in
+  `INST_CHIPS`: the instrument extractor reads no image yet.
+- Album title: a different kind's album under the same slug (his USF set of the game)
+  gets "(all sequences)"; the published-album ask waits ~2 s at most, never offline.
+Tests: tests/n64-rom.test.mjs (synthetic backups from tools/n64/make-test-rom.mjs:
+decoys, byte orders, tbl placements, pairs, rows, the 64 MB speed figure; guarded
+`N64_USF_DIR` answer key and `N64_ROM_DIR` real-backup gate), tests/n64-rom-app.test.mjs
+(the door, the worker protocol through a stand-in Worker, rows, capture, titles, zip,
+iPad refusal, Capture all), tests/chip-worker.test.mjs (`handleN64Prepare`),
+capture-golden (`usf-seq*` and `n64music-seq*`). Native (nr-capture.mjs /
+Capture.swift) is not built yet. INTEGRATION.md §12.
+
 **Chip render in a Worker (2026-09-27, afternoon).** The console render
 ran on the page's thread in 35 ms slices: the first Play after opening a
 song stuttered over it, the Fall view starved the scheduler, and on the

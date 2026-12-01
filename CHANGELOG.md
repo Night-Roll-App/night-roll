@@ -14,6 +14,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 ## Unreleased
 
 - Import: open an N64 game backup you own (.z64, .n64, .v64) — its music becomes an album, one row per sequence; only the small music part is kept, never the backup
+- Import: an N64 game backup that can't be read in the background is read on the page instead (with a note), and one that stops answering says so instead of waiting forever
 - Opening a console song no longer freezes the app when its sound fails to render in the background: it plays synthesized voices, and ▶ tries again
 - Settings opens full screen
 - Settings: the tab row no longer disappears on long pages
