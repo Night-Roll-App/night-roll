@@ -663,9 +663,16 @@ Done:
 - Step 1 (Step A audit + failing reproductions): 9ec8d90a.
 - Step 2 (C2 with B6): b71b5534.
 
-In progress: step 3 (bug 2 with B3, H3, H4, H5, Q5, Q8, Q10). No step-3
-code is committed yet; this commit only brings the plan and review onto the
-branch (copied unchanged from main 8f9771a2) plus this note.
+In progress: step 3 (bug 2 with B3, H3, H4, H5, Q5, Q8, Q10). Core code is
+in WIP commit 7b4bdf23 (wholeTracks/whole: 1, H4 in applyChop, H5 in
+resolveForBake, legacyChopRepair in save-audit.js called from
+loadSongInner/openDraft, Q8 writeVersionsRaw + pushVersionDoc, Q10
+nativeHonoursChop()/chopPublishCheck in publish.js, H3 notes.txt header +
+cmpEnter carve). data-safety tests green incl. the bug-2 reproduction; the
+night-roll file had 1 failure (chop test setup) fixed in that commit; the
+FULL suite has not been confirmed green since — rerun it first. Remaining:
+plan §2 tests 1-14, help/CHANGELOG/NIGHT-ROLL.md, browser check, the native
+doc night-roll-ipad docs/plans/2026-12-01-chop-as-view.md (publish.js names it).
 
 What's left for step 3 (the design read so far):
 - H4: `applyChop` (src/model/rollnotes.js:22): when `S.appliedChop === null`
