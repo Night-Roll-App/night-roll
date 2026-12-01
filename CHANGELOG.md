@@ -15,6 +15,9 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 - Song chats start leaner: the song's Claude no longer carries the Worker backlog
 - Retro Player: no stuck console render after a quick Next; ▶ waits once and a second tap cancels
+- Song chat can write drum hits by hand, by drum name (kick, snare, closed hat) or key number
+- Song chat's Drummer can redo just some bars, or just some beats inside a bar, and leave every other hit untouched
+- Song chat does what you explicitly ask, even where its defaults would suggest another tool
 
 ## 2026-11-30
 
