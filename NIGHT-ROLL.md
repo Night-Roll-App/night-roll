@@ -10322,31 +10322,50 @@ held the carved VIEW, and every reopen carved it again.
 - **H4:** `applyChop`'s first run (`appliedChop === null`) rebuilds
   rawNotes from the view (view index = raw index) before syncing: an edit
   made between setSong and the end of loadNotes is no longer lost.
-- **Bake (H5):** `resolveForBake` adds the start chop — a raw tick under the
-  LIST's meter, else the file label, as finalizeNotes carves — to every
-  non-chop directive, so publishSong and draftFingerprint bake a tempo or
-  meter at display + chopS.
+- **Bake (H5, code review M1):** `resolveForBake` resolves in the meter
+  playback uses — the LIST's declared meter, else 4/4 (`effTs()`; never the
+  file's own label) — and adds the start chop to every non-chop directive,
+  so publishSong and draftFingerprint bake a tempo or meter at display +
+  chopS. `auditChop` reads the same frame (`listFrame`), a local meter or
+  chop replacing the published one of its kind, and reports `src`
+  (local/file).
 - **notes.txt (H3):** stays in the DISPLAYED frame (the open song is the
   view; a passed whole doc is carved by `carveNotes`) with a `# chop: bar X
   through bar Y of the whole song shown…` header. Compare carves the
   published copy the same way.
 - **Publish refuses a chopped composition (Q10):** `chopPublishCheck`
-  (sync/publish.js) runs before any write; `nativeHonoursChop()` returns
-  false until the iPad app carves (night-roll-ipad
+  (sync/publish.js) runs before any write; `nativeHonoursChop()`
+  (model/versions.js) returns false until the iPad app carves, and
+  `filesMirror` writes nothing under a chop until then (code review M2;
+  once allowed it bakes tempo through `resolveForBake` like Publish) (night-roll-ipad
   docs/plans/2026-12-01-chop-as-view.md) — the commit after that release
   flips it. A not-open draft without the marker under a chop publishes only
   on whole evidence ("open it once first").
-- **Legacy drafts (B3):** `legacyChopRepair(key, d)` (session/save-audit.js,
-  sharing the audit's evidence test) runs before `openDraftDoc` in
-  loadSongInner and openDraft (so Go back to a Version too). No chop / whole
-  evidence → marker added. VIEW (equals the published copy's carve) → safety
+- **Legacy drafts (B3):** `legacyChopRepairSafe(key, d, rollText)`
+  (session/save-audit.js, sharing the audit's evidence test) runs before
+  `openDraftDoc` in loadSongInner (handed the rollnotes it already read) and
+  openDraft, and in goBackToVersion on the copy BEFORE it is written (saves
+  held meanwhile: `S.restoringVersion`). No chop / whole evidence → marker
+  added (the stub alone). VIEW (equals the published copy's carve) → safety
   Version "Saved while chopped (older build)" verbatim, notes un-shifted by
-  the chop start, marked. Unknown → music untouched, one safety Version, the
-  info line says so. A failed read changes nothing.
+  the chop start, marked. Unknown → music untouched, one safety Version,
+  `whole: "assumed"` (kept through every save via `S.song.wholeAssumed`; the
+  audit names it). Under a chop only in the PUBLISHED file, "equals the
+  published copy" is unknown for a composition: an older build published
+  the view (M3). A failed read (4 s, `REPAIR_READ_MS`) changes nothing; a
+  throw opens the draft as read with a line (H1).
+- **The marker waits for the notes (H2):** where notes live in IndexedDB,
+  `whole` reaches the stored stub only after the put answered true —
+  `draftWriteMarked` (the repair) and `draftWrite` / `localDraftWrite`'s
+  stub path (an unmarked stub is written unmarked, then marked).
 - **Safety Versions (Q8):** entries with `safety: 1` are never trimmed by
   `writeVersionsRaw` (only plain entries keep the 20 cap) — an AI "Before
   update" burst cannot evict one. `pushVersionDoc(key, label, doc, safety)`
-  pushes a doc in hand (tracks included) and reads it back.
+  (async) pushes a doc in hand and reads it back; a `tracksRef` draft's
+  notes go to their own IndexedDB record (`safety:<key>@<at>`, entry holds
+  `safetyRec`; `versionDraft(v)` reads it back for Go back), and no entry may
+  add more than `VERSION_DOC_CAP` (300k chars) to localStorage (H3). A safety
+  entry carries `sig` (tracks length + hash): a copy is kept once per notes.
 - `whole: 1` is stored only; nothing else reads it but the legacy check. A
   clean legacy chopped draft shows ● once after the update (its pubSig was
   over the view; changelog M2 line).
