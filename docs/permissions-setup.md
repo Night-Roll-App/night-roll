@@ -30,6 +30,14 @@ Apple uploads, deleting things, and sending messages still ask.
 3. Save. In the Claude session at the Mac, type `/permissions` to see them listed
    (that also reloads them). Nothing needs restarting.
 
+## Also: let finished helpers clear their own cards
+
+In the same file, under `"hooks"`, there is already a `"PermissionDenied"` entry
+that runs `node $HOME/work/night-roll/claude-bridge/tools/bridge-hook.mjs`.
+Copy that entry twice, naming the copies `"SubagentStop"` and `"SessionEnd"`
+(same command, timeout 5). Then a card from a helper that has finished closes by
+itself instead of sitting there for 30 minutes.
+
 ## What still asks (on purpose)
 
 - Anything outside `~/work/night-roll/`
