@@ -131,8 +131,10 @@ export function alSeqCandidates(rom) {
 }
 
 // the sample table (tbl) for a ctl: an ALSeqFile header with the ctl's count,
-// first right after the ctl (its own order in the cartridge), then anywhere
-function sampleTableFor(rom, ctl) {
+// first right after the ctl (its own order in the cartridge), then anywhere.
+// Anywhere finds every such header: more than one is {ambiguous: true} — the
+// bank reads only the ctl, so nothing else could tell them apart (never guess).
+export function sampleTableFor(rom, ctl) {
   const d = rom.bytes, n = d.length, cnt = ctl.count, hdr = 4 + 8 * cnt;
   const u32 = o => ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0;
   const ok = p => {
@@ -142,8 +144,9 @@ function sampleTableFor(rom, ctl) {
   };
   const near = align16(ctl.end);
   for (let p = near; p < Math.min(n, near + 0x1000); p += 16) if (ok(p)) return readALSeqFile(rom, p);
-  for (let p = 0; p + hdr <= n; p += 16) if (ok(p)) return readALSeqFile(rom, p);
-  return null;
+  const far = [];
+  for (let p = 0; p + hdr <= n; p += 16) if (ok(p)) far.push(p);
+  return far.length === 1 ? readALSeqFile(rom, far[0]) : far.length ? {ambiguous: true, at: far} : null;
 }
 
 // sm64 generation: validated {gen, dialect, seqFile, bankSets, bankSetEnd, ctl, tbl} candidates
@@ -158,7 +161,7 @@ export function findSm64Music(rom, {maxSeconds = 600} = {}) {
       banks = new Set();
       for (let id = 0; id < f.count; id++) for (const b of sm64BankSet(rom, f.end, id)) banks.add(b);
     } catch { continue; }
-    const bytes = f.entries.map(e => rom.has(e.rom, e.len) ? rom.read(e.rom, e.len) : null);
+    const bytes = f.entries.map(e => e.len <= 0x10000 && rom.has(e.rom, e.len) ? rom.read(e.rom, e.len) : null); // a sequence addresses itself with 16-bit offsets: a bigger entry is no sequence, and is never copied
     const dial = chooseDialect(bytes, DIALECTS.sm64, {maxSeconds});
     if (dial.clean < 2 || dial.withNotes < 1) continue;
     const pairs = [];
@@ -166,9 +169,11 @@ export function findSm64Music(rom, {maxSeconds = 600} = {}) {
       if ([...banks].some(b => b >= ctl.count)) continue;
       const tbl = sampleTableFor(rom, ctl);
       if (!tbl) continue;
-      try { readBank(rom, {ctl, tbl}, 0); for (const b of banks) readBank(rom, {ctl, tbl}, b); } catch { continue; }
-      pairs.push({ctl, tbl});
+      const probe = tbl.ambiguous ? readALSeqFile(rom, tbl.at[0]) : tbl; // readBank reads the ctl alone: a far tbl's choice cannot change it
+      try { readBank(rom, {ctl, tbl: probe}, 0); for (const b of banks) readBank(rom, {ctl, tbl: probe}, b); } catch { continue; }
+      pairs.push(tbl.ambiguous ? {ctl, ambiguousTbl: true} : {ctl, tbl});
     }
+    if (pairs.some(p => p.ambiguousTbl)) { found.push({gen: "sm64", ambiguous: true, seqFile: f}); continue; }
     let pair = pairs.length === 1 ? pairs[0] : null;
     if (pairs.length > 1) { const direct = pairs.filter(p => p.tbl.at >= p.ctl.at && p.tbl.at < align16(alSeqExtent(p.ctl)) + 0x1000); if (direct.length === 1) pair = direct[0]; }
     if (pairs.length > 1 && !pair) { found.push({gen: "sm64", ambiguous: true, seqFile: f}); continue; }

@@ -41,7 +41,9 @@ export const AUDITION_LEVEL = 0.5;
 //        SNES 52 songs, PS1 24, PS2 8, N64 32 — the spread inside a console is
 //        several dB, which is why a stored loud.synth wins whenever there is one;
 //        a per-console figure, never a per-game one).
-export const SYNTH_MATCH_DB = {nsf: -10.5, gbs: -6.0, spc: -9.2, psf: -13.9, psf2: -18.4, usf: -5.8};
+//        n64music (an N64 game backup's music image) is the same console through
+//        the same renderer: usf's figure.
+export const SYNTH_MATCH_DB = {nsf: -10.5, gbs: -6.0, spc: -9.2, psf: -13.9, psf2: -18.4, usf: -5.8, n64music: -5.8};
 
 export function dbToLin(db) { return Math.pow(10, db / 20); }
 export function linToDb(x) { return x > 0 ? 20 * Math.log10(x) : -Infinity; }

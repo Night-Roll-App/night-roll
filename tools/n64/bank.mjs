@@ -83,9 +83,9 @@ export function findAudioFiles(rom, loc = null) {
   const found = findALSeqFiles(rom);
   const seqFile = loc && loc.seqFile ? loc.seqFile : found.seqFile;
   const ctl = found.files.find(f => !seqFile || f.at !== seqFile.at);
-  if (!ctl) throw new Error("no Audiobank (ctl) ALSeqFile in this ROM image");
+  if (!ctl) throw new Error("no Audiobank (ctl) ALSeqFile in this game's audio data");
   const tbl = findSampleTable(rom, ctl);
-  if (!tbl) throw new Error("no Audiotable (tbl) header with " + ctl.count + " entries in this ROM image");
+  if (!tbl) throw new Error("no Audiotable (tbl) header with " + ctl.count + " entries in this game's audio data");
   return {ctl, tbl};
 }
 

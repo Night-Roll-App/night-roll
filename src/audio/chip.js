@@ -852,7 +852,7 @@ export const CHIPS = {
           return {result: res, set: parsed.set, banks: seq.banks, seconds: secs};
         },
         lead: () => 0,
-        render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
+        render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}, reverb: null}), // dry by design: a backup holds no reverb settings (the import line says so), no "not in this rip" warning
         renderRate: 32000,
         stereo: true,
         capture: async (M, parsed, secs, onProgress, sess, slot) => {
@@ -876,7 +876,7 @@ export async function n64SeqCapture(M, set, got, label, onProgress) {
   const groups = M.channelGroups(res, {tsNum: 4, tsDen: 4});
   const offsets = await M.soundingOffsets(groups, (g, key) => M.renderOneNote(
     M, "usf", res, g.name,
-    (one, o) => M.renderN64(one, {set, banks: seq.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: o.seconds, meter: {tsNum: 4, tsDen: 4}}),
+    (one, o) => M.renderN64(one, {set, banks: seq.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: o.seconds, meter: {tsNum: 4, tsDen: 4}, ...(set.image ? {reverb: null} : {})}),
     {key, vel: 100, ticks: 100000, seconds: 1, sampleRate: 32000}
   ), {sampleRate: 32000});
   const shiftWarnings = M.applySoundingOffsets(groups, offsets, "midi");
@@ -890,7 +890,7 @@ export async function n64SeqCapture(M, set, got, label, onProgress) {
   { // diagnostic (2026-09-27: the iPad scrambles Mario 64 while the Mac, running this same code, does not): the facts of this capture, into ⚠ so Copy all carries them
     let cov = 0; for (let i = 0; i < present.length; i++) cov += present[i];
     const nn = (res.notes || []).length, chs = [...new Set((res.notes || []).map(n => n.ch))].join(" ");
-    const line = label + ": game " + (game ? game.id || game.abi : "?") + " seq " + id + " @" + (seq.rom != null ? "rom " + seq.rom.toString(16) : "ram") + " " + seq.size + "B cov " + cov +
+    const line = label + ": game " + (game ? game.id || game.abi : "?") + " seq " + id + " @" + (seq.rom != null ? (set.image ? "file " : "rom ") + seq.rom.toString(16) : "ram") + " " + seq.size + "B cov " + cov +
                  " → " + nn + " notes ch[" + chs + "] tpb " + tpb + " ticks " + (res.ticks ?? res.endTick ?? "?") + " " + (res.seconds || 0).toFixed(1) + "s tempo " + (res.tempos && res.tempos[0] ? res.tempos[0].bpm : "?") + (res.loop ? " loop@" + res.loop.tick : " noloop") + " midi " + bytes.length + "B";
     if (typeof logErr === "function") logErr(line);
   }

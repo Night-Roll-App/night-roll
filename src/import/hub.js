@@ -403,6 +403,7 @@ export async function nsfeExpand(loaded) {
   return out;
 }
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
+  const given = loaded;
   if (loaded.some(f => isZip(f.bytes) || zipName(f.name))) { // a zip (how rips ship: chip files + .m3u) becomes its files first (src/import/zip.js); no zip, no await (the sf2/MIDI paths stay synchronous up to their own awaits)
     const z = await expandZips(loaded);
     loaded = z.files;
@@ -411,7 +412,11 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
   }
   // an N64 game backup that did not come through the door (a zip's entry, a file the iPad app handed over)
   // becomes its music image here, before anything groups or parses it (src/import/backup.js)
-  if (loaded.some(f => isBackupHead(f.bytes))) { loaded = await prepareBackupsIn(loaded, setInfo); if (!loaded.length) return; }
+  if (loaded.some(f => isBackupHead(f.bytes))) {
+    // a zipped backup: the zip's own bytes are let go first (the caller's entry too), so only the inflated copy is held while it is prepared
+    if (loaded !== given) for (const f of given) if (f.bytes && (isZip(f.bytes) || zipName(f.name))) f.bytes = null;
+    loaded = await prepareBackupsIn(loaded, setInfo); if (!loaded.length) return;
+  }
   if (loaded.some(f => /\.nsfe$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) try { loaded = await nsfeExpand(loaded); } catch (err) { setInfo("⚠ " + err.message); return; }
   {
     const isM3u = x => /\.m3u8?$/i.test(x.name);
@@ -473,10 +478,13 @@ export async function nativeOpenUrl(url) {
   if (!fs || !url || !/^file:/i.test(url)) return false;
   const name = decodeURIComponent(url.split("/").pop() || "file");
   let bytes;
+  const tooBig = () => { setInfo(name + ": open a game backup this big from the Import hub instead"); return false; };
   try {
+    // a big game backup arrives as one base64 string, decoded whole on the page: its size is asked first,
+    // so a 64 MB backup is refused before readFile brings it in (the head sniff below is the second check)
+    if (/\.(z64|n64|v64)$/i.test(name) && fs.stat) { const st = await fs.stat({path: url}).catch(() => null); if (st && st.size > BACKUP_NATIVE_MAX) return tooBig(); }
     const r = await fs.readFile({path: url});
-    // a big game backup as base64 would be decoded whole on the page: refused before atob runs over it
-    if (typeof r.data === "string" && r.data.length * 3 / 4 > BACKUP_NATIVE_MAX && isBackupHead(Uint8Array.from(atob(r.data.slice(0, 8)), c => c.charCodeAt(0)))) { setInfo(name + ": open a game backup this big from the Import hub instead"); return false; }
+    if (typeof r.data === "string" && r.data.length * 3 / 4 > BACKUP_NATIVE_MAX && isBackupHead(Uint8Array.from(atob(r.data.slice(0, 8)), c => c.charCodeAt(0)))) return tooBig();
     bytes = typeof r.data === "string" ? Uint8Array.from(atob(r.data), c => c.charCodeAt(0)) : new Uint8Array(await r.data.arrayBuffer());
   } catch (err) { setInfo("couldn't read " + name + ": " + err.message); return false; }
   stop();

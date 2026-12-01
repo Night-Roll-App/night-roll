@@ -117,6 +117,7 @@ export function sequenceImageOf(set, ram, loc, id, cached = null) {
 }
 
 export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
+  if (set && set.image) throw new Error("a music image has no mini: use sequenceOfRom");
   const game = gameOfSet(set);
   const loc = locateEAD(set);
   // no EAD tables: Rare's engine (GoldenEye) keeps an SDK song table in RAM instead — rare.mjs

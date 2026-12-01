@@ -364,7 +364,7 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
       return {result: res, set: parsed.set, banks: seq.banks, seconds: secs};
     },
     lead: () => 0,
-    render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
+    render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}, reverb: null}), // dry: a backup holds no reverb settings
     channels: null,
     stereo: true,
   },

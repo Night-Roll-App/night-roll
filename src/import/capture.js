@@ -562,11 +562,20 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
 // An N64 backup's album title against the albums already here (plan M3): the same backup again reopens its own
 // album; an album of another kind under that slug (his USF set of the same game, whose drafts are numbered by
 // other tracks) gets " (all sequences)" so the two never mix. On this device (idbNsfGet) or published (album.json).
+export const IMP_TITLE_ASK_MS = 2000;
 export async function impBackupTitle(title) {
   const slug = slugify(title);
   let kind = null;
   try { const rec = await idbNsfGet(slug); if (rec) kind = rec.chip || "nsf"; } catch (err) { /* no device record */ }
-  if (!kind) try { const m = await albumMetaFor("albums/" + CONSOLE_OF.n64music + "/" + slug + "/x.mid"); if (m && m.nsf) kind = m.nsf.chip || "nsf"; } catch (err) { /* offline: no published album to clash with */ }
+  // a published album of that name: asked for at most ~2 s (the import sheet waits on this), never offline,
+  // and a miss is not an album failure — this folder may have no album.json by design (lastFail restored)
+  if (!kind && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
+    const dir = "albums/" + CONSOLE_OF.n64music + "/" + slug, before = albumMetaFor.lastFail;
+    const ask = albumMetaFor(dir + "/x.mid").catch(() => null);
+    ask.then(() => { if (albumMetaFor.lastFail && albumMetaFor.lastFail.dir === dir) albumMetaFor.lastFail = before; }); // even when it answers after the race
+    const m = await Promise.race([ask, new Promise(r => setTimeout(() => r(null), IMP_TITLE_ASK_MS))]);
+    if (m && m.nsf) kind = m.nsf.chip || "nsf";
+  }
   return kind && kind !== "n64music" ? title + " (all sequences)" : title;
 }
 // the import sheet's status for a backup: what was found, left out and steered (meta from prepareRom)
