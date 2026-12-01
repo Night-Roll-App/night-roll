@@ -63,6 +63,31 @@ async function recorded() {
   await seq("psf2-sq", "psf2", ps2M, mini, "song.psf2", {"test.psf2lib": {bytes: lib}});
   await seq("psf2-bgm", "psf2", ps2M, T.makePSF2(T.buildPSF2Fs([T.fileNode("song007.bgm", TB.makeTestBGM()), T.fileNode("bank007.wd", TB.makeTestWD())]), {title: "FFX Song"}), "ffx.psf2", {});
 
+  // N64 (review H2): a USF-shaped set in memory (the synthetic backup's three audio files, a save state parked
+  // on `addiu a1, zero, id`) through CHIPS.usf.capture, and the same files as a backup's music image through
+  // CHIPS.n64music.capture. The usf entries were recorded on 690e70c4 (before the backup work moved the USF
+  // capture body into n64SeqCapture and swapped rdramOf for ramOf); n64music on cd3d512a, track = id + 1.
+  const n64Files = JSON.parse(app.run(`JSON.stringify([...CHIPS.n64music.files, ...CHIPS.n64music.shared])`));
+  const n64M = await merged(n64Files);
+  const R = await load("n64/make-test-rom");
+  {
+    const seqAt = 0x123450, ctlAt = 0x80000, {ctl, tbl} = R.testCtlTbl(), tblAt = (ctlAt + ctl.length + 0x40 + 15) & ~15;
+    const rom = new n64M.SparseImage();
+    rom.write(seqAt, R.testSeqFile(R.TEST_SEQS())); rom.write(ctlAt, ctl); rom.write(tblAt, tbl);
+    const le = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    for (const id of [0, 1, 4]) {
+      const state = new n64M.SparseImage();
+      state.write(4, Uint8Array.from(le(0x800000)));
+      state.write(0x4c, Uint8Array.from(le(0x80001000)));
+      state.write(0x75C + 0x1004, Uint8Array.from(le(0x24050000 | id))); // RDRAM is little-endian words in the state
+      C.__M = {...n64M, loadUSF: () => ({rom, state, order: [], top: {rom: []}})};
+      out["usf-seq" + id] = facts(await app.run(`CHIPS.usf.capture(__M, {fileName: "test.miniusf", bytes: new Uint8Array(0), usf: null}, 0, () => {}, {libs: {}})`));
+    }
+  }
+  C.__M = n64M; C.__img = n64M.prepareRom(R.makeTestBackup().bytes, {fileName: "Golden.z64", now: () => 0}).image;
+  app.run(`__goldSess = {nsf: CHIPS.n64music.parse(__M)(__img)}`);
+  for (const id of [0, 1, 4]) out["n64music-seq" + id] = facts(await app.run(`CHIPS.n64music.capture(__M, null, 30, null, __goldSess, ${id + 1})`));
+
   // one whole import as the sheet runs it: the draft's notes, its stub and the capture's annotations
   const flow = await createApp();
   const F = flow.context;

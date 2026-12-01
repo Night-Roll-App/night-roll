@@ -118,5 +118,83 @@
   "draftSha256": "bfca872416b2cbb60112df6966768c514ca0c8aec4074fe965aac21b3a2767ec",
   "notes": 4,
   "anns": null
+ },
+ "usf-seq0": {
+  "sha256": "ab2734589e843f20696bfb4f18ba9463b21b76c65b689c919d26fcddc91ef729",
+  "length": 209,
+  "bpm": 120,
+  "secs": 3.999999999999977,
+  "looped": true,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "ch 0 inst 5: written two octaves below what sounds — the roll shows the sounding pitch (+24)"
+  ]
+ },
+ "n64music-seq0": {
+  "sha256": "ab2734589e843f20696bfb4f18ba9463b21b76c65b689c919d26fcddc91ef729",
+  "length": 209,
+  "bpm": 120,
+  "secs": 3.999999999999977,
+  "looped": true,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "ch 0 inst 5: written two octaves below what sounds — the roll shows the sounding pitch (+24)"
+  ]
+ },
+ "usf-seq1": {
+  "sha256": "4a95a3f7bd8d5ca745ee6f83a4f5b787ff102066ffbfb27c07b93a3f8277305f",
+  "length": 125,
+  "bpm": 120,
+  "secs": 0.9999999999999986,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "ch 0 inst 0: written two octaves below what sounds — the roll shows the sounding pitch (+24)"
+  ]
+ },
+ "n64music-seq1": {
+  "sha256": "4a95a3f7bd8d5ca745ee6f83a4f5b787ff102066ffbfb27c07b93a3f8277305f",
+  "length": 125,
+  "bpm": 120,
+  "secs": 0.9999999999999986,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "ch 0 inst 0: written two octaves below what sounds — the roll shows the sounding pitch (+24)"
+  ]
+ },
+ "usf-seq4": {
+  "sha256": "ab2734589e843f20696bfb4f18ba9463b21b76c65b689c919d26fcddc91ef729",
+  "length": 209,
+  "bpm": 120,
+  "secs": 3.999999999999977,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "ch 0 inst 5: written two octaves below what sounds — the roll shows the sounding pitch (+24)"
+  ]
+ },
+ "n64music-seq4": {
+  "sha256": "ab2734589e843f20696bfb4f18ba9463b21b76c65b689c919d26fcddc91ef729",
+  "length": 209,
+  "bpm": 120,
+  "secs": 3.999999999999977,
+  "looped": false,
+  "snapped": true,
+  "loopAnchor": null,
+  "loopTarget": null,
+  "warnings": [
+   "ch 0 inst 5: written two octaves below what sounds — the roll shows the sounding pitch (+24)"
+  ]
  }
 }
