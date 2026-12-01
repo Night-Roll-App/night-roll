@@ -12,6 +12,7 @@ import { catalogHas } from "../model/catalog.js";
 import { readVersions } from "../model/versions.js";
 import { appConfirmImpl as appConfirm } from "./chrome.js";
 import { pushVersion } from "../model/versions.js";
+import { versionDraft } from "../model/versions.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { askUnsavedCount } from "../ask/bridge.js";
@@ -1280,8 +1281,10 @@ export async function goBackToVersion(key, idx) {
   const ok = await appConfirm("GO BACK TO " + label.toUpperCase() + "?",
     "Your current state is kept as a version first.", "Go back to this", "Cancel");
   if (!ok) return;
+  const held = await versionDraft(v); // a safety copy's notes live in IndexedDB (code review H3): read them before anything changes
+  if (!held) { setInfo("couldn't read that version's notes on this device — nothing changed"); return; }
   pushVersion(key, "Before going back"); // list[idx] is still valid after this: pushVersion only appends
-  localStorage.setItem(draftStoreKey(key), JSON.stringify(v.draft));
+  if (v.draft.safetyRec) draftWrite(key, held); else localStorage.setItem(draftStoreKey(key), JSON.stringify(v.draft));
   if (v.notes) localStorage.setItem("ff1roll-notes-" + key, JSON.stringify(v.notes)); else localStorage.removeItem("ff1roll-notes-" + key);
   if (v.ts) localStorage.setItem("ff1roll-ts-" + key, v.ts); else localStorage.removeItem("ff1roll-ts-" + key);
   S.editUndo = []; S.editRedo = []; undoClear(key); // going back voids the saved undo history too (model/undo-persist.js)

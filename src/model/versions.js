@@ -17,6 +17,8 @@ import { overlayNoteSig } from "./edits.js";
 import { logDebug } from "../hooks.js";
 import { updateClearBtn } from "./edits.js";
 import { idbDraftGet } from "../platform/storage.js";
+import { idbDraftDelete } from "../platform/storage.js";
+import { fnv1a32 } from "../gen/drummer.js";
 import { nativeFs } from "../platform/folder.js";
 import { nativeDirHandle } from "../platform/folder.js";
 import { folderWrite } from "../platform/folder.js";
@@ -133,17 +135,45 @@ export function writeVersionsRaw(key, list) {
 }
 // a version from a doc in hand (the whole draft, tracks included — a stub's
 // IndexedDB tracks would not come along through pushVersion); true once it
-// reads back
-export function pushVersionDoc(key, label, doc, safety) {
+// reads back. A draft whose notes live in IndexedDB (tracksRef) keeps their
+// copy there too, under its own record, read back before the entry is
+// written; the entry holds the stub plus `safetyRec` (code review H3). No
+// entry may add more than VERSION_DOC_CAP chars to localStorage — the store
+// is shared by every song, and safety copies are never trimmed (Q8).
+export const VERSION_DOC_CAP = 300000;
+export function tracksSig(tracks) { const s = JSON.stringify(tracks || []); return s.length + ":" + fnv1a32(s).toString(16); }
+export async function pushVersionDoc(key, label, doc, safety) {
   const at = Date.now();
   let notes = null; try { const n = localStorage.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
+  let draft = doc, rec = null;
+  if (doc.tracksRef) {
+    rec = "safety:" + key + "@" + at;
+    const {tracks, ...head} = doc;
+    if (await idbDraftPut(rec, tracks) !== true) return false;
+    const held = await idbDraftGet(rec);
+    if (JSON.stringify(held) !== JSON.stringify(tracks)) { idbDraftDelete(rec); return false; }
+    draft = {...head, safetyRec: rec};
+  }
+  const entry = {at, label, draft, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1, sig: tracksSig(doc.tracks)} : {})};
+  const fail = () => { if (rec) idbDraftDelete(rec); return false; };
+  if (JSON.stringify(entry).length > VERSION_DOC_CAP) return fail();
   try {
     const list = migrateVersions(key);
-    list.push({at, label, draft: doc, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1} : {})});
+    list.push(entry);
     writeVersionsRaw(key, list);
-  } catch (err) { return false; }
+  } catch (err) { return fail(); }
   const back = readVersionsRaw(key).find(v => v.at === at && v.label === label);
-  return !!back && JSON.stringify(back.draft) === JSON.stringify(doc);
+  return !!back && JSON.stringify(back.draft) === JSON.stringify(draft) || fail();
+}
+// a Version's draft with its notes in hand: a safetyRec copy is read from
+// IndexedDB (null when it can't be — nothing may be restored then)
+export async function versionDraft(v) {
+  if (!v || !v.draft) return null;
+  if (!v.draft.safetyRec) return v.draft;
+  const tracks = await idbDraftGet(v.draft.safetyRec);
+  if (!Array.isArray(tracks)) return null;
+  const {safetyRec, ...head} = v.draft;
+  return {...head, tracks};
 }
 // Migration (additive — nothing is dropped before it is copied over): the
 // first time this device reads or writes a song's versions, an old Save

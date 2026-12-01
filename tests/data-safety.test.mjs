@@ -544,7 +544,7 @@ test("Q8: no push evicts a safety Version — 25 AI 'Before update' pushes later
   const {app, run, val} = await folderApp();
   const K = "albums/t/ds-q8.mid";
   await openChopped(app, K, {chop: []});
-  assert.equal(val(`pushVersionDoc(${JSON.stringify(K)}, "Saved while chopped (older build)", {ppq: 480, tracks: []}, true)`), true);
+  assert.equal(await app.run(`pushVersionDoc(${JSON.stringify(K)}, "Saved while chopped (older build)", {ppq: 480, tracks: []}, true)`), true);
   run(`for (let i = 0; i < 25; i++) pushVersion(${JSON.stringify(K)}, "Before update");`);
   const vs = val(`readVersions(${JSON.stringify(K)})`);
   assert.equal(vs.filter(v => v.safety).length, 1, "kept");
@@ -593,7 +593,8 @@ async function idbLegacyApp(K, ok) {
     globalThis.__idb = {[${JSON.stringify(K)}]: ${JSON.stringify(tracks)}}; globalThis.__puts = [];
     draftInIdb = k => k === ${JSON.stringify(K)};
     idbDraftGet = async k => JSON.parse(JSON.stringify(__idb[k] || null));
-    idbDraftPut = async (k, tr) => { __puts.push(k); if (${ok}) __idb[k] = JSON.parse(JSON.stringify(tr)); return ${ok}; };`);
+    idbDraftPut = async (k, tr) => { __puts.push(k); const good = ${ok} || k !== ${JSON.stringify(K)}; if (good) __idb[k] = JSON.parse(JSON.stringify(tr)); return good; }; // a failing put fails the draft only
+    idbDraftDelete = async k => { delete __idb[k]; };`);
   return ctx;
 }
 const stubOf = (val, K) => JSON.parse(val(`localStorage.getItem(draftStoreKey(${JSON.stringify(K)}))`));
@@ -627,4 +628,47 @@ test("review H2: a whole IndexedDB draft is marked by rewriting the stub alone (
   assert.equal(said, null);
   assert.equal(val(`__puts.length`), 0, "no notes written");
   assert.equal(stubOf(val, K).whole, 1);
+});
+
+test("review H3: an IndexedDB draft's safety copy keeps its notes in IndexedDB — the Versions entry is a small pointer — and Go back restores them", async () => {
+  const K = "albums/t/ds-h3.mid";
+  const {app, run, val} = await idbLegacyApp(K, true);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`); await app.run(`S._idbQueue`); await new Promise(r => setTimeout(r, 0));
+  const list = JSON.parse(val(`localStorage.getItem("ff1roll-versions-${K}")`));
+  const safe = list.filter(v => v.safety);
+  assert.equal(safe.length, 1);
+  assert.equal(safe[0].draft.tracks, undefined, "no notes in localStorage");
+  assert.match(safe[0].draft.safetyRec, /^safety:albums\/t\/ds-h3\.mid@\d+$/);
+  assert.deepEqual(val(`__idb[${JSON.stringify(safe[0].draft.safetyRec)}][0].notes.map(n => n.t)`), VIEW37.map(n => n.t), "the verbatim (view) notes, held in IndexedDB");
+  // Go back to it: the old notes come back from IndexedDB, unmarked (so the repair checks them again)
+  run(`appConfirm = async () => true;`);
+  const idx = list.indexOf(list.find(v => v.safety));
+  await app.run(`goBackToVersion(${JSON.stringify(K)}, ${idx})`); await app.run(`S._idbQueue`); await new Promise(r => setTimeout(r, 0));
+  // the restored view opens through the repair again (unmarked), which moves it back into the whole song
+  assert.ok(val(`__puts.filter(k => k === ${JSON.stringify(K)}).length`) >= 2, "the restored draft was written through draftWrite");
+  assert.deepEqual(val(`__idb[${JSON.stringify(K)}][0].notes.map(n => n.t)`), VIEW37.map(n => n.t + 2 * BAR));
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.t)`), VIEW37.map(n => n.t), "the same view shows");
+  assert.equal(stubOf(val, K).tracksRef, 1, "a stub, not a whole draft in localStorage");
+  assert.ok(val(`__idb[${JSON.stringify(safe[0].draft.safetyRec)}] !== undefined`), "the safety copy stays");
+  assert.equal(stubOf(val, K).safetyRec, undefined, "the pointer is not copied into the draft");
+});
+
+test("review H3: a safety copy over the size cap is refused ('no room'), nothing written; the same notes are not copied twice when only the header changes", async () => {
+  const K = "albums/t/ds-h3b.mid";
+  const {app, run, val} = await legacyViewApp(K);
+  const big = {...LEGACY_VIEW, tracks: [{name: "lead", notes: VIEW37}, {name: "pad", notes: Array.from({length: 20000}, (_, i) => ({t: (i % 7) * 240, d: 240, p: 40 + (i % 40), v: 80}))}]};
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify(big))});`);
+  const before = songStore(app, K);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.match(val(`__info.join("|")`), /no room to keep a copy first/);
+  assert.equal(songStore(app, K), before, "nothing written");
+  // a small draft: one copy; then the same notes under a new title: still one
+  const K2 = "albums/t/ds-h3c.mid";
+  const c2 = await legacyViewApp(K2);
+  const d = JSON.parse(c2.val(`localStorage.getItem(draftStoreKey(${JSON.stringify(K2)}))`));
+  const first = await c2.app.run(`legacyChopRepair(${JSON.stringify(K2)}, JSON.parse(${JSON.stringify(JSON.stringify({...d, whole: undefined}))}))`);
+  assert.match(first, /moved back/);
+  await c2.app.run(`legacyChopRepair(${JSON.stringify(K2)}, JSON.parse(${JSON.stringify(JSON.stringify({...d, title: "renamed"}))}))`);
+  const safe = JSON.parse(c2.val(`localStorage.getItem("ff1roll-versions-${K2}")`)).filter(v => v.safety);
+  assert.equal(safe.length, 1, "kept compares the notes, not the header");
 });

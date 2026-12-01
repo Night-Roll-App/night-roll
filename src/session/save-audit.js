@@ -16,7 +16,7 @@ import { idbDraftGet, draftStoreKey, draftInIdb } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { rollnotesStamp, parseRollnotes, subtractTombstones } from "../model/rollnotes.js";
 import { carveNotes } from "../model/rollnotes.js";
-import { draftWriteMarked, pushVersionDoc, readVersionsRaw } from "../model/versions.js";
+import { draftWriteMarked, pushVersionDoc, readVersionsRaw, tracksSig } from "../model/versions.js";
 import { parseMidi } from "../midi/parse.js";
 import { cmpDiff } from "../render/compare.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
@@ -178,8 +178,10 @@ export async function legacyChopRepair(key, d) {
   if (/^whole/.test(ev)) return mark();
   const title = key.split("/").pop().replace(/\.midi?$/i, "");
   const verbatim = JSON.parse(JSON.stringify(d));
-  const kept = readVersionsRaw(key).some(v => v.safety && v.label === LEGACY_CHOP_LABEL && JSON.stringify(v.draft) === JSON.stringify(verbatim));
-  if (!kept && !pushVersionDoc(key, LEGACY_CHOP_LABEL, verbatim, true))
+  // the notes decide whether this copy is already kept, not the header (H3)
+  const sig = tracksSig(verbatim.tracks);
+  const kept = readVersionsRaw(key).some(v => v.safety && v.label === LEGACY_CHOP_LABEL && (v.sig ? v.sig === sig : v.draft && JSON.stringify(v.draft.tracks) === JSON.stringify(verbatim.tracks)));
+  if (!kept && !(await pushVersionDoc(key, LEGACY_CHOP_LABEL, verbatim, true)))
     return title + ": saved while chopped by an older version — left as it is (no room to keep a copy first)";
   if (!/^VIEW/.test(ev))
     return title + ": this song was saved while chopped by an older version; it was left as it is — check it, and File → Versions… has the copy";
