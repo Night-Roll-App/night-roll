@@ -23,7 +23,7 @@ import { addTrackUndoable } from "../model/edits.js";
 import { trackIsDrums } from "../model/grid.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { prof } from "../state.js";
-import { renderGroupChips, onlyGroup, groupMark,renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
+import { renderGroupFolder, songGroups, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
 
 export function updateTrackMore() {
   const bar = document.getElementById("trackbar");
@@ -152,10 +152,7 @@ export function renderTrackbarImpl() {
   const bar = document.getElementById("trackbar");
   bar.innerHTML = "";
   if (S.trackPick) S.trackPick = S.trackPick.filter(ti => ti < S.song.tracks.length);
-  renderGroupChips(bar); // track groups (ui/groups.js): their chips lead the bar
-  const only = onlyGroup(); // a group lit "show only": the bar lists just its members, so each is reachable (volume, voice)
-  S.song.tracks.forEach((tr, ti) => {
-    if (only && !only.tis.includes(ti)) return;
+  const chipFor = (tr, ti) => {
     const chip = document.createElement("div");
     const st = S.trackState[ti] || (S.trackState[ti] = {muted: false, solo: false});
     const picked = !!S.trackPick && S.trackPick.includes(ti);
@@ -197,14 +194,13 @@ export function renderTrackbarImpl() {
       tick.textContent = picked ? "✓" : "";
       chip.setAttribute("aria-pressed", String(picked));
       chip.setAttribute("aria-label", trName + (picked ? " — ticked" : " — tap to tick"));
-      chip.append(tick, dot, ...[groupMark(ti), label].filter(Boolean));
+      chip.append(tick, dot, label);
       chip.addEventListener("click", () => { if (!trackPickJustHeld()) trackPickToggle(ti); });
-      bar.appendChild(chip);
-      return;
+      return chip;
     }
     const mute = mkToggle("M", S.trackState[ti].muted, "Mute", "muted");
     const solo = mkToggle("S", S.trackState[ti].solo, "Solo", "solo");
-    chip.append(dot, ...[groupMark(ti), label].filter(Boolean), mute, solo);
+    chip.append(dot, label, mute, solo);
     // H off the chip (Chrome density pass, 2026-10-01: ~24px narrower per
     // chip) — hiding now starts from the voice menu's #vmhide (buildVoiceMenu)
     // or the Mixer's own H; the chip only shows a toggle once a track IS
@@ -227,7 +223,16 @@ export function renderTrackbarImpl() {
       S.selTrack = ti;
       renderTrackbar(); buildScoreModel(); updateTrackGains(); clampView(); draw();
     });
-    bar.appendChild(chip);
+    return chip;
+  };
+  // groups are folders: a group's chip stands where its first member was, its members appear only while it is open
+  const groups = songGroups(), placed = new Set();
+  S.song.tracks.forEach((tr, ti) => {
+    const g = groups.find(x => x.tis.includes(ti));
+    if (!g) { bar.appendChild(chipFor(tr, ti)); return; }
+    if (placed.has(g.name)) return;
+    placed.add(g.name);
+    renderGroupFolder(bar, g, chipFor);
   });
   if (isComposition()) { // compositions grow: + track appends an empty NES voice
     const add = document.createElement("div");

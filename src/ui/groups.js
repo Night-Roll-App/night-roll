@@ -150,62 +150,70 @@ function mkBtn(text, fn, cls) {
   return b;
 }
 
-// the group that is lit "show only" right now (its chip gold), or null
-export function onlyGroup() { return songGroups().find(g => tracksAreOnly(g.tis)) || null; }
-// the ◆ a member track's chip wears before its name, in the group's colour (null = not in a group)
-export function groupMark(ti) {
-  const g = songGroups().find(x => x.tis.includes(ti));
-  if (!g) return null;
-  const d = document.createElement("span");
-  d.className = "dia";
-  d.textContent = "◆";
-  d.title = "In group " + g.name;
-  d.style.color = trackColor(g.tis[0]);
-  return d;
-}
-
-// the group chips at the start of the track bar, then a thin divider
-export function renderGroupChips(bar) {
-  const groups = songGroups();
-  for (const g of groups) {
-    const only = tracksAreOnly(g.tis);
-    const chip = document.createElement("div");
-    chip.className = "chip grp" + (only ? " only" : "");
-    chip.dataset.group = g.name;
-    chip.setAttribute("role", "button");
-    chip.tabIndex = 0;
-    chip.setAttribute("aria-pressed", String(only));
-    chip.setAttribute("aria-label", "Group " + g.name + ", " + g.tis.length + " tracks — " + (only ? "showing only these; activate to show all" : "activate to show only these") + "; hold for more");
-    chip.title = g.auto ? "Made for you: this song has " + g.tis.length + " drum tracks. Saved with the song only once you change it." : "Tap: show only " + g.name + " · hold: more";
-    const dia = document.createElement("span");
-    dia.className = "dia";
-    dia.textContent = "◆";
-    dia.style.color = trackColor(g.tis[0]);
-    const label = document.createElement("span");
-    label.textContent = g.name;
-    const n = document.createElement("span");
-    n.className = "n";
-    n.textContent = String(g.tis.length);
-    chip.append(dia, label, n);
-    chip.addEventListener("click", () => {
-      if (trackPickJustHeld()) return;
-      if (S.trackPick) { // select mode: a group chip ticks its tracks
-        const all = g.tis.every(ti => S.trackPick.includes(ti));
-        S.trackPick = all ? S.trackPick.filter(ti => !g.tis.includes(ti)) : [...new Set([...S.trackPick, ...g.tis])];
-        renderTrackbar(); return;
-      }
-      const on = toggleGroupOnly(g);
-      setInfo(on ? "showing " + g.name + " only — " + g.tis.length + " of " + S.song.tracks.length + " tracks; the others are hidden and still play (tap " + g.name + " again for all)" : "all tracks showing");
-    });
-    longPress(chip, () => openGroupMenu(g.name, chip));
-    bar.appendChild(chip);
-  }
-  if (groups.length) {
-    const sep = document.createElement("span");
-    sep.className = "grpsep";
-    sep.setAttribute("aria-hidden", "true");
-    bar.appendChild(sep);
-  }
+// Groups are folders (Josh, 2026-12-01: Logic track stacks, Reaper folders).
+// A group's chip stands in the row where its first member was; the members are
+// NOT in the row until it is opened (tap), then they sit right after it in a
+// tinted box. Open / closed is this device's view of the row (S.groupOpen,
+// never saved, default closed); the roll is not touched — "Show only" lives in
+// the group's hold menu. Select mode opens every folder so each track can be ticked.
+export const groupIsOpen = g => !!S.trackPick || S.groupOpen.has(g.name.toLowerCase());
+export function renderGroupFolder(bar, g, chipFor) {
+  const only = tracksAreOnly(g.tis), open = groupIsOpen(g);
+  const allOn = key => g.tis.every(ti => !!trackSt(ti)[key]);
+  const chip = document.createElement("div");
+  chip.className = "chip grp" + (only ? " only" : "") + (open ? " open" : "") + (allOn("muted") ? " muted" : "");
+  chip.dataset.group = g.name;
+  chip.setAttribute("role", "button");
+  chip.tabIndex = 0;
+  chip.setAttribute("aria-expanded", String(open));
+  chip.setAttribute("aria-label", "Group " + g.name + ", " + g.tis.length + " tracks — " + (open ? "open; activate to close" : "closed; activate to open") + "; hold for more");
+  chip.title = (g.auto ? "Made for you: this song has " + g.tis.length + " drum tracks. Saved with the song only once you change it. " : "") + "Tap: " + (open ? "close" : "open") + " the group · hold: Show only, hide, hear only…";
+  const car = document.createElement("span");
+  car.className = "car";
+  car.textContent = open ? "▾" : "▸";
+  const dia = document.createElement("span");
+  dia.className = "dia";
+  dia.textContent = "◆";
+  dia.style.color = trackColor(g.tis[0]);
+  const label = document.createElement("span");
+  label.textContent = g.name;
+  const n = document.createElement("span");
+  n.className = "n";
+  n.textContent = String(g.tis.length);
+  // group-level M / S: mute or solo every member (each member's own M / S stays)
+  const mk = (glyph, key, word) => {
+    const on = allOn(key);
+    const s = document.createElement("span");
+    s.className = "solo" + (on ? " on" : "");
+    s.textContent = glyph;
+    s.setAttribute("role", "button");
+    s.tabIndex = 0;
+    s.setAttribute("aria-label", word + " group " + g.name);
+    s.setAttribute("aria-pressed", String(on));
+    s.dataset.gkey = key;
+    s.addEventListener("click", e => { e.stopPropagation(); setTracksFlag(g.tis, key, !on); });
+    return s;
+  };
+  chip.append(car, dia, label, n, mk("M", "muted", "Mute"), mk("S", "solo", "Solo"));
+  chip.addEventListener("click", () => {
+    if (trackPickJustHeld()) return;
+    if (S.trackPick) { // select mode: a group chip ticks its tracks
+      const all = g.tis.every(ti => S.trackPick.includes(ti));
+      S.trackPick = all ? S.trackPick.filter(ti => !g.tis.includes(ti)) : [...new Set([...S.trackPick, ...g.tis])];
+      renderTrackbar(); return;
+    }
+    const k = g.name.toLowerCase();
+    if (S.groupOpen.has(k)) S.groupOpen.delete(k); else S.groupOpen.add(k);
+    renderTrackbar();
+  });
+  longPress(chip, () => openGroupMenu(g.name, chip));
+  bar.appendChild(chip);
+  if (!open) return;
+  const box = document.createElement("div");
+  box.className = "grpbox";
+  box.dataset.group = g.name;
+  for (const ti of g.tis) box.appendChild(chipFor(S.song.tracks[ti], ti));
+  bar.appendChild(box);
 }
 // the ☐ chip at the end of the bar: select mode without a long press
 export function renderPickChip(bar) {
@@ -318,7 +326,10 @@ export function openGroupMenu(name, anchor) {
   const hidden = g.tis.every(ti => !!trackSt(ti).hidden);
   const heard = tracksHeardOnly(g.tis);
   const item = (text, fn) => pop.append(mkBtn(text, () => { closeGroupPop(); fn(); }, "fitem"));
-  item(tracksAreOnly(g.tis) ? "Show all tracks" : "Show only " + g.name, () => toggleGroupOnly(g));
+  item(tracksAreOnly(g.tis) ? "Show all tracks" : "Show only " + g.name, () => {
+    const on = toggleGroupOnly(g);
+    setInfo(on ? "showing " + g.name + " only in the roll — " + g.tis.length + " of " + S.song.tracks.length + " tracks; the others are hidden and still play (hold " + g.name + " for Show all tracks)" : "all tracks showing");
+  });
   item(hidden ? "Show this group" : "Hide this group", () => setTracksFlag(g.tis, "hidden", !hidden));
   item(heard ? "Hear all tracks" : "Hear only " + g.name, () => hearOnlyTracks(g.tis, !heard));
   item("Rename…", () => openGroupName(g.tis, g.name, anchor));
