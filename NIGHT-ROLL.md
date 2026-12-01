@@ -6487,6 +6487,11 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   import {profile} from "./ai-profile.mjs"; main(process.argv, profile);`
   — every flag below, `npm run bridge`, the launchd plist, and every
   `node tools/claude-bridge.mjs --say "…"` call keep working unchanged.
+  **Song chats** (a `.mid` or `draft:` session key; 2026-11-30, docs/plans/2026-11-30-song-chat-context.md
+  step 1): their Claude runs `--safe-mode` with auto-memory off — no CLAUDE.md, MEMORY.md, plugins or
+  hooks, same login and read-only tools — and gets `profile.sys.song` (the rules it needs from CLAUDE.md
+  and memory) in place of `sys.read`; a NEW song chat starts at the newest inbox note (no Worker backlog).
+  A rule a song chat must follow goes in `sys.song`, not CLAUDE.md. Front Desk, quick and general chats unchanged.
   **Update flow**: `node tools/ai-sync.mjs --ref vX` (pulls the library's
   tag into `vendor/ai/`) then `launchctl kickstart -k
   gui/$UID/com.nightroll.bridge` (restarts the live launch agent on the
