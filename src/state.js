@@ -124,6 +124,7 @@ export const S = {
   lcdCache: "",
   loadGen: 0,
   songLoading: false,
+  restoringVersion: null, // a key whose Version is being put back (goBackToVersion): saveDraft holds for it meanwhile (data-safety review M5)
   pendingPlay: false,
   trackExpand: false,
   sceneCanvas: null,

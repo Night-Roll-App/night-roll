@@ -401,10 +401,11 @@ export async function loadSongInner(path) {
       if (path.startsWith("local/")) d = await localDraftTracks(path, d);
       else d.tracks = (await idbDraftGet(path)) || [];
     }
-    let repoStamp = 0;
+    let repoStamp = 0, rollText; // rollText: handed to the chop check so it isn't read twice (undefined = unread)
     try {
       const r = await readData("analysis", path.replace(/\.mid$/, "") + ".rollnotes.json", true);
-      if (r.ok) repoStamp = (JSON.parse(await r.text()).saved || 0);
+      if (r.ok) { rollText = await r.text(); repoStamp = (JSON.parse(rollText).saved || 0); }
+      else if (r.status === 404) rollText = "";
     } catch (err) { /* offline / not yet saved: draft wins */ }
     if (d && !d.savedStamp && repoStamp) await draftFingerprint(path, d, repoStamp); // unstamped but identical to the repo: adopt its stamp, no question
     if (d && repoStamp > (d.savedStamp || 0)) {
@@ -425,7 +426,7 @@ export async function loadSongInner(path) {
         // launch — a draft stamped 0 before the loadNotes fix asked forever
         // (Josh, the iPad shell, 2026-09-27)
         d.savedStamp = repoStamp;
-        const said = await legacyChopRepairSafe(path, d); // bug 2 (B3): an older build's chopped draft, on evidence only
+        const said = await legacyChopRepairSafe(path, d, rollText); // bug 2 (B3): an older build's chopped draft, on evidence only
         openDraftDoc(d, path);
         if (said) { setInfo(said); logDebug(said); }
         if (isComposition() || isLocalDraft()) saveDraft(); // persist the new base with the draft's own dirty state
@@ -435,7 +436,7 @@ export async function loadSongInner(path) {
       // a draft from before the fingerprint: read the published .mid once so an
       // edit undone back to it stops counting as "edited since last save"
       await draftFingerprint(path, d, repoStamp);
-      const said = await legacyChopRepairSafe(path, d);
+      const said = await legacyChopRepairSafe(path, d, rollText);
       openDraftDoc(d, path);
       if (said) { setInfo(said); logDebug(said); }
       return;
@@ -552,6 +553,7 @@ export function openDraftDoc(d, key) {
   setSong(parsed, key); // rollnotes ride the normal sidecar + local-notes path
   S.song.savedStamp = d.savedStamp || 0;
   S.song.pubSig = d.pubSig || null;
+  S.song.wholeAssumed = d.whole === "assumed"; // kept through every save (code review M4)
   if (S.song.overlayFold) saveDraft(); // an old build's overlay was merged in: the draft takes it now (stamps above first — draftDoc reads them)
   S.currentPath = key;
   rememberLastSong(key);

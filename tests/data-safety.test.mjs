@@ -459,7 +459,7 @@ test("bug 2 tests 7+8 (B3): a restored pre-chop Version, and a legacy draft with
   run(`const l = readVersionsRaw(${JSON.stringify(K)}); l.push({at: 1, label: "Version 1", draft: ${JSON.stringify(old)}, notes: ${JSON.stringify([CHOP37[0]])}}); writeVersionsRaw(${JSON.stringify(K)}, l);`);
   await app.run(`goBackToVersion(${JSON.stringify(K)}, 0)`); await app.run(`song.notesReady`);
   const d = await draftOf(app, K);
-  assert.ok(!d.whole, "unknown: the music is left exactly as it is");
+  assert.equal(d.whole, "assumed", "unknown: the music is left exactly as it is, and named so (review M4)");
   assert.deepEqual(tp(d.tracks[0]), EIGHT.slice(0, 4).map(n => [n.t, n.p]), "not shifted");
   assert.deepEqual(val(`song.tracks[0].notes.filter(n => !n.gone).map(n => n.p)`), [43, 44], "opens as today: raw bars 3 and 4 in view");
   assert.ok(val(`readVersions(${JSON.stringify(K)}).some(v => v.safety && v.label === "Saved while chopped (older build)")`), "a safety Version");
@@ -705,7 +705,7 @@ test("review M3: an older build published the view itself (published .mid = bars
   const said = await app.run(`legacyChopRepair(${JSON.stringify(K)}, JSON.parse(localStorage.getItem(draftStoreKey(${JSON.stringify(K)}))))`);
   assert.match(said, /left as it is/);
   const d = JSON.parse(val(`localStorage.getItem(draftStoreKey(${JSON.stringify(K)}))`));
-  assert.equal(d.whole, undefined, "not marked");
+  assert.equal(d.whole, "assumed", "not marked whole — kept as found (review M4)");
   assert.deepEqual(d.tracks[0].notes.map(n => n.t), VIEW37.map(n => n.t), "notes untouched");
   assert.equal(val(`readVersionsRaw(${JSON.stringify(K)}).filter(v => v.safety).length`), 1);
   // the same draft under HIS OWN unpublished chop: equal to the published copy still proves whole
@@ -715,4 +715,56 @@ test("review M3: an older build published the view itself (published .mid = bars
        localStorage.setItem("ff1roll-notes-${K2}", ${JSON.stringify(JSON.stringify(CHOP37))});`);
   assert.equal(await app.run(`legacyChopRepair(${JSON.stringify(K2)}, JSON.parse(localStorage.getItem(draftStoreKey(${JSON.stringify(K2)}))))`), null);
   assert.equal(JSON.parse(val(`localStorage.getItem(draftStoreKey(${JSON.stringify(K2)}))`)).whole, 1);
+});
+
+test("review M4: an 'unknown' legacy draft is kept as found and stays named — whole: 'assumed' through later saves, and the audit reports it", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-m4.mid";
+  await putPublished(app, K, VIEW37, [{at: [3, 1], text: "chop: start"}, {at: [7, 1], text: "chop: end"}]); // published view: evidence says unknown (M3)
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify(LEGACY_VIEW))});`);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.match(val(`__info.join("|")`), /left as it is/);
+  assert.equal((await draftOf(app, K)).whole, "assumed");
+  run(`song.tracks[0].notes[0].v = 90; saveDraft();`); // an edit
+  const d = await draftOf(app, K);
+  assert.equal(d.whole, "assumed", "the first save does not turn it into a proven whole draft");
+  assert.deepEqual(d.tracks[0].notes.map(n => n.t), VIEW37.map(n => n.t), "notes as found");
+  const row = JSON.parse(await app.run(`auditOne(${JSON.stringify(K)}).then(r => JSON.stringify(r))`));
+  assert.match(row.chopEvidence, /^unknown \(an older version's chopped copy, kept as found\)/);
+  assert.equal(row.whole, "assumed");
+  // a later open does not run the check again (no second line, no second Version)
+  run(`__info.length = 0;`);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.doesNotMatch(val(`__info.join("|")`), /older version/);
+  assert.equal(val(`readVersionsRaw(${JSON.stringify(K)}).filter(v => v.safety).length`), 1);
+});
+
+test("review M5: the open reads the published rollnotes once (the check reuses it); Go back holds saves while the check waits, and its line is shown last", async () => {
+  const {app, run, val} = await legacyViewApp("albums/t/ds-m5.mid");
+  const K = "albums/t/ds-m5.mid", RN = "albums/t/ds-m5.rollnotes.json";
+  run(`globalThis.__reads = []; globalThis.__handed = []; const fr0 = folderRead; folderRead = async (p, ...a) => { __reads.push(p); return fr0(p, ...a); };
+       const lc0 = legacyChopRepair; legacyChopRepair = (k, d, t) => { __handed.push(typeof t); __reads.length = 0; return lc0(k, d, t).then(r => { globalThis.__inRepair = __reads.slice(); legacyChopRepair = lc0; return r; }); };`);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.deepEqual(val(`__handed`), ["string"], "the open hands the check the rollnotes it read");
+  assert.equal(val(`__inRepair.filter(p => p === ${JSON.stringify(RN)}).length`), 0, "the check does not read them again");
+  assert.match(val(`__info.join("|")`), /moved back into the whole song/);
+  // Go back to the safety copy (the view): the check is held open; an edit meanwhile must not land
+  const list = val(`readVersionsRaw(${JSON.stringify(K)})`);
+  const idx = list.findIndex(v => v.safety);
+  run(`globalThis.__release = null; const rep0 = legacyChopRepair;
+       legacyChopRepair = (k, d, t) => new Promise(res => { __release = () => res(rep0(k, d, t)); });
+       __info.length = 0;`);
+  const going = app.run(`goBackToVersion(${JSON.stringify(K)}, ${idx})`);
+  for (let i = 0; i < 50 && !val(`!!__release`); i++) await new Promise(r => setTimeout(r, 0));
+  assert.ok(val(`!!__release`), "the check is waiting");
+  assert.equal(val(`S.restoringVersion`), K);
+  run(`song.tracks[0].notes[0].p = 99; saveDraft();`); // an edit on the old song during the wait
+  run(`__release();`);
+  await going; await app.run(`song.notesReady`);
+  const d = await draftOf(app, K);
+  assert.ok(!d.tracks[0].notes.some(n => n.p === 99), "the edit made during the wait did not land over the restored copy");
+  assert.deepEqual(d.tracks[0].notes.map(n => n.t), VIEW37.map(n => n.t + 2 * BAR), "the restored view, moved back into the whole song");
+  assert.equal(val(`S.restoringVersion`), null);
+  const info = val(`__info`);
+  assert.match(info[info.length - 1], /moved back into the whole song/, "the check's line is the last one");
 });

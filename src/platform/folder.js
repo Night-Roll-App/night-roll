@@ -130,16 +130,16 @@ export async function fsReadJSON(dir, name) {
 }
 // One read door for songs + analysis: folder first, then the configured
 // site. Returns a Response-shaped object so the call sites don't care which.
-export async function readData(which, path, bust) {
+export async function readData(which, path, bust, ms) { // ms: a shorter give-up than 12 s (the open-time chop check, code review M5)
   const f = LINK_SONGS ? null : await folderRead(path);
   if (f) return {ok: true, status: 200, fromFolder: true,
     text: () => f.text(), arrayBuffer: () => f.arrayBuffer(), json: async () => JSON.parse(await f.text())};
   const url = (which === "analysis" ? analysisURL(path) : songsURL(path)) + (bust ? "?t=" + Date.now() : "");
   // a fetch that never settles used to lock the loader for good (open-items:
   // "song open hangs on a CDN blip"); 12 s then give up and say so
-  const net = async (ms) => {
+  const net = async (ms0) => {
     const i = {cache: "no-cache"};
-    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) i.signal = AbortSignal.timeout(ms || 12000);
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) i.signal = AbortSignal.timeout(Math.min(ms0 || 12000, ms || 12000));
     if (BUNDLED && bundledPath(path)) { // the app ships the starters: the repo copy (annotations published there) wins, the bundle answers otherwise
       let r = null;
       try { r = await fetch(url, i); } catch (err) { r = null; }

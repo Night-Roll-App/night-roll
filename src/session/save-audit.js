@@ -54,6 +54,7 @@ export function auditMusicDiff(draftTracks, draftPpq, pub) {
 // B3's evidence test for a legacy (no `whole` marker) draft under an active chop
 export function auditChopEvidence(d, chop, pub, key) {
   if (!chop.active) return "no chop";
+  if (d.whole === "assumed") return "unknown (an older version's chopped copy, kept as found)";
   if (d.whole) return "whole (marked)";
   if (chop.end !== null && d.tracks.some(tr => tr.notes.some(n => !n.gone && n.t >= chop.end - chop.start))) return "whole (a note past the chop's length)";
   if (!pub) return "unknown (no published copy to compare)";
@@ -87,7 +88,7 @@ export async function auditOne(key) {
     const v = await idbDraftGet(key);
     d.tracks = v ? (Array.isArray(v) ? v : v.tracks) || [] : [];
   }
-  Object.assign(row, {savedStamp: d.savedStamp || 0, dirty: !!d.dirty, whole: !!d.whole,
+  Object.assign(row, {savedStamp: d.savedStamp || 0, dirty: !!d.dirty, whole: d.whole === "assumed" ? "assumed" : !!d.whole,
     notes: (d.tracks || []).reduce((a, tr) => a + (tr.notes || []).filter(n => !n.gone).length, 0),
     lastSync: localStorage.getItem("ff1roll-lastsync-" + key) !== null});
   const base = key.replace(/\.mid$/, "");
@@ -136,7 +137,7 @@ export function auditText(rows) {
   const lines = ["saved copies on this device: " + rows.length + " drafts; " + asks + " would ask; " + views + " chopped view(s)"];
   for (const r of rows) {
     if (r.error) { lines.push(r.key + " — " + r.error); continue; }
-    lines.push(r.key + " — draft stamp " + r.savedStamp + (r.dirty ? ", edited" : ", clean") + (r.whole ? ", whole" : "") + ", " + r.notes + " notes (" + r.store + ")" +
+    lines.push(r.key + " — draft stamp " + r.savedStamp + (r.dirty ? ", edited" : ", clean") + (r.whole === "assumed" ? ", whole assumed" : r.whole ? ", whole" : "") + ", " + r.notes + " notes (" + r.store + ")" +
       "; published stamp " + r.repoStamp + " (" + r.repo + ")" + (r.lastSync ? ", publish bridge pending" : "") +
       "; music " + r.music + (r.from ? " via " + r.from : "") +
       "; chop " + r.chop + " → " + r.chopEvidence +
@@ -152,15 +153,17 @@ export function auditText(rows) {
 // the music is left exactly as it is, a safety Version is kept (once), and
 // the line says so. A read that fails (offline) changes nothing: asked again
 // at a later open. Mutates d in place; returns the info line or null.
+export const REPAIR_READ_MS = 4000; // the song is waiting to show: a bad link gives up sooner (M5); an unread copy = checked next open
 export const LEGACY_CHOP_LABEL = "Saved while chopped (older build)";
-export async function legacyChopRepair(key, d) {
+export async function legacyChopRepair(key, d, rollText) { // rollText: the published rollnotes the caller already read ("" = none), so it is not read twice (M5)
   if (!d || d.whole || !Array.isArray(d.tracks)) return null;
   if (d.tracksRef && !d.tracks.length) return null; // an empty IndexedDB read is a failed read (M8)
   const repo = key.startsWith("albums/"), base = key.replace(/\.mid$/, "");
   let fileNotes = [];
   if (repo) {
-    try {
-      const r = await readData("analysis", base + ".rollnotes.json", true);
+    if (typeof rollText === "string") fileNotes = rollText ? parseRollnotes(rollText) : [];
+    else try {
+      const r = await readData("analysis", base + ".rollnotes.json", true, REPAIR_READ_MS);
       if (r.ok) fileNotes = parseRollnotes(await r.text());
       else if (r.status !== 404) return null;
     } catch (err) { return null; }
@@ -174,7 +177,7 @@ export async function legacyChopRepair(key, d) {
   let pub = null;
   if (repo && !(chop.end !== null && d.tracks.some(tr => tr.notes.some(n => !n.gone && n.t >= chop.end - chop.start)))) {
     try {
-      const r = await readData("songs", key, true);
+      const r = await readData("songs", key, true, REPAIR_READ_MS);
       if (r.ok) pub = parseMidi(await r.arrayBuffer());
       else if (r.status !== 404) return null;
     } catch (err) { return null; }
@@ -188,8 +191,11 @@ export async function legacyChopRepair(key, d) {
   const kept = readVersionsRaw(key).some(v => v.safety && v.label === LEGACY_CHOP_LABEL && (v.sig ? v.sig === sig : v.draft && JSON.stringify(v.draft.tracks) === JSON.stringify(verbatim.tracks)));
   if (!kept && !(await pushVersionDoc(key, LEGACY_CHOP_LABEL, verbatim, true)))
     return title + ": saved while chopped by an older version — left as it is (no room to keep a copy first)";
-  if (!/^VIEW/.test(ev))
+  if (!/^VIEW/.test(ev)) {
+    d.whole = "assumed"; // kept as found, and named so: every later save keeps "assumed", the audit reports it (M4)
+    await draftWriteMarked(key, d, false);
     return title + ": this song was saved while chopped by an older version; it was left as it is — check it, and File → Versions… has the copy";
+  }
   for (const tr of d.tracks) for (const n of tr.notes) n.t += chop.start;
   d.whole = 1;
   // marked only once the notes landed; a failed put leaves the stored draft
@@ -204,7 +210,7 @@ export async function legacyChopRepair(key, d) {
 // Not async: a marked draft (every draft this build wrote) answers at once,
 // adding no turn to the open — callers that don't await the open (the iPad
 // hand-over) rely on that.
-export function legacyChopRepairSafe(key, d) {
+export function legacyChopRepairSafe(key, d, rollText) {
   if (!d || d.whole) return null;
   const failed = err => {
     logDebug("chop check on " + key + " failed: " + (err && err.message || err));
@@ -212,7 +218,7 @@ export function legacyChopRepairSafe(key, d) {
   };
   let before;
   try { before = JSON.stringify(d); } catch (err) { return failed(err); }
-  return legacyChopRepair(key, d).catch(err => {
+  return legacyChopRepair(key, d, rollText).catch(err => {
     const back = JSON.parse(before);
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, back);

@@ -100,7 +100,11 @@ export function draftDoc(clean) { // the song as this device stores it (the work
     ppq: S.song.ppq, timesig: S.song.timesig || effTs(), tempos: S.song.baseTempos || S.song.tempos,
     ...(S.song.source ? {source: S.song.source} : {}), // the file's OWN meter/key history rides along with every save (docs/declared-vs-learner-spec.md)
     tracks: draftTracks(wholeTracks()),
-    whole: 1}; // the whole song in raw ticks; a draft without it is from an older build (legacyChopRepair)
+    // the whole song in raw ticks; a draft without it is from an older build
+    // (legacyChopRepair). "assumed": an older build's chopped copy the repair
+    // could not prove whole or a view — kept as found, and the audit says so
+    // (code review M4)
+    whole: S.song.wholeAssumed ? "assumed" : 1};
   const sig = musicSig(d);
   if (clean) S.song.pubSig = sig; // clean = this IS the published music (a copy just made, or just published)
   d.dirty = clean ? false : S.song.pubSig ? sig !== S.song.pubSig : true; // no fingerprint yet: any edit counts, as before
@@ -239,6 +243,7 @@ export function draftKeys() {
     .map(k => k.slice("ff1roll-draft-".length)).sort();
 }
 
+const WHOLE_MARK_RE = /"whole":(1|"assumed")[,}]/; // a stored stub already carries the marker
 export function draftWrite(key, doc) { // synchronous for the caller; the notes follow through the queue
   if (key.startsWith("local/")) return localDraftWrite(key, doc);
   if (draftInIdb(key)) {
@@ -248,12 +253,13 @@ export function draftWrite(key, doc) { // synchronous for the caller; the notes 
     // `whole: 1` must not reach a stored stub before its notes have (code
     // review H2): a stub that was not yet marked is written unmarked and
     // marked once the put answers true — if it is still the newest stub
-    if (stub.whole && !/"whole":1[,}]/.test(localStorage.getItem(sk) || "")) {
+    const mark = stub.whole;
+    if (mark && !WHOLE_MARK_RE.test(localStorage.getItem(sk) || "")) {
       delete stub.whole;
       const plain = JSON.stringify(stub);
       localStorage.setItem(sk, plain);
       Promise.resolve(landed).then(ok => {
-        if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: 1})); } catch (err) { /* the next edit marks it */ }
+        if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
       });
     } else localStorage.setItem(sk, JSON.stringify(stub));
   } else localStorage.setItem(draftStoreKey(key), JSON.stringify(doc));
@@ -313,12 +319,13 @@ export function localDraftWrite(key, doc) {
   if (localDraftWrite.warned !== key) { localDraftWrite.warned = key; logErr(key.split("/").pop() + " is too big to keep whole on this device — its newest edit is safe only a moment after you make it (IndexedDB)"); }
   const {tracks, ...stub} = doc;
   stub.tracksRef = 1;
-  if (stub.whole && !/"whole":1[,}]/.test(old)) { // as draftWrite: the marker waits for the notes (code review H2)
+  const mark = stub.whole;
+  if (mark && !WHOLE_MARK_RE.test(old)) { // as draftWrite: the marker waits for the notes (code review H2)
     delete stub.whole;
     const plain = JSON.stringify(stub), sk = draftStoreKey(key);
     localStorage.setItem(sk, plain);
     return Promise.resolve(landed).then(ok => {
-      if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: 1})); } catch (err) { /* the next edit marks it */ }
+      if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
       return ok;
     });
   }
@@ -329,6 +336,7 @@ export function localDraftWrite(key, doc) {
 export function saveDraft(clean) { // clean=true right after a successful Publish; the working copy follows every edit regardless (crash recovery)
   if (!isComposition() && !isLocalDraft()) return;
   if (S.cmp && S.cmp.showing === "repo") return; // the saved copy is swapped in: writing it over the draft would destroy his edits
+  if (S.restoringVersion === S.songKey) return; // a Version is being put back: the song on screen is about to be replaced (M5)
   try {
     const landed = draftWrite(S.songKey, draftDoc(clean));
     if (S.song.overlayFold) retireOldOverlay(S.song.overlayFold, landed);
