@@ -121,6 +121,8 @@ Videos + demo albums (nothing posted; Josh decides what goes on YouTube):
 
 ## Before the trip (Friday 2026-12-04)
 
+- [ ] **Josh:** fewer approval prompts: paste the rules in docs/permissions-setup.md (2 min at the Mac)
+
 - [x] Mac stays awake (sleep off); bridge + Tailscale come back by themselves
 - [x] Josh-only TestFlight groups exist ("Me"; Retro "Josh only")
 - [x] Trial build: Retro build 5 to "Josh only" via TestFlight; Josh installed it away from home (2026-11-30)
