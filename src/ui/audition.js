@@ -146,7 +146,7 @@ export function audUi() { // the sheet's line + buttons and the strip over the r
   for (const id of ["draudkeep", "draudmine", "audskeep", "audsmine"]) if (el(id)) el(id).disabled = !open;
   for (const id of ["draudback", "audsback"]) if (el(id)) el(id).disabled = !(S.drActive > 0);
   if (el("audstrip")) el("audstrip").style.display = open && !sheetOn ? "" : "none";
-  if (el("audsline")) el("audsline").textContent = a ? a.line : "";
+  if (el("audsline")) el("audsline").textContent = a ? a.line.split(" · ").slice(0, 2).join(" · ") : ""; // the strip covers the roll: "take 2 of 3 · around 2"; the info line has the rest
 }
 export function audWhere(tk) { // "bar 1–bar 9" for a take's range
   const t0 = tk.t0 !== undefined ? tk.t0 : barStartTick(tk.fromBar), t1 = tk.t1 !== undefined ? tk.t1 : barStartTick(tk.toBar + 1);

@@ -1931,6 +1931,7 @@ export function initSheets5() {
     audNext(opts);
     drRefresh();
   });
+  document.getElementById("draudback").addEventListener("click", () => setTimeout(drRefresh, 0)); // Back (ui/audition.js listens too): after it, so the active take chip follows
   for (const id of ["drfrom", "drto"]) document.getElementById(id).addEventListener("input", drRefresh);
   for (const id of ["drfromq", "drfroms", "drtoq", "drtos", "drfollow"]) document.getElementById(id).addEventListener("change", drRefresh);
   document.getElementById("drummerbtn").addEventListener("click", openDrummer);
