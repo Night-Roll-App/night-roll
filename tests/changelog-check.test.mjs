@@ -1,0 +1,117 @@
+// tools/changelog-check.mjs: the CI changelog gate. Builds a throwaway repo
+// per case; touches no real history.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { check, needsChangelog, hasOptOut, detectProfile, report } from "../tools/changelog-check.mjs";
+
+const mk = () => {
+  const d = mkdtempSync(join(tmpdir(), "nr-chlog-"));
+  const git = (...a) => execFileSync("git", ["-C", d, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  const commit = (files, msg = "x") => {
+    for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(d, p)), { recursive: true }); writeFileSync(join(d, p), c); }
+    git("add", "-A"); git("commit", "-q", "-m", msg); return git("rev-parse", "HEAD");
+  };
+  return { d, git, commit, done: () => rmSync(d, { recursive: true, force: true }) };
+};
+
+test("path classification (daw)", () => {
+  for (const p of ["src/ui/chrome.js", "css/app.css", "index.html", "sw.js", "help/help.html", "vendor/ai/VERSION"])
+    assert.ok(needsChangelog("daw", p), p);
+  for (const p of ["tests/x.test.mjs", "tools/a.mjs", "docs/HELP.md", "NIGHT-ROLL.md", ".github/workflows/tests.yml",
+    "albums/manifest.json", "albums/compositions/nightroll/a.mid", "albums/x/a.rollnotes.json", "albums/x/a.notes.txt",
+    "albums/x/a.ask.md", "CHANGELOG.md", "package.json"]) assert.ok(!needsChangelog("daw", p), p);
+});
+
+test("path classification (swift apps)", () => {
+  assert.ok(needsChangelog("ipad", "Sources/App/Roll.swift"));
+  assert.ok(!needsChangelog("ipad", "Tests/RollTests.swift"));
+  assert.ok(needsChangelog("guitar", "Practice/Drill.swift"));
+  assert.ok(!needsChangelog("guitar", "App/UITests/Baselines/a.png"));
+  assert.ok(needsChangelog("tuner", "Sources/TunerLogic/Pitch.swift"));
+  assert.ok(!needsChangelog("tuner", "App/project.yml")); // build-number bumps
+  assert.ok(needsChangelog("app-player", "ios/App/App/AppDelegate.swift"));
+  assert.ok(!needsChangelog("app-player", "tools/testflight.sh"));
+  assert.ok(!needsChangelog("app-player", "ios/App/App.xcodeproj/project.pbxproj")); // build bumps
+});
+
+test("opt-out line", () => {
+  assert.ok(hasOptOut("fix\n\nChangelog: none — refactor only"));
+  assert.ok(!hasOptOut("fix\n\nupdates the Changelog: none of it matters"));
+  assert.ok(!hasOptOut("fix the changelog"));
+});
+
+test("profile detection by marker files", () => {
+  const r = mk();
+  try { r.commit({ "src/main.js": "", "index.html": "" }); assert.equal(detectProfile(r.d), "daw"); } finally { r.done(); }
+});
+
+test("code without changelog fails; with changelog passes; opt-out passes", () => {
+  const r = mk();
+  try {
+    const base = r.commit({ "README.md": "a" });
+    r.commit({ "src/a.js": "1" }, "code");
+    let res = check({ cwd: r.d, range: `${base}..HEAD`, profile: "daw" });
+    assert.equal(res.pass, false);
+    assert.deepEqual(res.offenders[0].files, ["src/a.js"]);
+    assert.match(report(res), /src\/a\.js/);
+    r.commit({ "CHANGELOG.md": "## Unreleased\n- a" }, "log");
+    assert.equal(check({ cwd: r.d, range: `${base}..HEAD`, profile: "daw" }).pass, true);
+    const mid = r.commit({ "README.md": "b" });
+    r.commit({ "src/b.js": "2" }, "internal\n\nChangelog: none — refactor, nothing visible");
+    assert.equal(check({ cwd: r.d, range: `${mid}..HEAD`, profile: "daw" }).pass, true);
+  } finally { r.done(); }
+});
+
+test("song saves and tests alone pass", () => {
+  const r = mk();
+  try {
+    const base = r.commit({ "README.md": "a" });
+    r.commit({ "albums/compositions/nightroll/s.mid": "m", "albums/manifest.json": "{}" }, "Save s.mid from Night Roll");
+    r.commit({ "tests/a.test.mjs": "", "tools/t.mjs": "" }, "tests");
+    const res = check({ cwd: r.d, range: `${base}..HEAD`, profile: "daw" });
+    assert.equal(res.pass, true);
+    assert.equal(res.offenders.length, 0);
+  } finally { r.done(); }
+});
+
+test("all-zero before falls back to the branch point / tip commit", () => {
+  const r = mk();
+  try {
+    r.commit({ "README.md": "a" });
+    r.commit({ "src/a.js": "1" }, "code");
+    const zeros = "0".repeat(40);
+    assert.equal(check({ cwd: r.d, range: `${zeros}..HEAD`, profile: "daw" }).pass, false);
+    r.git("checkout", "-q", "-b", "feat");
+    r.commit({ "src/b.js": "2" }, "feature code");
+    const res = check({ cwd: r.d, range: `${zeros}..HEAD`, profile: "daw" });
+    assert.equal(res.pass, false);
+    assert.equal(res.offenders.length, 1);
+  } finally { r.done(); }
+});
+
+test("staged mode (commit-msg hook)", async () => {
+  const { checkStaged } = await import("../tools/changelog-check.mjs");
+  const r = mk();
+  try {
+    r.commit({ "README.md": "a" });
+    const msgFile = join(r.d, ".git", "MSG");
+    const run = (msg, extra = {}) => { writeFileSync(msgFile, msg + "\n# comment\n"); return checkStaged({ cwd: r.d, msgFile, profile: "daw", ...extra }); };
+    mkdirSync(join(r.d, "src"), { recursive: true });
+    writeFileSync(join(r.d, "src/a.js"), "1"); r.git("add", "src/a.js");
+    const bad = run("code");
+    assert.equal(bad.pass, false);
+    assert.deepEqual(bad.offenders[0].files, ["src/a.js"]);
+    assert.equal(run("code\n\nChangelog: none — plumbing").pass, true);
+    assert.equal(run("TestFlight build 8").pass, true);
+    writeFileSync(join(r.d, "CHANGELOG.md"), "## Unreleased\n- a"); r.git("add", "CHANGELOG.md");
+    assert.equal(run("code").pass, true);
+    r.git("reset", "-q", "CHANGELOG.md");
+    writeFileSync(join(r.d, ".git", "MERGE_HEAD"), r.git("rev-parse", "HEAD") + "\n");
+    assert.equal(run("Merge branch x").pass, true);
+  } finally { r.done(); }
+});

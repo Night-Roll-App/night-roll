@@ -146,7 +146,7 @@ nightly; `node tools/split/check.mjs` enforces the module rules.
 - [Running With The Runs](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/running-with-the-runs)
 - [Sunny Day](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/sunny-day)
 - [Sus](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/sus)
-- [Threnody 2](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/threnody-2)
+- [Threnody March](https://night-roll-app.github.io/night-roll/albums/compositions/nightroll/threnody-2)
 
 **Starters**
 
