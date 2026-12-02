@@ -531,3 +531,49 @@ test("renderN64 on the oot generation: the font's voice at gPitchFrequencies × 
   assert.ok(Math.abs(e1 / s0 - 127 / 128) < 0.02, "first echo at the send × volume: " + e1 / s0);
   assert.ok(Math.abs(e2 / e1 - 0x3000 / 0x8000) < 0.02, "second × decayRatio: " + e2 / e1);
 });
+
+// createN64Stream (2026-12-02, Josh #1422: GoldenEye's long songs were refused on his iPhone and fell to synth
+// voices): the same voices and effect driven a chunk at a time — any chunk size concatenates to the whole render,
+// a silent track streams as zeros, and a seek past the effect's pre-roll lands on the whole render's samples.
+import { createN64Stream } from "../tools/n64/render.mjs";
+async function assertStreamMatchesWhole(res, opts, seekTo) {
+  const whole = await renderN64(res, opts);
+  const s = createN64Stream(res, opts);
+  assert.equal(s.frames, Math.ceil(whole.seconds * whole.sampleRate));
+  const side = (t, k) => t && t.l ? t[k] : k === "l" ? t : null;
+  for (const size of [777, 3001]) {
+    s.seek(0);
+    const got = {}; for (const k of s.tracks) got[k] = {l: [], r: []};
+    for (let done = 0; done < s.frames; ) { const n = Math.min(size, s.frames - done), c = s.render(n); for (const k of s.tracks) for (const ch of ["l", "r"]) { const a = side(c[k], ch); if (a) got[k][ch].push(...a); } done += n; }
+    for (const k of s.tracks) for (const ch of ["l", "r"]) {
+      const w = side(whole[k], ch);
+      if (!w) { assert.ok(got[k][ch].every(v => v === 0), k + " is silent in the whole render: zeros here"); continue; }
+      let worst = 0; for (let i = 0; i < w.length; i++) worst = Math.max(worst, Math.abs(w[i] - got[k][ch][i]));
+      assert.ok(worst < 1e-6, k + " " + ch + " in chunks of " + size + ": " + worst);
+    }
+  }
+  s.seek(seekTo);
+  const c = s.render(4000);
+  let worst = 0;
+  for (const k of s.tracks) { const w = side(whole[k], "l"), a = side(c[k], "l"); if (w) for (let i = 0; i < 4000 && seekTo + i < w.length; i++) worst = Math.max(worst, Math.abs(w[seekTo + i] - a[i])); }
+  assert.ok(worst < 1e-5, "after a seek to " + seekTo + ": " + worst);
+}
+
+test("createN64Stream (sm64, reverb on): chunks concatenate to renderN64's whole buffers; a seek lands on the same samples", async () => {
+  const {rom} = synthRom({looping: true});
+  const B = TICKS_PER_BEAT;
+  const note = {tick: 0, dur: B, ch: 4, layer: 0, semitone: 39, drum: false, midi: 60, vel: 127, inst: 0, bank: 0, vol: 1, pan: 0.5, freq: 1, chInst: 0, rev: 100};
+  const notes = []; for (let k = 0; k < 24; k++) notes.push({...note, tick: k * B, semitone: 39 + (k % 5)});
+  notes.push({...note, ch: 6, inst: 0x80}); // a synth waveform: never voiced, a silent track
+  const res = {abi: "sm64", tempos: [{tick: 0, bpm: 120}], endTick: 24 * B, warnings: [], notes};
+  await assertStreamMatchesWhole(res, {rom, banks: [0], reverb: {window: 1000, gain: 0x4000}}, 32000 * 9 + 123);
+});
+
+test("createN64Stream (oot generation, the RAM reverbs): chunks concatenate to the whole render; a seek lands on the same samples", async () => {
+  const set = ootSet(), loc = locateEAD(set);
+  const B = TICKS_PER_BEAT;
+  const note = {tick: 0, dur: B, ch: 4, layer: 0, semitone: 39, drum: false, midi: 60, vel: 127, inst: 0, bank: 0, vol: 1, pan: 0.5, panWeight: 1, freq: 1, chInst: 0, rev: 127, chRel: 255};
+  const notes = []; for (let k = 0; k < 24; k++) notes.push({...note, tick: k * B, semitone: 39 + (k % 3)});
+  const res = {abi: "oot", gen: "oot", tempos: [{tick: 0, bpm: 120}], endTick: 24 * B, warnings: [], notes};
+  await assertStreamMatchesWhole(res, {set, loc, banks: [0], sampleRate: 32000}, 32000 * 8 + 7);
+});

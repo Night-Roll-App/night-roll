@@ -42,7 +42,7 @@ import { chipKpStreamWant } from "./chip-pitch.js";
 // switch off, nothing above this comment runs any differently than before
 // this step (chipRender/chipPublish/chipPcmToBuffers/chipStart/
 // planChipRender are untouched and chip.stream stays null forever). On, for
-// a song whose chip kind streams — today only psf/psf2
+// a song whose chip kind streams — today psf/psf2/usf
 // (tools/chip-worker.mjs RUNNERS' own R.stream hook) — console audio arrives
 // a couple of seconds at a time instead of being rendered (and held) whole
 // up front; see the plan doc for why (FFX "Challenge" on PS2, 1.88 GB of
@@ -79,7 +79,7 @@ export function chipStreamMode() {
 // (stream) or throw it away and fall back to chipRender() (whole), so a
 // typical small/already-fitting song is untouched even with "auto" on,
 // exactly as it was with the switch "off". A kind with no stream hook at
-// all (today: everything but psf/psf2) never reaches this decision — the
+// all (today: everything but psf/psf2/usf) never reaches this decision — the
 // worker's own `{stream:{error:"no stream for <kind>"}}` reply (the SAME
 // fallback "on" mode already relies on; the page still never hardcodes
 // which kinds qualify) sends it straight to the whole path, logged by the

@@ -15,6 +15,7 @@ import { TICKS_PER_BEAT } from "./constants.mjs";
 import { expandBook, decodeSample } from "./vadpcm.mjs";
 import { channelGroups } from "./notes.mjs";
 import { tickSeconds } from "./seq-libultra.mjs";
+import { renderPrepared } from "./render.mjs"; // its whole-buffer driver (render.mjs imports prepareRare back: call-time only)
 
 // ---- DEFLATE (RFC 1951), raw stream, no zlib header --------------------------
 const LEN_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
@@ -1211,7 +1212,9 @@ export function panGains(pan) {
   return {l: Math.cos(p * Math.PI / 254), r: Math.cos((127 - p) * Math.PI / 254)};
 }
 
-export async function renderRare(result, opts = {}) {
+export async function renderRare(result, opts = {}) { return renderPrepared(prepareRare(result, opts), opts); }
+// renderRare's voices and effect for render.mjs's two drivers (renderPrepared, createN64Stream)
+export function prepareRare(result, opts = {}) {
   const stereo = opts.stereo !== false;
   const reverbOn = opts.reverb !== null && opts.reverb !== false;
   const set = opts.set;
@@ -1236,58 +1239,52 @@ export async function renderRare(result, opts = {}) {
     if (!fxParams) { fxParams = SMALLROOM_FX(bank.sampleRate); warn("no effect parameter block in this rip's memory: libaudio's SMALLROOM (as remembered) stands in"); }
     out.reverb = {at: fxParams.at, sections: fxParams.sections, length: fxParams.length};
   }
-  let done = 0, total = 0;
-  for (const g of groups) total += g.notes.length;
-  let envBuf = new Float32Array(sampleRate * 8);
   out.pans = {};
   const fxGain = Math.SQRT1_2; // the effect's return into each channel
-  for (const g of groups) {
-    let bufL = null, bufR = null, wet = null;
-    const pans = new Map();
-    for (const n of g.notes) {
-      done++;
-      if (opts.onProgress && (done & 31) === 0) { opts.onProgress(done / total); await new Promise(r => setTimeout(r, 0)); }
-      const t0 = tickSeconds(tempos, n.tick);
-      if (t0 >= seconds) continue;
-      const inst = bank.instrument(n.inst);
-      if (!inst) { warn(`program ${n.inst} on channel ${n.ch} is not in the bank (${bank.instCount} instruments)`); continue; }
-      const snd = bank.sound(inst, n.key, n.vel);
-      if (!snd) { warn(`program ${n.inst}: no sound for key ${n.key} at velocity ${n.vel}`); continue; }
-      if (!snd.wave) { warn(`program ${n.inst}: sound at 0x${snd.at.toString(16)} has no wavetable in the rip`); continue; }
-      const smp = bank.pcm(snd.wave);
-      if (!smp) { warn(`program ${n.inst}: wavetable type ${snd.wave.type} is neither ADPCM nor raw 16-bit, not rendered`); continue; }
-      if (smp.coverage < 0.999) warn(`program ${n.inst}: sample at rom 0x${snd.wave.base.toString(16)} is ${Math.floor(smp.coverage * 100)}% present`);
-      const km = snd.keymap || {keyBase: 60, detune: 0};
-      const cents = (n.key - km.keyBase) * 100 + km.detune + (n.bend || 0) * inst.bendRange;
-      const ratio = Math.pow(2, cents / 1200);
-      const step = ratio * bank.sampleRate / sampleRate;
-      const base = (Math.max(0, Math.min(127, n.vel)) / 127) * (snd.sampleVolume / 127) * (n.gain ? 1 : n.vol != null ? n.vol : 1) * (inst.volume / 127);
-      if (base <= 0) continue;
-      const send = reverbOn && n.rev ? Math.min(127, n.rev) / 127 : 0; // alSynSetFXMix: the voice into the effect at cc91/127
-      const pan = Math.max(0, Math.min(127, (snd.samplePan != null ? snd.samplePan : PAN_CENTER) + (n.pan != null ? n.pan : PAN_CENTER) - PAN_CENTER));
-      const {l: gL, r: gR} = stereo ? panGains(pan) : {l: 1, r: 0};
-      pans.set(pan, (pans.get(pan) || 0) + 1);
-      const env = snd.envelope || {attackTime: 0, decayTime: -1, releaseTime: 0, attackVolume: 127, decayVolume: 127};
-      const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
-      const holdSamples = Math.max(1, iOff - i0);
-      const need = holdSamples + Math.round(((env.releaseTime || 0) / 1e6) * sampleRate) + 2;
-      if (envBuf.length < need) envBuf = new Float32Array(need);
-      const len = envelopeGain(env, sampleRate, holdSamples, envBuf);
-      const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
-      // volume changes under the note (n.gain: the channel volume from t ticks in) step the voice's level
-      let gain = null, gi = 0, gNow = 1;
-      if (n.gain) gain = n.gain.map(x => ({i: Math.floor(tickSeconds(tempos, n.tick + x.t) * sampleRate), l: x.l}));
-      // pitch bends inside the note (n.slide: semitones from the note-on pitch, t ticks in) step the ONE voice — no new attack
-      let slide = null, si = 0, stepNow = step;
-      if (n.slide && n.slide.length) {
-        slide = [{i: i0, s: 0}];
-        for (const sl of n.slide) { const a = Math.floor(tickSeconds(tempos, n.tick + sl.t) * sampleRate); slide.push({i: a, s: slide[slide.length - 1].s}, {i: a + 1, s: sl.to}); }
-      }
-      let pos = 0;
-      for (let k = 0; k < len; k++) {
+  const voiceOf = pans => n => {
+    const t0 = tickSeconds(tempos, n.tick);
+    if (t0 >= seconds) return null;
+    const inst = bank.instrument(n.inst);
+    if (!inst) { warn(`program ${n.inst} on channel ${n.ch} is not in the bank (${bank.instCount} instruments)`); return null; }
+    const snd = bank.sound(inst, n.key, n.vel);
+    if (!snd) { warn(`program ${n.inst}: no sound for key ${n.key} at velocity ${n.vel}`); return null; }
+    if (!snd.wave) { warn(`program ${n.inst}: sound at 0x${snd.at.toString(16)} has no wavetable in the rip`); return null; }
+    const smp = bank.pcm(snd.wave);
+    if (!smp) { warn(`program ${n.inst}: wavetable type ${snd.wave.type} is neither ADPCM nor raw 16-bit, not rendered`); return null; }
+    if (smp.coverage < 0.999) warn(`program ${n.inst}: sample at rom 0x${snd.wave.base.toString(16)} is ${Math.floor(smp.coverage * 100)}% present`);
+    const km = snd.keymap || {keyBase: 60, detune: 0};
+    const cents = (n.key - km.keyBase) * 100 + km.detune + (n.bend || 0) * inst.bendRange;
+    const ratio = Math.pow(2, cents / 1200);
+    const step = ratio * bank.sampleRate / sampleRate;
+    const base = (Math.max(0, Math.min(127, n.vel)) / 127) * (snd.sampleVolume / 127) * (n.gain ? 1 : n.vol != null ? n.vol : 1) * (inst.volume / 127);
+    if (base <= 0) return null;
+    const send = reverbOn && n.rev ? Math.min(127, n.rev) / 127 : 0; // alSynSetFXMix: the voice into the effect at cc91/127
+    const pan = Math.max(0, Math.min(127, (snd.samplePan != null ? snd.samplePan : PAN_CENTER) + (n.pan != null ? n.pan : PAN_CENTER) - PAN_CENTER));
+    const {l: gL, r: gR} = stereo ? panGains(pan) : {l: 1, r: 0};
+    pans.set(pan, (pans.get(pan) || 0) + 1);
+    const env = snd.envelope || {attackTime: 0, decayTime: -1, releaseTime: 0, attackVolume: 127, decayVolume: 127};
+    const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
+    const holdSamples = Math.max(1, iOff - i0);
+    const envBuf = new Float32Array(holdSamples + Math.round(((env.releaseTime || 0) / 1e6) * sampleRate) + 2);
+    const len = envelopeGain(env, sampleRate, holdSamples, envBuf);
+    const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
+    // volume changes under the note (n.gain: the channel volume from t ticks in) step the voice's level
+    let gain = null, gi = 0, gNow = 1;
+    if (n.gain) gain = n.gain.map(x => ({i: Math.floor(tickSeconds(tempos, n.tick + x.t) * sampleRate), l: x.l}));
+    // pitch bends inside the note (n.slide: semitones from the note-on pitch, t ticks in) step the ONE voice — no new attack
+    let slide = null, si = 0, stepNow = step;
+    if (n.slide && n.slide.length) {
+      slide = [{i: i0, s: 0}];
+      for (const sl of n.slide) { const a = Math.floor(tickSeconds(tempos, n.tick + sl.t) * sampleRate); slide.push({i: a, s: slide[slide.length - 1].s}, {i: a + 1, s: sl.to}); }
+    }
+    let pos = 0, k = 0;
+    return {run(to, B, off) {
+      let bufL = B && B.l, bufR = B && B.r, wet = B && B.w;
+      for (; k < len; k++) {
         const i = i0 + k;
-        if (i >= N) break;
-        if (pos >= L) { if (!smp.looping) break; pos = loopStart + (pos - loopStart) % (L - loopStart); }
+        if (i >= N) return true;
+        if (i >= to) return false;
+        if (pos >= L) { if (!smp.looping) return true; pos = loopStart + (pos - loopStart) % (L - loopStart); }
         if (slide) {
           while (si + 1 < slide.length && i >= slide[si + 1].i) si++;
           const g = slide[si], nx = slide[si + 1];
@@ -1297,25 +1294,29 @@ export async function renderRare(result, opts = {}) {
         const p0 = pos | 0, f = pos - p0, a = pcm[p0], b = p0 + 1 < L ? pcm[p0 + 1] : smp.looping ? pcm[loopStart] : 0;
         if (gain) { while (gi + 1 < gain.length && i >= gain[gi + 1].i) gi++; gNow = gain[gi].l; }
         const v = (a + (b - a) * f) * base * envBuf[k] * gNow;
-        if (v !== 0) {
-          if (!bufL) { bufL = new Float32Array(N); if (stereo) bufR = new Float32Array(N); }
-          bufL[i] += v * gL; if (stereo) bufR[i] += v * gR;
-          if (send) { if (!wet) wet = new Float32Array(N); wet[i] += v * send; }
+        if (v !== 0 && B) {
+          if (!bufL) { bufL = B.l = new Float32Array(B.len); if (stereo) bufR = B.r = new Float32Array(B.len); }
+          bufL[i - off] += v * gL; if (stereo) bufR[i - off] += v * gR;
+          if (send) { if (!wet) wet = B.w = new Float32Array(B.len); wet[i - off] += v * send; }
         }
         pos += stepNow;
       }
-    }
-    if (bufL && wet) { // the effect's return, one line per track (linear: the sum of returns is the return of the sum)
-      const fx = new SdkFx(fxParams, sampleRate, bank.sampleRate);
-      for (let i = 0; i < N; i++) { const y = fx.step(wet[i]); if (y !== 0) { if (stereo) { bufL[i] += y * fxGain; bufR[i] += y * fxGain; } else bufL[i] += y; } }
-      wet = null;
-    }
-    if (bufL) {
-      out[g.name] = stereo ? {l: bufL, r: bufR} : bufL;
+      return true;
+    }};
+  };
+  // the effect's return, one line per track (linear: the sum of returns is the return of the sum)
+  const fx = () => {
+    const sdk = new SdkFx(fxParams, sampleRate, bank.sampleRate);
+    return {run(from, to, B, off) {
+      const wet = B.w, bufL = B.l, bufR = B.r;
+      for (let i = from; i < to; i++) { const y = sdk.step(wet ? wet[i - off] : 0); if (y !== 0) { if (stereo) { bufL[i - off] += y * fxGain; bufR[i - off] += y * fxGain; } else bufL[i - off] += y; } }
+    }};
+  };
+  return {sampleRate, seconds, N, stereo, out, startOf: n => Math.floor(tickSeconds(tempos, n.tick) * sampleRate),
+    groups: groups.map(g => {
+      const pans = new Map();
       // the pans the track's voices used (voice pan = samplePan + cc10 − 64), most-used first, and the channel's cc10 at its first note
-      out.pans[g.name] = {cc10: g.first.pan != null ? g.first.pan : PAN_CENTER, voice: [...pans].sort((a, b) => b[1] - a[1]).map(([p, k]) => ({pan: p, notes: k}))};
-    } else out.silent.push(g.name);
-  }
-  if (opts.onProgress) opts.onProgress(1);
-  return out;
+      const emit = B => { out.pans[g.name] = {cc10: g.first.pan != null ? g.first.pan : PAN_CENTER, voice: [...pans].sort((a, b) => b[1] - a[1]).map(([p, c]) => ({pan: p, notes: c}))}; return stereo ? {l: B.l, r: B.r} : B.l; };
+      return {name: g.name, notes: g.notes, voice: voiceOf(pans), hasWet: B => !!B.w, fx, emit};
+    })};
 }

@@ -41,7 +41,7 @@ import { channelGroups } from "./notes.mjs";
 import { findAudioFiles, readBank, DEFAULT_ENVELOPE, DEFAULT_RELEASE_RATE, readFont, ootMemory, OOT_DEFAULT_ENVELOPE, OOT_DEFAULT_DECAY_INDEX } from "./bank.mjs";
 import { rdramOf } from "./usf.mjs";
 import { findSynthesisReverb, findOotReverbs, locateEAD } from "./ead-usf.mjs";
-import { renderRare } from "./rare.mjs";
+import { prepareRare } from "./rare.mjs";
 
 export const N64_RATE = 32000;          // freqScale 1.0 plays a sample at the output rate (32006 Hz on the US console)
 export const UPDATES_PER_SECOND = 240;  // gAudioUpdatesPerFrame = ALIGN16(32006 / 60) / 160 + 1 = 4, per 60 Hz frame (heap.c)
@@ -170,10 +170,80 @@ export class Portamento {
 }
 export const noteFrequency = semitone => Math.pow(2, (semitone - 39) / 12) * (semitone >= 117 ? 0.5 : 1); // gNoteFrequencies
 
+// ---- one renderer, two drivers (2026-12-02, Josh #1422: GoldenEye on his iPhone) ---------------------------
+// Each engine (sm64 below, the oot generation, Rare's in rare.mjs) is PREPARED once into per-track voice makers
+// and a per-track effect, then driven either over whole buffers (renderPrepared — renderN64's contract) or a
+// chunk at a time (createN64Stream — createSpuStream's contract: {sampleRate, seconds, frames, tracks, render(n),
+// seek(frame), snapshot()}), so a song too long for a phone's memory streams instead of being refused.
+// prep = {sampleRate, seconds, N, stereo, out, startOf(note) → sample, groups: [{name, notes, voice(note) →
+// {run(to, B, off) → true once the voice is over} | null, hasWet(B), fx() → {run(from, to, B, off)}, emit(B)}]}.
+// B: one track's buffers for the samples [off, off + B.len) — B.l / B.r (dry) and the engine's wet sends, each
+// allocated by the first voice that writes it; a null B runs the voices without writing (a seek's fast-forward).
+export async function renderPrepared(prep, opts = {}) {
+  const {N, out} = prep;
+  let done = 0, total = 0;
+  for (const G of prep.groups) total += G.notes.length;
+  for (const G of prep.groups) {
+    const B = {len: N, l: null, r: null};
+    for (const n of G.notes) {
+      done++;
+      if (opts.onProgress && (done & 31) === 0) { opts.onProgress(done / total); await new Promise(r => setTimeout(r, 0)); }
+      const v = G.voice(n);
+      if (v) v.run(N, B, 0);
+    }
+    if (B.l && G.hasWet(B)) G.fx().run(0, N, B, 0);
+    const t = B.l ? G.emit(B) : null;
+    if (t) out[G.name] = t; else out.silent.push(G.name);
+  }
+  if (opts.onProgress) opts.onProgress(1);
+  return out;
+}
+// The effect's state after a seek is rebuilt from this much sound before the target (the reverbs' tails are
+// well under it); the voices themselves are run sample-exact from their starts.
+export const N64_SEEK_PREROLL_SEC = 4;
+export function voiceStream(prep) {
+  const {N, sampleRate, seconds, stereo} = prep;
+  const tracks = prep.groups.map(G => G.name);
+  const queues = prep.groups.map(G => G.notes.map(n => ({n, i0: prep.startOf(n)})).sort((a, b) => a.i0 - b.i0));
+  let frame = 0, st = null;
+  const reset = () => { frame = 0; st = prep.groups.map(() => ({next: 0, active: [], fx: null})); };
+  const activate = (k, to) => { const s = st[k], q = queues[k]; while (s.next < q.length && q[s.next].i0 < to) { const v = prep.groups[k].voice(q[s.next].n); if (v) s.active.push(v); s.next++; } };
+  function render(nFrames) {
+    const from = frame, to = Math.min(N, frame + nFrames), out = {};
+    prep.groups.forEach((G, k) => {
+      const s = st[k], B = {len: nFrames, l: new Float32Array(nFrames), r: stereo ? new Float32Array(nFrames) : null};
+      activate(k, to);
+      if (to > from) s.active = s.active.filter(v => !v.run(to, B, from));
+      if (!s.fx && G.hasWet(B)) s.fx = G.fx();
+      if (s.fx && to > from) s.fx.run(from, to, B, from);
+      out[G.name] = G.emit(B);
+    });
+    frame = Math.min(N, frame + nFrames);
+    return out;
+  }
+  function seek(target) {
+    reset();
+    target = Math.max(0, Math.min(N, Math.floor(target)));
+    const ff = Math.max(0, target - Math.round(N64_SEEK_PREROLL_SEC * sampleRate));
+    if (ff > 0) prep.groups.forEach((G, k) => { activate(k, ff); st[k].active = st[k].active.filter(v => !v.run(ff, null, 0)); });
+    frame = ff;
+    const C = Math.max(1, Math.round(sampleRate));
+    while (frame < target) render(Math.min(C, target - frame));
+  }
+  reset();
+  return {sampleRate, seconds, frames: N, tracks, render, seek, snapshot: () => ({frame})};
+}
+// renderN64's prep, for createN64Stream: the engine the result names
+export function prepareN64(result, opts = {}) {
+  if (result && result.driver === "rare") return prepareRare(result, opts); // GoldenEye: the SDK synthesizer's rules, same output shape
+  if (result && result.gen === "oot") return prepareOotGen(result, opts);  // Ocarina of Time / Majora's Mask: sound fonts, float ADSR
+  return prepareSm64(result, opts);
+}
+export function createN64Stream(result, opts = {}) { return voiceStream(prepareN64(result, opts)); }
+
 // -> {sampleRate, seconds, [trackName]: {l: Float32Array, r: Float32Array}, silent: [names], warnings: [...]}
-export async function renderN64(result, opts = {}) {
-  if (result && result.driver === "rare") return renderRare(result, opts); // GoldenEye: the SDK synthesizer's rules, same output shape
-  if (result && result.gen === "oot") return renderOotGen(result, opts);  // Ocarina of Time / Majora's Mask: sound fonts, float ADSR
+export async function renderN64(result, opts = {}) { return renderPrepared(prepareN64(result, opts), opts); }
+function prepareSm64(result, opts = {}) {
   const rom = opts.rom || (opts.set && opts.set.rom);
   if (!rom) throw new Error("renderN64 needs the set's ROM image");
   const bankIds = opts.banks && opts.banks.length ? opts.banks : null;
@@ -194,65 +264,62 @@ export async function renderN64(result, opts = {}) {
   const warn = w => { if (!warned.has(w)) { warned.add(w); out.warnings.push(w); } };
   if (reverbWhy) warn(reverbWhy);
   const updateEvery = sampleRate / UPDATES_PER_SECOND;
-  let done = 0, total = 0;
-  for (const g of groups) total += g.notes.length;
-  for (const g of groups) {
-    let bufL = null, bufR = null, wetL = null, wetR = null; // allocated by the first note that sounds (wet: its reverb send, freed after the comb)
-    for (const n of g.notes) {
-      done++;
-      if (opts.onProgress && (done & 31) === 0) { opts.onProgress(done / total); await new Promise(r => setTimeout(r, 0)); }
-      const t0 = tickSeconds(tempos, n.tick);
-      if (t0 >= seconds) continue;
-      const bank = bankOf(n.bank || 0);
-      // the sound and the layer's adsr, as seq_channel_layer_process_script picks them
-      let sound = null, freq = 0, layerEnv = null, layerRel = 0;
-      if (n.drum) {
-        const drum = bank.drum(n.semitone);
-        if (!drum) continue;
-        sound = drum.sound; freq = sound ? sound.tuning : 0; layerEnv = drum.envelope; layerRel = drum.releaseRate;
-      } else {
-        if (n.inst == null || n.inst >= 0x80) { warn(`instrument ${n.inst} on channel ${n.ch} is a synth waveform, not rendered`); continue; }
-        const inst = bank.instrument(n.inst);
-        if (!inst) { warn(`instrument ${n.inst} is not in bank ${bank.id}`); continue; }
-        sound = bank.sound(inst, n.semitone);
-        // with a portamento the voice starts on the glide's start semitone (part4: freqScale = gNoteFrequencies[start] × tuning)
-        freq = sound ? noteFrequency(n.porta ? n.porta.start : n.semitone) * sound.tuning : 0;
-        if (n.lyAdsr) {
-          if (n.lyAdsr.inst != null) { const li = bank.instrument(n.lyAdsr.inst); if (li) { layerEnv = li.envelope; layerRel = li.releaseRate; } }
-          else { layerEnv = n.lyAdsr.envelope; layerRel = n.lyAdsr.releaseRate; }
-        }
+  const voice = n => {
+    const t0 = tickSeconds(tempos, n.tick);
+    if (t0 >= seconds) return null;
+    const bank = bankOf(n.bank || 0);
+    // the sound and the layer's adsr, as seq_channel_layer_process_script picks them
+    let sound = null, freq = 0, layerEnv = null, layerRel = 0;
+    if (n.drum) {
+      const drum = bank.drum(n.semitone);
+      if (!drum) return null;
+      sound = drum.sound; freq = sound ? sound.tuning : 0; layerEnv = drum.envelope; layerRel = drum.releaseRate;
+    } else {
+      if (n.inst == null || n.inst >= 0x80) { warn(`instrument ${n.inst} on channel ${n.ch} is a synth waveform, not rendered`); return null; }
+      const inst = bank.instrument(n.inst);
+      if (!inst) { warn(`instrument ${n.inst} is not in bank ${bank.id}`); return null; }
+      sound = bank.sound(inst, n.semitone);
+      // with a portamento the voice starts on the glide's start semitone (part4: freqScale = gNoteFrequencies[start] × tuning)
+      freq = sound ? noteFrequency(n.porta ? n.porta.start : n.semitone) * sound.tuning : 0;
+      if (n.lyAdsr) {
+        if (n.lyAdsr.inst != null) { const li = bank.instrument(n.lyAdsr.inst); if (li) { layerEnv = li.envelope; layerRel = li.releaseRate; } }
+        else { layerEnv = n.lyAdsr.envelope; layerRel = n.lyAdsr.releaseRate; }
       }
-      if (!sound || !sound.sample || !(freq > 0)) continue;
-      // note_init / decay: the layer's envelope and release unless the layer's release rate is 0, then the channel's
-      const chInst = n.chInst != null ? bank.instrument(n.chInst) : null;
-      const chEnv = n.chEnv || (chInst ? chInst.envelope : DEFAULT_ENVELOPE);
-      const chRel = n.chRel != null ? n.chRel : chInst ? chInst.releaseRate : DEFAULT_RELEASE_RATE;
-      const envelope = layerRel === 0 || !layerEnv ? chEnv : layerEnv;
-      const releaseRate = layerRel === 0 ? chRel : layerRel;
-      // process_notes: velocity² × channel volume, × (level × 4.3498e-5)², capped at 32767 → 0..1
-      const vel = Math.max(0, Math.min(127, n.vel || 0));
-      let base = vel * vel * (n.vol != null ? n.vol : 1);
-      if (base <= 0 && !(n.gain && n.gain.some(g => g.l > 0))) continue;
-      // level steps under the note (n.gain: {t ticks from the start, l}): the channel's volume ×
-      // scale × the player's, re-read by the game every update — followed here per update
-      const steps = n.gain ? n.gain.map(g => ({i: Math.floor(tickSeconds(tempos, n.tick + g.t) * sampleRate), l: g.l})) : null;
-      let gi = 0;
-      const vibChanges = n.vib && n.vibChanges ? n.vibChanges.map(c => ({...c, i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate)})) : [];
-      const vib = n.vib ? new Vibrato(n.vib, vibChanges) : null;
-      const porta = n.porta ? new Portamento(n.porta) : null;
-      const send = reverb && n.rev ? Math.min(127, n.rev) / 128 : 0; // aSetVolume(A_AUX, reverbVol << 8): wet = dry × reverbVol/128
-      const [gL, gR] = panGains(notePan(n, n.drum ? bank.drum(n.semitone) : null));
-      const smp = bank.pcm(sound.sample);
-      const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
-      let baseStep = Math.min(FREQ_CAP, freq * (n.freq != null ? n.freq : 1)) * N64_RATE / sampleRate;
-      let step = baseStep;
-      // the channel bend while the note holds (n.freqChanges, D3/DE): noteFreqScale is recomputed every update
-      const bends = n.freqChanges ? n.freqChanges.map(c => ({i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate), f: c.f})) : null;
-      let bi = 0;
-      const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
-      const env = new Adsr(envelope);
-      let pos = 0, nextUpdate = i0, gPrev = 0, gNext = 0;
-      for (let i = i0; i < N; i++) {
+    }
+    if (!sound || !sound.sample || !(freq > 0)) return null;
+    // note_init / decay: the layer's envelope and release unless the layer's release rate is 0, then the channel's
+    const chInst = n.chInst != null ? bank.instrument(n.chInst) : null;
+    const chEnv = n.chEnv || (chInst ? chInst.envelope : DEFAULT_ENVELOPE);
+    const chRel = n.chRel != null ? n.chRel : chInst ? chInst.releaseRate : DEFAULT_RELEASE_RATE;
+    const envelope = layerRel === 0 || !layerEnv ? chEnv : layerEnv;
+    const releaseRate = layerRel === 0 ? chRel : layerRel;
+    // process_notes: velocity² × channel volume, × (level × 4.3498e-5)², capped at 32767 → 0..1
+    const vel = Math.max(0, Math.min(127, n.vel || 0));
+    let base = vel * vel * (n.vol != null ? n.vol : 1);
+    if (base <= 0 && !(n.gain && n.gain.some(g => g.l > 0))) return null;
+    // level steps under the note (n.gain: {t ticks from the start, l}): the channel's volume ×
+    // scale × the player's, re-read by the game every update — followed here per update
+    const steps = n.gain ? n.gain.map(g => ({i: Math.floor(tickSeconds(tempos, n.tick + g.t) * sampleRate), l: g.l})) : null;
+    let gi = 0;
+    const vibChanges = n.vib && n.vibChanges ? n.vibChanges.map(c => ({...c, i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate)})) : [];
+    const vib = n.vib ? new Vibrato(n.vib, vibChanges) : null;
+    const porta = n.porta ? new Portamento(n.porta) : null;
+    const send = reverb && n.rev ? Math.min(127, n.rev) / 128 : 0; // aSetVolume(A_AUX, reverbVol << 8): wet = dry × reverbVol/128
+    const [gL, gR] = panGains(notePan(n, n.drum ? bank.drum(n.semitone) : null));
+    const smp = bank.pcm(sound.sample);
+    const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
+    let baseStep = Math.min(FREQ_CAP, freq * (n.freq != null ? n.freq : 1)) * N64_RATE / sampleRate;
+    let step = baseStep;
+    // the channel bend while the note holds (n.freqChanges, D3/DE): noteFreqScale is recomputed every update
+    const bends = n.freqChanges ? n.freqChanges.map(c => ({i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate), f: c.f})) : null;
+    let bi = 0;
+    const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
+    const env = new Adsr(envelope);
+    let pos = 0, nextUpdate = i0, gPrev = 0, gNext = 0, i = i0;
+    return {run(to, B, off) {
+      const end = Math.min(to, N);
+      let bufL = B && B.l, bufR = B && B.r, wetL = B && B.wl, wetR = B && B.wr;
+      for (; i < end; i++) {
         if (i >= nextUpdate) {
           if (i >= iOff && env.state !== DECAY && !env.done) env.decay(releaseRate);
           const level = env.update() * VOL_SCALE;
@@ -269,32 +336,38 @@ export async function renderN64(result, opts = {}) {
             step = Math.min(FREQ_CAP * N64_RATE / sampleRate, baseStep * f);
           }
           gPrev = gNext; gNext = Math.min(32767, base * level * level) / 32767;
-          if (env.done && gNext <= 0 && i > i0) break;
+          if (env.done && gNext <= 0 && i > i0) return true;
           nextUpdate += updateEvery;
         }
-        if (pos >= L) { if (!smp.looping) break; pos = loopStart + (pos - loopStart) % (L - loopStart); }
+        if (pos >= L) { if (!smp.looping) return true; pos = loopStart + (pos - loopStart) % (L - loopStart); }
         const p0 = pos | 0, f = pos - p0, a = pcm[p0], b = p0 + 1 < L ? pcm[p0 + 1] : smp.looping ? pcm[loopStart] : 0;
         const gain = gNext + (gPrev - gNext) * ((nextUpdate - i) / updateEvery);
         const v = (a + (b - a) * f) * gain;
-        if (v !== 0) {
-          if (!bufL) { bufL = new Float32Array(N); bufR = new Float32Array(N); }
-          bufL[i] += v * gL; bufR[i] += v * gR;
-          if (send) { if (!wetL) { wetL = new Float32Array(N); wetR = new Float32Array(N); } wetL[i] += v * send * gL; wetR[i] += v * send * gR; }
+        if (v !== 0 && B) {
+          if (!bufL) { bufL = B.l = new Float32Array(B.len); bufR = B.r = new Float32Array(B.len); }
+          bufL[i - off] += v * gL; bufR[i - off] += v * gR;
+          if (send) { if (!wetL) { wetL = B.wl = new Float32Array(B.len); wetR = B.wr = new Float32Array(B.len); } wetL[i - off] += v * send * gL; wetR[i - off] += v * send * gR; }
         }
         pos += step;
       }
-    }
-    if (bufL && wetL) { // the ring, one per side: what went in W samples ago comes back at unity and, scaled by the gain, goes round again
-      for (const [buf, wet] of [[bufL, wetL], [bufR, wetR]]) {
-        const ring = new Float32Array(W);
-        for (let i = 0, p = 0; i < N; i++) { const r = ring[p]; buf[i] += r; ring[p] = r * G + wet[i]; if (++p === W) p = 0; }
+      return i >= N;
+    }};
+  };
+  // the ring, one per side: what went in W samples ago comes back at unity and, scaled by the gain, goes round again
+  const fx = () => {
+    const rings = [new Float32Array(W), new Float32Array(W)], ps = [0, 0];
+    return {run(from, to, B, off) {
+      const pairs = [[B.l, B.wl], [B.r, B.wr]];
+      for (let s = 0; s < 2; s++) {
+        const [buf, wet] = pairs[s], ring = rings[s];
+        let p = ps[s];
+        for (let i = from; i < to; i++) { const r = ring[p]; buf[i - off] += r; ring[p] = r * G + (wet ? wet[i - off] : 0); if (++p === W) p = 0; }
+        ps[s] = p;
       }
-      wetL = wetR = null;
-    }
-    if (bufL) out[g.name] = {l: bufL, r: bufR}; else out.silent.push(g.name);
-  }
-  if (opts.onProgress) opts.onProgress(1);
-  return out;
+    }};
+  };
+  return {sampleRate, seconds, N, stereo: true, out, startOf: n => Math.floor(tickSeconds(tempos, n.tick) * sampleRate),
+    groups: groups.map(g => ({name: g.name, notes: g.notes, voice, hasWet: B => !!B.wl, fx, emit: B => ({l: B.l, r: B.r})}))};
 }
 
 // ---- the oot generation (Ocarina of Time, Majora's Mask) -------------------
@@ -417,7 +490,8 @@ export function ootPanGains(n, drum = null) {
 function firState(taps) { return taps ? {taps: taps.map(t => t / 32768), hist: new Float32Array(8), p: 0} : null; }
 function fir(f, x) { f.hist[f.p] = x; let y = 0; for (let k = 0; k < 8; k++) y += f.taps[k] * f.hist[(f.p - k + 8) & 7]; f.p = (f.p + 1) & 7; return y; }
 
-export async function renderOotGen(result, opts = {}) {
+export async function renderOotGen(result, opts = {}) { return renderPrepared(prepareOotGen(result, opts), opts); }
+function prepareOotGen(result, opts = {}) {
   const set = opts.set;
   if (!set) throw new Error("renderN64 (oot generation) needs the USF set: its fonts are read from the ROM pages or RDRAM");
   const loc = opts.loc && opts.loc.gen === "oot" ? opts.loc : locateEAD(set);
@@ -450,79 +524,74 @@ export async function renderOotGen(result, opts = {}) {
   const N = Math.ceil(seconds * sampleRate);
   const updateEvery = sampleRate / OOT_UPDATES_PER_SECOND;
   const CAP = 3.99996;                                                   // Audio_NoteSetResamplingRate
-  let done = 0, total = 0;
-  for (const g of groups) total += g.notes.length;
-  for (const g of groups) {
-    let bufL = null, bufR = null;
-    const wet = new Map();                                               // reverb index -> {l, r}
-    for (const n of g.notes) {
-      done++;
-      if (opts.onProgress && (done & 31) === 0) { opts.onProgress(done / total); await new Promise(r => setTimeout(r, 0)); }
-      const t0 = tickSeconds(tempos, n.tick);
-      if (t0 >= seconds) continue;
-      const font = fontOf(n.bank || 0);
-      if (!font) continue;
-      // AudioSeq_SeqLayerProcessScriptStep4: the tuned sample, its frequency, the layer's adsr
-      let sound = null, freq = 0, layerEnv = null, layerDecay = 0, drum = null;
-      if (n.drum) {
-        drum = font.drum(n.semitone);
-        if (!drum) { warn(`drum ${n.semitone} is not in font ${font.id}`); continue; }
-        sound = drum.sound; freq = sound ? sound.tuning : 0; layerEnv = drum.envelope; layerDecay = drum.decayIndex;
-      } else {
-        if (n.inst == null) { warn(`channel ${n.ch} plays before any instrument is set (silent, as the game skips it)`); continue; }
-        if (n.inst >= 0x80) { warn(`instrument ${n.inst} on channel ${n.ch} is a synth waveform, not rendered`); continue; }
-        if (n.inst === 0x7E) { warn(`channel ${n.ch} plays the font's sound effects, not rendered`); continue; }
-        const inst = font.instrument(n.inst);
-        if (!inst) { warn(`instrument ${n.inst} is not in font ${font.id}`); continue; }
-        sound = font.sound(inst, n.porta ? Math.max(n.porta.start, n.porta.end) : n.semitone);
-        freq = sound ? ootPitch(n.porta ? n.porta.start : n.semitone) * sound.tuning : 0;
-        if (n.lyAdsr) {
-          if (n.lyAdsr.inst != null) { const li = font.instrument(n.lyAdsr.inst); if (li) { layerEnv = li.envelope; layerDecay = li.decayIndex; } }
-          else { layerEnv = n.lyAdsr.envelope; layerDecay = n.lyAdsr.releaseRate; }
-        }
+  const voice = n => {
+    const t0 = tickSeconds(tempos, n.tick);
+    if (t0 >= seconds) return null;
+    const font = fontOf(n.bank || 0);
+    if (!font) return null;
+    // AudioSeq_SeqLayerProcessScriptStep4: the tuned sample, its frequency, the layer's adsr
+    let sound = null, freq = 0, layerEnv = null, layerDecay = 0, drum = null;
+    if (n.drum) {
+      drum = font.drum(n.semitone);
+      if (!drum) { warn(`drum ${n.semitone} is not in font ${font.id}`); return null; }
+      sound = drum.sound; freq = sound ? sound.tuning : 0; layerEnv = drum.envelope; layerDecay = drum.decayIndex;
+    } else {
+      if (n.inst == null) { warn(`channel ${n.ch} plays before any instrument is set (silent, as the game skips it)`); return null; }
+      if (n.inst >= 0x80) { warn(`instrument ${n.inst} on channel ${n.ch} is a synth waveform, not rendered`); return null; }
+      if (n.inst === 0x7E) { warn(`channel ${n.ch} plays the font's sound effects, not rendered`); return null; }
+      const inst = font.instrument(n.inst);
+      if (!inst) { warn(`instrument ${n.inst} is not in font ${font.id}`); return null; }
+      sound = font.sound(inst, n.porta ? Math.max(n.porta.start, n.porta.end) : n.semitone);
+      freq = sound ? ootPitch(n.porta ? n.porta.start : n.semitone) * sound.tuning : 0;
+      if (n.lyAdsr) {
+        if (n.lyAdsr.inst != null) { const li = font.instrument(n.lyAdsr.inst); if (li) { layerEnv = li.envelope; layerDecay = li.decayIndex; } }
+        else { layerEnv = n.lyAdsr.envelope; layerDecay = n.lyAdsr.releaseRate; }
       }
-      if (!sound || !sound.sample || !(freq > 0)) continue;
-      if (sound.sample.codec !== 0) { warn(`a sample in font ${font.id} is codec ${sound.sample.codec}, not VADPCM — not rendered`); continue; }
-      // a few absent bytes are zeros the rip left out; a sample mostly absent was never read by the ripper's game
-      if (sound.sample.dataPresent < 0.9) warn(`font ${font.id}: a sample's data is mostly not in the rip (silence where it is missing)`);
-      const chInst = n.chInst != null ? font.instrument(n.chInst) : null;
-      const chEnv = n.chEnv || (chInst ? chInst.envelope : OOT_DEFAULT_ENVELOPE);
-      const chDecay = n.chRel != null ? n.chRel : chInst ? chInst.decayIndex : OOT_DEFAULT_DECAY_INDEX;
-      const envelope = layerDecay === 0 || !layerEnv ? chEnv : layerEnv;
-      const fadeOut = ootDecayRate(layerDecay === 0 ? chDecay : layerDecay);
-      const vel = Math.max(0, Math.min(127, n.vel || 0)) / 127;
-      const velSq = vel * vel;
-      let vol = n.vol != null ? n.vol : 1, level = velSq * vol * vol;
-      if (level <= 0 && !(n.gain && n.gain.some(x => x.l > 0))) continue;
-      const steps = n.gain ? n.gain.map(x => ({i: Math.floor(tickSeconds(tempos, n.tick + x.t) * sampleRate), l: x.l})) : null;
-      let gi = 0;
-      const vibChanges = n.vib && n.vibChanges ? n.vibChanges.map(c => ({...c, i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate)})) : [];
-      const vib = n.vib ? new OotVibrato(n.vib, vibChanges) : null;
-      const porta = n.porta ? new OotPortamento(n.porta) : null;
-      const rv = reverbs.find(r => r.index === (n.revIdx || 0) % 4) || null;
-      const send = rv && n.rev ? (n.rev & 0x7F) / 128 : 0;
-      const [gL, gR] = ootPanGains(n, drum);
-      // the send's bit 7 reaches aEnvMixer as its swap flag: the wet sides trade places
-      const [wL, wR] = n.rev & 0x80 ? [gR, gL] : [gL, gR];
-      let smp;
-      try { smp = font.pcm(sound.sample); } catch (e) { warn(e.message); continue; }
-      const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
-      let baseStep = Math.min(CAP, freq * (n.freq != null ? n.freq : 1)) * N64_RATE / sampleRate;
-      let step = baseStep;
-      // the channel bend while the note holds (n.freqChanges, D3/DE): AudioEffects_SequenceChannelProcessSound
-      const bends = n.freqChanges ? n.freqChanges.map(c => ({i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate), f: c.f})) : null;
-      let bi = 0;
-      const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
-      const env = new OotAdsr(envelope);
-      let pos = 0, nextUpdate = i0, gPrev = 0, gNext = 0;
-      let W = null;
-      // AudioSynth_ProcessNote after the resampler: HiLoGain (UQ4.4, below 1.0 lifted to 1.0), the channel's
-      // 8-tap filter, the comb filter y[n] = x[n − size/2] + gain/0x8000 · x[n]; all at the output rate
-      const pre = n.chGain ? Math.max(0x10, n.chGain) / 16 : 1;
-      const filt = n.filter ? firState(n.filter) : null;
-      const comb = n.comb ? {d: Math.max(1, Math.round(n.comb.size / 2 * sampleRate / N64_RATE)), g: n.comb.gain / 0x8000, hist: null, p: 0} : null;
-      if (comb) comb.hist = new Float32Array(comb.d);
-      for (let i = i0; i < N; i++) {
+    }
+    if (!sound || !sound.sample || !(freq > 0)) return null;
+    if (sound.sample.codec !== 0) { warn(`a sample in font ${font.id} is codec ${sound.sample.codec}, not VADPCM — not rendered`); return null; }
+    // a few absent bytes are zeros the rip left out; a sample mostly absent was never read by the ripper's game
+    if (sound.sample.dataPresent < 0.9) warn(`font ${font.id}: a sample's data is mostly not in the rip (silence where it is missing)`);
+    const chInst = n.chInst != null ? font.instrument(n.chInst) : null;
+    const chEnv = n.chEnv || (chInst ? chInst.envelope : OOT_DEFAULT_ENVELOPE);
+    const chDecay = n.chRel != null ? n.chRel : chInst ? chInst.decayIndex : OOT_DEFAULT_DECAY_INDEX;
+    const envelope = layerDecay === 0 || !layerEnv ? chEnv : layerEnv;
+    const fadeOut = ootDecayRate(layerDecay === 0 ? chDecay : layerDecay);
+    const vel = Math.max(0, Math.min(127, n.vel || 0)) / 127;
+    const velSq = vel * vel;
+    let vol = n.vol != null ? n.vol : 1, level = velSq * vol * vol;
+    if (level <= 0 && !(n.gain && n.gain.some(x => x.l > 0))) return null;
+    const steps = n.gain ? n.gain.map(x => ({i: Math.floor(tickSeconds(tempos, n.tick + x.t) * sampleRate), l: x.l})) : null;
+    let gi = 0;
+    const vibChanges = n.vib && n.vibChanges ? n.vibChanges.map(c => ({...c, i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate)})) : [];
+    const vib = n.vib ? new OotVibrato(n.vib, vibChanges) : null;
+    const porta = n.porta ? new OotPortamento(n.porta) : null;
+    const rv = reverbs.find(r => r.index === (n.revIdx || 0) % 4) || null;
+    const send = rv && n.rev ? (n.rev & 0x7F) / 128 : 0;
+    const [gL, gR] = ootPanGains(n, drum);
+    // the send's bit 7 reaches aEnvMixer as its swap flag: the wet sides trade places
+    const [wL, wR] = n.rev & 0x80 ? [gR, gL] : [gL, gR];
+    let smp;
+    try { smp = font.pcm(sound.sample); } catch (e) { warn(e.message); return null; }
+    const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
+    let baseStep = Math.min(CAP, freq * (n.freq != null ? n.freq : 1)) * N64_RATE / sampleRate;
+    let step = baseStep;
+    // the channel bend while the note holds (n.freqChanges, D3/DE): AudioEffects_SequenceChannelProcessSound
+    const bends = n.freqChanges ? n.freqChanges.map(c => ({i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate), f: c.f})) : null;
+    let bi = 0;
+    const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
+    const env = new OotAdsr(envelope);
+    let pos = 0, nextUpdate = i0, gPrev = 0, gNext = 0, i = i0;
+    // AudioSynth_ProcessNote after the resampler: HiLoGain (UQ4.4, below 1.0 lifted to 1.0), the channel's
+    // 8-tap filter, the comb filter y[n] = x[n − size/2] + gain/0x8000 · x[n]; all at the output rate
+    const pre = n.chGain ? Math.max(0x10, n.chGain) / 16 : 1;
+    const filt = n.filter ? firState(n.filter) : null;
+    const comb = n.comb ? {d: Math.max(1, Math.round(n.comb.size / 2 * sampleRate / N64_RATE)), g: n.comb.gain / 0x8000, hist: null, p: 0} : null;
+    if (comb) comb.hist = new Float32Array(comb.d);
+    return {run(to, B, off) {
+      const end = Math.min(to, N);
+      let bufL = B && B.l, bufR = B && B.r, W = null;
+      for (; i < end; i++) {
         if (i >= nextUpdate) {
           if (i >= iOff && !env.decaying && !env.done) env.decay(fadeOut, n.chSustain || 0);
           const a = env.update();
@@ -539,44 +608,62 @@ export async function renderOotGen(result, opts = {}) {
             step = Math.min(CAP * N64_RATE / sampleRate, baseStep * f);
           }
           gPrev = gNext; gNext = Math.min(1, level * a);
-          if (env.done && gNext <= 0 && i > i0) break;
+          if (env.done && gNext <= 0 && i > i0) return true;
           nextUpdate += updateEvery;
         }
-        if (pos >= L) { if (!smp.looping) break; pos = loopStart + (pos - loopStart) % (L - loopStart); }
+        if (pos >= L) { if (!smp.looping) return true; pos = loopStart + (pos - loopStart) % (L - loopStart); }
         const p0 = pos | 0, f = pos - p0, a = pcm[p0], b = p0 + 1 < L ? pcm[p0 + 1] : smp.looping ? pcm[loopStart] : 0;
         const gain = gNext + (gPrev - gNext) * ((nextUpdate - i) / updateEvery);
         let x = (a + (b - a) * f) * pre;
         if (filt) x = fir(filt, x);
         if (comb) { const old = comb.hist[comb.p]; comb.hist[comb.p] = x; if (++comb.p === comb.d) comb.p = 0; x = old + comb.g * x; }
         const v = x * gain;
-        if (v !== 0) {
-          if (!bufL) { bufL = new Float32Array(N); bufR = new Float32Array(N); }
-          bufL[i] += v * gL; bufR[i] += v * gR;
-          if (send) { if (!W) { W = wet.get(rv.index); if (!W) wet.set(rv.index, W = {l: new Float32Array(N), r: new Float32Array(N)}); } W.l[i] += v * send * wL; W.r[i] += v * send * wR; }
+        if (v !== 0 && B) {
+          if (!bufL) { bufL = B.l = new Float32Array(B.len); bufR = B.r = new Float32Array(B.len); }
+          bufL[i - off] += v * gL; bufR[i - off] += v * gR;
+          if (send) {
+            if (!W) { if (!B.wet) B.wet = new Map(); W = B.wet.get(rv.index); if (!W) B.wet.set(rv.index, W = {l: new Float32Array(B.len), r: new Float32Array(B.len)}); }
+            W.l[i - off] += v * send * wL; W.r[i - off] += v * send * wR;
+          }
         }
         pos += step;
       }
-    }
-    if (bufL) for (const [idx, w] of wet) {
-      const r = reverbs.find(x => x.index === idx);
-      const Wn = Math.max(1, Math.round(r.window * r.downsampleRate * sampleRate / N64_RATE));
-      const G = r.decayRatio / 0x8000, V = r.volume / 0x8000, lr = r.leakRtl / 0x8000, ll = r.leakLtr / 0x8000;
-      const fL = firState(r.filterLeft), fR = firState(r.filterRight);
-      const ringL = new Float32Array(Wn), ringR = new Float32Array(Wn);
-      for (let i = 0, p = 0; i < N; i++) {
-        const rl = ringL[p], rr = ringR[p];
-        bufL[i] += rl * V; bufR[i] += rr * V;
-        let wl = rl * G, wr = rr * G;
-        const wl0 = wl; wl += wr * lr; wr += wl0 * ll;               // AudioSynth_LeakReverb
-        wl += w.l[i]; wr += w.r[i];
-        ringL[p] = fL ? fir(fL, wl) : wl; ringR[p] = fR ? fir(fR, wr) : wr;
-        if (++p === Wn) p = 0;
+      return i >= N;
+    }};
+  };
+  // per reverb the track sent to: each update the ring's oldest block mixed in × volume, scaled by decayRatio,
+  // leaked between sides, the sends added, the low-pass run, saved back
+  const fx = () => {
+    const rings = new Map();
+    return {run(from, to, B, off) {
+      const idxs = [...(B.wet ? B.wet.keys() : [])];
+      for (const k of rings.keys()) if (!idxs.includes(k)) idxs.push(k);
+      for (const idx of idxs) {
+        let s = rings.get(idx);
+        if (!s) {
+          const r = reverbs.find(x => x.index === idx);
+          const Wn = Math.max(1, Math.round(r.window * r.downsampleRate * sampleRate / N64_RATE));
+          s = {Wn, G: r.decayRatio / 0x8000, V: r.volume / 0x8000, lr: r.leakRtl / 0x8000, ll: r.leakLtr / 0x8000,
+            fL: firState(r.filterLeft), fR: firState(r.filterRight), ringL: new Float32Array(Wn), ringR: new Float32Array(Wn), p: 0};
+          rings.set(idx, s);
+        }
+        const w = B.wet && B.wet.get(idx), {Wn, G, V, lr, ll, fL, fR, ringL, ringR} = s, bufL = B.l, bufR = B.r;
+        let p = s.p;
+        for (let i = from; i < to; i++) {
+          const rl = ringL[p], rr = ringR[p];
+          bufL[i - off] += rl * V; bufR[i - off] += rr * V;
+          let wl = rl * G, wr = rr * G;
+          const wl0 = wl; wl += wr * lr; wr += wl0 * ll;               // AudioSynth_LeakReverb
+          if (w) { wl += w.l[i - off]; wr += w.r[i - off]; }
+          ringL[p] = fL ? fir(fL, wl) : wl; ringR[p] = fR ? fir(fR, wr) : wr;
+          if (++p === Wn) p = 0;
+        }
+        s.p = p;
       }
-    }
-    if (bufL) out[g.name] = {l: bufL, r: bufR}; else out.silent.push(g.name);
-  }
-  if (opts.onProgress) opts.onProgress(1);
-  return out;
+    }};
+  };
+  return {sampleRate, seconds, N, stereo: true, out, startOf: n => Math.floor(tickSeconds(tempos, n.tick) * sampleRate),
+    groups: groups.map(g => ({name: g.name, notes: g.notes, voice, hasWet: B => !!(B.wet && B.wet.size), fx, emit: B => ({l: B.l, r: B.r})}))};
 }
 
 // ---- the envelope a note is held under, for the .mid (N64 capture v2) -------

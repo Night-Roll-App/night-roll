@@ -360,6 +360,7 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     },
     lead: () => 0,
     render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
+    stream: (M, res, o) => M.createN64Stream(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}), // n64/render.mjs voiceStream: a song too long for a phone streams (Josh #1422)
     channels: null,
     stereo: true, // n64/render.mjs always returns {l, r} per track
   },

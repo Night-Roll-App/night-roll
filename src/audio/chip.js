@@ -124,7 +124,7 @@ export function chipEarlyRefusal(kind, secs, rate, budget) {
 // {tracks, seconds, sampleRate, channels, budget, canStream} → {rate, mono, channels, bytes, refuse}
 // canStream (2026-09-30, Aeon Battle crash — open-items.md "2026-09-30 21:40",
 // mirrors tools/chip-worker.mjs's own copy — keep the two in step): a kind
-// with a stream hook (CHIPS[kind].stream, today psf/psf2) renders mono
+// with a stream hook (CHIPS[kind].stream, today psf/psf2/usf) renders mono
 // straight into the final kept buffer chunk by chunk (chipRenderStreamed,
 // below) — its peak is kept + one chunk. A kind with no stream hook still
 // renders the WHOLE stereo pair in one call, THEN downmixes while that
@@ -197,7 +197,7 @@ export async function chipAlbumHasSource() { // an SNES import has no console fi
 // tools/chip-worker.mjs's own renderStreamed — keep the two in step (the
 // worker can't import from this inline script). Used by chipRender() below
 // INSTEAD of a plain CHIPS[kind].render() call whenever the kind has a
-// `.stream` hook (today psf/psf2): renders into the FINAL kept buffers chunk
+// `.stream` hook (today psf/psf2/usf): renders into the FINAL kept buffers chunk
 // by chunk, so a mono downmix copy never coexists with the whole stereo
 // original for the whole song (peak ≈ kept + one chunk, not ~3x kept — see
 // planChipRender's own comment for the budget-honesty half of this fix).
@@ -832,6 +832,9 @@ export const CHIPS = {
         },
         lead: () => 0,
         render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
+        // chunk by chunk (2026-12-02, Josh #1422: GoldenEye's 4-minute, 15-track songs were refused on his iPhone and
+        // fell to synth voices) — mirrors tools/chip-worker.mjs's RUNNERS.usf
+        stream: (M, res, o) => M.createN64Stream(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
         renderRate: 32000, // the console's own output rate
         stereo: true, // n64/render.mjs always returns {l, r} per track (the GoldenEye crash this file already documents, chipPcmToBuffers below)
         parseAsync: M => async (bytes, name) => { const u = M.parseUSF(bytes); const t = u.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {usf: u, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: u.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },

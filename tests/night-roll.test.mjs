@@ -2872,14 +2872,15 @@ test("chip stream mode \"auto\" (step 5): streams a big psf2 song whose whole-re
   assert.ok(a.run(`chip.pcm.pulse1.length`) > 0, "played the whole render instead");
   assert.match(a.run(`appDebug.map(x => x.msg).join("|")`), /small: whole — whole render fits as-is/i, "one logDebug line naming the reason");
 
-  // --- a kind with no stream hook (N64 USF): auto goes straight to whole ---
-  a.run(`appDebug.length = 0; chip.pcm = null; chip.key = null; chip.stream = null; songKey = "albums/n64/x/song.mid"; __msgs.length = 0;
-         chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 1, secs: 30, chip: "usf", libs: {}});`);
+  // --- a kind with no stream hook (Genesis VGM; N64 USF had none until Josh #1422): auto goes straight to whole ---
+  assert.equal(a.run(`typeof CHIPS.usf.stream`), "function", "N64 streams now: GoldenEye's long songs were refused on a phone (#1422)");
+  a.run(`appDebug.length = 0; chip.pcm = null; chip.key = null; chip.stream = null; songKey = "albums/genesis/x/song.mid"; __msgs.length = 0;
+         chipSource = () => Promise.resolve({bytes: new Uint8Array([1]), n: 1, secs: 30, chip: "vgm", libs: {}});`);
   assert.equal(await a.run(`chipRenderAuto()`), true, "resolves");
-  assert.equal(a.run(`chip.stream`), null, "no stream hook for usf: never even a candidate to keep");
+  assert.equal(a.run(`chip.stream`), null, "no stream hook for vgm: never even a candidate to keep");
   assert.equal(a.run(`__msgs.filter(m => m.stream).length`), 0, "never asks the worker: the page knows the kind has no stream hook (asking emulated the whole song for nothing — 2026-11-29)");
   assert.ok(a.run(`chip.pcm.pulse1.length`) > 0, "played the whole render instead");
-  assert.match(a.run(`appDebug.map(x => x.msg).join("|")`), /chip stream: no stream for usf — the whole render/i, "one logDebug line");
+  assert.match(a.run(`appDebug.map(x => x.msg).join("|")`), /chip stream: no stream for vgm — the whole render/i, "one logDebug line");
 });
 
 // The FF7-after-Challenge bug (Josh's iPad, 2026-09-30): Challenge (PS2)

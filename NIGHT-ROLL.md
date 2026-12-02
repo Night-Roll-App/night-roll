@@ -1236,7 +1236,7 @@ work (which was in progress on the same day):
   back the WHOLE stereo pair for every group in one non-streamed call, and a
   mono downmix copy is then made while that stereo original is STILL
   referenced. For a kind that DOES have a stream hook (psf/psf2 — the kinds
-  that actually crashed), `renderStreamed` (tools/chip-worker.mjs) /
+  that actually crashed — and usf since 2026-12-02), `renderStreamed` (tools/chip-worker.mjs) /
   `chipRenderStreamed` (index.html's inline fallback, kept in step) now
   render into the FINAL kept buffers chunk by chunk (1s chunks) instead of
   calling `R.render` once: peak ≈ kept + one chunk. A plan.mono decision
@@ -1293,8 +1293,17 @@ entry point, replacing a bare `chipRender()` call) tries `chipStreamOpen()`
 first when the switch is on, and falls back to the existing `chipRender()`
 on ANY failure (a `{stream:{error}}` reply, a worker that won't start, a
 song that changed underneath it) — today that fallback is the only path for
-every kind but psf/psf2, since the worker is the one place that knows which
+every kind but psf/psf2/usf, since the worker is the one place that knows which
 kinds have a stream hook.
+
+N64 (usf) streams since 2026-12-02 (Josh #1422: GoldenEye's 4-minute, 15-track
+songs were refused on his iPhone's 250 MB budget and fell to synth voices).
+tools/n64/render.mjs prepares each engine (sm64, the oot generation, Rare's in
+rare.mjs `prepareRare`) once into per-track voice makers + a per-track effect;
+`renderPrepared` drives them over whole buffers (renderN64, unchanged output,
+bit-for-bit) and `voiceStream` / `createN64Stream` a chunk at a time
+(createSpuStream's contract). A seek runs the voices sample-exact from their
+starts and rebuilds the reverb from `N64_SEEK_PREROLL_SEC` (4 s) of sound.
 
 `chipStreamOpen` opens (or reuses) `chipWorker`, posts `{stream:{…}}`, and
 resolves once `{ready}` arrives AND the first window is cached — the
@@ -1405,7 +1414,7 @@ worker and return `false`, the exact same shape as any other "fall back to
 render, byte for byte, same as "off". One `logDebug` line either way
 (`chipAutoReason`): "Challenge: streaming — whole render would drop to 24
 kHz mono", or "small: whole — whole render fits as-is". A kind with no
-stream hook at all (today: everything but psf/psf2) never reaches this
+stream hook at all (today: everything but psf/psf2/usf) never reaches this
 decision — `chipStreamOpen` reads the kind's own `CHIPS[kind].stream` hook
 and goes straight to the whole render without opening a worker (2026-11-29:
 asking the worker emulated an SNES song whole just to hear "no stream for

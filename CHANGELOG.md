@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- N64 songs too long for a phone's memory (GoldenEye's level themes) now stream and play with the game's own sound, instead of the "too big for this device's memory" message and synthesized voices.
 - A PlayStation or PS2 song heard for the first time no longer gets suddenly louder partway through: its measured level now starts from the next play instead of jumping in mid-song when a late instrument comes in.
 - Games import in their soundtrack order instead of A–Z: a plain playlist (.m3u, one file name per line) in the pick or zip sets the order, else the track number inside PlayStation / N64 files. Each game's track list (Retro Player Library, and this device's imported albums in File → Open) has a Game order / A–Z switch; Game order is the default.
 - Retro Player: importing the same zips again is quick — a zip already imported and unchanged shows "already in, skipped", and a changed zip keeps the songs already in (no new capture) and only takes the new order.

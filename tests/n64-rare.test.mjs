@@ -637,3 +637,37 @@ test("envelope decays: a looping sound whose envelope falls (decayTime, decayVol
   const flat = {...n, env: undefined}, held = readRareBank(rdramOf(bankState()).ram, squareRom(), 0x3010);
   assert.equal(attachVoiceShapes([flat], held, [{tick: 0, bpm: 120}]), 0);
 });
+
+// the same check as tests/n64-bank.test.mjs's (a test file cannot import another: its tests would run here)
+import { createN64Stream } from "../tools/n64/render.mjs";
+async function assertStreamMatchesWhole(res, opts, seekTo) {
+  const whole = await renderN64(res, opts);
+  const s = createN64Stream(res, opts);
+  assert.equal(s.frames, Math.ceil(whole.seconds * whole.sampleRate));
+  const side = (t, k) => t && t.l ? t[k] : k === "l" ? t : null;
+  for (const size of [777, 3001]) {
+    s.seek(0);
+    const got = {}; for (const k of s.tracks) got[k] = {l: [], r: []};
+    for (let done = 0; done < s.frames; ) { const n = Math.min(size, s.frames - done), c = s.render(n); for (const k of s.tracks) for (const ch of ["l", "r"]) { const a = side(c[k], ch); if (a) got[k][ch].push(...a); } done += n; }
+    for (const k of s.tracks) for (const ch of ["l", "r"]) {
+      const w = side(whole[k], ch);
+      if (!w) { assert.ok(got[k][ch].every(v => v === 0), k + " is silent in the whole render: zeros here"); continue; }
+      let worst = 0; for (let i = 0; i < w.length; i++) worst = Math.max(worst, Math.abs(w[i] - got[k][ch][i]));
+      assert.ok(worst < 1e-6, k + " " + ch + " in chunks of " + size + ": " + worst);
+    }
+  }
+  s.seek(seekTo);
+  const c = s.render(4000);
+  let worst = 0;
+  for (const k of s.tracks) { const w = side(whole[k], "l"), a = side(c[k], "l"); if (w) for (let i = 0; i < 4000 && seekTo + i < w.length; i++) worst = Math.max(worst, Math.abs(w[seekTo + i] - a[i])); }
+  assert.ok(worst < 1e-5, "after a seek to " + seekTo + ": " + worst);
+}
+
+test("createN64Stream (Rare's driver, the effect on; stereo and mono): chunks concatenate to renderRare's whole buffers; a seek lands on the same samples (Josh #1422)", async () => {
+  const set = {rom: squareRom(), state: bankState(), top: {state: []}};
+  const notes = []; for (let k = 0; k < 24; k++) notes.push({ch: k % 2, inst: 0, drum: false, key: 60 + (k % 4), semitone: 60, midi: 60, tick: k * 48, dur: 40, vel: 127, bank: 0, vol: 1, pan: 64, rev: 100, bend: 0});
+  const res = {driver: "rare", ticksPerBeat: 48, tempos: [{tick: 0, bpm: 120}], endTick: 24 * 48, loop: null, warnings: [], notes};
+  const one = {sections: 1, length: 4096, delays: [{input: 0, output: 2205, fbcoef: 0, ffcoef: 0, gain: 0x7FFF, chorusRate: 0, chorusDepth: 0, lpfilter: 0}]};
+  await assertStreamMatchesWhole(res, {set, banks: [0], sampleRate: 22050, fx: one}, 22050 * 9 + 5);
+  await assertStreamMatchesWhole(res, {set, banks: [0], sampleRate: 22050, fx: one, stereo: false}, 22050 * 9 + 5);
+});
