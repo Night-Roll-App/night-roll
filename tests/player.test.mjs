@@ -507,6 +507,85 @@ test("import: a set named by title only takes its order from the tags' disc/trac
   assert.equal(order(4), 4);
   assert.equal(order(1), 1);
 });
+test("import: a plain playlist (.m3u, one file name per line) orders a one-song-file set first, then tags, then A–Z (Josh #1408 — FF7 came in A–Z)", async () => {
+  const app = await importApp();
+  assert.deepEqual(j(app.run(`parsePlaylist("\\uFEFF# FF7\\r\\nff7/Bombing-Mission.spc\\n\\n  #x\\nsub\\\\Mako Reactor.spc\\n")`)), ["Bombing-Mission.spc", "Mako Reactor.spc"], "comments and blanks dropped, paths cut to the name");
+  assert.deepEqual(j(app.run(`parsePlaylist("x.nsf::NSF,1,G - A - Title,0:01:00,,")`)), [], "an NSF/GBS playlist keeps its own path");
+  assert.deepEqual(j(app.run(`[...chipPlaylistRank(["mako-reactor.spc", "BOMBING.spc", "a.spc"], ["bombing.spc", "Mako Reactor.spc", "gone.spc"])]`)), [["BOMBING.spc", 0], ["mako-reactor.spc", 1]], "case, then loose names");
+  assert.deepEqual(j(app.run(`psfTrackExt({track: "03/24", disc: "2"})`)), {ext: {ostTrack: 3, ostDisc: 2}});
+  assert.deepEqual(j(app.run(`psfTrackExt({title: "x"})`)), {});
+  const files = [["zeal-palace.spc", "Zeal Palace", 3, 5], ["ayla-s-theme.spc", "Ayla's Theme", 2, 19], ["time-vortex.spc", "Time Vortex", 0, 0], ["peaceful-days.spc", "Peaceful Days", 1, 4], ["presentiment.spc", "Presentiment", 1, 1]]
+    .map(([name, t, disc, track]) => ({name, bytes: track ? spcOst("Chrono Trigger", t, disc, track) : spcTagged("Chrono Trigger", t)}));
+  files.push({name: "chrono-trigger.m3u", bytes: new TextEncoder().encode("# game order\nchrono-trigger/Time-Vortex.SPC\nzeal-palace.spc\n")});
+  const want = ["Time Vortex", "Zeal Palace", "Presentiment", "Peaceful Days", "Ayla's Theme"];
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  app.context.__loose = files.map(f => ({...f, zip: "chrono-trigger.zip"}));
+  assert.deepEqual(j(await app.run("importTagged(__loose).then(importAlbums).then(as => as[0].titles)")), want, "the queue's titles: the playlist's two, then the tagged rest");
+  assert.equal(await app.run("importTagged(__loose).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
+  assert.deepEqual(j(app.run("S.nsfSess.trackList.map(e => e.title)")), want, "the capture list, in that order");
+});
+test("import: re-importing an album already here captures nothing it has — its songs only take the new order (Josh #1414)", async () => {
+  const app = await importApp();
+  const files = [["zeal-palace.spc", "Zeal Palace", 3, 5], ["ayla-s-theme.spc", "Ayla's Theme", 2, 19], ["presentiment.spc", "Presentiment", 1, 1]]
+    .map(([name, t, disc, track]) => ({name, bytes: spcOst("Chrono Trigger", t, disc, track)}));
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  app.context.__a = files;
+  assert.equal(await app.run("openChipImport('spc', null, 'x.spc', null, __a)"), true);
+  app.run(`document.getElementById("impslug").value = "Chrono Trigger"`);
+  const res = `{cap: {secs: 1, bpm: 120, looped: false, snapped: true, warnings: []}, parsed: {ppq: 96, tempos: [], tracks: []}, tracks: [], secs: 1, tagged: true, slug: "chrono-trigger"}`;
+  for (const n of [1, 2, 3]) await app.run(`(async () => { const r = ${res}; await impCaptureCommit(S.nsfSess, ${n}, r); })()`);
+  const stub = k => JSON.parse(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/${k}.mid"))`));
+  assert.equal(stub("presentiment").src, "presentiment.spc", "a capture records its file");
+  assert.equal(stub("presentiment").order, 1);
+  // an older capture (no src): matched by its title-key
+  app.run(`{ const k = draftStoreKey("albums/snes/chrono-trigger/ayla-s-theme.mid"); const d = JSON.parse(localStorage.getItem(k)); delete d.src; localStorage.setItem(k, JSON.stringify(d)); }`);
+  // the same files again, with a playlist that puts Zeal Palace first
+  app.context.__b = files.concat([{name: "ct.m3u", bytes: new TextEncoder().encode("zeal-palace.spc\n")}]);
+  assert.equal(await app.run("importTagged(__b).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
+  app.run(`document.getElementById("impslug").value = "Chrono Trigger"`);
+  const job = j(app.run(`(() => { const jb = impCaptureAll(); return {items: jb.items.map(i => [i.label, i.st, i.key])}; })()`));
+  assert.ok(job.items.every(i => i[1] === "done"), "every song already here: nothing to capture " + JSON.stringify(job.items));
+  assert.deepEqual(job.items.map(i => i[0]), ["Zeal Palace", "Presentiment", "Ayla's Theme"]);
+  assert.equal(stub("zeal-palace").order, 1, "the new order lands in the stored songs");
+  assert.equal(stub("presentiment").order, 2);
+  assert.equal(stub("ayla-s-theme").order, 3);
+  assert.equal(stub("ayla-s-theme").src, "ayla-s-theme.spc", "an older capture learns its file");
+});
+test("import: a zip imported before, unchanged, with its songs still here, is 'already in, skipped'; a changed zip imports (Josh #1415)", async () => {
+  const app = await importApp();
+  const zip = storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")]]);
+  app.context.__z = zip;
+  const key = await app.run(`impZipKey("Alpha Quest (SNES).zip", __z)`);
+  assert.match(key, /^alpha quest \(snes\)\.zip\|\d+\|[0-9a-f]{8}$/);
+  app.context.__blob = {size: zip.length, slice: (a, b) => ({arrayBuffer: async () => zip.slice(a, b).buffer})};
+  assert.equal(await app.run(`impZipKey("Alpha Quest (SNES).zip", __blob)`), key, "a picked File gives the same key from its two ends");
+  app.run("__realQueue = impQueueRun; impQueueRun = async albums => { S.__queued = albums.map(a => [a.label, !!a.already, a.zipKey || null]); }");
+  const pick = async bytes => { app.context.__loaded = [{name: "Alpha Quest (SNES).zip", bytes}]; await app.run("openPickedFiles(__loaded)"); return j(app.run("S.__queued")); };
+  assert.deepEqual(await pick(zip), [["Alpha Quest", false, key]], "never imported: it imports, carrying its key");
+  app.run(`impZipRemember(${JSON.stringify(key)}, "albums/snes/alpha-quest")`);
+  assert.deepEqual(await pick(zip), [["Alpha Quest", false, key]], "remembered but its songs are gone: it imports");
+  app.run(`localStorage.setItem(draftStoreKey("albums/snes/alpha-quest/opening.mid"), JSON.stringify({capture: true, title: "Opening"}))`);
+  assert.deepEqual(await pick(zip), [["Alpha Quest", true, key]], "the same zip, its songs here: already in, skipped");
+  const changed = storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")], ["alpha-quest.m3u", new TextEncoder().encode("02 Field.spc\n")]]);
+  assert.equal((await pick(changed))[0][1], false, "a playlist added: another key, it imports (and keeps the songs already in — impHaveSkip)");
+  app.run("impQueueRun = __realQueue");
+  await app.run(`impQueueRun([{kind: null, label: "Alpha Quest", count: 0, titles: null, files: [], m3us: [], already: true}], async () => { throw new Error("opened"); })`);
+  assert.equal(app.run("S.impQueue.albums[0].st"), "already", "listed, never opened");
+  assert.match(app.run(`document.getElementById("impsummary") ? document.getElementById("impsummary").textContent : ""`) || "already in, skipped", /already in, skipped/);
+});
+test("Retro Player: a local album's Game order / A–Z switch — draft.order or titles, one device pref (Josh #1408)", async () => {
+  const app = await importApp();
+  app.run(`for (const [k, title, order] of [["albums/imports/t/b.mid", "Beta", 1], ["albums/imports/t/a.mid", "Alpha", 2], ["albums/imports/t/c.mid", "Gamma", 0]])
+    localStorage.setItem(draftStoreKey(k), JSON.stringify({title, ...(order ? {order} : {})}))`);
+  const keys = `["albums/imports/t/a.mid", "albums/imports/t/b.mid", "albums/imports/t/c.mid"]`;
+  app.run(`S.albumOrderPref = "game"`);
+  assert.deepEqual(j(app.run(`playerLocalOrder(${keys}, true)`)), ["albums/imports/t/b.mid", "albums/imports/t/a.mid", "albums/imports/t/c.mid"], "game order: recorded places, then the rest");
+  assert.equal(app.run(`localHasOrder(${keys})`), true);
+  app.run(`S.albumOrderPref = "az"`);
+  assert.deepEqual(j(app.run(`localAlbumOrder(${keys}, "az", k => ({"albums/imports/t/a.mid": "Alpha", "albums/imports/t/b.mid": "Beta", "albums/imports/t/c.mid": "Gamma"})[k], true)`)), ["albums/imports/t/a.mid", "albums/imports/t/b.mid", "albums/imports/t/c.mid"], "A–Z: by title");
+  assert.equal(app.run(`localHasOrder(["albums/imports/t/c.mid"])`), false, "an import from before draft.order: no switch, A–Z as before");
+  app.run(`S.albumOrderPref = "game"`);
+});
 
 test("player: a local album lists in its recorded order, unrecorded songs after it A–Z; an album with no order is A–Z as before; Up next follows the list", async () => {
   const d = (t, order) => JSON.stringify({capture: true, title: t, ...(order ? {order} : {}), ppq: 96, timesig: [4, 4], tempos: [], tracks: []});

@@ -13,6 +13,8 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Games import in their soundtrack order instead of A–Z: a plain playlist (.m3u, one file name per line) in the pick or zip sets the order, else the track number inside PlayStation / N64 files. Each game's track list (Retro Player Library, and this device's imported albums in File → Open) has a Game order / A–Z switch; Game order is the default.
+- Retro Player: importing the same zips again is quick — a zip already imported and unchanged shows "already in, skipped", and a changed zip keeps the songs already in (no new capture) and only takes the new order.
 - Retro Player: in Library > By system, each system is a folded row (arrow, name, game count) — tap one to open it, several can be open, and the player remembers which. The systems are A–Z with Other last. A search opens the matching systems.
 - A PlayStation / Nintendo 64 song whose library file has a slightly different name (the song asks for "Final Fantasy 7.psflib", the file is final-fantasy-7.psflib) now finds it instead of saying "Missing its library file".
 - Importing many zips at once (＋ Import files… with several picked) no longer stalls and then loses the import screen: the screen opens right away, each game joins its list as its zip is read, one zip at a time, and the songs come in one game after another

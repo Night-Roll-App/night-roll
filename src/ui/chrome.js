@@ -155,7 +155,7 @@ import { publishedPaths } from "../model/catalog.js";
 import { nodeAt } from "../model/catalog.js";
 import { parentFolder } from "../model/catalog.js";
 import { albumHasTrackData } from "../model/album-order.js";
-import { albumOrderControl } from "../model/album-order.js";
+import { albumOrderControl, localAlbumOrder, localHasOrder } from "../model/album-order.js";
 import { albumEffectiveOrder } from "../model/album-order.js";
 import { rememberLastSong } from "../platform/base.js";
 import { reflectSongURL } from "../session/song.js";
@@ -1611,6 +1611,7 @@ export function songListRows(node) {
   const byTitle = (a, b) => songTitleOf(a).localeCompare(songTitleOf(b));
   const pub = node.songs.filter(p => catalogHas(p));
   const group = pub.length ? groupOf(pub[0]) : null;
+  if (!pub.length) return {group: null, album: [], songs: localAlbumOrder(node.songs, S.albumOrderPref, songTitleOf, node.songs.every(isCaptureKey))}; // a folder only on this device: an import keeps its game order (draft.order, Josh #1408)
   if (!group || !pub.every(p => groupOf(p) === group)) return {group: null, album: [], songs: node.songs.slice().sort(byTitle)};
   const album = albumEffectiveOrder(group).map(([, p]) => p).filter(p => node.songs.includes(p));
   return {group, album, songs: album.concat(node.songs.filter(p => !catalogHas(p)).sort(byTitle))};
@@ -1646,7 +1647,7 @@ export function renderFolder(folder) { // one level: subfolders, then this folde
   rows.appendChild(songRow("‹ " + (up ? segTitle(up) : "All folders"), () => up ? renderFolder(up) : renderSongGroups(), true));
   for (const seg of subfolderKeys(node)) rows.appendChild(songRow(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ") ›", () => renderFolder(node.sub[seg].path)));
   const {group, songs} = songListRows(node);
-  if (group && albumHasTrackData(group)) rows.appendChild(albumOrderControl(group, () => renderFolder(folder)));
+  if (group ? albumHasTrackData(group) : localHasOrder(songs)) rows.appendChild(albumOrderControl(group, () => renderFolder(folder)));
   for (const path of songs) {
     const r = songRow(songListLabel(path) + (path === S.currentPath ? "   ✓" : ""), () => { songsheet.classList.remove("on"); openListSong(path); });
     if (path === S.currentPath) r.dataset.current = "1";

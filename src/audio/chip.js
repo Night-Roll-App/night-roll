@@ -599,6 +599,9 @@ export function chipLoudPending(forKey, src) {
   chip.pendingLoud = {key: forKey, loud: src.loud || null, cacheKey: src.bytes ? loudFileHash(src.bytes) + ":" + src.n : null};
   return chip.pendingLoud;
 }
+// a PSF/PSF2/USF [TAG]'s track= (and disc=) in the shape SPC's extended ID666 gives chipTagTrack: the soundtrack's
+// place orders a set whose files are named by title only. "3", "03", "3/24" all read as 3; none or 0 = no number.
+export function psfTrackExt(t) { const n = parseInt(t && t.track, 10); return n > 0 ? {ext: {ostTrack: n, ostDisc: parseInt(t.disc, 10) || 0}} : {}; }
 export function chipVaultFile(meta, base) { return meta.perFile ? meta.vault + base + chipExt(meta.chip) : meta.vault; }
 // A one-file-per-album kind whose rip ships MORE than one file (Zophar's GB
 // Tetris: DMG-TRA-0.gbs v1.0 + DMG-TRA-1.gbs v1.1): the first file by name is
@@ -727,7 +730,7 @@ export const CHIPS = {
         render: (M, res, o) => M.renderSpu(res.result, {sampleRate: o.sampleRate, onProgress: o.onProgress, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}),
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf — chipRenderStreamed (the inline fallback's own copy) and stream mode (chipStreamOpen) both use this
         renderRate: 44100, stereo: true, // renderSpu always returns {l, r} per track (tools/psx/spu-render.mjs)
-        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}}; },
+        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const inflate = psfInflater(); // no browser inflater (the vm tests): loadPSFChain falls back to node:zlib
           const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
@@ -791,7 +794,7 @@ export const CHIPS = {
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf2
         renderRate: 48000, // PSF2's own native rate (PSF1/PS1's is 44100 — docs/plans/ps2.md §3)
         stereo: true, // the same renderSpu as PS1 (FFX "Challenge" reproduced here — 30 tracks, 163 s, 1.88 GB at this rate)
-        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF2(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}}; },
+        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF2(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const inflate = psfInflater(); // ps2/psf2.mjs's own default (node:zlib) covers the vm tests when this is null
           const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
@@ -831,7 +834,7 @@ export const CHIPS = {
         render: (M, res, o) => M.renderN64(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
         renderRate: 32000, // the console's own output rate
         stereo: true, // n64/render.mjs always returns {l, r} per track (the GoldenEye crash this file already documents, chipPcmToBuffers below)
-        parseAsync: M => async (bytes, name) => { const u = M.parseUSF(bytes); const t = u.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {usf: u, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: u.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}}; },
+        parseAsync: M => async (bytes, name) => { const u = M.parseUSF(bytes); const t = u.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {usf: u, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: u.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const libs = Object.values(sess && sess.libs || {}); // the lib objects persist across captures, so their parse is cached on them
           const set = M.loadUSF([{name: parsed.fileName, bytes: parsed.bytes, parsed: parsed.usf}, ...libs]);

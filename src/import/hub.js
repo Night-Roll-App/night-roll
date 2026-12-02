@@ -25,7 +25,7 @@ import { streamedAudioMagic } from "./capture.js";
 import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown } from "./capture.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -73,7 +73,7 @@ import { draftRow } from "../ui/chrome.js";
 import { songListTree, songListRows, songListLabel, hasLocalCopy, openListSong } from "../ui/chrome.js";
 import { songStatus } from "../ui/chrome.js";
 import { albumHasTrackData } from "../model/album-order.js";
-import { albumOrderControl } from "../model/album-order.js";
+import { albumOrderControl, localAlbumOrder, localHasOrder } from "../model/album-order.js";
 import { albumStart } from "../session/album.js";
 import { albumClear } from "../session/album.js";
 import { folderOf } from "../model/catalog.js";
@@ -157,6 +157,16 @@ export function parseM3u(text) { // ordered [{file, n, title, len}] — playlist
   }
   return list;
 }
+// A plain playlist (Josh #1408 — "album order versus alphabetical order"): one file name per line, # lines are
+// comments, a relative path names the file at its end. It orders a one-file-per-song set (SPC, PSF, PSF2, USF…):
+// chipTrackOrder puts the files it names first, in its order. An NSF/GBS playlist (parseM3u's ::NSF lines) is not
+// one: [] for any text holding such a line, so those keep their own path.
+export function parsePlaylist(text) {
+  const lines = String(text || "").split(/\r?\n/).map(l => l.replace(/^\uFEFF/, "").trim()).filter(l => l && !l.startsWith("#"));
+  if (lines.some(l => /::(?:NSF|GBS),/.test(l))) return [];
+  return lines.map(l => l.split(/[\\/]/).pop()).filter(Boolean);
+}
+export function playlistOfM3us(m3us) { return [].concat(...(m3us || []).map(m => parsePlaylist(decodeM3u(m.bytes)))); }
 // A playlist line's file, as a slug ("DMG-TRA-1.gbs" → "dmg-tra-1"): the
 // half of chipExtraVault's name that identifies a set's non-first file, so a
 // line can be matched to the album track whose nsf.tracks[base].vault ends
@@ -319,7 +329,7 @@ export function importAlbums(items) {
     const label = g.games.size === 1 ? [...g.games.values()][0] : g.zip ? base + (multiDir && dir ? " — " + dir.split("/").pop() : "") : g.files[0].name.replace(/\.[a-z0-9]+$/i, "");
     const per = !!(CHIPS[g.kind] && CHIPS[g.kind].perFile);
     const files = g.files.slice().sort(byName), m3us = g.m3us.slice().sort(byName);
-    return {kind: g.kind, label, count: per ? g.files.length : 0, titles: importAlbumTitles(files, per, m3us),
+    return {kind: g.kind, label, zip: g.zip, count: per ? g.files.length : 0, titles: importAlbumTitles(files, per, m3us),
             files: files.concat(g.libs).map(f => ({name: f.name, bytes: f.bytes})),
             m3us: m3us.map(f => ({name: f.name, bytes: f.bytes}))};
   });
@@ -330,7 +340,7 @@ export function importAlbums(items) {
 // again. null when nothing could be read (the queue then shows the count, the game's line says what failed).
 export function importAlbumTitles(files, per, m3us) {
   try {
-    if (per) { const set = chipTrackOrder(files.filter(f => f.parsed)); return set.length ? impTrackPlan(null, set).map(impTrackLabel) : null; }
+    if (per) { const set = chipTrackOrder(files.filter(f => f.parsed), playlistOfM3us(m3us)); return set.length ? impTrackPlan(null, set).map(impTrackLabel) : null; }
     const fileSet = [];
     let off = 0;
     for (const f of files) if (f.parsed) { fileSet.push({name: f.name, parsed: f.parsed, offset: off}); off += f.parsed.songs || 0; }
@@ -349,7 +359,7 @@ export async function importTagged(loaded) {
     if (performance.now() - last >= 8) { await yieldTask(); last = performance.now(); }
     const it = {name: f.name, bytes: f.bytes, zip: f.zip || "", dir: f.dir || "", kind: null, game: "", lib: false, libRefs: [], m3u: null};
     out.push(it);
-    if (/\.m3u8?$/i.test(f.name)) { it.m3u = parseM3u(decodeM3u(f.bytes)).map(e => String(e.file || "").toLowerCase()).filter(Boolean); continue; }
+    if (/\.m3u8?$/i.test(f.name)) { const text = decodeM3u(f.bytes); it.m3u = parseM3u(text).map(e => String(e.file || "").toLowerCase()).filter(Boolean).concat(parsePlaylist(text).map(x => x.toLowerCase())); continue; }
     it.kind = chipKindOf(f.bytes, f.name);
     if (!it.kind) continue;
     const c = CHIPS[it.kind];
@@ -375,7 +385,7 @@ export async function openChipAlbum(a) {
     if (!a) throw new Error("its files could not be read");
   }
   const names = a.m3us.length ? [].concat(...a.m3us.map(x => parseM3u(decodeM3u(x.bytes)))) : null;
-  return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files));
+  return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files, playlistOfM3us(a.m3us)));
 }
 // NSFe in a pick: each becomes the plain NSF the import takes plus a
 // playlist beside it, written in the Zophar line shape parseM3u reads, so
@@ -415,13 +425,20 @@ export async function openPickedFileList(files) { // File objects from the picke
   await impQueueRun([], openChipAlbum, null, async (add, at) => {
     for (let i = 0; i < files.length; i++) {
       at(i, files.length);
+      let zipKey = null; try { zipKey = await impZipKey(files[i].name, files[i]); } catch (err) { zipKey = null; }
+      const known = zipKey && impZipKnown(zipKey);
+      if (known) { // imported before and unchanged (#1415): listed, not read
+        for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return;
+        found++;
+        continue;
+      }
       let r;
       try { r = await zipPickAlbums(files[i], files[i].name); } catch (err) { skipped.push(files[i].name + " (" + err.message + ")"); continue; }
       skipped.push(...r.skipped);
       if (!r.albums.length) empty.push(files[i].name);
       for (let k = 0; k < r.albums.length; k++) {
         const a = r.albums[k];
-        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, files: [], m3us: [], zipFile: files[i], zipName: files[i].name, part: k})) return;
+        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, files: [], m3us: [], zipFile: files[i], zipName: files[i].name, part: k, zipKey})) return;
         found++;
       }
       r = null;
@@ -440,6 +457,8 @@ export async function zipPickAlbums(file, name) {
   return {albums: chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [], skipped: z.skipped};
 }
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
+  const zipKeys = {}; // a zip's name → its import key (#1415: a zip imported before, unchanged, is skipped)
+  if (PLAYER) for (const f of loaded) if (isZip(f.bytes) || zipName(f.name)) try { zipKeys[f.name] = await impZipKey(f.name, f.bytes); } catch (err) { /* no key: it imports */ }
   if (loaded.some(f => isZip(f.bytes) || zipName(f.name))) { // a zip (how rips ship: chip files + .m3u) becomes its files first (src/import/zip.js); no zip, no await (the sf2/MIDI paths stay synchronous up to their own awaits)
     const z = await expandZips(loaded);
     loaded = z.files;
@@ -476,6 +495,10 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
       if (freshSong) setInfo("new song — Edit → Pencil to write notes against the recording. It lives on this device until Save.");
     } else if (nsfs.length) { // chip music: every album the pick holds (importAlbums), one after another
       const albums = importAlbums(await importTagged(loaded.filter(x => isM3u(x) || chipKindOf(x.bytes, x.name))));
+      for (const a of albums) { // a zip imported before, unchanged, with its songs still here: "already in, skipped"
+        const k = a.zip && zipKeys[a.zip];
+        if (k) { a.zipKey = k; if (impZipKnown(k)) a.already = true; }
+      }
       if (rest.length > nsfs.length) setInfo("importing the chip-music files; pick other formats separately");
       if (albums.length > 1 || PLAYER) await impQueueRun(albums, openChipAlbum);
       else { S.impQueue = null; await openChipAlbum(albums[0]); }
@@ -697,7 +720,7 @@ export function fsubFolder(folder) { // one level: subfolders, then this folder'
   fsubHeader(folderTitle(folder).toUpperCase());
   for (const seg of subfolderKeys(node)) fsubItem(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ")  ›", () => fsubFolder(node.sub[seg].path));
   const {group, album, songs} = songListRows(node);
-  if (group && albumHasTrackData(group)) filesub.appendChild(albumOrderControl(group, () => fsubFolder(folder)));
+  if (group ? albumHasTrackData(group) : localHasOrder(songs)) filesub.appendChild(albumOrderControl(group, () => fsubFolder(folder)));
   if (group) { // play follows the SAME order the list just showed (Josh: WYSIWYG); songs the album does not list yet are not in the run
     const here = album.indexOf(S.currentPath);
     const from = here >= 0 ? here : 0;
@@ -721,7 +744,7 @@ export function fsubImportAlbum(slug) {
   { const f = folderOf(importDraftKeys().find(k => k.split("/")[2] === slug) || "albums/imports/" + slug + "/x.mid");
     fsubItem("‹ " + (parentFolder(f) ? segTitle(parentFolder(f)) : "All folders"), () => parentFolder(f) ? fsubFolder(parentFolder(f)) : fsubAlbums(), true);
     fsubHeader(folderTitle(f).toUpperCase()); }
-  const keys = importDraftKeys().filter(k => k.split("/")[2] === slug);
+  const keys = localAlbumOrder(importDraftKeys().filter(k => k.split("/")[2] === slug), S.albumOrderPref, songTitleOf, true); // the list in the pref's order (Josh #1408)
   const all = document.createElement("button"); // whole folder in one publish
   all.className = "fitem";
   all.style.color = "var(--gold)";
@@ -772,6 +795,7 @@ export function fsubImportAlbum(slug) {
       up.disabled = true;
       const off = jobsOnChange(() => { if (job.state === "running") return; off(); importDraftKeys().some(k => k.split("/")[2] === slug) ? fsubImportAlbum(slug) : fsubAlbums(); });
     });
+    if (key === keys[0] && localHasOrder(keys)) filesub.appendChild(albumOrderControl(slug, () => fsubImportAlbum(slug)));
     draftRow(key, songTitleOf(key) + "  · " + songStatus(key),
              () => { importDraftKeys().some(k => k.split("/")[2] === slug) ? fsubImportAlbum(slug) : fsubAlbums(); },
              up);

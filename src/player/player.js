@@ -23,11 +23,11 @@ import { updateTrackGains } from "../audio/engine.js";
 import { CHIPS } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
-import { albumEffectiveOrder } from "../model/album-order.js";
+import { albumEffectiveOrder, albumHasTrackData, albumOrderControl, draftOrderOf, localAlbumOrder, localHasOrder } from "../model/album-order.js";
 import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
-import { draftStoreKey, idbDraftDelete, impSrcDelete } from "../platform/storage.js";
+import { idbDraftDelete, impSrcDelete } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
@@ -89,14 +89,14 @@ export function playerGames() {
   const out = [];
   for (const [album, list] of Object.entries(S.CATALOG)) {
     if (!list || !list.length) continue;
-    out.push({id: "pub:" + album, title: album, system: playerSystemOf(list[0][1]), local: false, songs: albumEffectiveOrder(album).map(([t, p]) => [t, p])});
+    out.push({id: "pub:" + album, title: album, system: playerSystemOf(list[0][1]), local: false, ordered: albumHasTrackData(album), songs: albumEffectiveOrder(album).map(([t, p]) => [t, p])});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
     if (!keys.length) continue;
     const capture = keys.every(isCaptureKey);
     const songs = playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]);
-    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, songs});
+    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), songs});
   }
   return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
 }
@@ -120,17 +120,8 @@ export function playerStoppedLine(j) {
 }
 // A local album in its game's order: the place each capture recorded (draft.order — impCaptureCommit), unrecorded
 // songs after the recorded ones; A–Z (by key for a capture, by title otherwise) only where nothing records one
-export function playerDraftOrder(key) {
-  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && d.order > 0 ? d.order : null; } catch (err) { return null; }
-}
-export function playerLocalOrder(keys, capture) {
-  const ord = new Map(keys.map(k => [k, playerDraftOrder(k)]));
-  return keys.slice().sort((a, b) => {
-    const x = ord.get(a), y = ord.get(b);
-    if (x != null || y != null) { if (x == null) return 1; if (y == null) return -1; if (x !== y) return x - y; }
-    return capture ? a.localeCompare(b, undefined, {numeric: true}) : songTitleOf(a).localeCompare(songTitleOf(b));
-  });
-}
+export function playerDraftOrder(key) { return draftOrderOf(key); }
+export function playerLocalOrder(keys, capture) { return localAlbumOrder(keys, S.albumOrderPref, songTitleOf, capture); }
 export function playerSystemQuery(q) { // the system a search names outright ("snes", "super nintendo", "gb"), else null
   q = (q || "").trim().toLowerCase().replace(/\s+/g, " ");
   return PLAYER_SYSTEMS.find(x => x.words.includes(q) || x.label.toLowerCase() === q) || null;
@@ -512,7 +503,10 @@ function renderLibrary(body) {
     const t = document.createElement("button"); t.className = "psgametitle"; t.setAttribute("aria-expanded", "false");
     t.textContent = g.title + (g.system && !S.player.bySystem ? "  · " + g.system : "") + "  (" + g.songs.length + ")";
     const tracks = document.createElement("div"); tracks.className = "pstracks"; tracks.style.display = "none";
-    t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); });
+    if (S.player.openGames.includes(g.id)) { tracks.style.display = ""; t.setAttribute("aria-expanded", "true"); } // a redraw (the order switch below, an import's progress) keeps an open game open
+    // the album's song order (Josh #1408): Game order (the import's or album.json's) | A–Z, one device pref for every album
+    if (g.ordered) tracks.appendChild(albumOrderControl(g.title, () => playerSheetRender()));
+    t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); S.player.openGames = S.player.openGames.filter(x => x !== g.id).concat(open ? [g.id] : []); });
     const playAll = document.createElement("button"); playAll.innerHTML = pico(PICO.play); playAll.setAttribute("aria-label", "Play " + g.title); playAll.addEventListener("click", () => playerQueueStart(g.songs, 0));
     const shuf = document.createElement("button"); shuf.innerHTML = pico(PICO.shuffle); shuf.setAttribute("aria-label", "Shuffle " + g.title); shuf.addEventListener("click", () => { playerSetShuffle(true); playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); });
     h.append(t, playAll, shuf);

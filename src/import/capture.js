@@ -198,9 +198,29 @@ export function chipTagTrack(parsed) {
   const x = parsed && parsed.ext;
   return x && x.ostTrack > 0 ? {disc: x.ostDisc || 0, track: x.ostTrack, part: x.ostTrackChar || ""} : null;
 }
-export function chipTrackOrder(files) { // a set's files in disc/track/part order (the name's number, else the tag's), unlisted (99/999) last; anything unnumbered by name
+// A plain playlist's file names → each picked file's place in it (Josh #1408: FF7 came in A–Z, "A Great Success" first).
+// A line names a file by its base name: exactly, then ignoring case, then loosely (case folded, runs of
+// non-alphanumerics dropped, same extension — tools/libname.mjs's rule), the loose match only when it is the one
+// file that fits. Map name → index; a file the playlist does not name is absent.
+export function chipPlaylistRank(names, playlist) {
+  const rank = new Map();
+  if (!playlist || !playlist.length) return rank;
+  const loose = n => { const m = /^(.*?)(\.[a-z0-9]+)?$/.exec(String(n).toLowerCase()); return m[1].replace(/[^a-z0-9]+/g, "") + (m[2] || ""); };
+  playlist.forEach((want, i) => {
+    const free = names.filter(n => !rank.has(n));
+    let hit = free.find(n => n === want);
+    if (hit === undefined) { const lc = free.filter(n => n.toLowerCase() === want.toLowerCase()); if (lc.length === 1) hit = lc[0]; }
+    if (hit === undefined) { const lo = free.filter(n => loose(n) === loose(want)); if (lo.length === 1) hit = lo[0]; }
+    if (hit !== undefined) rank.set(hit, i);
+  });
+  return rank;
+}
+// playlist: a plain playlist's file names (parsePlaylist) — the files it names come first, in its order; the rest follow
+export function chipTrackOrder(files, playlist) { // a set's files in disc/track/part order (the name's number, else the tag's), unlisted (99/999) last; anything unnumbered by name
   const M = chipModules.cache && chipModules.cache.spc;
+  const rank = chipPlaylistRank(files.map(f => f.name), playlist);
   const key = f => {
+    if (rank.has(f.name)) return [-1, 0, rank.get(f.name), ""];
     const t = M && M.parseTrackName ? M.parseTrackName(f.name) : null;
     if (t) return [t.unlisted ? 1 : 0, t.disc || 0, t.track, t.part || ""];
     const g = chipTagTrack(f.parsed);
@@ -414,7 +434,7 @@ export function impTrackPlan(M, set, fileSet, m3uList, strays) {
   }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs);
   return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
 }
-export async function openChipImport(kind, bytes, name, m3uList, files) {
+export async function openChipImport(kind, bytes, name, m3uList, files, playlist) {
   kind = kind || "nsf";
   const M = await chipModules(kind);
   const perFile = !!CHIPS[kind].perFile;
@@ -437,7 +457,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
       let parsed = null; try { parsed = CHIPS[kind].parseAsync ? await CHIPS[kind].parseAsync(M)(f.bytes, f.name) : CHIPS[kind].parse(M)(f.bytes); } catch (err) { parsed = null; }
       parsedFiles.push({name: f.name, bytes: f.bytes, parsed});
     }
-    set = chipTrackOrder(parsedFiles.filter(f => f.parsed));
+    set = chipTrackOrder(parsedFiles.filter(f => f.parsed), playlist);
     var libFiles = libs;
     if (!set.length) { setInfo("⚠ none of those " + CHIPS[kind].label + " files could be read"); return false; }
     const first = set[0].parsed;
@@ -478,6 +498,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files) {
   // carry {n: row id, slot, file: index into fileSet}.
   const strays = new Set();
   S.nsfSess.trackList = impTrackPlan(M, set, fileSet, m3uList, strays);
+  S.nsfSess.m3uTitled = !!(m3uList && m3uList.length); // a playlist's titles rename the songs a re-import keeps
   const sess = S.nsfSess;
   // rows go in 24 at a time (one fragment, one layout) with a breath between batches; Capture all waits for the
   // last of them — the session's rows and trackList are complete before this function returns
@@ -744,8 +765,9 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     // order: the row's place in the album as listed (file/tag numbers, the playlist, the slots) — the Retro Player's
     // library lists a local album by it; the key alone is the title, i.e. A–Z (Josh #1257)
     const order = (sess.trackList || []).findIndex(e => e.n === n) + 1;
+    // src: the file the song came from — a re-import of that file skips its capture (impHaveSkip)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -999,9 +1021,80 @@ export async function commitImports(status, keys) { // ONE commit for the whole 
 // "Capture all" for the open album: the job, and the sheet's progress line + bar
 // and the primary button's verb kept in step with it. Inside a queue
 // (impQueueRun) the queue says Done once its last album is over.
+// ---- A zip imported before (Josh #1415: all 58 zips picked again). Its key — name, size, and a hash of its first and
+// last 64 KB, read without reading the rest — is kept with the album folders it made (localStorage, this device).
+// The same zip again, with its albums still in the library, is listed "already in, skipped". A changed zip (a
+// playlist added) has another key: it imports, and impHaveSkip keeps every song already in, so only the order moves.
+export const IMP_ZIPS = "nr-imported-zips";
+export function impZipHash(head, tail) { // FNV-1a over both ends, hex
+  let h = 0x811c9dc5;
+  for (const b of [head, tail]) for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+export async function impZipKey(name, file) { // file: a File/Blob, or bytes
+  const size = file.size != null ? file.size : file.length, K = 65536;
+  const part = async (a, b) => typeof file.subarray === "function" ? file.subarray(a, b) : new Uint8Array(await file.slice(a, b).arrayBuffer());
+  const head = await part(0, Math.min(K, size)), tail = await part(Math.max(0, size - K), size);
+  return String(name).split(/[\\/]/).pop().toLowerCase() + "|" + size + "|" + impZipHash(head, tail);
+}
+function impZipsRead() { try { return JSON.parse(localStorage.getItem(IMP_ZIPS) || "{}") || {}; } catch (err) { return {}; } }
+export function impZipRemember(key, dir) {
+  if (!key || !dir || /\/$/.test(dir)) return;
+  const all = impZipsRead(), dirs = new Set((all[key] && all[key].dirs) || []);
+  dirs.add(dir);
+  all[key] = {dirs: [...dirs], at: Date.now()};
+  try { localStorage.setItem(IMP_ZIPS, JSON.stringify(all)); } catch (err) { /* full: the zip imports again next time */ }
+}
+export function impZipKnown(key) { // the folders this zip made, every one still holding songs here — else null
+  const e = impZipsRead()[key];
+  if (!e || !e.dirs || !e.dirs.length) return null;
+  const keys = importDraftKeys();
+  return e.dirs.every(d => keys.some(k => k.startsWith(d + "/"))) ? e.dirs : null;
+}
+// The file a row's song comes from: a per-file set's own file, else "<file>#<slot>" of a whole-soundtrack file
+export function impSrcName(sess, n) {
+  const e = (sess.trackList || []).find(x => x.n === n);
+  if (!e) return null;
+  if (sess.set) { const f = sess.set[n - 1]; return f ? f.name : null; }
+  const f = sess.files && sess.files[e.file || 0];
+  return f ? f.name + "#" + (e.slot != null ? e.slot : n) : null;
+}
+// Re-importing an album the library already holds (Josh #1414 — 29 zips again only to get their order): a song
+// already captured from the same file is not captured again. Its draft only takes its new place in the album (and a
+// playlist's title). Match by the file each capture records (draft.src); a capture from before draft.src matches by
+// its key — the row's title as a file name — only when that title is the album's only one of that name (two
+// "Hyrule Field"s are numbered by row order, which a new order changes, so those are captured again). Map n → key.
+export function impHaveSkip(sess, slug, skip) {
+  const out = new Map(skip || []);
+  const dir = impDirFor(sess.chip) + slug + "/";
+  const stubs = new Map();
+  for (const k of importDraftKeys()) if (k.startsWith(dir) && k.indexOf("/", dir.length) < 0) {
+    try { const d = JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); if (d && d.capture) stubs.set(k, d); } catch (err) { /* unreadable: captured again */ }
+  }
+  if (!stubs.size) return out;
+  const list = sess.trackList || [];
+  const bySrc = new Map(); for (const [k, d] of stubs) if (d.src) bySrc.set(d.src, k);
+  const names = list.map(e => slugify((sess.rows[e.n] && sess.rows[e.n].name.value.trim()) || impTrackLabel(e) || ""));
+  const used = new Set(out.values());
+  list.forEach((e, i) => {
+    if (out.has(e.n)) return;
+    const src = impSrcName(sess, e.n);
+    let key = src && bySrc.get(src);
+    if (!key && names[i] && names.indexOf(names[i]) === names.lastIndexOf(names[i])) { const k = dir + names[i] + ".mid"; if (stubs.has(k) && !stubs.get(k).src) key = k; }
+    if (!key || used.has(key)) return;
+    used.add(key);
+    const d = stubs.get(key), row = sess.rows[e.n];
+    const title = row && row.name.value.trim();
+    const next = {...d, order: i + 1, ...(src ? {src} : {}), ...(title && sess.m3uTitled ? {title} : {})};
+    try { localStorage.setItem(draftStoreKey(key), JSON.stringify(next)); } catch (err) { return; }
+    out.set(e.n, key);
+  });
+  return out;
+}
 export function impCaptureAll(skip) { // skip: captureJobStart's — songs a resumed import already has
   const btn = document.getElementById("impall");
   const list = S.nsfSess.trackList || [];
+  skip = impHaveSkip(S.nsfSess, slugify(document.getElementById("impslug").value) || "import", skip);
   // re-capture skips what this session already saved (Josh's rule: a re-run overwrites only what it captures)
   const job = captureJobStart(list.map(x => x.n), impStatus, skip);
   if (!job) return null;
@@ -1071,7 +1164,7 @@ export function impLabelCmp(a, b) { // game names A–Z, "The " ignored, numbers
   return k(a).localeCompare(k(b), undefined, {numeric: true, sensitivity: "base"});
 }
 export async function impQueueRun(albums, openAlbum, resume, feed) {
-  const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: "waiting", ok: 0, bad: [], msg: "", src: a});
+  const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume};
   S.impQueue = q;
@@ -1112,7 +1205,8 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   for (let i = 0; i < q.albums.length; i++) {
     if (S.impQueue !== q) return; // a newer pick took the sheet over
     const a = q.albums[i];
-    if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
+    if (q.stop) { for (const b of q.albums.slice(i)) if (b.st !== "already") b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
+    if (a.st === "already") continue; // a zip imported before, unchanged (impZipKnown): nothing to do
     const before = resume ? impResumeJob(q.id, i) : null;
     if (ended[i] || (before && before.state === "done")) { // this album came in before the app closed: shown as it ended, not imported again
       const e = ended[i] || {ok: before.items.filter(x => x.st === "done").length, bad: before.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"))};
@@ -1149,6 +1243,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     if (job.state === "cancelled" || job.state === "interrupted") { a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) b.st = "skipped"; break; }
     a.st = a.ok ? "done" : "failed";
     if (!a.ok) a.msg = "no songs captured";
+    if (a.st === "done" && !a.bad.length && a.src && a.src.zipKey) impZipRemember(a.src.zipKey, impDirFor(job.chip) + (job.slug || ""));
     if (q.id) impSrcEnd(q.id, i, a);
     impQueuePaint();
   }
@@ -1157,9 +1252,9 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   impWake(false);
   if (q.id) { impSrcDelete(q.id); impSrcEnd(null); } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
-  const lost = q.albums.filter(a => a.st !== "done").length;
-  const fails = q.albums.flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
-  impSummary("Done — " + albumsOk + " album" + (albumsOk === 1 ? "" : "s") + ", " + songs + " song" + (songs === 1 ? "" : "s") + (lost ? " · " + lost + " not imported" : ""), fails);
+  const lost = q.albums.filter(a => a.st !== "done" && a.st !== "already").length, already = q.albums.filter(a => a.st === "already").length;
+  const fails = q.albums.filter(a => a.st !== "already").flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
+  impSummary("Done — " + albumsOk + " album" + (albumsOk === 1 ? "" : "s") + ", " + songs + " song" + (songs === 1 ? "" : "s") + (lost ? " · " + lost + " not imported" : "") + (already ? " · " + already + " already in, skipped" : ""), fails);
   impBar(1);
   document.getElementById("imptitle").textContent = "IMPORT — " + q.albums.length + " ALBUMS";
   const btn = document.getElementById("impall");
@@ -1178,7 +1273,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
 export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes (a view into a whole zip would keep the whole zip)
   const own = f => ({name: f.name, bytes: f.bytes && f.bytes.buffer && f.bytes.byteLength !== f.bytes.buffer.byteLength ? f.bytes.slice() : f.bytes});
   const zip = a.zipFile ? {zipFile: a.zipFile, zipName: a.zipName || a.zipFile.name, part: a.part || 0} : {}; // a game of a many-zip pick: its zip file as picked (IndexedDB keeps a File on disk, not in memory)
-  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip};
+  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...(a.already ? {already: true} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
 }
 // The albums of a kept pick that are over, as they ended: {id, albums: {i: {ok, bad}}} in localStorage. A finished
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
@@ -1227,7 +1322,7 @@ export async function impResumeBoot(openAlbum) {
 export function impCheckpoint() {
   if (impRunning()) jobsSave(true);
 }
-const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", failed: "failed", cancelled: "cancelled", skipped: "skipped"};
+const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", failed: "failed", cancelled: "cancelled", skipped: "skipped", already: "already in, skipped"};
 // ---- The Retro Player's import screen (Josh, 2026-11-29, after importing FF4 + FF5 on the device). The player
 // shows none of the editor's panel: every pick goes through the queue (hub.js), and the queue is drawn here as
 // one screen — one thin line and bar for the whole pick, then a card per game: its header (name, "12 of 65", its
@@ -1358,14 +1453,14 @@ export function impPlayerAlbum(a) {
   impPut(u.name, a.label);
   impPut(u.count, a.st === "importing" ? (a.job ? seen + " of " + N : "reading…") : a.st === "done" ? badText || impSongs(ok)
     : a.st === "cancelled" ? "stopped at " + ok + " of " + N : a.st === "skipped" ? "not imported" : a.st === "failed" ? badText
-    : a.st === "waiting" ? "Waiting" + (a.count ? " · " + impSongs(a.count) : "") : "");
-  impPut(u.mark, a.st === "done" ? "✓" : a.st === "failed" ? "✗" : a.st === "cancelled" || a.st === "skipped" ? "–" : "");
-  const w = Math.round(100 * (a.st === "importing" ? (a.job ? jobFraction(a.job) : 0) : a.st === "done" ? 1 : a.job && N ? seen / N : 0));
+    : a.st === "waiting" ? "Waiting" + (a.count ? " · " + impSongs(a.count) : "") : a.st === "already" ? "already in, skipped" : "");
+  impPut(u.mark, a.st === "done" || a.st === "already" ? "✓" : a.st === "failed" ? "✗" : a.st === "cancelled" || a.st === "skipped" ? "–" : "");
+  const w = Math.round(100 * (a.st === "importing" ? (a.job ? jobFraction(a.job) : 0) : a.st === "done" || a.st === "already" ? 1 : a.job && N ? seen / N : 0));
   if (u.w !== w) { u.w = w; jobBarSet(u.bar, w / 100); }
   if (a.job && !u.named) impPlayerNames(a);
   if (u.rows && (a.st === "importing" || u.painted !== a.st)) { // a finished game is painted once more, then left alone
     u.painted = a.st;
-    const none = {st: a.st === "skipped" || a.st === "cancelled" ? "cancelled" : a.st === "done" ? "done" : ""}; // a game that never opened: its songs wait, or were not imported; done = in before the app closed (impQueueRun's resume)
+    const none = {st: a.st === "skipped" || a.st === "cancelled" ? "cancelled" : a.st === "done" || a.st === "already" ? "done" : ""}; // a game that never opened: its songs wait, or were not imported; done = in before the app closed (impQueueRun's resume)
     u.rows.forEach((r, i) => impPlayerSongPaint(r, a.job ? items[i] : none));
   }
   const gerr = a.st === "failed" ? impPlainGame(a) : "";
