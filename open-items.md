@@ -92,6 +92,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - N64 pedal-tone guard needs the bank's sample facts before any N64 apply (Q27).
 
 ## Parked work (not lost)
+- **Import speed (#1399):** importing all 58 archive zips into Retro Dev on the iPhone took 40+ min and was only at M. Measure per-song capture time by system on the device (DiagLog), then look at running captures in a worker pool / faster-than-real-time capture, and at skipping capture for songs only played (capture on first open). Facts first, no fix without numbers.
 - **Retro Dev folder in Files (#1381):** the app has UIFileSharingEnabled but LSSupportsOpeningDocumentsInPlace=false, so "On My iPhone › Retro Dev" never shows. Flip it to true only after checking the import and Open-in paths handle security-scoped URLs; test on the iPhone. Meanwhile the 58 archive zips are in his iCloud Drive › Retro albums (and in the app container Documents/Albums).
 Written 2026-12-02 (Josh #1379, before his vacation) from git in all repos, checklist.md and the 2026-12-01 plans. One entry each: what, where, state, next step. Deleted branches (all fully merged): docs/deleted-branches.md. Repos are under ~/work/night-roll/; "worktree" paths are there too.
 
