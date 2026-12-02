@@ -1066,6 +1066,10 @@ export function impProgress(job) {
 // feed (a pick of many zips, hub.js openPickedFileList): the screen opens first and each game joins the list as its
 // zip is read — feed(add, at) calls add(album) per game (false: stop reading, the pick was stopped or replaced) and
 // at(i, n) per zip; the songs start once every zip is listed.
+export function impLabelCmp(a, b) { // game names A–Z, "The " ignored, numbers in number order ("Mega Man 2" before "Mega Man 10")
+  const k = s => String(s || "").replace(/^the\s+/i, "");
+  return k(a).localeCompare(k(b), undefined, {numeric: true, sensitivity: "base"});
+}
 export async function impQueueRun(albums, openAlbum, resume, feed) {
   const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
@@ -1080,10 +1084,15 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     q.reading = {at: 0, of: 0};
     await feed(a => {
       if (S.impQueue !== q || q.stop) return false;
-      q.albums.push(entry(a));
-      const box = PLAYER && q.lines && document.getElementById("impplist"); // the cards already drawn stay; the new game goes under them
-      if (box) box.appendChild(impPlayerLine(q.albums[q.albums.length - 1], q.albums.length - 1));
+      // A–Z by game name as they arrive (#1395): the picker's order is file names, not the names the list shows.
+      // Nothing captures until every zip is listed (cur stays -1), so moving cards changes no running index.
+      const e = entry(a), at = q.albums.findIndex(x => impLabelCmp(x.label, e.label) > 0);
+      if (at < 0) q.albums.push(e); else q.albums.splice(at, 0, e);
+      const box = PLAYER && q.lines && document.getElementById("impplist");
+      const top = box ? box.scrollTop : 0;
+      if (box) q.lines = false; // redrawn whole, in the new order
       impQueuePaint();
+      if (box) box.scrollTop = top;
       return true;
     }, (i, n) => { q.reading = {at: i, of: n}; impQueuePaint(); });
     q.reading = null;
