@@ -369,7 +369,7 @@
 
   #rollwrap { flex: 1; position: relative; min-height: 0; min-width: 0; }
   /* the Drummer audition strip (plan 2026-11-30 D7): over the roll while the sheet is closed and an audition is open */
-  #audstrip { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); z-index: 5; /* left:50% alone shrank it to half the roll's width on a phone */
+  #audstrip { position: absolute; left: 50%; top: 12px; /* the top of the roll: the drum lanes sit at the bottom (Josh #1364) */ transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); z-index: 5; /* left:50% alone shrank it to half the roll's width on a phone */
     background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
   #audstrip button { min-height: 44px; }
   @media (max-width: 480px) { #audstrip .row { gap: 4px !important; } #audstrip { padding: 6px; } #audstrip button { padding: 6px 7px; min-width: 0; } } /* all five in one row on a phone */
@@ -717,6 +717,15 @@
   /* a group's items sit indented under its ▾ header so the accordion reads as nested */
   #viewsheet > div[id$="Row"] { padding-left: 26px; }
   #drummersheet .sheet { width: min(720px, 100%); } /* the range row wraps at 560 (Josh, from bed) */
+  /* floating, the Drummer opens under the track bar (--drtop, set by openDrummer) with no dimming
+     backdrop, and the roll stays live around it: the drum lanes at the bottom stay in sight while
+     takes play (Josh #1364). Docked, .overlay.docked's own rules take over. */
+  #drummersheet.on:not(.docked) { align-items: flex-start; padding-top: var(--drtop, 16px); background: transparent; pointer-events: none; }
+  #drummersheet:not(.docked) .sheet { pointer-events: auto; max-height: calc(100dvh - var(--drtop, 16px) - 16px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  #drummersheet.docked .sheet { overflow-y: auto; -webkit-overflow-scrolling: touch; } /* no list body of its own: docked, the window scrolls so the audition buttons stay reachable */
+  #drtakes .drtakex { min-width: 32px; padding: 0 8px; margin-left: -4px; color: var(--dim); }
+  #draudline.why { color: var(--gold); }
+  #audstrip .audsclose { min-width: 44px; color: var(--dim); }
   #drummersheet .sheet > * { flex-shrink: 0; } /* a short phone: .status has a min-height, so it shrank below its text and the lines overlapped; the sheet scrolls instead */
   /* the chat: three quarters of the screen on a tablet — half was hard to
      read (Josh, 2026-09-26); phones keep the full width they already had */

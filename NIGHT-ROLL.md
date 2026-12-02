@@ -3279,6 +3279,26 @@ grid is read from his own offsets (triplets/sixths included); "home" = the commo
 signature, changed beats are his endings — no ornament lands there. Take n walks a
 no-repeat combination list from the seed (`n` = take number in the audition).
 
+### Drummer window, no-op varies, take removal (2026-12-01, Josh #1364/#1365)
+- **Window.** `#drummersheet` is a `makeWindow(…, {dockable: true})` window (`#drummersheet-home`,
+  `#drummersheet-h2`): Dock Left/Right/Bottom like ✦ AI, reopened after a relaunch through
+  `S.wmOpeners.drummersheet = openDrummer` (registered in `initAudition1`). Floating, it has no
+  backdrop and no pointer capture (`#drummersheet.on:not(.docked)`: `pointer-events: none` on the
+  overlay, `auto` on the sheet) and sits under the track bar (`--drtop`, set by `openDrummer` from
+  `#trackrow`'s bottom); a drag is remembered by wm.js's generic `ff1roll-sheetpos-drummersheet`.
+  ✕ = `S.wmCloseGuards.drummersheet` → `audMine()` first (close without keeping); Esc only hides.
+  `#audstrip` sits at the TOP of `#rollwrap` and has `#audsclose` (= mine).
+- **Vary never silently no-ops.** `audVary` tries each candidate (busy ±1 up to the bound; March
+  variations up to `S.drLast.vs`; four Groove seeds) and compares `audEntrySig(entry)` — the
+  added notes as text — with the take on screen; the first that differs is the take. None differs:
+  the current take is re-run (exact) and the refusal names why. Every refusal sets `S.drAud.why`,
+  which `audUi` shows in `#draudline` (gold, `.why`) and `#audsline` — the app info line sits under
+  the sheet. A kick-only Groove is the reproducer: busy only adds snare/hat strokes.
+- **Remove.** `audRemove(i)`: the active take gives way to its neighbour via `audReplay` (same undo
+  entry); the last one left = `audMine`; after Keep only the list changes. Chips: ✕ (`.drtakex`)
+  beside the active one, `longPress` (hold/right-click) → `drAskRemoveTake` (appConfirm). Ask:
+  `drummer {take: "remove", take_number?}` and `drummer {panel: left|right|bottom|float|open|close}`.
+
 ## Perf HUD + session recorder (?perf=1)
 
 The iPad has no Activity Monitor and WebKit has no longtask

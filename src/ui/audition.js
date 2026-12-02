@@ -7,7 +7,7 @@ import { play, stop } from "../audio/transport.js";
 import { tickToSec } from "../midi/parse.js";
 import { barStartTick } from "../model/grid.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "./chrome.js";
-import { drRefresh } from "./sheets.js";
+import { drRefresh, openDrummer } from "./sheets.js";
 
 // ---- The Drummer's audition (Josh #1295, docs/plans/2026-11-30-drum-generation.md §4):
 // Next / Back / Keep / mine over a looping range. Every take of one audition
@@ -74,7 +74,7 @@ function audSay(tk, k) {
     s += " · kept your " + L.kept + " " + L.piece + " hits" + (sum ? " · " + sum : "");
   } else if (tk.style === "march" && L && L.style === "march") s = "take " + (S.drActive + 1) + " of " + S.drTakes.length + " · " + L.summary + " · busy " + L.busy + " · " + k + " hits";
   else s += " · " + k + " hits";
-  a.line = s;
+  a.line = s; a.why = "";
   setInfo(s + " (one undo brings back what was there)");
   audUi();
 }
@@ -106,10 +106,31 @@ export function audNext(opts) {
   } else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
   return audPush(tk);
 }
-function audRefuse(msg) { aud().why = msg; setInfo(msg); return 0; }
+// a refusal shows in the Drummer window's own line and on the strip (audUi), not only in the
+// app's info line: Josh tapped Busier with the sheet over the info line and saw nothing (#1364)
+function audRefuse(msg) { aud().why = msg; setInfo(msg); audUi(); return 0; }
 function audNoMore(name, vs, then) { return "no more variations of " + name + " — these bars hold " + vs + (vs === 1 ? " take" : " different ones") + "; " + then; }
+// What a take wrote, as text: two takes with the same text sound the same. Reads the audition's
+// undo entry (its addBatch items) while those notes are still in the song.
+export function audEntrySig(e) {
+  const out = [];
+  const walk = x => {
+    if (!x) return;
+    if (x.kind === "group") { x.entries.forEach(walk); return; }
+    if (x.kind !== "addBatch") return;
+    for (const it of x.items) {
+      const n = it.n || (S.song.tracks[it.ti] && S.song.tracks[it.ti].notes[it.ni]);
+      if (n && !n.gone) out.push(n.t + ":" + n.p + ":" + n.v + ":" + n.d);
+    }
+  };
+  walk(e);
+  return out.sort().join(",");
+}
 function audPush(tk) { // run a take as the audition's, then add it to the history
-  const a = aud(), k = audRun(tk);
+  return audAfterRun(tk, audRun(tk));
+}
+function audAfterRun(tk, k) {
+  const a = aud();
   if (!a.open) { if (typeof drRefresh === "function" && document.getElementById("drummersheet").classList.contains("on")) drRefresh(); return 0; }
   if (tk.style === "march" && S.drLast && S.drLast.style === "march") { // the walk's pick, kept so Back and the chips replay it exactly
     if (!tk.custom) tk.cadence = S.drLast.cadence;
@@ -125,27 +146,75 @@ function audPush(tk) { // run a take as the audition's, then add it to the histo
 // simpler / busier: the same take one busy step thinner or thicker (March's busy is a sea level:
 // nothing reshuffles); more like this: March = the same cadence, its next variation; Groove = a new
 // seed with the same settings. Around my part keeps his part as written — Next gives other layers.
+// Every press either changes what plays or says why not (#1364: Busier sometimes did nothing):
+// a step that writes the very same hits (March's busy is a sea level: a cadence with no taps at
+// the next level; a sparse Groove) is skipped for the next one, and when none differs the take
+// on screen is put back exactly and the line says so.
 export function audVary(kind) {
   const a = aud(), cur = S.drTakes[S.drActive];
   a.why = "";
-  if (!a.open || !cur || !audTop()) return audRefuse("no Drummer take to change — tap Next first");
+  if (!a.open || !cur) return audRefuse("no Drummer take to change — tap Next first");
+  if (!audTop()) return audRefuse("an edit came after this take, so it can't change any more — tap Next for a new take (your edit stays)");
   if (cur.style === "around") return audRefuse("simpler, busier and more like this work in March and Groove — in Around my part, Next gives other layers");
-  const tk = {...cur};
+  const march = cur.style === "march", what = march ? "version of this march" : "groove";
+  const cands = [];
   if (kind === "more") {
-    if (tk.style === "march") {
-      if (tk.custom) return audRefuse("an AI take plays as written — ask the song chat for another, or tap Next");
-      const L = S.drLast, nv = (tk.v || 0) + 1; // S.drLast is the take on screen: every take and replay sets it
-      if (L && L.style === "march" && L.vs && nv >= L.vs) return audRefuse(audNoMore(tk.cadence, L.vs, "tap Next for another cadence"));
-      tk.v = nv;
-      if (a.pin === tk.cadence) a.pv = Math.max(a.pv, nv + 1); // a pinned Next goes on past it
-    } else tk.seed = (Math.random() * 0xFFFFFFFF) >>> 0;
+    if (march) {
+      if (cur.custom) return audRefuse("an AI take plays as written — ask the song chat for another, or tap Next");
+      const L = S.drLast, vs = L && L.style === "march" && L.vs ? L.vs : (cur.v || 0) + 2; // S.drLast is the take on screen: every take and replay sets it
+      for (let v = (cur.v || 0) + 1; v < vs; v++) cands.push({...cur, v});
+      if (!cands.length) return audRefuse(audNoMore(cur.cadence, vs, "tap Next for another cadence"));
+    } else for (let i = 0; i < 4; i++) cands.push({...cur, seed: (Math.random() * 0xFFFFFFFF) >>> 0});
   } else {
-    const b = (tk.busy ?? tk.energy ?? 3) + (kind === "busier" ? 1 : -1);
-    if (b < 1 || b > 5) return audRefuse(kind === "busier" ? "already the busiest (busy 5)" : "already the simplest (busy 1)");
-    if (tk.style !== "march" && tk.hard === undefined) tk.hard = tk.busy ?? tk.energy ?? 3; // the loudness stays where it was
-    tk.busy = b;
+    const busy0 = cur.busy ?? cur.energy ?? 3, step = kind === "busier" ? 1 : -1, word = kind === "busier" ? "busiest" : "simplest";
+    for (let b = busy0 + step; b >= 1 && b <= 5; b += step) {
+      const tk = {...cur, busy: b};
+      if (!march && cur.hard === undefined) tk.hard = busy0; // the loudness stays where it was
+      cands.push(tk);
+    }
+    if (!cands.length) return audRefuse("already the " + word + " " + what + " (busy " + busy0 + ")");
   }
-  return audPush(tk);
+  const before = audEntrySig(a.entry);
+  for (const tk of cands) {
+    const k = audRun(tk);
+    if (!a.open) { audRun(cur); return audRefuse((S.drLast && S.drLast.refused) || "the Drummer refused — the take you had is back"); }
+    if (audEntrySig(a.entry) === before) continue;
+    if (kind === "more" && march && a.pin === tk.cadence) a.pv = Math.max(a.pv, tk.v + 1); // a pinned Next goes on past it
+    return audAfterRun(tk, k);
+  }
+  audRun(cur); // nothing differed: the take on screen again, exactly (Back/chips rely on replays being exact)
+  const L = S.drLast;
+  if (kind === "more") return audRefuse(march ? audNoMore(cur.cadence, (L && L.vs) || 1, "tap Next for another cadence")
+    : "these settings give only this groove here — change busy, fills or feel, or tap Next");
+  const last = cands[cands.length - 1].busy;
+  return audRefuse("nothing " + kind + " here: busy " + (cands.length > 1 ? cands[0].busy + "–" + last + " play" : last + " plays") + " the same hits as this " + what +
+    " in these bars" + (!march ? " — more parts (snare, hats) give busy more to change" : ""));
+}
+// Remove a take from the audition's list (Josh #1365: "is there any way to delete takes?"). The
+// active one gives way to its neighbour, which plays as the audition's take (the same one undo
+// step, replaced as Next does); the last one left = mine. A list after Keep just loses the chip.
+export function audRemove(i) {
+  const a = aud();
+  a.why = "";
+  if (!S.drTakes[i]) return audRefuse(S.drTakes.length ? "no take " + (i + 1) + " — the list holds " + S.drTakes.length : "no takes to remove");
+  if (S.drTakes.length === 1) {
+    S.drTakes.splice(0, 1); S.drActive = -1;
+    if (a.open) return audMine();
+    a.line = "removed the only take"; setInfo(a.line); audUi();
+    return true;
+  }
+  const wasActive = i === S.drActive;
+  S.drTakes.splice(i, 1);
+  if (i < S.drActive) S.drActive--;
+  if (wasActive) {
+    const j = Math.min(i, S.drTakes.length - 1);
+    if (a.open && audTop()) { audReplay(j); return true; }
+    S.drActive = j;
+  }
+  a.line = (a.line || "").replace(/^take \d+ of \d+/, "take " + (S.drActive + 1) + " of " + S.drTakes.length);
+  setInfo("removed take " + (i + 1) + " — " + S.drTakes.length + " left");
+  audUi();
+  return true;
 }
 export function audReplay(i) { // a take chip (or Back): that take again, as the audition's take
   const tk = S.drTakes[i];
@@ -166,7 +235,7 @@ export function audKeep() {
   const n = S.drActive + 1;
   a.open = false; a.entry = null;
   audEndLoop();
-  a.line = "kept take " + n + " — one undo brings back what was there";
+  a.why = ""; a.line = "kept take " + n + " — one undo brings back what was there";
   setInfo(a.line);
   audUi();
   return true;
@@ -174,6 +243,7 @@ export function audKeep() {
 export function audMine() { // exactly what the range held before the first take
   const a = aud();
   if (!a.open) { setInfo("no Drummer audition is open"); return false; }
+  a.why = "";
   if (audTop()) {
     const e = a.entry;
     S.editUndo.pop();
@@ -195,13 +265,14 @@ export function audUi() { // the sheet's line + buttons and the strip over the r
   const a = S.drAud, open = !!(a && a.open);
   const el = id => document.getElementById(id);
   const sheetOn = el("drummersheet") && el("drummersheet").classList.contains("on");
-  if (el("draudline")) el("draudline").textContent = a ? a.line : "";
+  const why = a && a.why;
+  if (el("draudline")) { el("draudline").textContent = why || (a ? a.line : ""); el("draudline").classList.toggle("why", !!why); }
   for (const id of ["draudkeep", "draudmine", "audskeep", "audsmine"]) if (el(id)) el(id).disabled = !open;
   for (const id of ["draudback", "audsback"]) if (el(id)) el(id).disabled = !(S.drActive > 0);
   const cur = S.drTakes[S.drActive], vary = open && !!cur && cur.style !== "around";
   for (const id of ["draudsimpler", "draudbusier", "draudmore", "audssimpler", "audsbusier", "audsmore"]) if (el(id)) el(id).disabled = !vary;
   if (el("audstrip")) el("audstrip").style.display = open && !sheetOn ? "" : "none";
-  if (el("audsline")) el("audsline").textContent = a ? a.line.split(" · ").slice(0, 2).join(" · ") : ""; // the strip covers the roll: "take 2 of 3 · around 2"; the info line has the rest
+  if (el("audsline")) el("audsline").textContent = why || (a ? a.line.split(" · ").slice(0, 2).join(" · ") : ""); // the strip covers the roll: "take 2 of 3 · around 2"; the info line has the rest (a refusal shows whole)
 }
 export function audWhere(tk) { // "bar 1–bar 9" for a take's range
   const t0 = tk.t0 !== undefined ? tk.t0 : barStartTick(tk.fromBar), t1 = tk.t1 !== undefined ? tk.t1 : barStartTick(tk.toBar + 1);
@@ -221,6 +292,11 @@ export function initAudition1() {
   const toggle = () => { if (S.playing) stop(); else if (S.drAud && S.drAud.template) { const tk = S.drAud.template; audRestart(tk.t0 !== undefined ? tk.t0 : barStartTick(tk.fromBar), tk.t1 !== undefined ? tk.t1 : barStartTick(tk.toBar + 1)); } };
   on("draudplay", toggle);
   on("audsplay", toggle);
+  // ✕ (the sheet's and the strip's) = close without keeping: an open audition puts back what was
+  // there, as mine does (Josh #1364: only Keep seemed to close it). Esc still just hides the sheet.
+  on("audsclose", () => audMine());
+  S.wmCloseGuards.drummersheet = () => { if (S.drAud && S.drAud.open) audMine(); return true; };
+  S.wmOpeners.drummersheet = openDrummer; // reopen what was open (#441): a docked or floating Drummer comes back after a relaunch
   const sheet = document.getElementById("drummersheet");
   if (sheet && typeof MutationObserver !== "undefined") new MutationObserver(() => audUi()).observe(sheet, {attributes: true, attributeFilter: ["class"]}); // closing the sheet shows the strip (D7)
   audUi();
