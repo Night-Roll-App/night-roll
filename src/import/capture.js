@@ -1063,8 +1063,12 @@ export function impProgress(job) {
 // captures in turn; the list above the tracks shows every album — waiting,
 // importing, done or failed — so a listener is never left looking at one of them.
 // resume: {id} of the kept pick (impResumeBoot) — its albums are these, and each one's earlier job says how far it got
-export async function impQueueRun(albums, openAlbum, resume) {
-  const q = {albums: albums.map(a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: "waiting", ok: 0, bad: [], msg: "", src: a})), cur: -1, done: false,
+// feed (a pick of many zips, hub.js openPickedFileList): the screen opens first and each game joins the list as its
+// zip is read — feed(add, at) calls add(album) per game (false: stop reading, the pick was stopped or replaced) and
+// at(i, n) per zip; the songs start once every zip is listed.
+export async function impQueueRun(albums, openAlbum, resume, feed) {
+  const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: "waiting", ok: 0, bad: [], msg: "", src: a});
+  const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume};
   S.impQueue = q;
   impKeepDrop();
@@ -1072,9 +1076,29 @@ export async function impQueueRun(albums, openAlbum, resume) {
   impModal(true);
   impWake(true);
   impQueuePaint();
+  if (feed) {
+    q.reading = {at: 0, of: 0};
+    await feed(a => {
+      if (S.impQueue !== q || q.stop) return false;
+      q.albums.push(entry(a));
+      const box = PLAYER && q.lines && document.getElementById("impplist"); // the cards already drawn stay; the new game goes under them
+      if (box) box.appendChild(impPlayerLine(q.albums[q.albums.length - 1], q.albums.length - 1));
+      impQueuePaint();
+      return true;
+    }, (i, n) => { q.reading = {at: i, of: n}; impQueuePaint(); });
+    q.reading = null;
+    if (S.impQueue !== q) return;
+    if (!q.albums.length) { // no music in any of the zips: no screen to stay on (the hub says why)
+      S.impQueue = null;
+      document.getElementById("importsheet").classList.remove("on");
+      impModal(false);
+      impWake(false);
+      return;
+    }
+  }
   // the Player keeps a copy of the picked files until the import is over (impSrcPut): closed or killed mid-way, the
   // next launch carries on from the next song by itself. Kept before the first song, so no song comes in uncovered.
-  if (q.id && !resume) { impSrcEnd(null); await impSrcPut({id: q.id, started: Date.now(), albums: albums.map(impSrcAlbum)}); }
+  if (q.id && !resume) { impSrcEnd(null); await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src))}); }
   const ended = resume ? impSrcEnded(q.id) : {};
   for (let i = 0; i < q.albums.length; i++) {
     if (S.impQueue !== q) return; // a newer pick took the sheet over
@@ -1144,7 +1168,8 @@ export async function impQueueRun(albums, openAlbum, resume) {
 // files again (player.js playerStoppedLine).
 export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes (a view into a whole zip would keep the whole zip)
   const own = f => ({name: f.name, bytes: f.bytes && f.bytes.buffer && f.bytes.byteLength !== f.bytes.buffer.byteLength ? f.bytes.slice() : f.bytes});
-  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, files: (a.files || []).map(own), m3us: (a.m3us || []).map(own)};
+  const zip = a.zipFile ? {zipFile: a.zipFile, zipName: a.zipName || a.zipFile.name, part: a.part || 0} : {}; // a game of a many-zip pick: its zip file as picked (IndexedDB keeps a File on disk, not in memory)
+  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip};
 }
 // The albums of a kept pick that are over, as they ended: {id, albums: {i: {ok, bad}}} in localStorage. A finished
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
@@ -1432,7 +1457,8 @@ export function impPlayerPaint() {
     : cur && cur.resumed && cur.job ? lead + "Resuming " + cur.label + " import — " + impResumeAt(cur) // the album the app closed in, carrying on (impResumeBoot)
     : cur && cur.resumed ? lead + "Resuming " + cur.label + " import…"
     : cur && cur.job ? (lead || "Importing ") + (vague ? "song " + (seen + 1) : seen + " of " + impSongs(total))
-    : cur ? lead + (lead ? "reading " : "Reading ") + cur.label + "…" : "Getting ready…");
+    : cur ? lead + (lead ? "reading " : "Reading ") + cur.label + "…"
+    : q.reading && q.reading.of ? "Reading file " + Math.min(q.reading.at + 1, q.reading.of) + " of " + q.reading.of + "…" : "Getting ready…");
   const game = document.getElementById("imppgame"); // after the import: what it left in the Library (while it runs the cards say it)
   impPut(game, q.done && ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : "");
   impShow(game, !!q.done);

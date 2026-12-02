@@ -1710,6 +1710,14 @@ handed back between them:
   tests/capture-golden.test.mjs pins them (SHA-256 per kind + one whole
   import). A deliberate capture change deletes
   tests/fixtures/capture-golden.json and re-records it in the same commit.
+- A pick of several zips never sits in memory at once (#1383: 58 zips,
+  166 MB, emptied the iPhone's web view and the import screen vanished).
+  hub.js `openPickedFileList` opens the queue at once and reads the zips one
+  by one (`zipPickAlbums`: the same expand → importTagged → importAlbums as a
+  single pick, so the names match); the queue keeps `{zipFile, zipName,
+  part}` per game, not bytes, and `openChipAlbum` reads that zip again on
+  the game's turn. `impQueueRun(albums, open, resume, feed)`: feed adds
+  games while the screen is up. The kept pick (impsrc) stores the Files.
 - Progress: a row's percent and its job item change only when the whole
   percent does; `impPaintSoon(job)` paints the summary, bar, button and
   album list once per frame (rAF with a 100 ms timer behind it).

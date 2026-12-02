@@ -370,6 +370,43 @@ test("import: two zips picked together are two albums, never merged; an NSF besi
   assert.equal((await albumsOf(app, [{name: "x.spc", bytes: spcTagged("Alpha Quest", "Opening")}])).length, 1);
 });
 
+test("import: many zips (Josh #1383, 58 zips on the iPhone) — the screen opens before any file is read, zips are read one at a time, each game joins the list with the names a single pick gives, and the queue keeps the zip File, never its bytes", async () => {
+  const app = await importApp();
+  const zips = [
+    ["Alpha Quest (SNES).zip", storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")]])],
+    ["pack.zip", storedZip([["Beta/01.spc", spcTagged("Beta Saga", "Title")], ["Gamma/01.spc", spcTagged("Gamma Tune", "Theme")]])],
+    ["notes.zip", storedZip([["readme.txt", new TextEncoder().encode("not music")]])],
+  ];
+  app.context.__reads = []; app.context.__busy = 0; app.context.__maxBusy = 0;
+  app.context.__files = zips.map(([name, bytes]) => ({name, size: bytes.length, arrayBuffer: async () => {
+    app.context.__reads.push(name); app.context.__busy++; app.context.__maxBusy = Math.max(app.context.__maxBusy, app.context.__busy);
+    await new Promise(r => setImmediate(r)); app.context.__busy--; return bytes.slice().buffer; }}));
+  // what a single pick of the same zips names (the screen's names must not change)
+  app.context.__loaded = zips.map(([name, bytes]) => ({name, bytes}));
+  app.run("__real = impQueueRun; S.__single = null; impQueueRun = async albums => { S.__single = albums.map(a => [a.label, a.count, a.titles]); }");
+  await app.run("openPickedFiles(__loaded)");
+  app.run("impQueueRun = __real");
+  app.context.__reads.length = 0;
+  app.run("__opened = []; openChipImport = async (kind, bytes, name, m3u, files) => { __opened.push([kind, files.map(f => f.name)]); return false; }");
+  app.run("impSrcPut = async rec => { S.__kept = rec; return true; }");
+  let over = false;
+  const run = app.run("__run = openPickedFileList(__files)").then(() => { over = true; });
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true, "the screen is up before any zip is read");
+  assert.ok(app.context.__reads.length <= 1, "only the first zip has started reading (the old path read all of them before the screen)");
+  for (let i = 0; i < 500 && !over; i++) { await new Promise(r => setImmediate(r)); app.tick(1); } // yieldTask is a timer here (the fake clock)
+  await run;
+  assert.equal(app.context.__maxBusy, 1, "never two zips in memory at once");
+  const q = j(app.run("S.impQueue.albums.map(a => [a.label, a.count, a.titles])"));
+  assert.deepEqual(q, j(app.run("S.__single")), "the same games, counts and song names as one pick of the same files");
+  assert.deepEqual(q.map(a => a[0]), ["Alpha Quest", "Beta Saga", "Gamma Tune"], "a zip of two games is two; a zip with no music adds none");
+  assert.equal(app.run("S.impQueue.albums.every(a => a.src.files.length === 0 && a.src.zipFile && !a.src.bytes)"), true, "the queue holds Files, no bytes");
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.src.zipName, a.src.part])")), [["Alpha Quest (SNES).zip", 0], ["pack.zip", 0], ["pack.zip", 1]]);
+  assert.deepEqual(j(app.run("__opened")), [["spc", ["01 Opening.spc", "02 Field.spc"]], ["spc", ["01.spc"]], ["spc", ["01.spc"]]], "each game opens from its own zip, read again on its turn");
+  assert.deepEqual(j(app.context.__reads), ["Alpha Quest (SNES).zip", "pack.zip", "notes.zip", "Alpha Quest (SNES).zip", "pack.zip", "pack.zip"]);
+  assert.equal(app.run("S.infoFull"), "no music in notes.zip");
+  assert.deepEqual(j(app.run("S.__kept.albums.map(a => [a.zipName, a.part, a.files.length])")), [["Alpha Quest (SNES).zip", 0, 0], ["pack.zip", 0, 0], ["pack.zip", 1, 0]], "the kept pick (resume) holds each game's zip File and its place in it, no bytes");
+});
+
 test("import: loose single-song files group by their game tag — five SPCs of one game are one album, two games are two", async () => {
   const app = await importApp();
   const five = ["Opening", "Field", "Town", "Battle", "Ending"].map((t, i) => ({name: "0" + (i + 1) + " " + t + ".spc", bytes: spcTagged("Alpha Quest", t)}));

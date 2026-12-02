@@ -369,6 +369,11 @@ export async function importTagged(loaded) {
 }
 // one album from importAlbums into the import sheet; true once its session is open
 export async function openChipAlbum(a) {
+  if (a.zipFile) { // a game of a many-zip pick (openPickedFileList): its zip is read again now, on its own
+    const r = await zipPickAlbums(a.zipFile, a.zipName);
+    a = r.albums[a.part || 0];
+    if (!a) throw new Error("its files could not be read");
+  }
   const names = a.m3us.length ? [].concat(...a.m3us.map(x => parseM3u(decodeM3u(x.bytes)))) : null;
   return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files));
 }
@@ -391,6 +396,48 @@ export async function nsfeExpand(loaded) {
     out.push({...f, name: base + ".m3u", bytes: new TextEncoder().encode(lines.join("\n") + "\n")});
   }
   return out;
+}
+// A pick of several zips (Josh #1383: all 58 of his game zips, 166 MB, on the iPhone) used to be read whole, every
+// file at once, before the import screen came — it was slow to come and then went (the web view ran out of memory
+// and reloaded). Now the screen opens at once and the zips are read one at a time: each one to list its games and
+// their songs (the same reading as a single pick's, so the screen names them the same), its bytes let go before
+// the next; and once more when its game's turn comes. The queue holds each game as its zip's File and its place
+// among that zip's games, never the bytes. Anything else (one file, or loose files) is read as it always was.
+export async function openPickedFileList(files) { // File objects from the picker or a drop
+  if (files.length < 2 || !files.every(f => zipName(f.name))) {
+    const loaded = [];
+    for (const f of files) loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer())});
+    await openPickedFiles(loaded);
+    return;
+  }
+  const skipped = [], empty = [];
+  let found = 0;
+  await impQueueRun([], openChipAlbum, null, async (add, at) => {
+    for (let i = 0; i < files.length; i++) {
+      at(i, files.length);
+      let r;
+      try { r = await zipPickAlbums(files[i], files[i].name); } catch (err) { skipped.push(files[i].name + " (" + err.message + ")"); continue; }
+      skipped.push(...r.skipped);
+      if (!r.albums.length) empty.push(files[i].name);
+      for (let k = 0; k < r.albums.length; k++) {
+        const a = r.albums[k];
+        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, files: [], m3us: [], zipFile: files[i], zipName: files[i].name, part: k})) return;
+        found++;
+      }
+      r = null;
+      await yieldTask();
+    }
+    if (!found) setInfo("nothing to import in those archives — no music files in them");
+    else if (empty.length) setInfo("no music in " + empty.slice(0, 3).join(", ") + (empty.length > 3 ? " and " + (empty.length - 3) + " more" : ""));
+    else if (skipped.length) setInfo("zip: skipped " + skipped.length + " entr" + (skipped.length === 1 ? "y" : "ies") + " (" + skipped.slice(0, 3).join(", ") + (skipped.length > 3 ? ", …" : "") + ")");
+  });
+}
+// one zip of a pick, read whole on its own, as openPickedFiles reads a pick: its chip albums (bytes and all) and the entries it skipped
+export async function zipPickAlbums(file, name) {
+  const z = await expandZips([{name: name || file.name, bytes: new Uint8Array(await file.arrayBuffer())}]);
+  const files = await nsfeExpand(z.files);
+  const chips = files.filter(x => /\.m3u8?$/i.test(x.name) || chipKindOf(x.bytes, x.name));
+  return {albums: chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [], skipped: z.skipped};
 }
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
   if (loaded.some(f => isZip(f.bytes) || zipName(f.name))) { // a zip (how rips ship: chip files + .m3u) becomes its files first (src/import/zip.js); no zip, no await (the sf2/MIDI paths stay synchronous up to their own awaits)
@@ -749,11 +796,7 @@ export function initHub1() {
     if (!files.length) return;
     stop();
     closeFileMenus();
-    try {
-      const loaded = [];
-      for (const f of files) loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer())});
-      await openPickedFiles(loaded);
-    } catch (err) { setInfo("could not import: " + err.message); }
+    try { await openPickedFileList(files); } catch (err) { setInfo("could not import: " + err.message); }
     e.target.value = ""; // allow re-picking the same file
   });
   document.getElementById("fileimporthub").addEventListener("click", () => {
@@ -788,11 +831,7 @@ export function initHub1() {
     const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
     if (!files.length) return;
     stop();
-    try {
-      const loaded = [];
-      for (const f of files) loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer())});
-      await openPickedFiles(loaded);
-    } catch (err) { setInfo("could not import: " + err.message); }
+    try { await openPickedFileList(files); } catch (err) { setInfo("could not import: " + err.message); }
     closeFileMenus();
   });
   document.getElementById("midcancel").addEventListener("click", () => {
