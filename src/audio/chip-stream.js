@@ -203,7 +203,7 @@ export function chipStreamOnChunk(c) {
   }
   st.cache.set(c.idx, {buffers, bytes, pinned: st.pinnedIdx.has(c.idx)});
   if (st.fill) chipFillFrontier(st, Math.min(c.idx * st.chunkFrames + st.chunkFrames + st.overlap, st.frames)); // the worker serves a chunk only once the fill has passed its end
-  if (unsilenced && S.levels) applyLevels(); // its level too: play() set it from the silent list, so a late-entering track kept the synth's level all song (Josh, Terminal #323-325 — The Birth of God, ~15 dB quiet)
+  if (unsilenced && S.levels) applyLevels({keepGain: true}); // its level too: play() set it from the silent list, so a late-entering track kept the synth's level all song (Josh, Terminal #323-325 — The Birth of God, ~15 dB quiet)
   loudStreamChunk(c.idx, buffers, st.rate); // an unmeasured song: its first chunks stand in for the whole (audio/levels.js)
   st.bytes = 0; for (const e of st.cache.values()) st.bytes += e.bytes;
   st.peakBytes = Math.max(st.peakBytes, st.bytes);
@@ -227,7 +227,7 @@ export function chipStreamOnSilent(s) {
   if (!st || st.key !== s.id) return;
   if (st.fill && !s.final) return;
   st.silent = new Set(s.names.filter(n => !st.heard.has(n)));
-  if (S.levels) applyLevels(); // console vs synth level follows the list (chipSoundingTracks)
+  if (S.levels) applyLevels({keepGain: true}); // console vs synth level follows the list (chipSoundingTracks); the gain stays play()'s
 }
 export function chipStreamRequestRange(from, to) {
   const st = chip.stream;

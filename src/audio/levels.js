@@ -45,9 +45,12 @@ export function chipSoundingTracks() {
   return out;
 }
 // set S.levels for the song and push it into every live track level node;
-// play() and the offline bounce call this before scheduling anything
-export function applyLevels() {
-  const L = songLevels();
+// play() and the offline bounce call this before scheduling anything.
+// keepGain: a mid-play call (a stream's silent list changed) moves tracks between the console and synth levels
+// but keeps the gains play() set — a measurement that landed meanwhile (loudStreamChunk) waits for the next ▶.
+// Re-reading chip.loud there stepped every console track up 4–5 dB mid-song (Josh #1416-#1418, FF7 Highwind).
+export function applyLevels({keepGain = false} = {}) {
+  const L = keepGain && S.levels ? {...S.levels} : songLevels();
   L.chipTracks = S.song ? chipSoundingTracks() : new Set();
   S.levels = L;
   updateTrackGains();

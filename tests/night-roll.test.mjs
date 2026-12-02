@@ -2645,6 +2645,31 @@ test("chip stream mode: a track heard in a later chunk leaves the silent set, an
   run(`chip.key = null; chip.stream = null; songKey = null;`);
 });
 
+// Josh #1416-#1418 (FF7 The Highwind Takes to the Skies, first listen, iPhone stream mode): play() starts an
+// unmeasured song at 0 dB, the first 20 s of chunks measure it (-20.3 LUFS → +4.3 dB), and ch 5 entering at 28 s
+// unsilenced a track — that applyLevels re-read chip.loud and stepped every console track up 4.3 dB mid-song.
+test("chip stream mode: a late track entering after the 20 s measurement keeps the console level play() set", () => {
+  installSong();
+  run(`song.tracks = [{name: "harp", notes: []}, {name: "strings", notes: []}];
+       trackState = [{muted: false, solo: false}, {muted: false, solo: false}];
+       songKey = "albums/ps1/x/step.mid";
+       chip.key = songKey; chip.pcm = null; chip.buffers = null; chip.kind = "psf"; chip.loud = null; chip.loudNext = null; ensureAudio();
+       chip.stream = {key: songKey, gen: 0, rate: 44100, tracks: ["harp", "strings"], silent: new Set(["strings"]), heard: new Set(["harp"]),
+                      cache: new Map(), pinnedIdx: new Set(), scheduled: new Map(), waiters: new Map(), bytes: 0, peakBytes: 0, live: true, srcs: [], loudAcc: null};
+       applyLevels();`); // play(): nothing measured yet
+  const db = x => 20 * Math.log10(x);
+  const before = val(`levels.console`);
+  run(`chip.loud = {lufs: -20.3, peak: -8.4, src: "measured (stream, first 20 s)"};`); // loudStreamChunk, mid-play
+  run(`chipStreamOnChunk({id: songKey, gen: 0, idx: 14, tracks: {strings: new Float32Array(64)}});`);
+  assert.equal(val(`levels.chipTracks.has(1)`), true, "the late track gets the console level");
+  assert.ok(Math.abs(db(val(`levels.console`)) - db(before)) < 0.01, "no level step mid-song: " + (db(val(`levels.console`)) - db(before)).toFixed(2) + " dB");
+  run(`chipStreamOnSilent({id: songKey, names: []});`);
+  assert.ok(Math.abs(db(val(`levels.console`)) - db(before)) < 0.01, "a sweep reply mid-song doesn't step it either");
+  run(`applyLevels();`); // the next ▶
+  assert.ok(Math.abs(db(val(`levels.console`)) - 4.3) < 0.01, "the measurement applies from the next play");
+  run(`chip.loud = null; levels = null; chip.key = null; chip.stream = null; songKey = null;`);
+});
+
 // A streamed song followed by one that renders whole: the old stream session
 // must not survive, or play() takes the stream path and the synth plays the
 // whole song (Josh, Terminal #322 — FF7 Staff Roll → Steal the Tiny Bronco!).
