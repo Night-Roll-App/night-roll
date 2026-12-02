@@ -97,6 +97,7 @@ import { topRow } from "../render/roll.js";
 import { dispPitchExtent } from "../ui/chrome.js";
 import { ROLL_AIR } from "../ui/chrome.js";
 import { draftRead } from "../model/versions.js";
+import { safetyBaseHere } from "../model/versions.js";
 import { rememberLastSong } from "../platform/base.js";
 import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
@@ -501,6 +502,7 @@ export function setSong(parsed, key) {
     localStorage.setItem("ff1roll-ts-" + S.songKey, effTs()[0] + "/" + effTs()[1]);
   S.playCursor = 0;
   S.lastSubtitle = undefined;
+  safetyBaseHere(); // the song as opened: a big first change keeps it as a safety Version (#1371)
   computeSongEnd();
   fitView();
   renderTrackbar();
@@ -572,6 +574,7 @@ export function openDraftDoc(d, key) {
   S.song.savedStamp = d.savedStamp || 0;
   S.song.pubSig = d.pubSig || null;
   S.song.wholeAssumed = d.whole === "assumed"; // kept through every save (code review M4)
+  safetyBaseHere(); // again, with the draft's own stamps (draftDoc reads them)
   if (S.song.overlayFold) saveDraft(); // an old build's overlay was merged in: the draft takes it now (stamps above first — draftDoc reads them)
   S.currentPath = key;
   rememberLastSong(key);

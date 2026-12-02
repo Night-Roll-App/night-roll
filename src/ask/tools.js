@@ -1784,7 +1784,7 @@ export async function askSongFile(a) {
     if (!isComposition()) throw new Error("Save Version works on your own songs — this one is a capture; save_as forks it");
     if (S.cmp && S.cmp.showing === "repo") throw new Error("you're hearing the published copy — swap back to your version first");
     saveDraft(false); // the working copy is what gets versioned; make sure it's current first
-    const label = askActGiven(a.label) ? String(a.label).trim() : "Version " + (readVersions(S.songKey).length + 1);
+    const label = askActGiven(a.label) ? String(a.label).trim() : "Version " + (readVersions(S.songKey).filter(v => !v.safety).length + 1); // safety copies take no number
     pushVersion(S.songKey, label);
     await filesMirror(); // best-effort, like Save Version itself — the iPad's Files copy follows
     return {ok: true, note: "Version saved: " + label + " — only on this device"};

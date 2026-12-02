@@ -34,6 +34,10 @@ export function audLabel(tk) {
     ((tk.feel ?? "normal") === "half" ? " ½" : (tk.feel ?? "normal") === "double" ? " 2×" : "");
 }
 function audRun(tk) { // → hits written (0 = refused or nothing)
+  S.safetyQuiet = audTop(); // a take in place of the audition's own: its first take was already guarded against "mine" (#1371)
+  try { return audRunNow(tk); } finally { S.safetyQuiet = false; }
+}
+function audRunNow(tk) {
   const a = aud(), t0Ms = typeof performance !== "undefined" ? performance.now() : Date.now();
   if (audTop()) { // take the audition's own take off silently: the next one is generated from what was there before
     const e = a.entry;
@@ -247,7 +251,7 @@ export function audMine() { // exactly what the range held before the first take
   if (audTop()) {
     const e = a.entry;
     S.editUndo.pop();
-    applyEditEntry(e);
+    S.safetyQuiet = true; try { applyEditEntry(e); } finally { S.safetyQuiet = false; } // "mine" back is an undo of the audition
     scheduleUndoSave();
     a.line = "back to yours — the range is as it was before the first take";
   } else a.line = S.editUndo.includes(a.entry) ? "you edited after the last take — use undo to step back" : "the take was already undone — the range is yours";
