@@ -119,16 +119,25 @@ function makeRun(gbs) { // shared machine state for the sync and async runners
   return {apuLog, callsub, setFrame(f) { frame = f; order = 0; }};
 }
 
-export function runGBS(gbs, songIndex1Based, seconds) {
+// The capture a play call at a time — tools/nsf/nsf.mjs createNsfRun for the Game Boy (docs/plans/
+// 2026-11-29-stream-all-chips.md): INIT here, step(k) runs k more play calls and appends to apuLog.
+export function createGbsRun(gbs, songIndex1Based) {
   const state = makeRun(gbs);
   state.callsub(gbs.initAddr, songIndex1Based - 1); // A = song, zero-based
-  const frameSec = 1 / gbs.playRateHz;
-  const frames = Math.round(seconds / frameSec);
-  for (let f = 1; f <= frames; f++) {
-    state.setFrame(f);
-    state.callsub(gbs.playAddr, 0);
-  }
-  return {apuLog: state.apuLog, frames, frameSec};
+  let f = 0;
+  return {
+    apuLog: state.apuLog, frameSec: 1 / gbs.playRateHz,
+    get frames() { return f; },
+    step(k = 1) { for (let i = 0; i < k; i++) { f++; state.setFrame(f); state.callsub(gbs.playAddr, 0); } return f; },
+  };
+}
+export const gbsFrames = (gbs, seconds) => Math.round(seconds / (1 / gbs.playRateHz));
+
+export function runGBS(gbs, songIndex1Based, seconds) {
+  const run = createGbsRun(gbs, songIndex1Based);
+  const frames = gbsFrames(gbs, seconds);
+  run.step(frames);
+  return {apuLog: run.apuLog, frames, frameSec: run.frameSec};
 }
 
 // Browser twin of runGBS: identical emulation, yields to the event loop on a
@@ -136,19 +145,16 @@ export function runGBS(gbs, songIndex1Based, seconds) {
 // pipeline's 2026-08-16 lesson; see runNSFAsync). onProgress(0..1) optional.
 export async function runGBSAsync(gbs, songIndex1Based, seconds, onProgress, budgetMs = 35) {
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  const state = makeRun(gbs);
-  state.callsub(gbs.initAddr, songIndex1Based - 1);
-  const frameSec = 1 / gbs.playRateHz;
-  const frames = Math.round(seconds / frameSec);
+  const run = createGbsRun(gbs, songIndex1Based);
+  const frames = gbsFrames(gbs, seconds);
   let last = now();
   for (let f = 1; f <= frames; f++) {
-    state.setFrame(f);
-    state.callsub(gbs.playAddr, 0);
+    run.step(1);
     if (now() - last >= budgetMs) {
       if (onProgress) onProgress(f / frames);
       await microYield();
       last = now();
     }
   }
-  return {apuLog: state.apuLog, frames, frameSec};
+  return {apuLog: run.apuLog, frames, frameSec: run.frameSec};
 }

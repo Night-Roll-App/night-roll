@@ -83,6 +83,7 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 |---|---|---|---|---|
 | Roll / Tracks / Score switch | — | yes | `show {what:"roll"\|"tracks"\|"score"}` | S |
 | Scroll / zoom to a spot ("show me bar 20") | — | yes | `go_to {bar, beat?}` moves the cursor and scrolls there | S |
+| Jump to a time ("skip to 1:30", "halfway") — the Retro Player's scrubber | `seek` (2026-11-29) | yes | `seek {at}` — m:ss, seconds or a percent; playing continues there, paused moves the resume spot | S |
 | 🎓 Learning mode on/off | — | **no** — Ask must never switch you into Normal; that switch is what keeps answers yours | — | — |
 | Analyze ▸, ✦ Annotate this song… | — | **no** — Normal-only, and kept out of Ask's toolbox on purpose (NIGHT-ROLL.md "Annotate this song") | — | — |
 | Compare with repo | — | yes | `show {what:"compare", on}` | S |
@@ -337,6 +338,7 @@ and fails if the menu ever grows past half the twelve-tool menu.
 | action | args | kind |
 |---|---|---|
 | `go_to` | bar, beat? | quiet |
+| `seek` | at (m:ss, seconds, %) | quiet |
 | `play` / `stop` / `to_start` | from_bar?, beat? | quiet |
 | `select` | from_bar, to_bar, tracks?, from_beat?, to_beat?, cycle?, clear? | quiet |
 | `set_playback` | speed?, volume?, metronome?, met_bpm?, met_follow?, count_in? | quiet |

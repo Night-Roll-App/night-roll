@@ -23,7 +23,8 @@ import { seamPassStart } from "./seam.js";
 // (tools/nsf/apu-render.mjs) — one pulse wave changing pitch instead of an
 // oscillator per note, hardware envelopes, real noise. Available while the
 // import session that captured the current draft is still open.
-export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set()};
+export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set(), openAt: null, loudNext: null};
+// openAt: {key, t} — when the console voice was asked for (chipRenderAuto), for the first-sound line (chipLogWait)
 // kp: the keep-pitch session (audio/chip-pitch.js chipKpOpen) — non-null only
 // while the speed is off 100% with pitch kept: {key, rate, mode, cache, srcs,
 // scheduled, live, …}; chipKpStart/chipStreamPump read it, chipStopSrcs stops
@@ -466,10 +467,14 @@ export function chipSeamPump(nowCtx, lookahead) {
     chip.seamNext = k + 1;
   }
 }
-export function chipStart(fromSec) {
-  chipStopSrcs();
+// at: start at this context time instead of S.playT0, with fromSec the song position AT it — a fill session's whole
+// render joining mid-play (chip-stream.js chipStreamSwap; never under a seam). The chunk sources keep playing until
+// `at`, so nothing is stopped here then.
+export function chipStart(fromSec, at) {
+  if (at === undefined) chipStopSrcs();
+  const t0 = at === undefined ? S.playT0 : at;
   const seam = S.loopSeg && S.loopSeg.spans;
-  chip.seamArmed = !!seam; chip.seamNext = seam ? S.loopPass : 0; // the pass this play begins in (play() resumes inside a span)
+  if (at === undefined) { chip.seamArmed = !!seam; chip.seamNext = seam ? S.loopPass : 0; } // the pass this play begins in (play() resumes inside a span)
   for (const [name, buffer] of Object.entries(chipBuffers())) {
     if (seam) break; // chipSeamPump starts the sources, pass by pass
     const src = chipPartSrc(name, buffer);
@@ -479,7 +484,7 @@ export function chipStart(fromSec) {
       src.loopStart = Math.min(chip.lead + S.loopSeg.start * S.playRate, buffer.duration);
       src.loopEnd = Math.min(chip.lead + S.loopSeg.end * S.playRate, buffer.duration);
     }
-    src.start(S.playT0, Math.min(chip.lead + fromSec * S.playRate, buffer.duration));
+    src.start(t0, Math.min(chip.lead + fromSec * S.playRate, buffer.duration));
     if (S.albumEndAbs !== null) src.stop(S.playT0 + S.albumEndAbs); // the hardware loop still wraps; album play just ends it
     chip.srcs.push(src);
   }
@@ -631,10 +636,14 @@ export const CHIPS = {
         // hits: the sample channel's notes (DPCM, notes.mjs dpcmHits) — added
         // after the capture's timing is settled, so they never move a bar
         hits: M => M.dpcmHits,
+        // fill: the worker can emulate and render this chip a slice at a time (RUNNERS.nsf.streamRun) — a fill
+        // session, first sound after one chunk (docs/plans/2026-11-29-stream-all-chips.md, chip-stream.js)
+        fill: true,
         parse: M => M.parseNSF, run: M => M.runNSFAsync, midiOpts: () => ({})},
   gbs: {magic: b => String.fromCharCode(...b.subarray(0, 3)) === "GBS" && b[3] === 1, ext: ".gbs", label: "GBS",
         channels: ["pulse1", "pulse2", "wave", "noise"],
         files: ["gbs/gbs", "gbs/notes", "gbs/apu-render"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"],
+        fill: true, // RUNNERS.gbs.streamRun (nsf says what it means)
         parse: M => M.parseGBS, run: M => M.runGBSAsync, midiOpts: M => ({chans: M.GB_CHANNELS, drum: M.gbNoiseDrum, shape: M.GB_SHAPE})}, // GB_SHAPE: capture v2 writes envelope falls as well as rises
   // Super Nintendo (2026-09-27, Josh from bed with the Chrono Trigger zip:
   // "can he just get the Super Nintendo stuff merged so I can test it").
@@ -655,6 +664,7 @@ export const CHIPS = {
         renderRate: 32000, // the chip's own rate: eight voices of a 3-minute song at 48 kHz were ~300 MB twice over
         stereo: true, // {l, r} per voice: VOL L/R, surround voices and the echo's own stereo (tools/spc/apu-render.mjs)
         stereoBudgetMin: 1_000_000_000, // mono under this budget (the iPad app) — tools/chip-worker.mjs RUNNERS.spc says why
+        fill: true, // RUNNERS.spc.streamRun (nsf says what it means)
         parse: M => M.parseSPC,
         run: M => async (spc, n, seconds, onProgress) => {
           const cap = await M.runSPCAsync(spc, seconds, onProgress);
@@ -899,6 +909,11 @@ export function psfInflater() { // a PSF program is zlib-deflated: the browser's
     : null;
 }
 export function chipImportURL(path) { return S.APP_BASE ? new URL(path, S.APP_BASE).href : path; } // "./tools/x.mjs" from the app's root, wherever this module sits
+// One ?v stamp per page load for the pipeline modules and the worker script (docs/plans/2026-11-29-stream-all-chips.md
+// step 0): a fresh Date.now() per render made every song fetch every module again over the network before its first
+// sound. A stamp per load still busts the CDN per load (the stale-module rule below); a failed import still retries
+// with a fresh buster of its own.
+export function chipBuster() { if (!chipBuster.v) chipBuster.v = "?v=" + Date.now(); return chipBuster.v; }
 // where a track's console file lives in the archive
 export async function chipModules(kind, importFn) { // importFn: test-only override of real dynamic import() (tests/night-roll.test.mjs — no real file can be made to fail once then succeed)
   kind = kind || "nsf";
@@ -935,7 +950,7 @@ export async function chipModules(kind, importFn) { // importFn: test-only overr
       return {parts, shared};
     };
     let got;
-    try { got = await loadOnce("?v=" + Date.now()); }
+    try { got = await loadOnce(chipBuster()); }
     catch (err) {
       const heap = (typeof performance !== "undefined" && performance.memory && performance.memory.usedJSHeapSize) ? " · heap " + Math.round(performance.memory.usedJSHeapSize / 1e6) + " MB" : "";
       logDebug("module load failed (" + (err._path || "?") + "): " + err.message + heap + " — retrying once");
@@ -1107,7 +1122,8 @@ export function chipRenderInWorker(kind, src, secs, rate, forKey, budget) {
   return new Promise(resolve => {
     if (S.chipWorker) { try { S.chipWorker.terminate(); } catch (err) { /* gone */ } S.chipWorker = null; }
     let w, workerUrl;
-    try { workerUrl = new URL("tools/chip-worker.mjs?v=" + Date.now(), S.APP_BASE).href; w = new Worker(workerUrl, {type: "module"}); }
+    const tPost = Date.now();
+    try { workerUrl = new URL("tools/chip-worker.mjs" + chipBuster(), S.APP_BASE).href; w = new Worker(workerUrl, {type: "module"}); }
     catch (err) { chipWorkerAvailable.broken = true; console.warn("[chip] no module worker (" + workerUrl + "): " + err.message + " — rendering inline"); return resolve(null); }
     S.chipWorker = w;
     w.__key = forKey; // from the start: an SNES worker answers note previews while it renders (chip-worker.mjs); the others reply null until their set is kept
@@ -1115,7 +1131,7 @@ export function chipRenderInWorker(kind, src, secs, rate, forKey, budget) {
     const watch = setInterval(() => { if (S.songKey !== forKey || S.chipWorker !== w) { finish("stale"); } }, 250); // a song change ends the render at once; so does a worker someone else replaced (terminated: it never answers)
     const finish = out => { // a finished render keeps its worker (and the loaded set) for note previews; anything else ends it
       clearInterval(watch);
-      if (out && out.pcm) { w.__key = forKey; resolve(out); return; }
+      if (out && out.pcm) { w.__key = forKey; chipLogWait(forKey, tPost, out.debug && out.debug.timing); resolve(out); return; }
       if (S.chipWorker === w) S.chipWorker = null; try { w.terminate(); } catch (err) { /* gone */ }
       if (out === "stale") console.log("[chip] stale render stopped: " + forKey.split("/").pop());
       resolve(out);
@@ -1133,6 +1149,19 @@ export function chipRenderInWorker(kind, src, secs, rate, forKey, budget) {
     const bytes = src.bytes instanceof Uint8Array ? src.bytes.slice() : new Uint8Array(src.bytes).slice(); // a copy: the record keeps its own
     const libs = {}, transfer = [bytes.buffer];
     for (const [name, b] of Object.entries(src.libs || {})) { const c2 = b instanceof Uint8Array ? b.slice() : new Uint8Array(b).slice(); libs[name] = c2; transfer.push(c2.buffer); } // a set's shared library (PS1, N64)
-    w.postMessage({id: forKey, kind, files: c.files, shared: c.shared || [], own: c.own || [], v: "?v=" + Date.now(), bytes, libs, n: src.n, secs, rate, budget, title: songTitleOf(forKey)}, transfer);
+    w.postMessage({id: forKey, kind, files: c.files, shared: c.shared || [], own: c.own || [], v: chipBuster(), bytes, libs, n: src.n, secs, rate, budget, title: songTitleOf(forKey)}, transfer);
   });
+}
+// The wait before a console song can sound, split by phase (docs/plans/2026-11-29-stream-all-chips.md step 0), one
+// debug-log line per song: source = song open until the worker is asked (finding/fetching the rip), boot = until the
+// worker took the message, then its own phases. t: the worker's timing ({recv, modules, emulate, render} or, for a
+// fill session, {recv, modules, prime, chunk}), Date.now() based on both sides.
+export function chipLogWait(forKey, tPost, t, extra) {
+  const now = Date.now(), open = chip.openAt && chip.openAt.key === forKey ? chip.openAt.t : tPost;
+  const parts = ["source " + (tPost - open)];
+  if (t && Number.isFinite(t.recv)) {
+    parts.push("boot " + Math.max(0, t.recv - tPost));
+    for (const k of ["modules", "emulate", "render", "prime", "chunk"]) if (Number.isFinite(t[k])) parts.push(k + " " + Math.round(t[k]));
+  }
+  logDebug("console voice: first sound " + (now - open) + " ms (" + parts.join(", ") + ")" + (extra ? "; " + extra : "") + " — " + songTitleOf(forKey));
 }

@@ -103,6 +103,20 @@ Per-repo lists also exist: night-roll-guitar/open-items.md (guitar Q-numbers, e.
 - STILL OPEN (unverified): Guitar: realistic hand on the fretboard; CC0 impulse responses for the amp.
 - STILL OPEN (src/model/versions.js still drafts S.song.tracks): Chopped composition drafts/publish (found 2026-10-28, branch `saveas-bug` review #6): with a `chop:` annotation on one of his own songs, `saveDraft`/`draftDoc` (model/versions.js `draftTracks(S.song.tracks)`) and publish write the chopped VIEW (shifted by chopS, notes outside the window dropped), not the whole song from rawNotes. Save As and a re-carve are fixed (syncRawNotes); the draft/publish path is not. Default when built: a composition's draft and .mid come from rawNotes after syncRawNotes, chop stays a view.
 
+## 2026-11-29 Fast start for NES / Game Boy / SNES songs — steps 0-6 BUILT on branch stream-all-chips, not merged
+Plan docs/plans/2026-11-29-stream-all-chips.md (NIGHT-ROLL.md "Fast start: fill sessions"). Chip stream Auto (default) now
+plays a register-chip song after its first 2 s chunk and adopts the whole render behind it. Picked the plan's Q1/Q2 defaults
+(on by default; the three status lines). Owed: Brave check (FF1, a GB album, CT, ?chipstream=on vs off: mute/solo mid-play,
+ruler seek, loop wrap, seam, 75 % pitch kept, Download audio); Josh's ear check on iPhone + iPad (no tick at chunk joins on
+the FF1 triangle, no click at adoption, loop wrap, lock screen during an album's first seconds). Next: step 7 (native
+nr-render-worker), step 8 (over-budget songs stay streamed), step 9 (PS1/PS2 fast start).
+
+## 2026-11-28 Night Roll Retro Player — BUILT on branch retro-player (daw-player + app-player worktrees), not merged
+Plan docs/plans/2026-11-28-retro-player.md; listing draft 2026-11-28-retro-player-listing.md. Engine fixes found on the way (they help the DAW too):
+chip pipeline imports resolved against src/audio/ (chipImportURL — every PS1 import failed in the packaged app), stream mode asked
+the worker for the whole loop body (chipStreamRequestTo — FF7 held 490 MB of chunks). Fall view REMOVED from the player (Josh #1229), queue shown as
+"Up next" with Clear, Tracks titled with the song, lock screen has length + position (#1233; no scrubbing — a song is a loop). Open: SPC whole render peaks ~490-780 MB footprint for a moment on the iPhone simulator; PS2/N64 not
+measured (no local rips); App Store profile "com.joshcough.nightroll.player AppStore" must exist before testflight.sh --player.
 ## 2026-12-01 Track groups (#1345, option B of the 2026-11-27 mockups) — BUILT as the last commit of branch test-all (web) / test-all (native), not merged
 
 docs/plans/2026-12-01-track-groups.md. Hold a chip → select mode → Group…; ◆ group chips show only their group; songs with 2+ drum tracks show an automatic Drums group (written nowhere until he edits it). Songs with several drum tracks: docs/plans/2026-12-01-songs-with-several-drum-tracks.md. Not built: folders (C), grid sheet (D), groups in the Mixer / Tracks view.

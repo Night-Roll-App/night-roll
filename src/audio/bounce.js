@@ -22,6 +22,7 @@ import { chipStart } from "./chip.js";
 import { chipKeepPitch } from "./chip-pitch.js";
 import { chipKpPrepareAll } from "./chip-pitch.js";
 import { chipKpScheduleAll } from "./chip-pitch.js";
+import { chipStreamAdoptWait } from "./chip-stream.js";
 import { clipClamp } from "./clips.js";
 import { scheduleNote } from "./voices.js";
 import { ensureAudio } from "./engine.js";
@@ -131,6 +132,10 @@ export async function offlineWaitForAssets(capMs) {
     await Promise.race([chip.resolving.p.catch(() => {}), new Promise(r => setTimeout(r, capMs))]);
   if (chip.rendering === S.songKey && chip.renderPromise)
     await Promise.race([chip.renderPromise.catch(() => {}), new Promise(r => setTimeout(r, capMs))]);
+  if (chip.stream && chip.stream.fill && chip.stream.key === S.songKey) { // a fill session: the whole render first (the chunk path has no offline support) — no cap, the progress line says how far
+    const tick = setInterval(() => setInfo("preparing the download: the console voice " + Math.round((chip.progress || 0) * 100) + "%"), 250);
+    try { await chipStreamAdoptWait(true); } finally { clearInterval(tick); setInfo(""); }
+  }
   await Promise.all([sfWaitForSong(capMs), gameWaitForSong(capMs)]);
   const files = new Set();
   forEachClip(c => files.add(c.file));

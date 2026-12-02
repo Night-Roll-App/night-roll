@@ -3216,6 +3216,8 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // one recognizable keyword per shipped feature; a missing one means the
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
+    "restarts the song once it has played more than 3 seconds",
+    "the game's own order", "the import stopped at 44 of 92", "the import carries on by itself from the next song",
     "Hide drum tracks",
     "Instrument groups",
     "Drummer audition",
@@ -3270,7 +3272,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "A long label is cut off", // #1180: band labels clip to the band's drawn width
     "Annotate this song", "comes back after a relaunch",
     "VoiceOver",
-    "Chip stream (experimental)",
+    "Chip stream", "console songs start right away", // fast start (docs/plans/2026-11-29-stream-all-chips.md)
     "Game order", "more than one chip file",
     "without touching your cycle",
     "drag the tag to scrub",
@@ -3303,6 +3305,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Several albums at once", "one game per album", "neither moves nor resizes", // 2026-11-28: hub.js importAlbums + capture.js impQueueRun; the phone's full-screen import panel
     "Album 1 of 3 · 40 of 212 songs", "Waiting · 82 songs", "Stop import", // 2026-11-29: the Retro Player's import screen, cards per game (capture.js impPlayerPaint / impStopAsk)
     "Each song has its own bar", "This song is silent — skipped", // 2026-11-29 pm: a row + bar per song, failures only, in plain words (capture.js impPlayerSong / impPlainSong)
+    "Drag its round thumb", // 2026-11-29: the Retro Player's scrubber (player.js initPlayerScrub / playerSeek)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));

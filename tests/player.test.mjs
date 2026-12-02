@@ -390,6 +390,180 @@ test("import: loose single-song files group by their game tag — five SPCs of o
   assert.deepEqual(a.map(x => [x.label, x.count]), [["Alpha Quest", 2]]);
 });
 
+// an xid6 chunk after the 64 KB RAM + DSP: OST disc (0x11) and track (0x12, number << 8 | suffix), both "type 0" (the value is the length field)
+const spcOst = (game, title, disc, track) => {
+  const d = spcTagged(game, title), base = 0x10200;
+  const x = new Uint8Array(base + 16); x.set(d.subarray(0, Math.min(d.length, base)));
+  const t = track << 8;
+  x.set([0x78, 0x69, 0x64, 0x36, 8, 0, 0, 0, 0x11, 0, disc, 0, 0x12, 0, t & 255, t >> 8], base);
+  return x;
+};
+test("import: a set named by title only takes its order from the tags' disc/track (Chrono Trigger: A–Z, Josh #1257); a capture records its place; untagged songs come after", async () => {
+  const app = await importApp();
+  const files = [["zeal-palace.spc", "Zeal Palace", 3, 5], ["ayla-s-theme.spc", "Ayla's Theme", 2, 19], ["time-vortex.spc", "Time Vortex", 0, 0], ["peaceful-days.spc", "Peaceful Days", 1, 4], ["presentiment.spc", "Presentiment", 1, 1]]
+    .map(([name, t, disc, track]) => ({name, bytes: track ? spcOst("Chrono Trigger", t, disc, track) : spcTagged("Chrono Trigger", t)}));
+  const want = ["Presentiment", "Peaceful Days", "Ayla's Theme", "Zeal Palace", "Time Vortex"];
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout; // the open and the commit yield on the clock (as tools/import-set.mjs does)
+  app.context.__loose = files;
+  assert.deepEqual(j(await app.run("importTagged(__loose).then(importAlbums).then(as => as[0].titles)")), want, "the queue's titles before the album opens");
+  assert.equal(await app.run("openChipImport('spc', null, 'x.spc', null, __loose)"), true);
+  assert.deepEqual(j(app.run("S.nsfSess.trackList.map(e => e.title)")), want, "the capture list, in that order");
+  // a file's NAME number still wins over its tag (Zophar/snesmusic "101 Title.spc")
+  assert.deepEqual(j(app.run(`chipTrackOrder([{name: "202 B.spc", parsed: {ext: {ostDisc: 1, ostTrack: 1}}}, {name: "101 A.spc", parsed: {ext: {ostDisc: 3, ostTrack: 9}}}]).map(f => f.name)`)), ["101 A.spc", "202 B.spc"]);
+  // the capture writes its place into the draft
+  app.run(`document.getElementById("impslug").value = "Chrono Trigger"`);
+  const res = `{cap: {secs: 1, bpm: 120, looped: false, snapped: true, warnings: []}, parsed: {ppq: 96, tempos: [], tracks: []}, tracks: [], secs: 1, tagged: true, slug: "chrono-trigger"}`;
+  for (const n of [4, 1]) await app.run(`(async () => { const r = ${res}; await impCaptureCommit(S.nsfSess, ${n}, r); })()`);
+  const order = k => app.run(`(JSON.parse(localStorage.getItem(draftStoreKey(S.nsfSess.rows[${k}].key))) || {}).order`);
+  assert.equal(order(4), 4);
+  assert.equal(order(1), 1);
+});
+
+test("player: a local album lists in its recorded order, unrecorded songs after it A–Z; an album with no order is A–Z as before; Up next follows the list", async () => {
+  const d = (t, order) => JSON.stringify({capture: true, title: t, ...(order ? {order} : {}), ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const ct = "albums/snes/chrono-trigger/", ff = "albums/snes/ff4/";
+  const app = await createApp({edition: "player", storage: {
+    ["ff1roll-draft-" + ct + "zeal-palace.mid"]: d("Zeal Palace", 3),
+    ["ff1roll-draft-" + ct + "ayla-s-theme.mid"]: d("Ayla's Theme", 2),
+    ["ff1roll-draft-" + ct + "presentiment.mid"]: d("Presentiment", 1),
+    ["ff1roll-draft-" + ct + "time-vortex.mid"]: d("Time Vortex"),
+    ["ff1roll-draft-" + ct + "earthquake.mid"]: d("Earthquake"),
+    ["ff1roll-draft-" + ff + "theme-of-love.mid"]: d("Theme of Love"),
+    ["ff1roll-draft-" + ff + "battle.mid"]: d("Battle"),
+  }});
+  app.run("S.CATALOG = {}");
+  const g = id => app.run(`playerGames().find(g => g.id === ${JSON.stringify(id)})`);
+  assert.deepEqual(j(g("loc:snes/chrono-trigger").songs.map(s => s[0])), ["Presentiment", "Ayla's Theme", "Zeal Palace", "Earthquake", "Time Vortex"]);
+  assert.deepEqual(j(g("loc:snes/ff4").songs.map(s => s[0])), ["Battle", "Theme of Love"], "nothing records an order: A–Z");
+  app.run(`S.player.shuffle = false; albumPlayIdx = async () => {}`);
+  app.run(`playerQueueStart(playerGames().find(g => g.id === "loc:snes/chrono-trigger").songs, 0)`);
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[0])")), ["Presentiment", "Ayla's Theme", "Zeal Palace", "Earthquake", "Time Vortex"]);
+});
+
+test("player: an import the app closed in the middle of says so in the Library — how far it got and what to do — until OK or a later import of that game (Chrono Trigger stopped at 44 of 92 and looked complete, Josh #1257)", async () => {
+  const items = n => Array.from({length: 92}, (_, i) => ({label: "s" + i, st: i < n ? "done" : i === n ? "running" : "queued", pct: 0, msg: ""}));
+  const job = {id: "j1", kind: "capture", title: "Chrono Trigger", slug: "chrono-trigger", state: "running", items: items(44), started: 1, ended: 0};
+  const app = await createApp({edition: "player", storage: {"ff1roll-jobs": JSON.stringify([job])}});
+  app.run("jobsLoad()");
+  // since #1258 boot first looks for a kept copy of the picked files (impResumeBoot); the note waits for that look, and
+  // with no copy (this job is from before there were any) it is what is left
+  assert.equal(app.run("S.impResumeCheck"), true, "boot schedules the look");
+  assert.equal(app.run("playerStoppedImports().length"), 0, "no note while boot looks for a kept copy");
+  app.run(`__opened = 0; __deleted = []; impSrcGet = async () => null; impSrcDelete = async id => { __deleted.push(id); return true; }`);
+  assert.equal(await app.run("impResumeBoot(async () => { __opened++; return true; })"), false, "no kept copy: nothing resumes");
+  assert.equal(app.run("__opened"), 0);
+  assert.equal(app.run("S.impResumeCheck"), false);
+  assert.equal(app.run("playerStoppedImports().length"), 1);
+  assert.equal(app.run("playerStoppedLine(playerStoppedImports()[0])"), "⚠ Chrono Trigger: the import stopped at 44 of 92 songs — the app closed while it ran. Import the same files again to bring in the rest.");
+  app.run(`S.jobs.push({id: "j2", kind: "capture", title: "Chrono Trigger", slug: "chrono-trigger", state: "done", items: [], started: 2, ended: 3})`);
+  assert.equal(app.run("playerStoppedImports().length"), 0, "a later import of the game retires the note");
+  app.run(`S.jobs.pop(); S.jobs[0].src = "imp-x"; playerStoppedDismiss("j1")`);
+  assert.equal(app.run("playerStoppedImports().length"), 0, "OK dismisses it");
+  assert.deepEqual(j(app.run("__deleted")), ["imp-x"], "OK also lets a kept copy of its files go");
+});
+
+// ---- resume (Josh #1258): the queue keeps the picked files (impSrcPut) and, at the next launch, carries on from the
+// next uncaptured song. The capture itself is stood in for (impCapture: a draft per song, a gate to cut it off); the
+// queue, the jobs, their mirror, jobsLoad's "interrupted" and the screen are the app's own.
+const resumeApp = async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`__kept = {}; __captured = []; __opened = []; __gate = null;
+    impSrcPut = async rec => { __kept = {[rec.id]: rec}; return true; };
+    impSrcGet = async () => Object.values(__kept)[0] || null;
+    impSrcDelete = async id => { delete __kept[id]; return true; };
+    __row = t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {}}, ic: {textContent: ""}, open: {style: {}}, cap: {}});
+    __openAlbum = async a => { __opened.push([a.label, a.files.map(f => f.name)]); S.nsfSess = {chip: "spc", trackList: a.titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...a.titles.map(__row)]};
+      document.getElementById("impslug").value = a.label; return true; };
+    __cut = null; // [album label, song number]: that song never finishes (the app is closed there)
+    impCapture = async (n, api, i) => {
+      const slug = document.getElementById("impslug").value;
+      if (__cut && __cut[0] === slug && __cut[1] === n) { api.update(i, {st: "running", pct: 0.4}); await new Promise(r => { __gate = r; }); }
+      __captured.push(slug + " " + n);
+      const key = "albums/snes/" + slugify(slug) + "/song-" + n + ".mid";
+      localStorage.setItem(draftStoreKey(key), JSON.stringify({capture: true, title: "Song " + n}));
+      S.nsfSess.rows[n].key = key; api.update(i, {st: "done", pct: 1, key}); return true;
+    };
+    __album = (label, n) => ({kind: "spc", label, count: n, titles: Array.from({length: n}, (_, i) => label + " " + (i + 1)), files: Array.from({length: n}, (_, i) => ({name: label + "-" + (i + 1) + ".spc", bytes: new Uint8Array([i])})), m3us: []});
+    // the app closed: what survives is localStorage (the jobs mirror, the drafts) and the kept copy; boot reads the mirror again
+    __relaunch = () => { S.impQueue = null; S.nsfSess = null; S.impResumeCheck = true; jobsLoad(); };`);
+  return app;
+};
+
+test("player import resume: an import the app was closed in carries on by itself from the next song — the kept files, no re-pick; the songs already in are not captured again; 'Resuming Chrono Trigger import — 3 of 5'; the kept copy goes when it is done; no song is deleted (Josh #1258)", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Chrono Trigger", 3]; __run1 = impQueueRun([__album("Chrono Trigger", 5)], __openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Chrono Trigger 1", "Chrono Trigger 2"]);
+  const kept = j(app.run("Object.values(__kept).map(r => [r.id === S.impQueue.id, r.albums.map(a => [a.label, a.files.map(f => f.name)])])"));
+  assert.deepEqual(kept, [[true, [["Chrono Trigger", ["Chrono Trigger-1.spc", "Chrono Trigger-2.spc", "Chrono Trigger-3.spc", "Chrono Trigger-4.spc", "Chrono Trigger-5.spc"]]]]], "the picked files are kept, keyed to this import, before a song comes in");
+  assert.deepEqual(j(app.run("[S.jobs[0].src === S.impQueue.id, S.jobs[0].album]")), [true, 0], "the album's job says which kept import and which album it is");
+  // the app goes to the background, then iOS ends it
+  app.run("impCheckpoint(); __relaunch(); S.jobs[0].started = 1");
+  assert.equal(app.run("S.jobs[0].state"), "interrupted");
+  assert.deepEqual(j(app.run("S.jobs[0].items.map(x => x.st)")), ["done", "done", "interrupted", "queued", "queued"], "the background checkpoint left the mirror exact");
+  assert.equal(app.run("playerStoppedImports().length"), 0, "no ⚠ note: it is about to carry on");
+  // next launch
+  app.run(`__cut = ["Chrono Trigger", 3]; __run2 = impResumeBoot(__openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__opened.map(o => o[1].length)")), [5, 5], "opened again from the kept files");
+  app.run("impPlayerPaint()");
+  assert.equal(app.el("impptitle").textContent, "Resuming Chrono Trigger import — 3 of 5");
+  assert.deepEqual(j(app.run("S.impQueue.albums[0].job.items.map(x => x.st)")), ["done", "done", "running", "queued", "queued"], "the songs already in are listed done from the start");
+  app.run("__gate()");
+  assert.equal(await app.run("__run2"), true);
+  assert.deepEqual(j(app.run("__captured")), ["Chrono Trigger 1", "Chrono Trigger 2", "Chrono Trigger 3", "Chrono Trigger 4", "Chrono Trigger 5"], "from the song that was cut off on; 1 and 2 not again");
+  const job = j(app.run("S.impQueue.albums[0].job"));
+  assert.equal(job.state, "done");
+  assert.deepEqual(job.items.map(x => x.key), [1, 2, 3, 4, 5].map(n => "albums/snes/chrono-trigger/song-" + n + ".mid"), "one draft per song, none doubled");
+  for (let n = 1; n <= 5; n++) assert.notEqual(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/song-${n}.mid"))`), null, "song " + n + " is in the Library");
+  assert.equal(app.run("Object.keys(__kept).length"), 0, "the finished import's kept copy is deleted");
+  assert.equal(app.run(`localStorage.getItem(IMP_SRC_ENDED)`), null);
+  assert.equal(app.run("playerStoppedImports().length"), 0, "the resumed import retires the old job's note");
+  assert.equal(app.el("impptitle").textContent, "Import finished");
+});
+
+test("player import resume: two games — the first came in before the app closed (its job long cleared), the second was cut off: only the second opens again, from its next song; a song whose draft he deleted since is captured again", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Beta Saga", 3]; __run1 = impQueueRun([__album("Alpha Quest", 2), __album("Beta Saga", 4)], __openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Alpha Quest 1", "Alpha Quest 2", "Beta Saga 1", "Beta Saga 2"]);
+  app.run(`S.jobs = S.jobs.filter(x => x.album !== 0); jobsSave(true)`); // jobsAutoClear: a finished job leaves the list after 10 s
+  app.run(`localStorage.removeItem(draftStoreKey("albums/snes/beta-saga/song-1.mid"))`); // he deleted one of them meanwhile
+  app.run("impCheckpoint(); __relaunch(); __opened = []");
+  app.run(`__cut = null; __run2 = impResumeBoot(__openAlbum)`);
+  assert.equal(await app.run("__run2"), true);
+  assert.deepEqual(j(app.run("__opened.map(o => o[0])")), ["Beta Saga"], "the game already in is not opened again");
+  assert.deepEqual(j(app.run("__captured.slice(4)")), ["Beta Saga 1", "Beta Saga 3", "Beta Saga 4"]);
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.label, a.st, a.ok])")), [["Alpha Quest", "done", 2], ["Beta Saga", "done", 4]]);
+  assert.equal(app.run("Object.keys(__kept).length"), 0);
+});
+
+test("player import resume: Stop import deletes the kept copy (the songs already in stay); the copy left by a closed app is gone once a new import starts", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Chrono Trigger", 2]; __run1 = impQueueRun([__album("Chrono Trigger", 4)], __openAlbum)`);
+  await flush();
+  assert.equal(app.run("Object.keys(__kept).length"), 1);
+  app.run("S.impQueue.stop = true; jobCancel(S.impQueue.albums[0].job.id); __gate()");
+  await app.run("__run1");
+  assert.equal(app.run("S.impQueue.done"), true);
+  assert.equal(app.run("Object.keys(__kept).length"), 0, "stopped: the kept copy goes");
+  assert.notEqual(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/song-1.mid"))`), null, "a song already in stays");
+  assert.equal(await app.run("impResumeBoot(__openAlbum)"), false, "nothing to carry on");
+  // a kept copy, then a new pick: one kept import at a time
+  app.run(`__kept = {"imp-old": {id: "imp-old", started: 1, albums: []}}; __cut = null`);
+  await app.run(`impQueueRun([__album("Alpha Quest", 1)], __openAlbum)`);
+  assert.equal(app.run("Object.keys(__kept).length"), 0);
+});
+
+test("player import resume: the source — the kept copy is the pick's own bytes; the store is IndexedDB 'impsrc'; boot looks after jobsLoad; a hidden page writes the job mirror at once; the screen is kept awake natively too", () => {
+  const cap = readFileSync(path.join(root, "src/import/capture.js"), "utf8"), st = readFileSync(path.join(root, "src/platform/storage.js"), "utf8"), hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
+  assert.match(st, /indexedDB\.open\("ff1roll", 7\)/);
+  assert.match(st, /if \(!db\.objectStoreNames\.contains\("impsrc"\)\) db\.createObjectStore\("impsrc"\);/);
+  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n\s*setTimeout\(\(\) => impResumeBoot\(openChipAlbum\)/);
+  assert.match(cap, /if \(document\.visibilityState === "hidden"\) impCheckpoint\(\);/);
+  assert.match(cap, /nativeCall\("KeepAwake", "set", \{on: !!on\}\)/);
+});
+
 test("import: a minipsf stays with the psflib it names; two loose PS1 games each keep their own library", async () => {
   const app = await importApp();
   const a = await albumsOf(app, [
@@ -877,7 +1051,134 @@ test("player: no bridge status poll (no /v1/status request) in the player; the D
   assert.equal(calls.player, 0, "the player never does");
 });
 
+test("player: ⏮ restarts the song past its first 3 s and goes to the previous song inside them — the button and the lock screen alike (Josh: it always went back a song)", async () => {
+  const app = await createApp({edition: "player"});
+  const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"]];
+  app.run(`S.calls = []; albumPrevImpl = () => S.calls.push("prev"); albumPrev = () => S.calls.push("prev");
+    play = async (at, o) => { S.calls.push("play " + at); }; stop = () => { S.calls.push("stop"); S.playing = false; };
+    S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200;
+    S.currentPath = "albums/x/b.mid"; S.albumRun = {album: "queue", list: ${JSON.stringify(list)}, idx: 1, passes: 2, gen: 0};
+    ensureAudio();`);
+  // playing, 10 s in: restart
+  app.run(`S.playing = true; S.playOffset = 4; S.playT0 = S.audio.currentTime - 6; S.calls = []; playerPrev()`);
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(j(app.run("S.calls")), ["stop", "play 0"]);
+  assert.equal(app.run("S.albumRun.idx"), 1, "the same song");
+  // playing, 2 s in: the previous song
+  app.run(`S.playing = true; S.playOffset = 0; S.playT0 = S.audio.currentTime - 2; S.calls = []; playerPrev()`);
+  assert.deepEqual(j(app.run("S.calls")), ["prev"]);
+  // paused at 40 s: back to the start, still paused
+  app.run(`S.playing = false; S.player.pausedAt = 40; S.calls = []; playerPrev()`);
+  assert.deepEqual(j(app.run("S.calls")), []);
+  assert.equal(app.run("S.player.pausedAt"), 0);
+  // paused at 1 s: the previous song
+  app.run(`S.player.pausedAt = 1; S.calls = []; playerPrev()`);
+  assert.deepEqual(j(app.run("S.calls")), ["prev"]);
+  // the lock screen's previous-track is the same handler
+  const src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  assert.match(src, /prev: playerPrev/);
+});
+
+test("player: the scrubber — drag follows the finger with no seek, the release seeks once; a tap jumps; paused moves the resume spot; ←/→ 5 s; Ask seek (Josh: \"a circle on the head that I could grab and drag\")", async () => {
+  const app = await createApp({edition: "player"});
+  // 200 beats at 120 bpm = 100 s; the stub bar is 800 px wide from x 0
+  app.run(`S.calls = []; play = async (at, o) => { S.calls.push("play " + at + (o && o.fromHere ? " here" : "")); }; stop = () => { S.calls.push("stop"); S.playing = false; };
+    S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200;
+    S.currentPath = "albums/x/a.mid"; ensureAudio();`);
+  const ev = (type, x, id = 1) => app.dispatch("playerprog", {type, clientX: x, pointerId: id});
+  // playing: the drag only moves the bar
+  app.run(`S.playing = true; S.playOffset = 10; S.playT0 = S.audio.currentTime; S.calls = []`);
+  ev("pointerdown", 400);
+  assert.equal(app.run("S.player.scrub.sec"), 50);
+  ev("pointermove", 600);
+  assert.deepEqual(j(app.run("S.calls")), [], "no seek while the finger is down");
+  assert.equal(app.el("pscrubpos").textContent, "1:15");
+  assert.equal(app.el("pscrubrem").textContent, "−0:25");
+  assert.equal(app.el("playerprog").getAttribute("aria-valuenow"), "75");
+  assert.equal(app.el("playerprog").classList.contains("scrubbing"), true);
+  ev("pointerup", 600);
+  assert.deepEqual(j(app.run("S.calls")), ["stop", "play 75 here"], "one seek, on release");
+  assert.equal(app.run("S.player.scrub"), null);
+  // paused: a tap moves where ▶ resumes, nothing plays
+  app.run(`S.playing = false; S.calls = []`);
+  ev("pointerdown", 200); ev("pointerup", 200);
+  assert.deepEqual(j(app.run("S.calls")), []);
+  assert.equal(app.run("S.player.pausedAt"), 25);
+  assert.equal(app.run("S.playCursor"), 480 * 50, "the cursor shows the spot");
+  // a cancelled touch leaves it
+  ev("pointerdown", 700); ev("pointercancel", 700);
+  assert.equal(app.run("S.player.pausedAt"), 25);
+  assert.equal(app.run("S.playCursor"), 480 * 50);
+  // an iPad keyboard
+  app.dispatch("playerprog", {type: "keydown", key: "ArrowRight"});
+  assert.equal(app.run("S.player.pausedAt"), 30);
+  app.dispatch("playerprog", {type: "keydown", key: "ArrowLeft"}); app.dispatch("playerprog", {type: "keydown", key: "ArrowLeft"});
+  assert.equal(app.run("S.player.pausedAt"), 20);
+  // the very end stops short of ending the song
+  ev("pointerdown", 800); ev("pointerup", 800);
+  assert.ok(app.run("S.player.pausedAt") < 100);
+  // Ask's seek: m:ss, seconds, a percent
+  const r = await app.run(`runActions([{action: "seek", args: {at: "1:30"}}], false)`);
+  assert.deepEqual(j(r.lines), ["at 1:30 of 1:40"]);
+  await app.run(`runActions([{action: "seek", args: {at: "50%"}}], false)`);
+  assert.equal(app.run("S.player.pausedAt"), 50);
+  const bad = await app.run(`runActions([{action: "seek", args: {at: "soon"}}], false)`);
+  assert.ok(bad.failed, "a time it can't read is refused");
+});
+
+test("player: the scrubber is the dock's own progress bar (no second bar), in every layout, with a 44 px slider", () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(html, /<div id="playerdock"><div id="playerscrub">[\s\S]*?<div id="playerprog" role="slider" tabindex="0"[^>]*><div id="pscrubtrack"><div id="playerprogfill"><\/div><div id="pscrubthumb"><\/div>/);
+  assert.equal((html.match(/id="playerprog"/g) || []).length, 1);
+  assert.doesNotMatch(css, /#playerbar::after/, "the hairline under the top bar is gone: the dock's bar is the one bar");
+  assert.match(css, /#playerprog \{[^}]*height: 44px[^}]*touch-action: none/);
+  assert.match(css, /#pscrubthumb \{[^}]*border-radius: 50%/);
+});
+
 test("player: the Up next / Tracks hint lines wrap (.meta is nowrap) — they ran off a phone's right edge", () => {
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /#playerbody \.pstatus \{[^}]*white-space: normal/);
+});
+
+test("player: a zip handed over by another app (share sheet / Open in) imports like ＋ Import files… — an album per zip, zips shared together in one queue; a zip with no music says so (Retro 1.0 parsed it as a MIDI and failed)", async () => {
+  const app = await importApp();
+  const inbox = "file:///private/var/mobile/Containers/Data/Application/X/Documents/Inbox/";
+  const files = new Map([
+    [inbox + "Alpha%20Quest%20(SNES).zip", storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")]])],
+    [inbox + "Beta%20Saga%20(SNES).zip", storedZip([["Beta Saga (SNES)/01 Title.spc", spcTagged("Beta Saga", "Title")]])],
+    [inbox + "notes.zip", storedZip([["readme.txt", new TextEncoder().encode("not music")]])],
+  ]);
+  const calls = [];
+  app.context.capOpen = {Filesystem: {
+    async readFile({path: p}) { calls.push(["read", p]); return {data: Buffer.from(files.get(p)).toString("base64")}; },
+    async deleteFile({path: p}) { calls.push(["delete", p]); },
+  }};
+  app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {Filesystem: capOpen.Filesystem}};`);
+  app.run("S.__queued = []; impQueueRun = async albums => { S.__queued.push(albums.map(a => ({kind: a.kind, label: a.label, count: a.count, files: a.files.map(f => f.name)}))); }");
+  const opened = async expr => { // hand-overs gather for 400 ms (the fake clock), then import as one pick
+    const p = app.run(expr);
+    await new Promise(r => setImmediate(r));
+    app.tick(400);
+    return p;
+  };
+  // one zip: one album, never the MIDI path
+  const [alpha, beta] = [...files.keys()];
+  assert.equal(await opened(`nativeOpenUrl(${JSON.stringify(alpha)})`), true);
+  let q = j(app.run("S.__queued"));
+  assert.deepEqual(q.map(r => r.map(a => [a.kind, a.label, a.count])), [[["spc", "Alpha Quest", 2]]]);
+  assert.ok(calls.some(c => c[0] === "delete" && c[1] === alpha), "the Inbox copy goes");
+  // two zips shared together (iOS opens each URL in turn): one queue, an album each
+  app.run("S.__queued = []");
+  assert.deepEqual(j(await opened(`Promise.all([nativeOpenUrl(${JSON.stringify(alpha)}), nativeOpenUrl(${JSON.stringify(beta)})])`)), [true, true]);
+  q = j(app.run("S.__queued"));
+  assert.equal(q.length, 1, "one pick — a second queue would take the first over");
+  assert.deepEqual(q[0].map(a => [a.label, a.count]), [["Alpha Quest", 2], ["Beta Saga", 1]]);
+  // a zip with no music: a plain message, no import, no MIDI sheet
+  app.run("S.__queued = []");
+  assert.equal(await opened(`nativeOpenUrl(${JSON.stringify(inbox + "notes.zip")})`), true);
+  assert.deepEqual(j(app.run("S.__queued")), []);
+  assert.equal(app.run(`document.getElementById("midisheet").classList.contains("on")`), false);
+  assert.equal(app.run("S.infoFull"), "nothing to import in that archive — no music files in it", "was: could not import notes.zip: not a MIDI file");
+  app.run("delete window.Capacitor");
 });

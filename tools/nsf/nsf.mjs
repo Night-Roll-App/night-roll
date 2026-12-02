@@ -154,15 +154,27 @@ function makeRun(nsf) { // shared machine state for the sync and async runners
   return {apuLog, prg, callsub, setFrame(f) { frame = f; order = 0; }};
 }
 
-export function runNSF(nsf, songIndex1Based, seconds) {
+// The capture a play call at a time (docs/plans/2026-11-29-stream-all-chips.md): INIT runs here, step(k) runs k more
+// play calls and appends to apuLog / prg.bankLog. runNSF / runNSFAsync are loops over it; the fill session
+// (apu-render.mjs createNsfStream) steps it just ahead of the renderer.
+export function createNsfRun(nsf, songIndex1Based) {
   const state = makeRun(nsf);
   state.callsub(nsf.initAddr, songIndex1Based - 1, 0); // A = song, X = 0 (NTSC)
-  const frames = Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
-  for (let f = 1; f <= frames; f++) {
-    state.setFrame(f);
-    state.callsub(nsf.playAddr, 0, 0);
-  }
-  return {apuLog: state.apuLog, frames, frameSec: nsf.playSpeedNTSC / 1_000_000, prg: state.prg};
+  let f = 0;
+  return {
+    apuLog: state.apuLog, prg: state.prg, frameSec: nsf.playSpeedNTSC / 1_000_000,
+    get frames() { return f; },
+    step(k = 1) { for (let i = 0; i < k; i++) { f++; state.setFrame(f); state.callsub(nsf.playAddr, 0, 0); } return f; },
+  };
+}
+export const nsfFrames = (nsf, seconds) => Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
+
+
+export function runNSF(nsf, songIndex1Based, seconds) {
+  const run = createNsfRun(nsf, songIndex1Based);
+  const frames = nsfFrames(nsf, seconds);
+  run.step(frames);
+  return {apuLog: run.apuLog, frames, frameSec: run.frameSec, prg: run.prg};
 }
 
 // Unthrottled yield: background tabs clamp setTimeout to ~1/sec, which turned
@@ -192,18 +204,16 @@ export async function runNSFAsync(nsf, songIndex1Based, seconds, onProgress, bud
   // machine is seconds per chunk on an iPad — and iOS Safari's watchdog kills
   // the tab anyway (the 2026-08-16 crash chain). ~35ms keeps any device fluid.
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  const state = makeRun(nsf);
-  state.callsub(nsf.initAddr, songIndex1Based - 1, 0);
-  const frames = Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
+  const run = createNsfRun(nsf, songIndex1Based);
+  const frames = nsfFrames(nsf, seconds);
   let last = now();
   for (let f = 1; f <= frames; f++) {
-    state.setFrame(f);
-    state.callsub(nsf.playAddr, 0, 0);
+    run.step(1);
     if (now() - last >= budgetMs) {
       if (onProgress) onProgress(f / frames);
       await microYield(); // breathe: let the UI paint, keep the watchdog calm
       last = now();
     }
   }
-  return {apuLog: state.apuLog, frames, frameSec: nsf.playSpeedNTSC / 1_000_000, prg: state.prg};
+  return {apuLog: run.apuLog, frames, frameSec: run.frameSec, prg: run.prg};
 }

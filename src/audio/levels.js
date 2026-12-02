@@ -36,7 +36,7 @@ export function chipSoundingTracks() {
   if (!chipActive()) return out;
   const names = chip.stream ? chip.stream.tracks.filter(n => !chip.stream.silent.has(n)) : Object.keys(chip.buffers || chip.pcm || {});
   for (const name of names) {
-    const ti = chip.stream ? S.song.tracks.findIndex(tr => (tr.name || "") === name) : chipPartTrack(name);
+    const ti = chipPartTrack(name); // stream mode too: dpcm's chunks play on its host (chipStreamScheduleChunk)
     if (ti < 0) continue;
     const vv = S.song.tracks[ti].voice;
     if (vv && vv !== "auto") continue;
@@ -100,5 +100,11 @@ export function loudStreamChunk(idx, buffers, rate) {
   st.loudAcc = null;
   if (!Number.isFinite(loud.lufs)) return;
   chip.loud = {...loud, src: "measured (stream, first " + Math.round(acc.secs) + " s)"};
-  loudCachePut(acc.cacheKey, loud);
+  if (!acc.noCache) loudCachePut(acc.cacheKey, loud); // a fill session's whole render measures the whole song at adoption (chipPublish) and caches that
+}
+// a fill session adopted while playing (chip-stream.js): its whole-render measurement waits for the next ▶ — no
+// level step mid-song. play() calls this before applyLevels.
+export function loudApplyNext() {
+  if (chip.loudNext && chip.loudNext.key === S.songKey) chip.loud = chip.loudNext.loud;
+  chip.loudNext = null;
 }

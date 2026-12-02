@@ -44,6 +44,13 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Song chat does what you explicitly ask, even where its defaults would suggest another tool
 - Track groups: hold a track chip (or tap ☐) to tick several tracks, then Group… names them; tap a group's ◆ chip to see only its tracks, tap again for all; hold it to hide it, hear only it, rename or ungroup; songs with two or more drum tracks show them as a Drums group automatically
 - Settings → Other → Check saved copies: lists this device's song copies against their published copies (reads only, changes nothing)
+- Retro Player: the bottom progress line is now a real scrubber you can drag to any point in the song
+- Retro Player: ⏮ restarts the song if you are past its first 3 seconds, otherwise goes to the previous song
+- Retro Player: songs start playing sooner on every console (Chip stream is now Auto by default)
+- Retro Player: albums list their songs in the game's own order, and an import that stopped part-way says so in the Library
+- Retro Player: an import that was cut off when the app closed picks up by itself the next time you open the app
+- Retro Player: a dark margin past each end of the keyboard at full zoom
+- Retro Player: a zip shared or opened from another app (share sheet, Open in) imports like ＋ Import files — an album per zip; a zip with no music says so
 
 ## 2026-11-30
 

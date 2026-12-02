@@ -24,6 +24,7 @@ export const S = {
   tripletOffByHand: false, // T switched off by a tap: touching a triplet note doesn't switch it back on (Josh, Terminal #352) — until T is tapped on
   editGen: 0, // bumped by every saveEdits — the playing scheduler rebuilds when it moves (Josh, Terminal #361)
   schedGen: 0, schedLastSec: -Infinity, // the scheduler's view: the editGen its list was built from, and the last event it handed to the audio
+  fillDevice: {worst: Infinity, holds: 0}, // this page's slowest console fill rate (× real time) and its holds: the next song's head start (audio/chip-stream.js chipFillCushionFor)
   synthNotes: 0, // synth voices started since the last play() — the play check's count (audio/transport.js)
   usage: null, // platform/usage.js: the on-device usage counter {id: {n, first, last}}, lazily loaded from localStorage "nr.usage"
   usageTimer: 0,
@@ -216,6 +217,7 @@ export const S = {
   listenerMode: false,
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, queueOrig: null, tab: "library", search: "", armed: null, pausedAt: 0, np: null,
+    scrub: null, // the scrubber while a finger holds it: {id, sec, cursor} — the seek waits for the release
     // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
     help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},
   groupOpen: new Set(), // track groups are folders (ui/groups.js): the lower-cased names of the groups expanded in the chip row; this device, never saved, default collapsed, cleared when a song opens ("Sample 23" repeats across a whole game)
@@ -304,11 +306,13 @@ export const S = {
   instNavToken: 0,
   nsfSess: null,
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
+  nativeOpenBatch: null, // import/hub.js nativeOpenUrl: hand-overs arriving together, imported as one pick
   impTouchAt: 0, // when the import sheet's track list was last touched or scrolled (capture.js impBrowsing)
   impPerf: null, // ?perf=1: the stage times (ms) of the song being captured (capture.js impStage); null = not measuring
   impPerfForce: null, // null = follow ?perf=1; a test sets true/false
   impPaintJob: null, impPaintDue: false, // capture.js impPaintSoon: the job whose progress the next frame paints
   impWakeLock: null, // capture.js impWake: the screen wake lock held while the Retro Player imports
+  impResumeCheck: false, // capture.js impResumeBoot: true from boot until it has looked for a kept import to carry on (the Library's ⚠ note waits)
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
   drTakes: [], // the Drummer's take history (16, the audition list; ui/audition.js)

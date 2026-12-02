@@ -908,7 +908,13 @@ test it here").** The third chip behind the same panel, and the first
 PER-FILE one: an SNES set is one .spc per track (`CHIPS.spc.perFile`),
 so the picker takes every .spc picked, `openChipImport(kind, …, files)`
 parses them all, `chipTrackOrder` sorts by `parseTrackName` (disc,
-track, part; 99/999 "unlisted" last; unparsable names after), the first
+track, part; 99/999 "unlisted" last; a name with no number falls back to
+the xid6 OST disc/track tag — `chipTagTrack`, #1257: a title-only set
+was A–Z; unnumbered either way after), every capture's draft records its
+place in that list as `order` (the Retro Player's Library sorts a local
+album by it — `playerLocalOrder`; A–Z only where no draft has one; a
+capture job the app died in is listed in the Library by
+`playerStoppedImports` until OK or a later import of the slug), the first
 file's game/artist name the album, each row's title is the tag's
 (`spc.name`, xid6 over the 32-byte header) and its tagged length sizes
 the capture like an m3u length. `rows[n].parsed` is that row's file;
@@ -1433,6 +1439,86 @@ logs its one line. The DEFAULT stays "off" either way — Josh hasn't
 A/B-listened to stream mode for real yet (his weekend list has it); this
 step only changes what "auto" itself does once someone picks it.
 
+**Fast start: fill sessions for NES, Game Boy and SNES** (2026-11-29,
+docs/plans/2026-11-29-stream-all-chips.md). A register chip used to emulate
+the whole song (CPU → register log) and then render it (log → PCM) before the
+first note; an SNES song on a phone waited many seconds. Now, under Chip
+stream **Auto** (the default) and **On**, the worker runs the emulator and the
+renderer together, a slice at a time, and the song plays from 2 s chunks after
+the first one is in; the rest fills while it plays, then the page **adopts**
+the whole render and plays it exactly as before.
+- Cores (each rebuilt so the whole-song function is a loop over the new
+  pieces, bit-identical — tests/register-stream.test.mjs compares against
+  frozen copies of the old modules in tests/frozen/, never edited):
+  `createNsfRun` / `createApuRenderer` / `createNsfStream`
+  (tools/nsf/), `createGbsRun` / `createGbApuRenderer` / `createGbsStream`
+  (tools/gbs/), `createSpcRun` / `createDspRenderer` / `createSpcStream`
+  (tools/spc/). The streams take the run, the frame count, `reconstruct` and
+  `primeLead` (nsf/notes.mjs) as arguments, never by nested import (a nested
+  import has no ?v buster).
+- **The lead** (song time zero = the first note onset): `primeLead` emulates
+  2 s, doubles the window until an onset shows, then runs 2 s past it and looks
+  again. `{filled}` carries the whole capture's lead; a difference is logged.
+- **SNES sample memory** is read live as the CPU leaves it, about one slice
+  ahead, where the whole render read the end-of-capture RAM. Identical for a
+  driver that never rewrites samples; CT "Last Battle" rewrites sample 16
+  ($1DB4) and its voices playing that sample differ by design (closer to the
+  hardware). A mono plan (the app's budget) renders mono straight away, with no
+  pan scan.
+- **Worker** (tools/chip-worker.mjs, "fill session"): `RUNNERS.*.streamRun`;
+  `{stream:{…, mode}}` fills when the kind has `streamRun` (mode "window" keeps
+  the windowed session). First chunk's frames in 0.25 s slices, then 1 s,
+  yielding between. `{ready:{…, fill, factor, timing}}`, `{progress}`, a want
+  ahead of the frontier queues (a new gen clears it), one behind it is a copy,
+  `{filled}`, `{adopt}` → `{done}` = the whole-render reply (kept buffers
+  transferred, silent tracks dropped, dpcm only if used). A refused plan starts
+  no fill. After `{done}` the session serves no chunk.
+- **Page** (audio/chip-stream.js): `CHIPS[kind].fill`; `chipFillAllowed(mode)`
+  (auto, on); the early memory refusal first; factor < `CHIP_FILL_MIN_FACTOR`
+  (1.5) → wait for the whole render (one emulation). Adoption
+  (`chipStreamAdopt`): on `{filled}`, on `stop()`, from the pump; allowed when
+  stopped, or under Auto while playing with no seam, no keep-pitch, no take, no
+  export. Mid-play it is a hard splice (`chipStreamSwap`): T = now + 0.25 s,
+  every chunk source `stop(T)`, `chipStart(playSecAt(T), T)`. The level does
+  not step mid-song: the whole song's measurement waits in `chip.loudNext`
+  for the next ▶ (`loudApplyNext`). A `{done}` that lands when the swap is not
+  allowed takes over with stop/play at the same position. **On** never adopts
+  (the whole song plays from chunks — the A/B position), except for an export.
+  Export (`offlineWaitForAssets`) adopts first. Chunks map a part to its track
+  with `chipPartSrc` (NES dpcm rides noise/triangle in old captures).
+- **Console or nothing** (Josh, iPhone, FF6 "Spinach Rag": synth notes partway
+  into the first play; "I'd rather have it a little bit slow than playing
+  weird sounding notes"). While a fill runs, no console track ever plays on the
+  synth: `scheduleNote` treats a fill session as live before its first chunk
+  sounds, and the page ignores the worker's silence sweeps until the fill ends
+  (`{silent:{…, final: true}}` just before `{filled}`) — the open's sweep had
+  called Spinach Rag's voices 1, 2, 5 and 6 silent (they enter in chunk 2,
+  ~4 s) and the synth played them until their chunk came.
+  - **Head start** (`chipFillWait`, awaited by `playInner`): ▶ waits until the
+    fill is `st.cushion` seconds of audio past the play position (6 s,
+    `CHIP_FILL_CUSHION_SEC`) AND fills at ≥ 2× real time over the last 2 s
+    (`chipFillRate`, from `{progress:{…, frontier}}`). After 4 s
+    (`CHIP_FILL_CUSHION_WAIT_MS`): below 1.5× → the whole render (adopt, wait,
+    play it); at or above, start once the cushion is there. No wait lasts past
+    25 s. The button shows "loading the console's voice… N%".
+  - **Hold** (`chipFillUnderrun` / `chipStreamHold`, from the pump): the chunk
+    for now or 0.5 s ahead (1.5 s hidden) is not in and the fill has not passed
+    it → `stop({hold: true})` (no usage count, no announcement, the playback
+    session kept) and `play(at, {fillHold, keepPos, albumRemain})`, which waits
+    as above. Not during a take. Each hold doubles the session's cushion (max
+    24 s). Debug log: `console voice: underrun at T s (fill frontier F s, R×
+    real time) — holding until it is N s ahead`.
+  - **The device's memory** (`S.fillDevice`, this page's life): the slowest
+    fill rate seen and the holds; `chipFillCushionFor` starts the next song at
+    6 s for 3× or faster, 12 s at 2×, 24 s at 1.5× or slower, doubled once a
+    hold has happened.
+- Debug log: `console voice: first sound N ms (source, boot, modules, prime,
+  chunk)` and `console voice: filled N s (N× real time)`.
+- Measured (node, this Mac, 30 s): FF1 track 1 first 2 s of audio 42 ms (whole
+  render 0.36 s); FF6 "The Phantom Train" 154 ms (whole 0.78 s); CT "Last
+  Battle" 218 ms (whole 0.71 s). `node tools/chip-bench.mjs <kind> <file>
+  --stream`.
+
 **Chip audio** (2026-08-17, `chip` button in the transport during an
 import session): the captured APU register log rendered through a
 pure-JS 2A03 DSP (tools/nsf/apu-render.mjs — duty sequencers, hardware
@@ -1577,11 +1663,33 @@ job change — a hundred a song. Its `jobsOnChange` listener now returns while
 `S.impQueue` runs; Done opens the Library, which draws it then. `impModal` makes `#playerbar`,
 `#playerdock`, `#trackrow` inert while the screen is up; `impSheetClose`
 refuses while `impRunning()`; `impWake` holds a screen Wake Lock
-(`S.impWakeLock`, re-asked on `visibilitychange`). Stop import
+(`S.impWakeLock`, re-asked on `visibilitychange`) and calls the shell's
+`KeepAwake.set {on}` (`impKeepAwake`; app-player `player/ios/App/App/AppDelegate.swift`
+`KeepAwakePlugin` → `isIdleTimerDisabled`; an older shell just rejects). Stop import
 (`impStopAsk`): `appConfirm`, then `q.stop` + `jobCancel` of the running
 album's job — the capture stops at its next tick, finished songs keep their
 drafts, later albums are `skipped`. Done (`impPlayerDone`) closes the screen
 and clicks `#playerlib`.
+
+**Resume** (#1258: Chrono Trigger stopped at 44 of 92 when the phone closed
+the app). In the Player `impQueueRun` gives the pick an id (`q.id`), keeps the
+albums' files in IndexedDB `impsrc` (storage.js `impSrcPut/Get/Delete`, DB v7,
+one kept pick at a time) before the first song, and tags each album's capture
+job `{src: q.id, album: i}` (via `S.nsfSess.impSrc` → `captureJobStart`'s
+extra). Each ended album is also written to localStorage `ff1roll-impsrc`
+(`impSrcEnd`) — finished jobs auto-clear after 10 s, so they cannot say which
+albums are in. The queue's end (finished or stopped) deletes both; the
+Library's ⚠ note OK (`playerStoppedDismiss`) deletes a kept copy too. Boot:
+`initHub1` sets `S.impResumeCheck` (the note waits) and, 1.5 s later (after
+`jobsLoad`), `impResumeBoot(openChipAlbum)` reruns a kept pick with
+`resume = {id}`: an ended album is shown done and not opened; the album that
+was cut off gets `impResumeSkip` (track n → key of every item its newest job
+saved whose draft still exists), so `captureJobStart(ns, statusFn, skip)`
+lists them done from the start and captures from the next song; the song that
+was cut off is captured again under the same key. The title reads `Resuming
+<game> import — 45 of 92` (`impResumeAt`). `visibilitychange` hidden →
+`impCheckpoint` (`jobsSave(true)`: the throttled mirror written now). No kept
+copy → the ⚠ note (`playerStoppedLine`) as before.
 
 **An import must not freeze the app** (2026-11-29, #1236; the slice of
 docs/plans/2026-11-29-capture-worker.md that needs no worker — the worker is
@@ -2174,7 +2282,7 @@ sections are these modules now.
 
 - `main.js` — entry, wiring only (phase 2 step 13, 2026-10-04): `installHooks();` first (every hooks.js port throws `hook X not installed` before it), then the 66 `init*()` calls in the original top-level order — `initBase1`, `initBoot1`, `initMode1`, `initPerf1`, `initRoll1`, `initBase2`, `initChrome2` … `initSw1`, `initSheets9` — then `boot()`, then (if `window.__NR_EXPOSE`) `exposeGlobals()`. Adding a new piece of boot-time wiring means a new `export function init<Module><N>()` in its module and one call here at the right spot; nothing else in src/ may run at module-evaluation time (check.mjs rule 4). The order is the contract: tests/boot-order.test.mjs compares main.js's expanded statement sequence against tests/split-fixtures/boot-order.txt (re-snapshot with `node tools/split/boot-order.mjs --write` only when a boot-order change is intended).
 - `edition.js` — `export const EDITION = "web"`; tools/package.mjs rewrites this one line to `"app"` for the store build (index.html itself is now copied byte-for-byte, no transform). `--player` rewrites it to `"player"` (the Night Roll Retro Player); `PLAYER` and `BUNDLED` (any non-web edition: ships albums/starters, knows no site) derive from it — "ships a bundle" tests read `BUNDLED`, never `EDITION === "app"`.
-- `player/player.js` + `player/nowplaying.js` (layer 4, 2026-11-28) — the Retro Player edition: `initPlayer1()` is a no-op unless `PLAYER`; css/app.css hides the editor under `body[data-edition="player"]`; library (catalog + local imports as games → tracks), queue = `S.albumRun` over its own list (repeat via `S.player.repeat` in session/album.js, ∞ passes and `S.player.fade` in audio/transport.js), session-only mute/solo/volume (the Tracks tab is titled with the song), the queue shown as "Up next" (`playerUpNext()`: what follows this song, with a Clear button; any track start lines up its whole game), roll visual only (the Fall view was removed from the player 2026-11-28, Josh #1229), lock screen via mediaSession or the shell's NowPlaying plugin (`nr-remote-command` window event). Plan: docs/plans/2026-11-28-retro-player.md.
+- `player/player.js` + `player/nowplaying.js` (layer 4, 2026-11-28) — the Retro Player edition: `initPlayer1()` is a no-op unless `PLAYER`; css/app.css hides the editor under `body[data-edition="player"]`; library (catalog + local imports as games → tracks), queue = `S.albumRun` over its own list (repeat via `S.player.repeat` in session/album.js, ∞ passes and `S.player.fade` in audio/transport.js), session-only mute/solo/volume (the Tracks tab is titled with the song), the queue shown as "Up next" (`playerUpNext()`: what follows this song, with a Clear button; any track start lines up its whole game), roll visual only (the Fall view was removed from the player 2026-11-28, Josh #1229), the scrubber (`#playerdock`'s `#playerprog`, shown in every layout: `role=slider`, drag or tap; `initPlayerScrub` previews in `S.player.scrub` and `playerSeek(sec)` seeks once on release — also Ask's `seek` — so a fill session's hold in play() covers a jump past its frontier; ←/→ ±5 s), lock screen via mediaSession or the shell's NowPlaying plugin (`nr-remote-command` window event). Plan: docs/plans/2026-11-28-retro-player.md.
 - `player/help-corpus.js` + `player/help-prompt.js` + `player/help-model.js` (layer 4, 2026-11-28) — the player's **Help** tab (was About; `playerTabOf("about")` → `"help"`) and "Ask about the player". The help text is help/help.html's `<dt data-player-help="ID" data-action="ACTION?">` entries (six: overview, import, playlists, up-next, loop-fade, lock-screen — tools/build_help.mjs keeps the attributes out of docs/HELP.md); help-corpus parses and ranks them (title hit 5, body ≤ 4 per word; no hit → overview). help-prompt owns every word: instructions, budgets (`PLAYER_HELP_BUDGET`: help ≤ 3000, everything ≤ 6500 chars, 400 tokens out), the source guard (a where-to-get-files question gets a fixed answer, the model is not called), the link guard and the repeat cutoff (run on the whole answer so far), the unavailable lines. help-model talks to the shell's `HelpModel` plugin (app-player AppDelegate.swift, Foundation Models, iOS 26+, weak-linked): `status` → `{available, reason}`, `ask` → `{id, text}` with whole-text snapshots as the `nr-help-snapshot` window event (Capacitor puts the payload on the event itself, not `detail`), `cancel`; a new ask, a hidden page or a tripped guard cancels. No shell / older shell / `?helpai=off` → search only. Nothing is stored (`S.player.help`, memory only) and no song or game title goes into the prompt (`playerHelpState()`: settings and counts). Chips under an answer are `PLAYER_HELP_ACTIONS` (open_import, show_up_next, show_settings), picked by the page from the best-ranked entry — not `ASK_ACTIONS`. Plan: docs/plans/2026-11-29-retro-player-ai-help.md.
 - `import/zip.js` — a picked .zip becomes its files before `openPickedFiles` routes them (central directory + DecompressionStream deflate-raw; stored/deflated only, no zip64/encryption).
 - `state.js` — `export const S`: every piece of mutable app state (step 1, promote-state.mjs, 2026-10-02 — ~257 former top-level `let`/`var` names in app.js). No imports, so it evaluates first; every `S` field exists before any app code runs, which removes the boot-path TDZ class of bug for state by construction (see "Project conventions" below — the old per-site TDZ note is retired as a live risk, kept here for history).

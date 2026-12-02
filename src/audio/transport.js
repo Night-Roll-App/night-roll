@@ -33,6 +33,9 @@ import { metClick } from "./metronome.js";
 import { pickupBeats, pickupTicks } from "../model/grid.js";
 import { recOpenEnded } from "../model/song.js";
 import { applyLevels } from "./levels.js";
+import { loudApplyNext } from "./levels.js";
+import { chipStreamAdopt } from "./chip-stream.js";
+import { chipFillWait } from "./chip-stream.js";
 import { trackGain } from "./engine.js";
 import { chipActive } from "./chip.js";
 import { hearMidi } from "./chip.js";
@@ -121,9 +124,10 @@ export function albumEndSec(seg, wholeEnd, hasMaterial, passes = ALBUM_PASSES, c
   return Math.min(end, cap);
 }
 
-export function playSec() { // current position on the song timeline, seconds
-  if (S.loopSeg && S.loopSeg.spans) return seamAt(S.loopSeg.spans, S.audio.currentTime - S.playT0).pos; // a seam cycle: spans back to back (seam.js)
-  const s = Math.max(0, S.audio.currentTime - S.playT0) + S.playOffset; // playT0 starts slightly ahead; a count-in holds the playhead at its start, even mid-song
+export function playSec() { return playSecAt(S.audio.currentTime); } // current position on the song timeline, seconds
+export function playSecAt(t) { // …at context time t (a fill session's whole render starts at a T just ahead: chip-stream.js)
+  if (S.loopSeg && S.loopSeg.spans) return seamAt(S.loopSeg.spans, t - S.playT0).pos; // a seam cycle: spans back to back (seam.js)
+  const s = Math.max(0, t - S.playT0) + S.playOffset; // playT0 starts slightly ahead; a count-in holds the playhead at its start, even mid-song
   if (!S.loopSeg || S.loopSeg.end <= S.loopSeg.start) return s;
   return s < S.loopSeg.end ? s : S.loopSeg.start + (s - S.loopSeg.end) % (S.loopSeg.end - S.loopSeg.start);
 }
@@ -209,7 +213,7 @@ export async function playGateWait(capMs) { // album advance: the same gate, awa
   while (playGate() && Date.now() - t0 < capMs) await new Promise(r => setTimeout(r, 200));
 }
 export async function play(fromSec = 0, opts = {}) {
-  countUsage("transport.play");
+  if (!opts.fillHold) countUsage("transport.play"); // a fill's hold (chip-stream.js) is not a tap
   if (S.songLoading) { // starting a transport against a half-loaded song played
     S.pendingPlay = true; // a couple of chase notes then died (Josh, 2026-08-17)
     setPlayBtn("play", "…");
@@ -268,6 +272,12 @@ async function playInner(fromSec, opts, gen) {
     if (rendering()) { play.waitedKey = S.songKey; logErr("console render still running after " + Math.round(waitMs / 1000) + " s (" + Math.round((chip.progress || 0) * 100) + "%) — playing synthesized voices; the chip joins at the next ▶"); }
     setInfo("");
   } else if (rendering()) setInfo("the console's voice is still rendering — synthesized voices until the next ▶");
+  if (chip.stream && chip.stream.fill && !chip.stream.filled && chip.key === S.songKey && !hearMidi()) { // a fill session: a head start of the console's voice first, never synth under it (chip-stream.js)
+    setPlayBtn("play", "…");
+    await chipFillWait(fromSec, () => gen !== play.gen || S.playing, f => setInfo("loading the console's voice… " + Math.round(f * 100) + "%"));
+    setInfo("");
+    if (gen !== play.gen || S.playing) return;
+  }
   openMaster();
   buildSchedule();
   stretchEnsureAll(); // takes at a non-native rate need their stretched copies (no-op at 100% / tape-style)
@@ -354,7 +364,9 @@ async function playInner(fromSec, opts, gen) {
     // the way through TWO bars of it — mostly silence — before the album
     // moved on (Josh, 2026-09-29). Real loops keep their OST-CD convention.
     S.albumEndAbs = albumEndSec(S.loopSeg, tickToSec(S.song, S.songEndTick), hasMaterial && !!S.loopSeg.looped, S.albumRun.passes) - S.playOffset;
+    if (Number.isFinite(opts.albumRemain)) S.albumEndAbs = opts.albumRemain; // a fill's hold resumes mid-pass: the song still ends where it would have
   }
+  loudApplyNext(); // a whole-song level held back from a mid-play adoption (audio/levels.js)
   applyLevels(); // the song gain for what is about to sound (console / synth / clip), then every fader — audio/levels.js
   S.song.tracks.forEach((_, ti) => trackGain(ti)); // pre-create so gains exist before first event
   if (chip.kp && !chipKeepPitch()) chip.kp = null; // back at 100 % (or tape-style): the stretched chunks go, and chipSeamPump/chipStart take over again
@@ -394,6 +406,7 @@ async function playInner(fromSec, opts, gen) {
   srAnnounce("Playing" + (S.albumRun && S.currentPath ? " — " + songTitleOf(S.currentPath) : ""));
   albumStrip(); // un-dims on resume
   const pump = () => {
+    if (chip.stream && chip.stream.fill && chip.stream.filled && !chip.stream.adopting) chipStreamAdopt(); // a fill whose adoption waited (a seam, keep-pitch) takes it once allowed
     if (chip.stream) chipStreamPump(S.audio.currentTime); // first (docs/streamed-render-plan.md step 3): independent of schedEvents/loopSeg's note-scheduling below, and gated internally on `playing`/the open song, so it's safe even on a stray tick after stop()
     else if (chip.kp) chipKpPump(S.audio.currentTime); // the whole render as keep-pitch chunks (chip-pitch.js): the same shape, gated the same way
     if (!S.playing) { clearInterval(S.schedTimer); return; } // a stopped transport schedules nothing, ends nothing
@@ -499,8 +512,11 @@ async function playInner(fromSec, opts, gen) {
   };
   S.raf = requestAnimationFrame(tick);
 }
-export function stop() {
-  countUsage("transport.stop");
+// opts.hold: a fill session's hold (chip-stream.js chipStreamHold) — not a tap: no count, no announcement, and the
+// "playback" session stays (the play() right after resumes it)
+export function stop(opts) {
+  const hold = !!(opts && opts.hold === true); // stop is also a listener: an event is not a hold
+  if (!hold) countUsage("transport.stop");
   S.pendingPlay = false; // an explicit stop cancels a queued mid-load play
   if (S.recording) recFinish();
   clearInterval(S.schedTimer); // even when not "playing": a scheduler must never outlive a stop
@@ -511,8 +527,9 @@ export function stop() {
   // back to mixing — except mid-album (the next song's play() follows at once)
   // or off-screen (an "ambient" session is silenced there, and that is where
   // background album play lives), or while the click is running
-  if (!S.albumRun && !document.hidden && !met.on) audioSessionType("ambient");
+  if (!hold) { if (!S.albumRun && !document.hidden && !met.on) audioSessionType("ambient"); }
   chipStopSrcs();
+  chipStreamAdopt(); // a fill session whose whole render is in (or waiting) takes it now (chip-stream.js)
   audioStopSrcs(); // a 3-minute clip would otherwise keep rendering into a disconnected gain
   clearInterval(S.schedTimer);
   cancelAnimationFrame(S.raf);
@@ -532,7 +549,7 @@ export function stop() {
   // recomputed independently, so Learning mode's "nothing spoken the screen
   // doesn't already show" holds for the bar.beat readout too
   const offLbl = document.getElementById("lcdbeatlbl");
-  srAnnounce("Stopped at bar " + document.getElementById("lcdbar").textContent + " beat " + document.getElementById("lcdbeat").textContent.trim() +
+  if (!hold) srAnnounce("Stopped at bar " + document.getElementById("lcdbar").textContent + " beat " + document.getElementById("lcdbeat").textContent.trim() +
     (offLbl && offLbl.classList.contains("off") ? " " + offLbl.textContent : ""));
   draw();
 }

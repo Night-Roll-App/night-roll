@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const FILES = [
-  "night-roll", "nsf", "import-set", "album-order", "gbs", "vgm", "vgm-real",
+  "night-roll", "nsf", "register-stream", "import-set", "album-order", "gbs", "vgm", "vgm-real",
   "psx", "psx-real", "psx-capture-v2", "psx-instr", "psx-render", "ps2", "ps2-real", "spc",
   "spc-real", "spc-render", "spc-preview", "spc-undrum", "n64", "n64-real", "n64-bank",
   "n64-rare", "n64-capture-v2", "sounding", "chip-worker", "instruments", "instruments-export",

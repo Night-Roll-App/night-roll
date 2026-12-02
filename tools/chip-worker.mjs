@@ -79,6 +79,9 @@
 //     `checkpoints` (not yet read back by anything — a restore-from-nearest-
 //     checkpoint optimization is a todo, not needed for correctness today).
 //   ← {silent: {id, names}}
+// Fill sessions (docs/plans/2026-11-29-stream-all-chips.md, 2026-11-29): a kind with R.streamRun (nsf, gbs, spc)
+// answers {stream} with a FILL session instead — the whole song emulated and rendered once into kept buffers while
+// chunks are served out of them, then {adopt} → {done}. Protocol: the "fill session" section above startFill.
 const CHIP_RATE_STEPS = [48000, 32000, 24000, 22050]; // resampled by the renderer's own sampleRate option; 22050 is the floor
 // canStream (2026-09-30, Aeon Battle crash — open-items.md "2026-09-30 21:40"):
 // a kind with a stream hook (R.stream — today psf/psf2, tools/psx/spu-render.mjs
@@ -291,6 +294,9 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     run: (M, parsed, n, secs, prog) => M.runNSFAsync(parsed, n, secs, prog),
     lead: (M, res) => { const ev = M.reconstruct(res.apuLog, res.frames, res.frameSec); return (ev.length ? Math.min(...ev.map(e => e.startFrame)) : 0) * res.frameSec; },
     render: (M, res, o) => M.renderApu(res.apuLog, res.frames, res.frameSec, {...o, prg: res.prg}), // prg: the program image DPCM samples are read from
+    // streamRun (docs/plans/2026-11-29-stream-all-chips.md step 2): the emulator and renderer together, a slice at a
+    // time, from the parsed file — no capture first. undefined on a stale cached module set (the session refuses).
+    streamRun: (M, parsed, n, secs, o) => M.createNsfStream && M.createNsfRun && M.primeLead ? M.createNsfStream(M.createNsfRun(parsed, n), M.nsfFrames(parsed, secs), {sampleRate: o.sampleRate, reconstruct: M.reconstruct, primeLead: M.primeLead}) : undefined,
     channels: ["pulse1", "pulse2", "triangle", "noise", "dpcm"],
     optional: {dpcm: (M, res) => !!(M && M.dmcUsed && res && res.apuLog && M.dmcUsed(res.apuLog))}, // only a song that uses the sample channel renders one
   },
@@ -299,6 +305,7 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     run: (M, parsed, n, secs, prog) => M.runGBSAsync(parsed, n, secs, prog),
     lead: (M, res) => { const ev = M.reconstruct(res.apuLog, res.frames, res.frameSec); return (ev.length ? Math.min(...ev.map(e => e.startFrame)) : 0) * res.frameSec; },
     render: (M, res, o) => M.renderApu(res.apuLog, res.frames, res.frameSec, o),
+    streamRun: (M, parsed, n, secs, o) => M.createGbsStream && M.createGbsRun && M.primeLead ? M.createGbsStream(M.createGbsRun(parsed, n), M.gbsFrames(parsed, secs), {sampleRate: o.sampleRate, reconstruct: M.reconstruct, primeLead: M.primeLead}) : undefined,
     channels: ["pulse1", "pulse2", "wave", "noise"],
   },
   psf: { // PlayStation: the driver's samples through spu-render.mjs; the set's lib arrives in `libs`
@@ -361,6 +368,8 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     run: async (M, parsed, n, secs, prog) => ({cap: await M.runSPCAsync(parsed, secs, prog)}),
     lead: (M, res) => { const r = res.recon || (res.recon = M.reconstruct(res.cap, {})); return (r.events.length ? Math.min(...r.events.map(e => e.startFrame)) : 0) * r.frameSec; }, // res.recon: the preview table (below) reads the same notes
     render: (M, res, o) => M.renderApu(res.cap, {...o, stereo: !o.monoOnly}),
+    // o.monoOnly: the plan's mono (a mono fill renders mono straight away — no pan scan, unlike the whole path's downmix)
+    streamRun: (M, parsed, n, secs, o) => M.createSpcStream && M.createSpcRun && M.primeLead ? M.createSpcStream(M.createSpcRun(parsed), secs, {sampleRate: o.sampleRate, stereo: !o.monoOnly, dsp0: parsed.dsp, reconstruct: M.reconstruct, primeLead: M.primeLead}) : undefined,
     channels: ["voice0", "voice1", "voice2", "voice3", "voice4", "voice5", "voice6", "voice7"],
     stereo: true, // {l, r} per voice (tools/spc/apu-render.mjs): VOL L/R, surround voices, the echo
     // stereo doubles every voice; on a device budget under this the render stays mono (the iPad app:
@@ -512,6 +521,7 @@ export async function handleStream(streams, data, post) {
   try {
     const R = RUNNERS[kind];
     if (!R) { post({stream: {id, error: "no worker runner for " + kind}}); return; }
+    if (R.streamRun && data.mode !== "window") { await startFill(streams, data, R, post); return; }
     if (!R.stream) { post({stream: {id, error: "no stream for " + kind}}); return; } // before the run: an SNES song was emulated whole just to learn this, then again by the whole render (2026-11-29)
     const M = await loadM(files, shared, own, v);
     const parsed = R.parse(M)(bytes, libs);
@@ -542,6 +552,151 @@ export async function handleStream(streams, data, post) {
   }
 }
 
+// ---- fill session (docs/plans/2026-11-29-stream-all-chips.md §3.4) ----------
+// A register chip (R.streamRun: nsf, gbs, spc) emulates and renders the WHOLE song once, front to back, into the
+// same kept buffers the whole render returns — and serves the page 2 s chunks out of them as soon as the fill has
+// passed each one, so the song starts after the first chunk instead of after the whole render. The page then
+// adopts the kept buffers ({adopt} → {done}, the whole-render reply) and plays them as today.
+//   {stream: {…, mode}}  mode "window" forces today's windowed session (a kind with R.stream); anything else fills.
+//   ← {ready: {id, tracks, seconds, sampleRate, frames, leadSec, plan, fill: true, factor}} after the first chunk's
+//     frames are in; factor = seconds of audio per second of work so far (the prime included) — the page's
+//     slow-device guard (< 1.5: wait for the whole).
+//   ← {progress: {id, p}} after every slice (0..1)
+//   {want} behind the frontier: answered at once from the kept buffers (a copy, then today's fades and silent-track
+//     drop); ahead of it: queued until the fill gets there. A new gen ({seek}, or a {want} with a newer gen) clears
+//     the queue.
+//   ← {filled: {id, fillMs, factor, leadSec, wholeLeadSec}} when the last slice is in (wholeLeadSec: the lead the
+//     whole path would take from this capture — equal to leadSec unless the prime missed an onset; the page logs a
+//     difference). Chunks keep being served.
+//   {adopt: {id}} → ← {done: {id, pcm, sampleRate, leadSec, pan, debug}}, the kept buffers transferred, silent
+//     tracks dropped: exactly the whole-render reply. Sent before {filled}, it is answered when the fill ends. The
+//     session is gone after it (no more chunks); a preview still works (`live`).
+// A refused plan starts no fill: {stream: {id, error}}, and the page's whole path refuses as today.
+const FILL_FIRST_SLICE_SEC = 0.25; // the first chunk's frames in quarter-second slices (first sound sooner), then 1 s
+const fillYield = () => new Promise(resolve => setTimeout(resolve, 0));
+async function startFill(streams, data, R, post) {
+  const {id, kind, files, shared, own, v, bytes, libs, n, secs, rate, chunkFrames, overlap, budget} = data;
+  const tRecv = Date.now();
+  const M = await loadM(files, shared, own, v);
+  const tMods = Date.now();
+  const B = budget || 2_000_000_000;
+  const stereo = !!R.stereo && !(R.stereoBudgetMin && B < R.stereoBudgetMin);
+  const tracksW = R.channels ? R.channels.length : 8; // nsf counts dpcm: the fill cannot know yet whether the song uses it
+  const plan = planChipRender({tracks: tracksW, seconds: secs, sampleRate: rate, channels: stereo ? 2 : 1, budget: B, canStream: true});
+  if (plan.refuse) { post({stream: {id, error: "too big for this device's memory: " + Math.round(plan.bytes / 1e6) + " MB"}}); return; }
+  const streamObj = R.streamRun(M, R.parse(M)(bytes, libs), n == null ? 1 : n, secs, {sampleRate: plan.rate, monoOnly: !!R.stereo && (!stereo || plan.mono)});
+  if (!streamObj) { post({stream: {id, error: "no stream for " + kind + " (an older cached module set)"}}); return; }
+  if (plan.rate !== rate || plan.mono) post({debug: {id, message: (data.title || id) + ": console voice rendered at " + (plan.rate / 1000) + " kHz" + (plan.mono ? " mono" : "") + " to fit memory (~" + Math.round(plan.bytes / 1e6) + " MB)"}});
+  const tPrime = Date.now();
+  const {wIn, wOut} = fadeWeights(overlap);
+  const st = {
+    fill: true, kind, M, R, streamObj, plan,
+    C: chunkFrames, O: overlap, totalFrames: streamObj.frames, tracks: streamObj.tracks,
+    gen: null, queue: [], kept: {}, frontier: 0, filled: false, adoptWanted: false, closed: false,
+    wIn, wOut, everNonSilent: new Set(), leadSec: streamObj.leadSec,
+    timing: {recv: tRecv, modules: tMods - tRecv, prime: tPrime - tMods},
+  };
+  streams.set(id, st);
+  live = {id, kind, M, R, res: null, rate: streamObj.sampleRate}; // previews mid-fill: none for a register chip until the SNES table below
+  const first = Math.min(st.totalFrames, chunkFrames + overlap);
+  while (st.frontier < first && !st.closed) { fillSlice(st, Math.round(FILL_FIRST_SLICE_SEC * streamObj.sampleRate), first); await fillYield(); }
+  if (st.closed) return;
+  const tFirst = Date.now();
+  st.timing.chunk = tFirst - tPrime;
+  st.factor = (st.frontier / streamObj.sampleRate) / Math.max(0.001, (tFirst - tMods) / 1000);
+  post({ready: {id, tracks: streamObj.tracks, seconds: streamObj.seconds, sampleRate: streamObj.sampleRate, frames: streamObj.frames, leadSec: streamObj.leadSec, plan, fill: true, factor: st.factor, timing: st.timing}});
+  st.fillPromise = runFill(streams, id, st, post, tMods);
+}
+// one slice into the kept buffers (capped at `upto`)
+function fillSlice(st, frames, upto = st.totalFrames) {
+  const n = Math.min(frames, upto - st.frontier);
+  if (n <= 0) return;
+  const out = st.streamObj.render(n);
+  for (const name of st.tracks) {
+    const t = out[name]; if (!t) continue;
+    if (t.l) { const k = st.kept[name] || (st.kept[name] = {l: new Float32Array(st.totalFrames), r: new Float32Array(st.totalFrames)}); k.l.set(t.l, st.frontier); k.r.set(t.r, st.frontier); }
+    else (st.kept[name] || (st.kept[name] = new Float32Array(st.totalFrames))).set(t, st.frontier);
+  }
+  st.frontier += n;
+}
+async function runFill(streams, id, st, post, tMods) {
+  const step = Math.max(1, Math.round(st.streamObj.sampleRate * CHIP_STREAMED_RENDER_CHUNK_SEC));
+  serveFillQueue(st, id, post);
+  while (st.frontier < st.totalFrames && !st.closed) {
+    fillSlice(st, step);
+    post({progress: {id, p: st.frontier / st.totalFrames, frontier: st.frontier}}); // frontier: frames rendered — the page's head start and underrun check
+    serveFillQueue(st, id, post);
+    await fillYield();
+  }
+  if (st.closed) return;
+  st.filled = true;
+  const fillMs = Date.now() - tMods;
+  st.timing.fill = fillMs;
+  // the lead the whole path takes from the finished capture, and SNES's note-preview table
+  const cap = st.streamObj.capture();
+  const res = st.kind === "spc" ? {cap} : cap;
+  st.capture = cap;
+  let wholeLeadSec = st.leadSec;
+  try { wholeLeadSec = st.R.lead(st.M, res); } catch (err) { /* keep the prime's */ }
+  if (st.kind === "spc" && st.M.spcPreviewTable && res.recon) live = {id, kind: st.kind, M: st.M, R: st.R, res: null, rate: 32000, spc: st.M.spcPreviewTable(cap, res.recon.events)};
+  // the whole song's silent tracks, now that they are known: the synth may voice only these (the page ignores a fill's
+  // earlier sweeps — a voice that enters late is not silent)
+  post({silent: {id, names: st.tracks.filter(n => !st.kept[n] || chipSilentStreamed(st.kept[n])), final: true}});
+  post({filled: {id, fillMs, factor: (st.totalFrames / st.streamObj.sampleRate) / Math.max(0.001, fillMs / 1000), leadSec: st.leadSec, wholeLeadSec}});
+  if (st.adoptWanted) adoptFill(streams, id, st, post);
+}
+// a chunk out of the kept buffers: raw frames [idx*C, idx*C+C+O), today's fades and silent-track drop
+function fillChunk(st, idx) {
+  const {C, O, totalFrames} = st;
+  const S = idx * C, E = Math.min(S + C + O, totalFrames), len = Math.max(0, E - S);
+  const outTracks = {}, transfer = [];
+  for (const name of st.tracks) {
+    const k = st.kept[name]; if (!k) continue;
+    const t = k.l ? {l: k.l.slice(S, E), r: k.r.slice(S, E)} : k.slice(S, E);
+    fadeTrack(t, st.wIn, st.wOut, idx !== 0, E < totalFrames, O);
+    if (!isLiveTrack(t)) continue;
+    st.everNonSilent.add(name);
+    outTracks[name] = t;
+    transferOf(t, transfer);
+  }
+  return {frames: len, tracks: outTracks, transfer};
+}
+function serveFillQueue(st, id, post) {
+  while (st.queue.length) {
+    const q = st.queue[0];
+    if (q.gen !== st.gen) { st.queue.shift(); continue; }
+    const E = Math.min(q.idx * st.C + st.C + st.O, st.totalFrames);
+    if (E > st.frontier) return; // in order: the rest is further ahead still
+    st.queue.shift();
+    const chunk = fillChunk(st, q.idx);
+    post({chunk: {id, gen: q.gen, idx: q.idx, frames: chunk.frames, tracks: chunk.tracks}}, chunk.transfer);
+  }
+}
+function adoptFill(streams, id, st, post) {
+  const pcm = {}, transfer = [];
+  let keptBytes = 0;
+  const dmcOff = st.kind === "nsf" && st.M.dmcUsed && st.capture && !st.M.dmcUsed(st.capture.apuLog); // the whole path renders dpcm only for a song that uses it
+  for (const name of st.tracks) {
+    const v = st.kept[name]; if (!v) continue;
+    if (name === "dpcm" && dmcOff) continue;
+    if (chipSilentStreamed(v)) continue;
+    pcm[name] = v;
+    if (v.l) { keptBytes += v.l.byteLength + v.r.byteLength; transfer.push(v.l.buffer, v.r.buffer); }
+    else { keptBytes += v.byteLength; transfer.push(v.buffer); }
+  }
+  st.kept = {}; st.closed = true; st.queue = [];
+  streams.delete(id);
+  const tracks = st.tracks.filter(n => !(n === "dpcm" && dmcOff)).length;
+  post({done: {id, pcm, sampleRate: st.streamObj.sampleRate, leadSec: st.leadSec, pan: {}, debug: {peakBytes: keptBytes, keptBytes, tracks, groups: Object.keys(pcm).length, timing: st.timing, fill: true}}}, transfer);
+}
+// {adopt: {id}}: the kept buffers to the page now, or as soon as the fill ends
+export function handleAdopt(streams, data, post) {
+  const st = streams.get(data.id);
+  if (!st || !st.fill) { post({done: {id: data.id, error: "no fill session"}}); return; }
+  if (st.filled) adoptFill(streams, data.id, st, post);
+  else st.adoptWanted = true;
+}
+
 // {seek: {id, gen, idx}}: repositions for a future `want` at chunk `idx` and
 // records `gen` as this session's current one — any in-flight `want` loop
 // (below) for an OLDER gen notices at its next yield and cancels itself.
@@ -554,6 +709,7 @@ export function handleSeek(streams, data, post) {
   st.gen = gen;
   st.nextIdx = idx;
   st.tailBuf = null;
+  if (st.fill) st.queue = [];
 }
 
 // {want: {id, gen, from, to}} -> one {chunk: {...}} per idx in [from, to],
@@ -566,6 +722,13 @@ export async function handleWant(streams, data, post) {
   const {id, gen, from, to} = data;
   const st = streams.get(id);
   if (!st) return;
+  if (st.fill) { // a fill session: behind the frontier now, ahead of it when the fill gets there (startFill)
+    if (st.gen !== gen) st.queue = [];
+    st.gen = gen;
+    for (let idx = from; idx <= to; idx++) st.queue.push({gen, idx});
+    serveFillQueue(st, id, post);
+    return;
+  }
   st.gen = gen;
   for (let idx = from; idx <= to; idx++) {
     if (st.gen !== gen) return; // superseded while we were yielding
@@ -649,15 +812,19 @@ if (typeof self !== "undefined") self.onmessage = async e => {
   if (e.data && e.data.want) { await handleWant(streamSessions, e.data.want, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.seek) { handleSeek(streamSessions, e.data.seek, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.idle) { handleIdle(streamSessions, e.data.idle, (m, t) => self.postMessage(m, t)); return; }
+  if (e.data && e.data.adopt) { handleAdopt(streamSessions, e.data.adopt, (m, t) => self.postMessage(m, t)); return; }
   const {id, kind, files, shared, own, v, bytes, libs, n, secs, rate, budget, title} = e.data;
   const post = m => self.postMessage(Object.assign({id}, m));
+  const tRecv = Date.now(); // the wait's phases, for the page's first-sound line (chip.js chipLogWait)
   try {
     const R = RUNNERS[kind];
     if (!R) throw new Error("no worker runner for " + kind);
     const M = await loadM(files, shared, own, v); // retries once on a failed import (Aeon Battle crash, 2026-09-30) — see loadM's own comment
     if (!M.renderApu && !M.renderSpu && !M.renderN64) throw new Error("no renderer for " + kind);
+    const tMods = Date.now();
     const parsed = R.parse(M)(bytes, libs);
     const res = await R.run(M, parsed, n, secs, p => post({progress: p * 0.3}));
+    const tRun = Date.now();
     const leadSec = R.lead(M, res);
     // SNES: keep a compact per-note register table (tools/spc/preview.mjs) so a
     // note preview works from here on — during the render below too, since the
@@ -686,6 +853,7 @@ if (typeof self !== "undefined") self.onmessage = async e => {
       ({pcm, pan, transfer, peakBytes, keptBytes} = tallyChipRender(r, names, plan)); outRate = r.sampleRate; groups = names.length;
     }
     if (kind !== "spc") live = (kind === "psf" || kind === "psf2" || kind === "usf") ? {id, kind, M, R, res, rate: plan.rate} : null; // kept for note previews (spc's was kept before the render, above)
-    post({done: {pcm, sampleRate: outRate, leadSec, pan, debug: {peakBytes, keptBytes, tracks, groups}}}, transfer);
+    const timing = {recv: tRecv, modules: tMods - tRecv, emulate: tRun - tMods, render: Date.now() - tRun};
+    post({done: {pcm, sampleRate: outRate, leadSec, pan, debug: {peakBytes, keptBytes, tracks, groups, timing}}}, transfer);
   } catch (err) { post({error: String(err && err.message || err)}); }
 };

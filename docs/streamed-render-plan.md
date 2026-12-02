@@ -1,5 +1,8 @@
 # Streamed console render — plan (advisor, 2026-09-30)
 
+> 2026-11-29: NES, Game Boy and SNES now stream too, as fill sessions (fast start, then the whole render is adopted):
+> docs/plans/2026-11-29-stream-all-chips.md. This plan stays the record of the windowed PS1/PS2 session.
+
 Why: FFX "Challenge" (PS2) rendered whole-song, all-tracks, stereo, 48 kHz =
 1.88 GB and got the iPad web view killed. The stopgap `planChipRender` drops
 to mono/24 kHz — but it counts bytes KEPT, not the worker's PEAK: renderSpu /
