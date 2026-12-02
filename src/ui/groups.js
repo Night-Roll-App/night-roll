@@ -44,18 +44,23 @@ export function groupNameClean(s) {
 // Any chip not listed (nsf, gbs, vgm, …) gets no instrument groups.
 export const AUTO_GROUP_CHIPS = {spc: "Sample", usf: "Instrument"};
 const AUTO_GROUP_MIN_TRACKS = 6; // tracks the parser kept, drums included: NES / GB / small SNES songs stay as they are
-// The chip whose instrument groups this song gets, or null. Fails closed: the
-// album.json verdict must already be in (albumMetaCache), the origin must be a
-// capture, and a local draft that is not the capture's own (his copy) or
-// anything under albums/imports/ (other people's GM files) gets none.
+// The chip whose instrument groups this song gets, or null. Fails closed, and
+// per SONG, not per folder: album.json must already be in (albumMetaCache),
+// name an allowed chip and list this very song in nsf.tracks (the capture
+// pipeline writes an entry for every song it captured; a song of his saved
+// into a game's folder has none). Then the origin must be a capture and a
+// local draft that is not the capture's own (his copy) gets none. Cheapest
+// first: his compositions leave on the album lookup and never parse a draft.
 export function autoGroupChip(key) {
   if (!key || !key.startsWith("albums/") || key.startsWith("albums/imports/")) return null;
+  const m = /^(.*?)\/(?:songs\/)?([^/]+)\.mid$/.exec(key);
+  const meta = m && albumMetaCache[m[1]];
+  if (!meta || !meta.nsf || !meta.nsf.tracks || meta.nsf.tracks[m[2]] == null) return null;
+  const chip = meta.nsf.chip || "nsf";
+  if (!AUTO_GROUP_CHIPS[chip]) return null;
   if (originOf(key) !== "capture") return null;
   try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); if (d && !d.capture) return null; } catch (err) { return null; }
-  const meta = albumMetaCache[key.replace(/\/(?:songs\/)?[^/]+\.mid$/, "")];
-  if (!meta || !meta.nsf) return null;
-  const chip = meta.nsf.chip || "nsf";
-  return AUTO_GROUP_CHIPS[chip] ? chip : null;
+  return chip;
 }
 // A track's one program value (every "pg" event the same), else null. Cached
 // on the ctl array like CTL_INDEX (midi/parse.js): a new parse is a new array,
@@ -65,7 +70,6 @@ export function trackProgramOf(tr) {
   const c = tr && tr.ctl;
   if (!c || !c.length) return null;
   if (PROG_OF_CTL.has(c)) return PROG_OF_CTL.get(c);
-  trackProgramOf.scans = (trackProgramOf.scans || 0) + 1;
   let v = null;
   for (const e of c) if (e.c === "pg") { if (v === null) v = e.v; else if (e.v !== v) { v = -1; break; } }
   if (v === -1) v = null;
@@ -126,21 +130,32 @@ export function autoGroupsCaveat(gs) {
 }
 // View ▾ → Display → Instrument groups (this device; Drums keeps its own behaviour)
 export function setAutoGroups(on) {
-  const before = songGroups();
   S.autoGroups = !!on;
   try { localStorage.setItem("nr-auto-groups", on ? "1" : "0"); } catch (err) { /* private mode: session only */ }
-  if (!dropOrphanOnly(before) && S.song) renderTrackbar();
+  if (S.song && !followOnlyGroup(songGroups())) renderTrackbar();
 }
-// A group's O lit, then the group goes (switch off, ungroup): the roll would
-// stay filtered with no chip left to undo it, so every track comes back.
-function dropOrphanOnly(before) {
-  if (!S.viewOnly || !before.some(g => tracksAreOnly(g.tis)) || songGroups().some(g => tracksAreOnly(g.tis))) return false;
-  showAllTracks();
+// A lit O follows the group it was lit on (S.viewOnlyGroup), on every track-bar
+// draw: the switch, Ungroup, undo / redo, a Drums tick moving a member, a sync.
+// Group gone → every track again (the roll would otherwise stay filtered with
+// no chip left to undo it); members changed (a track added) → Only shows the
+// new members; renamed → the group that holds exactly the shown tracks keeps
+// it. Returns true when it redrew everything itself.
+export function followOnlyGroup(gs) {
+  const k = S.viewOnlyGroup;
+  if (!k || !S.viewOnly) return false;
+  const g = gs.find(x => x.name.toLowerCase() === k) || gs.find(x => tracksAreOnly(x.tis));
+  if (!g) { showAllTracks(); return true; }
+  S.viewOnlyGroup = g.name.toLowerCase();
+  if (tracksAreOnly(g.tis)) return false;
+  S.viewOnly = g.tis.slice();
+  groupsRefresh();
   return true;
 }
 // setSong: album.json may land after the track bar first drew (a cold start
 // reopening a capture, a deep link). When the verdict changes for the song
-// still open, draw the bar once more; nothing is cached to go stale.
+// still open, draw the bar once more; nothing is cached to go stale. The
+// song's own origin (loadNotes) is not watched: it can only take groups away
+// from a song album.json already lists as captured, and the next draw sees it.
 export function autoGroupsWatch() {
   const key = S.songKey;
   if (!key || !key.startsWith("albums/")) return;
@@ -163,8 +178,7 @@ function trackSt(ti) { return S.trackState[ti] || (S.trackState[ti] = {muted: fa
 // groups) saves it whole, so its other members don't drop out. Ungrouping
 // writes group=none on every track some automatic group would take straight back.
 export function setTracksGroup(tis, name) {
-  const before = songGroups();
-  const auto = name ? before.find(g => g.auto && g.name.toLowerCase() === name.toLowerCase()) : null;
+  const auto = name ? songGroups().find(g => g.auto && g.name.toLowerCase() === name.toLowerCase()) : null;
   const touched = new Set(tis);
   for (const ti of tis) S.song.tracks[ti].group = name || undefined;
   if (auto) for (const ti of auto.tis) { S.song.tracks[ti].group = name; touched.add(ti); }
@@ -173,7 +187,7 @@ export function setTracksGroup(tis, name) {
     for (const ti of tis) if (back.some(g => g.tis.includes(ti))) S.song.tracks[ti].group = GROUP_NONE;
   }
   saveTrackDirs([...touched]);
-  if (!dropOrphanOnly(before)) groupsRefresh();
+  if (!followOnlyGroup(songGroups())) groupsRefresh();
 }
 // writes only the tracks whose flags really change, all as one undo step
 function writeFlags(fn) {
@@ -202,10 +216,13 @@ export function tracksAreOnly(tis) {
 // Only also fits the roll's vertical view to the shown tracks (Josh #1357: a
 // drums-only view left the kit lanes squeezed under an empty keyboard); Only
 // off puts back the exact scroll and zoom from before. View only, never saved.
-export function showOnlyTracks(tis) {
+// group: the group's name when its O (or Ask's show_group) lit it, so Only
+// follows that group (followOnlyGroup); the select strip's Show only has none.
+export function showOnlyTracks(tis, group) {
   const fit = S.viewMode === "roll" && S.song;
   if (fit && !S.viewOnlyPrev) S.viewOnlyPrev = {y: S.view.y, rowH: S.view.rowH};
   S.viewOnly = tis.slice();
+  S.viewOnlyGroup = group ? String(group).toLowerCase() : null;
   if (fit) {
     S.view.rowH = Math.max(rowHFloor(), songFitRowH()); // dispPitchExtent now reads the shown tracks only
     S.view.y = (topRow() - dispPitchExtent().hi - ROLL_AIR) * S.view.rowH;
@@ -214,6 +231,7 @@ export function showOnlyTracks(tis) {
 }
 export function showAllTracks() {
   S.viewOnly = null;
+  S.viewOnlyGroup = null;
   const prev = S.viewOnlyPrev;
   S.viewOnlyPrev = null;
   if (prev && S.viewMode === "roll") { S.view.rowH = prev.rowH; S.view.y = prev.y; }
@@ -235,7 +253,7 @@ export function unhideAllTracks() { return writeFlags(st => { st.hidden = false;
 // (when it already is) everything back
 export function toggleGroupOnly(g) {
   if (tracksAreOnly(g.tis)) { showAllTracks(); return false; }
-  showOnlyTracks(g.tis); return true;
+  showOnlyTracks(g.tis, g.name); return true;
 }
 function groupOnlyTap(g) {
   const on = toggleGroupOnly(g);

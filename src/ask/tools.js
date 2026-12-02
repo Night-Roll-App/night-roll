@@ -114,7 +114,7 @@ import { askActGiven } from "./actions.js";
 import { saveTrackDir } from "../ui/trackbar.js";
 import { setHideDrumTracks } from "../ui/trackbar.js";
 import { renameTrack } from "../ui/trackbar.js";
-import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks, setAutoGroups, autoGroupChip, autoGroupsCaveat } from "../ui/groups.js";
+import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks, setAutoGroups, autoGroupsCaveat } from "../ui/groups.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { transposeTrack } from "../model/selection.js";
 import { VOICES } from "../audio/voices.js";
@@ -1638,7 +1638,7 @@ export function askShowGroup(a) {
   if (has("solo")) { const on = hearOnlyTracks(g.tis, askActTruthy(a.solo)); notes.push(on ? "heard alone (every other track's solo off)" : "solos cleared — every track heard"); }
   if (has("only") || (!has("hide") && !has("solo"))) {
     const on = has("only") ? askActTruthy(a.only) : true;
-    if (on) showOnlyTracks(g.tis); else showAllTracks();
+    if (on) showOnlyTracks(g.tis, g.name); else showAllTracks();
     notes.push(on ? "shown alone — the other tracks are dimmed and still play (a view for this session, never saved)" : "every track showing again");
   }
   const stepped = S.editUndo.length > undoLen;
@@ -1856,8 +1856,8 @@ export function askSetPref(a) {
     const on = askActTruthy(value);
     setAutoGroups(on);
     renderViewMenu();
-    const here = S.song && autoGroupChip(S.songKey);
-    return {ok: true, note: "instrument groups " + (on ? "on" : "off") + " on this device" + (S.song && !here ? " (this song gets none: only SNES and N64 captures do)" : "") + " — nothing in any song changed"};
+    const none = on && S.song && !songGroups().some(g => g.why);
+    return {ok: true, note: "instrument groups " + (on ? "on" : "off") + " on this device" + (none ? " (this song has none)" : "") + " — nothing in any song changed"};
   }
   if (name === "publish_button") { // View > Display "Publish button" (Josh #1088): the footer Publish button
     const on = askActTruthy(value);

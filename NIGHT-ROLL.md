@@ -4292,10 +4292,13 @@ songs and published captures are never edited to add it. Naming that group
   spc **Sample N** (the SRCN byte), usf **Instrument N** (the bank
   instrument); `AUTO_GROUP_CHIPS` is the allow list — psf / psf2 wait for an
   `inst:` meta (their byte is not the game's instrument in many songs),
-  nsf / gbs / vgm get none. Gate `autoGroupChip(key)`: album.json already in
-  `albumMetaCache` with an `nsf` block and an allowed chip
-  (`nsf.chip || "nsf"`), `originOf(key) === "capture"`, not under
-  albums/imports/, and no local draft other than the capture's own (a copy).
+  nsf / gbs / vgm get none. Gate `autoGroupChip(key)`, per SONG and cheapest
+  first: not under albums/imports/, album.json already in `albumMetaCache`
+  with an `nsf` block, an allowed chip (`nsf.chip || "nsf"`) and THIS song in
+  `nsf.tracks` (the pipeline lists every song it captured; a song of his saved
+  into a game's folder is not listed), then `originOf(key) === "capture"` and
+  no local draft other than the capture's own (a copy). His compositions leave
+  on the album lookup and never parse a draft (code review B1, SF1).
   Fails closed; `autoGroupsWatch()` (setSong) redraws the bar once when
   album.json lands and the verdict changed. Precedence per track: saved word,
   `group=none`, Drums (`trackIsDrums` — it still reads the name, which can
@@ -4308,9 +4311,14 @@ songs and published captures are never edited to add it. Naming that group
   an automatic group by NAME (several can exist) and on ungroup writes
   `group=none` on any track any automatic group still takes. Switch: View ›
   Display "Instrument groups" (`S.autoGroups`, localStorage `nr-auto-groups`,
-  on by default; `setAutoGroups`; Ask `set_pref auto_groups`); a lit O whose
-  group disappears calls `showAllTracks()`. `S.groupOpen` clears on setSong
-  (folders start closed in every song). Shared fixture
+  on by default; `setAutoGroups`; Ask `set_pref auto_groups`). A lit O
+  remembers its group (`S.viewOnlyGroup`, set by `showOnlyTracks(tis, name)`;
+  the select strip's Show only has none) and `followOnlyGroup` runs on every
+  track-bar draw: group gone (switch, Ungroup, undo, a Drums tick, a sync) →
+  `showAllTracks()`; members changed → Only shows the new members; renamed →
+  the group holding exactly the shown tracks keeps it. `S.groupOpen` clears when setSong
+  opens another song (folders start closed; a Version restore of the same
+  song keeps them). Shared fixture
   tests/fixtures/auto-groups.json (byte-identical in NightRollCore
   Tests/NightRollCoreTests/Fixtures/) runs each side's own gate; tests "auto
   track groups…". Track names are never read for grouping.
