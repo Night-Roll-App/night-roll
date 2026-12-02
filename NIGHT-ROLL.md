@@ -12155,3 +12155,25 @@ once per launch and only while the AI panel is open; then `PushNotifications.reg
 (the dev install `com.joshcough.nightroll` and the store build `.web` each register their own, so the bridge needs no mapping);
 `env` from the shell's own `PushEnv` plugin (AppDelegate.swift: Debug = development, else production). A tap
 (`pushNotificationActionPerformed`) opens the ✦ AI panel. Not applicable to the Ask tool or the help sheet: no user-facing control.
+
+## Demo albums — our own chip files for the how-to videos (2026-11-29)
+
+`node tools/demo-albums/build.mjs` writes `albums-demo/`: NES "Lantern Keep" (`.nsf` + `.m3u` + `.nsfe`), Game Boy
+"Pocket Tides" (`.gbs` + `.m3u`), SNES "Glass Meridian" (`.zip` of four ID666-tagged `.spc`). Same four starters on each
+(albums/starters), scene names as titles, "Night Roll" as artist; no real game or company name anywhere. Plan:
+docs/plans/2026-11-29-demo-albums.md (PS1 and N64 left out). The files are ours, so `.gitignore` lets `albums-demo/*` in.
+- `score.mjs` reads the .mid (tempo map → seconds), cuts each piece at a bar line (Für Elise whole, Gymnopédie bars 1
+  through 39, Moonlight bars 1 through 22, Prelude bars 1 through 18) — the loop goes back to bar 1 there — and, for the
+  three-voice chips, lays each track on one voice (`monoLine`: chord top / bottom, or rolled 60 ms apart; a note ends
+  where the next begins).
+- `stream.mjs` is the byte stream all three players read: `$00-$7F r v` = write v to register base + r, `$80-$FE` = wait
+  1..127 PLAY calls (NES/GB frames; SNES 2 ms timer ticks), `$FF` = jump to the loop point. Each pass is exactly the loop
+  length, so the importer's loop scan finds it (NES/GB; SNES is tagged, its ID666 length is one pass minus 1 s, the
+  importer capturing length + 1 s).
+- `nes.mjs` / `gb.mjs` / `spc.mjs` hand-assemble the 6502 / SM83 / SPC700 player around that stream. NES fades pulses in
+  software (constant-volume `$4000` steps); GB uses the hardware envelope and retriggers a long note at a lower level with
+  the envelope off (tools/gbs/notes.mjs reads that as the same note fading); SNES synthesizes three looped single-cycle
+  instruments (exact roots: 32000 / N Hz), BRR-encodes them, allocates eight voices, adds a soft echo.
+- tests/demo-albums.test.mjs: every arranged note comes back from the console's own CPU + reconstructor on two passes,
+  the renderers are not silent, and the app's import (importTagged / importAlbums / nsfeExpand / expandZips +
+  captureChipTrack) names one album per system with the scene titles and captures ≥ 97% of the notes.
