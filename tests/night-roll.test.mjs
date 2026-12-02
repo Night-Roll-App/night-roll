@@ -19728,7 +19728,7 @@ function installGroupSong() { // a capture-like song: two pitched tracks, two dr
   grpHelpers();
 }
 // the vm DOM stub has no querySelector: walk .children
-const grpHelpers = () => run(`globalThis.grpKids = id => document.getElementById(id).children;
+const grpHelpers = () => run(`globalThis.grpKids = id => document.getElementById(id).children.flatMap(c => (c.className || "").includes("grpframe") ? [...c.children] : [c]);
   globalThis.grpAll = id => { const out = [], walk = e => { for (const k of e.children || []) { out.push(k); walk(k); } }; walk(document.getElementById(id)); return out; };
   globalThis.grpChip = name => grpKids("trackbar").find(c => c.dataset.group === name);`);
 const grpDirs = () => val(`rollnotes.filter(n => n.trackdir && !n.gone).map(n => n.text).sort()`);

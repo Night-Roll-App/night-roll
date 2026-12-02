@@ -261,13 +261,20 @@ export function renderGroupFolder(bar, g, chipFor) {
     renderTrackbar();
   });
   longPress(chip, () => openGroupMenu(g.name, chip));
-  bar.appendChild(chip);
-  if (!open) return;
+  const color = trackColor(g.tis[0]);
+  chip.style.setProperty("--gc", color); // closed chip: a faint tint of the group colour
+  if (!open) { bar.appendChild(chip); return; }
+  // open: ONE frame in the group's colour wraps the chip and its members, so
+  // several open groups still read as separate units (Josh, 2026-12-02)
+  const frame = document.createElement("div");
+  frame.className = "grpframe";
+  frame.style.setProperty("--gc", color);
   const box = document.createElement("div");
   box.className = "grpbox";
   box.dataset.group = g.name;
   for (const ti of g.tis) box.appendChild(chipFor(S.song.tracks[ti], ti));
-  bar.appendChild(box);
+  frame.append(chip, box);
+  bar.appendChild(frame);
 }
 // the ☐ chip at the end of the bar: select mode without a long press
 export function renderPickChip(bar) {
