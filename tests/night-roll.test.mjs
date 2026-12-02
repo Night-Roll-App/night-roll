@@ -3218,6 +3218,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   const FEATURES = [
     "Hide drum tracks",
     "Drummer audition",
+    "Drummer window", "Remove a take",
     "Around my part",
     "Check saved copies",
     "A chop is a view",
@@ -15509,7 +15510,7 @@ test("one-song publish: a song-list (README) warning stays on screen — status 
 
 test("windows open at the last launch reopen through their own openers, once, after the first song (Josh, 2026-10-04, Terminal #119)", () => {
   installSong();
-  assert.deepEqual(val(`Object.keys(wmOpeners)`).sort(), ["asksheet", "instsheet", "jobssheet", "mixersheet", "noteeditor", "notelistsheet", "studysheet", "syncsheet"]);
+  assert.deepEqual(val(`Object.keys(wmOpeners)`).sort(), ["asksheet", "drummersheet", "instsheet", "jobssheet", "mixersheet", "noteeditor", "notelistsheet", "studysheet", "syncsheet"]);
   run(`globalThis.__opened = []; globalThis.__keep = Object.assign({}, wmOpeners); for (const id of Object.keys(wmOpeners)) wmOpeners[id] = () => __opened.push(id);
        for (const id of ["asksheet", "mixersheet"]) document.getElementById(id).classList.remove("on"); // earlier tests may have left them open; an open window is skipped
        wmRestored = false; localStorage.setItem(WM_OPEN_KEY, JSON.stringify(["asksheet", "mixersheet", "nosuchsheet"]));`);
@@ -19707,6 +19708,89 @@ test("Drummer audition: a hand edit mid-audition stays — the next Next starts 
   run(`audNext();`);
   assert.equal(val(`editUndo.length`), 1, "two Groove takes, one undo step");
   assert.equal(val(`drTakes.length`), 2);
+});
+
+// Josh #1364: "sometimes I press Busier and nothing happens". A kick-only Groove writes the same
+// hits at every busy (busy only adds snare/hat strokes), so Busier used to push a take that sounded
+// the same; refusals went to the app's info line only, under the sheet.
+test("Drummer busier/simpler/more: a step with the same hits is skipped; when none differs the take stays and the window's line says why", () => {
+  installAskDrummerSong();
+  run(`playing = false; audNext({busy: 2, hard: 3, fillAmt: 0, parts: ["kick"], follow: "off", feel: "normal", fromBar: 2, toBar: 3});`);
+  const before = askDrSnap(), sig = val(`audEntrySig(drAud.entry)`);
+  assert.equal(val(`audVary("busier")`), 0, "nothing busier to play");
+  assert.match(val(`drAud.why`), /^nothing busier here: busy 3–5 play the same hits as this groove/);
+  assert.equal(val(`document.getElementById("draudline").textContent`), val(`drAud.why`), "the refusal shows in the Drummer window itself");
+  assert.equal(val(`document.getElementById("audsline").textContent`), val(`drAud.why`), "and on the strip");
+  assert.deepEqual(askDrSnap(), before, "the take on screen is back exactly");
+  assert.equal(val(`audEntrySig(drAud.entry)`), sig);
+  assert.equal(val(`drTakes.length`), 1, "no same-sounding take in the list");
+  assert.equal(val(`editUndo.length`), 1, "still one undo step");
+  assert.equal(val(`drAud.open`), true);
+  assert.throws(() => run(`askDrummer({take: "busier"})`), /nothing changed — nothing busier here/);
+  // a step that differs further up is found: hats Groove from busy 1 skips the same-sounding levels
+  run(`audNext({busy: 1, hard: 3, fillAmt: 0, parts: ["hats"], follow: "off", feel: "normal", fromBar: 2, toBar: 3});`);
+  const s1 = val(`audEntrySig(drAud.entry)`);
+  assert.ok(val(`audVary("busier")`) > 0);
+  assert.notEqual(val(`audEntrySig(drAud.entry)`), s1, "Busier always changes what plays");
+  assert.equal(val(`drAud.why`), "");
+  assert.match(val(`document.getElementById("draudline").textContent`), /^take 3 of 3/);
+  // at the top: said plainly, in the window
+  run(`drTakes[drActive].busy = 5;`);
+  assert.equal(val(`audVary("busier")`), 0);
+  assert.equal(val(`document.getElementById("draudline").textContent`), "already the busiest groove (busy 5)");
+  // an edit after the take: said plainly, nothing changed
+  run(`drTakes[drActive].busy = 2; song.tracks[0].notes.push({t: 0, d: 120, p: 60, v: 80}); pushUndo({kind: "addBatch", items: [{n: song.tracks[0].notes[song.tracks[0].notes.length - 1]}]});`);
+  const edited = askDrSnap();
+  assert.equal(val(`audVary("simpler")`), 0);
+  assert.match(val(`document.getElementById("draudline").textContent`), /an edit came after this take/);
+  assert.deepEqual(askDrSnap(), edited);
+});
+
+test("Drummer takes: remove — the playing take gives way to its neighbour (same undo step), the counts update, the last one left = mine", () => {
+  installAskDrummerSong();
+  const orig = askDrSnap();
+  run(`playing = false; audNext({busy: 3, hard: 3, fillAmt: 3, parts: "all", follow: "bass", feel: "normal", fromBar: 2, toBar: 3}); audNext(); audNext();`);
+  assert.equal(val(`drTakes.length`), 3);
+  run(`audBack();`); // take 2 plays
+  const t3 = val(`drTakes[2].seed`);
+  run(`audRemove(1);`);
+  assert.equal(val(`drTakes.length`), 2);
+  assert.equal(val(`drActive`), 1, "its neighbour (the old take 3) plays");
+  assert.equal(val(`drTakes[1].seed`), t3);
+  assert.match(val(`drAud.line`), /^take 2 of 2/);
+  assert.equal(val(`editUndo.length`), 1, "no undo churn");
+  run(`audRemove(0);`); // not the playing one: only the list changes
+  assert.equal(val(`drActive`), 0);
+  assert.match(val(`drAud.line`), /^take 1 of 1/);
+  const r = val(`askDrummer({take: "remove"})`);
+  assert.match(r.note, /removed take 1 — none left; back to yours/);
+  assert.deepEqual(askDrSnap(), orig, "the last take removed = what was there");
+  assert.equal(val(`editUndo.length`), 0);
+  assert.equal(val(`drAud.open`), false);
+  assert.throws(() => run(`askDrummer({take: "remove"})`), /no takes to remove/);
+});
+
+test("Drummer window: dockable like the AI panel, reopens after a relaunch; ✕ closes without keeping; the strip has its own ✕", () => {
+  installAskDrummerSong();
+  assert.equal(val(`WM_WINDOWS.drummersheet.dockable`), true);
+  assert.equal(val(`typeof wmOpeners.drummersheet`), "function", "#441: a relaunch reopens it");
+  assert.match(val(`askDrummer({panel: "right"}).note`), /docked right/);
+  assert.equal(val(`wmWhereIs(wm, "drummersheet").dock`), "right");
+  assert.ok(val(`wmOpenIds().includes("drummersheet")`));
+  const orig = askDrSnap();
+  run(`playing = false; audNext({busy: 3, hard: 3, fillAmt: 3, parts: "all", follow: "bass", feel: "normal", fromBar: 2, toBar: 3});`);
+  assert.notDeepEqual(askDrSnap(), orig);
+  run(`wmCloseWindow(document.getElementById("drummersheet"));`);
+  assert.equal(val(`document.getElementById("drummersheet").classList.contains("on")`), false);
+  assert.deepEqual(askDrSnap(), orig, "✕ = mine: what was there is back");
+  assert.equal(val(`drAud.open`), false);
+  assert.equal(val(`wmWhereIs(wm, "drummersheet").dock`), "right", "it stays docked for next time");
+  run(`audNext();`);
+  run(`document.getElementById("audsclose").click();`);
+  assert.deepEqual(askDrSnap(), orig, "the strip's ✕ = mine");
+  assert.match(val(`askDrummer({panel: "float"}).note`), /floating at the top of the roll/);
+  assert.equal(val(`wmWhereIs(wm, "drummersheet")`), null);
+  run(`askDrummer({panel: "close"}); drTakes = []; drAud = null;`);
 });
 
 test("Around my part: no kit notes in the range refuses with nothing changed", () => {

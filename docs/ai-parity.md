@@ -168,7 +168,7 @@ silently.
 | Select / Pencil / Erase, pencil drag, score entry | — | no — finger tools; Ask uses exact-beat tools instead | — | — |
 | ♫ Insert chord | — | no — `write_notes` covers dictated chords, and the sheet would also write a chord band (a label) | — | — |
 | 🥁 Drum pattern | — | covered by the Drummer tool | — | — |
-| **Drummer** (+ audition, Around my part, March cadence book) | shipped; audition + Around my part 2026-11-30; cadence book + simpler/busier/more + AI take 2026-11-30 (phase 2) | yes | `drummer {…, style?, cadence?, pattern?, ending4?, ending8?, grid?, cymbals?, backbone?, add?, take: next\|back\|keep\|mine\|simpler\|busier\|more}` | — |
+| **Drummer** (+ audition, Around my part, March cadence book) | shipped; audition + Around my part 2026-11-30; cadence book + simpler/busier/more + AI take 2026-11-30 (phase 2) | yes | `drummer {…, style?, cadence?, pattern?, ending4?, ending8?, grid?, cymbals?, backbone?, add?, take: next\|back\|keep\|mine\|simpler\|busier\|more\|remove, take_number?, panel: left\|right\|bottom\|float\|open\|close}` (remove + panel 2026-12-01, #1364/#1365) | — |
 | 🎸 Bassist | — | yes; pitches come from your declared chords, and Ask's reply never names chords it guessed when there are none | `bassist {from_bar, to_bar, track?, style?, busy?, octave?, follow?}` | M |
 
 #### Annotations and keys

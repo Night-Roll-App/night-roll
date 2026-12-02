@@ -292,7 +292,7 @@
 <div id="rollwrap"><canvas id="roll" role="application" tabindex="0" aria-label="Night Roll — no song open"></canvas>
 <div id="audstrip" class="audstrip" role="toolbar" aria-label="Drummer audition" style="display:none">
   <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:center">
-    <button id="audsback" aria-label="Previous take">◀ Back</button><button id="audsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="audsnext">🎲 Next ▸</button><button id="audskeep">✓ Keep</button><button id="audsmine">mine</button>
+    <button id="audsback" aria-label="Previous take">◀ Back</button><button id="audsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="audsnext">🎲 Next ▸</button><button id="audskeep">✓ Keep</button><button id="audsmine">mine</button><button id="audsclose" class="audsclose" aria-label="Close without keeping — puts back what was there">✕</button>
   </div>
   <div class="row audvary" style="flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px">
     <button id="audssimpler" aria-label="The same take, simpler">− simpler</button><button id="audsbusier" aria-label="The same take, busier">+ busier</button><button id="audsmore" aria-label="More like this take">≈ more like this</button>
@@ -996,9 +996,10 @@
   </div>
 </div>
 
+<div id="drummersheet-home" style="display:contents">
 <div class="overlay" id="drummersheet">
   <div class="sheet">
-    <h2>DRUMMER</h2>
+    <h2 id="drummersheet-h2">DRUMMER</h2>
     <div class="row" style="flex-wrap:wrap;gap:6px">
       <span class="lbl">from bar</span>
       <input type="number" id="drfrom" value="1" min="1" style="width:64px;min-height:40px" aria-label="From bar">
@@ -1050,6 +1051,7 @@
     </div>
   </div>
 </div>
+</div><!-- /drummersheet-home -->
 
 <div class="overlay" id="movesheet">
   <div class="sheet">

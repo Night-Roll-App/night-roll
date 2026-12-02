@@ -878,7 +878,9 @@ export function askDeleteBars(a) { // {from_bar, count}: removes bars — same g
 // → {fromBar, toBar}: whole bars, or ONE declared section label's span.
 // Despite the name this is generic (bar/section resolution only, nothing
 // drum-specific) and is reused by askBassist and askSelectRange (batch 4/5).
-import { audNext, audBack, audKeep, audMine, audVary } from "../ui/audition.js";
+import { audNext, audBack, audKeep, audMine, audVary, audRemove } from "../ui/audition.js";
+import { openDrummer } from "../ui/sheets.js";
+import { wmCloseWindow, wmAllowed, wmInnerWidth, wmDockSide, wmDockBottomWindow, wmFloat, wmWhereIs } from "../ui/wm.js";
 import { AROUND_LAYERS } from "../gen/around.js";
 import { MARCH_BOOK, marchCustom, marchFrame } from "../gen/march.js";
 export function askDrummerRange(a) {
@@ -934,13 +936,40 @@ export function askDrTake(t) {
   const take = t === undefined || t === null ? "" : String(t).trim().toLowerCase().replace(/_/g, " ");
   const syn = {"more like this": "more", "like this": "more", "more like that": "more", "another like this": "more", simpler: "simpler", busier: "busier", "less busy": "simpler", "more busy": "busier"};
   const v = syn[take] || take;
-  if (v && !["next", "back", "keep", "mine", "simpler", "busier", "more"].includes(v)) throw new Error("take must be next, back, keep, mine, simpler, busier or more (more like this)");
+  if (v && !["next", "back", "keep", "mine", "simpler", "busier", "more", "remove"].includes(v)) throw new Error("take must be next, back, keep, mine, simpler, busier or more (more like this), or remove (take_number = which; default the one playing)");
   return v;
+}
+// panel: the Drummer window itself (Josh #1364) — docked left/right/bottom, floating, or closed
+// (✕: an open audition puts back what was there, as mine does).
+export function askDrummerPanel(p) {
+  const v = String(p).trim().toLowerCase();
+  const el = document.getElementById("drummersheet");
+  if (v === "close") {
+    const had = el.classList.contains("on");
+    if (had) wmCloseWindow(el);
+    return {ok: true, note: had ? "Drummer closed" + (S.drAud && S.drAud.line ? " — " + S.drAud.line : "") : "the Drummer isn't open"};
+  }
+  if (!["left", "right", "bottom", "float", "open"].includes(v)) throw new Error("panel must be left, right, bottom, float, open or close");
+  if (!el.classList.contains("on")) openDrummer();
+  if (!el.classList.contains("on")) throw new Error("the Drummer works on your own songs — captures are locked");
+  if ((v === "left" || v === "right" || v === "bottom") && !wmAllowed(wmInnerWidth())) return {ok: true, note: "Drummer open, floating — this window is too narrow to dock"};
+  if (v === "left" || v === "right") wmDockSide("drummersheet", v);
+  else if (v === "bottom") wmDockBottomWindow("drummersheet");
+  else if (v === "float") wmFloat("drummersheet");
+  const w = wmWhereIs(S.wm, "drummersheet");
+  return {ok: true, note: "Drummer open, " + (w ? "docked " + w.dock : "floating at the top of the roll")};
 }
 export function askDrummerAudition(a) {
   const take = askDrTake(a.take);
   const reply = askDrReply;
   if (take === "simpler" || take === "busier" || take === "more") { if (!audVary(take)) throw new Error(S.drAud && S.drAud.why && S.drAud.open ? "nothing changed — " + S.drAud.why : S.drAud && S.drAud.open ? "nothing changed — " + (take === "more" ? "an AI take plays as written, and Around my part has no variations: say next" : "busy is already at its " + (take === "busier" ? "top (5)" : "bottom (1)") + ", or this is Around my part") : "no Drummer audition is open — say next, or the bars first"); return reply(); }
+  if (take === "remove") {
+    if (!S.drTakes.length) throw new Error("no takes to remove");
+    const n = a.take_number !== undefined && a.take_number !== null && a.take_number !== "" ? Number(a.take_number) : S.drActive + 1;
+    if (!Number.isInteger(n) || n < 1 || n > S.drTakes.length) throw new Error("take_number must be 1–" + S.drTakes.length + " (the list holds " + S.drTakes.length + ")");
+    audRemove(n - 1);
+    return {ok: true, note: "removed take " + n + " — " + (S.drTakes.length ? S.drTakes.length + " left; " + (S.drAud ? S.drAud.line : "") : "none left; " + (S.drAud ? S.drAud.line : ""))};
+  }
   if (take === "back") { audBack(); return reply(); }
   if (take === "keep") { if (!audKeep()) throw new Error("no Drummer audition is open — nothing to keep"); return reply(); }
   if (take === "mine") { if (!audMine()) throw new Error("no Drummer audition is open"); return reply(); }
@@ -1000,6 +1029,7 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
   const gate = askWritableGate();
   if (gate) throw new Error(gate);
   a = a || {};
+  if (a.panel !== undefined && a.panel !== null && a.panel !== "") return askDrummerPanel(a.panel);
   if ((a.take !== undefined && a.take !== null && a.take !== "") || (a.backbone !== undefined && a.backbone !== null && a.backbone !== "") || Array.isArray(a.add) || String(a.style || "").trim().toLowerCase() === "around")
     return askDrummerAudition(a);
   if (String(a.style || "").trim().toLowerCase() === "march" || (a.pattern !== undefined && a.pattern !== null && a.pattern !== "") || (a.cadence !== undefined && a.cadence !== null && a.cadence !== ""))

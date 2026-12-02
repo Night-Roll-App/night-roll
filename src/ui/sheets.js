@@ -140,7 +140,8 @@ import { drGenerate } from "../gen/drummer.js";
 import { drAutoBackbone, drBackboneKeys } from "../gen/drummer.js";
 import { AROUND_LAYERS } from "../gen/around.js";
 import { MARCH_BOOK, marchFitsMeter } from "../gen/march.js";
-import { audNext, audReplay, audLabel, audUi } from "./audition.js";
+import { audNext, audReplay, audLabel, audUi, audRemove } from "./audition.js";
+import { longPress, trackPickJustHeld } from "./groups.js";
 import { fingerprintOldDrafts } from "../sync/publish.js";
 import { askCommitLog } from "../ask/bridge.js";
 import { openDraft } from "../session/song.js";
@@ -851,7 +852,12 @@ export function openDrummer() {
     setBeatPair("drtoq", "drtos", q1);
   }
   drRefresh();
-  document.getElementById("drummersheet").classList.add("on");
+  const sheet = document.getElementById("drummersheet");
+  { // floating, it opens at the top of the roll, under the track bar, so the drum lanes at the bottom stay in sight (Josh #1364); a dragged spot is remembered by wm.js
+    const tr = document.getElementById("trackrow"), r = tr && typeof tr.getBoundingClientRect === "function" ? tr.getBoundingClientRect() : null;
+    if (sheet.style && typeof sheet.style.setProperty === "function") sheet.style.setProperty("--drtop", Math.max(16, r ? Math.round(r.bottom) + 8 : 16) + "px");
+  }
+  sheet.classList.add("on");
   audUi();
 }
 export function bsBuildControls() {
@@ -959,9 +965,24 @@ export function drRefresh() {
     const scoped = tk.style !== "around" && tk.style !== "march" && !["kick", "snare", "hats", "fills"].every(g => pa.includes(g));
     b.textContent = "take " + (i + 1) + " · " + audLabel(tk) + (scoped ? " " + pa.map(g => g[0].toUpperCase()).join("+") : "");
     b.classList.toggle("active", i === S.drActive);
-    b.addEventListener("click", () => { drShowTake(tk); audReplay(i); drRefresh(); });
+    b.title = "Tap: play this take · hold (or right-click): remove it";
+    b.addEventListener("click", () => { if (trackPickJustHeld()) return; drShowTake(tk); audReplay(i); drRefresh(); });
+    longPress(b, () => drAskRemoveTake(i));
     row.appendChild(b);
+    if (i === S.drActive) { // the active take's own ✕ (Josh #1365): no hold needed for the one you're hearing
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "drtakex";
+      x.textContent = "✕";
+      x.setAttribute("aria-label", "Remove take " + (i + 1));
+      x.addEventListener("click", () => { audRemove(i); drRefresh(); });
+      row.appendChild(x);
+    }
   });
+}
+export function drAskRemoveTake(i) { // the hold / right-click path: one confirm, then the same audRemove the ✕ uses
+  appConfirm("Remove take " + (i + 1) + "?", S.drTakes.length === 1 && S.drAud && S.drAud.open ? "It's the only take — removing it puts back what was there." : "It leaves the list; the others keep playing as before.", "Remove", "Cancel")
+    .then(ok => { if (ok) { audRemove(i); drRefresh(); } });
 }
 // The cadence menu lists only the cadences that fit the bar's meter (the walk's own meter filter); a
 // pick that no longer fits falls back to "Next picks".
