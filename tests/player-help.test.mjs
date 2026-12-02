@@ -314,7 +314,7 @@ test("help modules: preloaded, in the service worker's list, no address and no v
     assert.doesNotMatch(src, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon/, m + ": no network");
   }
   assert.doesNotMatch(read("src/player/help-model.js") + read("src/player/help-prompt.js"), /localStorage|indexedDB/, "the chat is never stored");
-  assert.match(sw, /const SW_VERSION = "nr-v66";/);
+  assert.match(sw, /const SW_VERSION = "nr-v67";/);
   assert.doesNotMatch(read("src/ask/actions.js"), /open_import|show_up_next|show_settings/, "player-only chips: not an act action");
   assert.match(read("docs/ai-parity.md"), /Retro Player/);
   assert.match(read("tools/run-tests.mjs"), /"player-help"/);

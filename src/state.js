@@ -211,6 +211,7 @@ export const S = {
   stretchChunkWorker: null, // console chunks' own stretch worker (audio/clips.js stretchWorkerPost): never queued behind a take's whole-recording render
   stretchJobId: 0,
   albumRun: null,
+  exportRun: null, // Export score / tab over an album/folder (session/export-score.js): while set, the loader never asks and keeps drafts (as albumRun)
   albumEndAbs: null,
   albumFading: false,
   editOn: false,

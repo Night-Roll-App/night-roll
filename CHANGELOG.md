@@ -52,6 +52,10 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Retro Player: a dark margin past each end of the keyboard at full zoom
 - Retro Player: a zip shared or opened from another app (share sheet, Open in) imports like ＋ Import files — an album per zip; a zip with no music says so
 - About (File menu) and the Retro Player's Help tab list all four Night Roll apps, each with a View in App Store link
+- Export score / tab: choose This song, This album or This folder; an album or folder exports in one go
+- Exporting more than one file (several formats, per-part files, an album) gives you one zip instead of many downloads
+- Export: the printed pages can show TAB under the staff, and "Notes text" is a fifth format
+- Ask AI can export an album by name
 
 ## 2026-11-30
 

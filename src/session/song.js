@@ -413,8 +413,8 @@ export async function loadSongInner(path) {
     } catch (err) { /* offline / not yet saved: draft wins */ }
     if (d && !d.savedStamp && repoStamp) await draftFingerprint(path, d, repoStamp); // unstamped but identical to the repo: adopt its stamp, no question
     if (d && repoStamp > (d.savedStamp || 0)) {
-      // an album run never asks: it keeps the draft and says so (nothing is lost)
-      const takeNewer = !d.dirty || (!S.albumRun && await appConfirm("NEWER SAVE EXISTS",
+      // an album run (or an album export) never asks: it keeps the draft and says so (nothing is lost)
+      const takeNewer = !d.dirty || (!S.albumRun && !S.exportRun && await appConfirm("NEWER SAVE EXISTS",
         "This song was saved from another device more recently than this draft.",
         "Use the newer save (discard this device's changes)",
         "Keep this device's draft"));
@@ -424,7 +424,7 @@ export async function loadSongInner(path) {
         idbDraftDelete(path);
         // fall through to the normal repo load below
       } else {
-        if (S.albumRun) setInfo("draft kept — a newer save of this song exists on the repo");
+        if (S.albumRun || S.exportRun) setInfo("draft kept — a newer save of this song exists on the repo");
         // the user (or an album run) keeps the draft knowingly: it now derives
         // from this repo save, so the question is not asked again on every
         // launch — a draft stamped 0 before the loadNotes fix asked forever
@@ -463,7 +463,7 @@ export function setSong(parsed, key) {
   S.song = parsed;
   S.song.baseTempos = S.song.tempos.map(t => ({...t})); // tempo: directives rebuild from this
   S.songKey = key;
-  rememberRecentSong(key); // File ▾ → Open Recent: every real song-open converges here (loadSongInner, openDraftDoc, createComposition, forkCurrentSong) — isUnsaved/LINK_SONGS guards live inside it
+  if (!S.exportRun) rememberRecentSong(key); // (an album export's flip through the songs is not him opening them) File ▾ → Open Recent: every real song-open converges here (loadSongInner, openDraftDoc, createComposition, forkCurrentSong) — isUnsaved/LINK_SONGS guards live inside it
   S._laneTop = null; S._kitSlots = null; // lane re-docks per song; a lane: annotation may pin it in loadNotes
   S._has32 = null;
   S.editRedo = [];

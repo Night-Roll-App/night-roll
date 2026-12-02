@@ -268,6 +268,20 @@ export function renderMeasure(mi) {
 // score / tab's part filter — same song, so key, meter and spelling are the
 // view's). Returns notehead geometry (context coordinates) and the tick→x
 // anchors the playhead glides between.
+// TAB under the staff (Export score / tab phase 2, pages only — the view never
+// passes opts.tab): a staff with tab is STAVE_H + TAB_STAVE_H tall. Offsets of
+// each staff's top from the system's SCORE_TOP, and the stack's height; with
+// no tab set they are si·STAVE_H, the view's own spacing.
+export const TAB_STAVE_H = 90, TAB_STAVE_DY = 88; // the 6-line tab stave's y, under its notation stave's bottom line (y + 80)
+export function scoreStaffOffsets(model, tabTracks) {
+  const offs = [];
+  let y = 0;
+  for (const st of model.staves) {
+    offs.push(y);
+    y += STAVE_H + (tabTracks && !st.drums && tabTracks.has(st.ti) ? TAB_STAVE_H : 0);
+  }
+  return {offs, height: y};
+}
 export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
   const m = opts.model || S.scoreModel;
   const geo = [], timeMap = [];
@@ -277,8 +291,14 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
   const sfPrev = mi > 0 ? sfAt(m.mStart(mi - 1)) : sfM;
   const keyChanged = mi > 0 && sfM !== sfPrev;
   const built = []; // per-stave build products, formatted together below
+  // opts.tab = {tracks: Set ti, positions: Map ti → tabAssign's Map}: those staves get a TabStave under them
+  const tab = opts.tab || null;
+  const offs = tab ? scoreStaffOffsets(m, tab.tracks).offs : null;
+  const staveOf = [], tabStaves = new Map(); // si → VF.TabStave
+  // every stave with its modifiers first, drawn after: with tab staves the note
+  // columns must be aligned (formatBegModifiers) before anything is drawn
   m.staves.forEach((st, si) => {
-    const y = y0 + SCORE_TOP + si * STAVE_H;
+    const y = y0 + SCORE_TOP + (offs ? offs[si] : si * STAVE_H);
     const stave = new VF.Stave(x0, y, mw, {fill_style: opts.ink || "#3A4569"});
     if (opts.intro) stave.addClef(st.clef);
     if (keyChanged && !st.drums) {
@@ -288,7 +308,19 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
       catch (e) { stave.addKeySignature(SF_MAJOR[sfM] || "C"); }
     } else if (opts.intro && !st.drums && sfM !== 0) stave.addKeySignature(SF_MAJOR[sfM] || "C"); // roles, not pitches, on the kit staff
     if (opts.intro && opts.intro.time && S.declaredTs) stave.addTimeSignature(S.declaredTs[0] + "/" + S.declaredTs[1]);
+    staveOf.push(stave);
+    if (tab && !st.drums && tab.tracks.has(st.ti)) {
+      const ts = new VF.TabStave(x0, y + TAB_STAVE_DY, mw, {fill_style: opts.ink || "#3A4569", space_above_staff_ln: 1});
+      if (opts.intro) ts.addClef("tab");
+      tabStaves.set(si, ts);
+    }
+  });
+  if (tabStaves.size) { try { VF.Stave.formatBegModifiers([...staveOf, ...tabStaves.values()]); } catch (e) { /* no aligner: columns as each stave puts them */ } }
+  m.staves.forEach((st, si) => {
+    const stave = staveOf[si];
     stave.setContext(ctx2).draw();
+    const tabStave = tabStaves.get(si) || null;
+    if (tabStave) tabStave.setContext(ctx2).draw();
     if (si === 0) noteStartXc = stave.getNoteStartX();
     const mkVoice = (events, stemDir, hideRests) => { // stemDir null = melodic auto
       const vnotes = [];
@@ -329,7 +361,21 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
     if (!events.length) { timeMap.push({tick: m.mStart(mi), x: x0}); return; }
     const {voice, vnotes} = mkVoice(events, null);
     VF.Accidental.applyAccidentals([voice], SF_MAJOR[sfM] || "C");
-    built.push({st, si, stave, voice, vnotes, events});
+    let tabVoice = null;
+    if (tabStave) { // the same events as frets; a rest or a tied continuation is a blank (GhostNote) that keeps the time
+      const posMap = tab.positions && tab.positions.get(st.ti);
+      const tnotes = events.map(e => {
+        const pos = !e.rest && !e.tieFrom && posMap ? (posMap.get(e) || []).filter(Boolean) : [];
+        if (!pos.length) return new VF.GhostNote({duration: e.dur, dots: e.dots || 0});
+        const tn = new VF.TabNote({positions: pos.map(p => ({str: p.string, fret: String(p.fret) + (p.folded ? "*" : "")})), duration: e.dur, dots: e.dots || 0});
+        tn.setStyle({fillStyle: opts.ink || st.color, strokeStyle: opts.ink || st.color});
+        return tn;
+      });
+      tabVoice = new VF.Voice({num_beats: effTs()[0], beat_value: effTs()[1]});
+      tabVoice.setMode(VF.Voice.Mode.SOFT);
+      tabVoice.addTickables(tnotes);
+    }
+    built.push({st, si, stave, voice, vnotes, events, tabStave, tabVoice});
   });
   // ONE formatter across every stave: shared tick contexts mean the same
   // beat gets the same x column on all staves — simultaneous notes line up
@@ -339,14 +385,15 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
     // softmaxFactor > default skews spacing toward duration-proportional,
     // shrinking the playhead's crawl-then-sprint across dotted figures
     const fmt = new VF.Formatter({softmaxFactor: 10});
-    for (const b of built) fmt.joinVoices(b.voice2 ? [b.voice, b.voice2] : [b.voice]);
-    fmt.format(built.flatMap(b => b.voice2 ? [b.voice, b.voice2] : [b.voice]),
+    for (const b of built) { fmt.joinVoices(b.voice2 ? [b.voice, b.voice2] : [b.voice]); if (b.tabVoice) fmt.joinVoices([b.tabVoice]); }
+    fmt.format(built.flatMap(b => (b.voice2 ? [b.voice, b.voice2] : [b.voice]).concat(b.tabVoice ? [b.tabVoice] : [])),
                mw - (built[0].stave.getNoteStartX() - x0) - 14);
   }
-  for (const {st, si, stave, voice, voice2, vnotes, vnotes2, events} of built) {
+  for (const {st, si, stave, voice, voice2, vnotes, vnotes2, events, tabStave, tabVoice} of built) {
     const color = opts.ink || st.color;
     voice.draw(ctx2, stave);
     if (voice2) voice2.draw(ctx2, stave);
+    if (tabVoice) tabVoice.draw(ctx2, tabStave);
     // rests must break beams — beaming only the notes bridges beams straight
     // across rest gaps (spaghetti in syncopated 16th patterns)
     let beams;

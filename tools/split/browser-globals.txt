@@ -166,6 +166,7 @@ PerformanceObserver
 innerWidth
 innerHeight
 DecompressionStream
+CompressionStream
 escape
 unescape
 
