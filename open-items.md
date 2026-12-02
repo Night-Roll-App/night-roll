@@ -9,7 +9,7 @@ session start alongside the quiz.)
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
 ## NOW (2026-12-01)
-Checked against git in all six repos on 2026-12-01. **DEPLOY HOLD (#1332):** no push to night-roll-daw main, no iPad installs, no Apple uploads until Josh says go.
+Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by Josh 2026-12-01 ("the deploy hold is over"): pushes to main and iPad installs are allowed again.
 
 ### Data safety (open bugs that can lose his work)
 - A device's old draft always wins over a newer publish from another device: the "newer save" check reads `saved`, v2 files carry `stamp` (src/session/song.js, src/ui/sheets.js). Needs a plan + review.
