@@ -102,6 +102,19 @@ test("player: games know their system (folder for the catalog, file type for imp
   assert.deepEqual(secs().map(s => s[1]), ["true", "false", "false", "false", "false", "false"], "cleared: back to the remembered state");
 });
 
+test("player: opening the Library scrolls to the playing game, marks it, and opens its folded section for this view only (Josh #1432)", async () => {
+  const app = await createApp({edition: "player"});
+  app.run('S.CATALOG = {"Mega Man 2": [["Wily", "albums/nes/mega-man-2/wily.mid"]], "Sky Quest": [["Sky", "albums/snes/sky-quest/sky.mid"]]}');
+  app.run('S.sc = []; { const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.scrollIntoView = a => S.sc.push([e.className, a.block]); return e; }; }');
+  app.run('S.player.bySystem = true; S.player.libOpen = ["SNES"]; S.player.search = ""; S.currentPath = null; playerSheetOpen("library")');
+  assert.deepEqual(j(app.run("S.sc")), [], "no song loaded: no scroll");
+  app.run('S.currentPath = "albums/nes/mega-man-2/wily.mid"; playerSheetOpen("library")');
+  assert.deepEqual(j(app.run("S.sc")), [["psgame now", "center"]]);
+  const heads = () => j(app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.className === "pssyshead") out.push([el.children[1].textContent, el.getAttribute("aria-expanded")]); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); return out; })()`));
+  assert.deepEqual(heads().filter(h => h[0] === "NES" || h[0] === "SNES"), [["NES", "true"], ["SNES", "true"]]);
+  assert.deepEqual(j(app.run("S.player.libOpen")), ["SNES"], "the remembered set is untouched");
+});
+
 test("player: a play that throws says so — from ▶ and from a library row (an empty catch left a tap with no sound, no cursor, no message)", async () => {
   const app = await createApp({edition: "player"});
   const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"]];

@@ -472,6 +472,10 @@ function renderLibrary(body) {
     p.append(t, ok); body.appendChild(p);
   }
   const list = document.createElement("div"); list.id = "playerlist"; body.appendChild(list);
+  // opening the Library lands on the song that is playing (Josh #1432): its game's row marked, centred, its system
+  // section open for this view only (viewOpen — the remembered libOpen is untouched)
+  const cur = S.currentPath ? gameOfPath(games, S.currentPath) : null;
+  const viewOpen = new Set(cur && S.player.bySystem && cur.system !== undefined ? [cur.system || PLAYER_OTHER_SYSTEM].filter(l => !S.player.libOpen.includes(l)) : []);
   const renderList = () => {
     list.innerHTML = "";
     const shown = playerFilter(games, S.player.search);
@@ -485,7 +489,7 @@ function renderLibrary(body) {
     const groups = S.player.bySystem ? playerBySystem(shown) : [{label: null, games: shown}];
     for (const grp of groups) {
       if (!grp.label) { for (const g of grp.games) list.appendChild(gameCard(g)); continue; }
-      const open = !!S.player.search || S.player.libOpen.includes(grp.label); // a search shows its hits
+      const open = !!S.player.search || S.player.libOpen.includes(grp.label) || viewOpen.has(grp.label); // a search shows its hits
       const hb = document.createElement("button"); hb.className = "pssyshead"; hb.setAttribute("aria-expanded", String(open));
       const chev = document.createElement("span"); chev.className = "pschev"; chev.setAttribute("aria-hidden", "true"); chev.textContent = open ? "▾" : "▸";
       const nm = document.createElement("span"); nm.className = "psysname"; nm.textContent = grp.label;
@@ -494,14 +498,15 @@ function renderLibrary(body) {
       const box = document.createElement("div"); box.className = "pssysbody"; box.hidden = !open;
       for (const g of grp.games) box.appendChild(gameCard(g));
       hb.addEventListener("click", () => {
-        if (S.player.search) { const o = box.hidden; box.hidden = !o; hb.setAttribute("aria-expanded", String(o)); chev.textContent = o ? "▾" : "▸"; return; } // searching: a local fold, not the remembered state
+        if (S.player.search || viewOpen.has(grp.label)) { viewOpen.delete(grp.label); const o = box.hidden; box.hidden = !o; hb.setAttribute("aria-expanded", String(o)); chev.textContent = o ? "▾" : "▸"; return; } // searching: a local fold, not the remembered state
         const o = playerToggleSystemOpen(grp.label); box.hidden = !o; hb.setAttribute("aria-expanded", String(o)); chev.textContent = o ? "▾" : "▸";
       });
       list.append(hb, box);
     }
   };
+  let nowGame = null, nowList = null, nowTrack = null;
   const gameCard = g => {
-    const sec = document.createElement("div"); sec.className = "psgame";
+    const sec = document.createElement("div"); sec.className = "psgame" + (cur && g.id === cur.id ? " now" : "");
     const h = document.createElement("div"); h.className = "psgamehead";
     const t = document.createElement("button"); t.className = "psgametitle"; t.setAttribute("aria-expanded", "false");
     t.textContent = g.title + (g.system && !S.player.bySystem ? "  · " + g.system : "") + "  (" + g.songs.length + ")";
@@ -522,14 +527,22 @@ function renderLibrary(body) {
       h.appendChild(del);
     }
     sec.appendChild(h);
+    const isCur = cur && g.id === cur.id;
     g.songs.forEach(([title, path], i) => {
-      tracks.appendChild(item((path === S.currentPath ? "▶ " : "") + title, () => playerQueueStart(g.songs, i), path === S.currentPath ? "on" : ""));
+      const it = item((path === S.currentPath ? "▶ " : "") + title, () => playerQueueStart(g.songs, i), path === S.currentPath ? "on" : "");
+      if (isCur && path === S.currentPath) nowTrack = it;
+      tracks.appendChild(it);
     });
     if (S.player.search && !playerSystemQuery(S.player.search)) tracks.style.display = ""; // a search shows its hits; a system's name lists games, folded
     sec.appendChild(tracks);
+    if (isCur) { nowGame = sec; nowList = tracks; }
     return sec;
   };
   renderList();
+  if (cur) { // the open track list's current row if the list is shown, else the game's row
+    const target = nowTrack && nowList.style.display !== "none" ? nowTrack : nowGame;
+    if (target && target.scrollIntoView) target.scrollIntoView({block: "center", behavior: "instant"});
+  }
 }
 // Up next: what plays after this song, in play order (repeat all wraps round to the earlier tracks; repeat off never
 // reaches them, so they are not listed). The words say where the list came from — Josh #1229: "a bunch of stuff in

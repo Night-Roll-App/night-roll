@@ -1628,6 +1628,7 @@
   #playerbody .pssort { gap: 4px; }
   #playerbody .pssort button { min-height: 36px; padding: 4px 14px; }
   .psgame { border: 1px solid var(--grid); border-radius: 10px; padding: 4px 6px; }
+  .psgame.now { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); } /* the game that is playing */
   #playerbody .pssyshead { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; text-align: left; }
   #playerbody .pssyshead .psysname { flex: 1; font-weight: 600; }
   #playerbody .pssysbody[hidden] { display: none; }
