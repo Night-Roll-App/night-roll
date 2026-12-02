@@ -714,7 +714,7 @@ export const CHIPS = {
         // parse/run/render mirror the SNES contract; the lib rides in src.libs.
         parse: M => (bytes, src) => ({bytes, libs: (src && src.libs) || {}}),
         run: M => async (parsed, n, secs, onProgress) => {
-          const readLib = name => { const b = parsed.libs[name.toLowerCase()]; if (!b) throw new Error("this song needs its library file " + name + " — pick it together with the songs"); return b; };
+          const readLib = name => { const b = M.libLookup(parsed.libs, name); if (!b) throw new Error("this song needs its library file " + name + " — pick it together with the songs"); return b; };
           const chain = await M.loadPSFChain(parsed.bytes, readLib, {name: "song.minipsf", inflate: psfInflater()});
           const {ram, ranges} = M.assembleRam(chain);
           if (onProgress) onProgress(0.3);
@@ -730,7 +730,7 @@ export const CHIPS = {
         parseAsync: M => async (bytes, name) => { const psf = M.parsePSF(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const inflate = psfInflater(); // no browser inflater (the vm tests): loadPSFChain falls back to node:zlib
-          const readLib = n => { const f = sess && sess.libs && sess.libs[n.toLowerCase()]; if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
+          const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
           const chain = await M.loadPSFChain(parsed.bytes, readLib, {name: parsed.fileName, inflate});
           const {ram, ranges} = M.assembleRam(chain);
           if (onProgress) onProgress(0.4);
@@ -772,7 +772,7 @@ export const CHIPS = {
         files: ["ps2/psf2", "ps2/sq", "ps2/hd", "ps2/bgm", "ps2/wd", "ps2/capture", "psx/vab", "psx/notes", "psx/spu-render"], shared: ["sounding", "note-preview"], own: [],
         parse: M => (bytes, src) => ({bytes, libs: (src && src.libs) || {}}),
         run: M => async (parsed, n, secs, onProgress) => {
-          const readLib = name => { const b = parsed.libs[name.toLowerCase()]; if (!b) throw new Error("this song needs its library file " + name + " — pick it together with the songs"); return b; };
+          const readLib = name => { const b = M.libLookup(parsed.libs, name); if (!b) throw new Error("this song needs its library file " + name + " — pick it together with the songs"); return b; };
           const chain = await M.loadPSF2Chain(parsed.bytes, readLib, {name: "song.minipsf2", inflate: psfInflater()});
           const files = M.mergePSF2(chain);
           const mini = chain.find(s => s.name === "song.minipsf2");
@@ -794,7 +794,7 @@ export const CHIPS = {
         parseAsync: M => async (bytes, name) => { const psf = M.parsePSF2(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const inflate = psfInflater(); // ps2/psf2.mjs's own default (node:zlib) covers the vm tests when this is null
-          const readLib = n => { const f = sess && sess.libs && sess.libs[n.toLowerCase()]; if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
+          const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
           const chain = await M.loadPSF2Chain(parsed.bytes, readLib, {name: parsed.fileName, inflate});
           const files = M.mergePSF2(chain);
           const mini = chain.find(s => s.name === parsed.fileName);

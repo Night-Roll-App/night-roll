@@ -312,7 +312,7 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     parse: M => (b, libs) => ({bytes: b, libs: libs || {}}),
     run: async (M, parsed, n, secs, prog) => {
       const inflate = typeof DecompressionStream !== "undefined" ? async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer()) : null;
-      const chain = await M.loadPSFChain(parsed.bytes, name => { const x = parsed.libs[name.toLowerCase()]; if (!x) throw new Error("missing library " + name); return x; }, {name: "song.minipsf", inflate});
+      const chain = await M.loadPSFChain(parsed.bytes, name => { const x = M.libLookup(parsed.libs, name); if (!x) throw new Error("missing library " + name); return x; }, {name: "song.minipsf", inflate});
       const {ram, ranges} = M.assembleRam(chain);
       prog(0.5);
       const song = M.psfSong(ram, ranges, "song.minipsf"); // tools/psx/capture.mjs: SEQ/VAB or AKAO, the song the mini names
@@ -331,7 +331,7 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     parse: M => (b, libs) => ({bytes: b, libs: libs || {}}),
     run: async (M, parsed, n, secs, prog) => {
       const inflate = typeof DecompressionStream !== "undefined" ? async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer()) : null;
-      const chain = await M.loadPSF2Chain(parsed.bytes, name => { const x = parsed.libs[name.toLowerCase()]; if (!x) throw new Error("missing library " + name); return x; }, {name: "song.minipsf2", inflate});
+      const chain = await M.loadPSF2Chain(parsed.bytes, name => { const x = M.libLookup(parsed.libs, name); if (!x) throw new Error("missing library " + name); return x; }, {name: "song.minipsf2", inflate});
       const files = M.mergePSF2(chain);
       const mini = chain.find(s => s.name === "song.minipsf2");
       prog(0.3);

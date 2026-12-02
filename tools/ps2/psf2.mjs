@@ -144,3 +144,5 @@ export function findPSF2(files, name) {
   for (const [path, entry] of files) if (path === key || path.endsWith("/" + name.toLowerCase())) return entry;
   return null;
 }
+
+export { libKey, libLookup } from "../libname.mjs"; // shared _lib tag resolution (exact, case, loose)

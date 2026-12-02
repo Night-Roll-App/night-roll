@@ -5,6 +5,7 @@
 // EAD sequence tables can be looked up in them (see INTEGRATION.md,
 // "Real rips"). Browser-clean: no Node imports, nothing here inflates.
 import { parsePSF, isPSF } from "../psx/psf.mjs";
+import { libKey } from "../libname.mjs";
 
 export const USF_VERSION = 0x21;
 
@@ -130,6 +131,7 @@ export function swapWords(bytes) {
 export function loadUSF(files) {
   const base = n => n.split(/[\\/]/).pop().toLowerCase();
   const byName = new Map(files.map(f => [base(f.name), f]));
+  const findLib = lib => { const k = libKey([...byName.keys()], lib); return k === undefined ? undefined : byName.get(k); };
   const rom = new SparseImage(), state = new SparseImage(), order = [];
   const seen = new Set();
   function apply(f) {
@@ -138,7 +140,7 @@ export function loadUSF(files) {
     seen.add(key);
     const u = f.parsed || (f.parsed = parseUSF(f.bytes));
     for (const lib of u.libs) {
-      const L = byName.get(base(lib));
+      const L = findLib(lib);
       if (!L) throw new Error(`${f.name} needs ${lib}, which is not among the files given`);
       apply(L);
     }
@@ -167,3 +169,5 @@ export function rdramOf(state) {
   }
   return {size, ram};
 }
+
+export { libKey, libLookup } from "../libname.mjs"; // shared _lib tag resolution (exact, case, loose)

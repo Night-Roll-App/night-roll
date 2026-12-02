@@ -123,3 +123,5 @@ export function crc32(bytes) {
   for (let i = 0; i < bytes.length; i++) c = TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
   return (c ^ 0xFFFFFFFF) >>> 0;
 }
+
+export { libKey, libLookup } from "../libname.mjs"; // shared _lib tag resolution (exact, case, loose)
