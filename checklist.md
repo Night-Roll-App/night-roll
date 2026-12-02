@@ -94,6 +94,13 @@ Getting it to the store (all **Claude** unless marked):
 - [ ] **Claude:** put the badges live once all four apps are released
 - [ ] **Claude:** review pages for Fretworks, Retro Player, Night Roll as their videos come in
 
+## Marketing (with James, meeting 2026-12-02)
+
+Full list + transcript are private, outside this public repo:
+`~/work/night-roll/business/2026-12-02-james-marketing-todo.md`.
+- [ ] **Josh:** App Store Connect user for James (App Manager); GitHub access to the site repo; send him the transcript; how-to videos to his Drive folder; list 25 people for reviews
+- [ ] **Claude:** listing device check, website search basics, promo-code steps, how-to video package, transcript email draft
+
 ## Loose ends
 
 - [x] Night Roll Web withdrawn from review

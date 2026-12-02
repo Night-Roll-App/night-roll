@@ -11,6 +11,9 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 ## NOW (2026-12-01)
 Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by Josh 2026-12-01 ("the deploy hold is over"): pushes to main and iPad installs are allowed again.
 
+### Marketing with James (2026-12-02)
+- To-dos for Josh, James and Claude: `~/work/night-roll/business/2026-12-02-james-marketing-todo.md` (private: costs, contacts). Summary in checklist.md "Marketing".
+
 ### Data safety (open bugs that can lose his work)
 - A device's old draft always wins over a newer publish from another device: the "newer save" check reads `saved`, v2 files carry `stamp` (src/session/song.js, src/ui/sheets.js). Needs a plan + review.
 - A chopped composition's draft and Publish write the chopped view, not the whole song (src/model/versions.js `draftTracks(S.song.tracks)`). Save As is fixed; draft/publish is not.
