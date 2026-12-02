@@ -313,6 +313,7 @@ export const S = {
   impPerfForce: null, // null = follow ?perf=1; a test sets true/false
   impPaintJob: null, impPaintDue: false, // capture.js impPaintSoon: the job whose progress the next frame paints
   impWakeLock: null, // capture.js impWake: the screen wake lock held while the Retro Player imports
+  impProg: null, // capture.js impProgStart: the running kept import's per-song progress, {id, albums: {i: {songs, run, end}}} (as stored by impProgPut); null = none (Night Roll keeps no pick)
   impResumeCheck: false, // capture.js impResumeBoot: true from boot until it has looked for a kept import to carry on (the Library's ⚠ note waits)
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,

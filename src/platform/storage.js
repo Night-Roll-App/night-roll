@@ -117,11 +117,30 @@ export function idbOpen() {
 export async function impSrcPut(rec) {
   try { const db = await idbOpen(); await new Promise((res, rej) => { const tx = db.transaction("impsrc", "readwrite"), st = tx.objectStore("impsrc"); st.clear(); st.put(rec, rec.id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); db.close(); return true; } catch (err) { return false; }
 }
-export async function impSrcGet() { // the kept import, or null
-  try { const db = await idbOpen(); const all = await new Promise(res => { const r = db.transaction("impsrc").objectStore("impsrc").getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); db.close(); return all.sort((a, b) => (b.started || 0) - (a.started || 0))[0] || null; } catch (err) { return null; }
+export async function impSrcGet() { // the kept import, or null (its per-song progress records are not one)
+  try { const db = await idbOpen(); const all = await new Promise(res => { const r = db.transaction("impsrc").objectStore("impsrc").getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); db.close(); return all.filter(r => r && Array.isArray(r.albums)).sort((a, b) => (b.started || 0) - (a.started || 0))[0] || null; } catch (err) { return null; }
 }
 export async function impSrcDelete(id) {
-  try { const db = await idbOpen(); await new Promise(res => { const tx = db.transaction("impsrc", "readwrite"); tx.objectStore("impsrc").delete(id); tx.oncomplete = res; tx.onerror = res; }); db.close(); return true; } catch (err) { return false; }
+  try { const db = await idbOpen(); await new Promise(res => { const tx = db.transaction("impsrc", "readwrite"), st = tx.objectStore("impsrc"); st.delete(id); st.delete(impProgRange(id)); tx.oncomplete = res; tx.onerror = res; }); db.close(); return true; } catch (err) { return false; }
+}
+// How far each album of the kept import got, song by song (#1402): a small record per album beside the kept pick, under
+// "prog:<id>:<album>" — {songs: {n: {st, key, msg}}, run: {n, hits} (the song being captured), end: {ok, bad}}. Written
+// once per song (capture.js impProgStart), so the next launch resumes at the next song even when the jobs mirror lost
+// the last one. impSrcPut's clear and impSrcDelete take them with the pick.
+const impProgRange = id => IDBKeyRange.bound("prog:" + id + ":", "prog:" + id + ":\uffff");
+export async function impProgPut(id, album, rec) {
+  try { const db = await idbOpen(); await new Promise((res, rej) => { const tx = db.transaction("impsrc", "readwrite"); tx.objectStore("impsrc").put(rec, "prog:" + id + ":" + album); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); db.close(); return true; } catch (err) { return false; }
+}
+export async function impProgGet(id) { // {album: rec} for kept import id; {} when there are none
+  try {
+    const db = await idbOpen();
+    const out = await new Promise(res => {
+      const r = db.transaction("impsrc").objectStore("impsrc").openCursor(impProgRange(id)), o = {};
+      r.onsuccess = () => { const c = r.result; if (!c) { res(o); return; } o[String(c.key).split(":").pop()] = c.value; c.continue(); };
+      r.onerror = () => res(o);
+    });
+    db.close(); return out;
+  } catch (err) { return {}; }
 }
 // The app's device copy of a published file (.mid, album.json, annotations):
 // {bytes: ArrayBuffer, t} under "songs:<path>" / "analysis:<path>". A copy of

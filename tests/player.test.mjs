@@ -638,7 +638,10 @@ const resumeApp = async () => {
   app.run(`__kept = {}; __captured = []; __opened = []; __gate = null;
     impSrcPut = async rec => { __kept = {[rec.id]: rec}; return true; };
     impSrcGet = async () => Object.values(__kept)[0] || null;
-    impSrcDelete = async id => { delete __kept[id]; return true; };
+    impSrcDelete = async id => { delete __kept[id]; for (const k of Object.keys(__prog)) if (k.startsWith(id + ":")) delete __prog[k]; return true; };
+    __prog = {}; __progWrites = 0; // the kept progress records (IndexedDB): stored as copies, the way IndexedDB clones
+    impProgPut = async (id, i, rec) => { __progWrites++; __prog[id + ":" + i] = JSON.parse(JSON.stringify(rec)); return true; };
+    impProgGet = async id => { const o = {}; for (const [k, v] of Object.entries(__prog)) if (k.startsWith(id + ":")) o[k.split(":").pop()] = JSON.parse(JSON.stringify(v)); return o; };
     __row = t => ({name: {value: t}, st: {textContent: "—", title: ""}, el: {dataset: {}}, ic: {textContent: ""}, open: {style: {}}, cap: {}});
     __openAlbum = async a => { __opened.push([a.label, a.files.map(f => f.name)]); S.nsfSess = {chip: "spc", trackList: a.titles.map((t, i) => ({n: i + 1, title: t})), rows: [null, ...a.titles.map(__row)]};
       document.getElementById("impslug").value = a.label; return true; };
@@ -653,7 +656,7 @@ const resumeApp = async () => {
     };
     __album = (label, n) => ({kind: "spc", label, count: n, titles: Array.from({length: n}, (_, i) => label + " " + (i + 1)), files: Array.from({length: n}, (_, i) => ({name: label + "-" + (i + 1) + ".spc", bytes: new Uint8Array([i])})), m3us: []});
     // the app closed: what survives is localStorage (the jobs mirror, the drafts) and the kept copy; boot reads the mirror again
-    __relaunch = () => { S.impQueue = null; S.nsfSess = null; S.impResumeCheck = true; jobsLoad(); };`);
+    __relaunch = () => { S.impQueue = null; S.nsfSess = null; S.impProg = null; S.impResumeCheck = true; jobsLoad(); };`);
   return app;
 };
 
@@ -721,6 +724,75 @@ test("player import resume: Stop import deletes the kept copy (the songs already
   app.run(`__kept = {"imp-old": {id: "imp-old", started: 1, albums: []}}; __cut = null`);
   await app.run(`impQueueRun([__album("Alpha Quest", 1)], __openAlbum)`);
   assert.equal(app.run("Object.keys(__kept).length"), 0);
+});
+
+test("player import resume, song by song (#1402): the kept progress resumes at the song after the last one finished even when the jobs mirror lost them all; one progress write per song; no song doubled", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Chrono Trigger", 4]; __run1 = impQueueRun([__album("Chrono Trigger", 6)], __openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Chrono Trigger 1", "Chrono Trigger 2", "Chrono Trigger 3"]);
+  assert.equal(app.run("__progWrites"), 4, "one write per song started (songs 1-4), none per tick");
+  assert.deepEqual(j(app.run("Object.values(__prog)[0]")), {songs: {1: {st: "done", key: "albums/snes/chrono-trigger/song-1.mid"}, 2: {st: "done", key: "albums/snes/chrono-trigger/song-2.mid"}, 3: {st: "done", key: "albums/snes/chrono-trigger/song-3.mid"}}, run: {n: 4, hits: 1}, end: null});
+  app.run(`localStorage.removeItem("ff1roll-jobs"); __relaunch()`); // the mirror is gone (a full localStorage, a kill inside its 250 ms)
+  assert.equal(app.run("S.jobs.length"), 0);
+  app.run(`__cut = null; __run2 = impResumeBoot(__openAlbum)`);
+  assert.equal(await app.run("__run2"), true);
+  assert.deepEqual(j(app.run("__captured.slice(3)")), ["Chrono Trigger 4", "Chrono Trigger 5", "Chrono Trigger 6"], "from song 4 on; 1-3 not again");
+  const job = j(app.run("S.impQueue.albums[0].job"));
+  assert.deepEqual(job.items.map(x => x.key), [1, 2, 3, 4, 5, 6].map(n => "albums/snes/chrono-trigger/song-" + n + ".mid"));
+  const drafts = j(app.run(`Object.keys(localStorage).filter(k => k.includes("chrono-trigger"))`)).length;
+  assert.equal(drafts, 6, "six songs, six drafts");
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.st, a.ok])")), [["done", 6]]);
+  assert.equal(app.run("Object.keys(__prog).length + Object.keys(__kept).length"), 0, "the progress goes with the kept copy");
+});
+
+const IMP = "skipped: the app closed twice while importing this song";
+test("player import resume, crash-loop guard (#1402): a song the app died in is tried once more; in progress a second time it is skipped as failed, in plain words, and the import goes on", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Beta Saga", 2]; __run1 = impQueueRun([__album("Beta Saga", 4)], __openAlbum)`);
+  await flush();
+  app.run("impCheckpoint(); __relaunch(); __run2 = impResumeBoot(__openAlbum)"); // it dies in song 2 again
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Beta Saga 1"], "song 2 was tried again");
+  assert.deepEqual(j(app.run("Object.values(__prog)[0].run")), {n: 2, hits: 2});
+  app.run("impCheckpoint(); __relaunch(); __cut = null; __run3 = impResumeBoot(__openAlbum)");
+  assert.equal(await app.run("__run3"), true);
+  assert.deepEqual(j(app.run("__captured")), ["Beta Saga 1", "Beta Saga 3", "Beta Saga 4"], "song 2 skipped, the rest imported");
+  assert.deepEqual(j(app.run("S.impQueue.albums[0].job.items.map(x => [x.st, x.msg])")), [["done", ""], ["failed", IMP], ["done", ""], ["done", ""]]);
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.st, a.ok, a.bad])")), [["done", 3, ["Beta Saga 2: " + IMP]]]);
+  assert.equal(app.run("impPlainSong(IMP_CRASH_MSG)"), "Skipped — the app closed twice while importing this song");
+  assert.equal(app.run("playerStoppedImports().length"), 0);
+});
+
+test("player import resume (#1402): 'import the same files again' only when the kept files no longer read — not after a resumed game's job has cleared", async () => {
+  const app = await resumeApp();
+  app.run(`__cut = ["Chrono Trigger", 2]; __run1 = impQueueRun([__album("Chrono Trigger", 3)], __openAlbum)`);
+  await flush();
+  app.run("impCheckpoint(); __relaunch(); __cut = null");
+  assert.equal(await app.run("impResumeBoot(__openAlbum)"), true);
+  app.run(`S.jobs = S.jobs.filter(x => x.state !== "done"); jobsSave(true)`); // jobsAutoClear, 10 s later
+  assert.equal(app.run("playerStoppedImports().length"), 0, "the old interrupted job left with the resume: no note to import again");
+  // the same cut, but the kept zip File no longer reads at the next launch
+  app.run(`__cut = ["Alpha Quest", 2]; __run1 = impQueueRun([__album("Alpha Quest", 3)], __openAlbum)`);
+  await flush();
+  app.run("impCheckpoint(); __relaunch(); __cut = null; __good = __openAlbum; __openAlbum = async () => { throw new Error(\"NotReadableError\"); }");
+  const run = app.run("impResumeBoot(__openAlbum)");
+  assert.equal(app.run("playerStoppedImports().length"), 0, "no note while it is still trying");
+  assert.equal(await run, true);
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.st, a.gone])")), [["failed", true]]);
+  assert.equal(app.run("impPlainGame(S.impQueue.albums[0])"), "Its files can no longer be read — import the same files again to bring in the rest");
+  assert.equal(app.run("playerStoppedImports().length"), 1, "now the Library asks for the files again");
+  assert.match(app.run("playerStoppedLine(playerStoppedImports()[0])"), /Alpha Quest: the import stopped at 1 of 3 songs/);
+});
+
+test("Night Roll web import keeps no pick (#1402): no kept progress, the capture loop runs as before", async () => {
+  const app = await createApp();
+  app.run(`__w = 0; impProgPut = async () => { __w++; return true; }; S.impProg = null`);
+  await app.run(`impProgStart(undefined, 0, 1)`);
+  app.run(`impProgEnd(undefined, 0, 1, {st: "done", key: "k"}); impProgFinish(null, 0, {ok: 1, bad: []})`);
+  assert.equal(app.run("__w"), 0);
+  assert.equal(app.run("S.impProg"), null);
+  assert.equal(app.run("impResumePlan(null, null, {trackList: [{n: 1}]}).size"), 0);
 });
 
 test("player import resume: the source — the kept copy is the pick's own bytes; the store is IndexedDB 'impsrc'; boot looks after jobsLoad; a hidden page writes the job mirror at once; the screen is kept awake natively too", () => {
