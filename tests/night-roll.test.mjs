@@ -3246,7 +3246,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "⌘Z", "Delete track is one undo away", "chains straight on", "picks up its grid", "quarter-note triplets", "naming the grid", "turns the grid off", "Paste to…", "ride along", "reaches up into the ruler", "gold outline", "lane by lane", "Backspace) deletes them", "Add .mid to the end",
     "Web session", "Repo ↗", "Sync", "Silent Mode", "copy chip", "tap it to copy that message", "keeps going if you leave the menu", "Drag any sheet by its title line", "Play album", "Prev</b>, <b>Next</b>, and <b>✕", "✕</b> to leave", "reopens with the strip up",
     "follow song", "trial meter", "Count-in", "LCD readout", "Tempo change", "voice &amp; color", "Pan</b>", "re-reads the published list", "names the open song's album after the fact", "create mine</b>", "Instruments…</b>", "game's own instrument for that track", "Game instruments ›</b>", "Instruments in this song", "SoundFont", "Soundfonts ›",
-    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "one list", "sure? remove this device's copy", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "Track groups", "Groups work like folders", "Hear only", "The open box starts with <b>Only</b>", "Only is a view, not an edit", "cadence book", "Drum hits by hand", "just do it", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
+    "Import…", "NSF", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2", "Nintendo 64", "Two chats: this song and Claude", "Earlier chat", "Files on this iPad", "Share → Night Roll", "Publish import", "one list", "sure? remove this device's copy", "Edit locally", "Jobs</dt>", "color picker", "sampled", "Rename…", "Chip audio", "Data locations", "Settings…", "Create album", "Messages</dt>", ".m3u", "real copy", "grayed", "moving TOGETHER pan", "hold to grab", "Go back to this", "8va", "Divide", "magnetic", "never clears your note selection", "note value × modifier", "CELL you touch", "normal → solo → mute", "working trio", "⋯ row", "busy", "hard", "follow", "feel", "share their groove", "metal tier", "Phrase fills", "ghost notes", "loops two bars", "▸ chevron", "reroll just the kick", "parts</b> chips", "de-fill", "in key ▲", "folds the rest behind", "View ▾ menu", "STAYS OPEN", "Bassist", "Cut</b> cuts" /* was "✂</b> cuts" — content_cut switch */, "Download audio", "share sheet", "Listener mode", "lines per bar", "Play / stop, Logic-style", "Insert bars", "Delete bars", "Tracks view", "another lane", "master volume", "SOUNDING notes get the same treatment", "seventh picks one of 6, 7 or maj7", "alterations (b5 #5 b9 #9 #11 b13) stack", "the toggle re-cases the numeral", "Style: March", "Track groups", "Groups work like folders", "Hear only", "The group chip's <b>O</b>", "Only is a view, not an edit", "cadence book", "Drum hits by hand", "just do it", "Drummer button beside" /* was "🎲 Drummer" — casino switch */, "Pencil drag", "cycles", "Attached notes", "RENAMES the track", "＋ drums", "?song=", "Drum fill", "Delete track", "Record</dt>" /* was "● Record" — recbtn switch */, "Drum chart", "Edit ▾", "edit: Undo, Redo, Copy" /* was "⟳ Redo" — icon audit, 2026-10-02 */, "parks", "re-arm", "entire annotation layer", "tag in the strip under the ruler is draggable", "left edge", "band by its", "all move-handle", "Insert chord", "organized by emotion", "splits at that exact spot", "merge into one note", "helptabs", 'data-hsec="editor"', "HELP.md", "ask/terminal.ask.md", "Closing a sheet", "pinned to its top-right", "No accidental duplicates", "import hub", "New song from a recording",
     "Tap a note", "nothing to double", "The beat cell counts the 16ths", "Folder on this computer", "Reconnect folder",
     "Status line (footer)", "opens the whole message in a sheet",
     "Audio tracks", "＋∿", "Align first sound", "someone else's recording", "tap again to play from its start",
@@ -19779,21 +19779,38 @@ test("track groups: the hold menu's Show only is a session view — no hide=1, n
   assert.deepEqual(val(`song.tracks.map((_, ti) => trackShown(ti))`), [true, true, true, true]);
 });
 
-test("track groups: the open group's box starts with Only — tap shows only that group (lit gold), tap again shows all", () => {
+test("track groups: the group chip's O (beside M / S) shows only that group, lit gold; again shows all; the open box holds only member chips", () => {
   installGroupSong();
-  run(`groupOpen.clear(); viewOnly = null; trackPickLpAt = 0; editUndo = []; renderTrackbar(); grpChip("Drums").dispatchEvent({type: "click"});`);
-  const box = () => val(`grpKids("trackbar").find(c => c.className.includes("grpbox") && c.dataset.group === "Drums").children.map(c => c.textContent + "|" + c.className)`);
-  assert.equal(box()[0], "Only|grponly", "Only is first in the box, unlit: " + box()[0]);
-  run(`grpKids("trackbar").find(c => c.className.includes("grpbox")).children[0].dispatchEvent({type: "click", stopPropagation() {}});`);
+  run(`groupOpen.clear(); viewOnly = null; trackPickLpAt = 0; editUndo = []; renderTrackbar();`);
+  assert.equal(val(`grpChip("Drums").children.find(k => k.dataset.gkey === "only").textContent`), "O");
+  assert.equal(val(`grpChip("Drums").children.find(k => k.dataset.gkey === "only").getAttribute("aria-label")`), "Only Drums");
+  assert.deepEqual(val(`grpChip("Drums").children.filter(k => k.dataset.gkey).map(k => k.textContent)`), ["M", "S", "O"], "O sits after M and S");
+  run(`grpChip("Drums").children.find(k => k.dataset.gkey === "only").dispatchEvent({type: "click", stopPropagation() {}});`);
   assert.deepEqual(val(`viewOnly`), [2, 3]);
-  assert.equal(box()[0], "Only|grponly on", "lit while only Drums shows");
-  assert.equal(val(`groupOpen.has("drums")`), true, "the tap does not close the folder");
+  assert.ok(val(`grpChip("Drums").children.find(k => k.dataset.gkey === "only").className.includes("on")`), "lit while only Drums shows");
+  assert.equal(val(`groupOpen.size`), 0, "the O tap does not open the folder");
   assert.equal(val(`editUndo.length`), 0);
-  run(`grpKids("trackbar").find(c => c.className.includes("grpbox")).children[0].dispatchEvent({type: "click", stopPropagation() {}});`);
+  run(`grpChip("Drums").dispatchEvent({type: "click"});`);
+  assert.deepEqual(val(`grpKids("trackbar").find(c => c.className.includes("grpbox") && c.dataset.group === "Drums").children.map(c => c.dataset.ti)`), ["2", "3"], "the box holds just the member chips");
+  run(`grpChip("Drums").children.find(k => k.dataset.gkey === "only").dispatchEvent({type: "click", stopPropagation() {}});`);
   assert.equal(val(`viewOnly`), null, "tap again: every track");
-  run(`trackPickStart(null);`);
-  assert.equal(val(`grpAll("trackbar").some(c => (c.className || "").includes("grponly"))`), false, "no Only in select mode");
-  run(`trackPickEnd();`);
+  run(`groupOpen.clear();`);
+});
+
+test("track groups: Only fits the roll's vertical view to the shown tracks; off restores the exact scroll and zoom", () => {
+  installGroupSong();
+  run(`viewMode = "roll"; viewOnly = null; viewOnlyPrev = null; view.rowH = 20; view.y = 0; clampView();`);
+  const before = val(`({y: view.y, rowH: view.rowH})`);
+  const allExt = val(`dispPitchExtent()`);
+  run(`showOnlyTracks([0]);`);
+  assert.deepEqual(val(`dispPitchExtent()`), {lo: 72, hi: 72}, "the extent is the shown track's alone (was " + JSON.stringify(allExt) + ")");
+  assert.equal(val(`view.rowH`), val(`Math.max(rowHFloor(), songFitRowH())`), "zoom fitted to the shown range");
+  assert.notEqual(val(`view.rowH`), before.rowH);
+  run(`showOnlyTracks([2, 3]);`);
+  assert.deepEqual(val(`viewOnlyPrev`), before, "switching groups keeps the view from before the first Only");
+  run(`showAllTracks();`);
+  assert.deepEqual(val(`({y: view.y, rowH: view.rowH})`), before, "exactly the scroll and zoom from before");
+  assert.equal(val(`viewOnlyPrev`), null);
 });
 
 test("track groups: opening a song clears Show only; old saved show-only hides are reported and kept until Unhide", () => {

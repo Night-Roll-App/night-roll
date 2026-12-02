@@ -489,7 +489,7 @@ export function setSong(parsed, key) {
   S.trackState = S.song.tracks.map(() => ({muted: false, solo: false}));
   S.selTrack = 0;
   S.trackPick = null; // select mode belongs to one song's tracks
-  S.viewOnly = null; // a group's Only view never outlives the song it was tapped in
+  S.viewOnly = null; S.viewOnlyPrev = null; // a group's Only view never outlives the song it was tapped in
   loadEdits();
   // raw snapshot (post-edits) that chop directives carve a view out of
   S.song.rawNotes = S.song.tracks.map(tr => tr.notes.map(n => ({...n})));

@@ -1057,9 +1057,9 @@ export const PAN_TAIL_BARS = 16;
 
 export const ROLL_AIR = 3;
 // rows of breathing room above and below the pitch range at full zoom-out
-export function dispPitchExtent() { // like songPitchExtent, but in display rows (kit lane included)
+export function dispPitchExtent() { // like songPitchExtent, but in display rows (kit lane included); a group's Only view counts its tracks alone
   let lo = Infinity, hi = -Infinity;
-  S.song.tracks.forEach((tr, ti) => tr.notes.forEach(n => {
+  S.song.tracks.forEach((tr, ti) => (S.viewOnly && !S.viewOnly.includes(ti) ? [] : tr.notes).forEach(n => {
     if (n.gone) return;
     const r = noteRow(ti, n.p);
     if (r < lo) lo = r; if (r > hi) hi = r;
