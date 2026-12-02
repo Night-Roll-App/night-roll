@@ -80,6 +80,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] **Josh:** said "good to deploy" (2026-12-01)
 - [x] **Claude:** upload build 10 (tools/testflight.sh 10 from release-1.1; App Store Connect only, no testers)
 - [x] **Claude:** version 1.1 created, What's New set, build 10 attached, submitted (tools/asc/submit_update.py): WAITING FOR REVIEW
+- [x] **APPROVED 2026-12-02** (eligible for distribution). release-1.1 merged into night-roll-ipad master (79de44d), tagged v1.1. Next: 1.1.1 from test-all (safety Versions, Threnody GM levels, mic resume, auto groups).
 - [ ] Apple approves
 - [ ] **Claude:** merge release-1.1 to master after approval
 
