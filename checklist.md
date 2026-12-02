@@ -74,12 +74,12 @@ Getting it to the store (all **Claude** unless marked):
 
 ### Night Roll 1.1 (iPad, branch `release-1.1` in ipad-release-1.1, base 46547a8, build 10)
 
-- [x] **Claude:** release branch cut, version 1.1 / build 10, CHANGELOG under 1.1, What's New in docs/release-notes-1.1.md
-- [ ] **Claude:** Release check (tools/check-release.sh) passes on release-1.1
-- [ ] **Claude:** cherry-pick the Drummer fixes (dock, open at the top, close, Busier) onto release-1.1; re-run the check
-- [ ] **Josh:** says "submit night roll 1.1"
-- [ ] **Claude:** upload build 10 (tools/testflight.sh 10 from release-1.1; App Store Connect only, no testers)
-- [ ] **Claude:** attach build, paste What's New, submit for review
+- [x] **Claude:** release branch cut, version 1.1 / build 10, CHANGELOG under 1.1, What's New in Resources/ReleaseNotes.md (About › What's new + site change log)
+- [x] **Claude:** Release check (tools/check-release.sh) passes on release-1.1
+- [x] **Claude:** Drummer fixes, About change log and the first-note fix cherry-picked; check passes
+- [x] **Josh:** said "good to deploy" (2026-12-01)
+- [x] **Claude:** upload build 10 (tools/testflight.sh 10 from release-1.1; App Store Connect only, no testers)
+- [x] **Claude:** version 1.1 created, What's New set, build 10 attached, submitted (tools/asc/submit_update.py): WAITING FOR REVIEW
 - [ ] Apple approves
 - [ ] **Claude:** merge release-1.1 to master after approval
 
