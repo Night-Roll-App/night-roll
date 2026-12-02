@@ -50,6 +50,42 @@ test("player: library = catalog albums + this device's imports; search hits game
   assert.equal(app.run('gameOfPath(playerGames(), "albums/starters/fur-elise.mid").title'), "Starters");
 });
 
+test("player: games know their system (folder for the catalog, file type for imports); By system groups them; a system's name searches that system only (Josh #1391)", async () => {
+  const draft = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-draft-albums/snes/sky-quest/track-01.mid": draft("Sky"),
+    "ff1roll-draft-albums/game-boy/pocket-hero/track-01.mid": draft("Field"),
+  }});
+  app.run('S.CATALOG = {"Mega Man 2": [["Wily", "albums/nes/mega-man-2/wily.mid"]], "Final Fantasy VII": [["Prelude", "albums/ps1/ff7/prelude.mid"]], "Ocarina": [["Lake", "albums/n64/oot/lake.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}');
+  const sys = Object.fromEntries(j(app.run("playerGames()")).map(g => [g.title, g.system]));
+  assert.deepEqual(sys, {"Final Fantasy VII": "PS1", "Mega Man 2": "NES", Ocarina: "N64", "Pocket Hero": "Game Boy", "Sky Quest": "SNES", Starters: ""});
+  // an import's folder comes from its chip (impDirFor ← the file's type): .spc → snes/, .psf2 → ps2/, .usf → n64/
+  for (const [kind, label] of [["nsf", "NES"], ["gbs", "Game Boy"], ["spc", "SNES"], ["vgm", "Genesis"], ["psf", "PS1"], ["psf2", "PS2"], ["usf", "N64"]]) assert.equal(app.run(`playerSystemOf(impDirFor("${kind}") + "x/track-01.mid")`), label, kind);
+  const groups = j(app.run("playerBySystem(playerGames())")).map(g => [g.label, g.games.map(x => x.title)]);
+  assert.deepEqual(groups, [["NES", ["Mega Man 2"]], ["Game Boy", ["Pocket Hero"]], ["SNES", ["Sky Quest"]], ["PS1", ["Final Fantasy VII"]], ["N64", ["Ocarina"]], ["Other", ["Starters"]]]);
+  const hits = q => j(app.run(`playerFilter(playerGames(), ${JSON.stringify(q)})`)).map(g => g.title);
+  assert.deepEqual(hits("nes"), ["Mega Man 2"], "nes is not SNES");
+  assert.deepEqual(hits("SNES"), ["Sky Quest"]);
+  assert.deepEqual(hits("super  nintendo"), ["Sky Quest"]);
+  assert.deepEqual(hits("gb"), ["Pocket Hero"]);
+  assert.deepEqual(hits("game boy"), ["Pocket Hero"]);
+  assert.deepEqual(hits("playstation"), ["Final Fantasy VII"]);
+  assert.deepEqual(hits("ps1"), ["Final Fantasy VII"]);
+  assert.deepEqual(hits("nintendo 64"), ["Ocarina"]);
+  assert.deepEqual(hits("n64"), ["Ocarina"]);
+  assert.deepEqual(hits("super"), ["Sky Quest"], "a part of a system's name still finds it");
+  assert.deepEqual(hits("wily"), ["Mega Man 2"], "tracks still match");
+  // the toggle: a device-local pref, off by default
+  assert.equal(app.run("S.player.bySystem"), false);
+  app.run("playerSetBySystem(true)");
+  assert.equal(app.run('localStorage.getItem("nr-player-libby")'), "system");
+  app.run("S.player.bySystem = false; playerPrefsLoad()");
+  assert.equal(app.run("S.player.bySystem"), true);
+  app.run('playerSheetOpen("library")');
+  const heads = j(app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.className === "pshead") out.push(el.textContent); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); return out; })()`));
+  assert.ok(heads.includes("NES · 1 game") && heads.includes("OTHER · 1 game"), heads.join(" | "));
+});
+
 test("player: a play that throws says so — from ▶ and from a library row (an empty catch left a tap with no sound, no cursor, no message)", async () => {
   const app = await createApp({edition: "player"});
   const list = [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"]];

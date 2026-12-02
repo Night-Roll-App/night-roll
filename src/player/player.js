@@ -24,7 +24,7 @@ import { CHIPS } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
 import { albumEffectiveOrder } from "../model/album-order.js";
-import { segTitle, titleCaseSlug, folderOf, FOLDER_NAMES } from "../model/catalog.js";
+import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
 import { draftStoreKey, idbDraftDelete, impSrcDelete } from "../platform/storage.js";
@@ -50,6 +50,7 @@ export function playerPrefsLoad() {
     const fade = localStorage.getItem(PREF + "fade"); if (fade !== null && Number.isFinite(+fade)) p.fade = Math.max(0, Math.min(10, +fade));
     const rep = localStorage.getItem(PREF + "repeat"); if (REPEAT_MODES.includes(rep)) p.repeat = rep;
     p.shuffle = localStorage.getItem(PREF + "shuffle") === "1";
+    p.bySystem = localStorage.getItem(PREF + "libby") === "system";
   } catch (err) { /* private mode: defaults */ }
 }
 export function playerPrefsSave() {
@@ -59,23 +60,41 @@ export function playerPrefsSave() {
     localStorage.setItem(PREF + "fade", String(p.fade));
     localStorage.setItem(PREF + "repeat", p.repeat);
     localStorage.setItem(PREF + "shuffle", p.shuffle ? "1" : "0");
+    localStorage.setItem(PREF + "libby", p.bySystem ? "system" : "az");
   } catch (err) { /* private mode */ }
 }
 
 // ---- the library model: games → tracks, from the bundled catalog and this device's imports
+// A game's system is its console folder (albums/<console>/<game>/): an import lands there by its file's chip
+// (capture.js impDirFor), a published album sits there in the repo. Order = the Library's By system sections (Josh
+// #1391); words = what a search for the system alone matches (a bare "nes" must not also list every SNES game).
+export const PLAYER_SYSTEMS = [
+  {dir: "nes", label: "NES", words: ["nes", "famicom", "nintendo entertainment system"]},
+  {dir: "game-boy", label: "Game Boy", words: ["game boy", "gameboy", "gb", "gbc", "game boy color"]},
+  {dir: "snes", label: "SNES", words: ["snes", "super nes", "super nintendo", "super famicom", "sfc"]},
+  {dir: "genesis", label: "Genesis", words: ["genesis", "mega drive", "megadrive", "sega"]},
+  {dir: "ps1", label: "PS1", words: ["ps1", "psx", "ps one", "playstation", "playstation 1"]},
+  {dir: "ps2", label: "PS2", words: ["ps2", "playstation 2"]},
+  {dir: "n64", label: "N64", words: ["n64", "nintendo 64"]},
+];
+export const PLAYER_OTHER_SYSTEM = "Other"; // MIDI imports and the starters: no console
+export function playerSystemOf(path) {
+  const top = folderOf(path || "").split("/")[0];
+  const sys = PLAYER_SYSTEMS.find(x => x.dir === top);
+  return sys ? sys.label : "";
+}
 export function playerGames() {
   const out = [];
   for (const [album, list] of Object.entries(S.CATALOG)) {
     if (!list || !list.length) continue;
-    out.push({id: "pub:" + album, title: album, system: "", local: false, songs: albumEffectiveOrder(album).map(([t, p]) => [t, p])});
+    out.push({id: "pub:" + album, title: album, system: playerSystemOf(list[0][1]), local: false, songs: albumEffectiveOrder(album).map(([t, p]) => [t, p])});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
     if (!keys.length) continue;
     const capture = keys.every(isCaptureKey);
     const songs = playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]);
-    const top = folder.split("/")[0];
-    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: FOLDER_NAMES[top] || "", local: true, songs});
+    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, songs});
   }
   return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
 }
@@ -110,17 +129,31 @@ export function playerLocalOrder(keys, capture) {
     return capture ? a.localeCompare(b, undefined, {numeric: true}) : songTitleOf(a).localeCompare(songTitleOf(b));
   });
 }
+export function playerSystemQuery(q) { // the system a search names outright ("snes", "super nintendo", "gb"), else null
+  q = (q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return PLAYER_SYSTEMS.find(x => x.words.includes(q) || x.label.toLowerCase() === q) || null;
+}
 export function playerFilter(games, q) { // a search hits the game, its system, or a track title; a hit on the game keeps every track
-  q = (q || "").trim().toLowerCase();
+  q = (q || "").trim().toLowerCase().replace(/\s+/g, " ");
   if (!q) return games;
+  const sys = playerSystemQuery(q);
+  if (sys) return games.filter(g => g.system === sys.label); // a system's name alone: that system's games, all of them
   const out = [];
   for (const g of games) {
-    if ((g.title + " " + g.system).toLowerCase().includes(q)) { out.push(g); continue; }
+    const words = (PLAYER_SYSTEMS.find(x => x.label === g.system) || {words: []}).words;
+    if ((g.title + " " + g.system + " " + words.join(" ")).toLowerCase().includes(q)) { out.push(g); continue; }
     const songs = g.songs.filter(([t]) => t.toLowerCase().includes(q));
     if (songs.length) out.push({...g, songs});
   }
   return out;
 }
+export function playerBySystem(games) { // [{label, games}] in PLAYER_SYSTEMS order, Other last; empty systems left out
+  const order = PLAYER_SYSTEMS.map(x => x.label).concat(PLAYER_OTHER_SYSTEM);
+  const groups = new Map(order.map(l => [l, []]));
+  for (const g of games) groups.get(g.system || PLAYER_OTHER_SYSTEM).push(g);
+  return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
+}
+export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
 export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path)) || null; }
 
 // ---- the queue ("Up next" on screen): an album run whose list is ours. Starting ANY track lines up its whole game
@@ -415,11 +448,19 @@ function head(text) { const h = document.createElement("div"); h.className = "ps
 function renderLibrary(body) {
   const games = playerGames();
   const row = document.createElement("div"); row.className = "row";
-  const search = document.createElement("input"); search.type = "search"; search.placeholder = "Search games and tracks"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library"); search.style.flex = "1";
+  const search = document.createElement("input"); search.type = "search"; search.placeholder = "Search games, systems, tracks"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library"); search.style.flex = "1";
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
   const imp = document.createElement("button"); imp.className = "primary"; imp.textContent = "＋ Import files…"; imp.addEventListener("click", () => $("fileinput").click());
   row.append(search, imp);
   body.appendChild(row);
+  const sort = document.createElement("div"); sort.className = "row pssort"; sort.setAttribute("role", "group"); sort.setAttribute("aria-label", "Library order");
+  for (const [label, on] of [["A–Z", false], ["By system", true]]) {
+    const b = document.createElement("button"); b.textContent = label;
+    b.classList.toggle("on", !!S.player.bySystem === on); b.setAttribute("aria-pressed", String(!!S.player.bySystem === on));
+    b.addEventListener("click", () => { playerSetBySystem(on); for (const x of sort.children) { const me = x === b; x.classList.toggle("on", me); x.setAttribute("aria-pressed", String(me)); } renderList(); });
+    sort.appendChild(b);
+  }
+  body.appendChild(sort);
   const live = jobsFind("capture", null, true);
   if (live) { const p = document.createElement("div"); p.className = "meta pstatus"; p.textContent = "⏳ importing " + live.title + " — tracks appear as they finish"; body.appendChild(p); }
   for (const j of playerStoppedImports()) {
@@ -439,32 +480,37 @@ function renderLibrary(body) {
       list.appendChild(head("RECENT"));
       for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(item("▶ " + songTitleOf(p) + "  · " + g.title, () => playerQueueStart(g.songs, g.songs.findIndex(([, x]) => x === p)))); }
     }
-    for (const g of shown) {
-      const sec = document.createElement("div"); sec.className = "psgame";
-      const h = document.createElement("div"); h.className = "psgamehead";
-      const t = document.createElement("button"); t.className = "psgametitle"; t.setAttribute("aria-expanded", "false");
-      t.textContent = g.title + (g.system ? "  · " + g.system : "") + "  (" + g.songs.length + ")";
-      const tracks = document.createElement("div"); tracks.className = "pstracks"; tracks.style.display = "none";
-      t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); });
-      const playAll = document.createElement("button"); playAll.innerHTML = pico(PICO.play); playAll.setAttribute("aria-label", "Play " + g.title); playAll.addEventListener("click", () => playerQueueStart(g.songs, 0));
-      const shuf = document.createElement("button"); shuf.innerHTML = pico(PICO.shuffle); shuf.setAttribute("aria-label", "Shuffle " + g.title); shuf.addEventListener("click", () => { playerSetShuffle(true); playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); });
-      h.append(t, playAll, shuf);
-      if (g.local) {
-        const del = document.createElement("button"); del.textContent = "✕"; del.setAttribute("aria-label", "Remove " + g.title + " from this device"); del.className = "psdel";
-        del.addEventListener("click", () => {
-          if (S.player.armed !== g.id) { S.player.armed = g.id; del.textContent = "Remove? tap again"; return; }
-          S.player.armed = null; playerRemoveGame(g); playerSheetRender(); playerBar();
-        });
-        h.appendChild(del);
-      }
-      sec.appendChild(h);
-      g.songs.forEach(([title, path], i) => {
-        tracks.appendChild(item((path === S.currentPath ? "▶ " : "") + title, () => playerQueueStart(g.songs, i), path === S.currentPath ? "on" : ""));
-      });
-      if (S.player.search) tracks.style.display = ""; // a search shows its hits
-      sec.appendChild(tracks);
-      list.appendChild(sec);
+    const groups = S.player.bySystem ? playerBySystem(shown) : [{label: null, games: shown}];
+    for (const grp of groups) {
+      if (grp.label) list.appendChild(head(grp.label.toUpperCase() + " · " + grp.games.length + (grp.games.length === 1 ? " game" : " games")));
+      for (const g of grp.games) list.appendChild(gameCard(g));
     }
+  };
+  const gameCard = g => {
+    const sec = document.createElement("div"); sec.className = "psgame";
+    const h = document.createElement("div"); h.className = "psgamehead";
+    const t = document.createElement("button"); t.className = "psgametitle"; t.setAttribute("aria-expanded", "false");
+    t.textContent = g.title + (g.system && !S.player.bySystem ? "  · " + g.system : "") + "  (" + g.songs.length + ")";
+    const tracks = document.createElement("div"); tracks.className = "pstracks"; tracks.style.display = "none";
+    t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); });
+    const playAll = document.createElement("button"); playAll.innerHTML = pico(PICO.play); playAll.setAttribute("aria-label", "Play " + g.title); playAll.addEventListener("click", () => playerQueueStart(g.songs, 0));
+    const shuf = document.createElement("button"); shuf.innerHTML = pico(PICO.shuffle); shuf.setAttribute("aria-label", "Shuffle " + g.title); shuf.addEventListener("click", () => { playerSetShuffle(true); playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); });
+    h.append(t, playAll, shuf);
+    if (g.local) {
+      const del = document.createElement("button"); del.textContent = "✕"; del.setAttribute("aria-label", "Remove " + g.title + " from this device"); del.className = "psdel";
+      del.addEventListener("click", () => {
+        if (S.player.armed !== g.id) { S.player.armed = g.id; del.textContent = "Remove? tap again"; return; }
+        S.player.armed = null; playerRemoveGame(g); playerSheetRender(); playerBar();
+      });
+      h.appendChild(del);
+    }
+    sec.appendChild(h);
+    g.songs.forEach(([title, path], i) => {
+      tracks.appendChild(item((path === S.currentPath ? "▶ " : "") + title, () => playerQueueStart(g.songs, i), path === S.currentPath ? "on" : ""));
+    });
+    if (S.player.search && !playerSystemQuery(S.player.search)) tracks.style.display = ""; // a search shows its hits; a system's name lists games, folded
+    sec.appendChild(tracks);
+    return sec;
   };
   renderList();
 }
@@ -560,6 +606,7 @@ export const PLAYER_HELP_ACTIONS = {
   open_import: {gloss: "＋ Import files…", run: () => { playerSheetOpen("library"); $("fileinput").click(); }}, // on the tap itself: a file picker needs the gesture
   show_up_next: {gloss: "Show Up next", run: () => playerSheetOpen("queue")},
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
+  library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); playerSheetOpen("library"); }},
 };
 export const PLAYER_HELP_SUGGESTED = ["How do I import files?", "What is Up next?", "How do I make a song loop longer?", "Does it play with the screen locked?"];
 export function playerHelpLoad() { // fetched once; a failed load tries again the next time Help opens
