@@ -1600,7 +1600,7 @@ function askGroupArg(v) { // a group name, or null for "no group"
   const s = String(v === undefined || v === null ? "" : v).trim();
   if (!s || /^(none|no|false|off|nothing|ungroup)$/i.test(s)) return null;
   const name = groupNameClean(s);
-  if (!name) throw new Error("a group name is one word (letters, numbers, - or _), like Melody or Counter");
+  if (!name) throw new Error("a group name is 1 to 32 characters (spaces fine, no double quote, not none), like Melody or Lead Guitar");
   return name;
 }
 function askGroupsLine() {

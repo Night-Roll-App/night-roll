@@ -19873,10 +19873,10 @@ test("track groups: select mode ticks chips without moving the selected track; t
   assert.ok(val(`document.getElementById("grouppop").classList.contains("on")`));
   run(`grpAll("grouppop").find(e => e.id === "groupname").value = "Counter melody"; grpAll("grouppop").find(b => b.textContent === "Done").dispatchEvent({type: "click"});`);
   assert.equal(val(`trackPick`), null, "Group… ends select mode");
-  assert.deepEqual(val(`songGroups().map(g => g.name)`), ["Counter-melody", "Drums"], "spaces become one word");
+  assert.deepEqual(val(`songGroups().map(g => g.name)`), ["Counter melody", "Drums"], "spaces are kept");
 });
 
-test("track groups: naming the automatic Drums group saves it whole; ungrouping it writes group=none so it stays gone; names are one word", () => {
+test("track groups: naming the automatic Drums group saves it whole; ungrouping it writes group=none so it stays gone; names may have spaces", () => {
   installGroupSong();
   run(`setTracksGroup([2], "Drums")`);
   assert.deepEqual(grpDirs(), ["track: dpcm group=Drums", "track: noise group=Drums"], "both members saved, not just the one named");
@@ -19884,8 +19884,30 @@ test("track groups: naming the automatic Drums group saves it whole; ungrouping 
   assert.deepEqual(grpDirs(), ["track: dpcm group=none", "track: noise group=none"]);
   assert.deepEqual(val(`songGroups()`), []);
   assert.equal(val(`groupNameClean("none")`), null);
-  assert.equal(val(`groupNameClean("a=b")`), null);
+  assert.equal(val(`groupNameClean('Lead  "Guitar"\\t x')`), "Lead Guitar x", "quotes stripped, whitespace collapsed, case kept");
+  assert.equal(val(`groupNameClean('"')`), null);
   assert.equal(val(`groupNameClean(" Melody ")`), "Melody");
+});
+
+test("track groups: a group name with spaces is written double-quoted and round-trips; unquoted names stay byte-identical; track and group names may both have spaces", () => {
+  installGroupSong();
+  run(`setTracksGroup([0, 1], "Lead Guitar")`);
+  assert.deepEqual(grpDirs(), ['track: harmony group="Lead Guitar"', 'track: lead group="Lead Guitar"']);
+  assert.equal(val(`trackDirText({name: "lead", group: "Melody"})`), "track: lead group=Melody", "no quotes without whitespace");
+  assert.equal(val(`trackDirText({name: "Bass Synth", voice: "tri", group: "Lead Guitar", drums: false})`), 'track: Bass Synth voice=tri drums=0 group="Lead Guitar"');
+  assert.deepEqual(val(`trackKVs(' voice=tri group="Lead Guitar" vol=0.5')`), [["voice", "tri"], ["group", "Lead Guitar"], ["vol", "0.5"]]);
+  const j = val(`noteToJSON(rollnotes.find(n => n.trackdir && n.trackdir.name === "lead"))`);
+  assert.equal(j.group, "Lead Guitar");
+  assert.equal(val(`jsonToRawNote(${JSON.stringify(j)}).text`), 'track: lead group="Lead Guitar"');
+  run(`globalThis.grpJ = deriveNoteTypes([jsonToRawNote({type: "track", track: "Bass Synth", voice: "tri", vol: 0.5, group: "Lead Guitar"})])[0];`);
+  assert.equal(val(`grpJ.text`), 'track: Bass Synth voice=tri vol=0.5 group="Lead Guitar"');
+  assert.equal(val(`grpJ.trackdir.name`), "Bass Synth");
+  assert.equal(val(`grpJ.trackdir.group`), "Lead Guitar");
+  assert.equal(val(`grpJ.trackdir.voice`), "tri");
+  assert.equal(val(`noteToJSON(grpJ).group`), "Lead Guitar");
+  run(`globalThis.grpOld = deriveNoteTypes([{b1: 1, q1: 1, b2: null, q2: null, text: "track: Bass Synth voice=tri group=Melody"}])[0];`);
+  assert.equal(val(`grpOld.text`), "track: Bass Synth voice=tri group=Melody", "old unquoted file unchanged");
+  assert.equal(val(`grpOld.trackdir.group`), "Melody");
 });
 
 test("track groups (Ask): group_tracks and show_group through act; set_track takes group; errors name the song's groups", async () => {

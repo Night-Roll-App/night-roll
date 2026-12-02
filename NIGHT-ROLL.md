@@ -4250,8 +4250,8 @@ tracks"" in tests/night-roll.test.mjs.
 
 ### Track groups (2026-12-01; Josh #1181/#1183/#1345 — option B of the mockups, docs/plans/2026-12-01-track-groups.md; Ask `group_tracks`, `show_group`)
 
-src/ui/groups.js. A group is one word on each member's `track:` directive
-(`group=Melody`; JSON `"group": "Melody"`), written by `saveTrackDir`/`saveTrackDirs`
+src/ui/groups.js. A group is a name on each member's `track:` directive
+(`group=Melody`, `group="Lead Guitar"` when it has whitespace — double quote is the one banned character, runs of whitespace collapse; JSON `"group": "Melody"`), written by `saveTrackDir`/`saveTrackDirs`
 like voice and H, re-applied by finalizeNotes onto `tr.group`. One group per
 track. `songGroups()` derives the list in track order; when no saved group is
 named Drums and 2+ tracks pass `trackIsDrums` without a group word, it adds
