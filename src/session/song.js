@@ -31,6 +31,7 @@ import { bakeTempos } from "../model/rollnotes.js";
 import { applyAudioDirs } from "../audio/clips.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { renderTrackbarImpl as renderTrackbar } from "../ui/trackbar.js";
+import { showOnlyLeftover, savedHiddenTracks } from "../ui/groups.js";
 import { sfPreloadForSong } from "../audio/voices.js";
 import { gamePreloadForSong } from "../audio/voices.js";
 import { updateSongMeta } from "../hooks.js";
@@ -488,6 +489,7 @@ export function setSong(parsed, key) {
   S.trackState = S.song.tracks.map(() => ({muted: false, solo: false}));
   S.selTrack = 0;
   S.trackPick = null; // select mode belongs to one song's tracks
+  S.viewOnly = null; // a group's Only view never outlives the song it was tapped in
   loadEdits();
   // raw snapshot (post-edits) that chop directives carve a view out of
   S.song.rawNotes = S.song.tracks.map(tr => tr.notes.map(n => ({...n})));
@@ -506,6 +508,15 @@ export function setSong(parsed, key) {
   setInfo("tap a note");
   draw();
   S.song.notesReady = loadNotes(); // awaited by anything that must see the loop: directive before playing
+  { // Show only once saved hide=1 on every other track (before 2026-12-01). Those
+    // could be real hides, so say so and leave them — the group's hold menu unhides in one tap.
+    const opened = S.song;
+    Promise.resolve(S.song.notesReady).then(() => {
+      if (S.song !== opened) return;
+      const g = showOnlyLeftover();
+      if (g) setInfo(savedHiddenTracks().length + " tracks are saved hidden — every track but " + g.name + " (the old Show only saved that). Hold " + g.name + " › Unhide to bring them back");
+    }).catch(() => {});
+  }
   // the AI panel stays open (docked) across song changes: its ♪ tab and log
   // follow the song, not just on open (Josh, 2026-09-29: "Another Arni
   // Village" over Termina). By id: boot reaches here before asksheet's const.

@@ -217,6 +217,7 @@ export const S = {
     // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
     help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},
   groupOpen: new Set(), // track groups are folders (ui/groups.js): the lower-cased names of the groups expanded in the chip row; this device, never saved, default collapsed
+  viewOnly: null, // track groups' Only / Show only (ui/groups.js): the track indices the roll shows, null = all; this session, never saved, cleared when a song opens
   trackPick: null,// track groups' select mode (ui/groups.js): the ticked track indices, null = off; never saved
   trackPickLpAt: 0, // when the last long press fired: the click that ends it is not a tap
   groupPop: null, // the group popover while open: {kind: "name"|"menu", …}

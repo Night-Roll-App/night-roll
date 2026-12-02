@@ -246,9 +246,11 @@ export function curTick() {
   return S.playing ? secToTick(S.song, playSec()) : S.playCursor;
 }
 // hidden = the track's own H (a saved track: directive), or the session-wide "Hide drum tracks" switch (S.hideDrums), which hides
-// every drum track without touching a directive — the song file and its annotations never change
+// every drum track without touching a directive — the song file and its annotations never change;
+// or a group's Only view (S.viewOnly, ui/groups.js), session only as well
 export function trackShown(ti) {
   if (S.trackState[ti] && S.trackState[ti].hidden) return false;
+  if (S.viewOnly && !S.viewOnly.includes(ti)) return false;
   return !(S.hideDrums && S.song && S.song.tracks[ti] && trackIsDrums(ti));
 }
 export const cssCache = {};

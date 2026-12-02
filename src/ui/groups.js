@@ -2,8 +2,10 @@
 // docs/plans/2026-12-01-track-groups.md). A group is one word on each member's
 // track: annotation (`group=Melody`), so it syncs, publishes and undoes like H.
 // One group per track. Select mode (hold a chip, or the ☐ chip) ticks several
-// tracks; its strip groups them or hides / mutes / solos them together. A group
-// chip shows only its tracks (hide=1 on every other track, ONE undo step).
+// tracks; its strip groups them or hides / mutes / solos them together.
+// "Show only" is a VIEW (S.viewOnly): this session, never a track: annotation,
+// cleared when a song opens (Josh, 2026-12-01: it used to write hide=1 on every
+// other track, and a reopened song came back with them all hidden).
 // A song with 2+ drum tracks and no saved Drums group shows them as an
 // automatic "Drums" group, derived on open and written nowhere until he
 // changes it (his songs and captures are never edited to add it).
@@ -89,14 +91,34 @@ export function setTracksFlag(tis, key, on) {
   return on;
 }
 export function tracksAreOnly(tis) {
-  return S.song.tracks.every((_, ti) => !!trackSt(ti).hidden === !tis.includes(ti));
+  const v = S.viewOnly;
+  return !!v && v.length === tis.length && tis.every(ti => v.includes(ti));
 }
-export function showOnlyTracks(tis) { writeFlags((st, ti) => { st.hidden = !tis.includes(ti); }); }
-export function showAllTracks() { writeFlags(st => { st.hidden = false; }); }
-// a group chip's tap: only this group, or (when it already is) everything back
+// render/roll.js trackShown reads S.viewOnly: the others leave the roll, their
+// chips dim, they still play. No undo step — the song is not touched.
+export function showOnlyTracks(tis) { S.viewOnly = tis.slice(); groupsRefresh(); }
+export function showAllTracks() { S.viewOnly = null; groupsRefresh(); }
+// saved hides (each track's own H, a track: annotation) — not the view above
+export function savedHiddenTracks() { return S.song ? S.song.tracks.map((_, ti) => ti).filter(ti => !!trackSt(ti).hidden) : []; }
+// the shape the old Show only wrote (before 2026-12-01): every track hidden
+// except exactly one group's. Real hides can match it too, so it is only
+// reported, never undone without a tap.
+export function showOnlyLeftover() {
+  const hid = savedHiddenTracks();
+  if (!hid.length) return null;
+  const shown = S.song.tracks.map((_, ti) => ti).filter(ti => !hid.includes(ti));
+  return songGroups().find(g => g.tis.length === shown.length && g.tis.every(ti => shown.includes(ti))) || null;
+}
+export function unhideAllTracks() { return writeFlags(st => { st.hidden = false; }); }
+// Only (the open box's first button) or the hold menu: only this group, or
+// (when it already is) everything back
 export function toggleGroupOnly(g) {
   if (tracksAreOnly(g.tis)) { showAllTracks(); return false; }
   showOnlyTracks(g.tis); return true;
+}
+function groupOnlyTap(g) {
+  const on = toggleGroupOnly(g);
+  setInfo(on ? "showing " + g.name + " only in the roll — " + g.tis.length + " of " + S.song.tracks.length + " tracks; the others are dimmed and still play (tap Only again for all)" : "all tracks showing");
 }
 export function tracksHeardOnly(tis) {
   return S.song.tracks.every((_, ti) => !!trackSt(ti).solo === tis.includes(ti));
@@ -154,8 +176,9 @@ function mkBtn(text, fn, cls) {
 // A group's chip stands in the row where its first member was; the members are
 // NOT in the row until it is opened (tap), then they sit right after it in a
 // tinted box. Open / closed is this device's view of the row (S.groupOpen,
-// never saved, default closed); the roll is not touched — "Show only" lives in
-// the group's hold menu. Select mode opens every folder so each track can be ticked.
+// never saved, default closed); opening does not touch the roll — the box's
+// first button, Only, does (and the hold menu's Show only). Select mode opens
+// every folder so each track can be ticked.
 export const groupIsOpen = g => !!S.trackPick || S.groupOpen.has(g.name.toLowerCase());
 export function renderGroupFolder(bar, g, chipFor) {
   const only = tracksAreOnly(g.tis), open = groupIsOpen(g);
@@ -212,6 +235,13 @@ export function renderGroupFolder(bar, g, chipFor) {
   const box = document.createElement("div");
   box.className = "grpbox";
   box.dataset.group = g.name;
+  if (!S.trackPick) {
+    const ob = mkBtn("Only", () => groupOnlyTap(g), "grponly" + (only ? " on" : ""));
+    ob.setAttribute("aria-pressed", String(only));
+    ob.setAttribute("aria-label", only ? "Show all tracks" : "Show only " + g.name + " in the roll");
+    ob.title = only ? "Showing only " + g.name + " — tap to show all tracks" : "Show only " + g.name + " in the roll (the others still play)";
+    box.appendChild(ob);
+  }
   for (const ti of g.tis) box.appendChild(chipFor(S.song.tracks[ti], ti));
   bar.appendChild(box);
 }
@@ -282,7 +312,7 @@ export function openGroupName(tis, rename, anchor) {
     closeGroupPop();
     setTracksGroup(tis, name);
     if (S.trackPick) trackPickEnd();
-    setInfo(name ? tis.length + " track" + (tis.length === 1 ? "" : "s") + " in " + name + " — tap its chip to show only them (one ⟲ undoes)" : "taken out of their group");
+    setInfo(name ? tis.length + " track" + (tis.length === 1 ? "" : "s") + " in " + name + " — open its chip and tap Only to show just them (one ⟲ undoes the grouping)" : "taken out of their group");
   };
   if (!rename) {
     const row = document.createElement("div");
@@ -326,15 +356,14 @@ export function openGroupMenu(name, anchor) {
   const hidden = g.tis.every(ti => !!trackSt(ti).hidden);
   const heard = tracksHeardOnly(g.tis);
   const item = (text, fn) => pop.append(mkBtn(text, () => { closeGroupPop(); fn(); }, "fitem"));
-  item(tracksAreOnly(g.tis) ? "Show all tracks" : "Show only " + g.name, () => {
-    const on = toggleGroupOnly(g);
-    setInfo(on ? "showing " + g.name + " only in the roll — " + g.tis.length + " of " + S.song.tracks.length + " tracks; the others are hidden and still play (hold " + g.name + " for Show all tracks)" : "all tracks showing");
-  });
+  item(tracksAreOnly(g.tis) ? "Show all tracks" : "Show only " + g.name, () => groupOnlyTap(g));
   item(hidden ? "Show this group" : "Hide this group", () => setTracksFlag(g.tis, "hidden", !hidden));
   item(heard ? "Hear all tracks" : "Hear only " + g.name, () => hearOnlyTracks(g.tis, !heard));
   item("Rename…", () => openGroupName(g.tis, g.name, anchor));
   item("Ungroup", () => { setTracksGroup(g.tis, null); setInfo(g.name + " ungrouped — its tracks are unchanged"); });
   item("Select these", () => { S.trackPick = g.tis.slice(); S.trackPickLpAt = Date.now(); renderTrackbar(); });
+  const saved = savedHiddenTracks();
+  if (saved.length) item("Unhide " + saved.length + " hidden track" + (saved.length === 1 ? "" : "s"), () => { unhideAllTracks(); setInfo(saved.length + " track" + (saved.length === 1 ? "" : "s") + " unhidden — one ⟲ hides them again"); });
   showGroupPop(anchor);
 }
 

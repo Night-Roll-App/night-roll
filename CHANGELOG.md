@@ -13,6 +13,8 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- An open group's box starts with an Only button: tap it and the roll shows just that group (the other tracks dim and still play), lit gold; tap again for every track
+- Fixed: "Show only" a group no longer saves the other tracks as hidden. It is a view for this session, and every song opens with all its tracks showing. A song where the old Show only saved them hidden says so when it opens; hold the group chip › Unhide N hidden tracks brings them back in one tap
 - Track groups are folders now: a group's tracks leave the chip row and its ◆ chip stands in for them, with its own M and S for every track in it. Tap the chip to open it (its tracks appear after it in a tinted box, each with its own M / S and voice menu, so you can change one's volume) and tap again to close; opening only changes the row, not the roll, and isn't saved. "Show only" (the roll shows just that group) moved to the group's hold menu
 - The app no longer sometimes stalls at start ("didn't finish starting") after an update or on a flaky connection: it retries the files that failed and starts
 - Open is one song list: each album folder holds its published songs and this device's copies together, one row per song; a row has a word only when something here isn't published, and the ✕ says whether it removes this device's copy or deletes a song that was never published
