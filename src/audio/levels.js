@@ -23,10 +23,13 @@ export function loudCacheSlot(key) { return "ff1roll-loud:" + LOUD_VERSION + ":"
 const LOUD_MEASURE_MAX_SEC = 300; // the in-app fallback reads at most this much of a render (a whole song in practice)
 
 // {console, synth, chipTracks} for the song now open: linear gains
+// A first listen in stream mode has no measurement yet: it plays at what the chunks in hand say (loudStreamSoFar),
+// turned down only — a quiet intro must not lift a loud song.
 export function songLevels() {
-  const loud = chip.key === S.songKey ? chip.loud : null;
+  let loud = chip.key === S.songKey ? chip.loud : null, cap = Infinity;
+  if (!loud || !Number.isFinite(loud.lufs)) { loud = loudStreamSoFar(); cap = 0; }
   if (!loud || !Number.isFinite(loud.lufs)) return {console: 1, synth: SYNTH_LEVEL, chipTracks: new Set(), gainDb: null};
-  const g = songGainDb(loud);
+  const g = Math.min(cap, songGainDb(loud));
   return {console: dbToLin(g), synth: dbToLin(g + synthMatchDb(chip.kind, loud)), chipTracks: new Set(), gainDb: g};
 }
 // the tracks the console voice is sounding on right now — chipStart's own rule:
@@ -97,13 +100,25 @@ export function loudStreamChunk(idx, buffers, rate) {
   acc.parts.push(loudMix(tracks, rate));
   acc.secs += Object.values(buffers)[0] ? Object.values(buffers)[0].duration : 0;
   if (acc.secs < STREAM_MEASURE_SEC) return;
-  const n = acc.parts.reduce((a, p) => a + p.L.length, 0), L = new Float32Array(n), R = new Float32Array(n);
-  let o = 0; for (const p of acc.parts) { L.set(p.L, o); R.set(p.R, o); o += p.L.length; }
-  const loud = measureLoudness(L, R, rate);
+  const loud = loudAccMeasure(acc, rate);
   st.loudAcc = null;
   if (!Number.isFinite(loud.lufs)) return;
   chip.loud = {...loud, src: "measured (stream, first " + Math.round(acc.secs) + " s)"};
   if (!acc.noCache) loudCachePut(acc.cacheKey, loud); // a fill session's whole render measures the whole song at adoption (chipPublish) and caches that
+}
+function loudAccMeasure(acc, rate) {
+  const n = acc.parts.reduce((a, p) => a + p.L.length, 0), L = new Float32Array(n), R = new Float32Array(n);
+  let o = 0; for (const p of acc.parts) { L.set(p.L, o); R.set(p.R, o); o += p.L.length; }
+  return measureLoudness(L, R, rate);
+}
+// the stream's opening as far as it has arrived (chipStreamOpen waits for ≈ the pump's horizon of it), for play()'s
+// gain before STREAM_MEASURE_SEC are in. Without it a first listen played at 0 dB: GoldenEye's level themes (−9 LUFS,
+// peaks +4…+7 dBFS) came in 6–9 dB above every measured song and clipped (Josh #1435, iPhone).
+export function loudStreamSoFar() {
+  const st = chip.stream, acc = st && st.key === S.songKey ? st.loudAcc : null;
+  if (!acc || !acc.parts.length) return null;
+  const loud = loudAccMeasure(acc, st.rate);
+  return Number.isFinite(loud.lufs) ? {...loud, src: "stream so far (" + Math.round(acc.secs) + " s)"} : null;
 }
 // a fill session adopted while playing (chip-stream.js): its whole-render measurement waits for the next ▶ — no
 // level step mid-song. play() calls this before applyLevels.

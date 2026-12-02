@@ -105,6 +105,8 @@ export const CHIP_STREAM_HORIZON_VISIBLE = 7;
 export const CHIP_STREAM_HORIZON_HIDDEN = 12;
 // document.hidden: the OS throttles timers, so a hidden tab asks further ahead (same reasoning as the note scheduler's own 8s hidden lookahead)
 export const CHIP_STREAM_PIN_LOOKAHEAD = 2;
+// an unmeasured song's ▶ waits at most this long past its first chunk for the rest of the first horizon (chipStreamOpen)
+export const CHIP_STREAM_MEASURE_WAIT_MS = 1500;
 // seconds of tape past loopSeg.start kept pinned so a wrap never waits
 
 // Pure tape-time mapping for stream-mode scheduling (chipStreamPump, below)
@@ -549,8 +551,17 @@ export async function chipStreamOpen(auto) {
   chip.kind = kind;
   chip.loud = pend.loud && pend.loud.v === LOUD_VERSION ? {...pend.loud, src: "album"} : cached ? {...cached, src: "cache"} : null;
   chip.stream.loudAcc = chip.loud ? null : {next: idx0, parts: [], secs: 0, cacheKey: pend.cacheKey, noCache: !!w.fill};
-  chipStreamRequestRange(idx0, idx0 + 1);
+  // unmeasured (a window session; a fill measures the whole song at adoption): the pump's first horizon is asked for
+  // now and waited on, briefly, so play()'s gain reads it (loudStreamSoFar)
+  const last = Math.ceil(chip.stream.frames / chip.stream.chunkFrames) - 1;
+  const premeasure = !!chip.stream.loudAcc && !w.fill;
+  const idxN = Math.max(idx0, Math.min(Number.isFinite(last) ? last : Infinity, idx0 + (premeasure ? chipStreamIdxForTapeSec(CHIP_STREAM_HORIZON_VISIBLE) : 1)));
+  chipStreamRequestRange(idx0, idxN);
   await chipStreamWaitFor(idx0);
+  if (premeasure && chip.stream && chip.stream.key === forKey && chip.stream.loudAcc && idxN > idx0) {
+    const more = []; for (let i = idx0 + 1; i <= idxN; i++) more.push(chipStreamWaitFor(i));
+    await Promise.race([Promise.all(more), new Promise(r => setTimeout(r, CHIP_STREAM_MEASURE_WAIT_MS))]);
+  }
   if (S.songKey !== forKey || !chip.stream || chip.stream.key !== forKey) return chip.key === forKey && !chip.stream && !!chip.buffers; // superseded while waiting (a fill adopted meanwhile is ready too)
   if (S.chipWorker && !w.fill) S.chipWorker.postMessage({idle: {id: forKey}}); // one state-only sweep (not for a fill: its silence is known only at {filled}, chipStreamOnSilent) so an all-silent track re-enables synth promptly, not only after it happens to fall inside a rendered window
   if (w.fill) chipLogWait(forKey, w.tPost, w.timing);

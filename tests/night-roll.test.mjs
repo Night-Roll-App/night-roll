@@ -2670,6 +2670,38 @@ test("chip stream mode: a late track entering after the 20 s measurement keeps t
   run(`chip.loud = null; levels = null; chip.key = null; chip.stream = null; songKey = null;`);
 });
 
+// Josh #1435 (GoldenEye on his iPhone, first listen, stream mode): an unmeasured stream played at 0 dB until its
+// 20 s measurement landed (applied from the next ▶). GoldenEye's level themes measure -9 LUFS with peaks +4…+7 dBFS,
+// so each new one came in 6–9 dB above every measured song and clipped. play() now reads the chunks in hand.
+test("chip stream mode: a first listen plays at the gain its opening chunks measure, turned down only", () => {
+  installSong();
+  const rate = 32000;
+  run(`song.tracks = [{name: "lead", notes: []}];
+       trackState = [{muted: false, solo: false}];
+       songKey = "albums/n64/x/loud.mid";
+       chip.key = songKey; chip.pcm = null; chip.buffers = null; chip.kind = "usf"; chip.loud = null; chip.loudNext = null; ensureAudio();
+       chip.stream = {key: songKey, gen: 0, rate: ${rate}, tracks: ["lead"], silent: new Set(), heard: new Set(["lead"]),
+                      cache: new Map(), pinnedIdx: new Set(), scheduled: new Map(), waiters: new Map(), bytes: 0, peakBytes: 0, live: false, srcs: [],
+                      loudAcc: {next: 0, parts: [], secs: 0, cacheKey: null, noCache: true}};
+       globalThis.__chunk = amp => { const n = 2 * ${rate}, l = new Float32Array(n);
+         for (let i = 0; i < n; i++) l[i] = amp * Math.sin(2 * Math.PI * 440 * i / ${rate});
+         return {lead: {numberOfChannels: 2, duration: 2, getChannelData: () => l}}; };`);
+  const db = x => 20 * Math.log10(x);
+  for (let i = 0; i < 4; i++) run(`loudStreamChunk(${i}, __chunk(1.8), ${rate});`); // 8 s in hand at ▶ (chipStreamOpen's wait)
+  assert.equal(val(`chip.loud`), null, "not the 20 s measurement yet");
+  const whole = val(`songGainDb(measureLoudness(...(() => { const m = loudMix({lead: (() => { const c = __chunk(1.8).lead.getChannelData(); return {l: c, r: c}; })()}, ${rate}); return [m.L, m.R]; })(), ${rate}))`);
+  assert.ok(whole < -6, "the signal is a hot one: " + whole);
+  run(`applyLevels();`); // play()
+  const step = db(val(`levels.console`)) - whole;
+  assert.ok(Math.abs(step) < 0.5, "a first listen sits at the song's own gain, not 0 dB: off by " + step.toFixed(2) + " dB");
+  // a quiet opening never lifts the song: 0 dB, as before
+  run(`chip.stream.loudAcc = {next: 0, parts: [], secs: 0, cacheKey: null, noCache: true};`);
+  for (let i = 0; i < 4; i++) run(`loudStreamChunk(${i}, __chunk(0.01), ${rate});`);
+  run(`applyLevels();`);
+  assert.equal(val(`levels.console`), 1, "a quiet opening plays at 0 dB, never boosted");
+  run(`chip.loud = null; levels = null; chip.key = null; chip.stream = null; songKey = null; delete globalThis.__chunk;`);
+});
+
 // A streamed song followed by one that renders whole: the old stream session
 // must not survive, or play() takes the stream path and the synth plays the
 // whole song (Josh, Terminal #322 — FF7 Staff Roll → Steal the Tiny Bronco!).
@@ -2757,7 +2789,8 @@ test("chip stream mode: switch off uses chipRender untouched; on, a {stream:{err
   assert.equal(a.run(`chip.pcm.pulse1.length`), 10);
 
   // --- a working stream open (deterministic, synchronous) -----------------
-  a.run(`globalThis.__streamErr = null; chip.pcm = null; chip.key = null; chip.stream = null; songKey = "albums/ps1/x/song3.mid"; playCursor = 0;`);
+  a.run(`globalThis.__streamErr = null; chip.pcm = null; chip.key = null; chip.stream = null; songKey = "albums/ps1/x/song3.mid"; playCursor = 0;
+         ensureAudio();`); // the app has its context before any chunk lands: an unmeasured song's open now caches the first horizon (8 s), not just 4 s
   assert.equal(await a.run(`chipRenderAuto()`), true, "stream mode opened");
   assert.ok(a.run(`!!chip.stream`), "chip.stream is the live session");
   assert.ok(a.run(`chip.stream.cache.has(0)`), "the first window (chunk 0, covering the play-from position) is already cached when chip.renderPromise resolves");
