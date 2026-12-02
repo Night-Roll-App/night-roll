@@ -17,7 +17,32 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - Pickup follow-up (review C2): a meter change or chop can drop re-expressed published anchors on a reload before Publish (docs/plans/2026-11-27-pickup-bar.md).
 
 ### Waiting on Josh
-- Morning test of the test-all build: 1.1 fixes, song switching, drum cadences on threnody-2, audio session vs YouTube, track groups — handoff §4.
+- **Test list (2026-12-02; ✓ = Josh already confirmed).** iPad = night-roll-ipad test-all (installed); web = main 89f60350 (deployed); Retro Dev = iPhone + iPad.
+  - iPad Night Roll:
+    - ✓ Drummer cadences / drums (Josh: fine)
+    - ✓ Track groups, ◆ group chips, group frame
+    - ✓ First note no longer skipped on the first Play (implicitly)
+    - Drummer docks Left/Right/Bottom, comes back after relaunch; ✕ closes without keeping; ✕ or hold a take chip › Remove
+    - Group O button: roll shows just that group, tap again for all; a group name with a space (Lead Guitar)
+    - Instrument groups: open a SNES or N64 game song with 6+ tracks → ◆ Sample N / ◆ Instrument N; View › Display › Instrument groups turns them off
+    - Safety versions: Drummer over 8 bars (or Insert 4 bars) → status says "Saved a version before this change"; File › Versions shows it
+    - Threnody March sits level with the chip songs (no longer ~11 dB quieter)
+    - Mic in the AI chat while a song plays → Send → the song resumes where it stopped
+    - File › About: Version 1.1 (build N), What's new, Full change log link, the four Night Roll apps
+    - Open: one song list; ✕ says what it removes
+    - YouTube keeps playing when Night Roll opens; YouTube starting stops Night Roll
+    - Unmute/unsolo while a looped song plays: tracks come back at once
+    - Export an album → one zip; NES/GB/SNES songs start sooner
+  - Web Night Roll (just deployed):
+    - NES / Game Boy / SNES songs start within a couple of seconds (Chip stream Auto); listen for ticks at the joins on an FF1 song
+    - File › Export score / tab: This album → one zip; TAB under the staff on the pages (layout never seen)
+    - File › About: build number, Change log link, the four Night Roll apps
+  - Retro Dev (iPhone + iPad):
+    - Drag the scrub bar; ⏮ restarts past 3 s, else previous song
+    - Albums in the game's order; close the app mid-import → it carries on next launch
+    - Share or Open-in a .zip from Files → imports as an album
+    - Dark pad past each end of the keyboard at full zoom-out; Help lists the four apps
+  - Each device: Settings › Other › Check saved copies → paste the result to Claude (unblocks the data-safety fix)
 - At the Mac: paste docs/permissions-setup.md; Q58 simulator audio crash (reboot, then re-check).
 - One real key test for "Connect your AI" (branch byo-ai): a few dollars of credit or a free Google key.
 - Ear: game songs keep pitch at 50/75/125% (web, 3dd65847).
@@ -32,15 +57,13 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - App Store: Tuner + Retro Player build 4 in review — watch Gmail (handoff §2).
 
 ### Built, not merged
-- night-roll-daw `test-all` (drum-audition + drum-hits + song-switch + track groups) and night-roll-ipad `test-all` (rc-1.1, song-switch, drum-audition, audio-session, track groups) — the combined test build.
-- daw `boot-stall` (no stall at "didn't finish starting"; merge first).
-- daw `scrubber` (holds `stream-all-chips` + `c1-margin` + the zip fix): streaming for SNES/NES/GB, scrub bar, game order; `retro-zip-share`, `retro-zip-share-1.0` (1.0.x fallback). App-player `import-resume`.
-- daw `export-albums` (album export + one zip; Brave check owed) and ipad `next` (native streaming + album export).
-- `byo-ai` in daw, ipad, guitar (`guitar-byo-ai`), claude-bridge — Connect your AI.
-- `more-apps` in every app — merge with each app's next update.
-- daw `demo-albums`, `howto-video` (tools/video/).
-- guitar `fingering-2` (af55cf3, stretch model, one WIP commit); guitar `windows-m1`/`m2`/`m3` (Windows/Steam, paused).
-- Old, not reviewed (likely stale): daw `picker-primitives`, `dk64-song-pick`, `test-truncation`, `seamdrag-ci`, `audio-dictation`, `archive-to-joshcough`, `imports-batch-1`; parked `claude-chat`, `midi-input`; ipad `nr-zoom2`.
+- Merged 2026-12-02 (web main 772b3a22/e79c31f7/e252d04f/89f60350): `scrubber` (with `stream-all-chips`, `c1-margin`, the zip fix), `more-apps`, `export-albums`, `demo-albums`. Stale now: `retro-zip-share`, `stream-all-chips`, `c1-margin`; `midi-input` is already in main (b05d30c4). Native test-all already holds next/export-albums/more-apps/stream-all-chips.
+- Kept: `retro-zip-share-1.0` (1.0.x fallback if Apple rejects Retro build 4); app-player `import-resume` (Retro shell KeepAwake; Retro Dev builds from it).
+- `byo-ai` in daw, ipad, guitar (`guitar-byo-ai`), claude-bridge — Connect your AI; waits on the real key test and claude-bridge byo-ai merging first (daw byo-ai vendors that branch).
+- `more-apps` in guitar and tuner — merge with each app's next update.
+- daw `howto-video` (tools/video/; Night Roll/Fretworks/Tuner recorders not started); daw `n64-rom` (gated on his SM64 backups + USF rips).
+- guitar `fingering-2` (af55cf3, stretch model, one WIP commit); guitar `windows-m0`..`m3`, tuner `windows-m1` (Windows/Steam, paused).
+- Old, not reviewed (likely stale): daw `audio-dictation`, `archive-to-joshcough` (waits on his archive token go); in main by patch: `picker-primitives`, `dk64-song-pick`, `test-truncation`, `seamdrag-ci`, `imports-batch-1`; parked `claude-chat`; ipad `nr-zoom2`, `w4-0`; guitar `bend-finger-fix`, `why-line`; tuner `chat-ticks-sync`.
 
 ### Queued features (agreed, not built)
 - Music from ROMs: N64 stage-1 plan → Fable review → build, then PS1, PS2 (docs/plans/2026-12-01-music-from-roms.md, Q59).
