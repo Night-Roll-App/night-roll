@@ -114,7 +114,7 @@ import { askActGiven } from "./actions.js";
 import { saveTrackDir } from "../ui/trackbar.js";
 import { setHideDrumTracks } from "../ui/trackbar.js";
 import { renameTrack } from "../ui/trackbar.js";
-import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks } from "../ui/groups.js";
+import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks, setAutoGroups, autoGroupChip, autoGroupsCaveat } from "../ui/groups.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { transposeTrack } from "../model/selection.js";
 import { VOICES } from "../audio/voices.js";
@@ -1605,7 +1605,7 @@ function askGroupArg(v) { // a group name, or null for "no group"
 }
 function askGroupsLine() {
   const gs = songGroups();
-  return gs.length ? "groups: " + gs.map(g => g.name + (g.auto ? " (made automatically, not saved)" : "") + " = " + g.tis.map(ti => S.song.tracks[ti].name || "track " + (ti + 1)).join(", ")).join("; ") : "no groups yet";
+  return gs.length ? "groups: " + gs.map(g => g.name + (g.auto ? " (made automatically, not saved)" : "") + " = " + g.tis.map(ti => S.song.tracks[ti].name || "track " + (ti + 1)).join(", ")).join("; ") + autoGroupsCaveat(gs) : "no groups yet";
 }
 function askGroupGate() {
   if (!S.song) throw new Error("no song open");
@@ -1807,7 +1807,7 @@ export async function askSongFile(a) {
 // — Ask must never switch Josh into Normal; that switch is what keeps
 // answers his); the check runs before the whitelist lookup so a model that
 // guesses a learning-flavored name gets the real reason, not a generic one.
-const SET_PREF_NAMES = ["album_order", "octave_numbers", "debug_log", "chip_stream", "keep_pitch", "text_size", "sound", "beat_subdivisions", "volume_slider", "text_jump", "publish_button"];
+const SET_PREF_NAMES = ["album_order", "octave_numbers", "debug_log", "chip_stream", "keep_pitch", "text_size", "sound", "beat_subdivisions", "volume_slider", "text_jump", "publish_button", "auto_groups"];
 export function askSetPref(a) {
   a = a || {};
   const name = String(a.name || "").trim().toLowerCase();
@@ -1851,6 +1851,13 @@ export function askSetPref(a) {
     setVolBtnShown(on);
     renderViewMenu();
     return {ok: true, note: "volume slider " + (on ? "shown in" : "hidden from") + " the top bar"};
+  }
+  if (name === "auto_groups") { // View › Display "Instrument groups": a capture's automatic instrument groups (Drums keeps its own behaviour)
+    const on = askActTruthy(value);
+    setAutoGroups(on);
+    renderViewMenu();
+    const here = S.song && autoGroupChip(S.songKey);
+    return {ok: true, note: "instrument groups " + (on ? "on" : "off") + " on this device" + (S.song && !here ? " (this song gets none: only SNES and N64 captures do)" : "") + " — nothing in any song changed"};
   }
   if (name === "publish_button") { // View > Display "Publish button" (Josh #1088): the footer Publish button
     const on = askActTruthy(value);

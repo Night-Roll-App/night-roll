@@ -31,7 +31,7 @@ import { bakeTempos } from "../model/rollnotes.js";
 import { applyAudioDirs } from "../audio/clips.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { renderTrackbarImpl as renderTrackbar } from "../ui/trackbar.js";
-import { showOnlyLeftover, savedHiddenTracks } from "../ui/groups.js";
+import { showOnlyLeftover, savedHiddenTracks, autoGroupsWatch } from "../ui/groups.js";
 import { sfPreloadForSong } from "../audio/voices.js";
 import { gamePreloadForSong } from "../audio/voices.js";
 import { updateSongMeta } from "../hooks.js";
@@ -490,6 +490,7 @@ export function setSong(parsed, key) {
   S.selTrack = 0;
   S.trackPick = null; // select mode belongs to one song's tracks
   S.viewOnly = null; S.viewOnlyPrev = null; // a group's Only view never outlives the song it was tapped in
+  S.groupOpen.clear(); // folders start closed in every song (an automatic "Sample 23" recurs across a game)
   loadEdits();
   // raw snapshot (post-edits) that chop directives carve a view out of
   S.song.rawNotes = S.song.tracks.map(tr => tr.notes.map(n => ({...n})));
@@ -502,6 +503,7 @@ export function setSong(parsed, key) {
   computeSongEnd();
   fitView();
   renderTrackbar();
+  autoGroupsWatch();
   updateEditBtnVis();
   buildScoreModel();
   clampView();

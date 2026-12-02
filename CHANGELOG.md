@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- A Super NES or Nintendo 64 game song with six or more tracks opens with its tracks grouped by the game's own number for their sound: ◆ Sample 23 (SNES) or ◆ Instrument 44 (N64), when every program change on those tracks is that number. Only game captures get them, never your songs, imports or copies; nothing is saved until you rename, ungroup or add to one. View ▾ → Display → Instrument groups turns them off on this device (Drums stays). Fixed with it: Ungroup and adding a track now act on the right group when a song has Drums and another automatic group
 
 - Track group names can have spaces now (Lead Guitar): the Group… and Rename… sheets and the Ask keep them as typed, and the song saves them in quotes; names without spaces save exactly as before
 - An open group is one frame in its ◆ colour around its chip and its tracks, so with several groups open you can see which tracks belong to which; a closed group chip takes a faint tint of its colour; the frame sits back from the chips (more room inside, a softer line) so its outline and theirs stay apart

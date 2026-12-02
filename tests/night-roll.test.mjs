@@ -3217,6 +3217,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
     "Hide drum tracks",
+    "Instrument groups",
     "Drummer audition",
     "Around my part",
     "Check saved copies",
@@ -19921,4 +19922,216 @@ test("track groups (Ask): group_tracks and show_group through act; set_track tak
   await assert.rejects(run(`askAct({do: [{action: "show_group", group: "Bass"}]})`), /no group named “Bass” — groups: Melody = lead, harmony; Drums \(made automatically, not saved\) = noise, dpcm/);
   assert.match(await aval(`askAct({do: [{action: "show_group", only: false}]})`), /every track showing again/);
   assert.equal(val(`viewOnly`), null);
+});
+
+// ---- Automatic instrument groups (docs/plans/2026-12-01-auto-track-groups.md + its review)
+const AUTO_FIX = JSON.parse(readFileSync(new URL("./fixtures/auto-groups.json", import.meta.url), "utf8"));
+// their own app: earlier tests leave stubs and state on the shared one
+let AG = null;
+const agRun = c => AG.run(c), agVal = c => JSON.parse(agRun(`JSON.stringify(${c})`)), agAval = async c => { const r = await agRun(c); return typeof r === "string" ? r : JSON.stringify(r); };
+const agReady = async () => { if (!AG) AG = await createApp(); };
+// one fixture case as the open song: the gate reads songKey + albumMetaCache like a real open
+function installAutoCase(c) {
+  agRun(`song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: []}; keyRegions = []; previewSf = null; playCursor = 0;`);
+  agRun(`(() => { const c = ${JSON.stringify(c)};
+    for (const k of Object.keys(albumMetaCache)) if (k.startsWith("albums/") && /test-game|my-covers|some-midi|compositions/.test(k)) delete albumMetaCache[k];
+    const dir = c.key.replace(/\\/(?:songs\\/)?[^/]+\\.mid$/, "");
+    if (c.albumJson) albumMetaCache[dir] = c.albumJson;
+    localStorage.removeItem(draftStoreKey(c.key));
+    songKey = c.key; rollnotesOrigin = null; autoGroups = c.autoGroups !== false;
+    song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: c.tracks.map(t => {
+      const ch = t.ch || 0, tr = {name: t.name, notes: [{t: 0, d: 480, p: 60, v: 80, ch}]};
+      if (t.progs.length) tr.ctl = t.progs.map((v, i) => ({t: i * 10, ch, c: "pg", v}));
+      return tr; })};
+    song.rawNotes = null; chopS = 0; selTrack = 0; editUndo = []; editRedo = []; rollnotes = []; declaredTs = null; keyRegions = []; rangeSel = null; playCursor = 0;
+    if (playing) stop();
+    trackState = song.tracks.map(() => ({muted: false, solo: false})); trackPick = null; viewOnly = null; groupOpen.clear();
+    finalizeNotes(); computeSongEnd();
+    c.tracks.forEach((t, ti) => { if (t.drums !== undefined) song.tracks[ti].drumsMark = t.drums; if (t.group) song.tracks[ti].group = t.group; });
+  })()`);
+  agRun(`globalThis.grpKids = id => document.getElementById(id).children.flatMap(c => (c.className || "").includes("grpframe") ? [...c.children] : [c]);
+    globalThis.grpChip = name => grpKids("trackbar").find(c => c.dataset.group === name);`);
+}
+const agDirs = () => agVal(`rollnotes.filter(n => n.trackdir && !n.gone).map(n => n.text).sort()`);
+const autoShape = () => agVal(`songGroups().map(g => ({name: g.name, tis: g.tis, auto: g.auto}))`);
+
+test("auto track groups: every case of the shared fixture (tests/fixtures/auto-groups.json, byte-identical to NightRollCore's copy)", async () => {
+  await agReady();
+  assert.ok(AUTO_FIX.cases.length >= 20);
+  for (const c of AUTO_FIX.cases) {
+    installAutoCase(c);
+    assert.deepEqual(autoShape(), c.expect, c.name);
+  }
+  agRun(`autoGroups = true;`);
+});
+
+const AUTO_SNES = {key: "albums/snes/test-game/songs/live.mid", albumJson: {nsf: {chip: "spc"}},
+  tracks: [{name: "voice0", progs: [23]}, {name: "voice1", progs: [23]}, {name: "voice2", progs: [23]}, {name: "voice3", progs: [4]},
+           {name: "voice4", progs: [4]}, {name: "voice5", progs: [9]}, {name: "voice6 kit", ch: 9, progs: []}, {name: "voice7 kit", ch: 9, progs: []}]};
+
+test("auto track groups: the same tracks get groups as a capture, none under compositions/, imports/, or as a Save As copy (a local draft that is not the capture's own)", async () => {
+  await agReady();
+  installAutoCase(AUTO_SNES);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Sample 23", "Sample 4", "Drums"]);
+  installAutoCase({...AUTO_SNES, key: "albums/compositions/nightroll/live.mid", albumJson: null});
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Drums"], "a composition: Drums only, as shipped");
+  installAutoCase({...AUTO_SNES, key: "albums/imports/x/live.mid"});
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Drums"]);
+  installAutoCase(AUTO_SNES);
+  agRun(`localStorage.setItem(draftStoreKey(songKey), JSON.stringify({tracks: []}));`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Drums"], "his local copy: no automatic instrument groups");
+  agRun(`localStorage.setItem(draftStoreKey(songKey), JSON.stringify({tracks: [], capture: true}));`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Sample 23", "Sample 4", "Drums"], "the capture's own draft still counts as the capture");
+  agRun(`localStorage.removeItem(draftStoreKey(songKey)); rollnotesOrigin = {kind: "copy"};`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Drums"], "a stored copy origin: none");
+  agRun(`rollnotesOrigin = null;`);
+});
+
+test("auto track groups: album.json arriving after the song opened shows the groups with no reopen (nothing cached to go stale)", async () => {
+  await agReady();
+  installAutoCase({...AUTO_SNES, albumJson: null});
+  agRun(`globalThis.__realRD = readData; globalThis.__rdRelease = null;
+       readData = (kind, path) => new Promise(res => { globalThis.__rdRelease = () => res({ok: true, status: 200, json: async () => ({nsf: {chip: "spc"}})}); });
+       renderTrackbar(); autoGroupsWatch();`);
+  try {
+    assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Drums"], "not known yet: fails closed");
+    assert.equal(agVal(`grpKids("trackbar").filter(c => c.dataset.group).map(c => c.dataset.group).join()`), "Drums");
+    agRun(`__rdRelease();`);
+    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(agVal(`grpKids("trackbar").filter(c => c.dataset.group).map(c => c.dataset.group).join()`), "Sample 23,Sample 4,Drums", "the bar redrew itself");
+  } finally { agRun(`readData = globalThis.__realRD;`); }
+});
+
+test("auto track groups: the program scan runs once per track; flipping a member's Drums mark moves it at the next read", async () => {
+  await agReady();
+  agRun(`trackProgramOf.scans = 0;`);
+  installAutoCase(AUTO_SNES);
+  agRun(`for (let i = 0; i < 20; i++) songGroups();`);
+  assert.equal(agVal(`trackProgramOf.scans`), 6, "one scan per pitched track, cached on its ctl array");
+  agRun(`song.tracks[0].drumsMark = true;`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name + ":" + g.tis.join("+"))`), ["Drums:0+6+7", "Sample 23:1+2", "Sample 4:3+4"],
+    "voice0 is drums now: it left Sample 23 at the next read");
+  agRun(`song.tracks[1].drumsMark = true;`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name + ":" + g.tis.join("+"))`), ["Drums:0+1+6+7", "Sample 4:3+4"], "one member left: the group drops");
+});
+
+test("auto track groups: with Drums and two instrument groups, ungrouping the second keeps it gone and leaves the others; one undo brings it back", async () => {
+  await agReady();
+  installAutoCase(AUTO_SNES);
+  const before = agVal(`songGroups().map(g => g.name + ":" + g.tis.join("+"))`);
+  assert.deepEqual(before, ["Sample 23:0+1+2", "Sample 4:3+4", "Drums:6+7"]);
+  agRun(`setTracksGroup([3, 4], null)`);
+  assert.deepEqual(agDirs(), ["track: voice3 group=none", "track: voice4 group=none"], "group=none on each member of the group that was ungrouped");
+  assert.deepEqual(agVal(`songGroups().map(g => g.name + ":" + g.tis.join("+"))`), ["Sample 23:0+1+2", "Drums:6+7"], "it stays gone; Drums and Sample 23 untouched");
+  assert.equal(agVal(`editUndo.length`), 1);
+  agRun(`editUndoPop();`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name + ":" + g.tis.join("+"))`), before, "one undo restores the automatic group");
+  assert.deepEqual(agDirs(), []);
+});
+
+test("auto track groups: adding a track to the second instrument group saves all its members; renaming Drums leaves the instrument groups alone", async () => {
+  await agReady();
+  installAutoCase(AUTO_SNES);
+  agRun(`setTracksGroup([5], "Sample 4")`);
+  assert.deepEqual(agDirs(), ['track: voice3 group="Sample 4"', 'track: voice4 group="Sample 4"', 'track: voice5 group="Sample 4"'], "the whole group saved, not just the added track");
+  assert.deepEqual(agVal(`songGroups().map(g => g.name + ":" + g.tis.join("+") + (g.auto ? "*" : ""))`), ["Sample 23:0+1+2*", "Sample 4:3+4+5", "Drums:6+7*"]);
+  installAutoCase(AUTO_SNES);
+  agRun(`setTracksGroup([6, 7], "Kit")`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name + ":" + g.tis.join("+") + (g.auto ? "*" : ""))`), ["Sample 23:0+1+2*", "Sample 4:3+4*", "Kit:6+7"]);
+  installAutoCase(AUTO_SNES);
+  agRun(`setTracksGroup([0, 1, 2], "Strings")`);
+  assert.deepEqual(agDirs(), ["track: voice0 group=Strings", "track: voice1 group=Strings", "track: voice2 group=Strings"], "renaming an automatic group saves every member");
+  assert.equal(agVal(`editUndo.length`), 1);
+  agRun(`editUndoPop();`);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Sample 23", "Sample 4", "Drums"], "one undo after a rename restores the automatic group");
+});
+
+test("auto track groups: the View switch hides instrument groups (Drums stays), clears a lit O of a group that went, and is a device pref", async () => {
+  await agReady();
+  installAutoCase(AUTO_SNES);
+  agRun(`renderTrackbar(); showOnlyTracks([0, 1, 2]);`);
+  assert.deepEqual(agVal(`viewOnly`), [0, 1, 2]);
+  agRun(`setAutoGroups(false);`);
+  assert.equal(agVal(`localStorage.getItem("nr-auto-groups")`), "0");
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Drums"]);
+  assert.equal(agVal(`viewOnly`), null, "the O's group is gone, so every track shows again");
+  agRun(`setAutoGroups(true); showOnlyTracks([6, 7]); setAutoGroups(false);`);
+  assert.deepEqual(agVal(`viewOnly`), [6, 7], "Drums is still there: its O stays lit");
+  agRun(`showAllTracks(); setAutoGroups(true); renderViewMenu();`);
+  assert.match(agVal(`document.getElementById("vwAutoGroups").textContent`), /✓.*Instrument groups/);
+});
+
+test("auto track groups: the chip says what the file holds, never a sound; folders start closed and close again on the next song", async () => {
+  await agReady();
+  installAutoCase(AUTO_SNES);
+  agRun(`renderTrackbar();`);
+  const t = agVal(`grpChip("Sample 23").title`);
+  assert.match(t, /every program change on these 3 tracks is 23, the game's own sample number \(not General MIDI\)/);
+  assert.match(t, /Saved with the song only once you change it/);
+  assert.equal(agVal(`grpChip("Sample 23").getAttribute("aria-expanded")`), "false", "closed by default");
+  assert.match(agVal(`grpChip("Drums").title`), /this song has 2 drum tracks/);
+  agRun(`groupOpen.add("sample 23"); setSong(song, songKey);`);
+  assert.equal(agVal(`groupOpen.size`), 0, "a song opening clears the open folders");
+});
+
+test("auto track groups (Ask): the context and the group list say the number is the game's own, not General MIDI; set_pref auto_groups is the switch", async () => {
+  await agReady();
+  installAutoCase(AUTO_SNES);
+  assert.match(agVal(`askGroupsLine()`), /Sample 23 \(made automatically, not saved\) = voice0, voice1, voice2.* the game's own instrument number in this file, not General MIDI; never name an instrument from it/);
+  const ctx = agVal(`askContext(askSpan(), askBudget())`);
+  assert.match(ctx, /track groups: Sample 23 \(automatic\) = voice0, voice1, voice2; Sample 4 \(automatic\) = voice3, voice4; Drums \(automatic\) = voice6 kit, voice7 kit — the number in Sample N is the game's own instrument number in this file, not General MIDI/);
+  installAutoCase(AUTO_FIX.cases.find(c => c.name.startsWith("NES")));
+  assert.doesNotMatch(agVal(`askGroupsLine()`), /General MIDI/, "Drums alone: no caveat");
+  installAutoCase(AUTO_SNES);
+  assert.match(await agAval(`askAct({do: [{action: "set_pref", name: "auto_groups", value: false}]})`), /instrument groups off/);
+  assert.equal(agVal(`autoGroups`), false);
+  assert.deepEqual(agVal(`songGroups().map(g => g.name)`), ["Drums"]);
+  assert.match(await agAval(`askAct({do: [{action: "set_pref", name: "auto_groups", value: true}]})`), /instrument groups on/);
+  assert.equal(agVal(`autoGroups`), true);
+});
+
+test("auto track groups: opening a capture with automatic groups writes nothing — annotations, stored notes and drafts, undo and the unpublished mark are the same as opening it with the switch off", async () => {
+  await agReady();
+  const snap = on => {
+    installAutoCase(AUTO_SNES);
+    agRun(`for (const k of Object.keys(localStorage)) if (k.includes("test-game")) localStorage.removeItem(k); autoGroups = ${on};
+      setSong(song, songKey); renderTrackbar(); songGroups(); askGroupsLine();`);
+    return {groups: agVal(`songGroups().filter(g => g.why).length`), ls: agVal(`Object.keys(localStorage).filter(k => k.includes("test-game")).sort().map(k => k + "=" + localStorage.getItem(k))`),
+      notes: agVal(`JSON.stringify(rollnotes)`), undo: agVal(`editUndo.length`), unpub: agVal(`songUnsaved()`), dirs: agDirs()};
+  };
+  const off = snap(false), on = snap(true);
+  assert.equal(off.groups, 0);
+  assert.equal(on.groups, 2, "the groups are there");
+  assert.deepEqual({...on, groups: 0}, off);
+  assert.deepEqual(on.dirs, []);
+  assert.equal(on.undo, 0);
+  agRun(`autoGroups = true;`);
+});
+
+test("auto track groups: the old Show only report still matches an automatic instrument group's shape", async () => {
+  await agReady();
+  installAutoCase(AUTO_SNES);
+  agRun(`setTracksFlag([3, 4, 5, 6, 7], "hidden", true);`);
+  assert.equal(agVal(`showOnlyLeftover() && showOnlyLeftover().name`), "Sample 23");
+});
+
+test("auto track groups: real files, read-only — a SNES and an N64 capture open with their groups; a Chrono Cross (PS1) song opens with none", async () => {
+  await agReady();
+  const open = (key, chip) => {
+    const bytes = readFileSync(new URL("../" + key, import.meta.url));
+    AG.context.__autoBytes = new Uint8Array(bytes);
+    agRun(`(() => { const dir = ${JSON.stringify(key)}.replace(/\\/(?:songs\\/)?[^/]+\\.mid$/, ""); albumMetaCache[dir] = {nsf: {chip: ${JSON.stringify(chip)}}};
+      songKey = ${JSON.stringify(key)}; rollnotesOrigin = null; autoGroups = true; song = parseMidi(__autoBytes.buffer); rollnotes = [];
+      trackState = song.tracks.map(() => ({muted: false, solo: false})); finalizeNotes(); })()`);
+    return agVal(`songGroups().map(g => g.name + ":" + g.tis.length)`);
+  };
+  const AUTO_REAL = {snes: "albums/snes/final-fantasy-6/awakening.mid", n64: "albums/n64/banjo-kazooie/advent-unused-beta-song.mid", ps1: "albums/ps1/chrono-cross/another-marbule.mid"};
+  for (const [k, p] of Object.entries(AUTO_REAL)) if (!existsSync(new URL("../" + p, import.meta.url))) { assert.fail("missing real file " + p + " (" + k + ")"); }
+  const snes = open(AUTO_REAL.snes, "spc");
+  assert.deepEqual(snes, ["Sample 35:3", "Sample 34:2"], "FF6 Awakening, as the plan's spot check found it");
+  const n64 = open(AUTO_REAL.n64, "usf");
+  assert.deepEqual(n64, ["Instrument 2:2", "Drums:2"]);
+  const ps1 = open(AUTO_REAL.ps1, "psf");
+  assert.ok(!ps1.some(g => /^(Program|Sample|Instrument) /.test(g)), "PS1 waits for the inst: recapture: " + ps1.join(", "));
 });

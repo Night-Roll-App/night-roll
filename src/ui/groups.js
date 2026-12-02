@@ -9,7 +9,14 @@
 // A song with 2+ drum tracks and no saved Drums group shows them as an
 // automatic "Drums" group, derived on open and written nowhere until he
 // changes it (his songs and captures are never edited to add it).
+// Automatic instrument groups (docs/plans/2026-12-01-auto-track-groups.md and
+// its review): on a game capture, tracks whose program changes all carry one
+// value group as "Sample 23" (SNES) or "Instrument 44" (N64), derived and
+// written nowhere the same way. Only captures: never his compositions, covers,
+// imports or Save As copies. A track name is never evidence.
 import { S } from "../state.js";
+import { originOf, albumMetaCache, albumMetaFor } from "../model/provenance.js";
+import { draftStoreKey } from "../platform/storage.js";
 import { buildScoreModelImpl as buildScoreModel } from "../render/score.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { clampViewImpl as clampView, drawImpl as draw, songRegionRight, setInfoImpl as setInfo, softFocus, songFitRowH, rowHFloor, dispPitchExtent, ROLL_AIR } from "./chrome.js";
@@ -30,7 +37,45 @@ export function groupNameClean(s) {
   if (!w || w.length > 32) return null;
   return w.toLowerCase() === GROUP_NONE ? null : w;
 }
-// [{name, tis, auto}] in track order; auto = the derived Drums group
+// Phase 1 chips and the word for the number their program byte holds. SNES:
+// the sample number (SRCN, tools/nsf/midi-write.mjs); N64: the bank
+// instrument. PS1 / PS2 are left out on purpose: there the byte is not the
+// game's instrument in many songs (review B1); they wait for an inst: meta.
+// Any chip not listed (nsf, gbs, vgm, …) gets no instrument groups.
+export const AUTO_GROUP_CHIPS = {spc: "Sample", usf: "Instrument"};
+const AUTO_GROUP_MIN_TRACKS = 6; // tracks the parser kept, drums included: NES / GB / small SNES songs stay as they are
+// The chip whose instrument groups this song gets, or null. Fails closed: the
+// album.json verdict must already be in (albumMetaCache), the origin must be a
+// capture, and a local draft that is not the capture's own (his copy) or
+// anything under albums/imports/ (other people's GM files) gets none.
+export function autoGroupChip(key) {
+  if (!key || !key.startsWith("albums/") || key.startsWith("albums/imports/")) return null;
+  if (originOf(key) !== "capture") return null;
+  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); if (d && !d.capture) return null; } catch (err) { return null; }
+  const meta = albumMetaCache[key.replace(/\/(?:songs\/)?[^/]+\.mid$/, "")];
+  if (!meta || !meta.nsf) return null;
+  const chip = meta.nsf.chip || "nsf";
+  return AUTO_GROUP_CHIPS[chip] ? chip : null;
+}
+// A track's one program value (every "pg" event the same), else null. Cached
+// on the ctl array like CTL_INDEX (midi/parse.js): a new parse is a new array,
+// so the group list itself is never cached and never stale.
+const PROG_OF_CTL = new WeakMap();
+export function trackProgramOf(tr) {
+  const c = tr && tr.ctl;
+  if (!c || !c.length) return null;
+  if (PROG_OF_CTL.has(c)) return PROG_OF_CTL.get(c);
+  trackProgramOf.scans = (trackProgramOf.scans || 0) + 1;
+  let v = null;
+  for (const e of c) if (e.c === "pg") { if (v === null) v = e.v; else if (e.v !== v) { v = -1; break; } }
+  if (v === -1) v = null;
+  PROG_OF_CTL.set(c, v);
+  return v;
+}
+// [{name, tis, auto, why?}] in track order. auto = derived (Drums, or an
+// instrument group, which carries why = {kind: chip, v: program}). Precedence
+// per track: its saved group word, then group=none (in no automatic group),
+// then Drums, then an instrument group.
 export function songGroups() {
   if (!S.song) return [];
   const by = new Map(), out = [];
@@ -45,7 +90,62 @@ export function songGroups() {
     const tis = S.song.tracks.map((_, ti) => ti).filter(ti => !S.song.tracks[ti].group && trackIsDrums(ti));
     if (tis.length >= 2) out.push({name: GROUP_AUTO_NAME, tis, auto: true});
   }
+  const chip = S.autoGroups ? autoGroupChip(S.songKey) : null;
+  const tracks = S.song.tracks;
+  if (chip && tracks.length >= AUTO_GROUP_MIN_TRACKS) {
+    const pitched = tracks.map((_, ti) => ti).filter(ti => tracks[ti].kind !== "audio" && !trackIsDrums(ti));
+    const byV = new Map();
+    for (const ti of pitched) {
+      if (tracks[ti].group) continue;
+      const v = trackProgramOf(tracks[ti]);
+      if (v === null) continue;
+      if (!byV.has(v)) byV.set(v, []);
+      byV.get(v).push(ti);
+    }
+    for (const [v, tis] of byV) {
+      const name = AUTO_GROUP_CHIPS[chip] + " " + v;
+      // a group of every pitched track separates nothing (the song would open as one closed chip)
+      if (tis.length < 2 || tis.length === pitched.length || by.has(name.toLowerCase())) continue;
+      out.push({name, tis, auto: true, why: {kind: chip, v}});
+    }
+  }
   return out.sort((a, b) => a.tis[0] - b.tis[0]);
+}
+// what the chip's tooltip says about an automatic group: the file's fact, never a name for the sound
+export function autoGroupNote(g) {
+  if (!g || !g.auto) return "";
+  if (!g.why) return "Made for you: this song has " + g.tis.length + " drum tracks.";
+  return "Made for you: every program change on these " + g.tis.length + " tracks is " + g.why.v + ", the game's own " +
+    AUTO_GROUP_CHIPS[g.why.kind].toLowerCase() + " number (not General MIDI).";
+}
+// For the AI wherever the groups are listed (review S5): a model reading
+// "Instrument 44" as General MIDI would name a sound the song does not have.
+export function autoGroupsCaveat(gs) {
+  const kinds = [...new Set(gs.filter(g => g.why).map(g => AUTO_GROUP_CHIPS[g.why.kind]))];
+  return kinds.length ? " — the number in " + kinds.map(k => k + " N").join(" / ") + " is the game's own instrument number in this file, not General MIDI; never name an instrument from it" : "";
+}
+// View ▾ → Display → Instrument groups (this device; Drums keeps its own behaviour)
+export function setAutoGroups(on) {
+  const before = songGroups();
+  S.autoGroups = !!on;
+  try { localStorage.setItem("nr-auto-groups", on ? "1" : "0"); } catch (err) { /* private mode: session only */ }
+  if (!dropOrphanOnly(before) && S.song) renderTrackbar();
+}
+// A group's O lit, then the group goes (switch off, ungroup): the roll would
+// stay filtered with no chip left to undo it, so every track comes back.
+function dropOrphanOnly(before) {
+  if (!S.viewOnly || !before.some(g => tracksAreOnly(g.tis)) || songGroups().some(g => tracksAreOnly(g.tis))) return false;
+  showAllTracks();
+  return true;
+}
+// setSong: album.json may land after the track bar first drew (a cold start
+// reopening a capture, a deep link). When the verdict changes for the song
+// still open, draw the bar once more; nothing is cached to go stale.
+export function autoGroupsWatch() {
+  const key = S.songKey;
+  if (!key || !key.startsWith("albums/")) return;
+  const had = autoGroupChip(key);
+  albumMetaFor(key).then(() => { if (S.song && S.songKey === key && autoGroupChip(key) !== had) renderTrackbar(); }).catch(() => {});
 }
 export function groupNamed(name) {
   const k = String(name || "").trim().toLowerCase();
@@ -58,20 +158,22 @@ export function trackGroupOf(ti) {
 function groupsRefresh() { renderTrackbar(); buildScoreModel(); updateTrackGains(); clampView(); draw(); }
 function trackSt(ti) { return S.trackState[ti] || (S.trackState[ti] = {muted: false, solo: false}); }
 
-// Put tracks in a group (name null = in none). One undo step. Naming the
-// automatic Drums group saves it whole, so its other members don't drop out.
+// Put tracks in a group (name null = in none). One undo step. Naming an
+// automatic group (found by name: a song can have Drums and several instrument
+// groups) saves it whole, so its other members don't drop out. Ungrouping
+// writes group=none on every track some automatic group would take straight back.
 export function setTracksGroup(tis, name) {
-  const auto = songGroups().find(g => g.auto);
+  const before = songGroups();
+  const auto = name ? before.find(g => g.auto && g.name.toLowerCase() === name.toLowerCase()) : null;
   const touched = new Set(tis);
   for (const ti of tis) S.song.tracks[ti].group = name || undefined;
-  if (name && auto && auto.name.toLowerCase() === name.toLowerCase())
-    for (const ti of auto.tis) { S.song.tracks[ti].group = name; touched.add(ti); }
+  if (auto) for (const ti of auto.tis) { S.song.tracks[ti].group = name; touched.add(ti); }
   if (!name) {
-    const back = songGroups().find(g => g.auto);
-    if (back) for (const ti of tis) if (back.tis.includes(ti)) S.song.tracks[ti].group = GROUP_NONE;
+    const back = songGroups().filter(g => g.auto);
+    for (const ti of tis) if (back.some(g => g.tis.includes(ti))) S.song.tracks[ti].group = GROUP_NONE;
   }
   saveTrackDirs([...touched]);
-  groupsRefresh();
+  if (!dropOrphanOnly(before)) groupsRefresh();
 }
 // writes only the tracks whose flags really change, all as one undo step
 function writeFlags(fn) {
@@ -210,7 +312,7 @@ export function renderGroupFolder(bar, g, chipFor) {
   chip.tabIndex = 0;
   chip.setAttribute("aria-expanded", String(open));
   chip.setAttribute("aria-label", "Group " + g.name + ", " + g.tis.length + " tracks — " + (open ? "open; activate to close" : "closed; activate to open") + "; hold for more");
-  chip.title = (g.auto ? "Made for you: this song has " + g.tis.length + " drum tracks. Saved with the song only once you change it. " : "") + "Tap: " + (open ? "close" : "open") + " the group · hold: Show only, hide, hear only…";
+  chip.title = (g.auto ? autoGroupNote(g) + " Saved with the song only once you change it. " : "") + "Tap: " + (open ? "close" : "open") + " the group · hold: Show only, hide, hear only…";
   const car = document.createElement("span");
   car.className = "car";
   car.textContent = open ? "▾" : "▸";

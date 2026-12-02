@@ -15,7 +15,7 @@ import { keyNameAt } from "../model/song.js";
 import { beatTicks } from "../model/grid.js";
 import { effTs } from "../model/grid.js";
 import { trackIsDrums } from "../model/grid.js";
-import { songGroups } from "../ui/groups.js";
+import { songGroups, autoGroupsCaveat } from "../ui/groups.js";
 import { kitKeyOf } from "../model/grid.js";
 import { trackAudible } from "../audio/engine.js";
 import { selFirstTicks } from "../ui/note-editor.js";
@@ -549,7 +549,7 @@ export function askContext(sp, budget) { // the ONE block per request; never sto
   if (pickupBeats()) L.push("pickup: " + pickupBeats() + " beat" + (pickupBeats() === 1 ? "" : "s") + " — bar 0 is the pickup, bar 1 the first full bar"); // #1192: the user set it; never suggest one
   L.push("tracks: " + S.song.tracks.map((t, i) => (t.name || "track " + (i + 1)) + (trackIsDrums(i) ? " (drums)" : "") + (trackAudible(i) ? "" : " (muted)")).join(", "));
   { const gs = songGroups(); // track groups: only when the song has one
-    if (gs.length) L.push("track groups: " + gs.map(g => g.name + (g.auto ? " (automatic)" : "") + " = " + g.tis.map(i => S.song.tracks[i].name || "track " + (i + 1)).join(", ")).join("; ")); }
+    if (gs.length) L.push("track groups: " + gs.map(g => g.name + (g.auto ? " (automatic)" : "") + " = " + g.tis.map(i => S.song.tracks[i].name || "track " + (i + 1)).join(", ")).join("; ") + autoGroupsCaveat(gs)); }
   L.push(askViewCursorLine(bt, qt, tick));
   const selLine = askRulerSelLine(bt, qt);
   if (selLine) L.push(selLine);
