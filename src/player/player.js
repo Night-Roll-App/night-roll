@@ -51,6 +51,7 @@ export function playerPrefsLoad() {
     const rep = localStorage.getItem(PREF + "repeat"); if (REPEAT_MODES.includes(rep)) p.repeat = rep;
     p.shuffle = localStorage.getItem(PREF + "shuffle") === "1";
     p.bySystem = localStorage.getItem(PREF + "libby") === "system";
+    const open = JSON.parse(localStorage.getItem(PREF + "libopen") || "[]"); p.libOpen = Array.isArray(open) ? open.filter(x => typeof x === "string") : [];
   } catch (err) { /* private mode: defaults */ }
 }
 export function playerPrefsSave() {
@@ -61,6 +62,7 @@ export function playerPrefsSave() {
     localStorage.setItem(PREF + "repeat", p.repeat);
     localStorage.setItem(PREF + "shuffle", p.shuffle ? "1" : "0");
     localStorage.setItem(PREF + "libby", p.bySystem ? "system" : "az");
+    localStorage.setItem(PREF + "libopen", JSON.stringify(p.libOpen));
   } catch (err) { /* private mode */ }
 }
 
@@ -147,13 +149,19 @@ export function playerFilter(games, q) { // a search hits the game, its system, 
   }
   return out;
 }
-export function playerBySystem(games) { // [{label, games}] in PLAYER_SYSTEMS order, Other last; empty systems left out
-  const order = PLAYER_SYSTEMS.map(x => x.label).concat(PLAYER_OTHER_SYSTEM);
+export function playerBySystem(games) { // [{label, games}] A–Z by name, Other last; empty systems left out (Josh #1400)
+  const order = PLAYER_SYSTEMS.map(x => x.label).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).concat(PLAYER_OTHER_SYSTEM);
   const groups = new Map(order.map(l => [l, []]));
   for (const g of games) groups.get(g.system || PLAYER_OTHER_SYSTEM).push(g);
   return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
+export function playerToggleSystemOpen(label) { // sections start collapsed; the open ones are a device pref
+  const o = S.player.libOpen, i = o.indexOf(label);
+  if (i < 0) o.push(label); else o.splice(i, 1);
+  playerPrefsSave();
+  return i < 0;
+}
 export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path)) || null; }
 
 // ---- the queue ("Up next" on screen): an album run whose list is ours. Starting ANY track lines up its whole game
@@ -482,8 +490,20 @@ function renderLibrary(body) {
     }
     const groups = S.player.bySystem ? playerBySystem(shown) : [{label: null, games: shown}];
     for (const grp of groups) {
-      if (grp.label) list.appendChild(head(grp.label.toUpperCase() + " · " + grp.games.length + (grp.games.length === 1 ? " game" : " games")));
-      for (const g of grp.games) list.appendChild(gameCard(g));
+      if (!grp.label) { for (const g of grp.games) list.appendChild(gameCard(g)); continue; }
+      const open = !!S.player.search || S.player.libOpen.includes(grp.label); // a search shows its hits
+      const hb = document.createElement("button"); hb.className = "pssyshead"; hb.setAttribute("aria-expanded", String(open));
+      const chev = document.createElement("span"); chev.className = "pschev"; chev.setAttribute("aria-hidden", "true"); chev.textContent = open ? "▾" : "▸";
+      const nm = document.createElement("span"); nm.className = "psysname"; nm.textContent = grp.label;
+      const ct = document.createElement("span"); ct.className = "meta"; ct.textContent = grp.games.length + (grp.games.length === 1 ? " game" : " games");
+      hb.append(chev, nm, ct);
+      const box = document.createElement("div"); box.className = "pssysbody"; box.hidden = !open;
+      for (const g of grp.games) box.appendChild(gameCard(g));
+      hb.addEventListener("click", () => {
+        if (S.player.search) { const o = box.hidden; box.hidden = !o; hb.setAttribute("aria-expanded", String(o)); chev.textContent = o ? "▾" : "▸"; return; } // searching: a local fold, not the remembered state
+        const o = playerToggleSystemOpen(grp.label); box.hidden = !o; hb.setAttribute("aria-expanded", String(o)); chev.textContent = o ? "▾" : "▸";
+      });
+      list.append(hb, box);
     }
   };
   const gameCard = g => {

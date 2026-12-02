@@ -12,6 +12,8 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+
+- Retro Player: in Library > By system, each system is a folded row (arrow, name, game count) — tap one to open it, several can be open, and the player remembers which. The systems are A–Z with Other last. A search opens the matching systems.
 - A PlayStation / Nintendo 64 song whose library file has a slightly different name (the song asks for "Final Fantasy 7.psflib", the file is final-fantasy-7.psflib) now finds it instead of saying "Missing its library file".
 - Importing many zips at once (＋ Import files… with several picked) no longer stalls and then loses the import screen: the screen opens right away, each game joins its list as its zip is read, one zip at a time, and the songs come in one game after another
 - The import screen lists the games of a many-zip pick A–Z by game name as they are read, instead of in the picker's file order

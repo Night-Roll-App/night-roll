@@ -62,7 +62,7 @@ test("player: games know their system (folder for the catalog, file type for imp
   // an import's folder comes from its chip (impDirFor ← the file's type): .spc → snes/, .psf2 → ps2/, .usf → n64/
   for (const [kind, label] of [["nsf", "NES"], ["gbs", "Game Boy"], ["spc", "SNES"], ["vgm", "Genesis"], ["psf", "PS1"], ["psf2", "PS2"], ["usf", "N64"]]) assert.equal(app.run(`playerSystemOf(impDirFor("${kind}") + "x/track-01.mid")`), label, kind);
   const groups = j(app.run("playerBySystem(playerGames())")).map(g => [g.label, g.games.map(x => x.title)]);
-  assert.deepEqual(groups, [["NES", ["Mega Man 2"]], ["Game Boy", ["Pocket Hero"]], ["SNES", ["Sky Quest"]], ["PS1", ["Final Fantasy VII"]], ["N64", ["Ocarina"]], ["Other", ["Starters"]]]);
+  assert.deepEqual(groups, [["Game Boy", ["Pocket Hero"]], ["N64", ["Ocarina"]], ["NES", ["Mega Man 2"]], ["PS1", ["Final Fantasy VII"]], ["SNES", ["Sky Quest"]], ["Other", ["Starters"]]]);
   const hits = q => j(app.run(`playerFilter(playerGames(), ${JSON.stringify(q)})`)).map(g => g.title);
   assert.deepEqual(hits("nes"), ["Mega Man 2"], "nes is not SNES");
   assert.deepEqual(hits("SNES"), ["Sky Quest"]);
@@ -83,7 +83,23 @@ test("player: games know their system (folder for the catalog, file type for imp
   assert.equal(app.run("S.player.bySystem"), true);
   app.run('playerSheetOpen("library")');
   const heads = j(app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.className === "pshead") out.push(el.textContent); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); return out; })()`));
-  assert.ok(heads.includes("NES · 1 game") && heads.includes("OTHER · 1 game"), heads.join(" | "));
+  // sections: A–Z + Other last, folded by default, each header a button; toggle remembers; a search opens matches
+  const secs = () => j(app.run(`(() => { const ch = []; const walk = el => { if (!el) return; if (el.className === "pssyshead") ch.push(el); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); const out = []; ch.forEach(b => out.push([b.children[1].textContent, b.getAttribute("aria-expanded"), !!b._parent.children[b._parent.children.indexOf(b) + 1].hidden])); return out; })()`));
+  assert.deepEqual(secs().map(s => s[0]), ["Game Boy", "N64", "NES", "PS1", "SNES", "Other"]);
+  assert.ok(secs().every(s => s[1] === "false" && s[2] === true), "all folded by default");
+  const tap = n => app.run(`(() => { const ch = []; const walk = el => { if (!el) return; if (el.className === "pssyshead") ch.push(el); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); ch[${n}].click(); })()`);
+  tap(2);
+  tap(0);
+  assert.deepEqual(secs().map(s => s[1]), ["true", "false", "true", "false", "false", "false"], "several open at once");
+  assert.equal(app.run('localStorage.getItem("nr-player-libopen")'), '["NES","Game Boy"]');
+  tap(2);
+  assert.equal(app.run('localStorage.getItem("nr-player-libopen")'), '["Game Boy"]', "tap again folds");
+  app.run('S.player.libOpen = []; playerPrefsLoad()');
+  assert.deepEqual(j(app.run("S.player.libOpen")), ["Game Boy"]);
+  app.run('S.player.search = "wily"; playerSheetRender()');
+  assert.deepEqual(secs(), [["NES", "true", false]], "a search opens its sections");
+  app.run('S.player.search = ""; playerSheetRender()');
+  assert.deepEqual(secs().map(s => s[1]), ["true", "false", "false", "false", "false", "false"], "cleared: back to the remembered state");
 });
 
 test("player: a play that throws says so — from ▶ and from a library row (an empty catch left a tap with no sound, no cursor, no message)", async () => {
