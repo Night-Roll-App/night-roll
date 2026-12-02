@@ -63,7 +63,7 @@ import { fileStatus } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
 import { PLAYER } from "../edition.js";
 import { jobFraction, jobBarSet, yieldTask, jobsSave, jobsNotify } from "../model/jobs.js";
-import { impSrcPut, impSrcGet, impSrcDelete } from "../platform/storage.js";
+import { impSrcPut, impSrcGet, impSrcDelete, impProgPut, impProgGet } from "../platform/storage.js";
 import { nativeCall } from "../platform/native.js";
 import { PERF_FLAGS } from "../platform/base.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
@@ -790,8 +790,8 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     item({st: "done", pct: 1, msg: "", key: row.key});
   }
 }
-// skip: Map track number -> the draft key an earlier, interrupted run of this album already saved it under
-// (impResumeSkip). Those songs are listed done from the start and not captured again; their rows hold their keys,
+// skip: Map track number -> {st, key, msg}: how an earlier, interrupted run of this album ended that song (impResumePlan;
+// a bare key string = done). Those songs are listed as they ended and not captured again; a done row holds its key,
 // so a same-named song later in the album still numbers itself as it did the first time ("Hyrule Field (2)").
 export function captureJobStart(ns, statusFn, skip) { // ns: track numbers to capture, in order
   if (!S.nsfSess) return null;
@@ -800,19 +800,24 @@ export function captureJobStart(ns, statusFn, skip) { // ns: track numbers to ca
   const slug = slugify(document.getElementById("impslug").value) || "import";
   S.nsfSess.slug = slug;
   const sess = S.nsfSess, list = sess.trackList || [];
-  const items = ns.map(n => ({label: impTrackLabel(list.find(e => e.n === n)) || ("track " + n), ...(skip && skip.has(n) ? {st: "done", key: skip.get(n)} : {})}));
-  if (skip) for (const [n, key] of skip) {
-    const row = sess.rows[n];
+  const ended = n => { const s = skip && skip.get(n); return typeof s === "string" ? {st: "done", key: s} : s || null; };
+  const items = ns.map(n => ({label: impTrackLabel(list.find(e => e.n === n)) || ("track " + n), ...(ended(n) || {})}));
+  if (skip) for (const n of skip.keys()) {
+    const row = sess.rows[n], e = ended(n);
     if (!row) continue;
-    row.key = key; row.st.textContent = "✓ saved"; impRowState(row, "done", "✓"); row.open.style.display = "";
+    if (e.st === "done") { row.key = e.key; row.st.textContent = "✓ saved"; impRowState(row, "done", "✓"); row.open.style.display = ""; }
+    else if (e.st === "silent") { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); }
+    else { row.st.textContent = "failed: " + (e.msg || "failed"); impRowState(row, "failed", "✗"); }
   }
   return jobStart("capture", titleCaseSlug(slug), items, async api => {
     let saved = 0;
     for (let i = 0; i < ns.length; i++) {
-      if (skip && skip.has(ns[i])) { saved++; continue; }
+      if (skip && skip.has(ns[i])) { if (ended(ns[i]).st === "done") saved++; continue; }
       if (api.aborted) { for (let j = i; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
       statusFn && statusFn("capturing " + (i + 1) + "/" + ns.length + "…" + (PLAYER ? "" : " (close this panel any time — ⏳ in the footer keeps the progress)")); // the player has no footer
+      await impProgStart(api.job.src, api.job.album, ns[i]);
       if (await impCapture(ns[i], api, i)) saved++;
+      impProgEnd(api.job.src, api.job.album, ns[i], api.job.items[i]);
       if (api.aborted && api.job.items[i].st !== "done") { for (let j = i + 1; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
     }
     api.note(saved + " saved");
@@ -1107,22 +1112,23 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   }
   // the Player keeps a copy of the picked files until the import is over (impSrcPut): closed or killed mid-way, the
   // next launch carries on from the next song by itself. Kept before the first song, so no song comes in uncovered.
-  if (q.id && !resume) { impSrcEnd(null); await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src))}); }
+  if (q.id && !resume) { impSrcEnd(null); S.impProg = {id: q.id, albums: {}}; await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src))}); }
+  else if (q.id && !(S.impProg && S.impProg.id === q.id)) S.impProg = {id: q.id, albums: await impProgGet(q.id)};
   const ended = resume ? impSrcEnded(q.id) : {};
   for (let i = 0; i < q.albums.length; i++) {
     if (S.impQueue !== q) return; // a newer pick took the sheet over
     const a = q.albums[i];
     if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
-    const before = resume ? impResumeJob(q.id, i) : null;
-    if (ended[i] || (before && before.state === "done")) { // this album came in before the app closed: shown as it ended, not imported again
-      const e = ended[i] || {ok: before.items.filter(x => x.st === "done").length, bad: before.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"))};
+    const before = resume ? impResumeJob(q.id, i) : null, pa = resume ? impProgOf(q.id, i) : null;
+    if (ended[i] || (pa && pa.end) || (before && before.state === "done")) { // this album came in before the app closed: shown as it ended, not imported again
+      const e = ended[i] || (pa && pa.end) || {ok: before.items.filter(x => x.st === "done").length, bad: before.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"))};
       if (before) a.job = before;
       a.ok = e.ok || 0; a.bad = e.bad || []; a.st = a.ok ? "done" : "failed";
       if (!a.ok) a.msg = "no songs captured";
       impQueuePaint();
       continue;
     }
-    a.resumed = !!before;
+    a.resumed = !!(before || (pa && (pa.run || Object.keys(pa.songs || {}).length)));
     q.cur = i; a.st = "importing"; impQueuePaint();
     let opened = false;
     const shown = document.getElementById("importsheet").classList.contains("on");
@@ -1131,14 +1137,15 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     if (!shown) document.getElementById("importsheet").classList.remove("on"); // closed stays closed: opening the next album must not bring the sheet back
     if (S.impQueue !== q) return;
     if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; }
-    if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; impQueuePaint(); continue; }
+    if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; a.gone = a.resumed; impQueuePaint(); continue; } // gone: the kept files of a game cut off mid-way no longer read (the Library's ⚠ note asks for them again)
     a.label = (document.getElementById("impslug").value || "").trim() || a.label;
     a.count = (S.nsfSess.trackList || []).length;
     S.nsfSess.playerAuto = true; // the queue starts each capture itself (player.js would otherwise click Capture all too)
     if (q.id) S.nsfSess.impSrc = {src: q.id, album: i};
     impQueuePaint();
-    const job = impCaptureAll(before ? impResumeSkip(before, S.nsfSess) : null);
+    const job = impCaptureAll(a.resumed ? impResumePlan(before, pa, S.nsfSess, q.id, i) : null);
     if (!job) { a.st = "failed"; a.msg = "another capture was running"; impQueuePaint(); continue; }
+    if (before) impResumeRetire(q.id, i, job);
     if (q.stop) jobCancel(job.id);
     await new Promise(res => {
       if (job.state !== "running" && job.state !== "queued") { res(); return; }
@@ -1149,13 +1156,13 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     if (job.state === "cancelled" || job.state === "interrupted") { a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) b.st = "skipped"; break; }
     a.st = a.ok ? "done" : "failed";
     if (!a.ok) a.msg = "no songs captured";
-    if (q.id) impSrcEnd(q.id, i, a);
+    if (q.id) { impSrcEnd(q.id, i, a); impProgFinish(q.id, i, a); }
     impQueuePaint();
   }
   if (S.impQueue !== q) return;
   q.done = true; q.cur = -1;
   impWake(false);
-  if (q.id) { impSrcDelete(q.id); impSrcEnd(null); } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
+  if (q.id) { impSrcDelete(q.id); impSrcEnd(null); if (S.impProg && S.impProg.id === q.id) S.impProg = null; } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
   const lost = q.albums.filter(a => a.st !== "done").length;
   const fails = q.albums.flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
@@ -1207,13 +1214,72 @@ export function impResumeSkip(job, sess) {
   });
   return skip;
 }
+// ---- Song by song (#1402): the jobs mirror is written 250 ms after a change and lives in localStorage beside every
+// draft, so the last song in can be missing from it. The kept pick's own progress (impProgPut, IndexedDB) is written
+// as each song starts — the song before it marked as it ended, the new one marked in progress with its attempt
+// count. A launch that finds a song still in progress knows the app died during it: it is captured again once, and
+// found in progress a second time it is skipped as failed (a song that kills the app would otherwise kill every launch).
+export const IMP_CRASH_MSG = "skipped: the app closed twice while importing this song";
+export function impProgOf(id, i, make) { // album i's progress record of the running kept import (make: start one)
+  const p = S.impProg;
+  if (!id || !p || p.id !== id) return null;
+  const a = p.albums[i];
+  if (a || !make) return a || null;
+  return (p.albums[i] = {songs: {}, run: null, end: null});
+}
+export async function impProgStart(id, i, n) { // song n of album i is about to be captured: one write, awaited before it starts
+  const a = impProgOf(id, i, true);
+  if (!a) return;
+  a.songs = a.songs || {};
+  a.run = {n, hits: (a.run && a.run.n === n ? a.run.hits || 0 : 0) + 1};
+  await impProgPut(id, i, a);
+}
+export function impProgEnd(id, i, n, it) { // how song n ended, kept in memory: the next song's start (or the album's end) writes it
+  const a = impProgOf(id, i);
+  if (!a) return;
+  if (a.run && a.run.n === n) a.run = null;
+  if (it && (it.st === "done" || it.st === "failed" || it.st === "silent")) a.songs[n] = it.st === "done" ? {st: "done", key: it.key} : {st: it.st, msg: it.msg || ""};
+}
+export function impProgFinish(id, i, a) {
+  const p = impProgOf(id, i, true);
+  if (!p) return;
+  p.run = null; p.end = {ok: a.ok, bad: a.bad};
+  impProgPut(id, i, p);
+}
+// the resume's skip map for album i: the jobs mirror's done songs (impResumeSkip) and the kept progress, which also
+// holds songs that failed or were silent, and the song the app died in (in progress twice: failed, IMP_CRASH_MSG)
+export function impResumePlan(job, pa, sess, id, i) {
+  const skip = job ? impResumeSkip(job, sess) : new Map(), have = new Set(((sess && sess.trackList) || []).map(e => e.n));
+  if (!pa) return skip;
+  for (const [k, e] of Object.entries(pa.songs || {})) {
+    const n = +k;
+    if (!e || !have.has(n) || skip.has(n)) continue;
+    if (e.st !== "done") skip.set(n, {st: e.st, msg: e.msg || ""});
+    else if (e.key && localStorage.getItem(draftStoreKey(e.key)) != null) skip.set(n, {st: "done", key: e.key}); // deleted since: captured again
+  }
+  const r = pa.run;
+  if (r && have.has(r.n) && !skip.has(r.n) && r.hits >= 2) {
+    skip.set(r.n, {st: "failed", msg: IMP_CRASH_MSG});
+    (pa.songs = pa.songs || {})[r.n] = {st: "failed", msg: IMP_CRASH_MSG}; pa.run = null;
+    impProgPut(id, i, pa);
+  }
+  return skip;
+}
+// a resumed album's new job carries what the interrupted one had: the old one leaves the list (once the new one is
+// done and cleared, the old one would bring the Library's "import the same files again" note back)
+export function impResumeRetire(id, i, job) {
+  const n = S.jobs.length;
+  S.jobs = S.jobs.filter(j => j === job || !(j.kind === "capture" && j.src === id && j.album === i && j.state === "interrupted"));
+  if (S.jobs.length !== n) { jobsSave(true); jobsNotify(); }
+}
 export async function impResumeBoot(openAlbum) {
   try {
     if (!PLAYER || impRunning()) return false;
     const rec = await impSrcGet();
     if (!rec || !Array.isArray(rec.albums) || !rec.albums.length || impRunning()) return false;
     const ended = impSrcEnded(rec.id);
-    if (rec.albums.every((a, i) => { const j = impResumeJob(rec.id, i); return ended[i] || (j && j.state === "done"); })) { impSrcDelete(rec.id); impSrcEnd(null); return false; } // it had finished as the app closed
+    S.impProg = {id: rec.id, albums: await impProgGet(rec.id)};
+    if (rec.albums.every((a, i) => { const j = impResumeJob(rec.id, i), p = impProgOf(rec.id, i); return ended[i] || (p && p.end) || (j && j.state === "done"); })) { impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; return false; } // it had finished as the app closed
     S.impResumeCheck = false;
     await impQueueRun(rec.albums, openAlbum, {id: rec.id});
     return true;
@@ -1287,8 +1353,9 @@ export const impResumeAt = a => { const N = a.job.items.length; return Math.min(
 export const impSeen = a => a.job ? a.job.items.filter(x => x.st === "done" || x.st === "failed" || x.st === "silent").length : 0;
 // a failure in plain words: the one cause he can fix himself is named (a library file left out of the pick)
 export function impPlainLib(msg) { const m = /needs its library file (\S+)/.exec(msg || ""); return m ? "Missing its library file " + m[1] + " — pick it together with the songs" : ""; }
-export function impPlainSong(msg) { return impPlainLib(msg) || "Couldn't read this song"; }
+export function impPlainSong(msg) { return msg === IMP_CRASH_MSG ? "Skipped — the app closed twice while importing this song" : impPlainLib(msg) || "Couldn't read this song"; }
 export function impPlainGame(a) {
+  if (a.gone) return "Its files can no longer be read — import the same files again to bring in the rest";
   const items = a.job ? a.job.items : [];
   if (items.some(x => x.st === "failed")) return ""; // its songs say why, each on its own row
   if (items.length && items.every(x => x.st === "silent")) return "No music in this game — nothing imported";

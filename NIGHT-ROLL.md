@@ -1691,6 +1691,24 @@ was cut off is captured again under the same key. The title reads `Resuming
 `impCheckpoint` (`jobsSave(true)`: the throttled mirror written now). No kept
 copy → the ⚠ note (`playerStoppedLine`) as before.
 
+**Song by song + crash-loop guard** (#1402). The jobs mirror can lose the last
+songs (250 ms throttle, a full localStorage), so the kept pick also holds one
+progress record per album in the same `impsrc` store, key `prog:<id>:<i>`
+(`impProgPut/Get`; `impSrcGet` ignores them, `impSrcPut`'s clear and
+`impSrcDelete` take them): `{songs: {n: {st, key|msg}}, run: {n, hits}, end}`,
+mirrored in `S.impProg`. `captureJobStart` awaits `impProgStart` before each
+song (one write: the previous song's end, kept in memory by `impProgEnd`, rides
+along; `run.hits` counts launches that started that song); `impProgFinish`
+writes the album's end. On resume `impResumePlan` = `impResumeSkip` + the
+record (done songs whose draft exists, failed/silent ones as they ended); a
+`run` with `hits >= 2` is skipped as failed with `IMP_CRASH_MSG`
+("skipped: the app closed twice…"; the screen says it via `impPlainSong`).
+`impResumeRetire` drops the album's old interrupted job once its new job
+starts, so the ⚠ "import the same files again" note is left only for a game
+whose kept files no longer read (`a.gone`, `impPlainGame`); while the kept
+pick is importing, `playerStoppedImports` lists none of its jobs. Night Roll
+(no `PLAYER`) has no `q.id`: every `impProg*` is a no-op.
+
 **An import must not freeze the app** (2026-11-29, #1236; the slice of
 docs/plans/2026-11-29-capture-worker.md that needs no worker — the worker is
 queued). Everything still runs on the main thread, in blocks with the thread

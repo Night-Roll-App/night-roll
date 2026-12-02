@@ -104,10 +104,13 @@ export function playerGames() {
 // nothing resumes it — the Library said nothing, and Chrono Trigger looked complete at 44 of 92 (Josh #1257).
 // Listed until dismissed or until a later import of the same game.
 // Since #1258 a kept copy of the picked files lets the import carry on by itself (capture.js impResumeBoot); the note
-// is left for an import with no copy, and waits while boot looks for one.
+// is left for an import with no copy, and waits while boot looks for one. A copy being imported again says nothing
+// either; once it is over, a game it carried on has retired its old job (impResumeRetire), so what is still listed is
+// a game whose kept files no longer read — the one case where picking the same files again is the answer (#1402).
 export function playerStoppedImports() {
   if (S.impResumeCheck) return [];
-  return S.jobs.filter(j => j.kind === "capture" && j.state === "interrupted" && !S.jobs.some(o => o !== j && o.kind === "capture" && o.slug === j.slug && o.started > j.started));
+  const q = S.impQueue, live = q && !q.done ? q.id : null;
+  return S.jobs.filter(j => j.kind === "capture" && j.state === "interrupted" && !(live && j.src === live) && !S.jobs.some(o => o !== j && o.kind === "capture" && o.slug === j.slug && o.started > j.started));
 }
 export function playerStoppedDismiss(id) { // = sheets.js jobsDismiss; a kept copy of its files goes too (OK = he is done with that import)
   const j = S.jobs.find(x => x.id === id);
