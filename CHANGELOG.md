@@ -14,7 +14,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 ## Unreleased
 
 - Track group names can have spaces now (Lead Guitar): the Group… and Rename… sheets and the Ask keep them as typed, and the song saves them in quotes; names without spaces save exactly as before
-- An open group is one frame in its ◆ colour around its chip and its tracks, so with several groups open you can see which tracks belong to which; a closed group chip takes a faint tint of its colour
+- An open group is one frame in its ◆ colour around its chip and its tracks, so with several groups open you can see which tracks belong to which; a closed group chip takes a faint tint of its colour; the frame sits back from the chips (more room inside, a softer line) so its outline and theirs stay apart
 - A group chip has an O beside its M and S: tap it and the roll shows just that group (the other tracks dim and still play), lit gold, fitted up and down to those tracks (a drums group fills the view with its kit lanes); tap again for every track, back to the exact view you had
 - An open group's box keeps its tracks on one line when there is room
 - Fixed: "Show only" a group no longer saves the other tracks as hidden. It is a view for this session, and every song opens with all its tracks showing. A song where the old Show only saved them hidden says so when it opens; hold the group chip › Unhide N hidden tracks brings them back in one tap
