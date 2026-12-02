@@ -4303,6 +4303,45 @@ songs and published captures are never edited to add it. Naming that group
   solo?}`, and `set_track`'s `group`; the context block's "track groups:" line
   appears only when a song has one. Tests: "track groups…" ×6 in
   tests/night-roll.test.mjs. Native: `TrackGroups.swift` (same rules).
+- **Automatic instrument groups** (2026-12-01; docs/plans/2026-12-01-auto-track-groups.md
+  and its review, which is binding). `songGroups()` also derives, on a
+  CAPTURE only, one group per program value that 2+ pitched tracks share,
+  when every `"pg"` event on each of them carries that one value
+  (`trackProgramOf`, cached in a WeakMap on `tr.ctl` — the group list itself
+  is never cached) and the song has 6+ tracks. Named from the file's number:
+  spc **Sample N** (the SRCN byte), usf **Instrument N** (the bank
+  instrument); `AUTO_GROUP_CHIPS` is the allow list — psf / psf2 wait for an
+  `inst:` meta (their byte is not the game's instrument in many songs),
+  nsf / gbs / vgm get none. Gate `autoGroupChip(key)`, per SONG and cheapest
+  first: not under albums/imports/, album.json already in `albumMetaCache`
+  with an `nsf` block, an allowed chip (`nsf.chip || "nsf"`) and THIS song in
+  `nsf.tracks` (the pipeline lists every song it captured; a song of his saved
+  into a game's folder is not listed), then `originOf(key) === "capture"` and
+  no local draft other than the capture's own (a copy). His compositions leave
+  on the album lookup and never parse a draft (code review B1, SF1).
+  Fails closed; `autoGroupsWatch()` (setSong) redraws the bar once when
+  album.json lands and the verdict changed. Precedence per track: saved word,
+  `group=none`, Drums (`trackIsDrums` — it still reads the name, which can
+  only keep a track OUT of an instrument group), then an instrument group. A
+  group is dropped below 2 members, when a saved group has its name, or when
+  it holds every pitched track (it would close the whole song into one chip).
+  Each carries `why: {kind, v}`; `autoGroupNote` words the chip tooltip as
+  what the file holds; `autoGroupsCaveat` tells the AI (group list + context
+  line) the number is the game's own, not General MIDI. `setTracksGroup` finds
+  an automatic group by NAME (several can exist) and on ungroup writes
+  `group=none` on any track any automatic group still takes. Switch: View ›
+  Display "Instrument groups" (`S.autoGroups`, localStorage `nr-auto-groups`,
+  on by default; `setAutoGroups`; Ask `set_pref auto_groups`). A lit O
+  remembers its group (`S.viewOnlyGroup`, set by `showOnlyTracks(tis, name)`;
+  the select strip's Show only has none) and `followOnlyGroup` runs on every
+  track-bar draw: group gone (switch, Ungroup, undo, a Drums tick, a sync) →
+  `showAllTracks()`; members changed → Only shows the new members; renamed →
+  the group holding exactly the shown tracks keeps it. `S.groupOpen` clears when setSong
+  opens another song (folders start closed; a Version restore of the same
+  song keeps them). Shared fixture
+  tests/fixtures/auto-groups.json (byte-identical in NightRollCore
+  Tests/NightRollCoreTests/Fixtures/) runs each side's own gate; tests "auto
+  track groups…". Track names are never read for grouping.
 
 ## Loop seam — hear the join (2026-10-27; ⟲ and + span under the transport, Ask `play_seam {spans?, off?}`)
 

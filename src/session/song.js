@@ -31,7 +31,7 @@ import { bakeTempos } from "../model/rollnotes.js";
 import { applyAudioDirs } from "../audio/clips.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { renderTrackbarImpl as renderTrackbar } from "../ui/trackbar.js";
-import { showOnlyLeftover, savedHiddenTracks } from "../ui/groups.js";
+import { showOnlyLeftover, savedHiddenTracks, autoGroupsWatch } from "../ui/groups.js";
 import { sfPreloadForSong } from "../audio/voices.js";
 import { gamePreloadForSong } from "../audio/voices.js";
 import { updateSongMeta } from "../hooks.js";
@@ -458,6 +458,7 @@ export function setSong(parsed, key) {
   editorBeforeSongChange(); // likewise first: an unsaved docked annotation draft is dropped by name, never carried to the next song's bars
   S.loadGen++; // covers the local-file path: invalidate any in-flight catalog load
   S.cmp = null; if (typeof cmpBar === "function") cmpBar(); // compare belongs to one song
+  const keyChanged = S.songKey !== key; // reopening the same song (a Version restore) keeps its open folders
   S.song = parsed;
   S.song.baseTempos = S.song.tempos.map(t => ({...t})); // tempo: directives rebuild from this
   S.songKey = key;
@@ -489,7 +490,8 @@ export function setSong(parsed, key) {
   S.trackState = S.song.tracks.map(() => ({muted: false, solo: false}));
   S.selTrack = 0;
   S.trackPick = null; // select mode belongs to one song's tracks
-  S.viewOnly = null; S.viewOnlyPrev = null; // a group's Only view never outlives the song it was tapped in
+  S.viewOnly = null; S.viewOnlyPrev = null; S.viewOnlyGroup = null; // a group's Only view never outlives the song it was tapped in
+  if (keyChanged) S.groupOpen.clear(); // folders start closed in every song (an automatic "Sample 23" recurs across a game)
   loadEdits();
   // raw snapshot (post-edits) that chop directives carve a view out of
   S.song.rawNotes = S.song.tracks.map(tr => tr.notes.map(n => ({...n})));
@@ -502,6 +504,7 @@ export function setSong(parsed, key) {
   computeSongEnd();
   fitView();
   renderTrackbar();
+  autoGroupsWatch();
   updateEditBtnVis();
   buildScoreModel();
   clampView();

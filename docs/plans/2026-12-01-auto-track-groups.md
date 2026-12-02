@@ -356,3 +356,17 @@ and names are unchanged, so `track:` directives still match. Phase 2 reads
 - **Q8. Register labels like "Bass".** Default: **not built.**
 - **Q9. Switch default.** Default: **on**, with View ▾ → Display → Automatic
   groups to turn it off on this device.
+
+## S2 census (2026-12-01, capture side, before building)
+
+Re-read every published SNES and N64 rip with the capture pipeline (not the .mid):
+
+- SNES (spc): 865 songs. Voices mixing a sample > 127 (no program byte) with numbered ones: 0.
+  Voices playing only samples > 127: 0. A sample number pointing at two different samples
+  (srcn@start) in one song: 0.
+- N64 (usf): 924 songs (2 Ocarina of Time rips failed to download: fire-temple, forest-temple).
+  Channel groups mixing a synth waveform (inst >= 0x80, no byte) with numbered notes: 0.
+  Synth-only: 0.
+
+Zero cases, so no `progs:partial` meta and no phase-2 `inst:` pass is needed for spc/usf today.
+A future capture that changes this should add the meta and the gate should skip those tracks.

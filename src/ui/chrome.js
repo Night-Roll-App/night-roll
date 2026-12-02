@@ -50,6 +50,7 @@ import { wrap } from "../render/roll.js";
 import { ctx } from "../render/roll.js";
 import { updateTrackMore } from "./trackbar.js";
 import { setHideDrumTracks } from "./trackbar.js";
+import { setAutoGroups } from "./groups.js";
 import { rangeSelPersist } from "../render/roll.js";
 import { viewPersistSoon } from "../render/roll.js";
 import { PERF_NOSCENE } from "../platform/base.js";
@@ -564,6 +565,7 @@ export function renderViewMenu() { // ✓ = visible; labels never shift (fixed 2
     vwAdded: {glyph: "┄", text: "Outline new notes"},
     vwBeatSub: {glyph: "&", text: "Beat subdivisions"},
     vwHideDrums: {glyph: "🥁", text: "Hide drum tracks"},
+    vwAutoGroups: {glyph: "◆", text: "Instrument groups"},
     vwTextJump: {glyph: "⌨", text: "Jump into text boxes"},
     vwVolume: {icon: "volumeUp", text: "Volume slider"},
     vwFooter: {icon: "viewAgenda", text: "Bottom bar"},
@@ -634,6 +636,7 @@ export function renderViewMenu() { // ✓ = visible; labels never shift (fixed 2
   set("vwAdded", showAddedOutline());
   set("vwBeatSub", showBeatSub());
   set("vwHideDrums", S.hideDrums);
+  set("vwAutoGroups", S.autoGroups);
   set("vwTextJump", textJumpOn());
   set("vwVolume", volBtnShown());
   set("vwInst", typeof S.instOpen !== "undefined" && S.instOpen);
@@ -2189,6 +2192,7 @@ export function initChrome11() {
     on("vwVolume", () => setVolBtnShown(!volBtnShown())); // the top bar's 🔊 (Josh #187: hidden by default)
     on("vwBeatSub", () => { setBeatSub(!showBeatSub()); renderViewMenu(); });
     on("vwHideDrums", () => { setHideDrumTracks(!S.hideDrums); renderViewMenu(); });
+    on("vwAutoGroups", () => { setAutoGroups(!S.autoGroups); renderViewMenu(); });
     on("vwTextJump", () => { setTextJump(!textJumpOn()); renderViewMenu(); });
     on("vwPublish", () => setPublishBtnShown(!publishBtnShown())); // Josh #1088
     on("vwFooter", () => { S.footerHidden = !S.footerHidden; applyChrome(); });

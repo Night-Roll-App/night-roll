@@ -23,7 +23,7 @@ import { addTrackUndoable } from "../model/edits.js";
 import { trackIsDrums } from "../model/grid.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { prof } from "../state.js";
-import { renderGroupFolder, songGroups, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
+import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
 
 export function updateTrackMore() {
   const bar = document.getElementById("trackbar");
@@ -227,6 +227,7 @@ export function renderTrackbarImpl() {
   };
   // groups are folders: a group's chip stands where its first member was, its members appear only while it is open
   const groups = songGroups(), placed = new Set();
+  if (followOnlyGroup(groups)) return; // its group went (undo, a Drums tick, a sync) or changed: that redraw is the bar
   S.song.tracks.forEach((tr, ti) => {
     const g = groups.find(x => x.tis.includes(ti));
     if (!g) { bar.appendChild(chipFor(tr, ti)); return; }

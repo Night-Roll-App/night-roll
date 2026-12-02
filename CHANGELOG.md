@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- A Super NES or Nintendo 64 game song with six or more tracks opens with its tracks grouped by the game's own number for their sound: ◆ Sample 23 (SNES) or ◆ Instrument 44 (N64), when every program change on those tracks is that number. Only game captures get them, never your songs, imports or copies; nothing is saved until you rename, ungroup or add to one. View ▾ → Display → Instrument groups turns them off on this device (Drums stays). Fixed with it: Ungroup and adding a track now act on the right group when a song has Drums and another automatic group
 
 - File › About shows which build you are on (Build nr-vN) and a Change log link to the page on nightrollapp.com that lists what changed in each version
 - The Drummer can dock Left, Right or Bottom like the AI panel, and comes back open after a relaunch. Floating, it opens at the top of the roll with no dimming, so the drum lanes stay in sight; drag it and it reopens there.
