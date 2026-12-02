@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- An open group is one frame in its ◆ colour around its chip and its tracks, so with several groups open you can see which tracks belong to which; a closed group chip takes a faint tint of its colour
 - A group chip has an O beside its M and S: tap it and the roll shows just that group (the other tracks dim and still play), lit gold, fitted up and down to those tracks (a drums group fills the view with its kit lanes); tap again for every track, back to the exact view you had
 - An open group's box keeps its tracks on one line when there is room
 - Fixed: "Show only" a group no longer saves the other tracks as hidden. It is a view for this session, and every song opens with all its tracks showing. A song where the old Show only saved them hidden says so when it opens; hold the group chip › Unhide N hidden tracks brings them back in one tap
