@@ -92,6 +92,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - N64 pedal-tone guard needs the bank's sample facts before any N64 apply (Q27).
 
 ## Parked work (not lost)
+- **Retro Dev folder in Files (#1381):** the app has UIFileSharingEnabled but LSSupportsOpeningDocumentsInPlace=false, so "On My iPhone › Retro Dev" never shows. Flip it to true only after checking the import and Open-in paths handle security-scoped URLs; test on the iPhone. Meanwhile the 58 archive zips are in his iCloud Drive › Retro albums (and in the app container Documents/Albums).
 Written 2026-12-02 (Josh #1379, before his vacation) from git in all repos, checklist.md and the 2026-12-01 plans. One entry each: what, where, state, next step. Deleted branches (all fully merged): docs/deleted-branches.md. Repos are under ~/work/night-roll/; "worktree" paths are there too.
 
 - **Bring your own AI key ("Connect your AI", paste a key).** Lets anyone use the AI chat with their own key. Branches `byo-ai` in night-roll-daw (worktree byo-ai), night-roll-ipad (ipad-byo-ai), night-roll-guitar (guitar-byo-ai) and claude-bridge (byo-ai); daw's copy vendors the bridge branch. Built, tests green, 2-3 commits each not in main. Waits on: one real key test by Josh (a few dollars of credit or a free Google key); then merge claude-bridge `byo-ai` first, then the apps (checklist.md "Next release").
