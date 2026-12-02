@@ -12,8 +12,8 @@
 import { S } from "../state.js";
 import { buildScoreModelImpl as buildScoreModel } from "../render/score.js";
 import { updateTrackGains } from "../audio/engine.js";
-import { clampViewImpl as clampView, drawImpl as draw, songRegionRight, setInfoImpl as setInfo, softFocus } from "./chrome.js";
-import { trackColor } from "../render/roll.js";
+import { clampViewImpl as clampView, drawImpl as draw, songRegionRight, setInfoImpl as setInfo, softFocus, songFitRowH, rowHFloor, dispPitchExtent, ROLL_AIR } from "./chrome.js";
+import { trackColor, topRow } from "../render/roll.js";
 import { trackIsDrums } from "../model/grid.js";
 import { saveTrackDirs, renderTrackbarImpl as renderTrackbar } from "./trackbar.js";
 
@@ -96,8 +96,26 @@ export function tracksAreOnly(tis) {
 }
 // render/roll.js trackShown reads S.viewOnly: the others leave the roll, their
 // chips dim, they still play. No undo step — the song is not touched.
-export function showOnlyTracks(tis) { S.viewOnly = tis.slice(); groupsRefresh(); }
-export function showAllTracks() { S.viewOnly = null; groupsRefresh(); }
+// Only also fits the roll's vertical view to the shown tracks (Josh #1357: a
+// drums-only view left the kit lanes squeezed under an empty keyboard); Only
+// off puts back the exact scroll and zoom from before. View only, never saved.
+export function showOnlyTracks(tis) {
+  const fit = S.viewMode === "roll" && S.song;
+  if (fit && !S.viewOnlyPrev) S.viewOnlyPrev = {y: S.view.y, rowH: S.view.rowH};
+  S.viewOnly = tis.slice();
+  if (fit) {
+    S.view.rowH = Math.max(rowHFloor(), songFitRowH()); // dispPitchExtent now reads the shown tracks only
+    S.view.y = (topRow() - dispPitchExtent().hi - ROLL_AIR) * S.view.rowH;
+  }
+  groupsRefresh();
+}
+export function showAllTracks() {
+  S.viewOnly = null;
+  const prev = S.viewOnlyPrev;
+  S.viewOnlyPrev = null;
+  if (prev && S.viewMode === "roll") { S.view.rowH = prev.rowH; S.view.y = prev.y; }
+  groupsRefresh();
+}
 // saved hides (each track's own H, a track: annotation) — not the view above
 export function savedHiddenTracks() { return S.song ? S.song.tracks.map((_, ti) => ti).filter(ti => !!trackSt(ti).hidden) : []; }
 // the shape the old Show only wrote (before 2026-12-01): every track hidden
@@ -110,7 +128,7 @@ export function showOnlyLeftover() {
   return songGroups().find(g => g.tis.length === shown.length && g.tis.every(ti => shown.includes(ti))) || null;
 }
 export function unhideAllTracks() { return writeFlags(st => { st.hidden = false; }); }
-// Only (the open box's first button) or the hold menu: only this group, or
+// the group chip's O or the hold menu: only this group, or
 // (when it already is) everything back
 export function toggleGroupOnly(g) {
   if (tracksAreOnly(g.tis)) { showAllTracks(); return false; }
@@ -118,7 +136,7 @@ export function toggleGroupOnly(g) {
 }
 function groupOnlyTap(g) {
   const on = toggleGroupOnly(g);
-  setInfo(on ? "showing " + g.name + " only in the roll — " + g.tis.length + " of " + S.song.tracks.length + " tracks; the others are dimmed and still play (tap Only again for all)" : "all tracks showing");
+  setInfo(on ? "showing " + g.name + " only in the roll — " + g.tis.length + " of " + S.song.tracks.length + " tracks; the others are dimmed and still play (tap O again for all)" : "all tracks showing");
 }
 export function tracksHeardOnly(tis) {
   return S.song.tracks.every((_, ti) => !!trackSt(ti).solo === tis.includes(ti));
@@ -176,9 +194,10 @@ function mkBtn(text, fn, cls) {
 // A group's chip stands in the row where its first member was; the members are
 // NOT in the row until it is opened (tap), then they sit right after it in a
 // tinted box. Open / closed is this device's view of the row (S.groupOpen,
-// never saved, default closed); opening does not touch the roll — the box's
-// first button, Only, does (and the hold menu's Show only). Select mode opens
-// every folder so each track can be ticked.
+// never saved, default closed); opening does not touch the roll — the chip's
+// O beside its M / S does (and the hold menu's Show only). The box holds only
+// the member chips (Josh #1357: a button in it pushed the first chip over).
+// Select mode opens every folder so each track can be ticked.
 export const groupIsOpen = g => !!S.trackPick || S.groupOpen.has(g.name.toLowerCase());
 export function renderGroupFolder(bar, g, chipFor) {
   const only = tracksAreOnly(g.tis), open = groupIsOpen(g);
@@ -217,7 +236,18 @@ export function renderGroupFolder(bar, g, chipFor) {
     s.addEventListener("click", e => { e.stopPropagation(); setTracksFlag(g.tis, key, !on); });
     return s;
   };
-  chip.append(car, dia, label, n, mk("M", "muted", "Mute"), mk("S", "solo", "Solo"));
+  // O: only this group in the roll (a session view, never saved), lit gold while on
+  const o = document.createElement("span");
+  o.className = "solo" + (only ? " on" : "");
+  o.textContent = "O";
+  o.setAttribute("role", "button");
+  o.tabIndex = 0;
+  o.setAttribute("aria-label", "Only " + g.name);
+  o.setAttribute("aria-pressed", String(only));
+  o.title = only ? "Showing only " + g.name + " — tap for all tracks" : "Only " + g.name + " in the roll (the others still play)";
+  o.dataset.gkey = "only";
+  o.addEventListener("click", e => { e.stopPropagation(); groupOnlyTap(g); });
+  chip.append(car, dia, label, n, mk("M", "muted", "Mute"), mk("S", "solo", "Solo"), o);
   chip.addEventListener("click", () => {
     if (trackPickJustHeld()) return;
     if (S.trackPick) { // select mode: a group chip ticks its tracks
@@ -235,13 +265,6 @@ export function renderGroupFolder(bar, g, chipFor) {
   const box = document.createElement("div");
   box.className = "grpbox";
   box.dataset.group = g.name;
-  if (!S.trackPick) {
-    const ob = mkBtn("Only", () => groupOnlyTap(g), "grponly" + (only ? " on" : ""));
-    ob.setAttribute("aria-pressed", String(only));
-    ob.setAttribute("aria-label", only ? "Show all tracks" : "Show only " + g.name + " in the roll");
-    ob.title = only ? "Showing only " + g.name + " — tap to show all tracks" : "Show only " + g.name + " in the roll (the others still play)";
-    box.appendChild(ob);
-  }
   for (const ti of g.tis) box.appendChild(chipFor(S.song.tracks[ti], ti));
   bar.appendChild(box);
 }
@@ -312,7 +335,7 @@ export function openGroupName(tis, rename, anchor) {
     closeGroupPop();
     setTracksGroup(tis, name);
     if (S.trackPick) trackPickEnd();
-    setInfo(name ? tis.length + " track" + (tis.length === 1 ? "" : "s") + " in " + name + " — open its chip and tap Only to show just them (one ⟲ undoes the grouping)" : "taken out of their group");
+    setInfo(name ? tis.length + " track" + (tis.length === 1 ? "" : "s") + " in " + name + " — tap O on its chip to show just them (one ⟲ undoes the grouping)" : "taken out of their group");
   };
   if (!rename) {
     const row = document.createElement("div");

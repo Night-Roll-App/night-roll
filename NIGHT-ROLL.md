@@ -4261,9 +4261,13 @@ songs and published captures are never edited to add it. Naming that group
 `group=none` (`GROUP_NONE`) so it does not come straight back.
 - **Showing a group** is a VIEW: `S.viewOnly` (the shown track indices, null =
   all), read by render/roll.js `trackShown`; never a directive, never an undo
-  step, reset by `setSong`. Set by the open box's first button **Only**
-  (`.grponly`, `.on` = gold), the hold menu's Show only, the select strip and
-  Ask `show_group`; `tracksAreOnly` reads it back. Until 2026-12-01 it wrote
+  step, reset by `setSong`. Set by the group chip's **O** beside its M / S
+  (`data-gkey="only"`, `.on` = gold; Josh #1357 moved it out of the box), the hold menu's Show only, the select strip and
+  Ask `show_group`; `tracksAreOnly` reads it back. In the roll, Only also fits
+  the vertical view: `dispPitchExtent` counts only the shown tracks, so
+  `songFitRowH` / `rowHFloor` follow, and `showOnlyTracks` sets rowH + y from
+  them after saving the old pair in `S.viewOnlyPrev` (switching groups keeps
+  the first); `showAllTracks` puts that pair back exactly. Until 2026-12-01 it wrote
   `hide=1` on every other track, so reopened songs came back hidden;
   `showOnlyLeftover()` spots that shape (every track hidden but exactly one
   group's) and setSong reports it in the status line — never auto-unhides,
