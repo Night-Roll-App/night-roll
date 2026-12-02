@@ -1,6 +1,6 @@
 # Open Items
 
-> **RESTART 2026-12-01:** read docs/plans/2026-12-01-restart-handoff.md first (bridge, watcher, deploy hold, the test-all build, owed native tests). Release steps live in checklist.md.
+> **RESTART 2026-12-01:** read docs/plans/2026-12-01-restart-handoff.md first (bridge, watcher, the test-all build, owed native tests; the deploy hold it mentions was lifted 2026-12-01). Release steps live in checklist.md.
 
 Standing list of things agreed but not done, and questions asked but not
 answered. Prune as items close; add as they appear. (Claude: check this at
@@ -17,7 +17,6 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - Pickup follow-up (review C2): a meter change or chop can drop re-expressed published anchors on a reload before Publish (docs/plans/2026-11-27-pickup-bar.md).
 
 ### Waiting on Josh
-- "Go" on the deploy hold: the test-all build (web + native), the unpushed main commits (incl. a1d0e6c9 player ship-guard fix), iPad rebuild with MovedSongs (#1234) — handoff §3.
 - Morning test of the test-all build: 1.1 fixes, song switching, drum cadences on threnody-2, audio session vs YouTube, track groups — handoff §4.
 - At the Mac: paste docs/permissions-setup.md; Q58 simulator audio crash (reboot, then re-check).
 - One real key test for "Connect your AI" (branch byo-ai): a few dollars of credit or a free Google key.

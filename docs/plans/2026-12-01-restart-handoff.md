@@ -11,7 +11,7 @@ Replaces docs/plans/2026-11-28-restart-handoff.md. Read this first after the reb
 
 ## 2. Standing state
 
-- **DEPLOY HOLD (Josh #1332)**: no pushes to night-roll-daw main (it deploys the web), no iPad installs, no Apple uploads — until Josh says go. Work continues on branches.
+- **Deploy hold #1332: LIFTED by Josh 2026-12-01.** Pushes to main, iPad installs and (with his go) Apple uploads are allowed.
 - **App Store**: Night Roll + Fretworks LIVE. Tuner + Retro Player (build 4) waiting for review. Watch Gmail for Apple mail. On a Tuner/Retro approval: tell Josh, put the site badges live (site branch `app-store-links`), tell him he can post the announcement.
 - Josh's to-dos at the Mac: paste docs/permissions-setup.md (permissions + SubagentStop/SessionEnd hooks); this reboot (Q58).
 
