@@ -333,12 +333,60 @@ export function localDraftWrite(key, doc) {
   return landed;
 }
 
+// Josh's guard (#1371: Graveyard 2 grew from 22 to 42 bars in one step, with
+// no Version to go back to) — the native app's SafetyCheck. One change that
+// adds or removes SAFETY_BARS bars or more, or changes more than
+// SAFETY_FRACTION of the notes (SAFETY_MIN_NOTES at least: a pencil note in a
+// four-note sketch is no rewrite), first keeps the song as it was as a safety
+// Version, which no push evicts (writeVersionsRaw). A song with no notes
+// before has nothing to keep.
+export const SAFETY_BARS = 4, SAFETY_FRACTION = 0.25, SAFETY_MIN_NOTES = 16;
+export function docBars(doc, barTicks) { // bars the doc's notes reach, the last note's end rounded up
+  let end = 0;
+  for (const tr of doc.tracks || []) for (const n of tr.notes) end = Math.max(end, n.t + n.d);
+  return barTicks > 0 ? Math.ceil(end / barTicks) : 0;
+}
+export function safetyReason(before, after, barTicks) { // why the step needs a safety Version first, or null
+  const id = (ti, n) => ti + ":" + n.t + ":" + n.d + ":" + n.p + ":" + n.v;
+  const count = new Map();
+  let n0 = 0;
+  (before.tracks || []).forEach((tr, ti) => tr.notes.forEach(n => { n0++; const k = id(ti, n); count.set(k, (count.get(k) || 0) + 1); }));
+  if (!n0) return null;
+  const b0 = docBars(before, barTicks), b1 = docBars(after, barTicks);
+  if (Math.abs(b1 - b0) >= SAFETY_BARS) return b1 > b0 ? "adds " + (b1 - b0) + " bars" : "removes " + (b0 - b1) + " bars";
+  let added = 0, removed = 0;
+  (after.tracks || []).forEach((tr, ti) => tr.notes.forEach(n => { const k = id(ti, n), c = count.get(k) || 0; if (c > 0) count.set(k, c - 1); else added++; }));
+  for (const c of count.values()) removed += c;
+  const changed = Math.max(removed, added);
+  return changed >= SAFETY_MIN_NOTES && changed > SAFETY_FRACTION * n0 ? "changes " + changed + " of " + n0 + " notes" : null;
+}
+// saveDraft's check: `doc` is the draft about to be written; the base moves
+// to it either way. The line follows the action's own ("kept 158 notes…").
+export function safetyGuard(doc) {
+  const base = S.safetyBase;
+  S.safetyBase = {song: S.song, key: S.songKey, doc};
+  if (S.safetyQuiet || !base || base.song !== S.song || base.key !== S.songKey) return null;
+  const ts = effTs(), why = safetyReason(base.doc, doc, Math.round(S.song.ppq * 4 * ts[0] / ts[1]));
+  if (!why) return null;
+  const key = S.songKey;
+  return pushVersionDoc(key, "Before a big change (" + why + ")", base.doc, true).then(ok => {
+    if (!ok) { setInfo("⚠ could not keep a safety version before this change (" + why + ") — File → Save Version keeps one by hand"); return false; }
+    if (S.songKey !== key) return true;
+    const note = "Saved a version before this change (it " + why + ") — File → Versions… has it", prev = S.infoFull || "";
+    setInfo(!prev || prev.startsWith("Saved a version") ? note : prev + " · " + note);
+    return true;
+  });
+}
+export function safetyBaseHere() { S.safetyBase = S.song ? {song: S.song, key: S.songKey, doc: draftDoc()} : null; } // the song as opened: the first change is guarded too
+
 export function saveDraft(clean) { // clean=true right after a successful Publish; the working copy follows every edit regardless (crash recovery)
   if (!isComposition() && !isLocalDraft()) return;
   if (S.cmp && S.cmp.showing === "repo") return; // the saved copy is swapped in: writing it over the draft would destroy his edits
   if (S.restoringVersion === S.songKey) return; // a Version is being put back: the song on screen is about to be replaced (M5)
   try {
-    const landed = draftWrite(S.songKey, draftDoc(clean));
+    const doc = draftDoc(clean);
+    safetyGuard(doc);
+    const landed = draftWrite(S.songKey, doc);
     if (S.song.overlayFold) retireOldOverlay(S.song.overlayFold, landed);
     if (editableSong()) scheduleBackupFlush(); // off-device backup (2026-10-02 deploy safeguards) — only an actual write schedules one
   } catch (err) { // a full localStorage must never throw out of an edit: say so, loudly, once per song

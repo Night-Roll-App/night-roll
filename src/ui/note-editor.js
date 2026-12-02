@@ -913,7 +913,7 @@ export function editRedoPop() {
   const r = S.editRedo.pop();
   if (!r || !S.song) return;
   S.editUndo.push(invertEdit(r)); // plain push: redo must not clear its own stack
-  applyEditEntry(r);
+  S.safetyQuiet = true; try { applyEditEntry(r); } finally { S.safetyQuiet = false; } // undo takes it back: no safety Version
   scheduleUndoSave();
   revealEdit(r, "redid");
   if (r.kind === "anno") editorAfterUndo();
@@ -923,7 +923,7 @@ export function editUndoPop() {
   const u = S.editUndo.pop();
   if (!u || !S.song) return;
   S.editRedo.push(invertEdit(u));
-  applyEditEntry(u);
+  S.safetyQuiet = true; try { applyEditEntry(u); } finally { S.safetyQuiet = false; } // redo takes it back: no safety Version
   scheduleUndoSave();
   revealEdit(u, "undid");
   if (u.kind === "anno") editorAfterUndo();

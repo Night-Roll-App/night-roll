@@ -125,6 +125,8 @@ export const S = {
   loadGen: 0,
   songLoading: false,
   restoringVersion: null, // a key whose Version is being put back (goBackToVersion): saveDraft holds for it meanwhile (data-safety review M5)
+  safetyBase: null, // {song, key, doc}: the draft as the last change left it — the "before" a big change keeps as a safety Version (#1371)
+  safetyQuiet: false, // undo / redo / a Drummer take swap: their own step takes them back, no safety Version
   pendingPlay: false,
   trackExpand: false,
   sceneCanvas: null,

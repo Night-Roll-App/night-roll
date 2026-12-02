@@ -810,3 +810,59 @@ test("review M6 (golden): an unchopped publish writes main's bytes — except th
     assert.equal(h(txt), open ? c.txt : "00b67a8acf6e", at + ": .notes.txt");
   }
 });
+
+// ---- #1371: Graveyard 2 grew from 22 to 42 bars in one step ("Save last 60s" wrote a minute of stray key presses at bar 1) and
+// there was no Version to go back to. A change that adds or removes 4+ bars, or rewrites over a quarter of the notes, first keeps a
+// safety Version of the song as it was. Scratch composition only.
+async function graveyardApp() {
+  const app = await createApp();
+  const run = c => app.run(c), val = c => JSON.parse(app.run(`JSON.stringify(${c})`));
+  // 22 bars of eighths on triangle; 96 bpm, 192 from bar 6 (the incident song's tempo map, 0:32)
+  run(`createComposition(96, 4, 4); selTrack = 2;
+       song.tempos = [{tick: 0, usq: 625000, sec: 0}, {tick: 9600, usq: 312500, sec: 12.5}]; song.baseTempos = song.tempos;
+       noteClipboard = []; for (let b = 0; b < 22; b++) for (let e = 0; e < 8; e++) noteClipboard.push({ti: 2, dt: b * 1920 + e * 240, d: 240, p: 45 + e % 5, v: 90});
+       pasteClipboard(0); playCursor = 0;
+       globalThis.__info = []; setInfo = (s) => { __info.push(String(s)); infoFull = String(s); };`);
+  await settle();
+  return {app, run, val};
+}
+const settle = () => new Promise(r => setTimeout(r, 0)); // the outer realm's timer: the app's own setTimeout is a stub in the harness
+const safetyOf = val => val(`readVersions(songKey).filter(v => v.safety).map(v => ({label: v.label, notes: v.draft.tracks.reduce((a, tr) => a + tr.notes.length, 0)}))`);
+
+test("#1371: a minute of stray key presses kept at bar 1 (the Graveyard 2 sequence) first keeps a safety Version of the song as it was", async () => {
+  const {app, run, val} = await graveyardApp();
+  assert.deepEqual(safetyOf(val), [], "pasting into an empty song keeps nothing (nothing to protect)");
+  const n0 = val(`song.tracks.reduce((a, tr) => a + tr.notes.filter(n => !n.gone).length, 0)`);
+  run(`{ const now = performance.now(); captureBuf = Array.from({length: 150}, (_, i) => ({at: now - 58000 + i * 386, off: now - 58000 + i * 386 + 60, p: [55, 69, 72, 74, 83, 84][i % 6], vel: 80, key: "k" + i})); }
+       globalThis.__kept = captureKeep();`);
+  await settle();
+  assert.ok(val(`__kept`) > 100);
+  assert.ok(val(`docBars(draftDoc(), 1920)`) >= 22 + 4, "the song grew past its end, as Graveyard 2 did");
+  const safe = safetyOf(val);
+  assert.equal(safe.length, 1);
+  assert.match(safe[0].label, /^Before a big change \(adds \d+ bars\)$/);
+  assert.equal(safe[0].notes, n0, "the copy is the song before the take");
+  assert.match(val(`__info.at(-1)`), /Saved a version before this change \(it adds \d+ bars\) — File → Versions… has it/);
+  // undo and redo of that take keep no more copies
+  run(`editUndoPop(); editRedoPop();`);
+  await settle();
+  assert.equal(safetyOf(val).length, 1);
+});
+
+test("#1371: small edits keep no safety Version; deleting 4 bars and rewriting a quarter of the notes do; none is ever evicted", async () => {
+  const {app, run, val} = await graveyardApp();
+  run(`noteClipboard = [{ti: 2, dt: 0, d: 240, p: 70, v: 80}]; pasteClipboard(3 * 1920);`);
+  await settle();
+  assert.deepEqual(safetyOf(val), []);
+  assert.equal(val(`safetyReason({tracks: [{notes: [{t: 0, d: 1920, p: 60, v: 80}]}]}, {tracks: [{notes: [{t: 0, d: 1920, p: 60, v: 80}, {t: 1920, d: 240, p: 60, v: 80}]}]}, 1920)`), null, "one bar longer: under the threshold");
+  const before = val(`draftDoc()`);
+  const cut = {...before, tracks: before.tracks.map(tr => ({...tr, notes: tr.notes.filter(n => n.t < 18 * 1920)}))};
+  assert.equal(val(`safetyReason(${JSON.stringify(before)}, ${JSON.stringify(cut)}, 1920)`), "removes 4 bars");
+  const moved = {...before, tracks: before.tracks.map(tr => ({...tr, notes: tr.notes.map((n, i) => i < 60 ? {...n, p: n.p + 12} : n)}))};
+  assert.match(val(`safetyReason(${JSON.stringify(before)}, ${JSON.stringify(moved)}, 1920)`), /^changes 60 of 17\d notes$/);
+  run(`for (let i = 0; i < 25; i++) pushVersion(songKey, "Saved");`);
+  run(`{ const now = performance.now(); captureBuf = Array.from({length: 150}, (_, i) => ({at: now - 58000 + i * 386, off: now - 58000 + i * 386 + 60, p: 60 + i % 12, vel: 80, key: "k" + i})); } captureKeep();`);
+  await settle();
+  run(`for (let i = 0; i < 25; i++) pushVersion(songKey, "Saved");`);
+  assert.equal(safetyOf(val).length, 1, "25 later pushes never evict it");
+});

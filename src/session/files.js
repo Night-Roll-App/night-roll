@@ -183,7 +183,7 @@ export function saveVersion(quiet) { // File → Save Version / ⌘S
   if (!S.song || !S.songKey || !isComposition()) { if (!quiet) setInfo("Save Version works on your own songs — this one is a capture; Save As forks it"); return false; }
   if (S.cmp && S.cmp.showing === "repo") { if (!quiet) setInfo(CMP_REPO_MSG); return false; }
   saveDraft(false); // the working copy is what gets versioned; make sure it's current first
-  const n = readVersions(S.songKey).length + 1;
+  const n = readVersions(S.songKey).filter(v => !v.safety).length + 1; // safety copies (made by the app) take no number of his
   pushVersion(S.songKey, "Version " + n);
   filesMirror(); // the iPad app: the copy in Files follows every Save Version
   if (!quiet) setInfo("Version saved — only on this " + (BUNDLED ? "iPad" : "device"));

@@ -10556,6 +10556,21 @@ held the carved VIEW, and every reopen carved it again.
   `safetyRec`; `versionDraft(v)` reads it back for Go back), and no entry may
   add more than `VERSION_DOC_CAP` (300k chars) to localStorage (H3). A safety
   entry carries `sig` (tracks length + hash): a copy is kept once per notes.
+- **Big-change guard (#1371, 2026-12-01):** Graveyard 2 went from 22 to 42
+  bars in one step (Save last 60s wrote a minute of stray panel keys at bar
+  1 on the iPad) with no Version to go back to. `saveDraft` → `safetyGuard`
+  compares the draft it is about to write with `S.safetyBase` (the draft the
+  last change left; `safetyBaseHere()` sets it in `setSong` and again in
+  `openDraftDoc`, so the first change after an open is guarded too). When
+  `safetyReason` says the step adds or removes `SAFETY_BARS` (4) bars or
+  more, or changes more than `SAFETY_FRACTION` (25%) of the notes
+  (`SAFETY_MIN_NOTES` 16 at least; a song with no notes is never kept), the
+  base goes in as a `safety: 1` Version, "Before a big change (<why>)", and
+  the status line says "Saved a version before this change". `S.safetyQuiet`
+  skips it for undo / redo and a Drummer audition's take swap and "mine"
+  (only its first take is guarded). Native has the same rule in
+  NightRollCore `SafetyCheck` (EditorModel.changed; versions named
+  `<stamp>-safety` are never evicted).
 - `whole: 1` is stored only; nothing else reads it but the legacy check. A
   clean legacy chopped draft shows ● once after the update (its pubSig was
   over the view; changelog M2 line).
