@@ -46,6 +46,7 @@ Checked against git in all six repos on 2026-12-01. **DEPLOY HOLD (#1332):** no 
 ### Queued features (agreed, not built)
 - Music from ROMs: N64 stage-1 plan → Fable review → build, then PS1, PS2 (docs/plans/2026-12-01-music-from-roms.md, Q59).
 - How-to videos for Night Roll, Fretworks, Tuner (docs/plans/2026-12-01-how-to-videos.md).
+- Mac / Android / Windows for every app: audit in docs/plans/2026-12-01-cross-platform-audit.md. Default next step (phase 1): Josh opens a Google Play account ($25, 12 testers for 14 days), then Retro Player on Android via Capacitor, measured on a cheap phone; Mac by the "available on Mac" checkbox; a one-day web Tuner microphone test.
 - Capture worker phases 1 + 3, input-delay HUD, capture-bench, a device switch for `?perf=1` (docs/plans/2026-11-29-capture-worker.md).
 - Export score/tab phase 3: fingering port, his annotations opt-in, tunings/capo (docs/plans/2026-11-27-score-tab-export.md).
 - AUv3 instruments per track (night-roll-guitar docs/research/2026-10-22-auv3-plugins.md).
