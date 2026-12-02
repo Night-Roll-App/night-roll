@@ -1,6 +1,6 @@
 // Track groups (Josh #1181/#1183/#1345; option B of the 2026-11-27 mockups,
-// docs/plans/2026-12-01-track-groups.md). A group is one word on each member's
-// track: annotation (`group=Melody`), so it syncs, publishes and undoes like H.
+// docs/plans/2026-12-01-track-groups.md). A group is a name on each member's
+// track: annotation (`group=Melody`, or `group="Lead Guitar"` when it has spaces), so it syncs, publishes and undoes like H.
 // One group per track. Select mode (hold a chip, or the ☐ chip) ticks several
 // tracks; its strip groups them or hides / mutes / solos them together.
 // "Show only" is a VIEW (S.viewOnly): this session, never a track: annotation,
@@ -23,10 +23,11 @@ export const GROUP_NONE = "none";
 const GROUP_AUTO_NAME = "Drums";
 const LONG_PRESS_MS = 500;
 
-// one word: the track: line is key=value words split on spaces
+// Spaces are fine (saved as group="Lead Guitar", model/rollnotes.js trackDirText);
+// only a double quote is not. Runs of whitespace collapse to one space, case stays.
 export function groupNameClean(s) {
-  const w = String(s || "").trim().replace(/\s+/g, "-");
-  if (!/^[\p{L}\p{N}][\p{L}\p{N}_'-]{0,23}$/u.test(w)) return null;
+  const w = String(s || "").replace(/"/g, "").replace(/\s+/g, " ").trim();
+  if (!w || w.length > 32) return null;
   return w.toLowerCase() === GROUP_NONE ? null : w;
 }
 // [{name, tis, auto}] in track order; auto = the derived Drums group
@@ -349,17 +350,17 @@ export function openGroupName(tis, rename, anchor) {
   const input = document.createElement("input");
   input.type = "text";
   input.id = "groupname";
-  input.placeholder = rename ? rename : "new group, e.g. Melody";
+  input.placeholder = rename ? rename : "new group, e.g. Lead Guitar";
   input.value = rename || "";
   input.setAttribute("aria-label", "Group name");
   input.autocomplete = "off";
   input.spellcheck = false;
   const hint = document.createElement("div");
   hint.className = "hint";
-  hint.textContent = "one word, like a track name";
+  hint.textContent = "a name, spaces are fine";
   const go = () => {
     const name = groupNameClean(input.value);
-    if (!name) { hint.textContent = "one word: letters, numbers, - or _ (not \"none\")"; hint.classList.add("bad"); softFocus(input); return; }
+    if (!name) { hint.textContent = "1 to 32 characters, no double quote (not \"none\")"; hint.classList.add("bad"); softFocus(input); return; }
     finish(name);
   };
   input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); go(); } });

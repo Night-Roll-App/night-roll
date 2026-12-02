@@ -388,11 +388,10 @@ export function deriveNoteTypes(out) {
     if (pm && +pm[1] > 0) { n.pickup = +pm[1]; n.text = pickupDirText(n.pickup); n.b1 = 1; n.q1 = 1; n.b2 = null; n.q2 = null; delete n.until; }
     else if (pm) { n.text = ""; delete n.pickup; }
     else delete n.pickup;
-    const trm = n.text.match(/^track:\s*(.+?)((?:\s+\w+=\S+)*)\s*$/i); // name may contain spaces
+    const trm = n.text.match(/^track:\s*(.+?)((?:\s+\w+=(?:"[^"]*"|\S+))*)\s*$/i); // name may contain spaces
     if (trm) {
       const d = {name: trm[1].trim()};
-      for (const kv of trm[2].trim().split(/\s+/).filter(Boolean)) {
-        const [k, v] = kv.split("=");
+      for (const [k, v] of trackKVs(trm[2])) {
         if (k === "voice") d.voice = v;
         if (k === "color") d.color = v;
         if (k === "vol") d.vol = Math.min(1.5, Math.max(0, parseFloat(v)));
@@ -572,10 +571,9 @@ export function noteToJSONBase(n) {
   if ((m = t.match(/^key:\s*(.+)$/is))) { j.type = "key"; j.key = m[1].trim(); return withNote(j); }
   if ((m = t.match(/^timesig:\s*(.+)$/is))) { j.type = "timesig"; j.timesig = m[1].trim(); return withNote(j); }
   if ((m = t.match(/^tempo:\s*(\d+(?:\.\d+)?)\s*$/i))) { j.type = "tempo"; j.bpm = +m[1]; return withNote(j); }
-  if ((m = t.match(/^track:\s*(.+?)((?:\s+\w+=\S+)*)\s*$/i))) {
+  if ((m = t.match(/^track:\s*(.+?)((?:\s+\w+=(?:"[^"]*"|\S+))*)\s*$/i))) {
     j.type = "track"; j.track = m[1].trim();
-    for (const kv of m[2].trim().split(/\s+/).filter(Boolean)) {
-      const [k, v] = kv.split("=");
+    for (const [k, v] of trackKVs(m[2])) {
       if (k === "voice") j.voice = v;
       if (k === "color") j.color = v;
       if (k === "vol") j.vol = parseFloat(v);
@@ -679,11 +677,17 @@ export function serializeRollnotes() { return serializeNotesList(S.rollnotes, be
 export function serializeRollnotesStamped(stamp) { return serializeNotesList(S.rollnotes, beatsPerBarDisp(), baseName(), stamp, S.rollnotesOrigin); }
 // the one spelling of a "track:" directive — parse, JSON import, rename and
 // save all build it here, so a new field can't be dropped by one of them
+// key=value words of a track: directive; a value with whitespace is "double-quoted" (group="Lead Guitar")
+export function trackKVs(str) {
+  const out = [];
+  for (const m of String(str || "").matchAll(/(\w+)=(?:"([^"]*)"|(\S+))/g)) out.push([m[1], m[2] !== undefined ? m[2] : m[3]]);
+  return out;
+}
 export function trackDirText(d) {
   return "track: " + d.name + (d.voice && d.voice !== "auto" ? " voice=" + d.voice : "") + (d.color ? " color=" + d.color : "") +
     (d.vol !== undefined && isFinite(d.vol) ? " vol=" + d.vol : "") + (d.pan !== undefined && isFinite(d.pan) ? " pan=" + d.pan : "") +
     (d.mute ? " mute=1" : "") + (d.solo ? " solo=1" : "") + (d.hide ? " hide=1" : "") +
-    (d.drums === true ? " drums=1" : d.drums === false ? " drums=0" : "") + (d.group ? " group=" + d.group : "");
+    (d.drums === true ? " drums=1" : d.drums === false ? " drums=0" : "") + (d.group ? " group=" + (/\s/.test(d.group) ? '"' + d.group + '"' : d.group) : "");
 }
 
 export function isDirective(n) { // anything that isn't a plain text note
