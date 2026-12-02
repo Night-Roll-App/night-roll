@@ -72,6 +72,17 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Build 9 submitted: WAITING FOR REVIEW
 - [x] Apple approved; released automatically
 
+### Night Roll 1.1 (iPad, branch `release-1.1` in ipad-release-1.1, base 46547a8, build 10)
+
+- [x] **Claude:** release branch cut, version 1.1 / build 10, CHANGELOG under 1.1, What's New in docs/release-notes-1.1.md
+- [ ] **Claude:** Release check (tools/check-release.sh) passes on release-1.1
+- [ ] **Claude:** cherry-pick the Drummer fixes (dock, open at the top, close, Busier) onto release-1.1; re-run the check
+- [ ] **Josh:** says "submit night roll 1.1"
+- [ ] **Claude:** upload build 10 (tools/testflight.sh 10 from release-1.1; App Store Connect only, no testers)
+- [ ] **Claude:** attach build, paste What's New, submit for review
+- [ ] Apple approves
+- [ ] **Claude:** merge release-1.1 to master after approval
+
 ## Website (nightrollapp.com)
 
 - [x] Night Roll Web removed (native only)

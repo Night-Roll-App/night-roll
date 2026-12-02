@@ -246,6 +246,22 @@ export function siteLinks(sheetId) {
     if (a.dataset.site === "home") a.textContent = url.replace(/^https?:\/\//, "");
   }
 }
+// About's build id: the web app has no version number, its build is the service worker's cache version (sw.js SW_VERSION,
+// "nr-v64"), which is bumped whenever the app's files change. The worker script is the one place it is written, so read it
+// from there; no id is shown when it cannot be fetched (offline first run, tests).
+export function swBuildId(text) {
+  const m = /const SW_VERSION = "([^"]+)"/.exec(text || "");
+  return m ? m[1] : "";
+}
+async function showAboutVersion() {
+  const el = document.getElementById("aboutver");
+  el.textContent = "";
+  try {
+    const r = await fetch("sw.js");
+    const id = r.ok ? swBuildId(await r.text()) : "";
+    if (id) el.textContent = "Build " + id;
+  } catch { /* offline or no worker: no build line */ }
+}
 export function openHelp(tab) {
   const name = tab || localStorage.getItem("ff1roll-helptab") || "views";
   showHelpTab(name);
@@ -731,6 +747,7 @@ export function initNotes2() {
     document.getElementById("aboutstats").textContent =
       Object.keys(S.CATALOG).length + " albums · " + n + " songs · " + draftKeys().length + " local drafts";
     siteLinks("aboutsheet");
+    showAboutVersion();
     document.getElementById("aboutsheet").classList.add("on");
   });
 }
