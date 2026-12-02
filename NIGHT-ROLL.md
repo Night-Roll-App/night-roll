@@ -2432,6 +2432,15 @@ sections are these modules now.
   permanent wall as `play` above. `saveVoices` calls `saveTrackDir`
   (blocked, see `ui/trackbar.js`'s entry). All stay in app.js, importing the
   six label leaves back down.
+- `ui/more-apps.js` — "Night Roll apps" (2026-11-30): `NR_APPS` (the four
+  apps: id, name, mascot, line, devices, price, App Store `storeId`),
+  `nrAppHere()` (the player edition is `retro-player`, every other edition
+  `night-roll`), `nrAppStoreURL`/`nrAppIcon` (icons/apps/<id>-256.png, drawn
+  `image-rendering: pixelated`), `nrAppsBlock(here, withSite)` (the DOM) and
+  `nrAppsFill(el)` (File ▾ About's `#aboutapps`, once). The player's Help tab
+  ends with the block. Store links open apps.apple.com in a new tab. The same
+  list lives in NightRollApps.swift in night-roll-ipad, -guitar and -tuner
+  (keep the four copies in step). Layer 4; imports edition.js only.
 - `ui/notes.js` — the key/meter check UI (`fileCheckLine`/`runKeyCheck`/
   `runMeterCheck`/`useFileMeter`/`tonicLabel`/`chosenTonic`/`chosenTonicPc`/
   `partialNameOf`/`tonicOptionValue`/`refreshKeysetLabel`, plus the `keysel`/

@@ -103,6 +103,9 @@ Per-repo lists also exist: night-roll-guitar/open-items.md (guitar Q-numbers, e.
 - STILL OPEN (unverified): Guitar: realistic hand on the fretboard; CC0 impulse responses for the amp.
 - STILL OPEN (src/model/versions.js still drafts S.song.tracks): Chopped composition drafts/publish (found 2026-10-28, branch `saveas-bug` review #6): with a `chop:` annotation on one of his own songs, `saveDraft`/`draftDoc` (model/versions.js `draftTracks(S.song.tracks)`) and publish write the chopped VIEW (shifted by chopS, notes outside the window dropped), not the whole song from rawNotes. Save As and a re-carve are fixed (syncRawNotes); the draft/publish path is not. Default when built: a composition's draft and .mid come from rawNotes after syncRawNotes, chop stays a view.
 
+## 2026-11-30 Night Roll apps section — BUILT on branch more-apps in every app, not merged
+Josh: "no information about Night Roll as an overarching platform… no information about the other apps". The four apps (mascot, line, price, View in App Store; this app "You're here"): web DAW File ▾ About + Retro Player Help (this branch, off scrubber, worktree ../more-apps), night-roll-ipad About (off next, ../ipad-more-apps), Tuner + Fretworks Settings (../night-roll-tuner-more-apps, ../night-roll-guitar-more-apps). Held until Apple answers; nothing merges or ships before that.
+
 ## 2026-11-29 Fast start for NES / Game Boy / SNES songs — steps 0-6 BUILT on branch stream-all-chips, not merged
 Plan docs/plans/2026-11-29-stream-all-chips.md (NIGHT-ROLL.md "Fast start: fill sessions"). Chip stream Auto (default) now
 plays a register-chip song after its first 2 s chunk and adopts the whole render behind it. Picked the plan's Q1/Q2 defaults

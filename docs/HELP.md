@@ -62,6 +62,9 @@ The bar at the bottom of the player is the whole song, start to end, whatever th
 **Retro Player: loop count, fade, speed**
 The **gear** (Settings) sets the **loop count**: how many times a looping song plays before the next one — 1, 2, 3 or ∞ (∞ loops forever; Next moves on). **Fade** is the seconds of fade-out before the next song, 0 to 10. The same tab has **speed** (25–200 %, pitch kept) and **volume**.
 
+**Retro Player: other Night Roll apps**
+The **Help** tab ends with **Night Roll apps**: Night Roll (retro music studio, DAW and AI tutor), Night Roll Fretworks (guitar practice that listens), Night Roll Tuner (needle and strobe tuner) and this player, each with its price and a **View in App Store** button. The player says **You're here**. The website link under them has more.
+
 **Retro Player: lock screen and headphones**
 The music keeps playing with the screen locked. The lock screen and headphone buttons play, pause and skip, and the lock screen shows the song's length and how far in you are (a looping song counts every loop it will play). The lock screen has no scrubber (a song is a loop with a chosen loop count, not a fixed-length file): drag the one at the bottom of the player instead.
 
@@ -538,6 +541,9 @@ Every Settings field saves itself the moment you leave it — there is no Save b
 
 **About, website and support**
 **File ▾ → About** says what Night Roll is, counts the albums, songs and local drafts, and links to the **website, nightrollapp.com**, and to **Support** (nightrollapp.com/support) — both open in your browser. It shows which build you are on, and **Change log** opens the page listing what changed in each version.
+
+**Night Roll apps**
+**File ▾ → About** also lists the **Night Roll apps**: Night Roll (this one: retro music studio, DAW and AI tutor, iPad), **Night Roll Fretworks** (guitar practice that listens, iPad), **Night Roll Tuner** (needle and strobe tuner, iPad, free) and **Night Roll Retro Player** (your game music, note by note, iPhone and iPad), each with its mascot, price and a **View in App Store** button that opens its App Store page in a new tab. The one you are using says **You're here**. The Retro Player lists them in its Help tab, under About.
 
 **Asking it to act**
 "put an F#m chord annotation on 21.1", "mark bars 6–12 as section A", "set a tempo of 192 at bar 6" — it writes exactly that annotation (unsynced, with a ✕ in the Publish sheet like your own). "compare this to ambush" makes it read that song's notes and annotations from the repo. "Open Graveyard" (or "Open Graveyard and play it from bar 9") opens that song the way Open Recent does — once the reply has landed, never mid-answer — and moves you to Graveyard's own chat, with a gold ↪ line quoting what you asked from the song you left; the rest of your request is sent again there, in your words, so Graveyard's AI does it with Graveyard's notes in front of it (if that chat holds an unsent draft of yours, it waits as a one-tap chip instead of sending). Songs on this device count too; two songs with the same name make it ask which. Say it the way you'd say it to a person; if a name is ambiguous it asks which one, never guesses. Every command it knows is listed next, each with a phrase that works.

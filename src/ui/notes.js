@@ -59,6 +59,7 @@ import { renderViewMenu } from "./chrome.js";
 import { closeFileMenus } from "./chrome.js";
 import { draftKeys } from "../model/versions.js";
 import { clearMultiSel } from "../model/selection.js";
+import { nrAppsFill } from "./more-apps.js";
 
 // key dial: preview any signature live; Set writes "key: X" at the cursor bar.
 // A signature is mode-ambiguous (Bb major and G minor share two flats), so a
@@ -748,6 +749,7 @@ export function initNotes2() {
       Object.keys(S.CATALOG).length + " albums · " + n + " songs · " + draftKeys().length + " local drafts";
     siteLinks("aboutsheet");
     showAboutVersion();
+    nrAppsFill(document.getElementById("aboutapps"));
     document.getElementById("aboutsheet").classList.add("on");
   });
 }

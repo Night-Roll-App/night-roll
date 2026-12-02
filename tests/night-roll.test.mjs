@@ -3242,7 +3242,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "triangle (NES)", "File under",
     "says why: the drum it mostly is",
     "Usage counter", "Copy usage",
-    "About, website and support", "nightrollapp.com", "Change log</b> opens", "start at the left edge",
+    "About, website and support", "nightrollapp.com", "Change log</b> opens", "start at the left edge", "Night Roll apps", "View in App Store",
     "Retro Player", "Ask about the player", "Fall", "Loop seam", "Drag an edge of either amber span", "■ stops and keeps the seam", "💬", "Chop", "Loop points", "Sections", "Chords", "expansion sound chip",
     "Roll zoom-out limit", "Score zoom limit", "Pencil", "undo",
     "New song", "Save As", "Move to…", "moved from", "Download .mid", "Open…", "Open Recent", "Score entry", "inbox", "Outline new notes", "always starts with undo, redo, cut, copy, paste and delete", "chips move to their own row", "16 empty bars past its end", "remembers its ruler selection", "asks for a name and folder first", "remembers its zoom", "AI setup, step by step", "Remove duplicate notes", "Hide notes strip", "Hear sound", "These are drums", "Not drums", "Update countdown", "Not now", "Backups on your Mac",
