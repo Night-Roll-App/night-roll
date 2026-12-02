@@ -229,6 +229,8 @@ const STORE_HTML_REWRITES = [
   [/Play the FF1 album\./g, "Play the Starters album."],
   [/Imports \u203a Mega Man 2/g, "Imports \u203a My album"],
   [/Published \u203a Final Fantasy I \u203a Battle Scene/g, "Published \u203a My album \u203a My song"],
+  [/<b>snes<\/b> or <b>super nintendo<\/b>/g, "<b>snes</b>"],
+  [/the whole Final Fantasy album as MusicXML/g, "the whole album as MusicXML"],
   [/Nintendo 64/g, "N64"],
   [/slowing a Final Fantasy track down/g, "slowing a game track down"],
   // a stranger's own AI server: none of Josh's words (the Mac, Tailscale, Claude Code) in what the store app shows

@@ -419,9 +419,16 @@ test("Drummer: Next, Next, take chips replay, the strip shows, one undo restores
     document.querySelector("#drtakes button").click();
   });
   expect(await kit()).toEqual(take1);
-  await page.click("#drummersheet .sheetx");
+  await page.keyboard.press("Escape"); // Esc only hides the sheet (✕ closes without keeping since #1364, below)
   await expect(page.locator("#audstrip")).toBeVisible(); // D7: the audition's buttons float over the roll
   await page.click("#undobtn"); // the whole audition is ONE step: back to what was there before take 1
+  expect(await kit()).toEqual(mine);
+  // ✕ on the sheet = close without keeping (Josh #1364): an open audition puts back what was there, no strip left
+  await page.evaluate(() => openDrummer());
+  await page.click("#drgen");
+  expect((await kit()).length).toBeGreaterThan(0);
+  await page.click("#drummersheet .sheetx");
+  await expect(page.locator("#audstrip")).toBeHidden();
   expect(await kit()).toEqual(mine);
 });
 
@@ -445,8 +452,15 @@ test("Drummer March: a cadence from the book (snare, bass drum, crash), Next is 
   const name1 = await page.evaluate(() => drTakes[drTakes.length - 1].cadence);
   await page.click("#drgen");
   expect(await page.evaluate(() => drTakes[drTakes.length - 1].cadence)).not.toBe(name1);
+  // Simpler skips steps that write the same hits (8d6e10ec), so which busy it lands on depends on the cadence:
+  // pin the street beat (taps from busy 2, the bare figure at 1) and it must come down, never stay at 3
+  await page.selectOption("#drcadence", "street beat");
+  await page.click("#drgen");
+  expect(await page.evaluate(() => drTakes[drTakes.length - 1].cadence)).toBe("street beat");
+  const hits3 = await kit();
   await page.click("#draudsimpler");
-  expect(await page.evaluate(() => drTakes[drTakes.length - 1].busy)).toBe(2);
+  expect(await page.evaluate(() => drTakes[drTakes.length - 1].busy)).toBeLessThan(3);
+  expect(await kit()).not.toEqual(hits3);
   await page.click('#drstyle button:has-text("Groove")');
   expect(await fills()).not.toBe("none");
 });

@@ -270,7 +270,9 @@ document.getElementById("stemsclose").addEventListener("click", stemsSheetClose)
 document.getElementById("stemsopen").addEventListener("click", () => {
 document.getElementById("stemsrerun").addEventListener("click", () => {
 setTimeout(stemsResumeInterrupted, 2000);
+JOB_KINDS.export = {label: j => "Export · " + j.title};
 document.getElementById("filedlscore").addEventListener("click", () => { closeFileMenus(); exportSheetOpen(); });
+for (const [id, what] of [["exWhatSong", "song"], ["exWhatAlbum", "album"], ["exWhatFolder", "folder"]]) {
 document.getElementById("exShown").addEventListener("click", () => {
 document.getElementById("exAll").addEventListener("click", () => {
 document.getElementById("exSplit").addEventListener("click", () => {
@@ -361,6 +363,7 @@ makeWindow("jobssheet", {dockable: true});
 makeWindow("syncsheet", {dockable: true});
 makeWindow("mixersheet", {dockable: true});
 makeWindow("studysheet", {dockable: true});
+makeWindow("drummersheet", {dockable: true});
 makeWindow("noteeditor", {dockable: true});
 makeWindow("pubjobsheet", {dockable: false});
 makeWindow("infosheet", {dockable: false});
@@ -435,6 +438,9 @@ for (const [kind, ids] of [["simpler", ["draudsimpler", "audssimpler"]], ["busie
 const toggle = () => { if (S.playing) stop(); else if (S.drAud && S.drAud.template) { const tk = S.drAud.template; audRestart(tk.t0 !== undefined ? tk.t0 : barStartTick(tk.fromBar), tk.t1 !== undefined ? tk.t1 : barStartTick(tk.toBar + 1)); } };
 on("draudplay", toggle);
 on("audsplay", toggle);
+on("audsclose", () => audMine());
+S.wmCloseGuards.drummersheet = () => { if (S.drAud && S.drAud.open) audMine(); return true; };
+S.wmOpeners.drummersheet = openDrummer;
 const sheet = document.getElementById("drummersheet");
 if (sheet && typeof MutationObserver !== "undefined") new MutationObserver(() => audUi()).observe(sheet, {attributes: true, attributeFilter: ["class"]});
 audUi();
