@@ -8,6 +8,12 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## JOSH AT THE MAC — Learning-mode wording in CLAUDE.md (#1562, 2026-12-03)
+CLAUDE.md's Learning-mode rule says "in every Claude session with him", which keeps misleading sessions into applying it to Piano/Guitar. Josh: it covers only DAW song analysis (figuring out a song's key/meter himself); practice apps need the meter. Proposed edit (needs Josh at the Mac; terminal messages can't change CLAUDE.md): scope the rule to "song analysis in the Night Roll DAW" and add "Practice apps (Piano, Guitar) show meters, keys and counts freely."
+
+## Queue: dictation punctuation cleanup (#1562)
+His speech-to-text messages lack punctuation (e.g. 'DAW' heard as 'door'). Idea: NR Chat/bridge offers a cleaned copy (punctuation, known terms such as DAW and Night Roll) beside the raw text; raw stays the record. Also a one-off pass over old bridge messages for readability. Needs a Fable plan.
+
 ## JOSH AT THE MAC — next time you sit down (added 2026-12-02, #1521)
 Too many approval cards on the iPad (grep, ls…), most say "Classifier unavailable". Fix, ~5 minutes, only you can do it:
 1. In a Claude Code session at the Mac, type `/fewer-permission-prompts`. It suggests read-only commands to always allow; review and accept.
