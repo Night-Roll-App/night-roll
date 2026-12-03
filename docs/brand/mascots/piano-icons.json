@@ -690,5 +690,55 @@
    "kooookooookooookvvvvkooookooook.",
    "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk."
   ]
+ },
+ {
+  "id": "P15",
+  "name": "Tapping a key, clean notes",
+  "line": "P14 with only the note on the right redrawn as a clean beamed pair",
+  "pal": {
+   "k": "#080B16",
+   "b": "#D86B3B",
+   "s": "#3FBF8F",
+   "w": "#E8ECF8",
+   "o": "#8C96B4",
+   "g": "#9FE0C3",
+   "r": "#2B8F6B",
+   "h": "#E4C36A",
+   "v": "#B08A3A"
+  },
+  "px": [
+   "..kk........................kk..",
+   ".kbbkkk..................kkkbbk.",
+   ".kssssskkkkk........kkkkksssssk.",
+   ".ksssssssskbk......kbkssssssssk.",
+   "..kwwwsssskbbkkkkkkbbksssswwwk..",
+   "..kwwkkwwwkksssssssskkwwwkkwwk..",
+   "..kwwkkwwwksssssssssskwwwkkwwk..",
+   "..kookkwwksswwsssswwsskwwkkook..",
+   "..kkkkkwwksswksssskwsskwwkkkkk..",
+   "......kwwksssssssssssskwwk......",
+   "......koookssskggkssskoook......",
+   "......kkkkkkssggggsskkkkkk......",
+   "..kk........krssssrk......kkkkk.",
+   ".khhk......kssggggssk....khhhhhk",
+   ".khk......kssggbgggssk...khkkkhk",
+   ".khk..kk..kssggggbgssk...khk.khk",
+   "khhk.khhk.ksskkggggssk...khk.khk",
+   "khhk.khk...kksskggssk...khhkkhhk",
+   ".kk..khk...kbbbkkkkk....khhkkhhk",
+   "....khhk....kkk.kssk.....kk..kk.",
+   "....khhk........kbbbk...........",
+   "kwwwkkkwwkkkwwwkhkkkkkwwkkkwwwk.",
+   "kwwwkkkwwkkkwwwkhhhkkkwwkkkwwwk.",
+   "kwwwkkkwwkkkwwwkhhhkkkwwkkkwwwk.",
+   "kwwwkkkwwkkkwwwkhhhkkkwwkkkwwwk.",
+   "kwwwkkkwwkkkwwwkhhhkkkwwkkkwwwk.",
+   "kwwwkkkwwkkkwwwkhhhkkkwwkkkwwwk.",
+   "kwwwwkwwwwkwwwwkhhhhkwwwwkwwwwk.",
+   "kwwwwkwwwwkwwwwkhhhhkwwwwkwwwwk.",
+   "kwwwwkwwwwkwwwwkhhhhkwwwwkwwwwk.",
+   "kooookooookooookvvvvkooookooook.",
+   "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk."
+  ]
  }
 ]

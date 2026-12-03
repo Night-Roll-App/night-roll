@@ -187,4 +187,14 @@ const p2 = (w, by = 3) => both(new Layer(), wing(w.lens || [5, 7], { x: 2, y: 6,
   add("P14", "Tapping a key", "one foot lifted, the other down on a key that lights gold; notes in a little run on the left and a double note on the right", l);
 }
 
+// a clean beamed pair: two stems under a flat beam, a 2×2 head at the foot of each
+const pair = (c = C.gold) => new Layer().rows([".ggggg", ".g...g", ".g...g", ".g...g", "gg..gg", "gg..gg"], { g: c }, 1, 1).outline();
+{ // P15 = P14 with the bottom-right note redrawn (Josh #1465)
+  const l = p2({ y: 5, rise: [-1, 0] }).put(feet(18, [0, -1, 0, 1]));
+  keys(l, 0, 21, 6, 5, 10, 6, { lit: { 3: C.gold } });
+  l.put(feet(18, [0, -1, 0, 1]));
+  l.put(note(), 0, 12).put(note(), 4, 15).put(pair(), 24, 12);
+  add("P15", "Tapping a key, clean notes", "P14 with only the note on the right redrawn as a clean beamed pair", l);
+}
+
 emit("piano", list, { "piano-icons-p2.png": s => +s.id.slice(1) >= 9 });
