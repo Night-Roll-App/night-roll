@@ -546,7 +546,7 @@ test("check rule 8: the real repo's four module manifests (modulepreload, sw.js 
 
 test("checkSrc: vendor/ai/web (checkSrc's extraRoots) is clean against rules 1-3/6/7 — no top-level let, every free identifier resolved, no top-level name collides with src/'s", () => {
   const result = checkSrc(path.join(ROOT, "src"), { extraRoots: [{ root: path.join(ROOT, "vendor/ai/web"), prefix: "vendor/ai/web" }] });
-  assert.equal(result.fileCount, 136, "123 src/ files (see the checkSrc test above) + 13 vendor/ai/web files (forward.js — a Worker message handed to the song chat, #1189) (ticks.js — read receipts, #1135) (desk.js — Front Desk, 2026-10-13) (reach.js — #388) (index.js, sse.js, backends.js — AI library step 3; store.js, ctx-cache.js, bridge-client.js, attach.js — step 4; client.js — step 5; window.js — step 6)");
+  assert.equal(result.fileCount, 137, "123 src/ files (see the checkSrc test above) + 14 vendor/ai/web files (agents.js — the Agents panel Finished tab, #1644) (forward.js — a Worker message handed to the song chat, #1189) (ticks.js — read receipts, #1135) (desk.js — Front Desk, 2026-10-13) (reach.js — #388) (index.js, sse.js, backends.js — AI library step 3; store.js, ctx-cache.js, bridge-client.js, attach.js — step 4; client.js — step 5; window.js — step 6)");
   assert.deepEqual(result.violations.map(v => v.message), [], "adding vendor/ai/web to the scan finds nothing");
 });
 
