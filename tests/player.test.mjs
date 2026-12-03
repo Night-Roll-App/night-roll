@@ -227,6 +227,14 @@ test("display titles (retro-ui plan step 7, Q2): a game named by its folder gets
   assert.equal(app.run('titleCaseSlug("fighter-ii")'), "Fighter Ii", "the DAW's own titles are not touched");
 });
 
+test("Help titles on screen drop the \"Retro Player: \" prefix (plan §3.6 item 19); the entry itself keeps it", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run('playerHelpShownTitle("Retro Player: importing files")'), "Importing files");
+  assert.equal(app.run('playerHelpShownTitle("Retro Player: covers, List or Grid, and the now-playing strip")'), "Covers, List or Grid, and the now-playing strip");
+  assert.equal(app.run('playerHelpShownTitle("Retro Player")'), "Retro Player", "the overview keeps its name");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /className = "pshelptitle"; t\.textContent = playerHelpShownTitle\(e\.title\)/);
+});
+
 test("Library RECENT: the device's recent rows ({key, title}) list the songs of games still here, newest first; a tap plays from that song (it never showed: rows were compared to paths as objects)", async () => {
   const app = await createApp({edition: "player", storage: {
     "ff1roll-recent": JSON.stringify([{key: "albums/nes/long/boss.mid", title: "Boss Rush"}, {key: "albums/nes/gone/x.mid", title: "Gone"}, {key: "albums/nes/long/wily.mid", title: "Wily"}]),
