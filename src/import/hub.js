@@ -329,10 +329,21 @@ export function importAlbums(items) {
     const label = g.games.size === 1 ? [...g.games.values()][0] : g.zip ? base + (multiDir && dir ? " — " + dir.split("/").pop() : "") : g.files[0].name.replace(/\.[a-z0-9]+$/i, "");
     const per = !!(CHIPS[g.kind] && CHIPS[g.kind].perFile);
     const files = g.files.slice().sort(byName), m3us = g.m3us.slice().sort(byName);
-    return {kind: g.kind, label, zip: g.zip, count: per ? g.files.length : 0, titles: importAlbumTitles(files, per, m3us),
+    const titles = importAlbumTitles(files, per, m3us);
+    return {kind: g.kind, label, zip: g.zip, count: per ? g.files.length : 0, titles, note: importPlaylistNote(files, per, m3us, titles),
             files: files.concat(g.libs).map(f => ({name: f.name, bytes: f.bytes})),
             m3us: m3us.map(f => ({name: f.name, bytes: f.bytes}))};
   });
+}
+// A whole-soundtrack file whose playlist names fewer songs than the file holds: the import takes only the listed
+// ones (impTrackPlan), so the import screen says so — "22 songs in file · playlist lists 5". The numbers are the
+// file's own slot count and the plan's length, never a per-game table. A one-song-file set never drops a file
+// (chipTrackOrder puts the unlisted ones after), so it gets no note.
+export function importPlaylistNote(files, per, m3us, titles) {
+  if (per || !m3us.length || !titles) return "";
+  const read = files.filter(f => f.parsed);
+  const inFile = read.reduce((n, f) => n + (f.parsed.songs || 0), 0);
+  return inFile > titles.length ? inFile + " songs in file" + (read.length > 1 ? "s" : "") + " · playlist lists " + titles.length : "";
 }
 // An album's song titles before it opens, in capture order, as the capture's job will name them: openChipImport's
 // own list (impTrackPlan) over what importTagged already read — a one-song file's tag title (SPC ID666/xid6, PSF
@@ -439,7 +450,7 @@ export async function openPickedFileList(files) { // File objects from the picke
       if (!r.albums.length) empty.push(files[i].name);
       for (let k = 0; k < r.albums.length; k++) {
         const a = r.albums[k];
-        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, files: [], m3us: [], zipFile: files[i], zipName: files[i].name, part: k, zipKey})) return;
+        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, note: a.note || "", files: [], m3us: [], zipFile: files[i], zipName: files[i].name, part: k, zipKey})) return;
         found++;
       }
       r = null;

@@ -1485,3 +1485,25 @@ test("Night Roll apps: all four with their App Store ids; the DAW is 'here' in w
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /\.nrappicon \{[^}]*image-rendering: pixelated/, "pixel art is never smoothed");
 });
+test("import screen: a playlist that names fewer songs than its music file holds is noted on the game's card (\"22 songs in file · playlist lists 5\"), from the file's own count", async () => {
+  const app = await createApp({edition: "player"});
+  const enc = s => new TextEncoder().encode(s);
+  app.context.__files = [{name: "game.nsf", parsed: {songs: 22}}];
+  app.context.__m3u = [{name: "game.m3u", bytes: enc(["Title", "Field", "Town", "Battle", "Ending"].map((t, i) => "game.nsf::NSF," + (i + 1) + "," + t + ",1:00,,10").join("\n"))}];
+  const titles = j(app.run("importAlbumTitles(__files, false, __m3u)"));
+  assert.equal(titles.length, 5, "the playlist's five songs");
+  assert.equal(app.run("importPlaylistNote(__files, false, __m3u, importAlbumTitles(__files, false, __m3u))"), "22 songs in file · playlist lists 5");
+  assert.equal(app.run("importPlaylistNote(__files, false, [], importAlbumTitles(__files, false, []))"), "", "no playlist: every song comes in, no note");
+  app.context.__all = [{name: "game.m3u", bytes: enc(Array.from({length: 22}, (_, i) => "game.nsf::NSF," + (i + 1) + ",Song " + (i + 1) + ",1:00,,10").join("\n"))}];
+  assert.equal(app.run("importPlaylistNote(__files, false, __all, importAlbumTitles(__files, false, __all))"), "", "a playlist of every song: no note");
+  assert.equal(app.run("importPlaylistNote([{name: 'a.spc', parsed: {}}], true, __m3u, ['A'])"), "", "a one-song-file set keeps its unlisted files: no note");
+  app.context.__two = [{name: "a.gbs", parsed: {songs: 10}}, {name: "b.gbs", parsed: {songs: 12}}];
+  assert.equal(app.run("importPlaylistNote(__two, false, __m3u, ['x', 'y'])"), "22 songs in files · playlist lists 2");
+  const card = app.run(`impPlayerLine({label: "Game", count: 5, titles: ["a", "b", "c", "d", "e"], note: "22 songs in file · playlist lists 5", st: "waiting"}, 0)`);
+  const note = card.children[1];
+  assert.equal(note.className, "ipgnote");
+  assert.equal(note.textContent, "22 songs in file · playlist lists 5");
+  assert.notEqual(note.style.display, "none");
+  const plain = app.run(`impPlayerLine({label: "Other", count: 3, titles: null, st: "waiting"}, 1)`);
+  assert.equal(plain.children[1].style.display, "none", "no note: the line is hidden");
+});

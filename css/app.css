@@ -598,6 +598,7 @@
   @media (prefers-reduced-motion: reduce) { #impplist :is(.ips[data-st="importing"] .ipsm, .ipg[data-st="importing"] .ipgm)::before { animation: none; border-color: var(--gold); } }
   #impplist :is(.ipgerr, .ipserr) { font-size: 0.8125rem; line-height: 1.4; color: #E66767; overflow-wrap: anywhere; }
   #impplist .ipgerr { padding: 6px 12px 8px 24px; }
+  #impplist .ipgnote { padding: 0 12px 8px 32px; font-size: 0.75rem; line-height: 1.4; color: var(--dim); }
   #impplist .ipgsongs { position: relative; display: flex; flex-direction: column; max-height: var(--ipwin, 394px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 12px 4px 24px; border-top: 1px solid var(--grid); }
   #impplist .ips { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-top: 1px solid var(--grid); }
   #impplist .ips:first-child { border-top: 0; }

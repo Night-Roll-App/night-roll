@@ -1186,7 +1186,7 @@ export function impLabelCmp(a, b) { // game names A–Z, "The " ignored, numbers
   return k(a).localeCompare(k(b), undefined, {numeric: true, sensitivity: "base"});
 }
 export async function impQueueRun(albums, openAlbum, resume, feed) {
-  const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
+  const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume};
   S.impQueue = q;
@@ -1299,7 +1299,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
 export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes (a view into a whole zip would keep the whole zip)
   const own = f => ({name: f.name, bytes: f.bytes && f.bytes.buffer && f.bytes.byteLength !== f.bytes.buffer.byteLength ? f.bytes.slice() : f.bytes});
   const zip = a.zipFile ? {zipFile: a.zipFile, zipName: a.zipName || a.zipFile.name, part: a.part || 0} : {}; // a game of a many-zip pick: its zip file as picked (IndexedDB keeps a File on disk, not in memory)
-  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...(a.already ? {already: true} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
+  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...(a.already ? {already: true} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
 }
 // The albums of a kept pick that are over, as they ended: {id, albums: {i: {ok, bad}}} in localStorage. A finished
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
@@ -1477,9 +1477,11 @@ export function impPlainGame(a) {
   return impPlainLib(a.msg) || "This game couldn't be read";
 }
 const mkEl = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
-export function impPlayerLine(a, gi) { // one game's card: its header (a button: a tap opens or folds its songs, with its own bar), a failure of the game itself, its songs' window
+export function impPlayerLine(a, gi) { // one game's card: its header (a button: a tap opens or folds its songs, with its own bar), a playlist that leaves songs out (importPlaylistNote), a failure of the game itself, its songs' window
   const row = mkEl("div", "ipg"), head = mkEl("button", "ipgh"), name = mkEl("span", "ipgn"), count = mkEl("span", "ipgc"), mark = mkEl("span", "ipgm");
-  const bar = mkEl("div", "impbar ipgbar"), err = mkEl("div", "ipgerr"), songs = mkEl("div", "ipgsongs");
+  const bar = mkEl("div", "impbar ipgbar"), note = mkEl("div", "ipgnote"), err = mkEl("div", "ipgerr"), songs = mkEl("div", "ipgsongs");
+  note.textContent = a.note || "";
+  note.style.display = a.note ? "" : "none";
   head.type = "button";
   head.dataset.act = "fold";
   head.dataset.g = String(gi);
@@ -1487,7 +1489,7 @@ export function impPlayerLine(a, gi) { // one game's card: its header (a button:
   bar.setAttribute("aria-hidden", "true");
   err.style.display = "none";
   head.append(name, count, mark, bar);
-  row.append(head, err, songs);
+  row.append(head, note, err, songs);
   const n = a.titles ? a.titles.length : a.count || 0;
   const rows = Array.from({length: n}, (_, i) => impPlayerSong({label: (a.titles && a.titles[i]) || "Song " + (i + 1)}));
   for (const r of rows) songs.appendChild(r.row);
