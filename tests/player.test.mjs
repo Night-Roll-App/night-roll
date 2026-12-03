@@ -1678,7 +1678,7 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
     "ff1roll-notes-albums/nes/16-928e000000/first.mid": "[]",
     "ff1roll-draft-albums/nes/other/track.mid": stub("Other", 1, "other.nsf#1"),
     "ff1roll-lastsong": "albums/nes/16-928e000000/second.mid",
-    "ff1roll-recent": JSON.stringify([{key: "albums/nes/16-928e000000/first.mid", title: "First"}, {key: "albums/nes/other/track.mid", title: "Other"}, {key: "albums/nes/16-928e000000/second.mid", title: "Second"}]),
+    "ff1roll-recent": JSON.stringify([{key: "albums/nes/16-928e000000/second.mid", title: "Second"}, {key: "albums/nes/other/track.mid", title: "Other"}, {key: "albums/nes/16-928e000000/first.mid", title: "First"}]),
   }});
   app.run(`impZipRemember("spring.zip|100|aaaa", "albums/nes/16-928e000000"); impZipRemember("other.zip|50|bbbb", "albums/nes/other")`);
   const files = JSON.stringify(["spring.nsf"]);
@@ -1689,12 +1689,15 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
   // v2 wrote its songs into the corrected title's folder: song 1 from the same file, song 2 at the same place; 3 is gone
   app.run(`localStorage.setItem("ff1roll-draft-albums/nes/spring-ost/opening.mid", ${JSON.stringify(stub("Opening", 1, "spring.nsf#1", "spring.zip"))});
     localStorage.setItem("ff1roll-draft-albums/nes/spring-ost/battle.mid", ${JSON.stringify(stub("Battle", 2, "spring-v2.nsf#2", "spring.zip"))})`);
+  app.run(`S.currentPath = "albums/nes/16-928e000000/second.mid"; S.playing = false`); // the last song is open (relaunched onto it)
   const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/spring-ost/opening.mid", order: 1, src: "spring.nsf#1"}, {key: "albums/nes/spring-ost/battle.mid", order: 2, src: "spring-v2.nsf#2"}])`));
+  for (let i = 0; i < 50; i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  assert.equal(app.run("S.currentPath"), "albums/nes/spring-ost/battle.mid", "its successor opens in its place");
   assert.equal(r.removed.length, 3);
   assert.deepEqual(r.moved, {"albums/nes/16-928e000000/first.mid": "albums/nes/spring-ost/opening.mid", "albums/nes/16-928e000000/second.mid": "albums/nes/spring-ost/battle.mid"}, "by its file, else by its place");
   assert.deepEqual(j(app.run("playerGames()")).map(g => [g.title, g.songs.map(s => s[0])]), [["Other", ["Other"]], ["Spring Ost", ["Opening", "Battle"]]], "one album, new titles only; the other album untouched");
   assert.equal(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/16-928e000000/first.mid")`), null, "the old song's notes went with it");
-  assert.deepEqual(j(app.run("recentSongs()")), [{key: "albums/nes/spring-ost/opening.mid", title: "Opening"}, {key: "albums/nes/other/track.mid", title: "Other"}, {key: "albums/nes/spring-ost/battle.mid", title: "Battle"}], "Recent follows each song, in place");
+  assert.deepEqual(j(app.run("recentSongs()")), [{key: "albums/nes/spring-ost/battle.mid", title: "Battle"}, {key: "albums/nes/other/track.mid", title: "Other"}, {key: "albums/nes/spring-ost/opening.mid", title: "Opening"}], "Recent follows each song, in place");
   assert.equal(app.run(`localStorage.getItem("ff1roll-lastsong")`), "albums/nes/spring-ost/battle.mid");
   assert.deepEqual(Object.keys(j(app.run(`JSON.parse(localStorage.getItem(IMP_ZIPS))`))), ["other.zip|50|bbbb"], "the old zip's record goes (impQueueRun remembers the new one)");
   // the next change finds the album by draft.zip on its songs, even with no IMP_ZIPS record

@@ -24,7 +24,7 @@ import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { idbDraftMove } from "../platform/storage.js";
 import { rememberLastSong } from "../platform/base.js";
-import { reflectSongURL } from "../session/song.js";
+import { reflectSongURL, loadSong } from "../session/song.js";
 import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { readData } from "../platform/folder.js";
 import { stop } from "../audio/transport.js";
@@ -1115,7 +1115,10 @@ export function impReplaceFinish(plan, written) {
     saveRecentSongsRaw(list);
   } catch (err) { /* Recent is a convenience */ }
   try { const last = localStorage.getItem("ff1roll-lastsong"); if (gone.has(last)) { if (moved[last]) localStorage.setItem("ff1roll-lastsong", moved[last]); else localStorage.removeItem("ff1roll-lastsong"); } } catch (err) { /* private mode */ }
-  if (gone.has(S.currentPath) && moved[S.currentPath]) S.currentPath = moved[S.currentPath];
+  // the open song was replaced: its successor opens in its place (only the path changing left the old song's notes
+  // on screen under the new key — a save would have written them there). While it plays it plays on; the queue
+  // below already points at the new songs.
+  const swap = gone.has(S.currentPath) && !S.playing ? moved[S.currentPath] : null;
   if (S.albumRun && S.albumRun.list) S.albumRun.list = S.albumRun.list.map(([t, p]) => gone.has(p) ? (moved[p] ? [songTitleFor(moved[p]), moved[p]] : null) : [t, p]).filter(Boolean);
   const bases = {};
   for (const o of plan.old) {
@@ -1127,6 +1130,7 @@ export function impReplaceFinish(plan, written) {
   }
   for (const [slug, list] of Object.entries(bases)) idbNsfDropTracks(slug, list);
   if (chip.key && gone.has(chip.key)) chip.key = null; // its rendered audio goes with it
+  if (swap) { S.currentPath = swap; rememberLastSong(swap); reflectSongURL(swap); updateSongBtn(); loadSong(swap).catch(err => setInfo("couldn't open " + songTitleFor(swap) + ": " + err.message)); }
   const all = impZipsRead(); for (const k of plan.prev) delete all[k]; // the old zip's record: the album is the new zip's now
   try { localStorage.setItem(IMP_ZIPS, JSON.stringify(all)); } catch (err) { /* full */ }
   return {removed, moved};
