@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- AI bridge: the Agents panel can now keep its rows up to date by itself (off until switched on), and a web page open on the Mac can no longer add or change agent rows. (#1610)
 - Super Nintendo songs: notes that some games start right after stopping the same voice (Dragon Quest I&II, Castlevania Dracula X) no longer go silent; those songs had lost up to half their notes. (#1606)
 - Publish all's notes.txt and the AI's read_song no longer call a song's meter 4/4 just because you opened it: a song you declared 6/8 reads 6/8, a song you declared nothing for says "not declared".
 - Retro Player: importing a changed zip replaces its album (switched on); the old songs are kept 14 days under Settings › Old versions.
