@@ -1190,11 +1190,34 @@ test("a deleted track's raw metas are dropped with it; a renamed track keeps the
 test("declaredTsForKey: the ff1roll-ts-<key> stash, else a stored timesig: annotation, else undeclared — for a song that is not the one open right now (Publish all, the ✦ AI read_song tool)", async () => {
   const a = await createApp({storage: {}});
   assert.equal(valOf(a, `declaredTsForKey("albums/x.mid")`), null);
-  a.run(`localStorage.setItem("ff1roll-ts-albums/x.mid", "6/8");`);
+  a.run(`localStorage.setItem("ff1roll-ts-albums/x.mid", "declared 6/8");`);
   assert.deepEqual(valOf(a, `declaredTsForKey("albums/x.mid")`), [6, 8]);
   a.run(`localStorage.removeItem("ff1roll-ts-albums/x.mid");
          localStorage.setItem("ff1roll-notes-albums/x.mid", JSON.stringify([{text: "timesig: 5/4"}]));`);
   assert.deepEqual(valOf(a, `declaredTsForKey("albums/x.mid")`), [5, 4]);
+});
+
+test("declaredTsForKey after opening songs: a song he declared 6/8 reads 6/8 once another song is open, a song with no timesig: note reads undeclared (null) — never the 4/4 the ruler falls back to", async () => {
+  const a = await createApp();
+  const doc = name => ({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name, notes: [{t: 0, d: 480, p: 60, v: 100}]}]});
+  const A = "albums/scratch/six-eight.mid", B = "albums/scratch/plain.mid";
+  a.run(`localStorage.setItem("ff1roll-notes-${A}", JSON.stringify([{b1: 1, q1: 1, text: "timesig: 6/8"}]));`);
+  a.run(`setSong(${JSON.stringify(doc("a"))}, "${A}");`);
+  await a.run(`song.notesReady`);
+  assert.deepEqual(valOf(a, `declaredTs`), [6, 8], "the open song adopts his 6/8");
+  a.run(`setSong(${JSON.stringify(doc("b"))}, "${B}");`);
+  await a.run(`song.notesReady`);
+  assert.equal(valOf(a, `declaredTs`), null, "B declares nothing");
+  assert.deepEqual(valOf(a, `declaredTsForKey("${A}")`), [6, 8], "A, no longer open: his 6/8, not 4/4");
+  a.run(`localStorage.removeItem("ff1roll-notes-${A}");`); // as when the timesig: note lives only in the published sidecar
+  assert.deepEqual(valOf(a, `declaredTsForKey("${A}")`), [6, 8], "the stash setSong's load wrote keeps his 6/8 without the local notes");
+  a.run(`setSong(${JSON.stringify(doc("a"))}, "${A}");`);
+  await a.run(`song.notesReady`);
+  assert.equal(valOf(a, `declaredTsForKey("${B}")`), null, "B, opened and closed with no declaration: undeclared, not 4/4");
+  a.run(`localStorage.setItem("ff1roll-ts-albums/scratch/old.mid", "4/4");`); // what every song opened before the fix stashed
+  assert.equal(valOf(a, `declaredTsForKey("albums/scratch/old.mid")`), null, "an old plain stash is the ruler's fallback, not his declaration");
+  const txt = a.run(`notesTxtForDoc(${JSON.stringify(doc("b"))}, "plain", 1, 1, 4000, "${B}")`);
+  assert.match(txt, /not declared/, "read_song says no meter was declared");
 });
 
 test("notesTxtFor / notesTxtForDoc: NEVER the file's own meter — Learning, a source of 3/4 and no annotation: the header has no '3/4', is flagged '(not declared)', and bars still run on 4/4", () => {
@@ -6497,7 +6520,7 @@ test("Publish all: isCompositionKey mirrors isComposition for a closed song; not
   // this song isn't open, so the header states HIS declared meter for that
   // key (the ff1roll-ts-<key> stash — see declaredTsForKey), never the
   // passed document's own raw timesig field (declared-vs-learner-spec.md C8)
-  run(`localStorage.setItem("ff1roll-ts-albums/x/waltz.mid", "3/4");`);
+  run(`localStorage.setItem("ff1roll-ts-albums/x/waltz.mid", "declared 3/4");`);
   const txt = val(`notesTxtFor({ppq: 480, timesig: [3, 4], tempos: [{usq: 600000}], tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 67, v: 100}]}]}, "albums/x/waltz.mid")`);
   assert.match(txt, /^# waltz\.mid — 3\/4, 100bpm, 1 bars/);
   assert.match(txt, /## track 1 \(lead\)\nbar 1: 1 G4 1/);

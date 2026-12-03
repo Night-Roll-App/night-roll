@@ -1675,7 +1675,7 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
     // v1 of spring.zip came in under a garbage title (its folder is that title's slug), before songs named their zip
     ...drafts("albums/nes/16-928e000000", [["first", "First", "spring.nsf#1"], ["second", "Second", "spring.nsf#2"], ["gone", "Gone", "spring.nsf#3"], ["noted", "Noted", "spring.nsf#4"]]),
     "ff1roll-notes-albums/nes/16-928e000000/noted.mid": JSON.stringify([{b1: 3, q1: 1, b2: null, q2: null, text: "the bass doubles here"}]), // his
-    "ff1roll-ts-albums/nes/16-928e000000/second.mid": "4/4", // it was played: opening a song stashes its meter
+    "ff1roll-ts-albums/nes/16-928e000000/second.mid": "4/4", // it was played on a device from before 2026-12-03: opening a song stashed the ruler's meter
     "ff1roll-notes-albums/nes/16-928e000000/second.mid": JSON.stringify([{b1: 9, q1: 1, b2: null, q2: null, text: "loop: 5.1"}, {b1: 1, q1: 1, b2: null, q2: null, text: "track: tr3 voice=sine"}]), // the capture's own
     "ff1roll-draft-albums/nes/other/track.mid": capStub("Other", 1, "other.nsf#1"),
     "ff1roll-lastsong": "albums/nes/16-928e000000/second.mid",
@@ -1753,7 +1753,7 @@ test("replace never reaches another source (review R1-R3, R6): two different zip
   // two albums in one folder: only this zip's songs, never the folder
   const p3 = plan("pack.zip|2|bbbb", "albums/nes/", ["three.nsf#1", "three.nsf#2", "three.nsf#3"]);
   assert.deepEqual(p3.old.map(o => o.key.split("/").pop()), ["a.mid", "b.mid", "c.mid"], "not d/e (untagged, other files) nor f (another zip)");
-  assert.equal(app.run(`localStorage.setItem("ff1roll-ts-x", "4/4"), impHasAnnotations("x")`), false, "the meter stash every opened song gets is not his (a played song is replaced too)");
+  assert.equal(app.run(`localStorage.setItem("ff1roll-ts-x", "4/4"), impHasAnnotations("x")`), false, "the meter stash every opened song got before 2026-12-03 is not his (a played song is replaced too)");
   assert.equal(app.run(`localStorage.setItem("ff1roll-edits-x", "[]"), impHasAnnotations("x")`), true, "an edits record keeps a song");
 });
 

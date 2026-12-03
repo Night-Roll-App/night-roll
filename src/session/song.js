@@ -60,6 +60,7 @@ import { legacyChopRepairSafe } from "./save-audit.js";
 import { cfg } from "../platform/storage.js";
 import { mergeLocalAdditions } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
+import { tsStashWrite } from "../model/rollnotes.js";
 import { finalizeNotes } from "../hooks.js";
 import { buildScoreModelImpl as buildScoreModel } from "../render/score.js";
 import { updateSubtitleImpl as updateSubtitle } from "../ui/chrome.js";
@@ -115,6 +116,9 @@ export function finalizeNotesImpl() {
   // seen, so 6/8 songs' anchors landed on wrong ticks (the old menu bug)
   const tsNote = S.rollnotes.find(n => n.tsdir);
   S.declaredTs = tsNote ? tsNote.tsdir : null;
+  // his meter (or none) for Publish all / read_song on this song once another is open — written here, after the
+  // notes, never in setSong (that stashed the ruler's 4/4 fallback for every song as if he had declared it)
+  if (S.song && S.songKey && !LINK_SONGS) tsStashWrite(S.songKey, S.declaredTs);
   // the pickup (#1192 review C9): derived from the list FIRST (last entry wins,
   // as dedupedNotesWithIndex keeps it), before the chop and the re-resolve
   // below — loadNotes' first resolveNote ran with no frame, exactly the meter's
@@ -498,8 +502,6 @@ export function setSong(parsed, key) {
   S.song.rawNotes = S.song.tracks.map(tr => tr.notes.map(n => ({...n})));
   S.chopS = 0; S.chopE = null; S.appliedChop = null;
   updateSongMeta();
-  if (S.songKey && !LINK_SONGS) // stash meter so Publish-all can serialize this song without reloading it (not for a linked song: nothing of it is remembered)
-    localStorage.setItem("ff1roll-ts-" + S.songKey, effTs()[0] + "/" + effTs()[1]);
   S.playCursor = 0;
   S.lastSubtitle = undefined;
   safetyBaseHere(); // the song as opened: a big first change keeps it as a safety Version (#1371)

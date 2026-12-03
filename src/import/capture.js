@@ -1091,8 +1091,10 @@ const impSrcId = s => String(s || "").toLowerCase();
 const impSrcNamed = s => !IMP_NUMBERED.test(String(s).split("#")[0].split(/[\\/]/).pop().replace(/\.[^.]*$/, "").trim());
 // Annotated = something he added (review F1): an edits record, or a notes record holding anything a capture did not
 // write itself (its loop point "loop: b.q" and a pad track's "track: trN voice=sine", capture.js impStage "store").
-// Not ff1roll-ts-: every song opened writes its meter there (session/song.js, the Publish-all stash) — a song he only
-// played would never be replaced (the simulator's ReplaceAlbumUITests caught it). An unreadable record counts as his.
+// Not ff1roll-ts-: the Publish-all stash (model/rollnotes.js tsStashWrite) only mirrors a timesig: note that lives in
+// the notes record or the published sidecar, and devices from before 2026-12-03 hold a plain "4/4" there for every song
+// merely opened — a song he only played would never be replaced (the simulator's ReplaceAlbumUITests caught it).
+// An unreadable record counts as his.
 const IMP_CAPTURE_NOTE = /^(?:loop: \d+(?:\.\d+)*|track: tr\d+ voice=sine)$/;
 export function impHasAnnotations(key) {
   try {

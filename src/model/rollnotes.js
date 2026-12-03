@@ -766,12 +766,23 @@ export function dropSupersededBy(fresh) {
 // (Publish all's other-song draft, the ✦ AI read_song tool) — NEVER the
 // file's own label (docs/declared-vs-learner-spec.md C8: that leaked into
 // notes.txt's header even in Learning). Preference: the "ff1roll-ts-<key>"
-// stash setSong() writes at load (see there), else a stored "timesig:"
-// annotation for that key; neither exists = undeclared, same as a fresh song.
+// stash tsStashWrite() keeps from finalizeNotes (covers a timesig: that lives
+// only in the published sidecar), else a stored "timesig:" annotation for that
+// key; neither exists = undeclared, same as a fresh song. The stash reads only
+// "declared N/D": before 2026-12-03 setSong wrote the ruler's meter there as a
+// plain "N/D" for every song opened (4/4 when he declared nothing), so a plain
+// value says nothing about him.
+export function tsStashWrite(key, ts) {
+  if (!key) return;
+  try {
+    if (ts) localStorage.setItem("ff1roll-ts-" + key, "declared " + ts[0] + "/" + ts[1]);
+    else localStorage.removeItem("ff1roll-ts-" + key);
+  } catch (err) { /* private mode */ }
+}
 export function declaredTsForKey(key) {
   if (!key) return null;
   const stash = localStorage.getItem("ff1roll-ts-" + key);
-  if (stash) { const m = /^(\d+)\/(\d+)$/.exec(stash); if (m) return [+m[1], +m[2]]; }
+  if (stash) { const m = /^declared (\d+)\/(\d+)$/.exec(stash); if (m) return [+m[1], +m[2]]; }
   let local = null;
   try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "null"); } catch (err) { local = null; }
   if (Array.isArray(local)) {
