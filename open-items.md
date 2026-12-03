@@ -11,6 +11,13 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 ## JOSH AT THE MAC — Learning-mode wording in CLAUDE.md (#1562, 2026-12-03)
 CLAUDE.md's Learning-mode rule says "in every Claude session with him", which keeps misleading sessions into applying it to Piano/Guitar. Josh: it covers only DAW song analysis (figuring out a song's key/meter himself); practice apps need the meter. Proposed edit (needs Josh at the Mac; terminal messages can't change CLAUDE.md): scope the rule to "song analysis in the Night Roll DAW" and add "Practice apps (Piano, Guitar) show meters, keys and counts freely."
 
+## Queue: Agents panel Pause / Resume / Stop buttons (#1586)
+Per-row buttons in NR Chat's Agents panel → bridge POST (approver whois, like asks) → a terminal message to the main session ("AGENT ACTION pause <id>") → main session SendMessage-pauses (commit WIP, stop builds) / resumes / TaskStops. Panel shows paused state. Build after the Rebel Army install and once the Mac load is down. UI test required.
+
+## Paused 2026-12-03 for Mac load (resume when load < ~20)
+- PS1 SEP builder: uncommitted edits in the MAIN daw tree (tools/psx/seq.mjs, vab.mjs, capture.mjs, 3 tests, new capture-hash.mjs, verify-rip.mjs). Next: calibrate verify-rip, BoF III/IV, loop count, docs, commit. Crash 1 renders silent (VAB samples decode to zeros), pre-existing. sexypsf at ~/work/night-roll/tools-bin/sexypsf-wav.
+- Piano rhythm R0: ear branch rhythm-core 9ae68d7, guitar branch rhythm-core 24b248d (worktrees ~/work/night-roll/rcore/), local only. Next: build guitar + RhythmReadingTests, then piano R1–R2.
+
 ## Queue: Piano rhythm build (#1560)
 Plan: night-roll-piano docs/plans/2026-12-03-rhythm-exercises.md (ab245fb). Start an Opus builder on R0–R4 AFTER the Piano sync / bar-numbers / count-up / metronome agent finishes (same PlayRun/PlayScreen seam; R3 must read its code). Override Q6: Learning mode does not apply to Piano (#1561), so 'tap a piece's rhythm' may use imported songs' meters. R0 touches night-roll-ear: coordinate with the bass-mode branch there.
 
