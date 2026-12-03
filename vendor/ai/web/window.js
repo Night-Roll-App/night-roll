@@ -121,6 +121,14 @@ export function aiNoteImages(host, div, images) {
     got.then(u => { if (u) { img.src = u; img.addEventListener("click", () => window.open(u, "_blank")); } else { aiImageUrls.delete(im.id); img.alt = "(picture unavailable)"; } });
   }
 }
+// A reply's quote (#1448: `--reply-to`, or a message the native chat sent as a reply): a one-line strip at the top of the bubble.
+export function aiReplyQuote(host, div, replyTo) {
+  if (!div || !replyTo || !replyTo.snippet) return;
+  const q = document.createElement("div");
+  q.style.cssText = "border-left:3px solid currentColor;padding:2px 8px;margin-bottom:6px;opacity:.7;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+  q.textContent = (replyTo.kind === "msg" ? "You: " : "Claude: ") + replyTo.snippet;
+  div.insertBefore(q, div.firstChild);
+}
 export function aiShowThinking(host, live, raw) { // Qwen-style <think> blocks stay out of the bubble; the words so far are kept per job
   const vis = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/^\s+/, "");
   if (live && live.dataset && live.dataset.job && vis) aiPartial(host)[live.dataset.job] = vis;
@@ -180,6 +188,7 @@ export function aiRenderLog(host) {
                       : (host.state.askTerminal && m.role === "user" ? aiClock(m.t) : "") + (host.showText ? host.showText(m.content) : m.content);
     const div = aiBubble(host, m.role === "user" ? "user" : note ? "note" : "ai", tag + body);
     if (note && m.images) aiNoteImages(host, div, m.images);
+    if (m.replyTo) aiReplyQuote(host, div, m.replyTo);
     if (info && info.dim) div.classList.add(aiCss(host, "other"));
     if (host.state.askTerminal && m.role === "user") aiTickDraw(host, div, m); // the receipt band: "#n ✓" … "#n ✓✓" (ticks.js); empty on a message from before the bridge numbered them
     if (m.pending) { const part = aiPartial(host)[m.pending]; aiBubble(host, "ai", part ? part + "\n\n" + aiText(host, "stillWriting") : aiText(host, "pendingHere")).dataset.job = m.pending; pendingSeen = true; }

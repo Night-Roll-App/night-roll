@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- When Claude replies to a particular message of yours, its note in the ✦ AI panel's Claude chat shows that message quoted on top.
 - Claude can send you pictures: they show under its note in the ✦ AI panel's Claude chat; tap one to open it full size.
 
 - Console songs of any length can now be split into one audio track per voice for the native apps (long PlayStation and N64 songs used to fall back to one mixed track, so a voice could not be muted).

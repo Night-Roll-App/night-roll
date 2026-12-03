@@ -50,7 +50,7 @@ import { AI_LOCAL_SOFT, AI_TOTAL_CAP, aiStoreGet, aiStoreSave, aiUnsavedCount, a
 import { aiJobsSupported, aiInboxFetch, aiStatusFetch, aiSessionGet, aiSessionCompact, aiTerminalPrefsGet, aiTerminalPrefsSet, aiAppState, aiDeploy } from "../../vendor/ai/web/bridge-client.js";
 import { aiHostAllowed } from "../../vendor/ai/web/backends.js";
 import { aiDeskPoll, aiDeskGet } from "../../vendor/ai/web/desk.js";
-import { aiInboxTake, aiNoteImages } from "../../vendor/ai/web/window.js";
+import { aiInboxTake, aiNoteImages, aiReplyQuote } from "../../vendor/ai/web/window.js";
 import { askForwardTake } from "./forward.js";
 import { aiStripContext } from "../../vendor/ai/web/store.js";
 
@@ -515,11 +515,11 @@ export function askNotesArrived(notes) { // the terminal's notes go to the Termi
     const mine = notes.filter(n => key ? toTerm(n) : !toTerm(n));
     if (!mine.length) continue;
     const k = key || askStoreKey(), msgs = askStore(k).msgs;
-    for (const n of mine) msgs.push({role: "note", content: String(n.text || ""), t: n.t || Date.now(), m: n.from || "terminal", mode: appMode(), ...(n.images && n.images.length ? {images: n.images} : {})});
+    for (const n of mine) msgs.push({role: "note", content: String(n.text || ""), t: n.t || Date.now(), m: n.from || "terminal", mode: appMode(), ...(n.images && n.images.length ? {images: n.images} : {}), ...(n.replyTo ? {replyTo: n.replyTo} : {})});
     askSave(msgs, undefined, k);
   }
   const shown = asksheet.classList.contains("on") ? notes.filter(n => (toTerm(n) ? ASK_TERMINAL_KEY : askStoreKey()) === askStoreKey()) : [];
-  if (shown.length) { for (const n of shown) aiNoteImages(askHost(), askBubble("note", askClock(n.t) + askNoteLabel(n.from) + String(n.text || "")), n.images); askNoteSeen(); }
+  if (shown.length) { for (const n of shown) { const div = askBubble("note", askClock(n.t) + askNoteLabel(n.from) + String(n.text || "")); aiNoteImages(askHost(), div, n.images); aiReplyQuote(askHost(), div, n.replyTo); } askNoteSeen(); }  // a reply's quote (#1448) on top
   if (shown.length === notes.length) return;
   else { document.getElementById("askbtn").classList.add("hasnote"); setInfo("✉ a note from your Mac — tap ✦ AI to read it"); }
 }
