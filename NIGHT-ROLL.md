@@ -1305,6 +1305,18 @@ bit-for-bit) and `voiceStream` / `createN64Stream` a chunk at a time
 (createSpuStream's contract). A seek runs the voices sample-exact from their
 starts and rebuilds the reverb from `N64_SEEK_PREROLL_SEC` (4 s) of sound.
 
+Per-voice slices for the native apps (2026-12-02, Night Roll Piano: per-voice
+stems past 400 MB fell back to one mixed track, so the player's hand voices
+could not be muted — FF7 16 voices × 149 s, GoldenEye's Bunker 1).
+tools/chip-worker.mjs `openVoiceStream(M, R, {res, parsed, n, secs,
+sampleRate, monoOnly})` opens the kind's stream (R.stream from the run's
+result, else R.streamRun from the parsed file); `voiceSlices(so, {slice,
+first, from, to})` yields `{at, frames, voices: [{name, l, r}]}` — every voice
+of `so.tracks`, in order, each slice (zeros where the stream left one out), so
+one slice is all that is ever held. Each voice joined is its whole render and
+the voices summed are the mix (tests/chip-worker.test.mjs). night-roll-ipad's
+nr-render-worker.mjs writes its stems from it.
+
 `chipStreamOpen` opens (or reuses) `chipWorker`, posts `{stream:{…}}`, and
 resolves once `{ready}` arrives AND the first window is cached — the
 chunks covering the play-from position + 1, so a brand-new render never

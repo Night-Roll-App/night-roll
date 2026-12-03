@@ -288,6 +288,47 @@ export async function renderStreamed(M, R, res, {sampleRate, plan, onProgress}) 
 }
 function chipSilentStreamed(v) { const parts = v.l ? [v.l, v.r] : [v]; for (const a of parts) for (let i = 0; i < a.length; i += 13) if (Math.abs(a[i]) > 1e-4) return false; return true; }
 
+// Per-voice stems of any length (2026-12-02, Night Roll Piano: a song whose whole per-voice buffers passed the app's
+// 400 MB stem limit fell back to one mixed track, so the player's hand voices could not be muted — an FF7 song with
+// 16 voices over 149 s, GoldenEye's Bunker 1). The voices come out a time slice at a time through the kind's own
+// stream (R.stream: psf/psf2/usf, from the run's result; R.streamRun: nsf/gbs/spc, emulator and renderer together
+// from the parsed file); nothing longer than one slice is ever held, whatever the song's length.
+//   openVoiceStream(M, R, {res, parsed, n, secs, sampleRate, monoOnly}) -> the stream, or null (neither hook, or an
+//     older cached module set whose streamRun answers undefined). R.stream wins when a kind has both, as handleStream.
+//   voiceSlices(so, {slice, first, from, to}) -> a generator of {at, frames, voices: [{name, l, r}]}, one item per
+//     slice of frames [at, at + frames): EVERY voice of so.tracks in that order, each a fresh Float32Array pair (`r`
+//     null for a mono voice) the caller may transfer. A voice the stream left out of a slice is zeros, shaped like
+//     the slice's other voices. `slice` frames per item (`first` for the first one, default `slice`); `from` (default
+//     0) the first frame — a seekable stream seeks there, a sequential one (the register chips) renders the frames
+//     before it and drops them; `to` (default so.frames) the end. Every voice joined over the slices is its whole
+//     render; all voices summed per frame are the mixed render.
+export function openVoiceStream(M, R, {res, parsed, n, secs, sampleRate, monoOnly} = {}) {
+  if (R.stream) return R.stream(M, res, {sampleRate});
+  if (R.streamRun) return R.streamRun(M, parsed, n == null ? 1 : n, secs, {sampleRate, monoOnly: !!monoOnly}) || null;
+  return null;
+}
+export function* voiceSlices(so, {slice, first, from = 0, to} = {}) {
+  const end = Math.min(to == null ? so.frames : to, so.frames);
+  const step = Math.max(1, Math.round(slice || so.sampleRate || 48000));
+  const seekable = typeof so.seek === "function" && !so.sequential;
+  if (seekable) so.seek(from);
+  else for (let pos = 0; pos < from; ) { const k = Math.min(step, from - pos); so.render(k); pos += k; }
+  let firstLen = Math.max(1, Math.round(first || step));
+  for (let at = from; at < end; ) {
+    const len = Math.min(firstLen, end - at);
+    firstLen = step;
+    const r = so.render(len);
+    const stereo = so.tracks.some(name => r[name] && r[name].l);
+    const voices = so.tracks.map(name => {
+      const t = r[name];
+      if (!t) return {name, l: new Float32Array(len), r: stereo ? new Float32Array(len) : null};
+      return t.l ? {name, l: t.l, r: t.r} : {name, l: t, r: null};
+    });
+    yield {at, frames: len, voices};
+    at += len;
+  }
+}
+
 export const RUNNERS = { // parse / emulate / render per chip — the page's CHIPS table, minus the app
   nsf: {
     parse: M => b => M.parseNSF(b),

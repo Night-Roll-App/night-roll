@@ -624,3 +624,109 @@ test("fill session over the real NES / Game Boy / SNES modules: {done} equals to
     assert.equal(filled.wholeLeadSec, filled.leadSec, kind + " the prime's lead is the whole capture's");
   }
 });
+
+// ---- per-voice slices (openVoiceStream / voiceSlices, 2026-12-02) -------------------------------------------------
+// Night Roll Piano mutes the player's hand voices: a song whose per-voice stems passed the app's 400 MB limit fell
+// back to one mixed track (FF7, 16 voices, 149 s). The voices now come a slice at a time from the kind's stream.
+const { openVoiceStream, voiceSlices } = await import("../tools/chip-worker.mjs");
+function joinSlices(so, opts) {
+  const got = {}; for (const name of so.tracks) got[name] = {l: [], r: []};
+  let next = opts && opts.from || 0, slices = 0;
+  for (const s of voiceSlices(so, opts)) {
+    assert.equal(s.at, next, "slices are contiguous"); next += s.frames; slices++;
+    assert.deepEqual(s.voices.map(v => v.name), so.tracks, "every voice in every slice, in the stream's order");
+    for (const v of s.voices) { assert.equal(v.l.length, s.frames); if (v.r) assert.equal(v.r.length, s.frames); got[v.name].l.push(v.l); got[v.name].r.push(v.r); }
+  }
+  const cat = parts => { if (parts.some(p => !p)) return null; const n = parts.reduce((a, p) => a + p.length, 0), o = new Float32Array(n); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; };
+  const out = {}; for (const name of so.tracks) out[name] = {l: cat(got[name].l), r: cat(got[name].r)};
+  return {voices: out, frames: next, slices};
+}
+const sameBits = (x, y) => x.length === y.length && Buffer.compare(Buffer.from(x.buffer, x.byteOffset, x.byteLength), Buffer.from(y.buffer, y.byteOffset, y.byteLength)) === 0;
+// the two short songs: PS1 (R.stream, createSpuStream) and NES (R.streamRun, emulator and renderer together)
+async function voiceSongs() {
+  const {result, opts} = buildAkaoResult();
+  const psxWhole = await renderSpu(result, opts);
+  const psx = {R: {stream: RUNNERS.psf.stream}, M: {createSpuStream}, res: {result, ram: opts.ram, table: opts.table, bank: opts.bank, seconds: psxWhole.seconds}, rate: opts.sampleRate, whole: psxWhole};
+  const { makeTestNSFDpcm } = await import("../tools/nsf/make-test-nsf.mjs");
+  const files = ["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"];
+  const M = await loadM(files, [], [], ""), R = RUNNERS.nsf, b = makeTestNSFDpcm(), bytes = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  const res = await R.run(M, R.parse(M)(bytes.slice(0)), 1, 3, () => {});
+  const nesWhole = await R.render(M, res, {sampleRate: 44100, onProgress: () => {}});
+  const nes = {R, M, parsed: R.parse(M)(bytes.slice(0)), n: 1, secs: 3, rate: 44100, whole: nesWhole};
+  return {psx, nes};
+}
+
+test("voiceSlices: each voice's slices joined == its whole-voice render, bit for bit (PS1 stream, NES fill stream; any slice size)", async () => {
+  const songs = await voiceSongs();
+  for (const [label, s] of Object.entries(songs)) {
+    for (const [slice, first] of [[777, undefined], [4096, 300]]) {
+      const so = openVoiceStream(s.M, s.R, {res: s.res, parsed: s.parsed, n: s.n, secs: s.secs, sampleRate: s.rate});
+      assert.ok(so, label + " opens a voice stream");
+      const {voices, frames, slices} = joinSlices(so, {slice, first});
+      assert.equal(frames, so.frames, label + " every frame once");
+      assert.ok(slices > 3, label + " several slices: " + slices);
+      let compared = 0;
+      for (const name of so.tracks) {
+        const w = s.whole[name];
+        if (!w) { assert.ok(voices[name].l.every(v => v === 0), label + " " + name + ": absent from the whole render, zeros here"); continue; }
+        if (w.l) { assert.ok(sameBits(voices[name].l, w.l) && sameBits(voices[name].r, w.r), label + " " + name + " slice " + slice); }
+        else assert.ok(sameBits(voices[name].l, w), label + " " + name + " slice " + slice);
+        compared++;
+      }
+      assert.ok(compared >= 2, label + " voices compared: " + compared);
+    }
+  }
+});
+
+test("voiceSlices: the voices of every slice summed == the mixed render (PS1, NES); a lead skipped by `from` lands on the same samples", async () => {
+  const songs = await voiceSongs();
+  for (const [label, s] of Object.entries(songs)) {
+    const names = Object.keys(s.whole).filter(k => s.whole[k] instanceof Float32Array || (s.whole[k] && s.whole[k].l instanceof Float32Array));
+    const N = (s.whole[names[0]].l || s.whole[names[0]]).length;
+    const mixL = new Float64Array(N), mixR = new Float64Array(N);
+    for (const k of names) { const t = s.whole[k], l = t.l || t, r = t.r || t; for (let i = 0; i < N; i++) { mixL[i] += l[i]; mixR[i] += r[i]; } }
+    for (const from of [0, 1234]) {
+      const so = openVoiceStream(s.M, s.R, {res: s.res, parsed: s.parsed, n: s.n, secs: s.secs, sampleRate: s.rate});
+      let worst = 0, loud = 0;
+      for (const sl of voiceSlices(so, {slice: 2048, from})) {
+        for (let i = 0; i < sl.frames; i++) {
+          let l = 0, r = 0; for (const v of sl.voices) { l += v.l[i]; r += (v.r || v.l)[i]; }
+          worst = Math.max(worst, Math.abs(l - mixL[sl.at + i]), Math.abs(r - mixR[sl.at + i]));
+          loud = Math.max(loud, Math.abs(l));
+        }
+      }
+      assert.ok(loud > 0.01, label + " the song sounds");
+      assert.ok(worst < 1e-5, label + " from " + from + ": the slices sum to the mix within " + worst);
+    }
+  }
+});
+
+test("voiceSlices: a 10-minute 16-voice stereo song (3.7 GB of whole voices) streams with no more than one slice held", async () => {
+  const BUDGET = 400e6; // the app's stem limit (nr-render-worker STEM_MAX_BYTES): what a whole-voice render of this song blows through
+  const rate = 48000, frames = rate * 600, tracks = Array.from({length: 16}, (_, i) => "v" + i);
+  let cursor = 0, allocated = 0;
+  const so = { // a synthetic stream: fresh buffers per call, a marker at each voice's own frame so slices can be checked
+    sampleRate: rate, frames, seconds: frames / rate, tracks,
+    seek(f) { cursor = f; },
+    render(n) {
+      const out = {};
+      tracks.forEach((name, k) => { const l = new Float32Array(n), r = new Float32Array(n); l[0] = (cursor % 997) / 997; r[n - 1] = k / 16; out[name] = {l, r}; allocated += 8 * n; });
+      cursor += n; return out;
+    },
+  };
+  assert.ok(tracks.length * 8 * frames > 9 * BUDGET, "the whole voices are far past the budget");
+  if (global.gc) global.gc();
+  const base = process.memoryUsage().arrayBuffers;
+  let peak = 0, maxSlice = 0, seen = 0, n = 0;
+  for (const s of voiceSlices(so, {slice: rate * 4})) {
+    const bytes = s.voices.reduce((a, v) => a + v.l.byteLength + (v.r ? v.r.byteLength : 0), 0);
+    maxSlice = Math.max(maxSlice, bytes);
+    assert.equal(s.voices[3].l[0], Math.fround((s.at % 997) / 997), "the slice's own frames");
+    seen += s.frames;
+    if (++n % 10 === 0) peak = Math.max(peak, process.memoryUsage().arrayBuffers - base);
+  }
+  assert.equal(seen, frames, "every frame came out");
+  assert.equal(allocated, tracks.length * 8 * frames, "the stream rendered the song once");
+  assert.equal(maxSlice, tracks.length * 8 * rate * 4, "one slice is all a step hands over: " + maxSlice);
+  assert.ok(peak < BUDGET, "array buffers alive while streaming stayed under the budget: " + Math.round(peak / 1e6) + " MB");
+});
