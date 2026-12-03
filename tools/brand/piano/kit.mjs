@@ -61,7 +61,7 @@ const shrink = (src, S, x0, y0, size, cv) => { for (let y = 0; y < size; y++) fo
 const F = { C: "111100100100111", P: "110101110100100", 1: "010110010010111", 2: "111001111100111", 3: "111001111001111", 4: "101101111001001", 5: "111100111001111", 6: "111100111101111", 7: "111001001010010", 8: "111101111101111", 9: "111101111001111", 0: "111101101101111" };
 const label = (cv, text, x, y) => [...text].forEach((ch, k) => { const g = F[ch]; if (g) for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) if (g[r * 3 + q] === "1") cv.rect(x + k * 16 + q * 3, y + r * 3, 3, 3, hex("#E4C36A")); });
 
-export function emit(name, list) {
+export function emit(name, list, parts = {}) {
   mkdirSync(new URL(name + "/", OUT), { recursive: true });
   writeFileSync(new URL(name + "-icons.json", OUT), JSON.stringify(list, null, 1) + "\n");
   const cols = 4, BIG = 256, PAD = 16, LAB = 22, cellW = BIG + PAD * 2, cellH = LAB + BIG + 10 + 60 + PAD * 2;
@@ -82,6 +82,19 @@ export function emit(name, list) {
     writeFileSync(new URL("Contents.json", dir), JSON.stringify({ images: [{ filename: "mascot.png", idiom: "universal" }], info: { author: "xcode", version: 1 }, properties: { "template-rendering-intent": "original" } }, null, 2) + "\n");
   });
   sheet.save(new URL(name + "-icons.png", OUT));
+  // extra sheets of part of the set, e.g. { "chat-icons-horn.png": s => … }
+  for (const [file, pick] of Object.entries(parts)) {
+    const part = list.filter(pick), sh = canvas(cols * cellW, Math.ceil(part.length / cols) * cellH, "#080B16");
+    part.forEach((s, i) => {
+      const ios = canvas(1024, 1024, "#0D1120"); draw(ios, s, 0, 0, 1024, 0.8);
+      const cx = (i % cols) * cellW, cy = Math.floor(i / cols) * cellH;
+      sh.rect(cx + 4, cy + 4, cellW - 8, cellH - 8, hex("#161C30"));
+      label(sh, s.id, cx + PAD, cy + PAD);
+      shrink(ios.buf, 1024, cx + PAD, cy + PAD + LAB, BIG, sh);
+      shrink(ios.buf, 1024, cx + PAD, cy + PAD + LAB + BIG + 10, 60, sh);
+    });
+    sh.save(new URL(file, OUT));
+  }
   console.log(list.map(s => s.id).join(" "), `→ docs/brand/mascots/${name}-icons.{json,png}, ${name}/`);
 }
 

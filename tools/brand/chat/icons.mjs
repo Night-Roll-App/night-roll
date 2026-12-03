@@ -3,7 +3,7 @@
 // ranger whose horn calls notes), redrawn on a 32×32 grid with speech bubbles for the chat app.
 // Outputs (see ../piano/kit.mjs) go to docs/brand/mascots/: chat-icons.json/.png, chat/.
 //   node tools/brand/chat/icons.mjs && node tools/brand/piano/html.mjs chat
-import { Layer, C, read, note, emit } from "../piano/kit.mjs";
+import { Layer, C, N, read, note, emit } from "../piano/kit.mjs";
 
 const HALLOO = read("sprites.json").find(s => s.name === "Halloo");
 const HP = { ...HALLOO.pal, w: C.white, h: C.dgold, e: "#6E2F1B" }; // n hood, d dark leather, s skin, g gold, b blue; e = hood shadow
@@ -95,4 +95,90 @@ const add = (id, name, line, l) => list.push({ id, name, line, ...l.encode() });
   l.put(bubble(16, 2, 15, 9, C.white, { tail: 19, dir: -1, dots: 3 }));
   add("C8", "Original + bubble", "the smallest change: the original drawing, its blue sound marks swapped for a speech bubble", l);
 }
-emit("chat", list);
+
+// ---- C9…C16: Halloo is not human; his mouth IS the horn (Josh #1460) ----------------------
+const R = HP.n, SK = HP.s, GD = HP.g, DG = C.dgold, LE = HP.d, SH = HP.e;
+const disc = (l, cx, cy, r, c) => { for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 0.3) l.set(x, y, c); return l; };
+const bez = pts => t => { let p = pts.map(q => [...q]); while (p.length > 1) p = p.slice(1).map((q, i) => [p[i][0] + (q[0] - p[i][0]) * t, p[i][1] + (q[1] - p[i][1]) * t]); return p[0]; };
+// the horn-snout: a tube along path(t), skin where it leaves the face, gold after, flaring into a bell with a cream rim
+function snout(path, { r0 = 1, r1 = 3.5, skin = 0.18, flare = 3, rim = true } = {}) {
+  const l = new Layer();
+  for (let i = 0; i <= 200; i++) { const t = i / 200, [x, y] = path(t); disc(l, x, y, r0 + (r1 - r0) * t ** flare, t < skin ? SK : GD); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (l.g[y][x] === GD && !l.g[y + 1]?.[x]) l.g[y][x] = DG;
+  if (rim) { const [x, y] = path(1), [a, b] = path(0.97), m = Math.hypot(x - a, y - b) || 1, dx = (x - a) / m, dy = (y - b) / m; for (let k = -r1 - 0.5; k <= r1 + 0.5; k += 0.25) l.set(Math.round(x + dx * 0.6 - dy * k), Math.round(y + dy * 0.6 + dx * k), C.cream); }
+  return l.outline();
+}
+// eyes go on last (the snout's outline would cut them): eye() queues, add9() draws them over the finished layer
+const pend = [];
+const eyeNow = (l, x, y, r = 1.2) => { if (r < 1.6) l.rect(x - 1, y - 1, 2, 3, C.white).set(x, y, C.k); else { disc(l, x, y, r, C.white); l.rect(x, y, 2, 2, C.k); } return l; };
+const eye = (_, x, y, r) => pend.push([x, y, r]);
+const add9 = (id, name, line, l) => { pend.splice(0).forEach(e => eyeNow(l, ...e)); add(id, name, line, l); };
+
+{ // C9 the original, taken at its word
+  const b = new Layer();
+  disc(b, 9, 10, 6, R); b.rect(3, 16, 14, 10, R).rect(2, 18, 16, 6, R).rect(2, 21, 16, 1, LE).rect(9, 21, 2, 1, GD).rect(5, 26, 3, 2, LE).rect(12, 26, 3, 2, LE);
+  disc(b, 10, 11, 3.6, SK); b.outline(); eye(b, 8, 10, 1.2); eye(b, 12, 10, 1.2);
+  const l = new Layer().put(b).put(snout(bez([[11, 13], [22, 17], [24, 9]]), { r1: 3.6 }));
+  arcs(l, 21, 1); arcs(l, 24, 0); l.set(27, 2, C.sky).set(28, 3, C.sky).set(28, 4, C.sky);
+  add9("C9", "Horn-mouth Halloo", "the original taken at its word: same cowl, belt and boots, but no mouth; his face runs straight out into a gold horn that curls up to a bell", l);
+}
+{ // C10 same creature, a message coming out
+  const b = new Layer();
+  disc(b, 8, 16, 6, R); b.rect(2, 22, 14, 7, R).rect(1, 24, 16, 4, R).rect(1, 26, 16, 1, LE).rect(4, 29, 3, 2, LE).rect(11, 29, 3, 2, LE);
+  disc(b, 9, 17, 3.6, SK); b.outline(); eye(b, 7, 16, 1.2); eye(b, 11, 16, 1.2);
+  const l = new Layer().put(b).put(snout(bez([[10, 19], [22, 24], [24, 15]]), { r1: 3.6 }));
+  l.put(bubble(13, 1, 18, 8, C.white, { tail: 22, dir: 1, dots: 3 }));
+  add9("C10", "Horn-mouth, speaking", "the same creature lower in the frame; a white speech bubble with three dots comes out of the bell", l);
+}
+{ // C11 long S-curve trumpet snout, tall thin body
+  const b = new Layer();
+  disc(b, 6, 7, 4.5, R); b.rect(4, 11, 5, 14, R).rect(3, 15, 7, 8, R).rect(3, 19, 7, 1, LE).rect(4, 25, 1, 5, LE).rect(8, 25, 1, 5, LE).rect(3, 30, 3, 1, LE).rect(8, 30, 3, 1, LE);
+  b.rect(4, 1, 1, 2, R).rect(6, 0, 1, 3, R).rect(8, 1, 1, 2, R);
+  disc(b, 7, 8, 2.6, SK); b.outline(); eye(b, 5, 6, 1.6); eye(b, 9, 6, 1.6);
+  const l = new Layer().put(b).put(snout(bez([[8, 10], [14, 24], [20, 26], [24, 16], [26, 12]]), { r0: 1, r1: 4, flare: 4 }));
+  l.put(note(), 19, 2).put(note(), 26, 0);
+  add9("C11", "The long snout", "a tall thin creature with a tuft and stalk legs; the snout droops, swoops along the ground and rises to a big bell, notes coming out", l);
+}
+{ // C12 the snout loops once, like a french horn
+  const b = new Layer();
+  disc(b, 7, 9, 5.5, R); b.rect(2, 14, 11, 12, R).rect(1, 17, 13, 7, R).rect(1, 20, 13, 1, LE).rect(3, 26, 3, 2, LE).rect(9, 26, 3, 2, LE);
+  disc(b, 8, 10, 3.2, SK); b.outline(); eye(b, 6, 9, 1.2); eye(b, 10, 9, 1.2);
+  const loop = t => t < 0.2 ? [9 + t * 5 * 8, 12 + t * 5 * 3] : t < 0.8 ? (a => [20 + Math.sin(a) * 5 - 3, 20 - Math.cos(a) * 5])(Math.PI + (t - 0.2) / 0.6 * Math.PI * 2 - Math.PI * 0.9) : bez([[18.5, 15.2], [24, 14], [27, 7]])((t - 0.8) / 0.2);
+  const l = new Layer().put(b).put(snout(loop, { r0: 1, r1: 3.6, flare: 5 }));
+  arcs(l, 23, 0); arcs(l, 26, 0);
+  add9("C12", "The curly snout", "the snout ties one full loop, like a French horn, before it flares into the bell", l);
+}
+{ // C13 head only, giant bell
+  const b = new Layer();
+  disc(b, 9, 13, 8.5, R); b.rect(6, 2, 2, 3, R).rect(10, 1, 2, 4, R);
+  disc(b, 10, 14, 6, SK); b.outline(); eye(b, 7, 11, 2.2); eye(b, 13, 11, 2.2);
+  const l = new Layer().put(b).put(snout(bez([[11, 17], [20, 30], [28, 24], [25, 14]]), { r0: 2, r1: 5.5, flare: 3 }));
+  l.put(bubble(15, 1, 16, 7, C.white, { tail: 22, dir: 1, dots: 3 }));
+  add9("C13", "Close-up", "just the head: big round eyes, a tuft, and the snout swinging under the chin to a giant bell with a speech bubble over it", l);
+}
+{ // C14 the bell faces you
+  const b = new Layer();
+  disc(b, 15.5, 14, 11, R); b.rect(7, 22, 17, 8, R).rect(5, 25, 21, 4, R).rect(10, 30, 4, 2, LE).rect(18, 30, 4, 2, LE);
+  disc(b, 15.5, 15, 8.5, SK); b.outline(); eye(b, 11, 9, 2.2); eye(b, 20, 9, 2.2);
+  const l = new Layer().put(b);
+  const m = new Layer(); disc(m, 15.5, 18, 6.5, C.cream); disc(m, 15.5, 18, 5.5, GD); disc(m, 15.5, 18, 3.6, DG); disc(m, 15.5, 18, 2, "#2A1608"); m.outline(); l.put(m);
+  [[4, 14], [3, 15], [3, 16], [4, 17], [1, 13], [0, 14], [0, 15], [0, 16], [1, 17]].forEach(([x, y]) => l.set(x, y, C.sky).set(31 - x, y, C.sky));
+  add9("C14", "Bell-face", "front view: under two round eyes his whole mouth is the horn's bell, pointed straight at you, sound marks either side", l);
+}
+{ // C15 two of them, calling to each other
+  const one = (flip) => { const b = new Layer(); disc(b, 6, 15, 4.5, R); b.rect(2, 19, 9, 8, R).rect(2, 23, 9, 1, LE).rect(3, 27, 2, 2, LE).rect(8, 27, 2, 2, LE); disc(b, 7, 16, 2.6, SK); b.outline(); b.put(snout(bez([[8, 18], [13, 21], [13, 13]]), { r0: 0.8, r1: 2.6 })); eyeNow(b, 5, 15); eyeNow(b, 9, 15); if (!flip) return b; const m = new Layer(); b.g.forEach((r, y) => r.forEach((c, x) => { if (c) m.set(N - 1 - x, y, c); })); return m; };
+  const l = new Layer().put(one(false)).put(one(true));
+  l.put(bubble(2, 1, 12, 7, C.sky, { tail: 9, dir: 1, dots: 3, dotC: C.white })).put(bubble(18, 3, 12, 7, C.white, { tail: 20, dir: -1, dots: 3 }));
+  add9("C15", "Two Halloos", "a pair facing each other, horn-mouths raised, each with its own bubble: a chat", l);
+}
+{ // C16 no hood: a furry Seuss beast
+  const b = new Layer();
+  disc(b, 9, 13, 6, SK); b.rect(5, 18, 9, 9, SK).rect(4, 20, 11, 5, SK).rect(6, 27, 2, 3, SK).rect(11, 27, 2, 3, SK).rect(5, 30, 4, 1, LE).rect(10, 30, 4, 1, LE);
+  b.rect(6, 4, 2, 4, R).rect(9, 3, 2, 5, R).rect(12, 5, 2, 3, R).rect(4, 6, 1, 2, R).rect(4, 20, 11, 2, R).rect(5, 19, 9, 1, R);
+  for (let x = 4; x < 15; x += 2) b.set(x, 22, R);
+  b.outline(); eye(b, 7, 11, 1.9); eye(b, 12, 11, 1.9);
+  const l = new Layer().put(b).put(snout(bez([[10, 15], [16, 26], [26, 22], [24, 10]]), { r0: 1.4, r1: 4.2, flare: 3.5 }));
+  l.put(bubble(16, 0, 15, 6, C.white, { tail: 22, dir: 1, dots: 3 }));
+  add9("C16", "No hood", "furthest from human: bare cream beast with a rust tuft and ruff where the cowl was, the same horn-mouth and bubble", l);
+}
+emit("chat", list, { "chat-icons-horn.png": s => +s.id.slice(1) >= 9 });
