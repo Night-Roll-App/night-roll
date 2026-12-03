@@ -18,6 +18,9 @@ Per-row buttons in NR Chat's Agents panel → bridge POST (approver whois, like 
 - PS1 SEP builder: uncommitted edits in the MAIN daw tree (tools/psx/seq.mjs, vab.mjs, capture.mjs, 3 tests, new capture-hash.mjs, verify-rip.mjs). Next: calibrate verify-rip, BoF III/IV, loop count, docs, commit. Crash 1 renders silent (VAB samples decode to zeros), pre-existing. sexypsf at ~/work/night-roll/tools-bin/sexypsf-wav.
 - Piano rhythm R0: ear branch rhythm-core 9ae68d7, guitar branch rhythm-core 24b248d (worktrees ~/work/night-roll/rcore/), local only. Next: build guitar + RhythmReadingTests, then piano R1–R2.
 
+## Queue: Guitar rhythm build (#1578)
+Plan: night-roll-guitar docs/plans/2026-12-03-rhythm-review.md (f752717f). G0a (ear RhythmCore) merges with the paused piano R0 work (ear branch rhythm-core 9ae68d7): when resuming, give that builder BOTH plans; piano R1–R4 shrink to app glue. App wiring (G0b+) waits for bass-mode to reach guitar main. G3 measures strum timing through the mic before any strum grading.
+
 ## Queue: Piano rhythm build (#1560)
 Plan: night-roll-piano docs/plans/2026-12-03-rhythm-exercises.md (ab245fb). Start an Opus builder on R0–R4 AFTER the Piano sync / bar-numbers / count-up / metronome agent finishes (same PlayRun/PlayScreen seam; R3 must read its code). Override Q6: Learning mode does not apply to Piano (#1561), so 'tap a piece's rhythm' may use imported songs' meters. R0 touches night-roll-ear: coordinate with the bass-mode branch there.
 
