@@ -14,6 +14,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 ## Unreleased
 
 - Publish all's notes.txt and the AI's read_song no longer call a song's meter 4/4 just because you opened it: a song you declared 6/8 reads 6/8, a song you declared nothing for says "not declared".
+- Retro Player: importing a changed zip replaces its album (switched on); the old songs are kept 14 days under Settings › Old versions.
 - Retro Player (replace still switched off): a song's own loop point, or having played it, no longer stops it being replaced; old versions are kept 14 days AND until the app was opened on 3 different days; Undo says plainly when storage is full and keeps the rest to put back; Settings › Old versions puts them back later; a zip of several games is skipped as "already in" only once every game in it came in.
 - Retro Player: replacing a game from a changed zip is safer (still switched off until it is reviewed again): it matches the game by the files its songs came from, never by the zip's name alone, touches only that game's songs, keeps any song with your notes, and sets the old songs aside for 14 days with an **Undo updates** button on the finished screen.
 - Importing a changed zip no longer replaces (removes) an album already in the library, for now: a review found it could remove the wrong songs. Re-imports add as before.

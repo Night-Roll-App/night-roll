@@ -30,6 +30,14 @@ Plan: night-roll-guitar docs/plans/2026-12-03-rhythm-review.md (f752717f). G0a (
 ## Queue: Piano rhythm build (#1560)
 Plan: night-roll-piano docs/plans/2026-12-03-rhythm-exercises.md (ab245fb). Start an Opus builder on R0–R4 AFTER the Piano sync / bar-numbers / count-up / metronome agent finishes (same PlayRun/PlayScreen seam; R3 must read its code). Override Q6: Learning mode does not apply to Piano (#1561), so 'tap a piece's rhythm' may use imported songs' meters. R0 touches night-roll-ear: coordinate with the bass-mode branch there.
 
+## Queue: Retro Player replace follow-ups (third pass, app-player docs/plans/2026-12-02-easy-legal-import-third-pass.md)
+Replace on a changed zip is ON (IMP_REPLACE_ON = true, 2026-12-03). Small fixes, none blocks the flag (line numbers at 044ec394):
+1. impHasAnnotations (capture.js ~1097): also count an ff1roll-ts- record as his when it holds a declared meter ("declared N/D" since 2962bd8e). Belt and braces: a declared meter also writes a timesig: note, which already keeps the song.
+2. impTrashPurge (~1281): a title that goes v1 → v2 → v1 → changed again inside 14 days leaves two records with one key; the older record's purge deletes the IndexedDB notes the newer record's Put back needs. Skip a key a newer record also holds.
+3. Undo (~1252): if rewriting the record fails on a record still `done: 0`, the next launch moves the put-back songs away again. Needs two failed writes in a row; nothing is lost.
+4. Finished screen (~1517): "updated" still shows when a plan existed but every old song was annotated or already gone (nothing moved, storage not full).
+Carried over (re-review F9): Up next index when the playing song has no successor; the wider record list if replace ever leaves the Player; time the index reads on his library.
+
 ## Queue: dictation punctuation cleanup (#1562)
 His speech-to-text messages lack punctuation (e.g. 'DAW' heard as 'door'). Idea: NR Chat/bridge offers a cleaned copy (punctuation, known terms such as DAW and Night Roll) beside the raw text; raw stays the record. Also a one-off pass over old bridge messages for readability. Needs a Fable plan.
 

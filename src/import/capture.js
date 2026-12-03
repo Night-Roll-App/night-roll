@@ -1082,8 +1082,10 @@ export function impZipRemember(key, dir, part, of) {
 //    records older than 14 days — the only delete, notes in IndexedDB and the stored chip entry with it.
 // Recent, the last song open, Up next (both orders) move to each song's successor: the new song from the same file,
 // else at the same place in the album. A stopped or failed import moves nothing.
-const IMP_REPLACE_ON = false;
-// the simulator's UI test turns it on for its own run (shell: -nrReplace, simulator builds only), as do vm tests
+// On since the third pass (app-player docs/plans/2026-12-02-easy-legal-import-third-pass.md: FLAG ON). Still
+// Player-only: impReplacePlan returns null without PLAYER, so the DAW never replaces. The hook below stays for tests.
+const IMP_REPLACE_ON = true;
+// the simulator's UI test (shell: -nrReplace, simulator builds only) and vm tests can also set it per run
 const impReplaceOn = () => IMP_REPLACE_ON || (typeof window !== "undefined" && window.__NR_REPLACE_ON === true);
 export const IMP_TRASH = "nr-imp-trash-", IMP_PLANS = "nr-imp-plans", IMP_TRASH_DAYS = 14, IMP_TRASH_SEEN = 3;
 const IMP_NUMBERED = /^(?:track|song|tr|t)?[\s._-]*\d+$/i; // a file name that is only a number names no game

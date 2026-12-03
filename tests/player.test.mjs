@@ -1765,6 +1765,32 @@ test("replace is the Retro Player's only (review R5): the DAW's plan is always e
   assert.equal(app.run(`impReplacePlan("spring.zip|2|bb", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`), null);
 });
 
+test("a song with a hand-written meter (timesig: note) is never replaced (third pass): not planned, not moved by a finish, kept by the purge", async () => {
+  const day = 864e5, now = Date.now();
+  const app = await createApp({edition: "player", storage: {
+    ...drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"], ["c", "C", "s.nsf#3"]], "s.zip"),
+    "ff1roll-notes-albums/nes/old/b.mid": JSON.stringify([{b1: 1, q1: 1, b2: null, q2: null, text: "timesig: 3/4", added: true}]),
+    "ff1roll-ts-albums/nes/old/b.mid": "4/4", // played too, before 2026-12-03: that stash said 4/4 whatever he declared
+  }});
+  const ts = JSON.stringify([{b1: 1, q1: 1, b2: null, q2: null, text: "timesig: 3/4", added: true}]);
+  assert.equal(app.run(`impHasAnnotations("albums/nes/old/b.mid")`), true);
+  const plan = j(app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`));
+  assert.deepEqual(plan.old.map(o => o.key.split("/").pop()), ["a.mid", "c.mid"], "not planned");
+  // he wrote the meter after the plan was made: the finish leaves it too
+  app.run(`localStorage.setItem("ff1roll-notes-albums/nes/old/c.mid", ${JSON.stringify(ts)})`);
+  app.run(`localStorage.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
+  const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/new/a.mid", order: 1, src: "s.nsf#1"}])`));
+  assert.deepEqual(r.removed, ["albums/nes/old/a.mid"], "only the song without one moved");
+  for (const k of ["b", "c"]) assert.notEqual(app.run(`localStorage.getItem("ff1roll-draft-albums/nes/old/${k}.mid")`), null, k + " stays");
+  // a moved song he gave a meter while it waited in the trash record: the purge keeps it in the record, notes and all
+  app.run(`localStorage.setItem("ff1roll-notes-albums/nes/old/a.mid", ${JSON.stringify(ts)})`);
+  for (const d of [14, 15, 16]) app.run(`impTrashPurge(${now + d * day})`);
+  const rec = j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify(r.trash)}))`));
+  assert.deepEqual(rec.songs.map(s => s[0]), ["albums/nes/old/a.mid"], "the record keeps it past 14 days and 3 opened days");
+  for (const k of ["a", "b", "c"]) assert.match(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/old/${k}.mid")`), /timesig: 3\/4/, k + ": his meter is untouched");
+  assert.equal(app.run(`localStorage.getItem("ff1roll-ts-albums/nes/old/b.mid")`), "4/4");
+});
+
 test("replace's safety copy (review R4): a move a crash cut short is finished at launch; the purge deletes only after 14 days, never a song that is back or annotated; a plan outlives a crash for the resumed album", async () => {
   const day = 864e5, now = Date.now();
   const app = await createApp({edition: "player", storage: {
