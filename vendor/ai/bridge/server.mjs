@@ -570,7 +570,7 @@ function jobEnd(job, err) {
   if (job.desk && !job.killed) { // a Front Desk one-off: the bridge writes the answer into the thread, so it lands even if the app went to the background
     const text = job.status === "error" ? "\u26a0 one-off failed: " + job.error : String(job.text || "").trim();
     if (text && job.quick) { // an offline quick answer (#644): into the row's OWN app as a terminal note, so old and new builds both show it in the Worker tab
-      const note = inboxAdd(job.status === "error" ? "Quick answer failed: " + job.error : "Quick answer (Claude is offline): " + text, "terminal", job.app, {auto: true, quick: true});
+      const note = inboxAdd(job.status === "error" ? "Quick answer failed: " + job.error : "Quick answer, read-only (Claude isn't running on the Mac): " + text, "terminal", job.app, {auto: true, quick: true});
       terminalMark(job.desk, {answered: note.id});
     } else if (text) { const note = inboxAdd(text, "one-off", FRONT_DESK); terminalMark(job.desk, {answered: note.id}); }
   }
@@ -698,7 +698,12 @@ const appIdOf = v => String(v == null || v === "" ? DEFAULT_APP : v).replace(/[^
 const forApp = (row, app) => appIdOf(row.app) === app;
 // rows trimmed off the live files (the last 200 stay) are appended to archive/<file>-YYYY-MM.jsonl, never dropped
 function archiveRows(name, rows) { if (!rows.length) return; try { const dir = path.join(STATE_DIR, "archive"); fs.mkdirSync(dir, {recursive: true}); fs.appendFileSync(path.join(dir, name + "-" + new Date().toISOString().slice(0, 7) + ".jsonl"), rows.map(r => JSON.stringify(r)).join("\n") + "\n"); } catch (err) { console.error("archive " + name + ": " + err.message); } }
-function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); return note; }
+function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
+// Apps whose notes also go out as Apple Push (NR Chat: the chat IS the app, so a reply should reach a closed app). The canned acks
+// (auto) stay quiet; a quick answer (auto + quick) is a real reply and pushes.
+const NOTE_PUSH_APPS = ["chat"];
+const QUIET_APPS = ["chat"]; // apps whose messages get ticks only while any watcher is live or the AI is busy: no canned "busy" note, no helper answer (Josh #1439)
+function notePush(n) { if (!NOTE_PUSH_APPS.includes(n.app) || (n.auto && !n.quick)) return; apns.notifyNote(n).catch(err => console.error("APNs: " + err.message)); }
 // one current status line (null when idle) plus the last 10 it ever said,
 // each with a timestamp. Clearing only blanks `now` — `recent` is history
 // and never shrinks from a clear.
@@ -1386,12 +1391,13 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, {ids: rows.map(r => r.id), app: "all", apps: WORKERS});
       }
       const fromApp = to !== FRONT_DESK && !b.fwd; // a person's message from an app (not a hand-off, not the web's Front Desk): it gets the instant canned reply
-      const state = to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : state !== "offline"; // busy routes like live // decided here, once, so a message is answered exactly once
+      const quiet = fromApp && QUIET_APPS.includes(to); // NR Chat (Josh #1439): the message is for the AI itself, so any live watcher counts, the ack is ticks only and no helper answers
+      const state = quiet ? (terminalReachable(null) ? "live" : aiBusy() ? "busy" : "offline") : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : state !== "offline"; // busy routes like live // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
-      const route = fromApp && live === true && claudeOk; // the AI is live: the read-only helper first judges question vs work (#681)
+      const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: fromApp ? req.headers["x-nr-device"] || b.device : undefined}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       let ack;
-      if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
+      if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);
       if (fromDesk && to !== FRONT_DESK) inboxAdd("\u2192 handed to the " + workerName(to) + " Worker: " + m.text.slice(0, 120), FRONT_DESK, FRONT_DESK);

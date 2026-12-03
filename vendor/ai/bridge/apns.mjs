@@ -37,7 +37,12 @@ export function askAlert(a, now = Date.now()) { // the notification text for one
   return {title: "Claude needs your OK", body: what + (left > 0 ? " · " + left + " min left" : " · expiring now")};
 }
 
-// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests). Returns {register, notifyAsk, configured, devices}.
+export function noteAlert(n) { // a note's notification: the first non-empty line, short
+  const line = String(n.text || "").split("\n").map(x => x.trim()).find(Boolean) || "New note";
+  return {title: "Claude", body: line.length > 180 ? line.slice(0, 179) + "\u2026" : line};
+}
+
+// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests). Returns {register, notifyAsk, notifyNote, configured, devices}.
 export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now}) {
   const DEV_FILE = path.join(dir, "devices.json");
   let cfg, warned = false, jwt = null, jwtAt = 0, jwtSig = "", rejected = null; // rejected: {at, sig} after Apple refused the token
@@ -93,11 +98,28 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; } // a changed key/config takes effect on the next push
     const alert = askAlert(a, t);
     const payload = JSON.stringify({aps: {alert, sound: "default", "thread-id": "asks"}, ask: a.id, app: a.app});
+    return pushAll(targets, payload, String(a.id).slice(0, 64), Math.floor(a.expiresAt / 1000), t);
+  }
+
+  // A note (a reply, --say/--done) for an app that asked for note pushes (NR Chat): the first line, so a closed app still hears Claude.
+  // The app hides the banner itself while it is in front (its chat already shows the note).
+  async function notifyNote(n) {
+    if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
+    const t = now();
+    const targets = devices().filter(d => d.app === n.app);
+    if (!targets.length) return {sent: 0, tried: 0};
+    if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
+    if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
+    const payload = JSON.stringify({aps: {alert: noteAlert(n), sound: "default", "thread-id": "notes"}, note: n.id, app: n.app});
+    return pushAll(targets, payload, "note-" + n.id, Math.floor(t / 1000) + 86400, t);
+  }
+
+  async function pushAll(targets, payload, collapseId, expiresSec, t) {
     let sent = 0; const dead = new Set();
     for (const d of targets) {
       const r = await send(hosts[d.env] || hosts.development, d, payload, {
         authorization: "bearer " + jwt, "apns-topic": d.bundleId, "apns-push-type": "alert", "apns-priority": "10",
-        "apns-collapse-id": String(a.id).slice(0, 64), "apns-expiration": String(Math.floor(a.expiresAt / 1000)), "content-type": "application/json"});
+        "apns-collapse-id": collapseId, "apns-expiration": String(expiresSec), "content-type": "application/json"});
       if (r.status === 200) sent++;
       else {
         log(`APNs: ${d.app} ${d.token.slice(0, 8)}… ${r.status} ${r.reason}`);
@@ -112,5 +134,5 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (dead.size) save(devices().filter(d => !dead.has(d.token)));
     return {sent, tried: targets.length};
   }
-  return {register, notifyAsk, configured, devices};
+  return {register, notifyAsk, notifyNote, configured, devices};
 }
