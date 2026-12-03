@@ -9,7 +9,7 @@ session start alongside the quiz.)
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
 ## JOSH AT THE MAC — Learning-mode wording in CLAUDE.md (#1562, 2026-12-03)
-CLAUDE.md's Learning-mode rule says "in every Claude session with him", which keeps misleading sessions into applying it to Piano/Guitar. Josh: it covers only DAW song analysis (figuring out a song's key/meter himself); practice apps need the meter. Proposed edit (needs Josh at the Mac; terminal messages can't change CLAUDE.md): scope the rule to "song analysis in the Night Roll DAW" and add "Practice apps (Piano, Guitar) show meters, keys and counts freely."
+CLAUDE.md's Learning-mode rule says "in every Claude session with him", which keeps misleading sessions into applying it to Piano/Guitar. Josh: it covers only DAW song analysis (figuring out a song's key/meter himself); practice apps need the meter. Same conflict in night-roll-piano/CLAUDE.md ("never name an imported song's key or meter") — reword both. Proposed edit (needs Josh at the Mac; terminal messages can't change CLAUDE.md): scope the rule to "song analysis in the Night Roll DAW" and add "Practice apps (Piano, Guitar) show meters, keys and counts freely."
 
 ## Queue: Agents panel Pause / Resume / Stop buttons (#1586)
 Per-row buttons in NR Chat's Agents panel → bridge POST (approver whois, like asks) → a terminal message to the main session ("AGENT ACTION pause <id>") → main session SendMessage-pauses (commit WIP, stop builds) / resumes / TaskStops. Panel shows paused state. Build after the Rebel Army install and once the Mac load is down. UI test required.
@@ -17,6 +17,9 @@ Per-row buttons in NR Chat's Agents panel → bridge POST (approver whois, like 
 ## Paused 2026-12-03 for Mac load (resume when load < ~20)
 - PS1 SEP builder: uncommitted edits in the MAIN daw tree (tools/psx/seq.mjs, vab.mjs, capture.mjs, 3 tests, new capture-hash.mjs, verify-rip.mjs). Next: calibrate verify-rip, BoF III/IV, loop count, docs, commit. Crash 1 renders silent (VAB samples decode to zeros), pre-existing. sexypsf at ~/work/night-roll/tools-bin/sexypsf-wav.
 - Piano rhythm R0: ear branch rhythm-core 9ae68d7, guitar branch rhythm-core 24b248d (worktrees ~/work/night-roll/rcore/), local only. Next: build guitar + RhythmReadingTests, then piano R1–R2.
+
+## Queue: Piano sheet music build (#1593)
+Plan: night-roll-piano docs/plans/2026-12-03-sheet-music.md (3c09383). S0–S2 (NotationKit/NotationUI in night-roll-ear, grand-staff engraver) can start when Mac load is down; S3+ wait for the bars agent's run.barGrid merge. S5 opens with a python-ly spike (fallback MIDI). Heads-up to guitar session: S0/S1 edit night-roll-ear; bass mode should take Clef from NotationKit.
 
 ## Queue: Guitar rhythm build (#1578)
 Plan: night-roll-guitar docs/plans/2026-12-03-rhythm-review.md (f752717f). G0a (ear RhythmCore) merges with the paused piano R0 work (ear branch rhythm-core 9ae68d7): when resuming, give that builder BOTH plans; piano R1–R4 shrink to app glue. App wiring (G0b+) waits for bass-mode to reach guitar main. G3 measures strum timing through the mic before any strum grading.
