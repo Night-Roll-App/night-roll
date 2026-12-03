@@ -60,6 +60,8 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `chip-worker.mjs` | The console render OFF the main thread: the Web Worker the app runs chip audio in (NES / Game Boy / SNES / PS1 / PS2 / N64). |
 | `chip-bench.mjs <kind> <file>` | Runs that same per-chip pipeline in plain Node for one song and prints timings and peaks; `--stream` times a register chip's fill session (ready, first 2 s, real-time factor). |
 | `note-preview.mjs` | One held note through a sequence chip's own renderer (the tap preview). |
+| `import-audit.mjs <album dir\|zip\|file...> [--all] [--below 90] [--tools dir]` | The import check, no AI in the loop: renders each song as the app plays it and through a reference emulator, scores the match (fixed thresholds; reasons: missing notes/voice, pitch/octave, tempo, offset, envelope/echo, balance, loudness, timbre), prints a short table + summary, writes a JSON report, exits 1 when a song is under the threshold; cached by file + engine hash. SNES today (`REFS`); `--tools` measures another engine tree (before/after a fix). |
+| `chip-ref/build.sh` | Builds the reference emulators import-audit uses into ~/.night-roll-ref/ (game-music-emu at a pinned commit, never committed; system clang++ only). |
 | `measure-loudness.mjs [--console C] [--album A] [--limit N]` | Measures each published capture song's console render (BS.1770 LUFS + peak) and its synth render, and prints before/after levels; `--apply --album <c>/<slug>` writes `nsf.tracks[base].loud` into that album.json only (the song gain, NIGHT-ROLL.md "Audio gain stages"). |
 | `loudness-synth.mjs` | The sample-level model of the app's default synth path that `measure-loudness.mjs` measures "Hear the MIDI" with. |
 

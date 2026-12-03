@@ -18,6 +18,9 @@ Per-row buttons in NR Chat's Agents panel → bridge POST (approver whois, like 
 - PS1 SEP builder: uncommitted edits in the MAIN daw tree (tools/psx/seq.mjs, vab.mjs, capture.mjs, 3 tests, new capture-hash.mjs, verify-rip.mjs). Next: calibrate verify-rip, BoF III/IV, loop count, docs, commit. Crash 1 renders silent (VAB samples decode to zeros), pre-existing. sexypsf at ~/work/night-roll/tools-bin/sexypsf-wav.
 - Piano rhythm R0: ear branch rhythm-core 9ae68d7, guitar branch rhythm-core 24b248d (worktrees ~/work/night-roll/rcore/), local only. Next: build guitar + RhythmReadingTests, then piano R1–R2.
 
+## Queue: SNES import vs the real chip (#1606/#1619) — KOFF fix shipped, three leads open
+tools/import-audit.mjs (NIGHT-ROLL.md "Import audit") found and the dsp-state fix closed DQ I&II's dropped notes (44/47 songs under 90 → 2/47). Open: (1) Dracula X scores 97–100 vs the reference even before the fix: what Josh heard is elsewhere — check on the device whether those songs played the console render or the synth fallback (memory refusal / mono plan), and audit past 30 s (`--secs 120`). (2) DQ 209 Dark Dungeon ~ Floor 2 (8) and 203 Peaceful Village (85): the driver plays other notes — SPC700/timer path, diagnose with the per-voice report. (3) Add NES/GB/Genesis to `REFS` (game-music-emu has them) and audit his whole Retro library zip by zip.
+
 ## Queue: Piano sheet music build (#1593)
 Plan: night-roll-piano docs/plans/2026-12-03-sheet-music.md (3c09383). S0–S2 (NotationKit/NotationUI in night-roll-ear, grand-staff engraver) can start when Mac load is down; S3+ wait for the bars agent's run.barGrid merge. S5 opens with a python-ly spike (fallback MIDI). Heads-up to guitar session: S0/S1 edit night-roll-ear; bass mode should take Clef from NotationKit.
 

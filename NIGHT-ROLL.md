@@ -5964,6 +5964,56 @@ Expansion-chip NSFs (header byte 0x7B: VRC6/VRC7/FDS/MMC5/N163/Sunsoft
 its lead voices, and a half-song published is worse than none — and the
 refusal surfaces as the import error both here and in the app.
 
+## Import audit: our chip vs a reference chip (tools/import-audit.mjs) — 2026-12-03
+
+Josh #1606 (Retro Player, iPhone): Dragon Quest I&II and Castlevania Dracula X
+(SNES) "sounded really weird … Is there any way we can check the import against
+the real sound"; #1619: as a script, mechanical, so no AI spends tokens on it.
+
+    zsh tools/chip-ref/build.sh                      # once: ~/.night-roll-ref/refspc
+    node tools/import-audit.mjs <album dir|zip|file...> [--all] [--below 90] [--voices]
+    node tools/import-audit.mjs <zip> --tools <other tools/ tree>   # an older engine
+
+What the Player plays for a register chip is the console render (no toggle:
+chip audio wherever a source resolves), so "ours" is exactly that path:
+`CHIPS[kind]`'s modules read from the app through the vm harness, driven by
+the worker's `RUNNERS[kind].streamRun`, one output per voice. The reference
+is an independent emulator of the same chip, the mix and every voice alone
+(SNES: blargg's Snes_Spc/Spc_Dsp from game-music-emu, built from source at a
+pinned commit into ~/.night-roll-ref/, never committed; `REFS` in the script
+takes the next chip — game-music-emu also has NSF/GBS/VGM). Per 20 ms frame,
+after a global gain match and alignment, the score is the share of sounding
+voice-frames within 6 dB of the reference; the reason categories are fixed
+thresholds (`reasonsOf`): missing/extra notes, missing voice, octave/pitch
+(log-frequency shift per voice), tempo (lag tracked in 2 s windows), offset,
+envelope/echo, balance, loudness, timbre. Output: the songs under the
+threshold (`--all`: every song), a summary of counts, categories and the
+worst songs, the JSON report (default ~/.night-roll-ref/reports/), exit 1 when
+any song is under. Results cache by the file's hash + the hash of the chip's
+tools/ folders, the worker, the script and the reference binary
+(~/.night-roll-ref/cache), so a re-run after no change is instant.
+
+**First finding — KOFF still set at KON (fixed 2026-12-03).** Both games'
+driver keys a voice off, sets it up, writes KON, and clears KOFF ~14 cycles
+later. tools/spc/dsp-state.mjs acted on every write at once, so the stale KOFF
+bit released each such note before it sounded. Measured (30 s per song):
+DQ I&II 44 of 47 songs under 90 before (median 56; up to ~69% of note-frames
+missing), 2 of 47 after (median 100). Dracula X scored 97–100 before and after
+— its render matched the reference already, so what Josh heard there is not
+the DSP path in the first 30 s (still open). The 2 DQ songs left (209 Dark
+Dungeon ~ Floor 2: 8, voice 1 plays other pitches from 0.6 s; 203 Peaceful
+Village: 85, voices 4/5 half shifted) differ in what the driver plays — the
+CPU/timer side, not yet diagnosed. The chip polls KON/KOFF together every other sample and KON wins
+that poll (blargg SPC_DSP: KOFF, then KON sets attack), so `stepVoice` now
+ignores KOFF in the 2 samples after a voice's KON (`KON_WINS_SAMPLES`); a KOFF
+left set still releases at the next poll. Generic to the chip, not the game.
+The full 2-sample latch + 5-sample key-on delay was tried: it matched the
+reference worse (Tantegel Castle mix correlation 0.83 vs 0.92) and shifted
+every capture's onsets; not taken. Tests:
+tests/spc-render.test.mjs "KON wins over a KOFF bit…", tests/import-audit.test.mjs
+(scoring on synthetic signals; the real DQ/Dracula X rips when present, CI
+skips).
+
 ## Re-capture (tools/recapture.mjs + tools/capture-diff.mjs) — 2026-10-06
 
 The safe re-capture plan of docs/plans/2026-10-06-capture-fidelity-audit.md

@@ -123,6 +123,19 @@ function handCapture(setup, log, samples) {
   return {dspLog, dsp0, ram, samples, seconds: samples / DSP_RATE, sampleRate: DSP_RATE, instruments: new Map(), voiceInstruments: [], halted: false};
 }
 
+test("KON wins over a KOFF bit still set when it lands (the chip's KON/KOFF poll): KOFF, KON, KOFF cleared a sample later sounds; KOFF left set releases (Josh #1606)", async () => {
+  // DQ I&II / Dracula X's driver: KOFF the voice, set it up, KON, clear KOFF 14 cycles later
+  const keyOnUnderKoff = [{sample: 0, addr: 0x5C, value: 0x01}, {sample: 1000, addr: 0x4C, value: 0x01}, {sample: 1001, addr: 0x5C, value: 0x00}];
+  let r = await renderApu(handCapture(() => {}, keyOnUnderKoff, 16000), {sampleRate: 32000});
+  assert.ok(rms(r.voice0, 32000, 0.1, 0.4) > 0.2, "the note sounds, got rms " + rms(r.voice0, 32000, 0.1, 0.4));
+  // the same KON in the same sample as the KOFF clear (write order KON first)
+  r = await renderApu(handCapture(() => {}, [{sample: 0, addr: 0x5C, value: 0x01}, {sample: 1000, addr: 0x4C, value: 0x01}, {sample: 1000, addr: 0x5C, value: 0x00}], 16000), {sampleRate: 32000});
+  assert.ok(rms(r.voice0, 32000, 0.1, 0.4) > 0.2, "same-sample clear sounds too");
+  // KOFF never cleared: the chip's next poll releases it — silent within 8 ms
+  r = await renderApu(handCapture(() => {}, [{sample: 0, addr: 0x5C, value: 0x01}, {sample: 1000, addr: 0x4C, value: 0x01}], 16000), {sampleRate: 32000});
+  assert.equal(rms(r.voice0, 32000, 0.05, 0.5), 0, "held KOFF releases");
+});
+
 test("hand-built captures: NON plays the LFSR, PMON bends the pitch, VOL/MVOL scale, mute and KOFF silence", async () => {
   // voice 0 a plain 500 Hz sine at full VOL/MVOL: level = 12000/32768 × (GAIN $7F → env $7F0/$800)
   let r = await renderApu(handCapture(() => {}, [{sample: 0, addr: 0x4C, value: 0x01}], 16000), {sampleRate: 32000});

@@ -25,6 +25,7 @@ export const RATE_PERIOD = [
 ];
 export const ENV_MAX = 0x7FF;
 export const OFF = 0, ATTACK = 1, DECAY = 2, SUSTAIN = 3, RELEASE = 4;
+export const KON_WINS_SAMPLES = 2; // the KON/KOFF poll period: a KOFF bit is first seen one poll after the KON (stepVoice)
 
 export class DspVoices {
   constructor(ram, regs) {
@@ -94,7 +95,15 @@ export class DspVoices {
       if (vc.stage === OFF) return;
       const b = vc.v * 16;
       // ---- envelope
-      if (koff & (1 << vc.v)) vc.stage = RELEASE; // held in release while the bit stays set
+      // KOFF holds the voice in release while the bit stays set, except in
+      // the 2 samples after its KON: the chip polls KON/KOFF together every
+      // other sample and KON wins that poll (blargg SPC_DSP: KOFF, then KON
+      // sets attack), so a KOFF bit still set when KON lands is only seen at
+      // the next poll. Drivers write KOFF, set the voice up, write KON and
+      // clear KOFF ~14 cycles later (Dragon Quest I&II, Castlevania Dracula
+      // X): acting on the stale bit released every such note before it
+      // sounded (Josh #1606).
+      if ((koff & (1 << vc.v)) && !(vc.konSample >= 0 && this.sample - vc.konSample < KON_WINS_SAMPLES)) vc.stage = RELEASE;
       if (vc.stage === RELEASE) {
         vc.env -= 8;
         if (vc.env <= 0) { vc.env = 0; vc.stage = OFF; }

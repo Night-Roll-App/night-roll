@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Super Nintendo songs: notes that some games start right after stopping the same voice (Dragon Quest I&II, Castlevania Dracula X) no longer go silent; those songs had lost up to half their notes. (#1606)
 - Publish all's notes.txt and the AI's read_song no longer call a song's meter 4/4 just because you opened it: a song you declared 6/8 reads 6/8, a song you declared nothing for says "not declared".
 - Retro Player: importing a changed zip replaces its album (switched on); the old songs are kept 14 days under Settings › Old versions.
 - Retro Player (replace still switched off): a song's own loop point, or having played it, no longer stops it being replaced; old versions are kept 14 days AND until the app was opened on 3 different days; Undo says plainly when storage is full and keeps the rest to put back; Settings › Old versions puts them back later; a zip of several games is skipped as "already in" only once every game in it came in.
