@@ -1705,7 +1705,7 @@
   .psfxmove .pico { width: 18px; height: 18px; }
   .psfxtag { display: inline-block; margin-left: 8px; padding: 1px 5px; border: 1px solid var(--grid); border-radius: 4px; font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); vertical-align: 2px; }
   #playerbody .pssong.psisfx .pssongtitle, #playerbody .pseffects .pssongtitle { opacity: 0.75; } /* an effect: a slightly dimmer name, no new colour */
-  .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
+  #playerbody .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }
   .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
