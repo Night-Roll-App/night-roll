@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const name = process.argv[2] || "piano";
 const T = {
   piano: ["Night Roll Piano icons", "Keywing, the drake whose wings are keyboards (sketch #4), in eight versions. P7 is the original drawing; the rest are redrawn on a 32×32 grid."],
-  chat: ["NR Chat icons", "Halloo (sketch #14). C1 is the original drawing, the one on the app now. C2–C8 keep him a hooded ranger holding a horn. C9–C16 follow Josh's reading of the original: not human, the horn IS his mouth."],
+  chat: ["NR Chat icons", "Halloo (sketch #14). C1 is the original drawing, the one on the app now. C2–C8 keep him a hooded ranger holding a horn. C9–C16 follow Josh's reading of the original: not human, the horn IS his mouth. C17–C24 apply his two corrections: the horn leaves the face where the mouth is, below the eyes and nose, and it is his own skin colour."],
 }[name];
 const dir = new URL("../../../docs/brand/mascots/", import.meta.url);
 const list = JSON.parse(readFileSync(new URL(name + "-icons.json", dir), "utf8"));
