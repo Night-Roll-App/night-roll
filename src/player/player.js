@@ -408,27 +408,9 @@ export function playerBar() {
   pb.classList.toggle("loading", waiting);
   setControl("playerplay", {aria: S.playing ? "Pause" : waiting ? "Loading — tap to cancel" : "Play"});
   $("playerplayglyph").setAttribute("d", S.playing || waiting ? PAUSE_D : PLAY_D);
-  playerStrip(game, waiting);
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
   nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
-}
-// the Library's now-playing strip (plan §3.1, step 6): small cover, song, game, play/pause — the sheet covers the
-// whole phone, bar and all, so this is the only pause in reach while he browses. Hidden when no song is open. The
-// cover is redrawn only when the game changes (playerBar runs on every state change).
-export function playerStrip(game, waiting) {
-  const strip = $("playerstrip"); if (!strip) return;
-  if (!S.currentPath) { strip.hidden = true; return; }
-  strip.hidden = false;
-  const song = songTitleOf(S.currentPath), run = S.albumRun;
-  $("playerstripsong").textContent = song;
-  $("playerstripgame").textContent = [game ? game.title : "", run ? (run.idx + 1) + " of " + run.list.length : ""].filter(Boolean).join(" · ");
-  const cov = $("playerstripcover"), key = game ? game.id + "|" + game.title + "|" + game.system : "";
-  if (cov && cov.dataset && cov.dataset.game !== key) { cov.dataset.game = key; cov.innerHTML = game ? playerCover(game) : ""; }
-  const on = !!S.playing || !!waiting;
-  $("playerstripglyph").setAttribute("d", on ? PAUSE_D : PLAY_D);
-  setControl("playerstripplay", {aria: S.playing ? "Pause" : waiting ? "Loading — tap to cancel" : "Play"});
-  setControl("playerstripmain", {aria: "Now playing: " + song + (game ? ", " + game.title : "") + " — back to the music"});
 }
 // The lock screen's progress bar and length (Josh #1233: "no progress bar or song length"). Seconds, at the speed in
 // force (a speed change rescales the song's own clock, so the rate the system counts at stays 1).
@@ -1219,8 +1201,6 @@ export function initPlayer1() {
   $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
-  $("playerstripmain").addEventListener("click", playerSheetClose); // the strip: back to the roll
-  $("playerstripplay").addEventListener("click", () => playerToggle());
   $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
