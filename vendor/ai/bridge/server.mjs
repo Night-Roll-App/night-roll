@@ -141,7 +141,7 @@
 // NR_BRIDGE_CHILD=1; only the interactive terminal session writes code.
 //
 // Push (#1093): a new card also goes out as an Apple Push alert to the registered devices of its app
-// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env} (x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
+// (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?} (x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
 //
 // Permission cards (#644 Phase 3): POST /v1/asks {id, kind: permission|blocked,
 // session, tool, summary, detail, repo, agent_type, app, hash, expiresAt} opens a
@@ -1348,7 +1348,7 @@ const server = http.createServer(async (req, res) => {
     if (!r) return json(res, 400, {error: {message: "#" + row.id + " names no open song in its <context>; pass --song <path>"}});
     return json(res, 200, {id: row.id, app: appIdOf(row.app), song: r.song, songTitle: r.title, note: r.note.id, chat: r.chat.id});
   }
-  if (url.pathname === "/v1/apns/register" && req.method === "POST") { // {app, bundleId, token, env}: an app hands over its APNs device token (BridgeChat does this)
+  if (url.pathname === "/v1/apns/register" && req.method === "POST") { // {app, bundleId, token, env, muted?}: an app hands over its APNs device token (BridgeChat does this)
     if (!String(req.headers["x-nr-app"] || "").trim()) return json(res, 400, {error: {message: "x-nr-app header is required"}}); // only the apps' BridgeClient registers; it always sends it
     let raw; try { raw = await readBodyCapped(req, APNS_REGISTER_MAX); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "registration too big" : "upload broke off"}}); }
     let b; try { b = JSON.parse(raw); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }

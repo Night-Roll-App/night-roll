@@ -1,7 +1,7 @@
 // bridge/apns.mjs — Apple Push for new permission cards (Josh #1093: an Allow card expired unseen).
 // Token auth: an ES256 JWT signed with the .p8 key, over HTTP/2 (node:http2 + node:crypto, no deps).
 // Files, all under <state dir>/apns/: AuthKey_<KEYID>.p8, config.json {keyId, teamId}, devices.json
-// (written by POST /v1/apns/register; the 20 most recent registrations). No key or config = push is off: one log line, nothing else.
+// (written by POST /v1/apns/register; the 20 most recent registrations; `muted: true` = registered but never pushed to). No key or config = push is off: one log line, nothing else.
 import fs from "node:fs";
 import path from "node:path";
 import http2 from "node:http2";
@@ -61,14 +61,16 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   const devices = () => { const d = readJson(DEV_FILE, []); return Array.isArray(d) ? d : []; };
   const save = list => { fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(DEV_FILE, JSON.stringify(list, null, 1)); };
 
-  function register(b) { // {app, bundleId, token, env}; same token again just refreshes it. Throws a string-message Error on bad input
+  function register(b) { // {app, bundleId, token, env, muted?}; same token again just refreshes it (and its mute). Throws a string-message Error on bad input
     const app = String(b && b.app || "").replace(/[^\w.-]/g, "_").slice(0, 40), bundleId = String(b && b.bundleId || ""), token = String(b && b.token || "").toLowerCase();
     const env = b && b.env === "production" ? "production" : "development";
     if (!app) throw new Error("app is required");
     if (!/^[\w.-]{3,120}$/.test(bundleId)) throw new Error("bundleId looks wrong");
     if (!/^[0-9a-f]{32,200}$/.test(token)) throw new Error("token must be the hex device token");
     const list = devices().filter(d => d.token !== token);
-    list.push({app, bundleId, token, env, at: now()});
+    const d = {app, bundleId, token, env, at: now()};
+    if (b.muted === true) d.muted = true; // the app's own Notifications switch is off (Josh #1475): kept, but never pushed to
+    list.push(d);
     save(list.sort((x, y) => (x.at || 0) - (y.at || 0)).slice(-MAX_DEVICES)); // oldest registrations fall off past the cap
     return {ok: true, push: configured()};
   }
@@ -93,7 +95,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   async function notifyAsk(a, appGiven = true) {
     if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
     const t = now();
-    const targets = devices().filter(d => !appGiven || d.app === a.app);
+    const targets = devices().filter(d => !d.muted && (!appGiven || d.app === a.app));
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) { // Apple refused the last token and nothing changed: minting another now would only get TooManyProviderTokenUpdates
       return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     }
@@ -108,7 +110,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   async function notifyNote(n) {
     if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
     const t = now();
-    const targets = devices().filter(d => d.app === n.app);
+    const targets = devices().filter(d => !d.muted && d.app === n.app);
     if (!targets.length) return {sent: 0, tried: 0};
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
