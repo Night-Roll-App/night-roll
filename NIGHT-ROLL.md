@@ -4379,6 +4379,22 @@ vm tests: tests/player.test.mjs "hand-over (ImportPlugin)", "folders",
 "import screen ▶ Play" — the folder/zip comparison runs on the free CC0/MIT
 fixtures in tests/fixtures/free/ (LICENSES.md there).
 
+**Sound effects: the listener's choice (Josh #1630, app-player docs/plans/2026-12-03-sound-effects-choice.md).**
+A track's kind = his mark if there is one, else the verdict: `effectRule(draft.effect, draft.effectUser)` /
+`draftIsEffect(key)` (model/album-order.js). `draft.effectUser` (true / false / absent) is written only by his tap
+(`draftSetEffectUser`, via `playerMoveTrack`: the effect row's **Song** button, press and hold a track's one-line
+sheet `playerTrackMenu`, or the "Mark sound effects…" page `renderMarkPage`, `S.player.mark`); a re-verdict never
+touches it, a re-import of the same key carries it (impCaptureCommit's `userMark`), and a replace hands it to the
+successor (`impReplaceFinish`, same `src`/order match). Imported games only: a bundled game has no stub. A game's mode
+= `playerFxMode(id)`: its own choice (`S.player.fxGame`, device pref `nr-player-fxgame`, id → "skip"/"play"; picking
+the device's value deletes the entry) else the device's (`S.player.fx`, pref `nr-player-fx`, default "skip").
+`playerFxSplit` gives each game `all` (game order), `songs` (what every queue builds from), `effects` (the folded
+part; empty on "play"), `marked` (effect paths, any mode), `tagged` (effects shown among the songs on "play", with
+the EFFECT tag) and `fx`; a game whose every track is an effect plays them all as songs. A move or a change of mode
+re-syncs a running queue (`playerQueueResync`): the playing track plays on, Up next becomes the list it was, as it is
+now. The finished import screen's `#imppfx` line (`impFxLine`, `impAlbumFx`) counts effects and offers **Play them
+with the songs** (= `playerSetFx("play")`); each game's card counts "N songs · M sound effects". Nothing is asked.
+
 **Sound effects and the disc-less extras (Josh #1629/#1630/#1631, 2026-12-03).**
 Every capture carries a verdict: `draft.effect` (an import on this device) — the same shape fits album.json
 `nsf.tracks[slug].effect` (read by `albumEffectOf`, none written yet) — `{isEffect, reason, v}` (`EFFECT_V`).

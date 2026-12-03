@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: you choose what happens to a game's sound effects. Settings › Sound effects: **Skip** (the default — they wait at the bottom of each game) or **Play with the songs** (among the songs, tagged EFFECT); a game's "…" list holds its own choice. A track filed wrong moves in one tap: **Song** beside an effect, press and hold a song › Move to sound effects, or "…" › **Mark sound effects…** for a button on every track. The finished import says how many effects came in and offers **Play them with the songs**; nothing is asked during an import. (#1630)
 - AI panel: after a network drop the Night Roll page notices the AI server is back within a couple of seconds, like the apps. (#1640)
 - AI panel: finished agents stay in a "Finished" tab, newest first, instead of piling up or disappearing; the chat notices the AI server is back within a few seconds after a network drop, not 10–20. (#1644, #1640)
 

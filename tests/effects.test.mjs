@@ -83,9 +83,10 @@ test("player (#1629): a game's effects leave the song list for a folded 'Sound e
   app.run(`S.player.tab = "library"; S.player.libGame = "loc:snes/chrono-trigger"; playerSheetOpen("library")`);
   const heads = () => app.run(`(() => { const out = []; const walk = n => { if (!n) return; if (n.className === "pseffectshead") out.push(n); for (const c of n.children || []) walk(c); }; walk(document.getElementById("playerbody")); return out; })()`);
   assert.equal(heads().length, 1);
-  assert.equal(heads()[0].textContent, "▸ Sound effects (2)");
+  assert.equal(heads()[0].getAttribute("aria-label"), "Sound effects, 2, skipped by Play, Next and Shuffle");
+  assert.equal(heads()[0].getAttribute("aria-expanded"), "false");
   heads()[0].click();
-  assert.equal(heads()[0].textContent, "▾ Sound effects (2)");
+  assert.equal(heads()[0].getAttribute("aria-expanded"), "true");
   // an effect outside its fold (review S3): Next from it stays in the effects; a Recent row of one plays it
   app.run(`S.albumRun = null; S.currentPath = ${JSON.stringify(ct + "ozzie-scream.mid")}; playerQueueFromCurrent()`);
   assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[0])")), ["Ozzie Scream", "Earthquake"], "an effect's queue is the effects");
@@ -163,4 +164,143 @@ test("on the soundtrack (#1629): a numbered file name says so as a tag does; 99/
   assert.equal(app.run(`impOstOf("chrono-trigger/999 Good Night.spc", null)`), false);
   assert.equal(app.run(`impOstOf("goodnight.spc", {ext: {ostTrack: 10, ostDisc: 1}})`), true);
   assert.equal(app.run(`impOstOf("goodnight.spc", {ext: {}})`), null);
+});
+
+// ---- the choice (Josh #1630; app-player docs/plans/2026-12-03-sound-effects-choice.md §5): skip by default, his own
+// mark (draft.effectUser) over the verdict, one switch for the device, one per game, nothing asked at import
+const FX = "albums/snes/fx-quest/";
+function fxGame(nSongs, nFx) { // songs and effects interleaved in game order: song 1, effect 1, song 2, …
+  const st = {}, d = (t, order, isEffect) => JSON.stringify({capture: true, title: t, order, effect: {isEffect, reason: isEffect ? "short: 2 s, no loop" : "loops", v: 1}, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  let order = 0;
+  for (let i = 1; i <= Math.max(nSongs, nFx); i++) {
+    if (i <= nSongs) st["ff1roll-draft-" + FX + "song-" + i + ".mid"] = d("Song " + i, ++order, false);
+    if (i <= nFx) st["ff1roll-draft-" + FX + "fx-" + i + ".mid"] = d("Fx " + i, ++order, true);
+  }
+  return st;
+}
+const fxApp = async (storage) => { const app = await createApp({edition: "player", storage}); app.run(`S.CATALOG = {}; S.player.shuffle = false; S.player.fx = "skip"; S.player.fxGame = {}; albumPlayIdx = async i => { S.albumRun.idx = i % S.albumRun.list.length; S.currentPath = S.albumRun.list[S.albumRun.idx][1]; }`); return app; };
+const G = `playerGames().find(g => g.id === "loc:snes/fx-quest")`;
+
+test("sound effects rule (#1630 §3.1): his mark beats the verdict either way; no mark, the verdict", async () => {
+  const app = await fxApp({});
+  assert.equal(app.run(`effectRule({isEffect: true}, false)`), false);
+  assert.equal(app.run(`effectRule({isEffect: false}, true)`), true);
+  assert.equal(app.run(`effectRule({isEffect: true}, null)`), true);
+  assert.equal(app.run(`effectRule({isEffect: false}, undefined)`), false);
+  assert.equal(app.run(`effectRule(null, undefined)`), false);
+});
+
+test("sound effects split (#1630): 14 songs + 9 effects → 14 / 9; a game whose every track is an effect plays them all as songs", async () => {
+  const app = await fxApp({...fxGame(14, 9), "ff1roll-draft-albums/nes/noise-pack/a.mid": JSON.stringify({capture: true, title: "A", order: 1, effect: {isEffect: true, reason: "x", v: 1}}), "ff1roll-draft-albums/nes/noise-pack/b.mid": JSON.stringify({capture: true, title: "B", order: 2, effect: {isEffect: true, reason: "x", v: 1}})});
+  assert.equal(app.run(`${G}.songs.length`), 14);
+  assert.equal(app.run(`${G}.effects.length`), 9);
+  assert.equal(app.run(`playerGameMeta(${G}, false, true)`), "SNES · 14 songs · 9 sound effects", "the game page counts both");
+  assert.equal(app.run(`playerGameMeta(${G}, false)`), "SNES · 14 songs", "the Library row: songs only");
+  const pack = `playerGames().find(g => g.id === "loc:nes/noise-pack")`;
+  assert.equal(app.run(`${pack}.songs.length`), 2);
+  assert.equal(app.run(`${pack}.effects.length`), 0);
+});
+
+test("sound effects skip (#1630 §5.3–4): Play, Shuffle ×50, Next past the last song, Next with no run — never an effect; a tapped effect plays in the effects and Next stays there", async () => {
+  const app = await fxApp(fxGame(6, 4));
+  const fxPaths = j(app.run(`${G}.effects.map(s => s[1])`));
+  const noFx = (what) => { for (const p of j(app.run("S.albumRun.list.map(s => s[1])"))) assert.ok(!fxPaths.includes(p), what + ": " + p); };
+  app.run(`playerQueueStart(${G}.songs, 0)`); noFx("Play");
+  for (let i = 0; i < 50; i++) { app.run(`S.player.shuffle = true; playerQueueStart(${G}.songs, ${i % 6})`); noFx("Shuffle"); }
+  app.run(`S.player.shuffle = false; playerQueueStart(${G}.songs, 5)`);
+  for (let i = 0; i < 8; i++) { app.run("playerNext()"); assert.ok(!fxPaths.includes(app.run("S.currentPath")), "Next from the last song"); }
+  app.run(`S.albumRun = null; S.currentPath = ${JSON.stringify(FX + "song-3.mid")}; playerQueueFromCurrent()`); noFx("Next with no run");
+  app.run(`playerQueueStart(${G}.effects, 3)`);
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[0])")), ["Fx 1", "Fx 2", "Fx 3", "Fx 4"], "a tapped effect: the effects only");
+});
+
+test("sound effects modes (#1630 §3.3, §5.5): Play with the songs puts them in game order, tagged; a game's own choice beats the device's; the device's value clears it; both prefs round-trip", async () => {
+  const app = await fxApp(fxGame(3, 2));
+  app.run(`playerSetFx("play")`);
+  assert.deepEqual(j(app.run(`${G}.songs.map(s => s[0])`)), ["Song 1", "Fx 1", "Song 2", "Fx 2", "Song 3"]);
+  assert.deepEqual(j(app.run(`${G}.tagged`)), [FX + "fx-1.mid", FX + "fx-2.mid"]);
+  assert.equal(app.run(`playerGameMeta(${G}, false, true)`), "SNES · 5 tracks");
+  app.run(`playerSetFxGame("loc:snes/fx-quest", "skip")`);
+  assert.equal(app.run(`${G}.songs.length`), 3, "the game's own Skip beats the device's Play");
+  assert.equal(app.run(`localStorage.getItem("nr-player-fxgame")`), JSON.stringify({"loc:snes/fx-quest": "skip"}));
+  app.run(`playerSetFxGame("loc:snes/fx-quest", "play")`);
+  assert.equal(app.run(`localStorage.getItem("nr-player-fxgame")`), null, "the device's own value: the entry goes");
+  app.run(`playerSetFxGame("loc:snes/fx-quest", "skip"); S.player.fx = "skip"; S.player.fxGame = {}; playerPrefsLoad()`);
+  assert.equal(app.run("S.player.fx"), "play");
+  assert.deepEqual(j(app.run("S.player.fxGame")), {"loc:snes/fx-quest": "skip"});
+  // a running queue follows a change of mode: the song playing plays on
+  app.run(`S.player.fxGame = {}; playerSetFx("skip"); playerQueueStart(${G}.songs, 1); playerSetFx("play")`);
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[0])")), ["Song 1", "Fx 1", "Song 2", "Fx 2", "Song 3"]);
+  assert.equal(app.run("S.albumRun.list[S.albumRun.idx][0]"), "Song 2");
+});
+
+test("sound effects move (#1630 §3.4, §5.6): a move writes effectUser on that one track; no other stub changes; the playing track plays on and leaves Up next", async () => {
+  const app = await fxApp(fxGame(4, 2));
+  const stubs = () => Object.fromEntries(j(app.run(`${G}.all.map(s => s[1])`)).map(k => [k, app.run(`localStorage.getItem(${JSON.stringify("ff1roll-draft-" + k)})`)]));
+  app.run(`playerQueueStart(${G}.songs, 1)`); // Song 2 playing
+  const before = stubs();
+  app.run(`playerMoveTrack(${G}, ${JSON.stringify(FX + "song-2.mid")}, true)`);
+  const after = stubs();
+  for (const k of Object.keys(before)) {
+    if (k === FX + "song-2.mid") assert.deepEqual(JSON.parse(after[k]), {...JSON.parse(before[k]), effectUser: true});
+    else assert.equal(after[k], before[k], k + " untouched");
+  }
+  assert.deepEqual(j(app.run(`${G}.effects.map(s => s[0])`)), ["Fx 1", "Song 2", "Fx 2"], "it sits in the effects, in game order");
+  assert.equal(app.run("S.currentPath"), FX + "song-2.mid", "still playing");
+  assert.equal(app.run("S.albumRun.list[S.albumRun.idx][0]"), "Song 2");
+  assert.deepEqual(j(app.run("S.player.queueOrig.map(s => s[0])")), ["Song 1", "Song 3", "Song 4"], "Up next holds the songs");
+  app.run("playerNext()");
+  assert.equal(app.run("S.currentPath"), FX + "song-3.mid", "Next goes on to the next song");
+  // the Song button: back the other way, and an effect the verdict made becomes a song
+  app.run(`playerMoveTrack(${G}, ${JSON.stringify(FX + "fx-1.mid")}, false)`);
+  assert.deepEqual(j(app.run(`${G}.songs.map(s => s[0])`)), ["Song 1", "Fx 1", "Song 3", "Song 4"]);
+  assert.equal(JSON.parse(app.run(`localStorage.getItem("ff1roll-draft-${FX}fx-1.mid")`)).effect.isEffect, true, "the verdict stays as it was");
+  // a published (bundled) game cannot be moved: it has no stub
+  assert.equal(app.run(`playerMoveTrack({local: false}, "x", true)`), false);
+  // press and hold: the one line, the way that track is not
+  assert.deepEqual(j(app.run(`playerTrackMenuItems(${G}, ${JSON.stringify(FX + "song-2.mid")}).map(i => i.label)`)), ["Move to songs"]);
+  assert.deepEqual(j(app.run(`playerTrackMenuItems(${G}, ${JSON.stringify(FX + "song-1.mid")}).map(i => i.label)`)), ["Move to sound effects"]);
+});
+
+test("sound effects replace (#1630 §3.6, §5.7): the successor carries his mark; the trashed copy keeps its own; Put back returns it with its flags", async () => {
+  const old = FX + "battle.mid", neu = FX + "battle-theme.mid";
+  const stub = (t, extra) => JSON.stringify({capture: true, title: t, order: 1, src: "battle.spc", effect: {isEffect: false, reason: "loops", v: 1}, ...extra});
+  const app = await fxApp({["ff1roll-draft-" + old]: stub("Battle", {effectUser: true}), ["ff1roll-draft-" + neu]: stub("Battle Theme")});
+  const r = j(app.run(`impReplaceFinish({old: [{key: ${JSON.stringify(old)}, order: 1, src: "battle.spc"}], dir: "snes/fx-quest/", zip: "fx.zip", prev: []}, [{key: ${JSON.stringify(neu)}, order: 1, src: "battle.spc"}])`));
+  assert.deepEqual(r.moved, {[old]: neu});
+  assert.equal(JSON.parse(app.run(`localStorage.getItem("ff1roll-draft-${neu}")`)).effectUser, true, "the successor carries it");
+  assert.equal(app.run(`localStorage.getItem("ff1roll-draft-${old}")`), null, "the old one went to the trash");
+  const rec = JSON.parse(app.run(`localStorage.getItem(${JSON.stringify(r.trash)})`));
+  assert.equal(JSON.parse(rec.songs[0][1]).effectUser, true, "the trashed copy keeps its own");
+  app.run(`impTrashUndo([${JSON.stringify(r.trash)}])`);
+  assert.equal(JSON.parse(app.run(`localStorage.getItem("ff1roll-draft-${old}")`)).effectUser, true, "Put back: with its flags");
+});
+
+test("sound effects import (#1630 §3.5, §5.8): no effects, no line; some, the two numbers; the button's setting changes the words; ▶ Play starts a song", async () => {
+  const app = await fxApp(fxGame(3, 2));
+  const keys = j(app.run(`${G}.all.map(s => s[1])`));
+  app.context.__q = {done: true, albums: [
+    {st: "done", job: {items: keys.map(key => ({st: "done", key}))}},
+    {st: "done", job: {items: [{st: "done", key: FX + "song-1.mid"}]}},
+  ]};
+  assert.equal(app.run("impFxLine(__q)"), "Also 2 sound effects, in 1 of the games. They are at the bottom of each game, and Play, Next and Shuffle skip them.");
+  assert.equal(app.run("impAlbumFx(__q.albums[0])"), 2);
+  app.context.__q0 = {done: true, albums: [{st: "done", job: {items: [{st: "done", key: FX + "song-1.mid"}]}}]};
+  assert.equal(app.run("impFxLine(__q0)"), "");
+  app.run(`playerSetFx("play")`);
+  assert.match(app.run("impFxLine(__q)"), /they play with the songs\. Change it in Settings\.$/);
+  app.run(`playerSetFx("skip"); impPlayTarget = () => "albums/snes/fx-quest"; impSheetClose = () => {}; playerPlayImported()`);
+  assert.equal(app.run("S.currentPath"), FX + "song-1.mid");
+});
+
+test("sound effects menus (#1630 §5.9): the group shows for an imported game with effects; Mark sound effects… for every imported game; the Mark page has a worded button per track", async () => {
+  const app = await fxApp({...fxGame(2, 1), "ff1roll-draft-albums/nes/plain/a.mid": JSON.stringify({capture: true, title: "A", order: 1, effect: {isEffect: false, reason: "loops", v: 1}})});
+  const labels = g => j(app.run(`playerMenuItems(${g}).map(i => i.heading ? "# " + i.heading : i.label + (i.checked ? " ✓" : ""))`));
+  assert.deepEqual(labels(G).slice(-5), ["# Sound effects · 1", "Skip ✓", "Play with the songs", "Mark sound effects…", "Remove from this device…"]);
+  assert.deepEqual(labels(`playerGames().find(g => g.id === "loc:nes/plain")`).slice(-2), ["Mark sound effects…", "Remove from this device…"]);
+  app.run(`playerMarkOpen("loc:snes/fx-quest")`);
+  const btns = j(app.run(`(() => { const out = []; const w = n => { if (!n) return; if (n.className === "psfxmove") out.push(n.getAttribute("aria-label")); for (const c of n.children || []) w(c); }; w(document.getElementById("playerbody")); return out; })()`));
+  assert.deepEqual(btns, ["Move Song 1 to sound effects", "Move Fx 1 to songs", "Move Song 2 to sound effects"]);
+  app.run(`playerMarkDone()`);
+  assert.equal(app.run("S.player.mark"), null);
 });

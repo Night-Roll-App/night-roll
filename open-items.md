@@ -36,7 +36,8 @@ Plan: night-roll-piano docs/plans/2026-12-03-rhythm-exercises.md (ab245fb). Star
 ## Queue: Retro Player sound effects + game order (#1629/#1630/#1631, 2026-12-03)
 - Shipped: per-track verdict `draft.effect = {isEffect, reason, v}` (NIGHT-ROLL.md "Sound effects"); effects fold at a game's end, Play/Shuffle/Next skip them; old imports classified at first launch; album.json disc-less tracks no longer sort first.
 - Josh's phone: his Chrono Trigger order came from the .m3u inside the zip we built (extras first). Fixed zips (CT, FF6, DK64) are in the agent scratchpad m3u/built-fixed/; importing them replaces those games in game order. Until then his effects already move to the folded part.
-- #1630 design (Fable): how a listener chooses to keep effects among songs (a setting, one ask per batch, or per album). Builds on the flag; no asking UI yet.
+- #1630 shipped (plan app-player docs/plans/2026-12-03-sound-effects-choice.md, defaults Q1–Q9 as written): Settings switch, per-game choice in "…", Song button, press-and-hold move, Mark sound effects…, import summary line, his mark survives a replace. Picked: the per-game pref is keyed by game id (loc:<folder>), moves are for imported games only (a bundled game has no stub to hold the mark).
+- #1630 left: the device edit→reload→compare (move two tracks, change one game's choice, force-quit, reopen) on Retro Dev; screens A–H on the iPad.
 - #1631: run `node tools/order-audit.mjs <localstorage.sqlite3>` on his phone library (devicectl copy of Retro Dev's Library/WebKit) when the iPhone is back on the network.
 
 ## Queue: Retro Player replace follow-ups (third pass, app-player docs/plans/2026-12-02-easy-legal-import-third-pass.md)

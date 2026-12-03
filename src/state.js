@@ -222,6 +222,9 @@ export const S = {
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
     libScrolledAt: 0, // performance.now() of #playerbody's last scroll: a press before it is never a long press
     fxOpen: null, // the game id whose Sound effects fold is open on its page (memory only)
+    fx: "skip", // sound effects (#1630): "skip" (the default) or "play" with the songs; device pref nr-player-fx
+    fxGame: {}, // a game's own sound-effects choice, game id → "skip" | "play" (only where it differs); device pref nr-player-fxgame
+    mark: null, // the game id whose "Mark sound effects…" page is open (memory only)
     libAtFocus: false, // one shot: the next list render scrolls libAt's row into view and lights it
     libFocus: false, // set by the bar's Library button: the next render scrolls the playing song into view
     libToList: false, // one shot, set by the import screen's Done: the bar's Library opens the list, not the open song's game

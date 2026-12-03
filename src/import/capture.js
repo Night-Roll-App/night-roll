@@ -22,7 +22,7 @@ import { CHIPS } from "../audio/chip.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey } from "../platform/storage.js";
-import { effectOf, EFFECT_V } from "../model/album-order.js";
+import { effectOf, EFFECT_V, draftEffectUserOf, draftSetEffectUser, draftIsEffect } from "../model/album-order.js";
 import { idbDraftMove } from "../platform/storage.js";
 import { rememberLastSong } from "../platform/base.js";
 import { reflectSongURL, loadSong } from "../session/song.js";
@@ -792,8 +792,9 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     // library lists a local album by it; the key alone is the title, i.e. A–Z (Josh #1257)
     const order = (sess.trackList || []).findIndex(e => e.n === n) + 1;
     // src: the file the song came from — a re-import of that file skips its capture (impHaveSkip)
+    const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs)), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs)), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -1190,7 +1191,11 @@ export function impReplaceFinish(plan, written) {
     const raw = localStorage.getItem(draftStoreKey(o.key));
     if (raw == null || impHasAnnotations(o.key)) continue; // gone already; annotated since the plan: it stays
     const next = (o.src && written.find(w => w.src === o.src)) || (o.order && written.find(w => w.order === o.order)) || null;
-    if (next) moved[o.key] = next.key;
+    if (next) {
+      moved[o.key] = next.key;
+      // his Song / Effect mark goes to the successor (#1630 §3.6); the trashed copy keeps its own, untouched
+      try { const u = JSON.parse(raw).effectUser; if ((u === true || u === false) && draftEffectUserOf(next.key) == null) draftSetEffectUser(next.key, u); } catch (err) { /* not JSON: nothing to carry */ }
+    }
     songs.push([o.key, raw]);
   }
   if (!songs.length) return {removed: [], moved, trash: null};
@@ -1746,6 +1751,25 @@ export async function impWake(on) {
 export const impPut = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 export const impShow = (el, on) => { const v = on ? "" : "none"; if (el.style.display !== v) el.style.display = v; };
 export const impSongs = n => n + (n === 1 ? " song" : " songs");
+export const impEffectsWord = n => n + (n === 1 ? " sound effect" : " sound effects");
+// a finished game's sound effects (#1630 §3.5), counted once: the tracks its stubs call effects (his mark or the
+// verdict); a game that is all effects plays them as songs (playerFxSplit), so it counts none
+export function impAlbumFx(a) {
+  if (a.fxN != null) return a.fxN;
+  const keys = a.job ? a.job.items.filter(x => x.st === "done" && x.key).map(x => x.key) : [];
+  const n = keys.filter(draftIsEffect).length;
+  if (a.st === "done" || a.st === "failed" || a.st === "cancelled") a.fxN = n === keys.length ? 0 : n; // settled: the stubs no longer change under it
+  return n === keys.length ? 0 : n;
+}
+export function impFxLine(q) { // the finished screen's one line about effects, or "" when none came in
+  if (!q || !q.done) return "";
+  let fx = 0, games = 0;
+  for (const a of q.albums) { if (a.st !== "done") continue; const n = impAlbumFx(a); if (n) { fx += n; games++; } }
+  if (!fx) return "";
+  const where = q.albums.length > 1 ? ", in " + games + " of the games" : "";
+  return S.player && S.player.fx === "play" ? "Also " + impEffectsWord(fx) + where + " — they play with the songs. Change it in Settings."
+    : "Also " + impEffectsWord(fx) + where + ". They are at the bottom of " + (q.albums.length > 1 ? "each game" : "the game") + ", and Play, Next and Shuffle skip them.";
+}
 export const impResumeAt = a => { const N = a.job.items.length; return Math.min(impSeen(a) + 1, N) + " of " + N; }; // "45 of 92": the song coming in
 export const impSeen = a => a.job ? a.job.items.filter(x => x.st === "done" || x.st === "failed" || x.st === "silent").length : 0;
 // a failure in plain words: the one cause he can fix himself is named (a library file left out of the pick)
@@ -1822,7 +1846,7 @@ export function impPlayerAlbum(a) {
   const badText = bad ? ok + " of " + N + " · " + bad + " couldn't be read" : "";
   if (u.row.dataset.st !== a.st) u.row.dataset.st = a.st;
   impPut(u.name, a.label);
-  impPut(u.count, a.st === "importing" ? (a.job ? seen + " of " + N : "reading…") : a.st === "done" ? badText || impSongs(ok)
+  impPut(u.count, a.st === "importing" ? (a.job ? seen + " of " + N : "reading…") : a.st === "done" ? badText || (impAlbumFx(a) ? impSongs(ok - impAlbumFx(a)) + " · " + impEffectsWord(impAlbumFx(a)) : impSongs(ok))
     : a.st === "cancelled" ? "stopped at " + ok + " of " + N : a.st === "skipped" ? "not imported" : a.st === "failed" ? badText
     : a.st === "waiting" ? "Waiting" + (a.count ? " · " + impSongs(a.count) : "") : a.st === "already" ? "already in, skipped" : "");
   impPut(u.mark, a.st === "done" || a.st === "already" ? "✓" : a.st === "failed" ? "✗" : a.st === "cancelled" || a.st === "skipped" ? "–" : "");
@@ -1938,6 +1962,8 @@ export function impPlayerPaint() {
   const named = q.replacedNames || []; // what a replace moved aside, while Undo is there to see it (F6)
   impPut(game, q.done ? [impTally(q), q.undone ? "old versions back" : named.length ? named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") : "", ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : ""].filter(Boolean).join(" · ") : "");
   impShow(game, !!q.done);
+  const fxLine = impFxLine(q), fxBox = document.getElementById("imppfx");
+  if (fxBox) { impPut(document.getElementById("imppfxtext"), fxLine); impShow(fxBox, !!fxLine); impShow(document.getElementById("imppfxplay"), !!fxLine && !(S.player && S.player.fx === "play")); }
   jobBarSet(document.getElementById("imppbar"), q.done && !stopped ? 1
     : vague ? (Math.max(0, q.cur) + (cur && cur.job ? jobFraction(cur.job) : 0)) / n : total ? weight / total : 0);
   const stop = document.getElementById("imppstop"), label = q.stop ? "Stopping…" : "Stop import";

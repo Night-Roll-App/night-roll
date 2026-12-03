@@ -1692,8 +1692,22 @@
   /* our colours on the player's sliders (Settings, Tracks), not the system's white and blue */
   body[data-edition="player"] #playersheet input[type=range] { accent-color: var(--accent); }
   /* a game's sound effects (Josh #1629): folded at the end of its page */
-  #playerbody .pseffectshead { align-self: flex-start; min-height: 44px; margin-top: 10px; background: none; border: 0; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; padding: 6px 4px; cursor: pointer; }
+  /* #1630: one closed line (heading · count, what Skip means, a chevron); open, each effect with its reason and a Song button */
+  #playerbody .pseffectshead { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px; width: 100%; min-height: 56px; margin-top: 10px; padding: 10px 4px; background: none; border: 0; border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); border-radius: 0; text-align: left; cursor: pointer; }
+  .psfxh1 { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+  .psfxh2 { grid-column: 1; font-family: var(--sans); font-size: 0.875rem; color: var(--dim); }
+  .psfxchev { grid-column: 2; grid-row: 1 / span 2; color: var(--dim); font-size: 1.125rem; }
   .pseffects { display: flex; flex-direction: column; }
+  /* the name keeps 12em: at large text the button drops under it rather than squeeze it (plan §5) */
+  .psfxrow { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; border-bottom: 1px solid var(--grid); }
+  #playerbody .psfxrow .pssong { flex: 1 1 12em; min-width: 0; border-bottom: 0; }
+  #playerbody .psfxmove { flex: none; margin: 4px 0 4px auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px; border-radius: 10px; font-family: var(--sans); font-size: 0.9375rem; }
+  .psfxmove .pico { width: 18px; height: 18px; }
+  .psfxtag { display: inline-block; margin-left: 8px; padding: 1px 5px; border: 1px solid var(--grid); border-radius: 4px; font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); vertical-align: 2px; }
+  #playerbody .pssong.psisfx .pssongtitle, #playerbody .pseffects .pssongtitle { opacity: 0.75; } /* an effect: a slightly dimmer name, no new colour */
+  .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
+  #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
+  #imppfx button { margin-top: 6px; min-height: 44px; }
   .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   .pstrack button { min-height: 40px; min-width: 40px; }
   .pstrack button.on { background: var(--accent); color: #fff; }

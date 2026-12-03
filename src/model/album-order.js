@@ -120,9 +120,28 @@ export function draftEffectOf(key) { // the stored verdict, or null (not classif
   try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && d.effect && typeof d.effect === "object" ? d.effect : null; } catch (err) { return null; }
 }
 export function albumEffectOf(album, path) { const t = albumTrackMap(album); const e = t && t[slugOfPath(path)] && t[slugOfPath(path)].effect; return e && typeof e === "object" ? e : null; }
-// [[title, path]] → {songs, effects}, each in the order given
-export function splitEffects(list, effectOfPath) {
+// A track's kind (Josh #1630, app-player docs/plans/2026-12-03-sound-effects-choice.md §3.1): the listener's own mark if
+// there is one, else the verdict. draft.effectUser (true / false / absent) is written only by his tap — a later, better
+// verdict rewrites draft.effect and never touches it. A move changes that one track; it teaches nothing.
+export function effectRule(verdict, user) { return user === true || user === false ? user : !!(verdict && verdict.isEffect); }
+export function draftIsEffect(key) { // one read of the stub: both fields
+  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return !!d && effectRule(d.effect, d.effectUser); } catch (err) { return false; }
+}
+export function draftEffectUserOf(key) {
+  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && (d.effectUser === true || d.effectUser === false) ? d.effectUser : null; } catch (err) { return null; }
+}
+export function draftSetEffectUser(key, on) { // the one write of a move: this stub's effectUser, nothing else in it
+  try {
+    const raw = localStorage.getItem(draftStoreKey(key)); if (raw == null) return false;
+    const d = JSON.parse(raw); if (!d || typeof d !== "object") return false;
+    d.effectUser = !!on;
+    localStorage.setItem(draftStoreKey(key), JSON.stringify(d));
+    return true;
+  } catch (err) { return false; }
+}
+// [[title, path]] → {songs, effects}, each in the order given; isEffectPath(path) → bool
+export function splitEffects(list, isEffectPath) {
   const songs = [], effects = [];
-  for (const s of list) (effectOfPath(s[1]) && effectOfPath(s[1]).isEffect ? effects : songs).push(s);
+  for (const s of list) (isEffectPath(s[1]) ? effects : songs).push(s);
   return {songs, effects};
 }
