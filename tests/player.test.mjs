@@ -208,6 +208,25 @@ test("now-playing strip (retro-ui plan step 6): hidden with no song; the song, i
   assert.ok(html.indexOf('id="playerstrip"') > html.indexOf('id="playerbody"') && html.indexOf('id="playerstrip"') < html.indexOf('id="playermenu"'), "the sheet's last row, under the scrolling body");
 });
 
+test("display titles (retro-ui plan step 7, Q2): a game named by its folder gets Roman numerals upper-case and small words lower-case after the first; a real name is shown as given; what is stored is untouched", async () => {
+  const draft = (t, o) => JSON.stringify({capture: true, title: t, order: o, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-draft-albums/nes/super-turbo-fighter-ii/track-01.mid": draft("Title", 1),
+    "ff1roll-draft-albums/ps2/the-legend-of-the-zodiac-xii/track-01.mid": draft("Title", 1),
+  }});
+  const t = s => app.run(`playerDisplayTitle(${JSON.stringify(s)})`);
+  assert.equal(t("fighter-ii"), "Fighter II");
+  assert.equal(t("runner-iii"), "Runner III");
+  assert.equal(t("fantasy-xii-remix"), "Fantasy XII Remix");
+  assert.equal(t("of-the-moon"), "Of the Moon", "upper-case first word, small words lower-case after it");
+  assert.equal(t("return-of-the-king-and-a-dog"), "Return of the King and a Dog");
+  assert.equal(t("mega-man-x"), "Mega Man X");
+  assert.equal(t("mix-did-civ-dim"), "Mix Did Civ Dim", "only I…XXXIX: words that happen to be numerals in C/D/M stay words");
+  app.run("S.CATALOG = {}");
+  assert.deepEqual(j(app.run("playerGames().map(g => g.title)")), ["Super Turbo Fighter II", "The Legend of the Zodiac XII"]);
+  assert.equal(app.run('titleCaseSlug("fighter-ii")'), "Fighter Ii", "the DAW's own titles are not touched");
+});
+
 test("Library RECENT: the device's recent rows ({key, title}) list the songs of games still here, newest first; a tap plays from that song (it never showed: rows were compared to paths as objects)", async () => {
   const app = await createApp({edition: "player", storage: {
     "ff1roll-recent": JSON.stringify([{key: "albums/nes/long/boss.mid", title: "Boss Rush"}, {key: "albums/nes/gone/x.mid", title: "Gone"}, {key: "albums/nes/long/wily.mid", title: "Wily"}]),
