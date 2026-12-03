@@ -504,17 +504,18 @@ function renderLibrary(body) {
       list.append(hb, box);
     }
   };
-  let nowGame = null, nowList = null, nowTrack = null;
+  let nowGame = null, nowList = null, nowTrack = null, curOpen = true;
   const gameCard = g => {
     const sec = document.createElement("div"); sec.className = "psgame" + (cur && g.id === cur.id ? " now" : "");
     const h = document.createElement("div"); h.className = "psgamehead";
     const t = document.createElement("button"); t.className = "psgametitle"; t.setAttribute("aria-expanded", "false");
     t.textContent = g.title + (g.system && !S.player.bySystem ? "  · " + g.system : "") + "  (" + g.songs.length + ")";
     const tracks = document.createElement("div"); tracks.className = "pstracks"; tracks.style.display = "none";
-    if (S.player.openGames.includes(g.id)) { tracks.style.display = ""; t.setAttribute("aria-expanded", "true"); } // a redraw (the order switch below, an import's progress) keeps an open game open
+    const isCur = cur && g.id === cur.id;
+    if (S.player.openGames.includes(g.id) || (isCur && curOpen)) { tracks.style.display = ""; t.setAttribute("aria-expanded", "true"); } // a redraw (the order switch below, an import's progress) keeps an open game open; the playing game shows its tracks for this view (#1454)
     // the album's song order (Josh #1408): Game order (the import's or album.json's) | A–Z, one device pref for every album
     if (g.ordered) tracks.appendChild(albumOrderControl(g.title, () => playerSheetRender()));
-    t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); S.player.openGames = S.player.openGames.filter(x => x !== g.id).concat(open ? [g.id] : []); });
+    t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); if (isCur) curOpen = open; S.player.openGames = S.player.openGames.filter(x => x !== g.id).concat(open ? [g.id] : []); });
     const playAll = document.createElement("button"); playAll.innerHTML = pico(PICO.play); playAll.setAttribute("aria-label", "Play " + g.title); playAll.addEventListener("click", () => playerQueueStart(g.songs, 0));
     const shuf = document.createElement("button"); shuf.innerHTML = pico(PICO.shuffle); shuf.setAttribute("aria-label", "Shuffle " + g.title); shuf.addEventListener("click", () => { playerSetShuffle(true); playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); });
     h.append(t, playAll, shuf);
@@ -527,7 +528,6 @@ function renderLibrary(body) {
       h.appendChild(del);
     }
     sec.appendChild(h);
-    const isCur = cur && g.id === cur.id;
     g.songs.forEach(([title, path], i) => {
       const it = item((path === S.currentPath ? "▶ " : "") + title, () => playerQueueStart(g.songs, i), path === S.currentPath ? "on" : "");
       if (isCur && path === S.currentPath) nowTrack = it;
@@ -539,10 +539,14 @@ function renderLibrary(body) {
     return sec;
   };
   renderList();
-  if (cur) { // the open track list's current row if the list is shown, else the game's row
+  // the playing song's row if its list is shown, else the game's row. Two frames late (Josh #1454, iPhone): wm.js's
+  // open observer sets the sheet's scrollTop to 0 after this synchronous render, and layout must have the opened
+  // section and track list in it before the browser can centre the row
+  if (cur) requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!body.contains(list) || !$("playersheet").classList.contains("on")) return; // closed or redrawn since
     const target = nowTrack && nowList.style.display !== "none" ? nowTrack : nowGame;
     if (target && target.scrollIntoView) target.scrollIntoView({block: "center", behavior: "instant"});
-  }
+  }));
 }
 // Up next: what plays after this song, in play order (repeat all wraps round to the earlier tracks; repeat off never
 // reaches them, so they are not listed). The words say where the list came from — Josh #1229: "a bunch of stuff in

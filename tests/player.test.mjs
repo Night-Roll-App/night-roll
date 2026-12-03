@@ -102,14 +102,20 @@ test("player: games know their system (folder for the catalog, file type for imp
   assert.deepEqual(secs().map(s => s[1]), ["true", "false", "false", "false", "false", "false"], "cleared: back to the remembered state");
 });
 
-test("player: opening the Library scrolls to the playing game, marks it, and opens its folded section for this view only (Josh #1432)", async () => {
+test("player: opening the Library scrolls to the playing song (two frames late), marks its game, and opens its folded section for this view only (Josh #1432)", async () => {
   const app = await createApp({edition: "player"});
   app.run('S.CATALOG = {"Mega Man 2": [["Wily", "albums/nes/mega-man-2/wily.mid"]], "Sky Quest": [["Sky", "albums/snes/sky-quest/sky.mid"]]}');
   app.run('S.sc = []; { const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.scrollIntoView = a => S.sc.push([e.className, a.block]); return e; }; }');
-  app.run('S.player.bySystem = true; S.player.libOpen = ["SNES"]; S.player.search = ""; S.currentPath = null; playerSheetOpen("library")');
+  app.run('S.raf = []; globalThis.requestAnimationFrame = f => S.raf.push(f); S.flush = () => { while (S.raf.length) S.raf.shift()(); }');
+  app.run('S.player.bySystem = true; S.player.libOpen = ["SNES"]; S.player.search = ""; S.player.openGames = []; S.currentPath = null; playerSheetOpen("library"); S.flush()');
   assert.deepEqual(j(app.run("S.sc")), [], "no song loaded: no scroll");
   app.run('S.currentPath = "albums/nes/mega-man-2/wily.mid"; playerSheetOpen("library")');
-  assert.deepEqual(j(app.run("S.sc")), [["psgame now", "center"]]);
+  assert.deepEqual(j(app.run("S.sc")), [], "not synchronously: wm.js's open observer zeroes the sheet's scroll after this render (#1454)");
+  app.run("S.raf.shift()()");
+  assert.deepEqual(j(app.run("S.sc")), [], "nor after one frame: layout first");
+  app.run("S.flush()");
+  assert.deepEqual(j(app.run("S.sc")), [["fitem on", "center"]], "the playing song's row, not just its game (#1454)");
+  assert.deepEqual(j(app.run("S.player.openGames")), [], "its track list is open for this view only");
   const heads = () => j(app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.className === "pssyshead") out.push([el.children[1].textContent, el.getAttribute("aria-expanded")]); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); return out; })()`));
   assert.deepEqual(heads().filter(h => h[0] === "NES" || h[0] === "SNES"), [["NES", "true"], ["SNES", "true"]]);
   assert.deepEqual(j(app.run("S.player.libOpen")), ["SNES"], "the remembered set is untouched");
