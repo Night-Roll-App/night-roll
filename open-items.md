@@ -33,6 +33,12 @@ Plan: night-roll-guitar docs/plans/2026-12-03-rhythm-review.md (f752717f). G0a (
 ## Queue: Piano rhythm build (#1560)
 Plan: night-roll-piano docs/plans/2026-12-03-rhythm-exercises.md (ab245fb). Start an Opus builder on R0–R4 AFTER the Piano sync / bar-numbers / count-up / metronome agent finishes (same PlayRun/PlayScreen seam; R3 must read its code). Override Q6: Learning mode does not apply to Piano (#1561), so 'tap a piece's rhythm' may use imported songs' meters. R0 touches night-roll-ear: coordinate with the bass-mode branch there.
 
+## Queue: Retro Player sound effects + game order (#1629/#1630/#1631, 2026-12-03)
+- Shipped: per-track verdict `draft.effect = {isEffect, reason, v}` (NIGHT-ROLL.md "Sound effects"); effects fold at a game's end, Play/Shuffle/Next skip them; old imports classified at first launch; album.json disc-less tracks no longer sort first.
+- Josh's phone: his Chrono Trigger order came from the .m3u inside the zip we built (extras first). Fixed zips (CT, FF6, DK64) are in the agent scratchpad m3u/built-fixed/; importing them replaces those games in game order. Until then his effects already move to the folded part.
+- #1630 design (Fable): how a listener chooses to keep effects among songs (a setting, one ask per batch, or per album). Builds on the flag; no asking UI yet.
+- #1631: run `node tools/order-audit.mjs <localstorage.sqlite3>` on his phone library (devicectl copy of Retro Dev's Library/WebKit) when the iPhone is back on the network.
+
 ## Queue: Retro Player replace follow-ups (third pass, app-player docs/plans/2026-12-02-easy-legal-import-third-pass.md)
 Replace on a changed zip is ON (IMP_REPLACE_ON = true, 2026-12-03). Small fixes, none blocks the flag (line numbers at 044ec394):
 1. impHasAnnotations (capture.js ~1097): also count an ff1roll-ts- record as his when it holds a declared meter ("declared N/D" since 2962bd8e). Belt and braces: a declared meter also writes a timesig: note, which already keeps the song.

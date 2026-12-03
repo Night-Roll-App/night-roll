@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: a game's sound effects (screams, an earthquake, a 2-second laugh) move to a folded **Sound effects** part at the end of the game; Play, Shuffle and Next play only its songs. Nothing is deleted, and games already imported are sorted the first time the app opens. Game order no longer puts a soundtrack's unnumbered extras before its first track (Chrono Trigger, Final Fantasy VI, Donkey Kong 64). (#1629)
 - AI bridge: an agent's row says "done" only once its report was really delivered, a report you set by hand is never overwritten, new agents still show when the list is full of finished ones, and a web page on the Mac can no longer close approval cards. (#1610)
 - AI bridge: the Agents panel can now keep its rows up to date by itself (off until switched on), and a web page open on the Mac can no longer add or change agent rows. (#1610)
 - Super Nintendo songs: notes that some games start right after stopping the same voice (Dragon Quest I&II, Castlevania Dracula X) no longer go silent; those songs had lost up to half their notes. (#1606)

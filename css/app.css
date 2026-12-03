@@ -1640,6 +1640,8 @@
   .psgametitle { flex: 1 1 0; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .psdel { color: var(--dim); }
   .pstracks { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 2px 8px; }
+  .pseffects { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; }
+  .pseffectshead { align-self: flex-start; margin-top: 6px; background: none; border: 0; color: var(--dim); font: inherit; font-size: 0.9em; padding: 6px 4px; cursor: pointer; }
   .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   .pstrack button { min-height: 40px; min-width: 40px; }
   .pstrack button.on { background: var(--accent); color: #fff; }

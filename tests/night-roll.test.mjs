@@ -3358,6 +3358,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "VoiceOver",
     "Chip stream", "console songs start right away", // fast start (docs/plans/2026-11-29-stream-all-chips.md)
     "Game order", "more than one chip file", "one file name per line", "already in, skipped", // #1408, #1415: a plain playlist orders a one-song-file set
+    "Sound effects (", // #1629: a game's effects fold at its end; Play, Shuffle and Next skip them
     "without touching your cycle",
     "drag the tag to scrub",
     "Export score",

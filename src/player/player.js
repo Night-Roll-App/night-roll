@@ -23,7 +23,7 @@ import { updateTrackGains } from "../audio/engine.js";
 import { CHIPS } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
-import { albumEffectiveOrder, albumHasTrackData, albumOrderControl, draftOrderOf, localAlbumOrder, localHasOrder } from "../model/album-order.js";
+import { albumEffectiveOrder, albumHasTrackData, albumOrderControl, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf } from "../model/album-order.js";
 import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
@@ -34,7 +34,7 @@ import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
-import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo } from "../import/capture.js";
+import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -91,14 +91,16 @@ export function playerGames() {
   const out = [];
   for (const [album, list] of Object.entries(S.CATALOG)) {
     if (!list || !list.length) continue;
-    out.push({id: "pub:" + album, title: album, system: playerSystemOf(list[0][1]), local: false, ordered: albumHasTrackData(album), songs: albumEffectiveOrder(album).map(([t, p]) => [t, p])});
+    const {songs, effects} = splitEffects(albumEffectiveOrder(album).map(([t, p]) => [t, p]), p => albumEffectOf(album, p));
+    out.push({id: "pub:" + album, title: album, system: playerSystemOf(list[0][1]), local: false, ordered: albumHasTrackData(album), songs, effects});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
     if (!keys.length) continue;
     const capture = keys.every(isCaptureKey);
-    const songs = playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]);
-    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), songs});
+    // songs = the music (Play, Shuffle, Next, Up next); effects = what the import judged a sound effect (Josh #1629), listed folded at the end
+    const {songs, effects} = splitEffects(playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]), draftEffectOf);
+    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), songs, effects});
   }
   return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
 }
@@ -158,7 +160,7 @@ export function playerToggleSystemOpen(label) { // sections start collapsed; the
   playerPrefsSave();
   return i < 0;
 }
-export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path)) || null; }
+export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path) || (g.effects || []).some(([, p]) => p === path)) || null; }
 
 // ---- the queue ("Up next" on screen): an album run whose list is ours. Starting ANY track lines up its whole game
 // (playerQueueStart(g.songs, i)) so the music carries on after the song — the sheet says so in words
@@ -266,7 +268,7 @@ export function playerTrackVol(ti, v) { const tr = S.song && S.song.tracks[ti]; 
 // ---- removing an imported game: the device's captures of it, nothing else (the user's own import; tap twice)
 export function playerRemoveGame(game) {
   if (!game || !game.local) return;
-  const keys = game.songs.map(([, k]) => k);
+  const keys = game.songs.concat(game.effects || []).map(([, k]) => k); // its sound effects go with it
   if (S.currentPath && keys.includes(S.currentPath)) { // the open song goes with its album: stop, drop the run, leave nothing open (never a jump to another album's song)
     stop(); albumClear();
     S.currentPath = ""; S.player.pausedAt = 0; S.player.np = null;
@@ -549,6 +551,19 @@ function renderLibrary(body) {
       if (isCur && path === S.currentPath) nowTrack = it;
       tracks.appendChild(it);
     });
+    if (g.effects && g.effects.length) { // the game's sound effects (Josh #1629): folded at the end; a tap plays them as their own queue
+      const fx = document.createElement("div"); fx.className = "pseffects"; fx.style.display = "none";
+      const fxh = document.createElement("button"); fxh.className = "pseffectshead"; fxh.setAttribute("aria-expanded", "false");
+      const fxLabel = open => (open ? "▾" : "▸") + " Sound effects (" + g.effects.length + ")";
+      fxh.textContent = fxLabel(false);
+      fxh.addEventListener("click", () => { const open = fx.style.display === "none"; fx.style.display = open ? "" : "none"; fxh.setAttribute("aria-expanded", String(open)); fxh.textContent = fxLabel(open); });
+      g.effects.forEach(([title, path], i) => {
+        const it = item((path === S.currentPath ? "▶ " : "") + title, () => playerQueueStart(g.effects, i), path === S.currentPath ? "on" : "");
+        if (path === S.currentPath) { fx.style.display = ""; fxh.setAttribute("aria-expanded", "true"); fxh.textContent = fxLabel(true); if (isCur) nowTrack = it; }
+        fx.appendChild(it);
+      });
+      tracks.append(fxh, fx);
+    }
     if (S.player.search && !playerSystemQuery(S.player.search)) tracks.style.display = ""; // a search shows its hits; a system's name lists games, folded
     sec.appendChild(tracks);
     if (isCur) { nowGame = sec; nowList = tracks; }
@@ -815,6 +830,8 @@ export function initPlayer1() {
   }, 500);
   initPlayerScrub();
   playerLayout();
+  // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
+  setTimeout(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }, 3000);
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
   if (firstRun) { // a fresh device: the Library IS the first screen

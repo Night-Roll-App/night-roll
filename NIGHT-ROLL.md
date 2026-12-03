@@ -4379,6 +4379,25 @@ vm tests: tests/player.test.mjs "hand-over (ImportPlugin)", "folders",
 "import screen ▶ Play" — the folder/zip comparison runs on the free CC0/MIT
 fixtures in tests/fixtures/free/ (LICENSES.md there).
 
+**Sound effects and the disc-less extras (Josh #1629/#1630/#1631, 2026-12-03).**
+Every capture carries a verdict: `draft.effect` (an import on this device) — the same shape fits album.json
+`nsf.tracks[slug].effect` (read by `albumEffectOf`, none written yet) — `{isEffect, reason, v}` (`EFFECT_V`).
+`effectOf(facts)` (model/album-order.js) is generic, no game named: a soundtrack number — the file name's ("216 Frog's Theme.spc"; 99/999 =
+unlisted) or its tag, `impOstOf` (`ost`) — or a one-file rip's
+playlist line (`listed`: an NSF .m3u names its music) → song; else under 8 s with no loop; a sound word
+(`EFFECT_WORDS`: sfx, scream, wind, rain, voice…) under 60 s; or a file its set's soundtrack tags leave out
+(`offOst`, the set ≥ half tagged) under 30 s with no loop → effect. `impEffectFacts` (capture.js) gathers the facts
+at capture (the rip's tag/playlist length, never the capture's 12 s floor); `impEffectsBackfill` classifies stubs
+from before, once, 3 s after the Player boots: the stored chip file's tags (IDB nsf record), the loop note, and for a
+one-file album whether it holds fewer songs than its file has slots — it adds the field and nothing else. The
+Player's `playerGames` splits each game into `songs` (Play, Shuffle, Next, Up next) and `effects` (a folded "Sound
+effects (n)" part, `.pseffectshead`; a tap queues the effects); `playerRemoveGame` takes both. How a listener keeps
+effects among the songs is open (#1630, a design on top of this flag). Order: album.json `track` numbers usually
+run through the whole soundtrack (disc is a label); `albumDiscNumbered` sorts disc first only when two discs share a
+track number, a disc-less song then after every disc. The old "no disc = 0" put Chrono Trigger's 22 extras (tracks
+71–92) before track 1 — in the DAW's Game order and in the playlists built from album.json for the Retro Player
+zips (CT, FF6, DK64), which a set's import obeys. `tools/order-audit.mjs` reports order sources and suspects.
+
 **A changed zip replaces its album (Josh #1581/#1584, 2026-12-03; reworked after
 the Fable review, app-player docs/plans/2026-12-02-easy-legal-import-review-0-3.md).**
 Retro Player only (`PLAYER`), and behind `IMP_REPLACE_ON` (capture.js) until the

@@ -22,6 +22,7 @@ import { CHIPS } from "../audio/chip.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey } from "../platform/storage.js";
+import { effectOf, EFFECT_V } from "../model/album-order.js";
 import { idbDraftMove } from "../platform/storage.js";
 import { rememberLastSong } from "../platform/base.js";
 import { reflectSongURL, loadSong } from "../session/song.js";
@@ -200,6 +201,28 @@ export const AUDIO_SIZE_GATE = 20e6; // bytes: RAM is paid at import, git at Sav
 export function chipTagTrack(parsed) {
   const x = parsed && parsed.ext;
   return x && x.ostTrack > 0 ? {disc: x.ostDisc || 0, track: x.ostTrack, part: x.ostTrackChar || ""} : null;
+}
+// Sound effects (Josh #1629, model/album-order.js effectOf): what the verdict reads of one row — the rip's own length
+// (its tag, a playlist line), the capture's loop, the title, the file's tag comment, and whether the set's soundtrack
+// tags leave this file out (sess.ostShare: the share of the set's files that carry one)
+// A file is on the soundtrack when its name numbers it ("216 Frog's Theme.spc"; 99/999 = unlisted, off it) or its tag
+// does; impOstOf → true (on), false (named unlisted), null (nothing says)
+export function impOstOf(name, parsed) {
+  const M = chipModules.cache && chipModules.cache.spc; // the set-name grammar lives in the SPC module (chipTrackOrder reads it the same way)
+  const t = name && M && M.parseTrackName ? M.parseTrackName(String(name).split(/[\\/]/).pop().split("#")[0]) : null;
+  if (t) return !t.unlisted;
+  return parsed && chipTagTrack(parsed) ? true : null;
+}
+export function impEffectFacts(sess, n, title, looped, capSecs) {
+  const e = (sess.trackList || []).find(x => x.n === n), row = sess.rows && sess.rows[n], p = (row && row.parsed) || null;
+  const set = sess.set || [], file = set.length && n >= 1 && n <= set.length ? set[n - 1] : null;
+  if (sess.ostShare == null) sess.ostShare = set.length ? set.filter(f => impOstOf(f.name, f.parsed)).length / set.length : 0;
+  const on = file ? impOstOf(file.name, file.parsed) : null, tags = (p && p.tags) || {};
+  const listed = !sess.set && !!sess.m3uTitled; // a one-file rip's playlist lists its music (a set's playlist only orders its files)
+  return {secs: (e && e.len) || capSecs || 0, looped: !!looped, title, comment: tags.comment || "", ost: on === true, listed, offOst: !!file && on !== true && sess.ostShare >= 0.5};
+}
+export function impLoopNoted(key) { // the capture found a loop: its note says where ("loop: b.q")
+  try { const a = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); return Array.isArray(a) && a.some(x => x && /^loop:/.test(String(x.text || ""))); } catch (err) { return false; }
 }
 // A plain playlist's file names → each picked file's place in it (Josh #1408: FF7 came in A–Z, "A Great Success" first).
 // A line names a file by its base name: exactly, then ignoring case, then loosely (case folded, runs of
@@ -770,7 +793,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     const order = (sess.trackList || []).findIndex(e => e.n === n) + 1;
     // src: the file the song came from — a re-import of that file skips its capture (impHaveSkip)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs)), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -1347,6 +1370,7 @@ export function impHaveSkip(sess, slug, skip) {
     const d = stubs.get(key), row = sess.rows[e.n];
     const title = row && row.name.value.trim();
     const next = {...d, order: i + 1, ...(src ? {src} : {}), ...(title && sess.m3uTitled ? {title} : {})};
+    if (!(d.effect && d.effect.v === EFFECT_V)) next.effect = effectOf(impEffectFacts(sess, e.n, next.title || title || "", impLoopNoted(key), 0));
     try { localStorage.setItem(draftStoreKey(key), JSON.stringify(next)); } catch (err) { return; }
     out.set(e.n, key);
   });
@@ -2051,4 +2075,43 @@ export function initCapture1() {
       btn.textContent = publishLabel("import (" + n + ")");
     });
   });
+}
+
+// Songs imported before the effect verdict (Josh #1629) get it once, from what the device kept: the stub's title, its
+// loop note, and the chip file stored for chip audio (its tags: length, comment, soundtrack number; a one-file album's
+// track: the capture's length, and a playlist chose its songs when the file has more slots than the album has songs). The stub gains its effect field and nothing else changes; nothing is removed. A
+// stub written since the read keeps whatever it has. → how many songs were classified.
+export async function impEffectsBackfill() {
+  const dirs = {};
+  const stubOf = k => { try { return JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
+  const due = d => d && d.capture && !(d.effect && d.effect.v === EFFECT_V);
+  for (const k of importDraftKeys()) if (due(stubOf(k))) { const f = k.slice(0, k.lastIndexOf("/") + 1); (dirs[f] = dirs[f] || []).push(k); }
+  let done = 0;
+  for (const [dir, keys] of Object.entries(dirs)) {
+    const slug = dir.replace(/\/$/, "").split("/").pop();
+    let rec = null; try { rec = await idbNsfGet(slug); } catch (err) { rec = null; }
+    const kind = rec && rec.chip, c = kind && CHIPS[kind];
+    let M = null;
+    if (c && c.perFile && keys.some(k => { const t = rec.tracks && rec.tracks[k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "")]; return t && t.bytes; })) { try { M = await chipModules(kind); } catch (err) { M = null; } }
+    const rows = [];
+    for (const k of keys) {
+      const base = k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, ""), t = (rec && rec.tracks && rec.tracks[base]) || null;
+      let p = null;
+      if (M && t && t.bytes) { try { p = c.parseAsync ? await c.parseAsync(M)(t.bytes, base + (c.ext || "")) : c.parse(M)(t.bytes); } catch (err) { p = null; } }
+      rows.push({k, t, p});
+    }
+    for (const r of rows) { const d = stubOf(r.k); r.on = impOstOf(d && d.src, r.p); }
+    const read = rows.filter(r => r.p || r.on != null), share = read.length ? read.filter(r => r.on).length / read.length : 0;
+    // a one-file rip (NSF, GBS) whose album holds fewer songs than the file has slots: a playlist chose them — music
+    let listed = false;
+    if (c && !c.perFile && rec.bytes) { try { const m = await chipModules(kind), f = c.parse(m)(rec.bytes); listed = !!(f && f.songs > keys.length); } catch (err) { listed = false; } }
+    for (const {k, t, p, on} of rows) {
+      const d = stubOf(k);
+      if (!due(d)) continue;
+      const tags = (p && p.tags) || {};
+      const effect = effectOf({secs: tags.seconds || (t && t.secs) || 0, looped: impLoopNoted(k), title: d.title || k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, ""), comment: tags.comment || "", ost: on === true, listed, offOst: (!!p || on != null) && on !== true && share >= 0.5});
+      try { localStorage.setItem(draftStoreKey(k), JSON.stringify({...d, effect})); done++; } catch (err) { return done; } // full: the rest next launch
+    }
+  }
+  return done;
 }
