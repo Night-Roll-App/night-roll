@@ -1507,9 +1507,11 @@ const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", fai
 // file. The capture's own words (length, tempo, timing, warnings) are the editor's (Josh: "unless there's an
 // error importing a song, we should just get rid of all this").
 export function impRunning() { const q = S.impQueue; return !!(q && !q.done); }
+// The player's own sheet (#playersheet) is a modal dialog too: left live, WebKit picks it (the first in the page) as
+// THE modal and hides the import screen from VoiceOver and the UI tests while it is drawn on top. Inert, it is out.
 export function impModal(on) {
   if (!PLAYER) return;
-  for (const id of ["playerbar", "playerdock", "trackrow"]) {
+  for (const id of ["playerbar", "playerdock", "trackrow", "playersheet"]) {
     const el = document.getElementById(id);
     if (!el) continue;
     if (on) el.setAttribute("inert", ""); else el.removeAttribute("inert");

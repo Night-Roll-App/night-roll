@@ -959,7 +959,7 @@ test("player import screen: a card per game — header with its own bar and coun
   assert.equal(app.run("impRunning()"), true);
   app.run("impSheetClose()");
   assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true, "nothing closes the screen while a job runs");
-  for (const id of ["playerbar", "playerdock", "trackrow"]) assert.equal(app.el(id).hasAttribute("inert"), true, id + " is inert behind the screen");
+  for (const id of ["playerbar", "playerdock", "trackrow", "playersheet"]) assert.equal(app.el(id).hasAttribute("inert"), true, id + " is inert behind the screen");
   assert.equal(app.run("__wake.asked"), 1, "the screen is kept awake");
   assert.equal(app.run("__wake.kind"), "screen");
   // the first song capturing: its own bar fills, the others stay empty
@@ -1241,7 +1241,7 @@ test("player import screen: Stop import asks first, then cancels what is left an
   assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false);
   assert.equal(app.run(`document.getElementById("playersheet").classList.contains("on")`), true, "Done lands in the Library");
   assert.equal(app.run("S.player.tab"), "library");
-  for (const id of ["playerbar", "playerdock", "trackrow"]) assert.equal(app.el(id).hasAttribute("inert"), false, id);
+  for (const id of ["playerbar", "playerdock", "trackrow", "playersheet"]) assert.equal(app.el(id).hasAttribute("inert"), false, id);
 });
 
 test("player import screen: an import left to finish says so — every game ✓, the count in the Library, Done; a song or a game that cannot be read says so in plain words", async () => {
