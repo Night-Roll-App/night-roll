@@ -50,6 +50,8 @@ Getting it to the store (all **Claude** unless marked):
 - [x] Store listing: text, screenshots, review notes, $2.99, age rating 4+
 - [x] Build 3 submitted, then pulled: it had the slow-play/rapid-Next bug
 - [x] Build 4 (the fix) submitted: WAITING FOR REVIEW
+- [x] **Claude:** build 6 (1.0) ready to swap in: today's fixes (web 1bbff1fd), check-release OK, archived, NOT uploaded; on the iPhone as "Retro Store Test"
+- [ ] **Josh:** says yes to swap build 6 in (then Claude: testflight.sh --player 6, then tools/asc/swap_build.py)
 - [ ] Apple approves: **Josh** says "release retro"
 
 ## Night Roll (native iPad app): LIVE on the App Store (approved 2026-11-30, released automatically) — https://apps.apple.com/app/id6826748263
