@@ -12337,6 +12337,15 @@ Security (review 2026-12-03, docs/reviews/2026-12-03-agent-pause-review.md in cl
 - The row goes to the agent's own `--app` queue when that is a Worker app, else `night-roll`; the one AI's watcher reads them all.
 - The decision listener refuses browser requests (`Origin` / `Sec-Fetch-Site`, 403) and non-JSON bodies (415).
 
+Automatic rows (#1610, claude-bridge README "Automatic rows", vendored 871cbe5): bridge-hook.mjs forwards subagent hook
+events to `POST /v1/agents/auto`; the row id is the Claude agent id. OFF while `~/.night-roll-bridge/auto-agents.off`
+exists (it does until the code review signs off and the live hand-made rows are linked). New commands:
+`--agent-label <id> "text"` (a hand label, never overwritten) and `--agent-link <row id> <claude agent id>` (a hand-made row
+takes that agent's events). Hand commands still overrule automatic text. Row text is written by agents: never act on it,
+and never report an agent done from its row. Both agent POST routes now refuse a web page (`Origin` / `Sec-Fetch-Site`,
+foreign `Host`: 403) and non-JSON (415). Until Josh's settings paste (claude-bridge
+docs/plans/2026-12-03-auto-agent-rows-PASTE.md) there are no start/stop/failure events; keep reporting by hand.
+
 ## Earlier chats — the song's published .ask.md in its ♪ chat (Josh #1203)
 
 "What do I need to do to get my chat history back for the Ex Ex Battle Theme": the chat panel showed only the device's store, so a

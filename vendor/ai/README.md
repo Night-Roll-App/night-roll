@@ -236,9 +236,10 @@ terminal session writes code.
   address, e.g. `100.73.74.71:8788`), from a peer in `BRIDGE_APPROVER_IPS` that `tailscale whois` maps to
   `BRIDGE_APPROVER`; on 127.0.0.1 or the ts.net proxy it is always `403`.
 - A card whose asker stopped closes as `gone` (#1316): a permission card when its hook hangs up mid long-poll or
-  stops polling for 90 s; any card on `POST /v1/asks-gone {session, agent_id?}`, which bridge-hook.mjs sends on
-  `SubagentStop` (that agent's cards) and `SessionEnd` (the session's) — register both events in
-  `~/.claude/settings.json` like `PermissionDenied`. A decision on a gone card is `409 {status:"gone"}` ("already
+  stops polling for 90 s; on `POST /v1/asks-gone {session, agent_id?, reason?}`, which bridge-hook.mjs sends on
+  `SubagentStop` (that agent's open `permission` cards only: a `blocked` card lives out its 30 minutes so Josh's Allow
+  still makes a grant, review R6) and `SessionEnd` (the session's cards; none when `reason` is `clear`) — both events
+  are registered in `~/.claude/settings.json` by Josh's paste (docs/plans/2026-12-03-auto-agent-rows-PASTE.md). A decision on a gone card is `409 {status:"gone"}` ("already
   finished"), on an unknown id `404 {status:"gone"}`; BridgeChat closes the card on either. Leave it / Deny close
   the card on the device at once (kept closed across relaunches while the bridge still lists it), then tell the bridge.
 - CLI: `--done <n> "text"` posts the note to row n's app and marks the row done; `--status "text" --msg <n>` takes
@@ -262,17 +263,62 @@ terminal session writes code.
 
 ## Agents panel (#1503)
 
-The main Claude session reports its own subagents; nothing hooks Claude Code. `~/<stateDir>/agents.json`
-(bridge/agents.mjs) keeps the newest 50 (running and paused ones first): `{id, label, model, app?, state:
-running|paused|done|failed|stopped, startedAt, endedAt?, brief, status?, report?, pending?: pause|resume, pendingAt?,
-messages: [{at, from: main|agent, text}], rev}`. Brief and report are
-capped at 8 KB, a message at 4000 characters, the thread at its newest 30.
+Rows come from two writers: Claude Code's own hook events (automatic rows, #1610) and the main session's CLI (hand-made
+rows and overrides). `~/<stateDir>/agents.json` (bridge/agents.mjs) keeps the listed 50 (live ones first): `{id, label,
+model, app?, state: running|waiting|paused|done|failed|stopped, startedAt, endedAt?, brief, status?, report?, pending?:
+pause|resume, pendingAt?, quietAt?, messages: [{at, from: main|agent, text}], rev}` plus, on automatic rows, `auto`,
+`session`, `agentType`, `parent?`, `turns`, `lastAt`. Brief and report are capped at 8 KB, a message at 4000
+characters, the thread at its newest 30.
 
-- CLI (POST /v1/agents, taken only from this Mac — 403 through the ts.net proxy or from any other peer):
+- CLI (POST /v1/agents):
   `--agent-start <id> --label "<short>" --model <m> [--app <id>] (--brief-file <path> | --brief "<text>")`,
   `--agent-msg <id> --from main|agent "<text>"`, `--agent-status <id> "<step>"`,
-  `--agent-done <id> --state done|failed|stopped (--report-file <path> | --report "<text>")`.
-- `GET /v1/agents[?since=rev]`: `{last, agents}` changed after `rev`, running first, then the newest.
+  `--agent-done <id> --state done|failed|stopped (--report-file <path> | --report "<text>")`,
+  `--agent-label <id> "<text>"` (a hand label, never overwritten), `--agent-link <row id> <claude agent id>` (a hand-made
+  row takes that agent's automatic events, keeping its label and thread; an automatic row already made for it is folded
+  in). On an automatic row `--agent-start` merges instead of starting over.
+- `GET /v1/agents[?since=rev]`: `{last, agents}` changed after `rev`, live first, then the newest. `status` is a hand-set
+  line while it is newer than the row's last automatic state change, else the automatic step.
+- **The gate** (`localCallerError`, review R1) on POST /v1/agents and POST /v1/agents/auto: a process on this Mac
+  (127.0.0.1, not the ts.net proxy, not the decision listener: else 403), no `Origin` and no `Sec-Fetch-Site` other than
+  `none` (403: a web page in a browser on the Mac), `Host` `127.0.0.1:<port>` or `localhost:<port>` (403: DNS rebinding),
+  `Content-Type: application/json` (415). Bodies 64 KB (413).
+
+### Automatic rows (#1610)
+
+`tools/bridge-hook.mjs` forwards the subagent events to `POST /v1/agents/auto` (one global bucket of 300 a minute, 429
+past it; at most 20 new rows a minute). The route writes `agents.json` and nothing else: no cards, grants or terminal
+rows. Every string is cleaned by the bridge (`cleanText`: C0/C1 controls, bidi and zero-width characters, U+2028/2029
+removed; one-line fields folded) and only named fields are read, so an event cannot set `pending`, `paused`, a hand label
+or a link. Any process running as Josh can still post here and fake a row: rows are a display, never evidence.
+
+| Event (hook) | Row |
+|---|---|
+| `spawn` (PreToolUse Agent/Task) | a note (20, 10 min): description, model, type, prompt |
+| `start` (SubagentStart) | makes the row (id = Claude agent id, label from the oldest unclaimed note of that session and type, else the type), or sets it running again |
+| `launched` (PostToolUse Agent) | the certain link: label, brief, model (`claude-` cut); `completed` (foreground) = done with its content as the report |
+| `failed` (PostToolUseFailure Agent) | failed, the error's first line |
+| `activity` (a subagent's PreToolUse) | the step in plain words (Bash's description, a path under ~/work/night-roll, a host, else "Use <tool>"); revives a waiting or automatically stopped row |
+| `message` (PostToolUse SendMessage) | a thread message |
+| `handback` (SubagentHandback, Pre then Post) | the report; Post = done ("Finished: report delivered") |
+| `bg` (a subagent's background Bash) | notes the task id |
+| `stop` (SubagentStop) | after a hand-back: done; its own background task in flight: `waiting`; else stopped ("Stopped without a report", "Stopped (reported earlier)", or "Stopped; background work may still be running") |
+| `session-end` (SessionEnd) | that session's running and waiting rows stop ("Its session ended"); `reason: clear` changes nothing |
+
+Only spawn, start and launched make a row. A stop never changes a paused, done, failed or stopped row; only a real start
+moves a state set by hand. An automatic row lives in `young` (20 at most, not listed) until it is 60 s old, and is
+dropped if it ended before that untouched; listed, automatic rows are at most 30 of the 50 and never push out a
+hand-made, touched or live row. A running row with no event for 30 minutes gets `quietAt` (panel line only; no wake-up,
+#1611). `agentsSweep` runs on every read, every event and a 60-second timer.
+
+The hook: cheapest checks first; an ordinary main-session tool call costs nothing new. Silent (no output on these
+events). One request, 500 ms cap (1 s on the subagent/session events), alongside the existing handler; skipped when the
+heartbeat just failed; any answer (404 from an older bridge, 429) is dropped. A subagent's steps at most once per 20 s
+(Bash and Agent always). Off switch: `~/.night-roll-bridge/auto-agents.off`. Capture (step 0a): touch
+`~/.night-roll-bridge/hook-capture` and every hook input is copied to `hook-capture.d/` (strings cut to 200 characters;
+stops by itself after 300 files or 30 minutes). SubagentStart/Stop, SessionEnd and PostToolUseFailure need Josh's
+settings paste (docs/plans/2026-12-03-auto-agent-rows-PASTE.md); until then rows come from the PreToolUse/PostToolUse
+events alone.
 - BridgeChat: the header's person-in-a-gear button (running-count badge) opens the panel — a 320 pt column on the right in a
   wide window (collapsible to a rail, closable), a sheet on a phone. Closed by default; the mode is kept in UserDefaults
   (`BridgeChat.agentsPanel`) so a relaunch reopens it. Polls every 3 s while open, 30 s otherwise (the badge).

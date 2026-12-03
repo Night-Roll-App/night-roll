@@ -97,8 +97,15 @@
 // panel — `--agent-start <id> --label "x" --model m (--brief-file p | --brief
 // "t")`, `--agent-msg <id> --from main|agent "t"`, `--agent-status <id> "t"`,
 // `--agent-done <id> --state done|failed|stopped (--report-file p | --report
-// "t")` → POST /v1/agents (this Mac only: 403 from the tailnet); the apps read
-// GET /v1/agents[?since=rev]. Store and bounds: bridge/agents.mjs.
+// "t")`, `--agent-label <id> "t"`, `--agent-link <row id> <claude agent id>`
+// → POST /v1/agents; the apps read GET /v1/agents[?since=rev]. Automatic rows
+// (#1610): tools/bridge-hook.mjs posts Claude Code's subagent events to POST
+// /v1/agents/auto (300 a minute, 429 past it; 64 KB). Both POSTs pass
+// localCallerError (review R1): this Mac's 127.0.0.1 (not the ts.net proxy,
+// not the decision listener), no Origin / Sec-Fetch-Site other than none (403:
+// a web page), Host 127.0.0.1|localhost:<port> (403), application/json (415).
+// A 60-second agentsSweep marks quiet rows and lists young ones. Store, states
+// and bounds: bridge/agents.mjs.
 // Pause/resume (#1586): the panel's button POSTs /v1/agents/<id>/action
 // {action: "pause"|"resume"} to the decision listener — the approver's device
 // only, exactly like a card decision (approverError); 10 a minute (429 past
@@ -167,7 +174,9 @@
 // it ({status: open|allowed|denied|expired|gone, decision}); GET /v1/asks lists the
 // open ones, and GET /v1/status carries them as `asks`. A card is "gone" when its
 // asker stopped: a permission card's hook hung up or stopped polling (90 s), or
-// POST /v1/asks-gone {session, agent_id?} (the hook's SubagentStop / SessionEnd).
+// POST /v1/asks-gone {session, agent_id?, reason?} (the hook's SubagentStop: that
+// agent's `permission` cards only; SessionEnd: the session's, none when reason is
+// "clear"; review R6).
 // A sweep every 15 s expires cards past their deadline. POST /v1/asks/:id
 // {decision, app?} decides, and is taken ONLY on the decision listener
 // (BRIDGE_DECIDE_ADDR, the Mac's tailnet address, e.g. 100.73.74.71:8788; never
@@ -284,7 +293,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsView, agentsRequest, agentsLapse} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -295,6 +304,8 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-status <id> "<step>"
 //   --agent-done <id> [--state done|failed|stopped] (--report-file <path> | --report "<text>")
 //   --agent-paused <id> / --agent-resumed <id>    the main session paused / resumed it (answers an AGENT ACTION row, #1586)
+//   --agent-label <id> "<text>"                   a hand-set label (never overwritten by an automatic event, #1610)
+//   --agent-link <row id> <claude agent id>       a hand-made row takes that agent's automatic events (review R10)
 export function agentArgs(argv, cmd) {
   const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token"]);
   const i = argv.indexOf(cmd), id = argv[i + 1];
@@ -317,6 +328,8 @@ export function agentArgs(argv, cmd) {
   if (cmd === "--agent-status") return {id, event: "status", text: text()};
   if (cmd === "--agent-paused") return {id, event: "upsert", state: "paused"};
   if (cmd === "--agent-resumed") return {id, event: "upsert", state: "running"};
+  if (cmd === "--agent-label") { const t = text(); if (!t) throw new Error("--agent-label needs the text: --agent-label <id> \"label\""); return {id, event: "upsert", label: t}; }
+  if (cmd === "--agent-link") { const aka = text(); if (!/^[\w.:-]{1,64}$/.test(aka)) throw new Error("--agent-link needs the Claude agent id: --agent-link <row id> <agent id>"); return {id, event: "link", aka}; }
   const report = fileOr("--report-file", "--report"), state = flag(argv, "--state", "done");
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
@@ -371,7 +384,7 @@ export function main(argv, profile) {
   };
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed"].find(c => has(argv, c));
+  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link"].find(c => has(argv, c));
   if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
     let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
@@ -490,6 +503,7 @@ const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
 const AGENTS_FILE = path.join(STATE_DIR, "agents.json");
 const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
+const agentAutos = [], AGENT_AUTO_MAX = +process.env.BRIDGE_AGENT_AUTO_MAX || 300; // automatic agent events in the last minute, one global bucket (review R3; BRIDGE_AGENT_AUTO_MAX: tests only)
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
 const SHOTS_DIR = path.join(STATE_DIR, "shots"); // screenshots from a client's upload (POST /v1/shot): Claude reads them by path
 const SHOT_MAX = 25 * 1024 * 1024;
@@ -1035,6 +1049,7 @@ const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.st
 const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null});
 function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } }
 setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
+setInterval(() => { try { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); } catch (err) { console.error("agents sweep: " + err.message); } }, 60000).unref(); // quiet rows and young rows change with time alone (#1610)
 const normIp = v => { let x = String(v).trim().replace(/^\[|\]$/g, "").replace(/^::ffff:/i, ""); if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(x)) x = x.slice(0, x.lastIndexOf(":")); return x; };
 // Who may decide. Headers prove nothing: the AI runs on this Mac, which reaches 127.0.0.1 directly (any header it
 // likes) and the ts.net proxy with a GENUINE Tailscale-User-Login (the Mac is one of Josh's devices). So decisions are
@@ -1060,6 +1075,19 @@ function fromThisMac(req) {
   if (!["127.0.0.1", "::1"].includes(peerOf(req))) return false;
   const h = req.headers;
   return !h["tailscale-user-login"] && !h["x-forwarded-for"] && !h["forwarded"];
+}
+// The agent routes' gate (review R1): a process on this Mac, and not a web page open in a browser on it. A page can POST
+// to 127.0.0.1 (fromThisMac passes) and cors() answers any preflight, so: no Origin and no Sec-Fetch-Site other than
+// `none` (browsers send them; node's fetch sends neither), a Host naming this listener (DNS rebinding), and a JSON body
+// (a "simple" cross-site request cannot set it). [status, message], or null for a request that may go on.
+function localCallerError(req) {
+  if (!fromThisMac(req)) return [403, "agent reports are taken only from this Mac (127.0.0.1)"];
+  const site = req.headers["sec-fetch-site"];
+  if (req.headers.origin != null || (site != null && site !== "none")) return [403, "agent reports are taken only from local programs, never from a web page"];
+  const host = String(req.headers.host || "").toLowerCase();
+  if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`].includes(host)) return [403, "agent reports must name this bridge as 127.0.0.1:" + PORT];
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return [415, "agent reports must be sent as application/json"];
+  return null;
 }
 function approverError(req) {
   if (!req.decideListener) return "decisions are taken only on the tailnet decision listener";
@@ -1405,15 +1433,31 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 200, {last: box.last, agent: r.agent, queued: r.fresh});
   }
-  if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from this Mac (the CLI's --agent-*)
-    if (req.method === "GET") { const box = agentsLoad(AGENTS_FILE); if (agentsLapse(box)) agentsSave(AGENTS_FILE, box); return json(res, 200, agentsView(box, url.searchParams.get("since"))); } // a lapsed pause/resume request (10 min) is cleared here
+  if (url.pathname === "/v1/agents/auto" && req.method === "POST") { // the hook's automatic agent events (#1610): writes agents.json and nothing else (no asks, grants or terminal rows; review R2, R4)
+    const why = localCallerError(req);
+    if (why) { console.log(`agent event refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    const now = Date.now();
+    while (agentAutos.length && now - agentAutos[0] > 60000) agentAutos.shift();
+    if (agentAutos.length >= AGENT_AUTO_MAX) return json(res, 429, {error: {message: "too many agent events; wait a minute"}});
+    agentAutos.push(now);
+    let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const box = agentsLoad(AGENTS_FILE);
+    const swept = agentsSweep(box, now);
+    let r; try { r = agentsAuto(box, b, now); } catch (err) { if (swept) agentsSave(AGENTS_FILE, box); return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (r.changed || swept) agentsSave(AGENTS_FILE, box);
+    return json(res, 200, {last: box.last, changed: !!r.changed});
+  }
+  if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from a process on this Mac (the CLI's --agent-*)
+    if (req.method === "GET") { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); return json(res, 200, agentsView(box, url.searchParams.get("since"))); } // lapsed requests, quiet rows, young rows: see agentsSweep
     if (req.method === "POST") {
-      if (!fromThisMac(req)) return json(res, 403, {error: {message: "agent reports are taken only from this Mac (127.0.0.1)"}});
+      const why = localCallerError(req);
+      if (why) { console.log(`agent report refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
       const box = agentsLoad(AGENTS_FILE);
+      agentsSweep(box);
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       agentsSave(AGENTS_FILE, box);
-      return json(res, 200, {last: box.last, agent: a});
+      return json(res, 200, {last: box.last, agent: agentsView({last: box.last, agents: [a]}).agents[0]});
     }
   }
   if (url.pathname === "/v1/terminal-prefs") { // a terminal tab's model pickers: which model the terminal session gives its advisors and builders
@@ -1521,8 +1565,11 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     const session = String(b && b.session || ""), agent = String(b && b.agent_id || "");
     if (!session) return json(res, 400, {error: {message: "session required"}});
+    if (!agent && String(b.reason || "") === "clear") return json(res, 200, {closed: []}); // SessionEnd from /clear: whether its agents live on is unknown, so nothing closes (review R6)
     asksSweep();
-    const closed = [...asks.values()].filter(a => a.status === "open" && a.session === session && (!agent || a.agent_id === agent))
+    // a stopped subagent (SubagentStop fires at every turn end): only its `permission` cards close — their hook is gone and
+    // nobody can use the answer. A `blocked` card lives out its 30 minutes so Josh's Allow still makes a grant (R6, Q13).
+    const closed = [...asks.values()].filter(a => a.status === "open" && a.session === session && (!agent || (a.agent_id === agent && a.kind === "permission")))
       .filter(a => askGone(a, agent ? "its agent finished" : "its session ended")).map(a => a.id);
     return json(res, 200, {closed});
   }

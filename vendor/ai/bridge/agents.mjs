@@ -1,24 +1,45 @@
-// bridge/agents.mjs — the Agents list (Josh #1503): what the main Claude session's subagents are doing, for the apps'
-// Agents panel. The main session reports each agent itself through the CLI (--agent-start / --agent-msg /
-// --agent-status / --agent-done → POST /v1/agents, this Mac only); the apps read GET /v1/agents[?since=rev].
-// No hooks: an agent nobody reported is simply not listed.
+// bridge/agents.mjs — the Agents list (Josh #1503, #1610): what the Claude sessions' subagents are doing, for the apps'
+// Agents panel. Two writers, one store:
+//   - automatic rows (#1610): tools/bridge-hook.mjs forwards Claude Code's subagent hook events (spawn, start,
+//     launched, failed, activity, message, handback, bg, stop, session-end) → POST /v1/agents/auto → agentsAuto. The
+//     row id is the Claude agent id. No AI is in the loop.
+//   - hand-made rows and overrides: the main session's CLI (--agent-start / -msg / -status / -done / -paused /
+//     -resumed / -label / -link) → POST /v1/agents → agentsApply. A hand-set status, label or state wins (see below).
+// Both routes are taken only from a process on this Mac that is not a web page (server.mjs localCallerError). The apps
+// read GET /v1/agents[?since=rev].
 //
-// agents.json: {last, agents: [{id, label, model, app?, state, startedAt, endedAt?, brief, status?, report?, pending?, pendingAt?, messages, rev}]}.
+// agents.json: {last, agents: [row], young: [row], spawns: [note], made: [time]}. A row is
+//   {id, label, model, app?, state, startedAt, endedAt?, brief, status?, statusAt?, report?, pending?, pendingAt?,
+//    messages, rev, touched?, handLabel?, aka?,                                         (hand-made / overrides)
+//    auto?, session?, agentType?, parent?, toolUseId?, turns?, lastAt?, stateAt?, act?: {text, at}, quietAt?,
+//    stopBy?, hb?: "pre"|"post", bg?: [taskId]}                                         (automatic)
 // Pause/resume (#1586): the panel's button asks (POST /v1/agents/<id>/action, the approver's device only); agentsRequest
 // marks `pending` ("pause" | "resume") and the bridge queues an AGENT ACTION row for the main session, which decides and
-// sets the state itself (--agent-paused / --agent-resumed); any state the main session sets clears `pending`.
-// Every change stamps the agent with rev = ++last, so ?since=N answers only what changed after N. Bounded: the newest
-// 50 agents (running ones first), brief and report 8 KB each, 30 messages per agent (the newest), 4000 characters each.
+// sets the state itself (--agent-paused / --agent-resumed); any state the main session sets clears `pending`. Automatic
+// events never set `pending` or `paused` (review R2); an automatic move to done/failed/stopped clears `pending`.
+// Every change stamps the row with rev = ++last, so ?since=N answers only what changed after N. Bounded: 50 listed rows
+// (at most 30 automatic, which never push out a hand-made, touched or live row), 20 young automatic rows (under 60 s,
+// not listed), 20 spawn notes (10 min), brief and report 8 KB each, 30 messages per row (the newest), 4000 characters each.
 import fs from "node:fs";
 import path from "node:path";
 
 export const AGENTS_MAX = 50;
+export const AGENTS_AUTO_MAX = 30;        // automatic rows inside the listed 50
+export const AGENTS_YOUNG_MAX = 20;       // automatic rows younger than AGENT_YOUNG_MS, kept apart and not listed
+export const AGENT_YOUNG_MS = 60 * 1000;
+export const AGENT_SPAWNS_MAX = 20;
+export const AGENT_SPAWN_MS = 10 * 60 * 1000;
+export const AGENT_NEW_PER_MIN = 20;      // new automatic rows a minute
+export const AGENT_QUIET_MS = 30 * 60 * 1000;
 export const AGENT_MSGS_MAX = 30;
 export const AGENT_TEXT_MAX = 8 * 1024;   // brief, report: bytes (UTF-8)
 export const AGENT_MSG_MAX = 4000;        // one message: characters
-export const AGENT_STATES = ["running", "paused", "done", "failed", "stopped"];
+export const AGENT_BG_MAX = 50;
+export const AGENT_STATES = ["running", "waiting", "paused", "done", "failed", "stopped"];
+const HAND_STATES = ["running", "paused", "done", "failed", "stopped"]; // what the CLI may set; `waiting` is automatic only
 export const AGENT_ACTIONS = ["pause", "resume"];
-export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert"];
+export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "link"];
+export const AGENT_AUTO_EVENTS = ["spawn", "start", "launched", "failed", "activity", "message", "handback", "bg", "stop", "session-end"];
 // A pause/resume request lapses after this long (review 2026-12-03, F3): a lost AGENT ACTION row would otherwise leave the
 // button dead forever. A lapsed one is not shown and not confirmable, and the next tap queues a fresh row.
 export const AGENT_PENDING_MS = 10 * 60 * 1000;
@@ -34,10 +55,25 @@ export function clipBytes(s, max) {
 }
 const clip = (s, n) => { const a = [...String(s == null ? "" : s)]; return a.length > n ? a.slice(0, n - 1).join("") + "…" : a.join(""); };
 const cleanId = v => String(v == null ? "" : v).trim().replace(/[^\w.:-]/g, "").slice(0, 64);
+const ID_RE = /^[\w.:-]{1,64}$/;
+
+// Agent-written text is shown on his iPad (review R5): C0/C1 controls (newline kept in multi-line fields, a tab becomes a
+// space), U+2028/2029, the bidi controls and the zero-width characters go; oneLine also folds every whitespace run into one
+// space. max counts characters, or bytes when given as {bytes: n}.
+const STRIP = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B-\u200F\uFEFF]/g;
+export function cleanText(s, max, oneLine = false) {
+  let t = String(s == null ? "" : s).replace(/\t/g, " ").replace(/\r\n?/g, "\n");
+  if (oneLine) t = t.replace(/[\s\u2028\u2029]+/g, " ");
+  t = t.replace(STRIP, "").trim();
+  return max && typeof max === "object" ? clipBytes(t, max.bytes) : max ? clip(t, max) : t;
+}
 
 export function agentsLoad(file) {
-  try { const j = JSON.parse(fs.readFileSync(file, "utf8")); if (j && Array.isArray(j.agents)) return {last: +j.last || 0, agents: j.agents}; } catch (err) { /* none yet */ }
-  return {last: 0, agents: []};
+  try {
+    const j = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (j && Array.isArray(j.agents)) return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : []};
+  } catch (err) { /* none yet */ }
+  return {last: 0, agents: [], young: [], spawns: [], made: []};
 }
 export function agentsSave(file, box) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
@@ -45,48 +81,90 @@ export function agentsSave(file, box) {
   fs.writeFileSync(tmp, JSON.stringify(box, null, 1));
   fs.renameSync(tmp, file);
 }
+const ensure = box => { box.young = box.young || []; box.spawns = box.spawns || []; box.made = box.made || []; return box; };
 
-// Running and paused first, then the newest start.
-const live = a => a.state === "running" || a.state === "paused";
+// Running, waiting and paused first, then the newest start.
+const live = a => a.state === "running" || a.state === "waiting" || a.state === "paused";
 export const agentsOrder = list => [...list].sort((a, b) => live(b) - live(a) || (b.startedAt || 0) - (a.startedAt || 0));
+const autoUntouched = a => a.auto && !a.touched;
+const evictable = a => autoUntouched(a) && !live(a);
 
 class AgentError extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 
-// Applies one POST body to the box (in place) and answers the changed agent. Throws (err.code 400) on a bad body.
-//   {id, event:"start", label?, model?, app?, brief?}      a new run (a re-used id starts over: thread and report cleared)
+// Bounds the listed rows after a hand-made change: ended untouched automatic rows go first, then the old rule (the newest
+// 50, live ones kept).
+function trimHand(box) {
+  dropEvictable(box, () => box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX);
+  box.agents = agentsOrder(box.agents).slice(0, AGENTS_MAX);
+}
+function dropEvictable(box, over) {
+  while (over()) {
+    const old = box.agents.filter(evictable).sort((a, b) => (a.endedAt || a.startedAt || 0) - (b.endedAt || b.startedAt || 0))[0];
+    if (!old) return;
+    box.agents.splice(box.agents.indexOf(old), 1);
+  }
+}
+// A young automatic row passes 60 s: it joins the listed rows only if there is room without pushing out a hand-made,
+// touched or live row (review R3). Answers whether it was listed.
+function promote(box, a) {
+  box.agents.push(a);
+  dropEvictable(box, () => box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX);
+  if (box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX) { box.agents.splice(box.agents.indexOf(a), 1); return false; }
+  return true;
+}
+// A row a hand-made command reaches, by its own id: listed, or young (then it is listed now: a touched row always shows).
+function handFind(box, id) {
+  let a = box.agents.find(x => x.id === id);
+  if (a) return a;
+  a = box.young.find(x => x.id === id);
+  if (a) { box.young.splice(box.young.indexOf(a), 1); box.agents.push(a); }
+  return a;
+}
+
+// Applies one POST /v1/agents body (the CLI) to the box (in place) and answers the changed agent. Throws (err.code 400) on a bad body.
+//   {id, event:"start", label?, model?, app?, brief?}      a new run (a re-used hand-made id starts over: thread and report
+//                                                          cleared); on an automatic or linked row it merges instead
 //   {id, event:"msg", from:"main"|"agent", text}           one message of the main↔agent thread
-//   {id, event:"status", text}                             the agent's current step
+//   {id, event:"status", text}                             the agent's current step (shown over the automatic one until the
+//                                                          row's next automatic state change)
 //   {id, event:"done", state?:"done"|"failed"|"stopped", report?}
+//   {id, event:"link", aka}                                this row takes the automatic events of Claude agent `aka`
 //   {id, event?:"upsert", label?, model?, app?, brief?, status?, state?, report?}   set whichever fields are given
 // msg/status/done for an id never started creates it (label = the id), so a missed --agent-start still shows.
 export function agentsApply(box, body, now = Date.now()) {
+  ensure(box);
   if (!body || typeof body !== "object") throw new AgentError("an agent event needs a JSON object");
   const id = cleanId(body.id);
   if (!id) throw new AgentError("an agent event needs an id");
   const event = body.event == null ? "upsert" : String(body.event);
   if (!AGENT_EVENTS.includes(event)) throw new AgentError("event must be one of " + AGENT_EVENTS.join(", "));
-  if (body.state != null && !AGENT_STATES.includes(String(body.state))) throw new AgentError("state must be one of " + AGENT_STATES.join(", "));
+  if (body.state != null && !HAND_STATES.includes(String(body.state))) throw new AgentError("state must be one of " + HAND_STATES.join(", "));
   if (event === "msg") {
     if (!["main", "agent"].includes(String(body.from))) throw new AgentError("from must be main or agent");
     if (!String(body.text || "").trim()) throw new AgentError("a message needs text");
   }
   if (event === "done" && (body.state === "running" || body.state === "paused")) throw new AgentError("done takes state done, failed or stopped");
+  const aka = event === "link" ? String(body.aka == null ? "" : body.aka).trim() : "";
+  if (event === "link" && !ID_RE.test(aka)) throw new AgentError("link needs the Claude agent id (aka)");
 
-  let a = box.agents.find(x => x.id === id);
-  if (!a || event === "start") {
+  let a = handFind(box, id);
+  const merges = a && (a.auto || a.aka);
+  if (!a || (event === "start" && !merges)) {
     if (a) box.agents.splice(box.agents.indexOf(a), 1);
     a = {id, label: id, model: "", state: "running", startedAt: now, brief: "", messages: []};
     box.agents.push(a);
   }
+  a.touched = true;
   const set = (k, v, n) => { if (v != null) a[k] = clip(String(v).trim(), n); };
   if (event === "start" || event === "upsert") {
-    set("label", body.label, 80); set("model", body.model, 40);
+    if (body.label != null) { set("label", body.label, 80); a.handLabel = true; }
+    set("model", body.model, 40);
     if (body.app != null) { const app = cleanId(body.app); if (app) a.app = app; else delete a.app; }
     if (body.brief != null) a.brief = clipBytes(String(body.brief).trim(), AGENT_TEXT_MAX);
   }
   if ((event === "status" || event === "upsert") && (body.text != null || body.status != null)) {
     const s = clip(String(body.status != null ? body.status : body.text).trim(), 500);
-    if (s) a.status = s; else delete a.status;
+    if (s) { a.status = s; a.statusAt = now; } else { delete a.status; delete a.statusAt; }
   }
   if (event === "msg") {
     a.messages.push({at: now, from: String(body.from), text: clip(String(body.text).trim(), AGENT_MSG_MAX)});
@@ -98,21 +176,212 @@ export function agentsApply(box, body, now = Date.now()) {
     if (state) {
       a.state = state;
       delete a.pending; delete a.pendingAt;   // the main session answered a pause/resume request (or overruled it)
+      delete a.stopBy;                        // a state set by hand: only a real SubagentStart moves it again
       if (state === "running") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
     }
   }
+  if (event === "link") link(box, a, aka);
   a.rev = ++box.last;
-  box.agents = agentsOrder(box.agents).slice(0, AGENTS_MAX);
+  trimHand(box);
   return a;
 }
 
-// Clears every lapsed request (in place), bumping rev so a ?since= poll sees the button come back and the main
-// session's check (pending equal to the AGENT ACTION line's action) fails for a stale line. Answers whether anything changed.
-export function agentsLapse(box, now = Date.now()) {
+// --agent-link: row `a` takes agent `aka`'s automatic events. An automatic row already made for that agent is folded in
+// (its thread, report and automatic fields move over) and removed.
+function link(box, a, aka) {
+  for (const list of [box.agents, box.young]) {
+    for (const x of [...list]) {
+      if (x === a) continue;
+      if (x.aka === aka) delete x.aka; // one row per agent
+      if (!(x.id === aka && x.auto)) continue;
+      a.messages = [...x.messages, ...a.messages].sort((p, q) => p.at - q.at).slice(-AGENT_MSGS_MAX);
+      if (x.report && !a.report) a.report = x.report;
+      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg"]) if (x[k] != null && a[k] == null) a[k] = x[k];
+      list.splice(list.indexOf(x), 1);
+    }
+  }
+  a.aka = aka;
+}
+
+// ---- automatic events (POST /v1/agents/auto). Every field is read by name and cleaned here (review R2, R5): nothing from
+// the body is spread into a row, and no event can set pending, pendingAt, paused, touched, statusAt, aka or a hand label.
+const autoFind = (box, agentId) => {
+  for (const list of [box.agents, box.young]) {
+    const a = list.find(x => x.aka === agentId) || list.find(x => x.id === agentId && x.auto);
+    if (a) return a;
+  }
+  return null;
+};
+const handTaken = (box, agentId) => [...box.agents, ...box.young].some(x => x.id === agentId);
+const shortModel = m => cleanText(m, 40, true).replace(/^claude-/, "");
+const reportOf = v => cleanText(Array.isArray(v) ? v.map(p => p && typeof p === "object" ? p.text || "" : String(p)).join("\n") : v, {bytes: AGENT_TEXT_MAX});
+const sameRun = a => a.state === "running" || a.state === "waiting";
+
+// One state change made by an event, never by hand: stamps stateAt (a hand-set status shows until the next one) and the line.
+function autoState(a, state, line, now) {
+  a.state = state; a.stateAt = now;
+  if (line != null) a.act = {text: line, at: now};
+  if (state === "running" || state === "waiting") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
+  if (state === "done" || state === "failed" || state === "stopped") { delete a.pending; delete a.pendingAt; }
+}
+
+// Applies one automatic event. Answers {changed, agent?}; changed false = nothing to save. Throws 400 on a bad event,
+// 429 past the new-row limit. Order-tolerant: a lost spawn note leaves the label as the agent type; only spawn, start and
+// launched make a row (review R10); every other event for an unknown id changes nothing.
+export function agentsAuto(box, ev, now = Date.now()) {
+  ensure(box);
+  if (!ev || typeof ev !== "object" || Array.isArray(ev)) throw new AgentError("an automatic event needs a JSON object");
+  const event = String(ev.event == null ? "" : ev.event);
+  if (!AGENT_AUTO_EVENTS.includes(event)) throw new AgentError("event must be one of " + AGENT_AUTO_EVENTS.join(", "));
+  const idOf = (k, need) => {
+    const v = ev[k] == null ? "" : String(ev[k]);
+    if (!v && !need) return "";
+    if (!ID_RE.test(v)) throw new AgentError(k + " must match " + ID_RE.source);
+    return v;
+  };
+  const touch = a => { a.lastAt = now; delete a.quietAt; a.rev = ++box.last; return {changed: true, agent: a}; };
+
+  if (event === "spawn") {
+    const session = idOf("session", true), toolUseId = idOf("toolUseId", true);
+    const note = {session, toolUseId, label: cleanText(ev.description, 80, true), model: cleanText(ev.model, 40, true), agentType: cleanText(ev.agentType, 40, true) || "general-purpose", brief: cleanText(ev.prompt, {bytes: AGENT_TEXT_MAX}), parent: idOf("parent", false), at: now};
+    box.spawns = box.spawns.filter(s => s.toolUseId !== toolUseId && now - s.at < AGENT_SPAWN_MS);
+    box.spawns.push(note);
+    box.spawns = box.spawns.slice(-AGENT_SPAWNS_MAX);
+    return {changed: true};
+  }
+  if (event === "session-end") {
+    const session = idOf("session", true);
+    if (String(ev.reason || "") === "clear") return {changed: false}; // whether background agents outlive /clear is unknown (R11)
+    let changed = false;
+    for (const a of [...box.agents, ...box.young]) if (a.session === session && (a.auto || a.aka) && sameRun(a)) { autoState(a, "stopped", "Its session ended", now); a.stopBy = "auto"; touch(a); changed = true; }
+    return {changed};
+  }
+  if (event === "failed") {
+    const toolUseId = idOf("toolUseId", true);
+    const a = [...box.agents, ...box.young].find(x => x.toolUseId === toolUseId && (x.auto || x.aka));
+    if (!a || !sameRun(a)) return {changed: false};
+    autoState(a, "failed", cleanText(String(ev.error || "").split("\n").find(l => l.trim()) || "The spawn failed", 300, true), now);
+    return touch(a);
+  }
+
+  const agentId = idOf("agentId", true);
+  let a = autoFind(box, agentId);
+  const create = (agentType) => {
+    if (handTaken(box, agentId)) return null; // a hand-made row with that very id is reached only through --agent-link
+    box.made = box.made.filter(t => now - t < 60000);
+    if (box.made.length >= AGENT_NEW_PER_MIN) throw new AgentError("too many new agent rows; wait a minute", 429);
+    box.made.push(now);
+    const row = {id: agentId, auto: true, label: agentType || "agent", model: "", state: "running", startedAt: now, brief: "", messages: [], agentType: agentType || "", turns: 0, lastAt: now, stateAt: now, act: {text: "Started", at: now}};
+    box.young.push(row);
+    while (box.young.length > AGENTS_YOUNG_MAX) box.young.shift();
+    return row;
+  };
+  const fromSpawn = (row, s) => {
+    if (!s) return;
+    s.claimedBy = agentId; row.toolUseId = s.toolUseId;
+    const own = row.auto && !row.touched; // a hand-made (linked) or touched row keeps what it was given
+    if (s.label && row.auto && !row.handLabel) row.label = s.label;
+    if (s.model && !row.resolved && (own || !row.model)) row.model = s.model;
+    if (s.brief && (own || !row.brief)) row.brief = s.brief;
+    if (s.parent) row.parent = s.parent;
+    if (!row.session) row.session = s.session;
+  };
+
+  if (event === "start") {
+    const session = idOf("session", false), agentType = cleanText(ev.agentType, 40, true);
+    if (!a) {
+      a = create(agentType);
+      if (!a) return {changed: false};
+      if (session) a.session = session;
+      const app = cleanId(ev.app); if (app) a.app = app;
+      fromSpawn(a, box.spawns.filter(s => !s.claimedBy && s.session === session && s.agentType === (agentType || "general-purpose") && now - s.at < AGENT_SPAWN_MS).sort((p, q) => p.at - q.at)[0]);
+    }
+    a.turns = (+a.turns || 0) + 1;
+    delete a.hb; delete a.stopBy;
+    autoState(a, "running", a.turns > 1 ? "Resumed" : "Started", now);
+    return touch(a);
+  }
+  if (event === "launched") {
+    const toolUseId = idOf("toolUseId", false);
+    const s = toolUseId ? box.spawns.find(x => x.toolUseId === toolUseId) : null;
+    if (!a) { a = create(s ? s.agentType : cleanText(ev.agentType, 40, true)); if (!a) return {changed: false}; }
+    fromSpawn(a, s);
+    if (toolUseId) a.toolUseId = toolUseId;
+    if (ev.resolvedModel) { const m = shortModel(ev.resolvedModel); if (m) { a.model = m; a.resolved = true; } }
+    if (String(ev.status || "") === "completed" && (sameRun(a) || a.stopBy === "auto")) {
+      const report = reportOf(ev.content);
+      if (report) a.report = report;
+      autoState(a, "done", "Finished: report delivered", now); delete a.stopBy;
+    }
+    return touch(a);
+  }
+  if (!a) return {changed: false};
+  if (event === "activity") {
+    const what = cleanText(ev.what, 300, true) || "Working";
+    const revive = a.state === "waiting" || (a.state === "stopped" && a.stopBy === "auto");
+    if (!revive && a.act && a.act.text === what && !a.quietAt) {
+      if (now - (+a.lastAt || 0) < 60000) return {changed: false};
+      a.lastAt = now; return {changed: true, quiet: true, agent: a}; // saved, no new rev: nothing the panel shows changed
+    }
+    if (revive) { delete a.stopBy; autoState(a, "running", what, now); }
+    else a.act = {text: what, at: now};
+    return touch(a);
+  }
+  if (event === "message") {
+    const text = cleanText(ev.text, AGENT_MSG_MAX);
+    if (!text) return {changed: false};
+    a.messages.push({at: now, from: ev.from === "main" ? "main" : "agent", text});
+    a.messages = a.messages.slice(-AGENT_MSGS_MAX);
+    return touch(a);
+  }
+  if (event === "handback") {
+    const report = reportOf(ev.text);
+    if (report) a.report = report;
+    if (ev.phase === "post") {
+      a.hb = "post";
+      if (sameRun(a) || a.stopBy === "auto") { delete a.stopBy; autoState(a, "done", "Finished: report delivered", now); }
+    } else if (a.hb !== "post") a.hb = "pre";
+    return touch(a);
+  }
+  if (event === "bg") {
+    const taskId = idOf("taskId", true);
+    a.bg = [...(a.bg || []).filter(x => x !== taskId), taskId].slice(-AGENT_BG_MAX);
+    return {changed: true, quiet: true, agent: a};
+  }
+  // stop
+  if (!sameRun(a)) return {changed: false}; // never touches paused, done, failed or stopped
+  if (a.hb) { autoState(a, "done", a.hb === "post" ? "Finished: report delivered" : "Finished: report handed back", now); return touch(a); }
+  const inFlight = (Array.isArray(ev.inFlight) ? ev.inFlight : []).slice(0, AGENT_BG_MAX).map(String).filter(x => ID_RE.test(x));
+  const mine = (a.bg || []).filter(x => inFlight.includes(x));
+  if (mine.length) { autoState(a, "waiting", `Waiting on its own background work (${mine.length})`, now); return touch(a); }
+  autoState(a, "stopped", a.report ? "Stopped (reported earlier)" : (a.bg || []).length ? "Stopped; background work may still be running" : "Stopped without a report", now);
+  a.stopBy = "auto";
+  return touch(a);
+}
+
+// The 60-second sweep (and on every read and automatic event): lapses pause requests (F3), marks quiet rows (30 min
+// without an event), drops expired spawn notes, lists young rows that pass 60 s or drops them when they ended before that
+// untouched (review R3, 4.5). Bumps rev on each visible change. Answers whether anything changed.
+export function agentsSweep(box, now = Date.now()) {
+  ensure(box);
   let changed = false;
-  for (const a of box.agents) if (a.pending && !pendingLive(a, now)) { delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; }
+  for (const a of box.agents) {
+    if (a.pending && !pendingLive(a, now)) { delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; }
+    if ((a.auto || a.aka) && a.state === "running" && !a.quietAt && now - (+a.lastAt || +a.startedAt || now) >= AGENT_QUIET_MS) { a.quietAt = now; a.rev = ++box.last; changed = true; }
+  }
+  const n = box.spawns.length;
+  box.spawns = box.spawns.filter(s => now - s.at < AGENT_SPAWN_MS);
+  if (box.spawns.length !== n) changed = true;
+  for (const a of [...box.young]) {
+    if (now - (a.startedAt || 0) < AGENT_YOUNG_MS) continue;
+    box.young.splice(box.young.indexOf(a), 1); changed = true;
+    if (!live(a) && (a.endedAt || 0) - (a.startedAt || 0) < AGENT_YOUNG_MS) continue; // a helper that ended inside 60 s: never listed
+    if (promote(box, a)) a.rev = ++box.last;
+  }
   return changed;
 }
+// Kept for callers of the old name: the sweep does the lapse.
+export const agentsLapse = agentsSweep;
 
 // A pause/resume request from the panel (the route has already checked who asked). Throws 400 (not pause/resume), 404
 // (no such agent) or 409 (pause needs a running agent, resume a paused one). Answers {agent, fresh}: fresh is false when
@@ -130,8 +399,17 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
   return {agent: a, fresh: true};
 }
 
-// GET /v1/agents[?since=N]: every agent changed after rev N (all of them for 0), running first, then the newest.
+// GET /v1/agents[?since=N]: every listed agent changed after rev N (all of them for 0), live first, then the newest. Young
+// automatic rows are not listed. `status` is the hand-set line while it is newer than the row's last automatic state
+// change, else the automatic step (act.text); the store's working fields (hb, bg, resolved, stopBy) are not served.
 export function agentsView(box, since = 0) {
   const n = +since || 0;
-  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n))};
+  const shown = a => {
+    const v = {...a};
+    for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId"]) delete v[k];
+    const hand = a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
+    if (!hand && a.act && a.act.text) v.status = a.act.text;
+    return v;
+  };
+  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n)).map(shown)};
 }
