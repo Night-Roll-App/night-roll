@@ -1440,6 +1440,7 @@ const server = http.createServer(async (req, res) => {
     while (agentAutos.length && now - agentAutos[0] > 60000) agentAutos.shift();
     if (agentAutos.length >= AGENT_AUTO_MAX) return json(res, 429, {error: {message: "too many agent events; wait a minute"}});
     agentAutos.push(now);
+    if (fs.existsSync(path.join(STATE_DIR, "auto-agents.off"))) return json(res, 200, {changed: false, off: true}); // the off file is a true switch (code review F6)
     let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     const box = agentsLoad(AGENTS_FILE);
     const swept = agentsSweep(box, now);
@@ -1562,10 +1563,12 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (url.pathname === "/v1/asks-gone" && req.method === "POST") { // {session, agent_id?}: the hook saw that asker stop (SubagentStop: its agent's cards; SessionEnd: the whole session's). Only closes cards, never grants
-    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    const why = localCallerError(req); // the hook from this Mac only, never a web page (code review F7)
+    if (why) { console.log(`asks-gone refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024)); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     const session = String(b && b.session || ""), agent = String(b && b.agent_id || "");
     if (!session) return json(res, 400, {error: {message: "session required"}});
-    if (!agent && String(b.reason || "") === "clear") return json(res, 200, {closed: []}); // SessionEnd from /clear: whether its agents live on is unknown, so nothing closes (review R6)
+    if (!agent && ["clear", "resume"].includes(String(b.reason || ""))) return json(res, 200, {closed: []}); // SessionEnd from /clear or /resume: whether its agents live on is unknown, so nothing closes (review R6)
     asksSweep();
     // a stopped subagent (SubagentStop fires at every turn end): only its `permission` cards close — their hook is gone and
     // nobody can use the answer. A `blocked` card lives out its 30 minutes so Josh's Allow still makes a grant (R6, Q13).

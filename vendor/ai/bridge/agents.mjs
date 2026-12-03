@@ -59,8 +59,12 @@ const ID_RE = /^[\w.:-]{1,64}$/;
 
 // Agent-written text is shown on his iPad (review R5): C0/C1 controls (newline kept in multi-line fields, a tab becomes a
 // space), U+2028/2029, the bidi controls and the zero-width characters go; oneLine also folds every whitespace run into one
-// space. max counts characters, or bytes when given as {bytes: n}.
-const STRIP = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B-\u200F\uFEFF]/g;
+// space. max counts characters, or bytes when given as {bytes: n}. Also gone (code review F8): the soft hyphen, the Arabic
+// letter mark, the invisible operators and deprecated format controls, and the tag block (invisible to Josh, readable to a
+// model). Built from code points so no escape in this file can be mangled.
+const STRIP_RANGES = [[0x00, 0x09], [0x0B, 0x1F], [0x7F, 0x9F], [0xAD, 0xAD], [0x61C, 0x61C], [0x200B, 0x200F], [0x2028, 0x202E], [0x2060, 0x2064], [0x2066, 0x206F], [0xFEFF, 0xFEFF], [0xE0000, 0xE007F]];
+const cp = n => String.fromCharCode(92) + "u{" + n.toString(16) + "}";
+const STRIP = new RegExp("[" + STRIP_RANGES.map(([a, b]) => a === b ? cp(a) : cp(a) + "-" + cp(b)).join("") + "]", "gu");
 export function cleanText(s, max, oneLine = false) {
   let t = String(s == null ? "" : s).replace(/\t/g, " ").replace(/\r\n?/g, "\n");
   if (oneLine) t = t.replace(/[\s\u2028\u2029]+/g, " ");
@@ -104,12 +108,21 @@ function dropEvictable(box, over) {
     box.agents.splice(box.agents.indexOf(old), 1);
   }
 }
-// A young automatic row passes 60 s: it joins the listed rows only if there is room without pushing out a hand-made,
-// touched or live row (review R3). Answers whether it was listed.
+// A young automatic row passes 60 s and joins the listed rows. Ended untouched automatic rows make room first; when the
+// list is still full, a LIVE automatic row pushes out the oldest ENDED row of any kind (code review F3: hand-made and
+// touched rows would otherwise fill the 50 for good). It never pushes out a live row, and the 30-row automatic cap and
+// 20 new rows a minute still bound a flood. Answers whether it was listed; a row that is not stays in `young` and is
+// counted as `unlisted` in the view (never dropped silently).
 function promote(box, a) {
   box.agents.push(a);
-  dropEvictable(box, () => box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX);
-  if (box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX) { box.agents.splice(box.agents.indexOf(a), 1); return false; }
+  const over = () => box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX;
+  dropEvictable(box, over);
+  while (live(a) && box.agents.length > AGENTS_MAX && box.agents.filter(autoUntouched).length <= AGENTS_AUTO_MAX) {
+    const old = box.agents.filter(x => x !== a && !live(x)).sort((p, q) => (p.endedAt || p.startedAt || 0) - (q.endedAt || q.startedAt || 0))[0];
+    if (!old) break;
+    box.agents.splice(box.agents.indexOf(old), 1);
+  }
+  if (over()) { box.agents.splice(box.agents.indexOf(a), 1); return false; }
   return true;
 }
 // A row a hand-made command reaches, by its own id: listed, or young (then it is listed now: a touched row always shows).
@@ -148,6 +161,7 @@ export function agentsApply(box, body, now = Date.now()) {
   if (event === "link" && !ID_RE.test(aka)) throw new AgentError("link needs the Claude agent id (aka)");
 
   let a = handFind(box, id);
+  if (!a && event === "link") throw new AgentError("no row " + id + " to link (code review F4: a typo must not make a new row)", 404);
   const merges = a && (a.auto || a.aka);
   if (!a || (event === "start" && !merges)) {
     if (a) box.agents.splice(box.agents.indexOf(a), 1);
@@ -155,7 +169,7 @@ export function agentsApply(box, body, now = Date.now()) {
     box.agents.push(a);
   }
   a.touched = true;
-  const set = (k, v, n) => { if (v != null) a[k] = clip(String(v).trim(), n); };
+  const set = (k, v, n) => { if (v != null) a[k] = cleanText(v, n, true); }; // the hand route cleans too (F8): the coordinator may paste agent text
   if (event === "start" || event === "upsert") {
     if (body.label != null) { set("label", body.label, 80); a.handLabel = true; }
     set("model", body.model, 40);
@@ -163,18 +177,18 @@ export function agentsApply(box, body, now = Date.now()) {
     if (body.brief != null) a.brief = clipBytes(String(body.brief).trim(), AGENT_TEXT_MAX);
   }
   if ((event === "status" || event === "upsert") && (body.text != null || body.status != null)) {
-    const s = clip(String(body.status != null ? body.status : body.text).trim(), 500);
+    const s = cleanText(body.status != null ? body.status : body.text, 500, true);
     if (s) { a.status = s; a.statusAt = now; } else { delete a.status; delete a.statusAt; }
   }
   if (event === "msg") {
-    a.messages.push({at: now, from: String(body.from), text: clip(String(body.text).trim(), AGENT_MSG_MAX)});
+    a.messages.push({at: now, from: String(body.from), text: cleanText(body.text, AGENT_MSG_MAX)});
     a.messages = a.messages.slice(-AGENT_MSGS_MAX);
   }
   if (event === "done" || event === "upsert") {
-    if (body.report != null) a.report = clipBytes(String(body.report).trim(), AGENT_TEXT_MAX);
+    if (body.report != null) { a.report = clipBytes(String(body.report).trim(), AGENT_TEXT_MAX); a.handReport = true; } // an automatic hand-back never replaces it (F2)
     const state = event === "done" ? String(body.state || "done") : body.state != null ? String(body.state) : null;
     if (state) {
-      a.state = state;
+      a.state = state; a.stateBy = "hand";
       delete a.pending; delete a.pendingAt;   // the main session answered a pause/resume request (or overruled it)
       delete a.stopBy;                        // a state set by hand: only a real SubagentStart moves it again
       if (state === "running") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
@@ -187,7 +201,8 @@ export function agentsApply(box, body, now = Date.now()) {
 }
 
 // --agent-link: row `a` takes agent `aka`'s automatic events. An automatic row already made for that agent is folded in
-// (its thread, report and automatic fields move over) and removed.
+// (its thread, report and automatic fields move over) and removed. If that agent has already ended and the hand-made row
+// still reads running, the row takes the agent's real state and line (code review F5).
 function link(box, a, aka) {
   for (const list of [box.agents, box.young]) {
     for (const x of [...list]) {
@@ -197,6 +212,11 @@ function link(box, a, aka) {
       a.messages = [...x.messages, ...a.messages].sort((p, q) => p.at - q.at).slice(-AGENT_MSGS_MAX);
       if (x.report && !a.report) a.report = x.report;
       for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg"]) if (x[k] != null && a[k] == null) a[k] = x[k];
+      if (!live(x) && a.state === "running") {
+        a.state = x.state; a.stateBy = "auto"; a.stateAt = x.stateAt; a.endedAt = x.endedAt;
+        if (x.stopBy) a.stopBy = x.stopBy;
+        if (x.act) a.act = x.act;
+      }
       list.splice(list.indexOf(x), 1);
     }
   }
@@ -216,10 +236,12 @@ const handTaken = (box, agentId) => [...box.agents, ...box.young].some(x => x.id
 const shortModel = m => cleanText(m, 40, true).replace(/^claude-/, "");
 const reportOf = v => cleanText(Array.isArray(v) ? v.map(p => p && typeof p === "object" ? p.text || "" : String(p)).join("\n") : v, {bytes: AGENT_TEXT_MAX});
 const sameRun = a => a.state === "running" || a.state === "waiting";
+// An automatic report never replaces one the coordinator set by hand, nor lands on a row whose state was set by hand (F2).
+const mayReport = a => !a.handReport && (sameRun(a) || a.stateBy !== "hand");
 
 // One state change made by an event, never by hand: stamps stateAt (a hand-set status shows until the next one) and the line.
 function autoState(a, state, line, now) {
-  a.state = state; a.stateAt = now;
+  a.state = state; a.stateAt = now; a.stateBy = "auto";
   if (line != null) a.act = {text: line, at: now};
   if (state === "running" || state === "waiting") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
   if (state === "done" || state === "failed" || state === "stopped") { delete a.pending; delete a.pendingAt; }
@@ -251,7 +273,7 @@ export function agentsAuto(box, ev, now = Date.now()) {
   }
   if (event === "session-end") {
     const session = idOf("session", true);
-    if (String(ev.reason || "") === "clear") return {changed: false}; // whether background agents outlive /clear is unknown (R11)
+    if (["clear", "resume"].includes(String(ev.reason || ""))) return {changed: false}; // whether background agents outlive /clear or /resume is unknown (R11)
     let changed = false;
     for (const a of [...box.agents, ...box.young]) if (a.session === session && (a.auto || a.aka) && sameRun(a)) { autoState(a, "stopped", "Its session ended", now); a.stopBy = "auto"; touch(a); changed = true; }
     return {changed};
@@ -310,7 +332,7 @@ export function agentsAuto(box, ev, now = Date.now()) {
     if (ev.resolvedModel) { const m = shortModel(ev.resolvedModel); if (m) { a.model = m; a.resolved = true; } }
     if (String(ev.status || "") === "completed" && (sameRun(a) || a.stopBy === "auto")) {
       const report = reportOf(ev.content);
-      if (report) a.report = report;
+      if (report && mayReport(a)) a.report = report;
       autoState(a, "done", "Finished: report delivered", now); delete a.stopBy;
     }
     return touch(a);
@@ -334,13 +356,12 @@ export function agentsAuto(box, ev, now = Date.now()) {
     a.messages = a.messages.slice(-AGENT_MSGS_MAX);
     return touch(a);
   }
-  if (event === "handback") {
+  if (event === "handback") { // pre = an attempt; only post (PostToolUse, which fires: capture 049) is a delivery (code review F1)
+    if (ev.phase !== "post") { if (a.hb === "pre" || a.hb === "post") return {changed: false}; a.hb = "pre"; return {changed: true, quiet: true, agent: a}; }
     const report = reportOf(ev.text);
-    if (report) a.report = report;
-    if (ev.phase === "post") {
-      a.hb = "post";
-      if (sameRun(a) || a.stopBy === "auto") { delete a.stopBy; autoState(a, "done", "Finished: report delivered", now); }
-    } else if (a.hb !== "post") a.hb = "pre";
+    if (report && mayReport(a)) a.report = report;
+    a.hb = "post";
+    if (sameRun(a) || a.stopBy === "auto") { delete a.stopBy; autoState(a, "done", "Finished: report delivered", now); }
     return touch(a);
   }
   if (event === "bg") {
@@ -350,7 +371,8 @@ export function agentsAuto(box, ev, now = Date.now()) {
   }
   // stop
   if (!sameRun(a)) return {changed: false}; // never touches paused, done, failed or stopped
-  if (a.hb) { autoState(a, "done", a.hb === "post" ? "Finished: report delivered" : "Finished: report handed back", now); return touch(a); }
+  if (a.hb === "post") { autoState(a, "done", "Finished: report delivered", now); return touch(a); }
+  if (a.hb === "pre") { autoState(a, "stopped", "Stopped; hand-back not delivered", now); a.stopBy = "auto"; return touch(a); }
   const inFlight = (Array.isArray(ev.inFlight) ? ev.inFlight : []).slice(0, AGENT_BG_MAX).map(String).filter(x => ID_RE.test(x));
   const mine = (a.bg || []).filter(x => inFlight.includes(x));
   if (mine.length) { autoState(a, "waiting", `Waiting on its own background work (${mine.length})`, now); return touch(a); }
@@ -374,9 +396,11 @@ export function agentsSweep(box, now = Date.now()) {
   if (box.spawns.length !== n) changed = true;
   for (const a of [...box.young]) {
     if (now - (a.startedAt || 0) < AGENT_YOUNG_MS) continue;
-    box.young.splice(box.young.indexOf(a), 1); changed = true;
-    if (!live(a) && (a.endedAt || 0) - (a.startedAt || 0) < AGENT_YOUNG_MS) continue; // a helper that ended inside 60 s: never listed
-    if (promote(box, a)) a.rev = ++box.last;
+    if (!live(a) && (a.endedAt || 0) - (a.startedAt || 0) < AGENT_YOUNG_MS && !a.unlisted) { box.young.splice(box.young.indexOf(a), 1); changed = true; continue; } // a helper that ended inside 60 s: never listed
+    box.young.splice(box.young.indexOf(a), 1);
+    if (promote(box, a)) { delete a.unlisted; a.rev = ++box.last; changed = true; continue; }
+    box.young.push(a); // no room (every listed row is live): it waits here, counted as unlisted in the view, never dropped silently (F3)
+    if (!a.unlisted) { a.unlisted = true; changed = true; }
   }
   return changed;
 }
@@ -406,10 +430,11 @@ export function agentsView(box, since = 0) {
   const n = +since || 0;
   const shown = a => {
     const v = {...a};
-    for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId"]) delete v[k];
+    for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted"]) delete v[k]; // session ids stay on the Mac (F9)
     const hand = a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
     if (!hand && a.act && a.act.text) v.status = a.act.text;
     return v;
   };
-  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n)).map(shown)};
+  const unlisted = (box.young || []).filter(a => a.unlisted).length;
+  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n)).map(shown), ...(unlisted ? {unlisted} : {})};
 }

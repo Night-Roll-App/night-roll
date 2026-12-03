@@ -300,9 +300,9 @@ or a link. Any process running as Josh can still post here and fake a row: rows 
 | `failed` (PostToolUseFailure Agent) | failed, the error's first line |
 | `activity` (a subagent's PreToolUse) | the step in plain words (Bash's description, a path under ~/work/night-roll, a host, else "Use <tool>"); revives a waiting or automatically stopped row |
 | `message` (PostToolUse SendMessage) | a thread message |
-| `handback` (SubagentHandback, Pre then Post) | the report; Post = done ("Finished: report delivered") |
+| `handback` (SubagentHandback, Pre then Post) | Pre is only an attempt (no report, no state); Post with `success` not false is the delivery: report + done ("Finished: report delivered"). A report set by hand, or a state set by hand, is never overwritten |
 | `bg` (a subagent's background Bash) | notes the task id |
-| `stop` (SubagentStop) | after a hand-back: done; its own background task in flight: `waiting`; else stopped ("Stopped without a report", "Stopped (reported earlier)", or "Stopped; background work may still be running") |
+| `stop` (SubagentStop) | after an attempted but undelivered hand-back: stopped ("Stopped; hand-back not delivered"); its own background task in flight: `waiting`; else stopped ("Stopped without a report", "Stopped (reported earlier)", or "Stopped; background work may still be running") |
 | `session-end` (SessionEnd) | that session's running and waiting rows stop ("Its session ended"); `reason: clear` changes nothing |
 
 Only spawn, start and launched make a row. A stop never changes a paused, done, failed or stopped row; only a real start
@@ -314,7 +314,11 @@ hand-made, touched or live row. A running row with no event for 30 minutes gets 
 The hook: cheapest checks first; an ordinary main-session tool call costs nothing new. Silent (no output on these
 events). One request, 500 ms cap (1 s on the subagent/session events), alongside the existing handler; skipped when the
 heartbeat just failed; any answer (404 from an older bridge, 429) is dropped. A subagent's steps at most once per 20 s
-(Bash and Agent always). Off switch: `~/.night-roll-bridge/auto-agents.off`. Capture (step 0a): touch
+(Bash and Agent always). Off switch: `~/.night-roll-bridge/auto-agents.off` (the hook sends nothing, and the route
+answers `{changed: false, off: true}` to anything that still posts). A live automatic row may push out the oldest ended
+row of any kind when the 50 are full; with every row live it waits, counted as `unlisted` in `GET /v1/agents`. Session
+ids are never served. `POST /v1/asks-gone` takes the same gate (`localCallerError`); `reason` `clear` or `resume`
+closes nothing. Capture (step 0a): touch
 `~/.night-roll-bridge/hook-capture` and every hook input is copied to `hook-capture.d/` (strings cut to 200 characters;
 stops by itself after 300 files or 30 minutes). SubagentStart/Stop, SessionEnd and PostToolUseFailure need Josh's
 settings paste (docs/plans/2026-12-03-auto-agent-rows-PASTE.md); until then rows come from the PreToolUse/PostToolUse
