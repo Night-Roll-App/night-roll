@@ -938,8 +938,9 @@ export function initPlayer1() {
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
-  // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way
-  nowPlayingHandlers({play: () => { if (!S.playing) playerToggle(); }, pause: () => { if (S.playing) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
+  // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way. A song
+  // still loading counts as playing: a remote pause cancels it, as the bar's own ▶ does
+  nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
   nowPlayingCarPlayHooks({games: playerGames, play: (id, i) => { const g = playerGames().find(x => x.id === id); if (!g || !g.songs[i]) return false; playerQueueStart(g.songs, i); return true; }});
   // Not while the import screen covers the Library: a job changes a hundred times a song, and each render rebuilt
   // every game and song button of a sheet nobody could see — the thread was busy and WebKit dropped taps on the
