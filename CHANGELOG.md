@@ -13,7 +13,6 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
-- Retro Player Library: a **List | Grid** switch beside A–Z | By system. Grid shows the covers big — two across on a phone, four on an iPad upright, five sideways — each with its full title and its "…". The iPhone starts in List and the iPad in Grid; your pick is remembered on the device. (#1621)
 - Retro Player Library: every game has a cover — the app draws one from the game's system (its name and colour) and the title's initials, so games are told apart at a glance in the list, on the game's page and in its "…" list. (#1621)
 - Retro Player: you choose what happens to a game's sound effects. Settings › Sound effects: **Skip** (the default — they wait at the bottom of each game) or **Play with the songs** (among the songs, tagged EFFECT); a game's "…" list holds its own choice. A track filed wrong moves in one tap: **Song** beside an effect, press and hold a song › Move to sound effects, or "…" › **Mark sound effects…** for a button on every track. The finished import says how many effects came in and offers **Play them with the songs**; nothing is asked during an import. (#1630)
 - AI panel: after a network drop the Night Roll page notices the AI server is back within a couple of seconds, like the apps. (#1640)

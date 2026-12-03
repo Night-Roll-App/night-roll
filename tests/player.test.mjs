@@ -115,7 +115,7 @@ test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey s
     {cover: "pscover", title: "Starters", cls: "psrowtitle", meta: "Playing · 1 song", kids: 2, more: "…", label: "More for Starters", now: true},
   ], "a row is the title and one … — the playing game says Playing on its grey line");
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
-  const rule = css.match(/\n\s*\.psrowtitle \{[^}]*\}/)[0]; // the row's own rule (Grid's adds a size only)
+  const rule = css.match(/\.psrowtitle \{[^}]*\}/)[0];
   assert.doesNotMatch(rule, /ellipsis|nowrap/, "the title is never cut");
   assert.match(rule, /white-space: normal/);
   assert.doesNotMatch(css, /\.psgametitle|\.psdel|\.pssyshead/, "the old card rules are gone");
@@ -148,40 +148,13 @@ test("covers (retro-ui plan step 4, §3.4): drawn from the title and system — 
   assert.match(cover({title: "x", system: "SNES", art: "covers/a\"b.jpg"}), /^<img class="pscoverimg" alt="" src="covers\/a&#34;b\.jpg">$/, "a picture takes the square when there is one");
   // the three places it is drawn
   app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}; S.player.search = ""; S.player.bySystem = false; playerSheetOpen("library")');
-  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
   const covers = id => app.run(`(() => { ${walk} return find(document.getElementById("${id}"), "pscover").length; })()`);
   assert.equal(covers("playerbody"), 1, "the row");
   app.run('playerGameOpen("pub:Starters")');
   assert.equal(covers("playerbody"), 1, "the game page");
   app.run('playerMenuOpen(playerGames()[0])');
   assert.equal(covers("playermenuhead"), 1, "the … list's header");
-});
-
-test("List | Grid (retro-ui plan step 5): List on a phone, Grid where the window is iPad-wide, until he picks; his pick round-trips as nr-player-libview; a text search lists rows; columns are CSS by width", async () => {
-  const app = await createApp({edition: "player"});
-  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]], "Mega Man 2": [["Wily", "albums/nes/mm2/wily.mid"]]}; S.player.search = ""; S.player.bySystem = false');
-  app.run('window.matchMedia = q => ({matches: false, media: q})');
-  assert.equal(app.run("playerLibView()"), "list", "a phone: List");
-  app.run('window.matchMedia = q => ({matches: q === PLAYER_WIDE, media: q})');
-  assert.equal(app.run("playerLibView()"), "grid", "an iPad: Grid");
-  assert.equal(app.run('localStorage.getItem("nr-player-libview")'), null, "nothing stored until he picks");
-  app.run('playerSheetOpen("library")');
-  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
-  const grid = () => app.run('document.getElementById("playerbody").children.find(c => c.id === "playerlist").classList.contains("psgrid")'); // the harness's getElementById is a registry, not the tree
-  const seg = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psview")[0].children.map(b => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : "")); })()`));
-  assert.equal(grid(), true); assert.deepEqual(seg(), ["List", "Grid*"]);
-  assert.equal(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psmore").length; })()`), 2, "a grid cell keeps its … (long press is never the only way)");
-  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psview")[0].children[0].click(); })()`);
-  assert.equal(grid(), false); assert.deepEqual(seg(), ["List*", "Grid"]);
-  assert.equal(app.run('localStorage.getItem("nr-player-libview")'), "list", "his pick is kept on the device");
-  app.run('S.player.libView = null; playerPrefsLoad()');
-  assert.equal(app.run("S.player.libView"), "list", "and read back: it beats the iPad's default");
-  app.run('playerSetLibView("grid"); S.player.search = "wily"; playerSheetRender()');
-  assert.equal(grid(), false, "a text search lists rows: its song hits sit under their game");
-  app.run('S.player.search = "nes"; playerSheetRender()');
-  assert.equal(grid(), true, "a system search is still a grid");
-  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
-  assert.match(css, /#playerlist\.psgrid \{[^}]*grid-template-columns: repeat\(auto-fill, minmax\(150px, 1fr\)\)/, "columns by width, cells ≥ 150 pt");
 });
 
 test("Library RECENT: the device's recent rows ({key, title}) list the songs of games still here, newest first; a tap plays from that song (it never showed: rows were compared to paths as objects)", async () => {

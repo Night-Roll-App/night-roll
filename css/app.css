@@ -1644,20 +1644,7 @@
   #playertitle { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
   #playersearch { width: 100%; min-height: 44px; border-radius: 10px !important; font-size: 1rem !important; } /* 16 px: iOS zooms the page into a smaller field */
-  #playerbody .pstools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  /* Grid (plan step 5): columns by the list's own width — auto-fill, cells ≥ 150 pt: two on a phone, four on an iPad
-     in portrait, five in landscape. No script decides it, so no resize can loop; a stable gutter keeps a desktop
-     scrollbar from changing the width it is decided from. A text search lists rows (its song hits sit under a game). */
-  body[data-edition="player"] #playerbody { scrollbar-gutter: stable; }
-  #playerlist.psgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; align-items: start; }
-  #playerlist.psgrid > :not(.psrow) { grid-column: 1 / -1; }
-  #playerlist.psgrid .psrow { position: relative; display: block; min-width: 0; border-bottom: 0; border-radius: 12px; }
-  #playerbody .psgrid .psrowmain { width: 100%; flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 0; border-radius: 12px; }
-  .psgrid .pscover { width: 100%; height: auto; aspect-ratio: 1; border-radius: 12px; }
-  .psgrid .psrowtx { padding-right: 34px; } /* room for the … beside the title */
-  .psgrid .psrowtitle { font-size: 0.9375rem; }
-  .psgrid .psrowmeta { font-size: 0.8125rem; }
-  #playersheet .psgrid .psmore { position: absolute; top: 0; right: -8px; margin-top: 100%; } /* a margin's % is of the cell's width: just under the square cover, beside the title */
+  #playerbody .pssort { align-self: flex-start; }
   #playerbody .pssort button { font-family: var(--sans); font-size: 0.9375rem; }
   #playerlist { display: flex; flex-direction: column; }
   #playerlist .pssys { text-transform: uppercase; padding-top: 14px; }

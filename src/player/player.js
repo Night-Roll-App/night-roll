@@ -56,7 +56,6 @@ export function playerPrefsLoad() {
     p.bySystem = localStorage.getItem(PREF + "libby") === "system";
     p.libGame = localStorage.getItem(PREF + "libgame") || null; // the game page that was open (Josh #441: reopen what was open)
     p.libAt = localStorage.getItem(PREF + "libat") || null; // the list's place: the game row last opened
-    const lv = localStorage.getItem(PREF + "libview"); p.libView = lv === "list" || lv === "grid" ? lv : null; // stored once he picks; until then by the window
     p.fx = localStorage.getItem(PREF + "fx") === "play" ? "play" : "skip"; // sound effects (#1630): how this device plays them
     const fg = JSON.parse(localStorage.getItem(PREF + "fxgame") || "{}"); p.fxGame = {}; // a game's own choice, by game id
     if (fg && typeof fg === "object") for (const [k, v] of Object.entries(fg)) if (v === "skip" || v === "play") p.fxGame[k] = v;
@@ -72,7 +71,6 @@ export function playerPrefsSave() {
     localStorage.setItem(PREF + "libby", p.bySystem ? "system" : "az");
     if (p.libGame) localStorage.setItem(PREF + "libgame", p.libGame); else localStorage.removeItem(PREF + "libgame");
     if (p.libAt) localStorage.setItem(PREF + "libat", p.libAt); else localStorage.removeItem(PREF + "libat");
-    if (p.libView) localStorage.setItem(PREF + "libview", p.libView); else localStorage.removeItem(PREF + "libview");
     localStorage.setItem(PREF + "fx", p.fx === "play" ? "play" : "skip");
     if (p.fxGame && Object.keys(p.fxGame).length) localStorage.setItem(PREF + "fxgame", JSON.stringify(p.fxGame)); else localStorage.removeItem(PREF + "fxgame");
   } catch (err) { /* private mode */ }
@@ -178,16 +176,6 @@ export function playerBySystem(games) { // [{label, games}] A–Z by name, Other
   return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
-// List | Grid (plan step 5, Q1): his pick on this device, else List on a phone and Grid on an iPad — the iPad test is the
-// sheet's own (css/app.css: the 900 pt sheet). Columns are CSS (auto-fill, cells ≥ 150 pt): a pure function of the
-// list's width, so no script reacts to a resize and nothing can loop.
-export const PLAYER_WIDE = "(min-width: 700px) and (min-height: 501px)";
-export function playerLibView() {
-  const v = S.player.libView;
-  if (v === "list" || v === "grid") return v;
-  return typeof window !== "undefined" && window.matchMedia && window.matchMedia(PLAYER_WIDE).matches ? "grid" : "list";
-}
-export function playerSetLibView(v) { S.player.libView = v === "grid" ? "grid" : "list"; playerPrefsSave(); }
 export function playerListOf(g, path) { // the queue a path plays in: its game's songs, or its effects (they are their own queue)
   return (g.effects || []).some(([, p]) => p === path) ? g.effects : g.songs;
 }
@@ -765,21 +753,14 @@ function renderLibrary(body) {
   const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Search games, systems, songs"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
   body.appendChild(search);
-  const seg = (label, opts, cur, set) => { // a two-way switch: A–Z | By system, List | Grid
-    const g = document.createElement("div"); g.className = "seg2 pssort"; g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
-    for (const [text, val] of opts) {
-      const b = document.createElement("button"); b.textContent = text;
-      b.classList.toggle("on", cur === val); b.setAttribute("aria-pressed", String(cur === val));
-      b.addEventListener("click", () => { set(val); for (const x of g.children) { const me = x === b; x.classList.toggle("on", me); x.setAttribute("aria-pressed", String(me)); } renderList(); });
-      g.appendChild(b);
-    }
-    return g;
-  };
-  const tools = document.createElement("div"); tools.className = "pstools";
-  const sort = seg("Library order", [["A–Z", false], ["By system", true]], !!S.player.bySystem, playerSetBySystem);
-  const view = seg("Library view", [["List", "list"], ["Grid", "grid"]], playerLibView(), playerSetLibView); view.classList.add("psview");
-  tools.append(sort, view);
-  body.appendChild(tools);
+  const sort = document.createElement("div"); sort.className = "seg2 pssort"; sort.setAttribute("role", "group"); sort.setAttribute("aria-label", "Library order");
+  for (const [label, on] of [["A–Z", false], ["By system", true]]) {
+    const b = document.createElement("button"); b.textContent = label;
+    b.classList.toggle("on", !!S.player.bySystem === on); b.setAttribute("aria-pressed", String(!!S.player.bySystem === on));
+    b.addEventListener("click", () => { playerSetBySystem(on); for (const x of sort.children) { const me = x === b; x.classList.toggle("on", me); x.setAttribute("aria-pressed", String(me)); } renderList(); });
+    sort.appendChild(b);
+  }
+  body.appendChild(sort);
   const live = jobsFind("capture", null, true);
   if (live) { const p = document.createElement("div"); p.className = "meta pstatus"; p.textContent = "⏳ importing " + live.title + " — tracks appear as they finish"; body.appendChild(p); }
   for (const j of playerStoppedImports()) {
@@ -818,8 +799,6 @@ function renderLibrary(body) {
   };
   const renderList = () => {
     list.innerHTML = "";
-    const q = (S.player.search || "").trim();
-    list.classList.toggle("psgrid", playerLibView() === "grid" && !(q && !playerSystemQuery(q.toLowerCase().replace(/\s+/g, " ")))); // a text search lists rows: its song hits sit under their game
     const shown = playerFilter(games, S.player.search);
     if (!games.length) { list.appendChild(head("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
     if (!shown.length) { list.appendChild(head("No match")); return; }
