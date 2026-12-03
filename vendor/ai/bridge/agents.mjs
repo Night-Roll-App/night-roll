@@ -19,6 +19,10 @@ export const AGENT_MSG_MAX = 4000;        // one message: characters
 export const AGENT_STATES = ["running", "paused", "done", "failed", "stopped"];
 export const AGENT_ACTIONS = ["pause", "resume"];
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert"];
+// A pause/resume request lapses after this long (review 2026-12-03, F3): a lost AGENT ACTION row would otherwise leave the
+// button dead forever. A lapsed one is not shown and not confirmable, and the next tap queues a fresh row.
+export const AGENT_PENDING_MS = 10 * 60 * 1000;
+const pendingLive = (a, now) => !!a.pending && now - (+a.pendingAt || 0) < AGENT_PENDING_MS;
 
 // The longest UTF-8 prefix of s within max bytes, never splitting a character; a cut one ends in "…".
 export function clipBytes(s, max) {
@@ -102,9 +106,17 @@ export function agentsApply(box, body, now = Date.now()) {
   return a;
 }
 
+// Clears every lapsed request (in place), bumping rev so a ?since= poll sees the button come back and the main
+// session's check (pending equal to the AGENT ACTION line's action) fails for a stale line. Answers whether anything changed.
+export function agentsLapse(box, now = Date.now()) {
+  let changed = false;
+  for (const a of box.agents) if (a.pending && !pendingLive(a, now)) { delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; }
+  return changed;
+}
+
 // A pause/resume request from the panel (the route has already checked who asked). Throws 400 (not pause/resume), 404
 // (no such agent) or 409 (pause needs a running agent, resume a paused one). Answers {agent, fresh}: fresh is false when
-// the same request is already pending, so a second tap queues no second row.
+// the same request is already pending (and not yet lapsed, AGENT_PENDING_MS), so a second tap queues no second row.
 export function agentsRequest(box, rawId, action, now = Date.now()) {
   const act = String(action == null ? "" : action);
   if (!AGENT_ACTIONS.includes(act)) throw new AgentError("action must be pause or resume");
@@ -112,7 +124,7 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
   const a = id && box.agents.find(x => x.id === id);
   if (!a) throw new AgentError("no such agent", 404);
   if (act === "pause" ? a.state !== "running" : a.state !== "paused") throw new AgentError(`cannot ${act} an agent that is ${a.state}`, 409);
-  if (a.pending === act) return {agent: a, fresh: false};
+  if (a.pending === act && pendingLive(a, now)) return {agent: a, fresh: false};
   a.pending = act; a.pendingAt = now;
   a.rev = ++box.last;
   return {agent: a, fresh: true};

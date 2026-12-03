@@ -284,7 +284,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsView, agentsRequest} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsView, agentsRequest, agentsLapse} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -879,7 +879,7 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -1398,14 +1398,15 @@ const server = http.createServer(async (req, res) => {
     let r; try { r = agentsRequest(box, id, b && b.action, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (r.fresh) {
       agentsSave(AGENTS_FILE, box);
-      const row = terminalAdd(`${r.agent.pending} ${r.agent.id}`, null, DEFAULT_APP, null, {kind: "agent"}); // the watcher prints it as AGENT ACTION #n pause <id>
+      const owner = r.agent.app && WORKERS.includes(appIdOf(r.agent.app)) ? appIdOf(r.agent.app) : DEFAULT_APP; // the agent's own app queue (F4): the one AI's watcher reads every Worker app, an --app watcher only its own
+      const row = terminalAdd(`${r.agent.pending} ${r.agent.id}`, null, owner, null, {kind: "agent"}); // the watcher prints it as AGENT ACTION #n pause <id>
       terminalNotify();
       console.log(`agent action #${row.id}: ${r.agent.pending} ${r.agent.id}`);
     }
     return json(res, 200, {last: box.last, agent: r.agent, queued: r.fresh});
   }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from this Mac (the CLI's --agent-*)
-    if (req.method === "GET") return json(res, 200, agentsView(agentsLoad(AGENTS_FILE), url.searchParams.get("since")));
+    if (req.method === "GET") { const box = agentsLoad(AGENTS_FILE); if (agentsLapse(box)) agentsSave(AGENTS_FILE, box); return json(res, 200, agentsView(box, url.searchParams.get("since"))); } // a lapsed pause/resume request (10 min) is cleared here
     if (req.method === "POST") {
       if (!fromThisMac(req)) return json(res, 403, {error: {message: "agent reports are taken only from this Mac (127.0.0.1)"}});
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
@@ -1502,14 +1503,15 @@ const server = http.createServer(async (req, res) => {
       const decision = b && b.decision === "allow" ? "allow" : "deny"; // anything but exactly "allow" is a deny
       a.status = decision === "allow" ? "allowed" : "denied"; a.decision = decision;
       const tapped = appIdOf(b && b.app || a.app);
+      let grantRow;
       if (decision === "allow" && a.kind === "blocked") {
         if (a.hash) grants.push({session: a.session, tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
-        terminalAdd(`Josh allowed this on the iPad: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant"}); // the watcher prints it as GRANT #n and wakes the AI
+        grantRow = terminalAdd(`Josh allowed this on the iPad: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only this approver-gated path writes kind grant
         terminalNotify();
       }
       const verb = decision === "allow" ? "allowed" : a.kind === "blocked" ? "left blocked" : "denied";
       inboxAdd(`Josh ${verb}: ${a.tool} ${a.summary.slice(0, 120)}`, "terminal", tapped, {auto: true});
-      asksLog({ev: "decision", id, decision, kind: a.kind, tool: a.tool, app: tapped});
+      asksLog({ev: "decision", id, decision, kind: a.kind, tool: a.tool, app: tapped, ...(grantRow ? {row: grantRow} : {})});
       console.log(`ask ${id} ${decision}`);
       asksNotify(a);
       return json(res, 200, askReply(a));
@@ -1818,11 +1820,25 @@ const server = http.createServer(async (req, res) => {
 
 // The decision listener (#644): only POST /v1/asks/:id (and the Agents panel's POST /v1/agents/:id/action, #1586), only on the tailnet address (see approverError). Bound late and
 // retried, because tailscaled's interface may come up after launchd starts the bridge at login.
+// approverError proves the device, not the app (review 2026-12-03, F2): a web page on his iPad could post a text/plain
+// "simple" request with no preflight. Browsers always send Origin on a cross-site POST (and Sec-Fetch-Site); the native
+// apps' URLSession sends neither and always sets application/json (BridgeClient.request), which a browser cannot send
+// without a preflight this listener answers 404. [status, message], or null for a request that may go on.
+function decideBrowserError(req) {
+  const site = req.headers["sec-fetch-site"];
+  if (req.headers.origin != null || (site != null && site !== "none")) return [403, "decisions are taken only from the apps, never from a web page"];
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return [415, "a decision must be sent as application/json"];
+  return null;
+}
 let decideServer = null;
 if (DECIDE_ADDR) {
   const [, dHost, dPort] = DECIDE_ADDR;
   decideServer = http.createServer((req, res) => {
-    if (req.method === "POST" && (/^\/v1\/asks\/[\w-]+$/.test(req.url) || /^\/v1\/agents\/[\w.:-]+\/action$/.test(req.url))) { req.decideListener = true; return server.emit("request", req, res); }
+    if (req.method === "POST" && (/^\/v1\/asks\/[\w-]+$/.test(req.url) || /^\/v1\/agents\/[\w.:-]+\/action$/.test(req.url))) {
+      const why = decideBrowserError(req);
+      if (why) { console.log(`decision refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+      req.decideListener = true; return server.emit("request", req, res);
+    }
     json(res, 404, {error: {message: "the decision listener takes only POST /v1/asks/:id and POST /v1/agents/:id/action"}});
   });
   const bindDecide = () => decideServer.listen(+dPort, dHost, () => console.log(`decisions: http://${dHost}:${dPort} (approver ${APPROVER || "UNSET"} from ${APPROVER_IPS.join(", ") || "NO DEVICE"}${WHOIS ? ", whois via " + WHOIS : ", no whois"})`));
