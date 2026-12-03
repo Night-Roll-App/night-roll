@@ -34,7 +34,7 @@ import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
-import { impPlayTarget, impRunning, impSheetClose, impSwapDue } from "../import/capture.js";
+import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -637,6 +637,19 @@ function renderSettings(body) {
   body.appendChild(proxySlider("speedsl", "change", "Playback speed", v => v + " %"));
   body.appendChild(head("VOLUME"));
   body.appendChild(proxySlider("volsl", "input", "Master volume", v => v + " %"));
+  const old = impTrashList(); // a changed zip's replaced songs, kept 14 days (capture.js impTrash*): Undo after the import screen
+  if (old.length) {
+    body.appendChild(head("OLD VERSIONS · songs a changed zip replaced, kept for 14 days"));
+    for (const r of old) {
+      const row = document.createElement("div"); row.className = "row";
+      const t = document.createElement("span"); t.className = "meta"; t.style.flex = "1";
+      t.textContent = titleCaseSlug(r.dir.replace(/\/$/, "").split("/").pop() || "album") + " · " + r.songs + " song" + (r.songs === 1 ? "" : "s") + " · " + new Date(r.at).toLocaleDateString();
+      const b = document.createElement("button"); b.type = "button"; b.textContent = "Put back";
+      b.addEventListener("click", () => { const u = impTrashUndo([r.id]); setInfo(u.left.length ? u.back + " of " + u.of + " put back — storage is full" : "put back beside the new versions"); playerSheetRender(); });
+      row.append(t, b);
+      body.appendChild(row);
+    }
+  }
 }
 function proxySlider(id, evt, label, fmt) {
   const src = $(id);

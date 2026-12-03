@@ -4395,9 +4395,18 @@ then removes the stubs and moves Recent / last song / Up next (`queueOrig` and
 `idx` too) to each successor (same source file, else same place); a playing song
 swaps once paused (`S.impSwap`, `impSwapDue`). **Undo updates** on the finished
 screen (`impTrashUndo`) puts the stubs and the old zip record back.
-`impTrashPurge` at launch finishes a move a crash cut short and, after 14 days,
-deletes the IDB notes and chip entries of songs not back or annotated — the only
-delete. `impIndex` (`S.impIdx`) reads the library once per import (10,000 songs:
+`impTrashPurge` at launch finishes a move a crash cut short (never one Undo
+started: `undone`) and, after 14 days by the clock AND 3 different launch days
+(`seen`), never while the clock reads earlier than the record, deletes the IDB
+notes, capture-only notes record and chip entries of songs not back or annotated
+— the only delete. "Annotated" (`impHasAnnotations`) = a ts-/edits- record or a
+notes entry the capture did not write (`loop: b.q`, `track: trN voice=sine` are
+the capture's own). Settings › Old versions (`impTrashList`) puts a record back
+later. A zip of several games is remembered per album (`parts`/`of` in IMP_ZIPS):
+`impZipKnown` needs every one. vm test "replace end to end on real captures" runs
+the free Spring OST through capture, a changed zip and Undo; the simulator's
+ReplaceAlbumUITests turns replace on with `-nrReplace 1` (sets
+`window.__NR_REPLACE_ON`; simulator builds only). `impIndex` (`S.impIdx`) reads the library once per import (10,000 songs:
 400 zips listed + 38 plans ≈ 0.45 s in vm). Unchanged zips stay "already in"
 from their key alone (no full read, no capture); the finished
 screen tallies `impTally`: "1 new, 38 updated, 359 unchanged".

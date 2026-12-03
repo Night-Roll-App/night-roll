@@ -1674,7 +1674,8 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
   const app = await createApp({edition: "player", storage: {
     // v1 of spring.zip came in under a garbage title (its folder is that title's slug), before songs named their zip
     ...drafts("albums/nes/16-928e000000", [["first", "First", "spring.nsf#1"], ["second", "Second", "spring.nsf#2"], ["gone", "Gone", "spring.nsf#3"], ["noted", "Noted", "spring.nsf#4"]]),
-    "ff1roll-notes-albums/nes/16-928e000000/noted.mid": "[]",
+    "ff1roll-notes-albums/nes/16-928e000000/noted.mid": JSON.stringify([{b1: 3, q1: 1, b2: null, q2: null, text: "the bass doubles here"}]), // his
+    "ff1roll-notes-albums/nes/16-928e000000/second.mid": JSON.stringify([{b1: 9, q1: 1, b2: null, q2: null, text: "loop: 5.1"}, {b1: 1, q1: 1, b2: null, q2: null, text: "track: tr3 voice=sine"}]), // the capture's own
     "ff1roll-draft-albums/nes/other/track.mid": capStub("Other", 1, "other.nsf#1"),
     "ff1roll-lastsong": "albums/nes/16-928e000000/second.mid",
     "ff1roll-recent": JSON.stringify([{key: "albums/nes/16-928e000000/second.mid", title: "Second"}, {key: "albums/nes/other/track.mid", title: "Other"}, {key: "albums/nes/16-928e000000/first.mid", title: "First"}]),
@@ -1695,7 +1696,8 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
   assert.deepEqual(r.moved, {"albums/nes/16-928e000000/first.mid": "albums/nes/spring-ost/opening.mid", "albums/nes/16-928e000000/second.mid": "albums/nes/spring-ost/battle.mid"}, "by its file, else by its place");
   const games = () => j(app.run("playerGames()")).map(g => [g.title, g.songs.map(s => s[0])]).sort();
   assert.deepEqual(games(), [["16 928e000000", ["Noted"]], ["Other", ["Other"]], ["Spring Ost", ["Opening", "Battle"]]], "the new album; the annotated song where it was; the other album untouched");
-  assert.equal(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/16-928e000000/noted.mid")`), "[]", "annotations are never touched");
+  assert.match(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/16-928e000000/noted.mid")`), /bass doubles/, "annotations are never touched");
+  assert.match(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/16-928e000000/second.mid")`), /loop: 5\.1/, "a moved song's capture-only notes stay for Undo (the purge takes them)");
   const rec = j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify(r.trash)}))`));
   assert.match(r.trash, /^nr-imp-trash-\d{4}-\d\d-\d\d-/, "a dated trash record");
   assert.deepEqual([rec.songs.length, rec.done], [3, 1], "the three stubs, kept whole");
@@ -1775,12 +1777,17 @@ test("replace's safety copy (review R4): a move a crash cut short is finished at
   assert.equal(raw("albums/nes/old/a.mid"), null, "the launch finished the move");
   assert.deepEqual(j(app.run("recentSongs()")).map(r => r.key), ["albums/nes/new/a.mid"]);
   assert.equal(j(app.run(`JSON.parse(localStorage.getItem("nr-imp-trash-2026-12-03-x1"))`)).done, 1);
+  app.run(`impTrashPurge(${now - 3 * day})`);
+  assert.notEqual(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "a clock earlier than the record: never");
   app.run(`impTrashPurge(${now + 13 * day})`);
   assert.notEqual(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "13 days on: still there for Undo");
   const back = {...rec, songs: [["albums/nes/old/b.mid", raw("albums/nes/old/b.mid")]], done: 1}; // a record whose song is back (re-imported, or put back)
   app.run(`localStorage.setItem("nr-imp-trash-2026-12-03-x2", ${JSON.stringify(JSON.stringify(back))})`);
   app.run(`impTrashPurge(${now + 15 * day})`);
-  assert.equal(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "15 days on: purged");
+  assert.notEqual(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "15 days by the clock, but opened on 2 days only: kept (a clock set forward)");
+  app.run(`impTrashPurge(${now + 16 * day})`);
+  assert.equal(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "14 days and 3 days opened: purged");
+  app.run(`impTrashPurge(${now + 17 * day})`); // x2's third day
   assert.equal(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x2")`), null);
   assert.notEqual(raw("albums/nes/old/b.mid"), null, "a song that is back is never deleted");
   // the plan made before a crash is the resumed album's
@@ -1862,4 +1869,41 @@ test("a status line said while the Library sheet covers the bar also shows under
   app.run(`setInfo("nothing to import in that archive — no music files in it")`);
   app.tick(600);
   assert.equal(app.el("playersheetstatus").textContent, "nothing to import in that archive — no music files in it");
+});
+test("replace, re-review F4-F8: Undo that cannot put everything back says so and keeps the rest undoable (never re-removed at launch); a zip of several games is known only once all came in; a one-file legacy album needs the same song count; no room for the safety copy = nothing moved, not remembered", async () => {
+  const app = await createApp({edition: "player", storage: {
+    ...drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"], ["c", "C", "s.nsf#3"]], "s.zip"),
+    ...drafts("albums/gb/town", [["a", "A", "Town.gbs#1"], ["b", "B", "Town.gbs#2"], ["c", "C", "Town.gbs#3"]]),
+  }});
+  // F4
+  app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`);
+  app.run(`localStorage.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
+  const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/new/a.mid", order: 1, src: "s.nsf#1"}])`));
+  assert.equal(r.removed.length, 3);
+  app.run(`__set = localStorage.setItem.bind(localStorage); localStorage.setItem = (k, v) => { if (k.endsWith("old/b.mid") || k.endsWith("old/c.mid")) throw new Error("QuotaExceededError"); return __set(k, v); }`);
+  const u = j(app.run(`impTrashUndo([${JSON.stringify(r.trash)}])`));
+  app.run("localStorage.setItem = __set");
+  assert.deepEqual([u.back, u.of, u.left], [1, 3, [r.trash]], "1 of 3 back; the record stays");
+  const rec = j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify(r.trash)}))`));
+  assert.deepEqual([rec.undone, rec.songs.map(s => s[0])], [1, ["albums/nes/old/b.mid", "albums/nes/old/c.mid"]]);
+  app.run("impTrashPurge()");
+  assert.notEqual(app.run(`localStorage.getItem("ff1roll-draft-albums/nes/old/a.mid")`), null, "the launch does not move the put-back song away again");
+  assert.equal(j(app.run(`impTrashUndo([${JSON.stringify(r.trash)}])`)).back, 2, "room again: the rest come back");
+  assert.equal(app.run(`localStorage.getItem(${JSON.stringify(r.trash)})`), null);
+  // F5
+  app.run(`impZipRemember("pack.zip|9|aa", "albums/nes/old", 0, 3)`);
+  assert.equal(app.run(`impZipKnown("pack.zip|9|aa")`), null, "game 1 of 3: not known — games 2 and 3 import next time");
+  app.run(`impZipRemember("pack.zip|9|aa", "albums/nes/new", 1, 3); impZipRemember("pack.zip|9|aa", "albums/gb/town", 2, 3)`);
+  assert.deepEqual(j(app.run(`impZipKnown("pack.zip|9|aa")`)), ["albums/nes/old", "albums/nes/new", "albums/gb/town"], "all 3 in: known");
+  // F6
+  assert.equal(app.run(`impReplacePlan("new.zip|1|a", "albums/gb/", ["Town.gbs#1", "Town.gbs#2", "Town.gbs#3", "Town.gbs#4"])`), null, "one shared file name, another song count: not the same game");
+  assert.deepEqual(j(app.run(`impReplacePlan("new.zip|1|a", "albums/gb/", ["Town.gbs#1", "Town.gbs#2", "Town.gbs#3"])`)).dirs, ["albums/gb/town/"]);
+  // F8
+  app.run(`__p = impReplacePlan("new.zip|1|a", "albums/gb/", ["Town.gbs#1", "Town.gbs#2", "Town.gbs#3"]); localStorage.setItem = (k, v) => { if (k.startsWith(IMP_TRASH)) throw new Error("QuotaExceededError"); return __set(k, v); }`);
+  const f = j(app.run(`impReplaceFinish(__p, [])`));
+  app.run("localStorage.setItem = __set");
+  assert.deepEqual([f.full, f.removed], [true, []], "nothing moved");
+  assert.equal(app.run(`importDraftKeys().filter(k => k.startsWith("albums/gb/town/")).length`), 3);
+  app.context.__q = {albums: [{st: "done", keptOld: true}, {st: "already"}]};
+  assert.equal(app.run("impTally(__q)"), "1 updated (1 with old versions kept — storage is full), 1 unchanged");
 });
