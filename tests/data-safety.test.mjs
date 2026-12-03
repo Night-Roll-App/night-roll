@@ -807,7 +807,7 @@ test("review M6 (golden): an unchopped publish writes main's bytes — except th
     assert.deepEqual(tempos, c.tempo === null ? [0] : [0, c.tempo], at + ": tempo ticks" + (c.main ? " (main: " + c.main + ")" : ""));
     assert.equal(h(mid), c.mid, at + ": .mid bytes");
     assert.equal(h(rn.replace(/"stamp":\s*\d+/, "")), c.rn, at + ": .rollnotes.json (stamp removed)");
-    assert.equal(h(txt), open ? c.txt : "00b67a8acf6e", at + ": .notes.txt");
+    assert.equal(h(txt), c.txt, at + ": .notes.txt");
   }
 });
 
