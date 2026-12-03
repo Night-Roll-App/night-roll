@@ -44,7 +44,7 @@ export function wdsHeader(d, o) {
 // every bank in the image -> {banks: [header], skipped: [{offset, magic}]}
 export function scanWDS(bytes) {
   const d = new Uint8Array(bytes), banks = [], skipped = [];
-  for (let o = 0; o + 4 <= d.length; o += 4) { // the driver loads both 4-aligned
+  for (let o = 0; o + 4 <= d.length; o++) { // every byte: an odd offset must still show as found or skipped
     const w = d[o] === 0x64 && d[o + 1] === 0x77 && d[o + 2] === 0x64 && d[o + 3] === 0x73;   // "dwds"
     const v = d[o] === 0x77 && d[o + 1] === 0x64 && d[o + 2] === 0x73 && d[o + 3] === 0x20;   // "wds "
     if (!w && !v) continue;
@@ -81,6 +81,7 @@ export function parseWDS(bytes, off) {
     const a = mode(am), s = mode(sm), z = mode(rm);
     r.am = a.exp; r.sm = (s.dec << 1) | s.exp; r.rm = z.exp;
     r.inBody = u32(d, o) * unit < h.bodySize;
+    r.empty = d.subarray(o, o + 16).every(x => x === 0);
     records.push(r);
   }
   return {...h, records};
@@ -106,6 +107,7 @@ export function wdsToBank(banks, ram) {
   let outside = 0;
   banks.forEach((b, k) => {
     for (const r of b.records) {
+      if (r.empty) continue; // all-zero record: no sound, not the bank's first sample
       if (!r.inBody) { outside++; continue; }
       const vag = vags.length;
       vags.push({index: vag, offset: r.sample - lo, size: hi - r.sample});

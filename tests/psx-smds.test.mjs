@@ -10,7 +10,7 @@ import { psfSong } from "../tools/psx/capture.mjs";
 import { loadPSFChain, assembleRam } from "../tools/psx/psf.mjs";
 import { renderSpu, vabVoices } from "../tools/psx/spu-render.mjs";
 import { makeMidi, channelGroups } from "../tools/psx/notes.mjs";
-import { makeTestSMDS, makeTestWDS, makeTestSmdsPSF, makeTestAKAO, sine } from "../tools/psx/make-test-seq.mjs";
+import { makeTestSMDS, makeTestWDS, makeTestSmdsPSF, makeTestAKAO, makeTestSEQ, sine } from "../tools/psx/make-test-seq.mjs";
 
 // a note: velocity, then degree × 19 + the length's slot (6 = 48 ticks, 9 = 24, 1 = 192; 0 = a byte follows)
 const N = (vel, degree, slot, extra) => extra != null ? [vel, degree * 19, extra] : [vel, degree * 19 + slot];
@@ -157,4 +157,79 @@ test("smds glide (0xD4 length, signed semitones): slides the note starting with 
   assert.deepEqual(r.notes[0].slide, [{t: 0, len: 12, to: 2}]);
   assert.deepEqual(r.notes[1].slide, [{t: 24, len: 8, to: -6}]);
   assert.equal(r.notes[1].endTick, 48 + 48);
+});
+
+test("smds tempo slide (0xA2 length, target): steps every 6 ticks from the last tempo to the target", () => {
+  const tr = [0xA0, 109, 0x94, 4, 0xA2, 24, 218, ...N(100, 0, 6), 0x90];
+  const r = smdsNotes(parseSMDS(makeTestSMDS({tracks: [tr]})));
+  assert.deepEqual(r.seq.tempoMap.map(t => [t.tick, Math.round(6e7 / t.usq)]), [[0, 128], [6, 160], [12, 192], [18, 224], [24, 256]]);
+});
+
+test("smds volume slide (0xE2) under a held note gives n.gain; pan slide (0xEA) sets each later note's pan from where the slide stands", () => {
+  const plain = smdsNotes(parseSMDS(makeTestSMDS({tracks: [[0x94, 4, 0xE0, 127, ...N(100, 0, 1), 0x90]]})));
+  assert.equal(plain.notes[0].gain, undefined); // no slide: no gain curve
+  const held = [0x94, 4, 0xE0, 127, 0xE8, 0, 0xE2, 96, 0, ...N(127, 0, 1), 0x90];
+  const g = smdsNotes(parseSMDS(makeTestSMDS({tracks: [held]}))).notes[0].gain;
+  assert.deepEqual(g.map(x => x.t), [0, 96, 192]);
+  assert.ok(Math.abs(g[0].l - 1) < 1e-9 && Math.abs(g[1].l) < 1e-9 && Math.abs(g[2].l) < 1e-9, JSON.stringify(g));
+  const pans = [0x94, 4, 0xE8, 0, 0xEA, 96, 96, ...N(100, 0, 6), ...N(100, 0, 6), ...N(100, 0, 1), 0x90];
+  assert.deepEqual(smdsNotes(parseSMDS(makeTestSMDS({tracks: [pans]}))).notes.map(n => n.pan), [0, 48, 96]);
+});
+
+test("smds repeat break (0x9A) on the first time round: the walker finds the repeat end itself, past a nested repeat", () => {
+  const tr = [0x94, 4, 0x98, 1, ...N(100, 0, 9), 0x9A, 0x98, 2, ...N(100, 2, 9), 0x99, 0x99, ...N(100, 4, 9), 0x90];
+  const r = smdsNotes(parseSMDS(makeTestSMDS({tracks: [tr]})));
+  assert.deepEqual(notesOf(r, 0).map(n => n[2]), [48, 52]);
+  assert.equal(r.seq.warnings.filter(w => /repeat|stopped/.test(w)).length, 0);
+});
+
+test("pickSMDS: the song's own file wins; two blocks in it take the first and say how many; none in it: the first in the image, counted", () => {
+  const blk = makeTestSMDS({tracks: [[0x94, 4, ...N(100, 0, 6), 0x90]]});
+  const ram = new Uint8Array(0x10000);
+  for (const o of [0x1000, 0x8000, 0xC000]) ram.set(blk, o);
+  assert.deepEqual(pickSMDS(ram, [{name: "song.psf", start: 0x80008000, size: 0x2000}], "song.psf"), {offset: 0x8000, how: "the song's own file"});
+  assert.deepEqual(pickSMDS(ram, [{name: "song.psf", start: 0x80008000, size: 0x8000}], "song.psf"), {offset: 0x8000, how: "the first of 2 blocks in the song's own file"});
+  assert.deepEqual(pickSMDS(ram, [{name: "song.psf", start: 0x80002000, size: 0x1000}], "song.psf"), {offset: 0x1000, how: "the first of 3 blocks in the image (the song's file holds none)"});
+});
+
+test("smds missing bank or record: notes on a bank the image lacks get no program any bank answers, so they render silent as the warning says", () => {
+  const tr = [0x94, 4, 0xAC, 0, ...N(100, 0, 6), 0xFE, 9, ...N(100, 0, 6), 0xFE, 5, 0xAC, 7, ...N(100, 0, 6), 0x90];
+  const smds = parseSMDS(makeTestSMDS({tracks: [tr], bank: 5}));
+  const ram = new Uint8Array(0x8000);
+  ram.set(makeTestWDS({bank: 5, records: [{pcm: sine(440, 560)}]}), 0);
+  const banks = bankOrder(smds, [parseWDS(ram, 0)]), vab = wdsToBank(banks, ram);
+  const r = smdsNotes(smds, {banks, vab});
+  assert.equal(r.notes.length, 3);
+  const voices = vabVoices({...r, vab}, 44100);
+  assert.equal(voices(r.notes[0]).length, 1);
+  assert.deepEqual(voices(r.notes[1]), [], "bank 9 is not in the image");
+  assert.deepEqual(voices(r.notes[2]), [], "record 7 is not in bank 5");
+  assert.notEqual(r.notes[1].program, r.notes[0].program);
+  assert.ok(r.seq.warnings.some(w => /bank\(s\) 9 are not in the image; their 1 note\(s\) render silent/.test(w)), r.seq.warnings.join("\n"));
+  assert.ok(r.seq.warnings.some(w => /1 record\(s\) not in their bank \(5:7\)/.test(w)));
+});
+
+test("wds: an all-zero record is no program (it would play the bank's first sample); a bank at an odd offset is still found", () => {
+  const ram = new Uint8Array(0x8000);
+  const b = makeTestWDS({bank: 1, records: [{pcm: sine(440, 560)}, {pcm: sine(220, 560)}]});
+  b.fill(0, 0x40, 0x50); // record 1 emptied
+  ram.set(b, 0x101);
+  const s = scanWDS(ram);
+  assert.deepEqual(s.banks.map(x => x.offset), [0x101]);
+  const vab = wdsToBank([parseWDS(ram, 0x101)], ram);
+  assert.ok(vab.programs[0]); assert.equal(vab.programs[1], undefined);
+});
+
+test("smds glide in a rest has no note to bend: dropped and counted", () => {
+  const tr = [0x94, 4, 0x80, 24, 0xD4, 12, 2, 0x80, 24, ...N(100, 0, 6), 0x90];
+  const r = smdsNotes(parseSMDS(makeTestSMDS({tracks: [tr]})));
+  assert.equal(r.notes[0].slide, undefined);
+  assert.ok(r.seq.warnings.includes("1 glide(s) (0xd4) fall in a rest, with no note to bend; dropped"), r.seq.warnings.join("\n"));
+});
+
+test("psfSong: a SEQ image that also holds the bytes `smds` stays on the SEQ path", () => {
+  const ram = new Uint8Array(0x200000);
+  ram.set(makeTestSEQ(), 0x1000);
+  ram.set(makeTestSMDS({tracks: [[0x94, 4, ...N(100, 0, 6), 0x90]]}), 0x40000);
+  assert.equal(psfSong(ram, [], "x.psf").kind, "seq");
 });
