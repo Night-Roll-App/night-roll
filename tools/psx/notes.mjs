@@ -11,7 +11,7 @@
 import { secondsAt, barBeat, bpmOf } from "./seq.mjs";
 import { guessKit } from "../kit-guess.mjs";
 import { isPedalTone, isCymbalLoop, CYMBAL_MAX_PITCHES } from "../pedal-tone.mjs";
-import { findInstrDat, readInstr, envelopeAt } from "./instr.mjs";
+import { findInstrDat, readInstr, envelopeAt, adsrRecord } from "./instr.mjs";
 export { findInstrDat, readInstr, envelopeAt }; // the app reaches them through this module
 import { tonesFor, vagPcm, estimateRoot } from "./vab.mjs";
 import { akaoRecord, akaoArtOf } from "./akao.mjs";
@@ -497,19 +497,26 @@ export function makeMidi(result, {offsets} = {}) {
     return recs.get(n.program);
   };
   const akao = !!(result.source && result.source.kind === "akao");
+  // smds (smds.mjs): the bank's record envelope, or the track's override on
+  // the note (n.env) — the bank is on result.vab, not an instrument table
+  const smdsRec = result.source && result.source.kind === "smds" && result.vab ? n => {
+    if (n.env) return n.env;
+    const p = result.vab.programs[n.program], t = p && p.tones[0];
+    return t ? adsrRecord(t.adsr1, t.adsr2) : null;
+  } : null;
   const ps2 = !akao && result.ps2 && (result.ps2.kind === "sq" || result.ps2.kind === "bgm") ? result.ps2 : null;
   const veOf = n => {
     const t0 = T(n.tick), d = Math.max(1, T(n.endTick) - t0), v = Math.max(1, Math.min(127, n.vel));
     if (n.drum) return undefined;
-    if (instr) {
-      const rec = recOf(n);
+    if (instr || smdsRec) {
+      const rec = smdsRec ? smdsRec(n) : recOf(n);
       if (!rec) return undefined;
       const frac = envelopeAt(rec, secondsAt(seq, n.endTick) - secondsAt(seq, n.tick));
       return frac < 0.97 ? Math.max(1, Math.round(v * Math.max(frac, 0.01))) : undefined;
     }
     return d >= PPQ * 2 ? Math.max(1, Math.round(v * 0.12)) : undefined;
   };
-  if (!instr && notes.some(n => !n.drum && T(n.endTick) - T(n.tick) >= PPQ * 2) && !(seq.warnings || []).some(w => /no instrument table/.test(w)))
+  if (!instr && !smdsRec && notes.some(n => !n.drum && T(n.endTick) - T(n.tick) >= PPQ * 2) && !(seq.warnings || []).some(w => /no instrument table/.test(w)))
     (seq.warnings || (seq.warnings = [])).push("no instrument table found: long notes decay to 12% by their end (a guess)");
   const metas = [];
   for (const ts of seq.timeSigs) metas.push({t: T(ts.tick), d: [0xFF, 0x58, 4, ts.num, Math.round(Math.log2(ts.den)), 24, 8]});

@@ -414,7 +414,8 @@ Score fixes found on the real sets (regression tests in psx-real):
 | FF9 (108) | AKAO layout 3, 0x44E8 | 108 | 108 (sets) | median 0.999, 88 within 3% | 1 file with one missing articulation |
 | Chrono Cross (68) | AKAO layout 3, 0x44E8 | 68 | 68 (sets) | median 1.113 | same flat +10–15 s as Parasite Eve (the tagger's fade); 2 files with a missing articulation |
 | SotN (2 PSFs) | libsnd SEQ + VAB | 2 | 2 (VAB) | — | the rest of the set is .XA streams |
-| FF Tactics | "smds" sequences (VGMTrans FFTFormat) | 0 | 0 | — | `no SEQ or AKAO music data in this file — a driver Night Roll cannot read yet` |
+| FF Tactics (99) | Square smds + one `dwds` bank (176 records) in the lib, tools/psx/smds.mjs | 99 | 99 (dwds) | median 0.997, 77 of 94 tagged within 3% | 2026-12-02; the misses: one-pass tags (×2.0), staggered loop starts, jingle tags rounded up |
+| Xenogears (56) | Square smds + 2–3 `wds ` banks per single-file PSF | 56 | 56 (wds) | median 1.000, 29 of 47 tagged within 3% | 2026-12-02; drum table by trigger key; the misses: ambience loops (90x, 25 s tags), tags 4–13% short of two passes |
 | Suikoden II | Konami KCET/KDT sequences + VAB banks | 0 | 0 | — | same message (VAB present, no SEQ) |
 | Wild Arms | own driver; "pQES" + version ebf00101 (not a Sony SEQ) + VAB | 0 | 0 | — | the app's current path throws `SEQ: unknown version ebf00101`; `firstSEQ` skips it and the message becomes the no-data one |
 | Mega Man X4 | none: CD-XA audio streams only (no PSF in the set) | — | — | — | nothing sequenced to read |

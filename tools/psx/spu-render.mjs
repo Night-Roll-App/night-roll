@@ -178,10 +178,12 @@ export function vabVoices(result, sampleRate) {
       // PS1 VABs have no such field (vagPcm/vab.vags never set `.rate`), so
       // this falls back to SPU_RATE and PS1 renders are unchanged.
       const vagRate = (vab.vags[t.vag] && vab.vags[t.vag].rate) || SPU_RATE;
-      const ratio = Math.pow(2, (n.key - t.center + t.shift / 128) / 12) * (vagRate / sampleRate);
+      // a drum-table note plays its entry's key (smds.mjs: n.table, the entry in n.tone)
+      const key = n.table && n.tone && n.tone.key != null ? n.tone.key : n.key;
+      const ratio = Math.pow(2, (key - t.center + t.shift / 128) / 12) * (vagRate / sampleRate);
       const gain = Math.min(1, t.vol / 127 * (prog.mvol != null ? prog.mvol : 127) / 127 * master * (n.chVol != null ? n.chVol : 1));
       const pan = clampPan(64 + (t.pan - 64) + ((prog.mpan != null ? prog.mpan : 64) - 64) + ((n.pan != null ? n.pan : 64) - 64));
-      out.push({smp, ratio, env: envOf(t), gain, pan});
+      out.push({smp, ratio, env: n.env || envOf(t), gain, pan}); // n.env: a track's envelope ops over the tone's (smds.mjs)
     }
     return out;
   };

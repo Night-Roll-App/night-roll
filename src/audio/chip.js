@@ -711,7 +711,7 @@ export const CHIPS = {
   psf: {magic: b => b[0] === 0x50 && b[1] === 0x53 && b[2] === 0x46 && b[3] === 0x01, ext: ".psf", label: "PSF",
         channels: [], perFile: true, tagged: true, keepBytes: true, // the mini per track + the set's lib (below): chip audio outlives the session
         libFile: name => /\.psflib$/i.test(name),
-        files: ["psx/psf", "psx/akao", "psx/seq", "psx/vab", "psx/notes", "psx/spu-render", "psx/capture"], shared: ["sounding", "note-preview"], own: [],
+        files: ["psx/psf", "psx/akao", "psx/seq", "psx/vab", "psx/notes", "psx/spu-render", "psx/capture", "psx/smds", "psx/wds"], shared: ["sounding", "note-preview"], own: [],
         // chip audio (2026-09-27): the driver's own samples, pitched per the
         // instrument table, shaped by each instrument's envelope — spu-render.mjs.
         // parse/run/render mirror the SNES contract; the lib rides in src.libs.
