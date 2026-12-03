@@ -140,4 +140,51 @@ const add = (id, name, line, l) => list.push({ id, name, line, ...l.encode() });
   add("P8", "Keywing hatchling", "a baby Keywing: big head and eyes, small body, two little key-wings out at the sides", l);
 }
 
-emit("piano", list);
+
+// ---- P9…P14: P2 (piano underneath, wings a little raised) + P3's feet and notes (Josh #1464) ----
+// two feet under the body: green ankle, orange toes turned out; pose = [dxL, dyL, dxR, dyR] nudges
+const feet = (y, [al = 0, bl = 0, ar = 0, br = 0] = []) => new Layer().rect(13 + al, y + bl, 2, 1, KP.n).rect(12 + al, y + 1 + bl, 3, 1, KP.o).rect(17 + ar, y + br, 2, 1, KP.n).rect(17 + ar, y + 1 + br, 3, 1, KP.o).outline();
+const claws = l => { l.rows(["nnn..............nnn", "non..............non"], KP, 6, 19); l.rect(5, 19, 1, 2, C.k).rect(9, 19, 1, 2, C.k).rect(22, 19, 1, 2, C.k).rect(26, 19, 1, 2, C.k).rect(6, 18, 3, 1, C.k).rect(23, 18, 3, 1, C.k); return l; };
+const p2 = (w, by = 3) => both(new Layer(), wing(w.lens || [5, 7], { x: 2, y: 6, pitch: 4, ...w })).put(drake(by, [HEAD, BODY]));
+
+{ // P9 P2 as it was, plus the feet and a note each side
+  const l = claws(p2({})).put(feet(18));
+  keys(l, 0, 21, 6, 5, 10, 6, { lit: { 1: C.gold, 4: C.gold } });
+  l.put(note(), 0, 11).put(note(), 27, 11);
+  add("P9", "P2 + feet + notes", "P2 unchanged (claws on two gold keys, wings as they were) with P3's little orange feet under him and a gold note beside each wing", l);
+}
+{ // P10 standing on the keys, notes dropping from the wings as in P3
+  const l = p2({}).put(feet(19));
+  keys(l, 0, 21, 6, 5, 10, 6, { lit: { 2: C.gold, 3: C.gold } });
+  l.put(feet(19));
+  l.put(note(), 3, 13).put(note(), 24, 13);
+  add("P10", "Standing on the keys", "no arms: he stands on the keyboard on his two feet, the keys under them lit gold; a note drops from each wing, as in P3", l);
+}
+{ // P11 wings higher, notes above
+  const l = p2({ y: 4, rise: [-2, 0] }).put(feet(18, [-1, 0, 1, 0]));
+  keys(l, 0, 21, 6, 5, 10, 6, { lit: { 0: C.gold, 5: C.gold } });
+  l.put(note(), 1, 14).put(note2(), 25, 13);
+  add("P11", "Wings higher", "wing tips lifted higher, feet turned out, a note on the left and a double note on the right falling onto the outer keys", l);
+}
+{ // P12 bigger wings, three keys each
+  const l = p2({ lens: [5, 7, 8], x: 0, y: 7, rise: [-3, -1, 0] }).put(feet(18));
+  keys(l, 0, 21, 6, 5, 10, 6, { lit: { 1: C.gold, 4: C.gold } });
+  l.put(note(), 1, 13).put(note(), 26, 13);
+  add("P12", "Bigger wings", "three keys in each wing instead of two, stepping up a little toward the tips; feet and side notes as in P10", l);
+}
+{ // P13 sitting on the piano, feet over the keys
+  const l = p2({ y: 8 }, 5);
+  keys(l, 0, 21, 6, 5, 10, 6, { lit: { 2: C.gold, 3: C.gold } });
+  l.put(feet(21, [0, 0, 0, 0]));
+  l.put(note2(), 1, 0).put(note(), 26, 1).put(note(), 3, 14).put(note(), 24, 14);
+  add("P13", "Sitting on the piano", "lower in the frame, sitting on the keyboard's edge with his feet hanging over the keys; four notes, two up by his horns and two by the wings", l);
+}
+{ // P14 one foot tapping
+  const l = p2({ y: 5, rise: [-1, 0] }).put(feet(18, [0, -1, 0, 1]));
+  keys(l, 0, 21, 6, 5, 10, 6, { lit: { 3: C.gold } });
+  l.put(feet(18, [0, -1, 0, 1]));
+  l.put(note(), 0, 12).put(note(), 4, 15).put(note2(), 25, 12);
+  add("P14", "Tapping a key", "one foot lifted, the other down on a key that lights gold; notes in a little run on the left and a double note on the right", l);
+}
+
+emit("piano", list, { "piano-icons-p2.png": s => +s.id.slice(1) >= 9 });
