@@ -299,3 +299,105 @@ or beside the smds work: it touches `seq.mjs` and `psfSong`'s SEQ branch only.
 2. Order against §8 rank 1. Default: this plan first (Josh named FFT), then the SEP fix.
 3. Ops whose meaning stays unknown after step 5. Default: skipped with a capture warning and
    an open-items line, and the album ships.
+
+## Fable code review (2026-12-03)
+
+Range d32a386a..63b6aab8, read in full (`smds.mjs`, `wds.mjs`, the `capture.mjs` / `akao.mjs` /
+`notes.mjs` / `spu-render.mjs` changes, both test files). All 155 rips were run through
+`psfSong` again with throw-away probes in the scratchpad. One caveat on those runs: the shared
+checkout had another builder's uncommitted edits in `tools/psx/capture.mjs`, `seq.mjs` and
+`vab.mjs` at the time, so the numbers below come from that tree, not from a clean 63b6aab8.
+
+**Verdict: approve. Safe to merge to native and the player once changes 1 and 2 are in.
+Nothing here can change an album that already imports.**
+
+### Claims, checked
+
+| Claim | Result |
+|---|---|
+| 99 FFT and 56 Xenogears songs import | Confirmed: 155 of 155, all renderable, every track reaches its end op, no unknown op, no run-off |
+| All play through their samples | Not quite. 152 do. Xenogears "216 Awakening" has notes on bank 0, which is not in its image; "908 suijyo" (record 3:23) and "911 zeboim" (record 5:9) name records their bank lacks. See change 1 |
+| Tags within 3% on 77/94 and 29/47 | My count with the same rule: 78 of 99 FFT, 31 of 46 tagged Xenogears. Same picture, different denominators; the builder should say which songs it left out |
+| 470 published songs byte-identical; 774 unchanged | Not re-run (the album agent's verify tool is not in the repo). Supported by reading: the smds branch is reached only where `psfSong` used to throw; `unrollTrackLoops` is a verbatim move; the two `vabVoices` edits and the `makeMidi` edit only act on `n.table` + `n.tone.key`, `n.env`, and `source.kind === "smds"`, which no SEQ, AKAO or PS2 note carries. `capture-golden`, `psx`, `psx-render`, `psx-capture-v2`, `psx-smds` pass |
+| No rip-audio check | Correct, and it is the main open risk. Everything below marked "unconfirmed" waits on it |
+
+No per-game table, address or name was found in the engine. Game names appear only in
+comments, test rows and the store-wording scrub in `tools/package.mjs`.
+
+### The two readings that differ from the plan
+
+- **Sustain/release modes from record bytes 0x0D through 0x0F: holds.** Over FFT's 176 records
+  those three bytes are 1/3/3 (68), 1/3/7 (80), 1/7/7 (15), 5/3/7 (4), 1/7/3 (1), 5/7/3 (1),
+  0/0/0 (7, the empty records). Only the values 0, 1, 3, 5, 7 occur, each in the position where
+  libspu allows it. That is a mode field, not noise, and it is better than the plan's idea of
+  reading constants out of the driver code. Accept.
+- **0xD4 bends the sounding note, also through a tie: the placement holds, the sound is
+  unconfirmed.** All 475 uses are in Xenogears. 157 sit between a note and its tie, 141 right
+  before a note (48 after a note, 93 after a rest), 4 before a repeat op. So the op does precede
+  the time it acts on, and the tie case is real. Depths are small signed numbers (−16 through 40,
+  mostly ±2, 3, −6), which fits semitones. Direction, unit and curve are still VGMTrans's
+  reading. The test title says "the note still sounding"; in the 48 note-to-note cases the code
+  gives the glide to the new note, which is right, but say so in the comment.
+
+### The "tag timing" explanation for the length misses
+
+Holds for most, not all.
+
+- Explained: FFT 105, 110, 113, 202, 215, 981 are tagged one pass (ratio 0.50 to 0.68, tag
+  equals one pass within 0.6%). The 9xx jingles carry whole-second tags on 2 to 5 second songs.
+  Xenogears 901 through 904 are ambience with 25 to 28 second tags on tracks of up to nine
+  different periods. Xenogears 206 is tagged four passes. FFT 984 and Xenogears 114, 202, 211
+  match once the fade tag is added (tag + fade = two passes within 1%).
+- Not explained: Xenogears 111, 116, 118, 119, 124, 215 stay 4% to 12% shorter than two passes
+  even with the fade; FFT 111 and 134 are 4% and 5% longer; FFT 133, 206, 227 (no loop, 7 to 17
+  tempo points each) are 4% to 21% shorter than the capture.
+- Ruled out as the cause: zero-length notes, rests, ties and repeat counts (none occur in any
+  of the 155 songs), the tempo slide 0xA2 (3 songs), and header bytes 0x18 / 0x1B (no relation
+  to the ratio). The 21 Xenogears songs that hit are within 0.5%, so the 218 constant is right.
+- So: call those 11 songs "length unconfirmed", not "tag timing". They are the first ones the
+  reference recording has to settle.
+
+### Required changes
+
+1. **A missing bank plays the wrong sample.** `smdsNotes`: when a note's bank is not in the
+   image, `n.program = n.record`, which is a real program in slot 0. "216 Awakening" warns
+   "their notes render silent" and then plays those notes on the song's own bank. Give such
+   notes a program that does not exist (or drop them from the render) so the warning is true,
+   and add a test.
+2. **Two blocks in the song's own file are picked without a word.** "903 Sewer" holds two
+   identical `smds` blocks (0x10000 and 0x100000); `pickSMDS` returns the first and reports
+   "the song's own file". Harmless here. Add the count to the warning when the own file holds
+   more than one, as the last branch already does.
+3. **open-items wording.** Move the 11 songs above to "length unconfirmed", and list 216, 908,
+   911 (partly silent) and 108a/108b (drum key 76 has no table entry).
+
+### Should fix, not blocking
+
+- `scanWDS` steps 4 bytes at a time. No unaligned bank magic exists in the 155 images, but a
+  bank at an odd offset in another game would vanish without a "skipped" line. Scan every byte,
+  as `scanSMDS` does.
+- A glide that falls in a rest is dropped with no count. Add it to the unmodelled warning.
+- Empty bank records (all zero, sample offset 0) become programs that would play the first
+  sample in the bank. No note in the 183,327 uses one today. Leave them out of `programs`.
+- 0x98 count 0 = 256 and the "length 0 = 256" reads are guesses no song exercises. Mark them so.
+- Test gaps: tempo slide 0xA2, volume slide and `n.gain`, pan slide, `pickSMDS`'s own-file and
+  several-blocks branches, the 0x9A path that has to search for the repeat end, a missing bank
+  or record, and the plan's SEQ image that also contains the bytes `smds` (only the AKAO one
+  was written). The real-set rows cover 4 of 155 songs and skip in CI; record note counts for
+  all 155 as text facts.
+
+### Native sync
+
+- `night-roll-ipad/tools/sync-chip-web.sh` copies every `tools/psx/*.mjs` except `dump*` and
+  `make-test*`, so `smds.mjs` and `wds.mjs` arrive with no script change.
+- Two lists need `"psx/smds", "psx/wds"` appended to the `psf` entry: `Resources/ChipWeb/nr-capture.mjs`
+  line 70 and `Resources/ChipWeb/nr-render-worker.mjs` line 12. Without them `capture.mjs`'s new
+  imports fail and every PS1 import breaks, not only these two games. `psf2` needs nothing.
+- The native copy is at 2752ad9a. A sync also carries everything since: the N64 work
+  (`render.mjs`, `rare.mjs`, `ead-usf.mjs`, `seq-libultra.mjs`, `capture.mjs`), `chip-worker.mjs`,
+  and small `psx/psf.mjs` / `ps2/psf2.mjs` edits. That is a larger change than this engine.
+- **Not safe to run right now from this checkout.** The script copies working files, and
+  `tools/psx/capture.mjs`, `seq.mjs` and `vab.mjs` have another builder's uncommitted edits.
+  Sync from a clean checkout of a pushed commit (a worktree), or after that work is committed,
+  then run the native capture tests on one FFT song, one Xenogears song, and one SEQ and one
+  AKAO song.
