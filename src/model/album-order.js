@@ -24,11 +24,24 @@ export function albumHasTrackData(album) { // gates the switch: hidden when the 
 // song with no track number sorts after every numbered one. mode "az" (or
 // an album with no track data at all): alphabetical by title, same as before
 // this feature shipped.
+// Disc first only where each disc numbers its own tracks (two discs both have a track 1). An album.json whose track
+// numbers run through the whole soundtrack keeps them as one sequence: Chrono Trigger's 22 extras carry tracks 71-92
+// and no disc, and "no disc" = 0 put them before disc 1's track 1 (Josh #1629: screams first, the game order gone).
+export function albumDiscNumbered(tracks) {
+  const discOf = new Map();
+  for (const t of Object.values(tracks || {})) {
+    if (!t || t.track == null) continue;
+    const d = t.disc || 0, seen = discOf.get(t.track);
+    if (seen == null) discOf.set(t.track, d); else if (seen !== d) return true;
+  }
+  return false;
+}
 export function albumOrder(album, songs, mode) {
   const tracks = mode === "game" ? albumTrackMap(album) : null;
+  const perDisc = albumDiscNumbered(tracks);
   const key = ([, p]) => {
     const t = tracks && tracks[slugOfPath(p)];
-    return t && t.track != null ? [0, t.disc || 0, t.track] : [1, 0, 0];
+    return t && t.track != null ? [0, perDisc ? (t.disc || 1e9) : 0, t.track] : [1, 0, 0];
   };
   return songs.slice().sort((a, b) => {
     const ka = key(a), kb = key(b);
@@ -75,4 +88,41 @@ export function localAlbumOrder(keys, mode, titleOf, capture) {
     if (x != null || y != null) { if (x == null) return 1; if (y == null) return -1; if (x !== y) return x - y; }
     return mode === "az" ? byTitle(a, b) : capture ? a.localeCompare(b, undefined, {numeric: true}) : titleOf(a).localeCompare(titleOf(b));
   });
+}
+
+// ---- Sound effects (Josh #1629): a rip carries its game's noises beside its music — Chrono Trigger's set has an
+// "Ozzie Scream", a 2 s laugh, an earthquake. Each capture is classified once and the verdict kept with the song:
+// draft.effect (an import on this device) or album.json nsf.tracks[slug].effect (a published album), the same shape
+// {isEffect, reason, v}. Nothing is ever dropped: the Retro Player lists effects in a folded "Sound effects" part
+// at the end of the game, and Play, Shuffle, Next and Up next skip them. How a listener chooses to keep them in
+// the song list is a separate design (open-items #1630).
+// facts: {secs: the rip's own length, else the capture's; looped: a loop was found; title; comment: the rip tag's;
+//   ost: the file carries a soundtrack disc/track tag; listed: a one-file rip's playlist names this song (an NSF's
+//   .m3u lists the music among its slots — TMNT2: 25 of 120; its 3 s "Game Over" is music); offOst: the rest of its
+//   set carries a soundtrack tag and this file does not}.
+// The order: a soundtrack tag or a one-file rip's playlist says song (the ripper put it on the album); under 8 s with no loop is a sound; a
+// sound word in the title or comment under 60 s ("Strong Wind" 28 s is, "Wind Scene" 183 s is not); a file the
+// set's tags leave off the soundtrack, under 30 s with no loop. Generic: no game's name, no per-game list.
+export const EFFECT_V = 1;
+export const EFFECT_WORDS = /\b(sfx|sound ?effects?|effects?|screams?|laugh(?:s|ing)?|roars?|voices?|explosions?|earthquakes?|thunder|rain|waves?|wind|tsunami|footsteps?|noises?|ambien(?:ce|t)|jingles?)\b/i;
+export function effectOf(f) {
+  const secs = Math.max(0, +(f && f.secs) || 0), looped = !!(f && f.looped), s = Math.round(secs) + " s";
+  const out = (isEffect, reason) => ({isEffect, reason, v: EFFECT_V});
+  if (f && f.ost) return out(false, "on the soundtrack (the rip's track tag)");
+  if (f && f.listed) return out(false, "in the rip's playlist of its music");
+  if (secs > 0 && secs < 8 && !looped) return out(true, "short: " + s + ", no loop");
+  const w = EFFECT_WORDS.exec(String((f && f.title) || "") + " " + String((f && f.comment) || ""));
+  if (w && secs > 0 && secs < 60) return out(true, "named \"" + w[1].toLowerCase() + "\", " + s);
+  if (f && f.offOst && secs > 0 && secs < 30 && !looped) return out(true, "not on the soundtrack its set tags, " + s + ", no loop");
+  return out(false, looped ? "loops" : secs ? s : "length unknown");
+}
+export function draftEffectOf(key) { // the stored verdict, or null (not classified yet: a song)
+  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && d.effect && typeof d.effect === "object" ? d.effect : null; } catch (err) { return null; }
+}
+export function albumEffectOf(album, path) { const t = albumTrackMap(album); const e = t && t[slugOfPath(path)] && t[slugOfPath(path)].effect; return e && typeof e === "object" ? e : null; }
+// [[title, path]] → {songs, effects}, each in the order given
+export function splitEffects(list, effectOfPath) {
+  const songs = [], effects = [];
+  for (const s of list) (effectOfPath(s[1]) && effectOfPath(s[1]).isEffect ? effects : songs).push(s);
+  return {songs, effects};
 }

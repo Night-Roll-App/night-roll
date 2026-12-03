@@ -1689,6 +1689,9 @@
   .psmenuhd { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); padding: 14px 4px 4px; }
   /* our colours on the player's sliders (Settings, Tracks), not the system's white and blue */
   body[data-edition="player"] #playersheet input[type=range] { accent-color: var(--accent); }
+  /* a game's sound effects (Josh #1629): folded at the end of its page */
+  #playerbody .pseffectshead { align-self: flex-start; min-height: 44px; margin-top: 10px; background: none; border: 0; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; padding: 6px 4px; cursor: pointer; }
+  .pseffects { display: flex; flex-direction: column; }
   .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   .pstrack button { min-height: 40px; min-width: 40px; }
   .pstrack button.on { background: var(--accent); color: #fff; }

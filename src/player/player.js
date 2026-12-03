@@ -23,7 +23,7 @@ import { updateTrackGains } from "../audio/engine.js";
 import { CHIPS } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
-import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder } from "../model/album-order.js";
+import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf } from "../model/album-order.js";
 import { appConfirmImpl as appConfirm } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
 import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
 import { isCaptureKey } from "../model/provenance.js";
@@ -35,7 +35,7 @@ import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
-import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo } from "../import/capture.js";
+import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -90,14 +90,16 @@ export function playerGames() {
   const out = [];
   for (const [album, list] of Object.entries(S.CATALOG)) {
     if (!list || !list.length) continue;
-    out.push({id: "pub:" + album, title: album, system: playerSystemOf(list[0][1]), local: false, ordered: albumHasTrackData(album), songs: albumEffectiveOrder(album).map(([t, p]) => [t, p])});
+    const {songs, effects} = splitEffects(albumEffectiveOrder(album).map(([t, p]) => [t, p]), p => albumEffectOf(album, p));
+    out.push({id: "pub:" + album, title: album, system: playerSystemOf(list[0][1]), local: false, ordered: albumHasTrackData(album), songs, effects});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
     if (!keys.length) continue;
     const capture = keys.every(isCaptureKey);
-    const songs = playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]);
-    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), songs});
+    // songs = the music (Play, Shuffle, Next, Up next); effects = what the import judged a sound effect (Josh #1629), listed folded at the end
+    const {songs, effects} = splitEffects(playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]), draftEffectOf);
+    out.push({id: "loc:" + folder, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), songs, effects});
   }
   return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
 }
@@ -151,7 +153,7 @@ export function playerBySystem(games) { // [{label, games}] A–Z by name, Other
   return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
-export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path)) || null; }
+export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path) || (g.effects || []).some(([, p]) => p === path)) || null; }
 
 // ---- the queue ("Up next" on screen): an album run whose list is ours. Starting ANY track lines up its whole game
 // (playerQueueStart(g.songs, i)) so the music carries on after the song — the sheet says so in words
@@ -260,7 +262,7 @@ export function playerTrackVol(ti, v) { const tr = S.song && S.song.tracks[ti]; 
 // the "…" sheet's Remove opens an appConfirm, playerMenuRemove)
 export function playerRemoveGame(game) {
   if (!game || !game.local) return;
-  const keys = game.songs.map(([, k]) => k);
+  const keys = game.songs.concat(game.effects || []).map(([, k]) => k); // its sound effects go with it
   if (S.currentPath && keys.includes(S.currentPath)) { // the open song goes with its album: stop, drop the run, leave nothing open (never a jump to another album's song)
     stop(); albumClear();
     S.currentPath = ""; S.player.pausedAt = 0; S.player.np = null;
@@ -658,7 +660,7 @@ function renderGamePage(body, g) {
   const pg = document.createElement("div"); pg.className = "psgamepage";
   const side = document.createElement("div"); side.className = "psgameside";
   const t = document.createElement("h3"); t.className = "psgamename"; t.id = "playergamename"; t.textContent = g.title;
-  const playing = !!S.currentPath && g.songs.some(([, p]) => p === S.currentPath);
+  const playing = !!S.currentPath && g.songs.concat(g.effects || []).some(([, p]) => p === S.currentPath);
   const acts = document.createElement("div"); acts.className = "psgameacts";
   const pb = document.createElement("button"); pb.className = "primary"; pb.innerHTML = pico(PICO.play) + "<span>Play</span>"; pb.setAttribute("aria-label", "Play " + g.title);
   pb.addEventListener("click", () => playerQueueStart(g.songs, 0));
@@ -674,6 +676,22 @@ function renderGamePage(body, g) {
     if (on) nowRow = r;
     songs.appendChild(r);
   });
+  if (g.effects && g.effects.length) { // the game's sound effects (Josh #1629): folded at the end, a queue of their own —
+    // Play, Shuffle and Next never reach them (playerGames splits them out of g.songs)
+    const fxh = document.createElement("button"); fxh.className = "pseffectshead";
+    const fx = document.createElement("div"); fx.className = "pseffects"; fx.setAttribute("role", "list");
+    const fxOpen = open => { fx.style.display = open ? "" : "none"; fxh.setAttribute("aria-expanded", String(open)); fxh.textContent = (open ? "▾" : "▸") + " Sound effects (" + g.effects.length + ")"; };
+    let open = false;
+    g.effects.forEach(([title, path], i) => {
+      const on = path === S.currentPath;
+      const r = psSongRow(String(i + 1), title, "", () => playerQueueStart(g.effects, i), on);
+      if (on) { nowRow = r; open = true; }
+      fx.appendChild(r);
+    });
+    fxOpen(open);
+    fxh.addEventListener("click", () => fxOpen(fx.style.display === "none"));
+    songs.append(fxh, fx);
+  }
   pg.append(side, songs);
   body.append(bar, pg);
   // the playing song in view, two frames late (Josh #1454, iPhone: wm.js's open observer zeroes the scroll after this
@@ -945,6 +963,8 @@ export function initPlayer1() {
   }, 500);
   initPlayerScrub();
   playerLayout();
+  // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
+  setTimeout(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }, 3000);
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
   if (firstRun) { // a fresh device: the Library IS the first screen

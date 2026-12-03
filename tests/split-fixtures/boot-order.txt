@@ -473,6 +473,7 @@ let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, in
 setInterval(() => {
 initPlayerScrub();
 playerLayout();
+setTimeout(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }, 3000);
 if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
 let firstRun = false;
 try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
