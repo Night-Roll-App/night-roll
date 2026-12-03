@@ -20,6 +20,9 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Retro Player: when an import finishes, ▶ Play starts the first game that came in, from its first song (Done still opens the Library).
 - Retro Player: ＋ Folder… in the Library imports a whole folder; each folder of music becomes its own game, and the folder Files makes by unpacking a zip imports like the zip. A .7z, .rar or .rsn archive now says how to get it in instead of failing.
 - Retro Player (next app update): files shared to the player from another app import whatever their size, through the same import as ＋ Import files… (already-in zips are skipped, an import carries on after the app closes).
+- PlayStation: Final Fantasy Tactics and Xenogears now import, notes and console sound (Square's smds driver). Vibrato and volume wobble are not played yet.
+- PlayStation: a Xenogears note whose sample bank is missing from the rip is now silent, as the import note says, instead of playing a wrong instrument.
+- N64: Mario Kart 64 and Wave Race 64 sets now import, notes and console sound (the rest of Nintendo's Super Mario 64 music player).
 - Retro Player: opening the Library now scrolls to the song that is playing, with its game's track list open, instead of stopping at the top or at the game.
 - When Claude replies to a particular message of yours, its note in the ✦ AI panel's Claude chat shows that message quoted on top.
 - Claude can send you pictures: they show under its note in the ✦ AI panel's Claude chat; tap one to open it full size.

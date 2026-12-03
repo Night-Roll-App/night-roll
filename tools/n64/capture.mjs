@@ -2,7 +2,7 @@
 // (the app's capture, its chip render, the worker's) used to carry their
 // own copies of the locate/id/bytes/presence steps; one function now.
 import { rdramOf } from "./usf.mjs";
-import { gameOfSet, locateEAD, miniSequenceId, findCachedSequences, findSynthesisReverb, findOotReverbs } from "./ead-usf.mjs";
+import { gameOfSet, locateEAD, miniSequenceId, miniOverrideSequenceId, miniOverrideWords, findCachedSequences, findSynthesisReverb, findOotReverbs } from "./ead-usf.mjs";
 import { parseSequence } from "./seq-libultra.mjs";
 import { findAudioFiles, readBank } from "./bank.mjs";
 import { rareSequenceOfSet } from "./rare.mjs";
@@ -116,12 +116,62 @@ export function sequenceImageOf(set, ram, loc, id, cached = null) {
   return {bytes: src.img.read(src.at, q.size), present};
 }
 
+// The game's audio output rate from the save state: AI_DACRATE (PJ64 v1.4 state, AI registers at 0x420:
+// DRAM_ADDR, LEN, CONTROL, STATUS, DACRATE) and the video clock the DAC divides — 48.681812 MHz NTSC,
+// 49.656530 MHz PAL (osAiSetFrequency, libultra ai.c), PAL by the country byte of the ROM header the state
+// carries at 0x08 (header byte 0x3E). Null when the register is not in the rip.
+export function outputRateOf(set) {
+  if (set.state.coverage(0x430, 4) < 1) return null;
+  const b = set.state.read(0x430, 4), dac = (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0;
+  if (dac < 500 || dac > 5000) return null;
+  // the header is stored as little-endian words like the rest of the state: byte 0x3E of it sits at 0x08 + 0x3D
+  const cc = set.state.coverage(0x08 + 0x3D, 1) ? set.state.read(0x08 + 0x3D, 1)[0] : 0;
+  const pal = "DFIPSUXY".includes(String.fromCharCode(cc));
+  return Math.round((pal ? 49656530 : 48681812) / (dac + 1));
+}
+
+// Which dialect of the located generation a set's player runs, decided once per set (cached on the lib,
+// which persists across the set's captures) and never from one song: every sequence the rip carries whole
+// is parsed (60 s) under each candidate, and only an opcode outside a dialect's table counts against it —
+// a byte the rip lacks says nothing about the dialect. The generation's own dialect (sm64 / oot) is kept
+// when no sequence of the set breaks it; otherwise the one other candidate that none breaks (sf64: Wave
+// Race 64, Star Fox 64). Zero or two such candidates: the set is refused with a plain message.
+const DIALECTS = new WeakMap();
+export function setDialect(set, loc, ram) {
+  // keyed on the lib's bytes: the app's render rebuilds the file objects for every song, the bytes persist
+  const key = (set.libBytes || [])[0] || null, hit = key && DIALECTS.get(key);
+  if (hit) { if (hit.error) throw new Error(hit.error); return hit.abi; }
+  const home = loc.gen === "oot" ? "oot" : "sm64", alts = loc.gen === "oot" ? ["sf64", "mm"] : ["sf64"];
+  const images = [];
+  for (const q of loc.sequences) {
+    if (!q || !q.size || q.aliasOf != null) continue;
+    const im = sequenceImageOf(set, ram, loc, q.id);
+    if (im && im.present.every(Boolean)) images.push(im);
+  }
+  const breaks = abi => { let bad = 0, ok = 0; for (const im of images) { try { parseSequence(im.bytes, {abi, present: im.present, maxSeconds: 60, stopAtLoop: true}); ok++; } catch (e) { if (/ABI table/.test(e.message)) bad++; } } return {bad, ok}; };
+  let out;
+  const h = breaks(home);
+  if (!images.length) out = {abi: home};
+  else if (h.bad === 0) out = {abi: home};
+  else {
+    const clean = alts.filter(a => { const r = breaks(a); return r.bad === 0 && r.ok > 0; });
+    out = clean.length === 1 ? {abi: clean[0]}
+      : {error: clean.length ? "this game's sequences parse under more than one player dialect (" + clean.join(", ") + "); Night Roll cannot tell which"
+                             : "this game's sequence player is a dialect Night Roll does not know (" + h.bad + " of " + images.length + " sequences use opcodes outside every table)"};
+  }
+  if (key) DIALECTS.set(key, out);
+  if (out.error) throw new Error(out.error);
+  return out.abi;
+}
+
 export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
   const game = gameOfSet(set);
   const loc = locateEAD(set);
   // no EAD tables: Rare's engine (GoldenEye) keeps an SDK song table in RAM instead — rare.mjs
   if (!loc.gen) return rareSequenceOfSet(set, {game, maxSeconds});
-  const raw = miniSequenceId(set, game ? game.seqId : undefined);
+  let raw = miniSequenceId(set, game ? game.seqId : undefined), idReading = raw == null ? null : {kind: game ? game.seqId.kind : "li-a1-pc"};
+  // no manifest entry: the rule-free reading of the mini's overrides (ead-usf miniOverrideSequenceId)
+  if (raw == null && !game) { const r = miniOverrideSequenceId(set, loc.sequences.length); if (r) { raw = r.id; idReading = r; } }
   // a sequence id is a byte (bit 7 the variation); MM's ocarina minis hold a pointer in that word
   // (0x801F9D14: the ocarina/sound-effect path, not an Audioseq sequence) — masking it would play sequence 0x14
   if (raw != null && raw > 0xFF) throw new Error("this song plays no sequence: the game's word is 0x" + raw.toString(16) + " (the ocarina / sound-effect path, not a music sequence)");
@@ -129,6 +179,11 @@ export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
   // theme plays its intro only with it); the table is indexed by the low 7 bits
   const id = raw == null ? null : raw & 0x7F, variation = raw == null ? 0 : raw & 0x80;
   const seq = id == null ? null : loc.sequences[id];
+  if (id == null && !game) {
+    const n = ((set.top && set.top.state) || []).length;
+    throw new Error(n > 8 ? "this rip carries a whole save state (" + n + " pieces of game state), not a sequence number; the song it plays is decided by the game's code, which Night Roll cannot tell"
+                          : "this rip names no sequence Night Roll can read (it plays the library's own song, or sets the song through the game's code)");
+  }
   if (!seq) throw new Error("this song's sequence (id " + id + ") is not in the game's table");
   const {ram} = rdramOf(set.state);
   let img, at;
@@ -143,18 +198,40 @@ export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
   for (let i = 0; i < seq.size; i++) present[i] = img.coverage(at + i, 1) ? 1 : 0;
   // the oot generation: the io ports the save state holds for the starting player, and the other
   // sequences of the set for the script's ldseq B0 / runseq C4
-  const parked = loc.gen === "oot" ? parkedPlayerIo(set, ram) : null;
+  // the dialect: the manifest's, else one per set (setDialect); the player struct parkedPlayerIo reads is
+  // OoT's and MM's (oot include/audio.h) — Star Fox 64's is another layout, so no io is read there
+  const abi = game ? game.abi : setDialect(set, loc, ram);
+  const parked = abi === "oot" || abi === "mm" ? parkedPlayerIo(set, ram) : null;
   let cached = null;
   const loads = new Map(), loadSeq = n => {
     if (!loads.has(n)) loads.set(n, sequenceImageOf(set, ram, loc, n, cached || (cached = findCachedSequences(ram, loc.sequences))));
     return loads.get(n);
   };
-  const res = parseSequence(seqBytes, {abi: game ? game.abi : loc.abi, present, io: parked ? parked.io : null, player: parked ? parked.player : null,
+  const res = parseSequence(seqBytes, {abi, present, io: parked ? parked.io : null, player: parked ? parked.player : null,
                                        loadSeq, variation, maxSeconds, stopAtLoop: true});
+  res.abi = abi; res.idReading = idReading;
+  // the mini sets more of the game's state than the id (Mario Kart 64's "(Fast)" minis patch the tempo
+  // the game passes with the play call): that change is the game's, not the sequence's, so it is not in
+  // the capture, and the row says so
+  if (idReading && idReading.kind !== "li-a1-pc" && !game) {
+    const extra = miniOverrideWords(set).filter(w => !(idReading.kind !== "reg" && w.addr === idReading.at));
+    if (extra.length) (res.warnings || (res.warnings = [])).push("this rip also changes " + extra.length + " word" + (extra.length > 1 ? "s" : "") + " of the game's state (a tempo or mix setting the game passes in); the capture plays the sequence as written");
+  }
+  const rate = outputRateOf(set);
+  // within 1 % of the 32 kHz the renderer assumes (SM64, OoT, MM: 32006 Hz) the render stays as it was
+  if (rate && Math.abs(rate - 32000) > 320) res.outputRate = rate;
+  // an alias row (size 0 in the table: AudioLoad_GetRealTableIndex) plays another sequence's script; when
+  // that script picks its section from the io ports, the game's code sets them per id (Star Fox 64's
+  // stage themes all alias sequence 19) and the rip holds no trace of which — capturing it would give
+  // every alias the same default section, so it is refused
+  if (seq.aliasOf != null && res.ioReads > 0 && !parked)
+    throw new Error("this song is a section of sequence " + seq.aliasOf + " that the game picks with its own code; Night Roll cannot tell which section");
   res.io = parked;
   res.sequenceId = id; res.variation = variation;
   // which engine generation plays it: the renderer reads banks (sm64) or sound fonts (oot) by it
   res.gen = loc.gen;
+  // the sm64 generation's ctl/tbl when only RAM held their headers (Mario Kart 64, Wave Race 64): the renderer reads them from here
+  if (loc.audioFiles) res.audioFiles = loc.audioFiles;
   // the reverb the engine was running (from the rip's RAM; null / [] = not in this rip, the render says so):
   // sm64 has one SynthesisReverb, the oot generation an array a channel picks from (E5 reverb index)
   if (loc.gen === "oot") res.reverbs = findOotReverbs(ram);

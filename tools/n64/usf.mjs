@@ -150,7 +150,9 @@ export function loadUSF(files) {
     return u;
   }
   const top = apply(files[0]);
-  return {rom, state, tags: top.tags, order, top};
+  // the parsed libs (persisting objects across a set's captures: set-level facts are cached on them)
+  const libFiles = order.slice(0, -1).map(n => byName.get(base(n)));
+  return {rom, state, tags: top.tags, order, top, libs: libFiles.map(f => f.parsed), libBytes: libFiles.map(f => f.bytes)};
 }
 
 // The PJ64 save state: RDRAM starts at 0x75C, "stored as DWORDs" (little

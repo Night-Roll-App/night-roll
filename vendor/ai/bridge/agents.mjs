@@ -3,7 +3,10 @@
 // --agent-status / --agent-done → POST /v1/agents, this Mac only); the apps read GET /v1/agents[?since=rev].
 // No hooks: an agent nobody reported is simply not listed.
 //
-// agents.json: {last, agents: [{id, label, model, app?, state, startedAt, endedAt?, brief, status?, report?, messages, rev}]}.
+// agents.json: {last, agents: [{id, label, model, app?, state, startedAt, endedAt?, brief, status?, report?, pending?, pendingAt?, messages, rev}]}.
+// Pause/resume (#1586): the panel's button asks (POST /v1/agents/<id>/action, the approver's device only); agentsRequest
+// marks `pending` ("pause" | "resume") and the bridge queues an AGENT ACTION row for the main session, which decides and
+// sets the state itself (--agent-paused / --agent-resumed); any state the main session sets clears `pending`.
 // Every change stamps the agent with rev = ++last, so ?since=N answers only what changed after N. Bounded: the newest
 // 50 agents (running ones first), brief and report 8 KB each, 30 messages per agent (the newest), 4000 characters each.
 import fs from "node:fs";
@@ -13,8 +16,13 @@ export const AGENTS_MAX = 50;
 export const AGENT_MSGS_MAX = 30;
 export const AGENT_TEXT_MAX = 8 * 1024;   // brief, report: bytes (UTF-8)
 export const AGENT_MSG_MAX = 4000;        // one message: characters
-export const AGENT_STATES = ["running", "done", "failed", "stopped"];
+export const AGENT_STATES = ["running", "paused", "done", "failed", "stopped"];
+export const AGENT_ACTIONS = ["pause", "resume"];
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert"];
+// A pause/resume request lapses after this long (review 2026-12-03, F3): a lost AGENT ACTION row would otherwise leave the
+// button dead forever. A lapsed one is not shown and not confirmable, and the next tap queues a fresh row.
+export const AGENT_PENDING_MS = 10 * 60 * 1000;
+const pendingLive = (a, now) => !!a.pending && now - (+a.pendingAt || 0) < AGENT_PENDING_MS;
 
 // The longest UTF-8 prefix of s within max bytes, never splitting a character; a cut one ends in "…".
 export function clipBytes(s, max) {
@@ -38,10 +46,11 @@ export function agentsSave(file, box) {
   fs.renameSync(tmp, file);
 }
 
-// Running first, then the newest start.
-export const agentsOrder = list => [...list].sort((a, b) => (b.state === "running") - (a.state === "running") || (b.startedAt || 0) - (a.startedAt || 0));
+// Running and paused first, then the newest start.
+const live = a => a.state === "running" || a.state === "paused";
+export const agentsOrder = list => [...list].sort((a, b) => live(b) - live(a) || (b.startedAt || 0) - (a.startedAt || 0));
 
-class AgentError extends Error { constructor(m) { super(m); this.code = 400; } }
+class AgentError extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 
 // Applies one POST body to the box (in place) and answers the changed agent. Throws (err.code 400) on a bad body.
 //   {id, event:"start", label?, model?, app?, brief?}      a new run (a re-used id starts over: thread and report cleared)
@@ -61,7 +70,7 @@ export function agentsApply(box, body, now = Date.now()) {
     if (!["main", "agent"].includes(String(body.from))) throw new AgentError("from must be main or agent");
     if (!String(body.text || "").trim()) throw new AgentError("a message needs text");
   }
-  if (event === "done" && body.state === "running") throw new AgentError("done takes state done, failed or stopped");
+  if (event === "done" && (body.state === "running" || body.state === "paused")) throw new AgentError("done takes state done, failed or stopped");
 
   let a = box.agents.find(x => x.id === id);
   if (!a || event === "start") {
@@ -88,12 +97,37 @@ export function agentsApply(box, body, now = Date.now()) {
     const state = event === "done" ? String(body.state || "done") : body.state != null ? String(body.state) : null;
     if (state) {
       a.state = state;
+      delete a.pending; delete a.pendingAt;   // the main session answered a pause/resume request (or overruled it)
       if (state === "running") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
     }
   }
   a.rev = ++box.last;
   box.agents = agentsOrder(box.agents).slice(0, AGENTS_MAX);
   return a;
+}
+
+// Clears every lapsed request (in place), bumping rev so a ?since= poll sees the button come back and the main
+// session's check (pending equal to the AGENT ACTION line's action) fails for a stale line. Answers whether anything changed.
+export function agentsLapse(box, now = Date.now()) {
+  let changed = false;
+  for (const a of box.agents) if (a.pending && !pendingLive(a, now)) { delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; }
+  return changed;
+}
+
+// A pause/resume request from the panel (the route has already checked who asked). Throws 400 (not pause/resume), 404
+// (no such agent) or 409 (pause needs a running agent, resume a paused one). Answers {agent, fresh}: fresh is false when
+// the same request is already pending (and not yet lapsed, AGENT_PENDING_MS), so a second tap queues no second row.
+export function agentsRequest(box, rawId, action, now = Date.now()) {
+  const act = String(action == null ? "" : action);
+  if (!AGENT_ACTIONS.includes(act)) throw new AgentError("action must be pause or resume");
+  const id = cleanId(rawId);
+  const a = id && box.agents.find(x => x.id === id);
+  if (!a) throw new AgentError("no such agent", 404);
+  if (act === "pause" ? a.state !== "running" : a.state !== "paused") throw new AgentError(`cannot ${act} an agent that is ${a.state}`, 409);
+  if (a.pending === act && pendingLive(a, now)) return {agent: a, fresh: false};
+  a.pending = act; a.pendingAt = now;
+  a.rev = ++box.last;
+  return {agent: a, fresh: true};
 }
 
 // GET /v1/agents[?since=N]: every agent changed after rev N (all of them for 0), running first, then the newest.

@@ -3275,6 +3275,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // one recognizable keyword per shipped feature; a missing one means the
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
+    "Square's later smds driver",
     "Pictures from Claude",
     "restarts the song once it has played more than 3 seconds",
     "the game's own order", "the import stopped at 44 of 92", "tap <b>By system</b>", "the import carries on by itself from the next song",

@@ -34,6 +34,8 @@
 // auto-Compact" below].
 // POST /v1/shot takes a PNG/JPEG and answers {path} under
 // <state-dir>/shots; Claude Code gets that directory via --add-dir.
+// GET /v1/shots/<file name> serves one back (#1542: a sent message's
+// thumbnail on a device that has no copy of its own).
 // POST /v1/chat/completions may carry an optional x-nr-ctx-parts header
 // (JSON {part: chars}, e.g. {"notes":1200,"facts":900}) describing this
 // turn's pushed context block; recorded as-is in that turn's row of the
@@ -97,6 +99,15 @@
 // `--agent-done <id> --state done|failed|stopped (--report-file p | --report
 // "t")` → POST /v1/agents (this Mac only: 403 from the tailnet); the apps read
 // GET /v1/agents[?since=rev]. Store and bounds: bridge/agents.mjs.
+// Pause/resume (#1586): the panel's button POSTs /v1/agents/<id>/action
+// {action: "pause"|"resume"} to the decision listener — the approver's device
+// only, exactly like a card decision (approverError); 10 a minute (429 past
+// it); 404 for an unknown id, 409 when the state does not fit (pause needs
+// running, resume paused). It grants nothing: the agent row shows `pending`
+// and the bridge queues a kind:"agent" terminal row that the watcher prints as
+// `AGENT ACTION #<n> pause <id>` (or resume). The main session decides and
+// answers with `--agent-paused <id>` / `--agent-resumed <id>`; any state it
+// sets clears `pending`. The same request again while pending queues nothing.
 //
 // Apps: notes, terminal messages and status lines are per app. `--say` and
 // `--status` take `--app <id>` (default "night-roll"; "guitar", "tuner", any
@@ -273,7 +284,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsView} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsView, agentsRequest, agentsLapse} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -283,6 +294,7 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-msg <id> --from main|agent "<text>"
 //   --agent-status <id> "<step>"
 //   --agent-done <id> [--state done|failed|stopped] (--report-file <path> | --report "<text>")
+//   --agent-paused <id> / --agent-resumed <id>    the main session paused / resumed it (answers an AGENT ACTION row, #1586)
 export function agentArgs(argv, cmd) {
   const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token"]);
   const i = argv.indexOf(cmd), id = argv[i + 1];
@@ -303,6 +315,8 @@ export function agentArgs(argv, cmd) {
     return {id, event: "msg", from, text: t};
   }
   if (cmd === "--agent-status") return {id, event: "status", text: text()};
+  if (cmd === "--agent-paused") return {id, event: "upsert", state: "paused"};
+  if (cmd === "--agent-resumed") return {id, event: "upsert", state: "running"};
   const report = fileOr("--report-file", "--report"), state = flag(argv, "--state", "done");
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
@@ -357,7 +371,7 @@ export function main(argv, profile) {
   };
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done"].find(c => has(argv, c));
+  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed"].find(c => has(argv, c));
   if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
     let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
@@ -474,7 +488,8 @@ const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUD
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
-const AGENTS_FILE = path.join(STATE_DIR, "agents.json"); // the Agents panel (#1503): bridge/agents.mjs
+const AGENTS_FILE = path.join(STATE_DIR, "agents.json");
+const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
 const SHOTS_DIR = path.join(STATE_DIR, "shots"); // screenshots from a client's upload (POST /v1/shot): Claude reads them by path
 const SHOT_MAX = 25 * 1024 * 1024;
@@ -864,7 +879,7 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -1369,8 +1384,29 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, note);
     }
   }
+  const agentAct = /^\/v1\/agents\/([^/]+)\/action$/.exec(url.pathname);
+  if (agentAct && req.method === "POST") { // the panel's Pause/Resume (#1586): {action: "pause"|"resume"}. Only the approver's device, exactly like a card decision (approverError). It grants nothing: it queues an AGENT ACTION row; the main session decides and sets the state
+    const why = approverError(req);
+    if (why) { console.log(`agent action refused: ${why}`); return json(res, 403, {error: {message: why}}); }
+    const now = Date.now();
+    while (agentActs.length && now - agentActs[0] > AGENT_ACT_WINDOW_MS) agentActs.shift();
+    if (agentActs.length >= AGENT_ACT_MAX) return json(res, 429, {error: {message: "too many pause/resume requests; wait a minute"}});
+    agentActs.push(now);
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let id; try { id = decodeURIComponent(agentAct[1]); } catch (err) { return json(res, 400, {error: {message: "bad agent id"}}); }
+    const box = agentsLoad(AGENTS_FILE);
+    let r; try { r = agentsRequest(box, id, b && b.action, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (r.fresh) {
+      agentsSave(AGENTS_FILE, box);
+      const owner = r.agent.app && WORKERS.includes(appIdOf(r.agent.app)) ? appIdOf(r.agent.app) : DEFAULT_APP; // the agent's own app queue (F4): the one AI's watcher reads every Worker app, an --app watcher only its own
+      const row = terminalAdd(`${r.agent.pending} ${r.agent.id}`, null, owner, null, {kind: "agent"}); // the watcher prints it as AGENT ACTION #n pause <id>
+      terminalNotify();
+      console.log(`agent action #${row.id}: ${r.agent.pending} ${r.agent.id}`);
+    }
+    return json(res, 200, {last: box.last, agent: r.agent, queued: r.fresh});
+  }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from this Mac (the CLI's --agent-*)
-    if (req.method === "GET") return json(res, 200, agentsView(agentsLoad(AGENTS_FILE), url.searchParams.get("since")));
+    if (req.method === "GET") { const box = agentsLoad(AGENTS_FILE); if (agentsLapse(box)) agentsSave(AGENTS_FILE, box); return json(res, 200, agentsView(box, url.searchParams.get("since"))); } // a lapsed pause/resume request (10 min) is cleared here
     if (req.method === "POST") {
       if (!fromThisMac(req)) return json(res, 403, {error: {message: "agent reports are taken only from this Mac (127.0.0.1)"}});
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
@@ -1467,14 +1503,15 @@ const server = http.createServer(async (req, res) => {
       const decision = b && b.decision === "allow" ? "allow" : "deny"; // anything but exactly "allow" is a deny
       a.status = decision === "allow" ? "allowed" : "denied"; a.decision = decision;
       const tapped = appIdOf(b && b.app || a.app);
+      let grantRow;
       if (decision === "allow" && a.kind === "blocked") {
         if (a.hash) grants.push({session: a.session, tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
-        terminalAdd(`Josh allowed this on the iPad: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant"}); // the watcher prints it as GRANT #n and wakes the AI
+        grantRow = terminalAdd(`Josh allowed this on the iPad: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only this approver-gated path writes kind grant
         terminalNotify();
       }
       const verb = decision === "allow" ? "allowed" : a.kind === "blocked" ? "left blocked" : "denied";
       inboxAdd(`Josh ${verb}: ${a.tool} ${a.summary.slice(0, 120)}`, "terminal", tapped, {auto: true});
-      asksLog({ev: "decision", id, decision, kind: a.kind, tool: a.tool, app: tapped});
+      asksLog({ev: "decision", id, decision, kind: a.kind, tool: a.tool, app: tapped, ...(grantRow ? {row: grantRow} : {})});
       console.log(`ask ${id} ${decision}`);
       asksNotify(a);
       return json(res, 200, askReply(a));
@@ -1701,6 +1738,15 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": "private, max-age=31536000, immutable"});
     return fs.createReadStream(f).pipe(res);
   }
+  const shotm = req.method === "GET" && url.pathname.match(/^\/v1\/shots\/([^/]+)$/);
+  if (shotm) { // a screenshot a client sent (#1542), by its file name; names only, never paths
+    let name = ""; try { name = decodeURIComponent(shotm[1]); } catch (err) { /* bad escape */ }
+    const f = /^[\w-][\w.-]*\.(png|jpg)$/.test(name) ? path.join(SHOTS_DIR, name) : null;
+    if (!f || !fs.existsSync(f)) return json(res, 404, {error: {message: "no such screenshot"}});
+    cors(res);
+    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": "private, max-age=31536000, immutable"});
+    return fs.createReadStream(f).pipe(res);
+  }
   if (req.method === "POST" && url.pathname === "/v1/shot") { // raw PNG/JPEG bytes → a file Claude can Read; answers its path
     const chunks = []; let n = 0;
     try { for await (const c of req) { n += c.length; if (n > SHOT_MAX) return json(res, 413, {error: {message: "screenshot too big"}}); chunks.push(c); } }
@@ -1772,14 +1818,28 @@ const server = http.createServer(async (req, res) => {
   json(res, 404, {error: {message: "not found"}});
 });
 
-// The decision listener (#644): only POST /v1/asks/:id, only on the tailnet address (see approverError). Bound late and
+// The decision listener (#644): only POST /v1/asks/:id (and the Agents panel's POST /v1/agents/:id/action, #1586), only on the tailnet address (see approverError). Bound late and
 // retried, because tailscaled's interface may come up after launchd starts the bridge at login.
+// approverError proves the device, not the app (review 2026-12-03, F2): a web page on his iPad could post a text/plain
+// "simple" request with no preflight. Browsers always send Origin on a cross-site POST (and Sec-Fetch-Site); the native
+// apps' URLSession sends neither and always sets application/json (BridgeClient.request), which a browser cannot send
+// without a preflight this listener answers 404. [status, message], or null for a request that may go on.
+function decideBrowserError(req) {
+  const site = req.headers["sec-fetch-site"];
+  if (req.headers.origin != null || (site != null && site !== "none")) return [403, "decisions are taken only from the apps, never from a web page"];
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return [415, "a decision must be sent as application/json"];
+  return null;
+}
 let decideServer = null;
 if (DECIDE_ADDR) {
   const [, dHost, dPort] = DECIDE_ADDR;
   decideServer = http.createServer((req, res) => {
-    if (req.method === "POST" && /^\/v1\/asks\/[\w-]+$/.test(req.url)) { req.decideListener = true; return server.emit("request", req, res); }
-    json(res, 404, {error: {message: "the decision listener takes only POST /v1/asks/:id"}});
+    if (req.method === "POST" && (/^\/v1\/asks\/[\w-]+$/.test(req.url) || /^\/v1\/agents\/[\w.:-]+\/action$/.test(req.url))) {
+      const why = decideBrowserError(req);
+      if (why) { console.log(`decision refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+      req.decideListener = true; return server.emit("request", req, res);
+    }
+    json(res, 404, {error: {message: "the decision listener takes only POST /v1/asks/:id and POST /v1/agents/:id/action"}});
   });
   const bindDecide = () => decideServer.listen(+dPort, dHost, () => console.log(`decisions: http://${dHost}:${dPort} (approver ${APPROVER || "UNSET"} from ${APPROVER_IPS.join(", ") || "NO DEVICE"}${WHOIS ? ", whois via " + WHOIS : ", no whois"})`));
   decideServer.on("error", err => { console.error(`decision listener ${dHost}:${dPort}: ${err.message}; retrying in 15 s`); setTimeout(bindDecide, 15000).unref(); });

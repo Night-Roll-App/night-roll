@@ -1,0 +1,518 @@
+<title>Night Roll Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: one reading column of sections; each diagram sits on its own panel that scrolls sideways if wide. */
+:root {
+  --bg: #f6f7fb; --panel: #ffffff; --fg: #1b2030; --muted: #5a6278; --line: #d9dceb; --accent: #4b3fd1; --code: #eceef8;
+  --display: "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
+  --text: Inter, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12131c; --panel: #1a1c29; --fg: #e7e9f5; --muted: #a0a6bf; --line: #2e3147; --accent: #a79cff; --code: #24273a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12131c; --panel: #1a1c29; --fg: #e7e9f5; --muted: #a0a6bf; --line: #2e3147; --accent: #a79cff; --code: #24273a; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--text); margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 56px; }
+main { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; min-width: 0; }
+header h1 { font: 700 34px/1.1 var(--display); margin: 0 0 8px; text-wrap: balance; }
+header p { color: var(--muted); max-width: 65ch; margin: 0; }
+nav ul { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+nav a { display: block; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); text-decoration: none; font-size: 13px; background: var(--panel); }
+nav a:hover, nav a:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; border-top: 2px solid var(--fg); padding-top: 16px; }
+h2 { font: 700 23px/1.2 var(--display); margin: 0; text-wrap: balance; }
+h3 { font: 600 12px/1.2 var(--text); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 8px 0 0; }
+.lede { max-width: 68ch; margin: 0; }
+figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+figcaption { font: 600 13px/1.3 var(--text); padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--accent); }
+.scroll { overflow-x: auto; padding: 14px; }
+pre.mermaid { margin: 0; font: 12px/1.45 var(--mono); color: var(--muted); min-width: min-content; text-align: center; }
+ul.notable { margin: 0; padding-left: 18px; max-width: 72ch; display: flex; flex-direction: column; gap: 6px; }
+code { font: 12.5px var(--mono); background: var(--code); padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+.src { color: var(--muted); font-size: 13px; margin: 0; }
+</style>
+<main>
+<header>
+<h1>Night Roll Architecture</h1>
+<p>Every system in the suite as diagrams: seven apps, the shared engines and packages under them, the bridge that connects the iPad to the coding agents, and the workflow that builds it all. Written from the code on 2026-12-02. The source is <code>docs/architecture/</code> in the night-roll repository; each section names its page there.</p>
+<nav aria-label="Sections"><ul><li><a href="#suite">The suite on one page</a></li><li><a href="#night-roll-web">Night Roll web (this repo)</a></li><li><a href="#night-roll-ipad">Night Roll for iPad (native)</a></li><li><a href="#retro-player">Retro Player</a></li><li><a href="#guitar-and-ear">Guitar (Night Roll Fretworks) and night-roll-ear</a></li><li><a href="#piano-and-tuner">Piano and Tuner</a></li><li><a href="#bridge-and-chat">claude-bridge and NR Chat</a></li><li><a href="#shared-pieces">How the shared pieces connect</a></li><li><a href="#agent-workflow">The agent workflow</a></li></ul></nav>
+</header>
+<section id="suite"><h2>The suite on one page</h2>
+<p class="lede">Diagrams and short write-ups for everything in the Night Roll suite, written from the code on 2026-12-02. Diagrams are Mermaid; GitHub renders them in place. A one-page overview of the same diagrams is also published as a private web page; this directory is its source, so it cannot be lost. <code>overview.html</code> is that page, generated from these files by <code>node docs/architecture/build-overview.mjs docs/architecture</code> (never edit it by hand).</p>
+<figure><figcaption>The suite on one page</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
+  subgraph people["People"]
+    user["Musician"]
+    josh["Developer"]
+  end
+  subgraph apps["Apps"]
+    web["Night Roll web&lt;br/&gt;browser, GitHub Pages"]
+    ipad["Night Roll iPad&lt;br/&gt;native SwiftUI"]
+    retro["Retro Player&lt;br/&gt;iPhone + iPad"]
+    guitar["Fretworks (guitar)&lt;br/&gt;iPad"]
+    tuner["Tuner&lt;br/&gt;iPhone + iPad"]
+    piano["Piano&lt;br/&gt;iPad, in development"]
+    chat["NR Chat&lt;br/&gt;developer tool"]
+  end
+  subgraph shared["Shared code"]
+    engines["Console sound engines&lt;br/&gt;NES, Game Boy, SNES, Genesis, PS1, PS2, N64"]
+    core["NightRollCore&lt;br/&gt;MIDI + annotations"]
+    ear["night-roll-ear&lt;br/&gt;pitch detection, metronome, amp"]
+    bc["BridgeChat + AI web library"]
+  end
+  subgraph macside["Developer's Mac"]
+    bridge["claude-bridge server"]
+    agents["Claude Code sessions&lt;br/&gt;planner, builders, reviewer"]
+  end
+  user --&gt; web
+  user --&gt; ipad
+  user --&gt; retro
+  user --&gt; guitar
+  user --&gt; tuner
+  engines --&gt; web
+  engines --&gt; retro
+  engines --&gt; ipad
+  engines --&gt; guitar
+  engines --&gt; piano
+  core --&gt; ipad
+  core --&gt; piano
+  ear --&gt; guitar
+  ear --&gt; tuner
+  ear --&gt; piano
+  ear --&gt; ipad
+  bc --&gt; web
+  bc --&gt; ipad
+  bc --&gt; guitar
+  bc --&gt; tuner
+  bc --&gt; chat
+  josh --&gt; chat --&gt; bridge --&gt; agents
+  agents -- "commits, builds, installs" --&gt; apps</pre></div></figure>
+<p class="src">Source: <code>docs/architecture/README.md</code></p></section>
+<section id="night-roll-web"><h2>Night Roll web (this repo)</h2>
+<p class="lede">A browser app for studying and writing music on a piano roll. It imports console sound rips by emulating each console's sound hardware in the browser, turns them into editable MIDI plus annotations, and plays them back either through the emulated console or through its own synth.</p>
+<figure><figcaption>Components</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
+  subgraph L5["Layer 5: wiring"]
+    main["src/main.js&lt;br/&gt;init calls in fixed order, then boot()"]
+    wire["src/wire.js&lt;br/&gt;binds upcall ports"]
+  end
+  subgraph L4["Layer 4: features"]
+    ui["src/ui&lt;br/&gt;chrome, sheets, note editor, window manager, mixer"]
+    input["src/input&lt;br/&gt;gestures, keyboard, record"]
+    imp["src/import&lt;br/&gt;hub, capture, stems, zip"]
+    ask["src/ask&lt;br/&gt;AI panel, actions registry, bridge client"]
+    sync["src/sync&lt;br/&gt;publish"]
+    session["src/session&lt;br/&gt;boot, song open/save, files"]
+    player["src/player&lt;br/&gt;Retro Player edition"]
+  end
+  subgraph L3["Layer 3: sound and picture"]
+    audio["src/audio&lt;br/&gt;engine, transport, voices, chip, chip-stream, clips"]
+    render["src/render&lt;br/&gt;roll, score, tracks, instrument"]
+  end
+  subgraph L2["Layer 2: the song"]
+    model["src/model&lt;br/&gt;rollnotes, selection, versions, undo, provenance"]
+    gen["src/gen&lt;br/&gt;drummer, bassist, march"]
+    exp["src/export&lt;br/&gt;MusicXML, tab"]
+  end
+  subgraph L1["Layer 1: platform"]
+    platform["src/platform&lt;br/&gt;storage (IndexedDB), folder, service worker, mode"]
+  end
+  subgraph L0["Layer 0: leaves"]
+    state["src/state.js&lt;br/&gt;S: all mutable state"]
+    midi["src/midi&lt;br/&gt;parse, write"]
+    theory["src/theory&lt;br/&gt;chords, key"]
+    hooks["src/hooks.js&lt;br/&gt;upcall ports"]
+  end
+  L5 --&gt; L4 --&gt; L3 --&gt; L2 --&gt; L1 --&gt; L0
+  subgraph outside["Loaded on demand, outside src/"]
+    worker["tools/chip-worker.mjs&lt;br/&gt;module Worker"]
+    engines["tools/nsf, gbs, spc, vgm, psx, ps2, n64&lt;br/&gt;CPU + sound chip emulators"]
+    vendorai["vendor/ai/web&lt;br/&gt;AI library, vendored from claude-bridge"]
+  end
+  audio -. "dynamic import by CHIPS table" .-&gt; worker
+  worker --&gt; engines
+  ask --&gt; vendorai</pre></div></figure>
+<figure><figcaption>Data flow: rip to playback</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  rip["Rip file or zip&lt;br/&gt;picked, dropped, or handed to the app"] --&gt; hub["openPickedFiles&lt;br/&gt;src/import/hub.js"]
+  hub --&gt; sniff["CHIPS magic check&lt;br/&gt;src/audio/chip.js"]
+  sniff --&gt; mods["chipModules(kind)&lt;br/&gt;dynamic import of tools/console"]
+  mods --&gt; cap["captureChipTrack&lt;br/&gt;run the driver, log registers or sequence events"]
+  cap --&gt; notes["notes.mjs&lt;br/&gt;notes, tempo map, loop, per-note bend/volume series"]
+  notes --&gt; mid["writeMidi&lt;br/&gt;format-1 .mid"]
+  mid --&gt; draft["Device draft&lt;br/&gt;IndexedDB via src/platform/storage.js"]
+  cap --&gt; keep["Original rip bytes kept&lt;br/&gt;IndexedDB"]
+  draft --&gt; commit["commitImports / publishSong&lt;br/&gt;.mid + .rollnotes + album.json"]
+  commit --&gt; repo["Songs repo on GitHub, or a local folder"]
+  keep --&gt; vault["Game files repo&lt;br/&gt;uploaded at publish"]
+  draft --&gt; open["setSong&lt;br/&gt;src/session/song.js"]
+  open --&gt; roll["Piano roll&lt;br/&gt;src/render/roll.js"]
+  open --&gt; choose{"Console voice or synth?"}
+  choose -- "console" --&gt; worker["chip-worker renders&lt;br/&gt;one PCM buffer per track"]
+  choose -- "synth" --&gt; voices["src/audio/voices.js&lt;br/&gt;oscillators, SoundFont"]
+  worker --&gt; transport["src/audio/transport.js&lt;br/&gt;Web Audio scheduling"]
+  voices --&gt; transport</pre></div></figure>
+<figure><figcaption>Data flow: Ask (in-app AI)</figcaption><div class="scroll"><pre class="mermaid">sequenceDiagram
+  participant U as User
+  participant C as src/ask/client.js
+  participant X as src/ask/context.js
+  participant B as vendor/ai/web (backends, sse)
+  participant M as Model server
+  participant A as src/ask/actions.js
+  U-&gt;&gt;C: message in the AI panel (askSend)
+  C-&gt;&gt;X: build context (notes in the ruler's frame, annotations)
+  C-&gt;&gt;B: chat with one tool declared: act
+  B-&gt;&gt;M: OpenAI-compatible stream, or the Mac bridge
+  M--&gt;&gt;B: text deltas and act calls
+  B--&gt;&gt;C: SSE parsed (aiSSE)
+  C-&gt;&gt;A: askAct runs each action in order
+  A--&gt;&gt;C: plain-word outcome per action
+  C--&gt;&gt;U: reply, and the song has changed on screen</pre></div></figure>
+<h3>What's notable</h3><ul class="notable"><li>Seven console sound systems run in the browser from first-party JavaScript emulators and sequence interpreters, with no WebAssembly and no third-party emulator cores in the runtime list (<code>tools/package.mjs</code> <code>RUNTIME_ENTRIES</code>).</li><li>Captures write what the driver did as standard MIDI: per-note volume shape, slides as separate notes, program changes, pan, reverb send (<code>docs/adding-a-console.md</code> step 3).</li><li>No per-game tables: a game's identity may only choose where to look, never how the music sounds (repo <code>CLAUDE.md</code>).</li><li>A 228 KB plan (<code>docs/split-plan.md</code>) took a one-file app to 123 layered modules with the boot order held statement by statement by a test.</li><li>Large songs render as a stream under a memory budget chosen per device (<code>chipRenderBudget</code> in <code>src/audio/chip.js</code>, <code>src/audio/chip-stream.js</code>).</li><li>The Help manual (<code>docs/HELP.md</code>) and the AI command list are generated; a drift test fails when a feature has no help entry.</li><li>Learning mode: tools report facts on request and never name a key, a meter or a chord for the learner (repo <code>CLAUDE.md</code>).</li></ul><p class="src">Source: <code>docs/architecture/night-roll-web.md</code></p></section>
+<section id="night-roll-ipad"><h2>Night Roll for iPad (native)</h2>
+<p class="lede">The native iPad version of Night Roll: a piano roll that plays and shows MIDI songs, with a mixer, practice tools, editing and an AI panel (<code>night-roll-ipad/HELP.md</code>). SwiftUI on iOS 17, iPad only.</p>
+<figure><figcaption>Components</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
+  subgraph app["Target NightRollNative (Sources/)"]
+    ui["SwiftUI views&lt;br/&gt;RollView, PianoCanvas, TracksView, ScoreView, MixerView, Dock/"]
+    player["Player.swift (+ extensions)&lt;br/&gt;MainActor hub"]
+    editor["EditorModel.swift, RollModel.swift"]
+    audio["AudioHost.swift&lt;br/&gt;one AVAudioEngine, 32 samplers, one AVAudioSequencer"]
+    store["SongStore.swift, UndoStore, Library, Prefs"]
+    io["ImportHub, Importer, Capture.swift, ChipRenderer.swift&lt;br/&gt;ExportFiles, ScorePDF, Publish"]
+    ai["Sources/AI&lt;br/&gt;NativeChatHost, SongChatHost, AIServer, Tools/"]
+  end
+  subgraph core["Packages/NightRollCore (local Swift package)"]
+    midi["MidiParser, MidiWriter"]
+    rn["Rollnotes, RollnotesWriter"]
+    plan["SongEditor, SongPlan, EditOps"]
+    more["Analysis, Export (MusicXML, Tab), Gen (Drummer, Bassist), Score, Theory"]
+  end
+  subgraph shared["From other repos"]
+    bc["vendor/BridgeChat&lt;br/&gt;pinned copy of claude-bridge/swift"]
+    earui["NightRollUI&lt;br/&gt;product of ../night-roll-ear"]
+    chipweb["Resources/ChipWeb&lt;br/&gt;the web app's console engines, copied by tools/sync-chip-web.sh"]
+  end
+  ui --&gt; player --&gt; editor
+  player --&gt; audio
+  player --&gt; store
+  editor --&gt; plan
+  store --&gt; midi
+  store --&gt; rn
+  io --&gt; chipweb
+  ai --&gt; bc
+  ui --&gt; earui
+  io --&gt; midi</pre></div></figure>
+<figure><figcaption>Data flow: open, play, edit, save</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  files["Documents/Songs/dir&lt;br/&gt;song.mid + song.rollnotes.json (never changed)"] --&gt; select["Player.select()"]
+  select --&gt; parse["MidiParser.parse&lt;br/&gt;off the main actor"]
+  parse --&gt; splan["SongPlan.make(song, annotations)"]
+  splan --&gt; load["AudioHost.load(plan)&lt;br/&gt;sequencer + one sampler per track"]
+  splan --&gt; models["RollModel, EditorModel"]
+  models -- "edit" --&gt; apply["Player.applyEdit"]
+  apply --&gt; load
+  models -- "autosave" --&gt; flush["EditorModel.flushMidi&lt;br/&gt;MidiWriter.write, parse back, compare"]
+  flush -- "match" --&gt; draft["SongStore.writeDraft&lt;br/&gt;draft.mid, atomic replace"]
+  flush -- "mismatch" --&gt; side["draft-mismatch-ts.mid&lt;br/&gt;old draft kept"]
+  draft --&gt; ver["saveVersion()&lt;br/&gt;versions/ts.mid, 20 kept"]</pre></div></figure>
+<figure><figcaption>Data flow: console rips on the native app</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  rip["Rip file&lt;br/&gt;NSF, GBS, SPC, PSF, PSF2, USF"] --&gt; cap["Capture.swift"]
+  cap --&gt; web["WKWebView on nrchip:// scheme&lt;br/&gt;ChipSchemeHandler in ChipRenderer.swift"]
+  web --&gt; eng["Resources/ChipWeb/tools&lt;br/&gt;chip-worker.mjs + tools/nsf, gbs, spc, psx, ps2, n64"]
+  eng --&gt; out["Notes (MIDI bytes) and rendered audio"]
+  out --&gt; store["SongStore: song.mid"]
+  out --&gt; clips["AudioHost+Clips: console audio"]</pre></div></figure>
+<h3>What's notable</h3><ul class="notable"><li>Saves are verified by reading them back: write, re-parse, compare with what is on screen, and only then replace the draft (<code>Sources/EditorModel.swift</code>).</li><li>One audio engine for the life of the app and a fixed sampler pool; the comments in <code>Sources/AudioHost.swift</code> record the <code>AVAudioSequencer</code> workarounds. An offline rendering mode lets tests measure audio.</li><li>The console engines are shared with the web app file for file, so a capture fix lands in both.</li><li>The song logic lives in a package (<code>NightRollCore</code>) that also builds on macOS, with command-line parity tools (<code>nr-parity</code>, <code>nr-rollnotes-golden</code>) that check it against the web app's output.</li><li>Store and development builds differ by one compile flag and are audited by a script before upload.</li></ul><p class="src">Source: <code>docs/architecture/night-roll-ipad.md</code></p></section>
+<section id="retro-player"><h2>Retro Player</h2>
+<p class="lede">The listening-only edition for iPhone and iPad: import console sound rips, then play them with a queue, loop and fade controls, a seek bar, per-track mute and volume, and lock-screen controls. It is the Night Roll web app packaged as a different edition inside a Capacitor shell.</p>
+<figure><figcaption>Components</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
+  subgraph daw["night-roll-daw (this repo)"]
+    src["src/ (all editions)"]
+    pl["src/player&lt;br/&gt;player.js, nowplaying.js, help-*.js"]
+    eng["tools/chip-worker.mjs + console engines"]
+    pkg["tools/package.mjs --player&lt;br/&gt;EDITION = player, store guards"]
+  end
+  subgraph shell["night-roll-app/player (Capacitor 8)"]
+    www["www/&lt;br/&gt;packaged web bundle, not committed"]
+    del["ios/App/App/AppDelegate.swift&lt;br/&gt;AVAudioSession .playback"]
+    np["NowPlayingPlugin&lt;br/&gt;lock screen + remote commands"]
+    hm["HelpModelPlugin&lt;br/&gt;on-device model for Help"]
+    ka["KeepAwakePlugin"]
+  end
+  src --&gt; pkg
+  pl --&gt; pkg
+  eng --&gt; pkg
+  pkg -- "build-www.sh --player, then cap sync ios" --&gt; www
+  www --&gt; del
+  del --- np
+  del --- hm
+  del --- ka</pre></div></figure>
+<figure><figcaption>Data flow: rip to sound</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  pick["File picked or shared to the app&lt;br/&gt;rip, zip, or .mid"] --&gt; hub["openPickedFiles&lt;br/&gt;src/import/hub.js (zips expanded by src/import/zip.js)"]
+  hub --&gt; cap["Capture starts by itself&lt;br/&gt;captureJobStart, commitImports"]
+  cap --&gt; lib["Library&lt;br/&gt;songs on the device (IndexedDB)"]
+  lib --&gt; queue["Queue over album play&lt;br/&gt;S.albumRun: loop count, fade, shuffle, repeat"]
+  queue --&gt; worker["chip-worker.mjs&lt;br/&gt;emulates off the main thread, PCM per voice"]
+  worker --&gt; budget{"Fits the memory budget?"}
+  budget -- "yes" --&gt; buf["Whole-song buffers"]
+  budget -- "no" --&gt; stream["Streamed render&lt;br/&gt;src/audio/chip-stream.js"]
+  buf --&gt; out["Web Audio transport"]
+  stream --&gt; out
+  out --&gt; seek["Seek bar&lt;br/&gt;preview while dragging, one seek on release"]
+  out --&gt; lock["NowPlaying plugin&lt;br/&gt;lock screen, remote commands"]</pre></div></figure>
+<h3>What's notable</h3><ul class="notable"><li>One web codebase ships as three products (web, iPad app, player) through a one-line edition switch and CSS, with no fork.</li><li>The store guard is deliberately duplicated in five places (four <code>check-release.sh</code> files and <code>tools/package.mjs</code>) so no single skipped step can ship game audio or names.</li><li>Console emulation runs in a Worker under a per-device memory budget, with a streamed path for songs that do not fit.</li><li>Help is answered on the device with Apple's FoundationModels where available, weak-linked so older systems still run the app.</li><li>Player tests live with the web suite: <code>tests/player.test.mjs</code>, <code>player-render.test.mjs</code>, <code>player-help.test.mjs</code>, <code>player-view.test.mjs</code> (97 test cases when read).</li></ul><p class="src">Source: <code>docs/architecture/retro-player.md</code></p></section>
+<section id="guitar-and-ear"><h2>Guitar (Night Roll Fretworks) and night-roll-ear</h2>
+<p class="lede">The guitar app listens to a real guitar, shows the note being played, and grades practice against a score: arpeggios, scales, imported tabs and scores. <code>night-roll-ear</code> is the shared listening library underneath it and the tuner. SwiftUI, iPad.</p>
+<figure><figcaption>Components</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
+  subgraph guitar["night-roll-guitar"]
+    app["App/Sources&lt;br/&gt;ContentView, FretboardView, NotationView, PracticeView, PracticeRun"]
+    lm["ListenerModel.swift&lt;br/&gt;audio glue"]
+    hw["Highway/&lt;br/&gt;HighwayModel (pure), HighwayView (Canvas)"]
+    gai["AI/GuitarChatHost"]
+    subgraph pkgs["Local packages, Foundation only"]
+      practice["Practice&lt;br/&gt;Score, PracticeEngine, WaitRun, Ladder, ProgressStore"]
+      notation["Notation&lt;br/&gt;Layout, Beams, Rhythm, Smufl, Paging"]
+      imp["Import: ScoreImport&lt;br/&gt;Sniff, parsers, PieceBuilder, PieceStore"]
+      wem["Import: WwiseAudio&lt;br/&gt;audio decode, C vorbis"]
+      theory["Theory (GuitarTheory)&lt;br/&gt;spelling, fretboard, CAGED, fingering"]
+    end
+  end
+  subgraph ear["night-roll-ear (package GuitarEar)"]
+    core["GuitarEarCore&lt;br/&gt;PitchDetector, OnsetDetector, NoteTracker, DetectionPipeline, ChordVerifier"]
+    eaudio["GuitarEarAudio&lt;br/&gt;AudioInput, AudioSession, TakeRecorder"]
+    pulse["PulseCore / PulseAudio&lt;br/&gt;metronome maths, click, backing renderer"]
+    amp["CAmpKernel (C) + AmpCore&lt;br/&gt;amp AudioUnit with cabinet responses"]
+    nrui["NightRollUI&lt;br/&gt;shared SwiftUI theme and controls"]
+  end
+  tuner["TunerLogic&lt;br/&gt;from night-roll-tuner"]
+  bc["vendor/BridgeChat&lt;br/&gt;pinned from claude-bridge"]
+  chip["vendor/Chip&lt;br/&gt;console engines via night-roll-ipad"]
+  app --&gt; lm --&gt; eaudio --&gt; core
+  app --&gt; practice
+  app --&gt; notation
+  app --&gt; hw
+  app --&gt; imp
+  app --&gt; theory
+  app --&gt; pulse
+  app --&gt; amp
+  app --&gt; nrui
+  app --&gt; tuner
+  gai --&gt; bc
+  app --&gt; chip</pre></div></figure>
+<figure><figcaption>Data flow: from a file to a graded take</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  file["File shared to the app"] --&gt; sniff["Sniff.kind&lt;br/&gt;by content bytes, never by extension"]
+  sniff --&gt; parse["Parser&lt;br/&gt;MIDI, MusicXML, .mxl, text tab, Guitar Pro 3/4/5 and .gp, arrangement XML, song archives"]
+  parse --&gt; build["PieceBuilder.build&lt;br/&gt;quantise, reduce to one line, fit the neck"]
+  build --&gt; save["PieceStore.save&lt;br/&gt;piece.json, sha256 id"]
+  save --&gt; path["NotePath"]
+  path --&gt; views["NotationView, HighwayView, FretboardView"]
+  guitar["Guitar: mic or USB"] --&gt; sink["AudioInput&lt;br/&gt;AVAudioSinkNode copies into a lock-free ring buffer"]
+  sink --&gt; thread["Analysis thread&lt;br/&gt;DetectionPipeline.feed"]
+  thread --&gt; ev["TrackerEvent&lt;br/&gt;noteOn, pitchUpdate, noteOff"]
+  ev --&gt; handle["ListenerModel.handle&lt;br/&gt;noise gate, self-mute"]
+  handle --&gt; run["PracticeRun.noteOn"]
+  path --&gt; run
+  run --&gt; score["PracticeEngine / Score&lt;br/&gt;stars, pitch %, on-time %"]
+  score --&gt; prog["ProgressStore&lt;br/&gt;progress.json"]</pre></div></figure>
+<h3>What's notable</h3><ul class="notable"><li>The audio callback only copies samples and signals; all analysis runs on its own thread (<code>GuitarEarAudio/AudioInput.swift</code>). Render nodes take new settings through an atomic publish-and-acknowledge step.</li><li>Scoring, notation layout, import and theory are Foundation-only packages, so <code>swift test</code> runs them on the Mac without a simulator.</li><li>The ear forces optimisation even in Debug so autocorrelation stays real-time. SwiftPM refuses that flag in remote packages, which is why every app depends on the ear by local path.</li><li>Imports are identified by content, size-capped, and stored under a hash; eight score formats are accepted and two are refused with a reason.</li><li>Features that can be switched off are tested to produce identical output when off (<code>FocusPassTests</code>, <code>StepNoteTests</code>).</li></ul><p class="src">Source: <code>docs/architecture/guitar-and-ear.md</code></p></section>
+<section id="piano-and-tuner"><h2>Piano and Tuner</h2>
+<p class="lede">Two smaller apps built from the suite's shared parts. Read from the code on 2026-12-02 by a survey agent; paths are relative to each repo.</p>
+<figure><figcaption>Tuner</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  mic["Microphone"] --&gt; ai["AudioInput&lt;br/&gt;night-roll-ear"]
+  ai --&gt; dp["DetectionPipeline&lt;br/&gt;extended range, down to B0"]
+  dp --&gt; steady["SteadyPitch meter"]
+  steady --&gt; model["TunerModel.boot&lt;br/&gt;App/Sources"]
+  model --&gt; gate["ListenGate"]
+  gate --&gt; state["TunerState&lt;br/&gt;re-centre at 50 cents, smoothing, A4 calibration"]
+  state --&gt; needle["Needle / HeadstockView"]
+  state --&gt; strobe["StrobeView"]
+  dp -- "setFocus on one string" --&gt; inton["IntonationSession"]
+  subgraph logic["Sources/TunerLogic (pure package)"]
+    gate
+    state
+    inton
+  end</pre></div></figure>
+<figure><figcaption>Piano</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  rip["Console music file"] --&gt; imp["Import/SetImporter, SongBuilder"]
+  imp --&gt; chip["vendor/Chip: ChipRenderer&lt;br/&gt;web engines in a WKWebView, nrchip:// scheme"]
+  chip --&gt; stems["Per-voice stems (audio)"]
+  chip --&gt; midi["Captured MIDI"]
+  stems --&gt; song["PianoSong&lt;br/&gt;LibraryStore"]
+  midi --&gt; song
+  song --&gt; run["Play/PlayRun&lt;br/&gt;modes: wait, play, listen"]
+  keys["MIDI keyboard (CoreMIDI) or on-screen keys"] --&gt; judge["Model/WaitJudge, PassJudge"]
+  run --&gt; judge
+  judge -- "stop and resume" --&gt; transport["Audio/RunTransport&lt;br/&gt;StemPlayer or SamplerSequencer"]
+  run --&gt; fall["Play/FallView&lt;br/&gt;falling notes"]</pre></div></figure>
+<p class="src">Source: <code>docs/architecture/piano-and-tuner.md</code></p></section>
+<section id="bridge-and-chat"><h2>claude-bridge and NR Chat</h2>
+<p class="lede">The bridge is a small server on the Mac that lets the iPad apps talk to Claude Code sessions running in a terminal: send a message, read the reply, watch the agents work, and approve permission requests from a card on the iPad. NR Chat is a chat-only iPad app built on the same Swift package.</p>
+<figure><figcaption>Components</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  subgraph ipad["iPad / iPhone"]
+    chat["NR Chat&lt;br/&gt;night-roll-chat/App"]
+    apps["Guitar, Tuner&lt;br/&gt;vendor/BridgeChat"]
+    web["Night Roll web panel&lt;br/&gt;vendor/ai/web"]
+  end
+  subgraph mac["Mac"]
+    subgraph bridge["Bridge: bridge/server.mjs on node:http, launchd com.nightroll.bridge"]
+      routes["HTTP routes /v1/..."]
+      jobs["Job runner&lt;br/&gt;spawns read-only claude CLI"]
+      apns["bridge/apns.mjs&lt;br/&gt;HTTP/2 + ES256 JWT"]
+      agents["bridge/agents.mjs&lt;br/&gt;agents panel store"]
+      stems["bridge/stems.mjs&lt;br/&gt;Demucs + Basic Pitch job"]
+      state[("State dir&lt;br/&gt;jobs, inbox, terminal, sessions, shots, backups")]
+    end
+    watch["tools/term-watch.sh&lt;br/&gt;long-poll, one copy"]
+    session["Claude Code session&lt;br/&gt;the one AI that writes code"]
+    hook["tools/bridge-hook.mjs&lt;br/&gt;Claude Code hooks"]
+    cli["tools/claude-bridge.mjs&lt;br/&gt;--say --status --done --forward"]
+  end
+  apple["Apple Push Notification service"]
+  chat --&gt; routes
+  apps --&gt; routes
+  web --&gt; routes
+  routes --- state
+  routes --&gt; jobs
+  watch -- "GET /v1/terminal (wait 25 s)" --&gt; routes
+  watch -- "exits with the message, waking" --&gt; session
+  session --&gt; cli --&gt; routes
+  session -- "PermissionRequest" --&gt; hook --&gt; routes
+  routes --&gt; apns --&gt; apple --&gt; ipad
+  session -- "agent start / msg / done" --&gt; agents</pre></div></figure>
+<figure><figcaption>Data flow: a message from the iPad</figcaption><div class="scroll"><pre class="mermaid">sequenceDiagram
+  participant I as iPad app (BridgeChat)
+  participant B as Bridge
+  participant W as term-watch.sh
+  participant S as Claude Code session
+  participant A as APNs
+  I-&gt;&gt;B: POST /v1/terminal (message, app id)
+  B--&gt;&gt;I: instant ack note
+  B-&gt;&gt;W: parked long-poll returns
+  W-&gt;&gt;S: prints the message and exits, which wakes the session
+  S-&gt;&gt;B: --say "understood" (POST /v1/inbox)
+  S-&gt;&gt;B: --status "building" (POST /v1/status)
+  Note over S: does the work, relaunches the watcher
+  S-&gt;&gt;B: --done n "result" (POST /v1/terminal/done)
+  B-&gt;&gt;A: push (chat app notes)
+  A--&gt;&gt;I: notification
+  I-&gt;&gt;B: GET /v1/inbox?since
+  B--&gt;&gt;I: the reply, read ticks updated</pre></div></figure>
+<figure><figcaption>Data flow: an approval card</figcaption><div class="scroll"><pre class="mermaid">sequenceDiagram
+  participant S as Claude Code session
+  participant H as bridge-hook.mjs
+  participant B as Bridge
+  participant A as APNs
+  participant I as iPad (AskCards)
+  S-&gt;&gt;H: PermissionRequest hook fires
+  H-&gt;&gt;B: POST /v1/asks (tool, summary)
+  B-&gt;&gt;A: push "Claude needs your OK"
+  H-&gt;&gt;B: GET /v1/asks/:id?wait (long-poll)
+  I-&gt;&gt;B: GET /v1/status shows the open card
+  I-&gt;&gt;B: POST decision to the separate decision listener
+  Note over B: private-network only, approver identity checked, first decision wins
+  B--&gt;&gt;H: allowed or denied
+  H--&gt;&gt;S: hook output: allow, or fall back to the prompt on the Mac</pre></div></figure>
+<h3>What's notable</h3><ul class="notable"><li>No dependencies. The APNs client (HTTP/2 and ES256 JWT), SSE and the long-polls are written on Node built-ins (<code>bridge/apns.mjs</code>, <code>bridge/server.mjs</code>); about 2,400 lines of server code.</li><li>One AI writes code. Every <code>claude</code> child the bridge spawns is forced read-only (<code>--tools Read,Glob,Grep,WebFetch,WebSearch</code>, no MCP, no slash commands); a single registered interactive session is the only writer, and a second registration gets a 409.</li><li>Chat jobs survive a dropped connection: chunks are persisted and a client re-attaches by job id.</li><li>The approval path is separated from the rest: its own listener on the private network, an identity check on the approver, first decision wins, a hook guard that stops a session approving its own card, and cards close when the asking agent stops.</li><li>The wake-up mechanism is a shell script: the watcher long-polls, exits when a message arrives, and the session's background-task notification does the rest. It renews itself after about 105 minutes to stay under the 2-hour background limit.</li><li>Vendoring is hash-pinned. The web panel reaches this repo through <code>tools/ai-sync.mjs</code> (<code>vendor/ai/VERSION</code>, <code>vendor/ai/files.json</code>, a <code>--check</code> that fails on any hand edit); the Swift package reaches each app through <code>tools/bridgechat-sync.sh --ref &lt;sha&gt;</code>.</li><li>Tests: 267 Node test cases in 19 files and 232 Swift test functions when read; Swift and Node share parity fixtures (<code>tests/fixtures/parity</code>). CI (<code>.github/workflows/test.yml</code>) runs the Node suite only.</li></ul><p class="src">Source: <code>docs/architecture/bridge-and-chat.md</code></p></section>
+<section id="shared-pieces"><h2>How the shared pieces connect</h2>
+<p class="lede">The suite is twelve repositories. Four of them exist to be shared: the console engines (in this repo), <code>night-roll-ear</code>, <code>NightRollCore</code> (inside <code>night-roll-ipad</code>) and <code>claude-bridge</code>. Nothing is shared through a package registry or a git submodule; code moves by pinned copy or by local path. Read from the code on 2026-12-02.</p>
+<figure><figcaption>Who uses what</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
+  subgraph sources["Shared sources"]
+    engines["Console engines&lt;br/&gt;night-roll-daw/tools: chip-worker + nsf, gbs, spc, psx, ps2, n64"]
+    core["NightRollCore&lt;br/&gt;night-roll-ipad/Packages: MIDI, annotations, zip, theory"]
+    ear["night-roll-ear&lt;br/&gt;GuitarEarCore, GuitarEarAudio, PulseCore, PulseAudio, AmpCore, NightRollUI"]
+    tl["TunerLogic&lt;br/&gt;night-roll-tuner/Sources"]
+    bcs["BridgeChat (Swift)&lt;br/&gt;claude-bridge/swift"]
+    bcw["AI web library&lt;br/&gt;claude-bridge/web + bridge"]
+  end
+  subgraph products["Apps"]
+    web["Night Roll web"]
+    retro["Retro Player"]
+    ipad["Night Roll iPad"]
+    guitar["Guitar (Fretworks)"]
+    piano["Piano"]
+    tuner["Tuner"]
+    chat["NR Chat"]
+  end
+  engines == "same files" ==&gt; web
+  engines -- "tools/package.mjs --player" --&gt; retro
+  engines -- "tools/sync-chip-web.sh (copy + SOURCE-REV)" --&gt; ipad
+  ipad -- "tools/chip-sync.sh (ChipRenderer + ChipWeb)" --&gt; guitar
+  ipad -- "tools/chip-sync.sh" --&gt; piano
+  core --&gt; ipad
+  core -- "local path" --&gt; piano
+  ear -- "local path" --&gt; ipad
+  ear -- "local path" --&gt; guitar
+  ear -- "local path" --&gt; piano
+  ear -- "local path" --&gt; tuner
+  tl -- "local path" --&gt; guitar
+  bcs -- "tools/bridgechat-sync.sh --ref sha" --&gt; ipad
+  bcs -- "bridgechat-sync" --&gt; guitar
+  bcs -- "bridgechat-sync" --&gt; tuner
+  bcs -- "bridgechat-sync" --&gt; chat
+  bcw -- "tools/ai-sync.mjs --ref" --&gt; web</pre></div></figure>
+<figure><figcaption>One set of console engines, four runtimes</figcaption><div class="scroll"><pre class="mermaid">flowchart LR
+  src["tools/nsf, gbs, spc, psx, ps2, n64&lt;br/&gt;plain ES modules"] --&gt; a["Browser&lt;br/&gt;module Worker (tools/chip-worker.mjs)"]
+  src --&gt; b["Node&lt;br/&gt;vm test suite, tools/import-set.mjs, tools/recapture.mjs"]
+  src --&gt; c["Capacitor WebView&lt;br/&gt;Retro Player, packaged bundle"]
+  src --&gt; d["WKWebView inside native Swift apps&lt;br/&gt;custom nrchip:// scheme, ChipRenderer.swift"]</pre></div></figure>
+<p class="src">Source: <code>docs/architecture/shared-pieces.md</code></p></section>
+<section id="agent-workflow"><h2>The agent workflow</h2>
+<p class="lede">The suite is built by one person directing AI coding agents. He decides what gets built and tests it by ear and by hand; a main Claude Code session plans the work, hands it to other agents, checks it and ships it. This page describes how that runs. Sources are named per item; the model split lives in the main session's memory files, not in a repo, so it is marked as such.</p>
+<figure><figcaption>Roles</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
+  josh["Josh&lt;br/&gt;asks, listens, tests on the device, vetoes"]
+  subgraph mac["Mac"]
+    main["Main session (Claude Code)&lt;br/&gt;orchestrates, ships, installs"]
+    planner["Planner / reviewer agent&lt;br/&gt;strongest model: design, plan, plan review, code review"]
+    builder["Builder agent&lt;br/&gt;default model: implements a reviewed plan in its own git worktree"]
+    small["Small-change agent&lt;br/&gt;fast model: exact edits, merges, installs"]
+    watcher["Liveness watcher&lt;br/&gt;fires when a builder goes quiet for 20 min"]
+  end
+  bridge["claude-bridge&lt;br/&gt;messages, status, agents panel, approval cards"]
+  ci["GitHub Actions"]
+  dev["iPad / iPhone"]
+  josh &lt;--&gt; bridge &lt;--&gt; main
+  main -- "relays his words and constraints" --&gt; planner
+  planner -- "docs/plans/date-topic.md" --&gt; main
+  main --&gt; builder
+  builder -- "branch in a worktree" --&gt; main
+  main --&gt; planner
+  main --&gt; small
+  watcher -.-&gt; main
+  main -- "push" --&gt; ci
+  main -- "build + install scripts" --&gt; dev
+  dev --&gt; josh</pre></div></figure>
+<figure><figcaption>A feature, from request to device</figcaption><div class="scroll"><pre class="mermaid">sequenceDiagram
+  participant J as Josh (iPad)
+  participant M as Main session
+  participant P as Planner / reviewer
+  participant B as Builder
+  participant C as CI
+  J-&gt;&gt;M: request through the bridge
+  M--&gt;&gt;J: ack before work starts
+  M-&gt;&gt;P: design and plan
+  P--&gt;&gt;M: plan with defaults for every open question
+  M-&gt;&gt;P: independent review of the plan
+  M-&gt;&gt;B: build from the reviewed plan, in a worktree
+  Note over M,B: liveness watcher running
+  B--&gt;&gt;M: branch + report
+  M-&gt;&gt;P: code review before merge
+  M-&gt;&gt;M: local vm tests, shipping checklist
+  M-&gt;&gt;C: push (hash check: local head equals origin)
+  M-&gt;&gt;J: build installed on the device, short note
+  J--&gt;&gt;M: ear / hand report, treated as a failing test if it sounds wrong
+  C--&gt;&gt;M: browser suite result, checked in the background</pre></div></figure>
+<h3>What's notable</h3><ul class="notable"><li>The rules are written where agents read them: each repo's <code>CLAUDE.md</code>, loaded at session start, plus a memory index of lessons with the reason and the incident for each.</li><li>Review is independent by construction: the reviewer gets the code and the constraints, not the builder's conclusion.</li><li>The human is reachable without being at the desk: messages, live status, the list of running agents and permission approvals all arrive on the iPad through the bridge (<a href="#bridge-and-chat">bridge-and-chat.md</a>).</li><li>Silent failure is planned for: a watcher per builder, a watcher for the message queue that must always be relaunched, and CI polled in the background rather than waited on.</li></ul><p class="src">Source: <code>docs/architecture/agent-workflow.md</code></p></section>
+</main>
+<script>
+// Standalone fallback: the artifact viewer draws the diagrams itself; opened as a plain file, load Mermaid once.
+setTimeout(function () {
+  if (window.mermaid || document.querySelector(".scroll svg")) return;
+  var s = document.createElement("script");
+  s.src = "https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js";
+  s.onload = function () {
+    var dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    window.mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "neutral" });
+    window.mermaid.run({ querySelector: "pre.mermaid" });
+  };
+  document.head.appendChild(s);
+}, 3000);
+</script>

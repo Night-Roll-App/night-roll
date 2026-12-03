@@ -80,6 +80,8 @@ export function findSampleTable(rom, ctl) {
 // -> {ctl, tbl} for a sparse ROM (sm64 generation); `loc` is locateEAD's
 // result when the caller has it (its seqFile is excluded)
 export function findAudioFiles(rom, loc = null) {
+  // sm64 generation with its headers only in RAM (ead-usf locateSm64InRam): already absolute
+  if (loc && loc.audioFiles) return loc.audioFiles;
   const found = findALSeqFiles(rom);
   const seqFile = loc && loc.seqFile ? loc.seqFile : found.seqFile;
   const ctl = found.files.find(f => !seqFile || f.at !== seqFile.at);

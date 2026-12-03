@@ -265,3 +265,57 @@ export function makeTestMiniPSF(akaoBytes, {libName = TEST_LIB_NAME, title = "Te
     {utf8: 1, _lib: libName, game: "Test Game", title, length: "0:10", fade: "2"});
   return {lib, mini, libName};
 }
+
+// Square's smds sequence (tools/psx/smds.mjs) from our own bytes: tracks are
+// raw score byte arrays; drums [{key, record, plays, vol, pan}]; bank: the
+// wds bank number the header names; title text.
+export function makeTestSMDS({tracks, drums = [], bank = 0, title = "test"}) {
+  const t = new TextEncoder().encode(title + "\0");
+  const titleAt = 0x22 + 2 * tracks.length, drumAt = titleAt + t.length;
+  let p = drumAt + 5 * drums.length;
+  const offs = tracks.map(tr => { const o = p; p += tr.length; return o; });
+  const out = new Uint8Array(p);
+  out.set([0x73, 0x6D, 0x64, 0x73], 0);
+  out[8] = p & 255; out[9] = p >> 8;
+  out[0x14] = tracks.length; out[0x15] = drums.length; out[0x16] = bank & 255; out[0x17] = bank >> 8;
+  out[0x1E] = titleAt & 255; out[0x1F] = titleAt >> 8; out[0x20] = drumAt & 255; out[0x21] = drumAt >> 8;
+  offs.forEach((o, i) => { out[0x22 + 2 * i] = o & 255; out[0x23 + 2 * i] = o >> 8; });
+  out.set(t, titleAt);
+  drums.forEach((d, i) => out.set([d.key, d.record, d.plays, d.vol, d.pan], drumAt + 5 * i));
+  tracks.forEach((tr, i) => out.set(tr, offs[i]));
+  return out;
+}
+
+// its bank: `dwds` (sample offsets in bytes, envelope bytes) or `wds `
+// (offsets × 8, packed envelope). records: [{pcm: Int16Array, unity = 60,
+// fine = 0, ar = 0, dr = 15, sl = 15, sr = 127, rr = 10, am = 1, sm = 3, rm = 3}]
+export function makeTestWDS({dialect = "dwds", bank = 0, records}) {
+  const datas = records.map(r => encodeAdpcm(r.pcm));
+  const count = records.length - 1, hdr = 0x30 + 16 * records.length;
+  let body = 16; // the 16 zero bytes a sample section opens with
+  const at = datas.map(d => { const o = body; body += d.length; return o; });
+  const out = new Uint8Array(hdr + body);
+  const w32 = (o, v) => { out[o] = v & 255; out[o + 1] = (v >> 8) & 255; out[o + 2] = (v >> 16) & 255; out[o + 3] = (v >>> 24) & 255; };
+  out.set(new TextEncoder().encode(dialect === "dwds" ? "dwds" : "wds "), 0);
+  w32(0x08, hdr + body); w32(0x10, hdr); w32(0x14, body); w32(0x1C, count); w32(0x20, bank);
+  records.forEach((r, i) => {
+    const o = 0x30 + 16 * i, x = {unity: 60, fine: 0, ar: 0, dr: 15, sl: 15, sr: 127, rr: 10, am: 1, sm: 3, rm: 3, ...r};
+    w32(o, dialect === "dwds" ? at[i] : at[i] / 8);
+    out[o + 6] = x.fine; out[o + 7] = (60 - x.unity) & 255;
+    if (dialect === "dwds") out.set([x.ar, x.dr, x.sr, x.rr, x.sl, x.am, x.sm, x.rm], o + 8);
+    else { w32(o + 8, x.ar | (x.dr << 8) | (x.sl << 12) | (x.sr << 16) | (x.rr << 24)); out[o + 12] = x.am | (x.sm << 4); out[o + 13] = x.rm; }
+    datas[i] && out.set(datas[i], hdr + at[i]);
+  });
+  return out;
+}
+
+// one single-file PSF holding a driver stub, the bank(s) and the song (the
+// Xenogears shape: no lib) -> the .psf bytes
+export function makeTestSmdsPSF(smds, banks, {title = "Test Smds", length = "0:10"} = {}) {
+  const text = new Uint8Array(0x40000);
+  text.set(new TextEncoder().encode("DRIVER"), 0);
+  let o = 0x1000;
+  for (const b of banks) { text.set(b, o); o = (o + b.length + 0x7FF) & ~0x7FF; }
+  text.set(smds, 0x30000);
+  return makePSF(makeExe({textStart: 0x80010000, text}), {game: "Test Game", title, length, fade: "2"});
+}

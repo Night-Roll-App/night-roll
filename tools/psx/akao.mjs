@@ -688,6 +688,46 @@ export function pickAKAO(ram, ranges, fileName) {
   return {offset: akaos[0], how: `the first of ${akaos.length} blocks in the image (the song's file names none)`};
 }
 
+// Each track loops on its own (AKAO, smds). The real files stagger loop starts
+// (echo voices 32 ticks late; an intro some voices sit out) and nest a
+// short ostinato under a long form. One song loop for the app: start at
+// the latest track start, one longest period long; tracks with shorter
+// periods are unrolled up to that end, as the driver would play them.
+// runs: [{notes, endTick, loop: {start, end} | null}] (notes gain copies).
+// -> {loop: {start, end, count} | null, endTick}
+export function unrollTrackLoops(runs, warnings) {
+  const looping = runs.filter(r => r.loop);
+  let loop = null, endTick;
+  if (looping.length) {
+    const periods = looping.map(r => r.loop.end - r.loop.start);
+    const period = Math.max(...periods), start = Math.max(...looping.map(r => r.loop.start));
+    loop = {start, end: start + period, count: 127};
+    endTick = Math.max(loop.end, ...runs.filter(r => !r.loop).map(r => r.endTick));
+    for (const r of looping) {
+      const p = r.loop.end - r.loop.start;
+      const body = r.notes.filter(n => n.tick >= r.loop.start && n.tick < r.loop.end);
+      const copies = [];
+      for (let k = 1; r.loop.start + k * p < endTick; k++) {
+        for (const n of body) {
+          const t = n.tick + k * p;
+          if (t >= endTick) break;
+          copies.push({...n, tick: t, endTick: Math.min(endTick, n.endTick + k * p), unrolled: true});
+        }
+      }
+      r.notes.push(...copies);
+    }
+    const distinctPeriods = [...new Set(periods)].sort((a, b) => a - b);
+    if (distinctPeriods.length > 1) warnings.push(`tracks repeat with different periods (${distinctPeriods.join(", ")} ticks); shorter ones are unrolled to the longest`);
+    const starts = [...new Set(looping.map(r => r.loop.start))].sort((a, b) => a - b);
+    if (starts.length > 1) warnings.push(`tracks start their loop at different ticks (${starts.join(", ")}); loop start is the latest`);
+    const withNotes = runs.filter(r => r.notes.length).length;
+    if (looping.length < withNotes) warnings.push(`${withNotes - looping.length} track(s) with notes end without looping`);
+  } else {
+    endTick = Math.max(0, ...runs.map(r => r.endTick), ...runs.flatMap(r => r.notes.map(n => n.endTick)));
+  }
+  return {loop, endTick};
+}
+
 // -> the shape notes.mjs's toNotesTxt/makeMidi/trimSeconds take: {notes,
 // channels, programs, bends, seq, vab: null, source}
 // tempoDiv: given, or read from the driver code in the image parseAKAO saw
@@ -778,40 +818,7 @@ export function akaoNotes(akao, {tempoDiv = null, condition = 0, maxEvents = 200
   if (timeSigs.length && timeSigs[0].tick > 0 && timeSigs[0].tick <= firstNote) timeSigs[0].tick = 0;
   if (!timeSigs.length || timeSigs[0].tick !== 0) { warnings.push("no time signature at tick 0; 4/4 assumed"); timeSigs.unshift({tick: 0, num: 4, den: 4}); }
 
-  // Each AKAO track loops on its own. The real files stagger loop starts
-  // (echo voices 32 ticks late; an intro some voices sit out) and nest a
-  // short ostinato under a long form. One song loop for the app: start at
-  // the latest track start, one longest period long; tracks with shorter
-  // periods are unrolled up to that end, as the driver would play them.
-  const looping = runs.filter(r => r.loop);
-  let loop = null, endTick;
-  if (looping.length) {
-    const periods = looping.map(r => r.loop.end - r.loop.start);
-    const period = Math.max(...periods), start = Math.max(...looping.map(r => r.loop.start));
-    loop = {start, end: start + period, count: 127};
-    endTick = Math.max(loop.end, ...runs.filter(r => !r.loop).map(r => r.endTick));
-    for (const r of looping) {
-      const p = r.loop.end - r.loop.start;
-      const body = r.notes.filter(n => n.tick >= r.loop.start && n.tick < r.loop.end);
-      const copies = [];
-      for (let k = 1; r.loop.start + k * p < endTick; k++) {
-        for (const n of body) {
-          const t = n.tick + k * p;
-          if (t >= endTick) break;
-          copies.push({...n, tick: t, endTick: Math.min(endTick, n.endTick + k * p), unrolled: true});
-        }
-      }
-      r.notes.push(...copies);
-    }
-    const distinctPeriods = [...new Set(periods)].sort((a, b) => a - b);
-    if (distinctPeriods.length > 1) warnings.push(`tracks repeat with different periods (${distinctPeriods.join(", ")} ticks); shorter ones are unrolled to the longest`);
-    const starts = [...new Set(looping.map(r => r.loop.start))].sort((a, b) => a - b);
-    if (starts.length > 1) warnings.push(`tracks start their loop at different ticks (${starts.join(", ")}); loop start is the latest`);
-    const withNotes = runs.filter(r => r.notes.length).length;
-    if (looping.length < withNotes) warnings.push(`${withNotes - looping.length} track(s) with notes end without looping`);
-  } else {
-    endTick = Math.max(0, ...runs.map(r => r.endTick), ...runs.flatMap(r => r.notes.map(n => n.endTick)));
-  }
+  const {loop, endTick} = unrollTrackLoops(runs, warnings);
   const notes = runs.flatMap(r => r.notes).sort((a, b) => a.tick - b.tick || a.ch - b.ch || a.key - b.key);
   const seq = {ppq: AKAO_PPQ, tempo: tempoMap[0].usq, tempoMap, timeSigs, tsNum: timeSigs[0].num, tsDen: timeSigs[0].den, loop, endTick, warnings,
     id: akao.id, reverbType: akao.reverbType, timestamp: akao.timestamp, version: akao.version, tempoDiv};

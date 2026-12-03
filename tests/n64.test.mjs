@@ -322,3 +322,95 @@ test("MM New Wave Bossa Nova (real set): runseq to 0x4D keeps port 4 = 1, so cha
   assert.deepEqual(staff.loads.map(l => [l.op, l.id]), [["runseq", 0x7F]]);
   assert.ok(staff.seconds > 370 && staff.notes.length > 6000, staff.seconds + " s, " + staff.notes.length);
 });
+
+// ---- the rest of the EAD family (docs/plans/2026-12-02-n64-ead-family.md) ----
+import { locateEAD, miniOverrideSequenceId } from "../tools/n64/ead-usf.mjs";
+import { PJ64_RDRAM } from "../tools/n64/usf.mjs";
+
+test("sm64 channel E5 and ED still parse and stub (the sf64 dialect must not change the sm64 table)", () => {
+  const res = parseSequence(Uint8Array.from([0xD7, 0x00, 0x01, 0x90, 0x00, 0x09, 0xFD, 0x10, 0xFF, 0xE5, 0x05, 0xED, 0x07, 0xFF]));
+  assert.ok(res.stubbed.includes("channel sound-shaping 0xe5") && res.stubbed.includes("channel sound-shaping 0xed"), res.stubbed.join());
+  assert.throws(() => parseSequence(Uint8Array.from([0xD7, 0x00, 0x01, 0x90, 0x00, 0x09, 0xFD, 0x10, 0xFF, 0xEF, 0x00, 0x00, 0x00, 0xFF])), /channel opcode 0xef/);
+});
+
+test("sf64 dialect: channel 0x1n ldsample, 0x6n short delay, 0x9n layer, D5 ends the channel; sequence 0x9n starts it; oot rejects the same script", () => {
+  // seq: initchan 1, startchan 0 @0x0A, delay 0x60, end | chan @0x0A: inst 5, ldsample, layer 0 @0x13, delay 3, E5 priority, D5
+  // layer @0x13: short note semitone 39 delay 48, end
+  const b = [0xD7, 0x00, 0x01, 0x90, 0x00, 0x0A, 0xFD, 0x60, 0xFF, 0x00,
+             0xC1, 0x05, 0x10, 0x90, 0x00, 0x13, 0x63, 0xE5, 0x01, 0xD5,
+             0x27, 0x30, 0xFF];
+  const res = parseSequence(Uint8Array.from(b.slice(0, 13).concat([0x90, 0x00, 0x14, 0x63, 0xE5, 0x01, 0xD5, 0x27, 0x30, 0xFF])), {abi: "sf64"});
+  assert.equal(res.notes.length, 1);
+  assert.equal(pitchName(res.notes[0].midi), "C4");
+  assert.equal(res.notes[0].inst, 5);
+  assert.ok(res.stubbed.includes("channel ldsample 0x1n"));
+  assert.throws(() => parseSequence(Uint8Array.from(b), {abi: "oot"}), /ldsample|ABI table/);
+});
+
+// a PJ64 state whose RDRAM holds `words` ({addr: u32} big-endian values; stored as little-endian words)
+const le32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, v >>> 24];
+function ramState(words) {
+  const st = new SparseImage();
+  st.write(0, Uint8Array.from([...le32(0x23D8A6C8), ...le32(0x400000)]));
+  for (const [a, v] of words) st.write(PJ64_RDRAM + a, Uint8Array.from(le32(v >>> 0)));
+  return st;
+}
+const be = (img, a, v) => img.write(a, Uint8Array.from([v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]));
+
+test("sm64 generation with its headers only in RAM: sequence file + bank sets + ctl + tbl found by structure; no tbl, no location", () => {
+  const rom = new SparseImage(), words = [];
+  const hdr = (at, rev, entries) => { words.push([at, (rev << 16) | entries.length]); entries.forEach(([a, l], i) => { words.push([at + 4 + 8 * i, a], [at + 8 + 8 * i, l]); }); };
+  const seqs = [[0xB00000, 0x100], [0xB00100, 0x80], [0xB00180, 0x80], [0xB00200, 0x80]];
+  for (const [a] of seqs) rom.write(a, Uint8Array.from([0xD3, 0x20, 0xFF]));
+  hdr(0x10000, 3, seqs);
+  // bank sets: u16 offsets 8,10,12,14 then {1, id}
+  words.push([0x10100, (8 << 16) | 10], [0x10104, (12 << 16) | 14], [0x10108, 0x01000100], [0x1010C, 0x01010101]);
+  const ctl = [[0xC00000, 0x40], [0xC00040, 0x40]], tbl = [[0xD00000, 0x1000], [0xD00000, 0x1000]];
+  for (const [a] of ctl) { be(rom, a, 2); be(rom, a + 4, 1); }
+  rom.write(0xD00000, new Uint8Array(16).fill(0x77));
+  hdr(0x10200, 1, ctl);
+  const withTbl = words.slice(); hdr(0x10300, 2, tbl);
+  const loc = locateEAD({rom, state: ramState(words)});
+  assert.equal(loc.gen, "sm64");
+  assert.equal(loc.sequences.length, 4);
+  assert.deepEqual(loc.sequences.map(q => q.banks), [[0], [0], [1], [1]]);
+  assert.equal(loc.audioFiles.ctl.at, 0x10200);
+  assert.equal(loc.audioFiles.tbl.at, 0x10300);
+  assert.equal(locateEAD({rom, state: ramState(withTbl)}).gen, null, "no tbl: not located at all");
+});
+
+test("oot-generation tables: the sample bank table is picked by structure in both layouts (OoT: after the sequence table; Star Fox 64: before it), never the font table", () => {
+  const build = order => {
+    const words = [], rom = new SparseImage();
+    const table = (at, count, base, fontBanks) => {
+      words.push([at, (count << 16) | 0], [at + 4, base]);
+      for (let i = 0; i < count; i++) { const e = at + 16 + 16 * i; words.push([e, base + i * 0x100], [e + 4, 0x100], [e + 8, 0x02000000 | (fontBanks ? (fontBanks[i] << 8) | 0xFF : 0)]); }
+      return at + 16 + 16 * count;
+    };
+    let at = 0x20000; const pos = {};
+    for (const t of order) {
+      pos[t] = at;
+      if (t === "sample") at = table(at, 2, 0x900000);
+      if (t === "seq") at = table(at, 3, 0x700000);
+      if (t === "font") { at = table(at, 2, 0x800000, [0, 1]); words.push([at, (6 << 16) | 9], [at + 4, (9 << 16) | 9], [at + 8, 0x01000000]); at += 16; }
+    }
+    return {loc: locateEAD({rom, state: ramState(words)}), pos};
+  };
+  for (const order of [["font", "seq", "sample"], ["sample", "seq", "font"]]) {
+    const {loc, pos} = build(order);
+    assert.equal(loc.gen, "oot", order.join());
+    assert.equal(loc.sequences.length, 3, order.join());
+    assert.equal(loc.sampleBankTable && loc.sampleBankTable.at, pos.sample, order.join());
+    assert.equal(loc.audiotable, 0x900000, order.join());
+  }
+});
+
+test("mini's sequence id without a manifest: an override word that is `addiu a1, zero, n` where the lib has one too; a lone small word only where the lib's word is small too", () => {
+  const st = ramState([]);
+  const lib = (addr, v) => ({state: [{offset: PJ64_RDRAM + addr, bytes: Uint8Array.from(le32(v))}]});
+  const mini = (addr, v) => ({state: st, top: {state: [{offset: PJ64_RDRAM + addr, bytes: Uint8Array.from(le32(v))}]}});
+  assert.deepEqual(miniOverrideSequenceId({...mini(0xC5CE0, 0x24050003), libs: [lib(0xC5CE0, 0x24050001)]}, 30), {id: 3, kind: "li-a1", at: 0xC5CE0});
+  assert.equal(miniOverrideSequenceId({...mini(0xC5CE0, 0x24050003), libs: [lib(0xC5CE0, 0x8FBF0014)]}, 30), null, "the lib holds no addiu a1 there");
+  assert.deepEqual(miniOverrideSequenceId({...mini(0x1AF18C, 5), libs: [lib(0x1AF18C, 2)]}, 66), {id: 5, kind: "word", at: 0x1AF18C});
+  assert.equal(miniOverrideSequenceId({...mini(0x1AF18C, 5), libs: [lib(0x1AF18C, 0x3F800000)]}, 66), null, "a float there in the lib: not an id");
+});

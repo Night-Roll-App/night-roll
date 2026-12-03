@@ -8,6 +8,31 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## JOSH AT THE MAC — Learning-mode wording in CLAUDE.md (#1562, 2026-12-03)
+CLAUDE.md's Learning-mode rule says "in every Claude session with him", which keeps misleading sessions into applying it to Piano/Guitar. Josh: it covers only DAW song analysis (figuring out a song's key/meter himself); practice apps need the meter. Same conflict in night-roll-piano/CLAUDE.md ("never name an imported song's key or meter") — reword both. Proposed edit (needs Josh at the Mac; terminal messages can't change CLAUDE.md): scope the rule to "song analysis in the Night Roll DAW" and add "Practice apps (Piano, Guitar) show meters, keys and counts freely."
+
+## Queue: Agents panel Pause / Resume / Stop buttons (#1586)
+Per-row buttons in NR Chat's Agents panel → bridge POST (approver whois, like asks) → a terminal message to the main session ("AGENT ACTION pause <id>") → main session SendMessage-pauses (commit WIP, stop builds) / resumes / TaskStops. Panel shows paused state. Build after the Rebel Army install and once the Mac load is down. UI test required.
+
+## Paused 2026-12-03 for Mac load (resume when load < ~20)
+- PS1 SEP builder: uncommitted edits in the MAIN daw tree (tools/psx/seq.mjs, vab.mjs, capture.mjs, 3 tests, new capture-hash.mjs, verify-rip.mjs). Next: calibrate verify-rip, BoF III/IV, loop count, docs, commit. Crash 1 renders silent (VAB samples decode to zeros), pre-existing. sexypsf at ~/work/night-roll/tools-bin/sexypsf-wav.
+- Piano rhythm R0: ear branch rhythm-core 9ae68d7, guitar branch rhythm-core 24b248d (worktrees ~/work/night-roll/rcore/), local only. Next: build guitar + RhythmReadingTests, then piano R1–R2.
+
+## Queue: Piano sheet music build (#1593)
+Plan: night-roll-piano docs/plans/2026-12-03-sheet-music.md (3c09383). S0–S2 (NotationKit/NotationUI in night-roll-ear, grand-staff engraver) can start when Mac load is down; S3+ wait for the bars agent's run.barGrid merge. S5 opens with a python-ly spike (fallback MIDI). Heads-up to guitar session: S0/S1 edit night-roll-ear; bass mode should take Clef from NotationKit.
+
+## Queue: NR Chat Settings › Save transcript (#1599)
+Button in NR Chat Settings exports only what is new since the last save (Josh #1601: never re-save what was already saved; remember the last exported id per device) of the Josh↔Claude history (bridge archive/terminal-*.jsonl + inbox-*.jsonl + live files, context blocks and auto/routine notes stripped) as Markdown via the share sheet. Needs a bridge route (GET /v1/transcript, approver-only). One-off export already made 2026-12-03 to iCloud Drive › Night Roll transcripts. Morning installs: NR Chat bc4a45d (Pause/Resume) pending Fable security review.
+
+## Queue: Guitar rhythm build (#1578)
+Plan: night-roll-guitar docs/plans/2026-12-03-rhythm-review.md (f752717f). G0a (ear RhythmCore) merges with the paused piano R0 work (ear branch rhythm-core 9ae68d7): when resuming, give that builder BOTH plans; piano R1–R4 shrink to app glue. App wiring (G0b+) waits for bass-mode to reach guitar main. G3 measures strum timing through the mic before any strum grading.
+
+## Queue: Piano rhythm build (#1560)
+Plan: night-roll-piano docs/plans/2026-12-03-rhythm-exercises.md (ab245fb). Start an Opus builder on R0–R4 AFTER the Piano sync / bar-numbers / count-up / metronome agent finishes (same PlayRun/PlayScreen seam; R3 must read its code). Override Q6: Learning mode does not apply to Piano (#1561), so 'tap a piece's rhythm' may use imported songs' meters. R0 touches night-roll-ear: coordinate with the bass-mode branch there.
+
+## Queue: dictation punctuation cleanup (#1562)
+His speech-to-text messages lack punctuation (e.g. 'DAW' heard as 'door'). Idea: NR Chat/bridge offers a cleaned copy (punctuation, known terms such as DAW and Night Roll) beside the raw text; raw stays the record. Also a one-off pass over old bridge messages for readability. Needs a Fable plan.
+
 ## JOSH AT THE MAC — next time you sit down (added 2026-12-02, #1521)
 Too many approval cards on the iPad (grep, ls…), most say "Classifier unavailable". Fix, ~5 minutes, only you can do it:
 1. In a Claude Code session at the Mac, type `/fewer-permission-prompts`. It suggests read-only commands to always allow; review and accept.
@@ -101,6 +126,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - guessKit's 5th tom is GM 50, not in DRUM_SLOTS (unverified).
 - PS1 capture: a lone rooted drum-table one-shot stays kit; table slot 83 passes as GM "Jingle Bell" (unverified); held FF8/FF9 re-captures (Q38/Q39).
 - N64 pedal-tone guard needs the bank's sample facts before any N64 apply (Q27).
+- N64 EAD family (#1513, docs/plans/2026-12-02-n64-ead-family.md): Star Fox 64 blocked (minis name a sound-test index the game maps in code; the sf64 dialect is verified); Yoshi's Story captures 58/75 but lazyusf2 plays its rips silent, held unverified; Mario Kart 64 "(Fast)" tracks left out (the speed-up is in game code; capture warns); F-Zero X / Pokémon Stadium 2 / Doubutsu no Mori: tables found, ids not readable; Paper Mario is another engine (Intelligent Systems' BGM player).
 
 ## Parked work (not lost)
 - **Archive keeps track numbers (#1412):** nsf-archive stores per-song sets (SNES/PS1/PS2/N64) under slug names ("the-prelude.spc"), dropping the rip's "01 …" numbering, so a zip of archive files imports A–Z. Night Roll's own order lives only in album.json `track`. Fix: write an order file (playlist .m3u) into each archive album folder from album.json (or keep the numbered names), so the archive alone carries game order.
@@ -3500,11 +3526,28 @@ FF9/SaGa; PE and CC tags run ~10% long, the fade). SaGa Frontier's
 4-byte minis name the song by index (pickAKAO). Sony SEQ/VAB renders
 (Symphony of the Night's two sequences). One resolver for capture,
 render and worker: tools/psx/capture.mjs `psfSong`. NOT SUPPORTED, with
-the app's words: FF Tactics ("smds" sequences), Suikoden II (Konami
+the app's words: Suikoden II (Konami
 KDT), Wild Arms ("pQES" v ebf00101) → "no SEQ or AKAO music data in this
 file — a driver Night Roll cannot read yet"; Mega Man X4 and most of
 SotN are XA audio streams, not sequences. None of the new sets are
 imported yet.
+FF Tactics and Xenogears (Square's smds/wds driver) import since
+2026-12-02 (tools/psx/smds.mjs, NIGHT-ROLL.md "PlayStation: Square's smds
+driver"). Owed there: (1) no reference recording yet — no Homebrew PSF
+player rendered one, so pitch, onsets, levels and the drum table's
+volume/pan are checked against our own render only (plan §6); (2)
+vibrato (0xD7/D8/D9/DA/DB), volume/pan wobble (0xE3–E6, 0xEB–ED) and slur
+(no re-key) are read, not played; (3) header bytes 0x18/0x1B (likely
+master volume and reverb depth) unread; reverb on/off is not sent (the PS1
+render is dry); (4) the 0xD4 glide's direction (from the note, by depth)
+is VGMTrans's reading, unconfirmed by ear; (5) length unconfirmed — two
+passes miss the length tag by 4–21% with no tag explanation (Fable review
+2026-12-03), the first songs a reference recording must settle: Xenogears
+111, 116, 118, 119, 124, 215; FFT 111, 134, 133, 206, 227; (6) partly
+silent, said in the capture: Xenogears 216 Awakening (48 notes on bank 0,
+not in its image), 908 suijyo (record 3:23) and 911 zeboim (record 5:9)
+name records their bank lacks; 108a/108b play drum key 76, which has no
+drum-table entry.
 
 ## GAME INSTRUMENT LIBRARIES — STARTED 2026-09-28 (Josh: "a killer feature — use instruments from any game ever")
 

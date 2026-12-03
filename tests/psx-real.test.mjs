@@ -432,14 +432,41 @@ for (const g of REAL_AKAO) {
     assert.ok(Math.abs(ratio - 1) < 0.03, `tag ${psf.tags.length} vs two passes ${twoPass(r.seq).toFixed(1)}s`);
   });
 }
-test("real sets: the drivers Night Roll does not read say so (FFT smds, Suikoden II KCET, Wild Arms' pQES that is not a SEQ); SotN's PSFs are SEQ+VAB", {skip: !PSX}, async () => {
+test("real sets: the drivers Night Roll does not read say so (Suikoden II KCET, Wild Arms' pQES that is not a SEQ); SotN's PSFs are SEQ+VAB", {skip: !PSX}, async () => {
   const has = (ram, s) => { const b = new TextEncoder().encode(s); outer: for (let i = 0; i + b.length <= ram.length; i++) { for (let k = 0; k < b.length; k++) if (ram[i + k] !== b[k]) continue outer; return true; } return false; };
   const firstPsf = d => readdirSync(d).filter(f => /\.psf$/i.test(f)).sort()[0];
-  if (psxGame("final-fantasy-tactics")) { const d = psxGame("final-fantasy-tactics"); const {ram} = await realCapture(d, firstPsf(d)); assert.equal(scanAKAO(ram).length, 0); assert.deepEqual(scanMagic(ram).seq, []); assert.ok(has(ram, "smds")); }
   if (psxGame("suikoden-2")) { const d = psxGame("suikoden-2"); const {ram} = await realCapture(d, "1104 Suspicion.psf"); assert.deepEqual(scanMagic(ram).seq, []); assert.ok(scanMagic(ram).vab.length > 0); assert.ok(has(ram, "KCET")); }
   if (psxGame("wild-arms")) { const d = psxGame("wild-arms"); const {ram} = await realCapture(d, "102 Hope.psf"); const {parseSEQ} = await import("../tools/psx/seq.mjs"); const s = scanMagic(ram).seq; assert.ok(s.length > 0); assert.throws(() => parseSEQ(ram.subarray(s[0])), /SEQ: unknown version ebf00101/); }
   if (psxGame("castlevania-symphony-of-the-night")) { const d = psxGame("castlevania-symphony-of-the-night"); const {ram} = await realCapture(d, "Master Librarian.psf"); const f = scanMagic(ram); assert.equal(f.seq.length, 1); assert.equal(f.vab.length, 1); }
 });
+
+// Square's smds/wds driver (tools/psx/smds.mjs; Josh #1513, #1526): Final
+// Fantasy Tactics (a dwds bank in the lib) and Xenogears (wds banks in each
+// single-file PSF). Folders as the album agent's rips (one per game, the
+// songs and the lib together). Numbers recorded 2026-12-02.
+const REAL_SMDS = [
+  {dir: "final-fantasy-tactics", file: "107 Pray.psf", bank: 0, banks: "dwds 0 (176 records)", notes: 183, drums: 0},
+  {dir: "final-fantasy-tactics", file: "108 Enemy Attack.psf", bank: 0, banks: "dwds 0 (176 records)", notes: 877, drums: 0},
+  {dir: "xenogears", file: "107 Steel Giant.psf", bank: 38, banks: "wds 38 (13 records), wds 251 (1 records)", notes: 1933, drums: 3},
+  {dir: "xenogears", file: "104 My Village is Number One.psf", bank: 33, banks: "wds 33 (24 records), wds 38 (13 records), wds 251 (1 records)", notes: 3088, drums: 8},
+];
+for (const g of REAL_SMDS) {
+  test(`real smds (${g.dir}, ${g.file}): bank ${g.bank}, every track to its end op, two passes = the tag, every note has a sample`, {skip: !psxGame(g.dir)}, async () => {
+    const {ram, ranges, psf} = await realCapture(psxGame(g.dir), g.file);
+    assert.equal(scanAKAO(ram).length, 0); assert.deepEqual(scanMagic(ram).seq, []);
+    const song = psfSong(ram, ranges, g.file), r = song.result;
+    assert.equal(song.kind, "smds"); assert.ok(song.renderable);
+    assert.equal(r.seq.bank, g.bank);
+    assert.ok(r.seq.warnings.includes("banks: " + g.banks), r.seq.warnings.join("; "));
+    assert.ok(r.seq.warnings.includes("song: the song's own file"));
+    assert.equal(r.seq.warnings.filter(w => /stopped|ran off|budget|not in the|silent/.test(w)).length, 0, r.seq.warnings.join("; "));
+    assert.equal(r.notes.length, g.notes);
+    assert.equal(r.notes.filter(n => !r.vab.programs[n.program]).length, 0);
+    assert.equal(r.notes.filter(n => n.table).length > 0, g.drums > 0);
+    const ratio = tagSecs(psf.tags.length) / twoPass(r.seq);
+    assert.ok(Math.abs(ratio - 1) < 0.03, `tag ${psf.tags.length} vs two passes ${twoPass(r.seq).toFixed(1)}s`);
+  });
+}
 
 // ---- sounding-pitch offsets (2026-09-28, tools/sounding.mjs) — same
 // measurement as the N64 path (tests/n64-real.test.mjs), against the real

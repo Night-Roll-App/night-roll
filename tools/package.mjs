@@ -75,7 +75,7 @@ const RUNTIME_ENTRIES = ["chip-worker.mjs",
   "gbs/gbs.mjs", "gbs/notes.mjs", "gbs/apu-render.mjs",
   "spc/spc.mjs", "spc/notes.mjs", "spc/apu-render.mjs",
   "vgm/vgm.mjs", "vgm/notes.mjs",
-  "psx/psf.mjs", "psx/akao.mjs", "psx/seq.mjs", "psx/vab.mjs", "psx/notes.mjs", "psx/spu-render.mjs", "psx/capture.mjs",
+  "psx/psf.mjs", "psx/akao.mjs", "psx/seq.mjs", "psx/vab.mjs", "psx/notes.mjs", "psx/spu-render.mjs", "psx/capture.mjs", "psx/smds.mjs", "psx/wds.mjs",
   "ps2/psf2.mjs", "ps2/sq.mjs", "ps2/hd.mjs", "ps2/bgm.mjs", "ps2/wd.mjs", "ps2/capture.mjs",
   "n64/usf.mjs", "n64/ead-usf.mjs", "n64/seq-libultra.mjs", "n64/notes.mjs", "n64/capture.mjs", "n64/vadpcm.mjs", "n64/bank.mjs", "n64/render.mjs", "n64/rare.mjs", "instruments/play.mjs", "instruments/sf2.mjs"];
 // Every module the page's CHIPS table names (files: and shared: lists) — the
@@ -217,7 +217,7 @@ const STORE_NAMES = new RegExp(FORBIDDEN.source + "|(^|[^#$0-9a-z_])ff([0-9]+| ?
 const STORE_HTML_REWRITES = [
   [/by studying the Final Fantasy I soundtrack,/g, "by studying chiptune soundtracks,"],
   [/Sony's standard driver \(SEQ\/VAB\) and Square's AKAO \(Final Fantasy VII\/VIII\/IX, Chrono Cross\)/g, "the standard SEQ/VAB driver and the AKAO format"],
-  [/Sony's own SEQ\/VAB driver and Square's AKAO \(Final Fantasy VII\/VIII\/IX, Chrono Cross\)/g, "the standard SEQ/VAB driver and the AKAO format"],
+  [/Sony's own SEQ\/VAB driver, Square's AKAO \(Final Fantasy VII\/VIII\/IX, Chrono Cross\) and Square's later smds driver \(Final Fantasy Tactics, Xenogears\)/g, "the standard SEQ/VAB driver, the AKAO format and the smds format"],
   [/Sony's standard driver \(SQ\/HD\/BD\) and Square Enix's own \(BGM\/WD [—-] Final Fantasy X\)/g, "the standard SQ/HD/BD driver and the maker's own BGM/WD one"],
   [/Sony's stock driver \(SQ\/HD\/BD\) and Square Enix's own \(BGM\/WD [—-] Final Fantasy X\)/g, "the stock SQ/HD/BD driver and the maker's own BGM/WD one"],
   [/Super Mario Bros\. 3, Castlevania II, Contra, Kirby's Adventure, both Ninja Gaidens/g, "some NES games"],
