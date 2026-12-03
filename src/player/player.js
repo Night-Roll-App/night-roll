@@ -576,8 +576,13 @@ export function playerMenuShow(headEls, items, label) {
     body.appendChild(b);
   }
   ov.classList.add("on");
+  playerMenuA11y();
 }
-export function playerMenuClose() { S.player.menu = null; const ov = $("playermenu"); if (ov) ov.classList.remove("on"); }
+export function playerMenuClose() { S.player.menu = null; const ov = $("playermenu"); if (ov) ov.classList.remove("on"); playerMenuA11y(); }
+export function playerMenuA11y() {
+  const ov = $("playermenu"), sh = $("playersheet"); if (!ov || !sh) return;
+  if (ov.classList.contains("on")) sh.setAttribute("aria-hidden", "true"); else sh.removeAttribute("aria-hidden");
+}
 export function playerMenuRemove(g) { // asked in an in-app sheet; nothing goes until Remove is tapped
   const n = g.songs.length, dev = playerDeviceWord();
   return appConfirm("Remove this game?", g.title + " and its " + n + (n === 1 ? " song leave" : " songs leave") + " this " + dev + ". Your files are not touched — import them again to bring it back.", "Remove", "Keep").then(ok => {
@@ -952,6 +957,10 @@ export function initPlayer1() {
   $("playerimport").addEventListener("click", () => playerImportTap());
   $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
+  // two aria-modal dialogs at once: WebKit on an iPad kept the Library sheet as the modal one and hid the "…" list
+  // from VoiceOver (and XCUITest). While the list is open the sheet under it is hidden from accessibility; a
+  // MutationObserver, because wm.js's backdrop and Escape close the overlay without playerMenuClose
+  if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
   $("playerplay").addEventListener("click", () => playerToggle());

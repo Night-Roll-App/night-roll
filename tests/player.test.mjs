@@ -169,7 +169,9 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   // the starters (not imported, no game order): Play and Shuffle only
   app.run(`${row(1)}.children[1].click()`);
   assert.deepEqual(menu(), ["Play", "Shuffle"]);
+  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), "true", "the sheet under the … list is hidden from VoiceOver (two aria-modal dialogs: an iPad kept the sheet)");
   app.run('playerMenuClose()');
+  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "and back when it closes");
   // long press: 500 ms opens it; a finger that moves 10 px (a scroll) does not; the click after a long press does not open the game
   app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
   app.tick(499);
