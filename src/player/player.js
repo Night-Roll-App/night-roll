@@ -764,7 +764,6 @@ export function initPlayer1() {
   if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
   $("playerlib").addEventListener("click", () => playerSheetOpen("library"));
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
-  for (const t of ["pointerdown", "touchstart", "click"]) document.addEventListener(t, e => { const x = e.target; setInfo("DBG " + t + " " + (x && (x.id || x.className || x.tagName)) + " @" + Math.round(e.clientX || (e.touches && e.touches[0] && e.touches[0].clientX) || 0) + "," + Math.round(e.clientY || (e.touches && e.touches[0] && e.touches[0].clientY) || 0)); }, true); // WIP diagnostic
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
   $("playerplay").addEventListener("click", () => playerToggle());
   $("playerprev").addEventListener("click", playerPrev);
