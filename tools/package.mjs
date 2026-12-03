@@ -382,7 +382,13 @@ if (STORE) for (const f of files) {
 }
 for (const m of SRC.unresolved) fail("src/" + m + " is imported but does not exist");
 for (const m of SRC.all) if (!SRC.reachable.includes(m)) fail("src/" + m + " exists but is not reachable from src/main.js");
-for (const abs of AI_WEB) if (abs !== AI_WEB_INDEX && !SRC.reachableAbs.has(abs)) fail("vendor/ai/web/" + path.relative(AI_WEB_DIR, abs).split(path.sep).join("/") + " is vendored but not reachable from src/main.js (nor the library's own index.js)");
+// Files the library's index.js exports (transitively) are its public API for
+// other apps (e.g. web/agents.js, #1644): reachable through index.js counts.
+const AI_INDEX_REACH = new Set();
+{ const todo = existsSync(AI_WEB_INDEX) ? [AI_WEB_INDEX] : [];
+  while (todo.length) { const f = todo.pop(); if (AI_INDEX_REACH.has(f)) continue; AI_INDEX_REACH.add(f);
+    for (const m of readFileSync(f, "utf8").matchAll(/(?:import|export)\s[^;]*?from\s*["'](\.[^"']+)["']/g)) { const t = path.resolve(path.dirname(f), m[1]); if (t.startsWith(AI_WEB_DIR) && existsSync(t)) todo.push(t); } } }
+for (const abs of AI_WEB) if (!AI_INDEX_REACH.has(abs) && !SRC.reachableAbs.has(abs)) fail("vendor/ai/web/" + path.relative(AI_WEB_DIR, abs).split(path.sep).join("/") + " is vendored but not reachable from src/main.js (nor the library's own index.js)");
 if (!CHECK_ONLY) for (const m of SRC.all) if (!existsSync(path.join(OUT, "src", m))) fail("src/" + m + " is not in the output");
 // stylesheets (docs/split-plan.md §4 step 16): every <link rel="stylesheet">
 // in index.html must resolve to a repo file AND a packaged one — index.html
