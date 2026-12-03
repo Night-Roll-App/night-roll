@@ -296,6 +296,9 @@ function scrubGameText(text, rel) {
   } else {
     if (STORE_JS_FILES.test(rel)) out = storeJsStrings(out);
     out = out.replace(/Nintendo 64/g, "N64").replace(/Super Nintendo/g, "Super NES").replace(/Play the FF1 album\./g, "Play the Starters album.");
+    // the Retro Player's search words for a system (player.js PLAYER_SYSTEMS), lower-case string literals: the store
+    // search answers to the short names only, as its help says (STORE_HTML_REWRITES' "<b>snes</b>")
+    out = out.replace(/"nintendo entertainment system"/g, '"nes"').replace(/"super nintendo"/g, '"super nes"').replace(/"nintendo 64"/g, '"n64"');
   }
   const after = out.split("\n");
   after.forEach((l, i) => { if (l !== before[i] && skeleton(l) !== skeleton(before[i])) fail("store scrub changed code (not a string or comment) in " + rel + ":" + (i + 1) + ": " + before[i].trim().slice(0, 80)); });

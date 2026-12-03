@@ -283,6 +283,9 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.equal(build.edition, "player");
   assert.deepEqual(j(build.albums), ["Starters"]);
   assert.ok(existsSync(path.join(out, "src/player/player.js")));
+  const pj = readFileSync(path.join(out, "src/player/player.js"), "utf8");
+  assert.doesNotMatch(pj, /nintendo/i, "the system search words name no maker in the store bundle (app-player check-release.sh)");
+  assert.match(pj, /words: \["n64", "n64"\]/, "Nintendo 64 is searched as n64");
   assert.ok(!existsSync(path.join(out, "vendor", "ai", "README.md")));
   rmSync(out, {recursive: true, force: true});
 });
