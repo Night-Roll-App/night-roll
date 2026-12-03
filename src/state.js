@@ -220,6 +220,7 @@ export const S = {
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
+    libView: null, // the Library's List | Grid (plan step 5): "list" | "grid", null = by the window (playerLibView); device pref nr-player-libview
     libScrolledAt: 0, // performance.now() of #playerbody's last scroll: a press before it is never a long press
     fxOpen: null, // the game id whose Sound effects fold is open on its page (memory only)
     fx: "skip", // sound effects (#1630): "skip" (the default) or "play" with the songs; device pref nr-player-fx
