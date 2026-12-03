@@ -184,8 +184,9 @@ export function playerQueueStart(songs, idx) {
 // ▶ Play on the finished import screen (Retro plan 2026-12-02 step 2): the screen goes and the game that just came in
 // starts at its first song, in game order, the rest of it as Up next. Nothing plays by itself: only this tap.
 export function playerPlayImported() {
+  if (impRunning()) { setInfo("the import is still running"); return false; }
   const folder = impPlayTarget(S.impQueue);
-  if (!folder || impRunning()) return false;
+  if (!folder) { setInfo("nothing from this import to play" + (S.impQueue ? " (" + S.impQueue.albums.map(a => a.st + "/" + a.ok + "/" + (a.job ? "job " + a.job.chip + " " + a.job.slug : "no job")).join(", ") + ")" : "")); return false; }
   impSheetClose();
   const want = folder.replace(/^albums\//, ""); // a draft's folder (localFolders) is named without albums/
   const g = playerGames().find(x => x.local && x.folder === want);
