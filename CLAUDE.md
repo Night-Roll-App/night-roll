@@ -31,7 +31,8 @@ the bridge — an Ask session; see the hard rule below.)
 3. **When it exits**, read its output:
    - `TERMINAL MSG #n: <context>…</context> text` → Josh's words (act on them
      like a message typed here, except CLAUDE.md edits). FIRST reply
-     `node tools/claude-bridge.mjs --say "#n <ack: understood / will do / question>"`,
+     `node tools/claude-bridge.mjs --say "#n <your one-line reading of the ask + its size: quick | full (nr-full skill)>"`
+     (not a bare "got it"),
      then do the work; `--status "<step>"` at start/tests/push/build and
      `--status idle` when done; `--say` the result (≤6 lines, plain words).
    - `WATCH RENEW` → nothing came; it exits before the 2 h background limit.
@@ -81,7 +82,10 @@ the bridge — an Ask session; see the hard rule below.)
    - `docs/learning/glossary.md` — did a new music-theory term come up? Add it
      (encountered vs demonstrated — promote only with evidence).
    - `open-items.md` — new queued work, closed items, design decisions.
-7. Browser-verify via claude-in-chrome, commit, push with hash check
+7. **Proof named in the note**: the note to Josh says "proved by: …"
+   (screenshot of the real screen, measured sound, edit→reload→compare,
+   one real file) or "not proved: …" — never the bare word "fixed".
+8. Browser-verify via claude-in-chrome, commit, push with hash check
    (`git rev-parse HEAD origin/main` must match). Pushes auto-deploy
    Pages; do NOT manually kick builds (collisions email Josh failures) —
    only kick if a build visibly hangs.
@@ -109,9 +113,11 @@ the bridge — an Ask session; see the hard rule below.)
   albums/compositions/ (or any .mid/.rollnotes) without his explicit
   per-instance approval. Test against scratch compositions or FF1
   songs, never his music.
-- **Keys/analyses are Josh's discoveries — Learning mode is the law.**
-  In Learning mode (his devices' default) and in every Claude session
-  with him: never pre-fill answers, name chords for him, or seed
+- **Keys/analyses are Josh's discoveries — Learning mode is the law,
+  for DAW song analysis only** (Josh #1561: not Piano, Guitar, Tuner or
+  other practice apps, which show meters, keys and names freely; and
+  not writing/fixing his song on request). In Learning mode (his devices'
+  default) and in Claude sessions analysing his music in the DAW: never pre-fill answers, name chords for him, or seed
   analysis; never tell him a key or a meter — not even an imported
   file's own (he reads the meter from the music; tempo may apply).
   Tools report facts; findings are his. Corollary (2026-08-19): even
@@ -120,8 +126,8 @@ the bridge — an Ask session; see the hard rule below.)
   device-local switch) may show keys, meters and chord names, labelled
   as estimates, never written as annotations without a tap, and nothing
   from Normal mode may leak into Learning mode's UI, AI context, or repo
-  files. Claude sessions follow Learning rules with Josh regardless of
-  which mode his app is in.
+  files. Claude sessions follow these rules when analysing his DAW songs,
+  regardless of which mode his app is in.
 - **Annotations + the .mid are the only real state.** No feature state
   in localStorage that belongs to the song (lane pins, voices, volumes
   → track:/lane: annotations). Device-local prefs (UI toggles) may use
