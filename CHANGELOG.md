@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- AI panel: after a network drop the Night Roll page notices the AI server is back within a couple of seconds, like the apps. (#1640)
 - AI panel: finished agents stay in a "Finished" tab, newest first, instead of piling up or disappearing; the chat notices the AI server is back within a few seconds after a network drop, not 10–20. (#1644, #1640)
 
 - Retro Player and the app: ▶ after coming back to the app no longer plays silently with the playhead moving (it took ⏮ to get sound back). When iOS had left the audio asleep, ▶ restarted it in a mode the ring/silent switch mutes; it now keeps the music mode. (#1676)

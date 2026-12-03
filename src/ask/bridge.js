@@ -50,6 +50,7 @@ import { AI_LOCAL_SOFT, AI_TOTAL_CAP, aiStoreGet, aiStoreSave, aiUnsavedCount, a
 import { aiJobsSupported, aiInboxFetch, aiStatusFetch, aiSessionGet, aiSessionCompact, aiTerminalPrefsGet, aiTerminalPrefsSet, aiAppState, aiDeploy } from "../../vendor/ai/web/bridge-client.js";
 import { aiHostAllowed } from "../../vendor/ai/web/backends.js";
 import { aiDeskPoll, aiDeskGet } from "../../vendor/ai/web/desk.js";
+import { aiProbeTimeoutMs } from "../../vendor/ai/web/reach.js";
 import { aiInboxTake, aiNoteImages, aiReplyQuote } from "../../vendor/ai/web/window.js";
 import { askForwardTake } from "./forward.js";
 import { aiStripContext } from "../../vendor/ai/web/store.js";
@@ -533,7 +534,7 @@ export async function askStatusPoll() {
   if (S.askStatusNo === url) return;
   let r;
   // a dead tailnet address can hang a fetch for a minute: no answer in 8 s is "unreachable", and the fetch is aborted so hung ones never pile up
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), aiProbeTimeoutMs(askHost())); // short while offline, so a returning bridge is noticed in seconds (#1640)
   try { r = await aiStatusFetch(askHost(), {signal: ctl.signal}); if (r.status >= 500) throw new Error("HTTP " + r.status); } // a 5xx is the tailnet front end answering for a bridge that isn't up yet
   catch (err) { if (askBridgeSeen(url)) askReachSet(false); S.askCaps = {...S.askCaps, terminalLive: false, deskLive: false}; askStatusRender(); return; } // unreachable this moment: say so in the tab — never pull a tab out from under him (Josh, 2026-09-30: the Terminal tab vanished mid-conversation)
   finally { clearTimeout(t); }
