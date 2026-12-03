@@ -13,6 +13,8 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- PlayStation: Final Fantasy Tactics and Xenogears now import, notes and console sound (Square's smds driver). Vibrato and volume wobble are not played yet.
+- N64: Mario Kart 64 and Wave Race 64 sets now import, notes and console sound (the rest of Nintendo's Super Mario 64 music player).
 - Retro Player: opening the Library now scrolls to the song that is playing, with its game's track list open, instead of stopping at the top or at the game.
 - When Claude replies to a particular message of yours, its note in the ✦ AI panel's Claude chat shows that message quoted on top.
 - Claude can send you pictures: they show under its note in the ✦ AI panel's Claude chat; tap one to open it full size.

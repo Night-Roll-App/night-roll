@@ -10,7 +10,8 @@
 // arrays only, no Node imports (the inflater is here because the app's
 // capture is synchronous and DecompressionStream is not).
 import { rdramOf, PJ64_RDRAM } from "./usf.mjs";
-import { decodeLiA1, miniSequenceId } from "./ead-usf.mjs";
+import { decodeLiA1, miniSequenceId, miniOverrideWords, miniOverrideRegs } from "./ead-usf.mjs";
+export { miniOverrideWords, miniOverrideRegs };
 import { TICKS_PER_BEAT } from "./constants.mjs";
 import { expandBook, decodeSample } from "./vadpcm.mjs";
 import { channelGroups } from "./notes.mjs";
@@ -647,30 +648,7 @@ export function maskedChannels(player, channels) {
   return off.length < channels.length ? off : [];
 }
 
-// Which song a mini plays: the RAM word the mini's own save-state chunk
-// overrides (the whole difference between two minis of a set), or a
-// manifest rule {kind: "ram", addr} when the set names one. Returns the
-// index or null.
-export function miniOverrideWords(set) {
-  const out = [];
-  for (const c of (set.top && set.top.state) || []) {
-    if (c.offset < PJ64_RDRAM || c.bytes.length !== 4) continue;
-    const b = c.bytes; // little-endian words in the state file
-    out.push({addr: c.offset - PJ64_RDRAM, value: (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0});
-  }
-  return out;
-}
-// The GPRs the mini's state sets (PJ64 keeps GPR n's low word at 0x50 + 8n):
-// Diddy Kong Racing's ripper passes the song in a0 and overrides nothing else.
-export function miniOverrideRegs(set) {
-  const out = [];
-  for (const c of (set.top && set.top.state) || []) {
-    if (c.offset < 0x50 || c.offset >= 0x150 || (c.offset - 0x50) % 8 || c.bytes.length !== 4) continue;
-    const b = c.bytes;
-    out.push({reg: (c.offset - 0x50) / 8, value: (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0});
-  }
-  return out;
-}
+// miniOverrideWords / miniOverrideRegs moved to ead-usf.mjs (the EAD path reads them too)
 // `addiu a1, zero, n` after the saved PC (the SM64-style patch; Banjo-Kazooie's
 // ripper used it) counts too — an override word that decodes as that instruction.
 export function miniRareTrack(set, table, rule = null) {

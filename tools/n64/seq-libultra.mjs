@@ -16,8 +16,14 @@
 // OoT generation: relative branches F2-F4, remapped channel low-nibble
 // ops, full channel opcodes from B0, layer CD-CF, an s8 sequence register.
 // "mm" = "oot" with Majora's Mask's channel argument table (A0-AF exist,
-// BD/BE differ). SF64/MK64 sit between; try "sm64" and fall back to "oot"
-// if it throws on an opcode (the parser fails loudly).
+// BD/BE differ). "sf64" = Star Fox 64's player, between the two (sf64 decomp
+// src/audio/audio_seqplayer.c, read 2026-12-02): the OoT generation's layer
+// script, sequence high ops and relative branches, but the channel dispatches
+// full opcodes only above 0xC0 (no A0-BF table), its low nibble is its own
+// map (0x1n ldsample, 0x2n start channel, 0x6n short delay, 0x9n/0xAn/0xBn
+// layers), D5/D6 end a channel script like FF, and the sequence's low ops
+// are SM64's (0x9n start channel, one io slot). Mario Kart 64 parses as
+// "sm64". locate() callers pick the ABI by which one parses (capture.mjs).
 //
 // Options beyond the ABI: `present` (a byte mask from a USF rip: reading a
 // missing byte throws with its offset), `io` ({port: value} the game would
@@ -88,8 +94,9 @@ export function parseSequence(input, opts = {}) {
   const {abi = "sm64", maxTicks = TICKS_PER_BEAT * 4 * 2000, maxSeconds = Infinity,
          maxNotes = 250000, stopAtLoop = true, present = null, io = null, variation = 0,
          loadSeq = null, player: playerIdx = null} = opts;
-  if (abi !== "sm64" && abi !== "oot" && abi !== "mm") throw new Error("abi must be sm64, oot or mm, got " + abi);
-  const oot = abi === "oot" || abi === "mm"; // the OoT generation; "mm" differs only in the channel A0-BE table
+  if (!["sm64", "oot", "mm", "sf64"].includes(abi)) throw new Error("abi must be sm64, oot, mm or sf64, got " + abi);
+  const oot = abi === "oot" || abi === "mm" || abi === "sf64"; // the OoT generation; "mm" differs only in the channel A0-BE table
+  const sf = abi === "sf64"; // oot with the overrides in the header
   const mm = abi === "mm";
   // copy: channel C7 / sequence C7 write into the sequence bytes
   // (`let`: the oot runseq C4 swaps in another sequence on this player)
@@ -405,7 +412,7 @@ export function parseSequence(input, opts = {}) {
         for (;;) {
           if (++guard > SPIN_LIMIT) throw new Error(`channel ${C.idx} spins without a delay near ${hex(s.pc)}`);
           const cmd = u8(s);
-          if (cmd === 0xFF) {
+          if (cmd === 0xFF || (sf && (cmd === 0xD5 || cmd === 0xD6))) {
             if (s.depth === 0) { disableChannel(C); break; }
             s.pc = s.stack[--s.depth];
             continue;
@@ -416,7 +423,7 @@ export function parseSequence(input, opts = {}) {
           if (oot && cmd === 0xEA) { C.stopScript = true; break; }
           // OoT dispatches full opcodes from 0xB0 (seqplayer.c "cmd >= 0xB0"), MM
           // from 0xA0; below that the low nibble/3 bits select a layer or io slot
-          if (cmd > 0xC0 || (oot && cmd >= (mm ? 0xA0 : 0xB0))) { if (!flow(C, s, cmd, "channel")) channelOp(C, s, cmd); continue; }
+          if (cmd > 0xC0 || (oot && !sf && cmd >= (mm ? 0xA0 : 0xB0))) { if (!flow(C, s, cmd, "channel")) channelOp(C, s, cmd); continue; }
           if (channelLow(C, s, cmd)) break; // a short delay ends this tick's run, like FD
         }
       }
@@ -459,8 +466,9 @@ export function parseSequence(input, opts = {}) {
       case 0xCF: if (!oot) throw fail("channel", cmd, at); u16(s); stub("channel stptrtoseq CF"); break;
       case 0xD4: C.reverb = u8(s); break;                                          // chan_setreverb: the wet send, 0..127
       case 0xD2: if (oot) { C.sustain = u8(s); break; } u8(s); stub("channel sound-shaping " + hex(cmd)); break;   // oot: adsr.sustain
-      case 0xE5: if (oot) { C.reverbIndex = u8(s); break; } u8(s); stub("channel sound-shaping " + hex(cmd)); break; // oot: reverbIndex
-      case 0xED: if (oot) { C.gain = u8(s); break; } u8(s); stub("channel sound-shaping " + hex(cmd)); break;        // oot: gain (UQ4.4)
+      case 0xE5: if (sf) { u8(s); stub("channel priority E5"); break; } if (oot) { C.reverbIndex = u8(s); break; } u8(s); stub("channel sound-shaping " + hex(cmd)); break; // sf64: a note priority; oot: reverbIndex
+      case 0xED: if (sf) { C.reverbIndex = u8(s); break; } if (oot) { C.gain = u8(s); break; } u8(s); stub("channel sound-shaping " + hex(cmd)); break;      // sf64: reverbIndex; oot: gain (UQ4.4)
+      case 0xEF: if (!sf) throw fail("channel", cmd, at); u16(s); u8(s); stub("channel EF"); break;                                                          // sf64 only (s16, u8)
       case 0xD0: case 0xD1: case 0xD5: case 0xD6:
       case 0xE6: case 0xE9:
         u8(s); stub("channel sound-shaping " + hex(cmd)); break;
@@ -539,6 +547,25 @@ export function parseSequence(input, opts = {}) {
         default: throw fail("channel", cmd, at);
       }
       return;
+    }
+    if (sf) {
+      const lo = cmd & 0xF;
+      switch (cmd & 0xF0) {
+        case 0x00: C.value = C.layers[lo & 3] ? (C.layers[lo & 3].finished ? 1 : 0) : -1; return;
+        case 0x10: C.io[lo & 7] = -1; stub("channel ldsample 0x1n"); return; // AudioLoad_SlowLoadSample: a sample load, no sound of its own
+        case 0x20: enableChannel(lo, u16(s)); return;
+        case 0x30: { const io = u8(s); const T = player.channels[lo]; if (T) T.io[io] = C.value; return; }
+        case 0x40: { const io = u8(s); const T = player.channels[lo]; C.value = T ? T.io[io] : -1; ioReads++; return; }
+        case 0x50: C.value = wrap8(C.value - C.io[lo & 7]); ioReads++; return;
+        case 0x60: C.delay = lo; return true;
+        case 0x70: C.io[lo & 7] = C.value; return;
+        case 0x80: C.value = C.io[lo & 7]; if (lo < 4) C.io[lo] = -1; ioReads++; return;
+        case 0x90: setLayer(C, lo & 3, u16(s)); return;
+        case 0xA0: freeLayer(C, lo & 3); return;
+        case 0xB0: if (C.value !== -1) setLayer(C, lo & 3, dynAddr(C, C.value)); return;
+        case 0xC0: return; // 0xC0 falls to the low switch, which has no case for it
+      }
+      throw fail("channel", cmd, at);
     }
     const lo = cmd & 0xF, l = cmd & 7;
     switch (cmd & 0xF8) {
@@ -666,6 +693,18 @@ export function parseSequence(input, opts = {}) {
         continue;
       }
       const lo = cmd & 0xF;
+      if (sf) {
+        // sf64: SM64's low map with one io slot; 0x1n 0x2n 0x4n 0x6n 0xAn are no-ops without arguments
+        switch (cmd & 0xF0) {
+          case 0x00: { const C = player.channels[lo]; player.value = C ? (C.finished ? 1 : 0) : player.value; continue; }
+          case 0x50: player.value = seqVal(player.value - player.io[0]); ioReads++; continue;
+          case 0x70: player.io[0] = player.value; continue;
+          case 0x80: player.value = player.io[0]; ioReads++; continue;
+          case 0x90: enableChannel(lo, u16(s)); continue;
+          case 0x10: case 0x20: case 0x40: case 0x60: case 0xA0: continue;
+        }
+        throw fail("sequence", cmd, at);
+      }
       switch (cmd & 0xF0) {
         // testchan: oot/mm read `channel->enabled ^ 1` — an initchan'd channel never started reads 1, as
         // does an unallocated one (sequenceChannelNone is disabled); sm64 reads `finished`

@@ -249,12 +249,15 @@ function prepareSm64(result, opts = {}) {
   const bankIds = opts.banks && opts.banks.length ? opts.banks : null;
   if (!bankIds) throw new Error("renderN64 needs the sequence's bank ids");
   const sampleRate = opts.sampleRate || N64_RATE;
-  const files = opts.files || findAudioFiles(rom, opts.loc || null);
+  // the game's own output rate (the capture reads it from the save state's AI_DACRATE; Mario Kart 64 runs
+  // at 26807 Hz): a freqScale of 1.0 plays a sample at THAT rate, so pitch and reverb windows scale by it
+  const OUT_RATE = result.outputRate || N64_RATE;
+  const files = opts.files || result.audioFiles || findAudioFiles(rom, opts.loc || null);
   const banks = new Map();
   const bankOf = i => { const id = bankIds[i] != null ? bankIds[i] : bankIds[0]; if (!banks.has(id)) banks.set(id, readBank(rom, files, id)); return banks.get(id); };
   const groups = channelGroups(result, opts.meter || {});
   const {reverb, why: reverbWhy} = reverbFor(opts, result);
-  const W = reverb ? Math.max(1, Math.round(reverb.window * sampleRate / N64_RATE)) : 0, G = reverb ? reverb.gain / 0x8000 : 0;
+  const W = reverb ? Math.max(1, Math.round(reverb.window * sampleRate / OUT_RATE)) : 0, G = reverb ? reverb.gain / 0x8000 : 0;
   const {tempos, notes} = result;
   const endTick = Math.max(result.endTick || 0, ...notes.map(n => n.tick + n.dur));
   const seconds = Math.min(opts.keepSeconds || Infinity, tickSeconds(tempos, endTick) + 2.5);
@@ -308,7 +311,7 @@ function prepareSm64(result, opts = {}) {
     const [gL, gR] = panGains(notePan(n, n.drum ? bank.drum(n.semitone) : null));
     const smp = bank.pcm(sound.sample);
     const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
-    let baseStep = Math.min(FREQ_CAP, freq * (n.freq != null ? n.freq : 1)) * N64_RATE / sampleRate;
+    let baseStep = Math.min(FREQ_CAP, freq * (n.freq != null ? n.freq : 1)) * OUT_RATE / sampleRate;
     let step = baseStep;
     // the channel bend while the note holds (n.freqChanges, D3/DE): noteFreqScale is recomputed every update
     const bends = n.freqChanges ? n.freqChanges.map(c => ({i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate), f: c.f})) : null;
@@ -326,14 +329,14 @@ function prepareSm64(result, opts = {}) {
           if (steps) { while (gi + 1 < steps.length && i >= steps[gi + 1].i) gi++; base = vel * vel * steps[gi].l; }
           if (bends && bi < bends.length && i >= bends[bi].i) {
             while (bi + 1 < bends.length && i >= bends[bi + 1].i) bi++;
-            baseStep = Math.min(FREQ_CAP, freq * bends[bi++].f) * N64_RATE / sampleRate;
+            baseStep = Math.min(FREQ_CAP, freq * bends[bi++].f) * OUT_RATE / sampleRate;
             step = baseStep;
           }
           if (vib || porta) { // process_notes: frequency ×= vibratoFreqScale × portamentoFreqScale
             let f = 1;
             if (vib) { while (vib.ci < vibChanges.length && i >= vibChanges[vib.ci].i) vib.retarget(vibChanges[vib.ci++]); f *= vib.update(); }
             if (porta) f *= porta.update();
-            step = Math.min(FREQ_CAP * N64_RATE / sampleRate, baseStep * f);
+            step = Math.min(FREQ_CAP * OUT_RATE / sampleRate, baseStep * f);
           }
           gPrev = gNext; gNext = Math.min(32767, base * level * level) / 32767;
           if (env.done && gNext <= 0 && i > i0) return true;
@@ -499,6 +502,9 @@ function prepareOotGen(result, opts = {}) {
   const fontIds = opts.banks && opts.banks.length ? opts.banks : null;
   if (!fontIds) throw new Error("renderN64 needs the sequence's font ids");
   const sampleRate = opts.sampleRate || N64_RATE;
+  // the game's own output rate (the capture reads it from the save state's AI_DACRATE; Mario Kart 64 runs
+  // at 26807 Hz): a freqScale of 1.0 plays a sample at THAT rate, so pitch and reverb windows scale by it
+  const OUT_RATE = result.outputRate || N64_RATE;
   const mem = ootMemory(set);
   const fonts = new Map();
   const out = {sampleRate, seconds: 0, silent: [], warnings: [], reverb: null, reverbs: []};
@@ -574,7 +580,7 @@ function prepareOotGen(result, opts = {}) {
     let smp;
     try { smp = font.pcm(sound.sample); } catch (e) { warn(e.message); return null; }
     const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
-    let baseStep = Math.min(CAP, freq * (n.freq != null ? n.freq : 1)) * N64_RATE / sampleRate;
+    let baseStep = Math.min(CAP, freq * (n.freq != null ? n.freq : 1)) * OUT_RATE / sampleRate;
     let step = baseStep;
     // the channel bend while the note holds (n.freqChanges, D3/DE): AudioEffects_SequenceChannelProcessSound
     const bends = n.freqChanges ? n.freqChanges.map(c => ({i: Math.floor(tickSeconds(tempos, n.tick + c.t) * sampleRate), f: c.f})) : null;
@@ -586,7 +592,7 @@ function prepareOotGen(result, opts = {}) {
     // 8-tap filter, the comb filter y[n] = x[n − size/2] + gain/0x8000 · x[n]; all at the output rate
     const pre = n.chGain ? Math.max(0x10, n.chGain) / 16 : 1;
     const filt = n.filter ? firState(n.filter) : null;
-    const comb = n.comb ? {d: Math.max(1, Math.round(n.comb.size / 2 * sampleRate / N64_RATE)), g: n.comb.gain / 0x8000, hist: null, p: 0} : null;
+    const comb = n.comb ? {d: Math.max(1, Math.round(n.comb.size / 2 * sampleRate / OUT_RATE)), g: n.comb.gain / 0x8000, hist: null, p: 0} : null;
     if (comb) comb.hist = new Float32Array(comb.d);
     return {run(to, B, off) {
       const end = Math.min(to, N);
@@ -598,14 +604,14 @@ function prepareOotGen(result, opts = {}) {
           if (steps) { while (gi + 1 < steps.length && i >= steps[gi + 1].i) gi++; vol = steps[gi].l; level = velSq * vol * vol; }
           if (bends && bi < bends.length && i >= bends[bi].i) {
             while (bi + 1 < bends.length && i >= bends[bi + 1].i) bi++;
-            baseStep = Math.min(CAP, freq * bends[bi++].f) * N64_RATE / sampleRate;
+            baseStep = Math.min(CAP, freq * bends[bi++].f) * OUT_RATE / sampleRate;
             step = baseStep;
           }
           if (vib || porta) {
             let f = 1;
             if (vib) { while (vib.ci < vibChanges.length && i >= vibChanges[vib.ci].i) vib.retarget(vibChanges[vib.ci++]); f *= vib.update(); }
             if (porta) f *= porta.update();
-            step = Math.min(CAP * N64_RATE / sampleRate, baseStep * f);
+            step = Math.min(CAP * OUT_RATE / sampleRate, baseStep * f);
           }
           gPrev = gNext; gNext = Math.min(1, level * a);
           if (env.done && gNext <= 0 && i > i0) return true;
@@ -642,7 +648,7 @@ function prepareOotGen(result, opts = {}) {
         let s = rings.get(idx);
         if (!s) {
           const r = reverbs.find(x => x.index === idx);
-          const Wn = Math.max(1, Math.round(r.window * r.downsampleRate * sampleRate / N64_RATE));
+          const Wn = Math.max(1, Math.round(r.window * r.downsampleRate * sampleRate / OUT_RATE));
           s = {Wn, G: r.decayRatio / 0x8000, V: r.volume / 0x8000, lr: r.leakRtl / 0x8000, ll: r.leakLtr / 0x8000,
             fL: firState(r.filterLeft), fR: firState(r.filterRight), ringL: new Float32Array(Wn), ringR: new Float32Array(Wn), p: 0};
           rings.set(idx, s);
@@ -718,7 +724,7 @@ export function noteEnvelopes(result, opts = {}) {
       let b = null;
       try {
         if (oot) { if (!loc) { loc = opts.loc && opts.loc.gen === "oot" ? opts.loc : locateEAD(set); mem = ootMemory(set); } b = readFont(set, loc, id, {mem}); }
-        else { if (!files) files = opts.files || findAudioFiles(rom, opts.loc || null); b = readBank(rom, files, id); }
+        else { if (!files) files = opts.files || result.audioFiles || findAudioFiles(rom, opts.loc || null); b = readBank(rom, files, id); }
       } catch { b = null; }
       cache.set(id, b);
     }

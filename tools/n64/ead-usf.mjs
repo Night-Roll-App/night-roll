@@ -82,6 +82,99 @@ export function sm64BankSet(rom, bankSets, n) {
   return ids.reverse();
 }
 
+// sm64 generation, tables in RAM. Mario Kart 64 and Wave Race 64 rips carry no ALSeqFile header
+// in their ROM pages (the game read them once at boot, before the ripper's window), but the
+// RAM copies are there: audio_init DMAs each header into the heap and alSeqFileNew (libultra
+// sequence.c; sm64 decomp load.c) rewrites every entry's offset to base + offset, an absolute
+// ROM address. So in RAM: {s16 revision; s16 count; {u32 romAddr, u32 len}[count]}. The bytes
+// the rip leaves out are zeros (it keeps only non-zero bytes of what was read).
+const lenient = img => ({
+  u8: o => img.read(o, 1)[0],
+  u16: o => { const b = img.read(o, 2); return (b[0] << 8) | b[1]; },
+  u32: o => { const b = img.read(o, 4); return ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0; },
+});
+export function readPatchedALSeqFile(ram, at) {
+  const v = lenient(ram), count = v.u16(at + 2), entries = [];
+  for (let i = 0; i < count; i++) entries.push({rom: v.u32(at + 4 + 8 * i), len: v.u32(at + 8 + 8 * i)});
+  return {at, revision: v.u16(at), count, entries, inRam: true};
+}
+// monotonic = a sequence or ctl file (each entry its own bytes); a tbl's entries may repeat
+export function findPatchedALSeqFiles(ram, {monotonic = true, count = null} = {}) {
+  const v = lenient(ram), out = [];
+  for (const r of ram.runs()) {
+    for (let p = (r.offset + 3) & ~3; p + 12 <= r.offset + r.length; p += 4) {
+      const rev = v.u16(p), n = v.u16(p + 2);
+      if (rev > 3 || n < 2 || n > 0x100 || (count != null && n !== count) || ram.coverage(p, 4 + 8 * n) < 0.5) continue;
+      let ok = true, prev = 0;
+      for (let i = 0; i < n && ok; i++) {
+        const a = v.u32(p + 4 + 8 * i), l = v.u32(p + 8 + 8 * i);
+        if (!a && !l && i) continue; // an entry the rip dropped whole (never read)
+        if (!a || !l || l > 0x400000 || a > 0x4000000 || (monotonic && a < prev)) ok = false;
+        prev = a + l;
+      }
+      if (ok) { out.push(readPatchedALSeqFile(ram, p)); p += 8 * n; }
+    }
+  }
+  return out;
+}
+// gAlBankSets for an n-sequence file: u16 offset per sequence, the first = 2n, each later one
+// a few bytes on (a {count, ids} record apiece); in the ROM after the sequence file (SM64) or
+// in RAM (Mario Kart 64, Wave Race 64 keep it in their data segment)
+export function findBankSets(img, n) {
+  const v = lenient(img);
+  for (const r of img.runs()) {
+    for (let p = r.offset & ~1; p + 2 * n <= r.offset + r.length; p += 2) {
+      if (v.u16(p) !== 2 * n) continue;
+      let ok = true, prev = 2 * n;
+      for (let i = 1; i < n && ok; i++) { const o = v.u16(p + 2 * i); if (o < prev || o > prev + 32) ok = false; prev = o; }
+      if (ok && img.coverage(p, 2 * n) >= 0.9) return p;
+    }
+  }
+  return null;
+}
+// a ctl entry starts with a bank header {u32 numInstruments; u32 numDrums} (bank.mjs); a tbl entry starts
+// with VADPCM sample data. -> "ctl" when every entry the ROM pages carry reads as a bank header, "not"
+// when one does not, "unknown" when the pages carry none (Wave Race 64's ctl: read once at boot)
+function ctlEvidence(rom, f) {
+  const v = lenient(rom); let seen = 0;
+  for (const e of f.entries) {
+    if (!e.rom || rom.coverage(e.rom, 8) < 1) continue;
+    const ni = v.u32(e.rom), nd = v.u32(e.rom + 4);
+    if (ni > 128 || nd > 256 || ni + nd === 0) return "not";
+    seen++;
+  }
+  return seen ? "ctl" : "unknown";
+}
+function locateSm64InRam(set) {
+  const {ram} = rdramOf(set.state);
+  const {rom} = set;
+  const headers = findPatchedALSeqFiles(ram), any = findPatchedALSeqFiles(ram, {monotonic: false});
+  for (const f of headers) {
+    if (f.count < 4) continue; // a 2- or 3-entry header is as likely any other u16/u32 run
+    let at = findBankSets(ram, f.count), img = ram;
+    if (at == null) { at = findBankSets(rom, f.count); img = rom; }
+    if (at == null) continue;
+    const sets = []; for (let id = 0; id < f.count; id++) sets.push(sm64BankSet(lenient(img), at, id));
+    if (sets.some(b => b.length > 16)) continue;
+    // the ctl (every entry a bank header, its count covering every bank id the sets name) and the tbl
+    // (same count, entries not bank headers); exactly one of each, or this is not the sm64 layout
+    const maxBank = Math.max(0, ...sets.flat());
+    const others = any.filter(c => c.at !== f.at && c.count > maxBank);
+    // the ctl: the one header whose entries read as bank headers, else the one no entry refutes
+    const ev = new Map(others.map(c => [c, ctlEvidence(rom, c)]));
+    const sure = others.filter(c => ev.get(c) === "ctl"), maybe = others.filter(c => ev.get(c) !== "not");
+    const ctl = sure.length === 1 ? sure[0] : sure.length === 0 && maybe.length === 1 ? maybe[0] : null;
+    if (!ctl) continue;
+    const tbls = others.filter(c => c !== ctl && c.count === ctl.count && ev.get(c) !== "ctl");
+    if (tbls.length !== 1) continue;
+    const sequences = f.entries.map((e, id) => ({id, rom: e.rom || null, size: e.len, coverage: e.rom ? rom.coverage(e.rom, e.len) : 0,
+                                                 banks: sets[id]}));
+    return {gen: "sm64", abi: "sm64", sequences, seqFile: f, bankSets: at, bankSetsIn: img === ram ? "ram" : "rom", tablesIn: "ram",
+            audioFiles: {ctl, tbl: tbls[0]}};
+  }
+  return null;
+}
+
 // oot: table headers whose entry 0 matches the header's romAddr
 export function findAudioTables(ram) {
   const out = [];
@@ -137,10 +230,15 @@ export function locateEAD(set) {
     return {gen: "sm64", abi: "sm64", sequences, seqFile: f, bankSets: sm.bankSets,
             otherFiles: sm.files.filter(x => x !== f).map(x => ({at: x.at, revision: x.revision, count: x.count, end: x.end}))};
   }
+  const inRam = locateSm64InRam(set);
+  if (inRam) return inRam;
   const {ram} = rdramOf(set.state);
   const tables = findAudioTables(ram);
   for (const font of tables) {
     if (ram.coverage(font.end, 2) < 1) continue;
+    // Star Fox 64 lays them out sample bank, sequence, font, sequence-font: the sample bank
+    // table's end is then the sequence table's header, whose count may read as 2 * (fonts)
+    if (tables.some(t => t.at === font.end)) continue;
     const n = ram.u16(font.end);
     if (n & 1) continue;
     const seqTable = tables.find(t => t !== font && t.count === n / 2);
@@ -156,7 +254,13 @@ export function locateEAD(set) {
       : {id, rom: null, size: 0, coverage: 0, ...row(id)});
     // gSampleBankTable follows gSequenceTable directly in `code` (OoT 1.0, 1.2 and MM US all
     // lay the four out font, sequence-font, sequence, sample bank)
-    const sampleBankTable = tables.find(t => t.at === seqTable.end) || null;
+    // gSampleBankTable: neither the font nor the sequence table, its count covering every sample bank id
+    // the font rows name (bytes 10 and 11 of a row; 0xFF = none), next to the sequence table — after it
+    // (OoT 1.0, 1.2, MM US) or before it (Star Fox 64 lays out sample bank, sequence, font, sequence-font)
+    const bankIds = [];
+    for (let i = 0; i < font.count; i++) { const e = font.entriesAt + i * 16; for (const k of [10, 11]) if (ram.coverage(e + k, 1)) { const b = ram.u8(e + k); if (b !== 0xFF) bankIds.push(b); } }
+    const needBanks = Math.max(0, ...bankIds) + 1;
+    const sampleBankTable = tables.find(t => t !== font && t !== seqTable && t.count >= needBanks && (t.at === seqTable.end || t.end === seqTable.at)) || null;
     return {gen: "oot", abi: "oot", sequences, seqTable, fontTable: font, seqFontTable: font.end, sampleBankTable,
             audioseq: seqTable.romAddr, audiobank: font.romAddr, audiotable: sampleBankTable ? sampleBankTable.romAddr : null,
             otherTables: tables.filter(t => t !== font && t !== seqTable).map(t => ({at: t.at, count: t.count, romAddr: t.romAddr}))};
@@ -206,6 +310,60 @@ export function miniSequenceId(set, rule = {kind: "li-a1"}) {
   const at = (pc & 0x1FFFFFFF) + 4;
   if (ram.coverage(at, 4) < 1) return null;
   return decodeLiA1(ram.u32(at));
+}
+
+// Which song a mini plays: the RAM word the mini's own save-state chunk
+// overrides (the whole difference between two minis of a set), or a
+// manifest rule {kind: "ram", addr} when the set names one. Returns the
+// index or null.
+export function miniOverrideWords(set) {
+  const out = [];
+  for (const c of (set.top && set.top.state) || []) {
+    if (c.offset < PJ64_RDRAM || c.bytes.length !== 4) continue;
+    const b = c.bytes; // little-endian words in the state file
+    out.push({addr: c.offset - PJ64_RDRAM, value: (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0});
+  }
+  return out;
+}
+// The GPRs the mini's state sets (PJ64 keeps GPR n's low word at 0x50 + 8n):
+// Diddy Kong Racing's ripper passes the song in a0 and overrides nothing else.
+export function miniOverrideRegs(set) {
+  const out = [];
+  for (const c of (set.top && set.top.state) || []) {
+    if (c.offset < 0x50 || c.offset >= 0x150 || (c.offset - 0x50) % 8 || c.bytes.length !== 4) continue;
+    const b = c.bytes;
+    out.push({reg: (c.offset - 0x50) / 8, value: (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0});
+  }
+  return out;
+}
+// No manifest rule and no patch at PC + 4: which sequence the mini's own overrides name. Three
+// readings, each only when it is the one candidate, tried in this order (rare.mjs miniRareTrack reads
+// the same overrides with small words before registers; the orders differ on purpose: an EAD mini
+// that sets an argument register names the call's argument, a stray small word is the weaker sign):
+//   "li-a1" an override word that decodes as `addiu a1, zero, n` anywhere (the play call's argument
+//           patched in place: Mario Kart 64, Wave Race 64);
+//   "reg"   one argument register a0..a3 set below the table's count (Yoshi's Story, 1080°);
+//   "word"  one RAM word set below the count.
+// Each is checked against the lib, which is itself a song of the set: at the same address (register)
+// the lib must hold the same kind of value (an `addiu a1` / a value below the count; a word the lib's
+// state leaves out is a 0, the rips keep only non-zero bytes), else the word is
+// a flag, a volume or a timer, and the mini is refused. A mini carrying a whole save state is refused
+// for the two weaker readings. Returns {id, kind, at} or null.
+export function miniOverrideSequenceId(set, count) {
+  const {ram} = rdramOf(set.state);
+  const libWord = addr => { for (const L of set.libs || []) for (const c of L.state || []) if (c.offset <= addr + PJ64_RDRAM && c.offset + c.bytes.length >= addr + PJ64_RDRAM + 4) { const k = addr + PJ64_RDRAM - c.offset, b = c.bytes; return (b[k] | (b[k + 1] << 8) | (b[k + 2] << 16) | (b[k + 3] << 24)) >>> 0; } return null; };
+  const libReg = r => libWord(0x50 + 8 * r - PJ64_RDRAM);
+  const words = miniOverrideWords(set);
+  const li = words.filter(w => { const v = decodeLiA1(w.value); return v != null && v < count; });
+  if (li.length === 1) { const lw = libWord(li[0].addr); return lw != null && decodeLiA1(lw) != null ? {id: decodeLiA1(li[0].value), kind: "li-a1", at: li[0].addr} : null; }
+  if (li.length > 1) return null;
+  const state = (set.top && set.top.state) || [];
+  if (state.length > 8) return null;
+  const regs = miniOverrideRegs(set).filter(g => g.reg >= 4 && g.reg <= 7 && g.value < count);
+  if (regs.length === 1) { const lv = libReg(regs[0].reg) ?? 0; return lv < count ? {id: regs[0].value, kind: "reg", at: regs[0].reg} : null; }
+  const small = words.filter(w => w.value < count);
+  if (small.length === 1) { const lv = libWord(small[0].addr) ?? 0; return lv < count ? {id: small[0].value, kind: "word", at: small[0].addr} : null; }
+  return null;
 }
 
 // Sets are told apart by the usflib the minis name (the ROM header page is

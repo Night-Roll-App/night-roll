@@ -101,6 +101,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - guessKit's 5th tom is GM 50, not in DRUM_SLOTS (unverified).
 - PS1 capture: a lone rooted drum-table one-shot stays kit; table slot 83 passes as GM "Jingle Bell" (unverified); held FF8/FF9 re-captures (Q38/Q39).
 - N64 pedal-tone guard needs the bank's sample facts before any N64 apply (Q27).
+- N64 EAD family (#1513, docs/plans/2026-12-02-n64-ead-family.md): Star Fox 64 blocked (minis name a sound-test index the game maps in code; the sf64 dialect is verified); Yoshi's Story captures 58/75 but lazyusf2 plays its rips silent, held unverified; Mario Kart 64 "(Fast)" tracks left out (the speed-up is in game code; capture warns); F-Zero X / Pokémon Stadium 2 / Doubutsu no Mori: tables found, ids not readable; Paper Mario is another engine (Intelligent Systems' BGM player).
 
 ## Parked work (not lost)
 - **Archive keeps track numbers (#1412):** nsf-archive stores per-song sets (SNES/PS1/PS2/N64) under slug names ("the-prelude.spc"), dropping the rip's "01 …" numbering, so a zip of archive files imports A–Z. Night Roll's own order lives only in album.json `track`. Fix: write an order file (playlist .m3u) into each archive album folder from album.json (or keep the numbered names), so the archive alone carries game order.
@@ -3500,11 +3501,21 @@ FF9/SaGa; PE and CC tags run ~10% long, the fade). SaGa Frontier's
 4-byte minis name the song by index (pickAKAO). Sony SEQ/VAB renders
 (Symphony of the Night's two sequences). One resolver for capture,
 render and worker: tools/psx/capture.mjs `psfSong`. NOT SUPPORTED, with
-the app's words: FF Tactics ("smds" sequences), Suikoden II (Konami
+the app's words: Suikoden II (Konami
 KDT), Wild Arms ("pQES" v ebf00101) → "no SEQ or AKAO music data in this
 file — a driver Night Roll cannot read yet"; Mega Man X4 and most of
 SotN are XA audio streams, not sequences. None of the new sets are
 imported yet.
+FF Tactics and Xenogears (Square's smds/wds driver) import since
+2026-12-02 (tools/psx/smds.mjs, NIGHT-ROLL.md "PlayStation: Square's smds
+driver"). Owed there: (1) no reference recording yet — no Homebrew PSF
+player rendered one, so pitch, onsets, levels and the drum table's
+volume/pan are checked against our own render only (plan §6); (2)
+vibrato (0xD7/D8/D9/DA/DB), volume/pan wobble (0xE3–E6, 0xEB–ED) and slur
+(no re-key) are read, not played; (3) header bytes 0x18/0x1B (likely
+master volume and reverb depth) unread; reverb on/off is not sent (the PS1
+render is dry); (4) the 0xD4 glide's direction (from the note, by depth)
+is VGMTrans's reading, unconfirmed by ear.
 
 ## GAME INSTRUMENT LIBRARIES — STARTED 2026-09-28 (Josh: "a killer feature — use instruments from any game ever")
 

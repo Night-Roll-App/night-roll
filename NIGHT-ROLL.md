@@ -1016,6 +1016,39 @@ Theme 2238 notes with 11 tempo points and `loop: 19.1`, ~1.1 s each.
 Test: "PSF import: …" (synthetic minipsf + lib; the missing-lib error;
 the trust flag on a 41-bar rest).
 
+**PlayStation: Square's smds driver (2026-12-02; Josh #1513, #1526;
+plan docs/plans/2026-12-02-ps1-square-smds.md).** The third PS1 driver,
+Final Fantasy Tactics and Xenogears. `psfSong` tries it only after SEQ
+and AKAO both found nothing, so no album that reads through those can
+change route. `tools/psx/smds.mjs`: `scanSMDS` (accepts a `smds` magic
+only by shape: track count 1–48, size inside the image, track offsets
+ascending inside the block), `pickSMDS` (the block in the song's own
+file, else the only one, else the first, said so), `parseSMDS`,
+`smdsNotes` (48 ticks a quarter, BPM = value × 256 / 218; repeats with
+octave restore and last-pass breaks; per-track loops through
+`unrollTrackLoops`, the rule shared with `akaoNotes`; drum mode plays the
+drum table's entry by trigger key — `{key, record, plays, vol, pan}`,
+read from the Xenogears data; volume slides as `n.gain`; 0xD4 glide as
+`n.slide`; track envelope ops 0xC2/C4/C5/C9/CA over the record's own as
+`n.env`). An op outside the table stops its track with a warning naming
+it; ops with known length and no model (vibrato, wobble, unnamed) are
+counted in one warning. `tools/psx/wds.mjs`: `scanWDS`/`parseWDS` read
+`dwds` (FFT, byte offsets, envelope bytes) and `wds ` (Xenogears, × 8,
+packed envelope) — both carry libspu mode codes (1/3/5/7) for attack,
+sustain and release, read from the record; `wdsToBank` merges every bank
+in the image into one VAB-shaped bank (program = bank slot × 256 +
+record, the song's own bank first; 0xFE switches banks), so the render
+is `vabVoices` with two additions any SEQ/PS2 capture never triggers:
+`n.env` replaces the tone's envelope, and an `n.table` note plays
+`n.tone.key`. `makeMidi` takes note-end levels from the bank's envelopes
+for smds (`smdsRec`). Verified 2026-12-02: 99/99 FFT and 56/56
+Xenogears songs import with notes through `nrtools/verify.mjs`; every
+track reaches its end op; tags match two passes (FFT median 0.997, 77 of
+94 tagged within 3%; Xenogears median 1.000, 29 of 47 — the rest are
+one-pass tags, ambience loops and staggered intros). Tests:
+tests/psx-smds.test.mjs (synthetic), tests/psx-real.test.mjs "real smds"
+(PSX_PSF_DIR).
+
 **Nintendo 64 import (2026-09-27; verified on the real Super Mario 64
 set).** The sixth chip, the second sequence one. A USF set is many
 `.miniusf` (a save-state word or two each) plus ONE `.usflib` carrying
@@ -1106,6 +1139,33 @@ programs sound an octave away), a ranged-keymap drum kit reads as
 melody, pan/reverb/vibrato, level 9–14 dB hot. Tests:
 tests/n64-rare.test.mjs (synthetic) + the guarded GE tests in
 tests/n64-real.test.mjs; INTEGRATION.md §10.
+
+**The rest of Nintendo's EAD player (2026-12-02, #1513; plan + Fable review
+docs/plans/2026-12-02-n64-ead-family.md).** Mario Kart 64 and Wave Race 64
+run the SM64 player but their rips carry no ALSeqFile header in the ROM
+pages: `locateEAD` falls back to `locateSm64InRam` — the headers in RDRAM
+as `alSeqFileNew` leaves them (absolute ROM addresses), the bank-set table
+(`u16[n]`, first = 2n) in RAM or ROM, and exactly one ctl (entries read as
+bank headers, or none refutes it) plus one tbl of the same count; anything
+less is not located. OoT-style tables in Star Fox 64's order (sample bank,
+sequence, font, sequence-font) pair correctly and the sample bank table is
+picked by structure. With no `USF_GAMES` entry the id comes from the mini's
+own overrides (`miniOverrideSequenceId`: an `addiu a1` word, one argument
+register, or one small RAM word — each checked against the lib's value at
+the same place; a whole-save-state mini is refused). The dialect is chosen
+once per set (`setDialect`, cached on the lib): the generation's own unless
+a sequence breaks it, else the single other dialect none breaks; the parser
+gained `abi: "sf64"` (Star Fox 64's player, also Wave Race 64's: OoT layer
+and sequence ops, its own channel low map, full channel ops only above
+0xC0). `outputRateOf` reads AI_DACRATE from the state: Mario Kart 64 mixes
+at 26807 Hz, and the renderer scales pitch and reverb windows by
+`res.outputRate` (set only when it differs from 32 kHz by over 1 %, so the
+SM64/OoT/MM renders are unchanged). An alias row whose script reads io ports
+is refused (the game's code picks the section). Star Fox 64 is still
+blocked: its minis name a sound-test index, not a sequence id (the sf64
+dialect itself matches the console when given the right id). Yoshi's
+Story captures but our lazyusf2 plays its rips silent, so nothing verifies
+it; held. Tests: the EAD-family block in tests/n64.test.mjs.
 
 **Chip render in a Worker (2026-09-27, afternoon).** The console render
 ran on the page's thread in 35 ms slices: the first Play after opening a
