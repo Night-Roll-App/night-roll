@@ -22,7 +22,8 @@ export function makeJwt(pem, keyId, teamId, nowSec = Math.floor(Date.now() / 100
 const one = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
 // What Claude is trying to do, in plain words (Josh #1096): the tool's own description, else a short line from the tool name.
 export function askBlurb(a) {
-  const d = one(a.detail); if (d) return d.slice(0, 200);
+  const w = one(a.what); if (w) return w.slice(0, 200);
+  const d = a.kind === "blocked" ? "" : one(a.detail); if (d) return d.slice(0, 200);
   const file = one(a.summary).slice(0, 100), t = String(a.tool || "");
   if (t === "Bash") return "Run a shell command";
   if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(t)) return file ? "Edit " + file : "Edit a file";

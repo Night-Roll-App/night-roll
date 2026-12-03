@@ -91,13 +91,6 @@
 // current one-liner and keeps the last 10 with timestamps; `--status ""`
 // or `--status-clear` clears the current line (history stays).
 //
-// Agents (#1503): the main session reports its subagents for the apps' Agents
-// panel — `--agent-start <id> --label "x" --model m (--brief-file p | --brief
-// "t")`, `--agent-msg <id> --from main|agent "t"`, `--agent-status <id> "t"`,
-// `--agent-done <id> --state done|failed|stopped (--report-file p | --report
-// "t")` → POST /v1/agents (this Mac only: 403 from the tailnet); the apps read
-// GET /v1/agents[?since=rev]. Store and bounds: bridge/agents.mjs.
-//
 // Apps: notes, terminal messages and status lines are per app. `--say` and
 // `--status` take `--app <id>` (default "night-roll"; "guitar", "tuner", any
 // string); POST bodies carry `app` (terminal also takes ?app= / x-nr-app);
@@ -273,40 +266,9 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsView} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
-
-// The --agent-* commands' POST /v1/agents body (exported for the tests):
-//   --agent-start <id> --label "<short>" --model <m> [--app <id>] (--brief-file <path> | --brief "<text>")
-//   --agent-msg <id> --from main|agent "<text>"
-//   --agent-status <id> "<step>"
-//   --agent-done <id> [--state done|failed|stopped] (--report-file <path> | --report "<text>")
-export function agentArgs(argv, cmd) {
-  const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token"]);
-  const i = argv.indexOf(cmd), id = argv[i + 1];
-  if (!id || id.startsWith("--")) throw new Error(cmd + " needs the agent's id: " + cmd + " <id> ...");
-  const text = () => { for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) return argv[k].trim(); } return ""; };
-  const fileOr = (fileFlag, textFlag) => {
-    const f = flag(argv, fileFlag, "");
-    if (f) { try { return fs.readFileSync(f, "utf8"); } catch (err) { throw new Error("cannot read " + f + ": " + err.message); } }
-    return has(argv, textFlag) ? flag(argv, textFlag, "") : undefined;
-  };
-  if (cmd === "--agent-start") {
-    const brief = fileOr("--brief-file", "--brief");
-    return {id, event: "start", label: flag(argv, "--label", id), model: flag(argv, "--model", ""), ...(has(argv, "--app") ? {app: flag(argv, "--app", "")} : {}), ...(brief != null ? {brief} : {})};
-  }
-  if (cmd === "--agent-msg") {
-    const from = flag(argv, "--from", ""), t = text();
-    if (!["main", "agent"].includes(from) || !t) throw new Error("--agent-msg needs --from main|agent and the text: --agent-msg <id> --from main \"text\"");
-    return {id, event: "msg", from, text: t};
-  }
-  if (cmd === "--agent-status") return {id, event: "status", text: text()};
-  const report = fileOr("--report-file", "--report"), state = flag(argv, "--state", "done");
-  if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
-  return {id, event: "done", state, ...(report != null ? {report} : {})};
-}
 function replyFlag(v) { const m = String(v || "").trim().match(/^(note|n|msg|row|#)?[:#]?(\d+)$/i); return m ? {kind: m[1] && /^n/i.test(m[1]) ? "note" : "msg", id: +m[2]} : null; } // --reply-to 12 = his row #12; note:3190 = a note
 
 function parseUpstream(s, countSoFar) { const m = s.match(/^([\w-]+)=(.+)$/); return m ? {name: m[1], url: m[2].replace(/\/+$/, "")} : {name: "server" + (countSoFar + 1), url: s.replace(/\/+$/, "")}; }
@@ -357,14 +319,6 @@ export function main(argv, profile) {
   };
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done"].find(c => has(argv, c));
-  if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
-    let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
-    fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : "")); process.exit(0); })
-      .catch(err => { console.error("could not report agent " + body.id + ": " + err.message); process.exit(1); });
-    return;
-  }
   if (has(argv, "--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
     const said = flag(argv, "--say", ""), text = (said.startsWith("--") ? "" : said).trim();
     if (!text && !imagePaths.length) { console.error("--say needs the text of the note (or --image <path>)"); process.exit(2); }
@@ -474,7 +428,6 @@ const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUD
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
-const AGENTS_FILE = path.join(STATE_DIR, "agents.json"); // the Agents panel (#1503): bridge/agents.mjs
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
 const SHOTS_DIR = path.join(STATE_DIR, "shots"); // screenshots from a client's upload (POST /v1/shot): Claude reads them by path
 const SHOT_MAX = 25 * 1024 * 1024;
@@ -1015,7 +968,7 @@ function asksSweep() {
   }
   for (let i = grants.length - 1; i >= 0; i--) if (grants[i].expires <= now) grants.splice(i, 1);
 }
-const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt});
+const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt});
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open").map(askCard); };
 const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null});
 function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } }
@@ -1037,14 +990,6 @@ function whoisLogin(ip) {
     const j = JSON.parse(r.stdout);
     return String((j && j.UserProfile && j.UserProfile.LoginName) || "");
   } catch (err) { return ""; }
-}
-// A request from a process on this Mac: 127.0.0.1 itself, not the tailnet decision listener and not the ts.net proxy
-// (which also connects from 127.0.0.1 but names the tailnet caller in Tailscale-User-Login / X-Forwarded-For).
-function fromThisMac(req) {
-  if (req.decideListener) return false;
-  if (!["127.0.0.1", "::1"].includes(peerOf(req))) return false;
-  const h = req.headers;
-  return !h["tailscale-user-login"] && !h["x-forwarded-for"] && !h["forwarded"];
 }
 function approverError(req) {
   if (!req.decideListener) return "decisions are taken only on the tailnet decision listener";
@@ -1369,17 +1314,6 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, note);
     }
   }
-  if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from this Mac (the CLI's --agent-*)
-    if (req.method === "GET") return json(res, 200, agentsView(agentsLoad(AGENTS_FILE), url.searchParams.get("since")));
-    if (req.method === "POST") {
-      if (!fromThisMac(req)) return json(res, 403, {error: {message: "agent reports are taken only from this Mac (127.0.0.1)"}});
-      let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
-      const box = agentsLoad(AGENTS_FILE);
-      let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-      agentsSave(AGENTS_FILE, box);
-      return json(res, 200, {last: box.last, agent: a});
-    }
-  }
   if (url.pathname === "/v1/terminal-prefs") { // a terminal tab's model pickers: which model the terminal session gives its advisors and builders
     const PREFS = path.join(STATE_DIR, "terminal-prefs.json"), ok = ["opus", "sonnet", "haiku", "fable"];
     const cur = readJSON(PREFS, {advisor: "opus", builder: "sonnet"});
@@ -1432,7 +1366,7 @@ const server = http.createServer(async (req, res) => {
       const had = asks.get(aid);
       if (had) return json(res, 200, askReply(had)); // the same hook re-POSTing (a restart, a retry): not a second card
       const now = Date.now(), str = (v, n) => String(v == null ? "" : v).slice(0, n);
-      const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary: str(b.summary, 1000), detail: str(b.detail, 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: str(b.hash, 80), createdAt: now, polledAt: now,
+      const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary: str(b.summary, 1000), detail: str(b.detail, 1000), what: str(b.what, 300), reason: str(b.reason != null ? b.reason : b.kind === "blocked" ? b.detail : "", 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: str(b.hash, 80), createdAt: now, polledAt: now,
         expiresAt: Math.min(now + ASK_MAX_MS, Math.max(now + 100, +b.expiresAt || now + 600000)), status: "open", decision: null};
       asks.set(aid, a);
       apns.notifyAsk(a, !!b.app).catch(err => console.error("APNs: " + err.message)); // fire and forget; a push failure never blocks the card

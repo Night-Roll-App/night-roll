@@ -253,23 +253,6 @@ terminal session writes code.
   single-app form and cursor files. Registers `$CLAUDE_CODE_SESSION_ID` (not with `--app`: that form never
   registers); `WATCH REFUSED` (exit 3) on a 409.
 
-## Agents panel (#1503)
-
-The main Claude session reports its own subagents; nothing hooks Claude Code. `~/<stateDir>/agents.json`
-(bridge/agents.mjs) keeps the newest 50 (running ones first): `{id, label, model, app?, state: running|done|failed|stopped,
-startedAt, endedAt?, brief, status?, report?, messages: [{at, from: main|agent, text}], rev}`. Brief and report are
-capped at 8 KB, a message at 4000 characters, the thread at its newest 30.
-
-- CLI (POST /v1/agents, taken only from this Mac — 403 through the ts.net proxy or from any other peer):
-  `--agent-start <id> --label "<short>" --model <m> [--app <id>] (--brief-file <path> | --brief "<text>")`,
-  `--agent-msg <id> --from main|agent "<text>"`, `--agent-status <id> "<step>"`,
-  `--agent-done <id> --state done|failed|stopped (--report-file <path> | --report "<text>")`.
-- `GET /v1/agents[?since=rev]`: `{last, agents}` changed after `rev`, running first, then the newest.
-- BridgeChat: the header's person-in-a-gear button (running-count badge) opens the panel — a 320 pt column on the right in a
-  wide window (collapsible to a rail, closable), a sheet on a phone. Closed by default; the mode is kept in UserDefaults
-  (`BridgeChat.agentsPanel`) so a relaunch reopens it. Polls every 3 s while open, 30 s otherwise (the badge).
-  `AgentsStore.swift`, `AgentsPanel.swift`; identifiers in `AgentsID`; `StubBridge.setAgents` for UI tests.
-
 ## A Worker message handed to a song's chat (#1189, library side)
 
 `web/forward.js` and `swift/Sources/BridgeChat/ChatForwards.swift` keep the books for the bridge's `kind:"chat"` notes:
