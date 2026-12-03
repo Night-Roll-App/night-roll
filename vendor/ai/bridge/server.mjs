@@ -250,7 +250,7 @@
 //     label: "my-app bridge",            // startup banner / log prefix
 //     repo: "/default/repo/path",        // optional fallback for --repo
 //     stateDirName: ".my-app-bridge",    // under $HOME; jobs/sessions/inbox/backups/shots live here by default
-//     sys: {common, read, full, link, song}, // system-prompt fragments (read/full should already carry any app-specific convention baked in); song (optional) replaces read in a song chat
+//     sys: {common, read, full, link, song, route}, // system-prompt fragments (read/full should already carry any app-specific convention baked in); song (optional) replaces read in a song chat; route (optional) is appended to every read-only helper judge/answer
 //     isSongChat: key => bool,           // optional: which chat keys are song chats (default: a .mid path or "draft:…"). A song chat runs
 //                                        // --safe-mode without auto-memory (no CLAUDE.md, MEMORY.md, plugins, hooks) and a NEW one starts
 //                                        // at the newest inbox note (no Worker backlog); later notes still reach it
@@ -842,9 +842,9 @@ function startQuickAnswer(row) { // the offline answer: one read-only one-off, w
 // #681: a plain question from an app while the AI is live. The same read-only helper judges: it answers, or says NEEDS_AI.
 const ROUTE_MS = +process.env.BRIDGE_ROUTE_MS || 25000; // BRIDGE_ROUTE_MS: tests only
 const ROUTE_ROOT = process.env.BRIDGE_ROUTE_ROOT || path.join(os.homedir(), "work", "night-roll"), ROUTE_REPOS = {"night-roll": "night-roll-daw", guitar: "night-roll-guitar", tuner: "night-roll-tuner", chat: "night-roll-daw"}; // app → the repo the helper reads (NR Chat, a chat-only app, asks about the whole project: the main repo)
-// Learning mode is the law (Josh, 2026-12): the helper reads song files, so it must never volunteer what is in them. The profile's sys.common carries no mode line, so the rule lives here and binds every helper answer.
-const ROUTE_LEARNING_SYS = "LEARNING RULE, absolute: the user's songs and analyses are his own discoveries. Never state a key, mode, meter or time signature, a chord name, a Roman numeral, or any analysis of his music (form, harmony, melody, motifs), even when a file you read contains one — unless he explicitly asks for that exact fact, and then only facts, never a verdict or a hint at an answer. Tempo and plain counts (bars, tracks) may be stated only when asked. On a plain greeting or small talk, just greet him back and offer help; do not summarise or describe the open song. If answering needs an analysis of his music, reply NEEDS_AI.";
-const ROUTE_SYS = "You are a read-only helper deciding whether a message from an app can be answered right now without the main Claude session. Start your reply with exactly ANSWER: only if the message ONLY asks for information, and you can answer it confidently from files you read (Read, Glob, Grep) or from the commit list given with the message. Then answer in a few plain sentences. Questions about history (did we do X, when) are answered only from the given commit list or files you actually read; otherwise reply NEEDS_AI. Reply with exactly NEEDS_AI and nothing else when the message asks for anything to be built, changed, fixed, installed or decided, mixes a question with such a request, or you are not sure. You cannot reach the Worker, the terminal, open-items or the inbox: never say you forwarded, noted, queued or will do anything, because that is NEEDS_AI. You cannot change anything." + " " + ROUTE_LEARNING_SYS;
+// profile.sys.route (optional): the app's own rule for every helper answer — e.g. what the helper must never volunteer from files it reads.
+// It is the app's vocabulary, so it lives in the app's profile; the profile's sys.common alone reaches no helper.
+const ROUTE_SYS = "You are a read-only helper deciding whether a message from an app can be answered right now without the main Claude session. Start your reply with exactly ANSWER: only if the message ONLY asks for information, and you can answer it confidently from files you read (Read, Glob, Grep) or from the commit list given with the message. Then answer in a few plain sentences. Questions about history (did we do X, when) are answered only from the given commit list or files you actually read; otherwise reply NEEDS_AI. Reply with exactly NEEDS_AI and nothing else when the message asks for anything to be built, changed, fixed, installed or decided, mixes a question with such a request, or you are not sure. You cannot reach the Worker, the terminal, open-items or the inbox: never say you forwarded, noted, queued or will do anything, because that is NEEDS_AI. You cannot change anything." + (profile.sys.route ? " " + profile.sys.route : "");
 // The third verdict (#1189), offered only for a row from an app with song chats whose <context> names an open song (routeChatOk): the words
 // then run in that song's chat as if typed there — so a wrong CHAT silently turns a request into a song edit, and the clause is conservative.
 const ROUTE_CHAT_SYS = " One more verdict: reply with exactly CHAT and nothing else when the message's <context> block names an open song AND the whole message is an instruction about the music of that song — the harmony, notes, bars, sections, key or tempo the user is writing, or a change to the song's own markings — the kind of thing the song's own chat in the app carries out with its tools, complete in itself. Not CHAT, ever: anything about the app itself (building, changing, fixing, testing, installing or deploying it, its code, tests, docs, builds, bugs or behaviour), anything that mentions the Worker, the terminal, a file, a repo, a commit or a push, a message that mixes a song edit with any such request, a question of any kind (even about the song), a message about another song than the open one, or a message you only partly understand. When torn between CHAT and NEEDS_AI, say NEEDS_AI.";
@@ -1585,23 +1585,23 @@ const server = http.createServer(async (req, res) => {
     const out = fs.createWriteStream(part);
     let n = 0, werr = null;
     out.on("error", err => { werr = err; });
-    const drop = () => { // unlink once the stream has closed (it may still be opening the file)
-      const rm = () => { try { fs.unlinkSync(part); } catch (err) { /* never created */ } };
+    const drop = () => new Promise(done => { // unlink once the stream has closed (it may still be opening the file); answer only after, so no .part outlives the reply
+      const rm = () => { try { fs.unlinkSync(part); } catch (err) { /* never created */ } done(); };
       if (out.closed) rm(); else { out.once("close", rm); out.destroy(); }
-    };
+    });
     try {
       for await (const c of req) {
         n += c.length;
-        if (n > TAKE_MAX) { drop(); return json(res, 413, {error: {message: "take too big"}}); }
+        if (n > TAKE_MAX) { await drop(); return json(res, 413, {error: {message: "take too big"}}); }
         if (werr) throw werr;
         if (!out.write(c)) await new Promise(r => out.once("drain", r));
       }
       await new Promise(r => out.end(r));
       if (werr) throw werr;
-    } catch (err) { drop(); return json(res, 400, {error: {message: "upload broke off"}}); }
+    } catch (err) { await drop(); return json(res, 400, {error: {message: "upload broke off"}}); }
     let have = -1; try { have = fs.statSync(dest).size; } catch (err) { /* a new file */ }
-    if (have === n) { drop(); return json(res, 200, {path: dest, skipped: true}); }
-    if (have >= 0 && !TAKE_REPLACEABLE.includes(name)) { drop(); return json(res, 409, {error: {message: "a different " + name + " is already stored"}}); }
+    if (have === n) { await drop(); return json(res, 200, {path: dest, skipped: true}); }
+    if (have >= 0 && !TAKE_REPLACEABLE.includes(name)) { await drop(); return json(res, 409, {error: {message: "a different " + name + " is already stored"}}); }
     fs.renameSync(part, dest);
     console.log(`take ${app}/${id}/${name} (${n} bytes)`);
     return json(res, 200, {path: dest});
