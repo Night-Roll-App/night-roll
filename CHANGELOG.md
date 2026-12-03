@@ -13,7 +13,6 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
-- Retro Player Library: games named from their folder read properly — "Fighter II", not "Fighter Ii"; "Legend of the Zodiac", not "Legend Of The Zodiac". (#1621)
 - Retro Player Library: a now-playing strip along the bottom of the Library shows the song, its game and its cover with a pause/play button, so you can pause without leaving; tap the strip to go back to the music. (#1621)
 - Retro Player Library: a **List | Grid** switch beside A–Z | By system. Grid shows the covers big — two across on a phone, four on an iPad upright, five sideways — each with its full title and its "…". The iPhone starts in List and the iPad in Grid; your pick is remembered on the device. (#1621)
 - Retro Player Library: every game has a cover — the app draws one from the game's system (its name and colour) and the title's initials, so games are told apart at a glance in the list, on the game's page and in its "…" list. (#1621)
