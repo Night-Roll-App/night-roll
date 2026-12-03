@@ -4379,16 +4379,27 @@ vm tests: tests/player.test.mjs "hand-over (ImportPlugin)", "folders",
 "import screen ▶ Play" — the folder/zip comparison runs on the free CC0/MIT
 fixtures in tests/fixtures/free/ (LICENSES.md there).
 
-**A changed zip replaces its album (Josh #1581/#1584, 2026-12-03).** Found by
-SOURCE, never title: the zip's file name (the `IMP_ZIPS` record's key prefix,
-and `draft.zip` on every song captured since) → the old album folder(s); a
-legacy album with neither is found by `draft.src` (most of a folder's songs
-name files of the new zip). `impReplacePlan` snapshots the old songs, the album
-is captured fresh (`impCaptureAll(null, true)` — no `impHaveSkip`), and only when
-it came in whole does `impReplaceFinish` delete the old songs not written again
-(stub, notes, IDB notes, `idbNsfDropTracks`) and move Recent / last song / Up
-next to each successor (same source file, else same place). Unchanged zips stay
-"already in" from their key alone (no full read, no capture); the finished
+**A changed zip replaces its album (Josh #1581/#1584, 2026-12-03; reworked after
+the Fable review, app-player docs/plans/2026-12-02-easy-legal-import-review-0-3.md).**
+Retro Player only (`PLAYER`), and behind `IMP_REPLACE_ON` (capture.js) until the
+re-review. Found by CONTENT: the zip's file name (`IMP_ZIPS` key prefix,
+`draft.zip` on each song) only nominates a folder; it is confirmed when at least
+half its songs' `draft.src` are in the new album and half the new album's sources
+are among them (legacy folders, no zip tag: over half both ways plus 3 sources
+whose names are not just a number). One plan = one album = at most one folder;
+old = that folder's songs tagged with this zip or untagged with a source in the
+new album, never a song with notes-/ts-/edits- records. The plan is kept
+(`IMP_PLANS`) so a resumed album finishes it. `impReplaceFinish` writes a dated
+`nr-imp-trash-<date>-<id>` record (the old stubs whole) BEFORE moving anything,
+then removes the stubs and moves Recent / last song / Up next (`queueOrig` and
+`idx` too) to each successor (same source file, else same place); a playing song
+swaps once paused (`S.impSwap`, `impSwapDue`). **Undo updates** on the finished
+screen (`impTrashUndo`) puts the stubs and the old zip record back.
+`impTrashPurge` at launch finishes a move a crash cut short and, after 14 days,
+deletes the IDB notes and chip entries of songs not back or annotated — the only
+delete. `impIndex` (`S.impIdx`) reads the library once per import (10,000 songs:
+400 zips listed + 38 plans ≈ 0.45 s in vm). Unchanged zips stay "already in"
+from their key alone (no full read, no capture); the finished
 screen tallies `impTally`: "1 new, 38 updated, 359 unchanged".
 
 **Not done:** Safari fallback (a downloadable project bundle),

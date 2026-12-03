@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: replacing a game from a changed zip is safer (still switched off until it is reviewed again): it matches the game by the files its songs came from, never by the zip's name alone, touches only that game's songs, keeps any song with your notes, and sets the old songs aside for 14 days with an **Undo updates** button on the finished screen.
 - Importing a changed zip no longer replaces (removes) an album already in the library, for now: a review found it could remove the wrong songs. Re-imports add as before.
 - Retro Player: when a changed zip replaces the game whose song is open, the new song opens in its place (the old one stayed on screen).
 - Retro Player: a message said while the Library is open ("nothing to import in that archive") now shows under the Library's tabs instead of behind it.

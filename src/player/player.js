@@ -34,7 +34,7 @@ import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
-import { impPlayTarget, impRunning, impSheetClose } from "../import/capture.js";
+import { impPlayTarget, impRunning, impSheetClose, impSwapDue } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -794,6 +794,7 @@ export function initPlayer1() {
     const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
     if ($("playersheetstatus").textContent !== sheetLine) $("playersheetstatus").textContent = sheetLine;
     playerProgress();
+    if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; if (moved) { S.player.np = null; S.player.pausedAt = 0; } playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
     lastWaiting = !!play.waiting;

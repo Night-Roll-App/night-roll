@@ -256,6 +256,7 @@ document.getElementById("impall").addEventListener("click", e => {
 document.getElementById("impclose").addEventListener("click", () =>
 document.getElementById("imppstop").addEventListener("click", () => { impStopAsk(); });
 document.getElementById("imppdone").addEventListener("click", () => impPlayerDone());
+document.getElementById("imppundo").addEventListener("click", () => impUndoReplaced());
 document.getElementById("impplist").addEventListener("click", e => impPlayerTap(e));
 document.getElementById("impplist").addEventListener("scroll", e => impPlayerScroll(e), true);
 if (PLAYER) document.addEventListener("visibilitychange", () => {

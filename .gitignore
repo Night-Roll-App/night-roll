@@ -11,3 +11,5 @@ scratch/
 *.zip
 # the demo albums are ours (tools/demo-albums/build.mjs writes them), not rips
 !albums-demo/*
+# free fixtures (CC0/MIT, tests/fixtures/free/LICENSES.md): the import tests need them in CI
+!tests/fixtures/free/**

@@ -25,7 +25,7 @@ import { streamedAudioMagic } from "./capture.js";
 import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge } from "./capture.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -916,6 +916,7 @@ export function initHub1() {
   if (PLAYER) { // an import the app was closed in carries on by itself (capture.js impResumeBoot) — after jobsLoad (initSheets9, later in main.js) and boot's own song open
     S.impResumeCheck = true;
     setTimeout(() => impResumeBoot(openChipAlbum).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
+    setTimeout(() => { try { impTrashPurge(); } catch (err) { setInfo("⚠ old versions could not be tidied: " + err.message); } }, 1400); // replace's moved songs: a cut-short move finished, 14-day-old ones purged
   }
   document.getElementById("cfgnsfcreate").addEventListener("click", async e => {
     const btn = e.currentTarget, out = document.getElementById("cfgnsfstatus");
