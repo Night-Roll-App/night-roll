@@ -11,6 +11,9 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 ## JOSH AT THE MAC — Learning-mode wording in CLAUDE.md (#1562, 2026-12-03)
 CLAUDE.md's Learning-mode rule says "in every Claude session with him", which keeps misleading sessions into applying it to Piano/Guitar. Josh: it covers only DAW song analysis (figuring out a song's key/meter himself); practice apps need the meter. Proposed edit (needs Josh at the Mac; terminal messages can't change CLAUDE.md): scope the rule to "song analysis in the Night Roll DAW" and add "Practice apps (Piano, Guitar) show meters, keys and counts freely."
 
+## Queue: Piano rhythm build (#1560)
+Plan: night-roll-piano docs/plans/2026-12-03-rhythm-exercises.md (ab245fb). Start an Opus builder on R0–R4 AFTER the Piano sync / bar-numbers / count-up / metronome agent finishes (same PlayRun/PlayScreen seam; R3 must read its code). Override Q6: Learning mode does not apply to Piano (#1561), so 'tap a piece's rhythm' may use imported songs' meters. R0 touches night-roll-ear: coordinate with the bass-mode branch there.
+
 ## Queue: dictation punctuation cleanup (#1562)
 His speech-to-text messages lack punctuation (e.g. 'DAW' heard as 'door'). Idea: NR Chat/bridge offers a cleaned copy (punctuation, known terms such as DAW and Night Roll) beside the raw text; raw stays the record. Also a one-off pass over old bridge messages for readability. Needs a Fable plan.
 
