@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Album play and the Retro Player: a song that fails to open no longer leaves the song before it playing under the new song's name. It says why, moves on to the next song, and if nothing opens the name on screen goes back to the song that is open.
 - Retro Player Help: entries read "Importing files", "Up next"… without "Retro Player:" in front of each, and a new entry explains covers, List or Grid and the now-playing strip. (#1621)
 - Retro Player Library: games named from their folder read properly — "Fighter II", not "Fighter Ii"; "Legend of the Zodiac", not "Legend Of The Zodiac". (#1621)
 - Retro Player Library: a now-playing strip along the bottom of the Library shows the song, its game and its cover with a pause/play button, so you can pause without leaving; tap the strip to go back to the music. (#1621)

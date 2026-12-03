@@ -78,19 +78,26 @@ export async function albumPlayIdx(idx) {
   updateSongBtn();
   albumStrip();
   const stale = () => S.albumRun !== run || run.gen !== gen;
-  try { await loadSong(path); }
-  catch (err) {
+  // loadSong SAYS a failed open and answers false (it does not throw): read on as a success, the song before stayed
+  // open and play(0) below started it under the new song's name (Josh, Retro, 2026-12-03: "it's still playing Für Elise")
+  let fail = null;
+  try { if ((await loadSong(path)) === false) fail = new Error(String(S.infoFull || "").replace(/^couldn't open .*? — /, "") || "it did not open"); }
+  catch (err) { fail = err; }
+  if (fail) {
     // a failed load skips, but only so far: when every load fails (offline, a
     // rate-limited fetch) the skips cascaded through the whole album in a
     // second with nothing playing (Josh, 2026-09-28, Chrono Trigger)
     run.failures = (run.failures || 0) + 1;
     if (stale()) return;
-    if (run.failures >= ALBUM_MAX_FAILS) {
+    const last = run.failures >= ALBUM_MAX_FAILS || run.failures >= run.list.length; // a short list: once round, never the song before again by another name
+    if (last) {
       albumClear();
-      setInfo("⚠ album stopped: " + ALBUM_MAX_FAILS + " songs in a row wouldn't load — last: " + title + ": " + err.message);
+      // nothing opened: the name on screen goes back to the song that IS open, so ▶ plays what it says
+      if (S.songKey && S.currentPath !== S.songKey) { S.currentPath = S.songKey; rememberLastSong(S.songKey); reflectSongURL(S.songKey); updateSongBtn(); }
+      setInfo(run.failures > 1 ? "⚠ album stopped: " + run.failures + " songs in a row wouldn't load — last: " + title + ": " + fail.message : "couldn't open " + title + " — " + fail.message);
       return;
     }
-    setInfo("couldn't load " + title + " — skipping: " + err.message);
+    setInfo("couldn't load " + title + " — skipping: " + fail.message);
     return albumPlayIdx(idx + 1);
   }
   if (stale()) return;
