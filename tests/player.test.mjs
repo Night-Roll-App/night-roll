@@ -1558,7 +1558,7 @@ test("hand-over (ImportPlugin): nr-incoming batches fetch each file as a Blob an
   const batch = (id, urls) => ({batch: id, files: urls.map(u => ({name: decodeURIComponent(u.split("/").pop()), path: decodeURIComponent(u.split("/").pop()), url: u, size: files.get(u).length}))});
   // one real zip (the free fixtures: CC0 + MIT) — through the window event, as the shell sends it
   app.context.__b = batch("b1-A", [one]);
-  app.run(`window.dispatchEvent({type: "nr-incoming", detail: __b})`);
+  app.run(`window.dispatchEvent(Object.assign({type: "nr-incoming"}, __b))`);
   for (let i = 0; i < 5000 && !app.context.__done.length; i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
   let q = j(app.run("S.__queued"));
   assert.equal(q.length, 1);

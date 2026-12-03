@@ -611,7 +611,8 @@ export function nativeOpenHook() { // boot, after the first song: the cold-start
     if (!app) return;
     const imp = nativeImport();
     if (imp) { // the Retro Player shell's own path (1.1): files come as nr-incoming batches, file: URLs on appUrlOpen are the same files again
-      window.addEventListener("nr-incoming", e => { nativeIncoming(e && e.detail); });
+      // Capacitor's triggerEvent copies the batch's fields onto the event itself (e.batch, e.files), not e.detail
+      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files}); });
       imp.ready().catch(() => {});
     }
     const open = url => { if (imp && /^file:/i.test(url || "")) return; nativeOpenUrl(url); };
