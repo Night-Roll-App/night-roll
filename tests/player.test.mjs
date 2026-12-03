@@ -184,6 +184,30 @@ test("List | Grid (retro-ui plan step 5): List on a phone, Grid where the window
   assert.match(css, /#playerlist\.psgrid \{[^}]*grid-template-columns: repeat\(auto-fill, minmax\(150px, 1fr\)\)/, "columns by width, cells ≥ 150 pt");
 });
 
+test("now-playing strip (retro-ui plan step 6): hidden with no song; the song, its game and place, the game's cover, Play/Pause; a tap on it closes the sheet for the roll", async () => {
+  const app = await createApp({edition: "player"});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"], ["Gymnopédie", "albums/starters/gym.mid"]]}');
+  app.run('S.currentPath = null; playerBar()');
+  assert.equal(app.run('document.getElementById("playerstrip").hidden'), true, "nothing open: no strip");
+  app.run('S.currentPath = "albums/starters/fur-elise.mid"; S.albumRun = {idx: 0, list: [1, 2]}; S.playing = true; playerBar()');
+  assert.equal(app.run('document.getElementById("playerstrip").hidden'), false);
+  assert.equal(app.run('document.getElementById("playerstripgame").textContent'), "Starters · 1 of 2");
+  assert.match(app.run('document.getElementById("playerstripcover").innerHTML'), /^<svg class="pscoversvg"/, "the game's cover");
+  assert.equal(app.run('document.getElementById("playerstripplay").getAttribute("aria-label")'), "Pause");
+  assert.match(app.run('document.getElementById("playerstripmain").getAttribute("aria-label")'), /^Now playing: .+, Starters — back to the music$/);
+  app.run("S.toggles = 0; playerToggle = () => { S.toggles++; }"); // the listener holds the module's binding: count through it
+  app.run('S.albumRun = null; S.playing = false; playerBar()');
+  assert.equal(app.run('document.getElementById("playerstripplay").getAttribute("aria-label")'), "Play");
+  app.run('document.getElementById("playerstripplay").click()');
+  assert.equal(app.run("S.toggles"), 1, "its button is the bar's play/pause");
+  app.run('playerSheetOpen("library")');
+  assert.equal(app.run('document.getElementById("playersheet").classList.contains("on")'), true);
+  app.run('document.getElementById("playerstripmain").click()');
+  assert.equal(app.run('document.getElementById("playersheet").classList.contains("on")'), false, "the strip takes him to the roll");
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.ok(html.indexOf('id="playerstrip"') > html.indexOf('id="playerbody"') && html.indexOf('id="playerstrip"') < html.indexOf('id="playermenu"'), "the sheet's last row, under the scrolling body");
+});
+
 test("Library RECENT: the device's recent rows ({key, title}) list the songs of games still here, newest first; a tap plays from that song (it never showed: rows were compared to paths as objects)", async () => {
   const app = await createApp({edition: "player", storage: {
     "ff1roll-recent": JSON.stringify([{key: "albums/nes/long/boss.mid", title: "Boss Rush"}, {key: "albums/nes/gone/x.mid", title: "Gone"}, {key: "albums/nes/long/wily.mid", title: "Wily"}]),
