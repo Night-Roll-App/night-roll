@@ -86,8 +86,6 @@ export const CONTROLS = {
   // the Retro Player's bar (src/player/player.js): stroke icons in the markup; state is a class + this aria only
   playerplay: {aria: "Play"},
   playerrepeat: {aria: "Repeat: all"},
-  playerstripmain: {aria: "Now playing — back to the music"}, // the Library's now-playing strip (player.js playerStrip)
-  playerstripplay: {aria: "Play"},
   // Export score / tab's sheet (session/export-score.js): the What row names the album/folder and its count; the button counts songs
   exGo: {label: "Export", aria: null},
   exWhatAlbum: {label: "This album", aria: null},
