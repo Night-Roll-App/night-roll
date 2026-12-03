@@ -1,5 +1,6 @@
 import { S, prof } from "../state.js";
 import { audioSessionType } from "../platform/native.js";
+import { audioSessionNow } from "../platform/native.js";
 import { logDebug } from "../hooks.js";
 import { logErr } from "../hooks.js";
 import { setInfo } from "../hooks.js";
@@ -351,9 +352,14 @@ export function ensureAudio() { // one context for the app's lifetime — iOS Sa
   warmContext();
 }
 export function rebuildAudio(why) {
+  // the session the caller already asked for survives the rebuild: ensureAudio() starts a context on "ambient", and
+  // play() rebuilds AFTER it asked for "playback" — the new engine ran, the playhead moved, and the ring switch muted
+  // every note until ⏮'s second play() asked again (Josh #1676, back in the app after a while)
+  const session = audioSessionNow();
   try { if (S.audio) S.audio.close().catch(() => {}); } catch (err) { /* already closed */ }
   S.audio = null; S.master = null; S.pulse25 = null; S.pulse12 = null; S.nesTri = null; S.trackGains = []; S.trackPanners = []; S.metGain = null; S.organWave = null;
   ensureAudio(); // rebuilds + re-warms (covers the first-quantum glitch)
+  if (session === "playback") audioSessionType("playback");
   logDebug("audio engine rebuilt (" + why + "; gesture " + (gestureActive() ? "active" : "lapsed") + ")");
 }
 // WebKit leaves resume() pending — never resolved, never rejected — when it won't start the context (no tap; measured in
