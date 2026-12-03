@@ -135,6 +135,7 @@ document.getElementById("accseg").addEventListener("click", e => {
 if (PLAYER) {
 document.getElementById("cfgnsfcreate").addEventListener("click", async e => {
 document.getElementById("fileinput").addEventListener("change", async e => {
+document.getElementById("folderinput").addEventListener("change", async e => {
 document.getElementById("fileimporthub").addEventListener("click", () => {
 for (const [id, kind] of [["ihMidi", "midi"], ["ihNes", "nes"], ["ihGb", "gb"], ["ihSnes", "snes"],
 document.getElementById("importhub").addEventListener("dragover", e => {
@@ -449,6 +450,7 @@ playerPrefsLoad();
 const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null;
 if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
 $("playerlib").addEventListener("click", () => playerSheetOpen("library"));
+$("imppplay").addEventListener("click", () => { playerPlayImported(); });
 $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
 $("playerplay").addEventListener("click", () => playerToggle());
 $("playerprev").addEventListener("click", playerPrev);

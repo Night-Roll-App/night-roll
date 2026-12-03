@@ -3367,6 +3367,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Album 1 of 3 · 40 of 212 songs", "Waiting · 82 songs", "Stop import", "playlist lists 5", // 2026-11-29: the Retro Player's import screen, cards per game (capture.js impPlayerPaint / impStopAsk)
     "Each song has its own bar", "This song is silent — skipped", // 2026-11-29 pm: a row + bar per song, failures only, in plain words (capture.js impPlayerSong / impPlainSong)
     "Drag its round thumb", // 2026-11-29: the Retro Player's scrubber (player.js initPlayerScrub / playerSeek)
+    "▶ Play", "＋ Folder…", // 2026-12-02 Retro import plan steps 2-3: Play after an import (player.js playerPlayImported), folders (hub.js pickFolder)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));

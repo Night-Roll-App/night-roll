@@ -418,16 +418,42 @@ export async function nsfeExpand(loaded) {
   }
   return out;
 }
+// A file that came inside a folder (＋ Folder…, a folder handed over, a browser's folder input) carries its place under
+// that folder: "Set/Disc 1/01.nsf". The folder plays the part a zip's name plays (hub.js importAlbums groups by
+// zip + dir), so the folder Files makes by unpacking a set imports as the same albums the set's zip does.
+export function pickedFolderOf(f) {
+  const parts = String((f && (f.nrPath || f.webkitRelativePath)) || "").split("/").filter(Boolean);
+  return parts.length > 1 ? {zip: parts[0], dir: parts.slice(1, -1).join("/")} : {};
+}
+// Archive kinds the reader does not open yet (src/import/zip.js reads .zip only): one plain line naming the way round.
+export const ARCHIVE_LATER = /\.(7z|rar|rsn)$/i;
+export function archiveLaterLine(name) {
+  const ext = (String(name).match(ARCHIVE_LATER) || ["", "archive"])[1].toLowerCase();
+  return "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Folder… on the folder.";
+}
 // A pick of several zips (Josh #1383: all 58 of his game zips, 166 MB, on the iPhone) used to be read whole, every
 // file at once, before the import screen came — it was slow to come and then went (the web view ran out of memory
 // and reloaded). Now the screen opens at once and the zips are read one at a time: each one to list its games and
 // their songs (the same reading as a single pick's, so the screen names them the same), its bytes let go before
 // the next; and once more when its game's turn comes. The queue holds each game as its zip's File and its place
 // among that zip's games, never the bytes. Anything else (one file, or loose files) is read as it always was.
-export async function openPickedFileList(files) { // File objects from the picker or a drop
+export async function openPickedFileList(files) { // File objects from the picker, a drop, a folder or a hand-over
+  const later = files.filter(f => ARCHIVE_LATER.test(f.name)); // archives we cannot read yet: said, never parsed as music
+  if (later.length) {
+    setInfo(archiveLaterLine(later[0].name));
+    files = files.filter(f => !later.includes(f));
+    if (!files.length) return;
+  }
   if (files.length < 2 || !files.every(f => zipName(f.name))) {
-    const loaded = [];
-    for (const f of files) loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer())});
+    let loaded = [];
+    for (const f of files) {
+      if (pickedFolderOf(f).zip && /^\./.test(f.name)) continue; // a folder's hidden files (.DS_Store, ._x) are the system's, not his
+      loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), ...pickedFolderOf(f)});
+    }
+    if (files.some(f => pickedFolderOf(f).zip)) { // a folder holds covers, notes and the like beside its music: those are left out, quietly
+      loaded = loaded.filter(f => isZip(f.bytes) || zipName(f.name) || isMusicFile(f));
+      if (!loaded.length) { setInfo("nothing to import in that folder — no music files in it"); return; }
+    }
     await openPickedFiles(loaded);
     return;
   }
@@ -468,6 +494,11 @@ export async function zipPickAlbums(file, name) {
   const chips = files.filter(x => /\.m3u8?$/i.test(x.name) || chipKindOf(x.bytes, x.name));
   return {albums: chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [], skipped: z.skipped};
 }
+// what counts as music in a pick: a chip file, a playlist, a SoundFont, audio, or a MIDI header anywhere in it
+export function isMusicFile(f) {
+  return !!(chipKindOf(f.bytes, f.name) || /\.(nsfe|m3u8?)$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE" ||
+    sf2Magic(f.bytes) || audioMagic(f.bytes) || streamedAudioMagic(f.bytes) || f.bytes.some((b, i) => b === 0x4d && f.bytes[i + 1] === 0x54 && f.bytes[i + 2] === 0x68 && f.bytes[i + 3] === 0x64));
+}
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
   const zipKeys = {}; // a zip's name → its import key (#1415: a zip imported before, unchanged, is skipped)
   if (PLAYER) for (const f of loaded) if (isZip(f.bytes) || zipName(f.name)) try { zipKeys[f.name] = await impZipKey(f.name, f.bytes); } catch (err) { /* no key: it imports */ }
@@ -476,9 +507,7 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
     loaded = z.files;
     if (z.skipped.length) setInfo("zip: skipped " + z.skipped.length + " entr" + (z.skipped.length === 1 ? "y" : "ies") + " (" + z.skipped.slice(0, 3).join(", ") + (z.skipped.length > 3 ? ", …" : "") + ")");
     // an archive with no music in it says so, not "not a MIDI file" from the MIDI route below
-    const music = f => chipKindOf(f.bytes, f.name) || /\.(nsfe|m3u8?)$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE" ||
-      sf2Magic(f.bytes) || audioMagic(f.bytes) || streamedAudioMagic(f.bytes) || f.bytes.some((b, i) => b === 0x4d && f.bytes[i + 1] === 0x54 && f.bytes[i + 2] === 0x68 && f.bytes[i + 3] === 0x64);
-    if (!loaded.some(music)) { setInfo("nothing to import in that archive — no music files in it"); return; }
+    if (!loaded.some(isMusicFile)) { setInfo("nothing to import in that archive — no music files in it"); return; }
   }
   if (loaded.some(f => /\.nsfe$/i.test(f.name) || String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) try { loaded = await nsfeExpand(loaded); } catch (err) { setInfo("⚠ " + err.message); return; }
   {
@@ -580,9 +609,75 @@ export function nativeOpenHook() { // boot, after the first song: the cold-start
     const c = typeof window !== "undefined" && window.Capacitor;
     const app = c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.App;
     if (!app) return;
-    app.addListener("appUrlOpen", e => { nativeOpenUrl(e && e.url); });
-    if (app.getLaunchUrl) app.getLaunchUrl().then(r => { if (r && r.url) nativeOpenUrl(r.url); }).catch(() => {});
+    const imp = nativeImport();
+    if (imp) { // the Retro Player shell's own path (1.1): files come as nr-incoming batches, file: URLs on appUrlOpen are the same files again
+      window.addEventListener("nr-incoming", e => { nativeIncoming(e && e.detail); });
+      imp.ready().catch(() => {});
+    }
+    const open = url => { if (imp && /^file:/i.test(url || "")) return; nativeOpenUrl(url); };
+    app.addListener("appUrlOpen", e => { open(e && e.url); });
+    if (app.getLaunchUrl) app.getLaunchUrl().then(r => { if (r && r.url) open(r.url); }).catch(() => {});
   } catch (err) { /* the web: no shell */ }
+}
+// ＋ Folder…: the shell's folder picker (what the folder holds comes back as an nr-incoming batch), else a browser's
+// folder input (webkitdirectory; each File knows its webkitRelativePath). Neither: the button is not shown.
+export function folderPickable() {
+  if (nativeImport()) return true;
+  const i = typeof document !== "undefined" && document.getElementById("folderinput");
+  return !!(i && "webkitdirectory" in i);
+}
+export function pickFolder() {
+  const imp = nativeImport();
+  if (imp) { imp.pickFolder().catch(err => setInfo("couldn't open the folder picker: " + err.message)); return; }
+  const i = document.getElementById("folderinput");
+  if (i) i.click();
+}
+// The Retro Player shell's Import plugin (app-player ImportPlugin): every file handed to the app — "Open in", the
+// share sheet, AirDrop, a folder picked with ＋ Folder… — arrives as one batch {batch, files: [{name, path, url, size}]}
+// (nr-incoming). Each file is fetched from the shell's copy as a Blob (nativeOpenUrl's base64 string through the
+// bridge made a 300 MB zip a 400 MB string plus copies) and goes the picker's own way, openPickedFileList: "already
+// in, skipped", one zip at a time, resume. The shell's copy goes (Import.done) when the import is over, failed or not —
+// the import has kept its own copy for resume (impSrcPut) before its first song. A shell without the plugin still
+// hands over through appUrlOpen → nativeOpenUrl.
+export function nativeImport() {
+  const c = typeof window !== "undefined" && window.Capacitor;
+  return (c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.Import) || null;
+}
+function incomingFile(blob, e) {
+  const name = String(e.name || "file");
+  const f = typeof File === "function" ? new File([blob], name) : Object.assign(blob, {name});
+  const path = String(e.path || "");
+  if (path.includes("/")) f.nrPath = path;
+  return f;
+}
+// a lone file that is none of the music kinds is a MIDI: it opens as a local draft, as nativeOpenUrl does
+function handedOverMidi(bytes, name) {
+  return !isZip(bytes) && !zipName(name) && !chipKindOf(bytes, name) && !/\.nsfe$/i.test(name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name) && !ARCHIVE_LATER.test(name);
+}
+export async function nativeIncoming(batch) {
+  const imp = nativeImport(), list = batch && Array.isArray(batch.files) ? batch.files : [];
+  const files = [], bad = [];
+  try {
+    for (const e of list) {
+      try {
+        const r = await fetch(e.url);
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        files.push(incomingFile(await r.blob(), e));
+      } catch (err) { bad.push(String(e.name || "a file")); }
+    }
+    const badLine = bad.length ? "couldn't read " + bad.slice(0, 3).join(", ") + (bad.length > 3 ? " and " + (bad.length - 3) + " more" : "") : "";
+    if (!files.length) { setInfo(badLine || "nothing came in — no files in what was shared"); return false; }
+    stop();
+    closeFileMenus();
+    if (files.length === 1 && !files[0].nrPath && !zipName(files[0].name)) {
+      const bytes = new Uint8Array(await files[0].arrayBuffer());
+      if (handedOverMidi(bytes, files[0].name)) { localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), files[0].name); return true; }
+    }
+    await openPickedFileList(files);
+    if (badLine) setInfo(badLine);
+    return true;
+  } catch (err) { setInfo("could not import: " + err.message); return false; }
+  finally { if (imp && batch && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ } }
 }
 export async function importAudioFiles(items) { // items: {name, bytes: Uint8Array, type}
   if (!S.song) return;
@@ -835,6 +930,14 @@ export function initHub1() {
     closeFileMenus();
     try { await openPickedFileList(files); } catch (err) { setInfo("could not import: " + err.message); }
     e.target.value = ""; // allow re-picking the same file
+  });
+  document.getElementById("folderinput").addEventListener("change", async e => {
+    const files = [...e.target.files];
+    if (!files.length) return;
+    stop();
+    closeFileMenus();
+    try { await openPickedFileList(files); } catch (err) { setInfo("could not import: " + err.message); }
+    e.target.value = "";
   });
   document.getElementById("fileimporthub").addEventListener("click", () => {
     closeFileMenus();

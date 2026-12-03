@@ -4289,6 +4289,33 @@ url})`, opens a lone MIDI straight into a `local/` draft
 doors share it — then deletes the Inbox copy. vm test: fake App +
 Filesystem plugins.
 
+**Retro Player 1.1: one incoming path (ImportPlugin, 2026-12-02; app-player
+docs/plans/2026-12-02-easy-legal-import.md).** The player shell has its own
+`Import` plugin (app-player `AppDelegate.swift`). Every file from outside —
+"Open in", the share sheet, AirDrop, a folder from ＋ Folder… — goes through
+`ImportPlugin.receive(urls:)`, is copied (an Inbox copy moved) into
+`Library/Caches/incoming/<batch>/`, URLs within 400 ms are one batch, and the
+page gets `nr-incoming` `{batch, files: [{name, path, url, size}]}` once it has
+called `Import.ready()` (`nativeOpenHook`). `nativeIncoming(batch)` (hub.js)
+fetches each `url` (the web view's address for the copy) as a Blob — never a
+base64 string through the bridge — and hands the Files to
+`openPickedFileList`, so "already in, skipped", one-zip-at-a-time reading and
+resume all apply; `Import.done({batch})` deletes the copy afterwards, failed or
+not (the import's own resume copy, `impSrcPut`, is written before its first
+song). With the plugin, `file:` URLs on `appUrlOpen` are ignored (the same
+files arrive as the batch); without it (the DAW's iPad shell, an older player)
+`nativeOpenUrl` is unchanged. Folders: a File's `nrPath` (native) or
+`webkitRelativePath` (browser `#folderinput`) → `pickedFolderOf` → `{zip:
+top folder, dir}`, so `importAlbums` groups a folder exactly as it groups a
+zip's inner folders; a folder's hidden files and non-music files are dropped
+quietly. `.7z/.rar/.rsn` are refused by name with one line
+(`archiveLaterLine`). ▶ Play on the finished import screen:
+`impPlayTarget(q)` (capture.js) → `playerPlayImported()` (player.js). Debug-only
+shell flags for UI tests: `-nrOpen <paths>` (a real hand-over), `-nrMute 1`.
+vm tests: tests/player.test.mjs "hand-over (ImportPlugin)", "folders",
+"import screen ▶ Play" — the folder/zip comparison runs on the free CC0/MIT
+fixtures in tests/fixtures/free/ (LICENSES.md there).
+
 **Not done:** Safari fallback (a downloadable project bundle),
 autosave-on-edit-INTO-THE-FOLDER (every edit still stays device-local
 until a deliberate Publish to folder…, same as GitHub mode — Model B,

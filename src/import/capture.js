@@ -1661,6 +1661,9 @@ export function impPlayerPaint() {
   stop.disabled = !!q.stop;
   impShow(stop, !q.done);
   impShow(document.getElementById("imppdone"), !!q.done);
+  const play = q.done ? impPlayTarget(q) : null; // ▶ Play (player.js playerPlayImported) when something came in to play
+  impShow(document.getElementById("imppplay"), !!play);
+  document.getElementById("imppdone").classList.toggle("primary", !play);
   if (cur && cur.ui && q.cardCur !== q.cur) { // the next game's turn: its card is brought into view once, if it is below the fold
     q.cardCur = q.cur;
     const r = cur.ui.row, top = r.offsetTop || 0, at = box.scrollTop || 0;
@@ -1679,6 +1682,15 @@ export async function impStopAsk() {
   const a = q.albums[q.cur];
   if (a && a.job && (a.job.state === "running" || a.job.state === "queued")) jobCancel(a.job.id);
   impPlayerPaint();
+}
+// ▶ Play on the finished import screen: the folder of the first game that came in, in the screen's order; when none
+// did because each was "already in, skipped", the first of those. Nothing came in (all failed, or stopped before the
+// first game finished): null, and no Play.
+export function impPlayTarget(q) {
+  if (!q || !q.done) return null;
+  for (const a of q.albums) if (a.st === "done" && a.ok > 0 && a.job) return impDirFor(a.job.chip) + (a.job.slug || "");
+  for (const a of q.albums) if (a.st === "already" && a.src && a.src.zipKey) { const d = impZipKnown(a.src.zipKey); if (d && d.length) return d[0]; }
+  return null;
 }
 export function impPlayerDone() { // Done: the screen goes and the Library — where the songs landed — opens
   if (impRunning()) return;

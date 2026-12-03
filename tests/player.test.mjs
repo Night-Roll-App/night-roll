@@ -5,7 +5,7 @@
 // --player package.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, rmSync, mkdtempSync } from "node:fs";
+import { readFileSync, existsSync, rmSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -1004,7 +1004,7 @@ test("player import screen: a card per game — header with its own bar and coun
   assert.doesNotMatch(css, /ipgdet|ipgprob/, "no Details, no problem button");
   for (const id of ["impplayer", "impptitle", "imppgame", "imppbar", "impplist", "imppstop", "imppdone"]) assert.match(html, new RegExp('id="' + id + '"'), id);
   assert.match(html, /<button id="imppstop"[^>]*>Stop import<\/button>/);
-  assert.match(html, /<button class="primary" id="imppdone"[^>]*>Done<\/button>/);
+  assert.match(html, /<button id="imppdone"[^>]*>Done<\/button>\s*<button class="primary" id="imppplay"[^>]*>▶ Play<\/button>/, "▶ Play beside Done; Done is the primary only when there is nothing to play (impPlayerPaint)");
 });
 
 // Josh, iPad, 2026-11-29: "I'm trying to close the details window … most of my clicks don't work … every fifth or
@@ -1515,4 +1515,155 @@ test("import screen: a playlist that names fewer songs than its music file holds
   assert.notEqual(note.style.display, "none");
   const plain = app.run(`impPlayerLine({label: "Other", count: 3, titles: null, st: "waiting"}, 1)`);
   assert.equal(plain.children[1].style.display, "none", "no note: the line is hidden");
+});
+
+// ---- Retro plan 2026-12-02 (easy legal import): one incoming path, ▶ Play after an import, folders
+const FREE = path.join(root, "tests/fixtures/free");
+const freeBytes = rel => new Uint8Array(readFileSync(path.join(FREE, rel)));
+const freeTree = dir => { // every file under tests/fixtures/free/<dir>, its path from <dir>'s parent ("starter-nes/Ted Kerr/Cave.nsf")
+  const out = [], base = path.join(FREE, path.dirname(dir));
+  const walk = d => { for (const n of readdirSync(d).sort()) { const p = path.join(d, n); if (statSync(p).isDirectory()) walk(p); else if (!n.startsWith(".")) out.push(path.relative(base, p)); } };
+  walk(path.join(FREE, dir));
+  return out;
+};
+const drive = async (app, expr) => { // run an expression to the end; yieldTask is a timer on the fake clock
+  let over = false, val, err;
+  app.run(expr).then(v => { val = v; over = true; }, e => { err = e; over = true; });
+  for (let i = 0; i < 5000 && !over; i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  assert.ok(over, "settled: " + expr);
+  if (err) throw err;
+  return val;
+};
+const incomingApp = async () => {
+  const app = await importApp();
+  app.context.DecompressionStream = DecompressionStream; app.context.Response = Response; // the real fixtures are deflated
+  app.run("S.__queued = []; impQueueRun = async albums => { S.__queued.push(albums.map(a => ({kind: a.kind, label: a.label, count: a.count, titles: a.titles}))); }");
+  return app;
+};
+
+test("hand-over (ImportPlugin): nr-incoming batches fetch each file as a Blob and go the picker's way — one zip, three zips as one queue, a failed fetch says so, the shell's copy is let go every time", async () => {
+  const app = await incomingApp();
+  const files = new Map([
+    ["capacitor://localhost/_capacitor_file_/c/incoming/b1-A/0/starter-nes.zip", freeBytes("starter-nes.zip")],
+    ["capacitor://localhost/_capacitor_file_/c/incoming/b2-B/0/Alpha.zip", storedZip([["Alpha/01.spc", spcTagged("Alpha Quest", "Opening")]])],
+    ["capacitor://localhost/_capacitor_file_/c/incoming/b2-B/1/Beta.zip", storedZip([["Beta/01.spc", spcTagged("Beta Saga", "Title")]])],
+    ["capacitor://localhost/_capacitor_file_/c/incoming/b2-B/2/Gamma.zip", storedZip([["Gamma/01.spc", spcTagged("Gamma Tune", "Theme")]])],
+  ]);
+  app.context.__fetched = []; app.context.__done = []; app.context.__ready = 0;
+  app.context.fetch = async url => { app.context.__fetched.push(url); const b = files.get(url); return b ? {ok: true, status: 200, blob: async () => new Blob([b])} : {ok: false, status: 404}; };
+  app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener() {}, getLaunchUrl: async () => null}, Import: {ready: async () => { __ready++; }, done: async a => { __done.push(a.batch); }}}}`);
+  app.run("nativeOpenHook()");
+  assert.equal(app.context.__ready, 1, "the page says it listens once the hook is in");
+  const [one, a, b, c] = [...files.keys()];
+  const batch = (id, urls) => ({batch: id, files: urls.map(u => ({name: decodeURIComponent(u.split("/").pop()), path: decodeURIComponent(u.split("/").pop()), url: u, size: files.get(u).length}))});
+  // one real zip (the free fixtures: CC0 + MIT) — through the window event, as the shell sends it
+  app.context.__b = batch("b1-A", [one]);
+  app.run(`window.dispatchEvent({type: "nr-incoming", detail: __b})`);
+  for (let i = 0; i < 5000 && !app.context.__done.length; i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  let q = j(app.run("S.__queued"));
+  assert.equal(q.length, 1);
+  assert.deepEqual(q[0].map(x => x.label).sort(), ["Spring OST", "Warlord's Realm", "starter-nes — Ted Kerr"]);
+  assert.deepEqual(j(app.context.__done), ["b1-A"], "the batch folder goes once the import is over");
+  // three zips shared together: one queue, an album each (the many-zip path reads them one at a time)
+  app.run("S.__queued = []; __real = impQueueRun; impQueueRun = async (albums, open, resume, feed) => { const got = []; if (feed) await feed(x => { got.push(x.label); return true; }, () => {}); S.__queued.push(got); }");
+  app.context.__b = batch("b2-B", [a, b, c]);
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  assert.deepEqual(j(app.run("S.__queued")), [["Alpha Quest", "Beta Saga", "Gamma Tune"]], "one pick, three albums");
+  assert.deepEqual(j(app.context.__done), ["b1-A", "b2-B"]);
+  // a file the page cannot fetch: one line, nothing imported, the shell's copy still let go
+  app.run("S.__queued = []");
+  app.context.__b = {batch: "b3-C", files: [{name: "Gone.zip", path: "Gone.zip", url: "capacitor://localhost/_capacitor_file_/nope/Gone.zip", size: 1}]};
+  assert.equal(await drive(app, "nativeIncoming(__b)"), false);
+  assert.equal(app.run("S.infoFull"), "couldn't read Gone.zip");
+  assert.deepEqual(j(app.run("S.__queued")), []);
+  assert.deepEqual(j(app.context.__done), ["b1-A", "b2-B", "b3-C"], "failed or not, the batch folder goes");
+  app.run("delete window.Capacitor");
+});
+
+test("hand-over: a shell with the Import plugin ignores file: URLs on appUrlOpen (they come again as nr-incoming); an older shell without it still imports through nativeOpenUrl", async () => {
+  const app = await incomingApp();
+  app.context.__listeners = {}; app.context.__opened = [];
+  const shell = withImport => `window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener(n, f) { __listeners[n] = f; }, getLaunchUrl: async () => null}${withImport ? ", Import: {ready: async () => {}, done: async () => {}}" : ""}}}`;
+  app.run("nativeOpenUrl = async url => { __opened.push(url); return true; }");
+  app.run(shell(true)); app.run("nativeOpenHook()");
+  app.run(`__listeners.appUrlOpen({url: "file:///private/var/mobile/X/Documents/Inbox/a.zip"})`);
+  assert.deepEqual(j(app.context.__opened), [], "the plugin's batch carries that file; it must not import twice");
+  app.run(shell(false)); app.run("nativeOpenHook()");
+  app.run(`__listeners.appUrlOpen({url: "file:///private/var/mobile/X/Documents/Inbox/a.zip"})`);
+  assert.deepEqual(j(app.context.__opened), ["file:///private/var/mobile/X/Documents/Inbox/a.zip"], "an older shell: the old path");
+  app.run("delete window.Capacitor");
+});
+
+test("folders (＋ Folder…, a folder handed over): the folder Files makes by unpacking a set imports as the same albums, names, counts and order as the set's zip; five sets are five albums; junk and no music are said in one line", async () => {
+  const app = await incomingApp();
+  const asFiles = rels => rels.map(r => { const b = new Blob([readFileSync(path.join(FREE, "tree", r))]); return Object.assign(b, {name: path.basename(r), nrPath: r}); });
+  // the zip, picked
+  app.context.__zip = [Object.assign(new Blob([freeBytes("starter-nes.zip")]), {name: "starter-nes.zip"})];
+  await drive(app, "openPickedFileList(__zip)");
+  const byLabel = list => list.slice().sort((x, y) => x.label.localeCompare(y.label)); // the queue keeps the pick's file order: a zip's entry order vs the folder's name order
+  const fromZip = byLabel(j(app.run("S.__queued"))[0]);
+  assert.equal(fromZip.length, 3);
+  // the same set unpacked into a folder
+  app.run("S.__queued = []");
+  app.context.__dir = asFiles(freeTree("tree/starter-nes"));
+  assert.ok(app.context.__dir.length >= 7);
+  await drive(app, "openPickedFileList(__dir)");
+  const fromDir = byLabel(j(app.run("S.__queued"))[0]);
+  assert.deepEqual(fromDir, fromZip, "same albums, labels, counts and song names in the same order");
+  assert.deepEqual(j(app.run(`pickedFolderOf({nrPath: "starter-nes/Ted Kerr/Cave.nsf"})`)), {zip: "starter-nes", dir: "Ted Kerr"});
+  assert.deepEqual(j(app.run(`pickedFolderOf({webkitRelativePath: "Sets/Spring OST/x.nsf"})`)), {zip: "Sets", dir: "Spring OST"}, "a browser's folder input names the same");
+  assert.deepEqual(j(app.run(`pickedFolderOf({name: "x.nsf"})`)), {}, "a loose file has no folder");
+  // a folder of five sets (one game each), with junk beside them
+  app.run("S.__queued = []");
+  const nsfs = ["BattleTheme.nsf", "Cave.nsf", "RPGBattleTheme-Min.nsf", "victory.nsf", "Warlord's Realm.nsf"];
+  app.context.__five = [...nsfs.map((n, i) => Object.assign(new Blob([freeBytes("nsf/" + n)]), {name: n, nrPath: "Sets/Set " + (i + 1) + "/" + n})),
+    Object.assign(new Blob(["cover"]), {name: "cover.jpg", nrPath: "Sets/Set 1/cover.jpg"}), Object.assign(new Blob(["x"]), {name: ".DS_Store", nrPath: "Sets/.DS_Store"})];
+  await drive(app, "openPickedFileList(__five)");
+  const five = j(app.run("S.__queued"))[0];
+  assert.deepEqual(five.map(a => a.label), ["Battle", "Cave", "RPGBattleTheme", "VictoryLoop", "Warlord's Realm"]);
+  // a folder with no music: one line, nothing imported
+  app.run("S.__queued = []");
+  app.context.__junk = [Object.assign(new Blob(["a"]), {name: "a.txt", nrPath: "Docs/a.txt"}), Object.assign(new Blob(["b"]), {name: "b.jpg", nrPath: "Docs/b.jpg"})];
+  await drive(app, "openPickedFileList(__junk).catch(e => { S.__err = e.message; })");
+  assert.deepEqual(j(app.run("S.__queued")), []);
+  assert.equal(app.run("S.__err || null"), null, "no exception (was: not a MIDI file)");
+  assert.equal(app.run("S.infoFull"), "nothing to import in that folder — no music files in it");
+  // the archive kinds we cannot read yet: the way round, in one line
+  for (const ext of ["7z", "rar", "rsn"]) {
+    app.context.__arc = [Object.assign(new Blob(["x"]), {name: "Set." + ext})];
+    await drive(app, "openPickedFileList(__arc)");
+    assert.equal(app.run("S.infoFull"), "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Folder… on the folder.");
+  }
+  assert.deepEqual(j(app.run("S.__queued")), []);
+});
+
+test("import screen ▶ Play: the first game that came in; else the first already-in game; nothing when all failed or nothing finished; Play starts its first song in game order and closes the screen", async () => {
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-draft-albums/nes/castle-quest/track-01.mid": JSON.stringify({capture: true, title: "Overworld", ppq: 96, timesig: [4, 4], tempos: [], tracks: []}),
+    "ff1roll-draft-albums/nes/castle-quest/track-02.mid": JSON.stringify({capture: true, title: "Boss", ppq: 96, timesig: [4, 4], tempos: [], tracks: []}),
+    "ff1roll-draft-albums/snes/sky-quest/track-01.mid": JSON.stringify({capture: true, title: "Sky", ppq: 96, timesig: [4, 4], tempos: [], tracks: []}),
+  }});
+  const target = q => { app.context.__q = q; return app.run("impPlayTarget(__q)"); };
+  assert.equal(target({done: false, albums: [{st: "done", ok: 2, job: {chip: "nsf", slug: "castle-quest"}}]}), null, "still running: no Play");
+  assert.equal(target({done: true, albums: [{st: "failed", ok: 0}, {st: "done", ok: 1, job: {chip: "spc", slug: "sky-quest"}}, {st: "done", ok: 2, job: {chip: "nsf", slug: "castle-quest"}}]}), "albums/snes/sky-quest", "the first that came in, in the screen's order");
+  assert.equal(target({done: true, albums: [{st: "failed", ok: 0, msg: "x"}, {st: "skipped", ok: 0}]}), null, "all failed: no Play");
+  assert.equal(target({done: true, stop: true, albums: [{st: "cancelled", ok: 0, job: {chip: "nsf", slug: "castle-quest"}}, {st: "skipped", ok: 0}]}), null, "stopped before anything came in: no Play");
+  assert.equal(target({done: true, stop: true, albums: [{st: "done", ok: 2, job: {chip: "nsf", slug: "castle-quest"}}, {st: "skipped", ok: 0}]}), "albums/nes/castle-quest", "stopped after one game: Play plays it");
+  app.run(`impZipRemember("castle.zip|10|ab", "albums/nes/castle-quest")`);
+  assert.equal(target({done: true, albums: [{st: "already", ok: 0, src: {zipKey: "castle.zip|10|ab"}}]}), "albums/nes/castle-quest", "everything already in: that game");
+  // the screen: Play shown with its target, Done then no longer the primary; Play starts the game from its first song
+  app.run(`S.impQueue = {done: true, lines: false, cur: -1, albums: [{label: "Castle Quest", st: "done", ok: 2, bad: [], count: 2, job: {chip: "nsf", slug: "castle-quest", items: [{st: "done"}, {st: "done"}]}, src: {}}]}`);
+  app.run("impPlayerPaint()");
+  assert.equal(app.el("imppplay").style.display, "");
+  assert.equal(app.el("imppdone").style.display, "");
+  assert.equal(app.run(`document.getElementById("imppdone").classList.contains("primary")`), false);
+  app.run("__started = null; albumPlayIdx = async i => { __started = [S.albumRun.list.map(x => x[0]), i]; }");
+  app.el("imppplay").click();
+  assert.deepEqual(j(app.run("__started")), [["Overworld", "Boss"], 0], "the game's first song, the rest as Up next");
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false, "the screen is gone");
+  // nothing to play: no Play, Done is the primary again
+  app.run(`S.impQueue = {done: true, lines: false, cur: -1, albums: [{label: "X", st: "failed", ok: 0, bad: [], count: 0, msg: "no songs captured", src: {}}]}`);
+  app.run("impPlayerPaint()");
+  assert.equal(app.el("imppplay").style.display, "none");
+  assert.equal(app.run(`document.getElementById("imppdone").classList.contains("primary")`), true);
 });

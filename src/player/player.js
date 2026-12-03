@@ -33,6 +33,8 @@ import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
+import { folderPickable, pickFolder } from "../import/hub.js";
+import { impPlayTarget, impRunning, impSheetClose } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -179,6 +181,18 @@ export function playerQueueStart(songs, idx) {
 }
 // a play that throws must say so: the player's ▶ and its library rows are the only controls, and a swallowed rejection
 // left a tap with no sound, no moving cursor and no message
+// ▶ Play on the finished import screen (Retro plan 2026-12-02 step 2): the screen goes and the game that just came in
+// starts at its first song, in game order, the rest of it as Up next. Nothing plays by itself: only this tap.
+export function playerPlayImported() {
+  const folder = impPlayTarget(S.impQueue);
+  if (!folder || impRunning()) return false;
+  impSheetClose();
+  const want = folder.replace(/^albums\//, ""); // a draft's folder (localFolders) is named without albums/
+  const g = playerGames().find(x => x.local && x.folder === want);
+  if (!g || !g.songs.length) { setInfo("that game has no songs to play"); return false; }
+  playerQueueStart(g.songs, 0);
+  return true;
+}
 export function playerPlayFailed(err) { setInfo("couldn't play: " + (err && err.message || err)); }
 export function playerQueueFromCurrent() { // Prev/Next with no run: the game the open song belongs to becomes the queue
   const games = playerGames();
@@ -454,6 +468,7 @@ function renderLibrary(body) {
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
   const imp = document.createElement("button"); imp.className = "primary"; imp.textContent = "＋ Import files…"; imp.addEventListener("click", () => $("fileinput").click());
   row.append(search, imp);
+  if (folderPickable()) { const fol = document.createElement("button"); fol.textContent = "＋ Folder…"; fol.addEventListener("click", () => pickFolder()); row.appendChild(fol); } // a folder of sets, or the one Files made by unpacking a zip
   body.appendChild(row);
   const sort = document.createElement("div"); sort.className = "row pssort"; sort.setAttribute("role", "group"); sort.setAttribute("aria-label", "Library order");
   for (const [label, on] of [["A–Z", false], ["By system", true]]) {
@@ -638,6 +653,7 @@ function proxySlider(id, evt, label, fmt) {
 // may lead to is a chip the page chose from the best-matching entry, never something the model named.
 export const PLAYER_HELP_ACTIONS = {
   open_import: {gloss: "＋ Import files…", run: () => { playerSheetOpen("library"); $("fileinput").click(); }}, // on the tap itself: a file picker needs the gesture
+  open_folder_import: {gloss: "＋ Folder…", run: () => { playerSheetOpen("library"); pickFolder(); }}, // the shell's folder picker, or a browser's folder input
   show_up_next: {gloss: "Show Up next", run: () => playerSheetOpen("queue")},
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
   library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); playerSheetOpen("library"); }},
@@ -746,6 +762,7 @@ export function initPlayer1() {
   // the brand mark: icons/icon-192.png, which the --player package fills with Spoony the bard (icons/player/)
   if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
   $("playerlib").addEventListener("click", () => playerSheetOpen("library"));
+  $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
   $("playerplay").addEventListener("click", () => playerToggle());
   $("playerprev").addEventListener("click", playerPrev);

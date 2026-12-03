@@ -203,6 +203,7 @@
        application/octet-stream maps to the root "any data" type: Files opens
        directly and everything is selectable — the byte-sniff stays the real gate -->
   <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.nsfe,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.zip,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
+  <input type="file" id="folderinput" multiple webkitdirectory>
   <!-- the ＋∿ chip's own picker: audio only, so iOS opens Files (not the photo library) -->
   <input type="file" id="audioinput" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
   <input type="file" id="stemsinput" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
@@ -1869,7 +1870,8 @@
       <div id="impplist" aria-label="Games and songs in this import"></div>
       <div id="imppfoot">
         <button id="imppstop" type="button">Stop import</button>
-        <button class="primary" id="imppdone" type="button" style="display:none">Done</button>
+        <button id="imppdone" type="button" style="display:none">Done</button>
+        <button class="primary" id="imppplay" type="button" style="display:none">▶ Play</button>
       </div>
     </div>
   </div>
