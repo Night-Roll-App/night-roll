@@ -264,8 +264,9 @@ terminal session writes code.
 ## Agents panel (#1503)
 
 Rows come from two writers: Claude Code's own hook events (automatic rows, #1610) and the main session's CLI (hand-made
-rows and overrides). `~/<stateDir>/agents.json` (bridge/agents.mjs) keeps the listed 50 (live ones first): `{id, label,
-model, app?, state: running|waiting|paused|done|failed|stopped, startedAt, endedAt?, brief, status?, report?, pending?:
+rows and overrides). `~/<stateDir>/agents.json` (bridge/agents.mjs) keeps up to 50 live rows and the newest 100 finished
+ones: `{id, label, model, app?, state: running|waiting|paused|done|failed|stopped, startedAt, endedAt?, finishedAt?, brief,
+status?, report?, pending?:
 pause|resume, pendingAt?, quietAt?, messages: [{at, from: main|agent, text}], rev}` plus, on automatic rows, `auto`,
 `session`, `agentType`, `parent?`, `turns`, `lastAt`. Brief and report are capped at 8 KB, a message at 4000
 characters, the thread at its newest 30.
@@ -277,8 +278,16 @@ characters, the thread at its newest 30.
   `--agent-label <id> "<text>"` (a hand label, never overwritten), `--agent-link <row id> <claude agent id>` (a hand-made
   row takes that agent's automatic events, keeping its label and thread; an automatic row already made for it is folded
   in). On an automatic row `--agent-start` merges instead of starting over.
-- `GET /v1/agents[?since=rev]`: `{last, agents}` changed after `rev`, live first, then the newest. `status` is a hand-set
-  line while it is newer than the row's last automatic state change, else the automatic step.
+- `GET /v1/agents[?since=rev]`: `{last, agents, finished}` changed after `rev`, live first (newest start), then finished
+  (newest finish). `finished` = every finished row, archived ones included. `status` is a hand-set line while it is newer
+  than the row's last automatic state change, else the automatic step.
+- **Finished rows are kept for good** (Josh #1644). A row gets `finishedAt` when it enters done, failed or stopped (by
+  hand or automatically; kept while it moves between those; cleared if it runs again); a row saved before that field
+  existed is backfilled from its last update time. Finished rows past the newest 100 move to
+  `agents-finished.jsonl` beside agents.json (appended first, then agents.json is written: a crash leaves a row in both,
+  served once), so the file every request reads stays small. Older pages:
+  `GET /v1/agents?finished=1[&before=ms][&limit=n]` → `{last, agents, more, finished}`, newest finish first, 50 a page
+  (200 at most). A short automatic helper that ended inside its first 60 s is still never listed.
 - **The gate** (`localCallerError`, review R1) on POST /v1/agents and POST /v1/agents/auto: a process on this Mac
   (127.0.0.1, not the ts.net proxy, not the decision listener: else 403), no `Origin` and no `Sec-Fetch-Site` other than
   `none` (403: a web page in a browser on the Mac), `Host` `127.0.0.1:<port>` or `localhost:<port>` (403: DNS rebinding),
@@ -323,6 +332,13 @@ closes nothing. Capture (step 0a): touch
 stops by itself after 300 files or 30 minutes). SubagentStart/Stop, SessionEnd and PostToolUseFailure need Josh's
 settings paste (docs/plans/2026-12-03-auto-agent-rows-PASTE.md); until then rows come from the PreToolUse/PostToolUse
 events alone.
+- Both panels have two tabs (#1644): **Running** (running, waiting, paused) and **Finished (n)** (done, failed, stopped;
+  newest finish first, each with "Finished Today 14:05" / "Yesterday …" / "Dec 1, …"; "Show older" pages the archive).
+  A row moves to Finished by itself. The tab is remembered (`BridgeChat.agentsTab` in UserDefaults; web
+  `host.keys.agentsTab`, default `ai-agents-tab`). Ids: `ai.agents.tab.running`, `ai.agents.tab.finished`,
+  `ai.agents.older`, `ai.agents.finishedAt.<id>` (the web uses the same strings as `data-testid`).
+- Web: `web/agents.js` (`aiAgentsPoll`, `aiAgentsLoadOlder`, `aiAgentsRender(host, el)`, `AI_AGENTS_CSS`), the twin of
+  the Swift panel; an app mounts it where it wants the panel.
 - BridgeChat: the header's person-in-a-gear button (running-count badge) opens the panel — a 320 pt column on the right in a
   wide window (collapsible to a rail, closable), a sheet on a phone. Closed by default; the mode is kept in UserDefaults
   (`BridgeChat.agentsPanel`) so a relaunch reopens it. Polls every 3 s while open, 30 s otherwise (the badge).
