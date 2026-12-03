@@ -86,6 +86,18 @@ test("player (#1629): a game's effects leave the song list for a folded 'Sound e
   assert.equal(heads()[0].textContent, "▸ Sound effects (2)");
   heads()[0].click();
   assert.equal(heads()[0].textContent, "▾ Sound effects (2)");
+  // an effect outside its fold (review S3): Next from it stays in the effects; a Recent row of one plays it
+  app.run(`S.albumRun = null; S.currentPath = ${JSON.stringify(ct + "ozzie-scream.mid")}; playerQueueFromCurrent()`);
+  assert.deepEqual(j(app.run("S.albumRun.list.map(s => s[0])")), ["Ozzie Scream", "Earthquake"], "an effect's queue is the effects");
+  assert.equal(app.run("S.albumRun.idx"), 0, "at the effect, not at song 1");
+  app.run(`localStorage.setItem("ff1roll-recent", JSON.stringify([{key: ${JSON.stringify(ct + "earthquake.mid")}, title: "Earthquake"}])); S.currentPath = null; S.player.libGame = null; S.player.search = ""; playerSheetOpen("library")`);
+  app.run("S.starts = []; { const q = playerQueueStart; playerQueueStart = (songs, i) => S.starts.push([songs.map(s => s[0]), i]); }");
+  app.run(`(() => { const out = []; const w = n => { if (!n) return; if (String(n.className || "").split(" ").includes("psrecent") || (n.classList && n.classList.contains("psrecent"))) out.push(n); for (const c of n.children || []) w(c); }; w(document.getElementById("playerbody")); out[0].click(); })()`);
+  assert.deepEqual(j(app.run("S.starts")), [[["Ozzie Scream", "Earthquake"], 1]], "a Recent effect plays, in the effects");
+  // Remove counts what goes (review S2)
+  app.run("S.asks = []; appConfirm = (...a) => new Promise(res => S.asks.push({a, res}))");
+  app.run(`playerMenuRemove(playerGames().find(g => g.id === "loc:snes/chrono-trigger"))`);
+  assert.match(app.run("S.asks[0].a[1]"), /and its 2 songs and 2 sound effects leave this/);
   // removing the game: its effects go with it
   app.run(`S.player.shuffle = false; playerRemoveGame(playerGames().find(g => g.id === "loc:snes/chrono-trigger"))`);
   assert.equal(app.run(`localStorage.getItem("ff1roll-draft-${ct}earthquake.mid")`), null);

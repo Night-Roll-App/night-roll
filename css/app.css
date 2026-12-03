@@ -1667,7 +1667,7 @@
   #playerbody .pssong.on, #playerbody .pssong.on .psnum { color: var(--gold); font-weight: 600; }
   #playerbody .pssong.pshit { padding-left: 18px; }
   /* the game's page: ‹ Library · "…", the whole title, Play and Shuffle in words, the songs */
-  .psgamebar { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 1; background: var(--panel); } /* ‹ Library stays in reach while the songs scroll; opaque, so no row shows through */
+  .psgamebar { display: flex; align-items: center; justify-content: space-between; min-height: var(--psbar, 44px); position: sticky; top: 0; z-index: 1; background: var(--panel); } /* ‹ Library stays in reach while the songs scroll; opaque, so no row shows through */
   #playerbody .psback { min-height: 44px; padding: 6px 2px; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1.0625rem; }
   .psgamepage { display: flex; flex-direction: column; gap: 14px; }
   .psgameside { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
@@ -1715,7 +1715,10 @@
   @media (min-width: 700px) and (min-height: 501px) {
     body[data-edition="player"] #playersheet .sheet { width: min(900px, 100%); }
     .psgamepage { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 28px; align-items: start; }
-    .psgameside { position: sticky; top: 0; align-items: flex-start; text-align: left; }
+    /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
+       as the songs scrolled (review M1) */
+    .psgameside { position: sticky; top: calc(var(--psbar, 44px) + 6px); align-items: flex-start; text-align: left; }
+    body[data-edition="player"] #playerbody { min-height: 40vh; } /* a floating sheet keeps its height while a search empties the list (review S8); a phone is full screen */
   }
   #playerclose .xl { display: none; }
   /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
@@ -1730,7 +1733,7 @@
     #playerclose { min-height: 44px; padding: 4px 12px; font-weight: 600; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1rem; }
     #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
     #playersheet .sheet > .sheetx { top: max(12px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
-    #playersheet #playerhead { padding-right: 72px; }
+    #playersheet #playerhead { padding-right: 5.5rem; font-size: clamp(1.25rem, 5.5vw, 1.75rem); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6) */
     #playermenu.on { align-items: flex-end; padding: 0; z-index: 75; }
     #playermenu .sheet { width: 100%; max-width: none; max-height: 85dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   }

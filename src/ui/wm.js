@@ -989,7 +989,10 @@ export function initWm2() {
     if (MODAL_KEEP.has(ov.id)) continue;
     // pointerdown, and only when the backdrop ITSELF is the target — a drag that
     // starts inside the sheet and releases outside must not count as a dismiss
-    ov.addEventListener("pointerdown", e => { if (e.target === ov) ov.classList.remove("on"); });
+    // Not the Retro Player's "…" list: on a phone it sits over the Library's rows, and gone on pointerdown it let the
+    // lift's click land on the row under the finger (seen on the iPhone simulator, review S4) — it closes on the
+    // backdrop's click instead (player.js initPlayer1)
+    if (ov.id !== "playermenu") ov.addEventListener("pointerdown", e => { if (e.target === ov) ov.classList.remove("on"); });
     const sh = ov.querySelector(".sheet");
     if (!sh || sh.querySelector(".sheetx")) continue;
     const x = document.createElement("button");

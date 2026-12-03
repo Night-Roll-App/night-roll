@@ -172,6 +172,14 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), "true", "the sheet under the … list is hidden from VoiceOver (two aria-modal dialogs: an iPad kept the sheet)");
   app.run('playerMenuClose()');
   assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "and back when it closes");
+  // a tap outside it on a phone: not closed on pointerdown (the lift's click fell through to the row under it on the
+  // iPhone, review S4) — the backdrop's own click closes it
+  app.run(`${row(1)}.children[1].click()`);
+  app.run('{ const ov = document.getElementById("playermenu"); ov.dispatchEvent({type: "pointerdown", target: ov}); }');
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true, "still open on pointerdown");
+  app.run('{ const ov = document.getElementById("playermenu"); ov.dispatchEvent({type: "click", target: ov, currentTarget: ov}); }');
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "closed by the click");
+  assert.match(readFileSync(path.join(root, "src/ui/wm.js"), "utf8"), /if \(ov\.id !== "playermenu"\) ov\.addEventListener\("pointerdown"/);
   // long press: 500 ms opens it; a finger that moves 10 px (a scroll) does not; the click after a long press does not open the game
   app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
   app.tick(499);
@@ -200,6 +208,22 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerup"})`);
   app.run(`${row(0)}.children[0].click()`);
   assert.ok(app.run("S.player.libGame"), "a quick tap opens the game");
+  app.run('playerGameBack()');
+  // Return / VoiceOver send a click with detail 0: never the held-click long press (review S5)
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointercancel"})`);
+  app.tick(700);
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "click", detail: 0})`);
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "a key's click is a tap");
+  assert.ok(app.run("S.player.libGame"), "it opens the game");
+  app.run('playerGameBack()');
+  // a scroll since the press: a later pointer click is a tap too
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointercancel"})`);
+  app.tick(700);
+  app.run('S.player.libScrolledAt = performance.now()');
+  app.run(`${row(0)}.children[0].click()`);
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "after a scroll: not the list");
   app.run('playerGameBack()');
   // the song order line moves the tick and the game's songs
   app.run(`${row(0)}.children[1].click()`);
@@ -310,7 +334,13 @@ test("player: the bar's Library opens the playing song's game page, scrolled to 
   assert.equal(app.run("S.player.libToList"), false, "one shot");
   app.run("playerLibraryOpen()");
   assert.equal(app.run("S.player.libGame"), "pub:Mega Man 2", "the next Library tap goes to the playing game again");
+  assert.equal(app.run("S.player.libAt"), "pub:Mega Man 2", "‹ Library lights the game this page is, not the row tapped before (review S7)");
   assert.equal(app.run('document.getElementById("playertitle").textContent'), "Library");
+  // every tab opens at its top (review S1): a tab tap and the sheet opening on a tab
+  app.run('document.getElementById("playerbody").scrollTop = 800; document.getElementById("ptab-queue").click()');
+  assert.equal(top(), 0, "Up next at its top");
+  app.run('document.getElementById("playerbody").scrollTop = 800; playerSheetClose(); playerSheetOpen("settings")');
+  assert.equal(top(), 0, "Settings at its top");
   app.run("PLAYER_HELP_ACTIONS.library_by_system.run()");
   assert.equal(app.run("S.player.libGame"), null, "the By system chip shows the list");
   assert.equal(app.run("S.player.bySystem"), true);

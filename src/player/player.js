@@ -157,6 +157,9 @@ export function playerBySystem(games) { // [{label, games}] A–Z by name, Other
   return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
+export function playerListOf(g, path) { // the queue a path plays in: its game's songs, or its effects (they are their own queue)
+  return (g.effects || []).some(([, p]) => p === path) ? g.effects : g.songs;
+}
 export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path) || (g.effects || []).some(([, p]) => p === path)) || null; }
 
 // ---- the queue ("Up next" on screen): an album run whose list is ours. Starting ANY track lines up its whole game
@@ -198,7 +201,7 @@ export function playerQueueFromCurrent() { // Prev/Next with no run: the game th
   const games = playerGames();
   const g = gameOfPath(games, S.currentPath);
   if (!g) return null;
-  const songs = g.songs;
+  const songs = playerListOf(g, S.currentPath); // an effect: the effects (from song 1 skipped song 1, review S3)
   const at = songs.findIndex(([, p]) => p === S.currentPath);
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
   const list = S.player.shuffle ? shuffled(S.player.queueOrig, S.currentPath) : S.player.queueOrig.slice();
@@ -288,6 +291,7 @@ export function playerRemoveGame(game) {
 const $ = id => document.getElementById(id);
 export function playerSheetOpen(tab) {
   if (tab) S.player.tab = playerTabOf(tab);
+  const body = $("playerbody"); if (body) body.scrollTop = 0; // every tab opens at its top; the Library then scrolls to its row (review S1)
   S.player.libAtFocus = true; // an opening list lands on its game row (once; a redraw while open does not scroll)
   if (S.player.tab === "help") S.player.help.stale = true;
   $("playersheet").classList.add("on");
@@ -501,10 +505,13 @@ function playerLongPress(el, fire) {
   for (const t of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(t, clear);
   el.addEventListener("contextmenu", e => { e.preventDefault(); clear(); if (!st.fired) { st.fired = true; fire(); } });
   // the click handler asks: was that a long press? iOS's own long-press gesture cancels the pointer (pointercancel, so
-  // the timer never fires) and still sends the click — a click held 500 ms without moving is the long press then
-  return () => {
+  // the timer never fires) and still sends the click — a click held 500 ms without moving is the long press then.
+  // Only a pointer's click (detail > 0: Return / VoiceOver send 0), and not when the body scrolled since the press
+  // (a drag-scroll leaves a pointerdown with no click; its time must not turn a later key press into the list)
+  return e => {
     let f = st.fired;
-    if (!f && !st.moved && st.at && performance.now() - st.at >= PLAYER_LONGPRESS_MS) { f = true; fire(); }
+    const held = st.at && !st.moved && (!e || e.detail !== 0) && st.at > (S.player.libScrolledAt || 0) && performance.now() - st.at >= PLAYER_LONGPRESS_MS;
+    if (!f && held) { f = true; fire(); }
     st.fired = false; st.at = 0;
     return f;
   };
@@ -537,7 +544,7 @@ export function playerGameBack() {
 export function playerLibraryOpen() { // the bar's Library: a song playing opens its game's page with that song in view (#1432, #1454)
   const cur = S.currentPath && !S.player.libToList ? gameOfPath(playerGames(), S.currentPath) : null;
   if (S.player.libToList) { S.player.libToList = false; S.player.libGame = null; } // the import screen's Done
-  else if (cur) { S.player.libGame = cur.id; S.player.libFocus = true; }
+  else if (cur) { S.player.libGame = cur.id; S.player.libAt = cur.id; S.player.libFocus = true; } // libAt too: ‹ Library lights this game, not the row tapped yesterday (review S7)
   playerPrefsSave();
   playerSheetOpen("library");
 }
@@ -579,13 +586,18 @@ export function playerMenuShow(headEls, items, label) {
   playerMenuA11y();
 }
 export function playerMenuClose() { S.player.menu = null; const ov = $("playermenu"); if (ov) ov.classList.remove("on"); playerMenuA11y(); }
+// two aria-modal dialogs at once: WebKit on an iPad kept the Library sheet as the modal one and hid the "…" list from
+// VoiceOver (and XCUITest). While the list is open the sheet under it is aria-hidden. Tried and dropped (XCUITest,
+// 2026-12-03): a never-modal sheet (the iPad still hid the list) and flipping aria-modal (the iPhone lost the page).
+// (#confirmsheet over #playersheet works as is: it comes first in index.html.)
 export function playerMenuA11y() {
   const ov = $("playermenu"), sh = $("playersheet"); if (!ov || !sh) return;
   if (ov.classList.contains("on")) sh.setAttribute("aria-hidden", "true"); else sh.removeAttribute("aria-hidden");
 }
 export function playerMenuRemove(g) { // asked in an in-app sheet; nothing goes until Remove is tapped
-  const n = g.songs.length, dev = playerDeviceWord();
-  return appConfirm("Remove this game?", g.title + " and its " + n + (n === 1 ? " song leave" : " songs leave") + " this " + dev + ". Your files are not touched — import them again to bring it back.", "Remove", "Keep").then(ok => {
+  const n = g.songs.length, fx = (g.effects || []).length, dev = playerDeviceWord(); // it removes both: the confirm counts both (review S2)
+  const what = n + (n === 1 ? " song" : " songs") + (fx ? " and " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
+  return appConfirm("Remove this game?", g.title + " and its " + what + " leave this " + dev + ". Your files are not touched — import them again to bring it back.", "Remove", "Keep").then(ok => {
     if (!ok) return false;
     playerRemoveGame(g);
     if (S.player.libGame === g.id) S.player.libGame = null;
@@ -605,7 +617,8 @@ function renderLibrary(body) {
   const games = playerGames();
   const page = S.player.libGame ? games.find(g => g.id === S.player.libGame) : null;
   if (page) { renderGamePage(body, page); return; }
-  S.player.libGame = null; S.player.libFocus = false; playerPrefsSave(); // a game that went (removed, replaced) leaves the list
+  if (S.player.libGame) { S.player.libGame = null; playerPrefsSave(); } // a game that went (removed, replaced) leaves the list; saved only on a change (a list re-renders on every job change)
+  S.player.libFocus = false;
   const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Search games, systems, songs"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
   body.appendChild(search);
@@ -636,7 +649,7 @@ function renderLibrary(body) {
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
     main.append(t, metaLine(g, isCur, "psrowmeta"));
     const wasLong = playerLongPress(main, () => playerMenuOpen(g));
-    main.addEventListener("click", () => { if (!wasLong()) playerGameOpen(g.id); });
+    main.addEventListener("click", e => { if (!wasLong(e)) playerGameOpen(g.id); });
     const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
     more.addEventListener("click", () => playerMenuOpen(g));
     row.append(main, more);
@@ -656,7 +669,7 @@ function renderLibrary(body) {
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     if (!S.player.search && recent.length) {
       list.appendChild(head("RECENT"));
-      for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(psSongRow("▶", songTitleOf(p), g.title, () => playerQueueStart(g.songs, g.songs.findIndex(([, x]) => x === p)), false)).classList.add("psrecent"); }
+      for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(psSongRow("▶", songTitleOf(p), g.title, () => { const l = playerListOf(g, p); playerQueueStart(l, l.findIndex(([, x]) => x === p)); }, false)).classList.add("psrecent"); } // an effect plays in its effects
     }
     if (!S.player.bySystem) { for (const g of shown) gameRow(g); return; }
     for (const grp of playerBySystem(shown)) { // every system open, a plain heading over its games (plan Q5)
@@ -699,7 +712,7 @@ function renderGamePage(body, g) {
   pb.addEventListener("click", () => playerQueueStart(g.songs, 0));
   const sb = document.createElement("button"); sb.innerHTML = pico(PICO.shuffle) + "<span>Shuffle</span>"; sb.setAttribute("aria-label", "Shuffle " + g.title);
   sb.addEventListener("click", () => playerShuffleGame(g));
-  acts.append(pb, sb);
+  if (g.songs.length) acts.append(pb, sb); // a game that is all sound effects has nothing for Play or Shuffle to play
   side.append(t, metaLine(g, playing, "psgamemeta"), acts);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
@@ -714,7 +727,7 @@ function renderGamePage(body, g) {
     const fxh = document.createElement("button"); fxh.className = "pseffectshead";
     const fx = document.createElement("div"); fx.className = "pseffects"; fx.setAttribute("role", "list");
     const fxOpen = open => { fx.style.display = open ? "" : "none"; fxh.setAttribute("aria-expanded", String(open)); fxh.textContent = (open ? "▾" : "▸") + " Sound effects (" + g.effects.length + ")"; };
-    let open = false;
+    let open = S.player.fxOpen === g.id; // kept across a redraw (an import's job change folded it under the finger)
     g.effects.forEach(([title, path], i) => {
       const on = path === S.currentPath;
       const r = psSongRow(String(i + 1), title, "", () => playerQueueStart(g.effects, i), on);
@@ -722,7 +735,7 @@ function renderGamePage(body, g) {
       fx.appendChild(r);
     });
     fxOpen(open);
-    fxh.addEventListener("click", () => fxOpen(fx.style.display === "none"));
+    fxh.addEventListener("click", () => { const o = fx.style.display === "none"; S.player.fxOpen = o ? g.id : null; fxOpen(o); });
     songs.append(fxh, fx);
   }
   pg.append(side, songs);
@@ -957,10 +970,9 @@ export function initPlayer1() {
   $("playerimport").addEventListener("click", () => playerImportTap());
   $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
-  // two aria-modal dialogs at once: WebKit on an iPad kept the Library sheet as the modal one and hid the "…" list
-  // from VoiceOver (and XCUITest). While the list is open the sheet under it is hidden from accessibility; a
-  // MutationObserver, because wm.js's backdrop and Escape close the overlay without playerMenuClose
+  // playerMenuA11y on every open and close: wm.js's backdrop and Escape close the list without playerMenuClose
   if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
+  $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); }, {passive: true}); // playerLongPress: a scroll ends any press
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
   $("playerplay").addEventListener("click", () => playerToggle());
@@ -972,7 +984,7 @@ export function initPlayer1() {
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
   $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
-  for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
+  for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
   // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way. A song
