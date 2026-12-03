@@ -34,6 +34,8 @@
 // auto-Compact" below].
 // POST /v1/shot takes a PNG/JPEG and answers {path} under
 // <state-dir>/shots; Claude Code gets that directory via --add-dir.
+// GET /v1/shots/<file name> serves one back (#1542: a sent message's
+// thumbnail on a device that has no copy of its own).
 // POST /v1/chat/completions may carry an optional x-nr-ctx-parts header
 // (JSON {part: chars}, e.g. {"notes":1200,"facts":900}) describing this
 // turn's pushed context block; recorded as-is in that turn's row of the
@@ -1697,6 +1699,15 @@ const server = http.createServer(async (req, res) => {
   if (imgm) { // one stored picture; ids never change content, so a client may cache it for good
     const f = imageFile(decodeURIComponent(imgm[1]));
     if (!f) return json(res, 404, {error: {message: "no such image"}});
+    cors(res);
+    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": "private, max-age=31536000, immutable"});
+    return fs.createReadStream(f).pipe(res);
+  }
+  const shotm = req.method === "GET" && url.pathname.match(/^\/v1\/shots\/([^/]+)$/);
+  if (shotm) { // a screenshot a client sent (#1542), by its file name; names only, never paths
+    let name = ""; try { name = decodeURIComponent(shotm[1]); } catch (err) { /* bad escape */ }
+    const f = /^[\w-][\w.-]*\.(png|jpg)$/.test(name) ? path.join(SHOTS_DIR, name) : null;
+    if (!f || !fs.existsSync(f)) return json(res, 404, {error: {message: "no such screenshot"}});
     cors(res);
     res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": "private, max-age=31536000, immutable"});
     return fs.createReadStream(f).pipe(res);
