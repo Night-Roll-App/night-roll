@@ -4316,6 +4316,18 @@ vm tests: tests/player.test.mjs "hand-over (ImportPlugin)", "folders",
 "import screen ▶ Play" — the folder/zip comparison runs on the free CC0/MIT
 fixtures in tests/fixtures/free/ (LICENSES.md there).
 
+**A changed zip replaces its album (Josh #1581/#1584, 2026-12-03).** Found by
+SOURCE, never title: the zip's file name (the `IMP_ZIPS` record's key prefix,
+and `draft.zip` on every song captured since) → the old album folder(s); a
+legacy album with neither is found by `draft.src` (most of a folder's songs
+name files of the new zip). `impReplacePlan` snapshots the old songs, the album
+is captured fresh (`impCaptureAll(null, true)` — no `impHaveSkip`), and only when
+it came in whole does `impReplaceFinish` delete the old songs not written again
+(stub, notes, IDB notes, `idbNsfDropTracks`) and move Recent / last song / Up
+next to each successor (same source file, else same place). Unchanged zips stay
+"already in" from their key alone (no full read, no capture); the finished
+screen tallies `impTally`: "1 new, 38 updated, 359 unchanged".
+
 **Not done:** Safari fallback (a downloadable project bundle),
 autosave-on-edit-INTO-THE-FOLDER (every edit still stays device-local
 until a deliberate Publish to folder…, same as GitHub mode — Model B,
