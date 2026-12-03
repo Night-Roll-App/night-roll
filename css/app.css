@@ -1649,18 +1649,9 @@
   #playerlist { display: flex; flex-direction: column; }
   #playerlist .pssys { text-transform: uppercase; padding-top: 14px; }
   .psrow { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--grid); }
-  #playerbody .psrowmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px; background: none; border: 0; border-radius: 0;
+  #playerbody .psrowmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 60px; padding: 10px 4px; background: none; border: 0; border-radius: 0;
                            text-align: left; font-family: var(--sans); color: var(--text); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   #playerbody .psrowmain:active, #playerbody .pssong:active, #playermenu .psmenuitem:active { transform: none; filter: none; background: var(--panel2); }
-  .psrowtx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-  /* the app's own covers (player.js playerCover, plan §3.4): a square, the system's colour along the bottom */
-  .pscover { flex: none; display: block; width: 56px; height: 56px; border-radius: 9px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--grid); background: #1C2340; }
-  .pscover svg, .pscover img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .pscover text { font-family: var(--mono); }
-  .psgamecover { width: 168px; height: 168px; border-radius: 14px; margin-bottom: 8px; }
-  .psmenuid { display: flex; align-items: center; gap: 12px; }
-  .psmenuid .pscover { width: 48px; height: 48px; border-radius: 8px; }
-  .psmenutx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .psrowtitle { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
   .psrowmeta, .psgamemeta, .psmenumeta { font-size: 0.875rem; color: var(--dim); }
   .psrow.now .psrowtitle, .psplaying { color: var(--gold); }
@@ -1741,7 +1732,6 @@
     /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
        as the songs scrolled (review M1) */
     .psgameside { position: sticky; top: calc(var(--psbar, 44px) + 6px); align-items: flex-start; text-align: left; }
-    .psgamecover { width: 100%; max-width: min(280px, 30dvh); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
     body[data-edition="player"] #playerbody { min-height: 40vh; } /* a floating sheet keeps its height while a search empties the list (review S8); a phone is full screen */
   }
   #playerclose .xl { display: none; }

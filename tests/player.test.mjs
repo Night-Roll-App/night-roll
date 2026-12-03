@@ -106,13 +106,13 @@ test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey s
   app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = "albums/starters/fur-elise.mid"; playerSheetOpen("library")');
   const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
   const rows = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").map(r => {
-    const main = r.children[0], more = r.children[1], tx = main.children[1], meta = tx.children[1];
-    return {cover: main.children[0].className, title: tx.children[0].textContent, cls: tx.children[0].className, meta: meta.children.length ? meta.children[0].textContent + meta.children[1].text : meta.textContent,
+    const main = r.children[0], more = r.children[1], meta = main.children[1];
+    return {title: main.children[0].textContent, cls: main.children[0].className, meta: meta.children.length ? meta.children[0].textContent + meta.children[1].text : meta.textContent,
       kids: r.children.length, more: more.textContent, label: more.getAttribute("aria-label"), now: r.className.split(" ").includes("now")}; }); })()`));
   assert.deepEqual(rows(), [
-    {cover: "pscover", title: "Starfall", cls: "psrowtitle", meta: "SNES · 2 songs", kids: 2, more: "…", label: "More for Starfall", now: false},
-    {cover: "pscover", title: long, cls: "psrowtitle", meta: "NES · 2 songs", kids: 2, more: "…", label: "More for " + long, now: false},
-    {cover: "pscover", title: "Starters", cls: "psrowtitle", meta: "Playing · 1 song", kids: 2, more: "…", label: "More for Starters", now: true},
+    {title: "Starfall", cls: "psrowtitle", meta: "SNES · 2 songs", kids: 2, more: "…", label: "More for Starfall", now: false},
+    {title: long, cls: "psrowtitle", meta: "NES · 2 songs", kids: 2, more: "…", label: "More for " + long, now: false},
+    {title: "Starters", cls: "psrowtitle", meta: "Playing · 1 song", kids: 2, more: "…", label: "More for Starters", now: true},
   ], "a row is the title and one … — the playing game says Playing on its grey line");
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   const rule = css.match(/\.psrowtitle \{[^}]*\}/)[0];
@@ -128,33 +128,6 @@ test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey s
   assert.deepEqual(j(app.run("S.starts")), [[["Opening", "Boss Battle"], 1]], "the whole game is queued, from the hit");
   app.run('S.player.search = "zzzz"; playerSheetRender()');
   assert.deepEqual(j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pshead").map(h => h.textContent); })()`)), ["No match"]);
-});
-
-test("covers (retro-ui plan step 4, §3.4): drawn from the title and system — same title, same cover; initials skip small words, a number stays whole; an unknown system is Other grey; rows, the game page and the … list carry one", async () => {
-  const app = await createApp({edition: "player"});
-  const cover = g => app.run(`playerCover(${JSON.stringify(g)})`);
-  const a = cover({title: "Super Mega Turbo Fighter II", system: "NES"});
-  assert.equal(a, cover({title: "Super Mega Turbo Fighter II", system: "NES"}), "same title → same SVG");
-  assert.notEqual(a, cover({title: "Tiny Quest", system: "NES"}), "two NES games differ");
-  assert.match(a, /^<svg class="pscoversvg"[^>]*aria-hidden="true"/);
-  assert.match(a, />NES<\/text>/); assert.match(a, /fill="#5B78E8"/);
-  assert.equal(app.run('playerCoverInitials("The Chronicles of the Seven Crystal Kingdoms")'), "CSC");
-  assert.equal(app.run('playerCoverInitials("Kart 64 Racing")'), "K64R");
-  assert.equal(app.run('playerCoverInitials("Galaxy Kart Racing 64: Grand Prix")'), "GKR");
-  assert.equal(app.run('playerCoverInitials("Starters")'), "S");
-  const other = cover({title: "Starters", system: ""});
-  assert.match(other, />OTHER<\/text>/); assert.match(other, /fill="#6B77A0"/, "unknown system → Other grey");
-  assert.match(cover({title: "x", system: "Dreamcast"}), />OTHER<\/text>/);
-  assert.match(cover({title: "x", system: "SNES", art: "covers/a\"b.jpg"}), /^<img class="pscoverimg" alt="" src="covers\/a&#34;b\.jpg">$/, "a picture takes the square when there is one");
-  // the three places it is drawn
-  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}; S.player.search = ""; S.player.bySystem = false; playerSheetOpen("library")');
-  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
-  const covers = id => app.run(`(() => { ${walk} return find(document.getElementById("${id}"), "pscover").length; })()`);
-  assert.equal(covers("playerbody"), 1, "the row");
-  app.run('playerGameOpen("pub:Starters")');
-  assert.equal(covers("playerbody"), 1, "the game page");
-  app.run('playerMenuOpen(playerGames()[0])');
-  assert.equal(covers("playermenuhead"), 1, "the … list's header");
 });
 
 test("Library RECENT: the device's recent rows ({key, title}) list the songs of games still here, newest first; a tap plays from that song (it never showed: rows were compared to paths as objects)", async () => {
@@ -308,7 +281,7 @@ test("Library game page (retro-ui plan step 3): a row opens it — the full titl
   assert.ok(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").length; })()`), "the rows are back");
   app.run("S.flush()");
   assert.equal(app.run('document.getElementById("playerbody").scrollTop'), 900 - (600 - 60) / 2, "the game's row, centred");
-  const lit = () => app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psflash").map(r => r.children[0].children[1].children[0].textContent); })()`);
+  const lit = () => app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psflash").map(r => r.children[0].children[0].textContent); })()`);
   assert.deepEqual(j(lit()), [long], "that row is lit");
   app.tick(1300);
   assert.deepEqual(j(lit()), [], "for a moment");
