@@ -32,3 +32,13 @@ An original dragon king playing electric guitar (Josh, 2026-11-28: "majestic …
 - **Fretworks app icon (Josh 2026-11-28: "we already had the wizard"). Final: D9s** (D9n without the moon — the centred moon read as a white afro at icon size; Josh: "just go with no moon at all"). Before that: D9n** (`dragon-king-D9n-1024.png`) — D9 (D4's violet king, mint eyes, wings spread, red superstrat, D5's moon halo) with a narrow wedge snout (D9j), real arms from D9m (fretting hand on the neck, strumming forearm across the body) and tiny fangs: two 1×2 upper, two 1-px lower. Josh 2026-11-28: "n! looks great".
 - Iteration path: D9 → D9a–e (muzzles; "sad dog", "hippo") → D9f–j (narrow snouts) → D9k–m (arms; teeth too big) → D9n–p (tiny teeth).
 - Also liked: D5 (black-and-gold, moon halo) and D7 (midnight king on a gold crescent).
+
+## Keywing (piano) and Halloo (chat)
+
+Josh, 2026-12-02: the piano app's mascot is **Keywing** (#4 in `sprites.json`) and NR Chat's is **Halloo** (#14); he asked for more and better versions of each. No pick yet.
+
+- **Night Roll Piano:** P1–P8 in `piano-icons.json` / `.png` / `.html`. P7 is the original sketch; the rest are redrawn on a 32×32 grid (wings spread, at the keys, in flight, close-up, wings up, catching falling note bars, hatchling).
+- **NR Chat:** C1–C8 in `chat-icons.json` / `.png` / `.html`. C1 is the original sketch; the rest add speech bubbles (calling, bubble from the horn, close-up, inside a bubble, horn only, call and answer, original + bubble).
+- Each candidate is kept at 1024 px in `piano/P<n>-1024.png` / `chat/C<n>-1024.png`, and as a transparent in-app mascot in `piano/P<n>.imageset/` / `chat/C<n>.imageset/` (copy one over an app's `Mascot.imageset`).
+- Rebuild: `node tools/brand/piano/icons.mjs && node tools/brand/piano/html.mjs piano`; `node tools/brand/chat/icons.mjs && node tools/brand/piano/html.mjs chat`.
+- Install a pick: `node tools/brand/app-icon-ios.mjs P3 <AppIcon.appiconset dir> piano-icons.json` (third argument = the candidate file; a sprite name works for `sprites.json`, e.g. `Halloo … sprites.json`). `mascot-imageset.mjs <id> <dir> 6 piano-icons.json` does the same for the in-app mascot.

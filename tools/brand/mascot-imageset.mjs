@@ -2,18 +2,18 @@
 // tools/brand/mascot-imageset.mjs — one candidate from docs/brand/mascots/app-icons.json as an
 // in-app Xcode image set: a transparent PNG (24×24 sprite at an integer scale, no background),
 // so the mascot can stand in a header (Josh, Terminal #458). Zero dependencies.
-//   node tools/brand/mascot-imageset.mjs <id e.g. G6> <Mascot.imageset dir> [scale=8]
+//   node tools/brand/mascot-imageset.mjs <id e.g. G6> <Mascot.imageset dir> [scale=8] [json in docs/brand/mascots, default app-icons.json]
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import zlib from "node:zlib";
 
-const [id, dirArg, scArg] = process.argv.slice(2);
+const [id, dirArg, scArg, src = "app-icons.json"] = process.argv.slice(2);
 if (!id || !dirArg) { console.error("usage: mascot-imageset.mjs <id> <Mascot.imageset dir> [scale]"); process.exit(1); }
-const list = JSON.parse(readFileSync(new URL("../../docs/brand/mascots/app-icons.json", import.meta.url), "utf8"));
-const s = list.find(x => x.id === id);
+const list = JSON.parse(readFileSync(new URL("../../docs/brand/mascots/" + src, import.meta.url), "utf8"));
+const s = list.find(x => x.id === id || x.name === id);
 if (!s) { console.error("no candidate " + id); process.exit(1); }
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-const N = 24, sc = Number(scArg) || 8, SIZE = N * sc;
+const N = s.px.length, sc = Number(scArg) || 8, SIZE = N * sc;
 const buf = Buffer.alloc(SIZE * SIZE * 4); // transparent
 s.px.forEach((row, y) => [...row].forEach((ch, x) => {
   if (ch === ".") return;

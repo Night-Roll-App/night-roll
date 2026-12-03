@@ -2,18 +2,19 @@
 // tools/brand/app-icon-ios.mjs — one candidate from docs/brand/mascots/app-icons.json as a
 // single-size iOS AppIcon.appiconset: 1024x1024 opaque PNG (sprite at the largest integer
 // scale within ~80% of the square, centred on #0D1120) plus Contents.json. Zero dependencies.
-//   node tools/brand/app-icon-ios.mjs <id e.g. T1> <AppIcon.appiconset dir>
+//   node tools/brand/app-icon-ios.mjs <id e.g. T1> <AppIcon.appiconset dir> [json in docs/brand/mascots, default app-icons.json]
+// The id may be a sprite name (sprites.json has names, no ids); the grid size is the sprite's own.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import zlib from "node:zlib";
 
-const [id, dirArg] = process.argv.slice(2);
+const [id, dirArg, src = "app-icons.json"] = process.argv.slice(2);
 if (!id || !dirArg) { console.error("usage: app-icon-ios.mjs <id> <AppIcon.appiconset dir>"); process.exit(1); }
-const list = JSON.parse(readFileSync(new URL("../../docs/brand/mascots/app-icons.json", import.meta.url), "utf8"));
-const s = list.find(x => x.id === id);
+const list = JSON.parse(readFileSync(new URL("../../docs/brand/mascots/" + src, import.meta.url), "utf8"));
+const s = list.find(x => x.id === id || x.name === id);
 if (!s) { console.error("no candidate " + id); process.exit(1); }
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-const SIZE = 1024, N = 24, sc = Math.floor(SIZE * 0.8 / N), off = (SIZE - N * sc) / 2;
+const SIZE = 1024, N = s.px.length, sc = Math.floor(SIZE * 0.8 / N), off = Math.floor((SIZE - N * sc) / 2);
 const buf = Buffer.alloc(SIZE * SIZE * 3);
 for (let i = 0; i < SIZE * SIZE; i++) buf.set(hex("#0D1120"), i * 3);
 s.px.forEach((row, y) => [...row].forEach((ch, x) => {
