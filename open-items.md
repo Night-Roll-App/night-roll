@@ -14,6 +14,8 @@ Too many approval cards on the iPad (grep, ls…), most say "Classifier unavaila
 2. Try Claude Code Remote Control once (`/remote-control`), whose prompts have a real "always allow" (#1491, #1519).
 Claude's side: run commands one at a time; watcher restarts alone.
 
+Retro Dev storage (#1536): 4.69 GB mid-import (only to F) vs ~1 GB of zips. After his import, measure what takes the space (originals vs captures vs rendered audio caches) and make caches bounded or purgeable. Normal users won't have a 1 TB phone.
+
 ## NOW (2026-12-01)
 Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by Josh 2026-12-01 ("the deploy hold is over"): pushes to main and iPad installs are allowed again.
 
