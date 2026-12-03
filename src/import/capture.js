@@ -1973,6 +1973,7 @@ export function impUndoReplaced() { // Undo updates: the songs a replace moved a
 export function impPlayerDone() { // Done: the screen goes and the Library — where the songs landed — opens
   if (impRunning()) return;
   impSheetClose();
+  S.player.libToList = true; // the list, where the new games are — not the open song's game page (#1621)
   const lib = document.getElementById("playerlib");
   if (lib) lib.click();
 }

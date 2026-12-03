@@ -1144,7 +1144,7 @@
 <div class="overlay" id="playersheet" role="dialog" aria-label="Player">
   <div class="sheet help">
     <button class="sheetx" id="playerclose" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
-    <h2>RETRO PLAYER</h2>
+    <h2 id="playerhead"><span class="wmtitle" id="playertitle">Library</span><button id="playerimport" class="primary" aria-label="Import">＋ Import</button></h2>
     <div id="playertabs" role="tablist" aria-label="Player section">
       <button id="ptab-library" role="tab" aria-selected="true" class="on">Library</button>
       <button id="ptab-queue" role="tab" aria-selected="false">Up next</button>
@@ -1154,6 +1154,14 @@
     </div>
     <div id="playersheetstatus" class="meta"></div>
     <div id="playerbody"></div>
+  </div>
+</div>
+<div class="overlay" id="playermenu" style="z-index:75">
+  <div class="sheet">
+    <button class="sheetx" id="playermenuclose" aria-label="Close"><span aria-hidden="true">✕</span></button>
+    <div><h2 id="playermenulabel" class="sr-only">More</h2></div>
+    <div id="playermenuhead"></div>
+    <div id="playermenubody" role="menu"></div>
   </div>
 </div>
 <div class="overlay" id="helpsheet">

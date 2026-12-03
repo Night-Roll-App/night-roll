@@ -217,7 +217,12 @@ export const S = {
   editOn: false,
   listenerMode: false,
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
-  player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, libOpen: [], openGames: [], queueOrig: null, tab: "library", search: "", armed: null, pausedAt: 0, np: null,
+  player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
+    libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); memory only
+    libScroll: 0, // the list's scroll place when a game page opened: ‹ Library goes back to it
+    libFocus: false, // set by the bar's Library button: the next render scrolls the playing song into view
+    libToList: false, // one shot, set by the import screen's Done: the bar's Library opens the list, not the open song's game
+    menu: null, // the "…" sheet's game id while it is open (long press or "…")
     scrub: null, // the scrubber while a finger holds it: {id, sec, cursor} — the seek waits for the release
     // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
     help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},

@@ -23,7 +23,8 @@ import { updateTrackGains } from "../audio/engine.js";
 import { CHIPS } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
-import { albumEffectiveOrder, albumHasTrackData, albumOrderControl, draftOrderOf, localAlbumOrder, localHasOrder } from "../model/album-order.js";
+import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder } from "../model/album-order.js";
+import { appConfirmImpl as appConfirm } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
 import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
@@ -53,7 +54,6 @@ export function playerPrefsLoad() {
     const rep = localStorage.getItem(PREF + "repeat"); if (REPEAT_MODES.includes(rep)) p.repeat = rep;
     p.shuffle = localStorage.getItem(PREF + "shuffle") === "1";
     p.bySystem = localStorage.getItem(PREF + "libby") === "system";
-    const open = JSON.parse(localStorage.getItem(PREF + "libopen") || "[]"); p.libOpen = Array.isArray(open) ? open.filter(x => typeof x === "string") : [];
   } catch (err) { /* private mode: defaults */ }
 }
 export function playerPrefsSave() {
@@ -64,7 +64,6 @@ export function playerPrefsSave() {
     localStorage.setItem(PREF + "repeat", p.repeat);
     localStorage.setItem(PREF + "shuffle", p.shuffle ? "1" : "0");
     localStorage.setItem(PREF + "libby", p.bySystem ? "system" : "az");
-    localStorage.setItem(PREF + "libopen", JSON.stringify(p.libOpen));
   } catch (err) { /* private mode */ }
 }
 
@@ -152,12 +151,6 @@ export function playerBySystem(games) { // [{label, games}] A–Z by name, Other
   return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
-export function playerToggleSystemOpen(label) { // sections start collapsed; the open ones are a device pref
-  const o = S.player.libOpen, i = o.indexOf(label);
-  if (i < 0) o.push(label); else o.splice(i, 1);
-  playerPrefsSave();
-  return i < 0;
-}
 export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path)) || null; }
 
 // ---- the queue ("Up next" on screen): an album run whose list is ours. Starting ANY track lines up its whole game
@@ -263,7 +256,8 @@ export function playerTrackMute(ti) { const st = S.trackState[ti] || (S.trackSta
 export function playerTrackSolo(ti) { const st = S.trackState[ti] || (S.trackState[ti] = {muted: false, solo: false}); st.solo = !st.solo; updateTrackGains(); draw(); }
 export function playerTrackVol(ti, v) { const tr = S.song && S.song.tracks[ti]; if (!tr) return; tr.vol = +v === 1 ? undefined : Math.max(0, Math.min(1.5, +v)); updateTrackGains(); }
 
-// ---- removing an imported game: the device's captures of it, nothing else (the user's own import; tap twice)
+// ---- removing an imported game: the device's captures of it, nothing else (the user's own import; asked first —
+// the "…" sheet's Remove opens an appConfirm, playerMenuRemove)
 export function playerRemoveGame(game) {
   if (!game || !game.local) return;
   const keys = game.songs.map(([, k]) => k);
@@ -450,6 +444,7 @@ export function playerSheetRender() {
   const body = $("playerbody"); if (!body) return;
   S.player.tab = playerTabOf(S.player.tab);
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
+  const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
   body.innerHTML = "";
   const tab = S.player.tab;
   if (tab === "library") renderLibrary(body);
@@ -459,19 +454,141 @@ export function playerSheetRender() {
   else renderHelp(body);
 }
 // the bar's icon shapes (index.html), for buttons this module builds itself
-const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>'};
+const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>', file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>'};
 function pico(paths) { return '<svg class="pico" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>"; }
 function head(text) { const h = document.createElement("div"); h.className = "pshead"; h.textContent = text; return h; }
+// ---- the Library (docs/plans/2026-12-03-retro-ui.md, Josh #1621: titles were cut by three buttons on every row, and
+// opening a game did not help). A row is the whole title, wrapping, a grey "system · songs" line and one "…"; a tap
+// opens the game's own page (Play and Shuffle in words, one tap per song); "…" and a long press open the same list.
+export const PLAYER_TAB_NAMES = {library: "Library", queue: "Up next", tracks: "Tracks", settings: "Settings", help: "Help"};
+export const PLAYER_LONGPRESS_MS = 500, PLAYER_LONGPRESS_SLOP = 10; // fires at 500 ms; a finger that moves 10 px is a scroll
+export function playerDeviceWord() { // the Remove line names the device the songs leave: "this iPhone" / "this iPad"
+  const n = typeof navigator !== "undefined" && navigator ? navigator : {};
+  const ua = n.userAgent || "";
+  if (/iPhone|iPod/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && n.maxTouchPoints > 1)) return "iPad"; // iPadOS reports a Mac
+  return "device";
+}
+export function playerGameMeta(g, playing) { // the grey line under a title: "Playing · SNES · 14 songs"
+  const n = g.songs.length;
+  return [playing ? "Playing" : "", g.system, n + (n === 1 ? " song" : " songs")].filter(Boolean).join(" · ");
+}
+function metaLine(g, playing, cls) {
+  const m = document.createElement("span"); m.className = cls;
+  if (playing) { const p = document.createElement("span"); p.className = "psplaying"; p.textContent = "Playing"; m.append(p, document.createTextNode(" · " + playerGameMeta(g, false))); }
+  else m.textContent = playerGameMeta(g, false);
+  return m;
+}
+// long press = the "…" list. A finger that moves is a scroll (pointercancel or 10 px), never a menu; the click that
+// follows a long press is eaten so the row does not also open. contextmenu covers a mouse's right click.
+function playerLongPress(el, fire) {
+  const st = {t: null, x: 0, y: 0, fired: false};
+  const clear = () => { if (st.t) { clearTimeout(st.t); st.t = null; } };
+  el.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    clear(); st.fired = false; st.x = e.clientX; st.y = e.clientY;
+    st.t = setTimeout(() => { st.t = null; st.fired = true; fire(); }, PLAYER_LONGPRESS_MS);
+  });
+  el.addEventListener("pointermove", e => { if (st.t && Math.hypot(e.clientX - st.x, e.clientY - st.y) > PLAYER_LONGPRESS_SLOP) clear(); });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(t, clear);
+  el.addEventListener("contextmenu", e => { e.preventDefault(); clear(); if (!st.fired) { st.fired = true; fire(); } });
+  return () => { const f = st.fired; st.fired = false; return f; }; // the click handler asks: was that a long press?
+}
+// a song row: number (or ▶ for the playing one, in the same column so nothing moves), the title wrapping, an optional
+// grey line under it
+function psSongRow(num, title, sub, onTap, on) {
+  const b = document.createElement("button"); b.className = "pssong" + (on ? " on" : "");
+  const n = document.createElement("span"); n.className = "psnum"; n.textContent = on ? "▶" : num;
+  const t = document.createElement("span"); t.className = "pssongtitle"; t.textContent = title;
+  b.append(n, t);
+  if (sub) { const s = document.createElement("span"); s.className = "pssongsub"; s.textContent = sub; b.appendChild(s); }
+  b.setAttribute("aria-label", (n.textContent ? n.textContent + " " : "") + title + (on ? ", playing" : "") + (sub ? ", " + sub : "")); // spans side by side read as one word to VoiceOver
+  if (onTap) b.addEventListener("click", onTap);
+  return b;
+}
+export function playerGameOpen(id) { // the list's place is kept for ‹ Library
+  const b = $("playerbody");
+  S.player.libScroll = b ? b.scrollTop || 0 : 0;
+  S.player.libGame = id;
+  playerSheetRender();
+  if (b) b.scrollTop = 0;
+}
+export function playerGameBack() {
+  S.player.libGame = null;
+  playerSheetRender();
+  const b = $("playerbody"); if (b) b.scrollTop = S.player.libScroll || 0;
+}
+export function playerLibraryOpen() { // the bar's Library: a song playing opens its game's page with that song in view (#1432, #1454)
+  const cur = S.currentPath && !S.player.libToList ? gameOfPath(playerGames(), S.currentPath) : null;
+  if (S.player.libToList) { S.player.libToList = false; S.player.libGame = null; } // the import screen's Done
+  else if (cur) { S.player.libGame = cur.id; S.player.libFocus = true; }
+  playerSheetOpen("library");
+}
+export function playerShuffleGame(g) { playerSetShuffle(true); return playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); }
+// ---- the "…" list: an in-app sheet (never a system dialog) — from the bottom on a phone, a small panel on an iPad
+export function playerMenuItems(g) {
+  const items = [
+    {label: "Play", icon: PICO.play, run: () => playerQueueStart(g.songs, 0)},
+    {label: "Shuffle", icon: PICO.shuffle, run: () => playerShuffleGame(g)},
+  ];
+  if (g.ordered) { // Game order | A–Z: one device-wide pref (Josh #1408), as the old switch inside each game was
+    items.push({heading: "Song order"});
+    for (const [mode, label] of [["game", "Game order"], ["az", "A–Z"]]) items.push({label, checked: S.albumOrderPref === mode, run: () => { if (S.albumOrderPref !== mode) { setAlbumOrderPref(mode); playerSheetRender(); } }});
+  }
+  if (g.local) items.push({label: "Remove from this " + playerDeviceWord() + "…", icon: PICO.trash, cls: "danger", run: () => playerMenuRemove(g)});
+  return items;
+}
+export function playerMenuOpen(g) {
+  S.player.menu = g.id;
+  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = g.title;
+  playerMenuShow([t, metaLine(g, false, "psmenumeta")], playerMenuItems(g), "More for " + g.title);
+}
+export function playerMenuShow(headEls, items, label) {
+  const ov = $("playermenu"), head = $("playermenuhead"), body = $("playermenubody");
+  if (!ov || !head || !body) return;
+  head.innerHTML = ""; for (const el of headEls) head.appendChild(el);
+  $("playermenulabel").textContent = label;
+  body.innerHTML = "";
+  for (const it of items) {
+    if (it.heading) { const h = document.createElement("div"); h.className = "psmenuhd"; h.textContent = it.heading; body.appendChild(h); continue; }
+    const b = document.createElement("button"); b.className = "psmenuitem" + (it.cls ? " " + it.cls : "");
+    b.setAttribute("role", it.checked === undefined ? "menuitem" : "menuitemradio");
+    if (it.checked !== undefined) b.setAttribute("aria-checked", String(it.checked));
+    b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
+    b.addEventListener("click", () => { playerMenuClose(); it.run(); });
+    body.appendChild(b);
+  }
+  ov.classList.add("on");
+}
+export function playerMenuClose() { S.player.menu = null; const ov = $("playermenu"); if (ov) ov.classList.remove("on"); }
+export function playerMenuRemove(g) { // asked in an in-app sheet; nothing goes until Remove is tapped
+  const n = g.songs.length, dev = playerDeviceWord();
+  return appConfirm("Remove this game?", g.title + " and its " + n + (n === 1 ? " song leave" : " songs leave") + " this " + dev + ". Your files are not touched — import them again to bring it back.", "Remove", "Keep").then(ok => {
+    if (!ok) return false;
+    playerRemoveGame(g);
+    if (S.player.libGame === g.id) S.player.libGame = null;
+    playerSheetRender(); playerBar();
+    return true;
+  });
+}
+export function playerImportTap() { // ＋ Import: files, or a folder where one can be picked (a lone choice opens the picker at once)
+  if (!folderPickable()) { $("fileinput").click(); return; }
+  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = "Import";
+  playerMenuShow([t], [
+    {label: "Import files…", icon: PICO.file, run: () => $("fileinput").click()}, // on the tap itself: a file picker needs the gesture
+    {label: "Import a folder…", icon: PICO.folder, run: () => pickFolder()},
+  ], "Import");
+}
 function renderLibrary(body) {
   const games = playerGames();
-  const row = document.createElement("div"); row.className = "row";
-  const search = document.createElement("input"); search.type = "search"; search.placeholder = "Search games, systems, tracks"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library"); search.style.flex = "1";
+  const page = S.player.libGame ? games.find(g => g.id === S.player.libGame) : null;
+  if (page) { renderGamePage(body, page); return; }
+  S.player.libGame = null; S.player.libFocus = false; // a game that went (removed, replaced) leaves the list
+  const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Search games, systems, songs"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
-  const imp = document.createElement("button"); imp.className = "primary"; imp.textContent = "＋ Import files…"; imp.addEventListener("click", () => $("fileinput").click());
-  row.append(search, imp);
-  if (folderPickable()) { const fol = document.createElement("button"); fol.textContent = "＋ Folder…"; fol.addEventListener("click", () => pickFolder()); row.appendChild(fol); } // a folder of sets, or the one Files made by unpacking a zip
-  body.appendChild(row);
-  const sort = document.createElement("div"); sort.className = "row pssort"; sort.setAttribute("role", "group"); sort.setAttribute("aria-label", "Library order");
+  body.appendChild(search);
+  const sort = document.createElement("div"); sort.className = "seg2 pssort"; sort.setAttribute("role", "group"); sort.setAttribute("aria-label", "Library order");
   for (const [label, on] of [["A–Z", false], ["By system", true]]) {
     const b = document.createElement("button"); b.textContent = label;
     b.classList.toggle("on", !!S.player.bySystem === on); b.setAttribute("aria-pressed", String(!!S.player.bySystem === on));
@@ -488,81 +605,91 @@ function renderLibrary(body) {
     p.append(t, ok); body.appendChild(p);
   }
   const list = document.createElement("div"); list.id = "playerlist"; body.appendChild(list);
-  // opening the Library lands on the song that is playing (Josh #1432): its game's row marked, centred, its system
-  // section open for this view only (viewOpen — the remembered libOpen is untouched)
   const cur = S.currentPath ? gameOfPath(games, S.currentPath) : null;
-  const viewOpen = new Set(cur && S.player.bySystem && cur.system !== undefined ? [cur.system || PLAYER_OTHER_SYSTEM].filter(l => !S.player.libOpen.includes(l)) : []);
+  const byId = new Map(games.map(g => [g.id, g]));
+  const gameRow = shown => {
+    const g = byId.get(shown.id) || shown, isCur = !!cur && g.id === cur.id; // the whole game, not a search's cut of it
+    const row = document.createElement("div"); row.className = "psrow" + (isCur ? " now" : "");
+    const main = document.createElement("button"); main.className = "psrowmain";
+    const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
+    main.append(t, metaLine(g, isCur, "psrowmeta"));
+    const wasLong = playerLongPress(main, () => playerMenuOpen(g));
+    main.addEventListener("click", () => { if (!wasLong()) playerGameOpen(g.id); });
+    const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
+    more.addEventListener("click", () => playerMenuOpen(g));
+    row.append(main, more);
+    list.appendChild(row);
+    const q = (S.player.search || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (q && !playerSystemQuery(q)) for (const [title, path] of g.songs) { // a search's song hits, under their game: a tap plays
+      if (!title.toLowerCase().includes(q)) continue;
+      const i = g.songs.findIndex(([, p]) => p === path);
+      list.appendChild(psSongRow("", title, "", () => playerQueueStart(g.songs, i), path === S.currentPath)).classList.add("pshit");
+    }
+  };
   const renderList = () => {
     list.innerHTML = "";
     const shown = playerFilter(games, S.player.search);
-    if (!games.length) { list.appendChild(head("Nothing here yet — Import files… takes " + FORMATS)); return; }
+    if (!games.length) { list.appendChild(head("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
     if (!shown.length) { list.appendChild(head("No match")); return; }
-    const recent = recentSongs().filter(p => gameOfPath(games, p)).slice(0, 5);
+    const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     if (!S.player.search && recent.length) {
       list.appendChild(head("RECENT"));
-      for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(item("▶ " + songTitleOf(p) + "  · " + g.title, () => playerQueueStart(g.songs, g.songs.findIndex(([, x]) => x === p)))); }
+      for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(psSongRow("▶", songTitleOf(p), g.title, () => playerQueueStart(g.songs, g.songs.findIndex(([, x]) => x === p)), false)).classList.add("psrecent"); }
     }
-    const groups = S.player.bySystem ? playerBySystem(shown) : [{label: null, games: shown}];
-    for (const grp of groups) {
-      if (!grp.label) { for (const g of grp.games) list.appendChild(gameCard(g)); continue; }
-      const open = !!S.player.search || S.player.libOpen.includes(grp.label) || viewOpen.has(grp.label); // a search shows its hits
-      const hb = document.createElement("button"); hb.className = "pssyshead"; hb.setAttribute("aria-expanded", String(open));
-      const chev = document.createElement("span"); chev.className = "pschev"; chev.setAttribute("aria-hidden", "true"); chev.textContent = open ? "▾" : "▸";
-      const nm = document.createElement("span"); nm.className = "psysname"; nm.textContent = grp.label;
-      const ct = document.createElement("span"); ct.className = "meta"; ct.textContent = grp.games.length + (grp.games.length === 1 ? " game" : " games");
-      hb.append(chev, nm, ct);
-      const box = document.createElement("div"); box.className = "pssysbody"; box.hidden = !open;
-      for (const g of grp.games) box.appendChild(gameCard(g));
-      hb.addEventListener("click", () => {
-        if (S.player.search || viewOpen.has(grp.label)) { viewOpen.delete(grp.label); const o = box.hidden; box.hidden = !o; hb.setAttribute("aria-expanded", String(o)); chev.textContent = o ? "▾" : "▸"; return; } // searching: a local fold, not the remembered state
-        const o = playerToggleSystemOpen(grp.label); box.hidden = !o; hb.setAttribute("aria-expanded", String(o)); chev.textContent = o ? "▾" : "▸";
-      });
-      list.append(hb, box);
+    if (!S.player.bySystem) { for (const g of shown) gameRow(g); return; }
+    for (const grp of playerBySystem(shown)) { // every system open, a plain heading over its games (plan Q5)
+      const h = head(grp.label + " · " + grp.games.length + (grp.games.length === 1 ? " game" : " games")); h.classList.add("pssys");
+      list.appendChild(h);
+      for (const g of grp.games) gameRow(g);
     }
-  };
-  let nowGame = null, nowList = null, nowTrack = null, curOpen = true;
-  const gameCard = g => {
-    const sec = document.createElement("div"); sec.className = "psgame" + (cur && g.id === cur.id ? " now" : "");
-    const h = document.createElement("div"); h.className = "psgamehead";
-    const t = document.createElement("button"); t.className = "psgametitle"; t.setAttribute("aria-expanded", "false");
-    t.textContent = g.title + (g.system && !S.player.bySystem ? "  · " + g.system : "") + "  (" + g.songs.length + ")";
-    const tracks = document.createElement("div"); tracks.className = "pstracks"; tracks.style.display = "none";
-    const isCur = cur && g.id === cur.id;
-    if (S.player.openGames.includes(g.id) || (isCur && curOpen)) { tracks.style.display = ""; t.setAttribute("aria-expanded", "true"); } // a redraw (the order switch below, an import's progress) keeps an open game open; the playing game shows its tracks for this view (#1454)
-    // the album's song order (Josh #1408): Game order (the import's or album.json's) | A–Z, one device pref for every album
-    if (g.ordered) tracks.appendChild(albumOrderControl(g.title, () => playerSheetRender()));
-    t.addEventListener("click", () => { const open = tracks.style.display === "none"; tracks.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); if (isCur) curOpen = open; S.player.openGames = S.player.openGames.filter(x => x !== g.id).concat(open ? [g.id] : []); });
-    const playAll = document.createElement("button"); playAll.innerHTML = pico(PICO.play); playAll.setAttribute("aria-label", "Play " + g.title); playAll.addEventListener("click", () => playerQueueStart(g.songs, 0));
-    const shuf = document.createElement("button"); shuf.innerHTML = pico(PICO.shuffle); shuf.setAttribute("aria-label", "Shuffle " + g.title); shuf.addEventListener("click", () => { playerSetShuffle(true); playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); });
-    h.append(t, playAll, shuf);
-    if (g.local) {
-      const del = document.createElement("button"); del.textContent = "✕"; del.setAttribute("aria-label", "Remove " + g.title + " from this device"); del.className = "psdel";
-      del.addEventListener("click", () => {
-        if (S.player.armed !== g.id) { S.player.armed = g.id; del.textContent = "Remove? tap again"; return; }
-        S.player.armed = null; playerRemoveGame(g); playerSheetRender(); playerBar();
-      });
-      h.appendChild(del);
-    }
-    sec.appendChild(h);
-    g.songs.forEach(([title, path], i) => {
-      const it = item((path === S.currentPath ? "▶ " : "") + title, () => playerQueueStart(g.songs, i), path === S.currentPath ? "on" : "");
-      if (isCur && path === S.currentPath) nowTrack = it;
-      tracks.appendChild(it);
-    });
-    if (S.player.search && !playerSystemQuery(S.player.search)) tracks.style.display = ""; // a search shows its hits; a system's name lists games, folded
-    sec.appendChild(tracks);
-    if (isCur) { nowGame = sec; nowList = tracks; }
-    return sec;
   };
   renderList();
-  // the playing song's row if its list is shown, else the game's row. Two frames late (Josh #1454, iPhone): wm.js's
-  // open observer sets the sheet's scrollTop to 0 after this synchronous render, and layout must have the opened
-  // section and track list in it before the browser can centre the row
-  if (cur) requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (!body.contains(list) || !$("playersheet").classList.contains("on")) return; // closed or redrawn since
-    const target = nowTrack && nowList.style.display !== "none" ? nowTrack : nowGame;
-    if (target && target.scrollIntoView) target.scrollIntoView({block: "center", behavior: "instant"});
+}
+// the game's own page, in place of the list: ‹ Library · "…", the full title, Play and Shuffle in words, its songs —
+// a tap on one plays it with the rest of the game after it. Two columns on an iPad (css/app.css).
+function renderGamePage(body, g) {
+  const bar = document.createElement("div"); bar.className = "psgamebar";
+  const back = document.createElement("button"); back.className = "psback"; back.id = "playerback"; back.setAttribute("aria-label", "Back to Library");
+  back.innerHTML = '<span aria-hidden="true">‹</span> Library';
+  back.addEventListener("click", playerGameBack);
+  const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
+  more.addEventListener("click", () => playerMenuOpen(g));
+  bar.append(back, more);
+  const pg = document.createElement("div"); pg.className = "psgamepage";
+  const side = document.createElement("div"); side.className = "psgameside";
+  const t = document.createElement("h3"); t.className = "psgamename"; t.id = "playergamename"; t.textContent = g.title;
+  const playing = !!S.currentPath && g.songs.some(([, p]) => p === S.currentPath);
+  const acts = document.createElement("div"); acts.className = "psgameacts";
+  const pb = document.createElement("button"); pb.className = "primary"; pb.innerHTML = pico(PICO.play) + "<span>Play</span>"; pb.setAttribute("aria-label", "Play " + g.title);
+  pb.addEventListener("click", () => playerQueueStart(g.songs, 0));
+  const sb = document.createElement("button"); sb.innerHTML = pico(PICO.shuffle) + "<span>Shuffle</span>"; sb.setAttribute("aria-label", "Shuffle " + g.title);
+  sb.addEventListener("click", () => playerShuffleGame(g));
+  acts.append(pb, sb);
+  side.append(t, metaLine(g, playing, "psgamemeta"), acts);
+  const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
+  let nowRow = null;
+  g.songs.forEach(([title, path], i) => {
+    const on = path === S.currentPath;
+    const r = psSongRow(String(i + 1), title, "", () => playerQueueStart(g.songs, i), on);
+    if (on) nowRow = r;
+    songs.appendChild(r);
+  });
+  pg.append(side, songs);
+  body.append(bar, pg);
+  // the playing song in view, two frames late (Josh #1454, iPhone: wm.js's open observer zeroes the scroll after this
+  // synchronous render, and layout must have the page before the browser can centre the row)
+  const focus = S.player.libFocus; S.player.libFocus = false;
+  if (focus && nowRow) requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!body.contains(songs) || !$("playersheet").classList.contains("on")) return; // closed or redrawn since
+    playerScrollCentre(body, nowRow);
   }));
+}
+// the body's own scroll, never scrollIntoView: that also scrolls the sheet around it (overflow: hidden is still a
+// scroll container), which slid the header and Close up off the screen
+export function playerScrollCentre(scroller, el) { // only when the row is out of view: a song near the top stays put, the page with it
+  const b = scroller.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.top >= b.top && r.top + r.height <= b.top + b.height) return;
+  scroller.scrollTop = Math.max(0, (scroller.scrollTop || 0) + (r.top - b.top) - (b.height - r.height) / 2);
 }
 // Up next: what plays after this song, in play order (repeat all wraps round to the earlier tracks; repeat off never
 // reaches them, so they are not listed). The words say where the list came from — Josh #1229: "a bunch of stuff in
@@ -642,7 +769,7 @@ function renderSettings(body) {
     body.appendChild(head("OLD VERSIONS · songs a changed zip replaced, kept for 14 days"));
     for (const r of old) {
       const row = document.createElement("div"); row.className = "row";
-      const t = document.createElement("span"); t.className = "meta"; t.style.flex = "1";
+      const t = document.createElement("span"); t.className = "meta pstatus psold"; t.style.flex = "1"; // wraps: a long game name pushed the count and date off the screen
       t.textContent = titleCaseSlug(r.dir.replace(/\/$/, "").split("/").pop() || "album") + " · " + r.songs + " song" + (r.songs === 1 ? "" : "s") + " · " + new Date(r.at).toLocaleDateString();
       const b = document.createElement("button"); b.type = "button"; b.textContent = "Put back";
       b.addEventListener("click", () => { const u = impTrashUndo([r.id]); setInfo(u.left.length ? u.back + " of " + u.of + " put back — storage is full" : "put back beside the new versions"); playerSheetRender(); });
@@ -666,11 +793,11 @@ function proxySlider(id, evt, label, fmt) {
 // help entries (help/help.html's data-player-help ones) always, About at the bottom. The model only talks; what it
 // may lead to is a chip the page chose from the best-matching entry, never something the model named.
 export const PLAYER_HELP_ACTIONS = {
-  open_import: {gloss: "＋ Import files…", run: () => { playerSheetOpen("library"); $("fileinput").click(); }}, // on the tap itself: a file picker needs the gesture
-  open_folder_import: {gloss: "＋ Folder…", run: () => { playerSheetOpen("library"); pickFolder(); }}, // the shell's folder picker, or a browser's folder input
+  open_import: {gloss: "Import files…", run: () => { playerSheetOpen("library"); $("fileinput").click(); }}, // on the tap itself: a file picker needs the gesture
+  open_folder_import: {gloss: "Import a folder…", run: () => { playerSheetOpen("library"); pickFolder(); }}, // the shell's folder picker, or a browser's folder input
   show_up_next: {gloss: "Show Up next", run: () => playerSheetOpen("queue")},
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
-  library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); playerSheetOpen("library"); }},
+  library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); S.player.libGame = null; playerSheetOpen("library"); }}, // the list, not a game's page
 };
 export const PLAYER_HELP_SUGGESTED = ["How do I import files?", "What is Up next?", "How do I make a song loop longer?", "Does it play with the screen locked?"];
 export function playerHelpLoad() { // fetched once; a failed load tries again the next time Help opens
@@ -750,7 +877,7 @@ function renderHelp(body) {
     const shown = playerHelpSearch(h.entries, h.search);
     if (!shown.length) { list.appendChild(head("No match")); return; }
     for (const e of shown) {
-      const t = document.createElement("button"); t.className = "psgametitle"; t.textContent = e.title; t.setAttribute("aria-expanded", String(!!h.search));
+      const t = document.createElement("button"); t.className = "pshelptitle"; t.textContent = e.title; t.setAttribute("aria-expanded", String(!!h.search));
       const d = p(e.body); d.style.display = h.search ? "" : "none"; // a search shows its hits
       t.addEventListener("click", () => { const open = d.style.display === "none"; d.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); });
       list.append(t, d);
@@ -775,7 +902,10 @@ export function initPlayer1() {
   const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null; // the vm harness has no querySelector
   // the brand mark: icons/icon-192.png, which the --player package fills with Spoony the bard (icons/player/)
   if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
-  $("playerlib").addEventListener("click", () => playerSheetOpen("library"));
+  $("playerlib").addEventListener("click", () => playerLibraryOpen());
+  $("playerimport").addEventListener("click", () => playerImportTap());
+  $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
+  $("playermenuclose").addEventListener("click", () => playerMenuClose());
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
   $("playerplay").addEventListener("click", () => playerToggle());

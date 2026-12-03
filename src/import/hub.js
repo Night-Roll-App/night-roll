@@ -429,7 +429,7 @@ export function pickedFolderOf(f) {
 export const ARCHIVE_LATER = /\.(7z|rar|rsn)$/i;
 export function archiveLaterLine(name) {
   const ext = (String(name).match(ARCHIVE_LATER) || ["", "archive"])[1].toLowerCase();
-  return "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Folder… on the folder.";
+  return "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Import › Import a folder… on the folder.";
 }
 // A pick of several zips (Josh #1383: all 58 of his game zips, 166 MB, on the iPhone) used to be read whole, every
 // file at once, before the import screen came — it was slow to come and then went (the web view ran out of memory

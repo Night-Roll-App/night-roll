@@ -41,6 +41,10 @@ Replace on a changed zip is ON (IMP_REPLACE_ON = true, 2026-12-03). Small fixes,
 4. Finished screen (~1517): "updated" still shows when a plan existed but every old song was annotated or already gone (nothing moved, storage not full).
 Carried over (re-review F9): Up next index when the playing song has no successor; the wider record list if replace ever leaves the Player; time the index reads on his library.
 
+## Queue: Retro Player Library redesign steps 4-8 (#1621, app-player docs/plans/2026-12-03-retro-ui.md)
+Steps 1-3 shipped 2026-12-03 (header that never scrolls, rows with one "…" + long press, the game page). Left: 4 drawn covers (`playerCover`), 5 List | Grid (`nr-player-libview`), 6 now-playing strip in the sheet, 7 display titles (Roman numerals / small words: "Fighter Ii" still shows), 8 help titles without the "Retro Player:" prefix. Also: the app-player XCUITests `LibraryTitlesUITests` / `GamePageUITests` and the long-title fixture.
+Picked (say if you want otherwise): ▶ Play on a game page keeps today's rule — with shuffle on, it starts at song 1 and shuffles the rest. ＋ Import sits in the header on every tab.
+
 ## Queue: dictation punctuation cleanup (#1562)
 His speech-to-text messages lack punctuation (e.g. 'DAW' heard as 'door'). Idea: NR Chat/bridge offers a cleaned copy (punctuation, known terms such as DAW and Night Roll) beside the raw text; raw stays the record. Also a one-off pass over old bridge messages for readability. Needs a Fable plan.
 

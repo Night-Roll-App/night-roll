@@ -60,8 +60,11 @@ test("help corpus: eleven tagged entries, parsed from help/help.html; import nam
   assert.match(src, /for \(const n of \[1, 2, 3, Infinity\]\)/, "loop count 1, 2, 3 or ∞");
   assert.match(src, /fade\.min = "0"; fade\.max = "10"/, "fade 0 to 10 s");
   assert.match(src, /head\("SPEED · 25–200 %, pitch kept"\)/);
-  assert.match(src, /del\.textContent = "Remove\? tap again"/, "✕ twice removes an imported game");
-  assert.match(src, /imp\.textContent = "＋ Import files…"/);
+  assert.match(src, /label: "Remove from this " \+ playerDeviceWord\(\) \+ "…"/, "… › Remove from this iPhone… removes an imported game");
+  assert.match(src, /appConfirm\("Remove this game\?"/, "asked first, in an in-app sheet");
+  assert.match(read("index.html"), /id="playerimport"[^>]*>＋ Import</);
+  assert.match(src, /label: "Import files…"/);
+  assert.match(src, /label: "Import a folder…"/);
   assert.match(read("src/import/hub.js"), /playlist order IS album order/);
 });
 

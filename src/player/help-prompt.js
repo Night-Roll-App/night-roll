@@ -18,7 +18,7 @@ export const PLAYER_HELP_INSTRUCTIONS =
   "You cannot change anything in the player; you only explain. " +
   "Answer in 2 to 4 short sentences in plain words.";
 
-export const PLAYER_HELP_SOURCE_ANSWER = "I can't help with finding music or game files. The player plays files you already have: in the Library, tap ＋ Import files… to add them.";
+export const PLAYER_HELP_SOURCE_ANSWER = "I can't help with finding music or game files. The player plays files you already have: in the Library, tap ＋ Import to add them.";
 export const PLAYER_HELP_LOOP_NOTICE = " (Stopped: the answer started repeating.)";
 export const PLAYER_HELP_PLACEHOLDER = "Ask about the player…";
 export const PLAYER_HELP_FOOTNOTE = "Answers come from the AI built into this device, from the player's Help. Nothing leaves your iPhone or iPad.";

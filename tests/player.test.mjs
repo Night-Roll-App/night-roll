@@ -83,42 +83,216 @@ test("player: games know their system (folder for the catalog, file type for imp
   assert.equal(app.run("S.player.bySystem"), true);
   app.run('playerSheetOpen("library")');
   const heads = j(app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.className === "pshead") out.push(el.textContent); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); return out; })()`));
-  // sections: A–Z + Other last, folded by default, each header a button; toggle remembers; a search opens matches
-  const secs = () => j(app.run(`(() => { const ch = []; const walk = el => { if (!el) return; if (el.className === "pssyshead") ch.push(el); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); const out = []; ch.forEach(b => out.push([b.children[1].textContent, b.getAttribute("aria-expanded"), !!b._parent.children[b._parent.children.indexOf(b) + 1].hidden])); return out; })()`));
-  assert.deepEqual(secs().map(s => s[0]), ["Game Boy", "N64", "NES", "PS1", "SNES", "Other"]);
-  assert.ok(secs().every(s => s[1] === "false" && s[2] === true), "all folded by default");
-  const tap = n => app.run(`(() => { const ch = []; const walk = el => { if (!el) return; if (el.className === "pssyshead") ch.push(el); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); ch[${n}].click(); })()`);
-  tap(2);
-  tap(0);
-  assert.deepEqual(secs().map(s => s[1]), ["true", "false", "true", "false", "false", "false"], "several open at once");
-  assert.equal(app.run('localStorage.getItem("nr-player-libopen")'), '["NES","Game Boy"]');
-  tap(2);
-  assert.equal(app.run('localStorage.getItem("nr-player-libopen")'), '["Game Boy"]', "tap again folds");
-  app.run('S.player.libOpen = []; playerPrefsLoad()');
-  assert.deepEqual(j(app.run("S.player.libOpen")), ["Game Boy"]);
+  // By system: a plain heading per system (A–Z, Other last) with its games under it, every section open (retro-ui plan Q5)
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const sysHeads = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssys").map(h => h.textContent); })()`));
+  const rowTitles = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrowtitle").map(t => t.textContent); })()`));
+  assert.deepEqual(sysHeads(), ["Game Boy · 1 game", "N64 · 1 game", "NES · 1 game", "PS1 · 1 game", "SNES · 1 game", "Other · 1 game"]);
+  assert.deepEqual(rowTitles(), ["Pocket Hero", "Ocarina", "Mega Man 2", "Final Fantasy VII", "Sky Quest", "Starters"], "every game listed: nothing folded");
   app.run('S.player.search = "wily"; playerSheetRender()');
-  assert.deepEqual(secs(), [["NES", "true", false]], "a search opens its sections");
+  assert.deepEqual(sysHeads(), ["NES · 1 game"], "a search lists its systems");
   app.run('S.player.search = ""; playerSheetRender()');
-  assert.deepEqual(secs().map(s => s[1]), ["true", "false", "false", "false", "false", "false"], "cleared: back to the remembered state");
+  assert.equal(sysHeads().length, 6);
 });
 
-test("player: opening the Library scrolls to the playing song (two frames late), marks its game, and opens its folded section for this view only (Josh #1432)", async () => {
+test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey system · songs line, one … per game — no Play, Shuffle or ✕ on a row; a song search lists its hits under the game", async () => {
+  const draft = (t, o) => JSON.stringify({capture: true, title: t, order: o, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const long = "Starfall Tactics Advance: The War of the Twin Lions (Director's Cut, International Edition)";
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-draft-albums/snes/starfall/track-01.mid": draft("Opening", 1),
+    "ff1roll-draft-albums/snes/starfall/track-02.mid": draft("Boss Battle", 2),
+  }});
+  app.run(`S.CATALOG = {${JSON.stringify(long)}: [["Wily", "albums/nes/long/wily.mid"], ["Boss Rush", "albums/nes/long/boss.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`);
+  app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = "albums/starters/fur-elise.mid"; playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const rows = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").map(r => {
+    const main = r.children[0], more = r.children[1], meta = main.children[1];
+    return {title: main.children[0].textContent, cls: main.children[0].className, meta: meta.children.length ? meta.children[0].textContent + meta.children[1].text : meta.textContent,
+      kids: r.children.length, more: more.textContent, label: more.getAttribute("aria-label"), now: r.className.split(" ").includes("now")}; }); })()`));
+  assert.deepEqual(rows(), [
+    {title: "Starfall", cls: "psrowtitle", meta: "SNES · 2 songs", kids: 2, more: "…", label: "More for Starfall", now: false},
+    {title: long, cls: "psrowtitle", meta: "NES · 2 songs", kids: 2, more: "…", label: "More for " + long, now: false},
+    {title: "Starters", cls: "psrowtitle", meta: "Playing · 1 song", kids: 2, more: "…", label: "More for Starters", now: true},
+  ], "a row is the title and one … — the playing game says Playing on its grey line");
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  const rule = css.match(/\.psrowtitle \{[^}]*\}/)[0];
+  assert.doesNotMatch(rule, /ellipsis|nowrap/, "the title is never cut");
+  assert.match(rule, /white-space: normal/);
+  assert.doesNotMatch(css, /\.psgametitle|\.psdel|\.pssyshead/, "the old card rules are gone");
+  // a song search: the game's row, then its matching songs as rows that play
+  app.run('S.player.search = "boss"; playerSheetRender()');
+  const hits = j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pshit").map(b => b.children[1].textContent); })()`));
+  assert.deepEqual(hits, ["Boss Battle", "Boss Rush"]); // Starfall, then the long title: A–Z
+  app.run("S.starts = []; playerQueueStart = (songs, i) => S.starts.push([songs.map(s => s[0]), i])");
+  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "pshit")[0].click(); })()`);
+  assert.deepEqual(j(app.run("S.starts")), [[["Opening", "Boss Battle"], 1]], "the whole game is queued, from the hit");
+  app.run('S.player.search = "zzzz"; playerSheetRender()');
+  assert.deepEqual(j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pshead").map(h => h.textContent); })()`)), ["No match"]);
+});
+
+test("Library RECENT: the device's recent rows ({key, title}) list the songs of games still here, newest first; a tap plays from that song (it never showed: rows were compared to paths as objects)", async () => {
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-recent": JSON.stringify([{key: "albums/nes/long/boss.mid", title: "Boss Rush"}, {key: "albums/nes/gone/x.mid", title: "Gone"}, {key: "albums/nes/long/wily.mid", title: "Wily"}]),
+  }});
+  app.run('S.CATALOG = {Longtitle: [["Wily", "albums/nes/long/wily.mid"], ["Boss Rush", "albums/nes/long/boss.mid"]]}');
+  app.run('S.player.bySystem = false; S.player.search = ""; S.player.libGame = null; playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const recent = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrecent").map(b => b.getAttribute("aria-label")); })()`));
+  assert.deepEqual(recent(), ["▶ Boss Rush, Longtitle", "▶ Wily, Longtitle"], "a song no game holds is left out");
+  app.run("S.starts = []; playerQueueStart = (songs, i) => S.starts.push([songs.map(s => s[0]), i])");
+  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psrecent")[0].click(); })()`);
+  const [[songs, at]] = j(app.run("S.starts"));
+  assert.equal(songs[at], "Boss Rush", "plays the tapped song, its game queued");
+  assert.equal(songs.length, 2);
+  app.run('S.player.search = "wily"; playerSheetRender()');
+  assert.deepEqual(recent(), [], "not while searching");
+});
+
+test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a tick, Remove — the same list on a long press; Remove asks in an in-app sheet first and Keep keeps the game", async () => {
+  const draft = (t, o) => JSON.stringify({capture: true, title: t, order: o, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-draft-albums/snes/sky-quest/track-01.mid": draft("Sky", 1),
+    "ff1roll-draft-albums/snes/sky-quest/track-02.mid": draft("Land", 2),
+  }});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}');
+  app.tick(5000); // boot's first-run Library open (a timer) first: it would redraw the rows mid-press
+  app.run('navigator.userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"');
+  app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = null; playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const menu = () => j(app.run(`(() => { const b = document.getElementById("playermenubody"); return b.children.map(c => c.className === "psmenuhd" ? "# " + c.textContent : c.textContent + (c.getAttribute("aria-checked") ? " [" + c.getAttribute("aria-checked") + "]" : "")); })()`));
+  const row = n => `(() => { ${walk} return find(document.getElementById("playerbody"), "psrow")[${n}]; })()`;
+  app.run(`${row(0)}.children[1].click()`); // the … of Sky Quest
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true);
+  assert.deepEqual(menu(), ["Play", "Shuffle", "# Song order", "Game order✓ [true]", "A–Z [false]", "Remove from this iPhone…"]);
+  assert.equal(app.run('document.getElementById("playermenulabel").textContent'), "More for Sky Quest");
+  app.run('playerMenuClose()');
+  // the starters (not imported, no game order): Play and Shuffle only
+  app.run(`${row(1)}.children[1].click()`);
+  assert.deepEqual(menu(), ["Play", "Shuffle"]);
+  app.run('playerMenuClose()');
+  // long press: 500 ms opens it; a finger that moves 10 px (a scroll) does not; the click after a long press does not open the game
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
+  app.tick(499);
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "not before 500 ms");
+  app.tick(2);
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true, "a long press opens the … list");
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerup"})`);
+  app.run(`${row(0)}.children[0].click()`);
+  assert.equal(app.run("S.player.libGame"), null, "the click that ends a long press does not open the game");
+  app.run('playerMenuClose()');
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointermove", clientX: 10, clientY: 22})`);
+  app.tick(600);
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "a scroll never opens it");
+  // the song order line moves the tick and the game's songs
+  app.run(`${row(0)}.children[1].click()`);
+  app.run(`(() => { const b = document.getElementById("playermenubody"); b.children.find(c => c.textContent.startsWith("A–Z")).click(); })()`);
+  assert.equal(app.run("S.albumOrderPref"), "az");
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "a choice closes the list");
+  app.run(`${row(0)}.children[1].click()`);
+  assert.deepEqual(menu().slice(3, 5), ["Game order [false]", "A–Z✓ [true]"]);
+  app.run('setAlbumOrderPref("game"); playerMenuClose()');
+  // Remove: an appConfirm first; Keep leaves the game, Remove takes it
+  app.run("S.asks = []; appConfirm = (...a) => new Promise(res => S.asks.push({a, res}))");
+  app.run(`${row(0)}.children[1].click()`);
+  app.run(`(() => { const b = document.getElementById("playermenubody"); b.children.find(c => c.textContent.startsWith("Remove")).click(); })()`);
+  assert.deepEqual(j(app.run("S.asks.map(x => x.a)")), [["Remove this game?", "Sky Quest and its 2 songs leave this iPhone. Your files are not touched — import them again to bring it back.", "Remove", "Keep"]]);
+  assert.equal(app.run('playerGames().length'), 2, "nothing removed before the answer");
+  app.run("S.asks[0].res(false)");
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(app.run('playerGames().length'), 2, "Keep keeps it");
+  app.run(`${row(0)}.children[1].click()`);
+  app.run(`(() => { const b = document.getElementById("playermenubody"); b.children.find(c => c.textContent.startsWith("Remove")).click(); })()`);
+  app.run("S.asks[1].res(true)");
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(j(app.run("playerGames().map(g => g.title)")), ["Starters"], "Remove removes it");
+  assert.doesNotMatch(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /Remove\? tap again|S\.player\.armed/, "no tap-twice ✕");
+});
+
+test("Library game page (retro-ui plan step 3): a row opens it — the full title, Play and Shuffle in words, numbered songs; a song plays with the rest of the game after it; ‹ Library goes back to the list's place", async () => {
   const app = await createApp({edition: "player"});
-  app.run('S.CATALOG = {"Mega Man 2": [["Wily", "albums/nes/mega-man-2/wily.mid"]], "Sky Quest": [["Sky", "albums/snes/sky-quest/sky.mid"]]}');
-  app.run('S.sc = []; { const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.scrollIntoView = a => S.sc.push([e.className, a.block]); return e; }; }');
+  const long = "The Chronicles of the Seven Crystal Kingdoms and the Forgotten Moonlit Shore: Original Sound Version (Disc 2)";
+  app.run(`S.CATALOG = {${JSON.stringify(long)}: [["Title", "albums/snes/csc/title.mid"], ["Town", "albums/snes/csc/town.mid"], ["World Map", "albums/snes/csc/map.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`);
+  app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = null; S.player.libGame = null; playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  app.run('document.getElementById("playerbody").scrollTop = 140');
+  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psrowmain")[1].click(); })()`); // [0] is Starters: A–Z
+  assert.equal(app.run("S.player.libGame"), "pub:" + long);
+  assert.equal(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psgamename")[0].textContent; })()`), long, "the whole title");
+  const btns = j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psgameacts")[0].children.map(b => [b.textContent, b.getAttribute("aria-label")]); })()`));
+  assert.deepEqual(btns, [["Play", "Play " + long], ["Shuffle", "Shuffle " + long]], "Play and Shuffle with words");
+  const songs = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssong").map(b => [b.children[0].textContent, b.children[1].textContent, b.className.split(" ").includes("on")]); })()`));
+  assert.deepEqual(songs(), [["1", "Title", false], ["2", "Town", false], ["3", "World Map", false]]);
+  app.run("S.starts = []; playerQueueStart = (songs, i) => S.starts.push([songs.map(s => s[0]), i])");
+  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "pssong")[1].click(); })()`);
+  assert.deepEqual(j(app.run("S.starts")), [[["Title", "Town", "World Map"], 1]], "one tap plays the song, the game lines up after it");
+  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psgameacts")[0].children[0].click(); })()`);
+  assert.deepEqual(j(app.run("S.starts"))[1], [["Title", "Town", "World Map"], 0], "Play: from the first song");
+  // the playing song: gold, ▶ in the number's place
+  app.run('S.currentPath = "albums/snes/csc/town.mid"; playerSheetRender()');
+  assert.deepEqual(songs()[1], ["▶", "Town", true]);
+  // back: the list, where it was
+  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psback")[0].click(); })()`);
+  assert.equal(app.run("S.player.libGame"), null);
+  assert.equal(app.run('document.getElementById("playerbody").scrollTop'), 140, "the list's scroll place");
+  assert.ok(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").length; })()`), "the rows are back");
+});
+
+test("player: the bar's Library opens the playing song's game page, scrolled to the song two frames late (Josh #1432, #1454); Help's By system chip lands on the list", async () => {
+  const app = await createApp({edition: "player"});
+  app.run('S.CATALOG = {"Mega Man 2": [["Air", "albums/nes/mega-man-2/air.mid"], ["Wily", "albums/nes/mega-man-2/wily.mid"]], "Sky Quest": [["Sky", "albums/snes/sky-quest/sky.mid"]]}');
+  // the playing song's row sits 900 px down a 600 px body: centred = scrollTop 900 - (600 - 48) / 2 = 624. The body
+  // scrolls itself — scrollIntoView also scrolled the sheet around it and slid the header off the screen
+  app.run('S.sivs = 0; { const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.scrollIntoView = () => S.sivs++; e.getBoundingClientRect = () => ({top: String(e.className).split(" ").includes("on") ? 900 : 0, height: 48}); return e; }; }');
+  app.run('{ const b = document.getElementById("playerbody"); b.getBoundingClientRect = () => ({top: 0, height: 600}); b.scrollTop = 0; }');
   app.run('S.raf = []; globalThis.requestAnimationFrame = f => S.raf.push(f); S.flush = () => { while (S.raf.length) S.raf.shift()(); }');
-  app.run('S.player.bySystem = true; S.player.libOpen = ["SNES"]; S.player.search = ""; S.player.openGames = []; S.currentPath = null; playerSheetOpen("library"); S.flush()');
-  assert.deepEqual(j(app.run("S.sc")), [], "no song loaded: no scroll");
-  app.run('S.currentPath = "albums/nes/mega-man-2/wily.mid"; playerSheetOpen("library")');
-  assert.deepEqual(j(app.run("S.sc")), [], "not synchronously: wm.js's open observer zeroes the sheet's scroll after this render (#1454)");
+  const top = () => app.run('document.getElementById("playerbody").scrollTop');
+  app.run('S.player.libGame = null; S.currentPath = null; playerLibraryOpen(); S.flush()');
+  assert.equal(app.run("S.player.libGame"), null, "nothing playing: the list");
+  assert.equal(top(), 0);
+  app.run('document.getElementById("playersheet").classList.remove("on"); S.currentPath = "albums/nes/mega-man-2/wily.mid"; playerLibraryOpen()');
+  assert.equal(app.run("S.player.libGame"), "pub:Mega Man 2");
+  assert.equal(top(), 0, "not synchronously: wm.js's open observer zeroes the scroll after this render (#1454)");
   app.run("S.raf.shift()()");
-  assert.deepEqual(j(app.run("S.sc")), [], "nor after one frame: layout first");
+  assert.equal(top(), 0, "nor after one frame: layout first");
   app.run("S.flush()");
-  assert.deepEqual(j(app.run("S.sc")), [["fitem on", "center"]], "the playing song's row, not just its game (#1454)");
-  assert.deepEqual(j(app.run("S.player.openGames")), [], "its track list is open for this view only");
-  const heads = () => j(app.run(`(() => { const out = []; const walk = el => { if (!el) return; if (el.className === "pssyshead") out.push([el.children[1].textContent, el.getAttribute("aria-expanded")]); for (const c of el.children || []) walk(c); }; walk(document.getElementById("playerbody")); return out; })()`));
-  assert.deepEqual(heads().filter(h => h[0] === "NES" || h[0] === "SNES"), [["NES", "true"], ["SNES", "true"]]);
-  assert.deepEqual(j(app.run("S.player.libOpen")), ["SNES"], "the remembered set is untouched");
+  assert.equal(top(), 624, "the playing song's row, centred in the body");
+  assert.equal(app.run("S.sivs"), 0, "never scrollIntoView");
+  app.run('document.getElementById("playerbody").scrollTop = 10; playerSheetRender(); S.flush()');
+  assert.equal(top(), 10, "a redraw (an import's progress) does not scroll again");
+  app.run('S.player.libToList = true; playerLibraryOpen()'); // the import screen's Done (capture.js impPlayerDone)
+  assert.equal(app.run("S.player.libGame"), null, "Done lands on the list, where the new games are");
+  assert.equal(app.run("S.player.libToList"), false, "one shot");
+  app.run("playerLibraryOpen()");
+  assert.equal(app.run("S.player.libGame"), "pub:Mega Man 2", "the next Library tap goes to the playing game again");
+  assert.equal(app.run('document.getElementById("playertitle").textContent'), "Library");
+  app.run("PLAYER_HELP_ACTIONS.library_by_system.run()");
+  assert.equal(app.run("S.player.libGame"), null, "the By system chip shows the list");
+  assert.equal(app.run("S.player.bySystem"), true);
+  app.run('playerSheetOpen("settings")');
+  assert.equal(app.run('document.getElementById("playertitle").textContent'), "Settings", "the header names the tab");
+});
+
+test("Library sheet (retro-ui plan step 1): the header — tab name, ＋ Import, Close — and the tabs never scroll, the body does; Old versions lines wrap; the sliders take our accent", async () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  assert.match(html, /<h2 id="playerhead"><span class="wmtitle" id="playertitle">Library<\/span><button id="playerimport" class="primary" aria-label="Import">＋ Import<\/button><\/h2>/);
+  assert.match(html, /id="playermenu" style="z-index:75"/, "the … list sits over the full-screen Library (70), under the confirm sheet (80)");
+  assert.match(css, /body\[data-edition="player"\] #playersheet \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
+  assert.match(css, /body\[data-edition="player"\] #playerbody \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/, "its body does");
+  assert.match(css, /#playersheet \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
+  assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto;/, "tabs scroll sideways at large text, never wrap");
+  assert.match(css, /#playersheet input\[type=range\] \{ accent-color: var\(--accent\); \}/);
+  assert.match(src, /t\.className = "meta pstatus psold"/, "Old versions: .pstatus wraps (.meta is nowrap)");
+  assert.match(css, /#playersearch \{ width: 100%;[^}]*font-size: 1rem/, "the search gets the full width, 16 px (no iOS zoom)");
+  // ＋ Import: a lone choice opens the file picker at once; with folders, a two-line list
+  const app = await createApp({edition: "player"});
+  app.run('S.clicks = 0; document.getElementById("fileinput").click = () => S.clicks++');
+  app.run('folderPickable = () => false; playerImportTap()');
+  assert.equal(app.run("S.clicks"), 1);
+  app.run('folderPickable = () => true; playerImportTap()');
+  assert.deepEqual(j(app.run('document.getElementById("playermenubody").children.map(c => c.textContent)')), ["Import files…", "Import a folder…"]);
+  app.run('document.getElementById("playermenubody").children[0].click()');
+  assert.equal(app.run("S.clicks"), 2, "Import files… opens the picker on the tap");
 });
 
 test("player: a play that throws says so — from ▶ and from a library row (an empty catch left a tap with no sound, no cursor, no message)", async () => {
@@ -1632,7 +1806,7 @@ test("folders (＋ Folder…, a folder handed over): the folder Files makes by u
   for (const ext of ["7z", "rar", "rsn"]) {
     app.context.__arc = [Object.assign(new Blob(["x"]), {name: "Set." + ext})];
     await drive(app, "openPickedFileList(__arc)");
-    assert.equal(app.run("S.infoFull"), "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Folder… on the folder.");
+    assert.equal(app.run("S.infoFull"), "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Import › Import a folder… on the folder.");
   }
   assert.deepEqual(j(app.run("S.__queued")), []);
 });
