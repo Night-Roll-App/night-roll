@@ -181,4 +181,87 @@ const add9 = (id, name, line, l) => { pend.splice(0).forEach(e => eyeNow(l, ...e
   l.put(bubble(16, 0, 15, 6, C.white, { tail: 22, dir: 1, dots: 3 }));
   add9("C16", "No hood", "furthest from human: bare cream beast with a rust tuft and ruff where the cowl was, the same horn-mouth and bubble", l);
 }
-emit("chat", list, { "chat-icons-horn.png": s => +s.id.slice(1) >= 9 });
+
+// ---- C17…C24: the horn is his MOUTH and it is skin (Josh #1462) ----------------------------
+const SS = "#C9976B", IN = "#7A4A30"; // skin shade, inside of the bell
+// a skin horn growing out of the face: no outline where it meets face skin, darker underside, dark bell mouth
+function mouthHorn(l, path, { r0 = 1.6, r1 = 4.2, flare = 6 } = {}) {
+  const h = new Layer();
+  for (let i = 0; i <= 240; i++) { const t = i / 240, [x, y] = path(t); disc(h, x, y, r0 + (r1 - r0) * t ** flare, SK); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (h.g[y][x] === SK && !h.g[y + 1]?.[x]) h.g[y][x] = SS;
+  const [x, y] = path(1), [a, b] = path(0.96), m = Math.hypot(x - a, y - b) || 1, dx = (x - a) / m, dy = (y - b) / m;
+  // the bell's open end: a skin rim around a dark oval, seen a little from the front
+  const oval = (rk, rf, c) => { for (let k = -rk; k <= rk; k += 0.25) for (let f = -rf; f <= rf; f += 0.25) if ((k / rk) ** 2 + (f / rf) ** 2 <= 1) h.set(Math.round(x + dx * (f + 0.5) - dy * k), Math.round(y + dy * (f + 0.5) + dx * k), c); };
+  oval(r1 + 0.6, 1.9, SK); oval(r1 - 0.6, 1.1, IN);
+  const o = new Layer().put(h).outline();
+  o.g.forEach((r, yy) => r.forEach((c, xx) => { if (c && !(c === C.k && !h.g[yy][xx] && l.g[yy][xx] === SK)) l.set(xx, yy, c); }));
+  return l;
+}
+const nose = (l, x, y) => l.rect(x, y, 2, 1, SS);
+// cowled body like C1's: head, robe, belt, boots; face patch with eyes high and a nose, leaving the low face for the mouth
+function body(hx, hy, { hr = 6, fr = 4, robe = true } = {}) {
+  const b = new Layer(); disc(b, hx, hy, hr, R);
+  if (robe) { const y = Math.round(hy + hr); b.rect(hx - 6, y, 14, 10, R).rect(hx - 7, y + 2, 16, 6, R).rect(hx - 7, y + 5, 16, 1, LE).rect(hx, y + 5, 2, 1, GD).rect(hx - 4, y + 10, 3, 2, LE).rect(hx + 3, y + 10, 3, 2, LE); }
+  disc(b, hx + 1, hy + 1, fr, SK); b.outline();
+  eye(b, hx - 1, hy - 1); eye(b, hx + 3, hy - 1); nose(b, hx + 1, hy + 1);
+  return b;
+}
+
+{ // C17 the original, recoloured only
+  const pal = { ...HALLOO.pal, g: SK, h: SS, i: IN };
+  const px = HALLOO.px.map((r, y) => [...r].map((ch, x) => ch !== "g" ? ch : y <= 5 && x === 17 ? "i" : (HALLOO.px[y + 1]?.[x] !== "g" && y >= 9) ? "h" : "g").join(""));
+  add9("C17", "The original, one colour", "C1 pixel for pixel, with the horn in his skin colour and a dark bell: the picture Josh described", new Layer().rows(px, pal, 4, 4));
+}
+{ // C18 redrawn bigger, mouth low on the face
+  const l = body(9, 9);
+  mouthHorn(l, bez([[10.5, 13], [15, 20], [25, 19], [24, 9]]));
+  arcs(l, 21, 1); arcs(l, 24, 0); l.set(27, 2, C.sky).set(28, 3, C.sky).set(28, 4, C.sky);
+  add9("C18", "Horn-mouth, redrawn", "the original's pose, bigger: eyes and a small nose up high, and below them his mouth stretches out and curls up into a bell, all one skin", l);
+}
+{ // C19 with a message
+  const l = body(8, 14, { hr: 6 });
+  mouthHorn(l, bez([[9.5, 18], [14, 26], [25, 25], [24, 15]]));
+  l.put(bubble(13, 1, 18, 8, C.white, { tail: 22, dir: 1, dots: 3 }));
+  add9("C19", "Horn-mouth, speaking", "the same creature with a speech bubble coming out of the bell", l);
+}
+{ // C20 a straight megaphone mouth
+  const l = body(8, 10, { hr: 6.5, fr: 4.5 });
+  mouthHorn(l, bez([[10, 14.5], [18, 15], [25, 14]]), { r0: 1.6, r1: 6, flare: 1.8 });
+  [[30, 11], [31, 12], [31, 13], [31, 14], [31, 15], [30, 16]].forEach(([x, y]) => l.set(x, y, C.sky));
+  add9("C20", "Megaphone mouth", "his lips push straight out into a cone, like a megaphone: the plainest mouth read", l);
+}
+{ // C21 the long snout becomes a long mouth
+  const b = new Layer();
+  disc(b, 6, 7, 5, R); b.rect(4, 12, 5, 13, R).rect(3, 15, 7, 8, R).rect(3, 19, 7, 1, LE).rect(4, 25, 1, 5, LE).rect(8, 25, 1, 5, LE).rect(3, 30, 3, 1, LE).rect(8, 30, 3, 1, LE);
+  b.rect(4, 0, 1, 3, R).rect(6, 0, 1, 2, R).rect(8, 0, 1, 3, R);
+  disc(b, 7, 8, 3.6, SK); b.outline(); eye(b, 5, 6); eye(b, 9, 6); nose(b, 7, 8);
+  mouthHorn(b, bez([[7.5, 10.5], [12, 26], [20, 27], [24, 16], [26, 12]]), { r0: 1.5, r1: 4.2, flare: 6 });
+  b.put(note(), 19, 2).put(note(), 26, 0);
+  add9("C21", "The long mouth", "tall thin creature with a tuft; the mouth droops off his chin, swoops low and rises to a big bell, notes coming out", b);
+}
+{ // C22 the mouth loops once
+  const l = body(7, 8, { hr: 5.5, fr: 3.8 });
+  const loop = t => t < 0.2 ? [8.5 + t * 5 * 7.5, 11.5 + t * 5 * 4] : t < 0.8 ? (a => [17 + Math.sin(a) * 5, 20 - Math.cos(a) * 5])(Math.PI + (t - 0.2) / 0.6 * Math.PI * 2 - Math.PI * 0.9) : bez([[18.5, 15.2], [24, 14], [27, 7]])((t - 0.8) / 0.2);
+  mouthHorn(l, loop, { r0: 1.4, r1: 4, flare: 7 });
+  arcs(l, 23, 0); arcs(l, 26, 0);
+  add9("C22", "The curly mouth", "the mouth ties one loop, like a French horn, before it flares", l);
+}
+{ // C23 close-up
+  const b = new Layer();
+  disc(b, 9, 12, 8.5, R); b.rect(6, 1, 2, 3, R).rect(10, 0, 2, 4, R);
+  disc(b, 10, 13, 6.5, SK); b.outline(); eye(b, 7, 9, 2.2); eye(b, 13, 9, 2.2); nose(b, 10, 13);
+  mouthHorn(b, bez([[10.5, 17.5], [18, 31], [29, 25], [25, 15]]), { r0: 2.2, r1: 5.5, flare: 5 });
+  b.put(bubble(15, 1, 16, 7, C.white, { tail: 22, dir: 1, dots: 3 }));
+  add9("C23", "Close-up", "just the head: big eyes, a nose, and the whole lower face running out into a giant bell with a speech bubble over it", b);
+}
+{ // C24 the bell faces you
+  const b = new Layer();
+  disc(b, 15.5, 13, 11, R); b.rect(7, 21, 17, 9, R).rect(5, 25, 21, 4, R).rect(10, 30, 4, 2, LE).rect(18, 30, 4, 2, LE);
+  disc(b, 15.5, 14, 8.5, SK); b.outline(); eye(b, 11, 8, 2.2); eye(b, 20, 8, 2.2);
+  const l = new Layer().put(b); nose(l, 15, 11);
+  const m = new Layer(); disc(m, 15.5, 19, 6.5, SK); disc(m, 15.5, 19.6, 5.6, SS); disc(m, 15.5, 19, 4.4, IN); disc(m, 15.5, 19, 2.2, "#3A1E12");
+  mouthHorn(l, () => [15.5, 19], { r0: 6.5, r1: 6.5 }); l.put(m);
+  [[4, 15], [3, 16], [3, 17], [4, 18], [1, 14], [0, 15], [0, 16], [0, 17], [1, 18]].forEach(([x, y]) => l.set(x, y, C.sky).set(31 - x, y, C.sky));
+  add9("C24", "Bell-face", "front view: eyes, a nose, and under them a round open mouth that is the bell, in skin with a dark throat, pointed at you", l);
+}
+emit("chat", list, { "chat-icons-horn.png": s => +s.id.slice(1) >= 9 && +s.id.slice(1) <= 16, "chat-icons-mouth.png": s => +s.id.slice(1) >= 17 });
