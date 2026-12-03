@@ -1743,3 +1743,10 @@ test("a whole library picked again (Josh #1584): unchanged zips are skipped from
   app.context.__q = {albums: [...Array(38).fill({st: "done", replaced: 3}), ...Array(359).fill({st: "already"}), {st: "done"}]};
   assert.equal(app.run("impTally(__q)"), "1 new, 38 updated, 359 unchanged");
 });
+
+test("a status line said while the Library sheet covers the bar also shows under the sheet's tabs (a no-music hand-over said nothing visible)", async () => {
+  const app = await createApp({edition: "player", intervals: true});
+  app.run(`setInfo("nothing to import in that archive — no music files in it")`);
+  app.tick(600);
+  assert.equal(app.el("playersheetstatus").textContent, "nothing to import in that archive — no music files in it");
+});

@@ -1615,6 +1615,8 @@
   #playerbody input[type=search] { min-height: 40px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font: inherit; min-width: 0; }
   #playerstatus { flex: 1 1 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; min-height: 1.2em; }
   #playerstatus:empty { display: none; }
+  #playersheetstatus { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid); white-space: normal; }
+  #playersheetstatus:empty { display: none; }
   #playertabs { display: flex; gap: 4px; flex-wrap: wrap; }
   #playertabs button { min-height: 40px; padding: 4px 12px; }
   #playertabs button.on { background: var(--accent); color: #fff; }

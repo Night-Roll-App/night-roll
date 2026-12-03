@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: a message said while the Library is open ("nothing to import in that archive") now shows under the Library's tabs instead of behind it.
 - Retro Player: VoiceOver now reads the import screen (it read the player hidden behind it).
 - Retro Player: importing a changed zip of a game you already have replaces that game: its songs come in again with the zip's new names, the old badly named ones go, and Recent follows each song to its new name (other games are not touched). (#1581)
 - Retro Player: when an import finishes, ▶ Play starts the first game that came in, from its first song (Done still opens the Library).

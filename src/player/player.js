@@ -789,6 +789,10 @@ export function initPlayer1() {
   setInterval(() => {
     if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; infoAt = Date.now(); $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
     $("playerstatus").classList.toggle("stale", Date.now() - infoAt > 4000);
+    // the sheet covers that line: a fresh one shows under the sheet's tabs too ("nothing to import in that archive"
+    // after a hand-over while the Library is open said nothing at all), then goes
+    const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
+    if ($("playersheetstatus").textContent !== sheetLine) $("playersheetstatus").textContent = sheetLine;
     playerProgress();
     if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; if (moved) { S.player.np = null; S.player.pausedAt = 0; } playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
