@@ -105,7 +105,7 @@
 // the answer into the thread as a note. GET /v1/desk?since=<t ms> is the thread's
 // live window (front-desk rows + notes by time; read-only, never marks it live).
 // A POST with fwd "front-desk" to a Worker also writes the hand-off note; app "all"
-// fans out to night-roll, guitar, tuner and chat (NR Chat, the chat-only app). Rows trimmed from terminal.json and
+// fans out to night-roll, guitar, tuner, chat (NR Chat, the chat-only app) and piano. Rows trimmed from terminal.json and
 // inbox.json go to archive/<file>-YYYY-MM.jsonl.
 //
 // One AI (#644 Phase 1): every POST /v1/terminal from an app (not a forward, not
@@ -818,7 +818,7 @@ const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app ==
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
 function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
-const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "chat"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
+const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
 function terminalRead(id) { const box = terminalAll(), m = box.msgs.find(x => x.id === id); if (!m || m.readAt) return; const now = Date.now(); m.readAt = now; if (!m.deliveredAt) m.deliveredAt = now; writeJSON(TERMINAL_FILE, box); }
@@ -841,7 +841,7 @@ function startQuickAnswer(row) { // the offline answer: one read-only one-off, w
 }
 // #681: a plain question from an app while the AI is live. The same read-only helper judges: it answers, or says NEEDS_AI.
 const ROUTE_MS = +process.env.BRIDGE_ROUTE_MS || 25000; // BRIDGE_ROUTE_MS: tests only
-const ROUTE_ROOT = process.env.BRIDGE_ROUTE_ROOT || path.join(os.homedir(), "work", "night-roll"), ROUTE_REPOS = {"night-roll": "night-roll-daw", guitar: "night-roll-guitar", tuner: "night-roll-tuner", chat: "night-roll-daw"}; // app → the repo the helper reads (NR Chat, a chat-only app, asks about the whole project: the main repo)
+const ROUTE_ROOT = process.env.BRIDGE_ROUTE_ROOT || path.join(os.homedir(), "work", "night-roll"), ROUTE_REPOS = {"night-roll": "night-roll-daw", guitar: "night-roll-guitar", tuner: "night-roll-tuner", chat: "night-roll-daw", piano: "night-roll-piano"}; // app → the repo the helper reads (NR Chat, a chat-only app, asks about the whole project: the main repo)
 // profile.sys.route (optional): the app's own rule for every helper answer — e.g. what the helper must never volunteer from files it reads.
 // It is the app's vocabulary, so it lives in the app's profile; the profile's sys.common alone reaches no helper.
 const ROUTE_SYS = "You are a read-only helper deciding whether a message from an app can be answered right now without the main Claude session. Start your reply with exactly ANSWER: only if the message ONLY asks for information, and you can answer it confidently from files you read (Read, Glob, Grep) or from the commit list given with the message. Then answer in a few plain sentences. Questions about history (did we do X, when) are answered only from the given commit list or files you actually read; otherwise reply NEEDS_AI. Reply with exactly NEEDS_AI and nothing else when the message asks for anything to be built, changed, fixed, installed or decided, mixes a question with such a request, or you are not sure. You cannot reach the Worker, the terminal, open-items or the inbox: never say you forwarded, noted, queued or will do anything, because that is NEEDS_AI. You cannot change anything." + (profile.sys.route ? " " + profile.sys.route : "");
