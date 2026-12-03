@@ -2232,3 +2232,25 @@ test("player: the system's Now Playing is told the song, the game, playing or pa
   assert.ok(Array.isArray(JSON.parse(app.run("window.nrCarPlayLibrary()"))));
   assert.equal(app.run('window.nrCarPlayPlay("no-such-game", 0)'), false);
 });
+
+test("player: ▶ after a return to the app plays out loud — an engine rebuilt inside the tap keeps the music's audio session (#1676: playhead moving, no sound, until ⏮)", async () => {
+  // Back in the app, idle: the wake put the page on "ambient" (mixes, and the silent switch mutes it). ▶ asks for
+  // "playback", then finds iOS left the context's clock dead and rebuilds the engine inside the tap. The rebuild used
+  // to set "ambient" again: the new context ran, the playhead moved, and the ring switch muted every note until ⏮'s
+  // second play() asked for "playback" once more.
+  const app = await createApp({edition: "player"}); const run = c => app.run(c);
+  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+  run(`S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "t", notes: [{t: 0, d: 480, p: 60, v: 80}]}]};
+       S.songKey = "midi/test.mid"; S.trackState = [{muted: false, solo: false}]; S.songEndTick = 4 * 480; S.playCursor = 0;
+       globalThis.__navAS = navigator.audioSession; navigator.audioSession = {type: "ambient"};
+       globalThis.__deadCtx = {state: "interrupted", currentTime: 7, resume: () => new Promise(() => {}), close: async () => {}};
+       S.audio = __deadCtx; gestureActive = () => true;`);
+  try {
+    run(`globalThis.__p = 0; play(0, {noCountIn: true}).then(() => __p++, e => { globalThis.__perr = String(e); __p++; });`);
+    for (let i = 0; i < 300 && !app.run("globalThis.__p"); i++) { app.tick(50); await new Promise(r => setImmediate(r)); }
+    assert.equal(app.run("globalThis.__perr || ''"), "");
+    assert.equal(app.run("S.playing"), true, "the transport started");
+    assert.notEqual(app.run("S.audio === __deadCtx"), true, "the dead engine was rebuilt inside the tap");
+    assert.equal(app.run("navigator.audioSession.type"), "playback", "and the music still has the playback session (ambient = muted by the ring switch)");
+  } finally { run(`stop(); navigator.audioSession = __navAS;`); }
+});

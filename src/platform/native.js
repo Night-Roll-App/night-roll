@@ -1,4 +1,5 @@
 // lets iOS Safari apply :active (the pressed look) — it skips :active on pages with no touch listener
+export function audioSessionNow() { try { return navigator.audioSession ? navigator.audioSession.type : ""; } catch (err) { return ""; } }
 export function audioSessionType(t) { try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (err) { console.log("[audio] audioSession: " + err.message); } }
 // reaches the shell's native plugins the way 📷 Screenshot does (askShotCapture,
 // above): this page loads no @capacitor/core, so there is no registerPlugin —
