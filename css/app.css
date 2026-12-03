@@ -1655,6 +1655,8 @@
   .psrowtitle { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
   .psrowmeta, .psgamemeta, .psmenumeta { font-size: 0.875rem; color: var(--dim); }
   .psrow.now .psrowtitle, .psplaying { color: var(--gold); }
+  .psrow { transition: background-color 0.6s ease-out; }
+  .psrow.psflash { background: var(--panel2); transition: none; } /* ‹ Library: the game you came from, lit for a moment */
   #playersheet .psmore { flex: none; width: 44px; min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--dim); font-family: var(--sans); font-size: 1.375rem; font-weight: 700; letter-spacing: 1px; }
   /* a song: number (▶ for the playing one, same column, so nothing moves) · title, wrapping · an optional grey line */
   #playerbody .pssong { display: grid; grid-template-columns: 2em 1fr; column-gap: 10px; align-items: baseline; width: 100%; min-height: 48px; padding: 12px 4px; background: none; border: 0; border-bottom: 1px solid var(--grid); border-radius: 0;

@@ -184,6 +184,21 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   app.run(`${row(0)}.children[0].dispatchEvent({type: "pointermove", clientX: 10, clientY: 22})`);
   app.tick(600);
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "a scroll never opens it");
+  // iOS: its own long-press gesture cancels the pointer (no timer) yet still sends the click — held 500 ms, still, it is the long press
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointercancel"})`);
+  app.tick(700);
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "cancelled: nothing yet");
+  app.run(`${row(0)}.children[0].click()`);
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true, "the held click opens the … list");
+  assert.equal(app.run("S.player.libGame"), null, "and not the game");
+  app.run('playerMenuClose()');
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerdown", button: 0, clientX: 10, clientY: 10})`);
+  app.tick(120);
+  app.run(`${row(0)}.children[0].dispatchEvent({type: "pointerup"})`);
+  app.run(`${row(0)}.children[0].click()`);
+  assert.ok(app.run("S.player.libGame"), "a quick tap opens the game");
+  app.run('playerGameBack()');
   // the song order line moves the tick and the game's songs
   app.run(`${row(0)}.children[1].click()`);
   app.run(`(() => { const b = document.getElementById("playermenubody"); b.children.find(c => c.textContent.startsWith("A–Z")).click(); })()`);
@@ -215,7 +230,6 @@ test("Library game page (retro-ui plan step 3): a row opens it — the full titl
   app.run(`S.CATALOG = {${JSON.stringify(long)}: [["Title", "albums/snes/csc/title.mid"], ["Town", "albums/snes/csc/town.mid"], ["World Map", "albums/snes/csc/map.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`);
   app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = null; S.player.libGame = null; playerSheetOpen("library")');
   const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
-  app.run('document.getElementById("playerbody").scrollTop = 140');
   app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psrowmain")[1].click(); })()`); // [0] is Starters: A–Z
   assert.equal(app.run("S.player.libGame"), "pub:" + long);
   assert.equal(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psgamename")[0].textContent; })()`), long, "the whole title");
@@ -231,11 +245,40 @@ test("Library game page (retro-ui plan step 3): a row opens it — the full titl
   // the playing song: gold, ▶ in the number's place
   app.run('S.currentPath = "albums/snes/csc/town.mid"; playerSheetRender()');
   assert.deepEqual(songs()[1], ["▶", "Town", true]);
-  // back: the list, where it was
+  // back: the list, at the game's own row (not a pixel offset — rows change height), lit for a moment
+  assert.equal(app.run("S.player.libAt"), "pub:" + long);
+  app.run('S.raf = []; globalThis.requestAnimationFrame = f => S.raf.push(f); S.flush = () => { while (S.raf.length) S.raf.shift()(); }');
+  app.run('{ const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.getBoundingClientRect = () => ({top: 900, height: 60}); return e; }; }');
+  app.run('{ const b = document.getElementById("playerbody"); b.getBoundingClientRect = () => ({top: 0, height: 600}); b.scrollTop = 0; }');
   app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psback")[0].click(); })()`);
   assert.equal(app.run("S.player.libGame"), null);
-  assert.equal(app.run('document.getElementById("playerbody").scrollTop'), 140, "the list's scroll place");
   assert.ok(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").length; })()`), "the rows are back");
+  app.run("S.flush()");
+  assert.equal(app.run('document.getElementById("playerbody").scrollTop'), 900 - (600 - 60) / 2, "the game's row, centred");
+  const lit = () => app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psflash").map(r => r.children[0].children[0].textContent); })()`);
+  assert.deepEqual(j(lit()), [long], "that row is lit");
+  app.tick(1300);
+  assert.deepEqual(j(lit()), [], "for a moment");
+  app.run('document.getElementById("playerbody").scrollTop = 5; playerSheetRender(); S.flush()');
+  assert.equal(app.run('document.getElementById("playerbody").scrollTop'), 5, "a redraw does not scroll again");
+  assert.equal(app.run('localStorage.getItem("nr-player-libat")'), "pub:" + long, "a device pref");
+  assert.equal(app.run('localStorage.getItem("nr-player-libgame")'), null, "no page open");
+});
+
+test("Library place survives a relaunch (Josh #441): the open game page comes back, and the list opens at the game row last opened", async () => {
+  const long = "Starfall Tactics Advance";
+  const cat = `S.CATALOG = {${JSON.stringify(long)}: [["Title", "albums/snes/sta/title.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`;
+  const page = await createApp({edition: "player", storage: {"nr-player-libgame": "pub:" + long, "nr-player-libat": "pub:" + long, "ff1roll-lastsong": "x"}});
+  page.run(cat); page.run('S.currentPath = null; S.player.bySystem = false; playerSheetOpen("library")');
+  assert.equal(page.run(`(() => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes("psgamename")) out.push(el.textContent); for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); return out[0]; })()`), long, "the game page that was open");
+  const list = await createApp({edition: "player", storage: {"nr-player-libat": "pub:" + long, "ff1roll-lastsong": "x"}});
+  list.run(cat);
+  list.run('S.raf = []; globalThis.requestAnimationFrame = f => S.raf.push(f); S.flush = () => { while (S.raf.length) S.raf.shift()(); }');
+  list.run('{ const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.getBoundingClientRect = () => ({top: 700, height: 60}); return e; }; }');
+  list.run('{ const b = document.getElementById("playerbody"); b.getBoundingClientRect = () => ({top: 0, height: 600}); b.scrollTop = 0; }');
+  list.run('S.currentPath = null; S.player.bySystem = false; playerSheetOpen("library"); S.flush()');
+  assert.equal(list.run("S.player.libGame"), null);
+  assert.equal(list.run('document.getElementById("playerbody").scrollTop'), 700 - (600 - 60) / 2, "the list opens at its row");
 });
 
 test("player: the bar's Library opens the playing song's game page, scrolled to the song two frames late (Josh #1432, #1454); Help's By system chip lands on the list", async () => {

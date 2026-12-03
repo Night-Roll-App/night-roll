@@ -54,6 +54,8 @@ export function playerPrefsLoad() {
     const rep = localStorage.getItem(PREF + "repeat"); if (REPEAT_MODES.includes(rep)) p.repeat = rep;
     p.shuffle = localStorage.getItem(PREF + "shuffle") === "1";
     p.bySystem = localStorage.getItem(PREF + "libby") === "system";
+    p.libGame = localStorage.getItem(PREF + "libgame") || null; // the game page that was open (Josh #441: reopen what was open)
+    p.libAt = localStorage.getItem(PREF + "libat") || null; // the list's place: the game row last opened
   } catch (err) { /* private mode: defaults */ }
 }
 export function playerPrefsSave() {
@@ -64,6 +66,8 @@ export function playerPrefsSave() {
     localStorage.setItem(PREF + "repeat", p.repeat);
     localStorage.setItem(PREF + "shuffle", p.shuffle ? "1" : "0");
     localStorage.setItem(PREF + "libby", p.bySystem ? "system" : "az");
+    if (p.libGame) localStorage.setItem(PREF + "libgame", p.libGame); else localStorage.removeItem(PREF + "libgame");
+    if (p.libAt) localStorage.setItem(PREF + "libat", p.libAt); else localStorage.removeItem(PREF + "libat");
   } catch (err) { /* private mode */ }
 }
 
@@ -284,6 +288,7 @@ export function playerRemoveGame(game) {
 const $ = id => document.getElementById(id);
 export function playerSheetOpen(tab) {
   if (tab) S.player.tab = playerTabOf(tab);
+  S.player.libAtFocus = true; // an opening list lands on its game row (once; a redraw while open does not scroll)
   if (S.player.tab === "help") S.player.help.stale = true;
   $("playersheet").classList.add("on");
   playerSheetRender();
@@ -485,17 +490,24 @@ function metaLine(g, playing, cls) {
 // long press = the "…" list. A finger that moves is a scroll (pointercancel or 10 px), never a menu; the click that
 // follows a long press is eaten so the row does not also open. contextmenu covers a mouse's right click.
 function playerLongPress(el, fire) {
-  const st = {t: null, x: 0, y: 0, fired: false};
+  const st = {t: null, x: 0, y: 0, fired: false, at: 0, moved: false};
   const clear = () => { if (st.t) { clearTimeout(st.t); st.t = null; } };
   el.addEventListener("pointerdown", e => {
     if (e.button) return;
-    clear(); st.fired = false; st.x = e.clientX; st.y = e.clientY;
+    clear(); st.fired = false; st.moved = false; st.at = performance.now(); st.x = e.clientX; st.y = e.clientY;
     st.t = setTimeout(() => { st.t = null; st.fired = true; fire(); }, PLAYER_LONGPRESS_MS);
   });
-  el.addEventListener("pointermove", e => { if (st.t && Math.hypot(e.clientX - st.x, e.clientY - st.y) > PLAYER_LONGPRESS_SLOP) clear(); });
+  el.addEventListener("pointermove", e => { if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > PLAYER_LONGPRESS_SLOP) { st.moved = true; clear(); } });
   for (const t of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(t, clear);
   el.addEventListener("contextmenu", e => { e.preventDefault(); clear(); if (!st.fired) { st.fired = true; fire(); } });
-  return () => { const f = st.fired; st.fired = false; return f; }; // the click handler asks: was that a long press?
+  // the click handler asks: was that a long press? iOS's own long-press gesture cancels the pointer (pointercancel, so
+  // the timer never fires) and still sends the click — a click held 500 ms without moving is the long press then
+  return () => {
+    let f = st.fired;
+    if (!f && !st.moved && st.at && performance.now() - st.at >= PLAYER_LONGPRESS_MS) { f = true; fire(); }
+    st.fired = false; st.at = 0;
+    return f;
+  };
 }
 // a song row: number (or ▶ for the playing one, in the same column so nothing moves), the title wrapping, an optional
 // grey line under it
@@ -509,22 +521,24 @@ function psSongRow(num, title, sub, onTap, on) {
   if (onTap) b.addEventListener("click", onTap);
   return b;
 }
-export function playerGameOpen(id) { // the list's place is kept for ‹ Library
-  const b = $("playerbody");
-  S.player.libScroll = b ? b.scrollTop || 0 : 0;
-  S.player.libGame = id;
+// the list's place is the game row last opened (S.player.libAt), not a pixel offset: rows change height (a title
+// wraps, an import adds games), and it is a device pref so a closed sheet or a relaunch comes back to it
+export function playerGameOpen(id) {
+  S.player.libAt = id; S.player.libGame = id;
+  playerPrefsSave();
   playerSheetRender();
-  if (b) b.scrollTop = 0;
+  const b = $("playerbody"); if (b) b.scrollTop = 0;
 }
 export function playerGameBack() {
-  S.player.libGame = null;
+  S.player.libGame = null; S.player.libAtFocus = true;
+  playerPrefsSave();
   playerSheetRender();
-  const b = $("playerbody"); if (b) b.scrollTop = S.player.libScroll || 0;
 }
 export function playerLibraryOpen() { // the bar's Library: a song playing opens its game's page with that song in view (#1432, #1454)
   const cur = S.currentPath && !S.player.libToList ? gameOfPath(playerGames(), S.currentPath) : null;
   if (S.player.libToList) { S.player.libToList = false; S.player.libGame = null; } // the import screen's Done
   else if (cur) { S.player.libGame = cur.id; S.player.libFocus = true; }
+  playerPrefsSave();
   playerSheetOpen("library");
 }
 export function playerShuffleGame(g) { playerSetShuffle(true); return playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); }
@@ -586,7 +600,7 @@ function renderLibrary(body) {
   const games = playerGames();
   const page = S.player.libGame ? games.find(g => g.id === S.player.libGame) : null;
   if (page) { renderGamePage(body, page); return; }
-  S.player.libGame = null; S.player.libFocus = false; // a game that went (removed, replaced) leaves the list
+  S.player.libGame = null; S.player.libFocus = false; playerPrefsSave(); // a game that went (removed, replaced) leaves the list
   const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Search games, systems, songs"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
   body.appendChild(search);
@@ -612,6 +626,7 @@ function renderLibrary(body) {
   const gameRow = shown => {
     const g = byId.get(shown.id) || shown, isCur = !!cur && g.id === cur.id; // the whole game, not a search's cut of it
     const row = document.createElement("div"); row.className = "psrow" + (isCur ? " now" : "");
+    if (g.id === S.player.libAt) atRow = row;
     const main = document.createElement("button"); main.className = "psrowmain";
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
     main.append(t, metaLine(g, isCur, "psrowmeta"));
@@ -645,7 +660,20 @@ function renderLibrary(body) {
       for (const g of grp.games) gameRow(g);
     }
   };
+  let atRow = null;
   renderList();
+  // back from a game page, or the list opening: its row in view, lit for a moment. Two frames late: the sheet's
+  // layout must exist first (wm.js zeroes .sheet's scroll on open — not #playerbody's, which is the scroller here)
+  const focus = S.player.libAtFocus; S.player.libAtFocus = false;
+  if (focus && atRow && !S.player.search) {
+    const row = atRow;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!body.contains(row) || !$("playersheet").classList.contains("on")) return; // closed or redrawn since
+      playerScrollCentre(body, row);
+      row.classList.add("psflash");
+      setTimeout(() => row.classList.remove("psflash"), 1200);
+    }));
+  }
 }
 // the game's own page, in place of the list: ‹ Library · "…", the full title, Play and Shuffle in words, its songs —
 // a tap on one plays it with the rest of the game after it. Two columns on an iPad (css/app.css).
@@ -694,8 +722,8 @@ function renderGamePage(body, g) {
   }
   pg.append(side, songs);
   body.append(bar, pg);
-  // the playing song in view, two frames late (Josh #1454, iPhone: wm.js's open observer zeroes the scroll after this
-  // synchronous render, and layout must have the page before the browser can centre the row)
+  // the playing song in view, two frames late (Josh #1454): layout must have the page before the row can be centred
+  // (wm.js's open observer zeroes .sheet's scroll, not #playerbody's — the body is the scroller since #1621)
   const focus = S.player.libFocus; S.player.libFocus = false;
   if (focus && nowRow) requestAnimationFrame(() => requestAnimationFrame(() => {
     if (!body.contains(songs) || !$("playersheet").classList.contains("on")) return; // closed or redrawn since
