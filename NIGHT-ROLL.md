@@ -4399,8 +4399,8 @@ screen (`impTrashUndo`) puts the stubs and the old zip record back.
 started: `undone`) and, after 14 days by the clock AND 3 different launch days
 (`seen`), never while the clock reads earlier than the record, deletes the IDB
 notes, capture-only notes record and chip entries of songs not back or annotated
-— the only delete. "Annotated" (`impHasAnnotations`) = a ts-/edits- record or a
-notes entry the capture did not write (`loop: b.q`, `track: trN voice=sine` are
+— the only delete. "Annotated" (`impHasAnnotations`) = an edits- record or a
+notes entry the capture did not write (not ts-: every opened song stashes its meter there) (`loop: b.q`, `track: trN voice=sine` are
 the capture's own). Settings › Old versions (`impTrashList`) puts a record back
 later. A zip of several games is remembered per album (`parts`/`of` in IMP_ZIPS):
 `impZipKnown` needs every one. vm test "replace end to end on real captures" runs

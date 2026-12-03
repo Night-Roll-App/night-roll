@@ -1089,13 +1089,14 @@ export const IMP_TRASH = "nr-imp-trash-", IMP_PLANS = "nr-imp-plans", IMP_TRASH_
 const IMP_NUMBERED = /^(?:track|song|tr|t)?[\s._-]*\d+$/i; // a file name that is only a number names no game
 const impSrcId = s => String(s || "").toLowerCase();
 const impSrcNamed = s => !IMP_NUMBERED.test(String(s).split("#")[0].split(/[\\/]/).pop().replace(/\.[^.]*$/, "").trim());
-// Annotated = something he added (review F1): a time signature or edits record, or a notes record holding anything a
-// capture did not write itself (its loop point "loop: b.q" and a pad track's "track: trN voice=sine", capture.js
-// impStage "store"). An unreadable record counts as his.
+// Annotated = something he added (review F1): an edits record, or a notes record holding anything a capture did not
+// write itself (its loop point "loop: b.q" and a pad track's "track: trN voice=sine", capture.js impStage "store").
+// Not ff1roll-ts-: every song opened writes its meter there (session/song.js, the Publish-all stash) — a song he only
+// played would never be replaced (the simulator's ReplaceAlbumUITests caught it). An unreadable record counts as his.
 const IMP_CAPTURE_NOTE = /^(?:loop: \d+(?:\.\d+)*|track: tr\d+ voice=sine)$/;
 export function impHasAnnotations(key) {
   try {
-    if (["ff1roll-ts-", "ff1roll-edits-"].some(p => localStorage.getItem(p + key) != null)) return true;
+    if (localStorage.getItem("ff1roll-edits-" + key) != null) return true;
     const raw = localStorage.getItem("ff1roll-notes-" + key);
     if (raw == null) return false;
     const list = JSON.parse(raw);
@@ -1280,7 +1281,7 @@ export function impTrashPurge(now) {
       if (localStorage.getItem(draftStoreKey(k)) != null) continue; // back: it is a song again
       if (impHasAnnotations(k)) { kept.push([k, raw]); continue; } // his notes: the record keeps it
       idbDraftDelete(k);
-      try { localStorage.removeItem("ff1roll-notes-" + k); } catch (err) { /* private mode */ } // the capture's own loop note
+      try { localStorage.removeItem("ff1roll-notes-" + k); localStorage.removeItem("ff1roll-ts-" + k); } catch (err) { /* private mode */ } // the capture's own loop note, the meter stash of a song opened
       const dir = k.slice(0, k.lastIndexOf("/")), slug = dir.split("/").pop();
       (bases[slug] = bases[slug] || []).push(k.slice(dir.length + 1).replace(/\.mid$/, ""));
     }
