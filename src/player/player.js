@@ -186,7 +186,7 @@ export function playerQueueStart(songs, idx) {
 export function playerPlayImported() {
   if (impRunning()) { setInfo("the import is still running"); return false; }
   const folder = impPlayTarget(S.impQueue);
-  if (!folder) { setInfo("nothing from this import to play" + (S.impQueue ? " (" + S.impQueue.albums.map(a => a.st + "/" + a.ok + "/" + (a.job ? "job " + a.job.chip + " " + a.job.slug : "no job")).join(", ") + ")" : "")); return false; }
+  if (!folder) { setInfo("nothing from this import to play"); return false; }
   impSheetClose();
   const want = folder.replace(/^albums\//, ""); // a draft's folder (localFolders) is named without albums/
   const g = playerGames().find(x => x.local && x.folder === want);
