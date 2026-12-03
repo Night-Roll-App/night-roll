@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: importing a changed zip of a game you already have replaces that game: its songs come in again with the zip's new names, the old badly named ones go, and Recent follows each song to its new name (other games are not touched). (#1581)
 - Retro Player: when an import finishes, ▶ Play starts the first game that came in, from its first song (Done still opens the Library).
 - Retro Player: ＋ Folder… in the Library imports a whole folder; each folder of music becomes its own game, and the folder Files makes by unpacking a zip imports like the zip. A .7z, .rar or .rsn archive now says how to get it in instead of failing.
 - Retro Player (next app update): files shared to the player from another app import whatever their size, through the same import as ＋ Import files… (already-in zips are skipped, an import carries on after the app closes).

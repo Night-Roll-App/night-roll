@@ -97,7 +97,7 @@ test("help ranker: the entry a question is about comes first; nothing matches â†
   assert.deepEqual(all.picked.map(e => e.id), order.filter(id => all.picked.some(e => e.id === id)), "page order");
   assert.ok(all.text.length <= 3000);
   assert.deepEqual(j(app.run('playerHelpSearch(S.player.help.entries, "fade loop").map(e => e.id)')), ["loop-fade"]);
-  assert.equal(app.run('playerHelpSearch(S.player.help.entries, "").length'), 10);
+  assert.equal(app.run('playerHelpSearch(S.player.help.entries, "").length'), 11);
   assert.equal(top("What other Night Roll apps are there?"), "more-apps");
 });
 

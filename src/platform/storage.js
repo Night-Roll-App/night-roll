@@ -177,6 +177,23 @@ export async function idbNsfPutNow(slug, bytes, trackPatch, chipKind, libs) {
     db.close();
   } catch (err) { /* private mode etc: chip audio stays session-only */ }
 }
+// an album's stored chip entries for songs that are gone (a replaced import, capture.js impReplaceFinish): their
+// records — and a per-file set's own file bytes in them — go; the album's other entries and bytes stay
+export function idbNsfDropTracks(slug, bases) {
+  const p = S._idbQueue.then(async () => {
+    try {
+      const db = await idbOpen();
+      const cur = await new Promise(res => { const r = db.transaction("nsf").objectStore("nsf").get(slug); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); });
+      if (cur && cur.tracks) {
+        for (const b of bases) delete cur.tracks[b];
+        await new Promise((res, rej) => { const tx = db.transaction("nsf", "readwrite"); tx.objectStore("nsf").put(cur, slug); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+      }
+      db.close();
+    } catch (err) { /* no IndexedDB: nothing stored */ }
+  });
+  S._idbQueue = p.catch(() => {});
+  return p;
+}
 // ---- big drafts (2026-09-27; Josh imported Chrono Trigger's 92 songs on the
 // iPad: "quota has been exceeded", and the album vanished). localStorage
 // holds ~5 MB per site and 92 captured SNES songs are 6 MB of notes. An
