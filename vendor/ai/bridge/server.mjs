@@ -98,7 +98,8 @@
 // "t")`, `--agent-msg <id> --from main|agent "t"`, `--agent-status <id> "t"`,
 // `--agent-done <id> --state done|failed|stopped (--report-file p | --report
 // "t")`, `--agent-label <id> "t"`, `--agent-link <row id> <claude agent id>`
-// → POST /v1/agents; the apps read GET /v1/agents[?since=rev]. Automatic rows
+// → POST /v1/agents; the apps read GET /v1/agents[?since=rev] (finished rows
+// are kept for good, #1644; older pages: ?finished=1&before=ms). Automatic rows
 // (#1610): tools/bridge-hook.mjs posts Claude Code's subagent events to POST
 // /v1/agents/auto (300 a minute, 429 past it; 64 KB). Both POSTs pass
 // localCallerError (review R1): this Mac's 127.0.0.1 (not the ts.net proxy,
@@ -293,7 +294,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -1449,7 +1450,11 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {last: box.last, changed: !!r.changed});
   }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from a process on this Mac (the CLI's --agent-*)
-    if (req.method === "GET") { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); return json(res, 200, agentsView(box, url.searchParams.get("since"))); } // lapsed requests, quiet rows, young rows: see agentsSweep
+    if (req.method === "GET") {
+      const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); // lapsed requests, quiet rows, young rows, old finished rows to the archive: see agentsSweep
+      if (url.searchParams.get("finished") === "1") return json(res, 200, agentsFinishedPage(box, agentsArchiveRead(AGENTS_FILE), url.searchParams.get("before"), url.searchParams.get("limit"))); // the Finished tab's older pages (#1644)
+      return json(res, 200, agentsView(box, url.searchParams.get("since")));
+    }
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`agent report refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }

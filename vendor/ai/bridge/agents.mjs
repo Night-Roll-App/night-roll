@@ -17,14 +17,20 @@
 // marks `pending` ("pause" | "resume") and the bridge queues an AGENT ACTION row for the main session, which decides and
 // sets the state itself (--agent-paused / --agent-resumed); any state the main session sets clears `pending`. Automatic
 // events never set `pending` or `paused` (review R2); an automatic move to done/failed/stopped clears `pending`.
-// Every change stamps the row with rev = ++last, so ?since=N answers only what changed after N. Bounded: 50 listed rows
-// (at most 30 automatic, which never push out a hand-made, touched or live row), 20 young automatic rows (under 60 s,
-// not listed), 20 spawn notes (10 min), brief and report 8 KB each, 30 messages per row (the newest), 4000 characters each.
+// Every change stamps the row with rev = ++last, so ?since=N answers only what changed after N. Bounded: 50 live rows
+// (at most 30 automatic), 20 young automatic rows (under 60 s, not listed), 20 spawn notes (10 min), brief and report 8 KB
+// each, 30 messages per row (the newest), 4000 characters each.
+// Finished rows (done, failed, stopped) are never dropped (Josh #1644: "I like looking at the results"). Each carries
+// finishedAt (when it last entered a finished state). The newest 100 stay in agents.json; older ones move to
+// agents-finished.jsonl beside it (appended by agentsSave, read only for GET /v1/agents?finished=1 pages), so the file
+// every request reads stays small. A short helper that ended inside its first 60 s was never listed and still is not.
 import fs from "node:fs";
 import path from "node:path";
 
-export const AGENTS_MAX = 50;
-export const AGENTS_AUTO_MAX = 30;        // automatic rows inside the listed 50
+export const AGENTS_MAX = 50;            // live rows (running, waiting, paused); finished rows are not counted
+export const AGENTS_AUTO_MAX = 30;        // live untouched automatic rows inside the 50
+export const AGENTS_FINISHED_HOT = 100;   // finished rows kept in agents.json; older ones move to the archive file
+export const AGENTS_PAGE_MAX = 200;       // rows in one ?finished=1 page
 export const AGENTS_YOUNG_MAX = 20;       // automatic rows younger than AGENT_YOUNG_MS, kept apart and not listed
 export const AGENT_YOUNG_MS = 60 * 1000;
 export const AGENT_SPAWNS_MAX = 20;
@@ -72,57 +78,84 @@ export function cleanText(s, max, oneLine = false) {
   return max && typeof max === "object" ? clipBytes(t, max.bytes) : max ? clip(t, max) : t;
 }
 
+export const AGENT_FINISHED_STATES = ["done", "failed", "stopped"];
+const finished = a => AGENT_FINISHED_STATES.includes(a.state);
+// When a finished row finished. A row from before finishedAt existed takes its last update time (backfill).
+export const finishTime = a => +a.finishedAt || +a.endedAt || +a.stateAt || +a.lastAt || +a.startedAt || 0;
+// Keeps finishedAt in step with the state: set on entering a finished state (kept while it moves between finished
+// states), cleared when the row is live again.
+function stampFinish(a, now) {
+  if (!finished(a)) delete a.finishedAt;
+  else if (!a.finishedAt) a.finishedAt = now;
+}
+
+export const agentsArchivePath = file => file.replace(/\.json$/, "") + "-finished.jsonl";
 export function agentsLoad(file) {
   try {
     const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (j && Array.isArray(j.agents)) return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : []};
+    if (j && Array.isArray(j.agents)) {
+      for (const a of j.agents) if (finished(a) && !a.finishedAt) a.finishedAt = finishTime(a); // backfill (#1644)
+      return {last: +j.last || 0, agents: j.agents, young: Array.isArray(j.young) ? j.young : [], spawns: Array.isArray(j.spawns) ? j.spawns : [], made: Array.isArray(j.made) ? j.made : [], archived: +j.archived || 0};
+    }
   } catch (err) { /* none yet */ }
-  return {last: 0, agents: [], young: [], spawns: [], made: []};
+  return {last: 0, agents: [], young: [], spawns: [], made: [], archived: 0};
 }
+// Rows moved out of the hot list are appended to the archive first, then agents.json is written without them: a crash in
+// between leaves a row in both (the page reader keeps one), never in neither.
 export function agentsSave(file, box) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
+  const out = box.toArchive || [];
+  delete box.toArchive;
+  if (out.length) fs.appendFileSync(agentsArchivePath(file), out.map(a => JSON.stringify(a)).join("\n") + "\n");
   const tmp = file + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(box, null, 1));
   fs.renameSync(tmp, file);
 }
+// The archived rows, oldest first; a bad line is skipped.
+export function agentsArchiveRead(file) {
+  let t = "";
+  try { t = fs.readFileSync(agentsArchivePath(file), "utf8"); } catch (err) { return []; }
+  const rows = [];
+  for (const line of t.split("\n")) { if (!line.trim()) continue; try { const a = JSON.parse(line); if (a && a.id) rows.push(a); } catch (err) { /* a torn line */ } }
+  return rows;
+}
+// Moves finished rows past the newest AGENTS_FINISHED_HOT out of the hot list (into box.toArchive, written by
+// agentsSave). Answers whether any moved.
+function archiveOld(box) {
+  const done = box.agents.filter(finished).sort((a, b) => finishTime(b) - finishTime(a));
+  if (done.length <= AGENTS_FINISHED_HOT) return false;
+  const old = new Set(done.slice(AGENTS_FINISHED_HOT));
+  box.agents = box.agents.filter(a => !old.has(a));
+  box.toArchive = [...(box.toArchive || []), ...old];
+  box.archived = (+box.archived || 0) + old.size;
+  return true;
+}
 const ensure = box => { box.young = box.young || []; box.spawns = box.spawns || []; box.made = box.made || []; return box; };
 
-// Running, waiting and paused first, then the newest start.
+// Running, waiting and paused first (the newest start first), then the finished ones, the newest finish first (#1644).
 const live = a => a.state === "running" || a.state === "waiting" || a.state === "paused";
-export const agentsOrder = list => [...list].sort((a, b) => live(b) - live(a) || (b.startedAt || 0) - (a.startedAt || 0));
+export const agentsOrder = list => [...list].sort((a, b) => live(b) - live(a) || (live(a) ? (b.startedAt || 0) - (a.startedAt || 0) : finishTime(b) - finishTime(a)));
 const autoUntouched = a => a.auto && !a.touched;
-const evictable = a => autoUntouched(a) && !live(a);
 
 class AgentError extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 
-// Bounds the listed rows after a hand-made change: ended untouched automatic rows go first, then the old rule (the newest
-// 50, live ones kept).
+// Bounds the live rows after a hand-made change (more than 50 live: the oldest starts go, as before). Finished rows are
+// never dropped (#1644); old ones move to the archive.
 function trimHand(box) {
-  dropEvictable(box, () => box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX);
-  box.agents = agentsOrder(box.agents).slice(0, AGENTS_MAX);
+  const lives = agentsOrder(box.agents.filter(live));
+  if (lives.length > AGENTS_MAX) { const drop = new Set(lives.slice(AGENTS_MAX)); box.agents = box.agents.filter(a => !drop.has(a)); }
+  archiveOld(box);
 }
-function dropEvictable(box, over) {
-  while (over()) {
-    const old = box.agents.filter(evictable).sort((a, b) => (a.endedAt || a.startedAt || 0) - (b.endedAt || b.startedAt || 0))[0];
-    if (!old) return;
-    box.agents.splice(box.agents.indexOf(old), 1);
-  }
-}
-// A young automatic row passes 60 s and joins the listed rows. Ended untouched automatic rows make room first; when the
-// list is still full, a LIVE automatic row pushes out the oldest ENDED row of any kind (code review F3: hand-made and
-// touched rows would otherwise fill the 50 for good). It never pushes out a live row, and the 30-row automatic cap and
-// 20 new rows a minute still bound a flood. Answers whether it was listed; a row that is not stays in `young` and is
-// counted as `unlisted` in the view (never dropped silently).
+// A young automatic row passes 60 s and joins the listed rows. A finished one always does; a live one only while the
+// live rows are under 50 and the live untouched automatic ones under 30 (20 new rows a minute bound a flood). Answers
+// whether it was listed; a row that is not stays in `young` and is counted as `unlisted` in the view (never dropped
+// silently). Nothing is pushed out (#1644: finished rows stay).
 function promote(box, a) {
-  box.agents.push(a);
-  const over = () => box.agents.filter(autoUntouched).length > AGENTS_AUTO_MAX || box.agents.length > AGENTS_MAX;
-  dropEvictable(box, over);
-  while (live(a) && box.agents.length > AGENTS_MAX && box.agents.filter(autoUntouched).length <= AGENTS_AUTO_MAX) {
-    const old = box.agents.filter(x => x !== a && !live(x)).sort((p, q) => (p.endedAt || p.startedAt || 0) - (q.endedAt || q.startedAt || 0))[0];
-    if (!old) break;
-    box.agents.splice(box.agents.indexOf(old), 1);
+  if (live(a)) {
+    const lives = box.agents.filter(live);
+    if (lives.length >= AGENTS_MAX || (autoUntouched(a) && lives.filter(autoUntouched).length >= AGENTS_AUTO_MAX)) return false;
   }
-  if (over()) { box.agents.splice(box.agents.indexOf(a), 1); return false; }
+  box.agents.push(a);
   return true;
 }
 // A row a hand-made command reaches, by its own id: listed, or young (then it is listed now: a touched row always shows).
@@ -192,6 +225,7 @@ export function agentsApply(box, body, now = Date.now()) {
       delete a.pending; delete a.pendingAt;   // the main session answered a pause/resume request (or overruled it)
       delete a.stopBy;                        // a state set by hand: only a real SubagentStart moves it again
       if (state === "running") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
+      stampFinish(a, now);
     }
   }
   if (event === "link") link(box, a, aka);
@@ -213,7 +247,7 @@ function link(box, a, aka) {
       if (x.report && !a.report) a.report = x.report;
       for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg"]) if (x[k] != null && a[k] == null) a[k] = x[k];
       if (!live(x) && a.state === "running") {
-        a.state = x.state; a.stateBy = "auto"; a.stateAt = x.stateAt; a.endedAt = x.endedAt;
+        a.state = x.state; a.stateBy = "auto"; a.stateAt = x.stateAt; a.endedAt = x.endedAt; a.finishedAt = x.finishedAt || x.endedAt;
         if (x.stopBy) a.stopBy = x.stopBy;
         if (x.act) a.act = x.act;
       }
@@ -245,6 +279,7 @@ function autoState(a, state, line, now) {
   if (line != null) a.act = {text: line, at: now};
   if (state === "running" || state === "waiting") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
   if (state === "done" || state === "failed" || state === "stopped") { delete a.pending; delete a.pendingAt; }
+  stampFinish(a, now);
 }
 
 // Applies one automatic event. Answers {changed, agent?}; changed false = nothing to save. Throws 400 on a bad event,
@@ -399,9 +434,11 @@ export function agentsSweep(box, now = Date.now()) {
     if (!live(a) && (a.endedAt || 0) - (a.startedAt || 0) < AGENT_YOUNG_MS && !a.unlisted) { box.young.splice(box.young.indexOf(a), 1); changed = true; continue; } // a helper that ended inside 60 s: never listed
     box.young.splice(box.young.indexOf(a), 1);
     if (promote(box, a)) { delete a.unlisted; a.rev = ++box.last; changed = true; continue; }
-    box.young.push(a); // no room (every listed row is live): it waits here, counted as unlisted in the view, never dropped silently (F3)
+    box.young.push(a); // no room (50 live rows): it waits here, counted as unlisted in the view, never dropped silently (F3)
     if (!a.unlisted) { a.unlisted = true; changed = true; }
   }
+  for (const a of box.agents) if (finished(a) && !a.finishedAt) { stampFinish(a, finishTime(a)); changed = true; }
+  if (archiveOld(box)) changed = true;
   return changed;
 }
 // Kept for callers of the old name: the sweep does the lapse.
@@ -423,18 +460,32 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
   return {agent: a, fresh: true};
 }
 
-// GET /v1/agents[?since=N]: every listed agent changed after rev N (all of them for 0), live first, then the newest. Young
-// automatic rows are not listed. `status` is the hand-set line while it is newer than the row's last automatic state
-// change, else the automatic step (act.text); the store's working fields (hb, bg, resolved, stopBy) are not served.
+// GET /v1/agents[?since=N]: every listed agent changed after rev N (all of them for 0), live first (newest start), then
+// the finished ones in agents.json (newest finish). Young automatic rows are not listed. `status` is the hand-set line
+// while it is newer than the row's last automatic state change, else the automatic step (act.text); the store's working
+// fields (hb, bg, resolved, stopBy) are not served. `finished` counts every finished row, archived ones included.
+const shown = a => {
+  const v = {...a};
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted"]) delete v[k]; // session ids stay on the Mac (F9)
+  const hand = a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
+  if (!hand && a.act && a.act.text) v.status = a.act.text;
+  return v;
+};
+const finishedCount = box => (box.agents || []).filter(finished).length + (+box.archived || 0);
 export function agentsView(box, since = 0) {
   const n = +since || 0;
-  const shown = a => {
-    const v = {...a};
-    for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted"]) delete v[k]; // session ids stay on the Mac (F9)
-    const hand = a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
-    if (!hand && a.act && a.act.text) v.status = a.act.text;
-    return v;
-  };
   const unlisted = (box.young || []).filter(a => a.unlisted).length;
-  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n)).map(shown), ...(unlisted ? {unlisted} : {})};
+  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n)).map(shown), finished: finishedCount(box), ...(unlisted ? {unlisted} : {})};
+}
+
+// GET /v1/agents?finished=1[&before=ms][&limit=n] (#1644): finished rows, the newest finish first, those that finished
+// before `before` (all for none), at most `limit` (50; 200 at most). `archived` is agentsArchiveRead's rows. A row in both
+// the hot list and the archive (a crash between the two writes, or an archived id that ran again) is served once, the
+// hot copy winning. Answers {last, agents, more, finished}.
+export function agentsFinishedPage(box, archived = [], before = 0, limit = 50) {
+  const b = +before || 0, n = Math.max(1, Math.min(AGENTS_PAGE_MAX, Math.floor(+limit) || 50));
+  const seen = new Set(box.agents.filter(a => !finished(a)).map(a => a.id)), all = []; // a live row is not also finished
+  for (const a of [...box.agents.filter(finished), ...[...archived].reverse()]) { if (seen.has(a.id) || !finished(a)) continue; seen.add(a.id); all.push(a); }
+  const rows = all.filter(a => !b || finishTime(a) < b).sort((p, q) => finishTime(q) - finishTime(p));
+  return {last: box.last, agents: rows.slice(0, n).map(a => shown({...a, finishedAt: finishTime(a)})), more: rows.length > n, finished: finishedCount(box)};
 }

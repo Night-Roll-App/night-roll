@@ -28,7 +28,7 @@ export {
   aiPrepImage, aiCanCaptureTab, aiShotCaptureTab,
 } from "./attach.js";
 export { AI_TEXT, aiText, aiPartial, aiFinish, aiFail, aiRun, aiSendText, aiTerminalSend, aiRepending, aiResumeSoon, aiResume } from "./client.js";
-export { aiOffline, aiReachSet, aiSendHeld, aiWaitAfterFail } from "./reach.js";
+export { aiOffline, aiReachSet, aiSendHeld, aiWaitAfterFail, aiProbeTimeoutMs, AI_REACH_RETRY_MS } from "./reach.js";
 export {
   AI_WINDOW_IDS, AI_WINDOW_CSS, aiEl, aiCss, aiTab, aiClock, aiGrow, aiScrollEnd, aiFocusIfKeyboard,
   aiDraftSaveNow, aiDraftSaveSoon, aiDraftLoad, aiDraftDrop, aiFillBubble, aiBubble, aiShowThinking,
@@ -37,3 +37,8 @@ export {
 export { AI_TICK_LABEL, AI_ROUTINE_RE, aiTickOf, aiNoteRoutine, aiTickMark, aiTicksMerge, aiTickCss, aiTickDraw, aiTicksRedraw } from "./ticks.js";
 export { aiDeskApp, aiDeskOn, aiDeskMode, aiDeskGet, aiDeskSave, aiDeskMerge, aiDeskPoll, aiDeskLines, aiDeskSend } from "./desk.js";
 export { AI_FORWARD_DONE_CAP, aiForwardIsChat, aiForwardMine, aiForwardGet, aiForwardSave, aiForwardPending, aiForwardTake, aiForwardRetry, aiForwardSendNow, aiForwardDismiss } from "./forward.js";
+export {
+  AI_AGENT_FINISHED, AI_AGENTS_OLDER_PAGE, AI_AGENTS_IDS, AI_AGENTS_CSS, aiAgentFinished, aiAgentFinishTime, aiAgentsOrder, aiAgentsBox, aiAgentsMerge,
+  aiAgentsLive, aiAgentsDone, aiAgentsFinishedCount, aiAgentsHasOlder, aiAgentsTabGet, aiAgentsTabSet, aiAgentFinishedText, aiAgentElapsed,
+  aiAgentsPoll, aiAgentsLoadOlder, aiAgentsRender,
+} from "./agents.js";
