@@ -30,11 +30,26 @@ export function nowPlayingUpdate(info) { // {title, artist, album, playing, posi
   }
   if (nowPlayingNative()) nativeCall("NowPlaying", "update", info).catch(() => { /* an older shell without the plugin */ });
 }
+// Capacitor's triggerJSEvent copies the payload onto the event itself (e.name), as nr-incoming and
+// nr-help-snapshot read it; reading e.detail.name left every lock-screen, Control Center, car and
+// headphone button dead in the shell (Josh #1632, in his car). detail is still read for a CustomEvent.
+export function nowPlayingCommandName(e) {
+  if (!e) return "";
+  return typeof e.name === "string" ? e.name : (e.detail && typeof e.detail.name === "string" ? e.detail.name : "");
+}
 export function nowPlayingHandlers(h) { // h: {play, pause, toggle, next, prev, stop} — each optional
   if (typeof navigator !== "undefined" && navigator.mediaSession && navigator.mediaSession.setActionHandler) {
     const map = {play: "play", pause: "pause", previoustrack: "prev", nexttrack: "next", stop: "stop"};
     for (const [action, name] of Object.entries(map)) { try { navigator.mediaSession.setActionHandler(action, () => { if (h[name]) h[name](); }); } catch (err) { /* unsupported action */ } }
   }
   if (typeof window !== "undefined" && window.addEventListener)
-    window.addEventListener("nr-remote-command", e => { const name = e && e.detail && e.detail.name; if (REMOTE_COMMANDS.includes(name) && h[name]) h[name](); });
+    window.addEventListener("nr-remote-command", e => { const name = nowPlayingCommandName(e); if (REMOTE_COMMANDS.includes(name) && h[name]) h[name](); });
+}
+// CarPlay (app-player CarPlaySceneDelegate.swift, off until Apple grants the entitlement): the car's list asks the
+// page for the library and starts a track the way a tap in the Library does. h: {games: () => playerGames(),
+// play: (id, index) => bool}
+export function nowPlayingCarPlayHooks(h) {
+  if (typeof window === "undefined") return;
+  window.nrCarPlayLibrary = () => JSON.stringify(h.games().map(g => ({id: g.id, title: g.title, system: g.system || null, songs: g.songs.map(([t]) => t)})));
+  window.nrCarPlayPlay = (id, index) => !!h.play(id, index);
 }

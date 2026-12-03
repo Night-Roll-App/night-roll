@@ -2109,3 +2109,51 @@ test("replace, re-review F4-F8: Undo that cannot put everything back says so and
   app.context.__q = {albums: [{st: "done", keptOld: true}, {st: "already"}]};
   assert.equal(app.run("impTally(__q)"), "1 updated (1 with old versions kept — storage is full), 1 unchanged");
 });
+
+test("player: the shell's remote commands (lock screen, Control Center, car, headphones) reach the player — Capacitor puts the name on the event itself (Josh #1632, in his car)", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run('nowPlayingCommandName({type: "nr-remote-command", name: "next"})'), "next", "Capacitor's triggerJSEvent: the payload's keys are copied onto the event");
+  assert.equal(app.run('nowPlayingCommandName({type: "nr-remote-command", detail: {name: "prev"}})'), "prev", "a CustomEvent still works");
+  assert.equal(app.run("nowPlayingCommandName(null)"), "");
+  app.run('S.__got = []; nowPlayingHandlers({play: () => S.__got.push("play"), pause: () => S.__got.push("pause"), toggle: () => S.__got.push("toggle"), next: () => S.__got.push("next"), prev: () => S.__got.push("prev"), stop: () => S.__got.push("stop")})');
+  for (const name of ["play", "pause", "toggle", "next", "prev", "stop", "bogus"]) app.winDispatch({type: "nr-remote-command", name});
+  assert.deepEqual(j(app.run("S.__got")), ["play", "pause", "toggle", "next", "prev", "stop"]);
+  // the player wires the bar's own Next / Prev to them: one place for which song Next lands on (the effects skip too)
+  const src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  assert.match(src, /nowPlayingHandlers\(\{play: [^\n]*next: playerNext, prev: playerPrev,/);
+  // and Next really moves the run: a remote ⏭ inside a queue goes to the next song
+  app.run('S.albumRun = {album: "queue", list: [["A", "albums/x/a.mid"], ["B", "albums/x/b.mid"]], idx: 0, passes: 2, gen: 0};');
+  const before = app.run("S.albumRun.idx");
+  app.winDispatch({type: "nr-remote-command", name: "next"});
+  assert.equal(app.run("S.albumRun ? S.albumRun.idx : -1"), before + 1, "the remote's ⏭ moved the run to song 2");
+});
+
+test("player: the system's Now Playing is told the song, the game, playing or paused, and where — on a track change, a pause and a seek", async () => {
+  const app = await createApp({edition: "player"});
+  const calls = [];
+  app.context.window.Capacitor = {isNativePlatform: () => true, nativePromise: (plugin, method, args) => { calls.push({plugin, method, args: j(args || {})}); return Promise.resolve({}); }};
+  const np = () => calls.filter(c => c.plugin === "NowPlaying" && c.method === "update").map(c => c.args);
+  app.run('S.song = {tracks: [{name: "a", notes: []}], ppq: 96, tempos: [{tick: 0, sec: 0, usq: 500000}], timesig: [4, 4]}; S.songEndTick = 96 * 2 * 60; S.currentPath = "albums/x/a.mid"; S.playing = true; S.audio = {currentTime: 110}; S.playT0 = 100; S.playOffset = 0; S.loopSeg = null; S.albumRun = null');
+  app.run("playerBar()");
+  let last = np().at(-1);
+  assert.equal(last.title, app.run('songTitleOf("albums/x/a.mid")'));
+  assert.equal(last.playing, true);
+  assert.equal(last.duration, 60);
+  assert.ok(Math.abs(last.position - 10) < 0.01, "10 s in");
+  app.run("S.playing = false; S.player.pausedAt = 12; playerBar()"); // a pause
+  last = np().at(-1);
+  assert.equal(last.playing, false);
+  assert.equal(last.position, 12);
+  app.run('S.currentPath = "albums/x/b.mid"; S.player.np = null; S.player.pausedAt = 0; playerBar()'); // a track change
+  last = np().at(-1);
+  assert.equal(last.title, app.run('songTitleOf("albums/x/b.mid")'));
+  assert.equal(last.position, 0);
+  app.run("S.playing = true; S.playT0 = 100; S.audio.currentTime = 100; S.playOffset = 40; S.player.np = {key: S.currentPath, playing: true, duration: 60, position: 0, at: Date.now()}"); // a seek to 40 s
+  assert.equal(app.run("playerNowDrifted()"), true, "the seek is noticed");
+  app.run("playerBar()");
+  assert.equal(np().at(-1).position, 40);
+  // CarPlay's list reads the library from the page (off until the entitlement; app-player CarPlaySceneDelegate.swift)
+  assert.equal(app.run("typeof window.nrCarPlayLibrary"), "function");
+  assert.ok(Array.isArray(JSON.parse(app.run("window.nrCarPlayLibrary()"))));
+  assert.equal(app.run('window.nrCarPlayPlay("no-such-game", 0)'), false);
+});

@@ -30,7 +30,7 @@ import { isCaptureKey } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
 import { idbDraftDelete, impSrcDelete } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
-import { nowPlayingUpdate, nowPlayingHandlers } from "./nowplaying.js";
+import { nowPlayingUpdate, nowPlayingHandlers, nowPlayingCarPlayHooks } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
@@ -937,7 +937,10 @@ export function initPlayer1() {
   $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
+  // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
+  // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way
   nowPlayingHandlers({play: () => { if (!S.playing) playerToggle(); }, pause: () => { if (S.playing) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
+  nowPlayingCarPlayHooks({games: playerGames, play: (id, i) => { const g = playerGames().find(x => x.id === id); if (!g || !g.songs[i]) return false; playerQueueStart(g.songs, i); return true; }});
   // Not while the import screen covers the Library: a job changes a hundred times a song, and each render rebuilt
   // every game and song button of a sheet nobody could see — the thread was busy and WebKit dropped taps on the
   // import screen as hovers over changing content (Josh, iPad, 2026-11-29: "every fifth or tenth click"). Done

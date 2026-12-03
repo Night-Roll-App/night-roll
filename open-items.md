@@ -137,7 +137,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - Only if he needs them: layered-chords extras (plan §9); Retro Help extras (iPad ? button, empty-state link…).
 
 ### Known bugs
-- Retro: src/player/nowplaying.js reads `e.detail.name`; Capacitor sends `e.name` — lock-screen/headphone buttons may do nothing in the shell.
+- Retro car Now Playing (#1632): "Not Playing" on the car's screen while Retro played. Fixed: remote buttons were dead (`e.detail.name`, see below). NOT reproduced on the simulator: WebKit's own media session never goes active there, so the car's reading is unmeasured. Retro Dev (Debug) now writes Documents/nowplaying.log (what the system is told, WebKit's session, audio route incl. CarPlay, interruptions); next drive: pull it with devicectl and read the route change line. CarPlay itself: app-player docs/carplay-entitlement-request.md (Josh submits; code is in, switched off).
 - Retro: SPC whole render peaks ~490–780 MB on the iPhone simulator; PS2/N64 unmeasured.
 - Native: ChipRenderTests NES render 43.06 s vs 40 s (pre-existing).
 - Native: NRBarButton hit area ~20 pt off; TrackStrip relayouts ~44/s while playing (unverified).
@@ -172,7 +172,7 @@ Written 2026-12-02 (Josh #1379, before his vacation) from git in all repos, chec
 - **Tap/hold consistency rule.** docs/plans/2026-12-01-tap-hold-rule.md (all apps). Waits on: Josh's pick among the options.
 - **Q58, simulator audio crash.** AVAudioEngine mainMixerNode crash in the iPad simulator; blocks the native app-hosted tests. Waits on: Josh's Mac reboot, then launch NightRollNative once in a simulator (restart handoff §1.3, §5.1).
 - **Fretworks/Tuner BridgeChat sync.** Their BridgeChat pins (36a8e54 / 2a21b5c) lack the card and dictation fixes. Branches: guitar `byo-ai`/`ai-sync` worktrees, tuner `ai-sync`, `chat-ticks-sync` (1 commit, tuner worktree). Next: re-vendor with swift/ via tools/bridgechat-sync.sh in each app, test, merge.
-- **Retro lock-screen event bug.** src/player/nowplaying.js reads `e.detail.name`; Capacitor sends `e.name`. Headphone/lock-screen buttons may do nothing in the shell. Next: fix in daw main (app-player picks it up on its next sync) and test on the iPhone.
+- **Retro lock-screen event bug.** FIXED 2026-12-03 (#1632): nowPlayingCommandName reads `e.name` (Capacitor's shape) or `e.detail.name`; proved by app-player NowPlayingUITests (remote ⏭ and pause through the plugin's own path move and pause the player). Device check owed on the next Retro Dev install.
 - **Stale ProdStripUITests.** Fretworks App/UITests/Prod/ProdStripUITests.swift `testNoAIButtonAndNoDevSettings` is likely stale (store app has AI chat since 2026-11-28). Next: run it, fix or delete.
 - **Night Roll 1.1 approval, then release-1.1 merge.** night-roll-ipad branch `release-1.1` (worktree ipad-release-1.1), build 10 submitted, waiting on Apple. Next: when approved, Claude merges release-1.1 to master (checklist.md "Night Roll 1.1").
 - **1.1.1 follow-up.** On night-roll-ipad `test-all`, NOT in 1.1: Graveyard safety versions, Threnody volume, mic resume, auto groups (+ track groups, song switching, drum cadences, audio session). Next: Josh's test list (NOW above), then a 1.1.1 branch from release-1.1 or master cut from test-all.
