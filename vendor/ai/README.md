@@ -256,8 +256,9 @@ terminal session writes code.
 ## Agents panel (#1503)
 
 The main Claude session reports its own subagents; nothing hooks Claude Code. `~/<stateDir>/agents.json`
-(bridge/agents.mjs) keeps the newest 50 (running ones first): `{id, label, model, app?, state: running|done|failed|stopped,
-startedAt, endedAt?, brief, status?, report?, messages: [{at, from: main|agent, text}], rev}`. Brief and report are
+(bridge/agents.mjs) keeps the newest 50 (running and paused ones first): `{id, label, model, app?, state:
+running|paused|done|failed|stopped, startedAt, endedAt?, brief, status?, report?, pending?: pause|resume, pendingAt?,
+messages: [{at, from: main|agent, text}], rev}`. Brief and report are
 capped at 8 KB, a message at 4000 characters, the thread at its newest 30.
 
 - CLI (POST /v1/agents, taken only from this Mac — 403 through the ts.net proxy or from any other peer):
@@ -269,6 +270,32 @@ capped at 8 KB, a message at 4000 characters, the thread at its newest 30.
   wide window (collapsible to a rail, closable), a sheet on a phone. Closed by default; the mode is kept in UserDefaults
   (`BridgeChat.agentsPanel`) so a relaunch reopens it. Polls every 3 s while open, 30 s otherwise (the badge).
   `AgentsStore.swift`, `AgentsPanel.swift`; identifiers in `AgentsID`; `StubBridge.setAgents` for UI tests.
+
+### Pause / Resume from the panel (#1586)
+
+A running row has **Pause**, a paused row **Resume**; there is no Stop (Josh asks for that in the chat). The button only
+*asks*: the main session decides.
+
+- `POST /v1/agents/<id>/action {action: "pause"|"resume"}` is taken only on the decision listener
+  (`BRIDGE_DECIDE_ADDR`) from the approver's device — the same `approverError` check as a card decision (tailnet peer in
+  `BRIDGE_APPROVER_IPS`, not the Mac, `tailscale whois` = `BRIDGE_APPROVER`); 403 otherwise, and on the 127.0.0.1
+  listener always. 10 requests a minute (429 past it). 400 for any other action, 404 for an unknown id, 409 when the
+  state does not fit (pause needs `running`, resume `paused`).
+- Accepted, the agent gets `pending: "pause"` (the row reads "Pause requested…") and the bridge queues a `kind:"agent"`
+  terminal row in the `night-roll` queue. `tools/term-watch.sh` prints it as exactly
+
+  ```
+  AGENT ACTION #<n> pause <id>
+  AGENT ACTION #<n> resume <id>
+  ```
+
+  `<id>` is the registered id (`--agent-start <id>`, e.g. `piano-sync`); the main session maps it to its own internal
+  agent. The line is not a shell command and grants nothing. The same request again while pending queues no second row.
+- The main session answers by setting the state, which clears `pending`:
+  `--agent-paused <id>` (state `paused`) / `--agent-resumed <id>` (state `running`). Declining a pause:
+  `--agent-resumed <id>` clears the request and leaves it running.
+- BridgeChat: `AgentsStore.request(_:for:)` posts to `decideUrl` (the monitor's, else read from `/v1/status`);
+  identifiers `AgentsID.pause/resume/pending(id)`; `StubBridge.setDecides()` / `setAgentActionStatus(_:)` for tests.
 
 ## A Worker message handed to a song's chat (#1189, library side)
 

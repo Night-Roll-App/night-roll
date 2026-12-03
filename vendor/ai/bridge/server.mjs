@@ -99,6 +99,15 @@
 // `--agent-done <id> --state done|failed|stopped (--report-file p | --report
 // "t")` → POST /v1/agents (this Mac only: 403 from the tailnet); the apps read
 // GET /v1/agents[?since=rev]. Store and bounds: bridge/agents.mjs.
+// Pause/resume (#1586): the panel's button POSTs /v1/agents/<id>/action
+// {action: "pause"|"resume"} to the decision listener — the approver's device
+// only, exactly like a card decision (approverError); 10 a minute (429 past
+// it); 404 for an unknown id, 409 when the state does not fit (pause needs
+// running, resume paused). It grants nothing: the agent row shows `pending`
+// and the bridge queues a kind:"agent" terminal row that the watcher prints as
+// `AGENT ACTION #<n> pause <id>` (or resume). The main session decides and
+// answers with `--agent-paused <id>` / `--agent-resumed <id>`; any state it
+// sets clears `pending`. The same request again while pending queues nothing.
 //
 // Apps: notes, terminal messages and status lines are per app. `--say` and
 // `--status` take `--app <id>` (default "night-roll"; "guitar", "tuner", any
@@ -275,7 +284,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsView} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsView, agentsRequest} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -285,6 +294,7 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-msg <id> --from main|agent "<text>"
 //   --agent-status <id> "<step>"
 //   --agent-done <id> [--state done|failed|stopped] (--report-file <path> | --report "<text>")
+//   --agent-paused <id> / --agent-resumed <id>    the main session paused / resumed it (answers an AGENT ACTION row, #1586)
 export function agentArgs(argv, cmd) {
   const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token"]);
   const i = argv.indexOf(cmd), id = argv[i + 1];
@@ -305,6 +315,8 @@ export function agentArgs(argv, cmd) {
     return {id, event: "msg", from, text: t};
   }
   if (cmd === "--agent-status") return {id, event: "status", text: text()};
+  if (cmd === "--agent-paused") return {id, event: "upsert", state: "paused"};
+  if (cmd === "--agent-resumed") return {id, event: "upsert", state: "running"};
   const report = fileOr("--report-file", "--report"), state = flag(argv, "--state", "done");
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
@@ -359,7 +371,7 @@ export function main(argv, profile) {
   };
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done"].find(c => has(argv, c));
+  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed"].find(c => has(argv, c));
   if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
     let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
@@ -476,7 +488,8 @@ const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUD
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
-const AGENTS_FILE = path.join(STATE_DIR, "agents.json"); // the Agents panel (#1503): bridge/agents.mjs
+const AGENTS_FILE = path.join(STATE_DIR, "agents.json");
+const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
 const SHOTS_DIR = path.join(STATE_DIR, "shots"); // screenshots from a client's upload (POST /v1/shot): Claude reads them by path
 const SHOT_MAX = 25 * 1024 * 1024;
@@ -1371,6 +1384,26 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, note);
     }
   }
+  const agentAct = /^\/v1\/agents\/([^/]+)\/action$/.exec(url.pathname);
+  if (agentAct && req.method === "POST") { // the panel's Pause/Resume (#1586): {action: "pause"|"resume"}. Only the approver's device, exactly like a card decision (approverError). It grants nothing: it queues an AGENT ACTION row; the main session decides and sets the state
+    const why = approverError(req);
+    if (why) { console.log(`agent action refused: ${why}`); return json(res, 403, {error: {message: why}}); }
+    const now = Date.now();
+    while (agentActs.length && now - agentActs[0] > AGENT_ACT_WINDOW_MS) agentActs.shift();
+    if (agentActs.length >= AGENT_ACT_MAX) return json(res, 429, {error: {message: "too many pause/resume requests; wait a minute"}});
+    agentActs.push(now);
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let id; try { id = decodeURIComponent(agentAct[1]); } catch (err) { return json(res, 400, {error: {message: "bad agent id"}}); }
+    const box = agentsLoad(AGENTS_FILE);
+    let r; try { r = agentsRequest(box, id, b && b.action, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (r.fresh) {
+      agentsSave(AGENTS_FILE, box);
+      const row = terminalAdd(`${r.agent.pending} ${r.agent.id}`, null, DEFAULT_APP, null, {kind: "agent"}); // the watcher prints it as AGENT ACTION #n pause <id>
+      terminalNotify();
+      console.log(`agent action #${row.id}: ${r.agent.pending} ${r.agent.id}`);
+    }
+    return json(res, 200, {last: box.last, agent: r.agent, queued: r.fresh});
+  }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from this Mac (the CLI's --agent-*)
     if (req.method === "GET") return json(res, 200, agentsView(agentsLoad(AGENTS_FILE), url.searchParams.get("since")));
     if (req.method === "POST") {
@@ -1783,14 +1816,14 @@ const server = http.createServer(async (req, res) => {
   json(res, 404, {error: {message: "not found"}});
 });
 
-// The decision listener (#644): only POST /v1/asks/:id, only on the tailnet address (see approverError). Bound late and
+// The decision listener (#644): only POST /v1/asks/:id (and the Agents panel's POST /v1/agents/:id/action, #1586), only on the tailnet address (see approverError). Bound late and
 // retried, because tailscaled's interface may come up after launchd starts the bridge at login.
 let decideServer = null;
 if (DECIDE_ADDR) {
   const [, dHost, dPort] = DECIDE_ADDR;
   decideServer = http.createServer((req, res) => {
-    if (req.method === "POST" && /^\/v1\/asks\/[\w-]+$/.test(req.url)) { req.decideListener = true; return server.emit("request", req, res); }
-    json(res, 404, {error: {message: "the decision listener takes only POST /v1/asks/:id"}});
+    if (req.method === "POST" && (/^\/v1\/asks\/[\w-]+$/.test(req.url) || /^\/v1\/agents\/[\w.:-]+\/action$/.test(req.url))) { req.decideListener = true; return server.emit("request", req, res); }
+    json(res, 404, {error: {message: "the decision listener takes only POST /v1/asks/:id and POST /v1/agents/:id/action"}});
   });
   const bindDecide = () => decideServer.listen(+dPort, dHost, () => console.log(`decisions: http://${dHost}:${dPort} (approver ${APPROVER || "UNSET"} from ${APPROVER_IPS.join(", ") || "NO DEVICE"}${WHOIS ? ", whois via " + WHOIS : ", no whois"})`));
   decideServer.on("error", err => { console.error(`decision listener ${dHost}:${dPort}: ${err.message}; retrying in 15 s`); setTimeout(bindDecide, 15000).unref(); });

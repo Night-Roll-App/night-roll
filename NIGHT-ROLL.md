@@ -12202,6 +12202,22 @@ spawns its own helpers; there is no Front Desk to talk to and no one-off fallbac
   Claude chat as notes; older rows stay in Earlier chat. Inbox notes whose `from` is `front-desk` or `one-off` go to the Claude chat too.
 - Nothing in the app sends to app `front-desk` any more (`aiDeskSend` is unused; `askDeskLabel`/`askDeskContext` removed).
 
+## Agents panel: Pause / Resume (Josh #1586, #1595; claude-bridge README "Agents panel")
+
+The main session reports its subagents with `--agent-start <id> …` / `--agent-msg` / `--agent-status` / `--agent-done`; NR Chat's
+Agents panel lists them. A running row has **Pause**, a paused row **Resume** (no Stop: he asks for that in the chat). The tap
+POSTs `/v1/agents/<id>/action {action}` to the bridge's decision listener — the approver's device only, the same check as a
+permission card; 10 a minute — and the row reads "Pause requested…". The bridge queues a row the watcher prints as exactly:
+
+```
+AGENT ACTION #<n> pause <id>
+AGENT ACTION #<n> resume <id>
+```
+
+It is a request, not a command, and grants nothing. The main session maps `<id>` (the registered id, e.g. `piano-sync`) to its
+own agent, decides, then answers with `node tools/claude-bridge.mjs --agent-paused <id>` or `--agent-resumed <id>` (state
+`paused` / `running`; either clears "requested"). Declining a pause: `--agent-resumed <id>`.
+
 ## Earlier chats — the song's published .ask.md in its ♪ chat (Josh #1203)
 
 "What do I need to do to get my chat history back for the Ex Ex Battle Theme": the chat panel showed only the device's store, so a
