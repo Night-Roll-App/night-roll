@@ -1071,6 +1071,7 @@ export function impZipRemember(key, dir) {
 // song open, Up next) moves to its successor: the new song from the same file, else at the same place in the album.
 // Other albums are never touched. A stopped or failed import removes nothing.
 const impCaps = dir => { const out = []; for (const k of importDraftKeys()) if (k.startsWith(dir) && k.indexOf("/", dir.length) < 0) { let d = null; try { d = JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); } catch (err) { /* unreadable */ } if (!d || d.capture) out.push({key: k, d: d || {}}); } return out; };
+const IMP_REPLACE_ON = false;
 export function impReplacePlan(zipKey, consoleDir, files) { // consoleDir: "albums/nes/"; files: the new album's source file names
   if (!zipKey || impZipKnown(zipKey)) return null;
   const name = String(zipKey).split("|")[0], all = impZipsRead();
@@ -1334,7 +1335,9 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     await impNotesRefresh(); // which songs already here have their notes (impHaveSkip, impResumePlan)
     if (S.impQueue !== q) return;
     S.nsfSess.zipName = a.src && a.src.zipKey ? String(a.src.zipKey).split("|")[0] : ""; // each song records its zip (draft.zip): what a changed zip finds its album by
-    const replace = !a.resumed && S.nsfSess.zipName ? impReplacePlan(a.src.zipKey, impDirFor(S.nsfSess.chip), (S.nsfSess.trackList || []).map(e => (impSrcName(S.nsfSess, e.n) || "").split("#")[0]).filter(Boolean)) : null;
+    // Replace is off until the Fable review's fixes land (docs/plans/2026-12-02-easy-legal-import-review-0-3.md in
+    // app-player): its match can remove songs of another album and the DAW's annotations with them.
+    const replace = IMP_REPLACE_ON && !a.resumed && S.nsfSess.zipName ? impReplacePlan(a.src.zipKey, impDirFor(S.nsfSess.chip), (S.nsfSess.trackList || []).map(e => (impSrcName(S.nsfSess, e.n) || "").split("#")[0]).filter(Boolean)) : null;
     const job = impCaptureAll(a.resumed ? impResumePlan(before, pa, S.nsfSess, q.id, i) : null, !!replace); // replacing: every song captured again under its new title
     if (!job) { a.st = "failed"; a.msg = "another capture was running"; impQueuePaint(); continue; }
     if (before) impResumeRetire(q.id, i, job);
