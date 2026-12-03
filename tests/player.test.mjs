@@ -586,6 +586,36 @@ test("import: a zip imported before, unchanged, with its songs still here, is 'a
   assert.equal(app.run("S.impQueue.albums[0].st"), "already", "listed, never opened");
   assert.match(app.run(`document.getElementById("impsummary") ? document.getElementById("impsummary").textContent : ""`) || "already in, skipped", /already in, skipped/);
 });
+test("import: a song whose notes never reached IndexedDB is not in — its capture fails instead of saying saved, a re-import or resume captures it again, its zip is not 'already in' (Mega Man 2 on the iPhone: five stubs, no notes)", async () => {
+  const app = await importApp();
+  const files = [["zeal-palace.spc", "Zeal Palace", 1, 1], ["presentiment.spc", "Presentiment", 1, 2]]
+    .map(([name, t, disc, track]) => ({name, bytes: spcOst("Chrono Trigger", t, disc, track)}));
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  app.context.__a = files;
+  assert.equal(await app.run("openChipImport('spc', null, 'x.spc', null, __a)"), true);
+  app.run(`document.getElementById("impslug").value = "Chrono Trigger"`);
+  // the phone: notes go to IndexedDB; this put is lost (the app closed before the queue reached it)
+  app.run(`__notes = new Set(); draftInIdb = () => true; idbDraftPut = async () => false; idbDraftHas = async k => __notes.has(k); idbDraftKeys = async () => new Set(__notes)`);
+  const res = `{cap: {secs: 1, bpm: 120, looped: false, snapped: true, warnings: []}, parsed: {ppq: 96, tempos: [], tracks: []}, tracks: [], secs: 1, tagged: true, slug: "chrono-trigger"}`;
+  const commit = n => app.run(`(async () => { try { await impCaptureCommit(S.nsfSess, ${n}, ${res}); return "saved"; } catch (err) { return err.message; } })()`);
+  assert.equal(await commit(1), "its notes could not be stored on this device", "no notes: the song fails, never '✓ saved'");
+  const key = "albums/snes/chrono-trigger/zeal-palace.mid";
+  assert.match(app.run(`localStorage.getItem(draftStoreKey(${JSON.stringify(key)}))`), /"tracksRef":1/, "the stub went in at once");
+  app.run(`idbDraftPut = async k => { __notes.add(k); return true; }`);
+  assert.equal(await commit(2), "saved", "notes landed: saved");
+  await app.run("impNotesRefresh()");
+  assert.equal(app.run(`impHasNotes(${JSON.stringify(key)})`), false, "a stub without its notes is not a song here");
+  assert.equal(app.run(`impHasNotes("albums/snes/chrono-trigger/presentiment.mid")`), true);
+  const skip = j(app.run(`[...impHaveSkip(S.nsfSess, "chrono-trigger").keys()]`));
+  assert.deepEqual(skip, [2], "a re-import keeps the song with notes and captures the empty one again");
+  const plan = j(app.run(`[...impResumePlan(null, {songs: {1: {st: "done", key: ${JSON.stringify(key)}}, 2: {st: "done", key: "albums/snes/chrono-trigger/presentiment.mid"}}}, S.nsfSess, null, 0).keys()]`));
+  assert.deepEqual(plan, [2], "a resume does not trust a 'done' whose notes never landed");
+  app.run(`impZipRemember("ct.zip|1|00000000", "albums/snes/chrono-trigger")`);
+  assert.equal(app.run(`impZipKnown("ct.zip|1|00000000")`), null, "its zip imports again, not 'already in'");
+  app.run(`__notes.add(${JSON.stringify(key)})`); await app.run("impNotesRefresh()");
+  assert.deepEqual(j(app.run(`impZipKnown("ct.zip|1|00000000")`)), ["albums/snes/chrono-trigger"], "every song with its notes: already in");
+  app.run(`S.impNotes = null`);
+});
 test("Retro Player: a local album's Game order / A–Z switch — draft.order or titles, one device pref (Josh #1408)", async () => {
   const app = await importApp();
   app.run(`for (const [k, title, order] of [["albums/imports/t/b.mid", "Beta", 1], ["albums/imports/t/a.mid", "Alpha", 2], ["albums/imports/t/c.mid", "Gamma", 0]])

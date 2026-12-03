@@ -25,7 +25,7 @@ import { streamedAudioMagic } from "./capture.js";
 import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh } from "./capture.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -423,6 +423,7 @@ export async function openPickedFileList(files) { // File objects from the picke
   const skipped = [], empty = [];
   let found = 0;
   await impQueueRun([], openChipAlbum, null, async (add, at) => {
+    await impNotesRefresh(); // impZipKnown: a zip whose songs lost their notes imports again
     for (let i = 0; i < files.length; i++) {
       at(i, files.length);
       let zipKey = null; try { zipKey = await impZipKey(files[i].name, files[i]); } catch (err) { zipKey = null; }
@@ -495,6 +496,7 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
       if (freshSong) setInfo("new song — Edit → Pencil to write notes against the recording. It lives on this device until Save.");
     } else if (nsfs.length) { // chip music: every album the pick holds (importAlbums), one after another
       const albums = importAlbums(await importTagged(loaded.filter(x => isM3u(x) || chipKindOf(x.bytes, x.name))));
+      await impNotesRefresh(); // impZipKnown: a zip whose songs lost their notes imports again
       for (const a of albums) { // a zip imported before, unchanged, with its songs still here: "already in, skipped"
         const k = a.zip && zipKeys[a.zip];
         if (k) { a.zipKey = k; if (impZipKnown(k)) a.already = true; }

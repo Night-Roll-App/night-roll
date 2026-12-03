@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Import: a song counts as imported only once its notes are stored on the device. A phone that closed the app mid-import could leave songs that listed but played nothing (Mega Man 2, Mega Man V, Zelda, most of Majora's Mask); importing the same zip again now re-captures those songs instead of saying "already in, skipped".
 - A console song heard for the first time while streaming no longer plays far louder than the rest: its opening seconds set its level before it starts (GoldenEye came in 6–9 dB too loud). (#1435)
 - Retro Player: opening the Library scrolls to the game that is playing, marks it with the accent colour, and opens its system section for that view (your remembered open sections don't change)
 - N64 songs too long for a phone's memory (GoldenEye's level themes) now stream and play with the game's own sound, instead of the "too big for this device's memory" message and synthesized voices.

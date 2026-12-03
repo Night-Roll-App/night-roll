@@ -64,6 +64,7 @@ import { ctlCopy } from "../midi/parse.js";
 import { PLAYER } from "../edition.js";
 import { jobFraction, jobBarSet, yieldTask, jobsSave, jobsNotify } from "../model/jobs.js";
 import { impSrcPut, impSrcGet, impSrcDelete, impProgPut, impProgGet } from "../platform/storage.js";
+import { idbDraftHas, idbDraftKeys, draftInIdb } from "../platform/storage.js";
 import { nativeCall } from "../platform/native.js";
 import { PERF_FLAGS } from "../platform/base.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
@@ -800,6 +801,14 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     }
     });
     await yieldTask();
+    // the song is in only once its notes are: the stub above is written at once, the notes and the chip file ride the
+    // IndexedDB queue. Marked done before they landed, a phone that closed the app mid-import kept stubs with no
+    // notes and the resume skipped them as imported — Mega Man 2, Mega Man V, Zelda, 92 of Majora's Mask, all empty
+    if (draftInIdb(row.key)) {
+      const has = await idbDraftHas(row.key);
+      if (has === false) throw new Error("its notes could not be stored on this device");
+      if (has && S.impNotes) S.impNotes.add(row.key);
+    }
     row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + cap.bpm + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
@@ -1050,11 +1059,19 @@ export function impZipRemember(key, dir) {
   all[key] = {dirs: [...dirs], at: Date.now()};
   try { localStorage.setItem(IMP_ZIPS, JSON.stringify(all)); } catch (err) { /* full: the zip imports again next time */ }
 }
-export function impZipKnown(key) { // the folders this zip made, every one still holding songs here — else null
+export function impZipKnown(key) { // the folders this zip made, every one still holding songs here, each with its notes — else null
   const e = impZipsRead()[key];
   if (!e || !e.dirs || !e.dirs.length) return null;
   const keys = importDraftKeys();
-  return e.dirs.every(d => keys.some(k => k.startsWith(d + "/"))) ? e.dirs : null;
+  return e.dirs.every(d => { const mine = keys.filter(k => k.startsWith(d + "/")); return mine.length && mine.every(impHasNotes); }) ? e.dirs : null;
+}
+// A song is on this device when its stub is AND, for a stub whose notes live in IndexedDB (tracksRef), its notes are
+// (S.impNotes, read by impNotesRefresh). A stub left without notes — an app closed before they landed — imports again.
+export async function impNotesRefresh() { S.impNotes = await idbDraftKeys(); }
+export function impHasNotes(key) {
+  const stub = localStorage.getItem(draftStoreKey(key));
+  if (stub == null) return false;
+  return !S.impNotes || !/"tracksRef":1[,}]/.test(stub) || S.impNotes.has(key);
 }
 // The file a row's song comes from: a per-file set's own file, else "<file>#<slot>" of a whole-soundtrack file
 export function impSrcName(sess, n) {
@@ -1074,7 +1091,7 @@ export function impHaveSkip(sess, slug, skip) {
   const dir = impDirFor(sess.chip) + slug + "/";
   const stubs = new Map();
   for (const k of importDraftKeys()) if (k.startsWith(dir) && k.indexOf("/", dir.length) < 0) {
-    try { const d = JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); if (d && d.capture) stubs.set(k, d); } catch (err) { /* unreadable: captured again */ }
+    try { const d = JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); if (d && d.capture && impHasNotes(k)) stubs.set(k, d); } catch (err) { /* unreadable: captured again */ }
   }
   if (!stubs.size) return out;
   const list = sess.trackList || [];
@@ -1237,6 +1254,8 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     S.nsfSess.playerAuto = true; // the queue starts each capture itself (player.js would otherwise click Capture all too)
     if (q.id) S.nsfSess.impSrc = {src: q.id, album: i};
     impQueuePaint();
+    await impNotesRefresh(); // which songs already here have their notes (impHaveSkip, impResumePlan)
+    if (S.impQueue !== q) return;
     const job = impCaptureAll(a.resumed ? impResumePlan(before, pa, S.nsfSess, q.id, i) : null);
     if (!job) { a.st = "failed"; a.msg = "another capture was running"; impQueuePaint(); continue; }
     if (before) impResumeRetire(q.id, i, job);
@@ -1305,7 +1324,7 @@ export function impResumeSkip(job, sess) {
   const skip = new Map(), have = new Set(((sess && sess.trackList) || []).map(e => e.n));
   (job.ns || []).forEach((n, i) => {
     const it = job.items && job.items[i];
-    if (it && it.st === "done" && it.key && have.has(n) && localStorage.getItem(draftStoreKey(it.key)) != null) skip.set(n, it.key);
+    if (it && it.st === "done" && it.key && have.has(n) && impHasNotes(it.key)) skip.set(n, it.key);
   });
   return skip;
 }
@@ -1350,7 +1369,7 @@ export function impResumePlan(job, pa, sess, id, i) {
     const n = +k;
     if (!e || !have.has(n) || skip.has(n)) continue;
     if (e.st !== "done") skip.set(n, {st: e.st, msg: e.msg || ""});
-    else if (e.key && localStorage.getItem(draftStoreKey(e.key)) != null) skip.set(n, {st: "done", key: e.key}); // deleted since: captured again
+    else if (e.key && impHasNotes(e.key)) skip.set(n, {st: "done", key: e.key}); // deleted since, or its notes never landed: captured again
   }
   const r = pa.run;
   if (r && have.has(r.n) && !skip.has(r.n) && r.hits >= 2) {
