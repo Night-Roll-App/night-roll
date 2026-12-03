@@ -13,6 +13,8 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Claude can send you pictures: they show under its note in the ✦ AI panel's Claude chat; tap one to open it full size.
+
 - Console songs of any length can now be split into one audio track per voice for the native apps (long PlayStation and N64 songs used to fall back to one mixed track, so a voice could not be muted).
 - Retro Player: when a game's music file holds more songs than its playlist (.m3u) names, its card on the import screen says so ("22 songs in file · playlist lists 5"), and Help explains that removing the playlist brings in every song.
 - Import: a song counts as imported only once its notes are stored on the device. A phone that closed the app mid-import could leave songs that listed but played nothing (Mega Man 2, Mega Man V, Zelda, most of Majora's Mask); importing the same zip again now re-captures those songs instead of saying "already in, skipped".

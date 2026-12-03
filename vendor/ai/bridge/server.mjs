@@ -74,6 +74,13 @@
 // those answer through the INBOX: `--say "text"` (or POST /v1/inbox {text,
 // from}) delivers a note the chat session sees at the top of its next turn.
 //
+// Images (#1442): `--say "caption" --image a.png [--image b.jpg]` (and `--done n
+// "text" --image a.png`) uploads each picture (POST /v1/images, raw PNG/JPEG
+// bytes → {id, w, h}), then the note carries images: [{id, w, h}]. The bridge
+// keeps them in <state-dir>/images, scaled to 2048 px on the long edge (macOS
+// sips; elsewhere kept as sent), and serves GET /v1/images/<id> behind the token
+// like every other route. A note may be images alone (no caption).
+//
 // Status line: `--status "text"` (or POST /v1/status {text}) sets a
 // current one-liner and keeps the last 10 with timestamps; `--status ""`
 // or `--status-clear` clears the current line (history stays).
@@ -291,11 +298,23 @@ export function main(argv, profile) {
   const base = () => `http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}`;
   const authHeaders = () => { const h = {"content-type": "application/json"}; if (TOKEN) h.authorization = "Bearer " + TOKEN; return h; };
 
+  const imagePaths = argv.flatMap((a, i) => a === "--image" && argv[i + 1] !== undefined ? [argv[i + 1]] : []); // --image <path>, repeatable: pictures for --say / --done
+  const uploadImages = async () => { // each picture → POST /v1/images; answers the ids, in order
+    const ids = [];
+    for (const p of imagePaths) {
+      let buf; try { buf = fs.readFileSync(p); } catch (err) { throw new Error("cannot read " + p + ": " + err.message); }
+      const r = await fetch(base() + "/v1/images", {method: "POST", headers: {...authHeaders(), "content-type": "application/octet-stream"}, body: buf});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(p + ": " + (j.error && j.error.message || "HTTP " + r.status));
+      ids.push(j.id);
+    }
+    return ids;
+  };
   if (has(argv, "--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
-    const text = flag(argv, "--say", "").trim();
-    if (!text) { console.error("--say needs the text of the note"); process.exit(2); }
-    fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag(argv, "--from", "terminal"), app: flag(argv, "--app", "night-roll")})})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge"); process.exit(0); })
+    const said = flag(argv, "--say", ""), text = (said.startsWith("--") ? "" : said).trim();
+    if (!text && !imagePaths.length) { console.error("--say needs the text of the note (or --image <path>)"); process.exit(2); }
+    uploadImages().then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag(argv, "--from", "terminal"), app: flag(argv, "--app", "night-roll"), ...(images.length ? {images} : {})})}))
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(0); })
       .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
     return;
   }
@@ -313,7 +332,7 @@ export function main(argv, profile) {
   if (has(argv, "--done")) { // the AI answers terminal row n: the note lands in row n's OWN app, and the row is marked done:  --done 12 "text"
     const i = argv.indexOf("--done"), id = +argv[i + 1], text = (argv[i + 2] && !argv[i + 2].startsWith("--") ? argv[i + 2] : "").trim();
     if (!(id > 0)) { console.error("--done needs a row number: --done 12 \"text\""); process.exit(2); }
-    fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag(argv, "--from", "terminal")})})
+    uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag(argv, "--from", "terminal"), ...(images.length ? {images} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(0); })
       .catch(err => { console.error("could not finish #" + id + ": " + err.message); process.exit(1); });
     return;
@@ -403,6 +422,9 @@ const STATUS_FILE = path.join(STATE_DIR, "status.json");
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
 const SHOTS_DIR = path.join(STATE_DIR, "shots"); // screenshots from a client's upload (POST /v1/shot): Claude reads them by path
 const SHOT_MAX = 25 * 1024 * 1024;
+const IMAGES_DIR = path.join(STATE_DIR, "images"); // pictures the AI sends (POST /v1/images), served by GET /v1/images/<id>
+const IMAGE_SIDE = 2048; // long edge after the upload's downscale
+const IMAGE_ID = /^img_[a-z0-9]{6,40}$/;
 // off-device backups: one folder per key (/ -> __), newest 300 kept +
 // anything younger than 7 days past that — see POST /v1/backup
 const BACKUPS_DIR = path.join(STATE_DIR, "backups");
@@ -698,6 +720,48 @@ const appIdOf = v => String(v == null || v === "" ? DEFAULT_APP : v).replace(/[^
 const forApp = (row, app) => appIdOf(row.app) === app;
 // rows trimmed off the live files (the last 200 stay) are appended to archive/<file>-YYYY-MM.jsonl, never dropped
 function archiveRows(name, rows) { if (!rows.length) return; try { const dir = path.join(STATE_DIR, "archive"); fs.mkdirSync(dir, {recursive: true}); fs.appendFileSync(path.join(dir, name + "-" + new Date().toISOString().slice(0, 7) + ".jsonl"), rows.map(r => JSON.stringify(r)).join("\n") + "\n"); } catch (err) { console.error("archive " + name + ": " + err.message); } }
+// imageDims(buf): {w, h} from a PNG's IHDR or a JPEG's SOF marker; null when neither.
+function imageDims(buf) {
+  if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50) return {w: buf.readUInt32BE(16), h: buf.readUInt32BE(20)};
+  if (buf[0] !== 0xFF || buf[1] !== 0xD8) return null;
+  for (let i = 2; i + 9 < buf.length;) {
+    if (buf[i] !== 0xFF) { i++; continue; }
+    const m = buf[i + 1];
+    if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7) || m === 0xFF) { i += m === 0xFF ? 1 : 2; continue; }
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return {w: buf.readUInt16BE(i + 7), h: buf.readUInt16BE(i + 5)};
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
+function imageFile(id) { // the stored file for an image id, or null
+  if (!IMAGE_ID.test(String(id || ""))) return null;
+  for (const ext of [".png", ".jpg"]) { const f = path.join(IMAGES_DIR, id + ext); if (fs.existsSync(f)) return f; }
+  return null;
+}
+function imageRefs(ids) { // a note's `images` from the ids a POST named: [{id, w, h}] for each stored one; throws on an unknown id
+  if (ids === undefined || ids === null) return [];
+  if (!Array.isArray(ids) || ids.length > 10) throw new Error("images is a list of at most 10 ids");
+  return ids.map(id => {
+    const f = imageFile(id);
+    if (!f) throw new Error("no image " + String(id).slice(0, 60) + " (upload it with POST /v1/images first)");
+    const d = imageDims(fs.readFileSync(f)) || {w: 0, h: 0};
+    return {id, w: d.w, h: d.h};
+  });
+}
+function imageStore(buf) { // raw PNG/JPEG bytes → <images>/<id>.<ext>, scaled to IMAGE_SIDE on the long edge where sips exists (macOS); answers {id, w, h, bytes}
+  const png = buf[0] === 0x89 && buf[1] === 0x50, jpg = buf[0] === 0xFF && buf[1] === 0xD8;
+  if (!png && !jpg) throw new Error("not a PNG or JPEG");
+  fs.mkdirSync(IMAGES_DIR, {recursive: true});
+  const id = "img_" + Date.now().toString(36) + crypto.randomBytes(5).toString("hex");
+  const file = path.join(IMAGES_DIR, id + (png ? ".png" : ".jpg"));
+  fs.writeFileSync(file, buf);
+  let d = imageDims(buf);
+  if (d && Math.max(d.w, d.h) > IMAGE_SIDE) {
+    try { spawnSync("sips", ["-Z", String(IMAGE_SIDE), file], {stdio: "ignore", timeout: 30000}); } catch (err) { /* no sips: kept as sent */ }
+    d = imageDims(fs.readFileSync(file)) || d;
+  }
+  return {id, w: d ? d.w : 0, h: d ? d.h : 0, bytes: fs.statSync(file).size};
+}
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
 // Apps whose notes also go out as Apple Push (NR Chat: the chat IS the app, so a reply should reach a closed app). The canned acks
 // (auto) stay quiet; a quick answer (auto + quick) is a real reply and pushes.
@@ -1221,8 +1285,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") { const since = +(url.searchParams.get("since") || 0) || 0; const app = appIdOf(url.searchParams.get("app")); const box = inboxAll(), ticks = tickRows(app); return json(res, 200, {last: box.last, notes: box.notes.filter(n => n.id > since && forApp(n, app)), ...(ticks.length ? {ticks} : {})}); }
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
-      if (!b || !String(b.text || "").trim()) return json(res, 400, {error: {message: "a note needs text"}});
-      const note = inboxAdd(String(b.text).trim(), b.from, b.app);
+      let images; try { images = imageRefs(b && b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
+      if (!b || (!String(b.text || "").trim() && !images.length)) return json(res, 400, {error: {message: "a note needs text"}});
+      const note = inboxAdd(String(b.text || "").trim(), b.from, b.app, images.length ? {images} : undefined);
       if (b.app) { const app = appIdOf(b.app); for (const m of terminalAll().msgs) if (m.acked && m.deliveredAt && !m.readAt && !m.done && appIdOf(m.app) === app) terminalRead(m.id); } // --say --app: a reply in that app means the AI read what it had picked up
       console.log(`inbox #${note.id} [${note.app}] from ${note.from}: ${note.text.slice(0, 80)}`);
       return json(res, 200, note);
@@ -1245,7 +1310,8 @@ const server = http.createServer(async (req, res) => {
     if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
     const text = String(b.text || "").trim();
     if (row.helper) return json(res, 409, {error: {message: "#" + row.id + " was already answered by the helper; nothing to do"}});
-    const note = text ? inboxAdd(text, b.from || "terminal", row.app) : null;
+    let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
+    const note = text || images.length ? inboxAdd(text, b.from || "terminal", row.app, images.length ? {images} : undefined) : null;
     terminalMark(row.id, {done: Date.now(), ...(note ? {answered: note.id} : {})}); terminalRead(row.id);
     console.log(`terminal #${row.id} [${appIdOf(row.app)}] done${note ? ", note #" + note.id : ""}`);
     return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(note ? {note: note.id} : {})});
@@ -1410,7 +1476,7 @@ const server = http.createServer(async (req, res) => {
     const since = +(url.searchParams.get("since") || 0) || 0;
     const rows = [
       ...terminalAll().msgs.filter(m => appIdOf(m.app) === FRONT_DESK).map(m => ({kind: "msg", id: m.id, t: m.t, app: FRONT_DESK, src: m.src, label: m.label, fwd: m.fwd, text: m.text, oneoff: m.oneoff, answered: m.answered})),
-      ...inboxAll().notes.filter(n => appIdOf(n.app) === FRONT_DESK).map(n => ({kind: "note", id: n.id, t: n.t, app: FRONT_DESK, from: n.from, text: n.text})),
+      ...inboxAll().notes.filter(n => appIdOf(n.app) === FRONT_DESK).map(n => ({kind: "note", id: n.id, t: n.t, app: FRONT_DESK, from: n.from, text: n.text, ...(n.images ? {images: n.images} : {})})),
     ].filter(r => r.t >= since).sort((a, b) => a.t - b.t || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id - b.id));
     return json(res, 200, {last: rows.length ? rows[rows.length - 1].t : since, rows});
   }
@@ -1531,6 +1597,21 @@ const server = http.createServer(async (req, res) => {
       takes.push({id, files});
     }
     return json(res, 200, {takes});
+  }
+  if (req.method === "POST" && url.pathname === "/v1/images") { // raw PNG/JPEG bytes from the AI's --image → {id, w, h, bytes}; a note names the id
+    const chunks = []; let n = 0;
+    try { for await (const c of req) { n += c.length; if (n > SHOT_MAX) return json(res, 413, {error: {message: "image too big"}}); chunks.push(c); } }
+    catch (err) { return json(res, 400, {error: {message: "upload broke off"}}); }
+    try { const r = imageStore(Buffer.concat(chunks)); console.log(`image ${r.id} ${r.w}x${r.h} (${r.bytes} bytes)`); return json(res, 200, r); }
+    catch (err) { return json(res, 400, {error: {message: err.message}}); }
+  }
+  const imgm = req.method === "GET" && url.pathname.match(/^\/v1\/images\/([^/]+)$/);
+  if (imgm) { // one stored picture; ids never change content, so a client may cache it for good
+    const f = imageFile(decodeURIComponent(imgm[1]));
+    if (!f) return json(res, 404, {error: {message: "no such image"}});
+    cors(res);
+    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": "private, max-age=31536000, immutable"});
+    return fs.createReadStream(f).pipe(res);
   }
   if (req.method === "POST" && url.pathname === "/v1/shot") { // raw PNG/JPEG bytes → a file Claude can Read; answers its path
     const chunks = []; let n = 0;

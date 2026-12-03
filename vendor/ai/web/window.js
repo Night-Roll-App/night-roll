@@ -19,6 +19,7 @@ import { aiStoreGet, aiStoreSave, aiDraftRead, aiDraftWrite, aiDraftClear } from
 import { aiPartial, aiResumeSoon, aiText } from "./client.js";
 import { aiDeskMode, aiDeskLines } from "./desk.js";
 import { aiTickDraw, aiTicksMerge, aiTicksRedraw, aiNoteRoutine } from "./ticks.js";
+import { aiBridgeGet } from "./bridge-client.js";
 
 export const AI_WINDOW_IDS = {sheet: "asksheet", log: "asklog", input: "askinput", status: "askstatus", send: "asksend", stop: "askstop", tabSong: "askmodesong", tabGeneral: "askmodegen", tabTerminal: "askmodeterm", spanRow: "askspanrow"};
 export const AI_WINDOW_CSS = {msg: "askmsg", copy: "askcopy", other: "othermode", earlier: "earlier", tick: "asktick"};
@@ -100,6 +101,26 @@ export function aiBubble(host, role, text) {
   log.scrollTop = log.scrollHeight;
   return div;
 }
+// A note's pictures (#1442: the AI's --image): thumbnails under the words. GET /v1/images/<id> needs the bridge's headers, so each
+// is fetched and shown from a blob URL (kept per id for the page's life); a tap opens the full picture in a new tab.
+const aiImageUrls = new Map();
+export function aiNoteImages(host, div, images) {
+  if (!div || !Array.isArray(images) || !images.length) return;
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px";
+  div.appendChild(row);
+  for (const im of images) {
+    if (!im || !im.id) continue;
+    const img = document.createElement("img");
+    img.alt = "picture from Claude"; img.style.cssText = "max-width:220px;max-height:220px;border-radius:8px;cursor:zoom-in;display:block";
+    if (im.w && im.h) img.style.aspectRatio = im.w + " / " + im.h;
+    row.appendChild(img);
+    const known = aiImageUrls.get(im.id);
+    const got = known || aiBridgeGet(host, "/v1/images/" + encodeURIComponent(im.id)).then(r => r.ok ? r.blob() : null).then(b => b && URL.createObjectURL(b)).catch(() => null);
+    if (!known) aiImageUrls.set(im.id, got);
+    got.then(u => { if (u) { img.src = u; img.addEventListener("click", () => window.open(u, "_blank")); } else { aiImageUrls.delete(im.id); img.alt = "(picture unavailable)"; } });
+  }
+}
 export function aiShowThinking(host, live, raw) { // Qwen-style <think> blocks stay out of the bubble; the words so far are kept per job
   const vis = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/^\s+/, "");
   if (live && live.dataset && live.dataset.job && vis) aiPartial(host)[live.dataset.job] = vis;
@@ -158,6 +179,7 @@ export function aiRenderLog(host) {
     const body = note ? aiClock(m.t) + (host.noteLabel ? host.noteLabel(m.m) : "") + m.content
                       : (host.state.askTerminal && m.role === "user" ? aiClock(m.t) : "") + (host.showText ? host.showText(m.content) : m.content);
     const div = aiBubble(host, m.role === "user" ? "user" : note ? "note" : "ai", tag + body);
+    if (note && m.images) aiNoteImages(host, div, m.images);
     if (info && info.dim) div.classList.add(aiCss(host, "other"));
     if (host.state.askTerminal && m.role === "user") aiTickDraw(host, div, m); // the receipt band: "#n ✓" … "#n ✓✓" (ticks.js); empty on a message from before the bridge numbered them
     if (m.pending) { const part = aiPartial(host)[m.pending]; aiBubble(host, "ai", part ? part + "\n\n" + aiText(host, "stillWriting") : aiText(host, "pendingHere")).dataset.job = m.pending; pendingSeen = true; }

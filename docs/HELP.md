@@ -518,6 +518,9 @@ On the Claude Code bridge, every edit to one of your own songs (a composition or
 **Screenshot to Claude**
 On the Claude Code bridge, tap **＋** beside Speak, then **Screenshot of Night Roll** to send Claude a picture of the app: the AI panel steps aside (unless it's docked), the picture goes to your Mac, and a thumbnail chip appears above the box — add what to look at and Send. Do it again (up to 4 per message) to attach several at once; each gets its own thumbnail and its own ✕, or tap the chip row's ✕ to drop them all. In a browser, pick this tab when it asks what to share. The same ＋ menu's **Photo Library…** attaches a picture **from Photos** (or takes one, or picks a file) instead of the app itself — the same 4-per-message limit, thumbnails, and Send line; a huge picture is downscaled and an iPhone/iPad HEIC photo is converted automatically, so it always reaches Claude as a plain JPEG or PNG.
 
+**Pictures from Claude**
+Claude can send you a picture (a screenshot, an icon to look at): it shows under its note in the **✦ Claude** chat. Tap it to open it full size in a new tab. The native apps open it full screen with pinch-zoom and Share / Save. Keyboard: none.
+
 **Claude tab models**
 **⋯** in the AI header opens a row with two pickers on the **✦ Claude** tab; they choose the model Claude gives its **advisors** (read-only reviews) and its **builders** (the agents that write code) — Opus, Sonnet, Haiku or Fable; the session’s own model is set at the Mac (/model). The row’s **Recent activity** button brings back the status line, which otherwise shows only while the AI is working.
 

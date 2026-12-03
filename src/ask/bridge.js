@@ -50,7 +50,7 @@ import { AI_LOCAL_SOFT, AI_TOTAL_CAP, aiStoreGet, aiStoreSave, aiUnsavedCount, a
 import { aiJobsSupported, aiInboxFetch, aiStatusFetch, aiSessionGet, aiSessionCompact, aiTerminalPrefsGet, aiTerminalPrefsSet, aiAppState, aiDeploy } from "../../vendor/ai/web/bridge-client.js";
 import { aiHostAllowed } from "../../vendor/ai/web/backends.js";
 import { aiDeskPoll, aiDeskGet } from "../../vendor/ai/web/desk.js";
-import { aiInboxTake } from "../../vendor/ai/web/window.js";
+import { aiInboxTake, aiNoteImages } from "../../vendor/ai/web/window.js";
 import { askForwardTake } from "./forward.js";
 import { aiStripContext } from "../../vendor/ai/web/store.js";
 
@@ -481,7 +481,7 @@ export async function askInboxPoll() {
   if (!r.ok) return;
   askShotShow(true); // an inbox means the Mac's bridge: it takes 📷 screenshots too
   const j = r.body; if (!j) return;
-  let notes = aiInboxTake(askHost(), j).filter(n => n && n.text); // the receipts (`ticks`) land on the Worker chat first; the bridge's routine acks ("Got it (#n).") ARE the tick and are dropped (vendor/ai/web/ticks.js)
+  let notes = aiInboxTake(askHost(), j).filter(n => n && (n.text || (n.images && n.images.length))); // a note may be pictures alone (#1442) // the receipts (`ticks`) land on the Worker chat first; the bridge's routine acks ("Got it (#n).") ARE the tick and are dropped (vendor/ai/web/ticks.js)
   // a device that has never polled (a fresh install: the Xcode shell,
   // 2026-09-27, got the whole night's 40 notes poured into Threnody II's
   // chat) takes only the last few hours, then keeps up like any other
@@ -515,11 +515,11 @@ export function askNotesArrived(notes) { // the terminal's notes go to the Termi
     const mine = notes.filter(n => key ? toTerm(n) : !toTerm(n));
     if (!mine.length) continue;
     const k = key || askStoreKey(), msgs = askStore(k).msgs;
-    for (const n of mine) msgs.push({role: "note", content: String(n.text), t: n.t || Date.now(), m: n.from || "terminal", mode: appMode()});
+    for (const n of mine) msgs.push({role: "note", content: String(n.text || ""), t: n.t || Date.now(), m: n.from || "terminal", mode: appMode(), ...(n.images && n.images.length ? {images: n.images} : {})});
     askSave(msgs, undefined, k);
   }
   const shown = asksheet.classList.contains("on") ? notes.filter(n => (toTerm(n) ? ASK_TERMINAL_KEY : askStoreKey()) === askStoreKey()) : [];
-  if (shown.length) { for (const n of shown) askBubble("note", askClock(n.t) + askNoteLabel(n.from) + String(n.text)); askNoteSeen(); }
+  if (shown.length) { for (const n of shown) aiNoteImages(askHost(), askBubble("note", askClock(n.t) + askNoteLabel(n.from) + String(n.text || "")), n.images); askNoteSeen(); }
   if (shown.length === notes.length) return;
   else { document.getElementById("askbtn").classList.add("hasnote"); setInfo("✉ a note from your Mac — tap ✦ AI to read it"); }
 }

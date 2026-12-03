@@ -37,8 +37,10 @@ export function askAlert(a, now = Date.now()) { // the notification text for one
   return {title: "Claude needs your OK", body: what + (left > 0 ? " · " + left + " min left" : " · expiring now")};
 }
 
-export function noteAlert(n) { // a note's notification: the first non-empty line, short
-  const line = String(n.text || "").split("\n").map(x => x.trim()).find(Boolean) || "New note";
+export function noteAlert(n) { // a note's notification: the first non-empty line, short; a note with pictures says so first (#1442)
+  const first = String(n.text || "").split("\n").map(x => x.trim()).find(Boolean) || "";
+  const k = Array.isArray(n.images) ? n.images.length : 0;
+  const line = k ? (k > 1 ? "Claude sent " + k + " images" : "Claude sent an image") + (first ? ": " + first : "") : first || "New note";
   return {title: "Claude", body: line.length > 180 ? line.slice(0, 179) + "\u2026" : line};
 }
 
