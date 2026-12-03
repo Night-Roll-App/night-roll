@@ -1044,8 +1044,11 @@ is `vabVoices` with two additions any SEQ/PS2 capture never triggers:
 for smds (`smdsRec`). Verified 2026-12-02: 99/99 FFT and 56/56
 Xenogears songs import with notes through `nrtools/verify.mjs`; every
 track reaches its end op; tags match two passes (FFT median 0.997, 77 of
-94 tagged within 3%; Xenogears median 1.000, 29 of 47 — the rest are
-one-pass tags, ambience loops and staggered intros). Tests:
+94 tagged within 3%; Xenogears median 1.000, 29 of 47 — most of the rest
+are one-pass tags, ambience loops and fade-inclusive tags; 11 songs are
+"length unconfirmed", listed in open-items). A note on a bank the image
+lacks gets a program id past every slot, so it renders silent as its
+warning says; two blocks in the song's own file take the first, counted. Tests:
 tests/psx-smds.test.mjs (synthetic), tests/psx-real.test.mjs "real smds"
 (PSX_PSF_DIR).
 

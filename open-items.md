@@ -3524,7 +3524,14 @@ vibrato (0xD7/D8/D9/DA/DB), volume/pan wobble (0xE3–E6, 0xEB–ED) and slur
 (no re-key) are read, not played; (3) header bytes 0x18/0x1B (likely
 master volume and reverb depth) unread; reverb on/off is not sent (the PS1
 render is dry); (4) the 0xD4 glide's direction (from the note, by depth)
-is VGMTrans's reading, unconfirmed by ear.
+is VGMTrans's reading, unconfirmed by ear; (5) length unconfirmed — two
+passes miss the length tag by 4–21% with no tag explanation (Fable review
+2026-12-03), the first songs a reference recording must settle: Xenogears
+111, 116, 118, 119, 124, 215; FFT 111, 134, 133, 206, 227; (6) partly
+silent, said in the capture: Xenogears 216 Awakening (48 notes on bank 0,
+not in its image), 908 suijyo (record 3:23) and 911 zeboim (record 5:9)
+name records their bank lacks; 108a/108b play drum key 76, which has no
+drum-table entry.
 
 ## GAME INSTRUMENT LIBRARIES — STARTED 2026-09-28 (Josh: "a killer feature — use instruments from any game ever")
 

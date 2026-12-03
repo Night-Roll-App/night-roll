@@ -81,7 +81,8 @@ export function pickSMDS(ram, ranges, fileName) {
   if (own) {
     const lo = own.start & 0x1FFFFF, hi = lo + own.size;
     const inOwn = found.filter(o => o >= lo && o < hi);
-    if (inOwn.length) return {offset: inOwn[0], how: "the song's own file"};
+    if (inOwn.length === 1) return {offset: inOwn[0], how: "the song's own file"};
+    if (inOwn.length) return {offset: inOwn[0], how: `the first of ${inOwn.length} blocks in the song's own file`};
   }
   if (found.length === 1) return {offset: found[0], how: "the only block in the image"};
   return {offset: found[0], how: `the first of ${found.length} blocks in the image (the song's file holds none)`};
@@ -183,6 +184,7 @@ function runTrack(smds, ti, {maxEvents}) {
       case 0x95: octave++; break;
       case 0x96: octave--; break;
       case 0x97: if (a && b) timeSigs.push({tick, num: a, den: b}); break;
+      // count 0 = 256 and length 0 = 256 (here and below) are readings no song exercises
       case 0x98: stack.push({begin: pc, count: a || 256, pass: 1, octave, end: null, endOctave: null}); break;
       case 0x99: {
         const r = stack[stack.length - 1];
@@ -233,11 +235,14 @@ function runTrack(smds, ti, {maxEvents}) {
   }
   // 0xD4 slides the voice that sounds when it comes, or the note that starts
   // on the same tick (both occur: before a note, and between a note and its
-  // tie) — AKAO 0xA4's shape: per note, targets relative to its own pitch
+  // tie) — AKAO 0xA4's shape: per note, targets relative to its own pitch.
+  // Between two notes the tick is the new note's start, so the new note gets it.
+  const used = new Set();
   for (const n of notes) {
     if (n.drum) continue;
     const inside = glides.filter(g => g.tick >= n.tick && g.tick < n.endTick);
     if (!inside.length) continue;
+    for (const g of inside) used.add(g);
     let cum = 0;
     n.slide = inside.map(g => { cum += g.semitones; return {t: g.tick - n.tick, len: g.len, to: cum}; });
   }
@@ -259,7 +264,7 @@ function runTrack(smds, ti, {maxEvents}) {
     const l0 = levelAt(n.tick) || 1e-6, v = n.vel / 127;
     n.gain = [{t: 0, l: v}, ...inside.map(g => ({t: g.tick - n.tick, l: v * g.level / l0})), {t: n.endTick - n.tick, l: v * levelAt(n.endTick) / l0}];
   }
-  return {notes, tempos, timeSigs, warnings, endTick: tick, loop, unmodelled, reverb: rev};
+  return {notes, tempos, timeSigs, warnings, endTick: tick, loop, unmodelled, reverb: rev, restGlides: glides.length - used.size};
 }
 
 // The banks a song can reach: the one its header names first, then every
@@ -281,14 +286,19 @@ export function smdsNotes(smds, {banks = [], vab = null, maxEvents = 200000} = {
   for (const r of runs) warnings.push(...r.warnings);
   const slot = new Map(banks.map((b, k) => [b.bank, k]));
   const missingBanks = new Set(), missingRecords = new Set();
-  // program: the record's slot in the merged bank (wdsToBank: bank slot × 256 + record)
+  // program: the record's slot in the merged bank (wdsToBank: bank slot × 256 + record).
+  // A bank the image lacks gets an id past every slot, so no sample answers it.
+  const none = Math.max(banks.length, 1) * 256;
   for (const r of runs) for (const n of r.notes) {
     const k = slot.get(n.bank);
-    if (k == null) { missingBanks.add(n.bank); n.program = n.record; continue; }
+    if (k == null) { missingBanks.add(n.bank); n.program = none + n.bank * 256 + n.record; continue; }
     n.program = k * 256 + n.record;
     if (vab && !vab.programs[n.program]) missingRecords.add(`${n.bank}:${n.record}`);
   }
-  if (banks.length && missingBanks.size) warnings.push(`bank(s) ${[...missingBanks].join(", ")} are not in the image; their notes render silent`);
+  if (missingBanks.size) {
+    const c = runs.reduce((s, r) => s + r.notes.filter(n => missingBanks.has(n.bank)).length, 0);
+    warnings.push(`bank(s) ${[...missingBanks].join(", ")} are not in the image; their ${c} note(s) render silent`);
+  }
   if (missingRecords.size) warnings.push(`${missingRecords.size} record(s) not in their bank (${[...missingRecords].slice(0, 8).join(", ")}); those notes render silent`);
   // track envelope ops on the record's own envelope -> n.env (spu-render.mjs vabVoices)
   if (vab) {
@@ -306,6 +316,8 @@ export function smdsNotes(smds, {banks = [], vab = null, maxEvents = 200000} = {
   }
   const unmodelled = new Map();
   for (const r of runs) for (const [op, c] of r.unmodelled) unmodelled.set(op, (unmodelled.get(op) || 0) + c);
+  const restGlides = runs.reduce((s, r) => s + r.restGlides, 0);
+  if (restGlides) warnings.push(`${restGlides} glide(s) (0xd4) fall in a rest, with no note to bend; dropped`);
   if (unmodelled.size) warnings.push("ops read and not modelled (vibrato, wobble, unnamed): " + [...unmodelled].sort((a, b) => a[0] - b[0]).map(([op, c]) => `0x${op.toString(16)}×${c}`).join(", "));
   if (smds.drums.length) warnings.push(`drum table: ${smds.drums.length} entries (trigger key, record, key, volume, pan)`);
   // tempo: any track may state it; the driver has one clock

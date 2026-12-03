@@ -14,6 +14,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 ## Unreleased
 
 - PlayStation: Final Fantasy Tactics and Xenogears now import, notes and console sound (Square's smds driver). Vibrato and volume wobble are not played yet.
+- PlayStation: a Xenogears note whose sample bank is missing from the rip is now silent, as the import note says, instead of playing a wrong instrument.
 - N64: Mario Kart 64 and Wave Race 64 sets now import, notes and console sound (the rest of Nintendo's Super Mario 64 music player).
 - Retro Player: opening the Library now scrolls to the song that is playing, with its game's track list open, instead of stopping at the top or at the game.
 - When Claude replies to a particular message of yours, its note in the ✦ AI panel's Claude chat shows that message quoted on top.
