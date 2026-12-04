@@ -32,6 +32,9 @@ credits/cutscenes, Link's Awakening main-theme/seashell-sword, Super Mario Land 
 Not run: nes/ninja-gaiden (recapture.mjs: commitImports wrote no .mid for any of its 33 rows), game-boy/tetris
 (recapture.mjs crash: impBrowsing list.querySelector in the vm). SNES: tagged, never had the scan's cut — nothing to do.
 
+## Josh thinking (#1780, 2026-12-04): Agents panel in the Night Roll DAW chat?
+The other apps' chats (Night Roll, Piano, Fretworks) should get NR Chat's improvements (text size, reply quotes #1779) through the BridgeChat pin, but NOT the Agents panel: overkill there. Maybe the Night Roll DAW gets one later (ask an agent to do several things in a song). Not decided; don't build until he says.
+
 ## Queue: composer credits after the stub store (docs/plans/2026-12-03-retro-composers.md)
 Retro 1.1 shipped steps 1 and part of 4: every reader returns the credit, and the game page shows "Music by …" read from the chip file at display time, memory only (NIGHT-ROLL.md "Composer credits"). Waiting on the IndexedDB stub store above: (1) flip `IMP_CREDIT_STUBS` in src/import/capture.js so the import writes `composer` + `creditV` into each stub (re-record capture-golden: the flow stub gains `creditV`; put back the stub assertions in tests/credit.test.mjs); (2) the backfill (plan step 6), only when `S.kv.mode === "live"`; (3) then the rest of the plan: per-song lines on mixed albums, lock-screen artist, Up next heading, search by composer, the hand-edit sheet, starters' `composers` in album.json. Picked for 1.1: the plan's "A, B, C and N more" rule for several composers.
 
