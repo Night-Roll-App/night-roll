@@ -1762,6 +1762,20 @@
   #playerbody .pshelpfoot { margin: 0; font-size: 0.75rem; }
   #playerhelplist { display: flex; flex-direction: column; gap: 6px; }
   #playerhelplist .pshelptitle { text-align: left; min-height: 44px; white-space: normal; }
+  /* the now-playing strip (plan step 6): the sheet's last row, under the scrolling body — inside the sheet's own
+     safe-area padding, so the home indicator never covers it; the phone's dock is under the sheet, not beside it */
+  #playersheet #playerstrip { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--grid); }
+  #playersheet #playerstrip[hidden] { display: none; }
+  #playersheet #playerstripmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; background: none; border: 0; text-align: left; color: var(--text); font-family: var(--sans); }
+  #playersheet #playerstripmain:active { transform: none; filter: none; }
+  #playerstripmain .pscover { width: 40px; height: 40px; border-radius: 7px; }
+  #playerstripmain .pscover:empty { display: none; }
+  .psstx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  #playerstripsong { font-size: 0.9375rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line: the game's page has the whole title */
+  #playerstripgame { font-size: 0.8125rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #playerstripgame:empty { display: none; }
+  #playersheet #playerstripplay { flex: none; width: 44px; height: 44px; min-width: 44px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+  #playerstripplay .pico { width: 22px; height: 22px; }
   body[data-edition="player"] #playersheet > .sheet { width: min(640px, 100%); }
   /* an iPad: the sheet gets wider (plan Q7) and a game's page is two columns — title and buttons stay on the left,
      the songs scroll on the right */
