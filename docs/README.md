@@ -48,6 +48,12 @@ Dated plans and the execution order that sequences them
 plans (`genesis.md`, `ps2.md`, `xbox.md`). A plan is a record of what was
 decided; `open-items.md` at the root is the queue.
 
+## research/ — reports, nothing built
+
+| File | What it is |
+|---|---|
+| [research/2026-12-04-note-models.md](research/2026-12-04-note-models.md) | Note (MIDI) models: which to try first, and whether to train our own on game captures. |
+
 ## learning/ — the study itself
 
 Night Roll exists to learn composition from game music; these are the
