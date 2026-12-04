@@ -453,6 +453,32 @@ test("songstore 16 (R3): the store still opening — recentSongsForMenu drops no
   assert.equal(b.run(`songLS.getItem("ff1roll-notes-albums/snes/g1/early.mid")`), "[7]");
 });
 
+test("songstore 11: the storage report — live: what the store holds, the move, the old copy kept, persist; legacy: localStorage's line with why", async () => {
+  const s = device(10), idb = makeFakeIdb();
+  const app = await createApp({edition: "player", storage: s, idb});
+  quiet(app);
+  await new Promise(r => setImmediate(r)); // persist() answers in a later turn
+  const r = j(app.run("storageReport()"));
+  const mv = moved(s), chars = Object.entries(mv).reduce((a, [k, v]) => a + k.length + v.length, 0);
+  assert.equal(r.store.mode, "live");
+  assert.equal(r.store.keys, Object.keys(mv).length);
+  assert.equal(r.store.chars, chars);
+  assert.equal(r.store.families[0].name, "ff1roll-draft");
+  assert.equal(r.store.moved.count, Object.keys(mv).length);
+  assert.deepEqual(r.kept, {keys: Object.keys(mv).length, chars}, "the old copy, all of it, still in localStorage");
+  const line = app.run("storageReportLine()");
+  assert.match(line, /^storage: song list in IndexedDB, \d+ keys, [\d.,]+ K characters \(ff1roll-draft 10 × = [\d.,]+ K, .*\); moved \d{4}-\d\d-\d\d, (\d+) of \1 verified, sha [0-9a-f]{8}; localStorage [\d.,]+ K of about 5,120 K characters \(\d+%\), of it [\d.,]+ K is the old copy kept \(\d+ keys\); persist: (granted|denied|unsupported|error|unknown)/);
+  assert.match(app.run("window.nrStorageLine()"), /^storage: song list in IndexedDB.* \| launch: store ready /, "the Debug app's line: the report and the launch");
+  // legacy: IndexedDB refuses on the first launch
+  const idb2 = makeFakeIdb(); idb2.fail = {open: true};
+  const b = await createApp({edition: "player", storage: device(4), idb: idb2});
+  quiet(b);
+  assert.match(b.run("storageReportLine()"), /^storage: [\d.]+ K of about 5120 K characters used \(\d+%\), \d+ keys — .* — song list still in localStorage \(.+\)/);
+  // off: the line as before, nothing added
+  const c = await createApp({edition: "player", idb: false, storage: device(2)});
+  assert.doesNotMatch(c.run("storageReportLine()"), /IndexedDB|still in localStorage|persist/);
+});
+
 // ---- 12: the drift guard (static). Every moved family is reached through songLS; a direct localStorage call on one
 // would read the frozen old copy or write where nothing reads, once the Player is live.
 test("songstore 12: drift guard — no module but songstore.js, base.js's initBase2 and mode.js touches a moved family through localStorage", () => {

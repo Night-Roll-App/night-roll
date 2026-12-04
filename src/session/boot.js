@@ -9,7 +9,7 @@ import { titleCaseSlug } from "../model/catalog.js";
 import { restoreFolder } from "../platform/folder.js";
 import { renderFolderUI } from "../ui/sheets.js";
 import { initCatalog } from "../model/catalog.js";
-import { cfg } from "../platform/storage.js";
+import { cfg, storageReportLine } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { S } from "../state.js";
 import { folderOnly } from "../platform/folder.js";
@@ -53,6 +53,8 @@ export function boot() {
     // running, so the dangerous window has passed — clear it now, not at the
     // end of boot(), so a slow catalog fetch can never trip a false alarm.
     if (typeof window !== "undefined" && window.__nrBoot) { clearTimeout(window.__nrBoot); window.__nrBoot = null; }
+    // the Debug app's storage.log and a support check read this (AppDelegate.swift StorageLog, plan §7.6)
+    if (PLAYER && typeof window !== "undefined") window.nrStorageLine = () => storageReportLine() + " | " + launchLine();
     // the Player's song list is in memory before anything reads it (the first launch after the update moves it here,
     // a few seconds once); every other edition: off, and boot goes on in the same turn as before the store existed
     if (kvState().mode === "opening") await kvOpen({progress: kvProgressLine});
