@@ -90,6 +90,7 @@ import { fileStatus } from "../ui/chrome.js";
 import { folderFromInput } from "../model/provenance.js";
 import { ctlCopy } from "../midi/parse.js";
 import { PLAYER } from "../edition.js";
+import { songLS } from "../platform/songstore.js";
 
 // ---- Import hub (docs/import-hub-design.md): File → Import… opens one screen,
 // one section per format, instead of the old <label for="fileinput"> that just
@@ -222,7 +223,7 @@ export async function applyM3uToAlbum(list) {
     const base = m3uTrackFor(keys, e), title = e.title;
     if (!base || !title) continue;
     const key = dir + "/" + base + ".mid";
-    const draft = localStorage.getItem(draftStoreKey(key));
+    const draft = songLS.getItem(draftStoreKey(key));
     if (draft !== null && !(JSON.parse(draft) || {}).savedStamp) local[key] = title; else if (catalogHas(key)) published[key] = title;
   }
   const count = Object.keys(local).length + Object.keys(published).length;
@@ -884,7 +885,7 @@ export function fsubImportAlbum(slug) {
       if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = "✕ Discard all " + keys.length + "? Tap again"; del.style.color = "#e66767"; return; }
       for (const k of importDraftKeys().filter(k => k.split("/")[2] === slug)) {
         for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"])
-          localStorage.removeItem(pre + k);
+          songLS.removeItem(pre + k);
         idbDraftDelete(k);
       }
       fsubAlbums();

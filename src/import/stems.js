@@ -29,6 +29,7 @@ import { audioBytesFor } from "../audio/clips.js";
 import { openDraft } from "../session/song.js";
 import { slugify } from "../model/provenance.js";
 import { draftStoreKey } from "../platform/storage.js";
+import { songLS } from "../platform/songstore.js";
 
 export const STEMS_MODELS = ["htdemucs", "htdemucs_6s", "htdemucs_ft"];
 export const STEMS_DRUMS = ["kit", "frame", "off"];
@@ -83,7 +84,7 @@ export function stemsDraftKey(draftName) { return "local/" + slugify(draftName.r
 export function stemsFreeDraftName(base) { // "take-stems" → "take-stems.mid", else "take-stems-2.mid"… — never over a draft he may have edited (untitledKey's rule)
   for (let n = 1; ; n++) {
     const name = base + (n === 1 ? "" : "-" + n) + ".mid";
-    if (!localStorage.getItem(draftStoreKey(stemsDraftKey(name)))) return name;
+    if (!songLS.getItem(draftStoreKey(stemsDraftKey(name)))) return name;
   }
 }
 
