@@ -230,6 +230,111 @@ test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey s
   assert.deepEqual(j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pshead").map(h => h.textContent); })()`)), ["No match"]);
 });
 
+test("covers (retro-ui plan step 4, §3.4): drawn from the title and system — same title, same cover; initials skip small words, a number stays whole; an unknown system is Other grey; rows, the game page and the … list carry one", async () => {
+  const app = await createApp({edition: "player"});
+  const cover = g => app.run(`playerCover(${JSON.stringify(g)})`);
+  const a = cover({title: "Super Mega Turbo Fighter II", system: "NES"});
+  assert.equal(a, cover({title: "Super Mega Turbo Fighter II", system: "NES"}), "same title → same SVG");
+  assert.notEqual(a, cover({title: "Tiny Quest", system: "NES"}), "two NES games differ");
+  assert.match(a, /^<svg class="pscoversvg"[^>]*aria-hidden="true"/);
+  assert.match(a, />NES<\/text>/); assert.match(a, /fill="#5B78E8"/);
+  assert.equal(app.run('playerCoverInitials("The Chronicles of the Seven Crystal Kingdoms")'), "CSC");
+  assert.equal(app.run('playerCoverInitials("Kart 64 Racing")'), "K64R");
+  assert.equal(app.run('playerCoverInitials("Galaxy Kart Racing 64: Grand Prix")'), "GKR");
+  assert.equal(app.run('playerCoverInitials("Starters")'), "S");
+  const other = cover({title: "Starters", system: ""});
+  assert.match(other, />OTHER<\/text>/); assert.match(other, /fill="#6B77A0"/, "unknown system → Other grey");
+  assert.match(cover({title: "x", system: "Dreamcast"}), />OTHER<\/text>/);
+  assert.match(cover({title: "x", system: "SNES", art: "covers/a\"b.jpg"}), /^<img class="pscoverimg" alt="" src="covers\/a&#34;b\.jpg">$/, "a picture takes the square when there is one");
+  // the three places it is drawn
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}; S.player.search = ""; S.player.bySystem = false; playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const covers = id => app.run(`(() => { ${walk} return find(document.getElementById("${id}"), "pscover").length; })()`);
+  assert.equal(covers("playerbody"), 1, "the row");
+  app.run('playerGameOpen("pub:Starters")');
+  assert.equal(covers("playerbody"), 1, "the game page");
+  app.run('playerMenuOpen(playerGames()[0])');
+  assert.equal(covers("playermenuhead"), 1, "the … list's header");
+});
+
+test("List | Grid (retro-ui plan step 5): List on a phone, Grid where the window is iPad-wide, until he picks; his pick round-trips as nr-player-libview; a text search lists rows; columns are CSS by width", async () => {
+  const app = await createApp({edition: "player"});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]], "Mega Man 2": [["Wily", "albums/nes/mm2/wily.mid"]]}; S.player.search = ""; S.player.bySystem = false');
+  app.run('window.matchMedia = q => ({matches: false, media: q})');
+  assert.equal(app.run("playerLibView()"), "list", "a phone: List");
+  app.run('window.matchMedia = q => ({matches: q === PLAYER_WIDE, media: q})');
+  assert.equal(app.run("playerLibView()"), "grid", "an iPad: Grid");
+  assert.equal(app.run('localStorage.getItem("nr-player-libview")'), null, "nothing stored until he picks");
+  app.run('playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const grid = () => app.run('document.getElementById("playerbody").children.find(c => c.id === "playerlist").classList.contains("psgrid")'); // the harness's getElementById is a registry, not the tree
+  const seg = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psview")[0].children.map(b => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : "")); })()`));
+  assert.equal(grid(), true); assert.deepEqual(seg(), ["List", "Grid*"]);
+  assert.equal(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psmore").length; })()`), 2, "a grid cell keeps its … (long press is never the only way)");
+  app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psview")[0].children[0].click(); })()`);
+  assert.equal(grid(), false); assert.deepEqual(seg(), ["List*", "Grid"]);
+  assert.equal(app.run('localStorage.getItem("nr-player-libview")'), "list", "his pick is kept on the device");
+  app.run('S.player.libView = null; playerPrefsLoad()');
+  assert.equal(app.run("S.player.libView"), "list", "and read back: it beats the iPad's default");
+  app.run('playerSetLibView("grid"); S.player.search = "wily"; playerSheetRender()');
+  assert.equal(grid(), false, "a text search lists rows: its song hits sit under their game");
+  app.run('S.player.search = "nes"; playerSheetRender()');
+  assert.equal(grid(), true, "a system search is still a grid");
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /#playerlist\.psgrid \{[^}]*grid-template-columns: repeat\(auto-fill, minmax\(150px, 1fr\)\)/, "columns by width, cells ≥ 150 pt");
+});
+
+test("now-playing strip (retro-ui plan step 6): hidden with no song; the song, its game and place, the game's cover, Play/Pause; a tap on it closes the sheet for the roll", async () => {
+  const app = await createApp({edition: "player"});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"], ["Gymnopédie", "albums/starters/gym.mid"]]}');
+  app.run('S.currentPath = null; playerBar()');
+  assert.equal(app.run('document.getElementById("playerstrip").hidden'), true, "nothing open: no strip");
+  app.run('S.currentPath = "albums/starters/fur-elise.mid"; S.albumRun = {idx: 0, list: [1, 2]}; S.playing = true; playerBar()');
+  assert.equal(app.run('document.getElementById("playerstrip").hidden'), false);
+  assert.equal(app.run('document.getElementById("playerstripgame").textContent'), "Starters · 1 of 2");
+  assert.match(app.run('document.getElementById("playerstripcover").innerHTML'), /^<svg class="pscoversvg"/, "the game's cover");
+  assert.equal(app.run('document.getElementById("playerstripplay").getAttribute("aria-label")'), "Pause");
+  assert.match(app.run('document.getElementById("playerstripmain").getAttribute("aria-label")'), /^Now playing: .+, Starters — back to the music$/);
+  app.run("S.toggles = 0; playerToggle = () => { S.toggles++; }"); // the listener holds the module's binding: count through it
+  app.run('S.albumRun = null; S.playing = false; playerBar()');
+  assert.equal(app.run('document.getElementById("playerstripplay").getAttribute("aria-label")'), "Play");
+  app.run('document.getElementById("playerstripplay").click()');
+  assert.equal(app.run("S.toggles"), 1, "its button is the bar's play/pause");
+  app.run('playerSheetOpen("library")');
+  assert.equal(app.run('document.getElementById("playersheet").classList.contains("on")'), true);
+  app.run('document.getElementById("playerstripmain").click()');
+  assert.equal(app.run('document.getElementById("playersheet").classList.contains("on")'), false, "the strip takes him to the roll");
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.ok(html.indexOf('id="playerstrip"') > html.indexOf('id="playerbody"') && html.indexOf('id="playerstrip"') < html.indexOf('id="playermenu"'), "the sheet's last row, under the scrolling body");
+});
+
+test("display titles (retro-ui plan step 7, Q2): a game named by its folder gets Roman numerals upper-case and small words lower-case after the first; a real name is shown as given; what is stored is untouched", async () => {
+  const draft = (t, o) => JSON.stringify({capture: true, title: t, order: o, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const app = await createApp({edition: "player", storage: {
+    "ff1roll-draft-albums/nes/super-turbo-fighter-ii/track-01.mid": draft("Title", 1),
+    "ff1roll-draft-albums/ps2/the-legend-of-the-zodiac-xii/track-01.mid": draft("Title", 1),
+  }});
+  const t = s => app.run(`playerDisplayTitle(${JSON.stringify(s)})`);
+  assert.equal(t("fighter-ii"), "Fighter II");
+  assert.equal(t("runner-iii"), "Runner III");
+  assert.equal(t("fantasy-xii-remix"), "Fantasy XII Remix");
+  assert.equal(t("of-the-moon"), "Of the Moon", "upper-case first word, small words lower-case after it");
+  assert.equal(t("return-of-the-king-and-a-dog"), "Return of the King and a Dog");
+  assert.equal(t("mega-man-x"), "Mega Man X");
+  assert.equal(t("mix-did-civ-dim"), "Mix Did Civ Dim", "only I…XXXIX: words that happen to be numerals in C/D/M stay words");
+  app.run("S.CATALOG = {}");
+  assert.deepEqual(j(app.run("playerGames().map(g => g.title)")), ["Super Turbo Fighter II", "The Legend of the Zodiac XII"]);
+  assert.equal(app.run('titleCaseSlug("fighter-ii")'), "Fighter Ii", "the DAW's own titles are not touched");
+});
+
+test("Help titles on screen drop the \"Retro Player: \" prefix (plan §3.6 item 19); the entry itself keeps it", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run('playerHelpShownTitle("Retro Player: importing files")'), "Importing files");
+  assert.equal(app.run('playerHelpShownTitle("Retro Player: covers, List or Grid, and the now-playing strip")'), "Covers, List or Grid, and the now-playing strip");
+  assert.equal(app.run('playerHelpShownTitle("Retro Player")'), "Retro Player", "the overview keeps its name");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /className = "pshelptitle"; t\.textContent = playerHelpShownTitle\(e\.title\)/);
+});
+
 test("Library RECENT: the device's recent rows ({key, title}) list the songs of games still here, newest first; a tap plays from that song (it never showed: rows were compared to paths as objects)", async () => {
   const app = await createApp({edition: "player", storage: {
     "ff1roll-recent": JSON.stringify([{key: "albums/nes/long/boss.mid", title: "Boss Rush"}, {key: "albums/nes/gone/x.mid", title: "Gone"}, {key: "albums/nes/long/wily.mid", title: "Wily"}]),

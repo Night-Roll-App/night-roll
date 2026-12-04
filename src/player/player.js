@@ -1315,6 +1315,9 @@ export const PLAYER_HELP_ACTIONS = {
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
   library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); S.player.libGame = null; playerSheetOpen("library"); }}, // the list, not a game's page
 };
+// on screen every entry was "Retro Player: …", pushing the useful words right (plan §3.6, item 19); the stored text,
+// the search and the on-device model keep the full title
+export function playerHelpShownTitle(t) { const s = String(t || "").replace(/^Retro Player:\s*/, ""); return s ? s[0].toUpperCase() + s.slice(1) : String(t || ""); }
 export const PLAYER_HELP_SUGGESTED = ["How do I import files?", "What is Up next?", "How do I make a song loop longer?", "Does it play with the screen locked?"];
 export function playerHelpLoad() { // fetched once; a failed load tries again the next time Help opens
   const h = S.player.help;
@@ -1393,7 +1396,7 @@ function renderHelp(body) {
     const shown = playerHelpSearch(h.entries, h.search);
     if (!shown.length) { list.appendChild(head("No match")); return; }
     for (const e of shown) {
-      const t = document.createElement("button"); t.className = "pshelptitle"; t.textContent = e.title; t.setAttribute("aria-expanded", String(!!h.search));
+      const t = document.createElement("button"); t.className = "pshelptitle"; t.textContent = playerHelpShownTitle(e.title); t.setAttribute("aria-expanded", String(!!h.search));
       const d = p(e.body); d.style.display = h.search ? "" : "none"; // a search shows its hits
       t.addEventListener("click", () => { const open = d.style.display === "none"; d.style.display = open ? "" : "none"; t.setAttribute("aria-expanded", String(open)); });
       list.append(t, d);

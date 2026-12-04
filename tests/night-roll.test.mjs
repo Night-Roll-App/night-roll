@@ -3394,6 +3394,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Album 1 of 3 · 40 of 212 songs", "Waiting · 82 songs", "Stop import", "playlist lists 5", // 2026-11-29: the Retro Player's import screen, cards per game (capture.js impPlayerPaint / impStopAsk)
     "Each song has its own bar", "This song is silent — skipped", // 2026-11-29 pm: a row + bar per song, failures only, in plain words (capture.js impPlayerSong / impPlainSong)
     "Drag its round thumb", // 2026-11-29: the Retro Player's scrubber (player.js initPlayerScrub / playerSeek)
+    "drawn cover", "now-playing strip", // 2026-12-03: the Retro Player Library's covers, List | Grid and strip (player.js playerCover / playerLibView / playerStrip, #1621)
     "replaces its game", // Josh #1581: a changed zip replaces its album (capture.js impReplacePlan / impReplaceFinish)
     "▶ Play", "Import a folder…", // 2026-12-02 Retro import plan steps 2-3: Play after an import (player.js playerPlayImported), folders (hub.js pickFolder; ＋ Import's second line since #1621)
     "Remove from this iPhone…", "‹ Library", "long press", // #1621 retro-ui plan steps 1-3: Library rows with one …, a game's own page (player.js renderLibrary / renderGamePage / playerMenuItems)
