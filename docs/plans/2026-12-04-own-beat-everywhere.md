@@ -873,3 +873,11 @@ screen, and the MIDI pick is right.
 - No committed capture `.notes.txt` was regenerated here; any capture with an
   own grid that has one still counts the file's bars until
   `node tools/dump_notes.mjs` is run on its album (the Waltz has none).
+
+## Web leftovers — build notes (2026-12-04)
+
+Failing-first vm tests in tests/own-beat.test.mjs ("own beat leftover …").
+- ✦ Annotate: `askInFileFrame` → `askWithGrid(g, fn)`; one run holds `askGrid()` (Learning's ruler) across its awaits for bar costs, requests, overlaps and the write. His annotations are listed (`annotateNoteHead`) and clash-checked (`annotateNoteSpanQ`) in the ruler's beats; estimates are written through `askAnchorSpan`; a re-run's "same span" matches by tick within g.beat/4. `factsDocFromState(g)` moves every tick so the facts' bar k is the ruler's. Still gated to Normal mode (Learning never reaches it). No grid: byte for byte as before (tested).
+- Generators (review A8): `genOnGrid` (gen/drummer.js), entered from `drGenerate`/`bsGenerate` when opts carry `grid` (Ask's actions pass it via `askGenGrid`; the sheets do not). Picked over "generate, then warp the output" alone: the generators also READ the music (bass-following kicks, chord timeline, breaks), so the whole song is moved onto the frame `ownToFileFrame` for the one call, and the take comes back through `ownFromFileFrame`. `S.genFrame` stops `saveEdits`/`saveDraft` mid-call. Write part already wrote in ruler bars (`askAt`); its take is now read on the request's grid (`win.g`).
+- `askDrummerRange` uses `askLastBar` (pull-back only on an own grid); `jumpBarCap`'s comment; Publish all clears `S._ownBeatDocs` in a `finally`.
+- Item 6 (Normal-mode exports on Normal's ruler): not done — the steps 6–7 review item 7 keeps Learning's bars until Normal's Ask follows Normal's ruler (step 5 review 4, still the open pick).

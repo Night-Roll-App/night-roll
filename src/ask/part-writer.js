@@ -8,7 +8,7 @@
 // and its line carries counts and writer names only — never a key, meter,
 // chord or pitch name.
 import { S } from "../state.js";
-import { askEdge, askAt, askBarAt, askBarLen, askBeatLen, askBeatsPerBar, trackIsDrums, askBarsCount } from "../model/grid.js";
+import { askEdge, askAt, askBarAt, askBarLen, askBeatLen, askBeatsPerBar, trackIsDrums, askBarsCount, askGrid, askWithGrid } from "../model/grid.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
 import { pitchName } from "../theory/chords.js";
 import { drBassTrack } from "../gen/drummer.js";
@@ -160,7 +160,7 @@ export function pwRequest(o) {
   };
   if (o.hint) req.hint = String(o.hint).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120);
   if (String(req.writer).startsWith("claude-")) req.text = pwText({ti, fromBar, toBar, wb, afterBar, lo, hi, hint: req.hint});
-  const win = {ti, t0, t1, w0, w0s, fromBar, toBar, lo, hi, mono: pwMono(ti), bass: drBassTrack() === ti};
+  const win = {ti, t0, t1, w0, w0s, fromBar, toBar, lo, hi, mono: pwMono(ti), bass: drBassTrack() === ti, g: askGrid()}; // g: the takes are read on the ruler the request counted (review A4)
   return {req, win};
 }
 // The Claude writer's prompt: the song chat's own bar rows (askBarRow, the format read_bars
@@ -289,7 +289,7 @@ export function pwValidate(hits, ctx) {
 }
 export function pwTakeOf(writer, item, win) { // one finished take from the bridge → {hits, note, dropped} (validated), or {empty: sentence}
   if (writer === "amt" && !(Array.isArray(item.notes) && item.notes.length)) return {empty: PW_AMT_NOTHING};
-  const conv = writer === "amt" ? pwHitsFromSeconds(item.notes, win) : pwHitsFromBars(item.notes);
+  const conv = askWithGrid(win.g === undefined ? askGrid() : win.g, () => writer === "amt" ? pwHitsFromSeconds(item.notes, win) : pwHitsFromBars(item.notes));
   let heldEnd = 0;
   const tr = S.song && S.song.tracks[win.ti];
   for (const n of tr ? tr.notes : []) if (!n.gone && n.t < win.t0 && n.t + n.d > win.t0) heldEnd = Math.max(heldEnd, Math.min(n.t + n.d, win.t1));

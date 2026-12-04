@@ -557,7 +557,7 @@ export function openBarJump() {
   document.getElementById("barjumpsheet").classList.add("on");
   softFocus(inp, true); // digits replace the old bar — with a keyboard; on touch, a tap on the box (View › Display → Jump into text boxes)
 }
-export function jumpBarCap() { return askBarsCount() + (editableSong() ? PAN_TAIL_BARS : 0); } // Ask's go_to: the file's bars, the frame anchors are stored in
+export function jumpBarCap() { return askBarsCount() + (editableSong() ? PAN_TAIL_BARS : 0); } // Ask's go_to: the ruler's bars (askBarsCount: Learning's count on a capture's own beat), plus room to write in on his own songs
 export function jumpToTick(tick) { // Go to bar's tail, shared with Ask's go_to action (src/ask/actions.js): seek (restart there while playing), then bring an off-screen cursor into view
   seekOrMoveCursor(tick, {fromHere: true, noCountIn: true});
   // "without scrolling" is the point: bring an off-screen cursor into view a

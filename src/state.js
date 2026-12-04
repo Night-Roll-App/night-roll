@@ -46,6 +46,7 @@ export const S = {
   edPre: null, // ui/note-editor.js: the span/loop/pickup fields as filled for S.editingNote — Save re-encodes only a pair he changed (review A5)
   askGrid: undefined, // model/grid.js askGrid: the Learning grid one Ask act call holds from its first action to its last (undefined = none held: read it live)
   _ownBeatDocs: new Map(), // model/grid.js ownBeatGridFor's cache for songs that are not open: key → {song, n, found}
+  genFrame: false, // gen/drummer.js genOnGrid: the song's ticks are in the generators' frame for one synchronous call — nothing is saved until they are back
   pencilVel: 80,
   pencilAcc: "key",
   editUndo: [],

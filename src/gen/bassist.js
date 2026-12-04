@@ -16,6 +16,7 @@ import { setInfo } from "../hooks.js";
 import { trackIsDrums } from "../model/grid.js";
 import { drumRng } from "./drummer.js";
 import { sectionLane } from "./drummer.js";
+import { genOnGrid } from "./drummer.js";
 import { isComposition } from "../model/provenance.js";
 import { pushUndo } from "../model/edits.js";
 import { saveEdits } from "../model/edits.js";
@@ -155,6 +156,7 @@ export function nextChange(tl, t) {
 }
 
 export function bsGenerate(seed, opts) { // the Bassist: strictly monophonic, chord-driven
+  if (opts && opts.grid) return genOnGrid(opts, o => bsGenerate(seed, o)); // a capture's own beat (gen/drummer.js)
   const {style = "chug", busy = 3, oct = 2, follow = "auto", followTi, targetTi,
          fromBar, toBar} = opts;
   const bt = barTicks(), qt = beatTicks(), beats = beatsPerBarDisp();

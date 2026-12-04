@@ -323,13 +323,11 @@ export function noteShownBar(t, g = ownBeatGrid()) {
 // a length in shown beats ↔ ticks (Ask's write_notes lengths, durations in the context)
 export function shownBeatsToTicks(beats, g = ownBeatGrid()) { return beats * shownBeatLen(g); }
 export function shownTicksToBeats(ticks, g = ownBeatGrid()) { return ticks / shownBeatLen(g); }
-// Map a part written on the file's grid onto the own beat (review A8): a generator
-// writes N bars as today (file ticks from fileT0), and every onset and length
-// goes through the grid's straight line from shownT0. Whole ticks.
-export function ownWarpTick(t, fileT0, shownT0, g) {
-  if (!g) return t;
-  return Math.round(shownT0 + (t - fileT0) * g.beat / beatTicks());
-}
+// The generators' frame on an own grid (review A8): one straight line that puts the
+// ruler's bar k on the file's bar k (fractional — a note keeps its exact place
+// against the edges), and its inverse back to the music's ticks.
+export function ownToFileFrame(t, g) { return barStartTick(1) + (t - g.origin) * beatTicks() / g.beat; }
+export function ownFromFileFrame(v, g) { return g.origin + (v - barStartTick(1)) * g.beat / beatTicks(); }
 // a short stamp naming the frame, so an Ask turn can tell the grid changed under it
 export function gridStamp(g = ownBeatGrid()) {
   return g ? "own " + g.beat.toFixed(2) + "@" + g.origin.toFixed(1) + "/" + g.beatsPerBar : "file " + barTicks() + "@" + pickupTicks();
@@ -348,9 +346,9 @@ export function typedAnchorFromTick(t, g = ownBeatGrid()) {
 // call holds its grid from the first action to the last (S.askGrid, review A4);
 // no own grid = the file's frame, every function the old expression exactly.
 export function askGrid() { return S.askGrid !== undefined ? S.askGrid : learningGrid(); }
-// run fn in the FILE's frame (✦ Annotate, whose facts, his anchors and the replies it writes back are
-// all file-frame until it moves to the own beat as one piece — open-items); synchronous only
-export function askInFileFrame(fn) { const was = S.askGrid; S.askGrid = null; try { return fn(); } finally { S.askGrid = was; } }
+// run fn on a grid held across awaits (✦ Annotate's windows, a Write part take read when it lands):
+// the frame the question was asked in is the one its answer is read in (review A4); synchronous only
+export function askWithGrid(g, fn) { const was = S.askGrid; S.askGrid = g; try { return fn(); } finally { S.askGrid = was; } }
 export function askHoldGrid() { const was = S.askGrid; S.askGrid = askGrid(); return () => { S.askGrid = was; }; }
 // a ruler position → its tick (fractional on an own grid): cursor landings, anchors, the line itself
 export function askAt(bar, beat = 1) { const g = askGrid(); return g ? shownToTick(bar, beat, g) : barStartTick(bar) + (beat - 1) * beatTicks(); }
