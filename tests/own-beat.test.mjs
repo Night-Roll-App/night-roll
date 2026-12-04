@@ -982,3 +982,25 @@ test("own beat: the LCD, the song's bpm label and the tempo field read the music
     assert.equal(val(`document.getElementById("lcdtempo").textContent`), String(Math.round(file)));
   } finally { run(`S.rollnotes = []; finalizeNotes(); document.getElementById("noteeditor").classList.remove("on");`); closeWaltz(); }
 });
+
+// ---- Cheap leftovers from the step 5 review (open-items)
+test("own beat leftover: seamParsePos takes beat 3 of a 3-beat own bar whose length divides to a hair under 3", () => {
+  const beat = 341.33975, bar = beat * 3;
+  assert.ok(Math.floor(bar / beat) < 3, "the float case this guards");
+  const t = val(`seamParsePos("5.3", ${bar}, ${beat}, 5)`);
+  assert.ok(t !== null && Math.abs(t - (5 + 4 * bar + 2 * beat)) < 1e-6, "beat 3 is in the bar: " + t);
+  assert.equal(val(`seamParsePos("5.4", ${bar}, ${beat}, 5)`), null, "beat 4 still is not");
+});
+
+test("own beat leftover (step 5 review 7): an annotation typed ON the ruler's bar 10 moves with its music when 2 bars are inserted there", () => {
+  openWaltz("normal");
+  try {
+    const a10 = val(`anchorFromTick(shownToTick(10))`);
+    scratchAnnos([{at: [a10.b, a10.q], text: "ten"}]);
+    const A = val(`Math.round(shownToTick(10))`);
+    const start = val(`S.rollnotes.find(n => n.text === "ten").start`);
+    assert.ok(start < A, "the typed anchor sits a hair under the rounded line (the case): " + start + " vs " + A);
+    run(`openGapShift(noteEdgeTick(10), Math.round(2 * shownBarLen()), {exact: true, line: ${A}}); finalizeNotes();`);
+    assert.equal(val(`shownBars(S.rollnotes.find(n => n.text === "ten")).b1`), 12, "it reads bar 12, with its music");
+  } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
+});

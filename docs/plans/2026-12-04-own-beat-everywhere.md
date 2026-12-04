@@ -729,3 +729,8 @@ warp), the Notes (seamParsePos epsilon, askDrummerRange, stale comment).
 
 - `notesTxtForDocOwn` moved to model/rollnotes.js (one writer for read_song, the notes export, Publish's `.notes.txt` and tools/dump_notes.mjs); a second header line "# bars count the ruler: … N beats a bar (the declared count, else four)". `notesTxtFor` takes it on `ownBeatGridFor(doc, key, {ts, pickup, mode: "learning"})` — never `appMode()`, never `S.gridDiv`; a chop adds one header line.
 - tools/query-lib.mjs: `doc.grid` = the Learning grid (album.json's nsf block set only for that question); `parseBQ`/`fmtBQ` count the ruler (fmtBQ with the readouts' tenth-of-a-16th tolerance), `parseEdge`/`atEnd` give notes' span edges (nearest own 16th), `lenQ` lengths in own beats, `frameLine` the header. at/span/pitch-census/song-diff/annotations/loop-targets print the header and use these; annotations' `to` on a grid = the start of the last beat covered. No grid: byte for byte as before.
+
+## Tempo on screen + leftovers (2026-12-04)
+
+- Picked for step 5 review 1's question: the screen follows the AI. `shownBpm` / `fileBpmFromShown` (model/grid.js; `askBpm`/`askFileBpm` now wrap them) scale the LCD, the song's bpm label and the tempo field on an own grid (the view's grid; the editor's held `S.edGrid`); the field is a dirty field (`edReadPairs().t`): untouched keeps the stored text. Ask's ruler line no longer warns of two numbers.
+- Review 7: `openGapShift`/`closeGap` give an anchor half a tick of start slack on the exact (own-grid) path. `seamParsePos`: `floor(barTicks / beatTicks + 1e-9)`.

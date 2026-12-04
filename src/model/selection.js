@@ -470,7 +470,7 @@ export function openGapShift(T, delta, opts) {
   let touched = 0;
   for (const n of S.rollnotes) {
     if (isSongLevelAnno(n)) continue; // sheet answers and song notes sit at 1.1 by convention, not by music — bar edits leave them
-    if (n.start >= A) { // at/after the point: the whole annotation slides
+    if (n.start >= A - (exact ? 0.5 : 0)) { // at/after the point: the whole annotation slides (half a tick: an anchor typed ON the line is stored at 4 decimals, a hair either side — step 5 review 7)
       if (!n.added) tombstone(n); // a published entry moved in place must be retired, or Publish/reload rebuilds it at the old bar (saveLocalNotes keeps only added ones)
       gapSetStart(n, n.start + delta, exact);
       if (n.b2 !== undefined && n.b2 !== null) gapSetEnd(n, n.end + delta, exact); // a REAL end only (closeGap's rule): a point note's synthetic n.end must not become a stored end
@@ -529,7 +529,7 @@ export function closeGap(T, len, opts) {
   let touched = 0, movedToT = 0;
   for (const n of S.rollnotes) {
     if (isSongLevelAnno(n)) continue; // as in openGapShift: song-level entries are not in the music
-    const wasInSpan = n.start >= A && n.start < A + len;
+    const wasInSpan = n.start >= A - (exact ? 0.5 : 0) && n.start < A + len; // half a tick: openGapShift's rule
     const newStart = clamp(n.start);
     // a REAL declared range has n.b2 (resolveNote's own test); n.end alone
     // isn't safe here — chords/sections with no b2 still get a synthetic

@@ -56,7 +56,7 @@ export function seamParsePos(text, barTicks, beatTicks, T = 0) { // T = where ba
   const m = /^\s*(\d+)(?:\.(\d+))?\s*$/.exec(String(text));
   if (!m) return null;
   const bar = +m[1], beat = m[2] === undefined ? 1 : +m[2];
-  if (bar < (T > 0 ? 0 : 1) || beat < 1 || beat > Math.floor(barTicks / beatTicks)) return null;
+  if (bar < (T > 0 ? 0 : 1) || beat < 1 || beat > Math.floor(barTicks / beatTicks + 1e-9)) return null; // an own-beat bar (3 × a fractional beat) can divide to a hair under 3
   return Math.max(0, T + (bar - 1) * barTicks + (beat - 1) * beatTicks);
 }
 export function seamPosText(tick, barTicks, beatTicks, T = 0) {
