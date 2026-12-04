@@ -34,6 +34,8 @@ Not run: nes/ninja-gaiden (recapture.mjs: commitImports wrote no .mid for any of
 
 ## Josh thinking (#1780, 2026-12-04): Agents panel in the Night Roll DAW chat?
 The other apps' chats (Night Roll, Piano, Fretworks) should get NR Chat's improvements (text size, reply quotes #1779) through the BridgeChat pin, but NOT the Agents panel: overkill there. Maybe the Night Roll DAW gets one later (ask an agent to do several things in a song). Not decided; don't build until he says.
+
+- Idea (#1812, not scheduled): release NR Chat + bridge as a standalone app (not Night Roll): one iPad/iPhone app to steer Claude Code on several projects at once, with the Agents panel (states, progress bars, pause/resume), approval cards, the listening watcher. Josh doesn't need raw tool output. Before it could ship: per-project setup instead of hard-wired Night Roll paths, an install for other people's Macs (bridge + hooks), sign-in/pairing instead of Tailscale-only, App Store review of a "remote control a coding agent" app, and how it sits next to Anthropic's own Remote Control.
 Idea (#1781/#1782, not ready to execute): song work done by FREE local models (LM Studio), not coding. While he writes music in Night Roll, he fires off several song tasks (drum takes, parts, tagging…) to local models and sees each one in a right-hand Agents panel ("working on this song"). The panel is already generic (any program can post rows to the bridge); the missing piece is a small runner that takes a song task, calls the local model and posts its row. Goal: make the whole thing work for free.
 
 ## Queue: composer credits after the stub store (docs/plans/2026-12-03-retro-composers.md)
