@@ -242,8 +242,8 @@
     "secs": 30.315454,
     "track": 13,
     "cap": {
-     "v": 2,
-     "code": "0965b9af"
+     "v": 4,
+     "code": "0850bddc"
     },
     "loud": {
      "v": 1,
@@ -287,8 +287,8 @@
     "secs": 51.931256,
     "track": 44,
     "cap": {
-     "v": 2,
-     "code": "0965b9af"
+     "v": 4,
+     "code": "0850bddc"
     },
     "loud": {
      "v": 1,
@@ -418,8 +418,8 @@
     "secs": 22.782422,
     "track": 41,
     "cap": {
-     "v": 2,
-     "code": "0965b9af"
+     "v": 4,
+     "code": "0850bddc"
     },
     "loud": {
      "v": 1,
@@ -556,8 +556,8 @@
     "secs": 27.198912,
     "track": 16,
     "cap": {
-     "v": 2,
-     "code": "0965b9af"
+     "v": 4,
+     "code": "0850bddc"
     },
     "loud": {
      "v": 1,
@@ -717,6 +717,10 @@
      "lufs": -17.3,
      "peak": -8.1,
      "synth": -9.8
+    },
+    "cap": {
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "the-boundless-ocean": {
@@ -844,8 +848,8 @@
     "secs": 41.098356,
     "track": 1,
     "cap": {
-     "v": 2,
-     "code": "0965b9af"
+     "v": 4,
+     "code": "0850bddc"
     },
     "loud": {
      "v": 1,
