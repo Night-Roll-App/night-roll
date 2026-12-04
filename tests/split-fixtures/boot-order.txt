@@ -478,6 +478,8 @@ $("playerrepeat").addEventListener("click", playerCycleRepeat);
 $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
 $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
 $("playerclose").addEventListener("click", playerSheetClose);
+$("playerstripmain").addEventListener("click", playerSheetClose);
+$("playerstripplay").addEventListener("click", () => playerToggle());
 $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget && !$("playermenu").classList.contains("on")) playerSheetClose(); });
 for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); });
 initPlayerHelpModel();

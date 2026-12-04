@@ -212,3 +212,64 @@ test("storage report: what fills localStorage, by family of keys, largest first 
   await app.run("impEffectsBackfill()");
   assert.ok(j(app.run("__dbg")).some(m => /^storage: .*NEARLY FULL/.test(m)), "the launch says the store is nearly full, with the measure");
 });
+
+// ---- the real play path, no play() stub (QUEUE 0a, Josh 2026-12-03 18:30: every starter played Für Elise and the screen
+// stayed on the old song). The transport runs on the harness's audio clock (silent), the 500 ms poll draws the bar: after
+// each tap the bar names the picked song, the roll holds that file's notes, and the playhead moves forward.
+async function playingPlayer(storage) {
+  const app = await createApp({edition: "player", intervals: true, ...(storage ? {storage} : {})});
+  app.context.fetch = bundleFetch();
+  for (let i = 0; i < 400 && !app.run("S.songKey"); i++) await new Promise(r => setTimeout(r, 5));
+  app.run(`S.CATALOG = {Starters: ${JSON.stringify(STARTERS)}}`);
+  app.run("{ const t0 = Date.now() - performance.now(); Date.now = () => t0 + performance.now(); }"); // the waits' deadlines (Date.now) on the harness clock, as the timers are
+  return app;
+}
+const fileNotes = p => { // the picked file's own notes, parsed apart from the app: what the roll must hold
+  const app = playingPlayer.parser; const b = readFileSync(path.join(root, p));
+  app.context.__buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  return app.run("parseMidi(__buf).tracks.reduce((n, t) => n + t.notes.length, 0)");
+};
+async function tapAndListen(app, p) {
+  const title = app.run(`songTitleOf(${JSON.stringify(p)})`);
+  const done = pick(app, p);
+  let settled = false; done.then(() => { settled = true; }, () => { settled = true; });
+  for (let i = 0; i < 2000 && !(settled && app.run("S.playing")); i++) { app.tick(20); await new Promise(r => setImmediate(r)); }
+  assert.equal(app.run("S.playing"), true, title + ": playing " + app.run("JSON.stringify({info: S.infoFull, loading: S.songLoading, key: S.songKey})"));
+  app.tick(600); // the poll draws the bar
+  const at0 = app.run("playSec()"), bar0 = Number(app.el("playerprog").getAttribute("aria-valuenow"));
+  for (let i = 0; i < 30; i++) app.tick(100); // three seconds of the audio clock
+  const at1 = app.run("playSec()"), bar1 = Number(app.el("playerprog").getAttribute("aria-valuenow"));
+  return {title, at0, at1, bar0, bar1,
+    shown: app.run("document.getElementById('playernow').textContent"), strip: app.run("document.getElementById('playerstripsong').textContent"),
+    key: app.run("S.songKey"), path: app.run("S.currentPath"), playing: app.run("S.playing"),
+    notes: app.run("S.song.tracks.reduce((n, t) => n + t.notes.length, 0)"), said: app.run("S.infoFull || ''")};
+}
+const assertPlays = (r, p) => {
+  assert.doesNotMatch(r.said, /couldn't|quota/i, r.title + ": no failure said");
+  assert.equal(r.key, p, r.title + ": the open song is the picked one");
+  assert.equal(r.path, p);
+  assert.equal(r.shown, r.title, "the bar names the picked song");
+  assert.equal(r.strip, r.title, "…and so does the now-playing strip");
+  assert.equal(r.notes, fileNotes(p), r.title + ": the roll holds this file's notes");
+  assert.equal(r.playing, true, r.title + ": still playing three seconds on");
+  assert.ok(r.at1 > r.at0 + 2, r.title + ": the transport moves (" + r.at0 + " → " + r.at1 + " s over 3 s)");
+  assert.ok(r.bar1 >= r.bar0 + 2, r.title + ": the playhead on screen moves (" + r.bar0 + " → " + r.bar1 + ")");
+};
+
+test("play A, then B, then B again — real transport: the bar's title, the loaded track and a moving playhead are the picked song's each time", async () => {
+  playingPlayer.parser = await createApp({edition: "player"});
+  const A = STARTERS.find(s => /fur-elise/.test(s[1]))[1], B = STARTERS.find(s => /gymnopedie/.test(s[1]))[1];
+  const app = await playingPlayer();
+  for (const p of [A, B, B]) assertPlays(await tapAndListen(app, p), p);
+});
+
+test("3-starter play check (Retro install gate): three starters in a row each play as themselves — on a fresh device and on one whose localStorage is full", async () => {
+  playingPlayer.parser = await createApp({edition: "player"});
+  const three = STARTERS.filter(s => !/fur-elise/.test(s[1])).slice(0, 2).map(s => s[1]).concat(STARTERS.find(s => /fur-elise/.test(s[1]))[1]); // Für Elise last: it was the one every pick played
+  assert.equal(three.length, 3);
+  const app = await playingPlayer();
+  for (const p of three) assertPlays(await tapAndListen(app, p), p);
+  const full = await playingPlayer();
+  fillStore(full);
+  for (const p of three) assertPlays(await tapAndListen(full, p), p);
+});

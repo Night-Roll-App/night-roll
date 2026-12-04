@@ -1667,7 +1667,20 @@
   #playertitle { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
   #playersearch { width: 100%; min-height: 44px; border-radius: 10px !important; font-size: 1rem !important; } /* 16 px: iOS zooms the page into a smaller field */
-  #playerbody .pssort { align-self: flex-start; }
+  #playerbody .pstools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  /* Grid (plan step 5): columns by the list's own width — auto-fill, cells ≥ 150 pt: two on a phone, four on an iPad
+     in portrait, five in landscape. No script decides it, so no resize can loop; a stable gutter keeps a desktop
+     scrollbar from changing the width it is decided from. A text search lists rows (its song hits sit under a game). */
+  body[data-edition="player"] #playerbody { scrollbar-gutter: stable; }
+  #playerlist.psgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; align-items: start; }
+  #playerlist.psgrid > :not(.psrow) { grid-column: 1 / -1; }
+  #playerlist.psgrid .psrow { position: relative; display: block; min-width: 0; border-bottom: 0; border-radius: 12px; }
+  #playerbody .psgrid .psrowmain { width: 100%; flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 0; border-radius: 12px; }
+  .psgrid .pscover { width: 100%; height: auto; aspect-ratio: 1; border-radius: 12px; }
+  .psgrid .psrowtx { padding-right: 34px; } /* room for the … beside the title */
+  .psgrid .psrowtitle { font-size: 0.9375rem; }
+  .psgrid .psrowmeta { font-size: 0.8125rem; }
+  #playersheet .psgrid .psmore { position: absolute; top: 0; right: -8px; margin-top: 100%; } /* a margin's % is of the cell's width: just under the square cover, beside the title */
   #playerbody .pssort button { font-family: var(--sans); font-size: 0.9375rem; }
   #playerlist { display: flex; flex-direction: column; }
   #playerlist .pssys { text-transform: uppercase; padding-top: 14px; }
@@ -1686,9 +1699,18 @@
   #playerbody .pssortrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #playerbody .psfoldall { flex: none; min-height: 36px; padding: 4px 12px; background: none; border: 0; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; }
   .psrow { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--grid); }
-  #playerbody .psrowmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 60px; padding: 10px 4px; background: none; border: 0; border-radius: 0;
+  #playerbody .psrowmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px; background: none; border: 0; border-radius: 0;
                            text-align: left; font-family: var(--sans); color: var(--text); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   #playerbody .psrowmain:active, #playerbody .pssong:active, #playermenu .psmenuitem:active { transform: none; filter: none; background: var(--panel2); }
+  .psrowtx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+  /* the app's own covers (player.js playerCover, plan §3.4): a square, the system's colour along the bottom */
+  .pscover { flex: none; display: block; width: 56px; height: 56px; border-radius: 9px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--grid); background: #1C2340; }
+  .pscover svg, .pscover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .pscover text { font-family: var(--mono); }
+  .psgamecover { width: 168px; height: 168px; border-radius: 14px; margin-bottom: 8px; }
+  .psmenuid { display: flex; align-items: center; gap: 12px; }
+  .psmenuid .pscover { width: 48px; height: 48px; border-radius: 8px; }
+  .psmenutx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .psrowtitle { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
   .psrowmeta, .psgamemeta, .psmenumeta { font-size: 0.875rem; color: var(--dim); }
   /* "Music by …" under the game's line (docs/plans/2026-12-03-retro-composers.md §4.1): the same grey, two lines at most, then … */
@@ -1762,6 +1784,20 @@
   #playerbody .pshelpfoot { margin: 0; font-size: 0.75rem; }
   #playerhelplist { display: flex; flex-direction: column; gap: 6px; }
   #playerhelplist .pshelptitle { text-align: left; min-height: 44px; white-space: normal; }
+  /* the now-playing strip (plan step 6): the sheet's last row, under the scrolling body — inside the sheet's own
+     safe-area padding, so the home indicator never covers it; the phone's dock is under the sheet, not beside it */
+  #playersheet #playerstrip { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--grid); }
+  #playersheet #playerstrip[hidden] { display: none; }
+  #playersheet #playerstripmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; background: none; border: 0; text-align: left; color: var(--text); font-family: var(--sans); }
+  #playersheet #playerstripmain:active { transform: none; filter: none; }
+  #playerstripmain .pscover { width: 40px; height: 40px; border-radius: 7px; }
+  #playerstripmain .pscover:empty { display: none; }
+  .psstx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  #playerstripsong { font-size: 0.9375rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line: the game's page has the whole title */
+  #playerstripgame { font-size: 0.8125rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #playerstripgame:empty { display: none; }
+  #playersheet #playerstripplay { flex: none; width: 44px; height: 44px; min-width: 44px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+  #playerstripplay .pico { width: 22px; height: 22px; }
   body[data-edition="player"] #playersheet > .sheet { width: min(640px, 100%); }
   /* an iPad: the sheet gets wider (plan Q7) and a game's page is two columns — title and buttons stay on the left,
      the songs scroll on the right */
@@ -1771,6 +1807,7 @@
     /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
        as the songs scrolled (review M1) */
     .psgameside { position: sticky; top: calc(var(--psbar, 44px) + 6px); align-items: flex-start; text-align: left; }
+    .psgamecover { width: 100%; max-width: min(280px, 30dvh); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
     body[data-edition="player"] #playerbody { min-height: 40vh; } /* a floating sheet keeps its height while a search empties the list (review S8); a phone is full screen */
   }
   #playerclose .xl { display: none; }

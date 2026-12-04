@@ -36,11 +36,11 @@ async function shellApp(status = {available: true, reason: "ok"}) {
   return {app, calls, asks, snapshot, of: m => calls.filter(c => c.plugin === "HelpModel" && c.method === m)};
 }
 
-test("help corpus: fourteen tagged entries, parsed from help/help.html; import names every format; no link, no vendor name; chips are real", async () => {
+test("help corpus: fifteen tagged entries, parsed from help/help.html; import names every format; no link, no vendor name; chips are real", async () => {
   const app = await createApp({edition: "player"});
   app.context.__html = helpHtml;
   const entries = j(app.run("playerHelpParse(__html)"));
-  assert.deepEqual(entries.map(e => e.id), ["overview", "import", "folder", "playlists", "order", "composer", "systems", "ours", "effects", "up-next", "scrubber", "loop-fade", "more-apps", "lock-screen"]);
+  assert.deepEqual(entries.map(e => e.id), ["overview", "library-view", "import", "folder", "playlists", "order", "composer", "systems", "ours", "effects", "up-next", "scrubber", "loop-fade", "more-apps", "lock-screen"]);
   const by = Object.fromEntries(entries.map(e => [e.id, e]));
   for (const f of app.run("FORMATS").split(" · ")) assert.ok(by.import.body.includes(f), "the import entry names " + f);
   const actions = j(app.run("Object.keys(PLAYER_HELP_ACTIONS)"));
@@ -54,7 +54,7 @@ test("help corpus: fourteen tagged entries, parsed from help/help.html; import n
     assert.doesNotMatch(e.title + e.body, /zophar|torrent|\broms?\b|download (it|them) from/i, e.id + ": no source for files");
     assert.ok(e.action === "" || actions.includes(e.action), e.id + " action " + e.action);
   }
-  assert.deepEqual(entries.map(e => e.action), ["", "open_import", "open_folder_import", "open_import", "open_import", "", "library_by_system", "", "", "show_up_next", "", "show_settings", "", ""]);
+  assert.deepEqual(entries.map(e => e.action), ["", "", "open_import", "open_folder_import", "open_import", "open_import", "", "library_by_system", "", "", "show_up_next", "", "show_settings", "", ""]);
   // facts the entries state, pinned to the code that makes them true
   const src = read("src/player/player.js");
   assert.match(src, /for \(const n of \[1, 2, 3, Infinity\]\)/, "loop count 1, 2, 3 or ∞");
@@ -96,11 +96,11 @@ test("help ranker: the entry a question is about comes first; nothing matches �
   assert.ok(tight.text.length <= 900, "inside the budget: " + tight.text.length);
   assert.ok(tight.picked.length >= 1);
   const all = j(app.run('playerHelpPick(S.player.help.entries, "import files up next loop fade lock screen playlist", 3000)'));
-  const order = ["overview", "import", "folder", "playlists", "order", "composer", "systems", "ours", "effects", "up-next", "scrubber", "loop-fade", "more-apps", "lock-screen"];
+  const order = ["overview", "library-view", "import", "folder", "playlists", "order", "composer", "systems", "ours", "effects", "up-next", "scrubber", "loop-fade", "more-apps", "lock-screen"];
   assert.deepEqual(all.picked.map(e => e.id), order.filter(id => all.picked.some(e => e.id === id)), "page order");
   assert.ok(all.text.length <= 3000);
   assert.deepEqual(j(app.run('playerHelpSearch(S.player.help.entries, "fade loop").map(e => e.id)')), ["loop-fade"]);
-  assert.equal(app.run('playerHelpSearch(S.player.help.entries, "").length'), 14);
+  assert.equal(app.run('playerHelpSearch(S.player.help.entries, "").length'), 15);
   assert.equal(top("What other Night Roll apps are there?"), "more-apps");
 });
 
