@@ -5,6 +5,7 @@ import { trackIsDrums } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { pickupTicks, barStartTick } from "../model/grid.js";
 import { kitKeyOf } from "../model/grid.js";
+import { ownBeatGrid, ownGridLines } from "../model/grid.js";
 import { secToTick } from "../midi/parse.js";
 import { playSec } from "../audio/transport.js";
 import { scoreTickToX } from "./score.js";
@@ -407,6 +408,18 @@ export function drawPlayheadStripBand(W) { // the strip's static look — RULER 
   ctx.strokeStyle = css("--grid");
   ctx.beginPath(); ctx.moveTo(S.RULER_W, S.STRIP_Y + 0.5); ctx.lineTo(W, S.STRIP_Y + 0.5); ctx.stroke();
   ctx.fillStyle = css("--dim");
+  const own = ownBeatGrid(); // a capture on its own beat (model/grid.js): draw-only
+  if (own) {
+    for (const l of ownGridLines(own, t0, t1)) {
+      const x = S.RULER_W + l.t * ppt - S.view.x;
+      if (x < S.RULER_W) continue;
+      const h = l.bar !== null ? STRIP_H - 4 : Math.round(STRIP_H * 0.35);
+      ctx.globalAlpha = l.bar !== null ? 0.8 : 0.5;
+      ctx.fillRect(x, S.RULER_H - h, 1, h);
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
   const T0 = pickupTicks(); // the strip's bar/beat ticks follow the pickup frame (#1192)
   for (let t = T0 + Math.floor((t0 - T0) / beatT) * beatT; t < t1; t += beatT) {
     const x = S.RULER_W + t * ppt - S.view.x;
@@ -435,7 +448,17 @@ export function drawRuler(W, H) {
   // bar 1 is labelled 0 in the dim colour at the song's start, and bar 1's
   // line is drawn full height — the one visual that says "here"
   const T = pickupTicks();
+  const own = ownBeatGrid(); // a capture on its own beat: numbers and ticks on its lines (draw-only, model/grid.js)
   const drawNumbers = (xFrom, xTo) => {
+    if (own) {
+      for (const l of ownGridLines(own, t0 - own.beat * own.beatsPerBar, t1)) {
+        if (l.bar === null || l.bar < 1) continue;
+        const x = S.RULER_W + l.t * ppt - S.view.x;
+        if (x < S.RULER_W - 4 || x < xFrom || x >= xTo) continue;
+        ctx.fillText(String(l.bar), x + 4, 15);
+      }
+      return;
+    }
     for (let t = T + Math.floor((t0 - T) / bt) * bt; t < t1; t += bt) {
       const x = S.RULER_W + t * ppt - S.view.x;
       if (x < S.RULER_W - 4 || x < xFrom || x >= xTo) continue;
@@ -448,7 +471,7 @@ export function drawRuler(W, H) {
   };
   ctx.fillStyle = css("--text"); // bright like the octave labels — dim was hard to read
   drawNumbers(-Infinity, Infinity);
-  if (T > 0) { // bar 1's line, full alpha, the height of the number strip
+  if (T > 0 && !own) { // bar 1's line, full alpha, the height of the number strip
     const x = Math.round(S.RULER_W + T * ppt - S.view.x) + 0.5;
     if (x >= S.RULER_W) { ctx.strokeStyle = css("--text"); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, BASE_RULER_H - 1); ctx.stroke(); }
   }
@@ -456,9 +479,21 @@ export function drawRuler(W, H) {
   // beats when there's room, 16ths when zoomed right in — density-adaptive.
   // xFrom/xTo restrict the pass to a pixel span (the cycle strip's re-ink).
   const drawTicks = (xFrom, xTo) => {
+    ctx.beginPath();
+    if (own) {
+      const ob = own.beat, sub = ob * ppt >= 96 ? 4 : 1, barsOnly = ob * ppt < 14;
+      for (const l of ownGridLines(own, t0, t1, sub)) {
+        if (barsOnly && l.bar === null) continue;
+        const x = Math.round(S.RULER_W + l.t * ppt - S.view.x) + 0.5;
+        if (x < S.RULER_W || x < xFrom || x >= xTo) continue;
+        const h = l.bar !== null ? 9 : l.beat ? 6 : 3;
+        ctx.moveTo(x, BASE_RULER_H - 1); ctx.lineTo(x, BASE_RULER_H - 1 - h);
+      }
+      ctx.stroke();
+      return;
+    }
     const qt = beatTicks();
     const step = qt * ppt >= 96 ? qt / 4 : qt * ppt >= 14 ? qt : bt;
-    ctx.beginPath();
     for (let t = T + Math.floor((t0 - T) / step) * step; t < t1; t += step) { // beat ticks keep their phase from T
       const x = Math.round(S.RULER_W + t * ppt - S.view.x) + 0.5;
       if (x < S.RULER_W || x < xFrom || x >= xTo) continue;

@@ -40,6 +40,7 @@ export const S = {
   gridDiv: null,
   gridAnchor: {b: 1, q: 1},
   _has32: null,
+  _ownBeat: null, // model/grid.js ownBeatGrid's cache {key, at, cap, song, n, found}: the capture beat finder runs once per song and note count
   pencilVel: 80,
   pencilAcc: "key",
   editUndo: [],

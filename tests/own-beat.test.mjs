@@ -1,0 +1,122 @@
+// Bars on the music's own beat (Josh #1797, #1823): a capture's ticks are time,
+// so FF2's Waltz (NES) beats every ~360 of its 480 ticks and the file's bar
+// lines drift off its bass. theory/own-beat.js (a port of night-roll-ear
+// KeyMeterCore v3's MeterFinder) finds the beat; model/grid.js ownBeatGrid draws
+// the roll, ruler, strip and fall-view lines on it, draw-only. The capture is
+// read only: albums/nes/final-fantasy-ii/waltz.mid (a game capture, not his
+// music); nothing is written back.
+import nodeTest from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { createApp } from "./harness.mjs";
+
+const app = await createApp();
+const run = (c) => app.run(c);
+const val = (c) => JSON.parse(run(`JSON.stringify(${c})`));
+const test = nodeTest;
+const WALTZ = new URL("../albums/nes/final-fantasy-ii/waltz.mid", import.meta.url);
+const KEY = "albums/nes/final-fantasy-ii/waltz.mid";
+const BYTES = [...readFileSync(WALTZ)];
+
+function openWaltz(mode) {
+  app.context._waltz = BYTES;
+  run(`albumMetaCache["albums/nes/final-fantasy-ii"] = {nsf: true};
+       setAppMode(${JSON.stringify(mode)});
+       setSong(parseMidi(new Uint8Array(_waltz).buffer, {trust: true}), ${JSON.stringify(KEY)});
+       S.declaredTs = null; S.declaredPickup = null; S.gridDiv = null; S._ownBeat = null; S.viewMode = "roll";`);
+}
+function closeWaltz() {
+  run(`S.declaredTs = null; S.declaredPickup = null; S.gridDiv = null; S._ownBeat = null; delete albumMetaCache["albums/nes/final-fantasy-ii"]; setAppMode("learning");`);
+}
+
+// the bass (the lowest track by average pitch: the waltz's "oom") and how its
+// notes sit on the bar lines `bars` (ticks): on-line count and the weight
+// (note lengths) on beat 1, 2, 3 of each bar
+function bassOnBars(g) {
+  return val(`(() => {
+    const g = ${JSON.stringify(g)};
+    const tr = S.song.tracks.filter(t => t.notes.length).map(t => ({avg: t.notes.reduce((s, n) => s + n.p, 0) / t.notes.length, notes: t.notes}))
+      .sort((a, b) => a.avg - b.avg)[0].notes;
+    const end = Math.max(...S.song.tracks.flatMap(t => t.notes.map(n => n.t + n.d)));
+    const lines = ownGridLines(g, 0, end), bars = lines.filter(l => l.bar !== null && l.bar >= 1);
+    const near = t => tr.filter(n => Math.abs(n.t - t) <= 0.2 * g.beat);
+    const hits = bars.filter(l => near(l.t).length).length;
+    const w = [0, 1, 2].map(s => lines.filter(l => l.beat && l.t >= g.origin - 1 && Math.round((l.t - g.origin) / g.beat) % 3 === s)
+      .reduce((a, l) => a + near(l.t).reduce((b, n) => b + n.d, 0), 0));
+    return {bars: bars.length, hits, w, before: tr.filter(n => n.t < g.origin - 0.2 * g.beat).length};
+  })()`);
+}
+
+test("own beat: the FF2 Waltz capture's beat is the music's (359.65 ticks, bar 1 at tick 5.9 — night-roll-ear's numbers), and Normal mode's bar lines land on the bass downbeats", () => {
+  assert.ok(existsSync(WALTZ));
+  openWaltz("normal");
+  try {
+    const g = val(`ownBeatGrid()`);
+    assert.ok(g, "a capture off its file's grid gets its own beat");
+    assert.ok(Math.abs(g.beat - 359.65) < 0.05, "the beat: " + g.beat);
+    assert.ok(Math.abs(g.origin - 5.9) < 0.05, "bar 1: " + g.origin);
+    assert.equal(g.beatsPerBar, 3, "Normal mode counts the bars as found");
+    const r = bassOnBars(g);
+    assert.ok(r.bars >= 16, "the whole song's bars: " + r.bars);
+    assert.ok(r.hits >= 0.9 * r.bars, `bar lines on a bass note: ${r.hits}/${r.bars}`);
+    assert.ok(r.w[0] > r.w[1] && r.w[0] > r.w[2], "the bass weighs most on beat 1: " + r.w.map(x => x.toFixed(0)).join(" / "));
+    assert.ok(r.before < 3, "no pickup longer than a bar: " + r.before);
+    // on the file's quarter the bar lines drift off the bass: the fix is the beat
+    const file = bassOnBars({beat: 480, origin: 0, beatsPerBar: 3, group: 0});
+    assert.ok(file.hits / file.bars < r.hits / r.bars && file.w[0] < r.w[0], `the file's bars: ${file.hits}/${file.bars}, beat-1 weight ${file.w[0]} vs ${r.w[0]}`);
+    console.log(`OWNBEAT waltz: beat ${g.beat.toFixed(2)} ticks, bar 1 at ${g.origin.toFixed(1)}; ${r.hits}/${r.bars} bar lines on a bass note; bass weight beats 1/2/3 ${r.w.join(" / ")}; file's bars ${file.hits}/${file.bars}`);
+
+    // the roll draws its bar lines there (the 1.5 px lines under the ruler)
+    run(`globalThis.__rects = []; globalThis.__fr = ctx.fillRect; ctx.fillRect = (x, y, w, h) => { __rects.push([x, y, w, h]); }; S.view.x = 0; draw();`);
+    const drawn = val(`__rects.filter(r => r[2] === 1.5 && r[1] === S.RULER_H).map(r => +r[0].toFixed(2))`);
+    const want = val(`(() => { const ppt = pxPerTick(), W = wrap.clientWidth || 800;
+      return ownGridLines(ownBeatGrid(), 0, W / ppt).filter(l => l.bar !== null).map(l => S.RULER_W + l.t * ppt).filter(x => x >= S.RULER_W && x < W).map(x => +x.toFixed(2)); })()`);
+    assert.ok(want.length >= 2, "bars on screen: " + want.length);
+    for (const x of want) assert.ok(drawn.includes(x), "a bar line drawn at " + x);
+
+    // stored state is the file's: the bar frame, the notes, the bytes
+    assert.equal(val(`barTicks()`), 1920, "barTicks keeps the file's frame (annotations are stored in it)");
+    assert.equal(val(`beatTicks()`), 480);
+    assert.deepEqual(val(`Array.from(writeMidi(S.song))`), BYTES, "the song writes back byte-identical");
+    // the bar magnet pulls to the drawn bar, never a file bar the roll no longer shows
+    assert.equal(val(`ownNearBarTick(1100)`), Math.round(g.origin + 3 * g.beat));
+  } finally { run(`if (globalThis.__fr) ctx.fillRect = __fr; delete globalThis.__fr; delete globalThis.__rects;`); closeWaltz(); }
+});
+
+test("own beat, Learning mode: the beat and bar 1 only — four beats a bar unless he declared a count, no meter text drawn; a declared 3/4 lands on the downbeats", () => {
+  openWaltz("learning");
+  try {
+    const g = val(`ownBeatGrid()`);
+    assert.ok(Math.abs(g.beat - 359.65) < 0.05, "the beat (tempo) applies");
+    assert.equal(g.beatsPerBar, 4, "the neutral four: a 3-beat bar would tell him the meter");
+    // everything the canvas writes: bar numbers, nothing else of a meter
+    run(`globalThis.__txt = []; globalThis.__ft = ctx.fillText; ctx.fillText = (t, ...a) => { __txt.push(String(t)); }; S.view.x = 0; draw();`);
+    const txt = val(`__txt`);
+    assert.ok(txt.includes("1") && txt.includes("2"), "bar numbers drawn: " + txt.slice(0, 8).join(","));
+    for (const t of txt) assert.doesNotMatch(t, /\d\s*\/\s*\d|meter|time sig|waltz|estimate|3 beats/i, "no meter text on the canvas: " + t);
+    run(`ctx.fillText = __ft; delete globalThis.__ft; delete globalThis.__txt;`);
+    // his own count (a timesig: annotation) is what the bars hold
+    run(`S.declaredTs = [3, 4];`);
+    const g3 = val(`ownBeatGrid()`);
+    assert.equal(g3.beatsPerBar, 3);
+    const r = bassOnBars(g3);
+    assert.ok(r.hits >= 0.9 * r.bars, `his 3/4 on the music's beat: ${r.hits}/${r.bars} bar lines on a bass note`);
+    // gates: a custom grid keeps the file's lines; a song that is not a capture never runs the finder
+    run(`S.gridDiv = 6;`);
+    assert.equal(val(`ownBeatGrid()`), null, "a custom grid keeps its own lines");
+    run(`S.gridDiv = null; S.songKey = "local/own-beat-scratch.mid"; S._ownBeat = null;`);
+    assert.equal(val(`ownBeatGrid()`), null, "not a capture: the file's grid as always");
+  } finally { closeWaltz(); }
+});
+
+test("own beat: a capture on its file's grid gets none (its bars are already the music's)", () => {
+  run(`setAppMode("normal");
+       S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}],
+         tracks: [{name: "pulse1", notes: Array.from({length: 64}, (_, i) => ({t: i * 240, d: 200, p: 60 + (i % 5), v: 90}))},
+                  {name: "triangle", notes: Array.from({length: 16}, (_, i) => ({t: i * 960, d: 900, p: 40, v: 90}))}]};
+       S.songKey = "albums/nes/own-beat-grid/x.mid"; albumMetaCache["albums/nes/own-beat-grid"] = {nsf: true}; S._ownBeat = null; S.gridDiv = null;`);
+  try {
+    assert.equal(val(`originOf(S.songKey)`), "capture");
+    assert.equal(val(`ownBeatGrid()`), null);
+  } finally { run(`delete albumMetaCache["albums/nes/own-beat-grid"]; S._ownBeat = null; S.songKey = null; setAppMode("learning");`); }
+});

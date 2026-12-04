@@ -79,6 +79,7 @@ import { effTs } from "../model/grid.js";
 import { posParts } from "../model/grid.js";
 import { pickupBeats, barAtTick } from "../model/grid.js";
 import { gridAnchorTick } from "../model/grid.js";
+import { ownBeatGrid, ownGridLines } from "../model/grid.js";
 import { trackShown } from "../render/roll.js";
 import { trackColor } from "../render/roll.js";
 import { trackAudible } from "../audio/engine.js";
@@ -866,7 +867,14 @@ export function drawFull(skipCursor) {
   const beatT = beatTicks();
   const groupT = effTs()[1] >= 8 && effTs()[0] % 3 === 0 ? beatT * 3 : null;
   ctx.textAlign = "left";
-  if (S.gridDiv) { // custom grid: cells on their own phase + the meter's bar
+  const own = ownBeatGrid(); // a capture on its own beat (model/grid.js): the lines stand on it, draw-only
+  if (own) for (const l of ownGridLines(own, t0, t1)) {
+    const x = S.RULER_W + l.t * ppt - S.view.x;
+    if (x < S.RULER_W) continue;
+    const isBar = l.bar !== null;
+    ctx.fillStyle = isBar ? css("--grid") : css("--grid-soft");
+    ctx.fillRect(x, S.RULER_H, isBar ? 1.5 : l.group ? 1.25 : 0.75, H);
+  } else if (S.gridDiv) { // custom grid: cells on their own phase + the meter's bar
     // lines kept as reference (they may sit BETWEEN cells — see gridAnchorTick)
     const cell = bt / S.gridDiv, a = gridAnchorTick();
     for (let k = Math.floor((t0 - a) / cell); a + k * cell < t1; k++) {

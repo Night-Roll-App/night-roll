@@ -21,6 +21,9 @@ The ▾ at the footer's left folds the bottom controls (edit row + footer) away 
 **Closing a sheet**
 Every sheet closes three ways: tap the dimmed area outside it, tap the **✕ pinned to its top-right** (it stays put while a long sheet scrolls, so the notes list never makes you scroll to the bottom to get out), or press **Esc**. Esc closes the topmost one, so stacked sheets unstack one at a time. Saving or sending closes the sheet for you. The only exception is a confirm box — it asked a question, so it waits for an answer.
 
+**Bars on the music's own beat**
+A game capture's ticks are time, so its bars can drift off the music (FF2's Waltz beats about every 360 of its 480 ticks). When a capture's notes keep one steady beat of their own, the roll's beat and bar lines, the ruler's bar numbers and ticks, and the falling-notes view stand on that beat, from the song's first downbeat — and a tap or drag near a drawn bar line snaps to it. Nothing in the song changes: annotations, loops, the score view and the position readout keep the file's bars. **Learning mode**: each bar holds the count you declared (a timesig: note), else four beats — the bars never tell you the meter. Normal mode counts the bars as found. Other songs, and a custom grid, keep their usual lines.
+
 **𝄞 Score / Roll**
 Switch between piano roll and engraved sheet music. Same timeline, same everything else. Your choice is remembered.
 
