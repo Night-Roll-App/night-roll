@@ -439,6 +439,8 @@ export function archiveLaterLine(name) {
 // the next; and once more when its game's turn comes. The queue holds each game as its zip's File and its place
 // among that zip's games, never the bytes. Anything else (one file, or loose files) is read as it always was.
 export async function openPickedFileList(files) { // File objects from the picker, a drop, a folder or a hand-over
+  // an import picked while the song store is still opening would see no stubs and no zip record and write over them
+  if (!songLS.ready()) await kvOpen();
   const later = files.filter(f => ARCHIVE_LATER.test(f.name)); // archives we cannot read yet: said, never parsed as music
   if (later.length) {
     setInfo(archiveLaterLine(later[0].name));
@@ -501,6 +503,7 @@ export function isMusicFile(f) {
     sf2Magic(f.bytes) || audioMagic(f.bytes) || streamedAudioMagic(f.bytes) || f.bytes.some((b, i) => b === 0x4d && f.bytes[i + 1] === 0x54 && f.bytes[i + 2] === 0x68 && f.bytes[i + 3] === 0x64));
 }
 export async function openPickedFiles(loaded) { // [{name, bytes}] from the picker, a drop, or a file handed to the iPad app
+  if (!songLS.ready()) await kvOpen(); // the hand-over path comes here directly (see openPickedFileList)
   const zipKeys = {}; // a zip's name → its import key (#1415: a zip imported before, unchanged, is skipped)
   if (PLAYER) for (const f of loaded) if (isZip(f.bytes) || zipName(f.name)) try { zipKeys[f.name] = await impZipKey(f.name, f.bytes); } catch (err) { /* no key: it imports */ }
   if (loaded.some(f => isZip(f.bytes) || zipName(f.name))) { // a zip (how rips ship: chip files + .m3u) becomes its files first (src/import/zip.js); no zip, no await (the sf2/MIDI paths stay synchronous up to their own awaits)
@@ -916,9 +919,10 @@ export function fsubImportAlbum(slug) {
 export function initHub1() {
   if (PLAYER) { // an import the app was closed in carries on by itself (capture.js impResumeBoot) — after jobsLoad (initSheets9, later in main.js) and boot's own song open
     S.impResumeCheck = true;
-    // both read and remove stubs: never before the song store has answered (an absent stub then is "not known yet")
-    setTimeout(() => kvOpen().then(() => impResumeBoot(openChipAlbum)).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
-    setTimeout(() => kvOpen().then(() => { try { impTrashPurge(); } catch (err) { setInfo("⚠ old versions could not be tidied: " + err.message); } }), 1400); // replace's moved songs: a cut-short move finished, 14-day-old ones purged
+    // both read and remove stubs: never before the song store has answered (an absent stub then is "not known yet"), and
+    // not at all on a read-only old copy (what they wrote would last this launch only; what they miss is not gone)
+    setTimeout(() => kvOpen().then(() => songLS.absentIsGone() ? impResumeBoot(openChipAlbum) : null).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
+    setTimeout(() => kvOpen().then(() => { if (!songLS.absentIsGone()) return; try { impTrashPurge(); } catch (err) { setInfo("⚠ old versions could not be tidied: " + err.message); } }), 1400); // replace's moved songs: a cut-short move finished, 14-day-old ones purged
   }
   document.getElementById("cfgnsfcreate").addEventListener("click", async e => {
     const btn = e.currentTarget, out = document.getElementById("cfgnsfstatus");

@@ -1100,7 +1100,7 @@ test("player import resume: the source — the kept copy is the pick's own bytes
   const cap = readFileSync(path.join(root, "src/import/capture.js"), "utf8"), st = readFileSync(path.join(root, "src/platform/storage.js"), "utf8"), hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
   assert.match(st, /indexedDB\.open\("ff1roll", 7\)/);
   assert.match(st, /if \(!db\.objectStoreNames\.contains\("impsrc"\)\) db\.createObjectStore\("impsrc"\);/);
-  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n(\s*\/\/[^\n]*\n)?\s*setTimeout\(\(\) => kvOpen\(\)\.then\(\(\) => impResumeBoot\(openChipAlbum\)\)/, "after the song store answers (docs/plans/2026-12-03-retro-stub-store.md §4.2)");
+  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n(\s*\/\/[^\n]*\n)?(\s*\/\/[^\n]*\n)?\s*setTimeout\(\(\) => kvOpen\(\)\.then\(\(\) => songLS\.absentIsGone\(\) \? impResumeBoot\(openChipAlbum\)/,"after the song store answers (docs/plans/2026-12-03-retro-stub-store.md §4.2)");
   assert.match(cap, /if \(document\.visibilityState === "hidden"\) impCheckpoint\(\);/);
   assert.match(cap, /nativeCall\("KeepAwake", "set", \{on: !!on\}\)/);
 });
@@ -2185,6 +2185,29 @@ test("replace, re-review F4-F8: Undo that cannot put everything back says so and
   assert.equal(app.run(`importDraftKeys().filter(k => k.startsWith("albums/gb/town/")).length`), 3);
   app.context.__q = {albums: [{st: "done", keptOld: true}, {st: "already"}]};
   assert.equal(app.run("impTally(__q)"), "1 updated (1 with old versions kept — storage is full), 1 unchanged");
+});
+test("replace F4/F8, song store live: a localStorage refusing every write changes nothing — Undo puts all three back, the safety copy is made and the old songs move", async () => {
+  const app = await createApp({edition: "player", storage: {
+    ...drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"], ["c", "C", "s.nsf#3"]], "s.zip"),
+    ...drafts("albums/gb/town", [["a", "A", "Town.gbs#1"], ["b", "B", "Town.gbs#2"], ["c", "C", "Town.gbs#3"]]),
+  }});
+  assert.equal(app.run("kvState().mode"), "live");
+  app.run(`__set = localStorage.setItem.bind(localStorage); localStorage.setItem = (k, v) => { const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; }`);
+  // F4
+  app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`);
+  app.run(`songLS.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
+  const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/new/a.mid", order: 1, src: "s.nsf#1"}])`));
+  assert.equal(r.removed.length, 3);
+  const u = j(app.run(`impTrashUndo([${JSON.stringify(r.trash)}])`));
+  assert.deepEqual([u.back, u.of, u.left], [3, 3, []], "all three back");
+  for (const k of ["a", "b", "c"]) assert.notEqual(app.run(`songLS.getItem("ff1roll-draft-albums/nes/old/${k}.mid")`), null);
+  // F8
+  const f = j(app.run(`impReplaceFinish(impReplacePlan("new.zip|1|a", "albums/gb/", ["Town.gbs#1", "Town.gbs#2", "Town.gbs#3"]), [])`));
+  assert.deepEqual([!!f.full, f.removed.length], [false, 3], "the safety copy is in the store: the old songs move aside");
+  assert.equal(app.run(`importDraftKeys().filter(k => k.startsWith("albums/gb/town/")).length`), 0);
+  assert.notEqual(app.run(`songLS.getItem(${JSON.stringify(f.trash)})`), null, "…and can come back");
+  app.run("localStorage.setItem = __set");
+  assert.equal(await app.run("songLS.flush()"), true);
 });
 
 test("player: the shell's remote commands (lock screen, Control Center, car, headphones) reach the player — Capacitor puts the name on the event itself (Josh #1632, in his car)", async () => {

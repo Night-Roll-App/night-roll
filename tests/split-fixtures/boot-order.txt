@@ -478,7 +478,7 @@ let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, in
 setInterval(() => {
 initPlayerScrub();
 playerLayout();
-setTimeout(() => kvOpen().then(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000);
+setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000);
 const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
 kvOpen().then(libRedraw);
 songLSOnRemote(libRedraw);

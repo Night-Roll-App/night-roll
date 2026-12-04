@@ -75,7 +75,13 @@ test("player starters: a song that cannot open says so and the song before it do
 });
 
 test("launch line: store, catalog, first song and the Library's first full list, in ms since the page started", async () => {
-  const app = await createApp({edition: "player"});
+  // the Library is built for the line only with the debug log on (a whole build every launch otherwise)
+  const off = await createApp({edition: "player"});
+  off.context.fetch = bundleFetch();
+  for (let i = 0; i < 400 && off.run("S.bootMarks.song") == null; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(off.run("S.bootMarks.libraryMs"), undefined, "debug log off: no Library build at launch");
+  assert.match(off.run("window.nrStorageLine()"), / \| launch: .* library [\d,]+ songs listed \d+ ms \(build \d+ ms\)$/, "the Debug storage line measures it when asked");
+  const app = await createApp({edition: "player", storage: {"ff1roll-debuglog": "1"}});
   app.context.fetch = bundleFetch();
   app.run("globalThis.__dbg = []; logDebugImpl = m => { __dbg.push(m); }");
   for (let i = 0; i < 400 && app.run("S.bootMarks.library") == null; i++) await new Promise(r => setTimeout(r, 5));
@@ -104,10 +110,11 @@ test("full storage: every starter still opens and plays — A, then B, then B ag
   assert.ok(app.run("__refused.length") > 0, "writes were refused all along");
 });
 
-test("full storage: an imported game's song opens too (its stub is on the device; the store takes nothing more)", async () => {
+for (const [mode, extra] of [["store off", {idb: false}], ["song store live", {}]]) test("full storage (" + mode + "): an imported game's song opens too (its stub is on the device; the store takes nothing more)", async () => {
   const stub = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "sq1", notes: [{t: 0, d: 96, p: 60, v: 90}]}]});
   const keys = ["albums/snes/wild-guns/track-01.mid", "albums/snes/wild-guns/track-02.mid"];
-  const app = await createApp({edition: "player", idb: false, storage: {["ff1roll-draft-" + keys[0]]: stub("Opening"), ["ff1roll-draft-" + keys[1]]: stub("Stage 1")}});
+  const app = await createApp({edition: "player", ...extra, storage: {["ff1roll-draft-" + keys[0]]: stub("Opening"), ["ff1roll-draft-" + keys[1]]: stub("Stage 1")}});
+  assert.equal(app.run("kvState().mode"), extra.idb === false ? "off" : "live");
   app.context.fetch = bundleFetch();
   for (let i = 0; i < 400 && !app.run("S.songKey"); i++) await new Promise(r => setTimeout(r, 5));
   app.run("S.played = []; play = async () => { S.played.push(S.songKey); }; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}");
@@ -165,6 +172,28 @@ test("effects backfill never fills the store: a song's verdict is its version al
   app.run(`{ const k = ${JSON.stringify(key(99))}; localStorage.setItem(k, ${JSON.stringify(stub(99, null))}); } __limit = __used() + 2000`);
   assert.equal(await app.run("impEffectsBackfill()"), 0);
   assert.equal(eff(99), undefined);
+});
+
+test("effects backfill, song store live: localStorage full to the last character changes nothing — whole verdicts shortened, every song classified, nothing written to localStorage", async () => {
+  const N = 60, storage = {};
+  const stub = (i, effect) => JSON.stringify({capture: true, title: "Track " + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, ...(effect ? {effect} : {})});
+  const key = i => "ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid";
+  for (let i = 0; i < N; i++) storage[key(i)] = stub(i, i < 30 ? {isEffect: false, reason: "loops", v: 1} : i === 30 ? {isEffect: true, reason: "short: 3 s, no loop", v: 1} : null);
+  const app = await createApp({edition: "player", storage});
+  assert.equal(app.run("kvState().mode"), "live");
+  const eff = i => JSON.parse(app.run(`songLS.getItem(${JSON.stringify(key(i))})`)).effect;
+  fillStore(app); // localStorage refuses every write
+  app.lsWrites.length = 0;
+  assert.equal(app.run("impStoreHasRoom(IMP_FX_RESERVE)"), true, "the song list's room is the store's, not localStorage's");
+  assert.equal(await app.run("impEffectsBackfill()"), 29, "the 29 unclassified songs get their verdict at once");
+  assert.deepEqual(eff(0), {v: 1});
+  assert.deepEqual(eff(30), {isEffect: true, reason: "short: 3 s, no loop", v: 1});
+  assert.ok(eff(45) && eff(45).v === 1);
+  assert.equal(await app.run("songLS.flush()"), true);
+  assert.deepEqual(app.lsWrites.filter(k => k.startsWith("ff1roll-draft-")), [], "no stub written to localStorage");
+  assert.deepEqual(j(app.run("__refused")).filter(k => k.startsWith("ff1roll-draft-")), [], "…nor tried");
+  for (let i = 0; i < N; i++) assert.equal(app.store.get(key(i)), storage[key(i)], "the old copy as it was: " + i);
+  assert.equal(await app.run("impEffectsBackfill()"), 0, "nothing left to do");
 });
 
 test("storage report: what fills localStorage, by family of keys, largest first — in the debug log at launch", async () => {

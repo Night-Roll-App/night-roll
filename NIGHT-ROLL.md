@@ -11070,8 +11070,10 @@ song open failed. Plan and review: docs/plans/2026-12-03-retro-stub-store.md. Mo
   changes last this launch).
 - **The move** (`kvOpen`, awaited first thing in `boot()`): read the marker; verified → load the store (one getAll)
   and go live. Otherwise snapshot every moved key from localStorage, `kv.clear()`, copy in transactions of 500,
-  read back and compare every string and the count, then write the marker; only then go live. Every read-write step
-  re-reads the marker in its own transaction first (two tabs: a slow tab never clears a store another tab verified).
+  then read back, compare every string and the count and write the marker in ONE read-write transaction; only then
+  go live. Every read-write step re-reads the marker in its own transaction first (two tabs: a slow tab never clears
+  a store another tab verified, and no clear can land between a read-back and its marker). The hint is the move's
+  date (10 characters); a restore names that date.
   A 30 s limit gives up (legacy) and that run can never write a marker. No localStorage write but the hint (inside
   try), so a store full to the last character still moves. Killed anywhere: the next launch starts again (before the
   marker) or loads the store (after it). "Moving your library: n of N" under the bar while it copies.
@@ -11085,9 +11087,15 @@ song open failed. Plan and review: docs/plans/2026-12-03-retro-stub-store.md. Mo
 - **Reports**: `storageReport().store` / `storageReportLine()` name the mode, the store's keys and families, the move
   (date, count, sha), the old copy kept, `navigator.storage.persist()`'s answer; `window.nrStorageLine()` adds the
   `launch:` line (Retro Dev writes both to Documents/storage.log, app-player AppDelegate `StorageLog`).
-- **Who waits**: `boot()` awaits the store only while it is opening (the DAW editions' boot keeps its own turn); the
-  import resume, the trash purge and the effects backfill timers run after `kvOpen()`; the Library says "Loading
-  your library…" until it answers. `navigator.storage.persist()` is asked once the store is live.
+- **Who waits**: `boot()` awaits the store only while it is opening (the DAW editions' boot keeps its own turn); every
+  import entry (`openPickedFileList`, `openPickedFiles`, `impQueueRun`) waits for it; the import resume, the trash
+  purge and the effects backfill timers run after `kvOpen()` and not at all on a read-only old copy
+  (`songLS.absentIsGone()` false — Recent prunes nothing then either); the Publish button counts once it answers;
+  the Library says "Loading your library…" until it answers. `navigator.storage.persist()` is asked once live. A
+  write that does not finish in 10 s is a failed one (connection dropped, `flush()` false, retried).
+  `S.kv.early` counts every moved read, write and `keys()` scan before the store answered (0 on a normal launch).
+  The Library is built for the `launch:` line only with the debug log on; `window.nrStorageLine()` builds it on its
+  first call otherwise and scans localStorage once a launch.
 - **Tests**: the vm harness gives the Player a fake IndexedDB (`tests/fake-idb.mjs`) by default and awaits the
   store in `createApp`; `idb: false` = a Player with the store off (localStorage as before — the full-storage tests
   use it), `awaitStore: false` = the test drives the opening itself. A trap throws on any direct `localStorage` call

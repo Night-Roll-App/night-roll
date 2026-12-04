@@ -1195,7 +1195,7 @@ export function initPlayer1() {
   initPlayerScrub();
   playerLayout();
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
-  setTimeout(() => kvOpen().then(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000);
+  setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000);
   // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
   // and when another tab of the web player changed the list
   const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };

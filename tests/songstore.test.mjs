@@ -308,13 +308,15 @@ test("songstore 19: the store is lost after the move (eviction, site data cleare
   a1.run(`songLS.setItem(${JSON.stringify(D("albums/snes/after/x.mid"))}, ${JSON.stringify(stub("After the move"))})`);
   await a1.run("songLS.flush()");
   const ls = lsOf(a1);
+  assert.equal(ls["nr-kv"], new Date().toISOString().slice(0, 10), "the hint holds the move's date");
+  ls["nr-kv"] = "2026-11-01"; // the move happened on an earlier day than the restore
   idb.relaunch(); idb.wipe("nr-kv");
   const a2 = await launch(ls, idb);
   assert.equal(a2.run("kvState().mode"), "live");
   assert.deepEqual(kvRows(idb), moved(s), "the library as of the move, from the old keys");
   assert.equal(a2.run(`songLS.getItem(${JSON.stringify(D("albums/snes/after/x.mid"))})`), null, "what came after the move is not in the old keys");
-  const said = j(a2.run("__errs")).filter(m => /restored from the copy of \d{4}-\d\d-\d\d/.test(m));
-  assert.equal(said.length, 1);
+  const said = j(a2.run("__errs")).filter(m => /restored from the copy of 2026-11-01\./.test(m));
+  assert.equal(said.length, 1, "the copy's own date, not today's: " + j(a2.run("__errs")).join(" / "));
   idb.relaunch();
   const a3 = await launch(lsOf(a2), idb);
   assert.equal(j(a3.run("__errs")).filter(m => /restored/.test(m)).length, 0, "said once, not every launch");
@@ -468,7 +470,11 @@ test("songstore 11: the storage report — live: what the store holds, the move,
   assert.deepEqual(r.kept, {keys: Object.keys(mv).length, chars}, "the old copy, all of it, still in localStorage");
   const line = app.run("storageReportLine()");
   assert.match(line, /^storage: song list in IndexedDB, \d+ keys, [\d.,]+ K characters \(ff1roll-draft 10 × = [\d.,]+ K, .*\); moved \d{4}-\d\d-\d\d, (\d+) of \1 verified, sha [0-9a-f]{8}; localStorage [\d.,]+ K of about 5,120 K characters \(\d+%\), of it [\d.,]+ K is the old copy kept \(\d+ keys\); persist: (granted|denied|unsupported|error|unknown)/);
-  assert.match(app.run("window.nrStorageLine()"), /^storage: song list in IndexedDB.* \| launch: store ready /, "the Debug app's line: the report and the launch");
+  const first = app.run("window.nrStorageLine()");
+  assert.match(first, /^storage: song list in IndexedDB.* \| launch: store ready /, "the Debug app's line: the report and the launch");
+  app.store.set("zz-extra", "x".repeat(5000)); // localStorage changes; the second call does not scan it again
+  const lsPart = l => /localStorage [^;]+/.exec(l)[0];
+  assert.equal(lsPart(app.run("window.nrStorageLine()")), lsPart(first), "localStorage is scanned once a launch for this line");
   // legacy: IndexedDB refuses on the first launch
   const idb2 = makeFakeIdb(); idb2.fail = {open: true};
   const b = await createApp({edition: "player", storage: device(4), idb: idb2});
@@ -477,6 +483,110 @@ test("songstore 11: the storage report — live: what the store holds, the move,
   // off: the line as before, nothing added
   const c = await createApp({edition: "player", idb: false, storage: device(2)});
   assert.doesNotMatch(c.run("storageReportLine()"), /IndexedDB|still in localStorage|persist/);
+});
+
+test("songstore review 1: a second tab's clear while this tab verifies never leaves a verified marker over an empty store", async () => {
+  const s = device(20), idb = makeFakeIdb();
+  const a = await createApp({edition: "player", awaitStore: false, storage: s, idb});
+  quiet(a);
+  // tab B began before any marker: its guarded clear (read the marker, clear when there is none) is queued the moment
+  // A reads its copy back
+  let queued = false;
+  idb.fail.readGetAll = (rows, store) => {
+    if (store === "kv" && !queued) {
+      queued = true;
+      const rq = idb.indexedDB.open("nr-kv", 1);
+      rq.onsuccess = () => {
+        const tx = rq.result.transaction(["kv", "meta"], "readwrite");
+        const m = tx.objectStore("meta").get("state");
+        m.onsuccess = () => { if (!(m.result && m.result.phase === "verified")) tx.objectStore("kv").clear(); };
+      };
+    }
+    return rows;
+  };
+  assert.equal(await a.run("kvOpen()"), "live");
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); // B's transaction lands
+  assert.ok(queued, "B's clear was queued during A's verify");
+  const mk = marker(idb), rows = kvRows(idb);
+  assert.ok(!(mk && mk.phase === "verified") || Object.keys(rows).length === mk.count, "never verified + empty: marker " + JSON.stringify(mk && mk.count) + ", rows " + Object.keys(rows).length);
+  assert.deepEqual(rows, moved(s));
+});
+
+test("songstore review 2: an import picked while the store is still opening starts only once it answers, sees the real stubs, and keeps the zip record", async () => {
+  const s = device(6), idb = makeFakeIdb();
+  const zips = s["nr-imported-zips"];
+  const app = await createApp({edition: "player", awaitStore: false, storage: s, idb});
+  quiet(app);
+  assert.equal(app.run("kvState().mode"), "opening");
+  app.run(`globalThis.__seen = null; __run = impQueueRun([{label: "Late Game", count: 1, titles: ["A"]}], async () => { __seen = {mode: kvState().mode, stub: songLS.getItem(${JSON.stringify(D("albums/snes/g1/track-00.mid"))}), zips: songLS.getItem("nr-imported-zips")}; return false; })`);
+  assert.equal(app.run("__seen"), null, "nothing ran while opening");
+  await app.run("kvOpen()");
+  for (let i = 0; i < 60 && !app.run("__seen"); i++) await new Promise(r => setImmediate(r));
+  const seen = j(app.run("__seen"));
+  assert.deepEqual(seen, {mode: "live", stub: s[D("albums/snes/g1/track-00.mid")], zips}, "the import saw the real list");
+  assert.equal(await app.run("songLS.flush()"), true);
+  assert.equal(kvRows(idb)["nr-imported-zips"], zips, "the zip record is the device's own");
+  // the picker and the hand-over paths wait too (they come before the queue)
+  const hub = readFileSync(fileURLToPath(new URL("../src/import/hub.js", import.meta.url)), "utf8");
+  for (const f of ["openPickedFileList", "openPickedFiles"]) assert.match(hub, new RegExp("export async function " + f + "\\([^)]*\\) \\{[^\\n]*\\n(\\s*\\/\\/[^\\n]*\\n)?\\s*if \\(!songLS\\.ready\\(\\)\\) await kvOpen\\(\\);"), f + " waits for the store first");
+  // a key scan while opening is counted
+  const b = await createApp({edition: "player", awaitStore: false, storage: device(2), idb: makeFakeIdb()});
+  quiet(b);
+  b.run("songLS.keys()");
+  assert.ok(b.run("kvState().early.n") >= 1);
+  assert.ok(j(b.run("kvState().early.families")).includes("keys()"));
+});
+
+test("songstore review 3: the old copy shown read-only — Recent keeps a song it lacks; no purge, resume or backfill runs; a live store runs them", async () => {
+  const mk = async (opts) => {
+    const s = device(4);
+    s["ff1roll-recent"] = JSON.stringify([{key: "albums/snes/after/x.mid", title: "Imported after the move"}]);
+    const app = await createApp({edition: "player", awaitStore: false, storage: {...s, ...opts.ls}, idb: opts.idb});
+    app.run(`globalThis.__calls = []; logErrImpl = () => {}; impEffectsBackfill = async () => { __calls.push("backfill"); return 0; }; impTrashPurge = () => { __calls.push("purge"); }; impResumeBoot = async () => { __calls.push("resume"); }`);
+    await app.run("kvOpen()");
+    app.run(`S.CATALOG = Object.keys(S.CATALOG).length ? S.CATALOG : {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`);
+    app.tick(3500);
+    for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+    return app;
+  };
+  const failing = makeFakeIdb(); failing.fail = {open: true};
+  const frozen = await mk({ls: {"nr-kv": "2026-11-01"}, idb: failing});
+  assert.equal(frozen.run("kvState().mode"), "legacy");
+  assert.equal(frozen.run("songLS.absentIsGone()"), false);
+  assert.equal(frozen.run("recentSongsForMenu().length"), 1, "a song the old copy lacks is not gone");
+  assert.deepEqual(j(frozen.run("__calls")), [], "no purge, resume or backfill on a read-only copy");
+  const live = await mk({ls: {}, idb: makeFakeIdb()});
+  assert.equal(live.run("songLS.absentIsGone()"), true);
+  assert.deepEqual(j(live.run("__calls")).sort(), ["backfill", "purge", "resume"]);
+});
+
+test("songstore review 4: a write that never answers fails after 10 s — flush() says false, said once; a fresh connection lands it", async () => {
+  const s = device(4), idb = makeFakeIdb();
+  const app = await launch(s, idb);
+  idb.fail = {only: "nr-kv", commitsLeft: 0}; // the next commit never finishes
+  app.run(`songLS.setItem("ff1roll-notes-albums/snes/g1/hang.mid", "[1]")`);
+  const p = app.run("songLS.flush()");
+  let answer;
+  p.then(v => { answer = v; });
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.equal(answer, undefined, "still waiting");
+  app.tick(10001);
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.equal(answer, false, "flush answers false, never hangs");
+  assert.equal(j(app.run("__errs")).filter(m => /did not finish in 10 s/.test(m)).length, 1);
+  app.run(`songLS.setItem("ff1roll-notes-albums/snes/g1/hang2.mid", "[2]")`);
+  const q = app.run("songLS.flush()"); app.tick(10001); // a second hang: said once only
+  assert.equal(await q, false);
+  assert.equal(j(app.run("__errs")).filter(m => /could not save/.test(m)).length, 1);
+  idb.relaunch(); idb.fail = {}; // the device answers again (the hung transaction is gone with the old connection)
+  assert.equal(await app.run("songLS.flush()"), true);
+  assert.equal(kvRows(idb)["ff1roll-notes-albums/snes/g1/hang.mid"], "[1]");
+  assert.equal(kvRows(idb)["ff1roll-notes-albums/snes/g1/hang2.mid"], "[2]");
+});
+
+test("songstore review 8: the hint is the move's date, 10 characters", async () => {
+  const app = await launch(device(2), makeFakeIdb());
+  assert.match(app.store.get("nr-kv"), /^\d{4}-\d\d-\d\d$/);
 });
 
 // ---- 12: the drift guard (static). Every moved family is reached through songLS; a direct localStorage call on one

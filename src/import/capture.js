@@ -73,7 +73,7 @@ import { PERF_FLAGS } from "../platform/base.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { jobCancel } from "../ui/sheets.js";
 import { setControl } from "../ui/controls.js";
-import { songLS, kvState } from "../platform/songstore.js";
+import { songLS, kvState, kvOpen } from "../platform/songstore.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -1459,6 +1459,7 @@ export function impLabelCmp(a, b) { // game names A–Z, "The " ignored, numbers
   return k(a).localeCompare(k(b), undefined, {numeric: true, sensitivity: "base"});
 }
 export async function impQueueRun(albums, openAlbum, resume, feed) {
+  if (!songLS.ready()) await kvOpen(); // every import path ends here: none starts before the song store answers
   const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume};

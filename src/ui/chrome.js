@@ -244,6 +244,7 @@ export function updateSyncBtnImpl() {
   // shown even unconnected (Josh #1084/#1087: hidden, he could not find it); the sheet says where to add a token.
   // View > Display > Publish button (Josh #1088) hides it per device.
   btn.style.display = publishBtnShown() ? "" : "none";
+  if (!songLS.ready()) return; // the Player's song store is still opening: counted when it answers (songstore.js kvSettled)
   const n = pendingSongs().length;
   btn.textContent = n ? "Publish (" + n + ")" : "Publish"; // one pending song is a count too (Josh: "the publish doesn't have a one"); shows even at N=0 once connected
 }
@@ -1538,7 +1539,7 @@ export function cycleSecDepth() { // the gutter chevron keeps its one-tap cycle 
 // yet" (songLS.ready(), plan R3), so nothing is dropped until it is ready.
 export function recentSongsForMenu() {
   const list = recentSongs();
-  const catalogKnown = Object.keys(S.CATALOG).length > 0 && songLS.ready();
+  const catalogKnown = Object.keys(S.CATALOG).length > 0 && songLS.absentIsGone(); // store opening or a read-only old copy: absent is not gone
   const kept = list.filter(r => songLS.getItem(draftStoreKey(r.key)) !== null || !catalogKnown || catalogHas(r.key));
   if (kept.length !== list.length) saveRecentSongsRaw(kept);
   return kept;

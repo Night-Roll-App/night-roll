@@ -88,19 +88,26 @@ const familyAdd = (fam, k, v) => {
   return n;
 };
 const famList = fam => [...fam.values()].sort((x, y) => y.chars - x.chars);
-export function storageReport() {
-  const fam = new Map(), st = kvState(), kept = {keys: 0, chars: 0};
-  let used = 0, keys = 0;
-  try {
-    kvRawScan((k, v) => { // localStorage itself, the old copy included: what fills this store
-      if (typeof v !== "string") return;
-      const n = familyAdd(fam, k, v);
-      used += n; keys++;
-      if (st.mode !== "off" && kvMoves(k)) { kept.keys++; kept.chars += n; }
-    });
-  } catch (err) { /* private mode: nothing to count */ }
-  const r = {used, keys, families: famList(fam)};
+// raw: a previous report's `raw` (localStorage's part), reused instead of scanning every key again
+export function storageReport(raw = null) {
+  const st = kvState();
+  if (!raw) {
+    const fam = new Map(), kept = {keys: 0, chars: 0};
+    let used = 0, keys = 0;
+    try {
+      kvRawScan((k, v) => { // localStorage itself, the old copy included: what fills this store
+        if (typeof v !== "string") return;
+        const n = familyAdd(fam, k, v);
+        used += n; keys++;
+        if (st.mode !== "off" && kvMoves(k)) { kept.keys++; kept.chars += n; }
+      });
+    } catch (err) { /* private mode: nothing to count */ }
+    raw = {used, keys, families: famList(fam), kept};
+  }
+  const r = {used: raw.used, keys: raw.keys, families: raw.families};
+  Object.defineProperty(r, "raw", {value: raw, enumerable: false}); // not part of the report's JSON
   if (st.mode === "off") return r;
+  const kept = raw.kept;
   const sfam = new Map();
   let schars = 0;
   if (st.map) for (const [k, v] of st.map) schars += familyAdd(sfam, k, v);

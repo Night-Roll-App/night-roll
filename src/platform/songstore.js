@@ -18,7 +18,7 @@
 // the store is, and an eviction of the store copies them again.
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
-import { logErr, setInfo } from "../hooks.js";
+import { logErr, setInfo, updateSyncBtn } from "../hooks.js";
 import { sha256Hex } from "./export-core.js";
 
 export const KV_DB = "nr-kv", KV_HINT = "nr-kv";
@@ -27,7 +27,7 @@ export const KV_DRAFT_DIRS = ["albums/imports/", "albums/nes/", "albums/game-boy
 export const KV_PREFIXES = ["ff1roll-notes-", "ff1roll-ts-", "ff1roll-view-", "ff1roll-range-", "ff1roll-secdepth-", "ff1roll-loud:", "nr-imp-trash-"];
 export const KV_NAMES = ["nr-imported-zips", "nr-imp-plans", "ff1roll-impsrc"];
 export const KV_CHUNK = 500;
-export const KV_OPEN_MS = 5000, KV_LIMIT_MS = 30000;
+export const KV_OPEN_MS = 5000, KV_LIMIT_MS = 30000, KV_WRITE_MS = 10000;
 // Which keys live in nr-kv. A draft moves only when it is an import's stub (its notes are in IndexedDB already); a
 // local/ draft or a whole one stays in localStorage, written at once (versions.js localDraftWrite relies on that).
 export function kvMoves(k) {
@@ -81,6 +81,7 @@ export const songLS = {
   // every key a caller can read: the store's plus localStorage's own (moved families excluded while the store answers)
   keys() {
     const st = kvState();
+    if (st.mode === "opening") kvEarly(st, "keys()"); // a scan before the store answers misses every moved key
     if (st.mode === "off" || (st.mode === "legacy" && !st.overlay)) return Object.keys(localStorage);
     const ls = Object.keys(localStorage);
     if (st.mode === "legacy") {
@@ -93,6 +94,9 @@ export const songLS = {
   },
   // false while the store is opening: an absent moved key is then "not known yet"
   ready() { return kvState().mode !== "opening"; },
+  // false while an absent moved key may still exist: the store is opening, or the old copy is shown read-only after a
+  // failed open (songs imported after the move are not in it). Nothing prunes, purges or resumes on "absent" then.
+  absentIsGone() { const st = kvState(); return st.mode === "off" || st.mode === "live" || (st.mode === "legacy" && !st.overlay); },
   flush() { return kvFlush(); },
 };
 // The old copy in localStorage, read on purpose: the report's "kept" count and the perf report. The one reader of moved
@@ -133,13 +137,26 @@ function kvPump(st) {
   if (st.writing || !st.batches.length || st.mode !== "live") return;
   const b = st.batches[0];
   st.writing = true;
+  // a write that never answers (WebKit can leave a transaction hanging after the app was suspended) is a failed one:
+  // the connection is dropped, flush() answers false, and the batch is tried again on a fresh connection
+  let over = false, dog = null;
+  const once = fn => x => { if (over) return; over = true; clearTimeout(dog); fn(x); };
+  const failed = once(err => {
+    st.writing = false;
+    st.failed = st.batches.length;
+    try { if (st.db) st.db.close(); } catch (e) { /* already closed */ }
+    st.db = null; // the next try opens it again
+    if (!st.failSaid) { st.failSaid = true; logErr("⚠ The song list could not save a change (" + (err && err.message || err) + "). It is kept for now and tried again with the next change."); }
+    kvWaitersSettle(st, true);
+  });
+  dog = setTimeout(() => failed(new Error("the save did not finish in " + KV_WRITE_MS / 1000 + " s")), KV_WRITE_MS);
   kvDbGet(st).then(db => new Promise((res, rej) => {
     const tx = db.transaction(["kv"], "readwrite"), kv = tx.objectStore("kv");
     for (const [k, v] of b.ops) { if (v === null) kv.delete(k); else kv.put({k, v}); }
     tx.oncomplete = res;
     tx.onerror = () => rej(tx.error || new Error("write failed"));
     tx.onabort = () => rej(tx.error || new Error("write aborted"));
-  })).then(() => {
+  })).then(once(() => {
     st.writing = false;
     st.batches.shift();
     st.done = b.id;
@@ -147,13 +164,7 @@ function kvPump(st) {
     kvPost(st, b.ops);
     kvWaitersSettle(st, false);
     kvPump(st);
-  }, err => {
-    st.writing = false;
-    st.failed = st.batches.length;
-    st.db = null; // the next try opens it again
-    if (!st.failSaid) { st.failSaid = true; logErr("⚠ The song list could not save a change (" + (err && err.message || err) + "). It is kept for now and tried again with the next change."); }
-    kvWaitersSettle(st, true);
-  });
+  }), failed);
 }
 // true once every change made so far has landed in IndexedDB; false when a write failed (it is kept and retried)
 export function kvFlush() {
@@ -209,7 +220,8 @@ function kvLoad(db) {
   return kvTx(db, "readonly", kv => kv.getAll()).then(rows => new Map(rows.map(r => [r.k, r.v])));
 }
 function kvHintRead() { try { return localStorage.getItem(KV_HINT); } catch (err) { return null; } }
-function kvHintWrite(at) { try { localStorage.setItem(KV_HINT, at); return true; } catch (err) { return false; } }
+// the hint: the move's date, 10 characters (a full localStorage refusing it changes nothing but the restored line's date)
+function kvHintWrite(at) { try { localStorage.setItem(KV_HINT, kvDateOf(at)); return true; } catch (err) { return false; } }
 export function kvDateOf(at) { const d = new Date(at); return isNaN(d) ? String(at) : d.toISOString().slice(0, 10); }
 
 // Opens the store, moving the song list into it on the first launch that can (copy, verify, then mark). Resolves
@@ -230,6 +242,7 @@ export function kvOpen(opts = {}) {
       S.bootMarks.store = typeof performance !== "undefined" ? performance.now() : null;
       if (mode === "live") kvGoLive(st, map);
       else kvGoLegacy(st, why);
+      kvSettled();
       resolve(st.mode);
     };
     run.limit = setTimeout(() => finish("legacy", "the move took over " + KV_LIMIT_MS / 1000 + " s"), KV_LIMIT_MS);
@@ -238,7 +251,7 @@ export function kvOpen(opts = {}) {
   return st.opening;
 }
 async function kvRun(st, run, opts) {
-  const hint = kvHintRead();
+  const hint = st.hintAt = kvHintRead(); // read before this run writes it: the date of the copy a restore comes from
   let db;
   try {
     db = await Promise.race([kvDbOpen(), new Promise((res, rej) => setTimeout(() => rej(new Error("the store did not open in " + KV_OPEN_MS / 1000 + " s")), KV_OPEN_MS))]);
@@ -284,25 +297,35 @@ async function kvRun(st, run, opts) {
       progress(Math.min(N, i + st.chunk), N);
     }
     times.copy = Date.now() - t0 - times.snapshot;
+    let bad = "";
     if (!other) {
-      const rows = await kvTx(db, "readonly", kv => kv.getAll());
-      times.verify = Date.now() - t0 - times.snapshot - times.copy;
-      const bad = rows.length !== N ? "rows " + rows.length + " of " + N : (() => { for (const r of rows) if (!snap.has(r.k) || snap.get(r.k) !== r.v) return "a row differs"; return ""; })();
-      if (bad) return {mode: "legacy", why: "the copy did not verify (" + bad + ")"};
-      if (run.cancelled) return {mode: "legacy", why: "cancelled"};
+      // Verify and mark in ONE read-write transaction over both stores: no other tab's clear or chunk can land between
+      // the read-back and the marker (IndexedDB runs read-write transactions on overlapping stores one at a time)
       const at = new Date().toISOString();
       const mark = {v: 1, phase: "verified", count: N, chars, sha, at, build: (typeof window !== "undefined" && window.__NR_BUILD) || ""};
-      await kvTx(db, "readwrite", guarded((kv, meta) => { meta.put(mark, "state"); meta.put(keys, "lsKeys"); }));
-      if (!other) {
+      let marked = false;
+      await kvTx(db, "readwrite", guarded((kv, meta) => {
+        const g = kv.getAll();
+        g.onsuccess = () => {
+          const rows = g.result;
+          bad = rows.length !== N ? "rows " + rows.length + " of " + N : (() => { for (const r of rows) if (!snap.has(r.k) || snap.get(r.k) !== r.v) return "a row differs"; return ""; })();
+          if (bad || run.cancelled) return; // the 30 s limit ended this run: it never marks (R6)
+          meta.put(mark, "state"); meta.put(keys, "lsKeys"); marked = true;
+        };
+      }));
+      times.verify = Date.now() - t0 - times.snapshot - times.copy;
+      if (marked) {
         st.moved = {at, count: N, sha};
         st.migrated = true;
         st.restored = !!hint; // the hint says the list had moved before, yet no marker was here: the store was lost
         kvHintWrite(at);
-        return {mode: "live", map: snap, hintAt: hint};
+        return {mode: "live", map: snap};
       }
+      if (run.cancelled && !bad && !other) return {mode: "legacy", why: "cancelled"};
     }
-    // another tab verified the move first: use what it wrote
+    // another tab verified the move first (seen by a guarded step, or the reason this copy did not verify): use its store
     const r = await kvTx(db, "readonly", (kv, meta) => meta.get("state"));
+    if (!kvVerified(r)) return {mode: "legacy", why: "the copy did not verify (" + (bad || "no marker") + ")"};
     st.moved = {at: r.at, count: r.count, sha: r.sha};
     return {mode: "live", map: await kvLoad(db)};
   } catch (e) {
@@ -319,7 +342,7 @@ function kvGoLive(st, map) {
   st.map = map;
   st.mode = "live";
   st.reason = "";
-  if (st.restored) logErr("⚠ The song list was restored from the copy of " + kvDateOf(kvHintRead()) + ". Songs imported since then need importing again.");
+  if (st.restored) logErr("⚠ The song list was restored from " + (/^\d{4}-\d\d-\d\d/.test(st.hintAt || "") ? "the copy of " + kvDateOf(st.hintAt) : "the copy from before the move") + ". Songs imported since then need importing again.");
   const ops = st.earlyOps; st.earlyOps = [];
   for (const [k, v] of ops) { if (v === null) songLS.removeItem(k); else songLS.setItem(k, v); }
   try {
@@ -339,6 +362,8 @@ function kvGoLegacy(st, why) {
   const ops = st.earlyOps; st.earlyOps = [];
   for (const [k, v] of ops) { try { if (v === null) songLS.removeItem(k); else songLS.setItem(k, v); } catch (err) { /* full: this launch only */ } }
 }
+// what waited for the store to answer is counted now (the Publish button's count skips its scan while it opens)
+function kvSettled() { try { if (S.hooks && S.hooks.updateSyncBtn) updateSyncBtn(); } catch (err) { /* no button: nothing to count */ } }
 // the first launch's line under the bar while the list moves
 export function kvProgressLine(done, n) {
   setInfo("Moving your library: " + done.toLocaleString("en-US") + " of " + n.toLocaleString("en-US"));
