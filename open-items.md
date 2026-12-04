@@ -8,6 +8,12 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Bars on the music's own beat — web DAW (#1797, #1823, 2026-12-04; shipped, theory/own-beat.js)
+Captures off their file's grid draw roll/ruler/strip/fall lines on the found beat (FF2 Waltz: 16/16 bar lines on the bass). Left open:
+- Draw-only by design: anchors, the position readout, the annotation list's "bar N" and the score view keep the FILE's bars (loops/annotations are stored in that frame). On such a capture the ruler's numbers and the readout's bar can differ. Moving the frame itself would re-anchor stored annotations — needs Josh's ruling first.
+- Learning mode: picked "beat + bar 1 from the finder, count = his declared timesig else 4" (a 3-beat bar would tell him the meter). Say if he wants the found count in Learning too.
+- Native (night-roll-ipad) twin not done here.
+
 ## Write part — writers on the Mac (#1805/#1806, 2026-12-04; branch write-part, plan docs/plans/2026-12-04-write-part-writers.md)
 Web app side built (NIGHT-ROLL.md "Write part — writers on the Mac"); the bridge side is its own builder's (claude-bridge parts.mjs). Left open:
 - **Native parity (#1050)**: the same sheet + `write_part` action in night-roll-ipad against the same `/v1/parts` routes and request (queued in nr/QUEUE.md). Web only so far.

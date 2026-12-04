@@ -1,6 +1,7 @@
 import { LETTER_PC } from "../theory/chords.js";
 import { S, prof } from "../state.js";
 import { trackIsDrums } from "../model/grid.js";
+import { ownBeatGrid, ownGridLines } from "../model/grid.js";
 import { playSec } from "../audio/transport.js";
 import { trackAudible } from "../audio/engine.js";
 import { css } from "./roll.js";
@@ -365,15 +366,17 @@ export function drawFall(W, H) {
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = "left";
-  const bt = barTicks();
-  for (let b = 0, last = Math.ceil(S.songEndTick / bt); b <= last; b++) {
-    const y = secY(tickToSec(S.song, b * bt));
+  const bt = barTicks(), own = ownBeatGrid(); // a capture on its own beat (model/grid.js): its bar lines, draw-only
+  const fallBars = own ? ownGridLines(own, 0, S.songEndTick + own.beat).filter(l => l.bar !== null && l.bar >= 1).map(l => [l.t, l.bar])
+    : Array.from({length: Math.ceil(S.songEndTick / bt) + 1}, (_, b) => [b * bt, b + 1]);
+  for (const [bTick, bNum] of fallBars) {
+    const y = secY(tickToSec(S.song, bTick));
     if (y < -2 || y > H + 14) continue;
     ctx.fillStyle = css("--grid");
     ctx.fillRect(0, y, W, 1);
     ctx.fillStyle = css("--dim");
     ctx.font = "10px " + css("--mono");
-    ctx.fillText(String(b + 1), 4, y - 4);
+    ctx.fillText(String(bNum), 4, y - 4);
   }
   for (const n of visibleNotes()) { // chord changes ride gold lines with their symbol (visibleNotes: Learning hides ✦ AI estimates)
     if (!n.chord) continue;

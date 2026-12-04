@@ -11,6 +11,7 @@ import { barTicks } from "../model/rollnotes.js";
 import { askBarsCount } from "../ask/tools.js";
 import { beatTicks, gridAnchorTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
+import { ownNearBarTick } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barAtTick, fullBarsCount } from "../model/grid.js";
 import { applyPickup, pickupCheck, pickupOthersCount } from "../model/rollnotes.js";
 import { isTripletDur } from "../model/grid.js";
@@ -182,7 +183,7 @@ export function rulerSnapTick(t) {
   const q = q32 * pxPerTick() >= RULER_FINE_PX ? q32 : q16;
   const fine = Math.max(0, Math.round(t / q) * q);
   const bt = barTicks(), ppt = pxPerTick();
-  const nearBar = Math.round(fine / bt) * bt;
+  const nearBar = ownNearBarTick(fine) ?? Math.round(fine / bt) * bt; // a capture on its own beat pulls to the bars it draws
   return Math.abs((nearBar - fine) * ppt) <= 14 ? Math.max(0, nearBar) : fine;
 }
 // cursor placement (Josh #372: "it should really feel like it's just gravity
@@ -193,7 +194,7 @@ export function rulerSnapTick(t) {
 export function cursorSnapTick(t, step) {
   const ppt = pxPerTick(), bt = barTicks();
   if (!S.gridDiv || gridAnchorTick() === 0) {
-    const nearBar = Math.max(0, Math.round(t / bt) * bt);
+    const nearBar = ownNearBarTick(t) ?? Math.max(0, Math.round(t / bt) * bt);
     if (Math.abs((nearBar - t) * ppt) <= 18) return nearBar;
   }
   let g = step;

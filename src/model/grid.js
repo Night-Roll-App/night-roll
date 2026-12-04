@@ -1,6 +1,9 @@
 import { S } from "../state.js";
 import { barTicks } from "./rollnotes.js";
 import { songLS } from "../platform/songstore.js";
+import { originOf } from "./provenance.js";
+import { appMode } from "../platform/mode.js";
+import { findOwnBeat } from "../theory/own-beat.js";
 
 // grid phase origin, set IN the grid sheet (bar.beat)
 export function pencilTicks() { return Math.max(1, Math.round(S.song.ppq * S.pencilDur)); }
@@ -124,6 +127,68 @@ export function frameBQ(tick, T, bt, qt) {
 export function barBeatAt(tick) { return frameBQ(tick, pickupTicks(), barTicks(), beatTicks()); }
 // the song's bar count in the pickup frame: full bars after T (the pickup bar is "and a pickup", never counted)
 export function fullBarsCount() { return Math.max(1, Math.ceil((S.songEndTick - pickupTicks()) / barTicks() - 1e-9)); }
+// ---- The music's own beat (Josh #1797, #1823; theory/own-beat.js) ----
+// A capture's ticks are time: FF2's Waltz beats every ~360 of its 480 ticks, so
+// bar lines on the file's quarter drift off the music. For a capture whose notes
+// keep one steady beat off the file's grid, the DRAWN grid (roll lines, ruler
+// numbers and ticks, the strip band, the fall view) stands on that beat.
+// Draw-only: barTicks/beatTicks, snapping, anchors and the readouts keep the
+// file's frame — annotations are stored in it (a loop at [18,2]), and moving the
+// frame would move them. Learning mode takes the beat and bar 1 only: the bar's
+// count is his declared timesig, else the neutral 4 — a bar of the found count
+// would tell him the meter. Normal mode counts the bars as found (an estimate,
+// like its other analysis). A custom grid (S.gridDiv) keeps the file's lines.
+// null = draw the file's grid as always.
+export function ownBeatGrid() {
+  if (!S.song || S.gridDiv) return null;
+  let n = 0;
+  for (const tr of S.song.tracks) n += tr.notes.length;
+  let c = S._ownBeat;
+  // originOf parses the draft: asked again every 2 s, not every frame (album.json's nsf block may land after the song opens)
+  if (!c || c.key !== S.songKey || c.song !== S.song || Date.now() - c.at > 2000) {
+    const cap = originOf(S.songKey) === "capture";
+    c = S._ownBeat = {key: S.songKey, at: Date.now(), cap, song: c && c.song, n: c && c.n, found: c && c.found};
+  }
+  if (!c.cap) return null;
+  if (c.song !== S.song || c.n !== n) {
+    const notes = [];
+    S.song.tracks.forEach((tr, ti) => {
+      if (tr.kind === "audio") return;
+      const kit = trackIsDrums(ti);
+      for (const x of tr.notes) if (!x.gone) notes.push({tick: x.t, dur: x.d, midi: x.p, voice: ti, isKit: kit});
+    });
+    notes.sort((a, b) => a.tick - b.tick || a.voice - b.voice);
+    c.song = S.song; c.n = n; c.found = findOwnBeat(notes, S.song.ppq);
+  }
+  const f = c.found;
+  if (!f) return null;
+  const ts = S.declaredTs || (appMode() === "normal" ? f.meter : [4, 4]);
+  const beat = f.quarter * 4 / ts[1];
+  let origin = f.barOne;
+  if (S.declaredPickup) origin += Math.round((pickupTicks() - origin) / beat) * beat; // his bar 1 wins, moved onto the music's beat
+  return {beat, origin, beatsPerBar: ts[0], group: ts[1] >= 8 && ts[0] % 3 === 0 ? 3 : 0};
+}
+// The own grid's lines with t0 <= t < t1, `sub` lines per beat: {t, beat (on a
+// beat), bar (its number at a bar line — 0 and below before bar 1 — else null), group}
+export function ownGridLines(g, t0, t1, sub = 1) {
+  const step = g.beat / sub, out = [];
+  for (let k = Math.ceil((t0 - g.origin) / step - 1e-9); ; k++) {
+    const t = g.origin + k * step;
+    if (t >= t1) break;
+    if (((k % sub) + sub) % sub !== 0) { out.push({t, beat: false, bar: null, group: false}); continue; }
+    const b = k / sub, onBar = ((b % g.beatsPerBar) + g.beatsPerBar) % g.beatsPerBar === 0;
+    out.push({t, beat: true, bar: onBar ? Math.floor(b / g.beatsPerBar) + 1 : null, group: !onBar && !!g.group && b % g.group === 0});
+  }
+  return out;
+}
+// The own grid's bar line nearest tick t, a whole tick (the bar magnets of the
+// ruler and the cursor, input/gestures.js); null = no own grid.
+export function ownNearBarTick(t) {
+  const g = ownBeatGrid();
+  if (!g) return null;
+  const bar = g.beat * g.beatsPerBar;
+  return Math.max(0, Math.round(g.origin + Math.round((t - g.origin) / bar) * bar));
+}
 export function secDepthCap() { // device pref, per song: how many section levels show
   const v = S.songKey ? songLS.getItem("ff1roll-secdepth-" + S.songKey) : null;
   return v === null ? 99 : Math.max(0, +v);
