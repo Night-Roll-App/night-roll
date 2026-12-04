@@ -19,7 +19,7 @@ export const AI_AGENTS_OLDER_PAGE = 50;
 export const AI_AGENTS_IDS = {
   tabRunning: "ai.agents.tab.running", tabFinished: "ai.agents.tab.finished", older: "ai.agents.older", empty: "ai.agents.empty",
   row: id => "ai.agents.row." + id, report: id => "ai.agents.report." + id, finishedAt: id => "ai.agents.finishedAt." + id,
-  group: g => "ai.agents.group." + g, line: id => "ai.agents.line." + id,
+  group: g => "ai.agents.group." + g, line: id => "ai.agents.line." + id, progress: id => "ai.agents.progress." + id,
 };
 export const AI_AGENT_GROUPS = [["look", "Needs a look"], ["working", "Working"], ["idle", "Not started"]];
 // One glyph per kind (never colour alone); the tone class colours it.
@@ -42,7 +42,15 @@ export function aiAgentFallbackShow(a) {
 export function aiAgentShow(a) {
   const s = a && a.show;
   if (!s || typeof s !== "object" || !["look", "working", "idle", "finished"].includes(s.group) || typeof s.line !== "string") return aiAgentFallbackShow(a);
-  return {group: s.group, kind: String(s.kind || ""), tone: ["green", "orange", "red", "grey"].includes(s.tone) ? s.tone : "grey", line: s.line, step: s.step !== false};
+  return {group: s.group, kind: String(s.kind || ""), tone: ["green", "orange", "red", "grey"].includes(s.tone) ? s.tone : "grey", line: s.line, step: s.step !== false, bar: aiAgentBar(s.bar)};
+}
+// A batch job's count (#1786): the bridge sends show.bar {done, total} while a row with progress works. Answers
+// {done, total, fraction} or null (no bar, or a bad one).
+export function aiAgentBar(b) {
+  if (!b || typeof b !== "object") return null;
+  const done = +b.done, total = +b.total;
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0 || done < 0) return null;
+  return {done: Math.min(done, total), total, fraction: Math.min(done, total) / total};
 }
 // The Finished tab's rows: the group, not the state (a row that stopped early stays under Now until seen).
 export const aiAgentFinished = a => aiAgentShow(a).group === "finished";
@@ -185,13 +193,15 @@ export const AI_AGENTS_CSS = `
 .ai-agent-time{font-size:12px;color:var(--ai-dim,#6e6e73);font-variant-numeric:tabular-nums}
 .ai-agent-line{padding-left:21px;font-size:13px}
 .ai-agent-line.tone-orange{color:#c25e00}.ai-agent-line.tone-red{color:#d70015}
+.ai-agent-bar{margin:5px 0 2px 21px;height:max(4px,.3em);border-radius:999px;background:var(--ai-button,#e9e9ec);overflow:hidden}
+.ai-agent-bar>span{display:block;height:100%;border-radius:inherit;background:#248a3d}
 .ai-agent-sub{padding-left:21px;font-size:13px;color:var(--ai-dim,#6e6e73)}
 .ai-agent-model{display:inline-block;font-size:12px;font-weight:500;padding:0 6px;border-radius:9px;background:var(--ai-button,#e9e9ec);color:var(--ai-text,#1c1c1e);margin-right:6px}
 .ai-agent-body{padding:8px 0 0 21px;font-size:13px;white-space:pre-wrap}
 .ai-agent-h{font-size:11px;font-weight:600;letter-spacing:1px;color:var(--ai-dim,#6e6e73);margin-top:8px}
 .ai-agents-older{display:block;width:100%;min-height:44px;font:inherit;font-size:13px;font-weight:600;color:var(--ai-accent,#007aff);background:none;border:0;cursor:pointer}
 .ai-agents-empty{padding:14px;font-size:13px;color:var(--ai-dim,#6e6e73)}
-@media (prefers-color-scheme: dark){.ai-agents-tab.look,.ai-agents-group.look,.ai-agent-icon.tone-orange,.ai-agent-line.tone-orange{color:#ff9f0a}.ai-agent-icon.tone-green{color:#30d158}.ai-agent-icon.tone-red,.ai-agent-line.tone-red{color:#ff453a}}
+@media (prefers-color-scheme: dark){.ai-agents-tab.look,.ai-agents-group.look,.ai-agent-icon.tone-orange,.ai-agent-line.tone-orange{color:#ff9f0a}.ai-agent-icon.tone-green{color:#30d158}.ai-agent-bar>span{background:#30d158}.ai-agent-icon.tone-red,.ai-agent-line.tone-red{color:#ff453a}}
 `;
 
 function mk(tag, cls, text, testid) {
@@ -228,6 +238,12 @@ export function aiAgentsRender(host, el, clock) {
     if (show.kind !== "queued") head.appendChild(mk("span", "ai-agent-time", aiAgentElapsed(a, now)));
     head.addEventListener("click", () => { if (box.expanded.has(a.id)) box.expanded.delete(a.id); else box.expanded.add(a.id); redraw(); });
     row.appendChild(mk("div", "ai-agent-line tone-" + show.tone, aiAgentLine(a, now), show.group === "finished" ? AI_AGENTS_IDS.finishedAt(a.id) : AI_AGENTS_IDS.line(a.id)));
+    if (show.bar && show.group !== "finished") {
+      const bar = row.appendChild(mk("div", "ai-agent-bar", null, AI_AGENTS_IDS.progress(a.id)));
+      bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", String(show.bar.total)); bar.setAttribute("aria-valuenow", String(show.bar.done));
+      bar.setAttribute("aria-label", show.bar.done + " of " + show.bar.total);
+      bar.appendChild(mk("span")).setAttribute("style", "width:" + (show.bar.fraction * 100).toFixed(1) + "%");
+    }
     if (a.status && show.step) row.appendChild(mk("div", "ai-agent-sub", a.status));
     if (a.model) row.appendChild(mk("div", "ai-agent-sub")).appendChild(mk("span", "ai-agent-model", a.model));
     if (open) {
