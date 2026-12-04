@@ -107,8 +107,8 @@
      "synth": -10.7
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "final-boss-battle": {
@@ -257,8 +257,8 @@
      "synth": -9.9
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "neptune-s-stage": {
@@ -272,8 +272,8 @@
      "synth": -9.2
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "password-screen": {
@@ -332,8 +332,8 @@
      "synth": -10
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "stage-select": {
@@ -467,8 +467,8 @@
      "synth": -13.4
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "uranus-stage": {
