@@ -15,7 +15,7 @@ import { makeMidi } from "../tools/nsf/midi-write.mjs";
 import { renderApu, DMC_RATES, makeDmc, dmcWrite, dmcRun, dmcUsed } from "../tools/nsf/apu-render.mjs";
 import { createHash } from "node:crypto";
 import { gatherFiles, importSet } from "../tools/import-set.mjs";
-import { createApp } from "./harness.mjs";
+import { createApp, makeFakeIdb } from "./harness.mjs";
 
 test("NSF pipeline: synthetic tune comes back note-perfect with channel identity", () => {
   const nsf = parseNSF(makeTestNSF().buffer);
@@ -1155,4 +1155,74 @@ test("loop seam: every onset the chip plays after the loop is on the roll one pe
     return !roll.some(n => n.ch === e.channel && n.p === e.midi && Math.abs(n.f - back) < 2);
   });
   assert.deepEqual(undrawn.map(e => e.channel + " " + e.midi + " @" + e.startFrame), [], "heard after the loop, not on the roll one period back");
+});
+
+// Songs captured before that fix (Josh 2026-12-03): a NES/GB capture stub without notesRev reads its notes once more on
+// open (capture.js seamRereadSoon, Piano's ensureSeamNotes). Fixture: the same synthetic loop, stored as the OLD capture
+// stored it — every onset from the scan's `onsets` on dropped (old filter: startFrame < onsets - 3 = P + 97) — with its
+// loop note, one hand annotation, and the chip record a device keeps. Open → the gap's notes are back, the old notes are
+// kept as a safety Version, the annotations untouched, the stub marked; a second open reads nothing.
+test("loop seam: an old capture reads its notes once on open — notes added, old copy kept, annotations kept, second open a no-op", async () => {
+  const P = 480, frames = 3 * P + 60;
+  const events = [{channel: "pulse2", midi: 72, startFrame: 0, endFrame: 100, vol: 10}];
+  for (let k = 0; k < 4; k++) {
+    const b = k * P;
+    for (let i = 0; i < 32; i++) events.push({channel: "pulse1", midi: 62 + (i * 5) % 17, startFrame: b + i * 15, endFrame: b + i * 15 + 10, vol: 10});
+    events.push({channel: "triangle", midi: 45, startFrame: b + 60, endFrame: b + 120, vol: 15});
+  }
+  for (let i = events.length - 1; i >= 0; i--) { if (events[i].startFrame >= frames) events.splice(i, 1); else events[i].endFrame = Math.min(events[i].endFrame, frames); }
+  const M = {...(await import("../tools/nsf/nsf.mjs")), ...(await import("../tools/nsf/notes.mjs")), ...(await import("../tools/nsf/midi-write.mjs"))};
+  let emulated = 0;
+  M.runNSFAsync = async () => { emulated++; return {apuLog: [], frames, frameSec: 1 / 60, events: events.map(e => ({...e}))}; };
+  M.parseNSF = () => ({songs: 1, name: "Seam"});
+  const app = await createApp({idb: makeFakeIdb()});
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  app.context.__M = M;
+  app.run(`chipModules.cache = {nsf: __M}`);
+  const cap = await app.run(`captureChipTrack("nsf", __M, {}, 1, 30, null)`);
+  assert.ok(cap && cap.loopAnchor, "the fixture loops");
+  app.context.__b = [...cap.bytes];
+  app.context.__P = P;
+  const key = "albums/nes/seam-test/bloody.mid", key2 = "albums/nes/seam-test/moved.mid", mine = "albums/compositions/seam/mine.mid";
+  app.context.__keys = [key, key2];
+  const counts = JSON.parse(await app.run(`(async () => {
+    const parsed = parseMidi(new Uint8Array(__b).buffer, {trust: true});
+    const fr = t => t * parsed.tempos[0].usq / 1e6 / parsed.ppq * 60;
+    const fresh = impDraftTracks(parsed);
+    const old = fresh.map(tr => ({...tr, notes: tr.notes.filter(n => fr(n.t) < __P + 97 - 0.5)}));
+    const loop = {b1: ${JSON.stringify(cap.loopAnchor[0])}, q1: ${JSON.stringify(cap.loopAnchor[1])}, b2: null, q2: null, text: "loop: ${cap.loopTarget[0]}.${cap.loopTarget[1]}"};
+    for (const k of __keys) {
+      draftWrite(k, {savedStamp: 0, dirty: true, title: "Seam", capture: true, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], tempos: parsed.tempos, tracks: old});
+      const anns = [k === __keys[1] ? {...loop, q1: loop.q1 + 1} : loop, {b1: 3, q1: 1, b2: null, q2: null, text: "his note"}];
+      songLS.setItem("ff1roll-notes-" + k, JSON.stringify(anns));
+      await idbNsfPutNow("seam-test", new Uint8Array([1, 2, 3]), {[k.split("/").pop().replace(".mid", "")]: {n: 1, secs: ${cap.secs}}}, "nsf");
+    }
+    await idbDraftHas(__keys[0]);
+    return JSON.stringify({old: old.reduce((a, t) => a + t.notes.length, 0), fresh: fresh.reduce((a, t) => a + t.notes.length, 0)});
+  })()`));
+  assert.ok(counts.fresh > counts.old, "the fixture has a gap: " + JSON.stringify(counts));
+  const annsBefore = app.run(`songLS.getItem("ff1roll-notes-${key}")`);
+  assert.equal(app.run(`seamRereadDue("${mine}", {capture: true, tracks: [{notes: []}]})`), false, "his compositions: never");
+  assert.equal(app.run(`seamRereadDue("albums/snes/x/a.mid", {capture: true, tracks: [{notes: []}]})`), false, "a tagged chip never had the scan's cut");
+
+  await app.run(`openDraft("${key}")`);
+  assert.equal(await app.run(`S.seamRead && S.seamRead.p`), "replaced");
+  const after = JSON.parse(await app.run(`(async () => { const d = await draftRead("${key}"); return JSON.stringify({n: d.tracks.reduce((a, t) => a + t.notes.length, 0), rev: d.notesRev, capture: d.capture, title: d.title, open: S.songKey, shown: S.song.tracks.reduce((a, t) => a + t.notes.length, 0)}); })()`));
+  assert.equal(after.n, counts.fresh, "the gap's notes are stored");
+  assert.equal(after.rev, 1); assert.equal(after.capture, true); assert.equal(after.title, "Seam");
+  assert.equal(after.shown, counts.fresh, "the open song shows them");
+  const kept = JSON.parse(await app.run(`(async () => { const v = readVersionsRaw("${key}").find(x => x.label === SEAM_KEEP_LABEL); const d = await versionDraft(v); return JSON.stringify({safety: v.safety, n: d.tracks.reduce((a, t) => a + t.notes.length, 0), rev: d.notesRev}); })()`));
+  assert.deepEqual(kept, {safety: 1, n: counts.old, rev: 1}, "the old notes are kept as a safety Version (marked: going back is not read again)");
+  assert.equal(app.run(`songLS.getItem("ff1roll-notes-${key}")`), annsBefore, "the annotations are untouched");
+  assert.equal(emulated, 2, "one capture for the fixture, one for the re-read");
+
+  await app.run(`openDraft("${key}")`);
+  assert.equal(app.run(`S.seamRead`), null, "second open: nothing to read");
+  assert.equal(emulated, 2);
+
+  // a stored loop note that the new capture does not match (moved by hand): not used, marked, never asked again
+  await app.run(`openDraft("${key2}")`);
+  assert.equal(await app.run(`S.seamRead && S.seamRead.p`), "differs");
+  const d2 = JSON.parse(await app.run(`(async () => { const d = await draftRead("${key2}"); return JSON.stringify({n: d.tracks.reduce((a, t) => a + t.notes.length, 0), rev: d.notesRev, v: readVersionsRaw("${key2}").length}); })()`));
+  assert.deepEqual(d2, {n: counts.old, rev: 1, v: 0}, "kept exactly as it was");
 });

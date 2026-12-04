@@ -6043,6 +6043,27 @@ Expansion-chip NSFs (header byte 0x7B: VRC6/VRC7/FDS/MMC5/N163/Sunsoft
 its lead voices, and a half-song published is worse than none — and the
 refusal surfaces as the import error both here and in the app.
 
+## Loop seam re-read for old captures (capture.js seamRereadSoon) — 2026-12-04
+
+The capture once cut a looping song's onsets at the loop scan's `onsets` while
+the loop runs to the cut `keep` (fixed in 7705b0e4; Bloody Tears lost bar 20's
+second half). A capture stub now carries `notesRev: NOTES_REV` (1). A NES or
+Game Boy capture draft without it (`seamRereadDue`: capture stub, nes/,
+game-boy/ or imports/ folder; never compositions, starters, originals, local/)
+reads its notes once more behind the open: `openDraftDoc` → `seamRereadSoon`,
+one at a time (`S.seamRead`), never while a capture job runs. `seamReread`
+captures again from the device's chip record (`idbNsfGet(slug)`; no record =
+asked again next open), sized as the import sized it (75 s, a 300 s retry, then
+the playlist sizing from the kept length), and uses the notes only when the
+track names, kept length, ppq, tempo map, meter and the stored loop note all
+match — so every annotation still lands. Then `seamKeepOld` keeps the old notes
+(a safety Version, "Before its notes were read again (loop seam)", else an
+IndexedDB record `seam-before:<key>`), the new notes go in with
+`draftWriteMarked`, and the open song re-opens (or swaps once it stops, via
+`S.impSwap`). A capture that differs is marked and left as it was. Annotations
+are never written. Published albums are re-captured by tools/recapture.mjs
+(cap.v 4). Test: tests/nsf.test.mjs "loop seam: an old capture reads…".
+
 ## Import audit: our chip vs a reference chip (tools/import-audit.mjs) — 2026-12-03
 
 Josh #1606 (Retro Player, iPhone): Dragon Quest I&II and Castlevania Dracula X

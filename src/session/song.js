@@ -57,6 +57,7 @@ import { subtractTombstones } from "../model/rollnotes.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { legacyChopRepairSafe } from "./save-audit.js";
+import { seamRereadSoon } from "../import/capture.js";
 import { cfg } from "../platform/storage.js";
 import { mergeLocalAdditions } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
@@ -588,4 +589,5 @@ export function openDraftDoc(d, key) {
   reflectSongURL(key);
   updateSongBtn();
   undoRestore(key).then(back => { if (back) updateEditButtons(); }); // its saved undo history comes back if the song still matches it (model/undo-persist.js)
+  seamRereadSoon(key, d); // a capture from before the loop-seam fix reads its notes once more, behind the open (import/capture.js)
 }

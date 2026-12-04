@@ -338,6 +338,7 @@ export const S = {
   impNotes: null, // capture.js impNotesRefresh: the draft keys whose notes are in IndexedDB, as last read; null = not read / no IndexedDB (stubs trusted)
   impIdx: null, // capture.js impIndex: the library as one import read it (folder → capture keys, stubs parsed once); null between imports
   impSwap: null, // capture.js impSwapDue: {from, to} a replaced song still playing, opened as its successor once paused or done
+  seamRead: null, // capture.js seamRereadSoon: {key, p} — an old capture's notes being read once more (the loop seam), one at a time
   impResumeCheck: false, // capture.js impResumeBoot: true from boot until it has looked for a kept import to carry on (the Library's ⚠ note waits)
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,

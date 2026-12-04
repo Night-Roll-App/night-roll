@@ -58,7 +58,7 @@ import { diffFiles, loopOfRollnotes, readSmf } from "./capture-diff.mjs";
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SELF = fileURLToPath(import.meta.url);
 export const CONSOLES = ["nes", "game-boy", "snes", "ps1", "ps2", "n64"]; // capture albums; compositions/starters are Josh's and never listed
-export const CAPTURE_VERSION = 3; // album.json cap.v stamped by --apply (2 = NES capture v2: bends, CC70 duty, dpcm track — 888d93e2; 3 = SNES sampled kits: kit:1 + kitmap tracks on channel 10, per-voice noise kits)
+export const CAPTURE_VERSION = 4; // album.json cap.v stamped by --apply (2 = NES capture v2: bends, CC70 duty, dpcm track — 888d93e2; 3 = SNES sampled kits: kit:1 + kitmap tracks on channel 10, per-voice noise kits; 4 = every onset up to the loop's cut — 7705b0e4)
 const ARCHIVE_RAW = "https://raw.githubusercontent.com/Night-Roll-App/nsf-archive/main/";
 const EXT = {nsf: ".nsf", gbs: ".gbs", spc: ".spc", psf: ".psf", psf2: ".psf2", usf: ".usf", vgm: ".vgm"};
 const MAGIC = {

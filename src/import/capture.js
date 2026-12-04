@@ -30,7 +30,7 @@ import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { readData } from "../platform/folder.js";
 import { stop, play, albumStrip } from "../audio/transport.js";
 import { albumClear } from "../session/album.js";
-import { openDraft } from "../session/song.js";
+import { openDraft, openDraftDoc } from "../session/song.js";
 import { songRegionRight } from "../ui/chrome.js";
 import { publishLabel } from "../ui/sheets.js";
 import { publishDest } from "../ui/sheets.js";
@@ -45,7 +45,7 @@ import { jobStart } from "../ui/sheets.js";
 import { folderWrite } from "../platform/folder.js";
 import { repoName } from "../platform/storage.js";
 import { apiError } from "../platform/storage.js";
-import { draftRead } from "../model/versions.js";
+import { draftRead, draftWriteMarked, pushVersionDoc, readVersionsRaw, tracksSig } from "../model/versions.js";
 import { writeMidi } from "../midi/write.js";
 import { setOrigin } from "../model/provenance.js";
 import { LINK_SONGS } from "../platform/base.js";
@@ -66,7 +66,7 @@ import { ctlCopy } from "../midi/parse.js";
 import { PLAYER } from "../edition.js";
 import { jobFraction, jobBarSet, yieldTask, jobsSave, jobsNotify } from "../model/jobs.js";
 import { impSrcPut, impSrcGet, impSrcDelete, impProgPut, impProgGet } from "../platform/storage.js";
-import { idbDraftHas, idbDraftKeys, draftInIdb, idbDraftDelete, idbNsfDropTracks } from "../platform/storage.js";
+import { idbDraftHas, idbDraftKeys, draftInIdb, idbDraftDelete, idbNsfDropTracks, idbDraftPut, idbDraftGet } from "../platform/storage.js";
 import { recentSongs, saveRecentSongsRaw, RECENT_KEY } from "../platform/base.js";
 import { nativeCall } from "../platform/native.js";
 import { PERF_FLAGS } from "../platform/base.js";
@@ -722,6 +722,25 @@ export async function impCapture(n, api, i) { // api/i: the capture job and this
   }
   return false;
 }
+// A capture's parsed .mid as the draft stores its tracks (impCaptureRun; the seam re-read, seamReread)
+export function impDraftTracks(parsed) {
+  return parsed.tracks.map(tr => ({name: tr.name,
+    ...(tr.offset ? {offset: tr.offset} : {}), // tools/sounding.mjs: the roll shows the sounding pitch — carried through so a tap keeps sounding right, and so commitImports' re-serialized .mid keeps it
+    ...(tr.midiPan !== undefined ? {midiPan: tr.midiPan} : {}), // CC10 — the capture's own channel pan (open-items.md "FORMATS AUDIT" #1: commitImports used to drop this)
+    ...(tr.kit ? {kit: true} : {}),
+    ...(tr.kitFrom ? {kitFrom: tr.kitFrom} : {}), // the capture's kitmap: GM key -> the game's captured key // the capture's "kit:1" marker: a kit group ("ch 8 prog 7") keeps channel 10 whatever its name
+    ...ctlCopy(tr), // bend, CC7/11/64/1/91, pan events, programs (capture audit §3: the publish re-encode used to drop them)
+    notes: tr.notes.map(nt => {
+      const o = {t: nt.t, d: nt.d, p: nt.p, v: nt.v};
+      if (nt.ch !== undefined) o.ch = nt.ch; // noise rides ch 9 — dropping it made drums play as pitched tones
+      if (nt.duty !== undefined) o.duty = nt.duty; // chip timbre (per-note duty) survives
+      if (nt.ve !== undefined) o.ve = nt.ve; // decay target survives
+      if (nt.env) o.env = nt.env.map(q => ({...q})); // volume shape survives
+      if (nt.duties) o.duties = nt.duties.map(q => ({...q})); // duty changes inside the note survive
+      if (nt.lg) o.lg = 1; // glide link (CC84): plays on from the note before it
+      return o;
+    })}));
+}
 // → {cap, parsed, tracks, secs, tagged, slug}, or null for a silent slot (the row already says so)
 export async function impCaptureRun(sess, n, api, i) {
   const slug = slugify(document.getElementById("impslug").value) || "import";
@@ -776,22 +795,7 @@ export async function impCaptureRun(sess, n, api, i) {
     await yieldTask();
     const parsed = impStage("parse", () => parseMidi(cap.bytes.buffer, {trust: true})); // our own bytes: the corrupt-file guards (8-bar notes, 32-bar tacets) must not cut real music
     await yieldTask();
-    const tracks = impStage("draft", () => parsed.tracks.map(tr => ({name: tr.name,
-        ...(tr.offset ? {offset: tr.offset} : {}), // tools/sounding.mjs: the roll shows the sounding pitch — carried through so a tap keeps sounding right, and so commitImports' re-serialized .mid keeps it
-        ...(tr.midiPan !== undefined ? {midiPan: tr.midiPan} : {}), // CC10 — the capture's own channel pan (open-items.md "FORMATS AUDIT" #1: commitImports used to drop this)
-        ...(tr.kit ? {kit: true} : {}),
-      ...(tr.kitFrom ? {kitFrom: tr.kitFrom} : {}), // the capture's kitmap: GM key -> the game's captured key // the capture's "kit:1" marker: a kit group ("ch 8 prog 7") keeps channel 10 whatever its name
-        ...ctlCopy(tr), // bend, CC7/11/64/1/91, pan events, programs (capture audit §3: the publish re-encode used to drop them)
-        notes: tr.notes.map(nt => {
-          const o = {t: nt.t, d: nt.d, p: nt.p, v: nt.v};
-          if (nt.ch !== undefined) o.ch = nt.ch; // noise rides ch 9 — dropping it made drums play as pitched tones
-          if (nt.duty !== undefined) o.duty = nt.duty; // chip timbre (per-note duty) survives
-          if (nt.ve !== undefined) o.ve = nt.ve; // decay target survives
-          if (nt.env) o.env = nt.env.map(q => ({...q})); // volume shape survives
-          if (nt.duties) o.duties = nt.duties.map(q => ({...q})); // duty changes inside the note survive
-          if (nt.lg) o.lg = 1; // glide link (CC84): plays on from the note before it
-          return o;
-        })})));
+    const tracks = impStage("draft", () => impDraftTracks(parsed));
     await yieldTask();
     return {cap, parsed, tracks, secs, tagged, slug};
   }
@@ -832,7 +836,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     // src: the file the song came from — a re-import of that file skips its capture (impHaveSkip)
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impCreditStub(sess, n), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impCreditStub(sess, n), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -1277,6 +1281,117 @@ export function impSwapDue() { // the player's tick: a replaced song that was pl
   if (S.playing || play.waiting || (S.albumRun && !(S.player && S.player.pausedAt > 0))) return;
   S.impSwap = null;
   impOpenSuccessor(w.to);
+}
+// ---- the loop seam, for songs imported before it was right (Josh 2026-12-03, Bloody Tears: the second half of bar 20 was
+// heard every time round and never drawn). The capture cut a looping song's onsets at its loop scan's end while the loop
+// runs to the cut (7705b0e4). A NES or Game Boy capture whose stub has no notesRev reads its notes once more when it
+// opens (Piano's SongBuilder.ensureSeamNotes, piano 6342a5d). The new notes replace the old only when the capture comes
+// back with the same track names, length, tempo map, meter and loop note — so every annotation still lands where it
+// did; the old notes are kept first (a safety Version, File → Versions…; else a record beside the draft), never
+// deleted. Only the stub's notes and notesRev change: the annotations (the loop note included) are never written.
+// A read that cannot run (no chip file on this device, an import running, a throw) leaves the song unmarked — asked
+// again next open; a read that differs is not used and not asked again.
+export const NOTES_REV = 1; // a capture stub's notesRev: 1 = every onset up to the loop's cut (7705b0e4); none = before
+export const SEAM_KEEP_LABEL = "Before its notes were read again (loop seam)";
+export const SEAM_KINDS = ["nsf", "gbs"]; // the loop-scanned chips; a tagged set (SNES, PS1…) never had the scan's cut
+export function seamRereadDue(key, d) {
+  if (!key || !d || !d.capture || (d.notesRev || 0) >= NOTES_REV || !Array.isArray(d.tracks) || !d.tracks.length) return false;
+  if (key.startsWith("local/") || /^albums\/(compositions|starters|originals)\//.test(key)) return false; // his songs and the bundled ones: never
+  return key.startsWith("albums/imports/") || SEAM_KINDS.some(k => key.startsWith("albums/" + CONSOLE_OF[k] + "/"));
+}
+function seamLoopNote(key) { // the capture's own loop note in the song's annotations: {b1, q1, text} or null
+  try {
+    const a = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]");
+    const x = Array.isArray(a) ? a.find(n => n && /^loop:/.test(String(n.text || ""))) : null;
+    return x ? {b1: x.b1, q1: x.q1, text: String(x.text).trim()} : null;
+  } catch (err) { return null; }
+}
+// The capture again, sized as the import sized it: no playlist (75 s, one 300 s retry when no loop), then the playlist's
+// sizing from the kept length (a playlist's track length was not kept) — the first whose draft fits the old one wins.
+// → {doc, why}: doc = the draft with the new notes, or null (why says what differed); null = could not run
+export async function seamReread(key, d, abortIf) {
+  const base = key.slice(key.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
+  const slug = key.replace(/\/[^/]+\.mid$/i, "").split("/").pop();
+  const rec = await idbNsfGet(slug);
+  const tr = rec && rec.tracks && rec.tracks[base];
+  const kind = (rec && rec.chip) || "nsf";
+  if (!tr || !SEAM_KINDS.includes(kind)) return null;
+  const bytes = tr.bytes || rec.bytes;
+  if (!bytes) return null;
+  const M = await chipModules(kind);
+  const parsedFile = CHIPS[kind].parse(M)(bytes);
+  const slot = tr.n != null ? tr.n : 1;
+  const tick = () => { if (abortIf && abortIf()) throw new Error("cancelled"); };
+  const loop0 = seamLoopNote(key);
+  const names0 = JSON.stringify(d.tracks.map(t => t.name));
+  let why = "no capture";
+  const fits = cap => {
+    const parsed = parseMidi(cap.bytes.buffer, {trust: true});
+    const loop1 = cap.loopAnchor ? {b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]} : null;
+    if (tr.secs != null && Math.abs(cap.secs - tr.secs) > 0.005) { why = "length " + cap.secs.toFixed(2) + "s, was " + (+tr.secs).toFixed(2) + "s"; return null; }
+    if (JSON.stringify(loop1) !== JSON.stringify(loop0)) { why = "loop " + (loop1 ? loop1.text + " at " + loop1.b1 + "." + loop1.q1 : "none") + ", was " + (loop0 ? loop0.text + " at " + loop0.b1 + "." + loop0.q1 : "none"); return null; }
+    if (parsed.ppq !== d.ppq || JSON.stringify(parsed.tempos) !== JSON.stringify(d.tempos) || JSON.stringify(parsed.timesig || [4, 4]) !== JSON.stringify(d.timesig || [4, 4])) { why = "tempo map or meter"; return null; }
+    const tracks = impDraftTracks(parsed);
+    if (JSON.stringify(tracks.map(t => t.name)) !== names0) { why = "tracks " + tracks.map(t => t.name).join(","); return null; }
+    return tracks;
+  };
+  const sizes = [[75, true], [Math.max(12, Math.min(300, Math.ceil((+tr.secs || 0) * 2.5 + 4))), false]];
+  const tried = new Set();
+  for (const [secs0, retry] of sizes) {
+    if (tried.has(secs0 + ":" + retry)) continue;
+    tried.add(secs0 + ":" + retry);
+    let cap = await captureChipTrack(kind, M, parsedFile, slot, secs0, tick);
+    if (cap && !cap.looped && retry && secs0 < 300) cap = await captureChipTrack(kind, M, parsedFile, slot, 300, tick);
+    if (!cap) continue;
+    const tracks = fits(cap);
+    if (tracks) return {doc: {...d, tracks, notesRev: NOTES_REV}, why: ""};
+    await yieldTask();
+  }
+  return {doc: null, why};
+}
+// Keeps the old notes before the new ones go in: a safety Version (its notes in IndexedDB when the draft's are), else
+// a record of its own beside the draft ("seam-before:<key>", read back). The kept copy carries notesRev, so going back
+// to it is not read again. → true once kept
+export async function seamKeepOld(key, d) {
+  const old = JSON.parse(JSON.stringify({...d, notesRev: NOTES_REV}));
+  const sig = tracksSig(old.tracks);
+  if (readVersionsRaw(key).some(v => v.safety && v.label === SEAM_KEEP_LABEL && v.sig === sig)) return true;
+  if (await pushVersionDoc(key, SEAM_KEEP_LABEL, old, true)) return true;
+  if (typeof indexedDB === "undefined") return false;
+  const rk = "seam-before:" + key;
+  if (await idbDraftPut(rk, old) !== true) return false;
+  const back = await idbDraftGet(rk);
+  return !!back && tracksSig(back.tracks) === sig;
+}
+// The open's hook (openDraftDoc): one read at a time, never while an import runs; the open itself is not held up.
+// S.seamRead: {key, p} — the read in flight (tests await p). → p, or null when nothing is due
+export function seamRereadSoon(key, d) {
+  if (!seamRereadDue(key, d)) return null;
+  if (S.seamRead || jobsFind("capture", null, true)) return null; // asked again next open
+  const p = (async () => {
+    const res = await seamReread(key, d, () => !!jobsFind("capture", null, true));
+    if (!res) return "no-source";
+    const now = await draftRead(key); // the stored draft, as it is now: a song changed meanwhile is left for next open
+    if (!now || JSON.stringify(now.tracks) !== JSON.stringify(d.tracks) || (now.notesRev || 0) >= NOTES_REV) return "changed";
+    if (!res.doc) { // differs: not used, not asked again
+      logDebug("loop seam: " + key + " kept as it was — the new capture differs (" + res.why + ")");
+      await draftWriteMarked(key, {...now, notesRev: NOTES_REV}, false);
+      return "differs";
+    }
+    if (JSON.stringify(res.doc.tracks) === JSON.stringify(now.tracks)) { await draftWriteMarked(key, {...now, notesRev: NOTES_REV}, false); return "same"; }
+    if (!(await seamKeepOld(key, now))) { logDebug("loop seam: " + key + " not read again — no room to keep its old notes first"); return "no-room"; }
+    if (!(await draftWriteMarked(key, {...now, tracks: res.doc.tracks, notesRev: NOTES_REV}, true))) return "not-stored";
+    const before = now.tracks.reduce((a, t) => a + t.notes.length, 0), after = res.doc.tracks.reduce((a, t) => a + t.notes.length, 0);
+    logDebug("loop seam: " + key + " read again — " + before + " → " + after + " notes; the old notes are kept (" + SEAM_KEEP_LABEL + ")");
+    if (S.songKey === key) { // the song on screen: shown now, or once it stops (the player's tick, impSwapDue)
+      if (S.playing || play.waiting) S.impSwap = {from: key, to: key};
+      else { const fresh = await draftRead(key); if (fresh && S.songKey === key && !S.playing) openDraftDoc(fresh, key); }
+    }
+    return "replaced";
+  })().catch(err => { logDebug("loop seam: " + key + " not read again (" + (err && err.message || err) + ") — next open tries again"); return "error"; });
+  S.seamRead = {key, p};
+  p.then(() => { if (S.seamRead && S.seamRead.p === p) S.seamRead = null; });
+  return p;
 }
 // the move itself — safe to run twice (a launch finishes one a crash cut short): a stub goes only while it is still
 // the copy in the record; Recent and the last song follow; the zip records lose the folders left without songs
