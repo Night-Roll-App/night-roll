@@ -214,7 +214,7 @@ test("the walk: Both → two jobs; Sonnet lands first and plays, the note model'
   bridgeOn(fake);
   try {
     const note = val(`pwStart({ti: ${ti}, fromBar: 5, toBar: 12, writer: "both"}).note`);
-    assert.equal(note, "Write part started on triangle, bars 5 through 12: Note model + Claude Sonnet — takes land in the Write part list in about a minute; say next, back, keep or mine");
+    assert.equal(note, "Writing triangle, bars 5 through 12: Note model + Claude Sonnet — takes land in the takes list in about a minute; say next, back, keep or mine");
     const posts = fake.calls.filter(c => c.method === "POST");
     assert.equal(posts.length, 2);
     assert.deepEqual(posts.map(p => JSON.parse(p.body).writer), ["amt", "claude-sonnet"]);
@@ -312,7 +312,7 @@ test("away states: no bridge URL, unreachable, an old bridge, 503 install with t
   try {
     run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "amt"})`);
     assert.ok(await settle(() => val(`pw.jobs[0].status`) === "error"));
-    assert.equal(val(`pw.jobs[0].line`), "the Mac bridge needs an update for Write part");
+    assert.equal(val(`pw.jobs[0].line`), "the Mac bridge needs an update to write parts");
   } finally { bridgeOff(); }
   // note model not installed: the Claude take still lands
   fake = fakeBridge({post: {amt: {status: 503, body: {error: {message: "note model not installed — run bridge/parts/install.sh on the Mac"}, install: true}}}});
@@ -369,7 +369,7 @@ test("a locked capture is refused; the act action write_part starts, drives and 
   try {
     assert.ok(val(`askActOffered("write_part")`));
     const act = async a => JSON.stringify(await run(`askAct({do: [${JSON.stringify(a)}]}).catch(e => "ERR " + e.message)`));
-    assert.match(await act({action: "write_part", track: "triangle", from_bar: 5, to_bar: 8, writer: "note model"}), /Write part started on triangle, bars 5 through 8: Note model/);
+    assert.match(await act({action: "write_part", track: "triangle", from_bar: 5, to_bar: 8, writer: "note model"}), /^"?Writing triangle, bars 5 through 8: Note model/);
     assert.ok(await settle(() => val(`pw.open`)));
     assert.match(await act({action: "write_part", take: "keep"}), /kept take 1 \(Note model\)/);
     assert.match(await act({action: "write_part", track: "triangle", from_bar: 1, to_bar: 4, writer: "haiku"}), /writer must be one of/);
@@ -452,7 +452,7 @@ test("review #4-#7: a held note shortens the take under it; the prompt cap trims
     run(`pwStart({ti: ${ti}, fromBar: 9, toBar: 12, writer: "amt"})`);
     assert.ok(await settle(() => val(`pw.open`)));
     run(`editUndo.push({kind: "group", entries: []}); drAud = {open: true};`);
-    assert.equal(run(`pwKeep()`), "no Write part take is playing");
+    assert.equal(run(`pwKeep()`), "no take is playing");
     assert.equal(val(`pw.open`), false);
     run(`drAud = null`);
     // #7
@@ -461,4 +461,15 @@ test("review #4-#7: a held note shortens the take under it; the prompt cap trims
   } finally { bridgeOff(); }
   // amt returned nothing
   assert.equal(val(`pwTakeOf("amt", {notes: []}, ${JSON.stringify(win)}).empty`), "Note model wrote nothing — it needs a few bars of this part before the span to follow");
+});
+
+test("the request carries the song's display title (≤ 80 chars) beside the track-and-bars name, for the Mac's Agents row", () => {
+  openScratch();
+  const req = val(`pwRequest({ti: ${tri()}, fromBar: 5, toBar: 8, writer: "amt"}).req`);
+  assert.equal(req.name, "triangle, bars 5 through 8");
+  assert.equal(req.song, val(`songTitleOf(songKey)`));
+  assert.ok(req.song.length > 0 && req.song.length <= 80, JSON.stringify(req.song));
+  run(`globalThis.__pwKey = songKey; songKey = "local/" + "x".repeat(200) + ".mid"`);
+  try { assert.ok(val(`pwRequest({ti: ${tri()}, fromBar: 5, toBar: 8}).req.song`).length <= 80); }
+  finally { run(`songKey = __pwKey`); }
 });

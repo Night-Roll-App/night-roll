@@ -21,6 +21,7 @@ import { askHost } from "./host.js";
 import { aiUrlOf, aiHeadersOf } from "../../vendor/ai/web/backends.js";
 import { stemsNewId, stemsNetErr } from "../import/stems.js";
 import { pwArrive, pwUi, pwKeep } from "../ui/part-takes.js";
+import { songTitleOfImpl } from "./context.js";
 
 export const PW_WRITERS = [ // the order takes are listed in within a round (R2)
   {id: "amt", label: "Note model"},
@@ -42,7 +43,7 @@ export const PW_POLL_GIVE_UP = 15;
 export const PW_BUSY_TRIES = 36; // a 409 is retried every 5 s for up to 3 min
 export const PW_NO_BRIDGE = "connect the Mac bridge in ✦ AI settings first — parts are written there";
 export const PW_UNREACHABLE = "can't reach the Mac bridge — is it running, and is this device on the tailnet?";
-export const PW_OLD_BRIDGE = "the Mac bridge needs an update for Write part";
+export const PW_OLD_BRIDGE = "the Mac bridge needs an update to write parts";
 export const PW_SNAP_S = 0.035;
 
 export function pwLabel(w) { const x = PW_CHOICES.find(c => c.id === w); return x ? x.label : String(w || ""); }
@@ -113,11 +114,11 @@ export function pwRequest(o) {
   const fromBar = Math.round(+o.fromBar), toBar = Math.round(+o.toBar);
   if (!(fromBar >= 1)) throw new Error("say the bars to write (from bar 1)");
   if (!(toBar >= fromBar)) throw new Error("the last bar comes before the first");
-  if (toBar - fromBar + 1 > PW_MAX_BARS) throw new Error("Write part takes at most " + PW_MAX_BARS + " bars at a time — " + pwBars(fromBar, toBar) + " are " + (toBar - fromBar + 1));
+  if (toBar - fromBar + 1 > PW_MAX_BARS) throw new Error("a part is written at most " + PW_MAX_BARS + " bars at a time — " + pwBars(fromBar, toBar) + " are " + (toBar - fromBar + 1));
   if (toBar > nBars) throw new Error(pwBars(fromBar, toBar) + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
   const t0 = barStartTick(fromBar), t1 = barStartTick(toBar + 1);
   const spanS = pwSec(t1) - pwSec(t0);
-  if (spanS > PW_MAX_SPAN_S) throw new Error(pwBars(fromBar, toBar) + " last " + Math.round(spanS) + " s — Write part takes at most " + PW_MAX_SPAN_S + " s of music at a time; pick fewer bars");
+  if (spanS > PW_MAX_SPAN_S) throw new Error(pwBars(fromBar, toBar) + " last " + Math.round(spanS) + " s — a part is written at most " + PW_MAX_SPAN_S + " s of music at a time; pick fewer bars");
   let afterBar = Math.min(nBars, toBar + PW_AFTER_BARS); // the target's own notes just after the span: the model hears where the part goes next
   let wb = Math.max(1, fromBar - PW_CONTEXT_BARS);
   const winS = () => pwSec(barStartTick(afterBar + 1)) - pwSec(barStartTick(wb));
@@ -152,7 +153,7 @@ export function pwRequest(o) {
   const target = tracks.findIndex(t => t.ti === ti);
   const req = {
     writer: o.writer || "amt", takes: Math.max(1, Math.min(3, Math.round(+o.takes || 1))), seed: (+o.seed >>> 0) || 0,
-    name: (pwTrackName(ti) + ", " + pwBars(fromBar, toBar)).slice(0, 120), system: pwSystem(),
+    name: (pwTrackName(ti) + ", " + pwBars(fromBar, toBar)).slice(0, 120), song: String(songTitleOfImpl(S.songKey) || "").slice(0, 80), system: pwSystem(),
     span: {start: rel(t0), end: rel(t1), bars: toBar - fromBar + 1},
     barStarts,
     target: {index: target, lo, hi},
@@ -344,8 +345,8 @@ export function pwStart(o) {
     job.promise = pwRunJob(job, built[w].req, pw);
   }
   pwUi();
-  return {note: "Write part started on " + pwTrackName(win.ti) + ", " + pwBars(win.fromBar, win.toBar) + ": " + writers.map(pwLabel).join(" + ") +
-    " — takes land in the Write part list in about a minute; say next, back, keep or mine"};
+  return {note: "Writing " + pwTrackName(win.ti) + ", " + pwBars(win.fromBar, win.toBar) + ": " + writers.map(pwLabel).join(" + ") +
+    " — takes land in the takes list in about a minute; say next, back, keep or mine"};
 }
 function pwEnd(job, status, line) { job.status = status; job.line = line; pwUi(); }
 function pwProgress(job, st) {

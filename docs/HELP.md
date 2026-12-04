@@ -696,7 +696,7 @@ Everything you can tell Ask, one row each — a phrase that works, then how to p
 **“On pulse 2, write C5 at bar 3 beat 1, an eighth, then D5 on beat 1.5.”** Say the track, then every note: pitch (a drum's name on a drum track), bar, beat, length — or ask me to write or vary them myself (a "gallop" must be spelled out as its three notes). (act: write_notes track notes[{pitch bar beat dur_beats vel?}] replace{from_bar from_beat? to_bar? to_beat?}?)
 
 **Ask: note-model/Claude takes of a part to audition**
-**“Write part: a bass on the triangle for bars 1 through 8, one take from each writer.”** Say the track and the bars (or one of your section labels), and who writes: both (the default), the note model, or Claude Sonnet, Opus or Fable. Takes arrive in about a minute; then "next take", "back", "keep" or "mine". (act: write_part track from_bar to_bar|section writer? takes? hint? take? take_number?)
+**“Write a bass part on the triangle for bars 1 through 8, one take from each writer.”** Say the track and the bars (or one of your section labels), and who writes: both (the default), the note model, or Claude Sonnet, Opus or Fable. Takes arrive in about a minute; then "next take", "back", "keep" or "mine". (act: write_part track from_bar to_bar|section writer? takes? hint? take? take_number?)
 
 ## Analysis
 

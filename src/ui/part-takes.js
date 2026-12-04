@@ -58,7 +58,7 @@ function pwLineFor(i) {
 export function pwShow(i) { // that take, as the audition's take, over the bars as they were before the first take
   const pw = S.pw, tk = pw && pw.takes[i];
   if (!tk) return 0;
-  if (pw.songKey !== S.songKey || !editableSong()) { setInfo("Write part works on your own songs — captures are locked"); return 0; }
+  if (pw.songKey !== S.songKey || !editableSong()) { setInfo("parts are written only on your own songs — captures are locked"); return 0; }
   const top = pwTop();
   S.safetyQuiet = top; // a take in place of the audition's own: its first take was already guarded (audition.js #1371)
   try {
@@ -127,9 +127,9 @@ function pwVoteKept(keptTk) { // Q10: the Mac records which take of each job was
 }
 export function pwKeep() {
   const pw = S.pw;
-  if (!pwLive()) { const m = "no Write part take is playing"; setInfo(m); pwUi(); return m; }
+  if (!pwLive()) { const m = "no take is playing"; setInfo(m); pwUi(); return m; }
   const tk = pw.takes[pw.active];
-  if (!tk) { const m = "no Write part take is playing"; setInfo(m); return m; }
+  if (!tk) { const m = "no take is playing"; setInfo(m); return m; }
   const w = pwUsageId(tk.writer);
   if (!tk.voted) { // the vote counts each take once (a take kept again after a new round is not a second vote)
     countUsage("part.keep." + w);
@@ -147,7 +147,7 @@ export function pwKeep() {
 }
 export function pwMine() { // exactly what the bars held before the first take
   const pw = S.pw;
-  if (!pwLive()) { const m = "no Write part take is playing"; setInfo(m); pwUi(); return m; }
+  if (!pwLive()) { const m = "no take is playing"; setInfo(m); pwUi(); return m; }
   pw.why = ""; pw.ready = "";
   if (pwTop()) {
     const e = pw.entry;
@@ -215,8 +215,9 @@ function pwBuildControls() {
   mk("pwtakesn", [[1, "1"], [2, "2"], [3, "3"]], v => pwPrefsSave({takes: v}));
 }
 function pwPitched(ti) { const tr = S.song.tracks[ti]; return !!tr && tr.kind !== "audio" && !trackIsDrums(ti); }
-function pwDefaultBars() { // the range selection, else the section under the cursor, else bars 1 through 8
+function pwDefaultBars() { // the bars already being written, else the range selection, else the section under the cursor, else bars 1 through 8
   const nBars = fullBarsCount(), bt = barTicks();
+  if (S.pw && S.pw.songKey === S.songKey && S.pw.fromBar) return [S.pw.fromBar, S.pw.toBar]; // the bars already being written
   if (S.rangeSel && S.rangeSel.b > S.rangeSel.a) return [Math.max(1, barAtTick(S.rangeSel.a)), Math.max(1, barAtTick(S.rangeSel.b - 1))];
   const sec = visibleNotes().find(n => n.section && n.start <= S.playCursor && (n.end || n.start + bt) > S.playCursor);
   if (sec) { const a = Math.max(1, barAtTick(sec.start)); return [a, Math.max(a, barAtTick((sec.end || sec.start + bt) - 1))]; }
@@ -224,7 +225,7 @@ function pwDefaultBars() { // the range selection, else the section under the cu
 }
 export function openWritePart(ti) {
   if (!S.song) { setInfo("open a song first"); return; }
-  if (!editableSong()) { setInfo("Write part works on your own songs — captures are locked"); return; }
+  if (!editableSong()) { setInfo("parts are written only on your own songs — captures are locked"); return; }
   pwBuildControls();
   const sel = pwEl("pwtrack");
   sel.innerHTML = "";

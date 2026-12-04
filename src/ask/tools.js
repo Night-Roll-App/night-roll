@@ -1942,12 +1942,12 @@ export function askWritePart(a) {
   const take = a.take === undefined || a.take === null ? "" : String(a.take).trim().toLowerCase();
   if (take) {
     const fn = {next: pwNext, back: pwBack, keep: pwKeep, mine: pwMine}[take];
-    if (fn) return {ok: true, note: "Write part: " + fn()};
+    if (fn) return {ok: true, note: fn()};
     if (take === "remove") {
       const given = a.take_number !== undefined && a.take_number !== null && a.take_number !== "";
       const n = given ? Number(a.take_number) : (S.pw ? S.pw.active + 1 : 0);
       if (given && (!Number.isInteger(n) || n < 1)) throw new Error("take_number must be a whole number of a take in the list (1 = the first)");
-      return {ok: true, note: "Write part: " + pwRemove(n - 1)};
+      return {ok: true, note: pwRemove(n - 1)};
     }
     throw new Error("take must be next, back, keep, mine or remove (take_number = which)");
   }
