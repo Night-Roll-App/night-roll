@@ -1,0 +1,6 @@
+{ "format": "night-roll-annotations", "version": 2, "song": "borrowed-tears", "origin": {"kind":"starter"}, "notes": [
+  {"at":[1,1],"type":"timesig","timesig":"4/4"},
+  {"at":[1,1],"type":"track","track":"pulse2","voice":"square25"},
+  {"at":[1,1],"type":"tempo","bpm":50,"note":"- -"},
+  {"at":[1,1],"type":"track","track":"triangle","voice":"sine","mute":true}
+] }

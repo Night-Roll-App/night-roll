@@ -222,10 +222,15 @@ export const S = {
   listenerMode: false,
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
+    shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
+    folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other", "originals"); device pref nr-player-folded
+    jumpSync: null, // the Library list's own function that lights the jump bar's chip for the system in view (#playerbody's scroll calls it); null on other pages
     libScrolledAt: 0, // performance.now() of #playerbody's last scroll: a press before it is never a long press
     fxOpen: null, // the game id whose Sound effects fold is open on its page (memory only)
+    credits: {}, // game id → {n: its track count, text: the "Music by" credit ("" = none), loading?, failed?: when}: read at display time, memory only (playerCreditOf)
+    creditLine: null, // the open game page's "Music by" element (a credit read after the page drew fills it in place)
     fx: "skip", // sound effects (#1630): "skip" (the default) or "play" with the songs; device pref nr-player-fx
     fxGame: {}, // a game's own sound-effects choice, game id → "skip" | "play" (only where it differs); device pref nr-player-fxgame
     mark: null, // the game id whose "Mark sound effects…" page is open (memory only)
@@ -233,6 +238,7 @@ export const S = {
     libFocus: false, // set by the bar's Library button: the next render scrolls the playing song into view
     libToList: false, // one shot, set by the import screen's Done: the bar's Library opens the list, not the open song's game
     menu: null, // the "…" sheet's game id while it is open (long press or "…")
+    menuFrom: null, // the control that opened the "…" list (focus returns to it on close); null while it is closed
     scrub: null, // the scrubber while a finger holds it: {id, sec, cursor} — the seek waits for the release
     // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
     help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},

@@ -30,6 +30,14 @@ Night Black. build.mjs also writes lantern-keep.zip and pocket-tides.zip,
 the zips handed out with glass-meridian.zip. Previews: `node tools/demo-albums/preview.mjs` writes
 10 s of each track to tmp/demo-previews/ through the chip renderers.
 
+**Changed 2026-12-03 (Josh):** the three albums also ship in the app's default
+library ("Get my music out there… it can serve as music for those systems").
+`node tools/demo-albums/bundle.mjs` captures each zip through the app's own
+import and writes albums/nes/lantern-keep, albums/game-boy/pocket-tides and
+albums/snes/glass-meridian (songs, loop notes, album.json, the chip files);
+NIGHT-ROLL.md "bundledPath" has the rules. Pocket Tides was rebuilt that day
+(Threnody II had been saved after the last build).
+
 ## Short answer
 
 - Build NES, Game Boy and SNES albums with **our own tiny player code**,

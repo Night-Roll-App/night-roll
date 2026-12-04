@@ -1,0 +1,4 @@
+{ "format": "night-roll-annotations", "version": 2, "song": "baseball-beach-song", "origin": {"kind":"starter"}, "notes": [
+  {"at":[1,1],"type":"track","track":"Inst 2","vol":0.75},
+  {"at":[1,1],"type":"track","track":"Melody","voice":"square"}
+] }

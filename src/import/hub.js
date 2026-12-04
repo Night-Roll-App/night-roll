@@ -397,7 +397,7 @@ export async function openChipAlbum(a) {
     if (!a) throw new Error("its files could not be read");
   }
   const names = a.m3us.length ? [].concat(...a.m3us.map(x => parseM3u(decodeM3u(x.bytes)))) : null;
-  return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files, playlistOfM3us(a.m3us)));
+  return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files, playlistOfM3us(a.m3us), a.m3us.map(x => decodeM3u(x.bytes)))); // the texts: their "# Music by" comment is the album's credit (capture.js impCredit)
 }
 // NSFe in a pick: each becomes the plain NSF the import takes plus a
 // playlist beside it, written in the Zophar line shape parseM3u reads, so
@@ -415,6 +415,8 @@ export async function nsfeExpand(loaded) {
     const clean = s => String(s || "?").replace(/ - /g, " – ").replace(/,/g, "\\,");
     const hms = ms => { const t = Math.max(0, ms) / 1000; return Math.floor(t / 3600) + ":" + String(Math.floor(t / 60) % 60).padStart(2, "0") + ":" + (t % 60).toFixed(3).padStart(6, "0"); };
     const lines = e.tracks.map(t => base + ".nsf::NSF," + t.n + "," + clean(e.game) + " - " + clean(e.artist) + " - " + String(t.title || "Track " + t.n).replace(/,/g, "\\,") + "," + hms(t.ms) + ",," + (t.fadeMs >= 0 ? Math.round(t.fadeMs / 1000) : ""));
+    // the auth chunk's whole artist rides as the comment line a ripped playlist carries (the header above holds 31 characters of it)
+    if (e.credit) lines.unshift("# Music by " + e.credit);
     out.push({...f, name: base + ".m3u", bytes: new TextEncoder().encode(lines.join("\n") + "\n")});
   }
   return out;

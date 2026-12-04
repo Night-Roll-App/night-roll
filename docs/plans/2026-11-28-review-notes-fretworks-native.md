@@ -30,6 +30,12 @@ then sends chat messages only to that user-chosen server. No data providers, aut
 6. Regulated industry / third-party material: Not applicable. The built-in exercises and pieces are our own or in the public domain;
 artwork, sounds and code are our own. Files a user imports are the user's own.
 
+Added for 1.1 (build 12), paste under the notes above:
+7. What changed in 1.1: a Bass mode (4 and 5 strings, bass clef), Settings in tabs, and Game songs. Game songs plays music from
+files you own: the user picks sound-chip music files (or a zip of them) from their own storage in the Files app, chooses a part to
+play, and the app plays the other parts along. The app includes no game music, has no catalog, store or download feature, and links
+to no file archive. No new permissions and no new network use.
+
 ---
 
 ## Night Roll (native iPad app)

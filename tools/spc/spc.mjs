@@ -7,6 +7,8 @@ import { SPC700 } from "./cpu-spc700.mjs";
 import { DspVoices } from "./dsp-state.mjs";
 import { decodeBRR } from "./brr.mjs";
 import { microYield } from "../nsf/nsf.mjs";
+import { decodeTagBytes, cleanCredit } from "../credit.mjs";
+export { CREDIT_V, cleanCredit } from "../credit.mjs"; // as tools/nsf/nsf.mjs: the import reads them off the chip's module set
 
 export const CPU_HZ = 1_024_000;
 export const SAMPLE_RATE = 32_000;
@@ -28,12 +30,17 @@ export function parseSPC(buf) {
   // the emulator byte follows the field's format too: real text-format dumps
   // (every Zophar set checked) carry ASCII '0'..'2' there, not 0..2
   const emu = d[0xD2];
+  // The artist sits one byte earlier in the binary layout (its fade field is 4 bytes, the text one 5): 0xB0, not
+  // 0xB1. Read at 0xB1 a binary file's name lost its first letter. A binary file whose length fields are all zero
+  // passes the digit test above as text; its 0xB0 still tells: there the text layout holds the fade's last digit,
+  // a NUL or a space, never a letter. Names are UTF-8 when the bytes are valid UTF-8, else Latin-1 (tools/credit.mjs).
+  const artistAt = !textTags || d[0xB0] >= 0x41 ? 0xB0 : 0xB1;
   const tags = !hasTags ? {} : {
     title: str(0x2E, 32), game: str(0x4E, 32), dumper: str(0x6E, 16), comment: str(0x7E, 32),
     date: textTags ? str(0x9E, 11) : (d[0x9E] | (d[0x9F] << 8) | (d[0xA0] << 16) | (d[0xA1] << 24)),
     seconds: textTags ? +str(0xA9, 3) || 0 : (d[0xA9] | (d[0xAA] << 8) | (d[0xAB] << 16)),
     fadeMs: textTags ? +str(0xAC, 5) || 0 : (d[0xAC] | (d[0xAD] << 8) | (d[0xAE] << 16) | (d[0xAF] << 24)),
-    artist: str(0xB1, 32), channelDisables: d[0xD1],
+    artist: decodeTagBytes(d.subarray(artistAt, artistAt + 32)).trim(), channelDisables: d[0xD1],
     emulator: textTags && emu >= 0x30 && emu <= 0x39 ? emu - 0x30 : emu, textFormat: textTags,
   };
   const xid6 = d.length > 0x10200 ? d.slice(0x10200) : null;
@@ -49,6 +56,7 @@ export function parseSPC(buf) {
     // ID666 text fields are 32 bytes: "Legend of Zelda: A Link to the P" is
     // what the header holds; the extended tag carries the whole name
     name: ext.title || tags.title || "", game: ext.game || tags.game || "", artist: ext.artist || tags.artist || "",
+    credit: cleanCredit(ext.artist) || cleanCredit(tags.artist), // this song's composer credit: the long form when it is a real name, else the header's
   };
 }
 
@@ -77,7 +85,8 @@ export function parseXid6(x) {
     if (type === 0) val = len;
     else {
       if (p + len > end) break;
-      if (type === 1) { let s = ""; for (let i = 0; i < len && x[p + i]; i++) s += String.fromCharCode(x[p + i]); val = s.trim(); }
+      if (type === 1 && id === 0x03) val = decodeTagBytes(x.subarray(p, p + len)).trim(); // the artist: UTF-8 or Latin-1, as the header's
+      else if (type === 1) { let s = ""; for (let i = 0; i < len && x[p + i]; i++) s += String.fromCharCode(x[p + i]); val = s.trim(); }
       else if (len === 4) val = (x[p] | (x[p + 1] << 8) | (x[p + 2] << 16) | (x[p + 3] << 24)) >>> 0;
       else val = Array.from(x.subarray(p, p + len));
       p += (len + 3) & ~3;

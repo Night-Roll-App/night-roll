@@ -95,6 +95,106 @@ test("player: games know their system (folder for the catalog, file type for imp
   assert.equal(sysHeads().length, 6);
 });
 
+// Josh, Retro Player, 2026-12-03: "I want to be able to collapse systems, and I can't right now. In order to get to
+// different systems I have to scroll way around."
+test("Library systems fold: a heading is a button (aria-expanded) that folds its games; Fold all / Unfold all; remembered across a relaunch; a search and the playing song's system are never folded away; a refused write still folds", async () => {
+  const draft = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const storage = {"ff1roll-draft-albums/snes/sky-quest/track-01.mid": draft("Sky"), "ff1roll-draft-albums/game-boy/pocket-hero/track-01.mid": draft("Field"), "nr-player-libby": "system"};
+  const cat = 'S.CATALOG = {"Mega Man 2": [["Wily", "albums/nes/mega-man-2/wily.mid"]], "Contra": [["Jungle", "albums/nes/contra/jungle.mid"]], "Final Fantasy VII": [["Prelude", "albums/ps1/ff7/prelude.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}';
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`; // the harness keeps className and classList apart
+  const view = a => ({
+    heads: () => j(a.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssys").map(h => [h.textContent, h.getAttribute("aria-expanded")]); })()`)),
+    rows: () => j(a.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrowtitle").map(t => t.textContent); })()`)),
+    tap: label => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "pssys").find(h => h.textContent.startsWith(${JSON.stringify(label)})).click(); })()`),
+    all: () => j(a.run(`(() => { ${walk} const b = find(document.getElementById("playerbody"), "psfoldall")[0]; return [b.textContent, b.style.display || ""]; })()`)),
+    chips: () => j(a.run(`(() => { ${walk} const bar = find(document.getElementById("playerbody"), "psjump")[0]; return {shown: bar.style.display !== "none", role: bar.getAttribute("role"), chips: find(bar, "psjumpchip").map(c => [c.textContent, c.getAttribute("aria-label")])}; })()`)),
+    jump: label => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psjumpchip").find(c => c.textContent === ${JSON.stringify(label)}).click(); })()`),
+    foldAll: () => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psfoldall")[0].click(); })()`), // found by walking: the harness's getElementById hands out stand-ins
+  });
+  const app = await createApp({edition: "player", storage});
+  app.run(cat); app.run('S.currentPath = null; S.player.search = ""; S.player.libGame = null; playerSheetOpen("library")');
+  const v = view(app);
+  assert.deepEqual(v.heads(), [["Game Boy · 1 game", "true"], ["NES · 2 games", "true"], ["PS1 · 1 game", "true"], ["SNES · 1 game", "true"], ["Other · 1 game", "true"]], "every heading a button, open at first");
+  assert.deepEqual(v.all(), ["Fold all", ""]);
+  // the jump bar: a chip per system that has games, in the list's order, each named for VoiceOver
+  assert.deepEqual(v.chips(), {shown: true, role: "group", chips: [["Game Boy", "Jump to Game Boy"], ["NES", "Jump to NES"], ["PS1", "Jump to PS1"], ["SNES", "Jump to SNES"], ["Other", "Jump to Other"]]});
+  // one system folds: its games go, its line keeps the count
+  v.tap("NES");
+  assert.deepEqual(v.heads()[1], ["NES · 2 games", "false"]);
+  assert.deepEqual(v.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest", "Starters"]);
+  assert.equal(app.run('localStorage.getItem("nr-player-folded")'), '["nes"]', "one small key: the folded ids");
+  v.tap("Other");
+  assert.equal(app.run('localStorage.getItem("nr-player-folded")'), '["nes","other"]');
+  // a relaunch: a new app over the same storage comes back folded
+  const again = await createApp({edition: "player", storage: {...storage, "nr-player-folded": app.run('localStorage.getItem("nr-player-folded")')}});
+  again.run(cat); again.run('S.currentPath = null; S.player.libGame = null; playerSheetOpen("library")');
+  const v2 = view(again);
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "false", "true", "true", "false"], "still folded after a relaunch");
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest"]);
+  // a chip of a folded system unfolds it on the way there (and that is remembered); a folded system keeps its chip
+  assert.equal(v2.chips().chips.length, 5);
+  v2.jump("Other");
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "false", "true", "true", "true"]);
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest", "Starters"]);
+  assert.equal(again.run('localStorage.getItem("nr-player-folded")'), '["nes"]');
+  v2.jump("SNES"); // an open one: nothing folds or unfolds
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "false", "true", "true", "true"]);
+  v2.tap("Other");
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest"]);
+  // a search shows its matches whatever is folded, and leaves the folds alone
+  again.run('S.player.search = "wily"; playerSheetRender()');
+  assert.deepEqual(v2.rows(), ["Mega Man 2"]);
+  assert.equal(v2.all()[1], "none", "no Fold all while searching");
+  assert.equal(v2.chips().shown, false, "no jump bar while searching");
+  again.run('S.player.search = ""; S.player.bySystem = false; playerSheetRender()');
+  assert.equal(v2.chips().shown, false, "A–Z has no systems to jump to");
+  again.run("S.player.bySystem = true");
+  again.run('S.player.search = ""; playerSheetRender()');
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest"]);
+  // Fold all, then Unfold all
+  v2.foldAll();
+  assert.deepEqual(v2.rows(), [], "Fold all: headings only");
+  assert.deepEqual(v2.heads().map(h => h[1]), ["false", "false", "false", "false", "false"]);
+  assert.deepEqual(v2.all(), ["Unfold all", ""]);
+  // the playing song's system opens when the Library is come back to (sheet open, ‹ Library) — and can be folded again after
+  again.run('S.currentPath = "albums/nes/contra/jungle.mid"; playerSheetOpen("library")');
+  assert.deepEqual(v2.heads().map(h => h[1]), ["false", "true", "false", "false", "false"], "NES opened for the playing game");
+  assert.deepEqual(v2.rows(), ["Contra", "Mega Man 2"]);
+  v2.tap("NES");
+  assert.deepEqual(v2.rows(), [], "he may fold it again while it plays");
+  again.run("playerLibraryOpen()"); // the bar's Library: the playing game's page
+  assert.equal(again.run("S.player.libGame"), "pub:Contra");
+  again.run("playerGameBack()");
+  assert.deepEqual(v2.rows(), ["Contra", "Mega Man 2"], "‹ Library: the playing game's row is there");
+  v2.foldAll(); v2.foldAll();
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "true", "true", "true", "true"], "Unfold all");
+  assert.equal(again.run('localStorage.getItem("nr-player-folded")'), null, "nothing folded: no key");
+  // a damaged or foreign list costs nothing
+  again.run('localStorage.setItem("nr-player-folded", "{oops"); playerPrefsLoad()');
+  assert.deepEqual(j(again.run("S.player.folded")), []);
+  again.run(`localStorage.setItem("nr-player-folded", '["ps1","atari",7]'); playerPrefsLoad()`);
+  assert.deepEqual(j(again.run("S.player.folded")), ["ps1"]);
+  assert.equal(again.run("S.player.bySystem"), true, "the other prefs still load");
+  // a full store (his phone, a734fcb0): every write refused — the fold still works, nothing throws
+  again.run('playerUnfoldAll(); S.currentPath = null; playerSheetOpen("library")');
+  again.run(`globalThis.__refused = []; localStorage.setItem = k => { __refused.push(k); const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; }`);
+  v2.tap("SNES");
+  assert.deepEqual(v2.heads()[3], ["SNES · 1 game", "false"]);
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Contra", "Mega Man 2", "Final Fantasy VII", "Starters"]);
+  v2.foldAll();
+  assert.deepEqual(v2.rows(), [], "Fold all with the store full");
+  assert.ok(j(again.run("__refused")).includes("nr-player-folded"), "the write was refused");
+  v2.tap("SNES");
+  assert.deepEqual(v2.rows(), ["Sky Quest"], "and unfolds again");
+  // the chevron is css off aria-expanded: VoiceOver reads the state, not a glyph
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /button\.pssys\[aria-expanded="false"\]::before \{ content: "▸"; \}/);
+  assert.match(css, /button\.pssys \{[^}]*min-height: 44px/, "a full-size tap target");
+  assert.match(css, /button\.pssys \{[^}]*position: sticky; top: var\(--psjump, 0px\)/, "a heading pins under the jump bar while its games scroll");
+  assert.match(css, /\.psjump \{ position: sticky; top: 0;[^}]*overflow-x: auto/, "the bar pins at the top and scrolls sideways");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /const h = document.createElement\("button"\); h.className = "pshead pssys"/, "the heading is a real button (the harness has no tagName)");
+});
+
 test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey system · songs line, one … per game — no Play, Shuffle or ✕ on a row; a song search lists its hits under the game", async () => {
   const draft = (t, o) => JSON.stringify({capture: true, title: t, order: o, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
   const long = "Starfall Tactics Advance: The War of the Twin Lions (Director's Cut, International Edition)";
@@ -169,9 +269,10 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   // the starters (not imported, no game order): Play and Shuffle only
   app.run(`${row(1)}.children[1].click()`);
   assert.deepEqual(menu(), ["Play", "Shuffle"]);
-  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), "true", "the sheet under the … list is hidden from VoiceOver (two aria-modal dialogs: an iPad kept the sheet)");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), true, "the page under the … list is inert while it is open");
+  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "the dialog that holds the list is never hidden from VoiceOver");
   app.run('playerMenuClose()');
-  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "and back when it closes");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false, "and live again when it closes");
   // a tap outside it on a phone: not closed on pointerdown (the lift's click fell through to the row under it on the
   // iPhone, review S4) — the backdrop's own click closes it
   app.run(`${row(1)}.children[1].click()`);
@@ -348,13 +449,80 @@ test("player: the bar's Library opens the playing song's game page, scrolled to 
   assert.equal(app.run('document.getElementById("playertitle").textContent'), "Settings", "the header names the tab");
 });
 
+test("Library … list is one modal with the sheet: inside #playersheet, focus goes to its first line on open and back to the … button on every close, the page under it is inert, nothing in it is aria-hidden", async () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  // the markup: #playermenu is a child of the #playersheet dialog, after the page (#playerpage), not a second top-level dialog
+  const at = html.indexOf('<div class="overlay" id="playersheet"'), end = html.indexOf('<div class="overlay" id="helpsheet"');
+  assert.ok(at > 0 && end > at);
+  const sheet = html.slice(at, end);
+  const depthAt = i => (sheet.slice(0, i).match(/<div\b/g) || []).length - (sheet.slice(0, i).match(/<\/div>/g) || []).length;
+  const menuAt = sheet.indexOf('<div class="overlay" id="playermenu"');
+  assert.ok(menuAt > 0, "#playermenu is between #playersheet and the next sheet");
+  assert.equal(depthAt(menuAt), 1, "a direct child of #playersheet — outside the page it makes inert");
+  assert.ok(sheet.indexOf('<div class="sheet help" id="playerpage">') > 0 && sheet.indexOf('id="playerpage"') < menuAt, "after the page: wm.js takes a sheet's first .sheet as its own");
+  assert.equal((sheet.match(/<div\b/g) || []).length, (sheet.match(/<\/div>/g) || []).length, "the sheet's markup closes where it should");
+  assert.doesNotMatch(sheet.slice(menuAt).replace(/<span aria-hidden="true">✕<\/span>/, ""), /aria-hidden/, "nothing in the list is aria-hidden but the ✕ glyph");
+  assert.doesNotMatch(css, /#playersheet \.sheet[ >{]/, "the sheet's own rules take the page only (#playersheet > .sheet), never the list's sheet inside it");
+  const app = await createApp({edition: "player"});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}');
+  app.tick(5000);
+  app.run('S.focusLog = []; S.player.bySystem = false; S.player.search = ""; S.currentPath = null; playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const more = `(() => { ${walk} return find(document.getElementById("playerbody"), "psmore")[0]; })()`;
+  app.run(`{ const m = ${more}; m.focus = () => S.focusLog.push("more"); document.getElementById("playerpage").focus = () => S.focusLog.push("page"); document.getElementById("playerimport").focus = () => S.focusLog.push("import"); }`);
+  const log = () => j(app.run("S.focusLog"));
+  const open = () => { app.run(`{ S.focusLog.length = 0; ${more}.click(); }`); };
+  open();
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true);
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), true, "the page under the list is inert");
+  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "the dialog is not hidden");
+  assert.equal(app.run('document.getElementById("playermenu").getAttribute("aria-hidden")'), null);
+  assert.deepEqual(j(app.run('document.getElementById("playermenubody").children.map(c => [c.getAttribute("role"), c.getAttribute("aria-hidden"), c.hasAttribute("inert")])')), [["menuitem", null, false], ["menuitem", null, false]], "its lines are menu items, none hidden");
+  assert.equal(app.run(`S.player.menuFrom === ${more}`), true, "it remembers the … button");
+  // ✕ / a choice (playerMenuClose): inert off first, then focus back on the … button
+  app.run('playerMenuClose()');
+  assert.deepEqual(log(), ["more"], "close gives focus back to the … button");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false);
+  assert.equal(app.run("S.player.menuFrom"), null);
+  app.run('playerMenuClose()');
+  assert.deepEqual(log(), ["more"], "a close with nothing open moves no focus");
+  // Escape and wm.js's own closes only drop the class; the observer's playerMenuA11y finishes the job
+  open();
+  app.run('document.getElementById("playermenu").classList.remove("on"); playerMenuA11y()');
+  assert.deepEqual(log(), ["more"], "Escape gives focus back too");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false);
+  // focus on open: the first line, after the page went inert (the lines are made inside playerMenuShow, so their
+  // focus() is watched through createElement)
+  const src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  const show = src.slice(src.indexOf("export function playerMenuShow("), src.indexOf("export function playerMenuClose("));
+  assert.ok(show.indexOf("S.player.menuFrom =") < show.indexOf('ov.classList.add("on")') && show.indexOf('ov.classList.add("on")') < show.indexOf("playerMenuA11y()") && show.indexOf("playerMenuA11y()") < show.indexOf("first.focus("), "opener read, then open + inert, then focus");
+  app.run(`{ const mk = document.createElement; document.createElement = (...a) => { const el = mk(...a); el.focus = () => S.focusLog.push((el.className || "?") + (document.getElementById("playerpage").hasAttribute("inert") ? " (page inert)" : "")); return el; }; S.focusLog.length = 0; ${more}.click(); document.createElement = mk; }`);
+  assert.deepEqual(log(), ["psmenuitem (page inert)"], "focus moves to the first line of the list, once");
+  assert.equal(app.run('document.getElementById("playermenubody").children[0].textContent'), "Play");
+  // a redraw replaced the … button while the list was open: focus goes to the page, not to a node that is gone
+  app.run(`S.player.menuFrom = {isConnected: false, focus: () => S.focusLog.push("gone")}; S.focusLog.length = 0; playerMenuClose()`);
+  assert.deepEqual(log(), ["page"]);
+  // a long press on iOS focuses nothing: the caller names the opener; ＋ Import's list returns to ＋ Import
+  app.run('S.focusLog.length = 0; folderPickable = () => true; playerImportTap()');
+  assert.equal(app.run('S.player.menuFrom === document.getElementById("playerimport")'), true);
+  app.run('playerMenuClose()');
+  assert.deepEqual(log(), ["import"]);
+  // the list never outlives the sheet, and a click that lands on the sheet while the list is open closes neither
+  open();
+  app.run('{ const sh = document.getElementById("playersheet"); sh.dispatchEvent({type: "click", target: sh, currentTarget: sh}); }');
+  assert.equal(app.run('document.getElementById("playersheet").classList.contains("on") && document.getElementById("playermenu").classList.contains("on")'), true, "a long press let go over the list: its click reaches the sheet and closes nothing");
+  app.run('playerSheetClose()');
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "closing the sheet closes its list");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false);
+});
+
 test("Library sheet (retro-ui plan step 1): the header — tab name, ＋ Import, Close — and the tabs never scroll, the body does; Old versions lines wrap; the sliders take our accent", async () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
   assert.match(html, /<h2 id="playerhead"><span class="wmtitle" id="playertitle">Library<\/span><button id="playerimport" class="primary" aria-label="Import">＋ Import<\/button><\/h2>/);
   assert.match(html, /id="playermenu" style="z-index:75"/, "the … list sits over the full-screen Library (70), under the confirm sheet (80)");
-  assert.match(css, /body\[data-edition="player"\] #playersheet \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
+  assert.match(css, /body\[data-edition="player"\] #playersheet > \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
   assert.match(css, /body\[data-edition="player"\] #playerbody \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/, "its body does");
-  assert.match(css, /#playersheet \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
+  assert.match(css, /#playersheet > \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
   assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto;/, "tabs scroll sideways at large text, never wrap");
   assert.match(css, /#playersheet input\[type=range\] \{ accent-color: var\(--accent\); \}/);
   assert.match(src, /t\.className = "meta pstatus psold"/, "Old versions: .pstatus wraps (.meta is nowrap)");
@@ -536,7 +704,12 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.equal(build.player, true);
   assert.equal(build.store, true);
   assert.equal(build.edition, "player");
-  assert.deepEqual(j(build.albums), ["Starters"]);
+  assert.deepEqual(j(build.albums).sort(), ["Glass Meridian", "Lantern Keep", "Pocket Tides", "Starters"], "the Starters and Night Roll's own three albums");
+  for (const f of ["albums/originals/lantern-keep/threnody.mid", "albums/originals/lantern-keep/threnody.rollnotes.json", "albums/originals/pocket-tides/album.json", "albums/originals/glass-meridian/night-black.mid"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the song and the annotations that voice it");
+  // the sampled voices: exactly the ones the bundled albums' own track lines name (tools/demo-albums/voices.mjs), with their notice — 6 of 36 files
+  assert.deepEqual(readdirSync(path.join(out, "vendor", "soundfonts")).sort(), ["LICENSE.md", "acoustic_bass.json", "acoustic_grand_piano.json", "cello.json", "contrabass.json", "tuba.json", "violin.json"]);
+  assert.match(readFileSync(path.join(out, "vendor", "soundfonts", "LICENSE.md"), "utf8"), /Instrument samples: FluidR3_GM \(Frank Wen\), via midi-js-soundfonts by\nBenjamin Gleitzman, CC BY 3\.0\.[\s\S]*creativecommons\.org\/licenses\/by\/3\.0\/us\/[\s\S]*Changes:/);
+  assert.match(readFileSync(path.join(out, "src/player/player.js"), "utf8"), /Instrument samples: FluidR3_GM \(Frank Wen\), via midi-js-soundfonts by Benjamin Gleitzman, CC BY 3\.0 \(creativecommons\.org\/licenses\/by\/3\.0\/us\/\)/, "the credit in About, as the samples' source states their license");
   assert.ok(existsSync(path.join(out, "src/player/player.js")));
   const pj = readFileSync(path.join(out, "src/player/player.js"), "utf8");
   assert.doesNotMatch(pj, /nintendo/i, "the system search words name no maker in the store bundle (app-player check-release.sh)");
@@ -1135,7 +1308,7 @@ test("import sheet: phone full-screen rules, compact rows, the album queue's mar
 test("library sheet: full-screen on a phone — no grip, no drag, no stored spot, labelled Close", () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), wm = readFileSync(path.join(root, "src/ui/wm.js"), "utf8");
   assert.match(html, /id="playerclose"[^>]*><span class="xi"[^>]*>✕<\/span><span class="xl">Close<\/span>/, "Close has a text label for phones");
-  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#playersheet\.on \{[^}]*\}\n\s*#playersheet \.sheet \{ position: fixed !important; inset: 0;[^}]*env\(safe-area-inset-top\)/, "same breakpoints as the import sheet; safe-area padding");
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#playersheet\.on \{[^}]*\}\n\s*#playersheet > \.sheet \{ position: fixed !important; inset: 0;[^}]*env\(safe-area-inset-top\)/, "same breakpoints as the import sheet; safe-area padding");
   assert.match(css, /#playersheet \.sheetgrip \{ display: none; \}/, "no grip on a phone");
   assert.match(wm, /if \(playerSheetPhone\(t\)\) return null;/, "no drag on a phone");
   assert.match(wm, /if \(playerSheetPhone\(grip\)\) return;/, "no resize on a phone");
@@ -1665,6 +1838,53 @@ test("player: the scrubber — drag follows the finger with no seek, the release
   assert.equal(app.run("S.player.pausedAt"), 50);
   const bad = await app.run(`runActions([{action: "seek", args: {at: "soon"}}], false)`);
   assert.ok(bad.failed, "a time it can't read is refused");
+});
+
+test("player: a new song's bar starts at its top and only moves forward — the last song's paused spot never shows on it (Josh, iPhone, 2026-12-03, Graveyard/Ambush: \"goes pretty far to the right and then bounces back, and then the song starts\")", async () => {
+  const app = await createApp({edition: "player", intervals: true}); // the player's 500 ms poll runs, as on the device
+  const A = "albums/originals/x/long.mid", B = "albums/originals/x/short.mid";
+  const now = () => app.run("String(S.player.shown && S.player.shown.sec)");
+  const bar = () => app.el("playerprog");
+  // A is 100 s, paused at 1:30
+  app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200;
+    S.currentPath = "${A}"; S.songKey = "${A}"; S.playing = false; ensureAudio();`);
+  app.tick(600); // the poll has seen A
+  app.run("S.player.pausedAt = 90");
+  app.tick(600);
+  assert.equal(bar().getAttribute("aria-valuenow"), "90", "paused A shows its spot");
+  // the tap on B: the album names it first, the load opens a 30 s song (a long load on the phone: the poll ticks meanwhile)
+  bar().classList.remove("snap");
+  app.run(`S.currentPath = "${B}"`);
+  const seen = [];
+  for (let ms = 0; ms < 1500; ms += 100) {
+    if (ms === 0) app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 60; S.songKey = "${B}"`);
+    app.tick(100);
+    seen.push(Number(bar().getAttribute("aria-valuenow")));
+  }
+  // until the poll redraws it the bar still shows A's 1:30; from the first redraw on, B's top. It read A's 1:30
+  // against B's 30 s length (the right end, "30") for a poll before it went back
+  const first0 = seen.indexOf(0);
+  assert.ok(first0 >= 0 && first0 <= 5, "redrawn within a poll: " + seen);
+  assert.deepEqual(seen.slice(0, first0).filter(s => s !== 90), [], "nothing but A's own spot before: " + seen);
+  assert.deepEqual(seen.slice(first0).filter(s => s !== 0), [], "B's top after, never its right end: " + seen);
+  assert.equal(bar().classList.contains("snap"), true, "the change to B snaps the thumb home — no half-second slide back");
+  // the transport starts: playT0 a little ahead, the position clamps at 0 until the clock reaches it, then follows it
+  app.run(`S.playing = true; S.playOffset = 0; S.playT0 = S.audio.currentTime + 0.08; S.loopSeg = {start: 0, end: 30}`);
+  bar().classList.remove("snap");
+  let last = 0;
+  for (let f = 0; f < 120; f++) { // two seconds of 60 Hz frames
+    app.tick(1000 / 60);
+    const sec = app.run("playSec()"), audio = app.run("S.audio.currentTime - S.playT0");
+    assert.ok(sec >= last - 1e-9, "monotonic: frame " + f + " went back from " + last + " to " + sec);
+    assert.ok(sec <= Math.max(0, audio) + 1 / 60 + 1e-9, "never ahead of the audio clock: frame " + f);
+    last = sec;
+  }
+  assert.ok(Number(now()) > 1.4 && Number(now()) <= 2, "the bar follows the song: " + now());
+  assert.equal(bar().classList.contains("snap"), false, "forward steps slide; nothing snaps while the song plays on");
+  // a song opened by loadSong drops the last song's spot at once (before its fetch), not at the next poll
+  app.run(`S.playing = false; S.player.pausedAt = 12`);
+  app.run(`loadSong("${A}").catch(() => {})`);
+  assert.equal(app.run("S.player.pausedAt"), 0);
 });
 
 test("player: the scrubber is the dock's own progress bar (no second bar), in every layout, with a 44 px slider", () => {

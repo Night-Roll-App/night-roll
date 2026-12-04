@@ -49,7 +49,14 @@ export function chipTrackNo() { // NSF track number from the LIVE import session
     if (S.nsfSess.rows[n] && S.nsfSess.rows[n].key === S.songKey) return n;
   return null;
 }
-export async function vaultFetch(file) {
+export async function vaultFetch(file, local) {
+  // local (album.json nsf.local): the console file sits in the album's own folder under albums/ — Night Roll's own
+  // albums, in the bundle and on the site — and is read like the album's songs are, never from an archive
+  if (local) {
+    const r = await readData("songs", "albums/" + file);
+    if (!r || !r.ok) throw new Error("HTTP " + (r ? r.status : "?"));
+    return new Uint8Array(await r.arrayBuffer());
+  }
   // raw-first: a PUBLIC archive serves tokenless with open CORS — chip audio
   // needs zero setup. Private forks fall back to the API + token.
   try {
@@ -545,9 +552,13 @@ export async function chipSource() { // {bytes, n, secs} for the current song, o
   const base = S.songKey.split("/").pop().replace(/\.mid$/, "");
   // this device already has the bytes? (import happened here, or vault cached)
   const im = S.songKey.match(/^albums\/imports\/([^/]+)\//);
-  const meta = await albumMetaFor(S.songKey);
+  let meta = await albumMetaFor(S.songKey);
   const dir0 = (S.songKey.match(/^(albums\/.+?)\/(?:songs\/)?[^/]+\.mid$/) || [])[1];
   if (!meta && albumMetaFor.lastFail && albumMetaFor.lastFail.dir === dir0) chip.fail = {key: S.songKey, why: "the album's info didn't load (" + albumMetaFor.lastFail.why + ")"};
+  // a bundled album's info (nsf.local) speaks for its own songs only: the same zip imported on this device lands in
+  // the same folder under its own track names, and plays from its own record as it did before the album was bundled
+  if (meta && meta.nsf && meta.nsf.local && !(meta.nsf.tracks && meta.nsf.tracks[base] != null)) meta = null;
+  const local = !!(meta && meta.nsf && meta.nsf.local); // read from the bundle each time: no device copy to go stale when the album is rebuilt
   // the record's slug: a published album names it (nsf.vault); an unpublished
   // capture has no album.json, so its folder IS the slug (impTrackKey builds
   // albums/<console>/<slug>/…). Only the legacy imports/ prefix was checked
@@ -557,7 +568,7 @@ export async function chipSource() { // {bytes, n, secs} for the current song, o
     (isCaptureKey(S.songKey) ? S.songKey.replace(/\/[^/]+\.mid$/, "").split("/").pop() : null);
   if (!slug) return null;
   const metaTr = meta && meta.nsf && meta.nsf.tracks && meta.nsf.tracks[base];
-  const rec = await idbNsfGet(slug);
+  const rec = local ? null : await idbNsfGet(slug);
   let tr = (rec && rec.tracks && rec.tracks[base]) || metaTr;
   if (tr === undefined || tr === null) return null;
   if (typeof tr === "number") tr = {n: tr};
@@ -570,12 +581,12 @@ export async function chipSource() { // {bytes, n, secs} for the current song, o
   const perFile = !own && (!!(meta && meta.nsf && meta.nsf.perFile) || !!(tr && tr.bytes));
   let bytes = perFile || own ? tr.bytes : rec && rec.bytes;
   if (!bytes && (own || (meta && meta.nsf && meta.nsf.vault))) { // fall back to the vault, then cache
-    console.log("[chip] fetching the console file from the archive…");
+    console.log(local ? "[chip] reading the console file from the album's folder…" : "[chip] fetching the console file from the archive…");
     try {
-      if (own) { bytes = await vaultFetch(tr.vault); if (bytes) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
+      if (own) { bytes = await vaultFetch(tr.vault, local); if (bytes && !local) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
       // tr.rip: a "(re-capture)" copy plays the rip of the song it was captured from (its own base names no archive file)
-      else if (perFile) { bytes = await vaultFetch(chipVaultFile(meta.nsf, tr.rip || base)); if (bytes) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
-      else { bytes = await vaultFetch(meta.nsf.vault); if (bytes) idbNsfPut(slug, bytes, meta.nsf.tracks || {}, kind); }
+      else if (perFile) { bytes = await vaultFetch(chipVaultFile(meta.nsf, tr.rip || base), local); if (bytes && !local) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
+      else { bytes = await vaultFetch(meta.nsf.vault, local); if (bytes && !local) idbNsfPut(slug, bytes, meta.nsf.tracks || {}, kind); }
     } catch (err) { // say WHY and stand down to synthesized voices — never a stuck banner
       chip.fail = {key: S.songKey, why: "the console file didn't download (" + err.message + ")"};
       return null;
@@ -730,7 +741,7 @@ export const CHIPS = {
         render: (M, res, o) => M.renderSpu(res.result, {sampleRate: o.sampleRate, onProgress: o.onProgress, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}),
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf — chipRenderStreamed (the inline fallback's own copy) and stream mode (chipStreamOpen) both use this
         renderRate: 44100, stereo: true, // renderSpu always returns {l, r} per track (tools/psx/spu-render.mjs)
-        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
+        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", credit: psf.credit || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const inflate = psfInflater(); // no browser inflater (the vm tests): loadPSFChain falls back to node:zlib
           const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
@@ -794,7 +805,7 @@ export const CHIPS = {
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf2
         renderRate: 48000, // PSF2's own native rate (PSF1/PS1's is 44100 — docs/plans/ps2.md §3)
         stereo: true, // the same renderSpu as PS1 (FFX "Challenge" reproduced here — 30 tracks, 163 s, 1.88 GB at this rate)
-        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF2(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
+        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF2(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", credit: psf.credit || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const inflate = psfInflater(); // ps2/psf2.mjs's own default (node:zlib) covers the vm tests when this is null
           const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
@@ -837,7 +848,7 @@ export const CHIPS = {
         stream: (M, res, o) => M.createN64Stream(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
         renderRate: 32000, // the console's own output rate
         stereo: true, // n64/render.mjs always returns {l, r} per track (the GoldenEye crash this file already documents, chipPcmToBuffers below)
-        parseAsync: M => async (bytes, name) => { const u = M.parseUSF(bytes); const t = u.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {usf: u, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", libs: u.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
+        parseAsync: M => async (bytes, name) => { const u = M.parseUSF(bytes); const t = u.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {usf: u, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", credit: u.credit || "", libs: u.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
         capture: async (M, parsed, secs, onProgress, sess) => {
           const libs = Object.values(sess && sess.libs || {}); // the lib objects persist across captures, so their parse is cached on them
           const set = M.loadUSF([{name: parsed.fileName, bytes: parsed.bytes, parsed: parsed.usf}, ...libs]);

@@ -1,0 +1,4 @@
+{ "format": "night-roll-annotations", "version": 2, "song": "carnival", "origin": {"kind":"starter"}, "notes": [
+  {"at":[1,1],"type":"tempo","bpm":90},
+  {"at":[7,1],"type":"loop","loop":"1.1"}
+] }

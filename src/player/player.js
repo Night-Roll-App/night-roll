@@ -20,15 +20,16 @@ import { canvas, pxPerTick } from "../render/roll.js";
 import { countUsage } from "../platform/usage.js";
 import { setControl } from "../ui/controls.js";
 import { updateTrackGains } from "../audio/engine.js";
-import { CHIPS } from "../audio/chip.js";
+import { CHIPS, chipModules, vaultFetch, chipVaultFile } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
 import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf, draftIsEffect, draftEffectUserOf, draftSetEffectUser } from "../model/album-order.js";
 import { appConfirmImpl as appConfirm } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
 import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
-import { isCaptureKey } from "../model/provenance.js";
+import { isCaptureKey, albumMetaCache, albumMetaFor } from "../model/provenance.js";
+import { bundledPath } from "../platform/folder.js";
 import { recentSongs } from "../platform/base.js";
-import { idbDraftDelete, impSrcDelete } from "../platform/storage.js";
+import { idbDraftDelete, impSrcDelete, idbNsfGet } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers, nowPlayingCarPlayHooks } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
@@ -61,6 +62,10 @@ export function playerPrefsLoad() {
     const fg = JSON.parse(localStorage.getItem(PREF + "fxgame") || "{}"); p.fxGame = {}; // a game's own choice, by game id
     if (fg && typeof fg === "object") for (const [k, v] of Object.entries(fg)) if (v === "skip" || v === "play") p.fxGame[k] = v;
   } catch (err) { /* private mode: defaults */ }
+  try { // its own try: a damaged list costs the folds, never the prefs above
+    const f = JSON.parse(localStorage.getItem(PREF + "folded") || "[]");
+    p.folded = Array.isArray(f) ? playerSystemIds().filter(id => f.includes(id)) : [];
+  } catch (err) { p.folded = []; }
 }
 export function playerPrefsSave() {
   const p = S.player;
@@ -91,6 +96,16 @@ export const PLAYER_SYSTEMS = [
   {dir: "n64", label: "N64", words: ["n64", "nintendo 64"]},
 ];
 export const PLAYER_OTHER_SYSTEM = "Other"; // MIDI imports and the starters: no console
+// The house section (Josh, 2026-12-03: his own albums under NES / Game Boy / SNES "might look sketchy" as fake games):
+// Night Roll's three albums that ship in the app (albums/originals/) list in one section of their own, last; the
+// Starters are not originals and stay under Other. A house album is no console's: his songs with the voices he wrote
+// them on, played by the synth as Night Roll plays them (Josh, 2026-12-03: "I was expecting to hear the exact same
+// stuff that I hear in Night Roll" — the first build's chip files were three channels and made-up instruments), so
+// it has no system and its line names the artist alone.
+// The wording is Josh's (he picked "Night Roll Originals"): only here. The id is the fold pref's key and never
+// follows the wording.
+export const PLAYER_HOUSE = {id: "originals", label: "Night Roll Originals", chip: "Originals", artist: "Night Roll", dir: "albums/originals/"};
+export function playerHouseLine(g) { return g.artist || PLAYER_HOUSE.artist; } // "Night Roll"
 export function playerSystemOf(path) {
   const top = folderOf(path || "").split("/")[0];
   const sys = PLAYER_SYSTEMS.find(x => x.dir === top);
@@ -115,7 +130,8 @@ export function playerGames() {
     if (!list || !list.length) continue;
     const id = "pub:" + album, fxMode = playerFxMode(id);
     const split = playerFxSplit(albumEffectiveOrder(album).map(([t, p]) => [t, p]), p => { const e = albumEffectOf(album, p); return !!(e && e.isEffect); }, fxMode);
-    out.push({id, title: album, system: playerSystemOf(list[0][1]), local: false, ordered: albumHasTrackData(album), fxMode, ...split});
+    const meta = albumMetaCache["albums/" + folderOf(list[0][1])];
+    out.push({id, title: album, system: playerSystemOf(list[0][1]), artist: (meta && typeof meta.artist === "string" && meta.artist) || "", local: false, bundled: bundledPath(list[0][1]), house: bundledPath(list[0][1]) && list[0][1].startsWith(PLAYER_HOUSE.dir), dir: folderOf(list[0][1]), ordered: albumHasTrackData(album), fxMode, ...split});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
@@ -125,7 +141,12 @@ export function playerGames() {
     const split = playerFxSplit(playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]), draftIsEffect, fxMode); // his mark, else the import's verdict
     out.push({id, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
   }
-  return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
+  // a bundled console album the user also imported (the same zip: same folder, or the same title on the same system)
+  // lists once, as the import — theirs to reorder, mark and remove; the bundled copy returns when the import goes
+  const mine = out.filter(g => g.local);
+  const same = (a, b) => a.folder === b.dir || (a.system === b.system && a.title.toLowerCase() === b.title.toLowerCase());
+  return out.filter(g => !(g.bundled && g.system && mine.some(m => same(m, g))))
+    .sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
 }
 // the launch's "library listed" mark (session/boot.js launchLine): one full Library build, timed
 export function playerLaunchMeasure() {
@@ -172,19 +193,43 @@ export function playerFilter(games, q) { // a search hits the game, its system, 
   const out = [];
   for (const g of games) {
     const words = (PLAYER_SYSTEMS.find(x => x.label === g.system) || {words: []}).words;
-    if ((g.title + " " + g.system + " " + words.join(" ")).toLowerCase().includes(q)) { out.push(g); continue; }
+    const house = g.house ? " " + PLAYER_HOUSE.label + " " + playerHouseLine(g) : "";
+    if ((g.title + " " + g.system + " " + words.join(" ") + house).toLowerCase().includes(q)) { out.push(g); continue; }
     const songs = g.songs.filter(([t]) => t.toLowerCase().includes(q)), effects = (g.effects || []).filter(([t]) => t.toLowerCase().includes(q));
     if (songs.length || effects.length) out.push({...g, songs, effects});
   }
   return out;
 }
-export function playerBySystem(games) { // [{label, games}] A–Z by name, Other last; empty systems left out (Josh #1400)
+export function playerBySystem(games) { // [{id, label, chip, unit, games}] A–Z by name, Other then the house section last; empty ones left out (Josh #1400)
   const order = PLAYER_SYSTEMS.map(x => x.label).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).concat(PLAYER_OTHER_SYSTEM);
-  const groups = new Map(order.map(l => [l, []]));
-  for (const g of games) groups.get(g.system || PLAYER_OTHER_SYSTEM).push(g);
-  return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
+  const groups = new Map(order.map(l => [l, []])), house = [];
+  for (const g of games) (g.house ? house : groups.get(g.system || PLAYER_OTHER_SYSTEM)).push(g);
+  const out = order.filter(l => groups.get(l).length).map(label => ({id: playerSystemId(label), label, chip: label, unit: "game", games: groups.get(label)}));
+  if (house.length) out.push({id: PLAYER_HOUSE.id, label: PLAYER_HOUSE.label, chip: PLAYER_HOUSE.chip, unit: "album", games: house});
+  return out;
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
+// Folded systems (Josh, 2026-12-03: "I have to scroll way around"): a heading folds its games away. The list of folded
+// ids is one small device pref; a search shows every match whatever is folded. The write is its own guarded one (his
+// phone's localStorage was full, a734fcb0): refused, the fold still holds until the app closes.
+export function playerSystemIds() { return PLAYER_SYSTEMS.map(x => x.dir).concat("other", PLAYER_HOUSE.id); }
+export function playerGroupId(g) { return g.house ? PLAYER_HOUSE.id : playerSystemId(g.system); } // the By system section a game lists in
+export function playerSystemId(label) { const sys = PLAYER_SYSTEMS.find(x => x.label === label); return sys ? sys.dir : "other"; }
+export function playerIsFolded(id) { return (S.player.folded || []).includes(id); }
+export function playerSetFolded(ids) {
+  S.player.folded = playerSystemIds().filter(id => ids.includes(id));
+  try {
+    if (S.player.folded.length) localStorage.setItem(PREF + "folded", JSON.stringify(S.player.folded)); else localStorage.removeItem(PREF + "folded");
+  } catch (err) { /* full or private: folded for this launch only */ }
+}
+export function playerFoldToggle(id) { const f = S.player.folded || []; playerSetFolded(f.includes(id) ? f.filter(x => x !== id) : f.concat(id)); }
+export function playerFoldAll(ids) { playerSetFolded((S.player.folded || []).concat(ids)); } // the systems in the list now; one that arrives later comes open
+export function playerUnfoldAll() { playerSetFolded([]); }
+export function playerUnfoldPlaying(games) { // back at the list: the playing song's system is open, so its Playing mark shows
+  const cur = S.currentPath ? gameOfPath(games || playerGames(), S.currentPath) : null;
+  const id = cur ? playerGroupId(cur) : null;
+  if (id && playerIsFolded(id)) playerSetFolded(S.player.folded.filter(x => x !== id));
+}
 export function playerListOf(g, path) { // the queue a path plays in: its game's songs, or its effects (they are their own queue)
   return (g.effects || []).some(([, p]) => p === path) ? g.effects : g.songs;
 }
@@ -385,7 +430,7 @@ export function playerSheetOpen(tab) {
   $("playersheet").classList.add("on");
   playerSheetRender();
 }
-export function playerSheetClose() { const el = $("playersheet"); if (el) el.classList.remove("on"); }
+export function playerSheetClose() { playerMenuClose(); const el = $("playersheet"); if (el) el.classList.remove("on"); } // the "…" list is inside the sheet: it never outlives it
 export function playerBar() {
   const run = S.albumRun;
   const now = $("playernow"); if (!now) return;
@@ -407,7 +452,7 @@ export function playerBar() {
   $("playerplayglyph").setAttribute("d", S.playing || waiting ? PAUSE_D : PLAY_D);
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
-  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
+  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: (game && game.artist) || "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
 }
 // The lock screen's progress bar and length (Josh #1233: "no progress bar or song length"). Seconds, at the speed in
 // force (a speed change rescales the song's own clock, so the rate the system counts at stays 1).
@@ -436,6 +481,13 @@ const PLAY_D = "M7 4.5v15L20 12z", PAUSE_D = "M6 4.5h4v15H6zM14 4.5h4v15h-4z";
 export function fmtClock(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
 // the scrubber and "0:41 / 2:10": the song's own length, whatever the roll's zoom (a looping song's later passes wrap
 // the bar); while a finger holds the thumb, the finger's spot
+export const PLAYER_BAR_SLIDE_SEC = 2.5; // more than one poll's step at the fastest speed: past it the bar snaps
+// no transition for this change: the class holds through the next style pass (two frames), then the slide is back
+export function playerBarSnap(bar) {
+  bar.classList.add("snap");
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : f => setTimeout(f, 16);
+  raf(() => raf(() => bar.classList.remove("snap")));
+}
 export function playerSongLen() { return S.song && S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0; }
 export function playerProgress() {
   const el = $("playertime"); if (!el) return;
@@ -445,8 +497,13 @@ export function playerProgress() {
   const at = dur ? Math.max(0, Math.min(pos, dur)) : 0;
   el.textContent = dur ? fmtClock(at) + " / " + fmtClock(dur) : "";
   const f = dur ? at / dur : 0;
-  if (document.body && document.body.style) document.body.style.setProperty("--pprog", f.toFixed(4));
   const bar = $("playerprog"), lp = $("pscrubpos"), lr = $("pscrubrem");
+  // the bar slides (.5 s, css) only for the step a playing song makes between polls; a new song, a loop wrap or a seek
+  // snaps there — sliding back to the top while the next song already played read as a jump (Josh, 2026-12-03)
+  const was = S.player.shown, key = S.currentPath || "";
+  if (bar && was && (was.key !== key || at < was.sec - 0.05 || at > was.sec + PLAYER_BAR_SLIDE_SEC)) playerBarSnap(bar);
+  S.player.shown = {key, sec: at};
+  if (document.body && document.body.style) document.body.style.setProperty("--pprog", f.toFixed(4));
   if (lp) lp.textContent = fmtClock(at);
   if (lr) lr.textContent = dur ? "−" + fmtClock(dur - Math.floor(at)) : "";
   if (bar) {
@@ -544,7 +601,7 @@ export function playerSheetRender() {
   S.player.tab = playerTabOf(S.player.tab);
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
-  body.innerHTML = "";
+  body.innerHTML = ""; S.player.jumpSync = null; // the Library's list sets it again
   const tab = S.player.tab;
   if (tab === "library" && !songLS.ready()) body.appendChild(head("Loading your library…")); // drawn again once the song store answers (initPlayer1)
   else if (tab === "library") renderLibrary(body);
@@ -573,13 +630,145 @@ export function playerDeviceWord() { // the Remove line names the device the son
 export function playerGameMeta(g, playing, full) { // the grey line under a title: "Playing · SNES · 14 songs"; full (the game's page, its "…"): "· 9 sound effects" too
   const n = g.songs.length, fx = (g.effects || []).length;
   const count = g.tagged && g.tagged.length ? n + (n === 1 ? " track" : " tracks") : n + (n === 1 ? " song" : " songs") + (full && fx ? " · " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
-  return [playing ? "Playing" : "", g.system, count].filter(Boolean).join(" · ");
+  if (g.house) return [playing ? "Playing" : "", playerHouseLine(g), count].filter(Boolean).join(" · "); // "Night Roll · 3 songs": no console's name on what is not a game
+  return [playing ? "Playing" : "", full ? g.artist : "", g.system, count].filter(Boolean).join(" · "); // the artist, where the album names one (album.json): on the game's page
 }
 function metaLine(g, playing, cls, full) {
   const m = document.createElement("span"); m.className = cls;
   if (playing) { const p = document.createElement("span"); p.className = "psplaying"; p.textContent = "Playing"; m.append(p, document.createTextNode(" · " + playerGameMeta(g, false, full))); }
   else m.textContent = playerGameMeta(g, false, full);
   return m;
+}
+// ---- composer credits: "Music by …" on the game's page (docs/plans/2026-12-03-retro-composers.md §3, §4.1)
+// Retro 1.1's part of the plan: read at display time from what the album already holds — album.json's composer
+// (Night Roll's own albums) or the game's own chip file(s), on this device or fetched the way playback fetches them —
+// and kept in memory per game (S.player.credits). Nothing is stored: the plan's stub fields (composer, creditV) wait
+// for the IndexedDB stub store, because localStorage has no room for them (NIGHT-ROLL.md "Composer credits").
+// A credit's names, for comparing only (the screen shows the file's own string): split on , ; & / and the word "and",
+// outside brackets — "Nobuo Uematsu (arr. Hitoshi Sakimoto)" is one name.
+export function playerCreditNames(s) {
+  const str = String(s || ""), out = [];
+  let cur = "", depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth = Math.max(0, depth - 1);
+    if (!depth && ",;&/".includes(c)) { out.push(cur); cur = ""; continue; }
+    const and = !depth && /\s/.test(c) ? /^\s+and\s+/i.exec(str.slice(i)) : null;
+    if (and) { out.push(cur); cur = ""; i += and[0].length - 1; continue; }
+    cur += c;
+  }
+  out.push(cur);
+  return out.map(x => x.trim()).filter(Boolean);
+}
+function playerCreditNameKey(name) { return name.toLowerCase().replace(/\s+/g, " "); }
+export function playerCreditSame(a, b) { // the same set of names, whatever the case, spacing or order ("A & B" = "B, A")
+  const k = s => [...new Set(playerCreditNames(s).map(playerCreditNameKey))].sort().join("|");
+  return k(a) === k(b);
+}
+// The album's line from its songs' credits ("" for a song with none): when every credited song names the same people,
+// that credit as written; otherwise the names, most songs first, three at most, then "and N more". "" when none.
+export function playerAlbumCredit(credits) {
+  const got = credits.map(c => String(c || "").trim()).filter(Boolean);
+  if (!got.length) return "";
+  if (got.every(c => playerCreditSame(c, got[0]))) return got[0];
+  const tally = new Map();
+  for (const c of got) {
+    const mine = new Set();
+    for (const name of playerCreditNames(c)) {
+      const k = playerCreditNameKey(name);
+      if (mine.has(k)) continue;
+      mine.add(k);
+      const t = tally.get(k);
+      if (t) t.n++; else tally.set(k, {name, n: 1, first: tally.size});
+    }
+  }
+  const names = [...tally.values()].sort((a, b) => b.n - a.n || a.first - b.first).map(t => t.name);
+  return names.slice(0, 3).join(", ") + (names.length > 3 ? " and " + (names.length - 3) + " more" : "");
+}
+function playerCreditMusic(g) { // the tracks the line speaks for: sound effects never count (plan Q8), unless that is all there is
+  const fx = new Set(g.marked || []);
+  const m = g.all.filter(([, p]) => !fx.has(p));
+  return m.length ? m : g.all;
+}
+const playerCreditBase = p => p.split("/").pop().replace(/\.mid$/, "");
+// album.json's own credit (a bundled or published album): composer for the album, composers {song: "…"} for single
+// songs. "" = the album states none and has no chip file to read; null = read its chip file (or its album.json first)
+export function playerCreditFromMeta(g) {
+  if (g.local) return null;
+  const meta = albumMetaCache["albums/" + g.dir];
+  if (!meta || typeof meta !== "object") return null;
+  const one = typeof meta.composer === "string" ? meta.composer.trim() : "";
+  const per = meta.composers && typeof meta.composers === "object" ? meta.composers : null;
+  if (one || per) return playerAlbumCredit(playerCreditMusic(g).map(([, p]) => { const s = per && per[playerCreditBase(p)]; return (typeof s === "string" && s.trim()) || one; }));
+  return meta.nsf ? null : "";
+}
+// one chip file's credit, through the reader the chip already loads for playback (tools/credit.mjs is the rule)
+export function playerFileCredit(M, kind, bytes) {
+  try {
+    if (M.psfFileCredit && /^(psf|psf2|usf)$/.test(kind)) return M.psfFileCredit(bytes);
+    const c = CHIPS[kind], parse = c && c.parse ? c.parse(M) : null;
+    const p = parse ? parse(bytes) : null;
+    const s = p && typeof p.credit === "string" ? p.credit : "";
+    return M.cleanCredit ? M.cleanCredit(s) : s.trim();
+  } catch (err) { return ""; }
+}
+// Read the game's credit from its chip file(s): the device's copy (IndexedDB "nsf", what playback reads), else the
+// archive or the album's folder (vaultFetch, as chipSource does). Nothing is written back.
+async function playerCreditRead(g) {
+  const music = playerCreditMusic(g);
+  if (!music.length) return "";
+  const first = music[0][1];
+  const meta = await albumMetaFor(first);
+  if (!g.local) { const t = playerCreditFromMeta(g); if (t !== null) return t; }
+  const nsf = meta && meta.nsf && !(g.local && meta.nsf.local) ? meta.nsf : null;
+  const im = first.match(/^albums\/imports\/([^/]+)\//);
+  const slug = im ? im[1] : (nsf && nsf.vault) || first.replace(/\/[^/]+\.mid$/, "").split("/").pop();
+  if (!slug) return "";
+  const rec = nsf && nsf.local ? null : await idbNsfGet(slug);
+  if (!rec && !nsf) return "";
+  const kind = (rec && rec.chip) || (nsf && nsf.chip) || (/\.gbs$/i.test((nsf && nsf.vault) || "") ? "gbs" : "nsf");
+  if (!CHIPS[kind]) return "";
+  const M = await chipModules(kind);
+  const seen = new Map(); // one file read once: every song of a one-file album is the same file
+  const fileCredit = bytes => { if (!seen.has(bytes)) seen.set(bytes, playerFileCredit(M, kind, bytes)); return seen.get(bytes); };
+  let libCredit = null, whole = rec && rec.bytes;
+  const credits = [];
+  for (const [, p] of music) {
+    const base = playerCreditBase(p);
+    const tr = (rec && rec.tracks && rec.tracks[base]) || (nsf && nsf.tracks && nsf.tracks[base]);
+    let bytes = (tr && typeof tr === "object" && tr.bytes) || whole || null;
+    if (!bytes && nsf && nsf.vault && tr != null) { // not on this device: fetched as playback fetches it, kept for this read only
+      const own = tr && typeof tr === "object" && tr.vault;
+      bytes = await vaultFetch(own ? tr.vault : nsf.perFile ? chipVaultFile(nsf, (tr && tr.rip) || base) : nsf.vault, !!nsf.local);
+      if (!own && !nsf.perFile) whole = bytes;
+    }
+    let c = bytes ? fileCredit(bytes) : "";
+    if (!c && rec && rec.libs && M.psfFileCredit) { // a PS1 set's song with no tag of its own: its library's (impCredit's rule)
+      if (libCredit === null) libCredit = Object.values(rec.libs).map(b => b ? M.psfFileCredit(b) : "").find(Boolean) || "";
+      c = libCredit;
+    }
+    credits.push(c);
+  }
+  return playerAlbumCredit(credits);
+}
+export const PLAYER_CREDIT_RETRY_MS = 60_000; // a read that failed (offline) is tried again on a later draw, not on every one
+// The game's credit for its page: the text ("" = none), or null while it is being read (the read fills the open
+// page's line in place when it lands). Memory only; a game whose track count changed (an import added songs) reads again.
+export function playerCreditOf(g) {
+  const n = g.all.length, have = S.player.credits[g.id];
+  if (have && have.n === n && (have.loading || !have.failed || Date.now() - have.failed < PLAYER_CREDIT_RETRY_MS)) return have.loading ? null : have.text;
+  const sync = playerCreditFromMeta(g);
+  if (sync !== null) { S.player.credits[g.id] = {n, text: sync}; return sync; }
+  S.player.credits[g.id] = {n, loading: true};
+  playerCreditRead(g).then(text => { S.player.credits[g.id] = {n, text}; },
+    () => { S.player.credits[g.id] = {n, text: "", failed: Date.now()}; })
+    .then(() => { const el = S.player.creditLine; if (el && el.getAttribute("data-game") === g.id) playerCreditShow(el, S.player.credits[g.id].text); });
+  return null;
+}
+function playerCreditShow(el, text) {
+  el.textContent = text ? "Music by " + text : "";
+  el.style.display = text ? "" : "none";
 }
 // long press = the "…" list. A finger that moves is a scroll (pointercancel or 10 px), never a menu; the click that
 // follows a long press is eaten so the row does not also open. contextmenu covers a mouse's right click.
@@ -664,26 +853,27 @@ export function playerTrackMenuItems(g, path) {
   const isFx = (g.marked || []).includes(path);
   return [isFx ? {label: "Move to songs", icon: PICO.up, run: () => playerMoveTrack(g, path, false)} : {label: "Move to sound effects", icon: PICO.down, run: () => playerMoveTrack(g, path, true)}];
 }
-export function playerTrackMenu(g, path) {
+export function playerTrackMenu(g, path, from) {
   const items = playerTrackMenuItems(g, path);
   if (!items.length) return;
   const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = songTitleOf(path);
   const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = g.title;
-  playerMenuShow([t, m], items, "More for " + songTitleOf(path));
+  playerMenuShow([t, m], items, "More for " + songTitleOf(path), from);
 }
 export function playerMarkOpen(id) { S.player.mark = id; S.player.libGame = id; playerPrefsSave(); playerSheetOpen("library"); }
 export function playerMarkDone() { S.player.mark = null; playerSheetRender(); }
-export function playerMenuOpen(g) {
+export function playerMenuOpen(g, from) { // from: the control that opened it — focus goes back there on close
   S.player.menu = g.id;
   const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = g.title;
-  playerMenuShow([t, metaLine(g, false, "psmenumeta", true)], playerMenuItems(g), "More for " + g.title);
+  playerMenuShow([t, metaLine(g, false, "psmenumeta", true)], playerMenuItems(g), "More for " + g.title, from);
 }
-export function playerMenuShow(headEls, items, label) {
+export function playerMenuShow(headEls, items, label, from) {
   const ov = $("playermenu"), head = $("playermenuhead"), body = $("playermenubody");
   if (!ov || !head || !body) return;
   head.innerHTML = ""; for (const el of headEls) head.appendChild(el);
   $("playermenulabel").textContent = label;
   body.innerHTML = "";
+  let first = null;
   for (const it of items) {
     if (it.heading) { const h = document.createElement("div"); h.className = "psmenuhd"; h.textContent = it.heading; body.appendChild(h); continue; }
     const b = document.createElement("button"); b.className = "psmenuitem" + (it.cls ? " " + it.cls : "");
@@ -692,18 +882,32 @@ export function playerMenuShow(headEls, items, label) {
     b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
     b.addEventListener("click", () => { playerMenuClose(); it.run(); });
     body.appendChild(b);
+    if (!first) first = b;
+  }
+  if (!ov.classList.contains("on")) { // the opener, read before the page goes inert (inert blurs it); a tap on iOS focuses nothing, so callers pass it
+    const act = typeof document !== "undefined" ? document.activeElement : null;
+    S.player.menuFrom = from || (act && act !== document.body ? act : null) || $("playerpage");
   }
   ov.classList.add("on");
   playerMenuA11y();
+  if (first && typeof first.focus === "function") try { first.focus({preventScroll: true}); } catch (err) {} // VoiceOver and the keyboard start on the first line, not on the list's frame
 }
 export function playerMenuClose() { S.player.menu = null; const ov = $("playermenu"); if (ov) ov.classList.remove("on"); playerMenuA11y(); }
-// two aria-modal dialogs at once: WebKit on an iPad kept the Library sheet as the modal one and hid the "…" list from
-// VoiceOver (and XCUITest). While the list is open the sheet under it is aria-hidden. Tried and dropped (XCUITest,
-// 2026-12-03): a never-modal sheet (the iPad still hid the list) and flipping aria-modal (the iPhone lost the page).
-// (#confirmsheet over #playersheet works as is: it comes first in index.html.)
+// One modal: the "…" list is a child of #playersheet (index.html), so whichever dialog a screen reader takes as the
+// modal one, the list is inside it. As a second top-level aria-modal dialog WebKit kept the Library sheet as the modal
+// one and VoiceOver could not reach the list; hiding the sheet with aria-hidden instead left its "…" button — the place
+// focus returns to — hidden as well. While the list is open the page under it (#playerpage) is inert: out of the
+// accessibility tree, the Tab order and reach of a tap. On every close (✕, backdrop, Escape, a choice) inert comes off
+// first, then focus goes back to the control that opened the list, or to the page if a redraw has replaced it.
+// Tried and dropped (XCUITest, 2026-12-03): a never-modal sheet and flipping aria-modal.
 export function playerMenuA11y() {
-  const ov = $("playermenu"), sh = $("playersheet"); if (!ov || !sh) return;
-  if (ov.classList.contains("on")) sh.setAttribute("aria-hidden", "true"); else sh.removeAttribute("aria-hidden");
+  const ov = $("playermenu"), page = $("playerpage"); if (!ov || !page) return;
+  if (ov.classList.contains("on")) { page.setAttribute("inert", ""); return; }
+  page.removeAttribute("inert");
+  const from = S.player.menuFrom; S.player.menuFrom = null;
+  if (!from) return; // not open before this call
+  const to = from.isConnected === false ? page : from;
+  if (typeof to.focus === "function") try { to.focus({preventScroll: true}); } catch (err) {}
 }
 export function playerMenuRemove(g) { // asked in an in-app sheet; nothing goes until Remove is tapped
   const n = g.songs.length, fx = (g.effects || []).length, dev = playerDeviceWord(); // it removes both: the confirm counts both (review S2)
@@ -722,7 +926,7 @@ export function playerImportTap() { // ＋ Import: files, or a folder where one 
   playerMenuShow([t], [
     {label: "Import files…", icon: PICO.file, run: () => $("fileinput").click()}, // on the tap itself: a file picker needs the gesture
     {label: "Import a folder…", icon: PICO.folder, run: () => pickFolder()},
-  ], "Import");
+  ], "Import", $("playerimport"));
 }
 function renderLibrary(body) {
   const games = playerGames();
@@ -742,7 +946,43 @@ function renderLibrary(body) {
     b.addEventListener("click", () => { playerSetBySystem(on); for (const x of sort.children) { const me = x === b; x.classList.toggle("on", me); x.setAttribute("aria-pressed", String(me)); } renderList(); });
     sort.appendChild(b);
   }
-  body.appendChild(sort);
+  // Fold all / Unfold all beside the order switch: By system only, and not while a search lists its matches
+  const foldNow = {ids: [], all: false};
+  const foldAll = document.createElement("button"); foldAll.id = "playerfoldall"; foldAll.className = "psfoldall"; foldAll.style.display = "none";
+  foldAll.addEventListener("click", () => { if (foldNow.all) playerUnfoldAll(); else playerFoldAll(foldNow.ids); renderList(); });
+  const sortRow = document.createElement("div"); sortRow.className = "pssortrow"; sortRow.append(sort, foldAll);
+  body.appendChild(sortRow);
+  // The jump bar (Josh, 2026-12-03: "I have to scroll so far up or down to find the next system"): a chip per system in
+  // the list, pinned at the top of the scroller; the chip of the system in view is lit. Under it each system's heading
+  // pins too (css, at --psjump = the bar's height), so its fold is always in reach.
+  const jump = document.createElement("div"); jump.id = "playerjump"; jump.className = "psjump"; jump.setAttribute("role", "group"); jump.setAttribute("aria-label", "Jump to a system"); jump.style.display = "none";
+  body.appendChild(jump);
+  const chips = new Map(), jumpAt = {id: null, top: 0, lit: null};
+  const pinLine = () => body.getBoundingClientRect().top + (jump.style.display === "none" ? 0 : jump.offsetHeight || 0);
+  const natTop = id => sysMarks.get(id).getBoundingClientRect().top; // where the heading sits unpinned: an empty mark before it (a pinned heading reports the line it is held at)
+  const headToLine = id => { body.scrollTop = Math.max(0, (body.scrollTop || 0) + natTop(id) - pinLine()); };
+  const jumpSync = () => {
+    const shown = jump.style.display !== "none";
+    if (list.style.setProperty) list.style.setProperty("--psjump", (shown ? jump.offsetHeight || 0 : 0) + "px");
+    if (!shown) return;
+    const line = pinLine() + 1; let cur = null;
+    for (const [id, h] of sysHeads) { if (cur === null || h.getBoundingClientRect().top <= line) cur = id; }
+    if (jumpAt.id && chips.has(jumpAt.id) && Math.abs((body.scrollTop || 0) - jumpAt.top) < 2) cur = jumpAt.id; else jumpAt.id = null; // a last system too short to reach the line is still the one he picked
+    for (const [id, c] of chips) { c.classList.toggle("on", id === cur); c.setAttribute("aria-current", String(id === cur)); }
+    const c = chips.get(cur);
+    if (c && jumpAt.lit !== cur) { // the lit chip stays in sight in a bar that scrolls sideways (never scrollIntoView: it moves the sheet)
+      const l = c.offsetLeft || 0, r = l + (c.offsetWidth || 0);
+      if (l < jump.scrollLeft) jump.scrollLeft = Math.max(0, l - 8); else if (r > jump.scrollLeft + jump.clientWidth) jump.scrollLeft = r - jump.clientWidth + 8;
+    }
+    jumpAt.lit = cur;
+  };
+  S.player.jumpSync = jumpSync;
+  const jumpTo = id => {
+    if (playerIsFolded(id)) { playerFoldToggle(id); renderList(); }
+    const h = sysHeads.get(id); if (!h) return;
+    headToLine(id); jumpAt.id = id; jumpAt.top = body.scrollTop || 0;
+    jumpSync(); if (h.focus) h.focus({preventScroll: true}); // VoiceOver lands on the system it asked for
+  };
   const live = jobsFind("capture", null, true);
   if (live) { const p = document.createElement("div"); p.className = "meta pstatus"; p.textContent = "⏳ importing " + live.title + " — tracks appear as they finish"; body.appendChild(p); }
   for (const j of playerStoppedImports()) {
@@ -761,10 +1001,10 @@ function renderLibrary(body) {
     const main = document.createElement("button"); main.className = "psrowmain";
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
     main.append(t, metaLine(g, isCur, "psrowmeta"));
-    const wasLong = playerLongPress(main, () => playerMenuOpen(g));
+    const wasLong = playerLongPress(main, () => playerMenuOpen(g, main));
     main.addEventListener("click", e => { if (!wasLong(e)) playerGameOpen(g.id); });
     const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
-    more.addEventListener("click", () => playerMenuOpen(g));
+    more.addEventListener("click", () => playerMenuOpen(g, more));
     row.append(main, more);
     list.appendChild(row);
     const q = (S.player.search || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -779,7 +1019,11 @@ function renderLibrary(body) {
     }
   };
   const renderList = () => {
-    list.innerHTML = "";
+    list.innerHTML = ""; sysHeads.clear(); sysMarks.clear(); foldAll.style.display = "none";
+    jump.innerHTML = ""; chips.clear(); jump.style.display = "none"; jumpAt.lit = null;
+    try { renderRows(); } finally { jumpSync(); }
+  };
+  const renderRows = () => {
     const shown = playerFilter(games, S.player.search);
     if (!games.length) { list.appendChild(head("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
     if (!shown.length) { list.appendChild(head("No match")); return; }
@@ -789,17 +1033,41 @@ function renderLibrary(body) {
       for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(psSongRow("▶", songTitleOf(p), g.title, () => { const l = playerListOf(g, p); playerQueueStart(l, l.findIndex(([, x]) => x === p)); }, false)).classList.add("psrecent"); } // an effect plays in its effects
     }
     if (!S.player.bySystem) { for (const g of shown) gameRow(g); return; }
-    for (const grp of playerBySystem(shown)) { // every system open, a plain heading over its games (plan Q5)
-      const h = head(grp.label + " · " + grp.games.length + (grp.games.length === 1 ? " game" : " games")); h.classList.add("pssys");
-      list.appendChild(h);
-      for (const g of grp.games) gameRow(g);
+    const groups = playerBySystem(shown), searching = !!(S.player.search || "").trim();
+    if (!searching) {
+      foldNow.ids = groups.map(grp => grp.id); foldNow.all = foldNow.ids.every(playerIsFolded);
+      foldAll.textContent = foldNow.all ? "Unfold all" : "Fold all"; foldAll.style.display = "";
+      if (groups.length > 1) jump.style.display = "";
+      for (const grp of groups) {
+        const id = grp.id, c = document.createElement("button"); c.className = "psjumpchip"; c.textContent = grp.chip; c.setAttribute("aria-label", "Jump to " + grp.label);
+        c.addEventListener("click", () => jumpTo(id));
+        chips.set(id, c); jump.appendChild(c);
+      }
+    }
+    for (const grp of groups) { // a heading per system; a tap folds its games away (the chevron is css, off aria-expanded)
+      const text = grp.label + " · " + grp.games.length + " " + grp.unit + (grp.games.length === 1 ? "" : "s");
+      if (searching) { const h = head(text); h.classList.add("pssys"); list.appendChild(h); for (const g of grp.games) gameRow(g); continue; } // a search's matches are never folded away
+      const id = grp.id, folded = playerIsFolded(id);
+      const h = document.createElement("button"); h.className = "pshead pssys"; h.textContent = text; h.setAttribute("aria-expanded", String(!folded));
+      h.addEventListener("click", () => { // the list is rebuilt: a heading folded from deep in its games comes back to the line with the next system under it, and focus (VoiceOver's too) stays on it
+        playerFoldToggle(id); renderList();
+        const again = sysHeads.get(id); if (!again) return;
+        if (natTop(id) < pinLine()) headToLine(id);
+        jumpSync(); if (again.focus) again.focus({preventScroll: true});
+      });
+      const mark = document.createElement("div"); mark.className = "pssysmark"; sysMarks.set(id, mark);
+      sysHeads.set(id, h); list.append(mark, h);
+      if (!folded) for (const g of grp.games) gameRow(g);
     }
   };
   let atRow = null;
+  const sysHeads = new Map(), sysMarks = new Map();
+  const focus = S.player.libAtFocus; S.player.libAtFocus = false;
+  if (focus) playerUnfoldPlaying(games); // arriving at the list (sheet open, ‹ Library, the Library tab): the playing game's row can be seen
   renderList();
+  requestAnimationFrame(() => { if (S.player.jumpSync === jumpSync) jumpSync(); }); // the bar's height is known once the sheet is laid out
   // back from a game page, or the list opening: its row in view, lit for a moment. Two frames late: the sheet's
   // layout must exist first (wm.js zeroes .sheet's scroll on open — not #playerbody's, which is the scroller here)
-  const focus = S.player.libAtFocus; S.player.libAtFocus = false;
   if (focus && atRow && !S.player.search) {
     const row = atRow;
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -818,7 +1086,7 @@ function renderGamePage(body, g) {
   back.innerHTML = '<span aria-hidden="true">‹</span> Library';
   back.addEventListener("click", playerGameBack);
   const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
-  more.addEventListener("click", () => playerMenuOpen(g));
+  more.addEventListener("click", () => playerMenuOpen(g, more));
   bar.append(back, more);
   const pg = document.createElement("div"); pg.className = "psgamepage";
   const side = document.createElement("div"); side.className = "psgameside";
@@ -830,7 +1098,10 @@ function renderGamePage(body, g) {
   const sb = document.createElement("button"); sb.innerHTML = pico(PICO.shuffle) + "<span>Shuffle</span>"; sb.setAttribute("aria-label", "Shuffle " + g.title);
   sb.addEventListener("click", () => playerShuffleGame(g));
   if (g.songs.length) acts.append(pb, sb); // a game that is all sound effects has nothing for Play or Shuffle to play
-  side.append(t, metaLine(g, playing, "psgamemeta", true), acts);
+  const credit = document.createElement("span"); credit.className = "psgamecredit"; credit.id = "playergamecredit"; credit.setAttribute("data-game", g.id);
+  S.player.creditLine = credit;
+  playerCreditShow(credit, playerCreditOf(g)); // null while the file is read: hidden until it lands, so nothing jumps for a game with none
+  side.append(t, metaLine(g, playing, "psgamemeta", true), credit, acts);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
   const tagged = new Set(g.tagged || []);
@@ -884,7 +1155,7 @@ function renderGamePage(body, g) {
 // 10 px rule, playerLongPress). A bundled game's rows only play.
 function playerHoldable(r, g, path, tap) {
   if (!g.local) { r.addEventListener("click", tap); return; }
-  const wasLong = playerLongPress(r, () => playerTrackMenu(g, path));
+  const wasLong = playerLongPress(r, () => playerTrackMenu(g, path, r));
   r.addEventListener("click", e => { if (!wasLong(e)) tap(); });
 }
 // "Mark sound effects…" (plan §3.4, screen E): every track of the game in game order, one worded button each — the
@@ -1132,6 +1403,8 @@ function renderHelp(body) {
   body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded. Import your own files from Files or any app's share sheet."));
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
+  body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep, Pocket Tides and Glass Meridian are Night Roll's own albums, not games: original songs written in Night Roll, played here with the same instruments they were written on."));
+  body.appendChild(p("Instrument samples: FluidR3_GM (Frank Wen), via midi-js-soundfonts by Benjamin Gleitzman, CC BY 3.0 (creativecommons.org/licenses/by/3.0/us/)."));
   body.appendChild(p("Night Roll, the piano-roll editor these tools come from, is a separate iPad app."));
   body.appendChild(nrAppsBlock(null, true)); // the other Night Roll apps, with App Store links
 }
@@ -1149,7 +1422,7 @@ export function initPlayer1() {
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
   // playerMenuA11y on every open and close: wm.js's backdrop and Escape close the list without playerMenuClose
   if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
-  $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); }, {passive: true}); // playerLongPress: a scroll ends any press
+  $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true}); // playerLongPress: a scroll ends any press
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   const fxPlay = $("imppfxplay"); if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); }); // the finished import's one line about effects (#1630 §3.5)
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
@@ -1161,7 +1434,9 @@ export function initPlayer1() {
   $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
-  $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
+  // not while the "…" list is open: a mouse held on a row (long press) and let go over the list sends its click to
+  // their common parent — this sheet — and would close both
+  $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget && !$("playermenu").classList.contains("on")) playerSheetClose(); });
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
@@ -1185,9 +1460,11 @@ export function initPlayer1() {
     // after a hand-over while the Library is open said nothing at all), then goes
     const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
     if ($("playersheetstatus").textContent !== sheetLine) $("playersheetstatus").textContent = sheetLine;
+    const moved = S.currentPath !== lastKey;
+    if (moved) { S.player.np = null; S.player.pausedAt = 0; } // before the bar reads it: the last song's spot is not this one's
     playerProgress();
     if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
-    if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; if (moved) { S.player.np = null; S.player.pausedAt = 0; } playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
+    if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
     lastWaiting = !!play.waiting;
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }

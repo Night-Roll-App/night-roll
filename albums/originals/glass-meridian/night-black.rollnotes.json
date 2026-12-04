@@ -1,0 +1,5 @@
+{ "format": "night-roll-annotations", "version": 2, "song": "night-black", "origin": {"kind":"starter"}, "notes": [
+  {"at":[1,1],"type":"timesig","timesig":"4/4"},
+  {"at":[1,1],"type":"lane","lane":34},
+  {"at":[21,1],"type":"loop","loop":"5.1"}
+] }

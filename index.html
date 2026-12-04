@@ -773,7 +773,7 @@
     <p class="meta" id="aboutver" style="margin:8px 0"></p>
     <p class="meta" id="aboutstats" style="margin:8px 0"></p>
     <p style="font-family:var(--mono);font-size:0.6875rem;line-height:1.6;color:var(--dim);margin:8px 0">
-      Sounds: FluidR3_GM by Frank Wen (MIT), via Benjamin Gleitzman's midi-js-soundfonts (MIT).
+      Instrument samples: FluidR3_GM (Frank Wen), via midi-js-soundfonts by Benjamin Gleitzman, CC BY 3.0.
       Notation: VexFlow (MIT). Night Roll itself: PolyForm Noncommercial 1.0.0 — free for
       personal and noncommercial use; selling or republishing it is not permitted.
     </p>
@@ -1142,7 +1142,7 @@
 
 <!-- the Retro Player's one sheet: Library / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
 <div class="overlay" id="playersheet" role="dialog" aria-label="Player">
-  <div class="sheet help">
+  <div class="sheet help" id="playerpage">
     <button class="sheetx" id="playerclose" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
     <h2 id="playerhead"><span class="wmtitle" id="playertitle">Library</span><button id="playerimport" class="primary" aria-label="Import">＋ Import</button></h2>
     <div id="playertabs" role="tablist" aria-label="Player section">
@@ -1155,13 +1155,15 @@
     <div id="playersheetstatus" class="meta"></div>
     <div id="playerbody"></div>
   </div>
-</div>
-<div class="overlay" id="playermenu" style="z-index:75">
-  <div class="sheet">
-    <button class="sheetx" id="playermenuclose" aria-label="Close"><span aria-hidden="true">✕</span></button>
-    <div><h2 id="playermenulabel" class="sr-only">More</h2></div>
-    <div id="playermenuhead"></div>
-    <div id="playermenubody" role="menu"></div>
+  <!-- the "…" list lives INSIDE the sheet's dialog (one modal): as a second top-level dialog VoiceOver could not reach
+       its items. While it is open #playerpage is inert (player.js playerMenuA11y). Keep it after #playerpage. -->
+  <div class="overlay" id="playermenu" style="z-index:75">
+    <div class="sheet">
+      <button class="sheetx" id="playermenuclose" aria-label="Close"><span aria-hidden="true">✕</span></button>
+      <div><h2 id="playermenulabel" class="sr-only">More</h2></div>
+      <div id="playermenuhead"></div>
+      <div id="playermenubody" role="menu"></div>
+    </div>
   </div>
 </div>
 <div class="overlay" id="helpsheet">

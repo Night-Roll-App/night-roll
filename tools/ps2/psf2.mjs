@@ -14,6 +14,8 @@
 // No top-level node import: like psx/psf.mjs, the browser will dynamic-
 // import this and inflate with DecompressionStream("deflate") per block.
 import { crc32 } from "../psx/psf.mjs";
+import { psfFileCredit } from "../credit.mjs";
+export { CREDIT_V, cleanCredit, psfFileCredit } from "../credit.mjs"; // as tools/psx/psf.mjs
 
 export function isPSF2(buf) {
   const d = new Uint8Array(buf);
@@ -43,7 +45,8 @@ export function parsePSF2(buf) {
     }
   }
   const libs = Object.keys(tags).filter(k => /^_lib\d*$/.test(k)).sort().map(k => tags[k]);
-  return {version: d[3], reserved, program, programSize, crc, crcOk: crc32(program) === crc, tags, libs};
+  return {version: d[3], reserved, program, programSize, crc, crcOk: crc32(program) === crc, tags, libs,
+          credit: psfFileCredit(d)}; // this song's composer credit: composer= then artist= (tools/credit.mjs)
 }
 
 // Directory entry layout (48 bytes), from psf2fs.c's makearchivedir:

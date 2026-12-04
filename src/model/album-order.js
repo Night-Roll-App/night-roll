@@ -14,7 +14,7 @@ export function albumTrackMap(album) { // slug -> {track, disc} for this album's
   const songs = S.CATALOG[album];
   if (!songs || !songs.length) return null;
   const meta = albumMetaCache["albums/" + folderOf(songs[0][1])];
-  return (meta && meta.nsf && meta.nsf.tracks) || null;
+  return (meta && ((meta.nsf && meta.nsf.tracks) || meta.tracks)) || null; // meta.tracks: an album with no console file that still has an order (albums/originals)
 }
 export function albumHasTrackData(album) { // gates the switch: hidden when the album has no track numbers at all
   const tracks = albumTrackMap(album);

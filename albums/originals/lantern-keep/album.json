@@ -1,0 +1,30 @@
+{
+ "title": "Lantern Keep",
+ "artist": "Night Roll",
+ "composer": "Josh Cough",
+ "order": 50,
+ "songs": {
+  "graveyard": "Graveyard",
+  "ambush": "Ambush",
+  "threnody": "Threnody"
+ },
+ "tracks": {
+  "graveyard": {
+   "track": 1
+  },
+  "ambush": {
+   "track": 2
+  },
+  "threnody": {
+   "track": 3
+  }
+ },
+ "voicesLeftOut": [
+  {
+   "song": "ambush",
+   "track": "triangle",
+   "kind": "game",
+   "plays": "sf-abass"
+  }
+ ]
+}
