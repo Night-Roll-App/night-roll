@@ -873,3 +873,229 @@ screen, and the MIDI pick is right.
 - No committed capture `.notes.txt` was regenerated here; any capture with an
   own grid that has one still counts the file's bars until
   `node tools/dump_notes.mjs` is run on its album (the Waltz has none).
+
+## Code review: iPad steps 9–11 (2026-12-04)
+
+night-roll-ipad commits b6b853f (step 9), 83ab603 (step 10), 4915ff8 (step 11),
+read against this plan, its four reviews and the web through 2e5b9e0b. Paths are
+night-roll-ipad's. The three commits are on `origin/master` only: the local
+checkout's `master` is still at bea2137, so an install built from it does not
+hold them.
+
+How it was checked: read only, plus one scratch run. 4915ff8 was exported to a
+scratch folder, `Sources/AnnotationEditing.swift` copied into the scratch
+NightRollCore unchanged (only its `import NightRollCore` removed), and a scratch
+XCTest drove `AnnotationEditing.save` on the Waltz fixture with the form's own
+prefill (Learning grid, Normal grid, no grid; the builder's scratch notes plus
+off-16th anchors, `until`, a 112.5 tempo, a layered chord, and the real FF2
+`.rollnotes` fixture). The committed OwnBeat* Core tests pass there. Nothing
+was run in the app (Q58). Findings marked "measured" come from that run; the
+rest are from reading.
+
+Verdict: **stored annotations are safe; four must-fixes, all in the annotation
+form on a capture with its own beat.** An untouched Save gives back every
+anchor, end, `until`, tempo and loop target exactly, with or without a grid
+(measured). No Normal-mode count reaches a file, the AI or a Learning screen.
+Core has no dependencies; KeyMeterCore is linked to the app target only. Songs
+with no own grid are unchanged. What is wrong is the form's edges: three
+places still hand it file-frame numbers that it now reads as ruler numbers.
+
+### Must fix
+
+1. **"+ New note" and All notes open the form on the wrong bar.**
+   `Sources/FooterBar.swift:98–100` passes the FILE's bar under the playhead
+   (`SongNotes.bar(atTick:plan:)`), `Sources/AllNotesSheet.swift:448–451`
+   (`cursorBarBeat`) the file's bar and beat at the cursor. The form now reads
+   `request.bar` on the ruler (`Sources/AnnotationEditorView.swift:82`, `frame`
+   is the own frame). On the Waltz, playhead in file bar 9 (tick 15360): the
+   note opens and saves at ruler bar 9 (tick 11515), almost three bars early,
+   and the gap grows through the song. Fix: these callers pass a tick (or the
+   ruler's bar from `player.shownGrid`), or the form treats `request.bar` as a
+   file-frame position and converts. Test: file bar 9 → the saved anchor's tick
+   is 15360.
+
+2. **The form's bar and beat lists count the file's bars.**
+   `AnnotationEditorView.swift:40` (`bars`), `:42` (`firstBar`), `:49`
+   (`beatsPerBar`), used by `barOptions` / `beatOptions` (`:481–482`) and the
+   loop row (`:562`), all read `editor.frame`. Measured on the fixture: 9 file
+   bars, 12 ruler bars. So the last quarter of a capture cannot be picked, an
+   entry there opens on a bar that is not in its own list, bar 0 is never
+   offered, and in Normal mode the beat list offers 4 beats in 3-beat bars
+   (review A5: "offers `g.beatsPerBar`, not `effTs()[0]`"). Fix: all three
+   from the held `own` grid (`barsCount`, `firstBar`, `beatsPerBar`).
+
+3. **Pickup on an own beat: prefilled in file beats, saved as own beats.**
+   The prefill is file beats (`AnnotationEditorView.swift:110`, `:171`
+   `pickupFromCursor(…, fileFrame)`; an existing one via
+   `AnnotationEditing.swift:447`, and `showOnRuler` skips pickups at `:77`).
+   Save reads the same field as own beats (`AnnotationEditing.swift:756–757`
+   `filePickup`). Measured: cursor two own beats in (tick 725) → prefill 1.5 →
+   stored `pickup: 1.1239` → bar 1 lands at tick 366, one beat early (wanted
+   725). `pickupRefusal` (`:758`) still limits against the file's bar, and
+   `pickupStartText` (`AnnotationEditorView.swift:44–48`) prints file numbers.
+   The AI has the same split: it is told the length in file beats
+   (`Sources/AI/NativeChatHost.swift:107`, `Sources/AI/AskAnnotations.swift:43`)
+   and its typed length is taken as own beats
+   (`Sources/AI/Tools/AnnotationTools.swift:304`); `shownPickup`
+   (`OwnBeat.swift:215`) is never called. This is the web's step 5 must-fix 2.
+   Fix: one unit. Either show and take own beats everywhere (`shownPickup` for
+   the prefill, the context and the list; limit and snap in own beats), or keep
+   file beats in the form and drop the conversion at `:757`.
+
+4. **A chop's fields show the file's bar and are saved as a ruler bar.**
+   `showOnRuler` skips chops (`AnnotationEditorView.swift:77`), so the field is
+   the raw file position (`AnnotationEditing.swift:440–445`). Measured: an end
+   chop at raw `[30,1]` shows "bar 30"; the ruler calls that place bar 39. A
+   changed field is read on the ruler (`AnnotationEditing.swift:648`, `:732`),
+   so nudging 30 to 31 moves the cut to ruler bar 31 (about file bar 23). Fix:
+   show a chop at `raw − chopStart` on the ruler (web `chopShownTick`) and
+   write it back the same way (`chopAnchorAt`, 4 decimals; `:751` still snaps
+   the typed chop to a file 16th). The same line also passes the own frame's
+   pickup into `AE.draft` with the file's bar and beat lengths (`:74`; the
+   stack-over call at `:95` passes the file's): harmless once chops convert,
+   but pass `fileFrame.pickupBeats` in both.
+
+### Should fix
+
+5. **Move the save into Core; it has no test where it lives.** It can move
+   as it is: `AnnotationEditing.swift` uses only Foundation and Core types
+   (`SongEditor`, `ChordSpelling`, `Rollnotes`, `BarFrame`), and it compiled
+   and ran inside NightRollCore unchanged for this review. Move the file (make
+   public what the app calls), and with it the two pieces that decide what is
+   kept: `showOnRuler` (`AnnotationEditorView.swift:271–277`) and the keep
+   flags, which exist twice and differ (`AnnotationEditorView.swift:259–264`;
+   `AnnotationTools.swift:225–229`, which leaves out the pickup). One
+   `keepFlags(draft:baseline:)` for both. Then commit the tests this review
+   ran from scratch: every entry opened and saved untouched = the same list,
+   in Learning, Normal and no grid; start moved with the end kept; plus one
+   test per must-fix above.
+
+6. **"Kept value" is one flag for three values.** `keepValue` wants the tempo,
+   the loop target and the pickup all unchanged
+   (`AnnotationEditorView.swift:262–263`). Tapping Tempo and back on a loop
+   entry refills `draft.bpm` (`:167`), so the untouched loop target is
+   re-encoded from its quarter-snapped fields. Measured: stored `loop: 2.1` →
+   `loop: 1.4.94` (26 ticks earlier). The AI path does it more easily: it must
+   resend the text, the row shows the target at 2 decimals (`2.2.32`), `fill`
+   keeps 2.32 (`AnnotationTools.swift:146`) while the baseline is snapped to
+   2.25, so a comment-only edit of a loop rewrites `2.1` as `1.4.99`. Fix: one
+   flag per value, and compare the AI's text with the row text it was shown.
+
+7. **The AI's loop target ignores the notes.** `AnnotationTools.apply`
+   (`AnnotationTools.swift:221–230`) never sets `ctx.onsets` (only the form
+   does, `AnnotationEditorView.swift:265`), so `loopTarget`
+   (`OwnBeat.swift:202–209`) returns the line itself and playback can come back
+   just after a downbeat note played a hair early (review B11).
+
+8. **A position before the song's start lands in the wrong place.** Bar 0 is
+   allowed whenever bar 1 is a tick or more in (`OwnBeat.swift:106`; the Waltz:
+   5.9 ticks), and the AI's `add` accepts it (`AnnotationTools.swift:244`).
+   The tick is negative, the file anchor is bar 0, and a list with no pickup
+   reads bar 0 as bar 1. Measured: ruler bar 0 beat 1 → stored `[1, 2.0146]`,
+   which reads "bar 1 beat 2e +35%". Fix: clamp the typed tick to 0 in
+   `typedAnchor` (`OwnBeat.swift:233–235`); the form will need it once
+   must-fix 2 offers bar 0.
+
+9. **The AI's insert, delete and copy bars cut on the line, its reads on the
+   edge.** `Sources/AI/Tools/AppActions+Edit.swift:584`, `:597`, `:607–608`:
+   the rounding is right (one `round(count × barLen)`, the start a whole
+   tick, review B14), but the cut is `frame.barStart`, while `read_bars` and
+   `write_notes` use `g.edge` (the line pulled back half a 16th, review A3).
+   Deleting ruler bar 9 would leave its early downbeat and take bar 10's; a
+   section ending on the line needs the web's `{exact, line}` rule (web review
+   1–4 finding 4). Not reachable today: `writable()` refuses a capture and an
+   edited copy is not a capture, so it has no own grid. Fix with item 10.
+
+10. **The bar sheets still count the file's bars.**
+    `Sources/EditSheets.swift:281–283`, `:307–313` (Insert), `:323`, `:340–343`
+    (Delete) use `editor.frame`, `barTicks`, `beatTicks`. Also unreachable today
+    (`EditSheets.open`, `:36–44`, refuses a locked song). Plan §7 lists them for
+    step 10; they were left out without a note. Queue in open-items with item
+    9: both matter the day an edited capture keeps its beat.
+
+11. **Printed pages with a TAB staff: the frets land in the wrong place.**
+    `Sources/ScorePDF.swift:169` looks up `ev.start` (now notation ticks)
+    in anchors that are now file ticks (`ScoreEngraver.swift:242`, `:245`).
+    On an own grid nothing matches and `e.x(atTick:)` gets a tick far outside
+    the measure. One line: `layout.model.tickOf(ev.start)`. `TabWriter.swift:101`
+    assumes measure `mi` starts at `mi × barTicks`, wrong when the model has a
+    measure 0 (bar 1 half a 16th or more in; older than this work for a
+    declared pickup).
+
+12. **Nothing refills or refuses when the ruler changes under an open form.**
+    The form holds its grid for life (`AnnotationEditorView.swift:18`), which
+    keeps the bytes safe, but a docked form stays open across a Learning ↔
+    Normal switch: it shows the old ruler's numbers, and a typed "bar 9" is
+    encoded in the old frame (web review 1–4 finding 7, fixed there in step
+    5). Compare `own?.stamp` with `player.shownGrid?.stamp` at Save: refill a
+    clean form, refuse a typed one once.
+
+13. **The AI finds an annotation only within a tenth of a 16th.**
+    `AskAnnotations.swift:142–145` uses `sameSpot` (9 ticks on the Waltz); the
+    web matches within a quarter of an own beat. "The chord at bar 6 beat 2"
+    for one at 2.04 is not found. Take the nearest within a quarter beat.
+
+14. **Dragging a selection along the ruler still pulls to the file's bars.**
+    `RulerSpan.slide` has no `own` (`RulerSpan.swift:88–94`; callers
+    `RollRulerGestures.swift:57`, `TracksView.swift:825`, `ScoreRuler.swift:126`),
+    while drag, stretch and tap got it. The score's call also mixes the own bar
+    length with the file's pickup.
+
+15. **The finder's parity with the web has no committed test.** The Core tests
+    are fed the Waltz's found numbers by hand (`OwnBeatTests.swift:9`); "agrees
+    with the JS on all 23 FF2 captures" is a scratch run in a commit message.
+    Core cannot hold the test (no dependency), so put the golden in
+    night-roll-ear: `KeyMeter.detect` on the Waltz's notes → 359.6497 / 5.906.
+
+### Checked and fine
+
+- **Untouched Save (measured).** With the three keep flags on, every entry
+  came back equal in Learning, Normal and no grid: `[3, 2.3333]` with `to` and
+  `until`, `[6, 1.3371]` through `[8]`, `[10, 3.123456]`, tempo 112.5, the
+  layered chord, loop `2.1.5` with its note, and the real FF2 file. Moving
+  only the start keeps the end's bytes and is refused if it passes the end
+  (`AnnotationEditing.swift:657`). Without a grid the rule also stops the old
+  re-rounding of an off-16th anchor and of a fractional tempo (the field is a
+  whole number). Two things an untouched Save still changes are older than
+  this work and the same with no grid: a key written as `G minor` is rewritten
+  in the app's spelling (`:695`), and an entry's `ai` stamp is dropped (the
+  entry is rebuilt, only `extra` and `layer` are carried, `:789–794`). Decide
+  both when the save moves to Core.
+- **Learning grid for files and the AI.** `SongPlan.learningGrid`
+  (`OwnBeat.swift:140`) is what `AppTools.Grid` (`AppTools.swift:252`), the
+  context (`NativeChatHost.swift:88`, `:103`), `.notes.txt`
+  (`AppNotesText.swift:16`), read_bars (`:124`), the annotation tools
+  (`AnnotationTools.swift:103`), printed pages (`ScorePDF.swift:59`) and
+  MusicXML / tab (`ExportFiles.swift:55`) use, whatever the mode and whatever
+  the custom grid. The found count lives only in `OwnBeatFound.meter`, read
+  only by `ownGrid(learning: false)` (`OwnBeat.swift:42`); the finder's key
+  answers are never read (`OwnBeatFinder.swift:13–14`). Learning's meter cell
+  stays his declared count or `4/4?` (`TransportReadout.swift:76`), headers
+  say "the declared count, else four", the score's time glyph needs a declared
+  meter (`ScoreEngraver.swift:105`). The AI stays on Learning's ruler in
+  Normal mode too: the web's pick, same cost (web step 5 review 4).
+- **Parity with the web's numbers.** `OwnBeatGrid.from`, `lines`, `posParts` /
+  `count`, `bar(atTick:)`, `barStart`, `barsCount`, `firstBar`, `bq`, `tick`,
+  `noteEdgeTick`, `noteBar`, `stamp`, `anchorText`, `bars`, `loopBQ`,
+  `loopTarget`, `shownBpm` / `fileBpm`, `sameSpot`, `anchorFromTick`,
+  `typedAnchor`, `setEndExact`, `Grid.posText` / `land`, `ActNotes.beatIn`
+  match model/grid.js line for line (same epsilons, JS rounding). Differences:
+  items 3, 4, 13 above; the AI keeps the ruler when a custom grid is on (the
+  web's Ask drops to the file's frame there); Go to bar counts to the last
+  note (`TransportReadout.swift:188`) while the AI's bar count runs to the
+  song end rounded up to a FILE bar (`AppTools.swift:257`), so the two can
+  differ by one bar on a capture.
+- **Dependencies.** `Packages/NightRollCore/Package.swift` declares none;
+  `project.yml:40–41` adds `KeyMeterCore` to the app target only (the unit-test
+  bundle links NightRollCore alone); the one import is
+  `Sources/OwnBeatFinder.swift:3`. The finder is called with no declared meter.
+- **No own grid.** Every `own:` parameter defaults to nil and falls through to
+  the old expression: `RulerSpan.snap` / `cursorSnap` (tested), the LCD, Go to
+  bar, the notes strip, `AllNotes.posAnchorText` / `bodyText`, `Grid`,
+  `ScoreModel` (`lineOff` 0, `vOf` identity, tested). The one behaviour that
+  changes on every song is the keep rule, which only stops rewrites.
+- **Score.** Events in notation ticks, geometry in file ticks on the ruler's
+  lines; `ScoreHit` and the engraver's anchors go through `tickOf`; MusicXML
+  finds keys and tempos in file ticks and prints the music's bpm; the cache
+  rebuilds on the grid's stamp. A count shorter than the music before bar 1
+  gives an overlong measure 0, as on the web (step 6–7 review 8).
