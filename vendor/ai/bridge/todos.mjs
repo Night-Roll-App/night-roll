@@ -1,7 +1,7 @@
 // bridge/todos.mjs — the To-do panel (#1856, #1857): "things that I need to do by hand that you can't do", kept where the
-// chat cannot scroll them away. Two kinds: `for-you` (the main list: something only the person can do — sign in, plug in,
-// tap Allow, test on a device) and `result` (an investigation's finding to read; shown in the same list with a small tag).
-// `for-josh` is taken as another name for `for-you`. Each has a title in plain words and an optional detail (several
+// chat cannot scroll them away. Three kinds: `for-you` (the main list: something only the person can do — sign in, plug in,
+// tap Allow, test on a device) and `result` (an investigation's finding to read; shown in the same list with a small tag) and
+// `for-claude` (what the assistant owes, parked or waiting: its own tab). `for-josh` is taken as another name for `for-you`. Each has a title in plain words and an optional detail (several
 // lines; command lines get a copy button in the apps).
 //   - added only from a process on this Mac: the CLI's --todo-add → POST /v1/todos (server.mjs localCallerError)
 //   - ticked, un-ticked or deleted from the apps (or --todo-done): POST /v1/todos/<id>/action {action: done|undo|delete}
@@ -16,8 +16,8 @@ export const TODOS_OPEN_MAX = 200;
 export const TODOS_DONE_MAX = 200;
 export const TODO_TITLE_MAX = 300;
 export const TODO_DETAIL_MAX = 8 * 1024;
-export const TODO_KINDS = ["for-you", "result"];
-const KIND_ALIASES = {"for-josh": "for-you", "for-me": "for-you"};
+export const TODO_KINDS = ["for-you", "result", "for-claude"];
+const KIND_ALIASES = {"for-josh": "for-you", "for-me": "for-you", "for-ai": "for-claude"};
 export const TODO_ACTIONS = ["done", "undo", "delete"];
 
 const fail = (code, message) => Object.assign(new Error(message), {code});
@@ -97,6 +97,6 @@ export function todosView(box, since) {
 export function todosText(rows, {all = false} = {}) {
   const shown = rows.filter(t => all || !t.done);
   if (!shown.length) return all ? "no to-dos" : "no open to-dos";
-  return shown.map(t => `#${t.id} ${t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : "for you"}] ${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}` +
+  return shown.map(t => `#${t.id} ${t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : "for you"}] ${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}` +
     (t.detail ? "\n" + t.detail.split("\n").map(l => "    " + l).join("\n") : "")).join("\n");
 }
