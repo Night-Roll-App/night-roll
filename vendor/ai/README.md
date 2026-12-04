@@ -338,7 +338,9 @@ events alone.
 - Both panels have two tabs (#1644, #1702): **Now** (every row not finished, in up to three headed groups, empty ones
   hidden: Needs a look, Working, Not started) and **Finished n** (work not on his iPad yet first, then the newest finish;
   "Show older" pages the archive). The titles read "Now 6 · 2 need a look" and "Finished 61". A row moves to Finished by
-  itself. The tab is remembered (`BridgeChat.agentsTab` in UserDefaults; web `host.keys.agentsTab`, default
+  itself. Working is sorted by the bridge's `show.rank` (#1836): working with a step in the last 3 minutes (green dot),
+  then waiting on its tests or background work (hourglass), then grey (its report, quiet); the newest start first within
+  each. A row takes a new rank only after it has held 20 s; a move glides; an open row keeps its rank until closed. The tab is remembered (`BridgeChat.agentsTab` in UserDefaults; web `host.keys.agentsTab`, default
   `ai-agents-tab`; the Now tab's stored name is still `running`). Ids: `ai.agents.tab.running`, `ai.agents.tab.finished`,
   `ai.agents.older`, `ai.agents.group.<look|working|idle|install|finished>`, `ai.agents.line.<id>` (a finished row's
   sentence keeps `ai.agents.finishedAt.<id>`), `ai.agents.seen.<id>` (the web uses the same strings as `data-testid`).

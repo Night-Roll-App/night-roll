@@ -23,7 +23,11 @@
 //    seenAt?, dirty?: {<repo folder>: [path]}, grp?}                                      (what the panel shows, #1702)
 //   {progress?: {done, total, item, unit, at}}                                           (a batch job's count, #1786)
 // What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
-//   show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step, bar?: {done, total}}
+//   show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step, bar?: {done, total}, rank?}
+// rank (Working rows only, #1836): the clients sort Working by it, then by start as before. 0 = a working row with a step
+// in the last AGENT_ACTIVE_MS (green dot), 1 = waiting on its tests or background work (hourglass) or a working row gone
+// still, 2 = grey (waiting on its report, quiet). Anti-bounce: a row takes a new rank only after it has held for
+// AGENT_RANK_HOLD_MS (the store's `rk`: {t: rank served, n?: the new one, at?: since when}; agentsSweep moves it).
 // and every served row carries it, with lastAt (its last event), stateAt and quietAt. `line` is the sentence; the
 // clients fill its time tokens, which tick: {last-ago} ("just now", "2m ago": since lastAt), {last} ("42m": since
 // lastAt), {state} (since stateAt), {when} (the finish: "Today 14:05"), {ship} (ship.at, the same way). `step` false =
@@ -65,6 +69,8 @@ export const AGENT_STATES = ["running", "waiting", "queued", "paused", "done", "
 const HAND_STATES = ["running", "queued", "paused", "done", "failed", "stopped"]; // what the CLI may set; `waiting` is automatic only
 export const AGENT_SHIP_STATES = ["pending", "installed", "none"];
 export const AGENT_LOOK_MS = 24 * 60 * 60 * 1000; // a row that needs a look and gets none moves to Finished by itself
+export const AGENT_ACTIVE_MS = 3 * 60 * 1000;  // Working's top tier: a working row with a step this recent (#1836)
+export const AGENT_RANK_HOLD_MS = 20 * 1000;   // a Working row changes tier only after its new one has held this long
 export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an agent's start
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
@@ -483,6 +489,8 @@ export function agentsSweep(box, now = Date.now()) {
     const s = agentShow(a, now), watch = s.group !== "finished" && (s.kind === "stopped-early" || s.kind === "quiet");
     if (a.grp && s.group === "finished") { a.rev = ++box.last; changed = true; }
     if (watch ? a.grp !== s.group : a.grp != null) { if (watch) a.grp = s.group; else delete a.grp; changed = true; }
+    const r = rankHold(a, s, now);
+    if (r) { if (r === "moved") a.rev = ++box.last; changed = true; }
   }
   const n = box.spawns.length;
   box.spawns = box.spawns.filter(s => now - s.at < AGENT_SPAWN_MS);
@@ -525,12 +533,33 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
 const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
 const shown = (a, now = Date.now()) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp"]) delete v[k]; // session ids stay on the Mac (F9)
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk"]) delete v[k]; // session ids stay on the Mac (F9)
   if (!handStatus(a) && a.act && a.act.text) v.status = a.act.text;
   if (a.ask) v.ask = {id: a.ask.id, kind: a.ask.kind, what: a.ask.what};
   v.show = agentShow(a, now);
+  if (v.show.group === "working") v.show.rank = a.rk && a.rk.t != null ? a.rk.t : agentRank(a, v.show, now);
   return v;
 };
+
+// The Working tier a row would take now (#1836), before the hold; null outside Working.
+export function agentRank(a, s = agentShow(a), now = Date.now()) {
+  if (s.group !== "working") return null;
+  if (s.tone === "grey") return 2;
+  if (s.kind === "working" && now - Math.max(+a.lastAt || 0, +a.statusAt || 0, +a.stateAt || 0, +a.startedAt || 0) < AGENT_ACTIVE_MS) return 0; // a hand-made row steps by --agent-status
+  return 1;
+}
+// Moves a row's served rank once its new one has held AGENT_RANK_HOLD_MS. Answers "moved" (the panel's order changes:
+// bump rev), "kept" (only the store changed: save) or "" (nothing).
+function rankHold(a, s, now) {
+  const want = agentRank(a, s, now);
+  if (want == null) { if (!a.rk) return ""; delete a.rk; return "kept"; }
+  if (!a.rk) { a.rk = {t: want}; return "kept"; }   // a new Working row takes its tier at once
+  if (want === a.rk.t) { if (a.rk.n == null) return ""; a.rk = {t: want}; return "kept"; } // came back before the hold: no move
+  if (a.rk.n !== want) { a.rk = {t: a.rk.t, n: want, at: now}; return "kept"; }
+  if (now - (+a.rk.at || now) < AGENT_RANK_HOLD_MS) return "";
+  a.rk = {t: want};
+  return "moved";
+}
 
 // What the panel shows for a row (#1702 to #1704), first match wins. See the header for the fields and the time tokens.
 export function agentShow(a, now = Date.now()) {
