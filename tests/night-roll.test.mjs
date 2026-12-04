@@ -3300,6 +3300,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   const FEATURES = [
     "Square's later smds driver",
     "Bars on the music's own beat",
+    "counts the same bars: what it reads",
     "count the bars the ruler draws",
     "switching modes renumbers them and never moves them",
     "A field you leave alone keeps its annotation exactly where it was stored",

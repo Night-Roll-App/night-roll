@@ -2,13 +2,11 @@ import { S } from "../state.js";
 import { analysisAvailable } from "../platform/mode.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { cfg } from "../platform/storage.js";
-import { barTicks } from "../model/rollnotes.js";
 import { parseRollnotes } from "../model/rollnotes.js";
 import { resolveNote } from "../model/rollnotes.js";
 import { dropSupersededBy } from "../model/rollnotes.js";
 import { ROLLNOTES_LOCK_MSG } from "../model/rollnotes.js";
-import { beatTicks } from "../model/grid.js";
-import { beatsPerBarDisp } from "../model/grid.js";
+import { askBeatsPerBar, askBarLen, askBeatLen, askEdge, askBarsCount, askInFileFrame } from "../model/grid.js";
 import { trackIsDrums } from "../model/grid.js";
 import { annoSnapshot } from "../model/edits.js";
 import { pushUndo } from "../model/edits.js";
@@ -25,9 +23,7 @@ import { rhythmFacts } from "../theory/facts/rhythm.js";
 import { formatFacts } from "../theory/facts/format.js";
 import { askSpanNotesCompact } from "./context.js";
 import { askBarRow } from "./context.js";
-import { barStartTick } from "../model/grid.js";
 import { askBudget } from "./context.js";
-import { askBarsCount } from "./tools.js";
 import { askModelName } from "./bridge.js";
 import { aiProvider } from "./backend.js";
 import { aiUrl } from "./backend.js";
@@ -239,15 +235,15 @@ export function annotateClear() { // every tagged note, through the editor's own
 // on its own, every reply validated, then the accepted estimates written
 // together. Per-bar cost comes from askBarRow — the ONE place the row format
 // lives — so the split can't drift from what askSpanNotesCompact emits.
-export function annotateBarCosts() {
-  const bt = barTicks(), qt = beatTicks(), n = askBarsCount();
+export function annotateBarCosts() { return askInFileFrame(() => { // ✦ Annotate stays in the file's frame for now (its facts, his anchors and its replies are file-frame)
+  const bt = askBarLen(), qt = askBeatLen(), n = askBarsCount();
   const costs = new Array(n).fill(0);
   S.song.tracks.forEach((tr, ti) => {
     if (tr.kind === "audio") return;
     for (let b = 0; b < n; b++) { const row = askBarRow(tr, ti, b + 1, bt, qt, null); if (row) costs[b] += row.length + 1; } // askBarRow takes the bar NUMBER
   });
   return costs;
-}
+}); }
 export function annotateWindows(costs, cap) { // [from, to] (1-based, inclusive) runs of bars whose rows fit under cap chars; a lone bar always gets a window
   const out = [];
   let from = 1, size = 0;
@@ -277,15 +273,15 @@ export function annotateTheirs(from, to, bpb) { // the user's own annotations in
   return S.rollnotes.filter(n => !n.ai && annotateKind(n)).filter(n => { const [s, e] = annotateSpanQ(bpb, n.b1, n.q1, n.b2, n.q2); return s < w1 && e > w0; })
     .sort((a, b) => a.start - b.start).map(n => annotateHead({bar: n.b1, beat: n.q1 || 1, endBar: n.b2, endBeat: n.q2}) + " " + annotateKind(n) + ": " + n.text);
 }
-export function annotateRequest({from, to, nBars, bpb, kinds, budget, title}) {
-  const bt = barTicks();
+export function annotateRequest(o) { return askInFileFrame(() => annotateRequestIn(o)); }
+function annotateRequestIn({from, to, nBars, bpb, kinds, budget, title}) {
   const asked = ["sections", "chords", "keys"].filter(k => kinds[k]);
   const L = ["song: " + title, "bars " + from + "–" + to + " of " + nBars + " · meter: " + bpb + " beats per bar", "wanted: " + asked.join(", ")];
   const theirs = annotateTheirs(from, to, bpb);
   if (theirs.length) L.push("", "the user's own annotations in these bars (fixed — build on them, never restate them; an estimate overlapping one is discarded):", ...theirs.slice(0, 60));
   const facts = annotateFacts(from, to, Math.max(300, Math.round(budget.span / 3)));
   if (facts) L.push("", "FACTS (computed from the notes):", facts);
-  L.push("", "NOTES:", askSpanNotesCompact(barStartTick(from), barStartTick(to + 1), budget.span + 400));
+  L.push("", "NOTES:", askSpanNotesCompact(askEdge(from), askEdge(to + 1), budget.span + 400));
   return L.join("\n");
 }
 export function annotateSummary(r) {
@@ -309,7 +305,7 @@ export async function annotateRun(opts = {}) {
   if (cfg().aiBackend !== "browser" && !(await aiHostOk(aiUrl()))) throw new Error("not sent — the server was not approved");
   const say = opts.say || (() => {});
   const budget = askBudget();
-  const nBars = askBarsCount(), bpb = beatsPerBarDisp();
+  const [nBars, bpb] = askInFileFrame(() => [askBarsCount(), askBeatsPerBar()]);
   const windows = annotateWindows(annotateBarCosts(), annotateWindowCap(budget));
   const key = S.songKey, title = songTitleOf(key);
   const meta = {model: askModelName(), at: new Date().toISOString()};

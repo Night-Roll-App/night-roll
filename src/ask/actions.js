@@ -1,8 +1,5 @@
 import { S } from "../state.js";
-import { barTicks } from "../model/rollnotes.js";
-import { beatTicks } from "../model/grid.js";
-import { pickupBeats, pickupTicks, barStartTick, barBeatAt } from "../model/grid.js";
-import { beatsPerBarDisp } from "../model/grid.js";
+import { askAt, askBarLen, askBeatsPerBar, askFirstBar, askFrameArgs, askPosText, askHoldGrid, askBarsCount } from "../model/grid.js";
 import { tickToSec } from "../midi/parse.js";
 import { play } from "../audio/transport.js";
 import { stop } from "../audio/transport.js";
@@ -16,7 +13,6 @@ import { editRedoPop } from "../ui/note-editor.js";
 import { editorFollowSelection } from "../ui/note-editor.js";
 import { drawImpl as draw } from "../ui/chrome.js";
 import { askWritableGate } from "./tools.js";
-import { askBarsCount } from "./tools.js";
 import { askDrummer } from "./tools.js";
 import { askBassist } from "./tools.js";
 import { askWritePart } from "./tools.js";
@@ -137,13 +133,13 @@ export const ASK_ACTIONS = [
    spec: "play_seam {spans?, bars?, set?, off?}: plays the spans back to back with no gap, in order, forever — the way to hear a loop's join. spans = [{from, to}, …] in the ruler's bar.beat (\"25.1\" = bar 25 beat 1; to is where it stops, e.g. {\"from\":\"25.1\",\"to\":\"27.3\"},{\"from\":\"3.1\",\"to\":\"5.1\"}). No spans = around the song's loop: point: bars (default 2; \"three bars each side\" = 3) before the jump point, then the return point and the same number after it (refused when the song has no loop: point). set: true only marks the spans on the ruler (what the ⟲ button does) — nothing plays until Play. The seam stays set through stop; off: true clears it and stops. Playing needs sound unlocked by one tap on Play this session.",
    run(a) {
      if (askActTruthy(a.off)) { const had = !!S.seam; seamLeave(true); return had ? "seam off" : "no seam was on"; }
-     const bt = barTicks(), qt = beatTicks();
+     const [bt, qt, T0] = askFrameArgs(); // the ruler's frame: the pickup frame, or a capture's own beat
      let spans;
      if (askActGiven(a.spans) && askActGiven(a.bars)) throw new Error("bars only applies to the loop's seam — with named spans, put the length in the spans");
      if (askActGiven(a.spans)) {
        if (!Array.isArray(a.spans) || !a.spans.length) throw new Error("spans must be a list of {from, to}, e.g. [{\"from\":\"25.1\",\"to\":\"27.3\"},{\"from\":\"3.1\",\"to\":\"5.1\"}]");
        spans = a.spans.map((s, i) => {
-         const x = seamParsePos(s && s.from, bt, qt, pickupTicks()), y = seamParsePos(s && s.to, bt, qt, pickupTicks());
+         const px = seamParsePos(s && s.from, bt, qt, T0), py = seamParsePos(s && s.to, bt, qt, T0), x = px === null ? null : Math.round(px), y = py === null ? null : Math.round(py);
          if (x === null || y === null) throw new Error("span " + (i + 1) + ": from and to are ruler positions like \"25.1\" (bar.beat, counted beat of the declared meter)");
          if (y <= x) throw new Error("span " + (i + 1) + ": to must be after from");
          if (x >= S.songEndTick) throw new Error("span " + (i + 1) + " starts past the end of the song (" + askBarsCount() + " bars)");
@@ -152,14 +148,14 @@ export const ASK_ACTIONS = [
      } else {
        const nb = askActGiven(a.bars) ? a.bars : undefined;
        if (nb !== undefined && !(typeof nb === "number" && nb >= 0.25 && nb <= 64)) throw new Error("bars is how many bars each side of the jump, e.g. 3");
-       spans = loopSeamSpans(nb);
+       spans = loopSeamSpans(nb, askBarLen());
        if (!spans) throw new Error("this song has no loop: point to take the seam of — name the spans instead");
      }
      const kind = askActGiven(a.spans) ? "pair" : "loop";
-     if (askActTruthy(a.set)) { seamArm(spans, kind); return "⟲ seam set, not playing: " + seamSpansText(spans, bt, qt, pickupTicks()); }
+     if (askActTruthy(a.set)) { seamArm(spans, kind); return "⟲ seam set, not playing: " + seamSpansText(spans, bt, qt, T0); }
      if (!S.audio) throw new Error("sound isn't unlocked yet — the browser only starts audio from a tap: tap Play once, then ask again");
      seamStart(spans, kind).catch(() => {}); // not awaited, like play: it can sit behind a console render
-     return "⟲ seam: " + seamSpansText(spans, bt, qt, pickupTicks()) + ", over and over";
+     return "⟲ seam: " + seamSpansText(spans, bt, qt, T0) + ", over and over";
    }},
   {name: "stop", args: "", gloss: "stop playback", quiet: true,
    example: "Stop.", say: "Just that.",
@@ -175,10 +171,10 @@ export const ASK_ACTIONS = [
    run(a) {
      if (askActTruthy(a.clear)) { const had = !!S.rangeSel; S.rangeSel = null; editorFollowSelection(); draw(); return had ? "selection cleared" : "no selection to clear"; }
      const nBars = askBarsCount();
-     const from = askActInt(a.from_bar, "from_bar", pickupBeats() ? 0 : 1, nBars, nBars); // bar 0 = the pickup, selectable while one exists (#1192 §4)
+     const from = askActInt(a.from_bar, "from_bar", askFirstBar(), nBars, nBars); // bar 0 = the pickup, selectable while one exists (#1192 §4)
      const to = askActGiven(a.to_bar) ? askActInt(a.to_bar, "to_bar", from, nBars, nBars) : from;
      const cycle = askActGiven(a.cycle) ? askActTruthy(a.cycle) : true;
-     S.rangeSel = {a: Math.max(0, barStartTick(from)), b: barStartTick(to + 1), cycle}; // bar 0 starts before the song: the span begins at tick 0
+     S.rangeSel = {a: Math.max(0, Math.round(askAt(from))), b: Math.round(askAt(to + 1)), cycle}; // the ruler's lines, as a drag on it lands; bar 0 starts before the song: the span begins at tick 0
      editorFollowSelection(); // a docked annotation window follows it, as it follows a ruler drag
      draw(); // drawImpl persists the selection per song (rangeSelPersist), as a ruler drag does
      return "selected bar" + (from === to ? " " + from : "s " + from + "–" + to) + (cycle ? " — ▶ loops them" : "");
@@ -498,7 +494,9 @@ export async function askAct(input) { // the tool entry (askRunTool "act"): norm
   const general = !!S.askGeneral;
   let items;
   try { items = askActItems(input); } catch (err) { throw new Error(err.message + "\nactions:\n" + askActIndex(general)); }
-  const r = await runActions(items, general);
+  const release = askHoldGrid(); // one frame from the first action to the last (review A4): an action that declares a meter does not renumber the next one's bars
+  let r;
+  try { r = await runActions(items, general); } finally { release(); }
   const done = r.lines.map((l, i) => (items.length > 1 ? (i + 1) + ". " : "") + l);
   if (r.failed) {
     const f = r.failed;
@@ -520,18 +518,15 @@ export function askActInt(v, name, lo, hi, nBars) {
 }
 export function askActBarBeat(a, barKey, beatKey, cap) { // → {bar, beat, tick, label} — ruler bar, counted beat of the declared meter; bar 0 = the pickup bar while one exists (#1192)
   const nBars = askBarsCount();
-  const bar = askActInt(a[barKey], barKey, pickupBeats() ? 0 : 1, cap, nBars);
-  const beats = beatsPerBarDisp();
+  const bar = askActInt(a[barKey], barKey, askFirstBar(), cap, nBars);
+  const beats = askBeatsPerBar();
   let beat = 1;
   if (askActGiven(a[beatKey])) { beat = +a[beatKey]; if (!(beat >= 1 && beat < beats + 1)) throw new Error(beatKey + " must be ≥ 1 and < " + (beats + 1) + " (" + beats + " beats per bar)"); }
-  const tick = Math.max(0, Math.round(barStartTick(bar) + (beat - 1) * beatTicks())); // bar 0's early beats lie before the song: land on its start
+  const tick = Math.max(0, Math.round(askAt(bar, beat))); // bar 0's early beats lie before the song: land on its start
   return {bar, beat, tick, label: bar + "." + askActBeatText(beat)};
 }
 export function askActBeatText(q) { return (Math.round(q * 100) / 100).toString(); }
-export function askActPosText(tick) { // "13.1" for a tick, the ruler's own bar.beat (the pickup frame: "0.4" inside a pickup)
-  const [bar, beat] = barBeatAt(tick);
-  return bar + "." + askActBeatText(beat);
-}
+export function askActPosText(tick) { return askPosText(tick); } // "13.1" for a tick, the ruler's own bar.beat (the pickup frame: "0.4" inside a pickup; a capture's own beat)
 export function askUndoDescribe(e, flipped) { // what an undo entry did, by counting its leaves — "12 notes added, 3 changed"; flipped = the entry is an invertEdit of the edit (the redo stack), so added and erased trade places
   const c = {added: 0, erased: 0, changed: 0}, other = [];
   const walk = v => {

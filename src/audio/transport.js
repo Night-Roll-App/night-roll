@@ -85,9 +85,9 @@ export function currentLoop() { // "loop: B.Q" = at the anchor (jump point), ret
 }
 // The loop seam's two spans in ticks (null: no loop: annotation) — A is the
 // bars before the jump point, B the bars after the return target (seam.js)
-export function loopSeamSpans(bars) {
+export function loopSeamSpans(bars, bt = barTicks()) { // bt: the bar the count is in (Ask passes the ruler's: a capture's own beat)
   const dir = S.song && S.rollnotes.find(n => n.loopTo !== undefined);
-  const sp = dir ? seamAroundLoop(dir.loopTo, dir.start, barTicks(), S.songEndTick, bars) : null;
+  const sp = dir ? seamAroundLoop(dir.loopTo, dir.start, bt, S.songEndTick, bars) : null;
   const q = Math.max(1, Math.round(S.song.ppq / 4)), r = t => Math.round(t / q) * q; // fractional bars land on a 16th
   return sp && sp.map(s => ({a: r(s.a), b: Math.min(S.songEndTick, r(s.b))}));
 }

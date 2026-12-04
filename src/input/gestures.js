@@ -8,7 +8,7 @@ import { topRow } from "../render/roll.js";
 import { fallActive, stripPlayheadX, TAG_HIT } from "../render/roll.js";
 import { scoreTickToX } from "../render/score.js";
 import { barTicks } from "../model/rollnotes.js";
-import { askBarsCount } from "../ask/tools.js";
+import { askBarsCount } from "../model/grid.js";
 import { beatTicks, gridAnchorTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { ownNearBarTick } from "../model/grid.js";

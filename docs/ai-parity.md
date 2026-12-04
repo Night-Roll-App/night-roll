@@ -26,6 +26,7 @@ get built.
 - **Captures and locked songs refuse edits** with the fix named ("✎ Edit
   makes an editable copy"). This is `askWritableGate()` in
   src/ask/tools.js — every new editing tool reuses it.
+- **One bar frame: the ruler's.** On a game capture on its own beat (to-do #44), every bar Ask reads or takes counts the Learning ruler's bars (model/grid.js `ask*` boundary; never Normal's found count). A new action takes bars through `askAt`/`askEdge`, never `barStartTick`/`barTicks()` (tests/own-beat.test.mjs scans src/ask).
 - **No native dialogs.** Anything that needs a confirm uses the in-app
   sheet (`appConfirm`).
 - **Cheap, and it stays cheap** (Josh, #435). New features become new

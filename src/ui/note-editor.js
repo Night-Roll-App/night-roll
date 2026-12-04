@@ -37,7 +37,7 @@ import { nameChord } from "../theory/chords.js";
 import { snapBeat } from "../model/grid.js";
 import { drumHitName, trackIsDrums } from "../model/grid.js";
 import { setEndBQ, setEndUnits } from "../model/rollnotes.js";
-import { ownBeatGrid, shownBQ, shownToTick, anchorFromTick, anchorTick, annoTicks, shownBarsCount, shownFirstBar, shownLoopBQ, ownLoopTarget, shownPosText, shownBars } from "../model/grid.js";
+import { ownBeatGrid, shownBQ, shownToTick, typedAnchorFromTick, gridStamp, anchorTick, annoTicks, shownBarsCount, shownFirstBar, shownLoopBQ, ownLoopTarget, shownPosText, shownBars } from "../model/grid.js";
 import { isSongLevelAnno } from "../model/rollnotes.js";
 import { dropSupersededBy } from "../model/rollnotes.js";
 import { nextChordLayer } from "../model/rollnotes.js";
@@ -1380,7 +1380,23 @@ export function editorBeforeSongChange() { // R16: a chord belongs to its song's
   f.mode = "idle";
   S.editingNote = null;
 }
+// Review C7: is the frame the open entry was filled in still the ruler on screen?
+export function edRulerMoved() { return gridStamp(S.edGrid || null) !== gridStamp(ownBeatGrid() || null); }
+// …and when it is not, a clean editor refills from the new ruler (a typed one keeps his
+// numbers; its Save refuses once, above). finalizeNotes' tail reaches this after a mode switch.
+export function editorRulerFollow() {
+  if (!S.song || !editor || !editor.classList || !editor.classList.contains("on") || !edRulerMoved()) return;
+  const f = S.edFollow, n = S.editingNote, pre = S.edPre;
+  const now = edReadPairs(), clean = editorDocked() ? !editorDirty() : !pre || (now.s === pre.s && now.e === pre.e && now.l === pre.l && now.p === pre.p);
+  if (!clean) return;
+  if (n && S.rollnotes.includes(n)) {
+    if (editorDocked() && (f.mode === "editing" || f.mode === "readonly")) editorLoad({kind: "anno", n});
+    else editorFill(n);
+  } else if (!n && !editorDocked()) editorFill(null, editorType());
+  else S.edGrid = ownBeatGrid();
+}
 export function editorAfterNotesChange() { // finalizeNotes' tail
+  editorRulerFollow();
   const f = S.edFollow;
   if (f.busy || !S.song || !editorFollowing()) return;
   if (f.songKey !== S.songKey) { // a new song's notes have landed: read its restored span
@@ -1660,12 +1676,19 @@ export function initNoteEditor4() {
     const g = S.edGrid, ed = S.editingNote, now = edReadPairs(), pre = ed ? S.edPre : null;
     const startKept = !!pre && now.s === pre.s && ed.b1 !== undefined;
     const endKept = !!pre && now.e === pre.e;
+    // review C7: the ruler moved under typed numbers (Learning ↔ Normal, a re-found beat) —
+    // never encode them in a frame no longer on screen; the next Save reads the new one
+    if (edRulerMoved() && (!pre || !(startKept && endKept && now.l === pre.l && now.p === pre.p))) {
+      S.edGrid = ownBeatGrid();
+      document.getElementById("nstatus").textContent = "The ruler changed since these numbers were filled in — check them against it and Save again.";
+      return;
+    }
     const b1v = document.getElementById("nb1").value, minBar = g ? shownFirstBar(g) : pickupBeats() ? 0 : 1; // bar 0 exists only while a pickup does (#1192)
     let b1 = Math.max(minBar, b1v === "" ? 1 : +b1v);
     let q1 = Math.max(1, getBeatPair("nq1", "ns1"));
     const typedStart = Math.max(0, g ? shownToTick(b1, q1, g) : barStartTick(b1) + (q1 - 1) * beatTicks()); // the start as typed, file ticks
     if (startKept) { b1 = ed.b1; q1 = ed.q1 || 1; }
-    else if (g) { const a = anchorFromTick(typedStart); b1 = a.b; q1 = a.q; }
+    else if (g) { const a = typedAnchorFromTick(typedStart, g); b1 = a.b; q1 = a.q; } // "1 / 1" on the ruler is the song start (review C5)
     let b2raw = null, q2raw = 0, endTick = null, untilKept;
     const withEnd = !["loop", "timesig", "chop", "tempo", "pickup"].includes(type); // these hide the end row: a stale hidden end must not refuse the Save (Josh #1147)
     if (withEnd && endKept && hasEnd(ed)) { b2raw = ed.b2; q2raw = ed.q2 || 0; untilKept = ed.until; endTick = annoTicks(ed)[1]; }

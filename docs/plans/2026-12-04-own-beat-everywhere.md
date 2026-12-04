@@ -543,3 +543,12 @@ must-fix 1 (the end check runs after both pairs resolve, kept or typed), must-fi
 9 (cancel restores the stored `b1/q1/b2/q2/until`), and the insert-no-`to` test from
 "Checked and fine". Left: 4 and 8 (before step 5b; captures are locked), 5 and 7
 (with step 5), 10 (pickupCheck rounding in own beats, with step 5).
+
+## Step 5 (Ask) — build notes (2026-12-04)
+
+- Boundary: model/grid.js `ask*` functions over `askGrid()` = `S.askGrid` (held per `askAct` call by `askHoldGrid`) else `learningGrid()`; no grid → exactly the old file-frame value. Normal mode's AI sees the Learning ruler (A1: no leak); picked, queued as a question in open-items.
+- Context: positions/lines via `askPosText`, note rows `askEdge`/`askBeatIn`, durations in own beats, tempo `askBpm`, a `ruler: … (frame <id>)` line (A4/B13 partial). notesTxtForDoc gets an own-beat branch on the Learning grid (declared ts).
+- Writes: add/edit annotations go typed → tick → `askAnchorSpan` (start through `typedAnchorFromTick`, C5); an edge the AI does not name keeps its stored bytes; find by tick within g.beat/4; loop targets via `ownLoopTarget`. Insert/copy/delete bars pass `{exact, line}` (C4/C8). Hand-written `(bar-1)*barTicks()` sites (until, edit_notes, copy annotations) ignored a pickup — fixed by `askAt`.
+- C7: `edRulerMoved`/`editorRulerFollow` (note-editor.js), `barSheetRulerMoved` (sheets.js).
+- Not converted: ✦ Annotate held in the file frame (`askInFileFrame`); generators route bars through the boundary but the A8 warp waits (captures are locked).
+- Guard: tests/own-beat.test.mjs scans src/ask for raw bar maths.

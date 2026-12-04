@@ -102,7 +102,7 @@ import { idbDraftOp } from "../platform/storage.js";
 import { idbOpen } from "../platform/storage.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { barAtTick, barBeatAt, barStartTick, fullBarsCount } from "../model/grid.js";
-import { ownBeatGrid, shownBarAtTick, shownBQ, shownToTick, noteEdgeTick } from "../model/grid.js";
+import { ownBeatGrid, shownBarAtTick, shownBQ, shownToTick, noteEdgeTick, gridStamp } from "../model/grid.js";
 import { addTrackUndoable } from "../model/edits.js";
 import { saveDraft } from "../model/versions.js";
 import { sectionLane } from "../gen/drummer.js";
@@ -1324,6 +1324,16 @@ export function openDeleteBars() {
   document.getElementById("deln").value = 1;
   document.getElementById("delbarsheet").classList.add("on");
 }
+// Review C7: a bar sheet held across a ruler he can see change (Learning ↔ Normal, a re-found
+// beat, a custom grid) must not cut in the frame it opened in: Go refuses once, says so,
+// and takes the new ruler for the next Go
+export function barSheetRulerMoved() {
+  const now = ownBeatGrid();
+  if (gridStamp(S.barSheetGrid || null) === gridStamp(now || null)) return false;
+  S.barSheetGrid = now;
+  setInfo("the ruler changed since this sheet opened — check the bar numbers against it and tap Go again");
+  return true;
+}
 export function openVersionsSheet() {
   document.getElementById("versionssheet").classList.add("on");
   renderVersionsSheet();
@@ -1605,11 +1615,12 @@ export function initSheets1() {
     const b = Math.max(1, Math.round(+document.getElementById("insb").value || 1));
     const q = Math.max(1, +document.getElementById("insq").value || 1);
     const n = Math.max(1, Math.round(+document.getElementById("insn").value || 1));
+    if (barSheetRulerMoved()) return;
     const g = S.barSheetGrid;
     const T = g ? noteEdgeTick(b, g, q) : Math.round(barStartTick(b) + (q - 1) * qt); // the pickup frame (#1192); the ruler's line on an own beat
     const delta = g ? (S.insUnit === "bars" ? noteEdgeTick(b + n, g, q) - T : Math.round(n * (S.insUnit === "beats" ? g.beat : g.beat / 4)))
       : Math.round(n * (S.insUnit === "bars" ? bt : S.insUnit === "beats" ? qt : qt / 4));
-    const k = insertTime(T, delta);
+    const k = insertTime(T, delta, {exact: !!g, line: g ? Math.round(shownToTick(b, q, g)) : T}); // the held grid decides, bands compare against the line (review C4, C8)
     document.getElementById("insbarsheet").classList.remove("on");
     setInfo(k ? "inserted " + n + " " + S.insUnit + " at " + b + "." + q + " — " + k + " things moved (one undo undoes)"
               : "nothing to insert into — is this song editable?");
@@ -1620,8 +1631,9 @@ export function initSheets1() {
     const bt = barTicks();
     const fromBar = Math.max(1, Math.round(+document.getElementById("delb").value || 1));
     const n = Math.max(1, Math.round(+document.getElementById("deln").value || 1));
+    if (barSheetRulerMoved()) return;
     const g = S.barSheetGrid;
-    const r = g ? deleteTime(noteEdgeTick(fromBar, g), noteEdgeTick(fromBar + n, g) - noteEdgeTick(fromBar, g)) : deleteTime(barStartTick(fromBar), n * bt);
+    const r = g ? deleteTime(noteEdgeTick(fromBar, g), noteEdgeTick(fromBar + n, g) - noteEdgeTick(fromBar, g), {exact: true, line: Math.round(shownToTick(fromBar, 1, g))}) : deleteTime(barStartTick(fromBar), n * bt, {exact: false});
     document.getElementById("delbarsheet").classList.remove("on");
     const where = n > 1 ? ("bar " + fromBar + "–" + (fromBar + n - 1)) : ("bar " + fromBar);
     setInfo(r ? where + " removed — everything after moved " + n + " bar" + (n === 1 ? "" : "s") + " earlier" +

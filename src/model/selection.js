@@ -442,15 +442,21 @@ export function splitApply(items, cutFor) { // shared: cut each note at cutFor(n
 // An anchor moved by Insert/Delete bars. On a capture's own beat the shift is not a
 // whole file 16th, so the anchor is kept exactly (4-decimal beats) instead of
 // re-snapped to the file's 16ths — insert then delete gives its bytes back (to-do #44).
-function gapSetStart(n, tick) {
-  if (!ownBeatGrid()) { setAnchorBQ(n, tick); return; }
+// opts (review C4, C8), from a caller that holds its grid: exact = keep moved anchors
+// exact (the held grid's choice, not a live read); line = the ruler's line the cut
+// stands for — notes cut at T (the line pulled back half a 16th), annotations
+// compare against the line itself, so a band ending ON it stays put.
+function gapSetStart(n, tick, exact) {
+  if (!exact) { setAnchorBQ(n, tick); return; }
   const a = anchorFromTick(Math.max(0, tick)); n.b1 = a.b; n.q1 = a.q;
 }
-function gapSetEnd(n, tick) {
-  if (!ownBeatGrid()) { setEndBQ(n, tick); return; }
+function gapSetEnd(n, tick, exact) {
+  if (!exact) { setEndBQ(n, tick); return; }
   setEndUnits(n, tick, barTicks(), beatTicks(), pickupTicks(), q => +q.toFixed(4));
 }
-export function openGapShift(T, delta) {
+function gapOpts(T, opts) { return {exact: opts && opts.exact !== undefined ? !!opts.exact : !!ownBeatGrid(), A: opts && typeof opts.line === "number" ? opts.line : T}; }
+export function openGapShift(T, delta, opts) {
+  const {exact, A} = gapOpts(T, opts);
   const annoBefore = annoSnapshot();
   const modItems = [];
   S.song.tracks.forEach((tr, ti) => tr.notes.forEach((n, ni) => {
@@ -464,17 +470,17 @@ export function openGapShift(T, delta) {
   let touched = 0;
   for (const n of S.rollnotes) {
     if (isSongLevelAnno(n)) continue; // sheet answers and song notes sit at 1.1 by convention, not by music — bar edits leave them
-    if (n.start >= T) { // at/after the point: the whole annotation slides
+    if (n.start >= A) { // at/after the point: the whole annotation slides
       if (!n.added) tombstone(n); // a published entry moved in place must be retired, or Publish/reload rebuilds it at the old bar (saveLocalNotes keeps only added ones)
-      gapSetStart(n, n.start + delta);
-      if (n.b2 !== undefined && n.b2 !== null) gapSetEnd(n, n.end + delta); // a REAL end only (closeGap's rule): a point note's synthetic n.end must not become a stored end
+      gapSetStart(n, n.start + delta, exact);
+      if (n.b2 !== undefined && n.b2 !== null) gapSetEnd(n, n.end + delta, exact); // a REAL end only (closeGap's rule): a point note's synthetic n.end must not become a stored end
       n.added = true;
       resolveNote(n); touched++;
-    } else if (n.b2 !== undefined && n.b2 !== null && n.end > T) {
+    } else if (n.b2 !== undefined && n.b2 !== null && n.end > A + (exact ? 0.5 : 0)) {
       // straddler: started before, still open PAST the point — stretch; an
-      // annotation ending exactly AT the point stays put (Josh's spec)
+      // annotation ending exactly AT the point stays put (Josh's spec; half a tick: a float end on the line)
       if (!n.added) tombstone(n);
-      gapSetEnd(n, n.end + delta);
+      gapSetEnd(n, n.end + delta, exact);
       n.added = true;
       resolveNote(n); touched++;
     }
@@ -496,8 +502,9 @@ export function openGapShift(T, delta) {
 // as openGapShift's "ends exactly at the point stays put". Returns the raw
 // pieces for ONE undo group; caller pushes undo and runs its own save/draw
 // (same contract as openGapShift).
-export function closeGap(T, len) {
-  const clamp = x => x < T ? x : Math.max(T, x - len);
+export function closeGap(T, len, opts) {
+  const {exact, A} = gapOpts(T, opts);
+  const clamp = x => x < A ? x : Math.max(A, x - len); // annotations: the line's span (notes below: T's)
   const annoBefore = annoSnapshot();
   const modItems = [], erasedItems = [];
   S.song.tracks.forEach((tr, ti) => tr.notes.forEach((n, ni) => {
@@ -522,7 +529,7 @@ export function closeGap(T, len) {
   let touched = 0, movedToT = 0;
   for (const n of S.rollnotes) {
     if (isSongLevelAnno(n)) continue; // as in openGapShift: song-level entries are not in the music
-    const wasInSpan = n.start >= T && n.start < T + len;
+    const wasInSpan = n.start >= A && n.start < A + len;
     const newStart = clamp(n.start);
     // a REAL declared range has n.b2 (resolveNote's own test); n.end alone
     // isn't safe here — chords/sections with no b2 still get a synthetic
@@ -534,8 +541,8 @@ export function closeGap(T, len) {
     const newEnd = hasEnd ? clamp(n.end) : n.end;
     if (newStart !== n.start || newEnd !== n.end) {
       if (!n.added) tombstone(n); // as in openGapShift: a published entry changed in place is retired and re-saved as a local copy
-      gapSetStart(n, newStart);
-      if (hasEnd) gapSetEnd(n, newEnd);
+      gapSetStart(n, newStart, exact);
+      if (hasEnd) gapSetEnd(n, newEnd, exact);
       n.added = true;
       resolveNote(n);
       touched++;
@@ -544,9 +551,9 @@ export function closeGap(T, len) {
   }
   return {modItems, erasedItems, annoBefore, touched, movedToT};
 }
-export function insertTime(T, delta) { // open a gap at tick T of delta ticks; ONE undo
+export function insertTime(T, delta, opts) { // open a gap at tick T of delta ticks; ONE undo (opts: openGapShift's)
   if (!editableSong() || delta <= 0) return 0;
-  const {modItems, annoBefore, touched} = openGapShift(T, delta);
+  const {modItems, annoBefore, touched} = openGapShift(T, delta, opts);
   pushUndo({kind: "group", entries: [{kind: "mod", items: modItems}, {kind: "anno", json: annoBefore}]});
   finalizeNotes();
   computeSongEnd();
@@ -557,9 +564,9 @@ export function insertTime(T, delta) { // open a gap at tick T of delta ticks; O
   return modItems.length + touched;
 }
 insertTime = prof("insertTime", insertTime); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
-export function deleteTime(T, len) { // close a gap at tick T of len ticks; ONE undo — closeGap's wrapper, mirrors insertTime
+export function deleteTime(T, len, opts) { // close a gap at tick T of len ticks; ONE undo — closeGap's wrapper, mirrors insertTime
   if (!editableSong() || len <= 0) return null;
-  const {modItems, erasedItems, annoBefore, touched, movedToT} = closeGap(T, len);
+  const {modItems, erasedItems, annoBefore, touched, movedToT} = closeGap(T, len, opts);
   pushUndo({kind: "group", entries: [{kind: "mod", items: modItems}, {kind: "eraseBatch", items: erasedItems}, {kind: "anno", json: annoBefore}]});
   finalizeNotes();
   saveEdits(); // persists the erased (gone) notes for an edited-capture song; drafts whole for a composition

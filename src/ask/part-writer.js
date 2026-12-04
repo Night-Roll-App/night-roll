@@ -8,8 +8,7 @@
 // and its line carries counts and writer names only — never a key, meter,
 // chord or pitch name.
 import { S } from "../state.js";
-import { barStartTick, barAtTick, beatTicks, beatsPerBarDisp, trackIsDrums, fullBarsCount } from "../model/grid.js";
-import { barTicks } from "../model/rollnotes.js";
+import { askEdge, askAt, askBarAt, askBarLen, askBeatLen, askBeatsPerBar, trackIsDrums, askBarsCount } from "../model/grid.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
 import { pitchName } from "../theory/chords.js";
 import { drBassTrack } from "../gen/drummer.js";
@@ -110,24 +109,24 @@ export function pwRequest(o) {
   if (!tr) throw new Error("pick a track to write");
   if (tr.kind === "audio") throw new Error("that track is a recording — pick a note track");
   if (trackIsDrums(ti)) throw new Error("the Drummer writes drums — pick a pitched track");
-  const nBars = fullBarsCount();
+  const nBars = askBarsCount();
   const fromBar = Math.round(+o.fromBar), toBar = Math.round(+o.toBar);
   if (!(fromBar >= 1)) throw new Error("say the bars to write (from bar 1)");
   if (!(toBar >= fromBar)) throw new Error("the last bar comes before the first");
   if (toBar - fromBar + 1 > PW_MAX_BARS) throw new Error("a part is written at most " + PW_MAX_BARS + " bars at a time — " + pwBars(fromBar, toBar) + " are " + (toBar - fromBar + 1));
   if (toBar > nBars) throw new Error(pwBars(fromBar, toBar) + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
-  const t0 = barStartTick(fromBar), t1 = barStartTick(toBar + 1);
+  const t0 = askEdge(fromBar), t1 = askEdge(toBar + 1);
   const spanS = pwSec(t1) - pwSec(t0);
   if (spanS > PW_MAX_SPAN_S) throw new Error(pwBars(fromBar, toBar) + " last " + Math.round(spanS) + " s — a part is written at most " + PW_MAX_SPAN_S + " s of music at a time; pick fewer bars");
   let afterBar = Math.min(nBars, toBar + PW_AFTER_BARS); // the target's own notes just after the span: the model hears where the part goes next
   let wb = Math.max(1, fromBar - PW_CONTEXT_BARS);
-  const winS = () => pwSec(barStartTick(afterBar + 1)) - pwSec(barStartTick(wb));
+  const winS = () => pwSec(askEdge(afterBar + 1)) - pwSec(askEdge(wb));
   while (winS() > PW_MAX_WINDOW_S && afterBar > toBar) afterBar--;
   while (winS() > PW_MAX_WINDOW_S && wb < fromBar) wb++;
-  const w0 = barStartTick(wb), w1 = barStartTick(afterBar + 1), w0s = pwSec(w0);
+  const w0 = askEdge(wb), w1 = askEdge(afterBar + 1), w0s = pwSec(w0);
   const rel = t => Math.round((pwSec(t) - w0s) * 1000) / 1000;
   const barStarts = [];
-  for (let b = wb; b <= afterBar + 1; b++) barStarts.push(rel(barStartTick(b)));
+  for (let b = wb; b <= afterBar + 1; b++) barStarts.push(rel(askAt(b)));
   const [lo, hi] = pwRange(ti);
   const tracks = [];
   let total = 0;
@@ -168,7 +167,7 @@ export function pwRequest(o) {
 // returns) for every track over the window — with no key line at all, in either mode — then
 // what to write. The target's rows inside the span are left out (a rewrite).
 export function pwText(o) {
-  const bt = barTicks(), qt = beatTicks(), beats = beatsPerBarDisp();
+  const bt = askBarLen(), qt = askBeatLen(), beats = askBeatsPerBar();
   const head = [
     "# The other parts, one row per bar: bar|beat pitch/duration … — beat 1 = the bar's first beat, " + beats + " beats per bar; duration in beats;",
     "# a pitch's octave and a duration carry over from the note before it in the same row (C4 = middle C). Drum rows read beat#drum.",
@@ -207,27 +206,27 @@ function pwSnap(tick, bs, qt) { // onto a 1/4- or 1/3-beat line when within PW_S
   return bestErr <= PW_SNAP_S ? best : tick;
 }
 export function pwHitsFromSeconds(notes, win) { // the note model: [[t, d, p], …] in seconds from the window's start
-  const qt = beatTicks(), hits = [];
+  const qt = askBeatLen(), hits = [];
   let bad = 0, snapped = 0;
   for (const n of Array.isArray(notes) ? notes : []) {
     if (!Array.isArray(n) || n.length < 3 || !n.slice(0, 3).every(Number.isFinite) || !(n[1] > 0) || n[2] < 0 || n[2] > 127) { bad++; continue; }
     const raw = pwTick(win.w0s + n[0]), rawEnd = pwTick(win.w0s + n[0] + n[1]);
-    const bs = barStartTick(barAtTick(raw));
-    const t = pwSnap(raw, bs, qt), e = pwSnap(rawEnd, barStartTick(barAtTick(rawEnd)), qt);
+    const bs = askAt(askBarAt(raw));
+    const t = pwSnap(raw, bs, qt), e = pwSnap(rawEnd, askAt(askBarAt(rawEnd)), qt);
     if (Math.abs(t - raw) > 0.5) snapped++;
     hits.push({t: Math.round(t), d: Math.round(e - t), p: Math.round(n[2]), v: askNoteVel(Math.round(t), bs)});
   }
   return {hits, bad, snapped};
 }
 export function pwHitsFromBars(notes) { // Claude: {bar, beat, dur_beats, pitch}; a bad note is dropped and counted, never the whole take (R9)
-  const qt = beatTicks(), beats = beatsPerBarDisp(), hits = [];
+  const qt = askBeatLen(), beats = askBeatsPerBar(), hits = [];
   let bad = 0;
   for (const n of Array.isArray(notes) ? notes : []) {
     if (!n || typeof n !== "object" || !Number.isInteger(n.bar) || n.bar < 1 || typeof n.beat !== "number" || !(n.beat >= 1 && n.beat < beats + 1) ||
         typeof n.dur_beats !== "number" || !(n.dur_beats > 0)) { bad++; continue; }
     const p = parsePitch(n.pitch);
     if (p === null || p < 0 || p > 127) { bad++; continue; }
-    const bs = barStartTick(n.bar), t = Math.round(bs + (n.beat - 1) * qt);
+    const bs = askAt(n.bar), t = Math.round(askAt(n.bar, n.beat));
     hits.push({t, d: Math.round(n.dur_beats * qt), p, v: askNoteVel(t, bs)});
   }
   return {hits, bad, snapped: 0};

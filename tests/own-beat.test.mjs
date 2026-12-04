@@ -522,14 +522,15 @@ test("own beat review 9: a band edge drag cancelled by a second finger keeps the
   } finally { run(`S.drag = null; S.pinch = null; S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
 });
 
-// should-fix 6: Ask's key-state line counts the file's bars like the rest of its context until step 5
-test("own beat review 6: Ask's Learning key-state line gives a ranged key in the file's bars; the label keeps the ruler's", () => {
+// should-fix 6, then step 5: Ask's key-state line counts the ruler's bars like the rest of its context
+test("own beat review 6 / step 5: Ask's Learning key-state line gives a ranged key in the ruler's bars, as the label does", () => {
   openWaltz("learning");
   try {
     scratchAnnos([{at: [9, 1], to: [16], type: "key", key: "C"}, {at: [17, 1], type: "key", key: "G"}]);
     const r = val(`(() => { const k = S.keyRegions[0]; return {file: "(" + k.b1 + "–" + k.b2 + ")", sb: shownBars(k)}; })()`);
     assert.notEqual(r.sb.b1, 9, "the ruler's bars differ from the file's on this capture: " + JSON.stringify(r));
-    assert.ok(val(`askKeyStateLine()`).includes("C" + r.file), val(`askKeyStateLine()`));
+    assert.ok(val(`askKeyStateLine()`).includes("C(" + r.sb.b1 + "–" + r.sb.b2 + ")"), val(`askKeyStateLine()`));
+    assert.ok(!val(`askKeyStateLine()`).includes("C" + r.file), "never the file's bars: " + val(`askKeyStateLine()`));
     assert.ok(val(`keyLabelState().text`).includes("C(" + r.sb.b1 + "–" + r.sb.b2 + ")"), val(`keyLabelState().text`));
   } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
 });
@@ -546,4 +547,147 @@ test("own beat review: inserting a bar before a point text note moves it and giv
     assert.deepEqual(j.at, [7, 1]);
     assert.equal(j.to, undefined, JSON.stringify(j));
   } finally { run(`S.rollnotes = []; finalizeNotes(); S.songKey = null; S._ownBeat = null; S.playCursor = 0;`); }
+});
+
+// ---- Step 5 (to-do #44 §5 + review A4, A5, A7, B10): Ask reads and writes the
+// ruler's bars. Its frame is the LEARNING grid whatever the mode (review A1:
+// Normal's found count never reaches the AI context), held for one act call.
+test("own beat step 5: src/ask does no bar maths of its own — every bar and beat goes through model/grid.js's ask* boundary (review B10)", async () => {
+  const { readdirSync } = await import("node:fs");
+  const dir = new URL("../src/ask/", import.meta.url), bad = [];
+  for (const f of readdirSync(dir).filter(x => x.endsWith(".js"))) {
+    readFileSync(new URL(f, dir), "utf8").split("\n").forEach((l, i) => {
+      const code = l.replace(/\/\/.*$/, "");
+      if (/\b(barStartTick|barBeatAt|barAtTick|fullBarsCount|pickupTicks|beatsPerBarDisp|effTs)\b|\bbarTicks\(\)|\bbeatTicks\(\)/.test(code)) bad.push(f + ":" + (i + 1) + ": " + l.trim().slice(0, 110));
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("own beat step 5: the Ask context on the Waltz counts the ruler's bars (Learning's, in both modes), its rows hold the notes that belong to each bar, the tempo is the music's, and no meter is named", () => {
+  for (const mode of ["learning", "normal"]) {
+    openWaltz(mode);
+    try {
+      run(`S.askCaps.bridge = false; S.playCursor = Math.round(shownToTick(9, 1, learningGrid()));
+           S.rangeSel = {a: Math.round(shownToTick(9, 1, learningGrid())), b: Math.round(shownToTick(11, 1, learningGrid())), cycle: false};`);
+      const ctx = val(`askContext(askSpan(), askBudget())`);
+      assert.match(ctx, /cursor: bar 9 beat 1\b/, mode);
+      assert.match(ctx, /ruler selection: from bar 9 beat 1 up to bar 11 beat 1/, mode);
+      assert.match(ctx, /notes in bars 9–10/, mode);
+      assert.match(ctx, /meter: 4\/4/, mode);
+      assert.doesNotMatch(ctx, /3\/4|\b3 beats/, mode + ": no found meter");
+      assert.match(ctx, /ruler: the music's own beat/, mode);
+      const want = val(`Math.round(6e7 / S.song.tempos[0].usq * beatTicks() / learningGrid().beat)`);
+      assert.match(ctx, new RegExp("tempo: " + want + " bpm"), mode + ": the music's tempo");
+      assert.notEqual(want, val(`Math.round(6e7 / S.song.tempos[0].usq)`));
+      const rows = ctx.split("\n").filter(l => l.startsWith("bar 9: "));
+      const count = rows.reduce((a, l) => a + l.slice(7).split(", ").length, 0);
+      assert.equal(count, val(`S.song.tracks.flatMap(t => t.notes.filter(n => !n.gone && noteShownBar(n.t, learningGrid()) === 9)).length`), mode + ": " + rows.join(" | "));
+      assert.ok(rows.some(l => /^bar 9: 1 /.test(l)), "a downbeat note reads beat 1: " + rows.join(" | "));
+      // read_bars gives the same rows as the compact context
+      assert.match(val(`askReadBars({from_bar: 9, to_bar: 9})`), /\n9\|1/);
+    } finally { run(`S.rangeSel = null; S.playCursor = 0;`); closeWaltz(); }
+  }
+});
+
+test("own beat step 5: go_to, select and the annotation actions count the ruler's bars on the Waltz; a typed key at bar 1 beat 1 is the song start (review C5)", async () => {
+  openWaltz("learning");
+  try {
+    run(`S.rollnotes = []; finalizeNotes();`);
+    const line = (b, q = 1) => val(`shownToTick(${b}, ${q}, learningGrid())`);
+    await app.run(`askAct({do: [{action: "go_to", bar: 9}]})`);
+    assert.equal(val(`S.playCursor`), Math.round(line(9)), "go_to 9 = the ruler's line 9");
+    await app.run(`askAct({do: [{action: "select", from_bar: 9, to_bar: 10, cycle: false}]})`);
+    assert.deepEqual(val(`[S.rangeSel.a, S.rangeSel.b]`), [Math.round(line(9)), Math.round(line(11))]);
+    // add at ruler bar 9: the same anchor the editor stores for a typed 9
+    await app.run(`askAct({do: [{action: "add_annotation", kind: "note", bar: 9, beat: 1, text: "B part"}]})`);
+    const a = val(`(() => { const n = S.rollnotes.find(n => n.text === "B part"); return {b: n.b1, q: n.q1, t: anchorTick(n.b1, n.q1), shown: shownAnchorText(n, learningGrid())}; })()`);
+    assert.ok(Math.abs(a.t - line(9)) <= 0.5, JSON.stringify(a));
+    assert.deepEqual({b: a.b, q: a.q}, val(`anchorFromTick(shownToTick(9, 1, learningGrid()))`));
+    assert.equal(a.shown, "bar 9");
+    // a section through ruler bar 12 (end_bar inclusive, whole bars)
+    await app.run(`askAct({do: [{action: "add_annotation", kind: "section", bar: 9, end_bar: 12, text: "B"}]})`);
+    const s = val(`(() => { const n = S.rollnotes.find(n => n.section && n.text === "B"); return {e: n.end, sh: shownBars(n, learningGrid())}; })()`);
+    assert.deepEqual(s.sh, {b1: 9, b2: 12});
+    assert.ok(Math.abs(s.e - line(13)) <= 1, "ends on the ruler's 13: " + JSON.stringify(s));
+    // the context lists them in the ruler's bars
+    const ctx = val(`askAnnotationsTextCompact()`);
+    assert.match(ctx, /\[9\.1\] note: B part/);
+    assert.match(ctx, /\[9\.1-12\.4\] section: B/);
+    // edit / delete find it by the ruler's bar
+    await app.run(`askAct({do: [{action: "edit_annotation", bar: 9, beat: 1, match_text: "B part", text: "B part (edited)"}]})`);
+    assert.ok(val(`S.rollnotes.some(n => n.text === "B part (edited)" && Math.abs(anchorTick(n.b1, n.q1) - ${line(9)}) <= 0.5)`), "edited in place");
+    await app.run(`askAct({do: [{action: "delete_annotation", bar: 9, beat: 1, match_text: "edited"}]})`);
+    assert.ok(!val(`S.rollnotes.some(n => /edited/.test(n.text))`));
+    // a key typed at the ruler's 1.1 covers the song (bar 1's line is a few ticks in on the Waltz)
+    assert.ok(line(1) > 0.5);
+    await app.run(`askAct({do: [{action: "add_annotation", kind: "key", bar: 1, beat: 1, text: "C"}]})`);
+    assert.deepEqual(val(`(() => { const n = S.rollnotes.find(n => n.keydir !== undefined); return [n.b1, n.q1 || 1]; })()`), [1, 1]);
+    // the act call held its grid: nothing in it read a live Normal grid
+    assert.equal(val(`S.askGrid === undefined`), true);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.rangeSel = null; S.playCursor = 0;`); closeWaltz(); }
+});
+
+test("own beat step 5: a song with no own grid gets the file's bars from every Ask boundary function, exactly as before", () => {
+  plainScratch("local/own-beat-ask-nogrid.mid");
+  try {
+    run(`S.declaredPickup = 1;`);
+    const r = val(`[askAt(3, 2), barStartTick(3) + beatTicks(), askEdge(5), barStartTick(5), askBQ(5000), barBeatAt(5000), askBarsCount(), fullBarsCount(), askBeatIn(barStartTick(4) + 240, 4), askPosText(5000), askFrameId()]`);
+    assert.equal(r[0], r[1]); assert.equal(r[2], r[3]); assert.deepEqual(r[4], r[5]); assert.equal(r[6], r[7]);
+    assert.equal(r[8], 1.5); assert.equal(r[9], r[5][0] + "." + Math.round(r[5][1] * 100) / 100); assert.equal(r[10], null);
+  } finally { run(`S.declaredPickup = null; S.songKey = null; S._ownBeat = null;`); }
+});
+
+// review C5 in the editor: "1 / 1" typed on the Waltz stores the song start
+test("own beat step 5 (review C5): a key typed in the editor at the ruler's bar 1 beat 1 is stored at the song start", () => {
+  openWaltz("normal");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];
+         S.playCursor = Math.round(shownToTick(4)); openEditor(null, "key");
+         document.getElementById("nb1").value = "1"; setBeatPair("nq1", "ns1", 1);
+         document.getElementById("nsave").dispatchEvent(new Event("click"));`);
+    assert.deepEqual(val(`(() => { const n = S.rollnotes.find(n => n.keydir !== undefined || n.keypartial); return n ? [n.b1, n.q1 || 1] : null; })()`), [1, 1]);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0; document.getElementById("noteeditor").classList.remove("on");`); closeWaltz(); }
+});
+
+// review C7: an editor (or bar sheet) held across a ruler he can see change
+test("own beat step 5 (review C7): after a Learning ↔ Normal switch a clean editor refills from the new ruler; a typed one refuses to Save in the old frame", () => {
+  openWaltz("normal");
+  try {
+    const a9 = val(`anchorFromTick(shownToTick(9))`);
+    scratchAnnos([{at: [a9.b, a9.q], text: "nine"}]);
+    run(`if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];`);
+    run(`openEditor(S.rollnotes.find(n => n.text === "nine"));`);
+    assert.equal(val(`document.getElementById("nb1").value`), "9");
+    run(`setAppMode("learning"); applyMode();`);
+    const learn = val(`String(shownBQ(S.rollnotes.find(n => n.text === "nine").start)[0])`);
+    assert.notEqual(learn, "9");
+    assert.equal(val(`document.getElementById("nb1").value`), learn, "clean: refilled from the Learning ruler");
+    // typed, then the ruler changes: Save refuses and nothing is stored
+    const before = entryLines();
+    run(`document.getElementById("nb1").value = "5"; setBeatPair("nq1", "ns1", 1); setAppMode("normal"); applyMode();
+         document.getElementById("nstatus").textContent = ""; document.getElementById("nsave").dispatchEvent(new Event("click"));`);
+    assert.match(val(`document.getElementById("nstatus").textContent`), /ruler changed/i);
+    assert.deepEqual(entryLines(), before);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); document.getElementById("noteeditor").classList.remove("on");`); closeWaltz(); }
+});
+
+// review C4 + C8: Insert bars on an own grid leaves a band that ends on the cut line alone
+test("own beat step 5 (review C4, C8): a section through ruler bar 8 keeps its bytes when 2 bars are inserted at 9; the movers take exact/snapped from the caller", () => {
+  openWaltz("normal");
+  try {
+    const a5 = val(`anchorFromTick(shownToTick(5))`), a9 = val(`anchorFromTick(shownToTick(9))`);
+    scratchAnnos([{at: [a5.b, a5.q], type: "section", label: "A"}]);
+    run(`(() => { const n = S.rollnotes.find(n => n.section); setEndUnits(n, Math.round(shownToTick(9)), barTicks(), beatTicks(), pickupTicks(), q => +q.toFixed(4)); n.added = true; resolveNote(n); finalizeNotes(); })()`);
+    run(`songLS.setItem(draftStoreKey(S.songKey), "{}"); RULES.capture.editNotes = true;`);
+    const sec = () => val(`JSON.stringify(noteToJSON(S.rollnotes.find(n => n.section)))`);
+    const before = sec();
+    run(`S.playCursor = Math.round(shownToTick(9)); S.insUnit = "bars"; openInsertBars(); document.getElementById("insb").value = "9"; document.getElementById("insq").value = "1"; document.getElementById("insn").value = "2";
+         document.getElementById("insgo").dispatchEvent(new Event("click"));`);
+    assert.equal(sec(), before, "ends on the cut line: stays put");
+    // C8: the grid gone by Go — the held one still decides exact vs snapped
+    run(`openDeleteBars(); document.getElementById("delb").value = "9"; document.getElementById("deln").value = "2"; S.gridDiv = 4;`);
+    run(`document.getElementById("delgo").dispatchEvent(new Event("click"));`);
+    assert.match(val(`S.statusHistory[S.statusHistory.length - 1].text`), /ruler changed/i, "a sheet whose ruler changed refuses");
+  } finally { run(`S.gridDiv = null; S.rollnotes = []; finalizeNotes(); songLS.removeItem(draftStoreKey(${JSON.stringify(KEY)})); RULES.capture.editNotes = false; S.playCursor = 0;`); closeWaltz(); }
 });

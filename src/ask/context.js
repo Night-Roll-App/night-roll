@@ -4,7 +4,6 @@ import { titleCaseSlug } from "../model/catalog.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { linkRepoLabel } from "../platform/base.js";
 import { appMode } from "../platform/mode.js";
-import { barTicks } from "../model/rollnotes.js";
 import { wrap } from "../render/roll.js";
 import { pxPerTick } from "../render/roll.js";
 import { sfDeclaredAtRaw } from "../model/song.js";
@@ -12,8 +11,7 @@ import { pitchNameAt } from "../model/song.js";
 import { spellPcAt } from "../model/song.js";
 import { estimateKey } from "../model/song.js";
 import { keyNameAt } from "../model/song.js";
-import { beatTicks } from "../model/grid.js";
-import { effTs } from "../model/grid.js";
+import { askGrid, askAt, askEdge, askNoteBar, askBQ, askBarLen, askBeatLen, askBeatsPerBar, askBeatIn, askPosText, askBpm, askFrameId, askBarsCount, askTs, shownBars } from "../model/grid.js";
 import { trackIsDrums } from "../model/grid.js";
 import { songGroups, autoGroupsCaveat } from "../ui/groups.js";
 import { kitKeyOf } from "../model/grid.js";
@@ -39,8 +37,7 @@ import { baseName } from "../model/rollnotes.js";
 import { nameChord } from "../theory/chords.js";
 import { askAnnotationsTextCompact } from "./tools.js";
 import { askAnnotationsText } from "./tools.js";
-import { askBarsCount } from "./tools.js";
-import { pickupBeats, barStartTick, barAtTick, barBeatAt } from "../model/grid.js";
+import { pickupBeats } from "../model/grid.js";
 import { dedupedNotesWithIndex } from "../model/rollnotes.js";
 import { annoShown } from "../model/rollnotes.js";
 import { askAnnotationStructural } from "./tools.js";
@@ -108,10 +105,12 @@ export const ASK_CPT = 2;
 // frame everywhere — display bars/beats (chop-relative, the declared meter's
 // counted beat). The turn is sent against the span as frozen at Send.
 export function askSpan() {
-  const bt = barTicks();
+  const bt = askBarLen();
   const end = Math.max(bt, S.songEndTick);
   let t0, t1, src;
-  const floorBar = t => Math.max(0, barStartTick(barAtTick(t))), ceilBar = t => barStartTick(barAtTick(t - 1) + 1); // bar lines of the pickup frame (#1192): bar 0 starts at the song's start
+  // the bars of the ruler's frame (askGrid: the pickup frame, or the music's own beat); edges are the
+  // notes' (a downbeat played a hair early is its bar's, review A3): bar 0 starts at the song's start
+  const floorBar = t => Math.max(0, askEdge(askNoteBar(t))), ceilBar = t => askEdge(askLastBar(t) + 1);
   if (S.rangeSel && S.rangeSel.b > S.rangeSel.a) {
     t0 = floorBar(S.rangeSel.a); t1 = ceilBar(S.rangeSel.b); src = "selected";
   } else {
@@ -123,8 +122,10 @@ export function askSpan() {
   }
   if (src === "in view") { t0 = Math.max(0, Math.min(t0, end - bt)); t1 = Math.min(t1, end); } // a ruler selection may reach past the song's end (a fill can extend it)
   t1 = Math.max(t0 + bt, t1);
-  return {t0, t1, from: barAtTick(t0), to: barAtTick(t1 - 1), src};
+  return {t0, t1, from: askNoteBar(t0), to: askLastBar(t1), src};
 }
+// the bar of the last note-time before t (an exclusive end): t's bar when t is mid-bar, the bar before when t is on (or a half-16th before) a line
+export function askLastBar(t) { const g = askGrid(); return askNoteBar(t - 1 - (g ? g.beat / 8 : 0)); }
 export function askSpanLabel(sp) { return "bars " + sp.from + " through " + sp.to + " (" + sp.src + ")"; } // never a dash (Josh #1137)
 export function askKeyDeclared(t0, t1) { return sfDeclaredAtRaw(t0) !== null || S.keyRegions.some(r => r.start >= t0 && r.start < t1); }
 // askKeySpellComment: the one comment line stating whether/how pitches below
@@ -147,25 +148,25 @@ export function askKeySpellComment(t0, t1) {
   return {declared, est, line};
 }
 export function askSpanNotes(t0, t1, maxChars) { // notesTxtFor's shape, three deltas: declared meter, display beats, one speller
-  const bt = barTicks(), qt = beatTicks(), ts = effTs();
+  const qt = askBeatLen(), ts = askTs();
   const fmt = x => String(Math.round(x * 100) / 100);
   const {est, line} = askKeySpellComment(t0, t1);
   const L = [];
   L.push("# Format: bar N: beat pitch duration, … — beat = the counted beat of the declared meter (" + ts[0] + "/" + ts[1] + ": " + ts[0] + " beats per bar, 1 = the downbeat); duration in the same unit.");
   L.push("# duration is GATE TIME (how long the note was held), NOT a notated value; RHYTHM comes from ONSET SPACING (the beat column): staccato notes gating at 0.33 are still eighths, not triplets.");
   L.push(line);
-  const k0 = barAtTick(t0), k1 = barAtTick(t1 - 1) + 1; // bar NUMBERS of the pickup frame: a span over the pickup starts at "bar 0:" (#1192)
+  const k0 = askNoteBar(t0), k1 = askLastBar(t1) + 1; // bar NUMBERS of the ruler's frame: a span over the pickup starts at "bar 0:" (#1192)
   let cut = null, size = L.join("\n").length;
   S.song.tracks.forEach((tr, ti) => {
     const head = "\n## track " + (ti + 1) + (tr.name ? " (" + tr.name + ")" : "") + (trackIsDrums(ti) ? " [drums]" : "") + (trackAudible(ti) ? "" : " [muted]");
     const rows = [];
     for (let k = k0; k < k1; k++) {
       if (cut !== null && k > cut) break;
-      const bs = barStartTick(k);
-      const ns = tr.notes.filter(n => !n.gone && n.t >= Math.max(bs, t0) && n.t < Math.min(bs + bt, t1)).sort((a, c) => a.t - c.t || a.p - c.p);
+      const bs = askEdge(k), be = askEdge(k + 1);
+      const ns = tr.notes.filter(n => !n.gone && n.t >= Math.max(bs, t0) && n.t < Math.min(be, t1)).sort((a, c) => a.t - c.t || a.p - c.p);
       if (!ns.length) continue;
       const row = "bar " + k + ": " + ns.map(n =>
-        fmt((n.t - bs) / qt + 1) + " " + (trackIsDrums(ti) ? String(kitKeyOf(tr, n.p)) : pitchNameAt(n.p, n.t, sfDeclaredAtRaw(n.t) ?? (est ? est.sf : null))) + " " + fmt(n.d / qt)).join(", ");
+        fmt(askBeatIn(n.t, k)) + " " + (trackIsDrums(ti) ? String(kitKeyOf(tr, n.p)) : pitchNameAt(n.p, n.t, sfDeclaredAtRaw(n.t) ?? (est ? est.sf : null))) + " " + fmt(n.d / qt)).join(", ");
       if (maxChars && size + head.length + row.length + 2 > maxChars) { cut = k; break; }
       rows.push(row); size += row.length + 1;
     }
@@ -188,11 +189,11 @@ export function askSpanNotes(t0, t1, maxChars) { // notesTxtFor's shape, three d
 // estimateKey() can never drift between the two. Drums: the raw note number,
 // "#"-prefixed so a run of digits can't be misread as another beat.
 export function askSpanNotesCompact(t0, t1, maxChars) {
-  const bt = barTicks(), qt = beatTicks();
+  const qt = askBeatLen();
   const fmt = x => String(Math.round(x * 100) / 100);
   const {est, line} = askKeySpellComment(t0, t1);
   const L = [line];
-  const k0 = barAtTick(t0), k1 = barAtTick(t1 - 1) + 1; // bar NUMBERS of the pickup frame (#1192)
+  const k0 = askNoteBar(t0), k1 = askLastBar(t1) + 1; // bar NUMBERS of the ruler's frame (#1192)
   let cut = null, size = L.join("\n").length;
   S.song.tracks.forEach((tr, ti) => {
     const drums = trackIsDrums(ti);
@@ -200,12 +201,12 @@ export function askSpanNotesCompact(t0, t1, maxChars) {
     const rows = [];
     for (let b = k0; b < k1; b++) {
       if (cut !== null && b > cut) break;
-      const bs = barStartTick(b);
-      const ns = tr.notes.filter(n => !n.gone && n.t >= Math.max(bs, t0) && n.t < Math.min(bs + bt, t1)).sort((a, c) => a.t - c.t || a.p - c.p);
+      const bs = askEdge(b), be = askEdge(b + 1);
+      const ns = tr.notes.filter(n => !n.gone && n.t >= Math.max(bs, t0) && n.t < Math.min(be, t1)).sort((a, c) => a.t - c.t || a.p - c.p);
       if (!ns.length) continue;
       let lastOct = null, lastDur = null; // reset each row: "the previous note in the row" never reaches across bars
       const toks = ns.map(n => {
-        const beat = fmt((n.t - bs) / qt + 1), dur = fmt(n.d / qt);
+        const beat = fmt(askBeatIn(n.t, b)), dur = fmt(n.d / qt);
         if (drums) { const tok = beat + "#" + kitKeyOf(tr, n.p) + (dur !== lastDur ? "/" + dur : ""); lastDur = dur; return tok; }
         const oct = Math.floor(n.p / 12) - 1, cls = spellPcAt(n.p % 12, n.t, sfDeclaredAtRaw(n.t) ?? (est ? est.sf : null));
         let tok = beat + cls;
@@ -232,15 +233,15 @@ export function askSpanNotesCompact(t0, t1, maxChars) {
 // askSpan's own invariant (t0/t1 are always floor/ceil'd to a bar) — so,
 // unlike askSpanNotesCompact's inner loop, it does not need to clamp to a
 // t0/t1 that could land mid-bar.
-export function askBarRow(tr, ti, k, bt, qt, est) { // k = the bar NUMBER in the ruler's frame (0 = the pickup bar, #1192)
+export function askBarRow(tr, ti, k, bt, qt, est) { // k = the bar NUMBER in the ruler's frame (0 = the pickup bar, #1192); bt is unused since the edges came from askEdge (kept for the callers' shape)
   const fmt = x => String(Math.round(x * 100) / 100);
   const drums = trackIsDrums(ti);
-  const bs = barStartTick(k);
-  const ns = tr.notes.filter(n => !n.gone && n.t >= bs && n.t < bs + bt).sort((a, c) => a.t - c.t || a.p - c.p);
+  const bs = askEdge(k), be = askEdge(k + 1);
+  const ns = tr.notes.filter(n => !n.gone && n.t >= bs && n.t < be).sort((a, c) => a.t - c.t || a.p - c.p);
   if (!ns.length) return null;
   let lastOct = null, lastDur = null; // reset every bar — never carries across bars, same rule as askSpanNotesCompact
   const toks = ns.map(n => {
-    const beat = fmt((n.t - bs) / qt + 1), dur = fmt(n.d / qt);
+    const beat = fmt(askBeatIn(n.t, k)), dur = fmt(n.d / qt);
     if (drums) { const tok = beat + "#" + kitKeyOf(tr, n.p) + (dur !== lastDur ? "/" + dur : ""); lastDur = dur; return tok; }
     const oct = Math.floor(n.p / 12) - 1, cls = spellPcAt(n.p % 12, n.t, sfDeclaredAtRaw(n.t) ?? (est ? est.sf : null));
     let tok = beat + cls;
@@ -276,9 +277,9 @@ export function askBarFingerprint(k, bt, qt, est) { // k = the bar number
 // call is about to show in full; a cached bar's hash is already on record
 // and needs no restaging.
 export function askSpanNotesCompactCached(t0, t1, maxChars, key) {
-  const bt = barTicks(), qt = beatTicks();
+  const bt = askBarLen(), qt = askBeatLen();
   const {est, line} = askKeySpellComment(t0, t1);
-  const k0 = barAtTick(t0), k1 = barAtTick(t1 - 1) + 1; // bar numbers (the pickup bar is 0)
+  const k0 = askNoteBar(t0), k1 = askLastBar(t1) + 1; // bar numbers (the pickup bar is 0)
   const prevBars = askSentGet(key).bars || {};
   const bars = [];
   for (let k = k0; k < k1; k++) {
@@ -363,7 +364,7 @@ export function askAppState() { // what is running: build, install, audio engine
 export function askModeLine() { return appMode() === "normal" ? "mode: normal" : null; }
 export function askViewCursorLine(bt, qt, tick) { // shared by the song chat's own line (below) and askOpenSongLine (general/Terminal's compact summary) — one wording, never duplicated
   return "view: " + S.viewMode + (S.playing ? ", playing" : ", paused") + (S.playRate !== 1 ? " at " + Math.round(S.playRate * 100) + "% speed" : "") +
-         "; cursor: bar " + barBeatAt(tick)[0] + " beat " + (Math.round(barBeatAt(tick)[1] * 100) / 100);
+         "; cursor: bar " + askPosText(tick).replace(".", " beat ");
 }
 // The ruler selection's exact edges (Josh #1142: askSpan rounds it out to whole
 // bars, so a span starting a 32nd late read as the bar before it). b is the
@@ -371,7 +372,7 @@ export function askViewCursorLine(bt, qt, tick) { // shared by the song chat's o
 export function askRulerSelLine(bt, qt) {
   const r = S.rangeSel;
   if (!r || !(r.b > r.a)) return null;
-  const at = t => "bar " + barBeatAt(t)[0] + " beat " + (Math.round(barBeatAt(t)[1] * 100) / 100);
+  const at = t => "bar " + askPosText(t).replace(".", " beat ");
   return "ruler selection: from " + at(r.a) + " up to " + at(r.b) + " (the end point not included)" +
          (r.off ? ", parked" : r.cycle ? ", cycling" : "");
 }
@@ -383,7 +384,7 @@ export function askRulerSelLine(bt, qt) {
 // already carries.
 export function askOpenSongLine() {
   if (!S.songKey || !S.song) return null;
-  return "open song: " + songTitleOf(S.songKey) + " (" + S.songKey + ", " + songWhereLabel(S.songKey) + ") — " + askViewCursorLine(barTicks(), beatTicks(), curTick());
+  return "open song: " + songTitleOf(S.songKey) + " (" + S.songKey + ", " + songWhereLabel(S.songKey) + ") — " + askViewCursorLine(askBarLen(), askBeatLen(), curTick());
 }
 // "New since your last message:" (2026-09-30, Josh via the iPad Ask — every
 // bridge message should carry what changed since his last one, so he never
@@ -523,8 +524,8 @@ export function askTerminalContext() {
 // Normal states declared-vs-estimated plainly instead, since an estimate
 // may be named under RULE_NORMAL.
 export function askKeyStateLine() {
-  if (appMode() !== "normal") return "key state: " + keyLabelState(null).text + " — 'not set' means the user has NOT discovered the key; do not reveal it";
-  if (S.keyRegions.length) return "key state: declared " + S.keyRegions.map(r => r.name + (r.b2 ? "(" + r.b1 + "–" + r.b2 + ")" : "")).join(", ");
+  if (appMode() !== "normal") return "key state: " + keyLabelState(askGrid()).text + " — 'not set' means the user has NOT discovered the key; do not reveal it";
+  if (S.keyRegions.length) return "key state: declared " + S.keyRegions.map(r => { const b = shownBars(r, askGrid()); return r.name + (r.b2 ? "(" + b.b1 + "–" + b.b2 + ")" : ""); }).join(", ");
   const est = estimateKey();
   return est ? "key state: estimated " + est.name + " (Krumhansl, confidence " + (Math.round(est.conf * 100) / 100) + ")"
              : "key state: undetermined — not enough notes yet to estimate";
@@ -540,7 +541,7 @@ export function askContext(sp, budget) { // the ONE block per request; never sto
     if (ns) s += "\n" + ns;
     return s;
   }
-  const bt = barTicks(), qt = beatTicks(), ts = effTs();
+  const bt = askBarLen(), qt = askBeatLen(), ts = askTs();
   const tick = curTick();
   const own = editableSong(); // P1: was missing the link-mode/compare-repo guards editableSong() has (Bugs found, docs/provenance-plan.md) — a linked/compare-repo song now correctly tells the tutor it's locked, like everywhere else
   const tempo = S.song.tempos.reduce((acc, t) => (t.tick <= sp.t0 ? t : acc), S.song.tempos[0]);
@@ -548,7 +549,9 @@ export function askContext(sp, budget) { // the ONE block per request; never sto
   L.push("song: " + baseName() + (S.songKey && S.songKey.startsWith("albums/") ? " (album: " + S.songKey.split("/")[1] + ")" : "") +
          (own ? " — the user's own composition (editable)" : " — a locked capture the user is studying"));
   L.push("meter: " + ts[0] + "/" + ts[1] + " (beat = " + (ts[1] === 8 ? "eighth" : ts[1] === 16 ? "sixteenth" : ts[1] === 2 ? "half note" : "quarter") + "), tempo: " +
-         Math.round(6e7 / tempo.usq) + " bpm, " + askBarsCount() + " bars" + (pickupBeats() ? " and a pickup" : ""));
+         Math.round(askBpm(6e7 / tempo.usq)) + " bpm, " + askBarsCount() + " bars" + (pickupBeats() ? " and a pickup" : ""));
+  const fid = askFrameId(); // a capture whose notes keep their own beat off the file's grid: the ruler stands on it (to-do #44)
+  if (fid) L.push("ruler: the music's own beat (frame " + fid + ") — every bar, beat and length here and in your actions counts it; if this frame id differs from an earlier turn's, re-read bar numbers from this context");
   if (pickupBeats()) L.push("pickup: " + pickupBeats() + " beat" + (pickupBeats() === 1 ? "" : "s") + " — bar 0 is the pickup, bar 1 the first full bar"); // #1192: the user set it; never suggest one
   L.push("tracks: " + S.song.tracks.map((t, i) => (t.name || "track " + (i + 1)) + (trackIsDrums(i) ? " (drums)" : "") + (trackAudible(i) ? "" : " (muted)")).join(", "));
   { const gs = songGroups(); // track groups: only when the song has one

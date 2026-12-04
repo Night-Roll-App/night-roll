@@ -1,5 +1,5 @@
 import { S } from "../state.js";
-import { barTicks } from "./rollnotes.js";
+import { barTicks, setEndUnits, setEndBQ } from "./rollnotes.js";
 import { songLS } from "../platform/songstore.js";
 import { originOf } from "./provenance.js";
 import { appMode } from "../platform/mode.js";
@@ -319,6 +319,84 @@ export function ownWarpTick(t, fileT0, shownT0, g) {
 // a short stamp naming the frame, so an Ask turn can tell the grid changed under it
 export function gridStamp(g = ownBeatGrid()) {
   return g ? "own " + g.beat.toFixed(2) + "@" + g.origin.toFixed(1) + "/" + g.beatsPerBar : "file " + barTicks() + "@" + pickupTicks();
+}
+// A position TYPED on the ruler → the stored anchor (review C5): within half an
+// own 16th of the song's start it is the song-start anchor itself (a key or tempo
+// typed at "1 / 1" must cover the song, and bar 1's early downbeat notes with it).
+export function typedAnchorFromTick(t, g = ownBeatGrid()) {
+  return anchorFromTick(g && t > 0 && t < g.beat / 8 ? 0 : t);
+}
+// ---- Ask's frame (to-do #44 step 5): every bar and beat the AI reads or writes
+// goes through these, never barStartTick/barBeatAt/barTicks() in src/ask (a vm
+// test enforces it). The frame is the open song's LEARNING grid whatever the
+// mode (review A1, CLAUDE.md: Normal's found count never reaches the AI
+// context): his declared meter, else 4 beats, on the music's own beat. One act
+// call holds its grid from the first action to the last (S.askGrid, review A4);
+// no own grid = the file's frame, every function the old expression exactly.
+export function askGrid() { return S.askGrid !== undefined ? S.askGrid : learningGrid(); }
+// run fn in the FILE's frame (✦ Annotate, whose facts, his anchors and the replies it writes back are
+// all file-frame until it moves to the own beat as one piece — open-items); synchronous only
+export function askInFileFrame(fn) { const was = S.askGrid; S.askGrid = null; try { return fn(); } finally { S.askGrid = was; } }
+export function askHoldGrid() { const was = S.askGrid; S.askGrid = askGrid(); return () => { S.askGrid = was; }; }
+// a ruler position → its tick (fractional on an own grid): cursor landings, anchors, the line itself
+export function askAt(bar, beat = 1) { const g = askGrid(); return g ? shownToTick(bar, beat, g) : barStartTick(bar) + (beat - 1) * beatTicks(); }
+// a bar's edge for NOTES (review A3): on an own grid the line pulled back half a 16th; else the bar line
+export function askEdge(bar, beat = 1) { const g = askGrid(); return g ? noteEdgeTick(bar, g, beat) : barStartTick(bar) + (beat - 1) * beatTicks(); }
+export function askBarAt(t) { return shownBarAtTick(t, askGrid()); } // the bar a cursor/view tick is in
+export function askNoteBar(t) { return noteShownBar(t, askGrid()); } // the bar a NOTE belongs to (nearest own 16th)
+export function askBQ(t) { return shownBQ(t, askGrid()); } // [bar, beat] of a position
+export function askBarLen() { return shownBarLen(askGrid()); }
+export function askTs() { const g = askGrid(); return g ? g.ts : effTs(); } // [n, d]: his declared meter, else 4/4 — never a found one
+export function askBeatLen() { return shownBeatLen(askGrid()); }
+export function askBeatsPerBar() { return shownBeatsPerBar(askGrid()); }
+export function askBeatsToTicks(beats) { return shownBeatsToTicks(beats, askGrid()); }
+export function askTicksToBeats(ticks) { return shownTicksToBeats(ticks, askGrid()); }
+export function askBarsCount() { const g = askGrid(); return g ? shownBarsCount(g) : fullBarsCount(); }
+export function askFirstBar() { return shownFirstBar(askGrid()); } // 0 when a pickup (or music before the found bar 1) precedes bar 1
+// a note's beat inside bar k, counted from k's line: on an own grid a captured
+// note a tenth of a 16th off the line reads on it (the readouts' tolerance)
+export function askBeatIn(t, k) {
+  const g = askGrid();
+  if (!g) return (t - barStartTick(k)) / beatTicks() + 1;
+  let u = (t - shownToTick(k, 1, g)) / (g.beat / 4);
+  if (Math.abs(u - Math.round(u)) <= 0.1) u = Math.round(u);
+  return u / 4 + 1;
+}
+// a position as the AI's [bar, beat] (beat at 2 decimals; a hair off a 16th reads on it) and its "bar.beat" text
+export function askPos(t) {
+  const g = askGrid();
+  if (!g) { const [b, q] = barBeatAt(t); return [b, Math.round(q * 100) / 100]; }
+  const k = shownBarAtTick(t + g.beat / 40, g);
+  return [k, Math.round(askBeatIn(t, k) * 100) / 100];
+}
+export function askPosText(t) { const [b, q] = askPos(t); return b + "." + q; }
+// a band's end from an exclusive end tick the AI gave: on an own grid exact (as the editor's typed end), else the 16th rule
+export function askSetEnd(n, t) {
+  if (askGrid()) setEndUnits(n, Math.round(t), barTicks(), beatTicks(), pickupTicks(), q => +q.toFixed(4));
+  else setEndBQ(n, t);
+}
+// what the frame passes to the bar.beat parsers that take (barLen, beatLen, T) — seamParsePos and friends
+export function askFrameArgs() { const g = askGrid(); return g ? [g.beat * g.beatsPerBar, g.beat, g.origin] : [barTicks(), beatTicks(), pickupTicks()]; }
+// The tempo the AI reads (review A7): on an own grid the file's bpm is in the
+// file's quarters, so it is scaled to the music's (× the file's beat / the own
+// beat, in the declared beat unit). No grid: the file's.
+export function askFileBeats(ticks) { return ticks / beatTicks(); } // a pickup's stored length is in the FILE's beats
+export function askBpm(fileBpm) { const g = askGrid(); return g ? fileBpm * beatTicks() / g.beat : fileBpm; }
+// one id naming the frame (no ticks, no count): a changed id tells the AI the bar numbers moved
+export function askFrameId() { const g = askGrid(); if (!g) return null; let h = 0x811c9dc5; for (const c of gridStamp(g)) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0; return h.toString(36); }
+// a shown span typed by the AI → stored file anchors, the editor's rule (review A5): the start
+// through typedAnchorFromTick, the end (an exclusive tick) as the inclusive "to" beat, exact.
+// Only on an own grid; the file frame keeps its text grammar.
+export function askAnchorSpan(fresh, startT, endT) {
+  const a = typedAnchorFromTick(startT, askGrid());
+  fresh.b1 = a.b; fresh.q1 = a.q;
+  if (endT === null) { fresh.b2 = null; fresh.q2 = null; delete fresh.until; return fresh; }
+  const e = Math.round(endT);
+  if (fresh.chord) { setEndUnits(fresh, e, barTicks(), beatTicks(), pickupTicks(), q => +q.toFixed(4)); return fresh; } // a chord's end off a whole beat is `until`, exact
+  const b2 = barAtTick(e - 1);
+  fresh.b2 = b2; fresh.q2 = Math.round((e - barStartTick(b2)) / beatTicks() * 10000) / 10000;
+  delete fresh.until;
+  return fresh;
 }
 // The SHOWN bars (to-do #44, docs/plans/2026-12-04-own-beat-readout.md): what a
 // person reads or types as a bar number (LCD, Go to bar, a note's hover line, the

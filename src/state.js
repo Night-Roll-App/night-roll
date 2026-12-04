@@ -44,6 +44,7 @@ export const S = {
   edGrid: null, // ui/note-editor.js: the shown frame (own grid or null) the open entry was filled in — held to Save (to-do #44 review A4)
   barSheetGrid: null, // ui/sheets.js: the shown frame Insert/Delete bars opened in, held to Go (to-do #44 review A4)
   edPre: null, // ui/note-editor.js: the span/loop/pickup fields as filled for S.editingNote — Save re-encodes only a pair he changed (review A5)
+  askGrid: undefined, // model/grid.js askGrid: the Learning grid one Ask act call holds from its first action to its last (undefined = none held: read it live)
   _ownBeatDocs: new Map(), // model/grid.js ownBeatGridFor's cache for songs that are not open: key → {song, n, found}
   pencilVel: 80,
   pencilAcc: "key",
