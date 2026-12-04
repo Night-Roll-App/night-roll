@@ -20,7 +20,7 @@ import { askBarRow } from "./context.js";
 import { askHost } from "./host.js";
 import { aiUrlOf, aiHeadersOf } from "../../vendor/ai/web/backends.js";
 import { stemsNewId, stemsNetErr } from "../import/stems.js";
-import { pwArrive, pwUi } from "../ui/part-takes.js";
+import { pwArrive, pwUi, pwKeep } from "../ui/part-takes.js";
 
 export const PW_WRITERS = [ // the order takes are listed in within a round (R2)
   {id: "amt", label: "Note model"},
@@ -31,6 +31,7 @@ export const PW_WRITERS = [ // the order takes are listed in within a round (R2)
 export const PW_CHOICES = [{id: "both", label: "Both"}, ...PW_WRITERS];
 export const PW_PREFS_KEY = "nr.partwriter"; // a device pref (UI), never song state
 export const PW_MAX_BARS = 16;
+export const PW_AMT_NOTHING = "Note model wrote nothing — it needs a few bars of this part before the span to follow";
 export const PW_MAX_SPAN_S = 60;
 export const PW_MAX_WINDOW_S = 95;
 export const PW_CONTEXT_BARS = 16;
@@ -171,20 +172,21 @@ export function pwText(o) {
     "# The other parts, one row per bar: bar|beat pitch/duration … — beat 1 = the bar's first beat, " + beats + " beats per bar; duration in beats;",
     "# a pitch's octave and a duration carry over from the note before it in the same row (C4 = middle C). Drum rows read beat#drum.",
   ];
-  const body = [];
+  const blocks = []; // per track: header + rows (each row tagged with its bar, so a cap trims the earliest bars, never a header)
   S.song.tracks.forEach((tr, i) => {
     if (tr.kind === "audio") return;
     const rows = [];
     for (let k = o.wb; k <= o.afterBar; k++) {
       if (i === o.ti && k >= o.fromBar && k <= o.toBar) continue;
       const row = askBarRow(tr, i, k, bt, qt, null);
-      if (row) rows.push(row);
+      if (row) rows.push({k, row});
     }
-    body.push("T" + (i + 1) + " " + pwTrackName(i) + (trackIsDrums(i) ? " [drums]" : "") + (i === o.ti ? " (the part to write)" : ""));
-    body.push(...(rows.length ? rows : ["(no notes in these bars)"]));
+    blocks.push({head: "T" + (i + 1) + " " + pwTrackName(i) + (trackIsDrums(i) ? " [drums]" : "") + (i === o.ti ? " (the part to write)" : ""), rows});
   });
-  let text = body.join("\n");
-  if (text.length > PW_MAX_TEXT - 600) text = text.slice(text.length - (PW_MAX_TEXT - 600)).replace(/^[^\n]*\n/, "");
+  const render = from => blocks.map(b => { const r = b.rows.filter(x => x.k >= from).map(x => x.row); return [b.head, ...(r.length ? r : ["(no notes in these bars)"])].join("\n"); }).join("\n");
+  let from = o.wb, text = render(from);
+  const cap = (o.maxText || PW_MAX_TEXT) - 600;
+  while (text.length > cap && from < o.fromBar) text = render(++from); // context bars go first, earliest first
   const tail = [
     "WRITE: " + pwTrackName(o.ti) + ", " + pwBars(o.fromBar, o.toBar),
     "RANGE: " + pitchName(o.lo, 0) + " to " + pitchName(o.hi, 0),
@@ -235,7 +237,7 @@ export function pwHitsFromBars(notes) { // Claude: {bar, beat, dur_beats, pitch}
 // song's bass track) and a note still sounding at the next onset ends there; exact duplicates and
 // notes under 20 ticks are dropped. The note is counts only.
 export function pwValidate(hits, ctx) {
-  const f = {outside: 0, moved: 0, range: 0, chord: 0, cut: 0, bad: ctx.bad || 0, snapped: ctx.snapped || 0};
+  const f = {outside: 0, moved: 0, range: 0, chord: 0, cut: 0, held: 0, bad: ctx.bad || 0, snapped: ctx.snapped || 0};
   let out = [];
   for (const h0 of hits || []) {
     const h = {t: h0.t, d: h0.d, p: h0.p, v: h0.v};
@@ -262,7 +264,15 @@ export function pwValidate(hits, ctx) {
       i = j;
     }
     for (let i = 0; i + 1 < keep.length; i++) if (keep[i].t + keep[i].d > keep[i + 1].t) { keep[i].d = keep[i + 1].t - keep[i].t; f.cut++; }
-    out = keep;
+    // a note of his that starts before the bars and rings into them stays (a take erases by onset):
+    // take notes under it would sound two at once on a one-voice channel, so they start after it ends
+    const he = ctx.heldEnd || 0;
+    out = keep.filter(h => {
+      if (h.t >= he) return true;
+      f.held++;
+      if (h.t + h.d <= he) return false;
+      h.d = h.t + h.d - he; h.t = he; return true;
+    });
   }
   out = out.filter(h => { if (h.d < 20) { f.bad++; return false; } return true; });
   const bits = [];
@@ -271,14 +281,19 @@ export function pwValidate(hits, ctx) {
   if (f.outside) bits.push("dropped " + f.outside + " outside the bars");
   if (f.range) bits.push("dropped " + f.range + " out of range");
   if (f.chord) bits.push("dropped " + f.chord + " stacked note" + (f.chord === 1 ? "" : "s"));
+  if (f.held) bits.push("moved or dropped " + f.held + " under a note held into the bars");
   if (f.cut) bits.push("shortened " + f.cut + " overlap" + (f.cut === 1 ? "" : "s"));
   if (f.bad) bits.push("dropped " + f.bad + " unusable");
   const note = out.length + " note" + (out.length === 1 ? "" : "s") + " · " + (bits.length ? bits.join(" · ") : "nothing fixed");
   return {hits: out, fixes: f, note, dropped: f.outside + f.range + f.chord + f.bad};
 }
 export function pwTakeOf(writer, item, win) { // one finished take from the bridge → {hits, note, dropped} (validated), or {empty: sentence}
+  if (writer === "amt" && !(Array.isArray(item.notes) && item.notes.length)) return {empty: PW_AMT_NOTHING};
   const conv = writer === "amt" ? pwHitsFromSeconds(item.notes, win) : pwHitsFromBars(item.notes);
-  const v = pwValidate(conv.hits, {...win, bad: conv.bad, snapped: conv.snapped});
+  let heldEnd = 0;
+  const tr = S.song && S.song.tracks[win.ti];
+  for (const n of tr ? tr.notes : []) if (!n.gone && n.t < win.t0 && n.t + n.d > win.t0) heldEnd = Math.max(heldEnd, Math.min(n.t + n.d, win.t1));
+  const v = pwValidate(conv.hits, {...win, bad: conv.bad, snapped: conv.snapped, heldEnd});
   if (!v.hits.length) return {empty: pwLabel(writer) + ": nothing usable came back (" + v.dropped + " note" + (v.dropped === 1 ? "" : "s") + " dropped)"};
   return v;
 }
@@ -316,7 +331,9 @@ export function pwStart(o) {
   const {win} = built[writers[0]];
   const pw = pwState();
   const same = pw.songKey === S.songKey && pw.ti === win.ti && pw.t0 === win.t0 && pw.t1 === win.t1;
-  if (!same) { pw.takes = []; pw.active = -1; pw.jobs = []; } // a new target: the list starts over (an open take is put back by the next take, as the Drummer's Next does)
+  if (!same && pw.open) pwKeep(); // a take still playing on the old target is kept first (its vote counted), as a Drummer audition is (Q13)
+  if (!same) { pw.takes = []; pw.active = -1; pw.jobs = []; pw.entry = null; pw.open = false; }
+  pw.decided = false; // the new round's first take plays at once // a new target: the list starts over (an open take is put back by the next take, as the Drummer's Next does)
   Object.assign(pw, {ti: win.ti, t0: win.t0, t1: win.t1, fromBar: win.fromBar, toBar: win.toBar, songKey: S.songKey, win, writers, takesEach: takes, hint: o.hint || "", why: ""});
   pw.round++;
   pw.jobs = pw.jobs.filter(j => j.status === "done" && j.landed); // finished rows with takes stay; failed ones give way

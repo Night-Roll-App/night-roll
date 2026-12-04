@@ -111,18 +111,32 @@ export function pwBack() {
   pwShow(pw.active - 1);
   return pw.line;
 }
-function pwVoteKept(keptTk) { // Q10: the Mac records which take of each job was kept (0 = none)
-  const ids = [...new Set(S.pw.takes.map(t => t.jobId))];
-  for (const id of ids) pwPostKept(id, keptTk && keptTk.jobId === id ? keptTk.n : 0);
+// A Drummer take started over an open part audition ends it (the two never share the loop, Q13): the
+// part take stays in the song under the Drummer's, and Keep / mine no longer act on it.
+export function pwLive() {
+  const pw = S.pw;
+  if (!pw || !pw.open) return false;
+  if (S.drAud && S.drAud.open && !pwTop()) { pw.open = false; pw.entry = null; pw.decided = true; return false; }
+  return true;
+}
+function pwVoteKept(keptTk) { // Q10: the Mac records which take of each job was kept (0 = none) — once per take: a voted take is never voted again
+  const fresh = S.pw.takes.filter(t => !t.voted);
+  const ids = [...new Set(fresh.map(t => t.jobId))];
+  for (const id of ids) pwPostKept(id, keptTk && !keptTk.voted && keptTk.jobId === id ? keptTk.n : 0);
+  for (const t of fresh) t.voted = true;
 }
 export function pwKeep() {
   const pw = S.pw;
-  if (!pw || !pw.open) { const m = "no Write part take is playing"; setInfo(m); return m; }
-  const tk = pw.takes[pw.active], w = pwUsageId(tk.writer);
-  countUsage("part.keep." + w);
-  const losers = new Set();
-  pw.takes.forEach((x, i) => { if (i === pw.active) return; countUsage("part.pass." + pwUsageId(x.writer)); if (x.writer !== tk.writer) losers.add(pwUsageId(x.writer)); });
-  for (const x of losers) countUsage("part.duel." + w + "_over_" + x);
+  if (!pwLive()) { const m = "no Write part take is playing"; setInfo(m); pwUi(); return m; }
+  const tk = pw.takes[pw.active];
+  if (!tk) { const m = "no Write part take is playing"; setInfo(m); return m; }
+  const w = pwUsageId(tk.writer);
+  if (!tk.voted) { // the vote counts each take once (a take kept again after a new round is not a second vote)
+    countUsage("part.keep." + w);
+    const losers = new Set();
+    pw.takes.forEach((x, i) => { if (i === pw.active || x.voted) return; countUsage("part.pass." + pwUsageId(x.writer)); if (x.writer !== tk.writer) losers.add(pwUsageId(x.writer)); });
+    for (const x of losers) countUsage("part.duel." + w + "_over_" + x);
+  }
   pwVoteKept(tk);
   pw.open = false; pw.entry = null; pw.decided = true; pw.ready = ""; pw.why = "";
   pwEndLoop();
@@ -133,7 +147,7 @@ export function pwKeep() {
 }
 export function pwMine() { // exactly what the bars held before the first take
   const pw = S.pw;
-  if (!pw || !pw.open) { const m = "no Write part take is playing"; setInfo(m); return m; }
+  if (!pwLive()) { const m = "no Write part take is playing"; setInfo(m); pwUi(); return m; }
   pw.why = ""; pw.ready = "";
   if (pwTop()) {
     const e = pw.entry;
@@ -143,7 +157,7 @@ export function pwMine() { // exactly what the bars held before the first take
     pw.line = "back to yours — the bars are as they were before the first take";
   } else pw.line = S.editUndo.includes(pw.entry) ? "you edited after the last take — use undo to step back" : "the take was already undone — the bars are yours";
   countUsage("part.mine");
-  for (const x of pw.takes) countUsage("part.pass." + pwUsageId(x.writer));
+  for (const x of pw.takes) if (!x.voted) countUsage("part.pass." + pwUsageId(x.writer));
   pwVoteKept(null);
   pw.open = false; pw.entry = null; pw.decided = true;
   pwEndLoop();
@@ -257,7 +271,7 @@ export function pwSheetWrite() {
 // the sheet's job rows, take rows, line and buttons, and the strip over the roll (shown while the
 // sheet is closed and an audition is open). Writer names, counts and bars only — never a pitch name.
 export function pwUi() {
-  const pw = S.pw, open = !!(pw && pw.open);
+  const pw = S.pw, open = pwLive();
   const sheet = pwEl("partsheet"), sheetOn = !!(sheet && sheet.classList.contains("on"));
   const jobsEl = pwEl("pwjobs");
   if (jobsEl) {

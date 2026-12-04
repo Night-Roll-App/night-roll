@@ -159,7 +159,7 @@ test("pwValidate: outside the bars, octave moves, out of range, stacked notes (h
   ];
   const ctx = {t0, t1, lo: 33, hi: 108, mono: true, bass: false};
   const v = val(`pwValidate(${JSON.stringify(hits)}, ${JSON.stringify(ctx)})`);
-  assert.deepEqual(v.fixes, {outside: 1, moved: 1, range: 0, chord: 1, cut: 1, bad: 2, snapped: 0});
+  assert.deepEqual(v.fixes, {outside: 1, moved: 1, range: 0, chord: 1, cut: 1, held: 0, bad: 2, snapped: 0});
   assert.deepEqual(v.hits.map(h => h.p), [64, 106, 62, 65, 67], "the highest of the stacked pair survives on a pulse");
   assert.equal(v.hits[1].d, 480, "cut to end at the next onset");
   assert.equal(v.hits[4].t + v.hits[4].d, t1);
@@ -380,4 +380,85 @@ test("a locked capture is refused; the act action write_part starts, drives and 
     assert.equal(val(`askActOffered("write_part")`), false, "not in the song-free chat");
     run(`askGeneral = false`);
   } finally { bridgeOff(); }
+});
+
+test("review #1: Write on other bars while a take plays keeps that take first (its vote counted), then the new round starts clean", async () => {
+  openScratch();
+  const ti = tri();
+  const fake = fakeBridge();
+  bridgeOn(fake);
+  try {
+    run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "amt"})`);
+    assert.ok(await settle(() => val(`pw.open`)));
+    const kept = spanNotes(ti, 5, 8);
+    run(`pwStart({ti: ${ti}, fromBar: 9, toBar: 12, writer: "amt"})`);
+    assert.ok(val(`usageDoc().counts["part.keep.amt"]`), "the old take was kept");
+    assert.equal(fake.calls.filter(c => c.url.endsWith("/kept")).length, 1, "and the Mac heard the vote");
+    assert.deepEqual(spanNotes(ti, 5, 8), kept, "the old take stays in bars 5 through 8");
+    assert.ok(await settle(() => val(`pw.open && pw.t0 === barStartTick(9)`)), "the new take plays on the new bars");
+    assert.equal(val(`pw.takes.length`), 1);
+    assert.match(run(`pwKeep()`), /^kept take 1 \(Note model\)/, "Keep works on the new take (no throw)");
+  } finally { bridgeOff(); }
+});
+
+test("review #2 + #3: after Keep a new round's first take plays at once; a second Keep votes only the new takes", async () => {
+  openScratch();
+  const ti = tri();
+  const fake = fakeBridge();
+  bridgeOn(fake);
+  try {
+    run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "both"})`);
+    assert.ok(await settle(() => val(`pw.takes.length`) === 2));
+    run(`pwKeep()`);
+    assert.equal(val(`pw.decided`), true);
+    run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "amt"})`);
+    assert.equal(val(`pw.decided`), false);
+    assert.ok(await settle(() => val(`pw.takes.length === 3 && pw.open`)), "the new round's take plays without a tap");
+    assert.equal(val(`pw.takes[pw.active].round`), 2);
+    const nKept = fake.calls.filter(c => c.url.endsWith("/kept")).length;
+    const before = val(`usageDoc().counts`);
+    run(`pwKeep()`);
+    const kept = fake.calls.filter(c => c.url.endsWith("/kept")).slice(nKept);
+    assert.equal(kept.length, 1, "only the new job is voted: " + kept.map(c => c.url).join());
+    assert.equal(JSON.parse(kept[0].body).take, 1);
+    const after = val(`usageDoc().counts`);
+    assert.equal(after["part.pass.claude_sonnet"].n, before["part.pass.claude_sonnet"].n, "round one's takes are not passed over twice");
+    assert.equal(after["part.keep.amt"].n, (before["part.keep.amt"] ? before["part.keep.amt"].n : 0) + 1);
+  } finally { bridgeOff(); }
+});
+
+test("review #4-#7: a held note shortens the take under it; the prompt cap trims early bars, never headers; a Drummer audition ends the part audition; take_number must be a number; an empty note-model take says why", async () => {
+  openScratch();
+  const ti = tri();
+  // #4: one of his notes rings from bar 4 into bar 5
+  run(`song.tracks[${ti}].notes = song.tracks[${ti}].notes.filter(n => n.gone || n.t >= barStartTick(5) || n.t + n.d <= barStartTick(4)); addSongNote(${ti}, {t: barStartTick(5) - 60, d: 60 + beatTicks(), p: 40, v: 80});`);
+  const {win} = val(`pwRequest({ti: ${ti}, fromBar: 5, toBar: 8})`);
+  const tk = val(`pwTakeOf("claude-sonnet", {notes: [{bar: 5, beat: 1, dur_beats: 0.5, pitch: "A2"}, {bar: 5, beat: 1.5, dur_beats: 1, pitch: "C3"}, {bar: 6, beat: 1, dur_beats: 1, pitch: "E3"}]}, ${JSON.stringify(win)})`);
+  const held = val(`barStartTick(5) + beatTicks()`);
+  assert.ok(tk.hits.every(h => h.t >= held), JSON.stringify(tk.hits));
+  assert.equal(tk.hits.length, 2);
+  assert.match(tk.note, /moved or dropped 2 under a note held into the bars/);
+  // #5
+  const o = `{ti: ${ti}, fromBar: 9, toBar: 12, wb: 1, afterBar: 15, lo: 21, hi: 96}`;
+  const full = val(`pwText(${o})`), small = val(`pwText({...${o}, maxText: 600 + Math.floor(pwText(${o}).length * 0.7)})`);
+  assert.ok(small.length < full.length, "the cap trimmed");
+  for (const h of full.split("\n").filter(l => /^T\d+ /.test(l))) assert.ok(small.includes(h), "header kept: " + h);
+  assert.ok(full.includes("\n1|") || /\n1\|/.test(full), "bar 1 in the full text");
+  assert.doesNotMatch(small, /\n1\|/, "bar 1 (earliest) trimmed first");
+  // #6: a Drummer audition over the open part audition
+  const fake = fakeBridge();
+  bridgeOn(fake);
+  try {
+    run(`pwStart({ti: ${ti}, fromBar: 9, toBar: 12, writer: "amt"})`);
+    assert.ok(await settle(() => val(`pw.open`)));
+    run(`editUndo.push({kind: "group", entries: []}); drAud = {open: true};`);
+    assert.equal(run(`pwKeep()`), "no Write part take is playing");
+    assert.equal(val(`pw.open`), false);
+    run(`drAud = null`);
+    // #7
+    const act = async a => JSON.stringify(await run(`askAct({do: [${JSON.stringify(a)}]}).catch(e => "ERR " + e.message)`));
+    assert.match(await act({action: "write_part", take: "remove", take_number: "two"}), /take_number must be a whole number/);
+  } finally { bridgeOff(); }
+  // amt returned nothing
+  assert.equal(val(`pwTakeOf("amt", {notes: []}, ${JSON.stringify(win)}).empty`), "Note model wrote nothing — it needs a few bars of this part before the span to follow");
 });
