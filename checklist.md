@@ -53,8 +53,7 @@ Getting it to the store (all **Claude** unless marked):
 - [x] **Claude:** build 6 (1.0): today's fixes (web 1bbff1fd), check-release OK, archived; on the iPhone as "Retro Store Test"
 - [x] **Josh** said yes; build 6 uploaded and swapped in: WAITING FOR REVIEW (submitted 2026-12-02 20:06 EST)
 - [ ] Apple approves 1.0 (goes live by itself)
-- [x] **Claude:** 1.1 build 7 prepared (app-player b762094, web f2afc08a incl. the Originals voice change): version set, web changes in app-player CHANGELOG, What's New written (no game titles), check-release OK on the signed archive, no CarPlay entitlement; NOT uploaded
-- [ ] **Claude:** when `stub-store` lands on web main: its CHANGELOG line into app-player, rebuild the archive + check-release (one step)
+- [x] **Claude:** 1.1 build 7 prepared (app-player 5c10e8f, web a39d1765 incl. the song-list move, Music by, Originals voices, playhead fixes; archive ~/work/night-roll/release-archives/RetroPlayer-1.1-b7.xcarchive): version set, web changes in app-player CHANGELOG, What's New written (no game titles), check-release OK on the signed archive, no CarPlay entitlement; NOT uploaded
 - [ ] **Josh:** "testflight retro" (build 7 to the "Josh only" group), then after 1.0 is approved "submit retro 1.1"
 
 ## Night Roll (native iPad app): LIVE on the App Store (approved 2026-11-30, released automatically) — https://apps.apple.com/app/id6826748263
