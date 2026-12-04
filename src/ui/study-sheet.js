@@ -12,7 +12,7 @@ import { isDirective } from "../model/rollnotes.js";
 import { ROLLNOTES_LOCK_MSG } from "../model/rollnotes.js";
 import { pushUndo } from "../model/edits.js";
 import { annoSnapshot } from "../model/edits.js";
-import { posAnchorText } from "../model/grid.js";
+import { shownAnchorText } from "../model/grid.js";
 import { canvas } from "../render/roll.js";
 import { pxPerTick } from "../render/roll.js";
 import { finalizeNotesImpl as finalizeNotes } from "../session/song.js";
@@ -222,7 +222,7 @@ export function studyJumpTo(n) { // tap a listed annotation: cursor to its bar, 
   openEditor(n);
 }
 function studyWhere(n) {
-  return posAnchorText(n);
+  return shownAnchorText(n); // the ruler's bars (to-do #44)
 }
 function studyAnnoRow(n) { // the same row ☰ All notes draws — his text, his ✱ note, nothing added
   const row = document.createElement("div");

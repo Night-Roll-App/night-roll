@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Game captures on their own beat: the ☰ Notes list (annotation bars, a loop's target), a chord or section band's tap line, the lyric line under the roll and the key label now count the ruler's bars too (to-do #44). An annotation off the ruler's beat reads where it really sits ("beat 2 +43%"). Stored annotations are untouched: switching Learning/Normal renumbers them, never moves them.
 
 - Retro Player, import: a game folder (or a pick) holding both the .nsf and the .nsfe of one game no longer imports every song twice. The .nsfe is kept (it has the song names and lengths) and the import screen says "left alone: X.nsf (same game as X.nsfe)". Two different games are never merged (To-do #47).
 - Retro Player, Import a folder: if the app reloads or closes while it is reading the games, it carries on by itself next time (it used to lose the whole pick), and the finished screen still says what was stopped or left alone. A game bigger than 64 MB comes in as parts, a big zip is read a piece at a time, and a single file that big is left out and named, so a large folder no longer reloads the page. The editor's folder pick works as before (SoundFonts, recordings and MIDI are still taken).

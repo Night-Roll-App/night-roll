@@ -33,7 +33,7 @@ import { bakesTempo } from "../model/provenance.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { computeSongEnd } from "../model/song.js";
 import { SF_MAJOR } from "../theory/chords.js";
-import { posAnchorText } from "../model/grid.js";
+import { posAnchorText, shownAnchorText, shownBars, shownLoopText } from "../model/grid.js";
 import { barAtTick } from "../model/grid.js";
 import { keyLabelState } from "./chrome.js";
 import { secDepthCap } from "../model/grid.js";
@@ -329,8 +329,9 @@ export function openChallenge(sec) {
     body.appendChild(d);
     copyLines.push(text);
   };
-  const title = "CHALLENGE — " + sec.text + " · bar " + sec.b1 +
-                (sec.b2 && sec.b2 !== sec.b1 ? "–" + sec.b2 : "");
+  const sb = shownBars(sec); // the ruler's bars (to-do #44)
+  const title = "CHALLENGE — " + sec.text + " · bar " + sb.b1 +
+                (sb.b2 && sb.b2 !== sb.b1 ? "–" + sb.b2 : "");
   document.getElementById("chtitle").textContent = title;
   copyLines.push(title);
   if (ev.err) {
@@ -520,11 +521,11 @@ export function renderNoteList() {
       const where = document.createElement("span");
       where.className = "where";
       where.textContent = n.pickup !== undefined ? "bar 1 starts " + n.pickup + " beat" + (n.pickup === 1 ? "" : "s") + " in" // the frame directive has no place of its own (#1192)
-                        : posAnchorText(n) +
+                        : shownAnchorText(n) + // the ruler's bars on a capture's own beat (to-do #44); stored anchors untouched
                           (n.chopdir ? " raw" : ""); // chop anchors are pre-chop capture coordinates
       const body = document.createElement("span");
       body.className = "body";
-      body.textContent = chordBandText(n) + (n.stale ? " — reads: " + n.stale : "");
+      body.textContent = (n.loopTo !== undefined ? shownLoopText(n) : chordBandText(n)) + (n.stale ? " — reads: " + n.stale : "");
       if ((n.section || n.chord) && S.sectionColors[n.text]) {
         const dot = document.createElement("span");
         dot.textContent = "■ ";

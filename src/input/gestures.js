@@ -12,7 +12,7 @@ import { askBarsCount } from "../ask/tools.js";
 import { beatTicks, gridAnchorTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { ownNearBarTick } from "../model/grid.js";
-import { shownPosParts, shownBarAtTick, shownBarStartTick, shownBarsCount, shownFirstBar, posBeatWord } from "../model/grid.js";
+import { shownPosParts, shownBarAtTick, shownBarStartTick, shownBarsCount, shownFirstBar, posBeatWord, shownBars } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barAtTick, fullBarsCount } from "../model/grid.js";
 import { applyPickup, pickupCheck, pickupOthersCount } from "../model/rollnotes.js";
 import { isTripletDur } from "../model/grid.js";
@@ -838,7 +838,8 @@ export function endPointer(e) {
     pushUndo(annoUndoEntry(S.drag.bandEdge.pre, n, "resized")); // edge drags undo like any edit now, and say which band
     finalizeNotes();
     saveLocalNotes();
-    setInfo((n.chord ? "chord " : "section ") + chordBandText(n) + " · bar " + n.b1 + "–" + (n.b2 || n.b1));
+    const sb = shownBars(n); // the ruler's bars (to-do #44)
+    setInfo((n.chord ? "chord " : "section ") + chordBandText(n) + " · bar " + sb.b1 + "–" + (sb.b2 || sb.b1));
   }
   else if (S.drag.stripCursor) { // the playhead strip: tap moves the cursor, NEVER touches rangeSel
     if (!S.drag.moved) {
@@ -958,7 +959,8 @@ export function tap(pos) {
         // no highlight: a band tap reads out and loads the band, never selects its bars — the light-blue span is gone (Josh, Terminal #346–#351; was View › Display "Ruler highlight", #243). A ruler DRAG still selects (amber when cycling).
         S.playCursor = sec.start;
         editorFollowBand(sec); // docked: one tap loads it, highlight or not (plan R1/R13)
-        setInfo((sec.chord ? "chord " : "section ") + chordBandText(sec) + " · bar " + sec.b1 + "–" + (sec.b2 || sec.b1) +
+        const sb = shownBars(sec); // the ruler's bars (to-do #44)
+        setInfo((sec.chord ? "chord " : "section ") + chordBandText(sec) + " · bar " + sb.b1 + "–" + (sb.b2 || sb.b1) +
                 (sec.cnote ? " · ✱ " + sec.cnote.split("\n")[0] : "") +
                 (sec.stale ? " · notes here now read " + sec.stale + " — rename in ☰ Notes if you agree" : ""));
         if (sec.chord) { // arm the challenge — evidence only on request, never volunteered

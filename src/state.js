@@ -41,6 +41,7 @@ export const S = {
   gridAnchor: {b: 1, q: 1},
   _has32: null,
   _ownBeat: null, // model/grid.js ownBeatGrid's cache {key, at, cap, song, n, found}: the capture beat finder runs once per song and note count
+  _ownBeatDocs: new Map(), // model/grid.js ownBeatGridFor's cache for songs that are not open: key → {song, n, found}
   pencilVel: 80,
   pencilAcc: "key",
   editUndo: [],

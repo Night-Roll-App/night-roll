@@ -188,3 +188,150 @@ test("own beat, readouts: a song with no own grid reads exactly as before", () =
     assert.equal(val(`shownBarsCount()`), val(`fullBarsCount()`));
   } finally { run(`S.songKey = null; S._ownBeat = null; setAppMode("learning");`); }
 });
+
+// To-do #44 part 2 (docs/plans/2026-12-04-own-beat-everywhere.md §2): the one
+// mapping layer, pure over (song, grid). Stored anchors stay in the file's frame.
+test("own beat, mapping layer: shown ↔ tick round-trips on the Waltz, a typed ruler bar becomes the file anchor on that line, notes belong to the bar of their nearest own 16th", () => {
+  openWaltz("normal");
+  try {
+    const g = val(`ownBeatGrid()`);
+    for (const [b, q] of [[1, 1], [5, 2], [9, 1], [12, 3.5], [0, 3]]) {
+      const t = val(`shownToTick(${b}, ${q})`);
+      const [b2, q2] = val(`shownBQ(${t})`);
+      assert.equal(b2, b); assert.ok(Math.abs(q2 - q) < 1e-9, `beat ${q} → ${q2}`);
+    }
+    // a typed ruler bar 9 → the file anchor whose tick is the ruler's line 9 within half a tick
+    const a = val(`anchorFromTick(shownToTick(9, 1))`);
+    assert.ok(Math.abs(val(`anchorTick(${a.b}, ${a.q})`) - val(`shownBarStartTick(9)`)) <= 0.5, JSON.stringify(a));
+    assert.equal(String(a.q).replace(/^\d+\.?/, "").length <= 4, true, "q at 4 decimals: " + a.q);
+    assert.notEqual(a.b, 9, "stored in the file's frame (the file's bar differs on this capture)");
+    // its text reads the ruler's bar 9
+    assert.equal(val(`shownAnchorText({b1: ${a.b}, q1: ${a.q}, b2: null, q2: null, text: "x"})`), "bar 9");
+    // a span: start on ruler 5, exclusive end on ruler 9 → "bar 5–8"
+    const s = val(`anchorFromTick(shownToTick(5)).b`), sq = val(`anchorFromTick(shownToTick(5)).q`);
+    const u = val(`anchorFromTick(shownToTick(9))`);
+    assert.equal(val(`shownAnchorText({b1: ${s}, q1: ${sq}, b2: ${u.b}, q2: ${u.q}, until: [${u.b}, ${u.q}], chord: true, text: "C"})`), "bar 5–8");
+    // the Learning grid is pinned whatever the mode (review A1)
+    assert.equal(val(`learningGrid().beatsPerBar`), 4);
+    assert.equal(val(`ownBeatGridFor(S.song, S.songKey).beatsPerBar`), 4, "files and tools: Learning's bars");
+    assert.equal(val(`ownBeatGridFor(S.song, S.songKey, {mode: "normal"}).beatsPerBar`), 3);
+    assert.ok(Math.abs(val(`ownBeatGridFor(S.song, "albums/nes/final-fantasy-ii/x-other.mid", {ts: null}).beat`) - g.beat) < 1e-9, "another key's grid: the same pure function");
+    // note membership (review A3): bar b = [noteEdgeTick(b), noteEdgeTick(b + 1))
+    const r = val(`(() => { const out = {bad: 0, n: 0, diff: 0}; const e9 = noteEdgeTick(9), e10 = noteEdgeTick(10);
+      for (const tr of S.song.tracks) for (const n of tr.notes) { const inSpan = n.t >= e9 && n.t < e10; if (inSpan) out.n++;
+        if (inSpan !== (noteShownBar(n.t) === 9)) out.bad++; if (noteShownBar(n.t) === 9 && shownPosParts(n.t).bar !== 9) out.diff++; }
+      return out; })()`);
+    assert.ok(r.n > 0, "bar 9 has notes"); assert.equal(r.bad, 0, "span edges and nearest-16th membership agree");
+    assert.equal(r.diff, 0, "a note's readout bar is its membership bar on the Waltz");
+    assert.equal(val(`gridStamp()`).startsWith("own "), true);
+  } finally { closeWaltz(); }
+});
+
+test("own beat, mapping layer: no own grid = the file's frame exactly", () => {
+  run(`setAppMode("normal"); S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "p", notes: [{t: 0, d: 480, p: 60, v: 90}]}]};
+       S.songKey = "local/own-beat-map-scratch.mid"; S._ownBeat = null; S.gridDiv = null; S.declaredTs = null; S.declaredPickup = null; S.songEndTick = 8 * 1920;`);
+  try {
+    assert.equal(val(`ownBeatGrid()`), null);
+    for (const t of [0, 1, 479, 480, 1920, 2400, 5000]) {
+      assert.deepEqual(val(`shownBQ(${t})`), val(`barBeatAt(${t})`));
+      assert.equal(val(`noteShownBar(${t})`), val(`barAtTick(${t})`));
+    }
+    assert.equal(val(`shownToTick(3, 2)`), val(`barStartTick(3) + beatTicks()`));
+    assert.equal(val(`noteEdgeTick(4)`), val(`barStartTick(4)`));
+    for (const n of [`{b1: 2, q1: 1, b2: null, q2: null, text: "a"}`, `{b1: 2, q1: 2.5, b2: 4, q2: null, text: "s", section: true}`,
+                     `{b1: 3, q1: 1, b2: 3, q2: 3, text: "C", chord: true}`, `{b1: 1, q1: 1.25, b2: 2, q2: 2, until: [2, 2.75], text: "D", chord: true}`])
+      assert.equal(val(`shownAnchorText(${n})`), val(`posAnchorText(${n})`), n);
+    assert.deepEqual(val(`anchorFromTick(barStartTick(5) + 720)`), {b: 5, q: 2.5});
+    run(`S.declaredPickup = 1;`);
+    assert.deepEqual(val(`anchorFromTick(0)`), {b: 0, q: 4}, "a pickup's bar 0");
+    assert.equal(val(`gridStamp()`).startsWith("file "), true);
+  } finally { run(`S.songKey = null; S._ownBeat = null; S.declaredPickup = null; setAppMode("learning");`); }
+});
+
+test("own beat: a capture with no clean beat (a tempo change halfway) gets no own grid — the file's frame", () => {
+  run(`setAppMode("normal");
+       const notes = []; let t = 0; for (let i = 0; i < 48; i++) { notes.push({t, d: 200, p: 60 + (i % 7), v: 90}); t += i < 24 ? 359 : 517; }
+       S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "pulse1", notes}]};
+       S.songKey = "albums/nes/own-beat-unclean/x.mid"; albumMetaCache["albums/nes/own-beat-unclean"] = {nsf: true}; S._ownBeat = null; S.gridDiv = null; S.declaredTs = null;`);
+  try {
+    assert.equal(val(`originOf(S.songKey)`), "capture");
+    assert.equal(val(`ownBeatGrid()`), null);
+    assert.equal(val(`shownAnchorText({b1: 2, q1: 1, b2: null, q2: null, text: "a"})`), "bar 2");
+  } finally { run(`delete albumMetaCache["albums/nes/own-beat-unclean"]; S._ownBeat = null; S.songKey = null; setAppMode("learning");`); }
+});
+
+// the ☰ Notes list's rows as text (the harness DOM: walk the children)
+function noteRows() {
+  return val(`(() => { const out = [], txt = e => (e.textContent || "") + (e.children || []).map(txt).join("");
+    (function walk(e) { if (e.className === "noterow") out.push(txt(e)); else for (const c of (e.children || [])) walk(c); })(document.getElementById("notelistrows"));
+    return out; })()`);
+}
+// scratch annotations written by the test, in memory only, on the Waltz
+function scratchAnnos(list) {
+  app.context._annos = JSON.stringify({format: "night-roll-annotations", version: 2, song: "waltz", notes: list});
+  run(`S.rollnotes = parseRollnotesJSON(_annos).map(resolveNote); finalizeNotes();`);
+}
+
+test("own beat, display: the ☰ Notes list, band tooltip and subtitle read the ruler's bars; Learning ↔ Normal changes the numbers, never the stored bytes", () => {
+  openWaltz("normal");
+  try {
+    const a9 = val(`anchorFromTick(shownToTick(9))`), a5 = val(`anchorFromTick(shownToTick(5))`), a7 = val(`anchorFromTick(shownToTick(7))`);
+    const back = val(`shownToTick(3, 2)`);
+    scratchAnnos([{at: [a9.b, a9.q], text: "B part"}, {at: [a5.b, a5.q], to: [a7.b, a7.q], until: [a7.b, a7.q], type: "chord", chord: "C"},
+                  {at: [a9.b, a9.q], type: "loop", loop: (() => { const x = val(`anchorFromTick(${back})`); return x.b + "." + x.q; })()}]);
+    const bytes0 = val(`serializeRollnotes()`);
+    run(`renderNoteList();`);
+    const rows = noteRows();
+    assert.ok(rows.some(r => r.startsWith("bar 9") && r.includes("B part")), "the text note on the ruler's 9: " + rows.join(" | "));
+    assert.ok(rows.some(r => r.startsWith("bar 5–6") && r.includes("C")), "the chord band 5 through 6: " + rows.join(" | "));
+    assert.ok(rows.some(r => r.includes("loop: 3.2")), "the loop target in the ruler's bars: " + rows.join(" | "));
+    // the band tooltip / subtitle bars
+    assert.deepEqual(val(`shownBars(S.rollnotes.find(n => n.chord))`), {b1: 5, b2: 6});
+    run(`S.subOn = true; S.playCursor = Math.round(shownToTick(9)) + 2; S.lastSubtitle = undefined; updateSubtitle();`);
+    assert.match(val(`(document.getElementById("subtitle").children || []).map(c => c.textContent || "").join("|")`), /^bar 9/);
+    // Learning: four-beat bars renumber; the stored list is the same bytes
+    run(`setAppMode("learning"); S._ownBeat = null; renderNoteList();`);
+    const rowsL = noteRows();
+    assert.ok(!rowsL.some(r => r.startsWith("bar 9") && r.includes("B part")), "Learning counts four-beat bars: " + rowsL.join(" | "));
+    for (const r of rowsL) assert.doesNotMatch(r, /\d\/\d|meter|3 beats/i);
+    assert.equal(val(`serializeRollnotes()`), bytes0, "mode switch: same stored bytes");
+    assert.deepEqual(val(`Array.from(writeMidi(S.song))`), BYTES);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0;`); closeWaltz(); }
+});
+
+// Read-only sweep (review C): every FF1 and FF2 capture that has annotations:
+// load → show every annotation → write gives the file's bytes back, in both modes.
+test("own beat, display: load → show → save is byte-identical for every FF1 and FF2 capture with annotations (both modes)", async () => {
+  const { readdirSync } = await import("node:fs");
+  const dirs = ["albums/nes/final-fantasy-ii", "albums/nes/final-fantasy-i/songs"];
+  app.context._waltz = BYTES;
+  let n = 0, own = 0;
+  for (const d of dirs) {
+    const abs = new URL("../" + d + "/", import.meta.url);
+    for (const f of readdirSync(abs).filter(x => x.endsWith(".rollnotes.json"))) {
+      const mid = new URL(f.replace(".rollnotes.json", ".mid"), abs);
+      if (!existsSync(mid)) continue;
+      const text = readFileSync(new URL(f, abs), "utf8"), doc = JSON.parse(text);
+      app.context._m = [...readFileSync(mid)]; app.context._t = text;
+      for (const mode of ["normal", "learning"]) {
+        run(`albumMetaCache["albums/nes/final-fantasy-ii"] = {nsf: true}; setAppMode("${mode}");
+             setSong(parseMidi(new Uint8Array(_m).buffer, {trust: true}), ${JSON.stringify(d + "/" + f.replace(".rollnotes.json", ".mid"))});
+             S._ownBeat = null; S.gridDiv = null; S.rollnotes = parseRollnotesJSON(_t).map(resolveNote); finalizeNotes();
+             for (const x of S.rollnotes) { shownAnchorText(x); shownBars(x); shownLoopText(x); } renderNoteList();`);
+        if (mode === "normal" && val(`!!ownBeatGrid()`)) own++;
+        const out = val(`serializeNotesList(S.rollnotes, beatsPerBarDisp(), ${JSON.stringify(doc.song)}, ${doc.stamp || "undefined"}, ${JSON.stringify(doc.origin || null)} || undefined)`);
+        assert.equal(out, text, `${d}/${f} (${mode})`);
+        n++;
+        // the same list over the Waltz (an own grid): showing it still writes nothing
+        run(`setSong(parseMidi(new Uint8Array(_waltz).buffer, {trust: true}), ${JSON.stringify(KEY)}); S._ownBeat = null; S.gridDiv = null;
+             S.rollnotes = parseRollnotesJSON(_t).map(resolveNote); finalizeNotes();
+             for (const x of S.rollnotes) { shownAnchorText(x); shownBars(x); shownLoopText(x); } renderNoteList();`);
+        if (val(`!!ownBeatGrid()`)) own++;
+        assert.equal(val(`serializeNotesList(S.rollnotes, beatsPerBarDisp(), ${JSON.stringify(doc.song)}, ${doc.stamp || "undefined"}, ${JSON.stringify(doc.origin || null)} || undefined)`), text, `${d}/${f} over the Waltz (${mode})`);
+      }
+    }
+  }
+  run(`S.rollnotes = []; delete albumMetaCache["albums/nes/final-fantasy-ii"]; S._ownBeat = null; setAppMode("learning");`);
+  assert.ok(n >= 20, "files swept: " + n);
+  console.log(`OWNBEAT sweep: ${n / 2} annotation files byte-identical in both modes; ${own} on an own grid`);
+});

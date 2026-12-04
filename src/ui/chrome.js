@@ -80,7 +80,7 @@ import { posParts } from "../model/grid.js";
 import { pickupBeats, barAtTick } from "../model/grid.js";
 import { gridAnchorTick } from "../model/grid.js";
 import { ownBeatGrid, ownGridLines } from "../model/grid.js";
-import { shownPosParts, shownBarAtTick, shownFirstBar } from "../model/grid.js";
+import { shownPosParts, shownBarAtTick, shownFirstBar, shownBars } from "../model/grid.js";
 import { trackShown } from "../render/roll.js";
 import { trackColor } from "../render/roll.js";
 import { trackAudible } from "../audio/engine.js";
@@ -403,7 +403,7 @@ export function keyLabelState() {
   // never called there (see the spy test).
   const est = !S.keyRegions.length && !partials.length && appMode() === "normal" ? estimateKey() : null;
   const text = S.keyRegions.length
-    ? "key: " + S.keyRegions.map(r => r.name + (r.b2 ? "(" + r.b1 + "–" + r.b2 + ")" : "")).join(", ") + " ✓"
+    ? "key: " + S.keyRegions.map(r => { const sb = shownBars(r); return r.name + (sb.b2 ? "(" + sb.b1 + "–" + sb.b2 + ")" : ""); }).join(", ") + " ✓"
     : partials.length
     ? "key: " + partials.join(", ") + " — tonic stored, NOT applied"
     : est
@@ -1334,7 +1334,8 @@ export function updateSubtitleImpl() {
   const where = document.createElement("span");
   where.className = "where";
   const sec = sectionPathAt(n.start);
-  where.textContent = "bar " + n.b1 + (n.b2 ? "–" + n.b2 : "") + (sec ? " · " + sec : "") +
+  const sb = shownBars(n); // the ruler's bars on a capture's own beat (to-do #44); stored anchors untouched
+  where.textContent = "bar " + sb.b1 + (sb.b2 ? "–" + sb.b2 : "") + (sec ? " · " + sec : "") +
                       (n.added ? " · unsynced" : "");
   const hl = document.createElement("button");
   hl.className = "hl" + (S.hlOn ? " on" : "");

@@ -139,64 +139,184 @@ export function fullBarsCount() { return Math.max(1, Math.ceil((S.songEndTick - 
 // would tell him the meter. Normal mode counts the bars as found (an estimate,
 // like its other analysis). A custom grid (S.gridDiv) keeps the file's lines.
 // null = draw the file's grid as always.
-export function ownBeatGrid() {
+//
+// The grid is a function of (the song's notes, his declared timesig and pickup,
+// the mode), so it is built by one pure function over those (to-do #44 review
+// A2): ownBeatGrid(mode) is the open song's wrapper, ownBeatGridFor(song, key,
+// frame) any other song's (read_song, Publish all, the query tools). Anything
+// written to disk or read by an analysis session passes mode "learning" (review
+// A1: Normal's found count never reaches a file), whatever appMode() says.
+function ownBeatNotes(song) {
+  const notes = [];
+  song.tracks.forEach((tr, ti) => {
+    if (tr.kind === "audio") return;
+    const kit = tr.drumsMark !== undefined ? tr.drumsMark : tr.drums !== undefined ? tr.drums : trackFileDrums(tr);
+    for (const x of tr.notes) if (!x.gone) notes.push({tick: x.t, dur: x.d, midi: x.p, voice: ti, isKit: kit});
+  });
+  return notes.sort((a, b) => a.tick - b.tick || a.voice - b.voice);
+}
+function noteCount(song) { let n = 0; for (const tr of song.tracks) n += tr.notes.length; return n; }
+// found = findOwnBeat's {quarter, barOne, meter}; ts = his declared [n, d] or null;
+// pickupT = his declared pickup in ticks (0 = none)
+function ownGridFrom(found, ts, pickupT, mode) {
+  if (!found) return null;
+  const t = ts || (mode === "normal" ? found.meter : [4, 4]);
+  const beat = found.quarter * 4 / t[1];
+  let origin = found.barOne;
+  if (pickupT) origin += Math.round((pickupT - origin) / beat) * beat; // his bar 1 wins, moved onto the music's beat
+  return {beat, origin, beatsPerBar: t[0], group: t[1] >= 8 && t[0] % 3 === 0 ? 3 : 0, ts: t};
+}
+export function ownBeatGrid(mode) {
   if (!S.song || S.gridDiv) return null;
-  let n = 0;
-  for (const tr of S.song.tracks) n += tr.notes.length;
   let c = S._ownBeat;
   // originOf parses the draft: asked again every 2 s, not every frame (album.json's nsf block may land after the song opens)
   if (!c || c.key !== S.songKey || c.song !== S.song || Date.now() - c.at > 2000) {
     const cap = originOf(S.songKey) === "capture";
     c = S._ownBeat = {key: S.songKey, at: Date.now(), cap, song: c && c.song, n: c && c.n, found: c && c.found};
   }
-  if (!c.cap) return null;
-  if (c.song !== S.song || c.n !== n) {
-    const notes = [];
-    S.song.tracks.forEach((tr, ti) => {
-      if (tr.kind === "audio") return;
-      const kit = trackIsDrums(ti);
-      for (const x of tr.notes) if (!x.gone) notes.push({tick: x.t, dur: x.d, midi: x.p, voice: ti, isKit: kit});
-    });
-    notes.sort((a, b) => a.tick - b.tick || a.voice - b.voice);
-    c.song = S.song; c.n = n; c.found = findOwnBeat(notes, S.song.ppq);
+  if (!c.cap) return null; // before the notes are counted: a song that is not a capture never reads its music here
+  const n = noteCount(S.song);
+  if (c.song !== S.song || c.n !== n) { c.song = S.song; c.n = n; c.found = findOwnBeat(ownBeatNotes(S.song), S.song.ppq); }
+  return ownGridFrom(c.found, S.declaredTs, S.declaredPickup ? pickupTicks() : 0, mode || appMode());
+}
+// the open song's grid as files and analysis sessions see it: always Learning's (review A1)
+export function learningGrid() { return ownBeatGrid("learning"); }
+// Any song's grid: frame = {ts: declared [n, d] or null, pickup: declared beats or 0,
+// mode: "learning" (the default — files) | "normal", gridDiv}. key decides "capture".
+export function ownBeatGridFor(song, key, frame = {}) {
+  if (!song || frame.gridDiv || originOf(key) !== "capture") return null;
+  if (song === S.song && key === S.songKey && frame.ts === undefined && frame.pickup === undefined) return ownBeatGrid(frame.mode || "learning"); // the open song: its own frame and cache
+  const n = noteCount(song);
+  let c = S._ownBeatDocs.get(key);
+  if (!c || c.song !== song || c.n !== n) { c = {song, n, found: findOwnBeat(ownBeatNotes(song), song.ppq)}; S._ownBeatDocs.set(key, c); }
+  const ts = frame.ts || null, P = frame.pickup || 0;
+  return ownGridFrom(c.found, ts, P ? P * song.ppq * 4 / (ts || [4, 4])[1] : 0, frame.mode || "learning");
+}
+// ---- The mapping layer (to-do #44, docs/plans/2026-12-04-own-beat-everywhere.md §2) ----
+// Stored anchors stay [b.q] in the FILE's frame; these map them to the ruler's
+// bars for what a person or the AI reads, and back for what is typed. Every
+// function takes the grid `g` explicitly (undefined = the open song's, null =
+// no own grid: the file's frame, exactly as before), so a sheet or an Ask turn
+// captures one grid and uses it to the end (review A4). The grid is a straight
+// line, so both directions are exact.
+// [bar, beat] (beat fractional, 1-based) of tick t in the shown frame
+export function shownBQ(t, g = ownBeatGrid()) { return g ? frameBQ(t, g.origin, g.beat * g.beatsPerBar, g.beat) : barBeatAt(t); }
+// the tick of a shown bar/beat (fractional; callers round where a whole tick is meant)
+export function shownToTick(bar, beat = 1, g = ownBeatGrid()) {
+  return g ? g.origin + (bar - 1) * g.beat * g.beatsPerBar + (beat - 1) * g.beat : barStartTick(bar) + (beat - 1) * beatTicks();
+}
+export function shownBarLen(g = ownBeatGrid()) { return g ? g.beat * g.beatsPerBar : barTicks(); }
+export function shownBeatLen(g = ownBeatGrid()) { return g ? g.beat : beatTicks(); }
+export function shownBeatsPerBar(g = ownBeatGrid()) { return g ? g.beatsPerBar : beatsPerBarDisp(); }
+// The ONE way a typed shown position becomes a stored anchor: the whole tick →
+// the file's {b, q}, q at the writer's 4 decimals (a q that rounds onto the next
+// bar line is that bar's beat 1)
+export function anchorFromTick(t) {
+  const [b, qRaw] = barBeatAt(Math.round(t));
+  const q = +qRaw.toFixed(4);
+  return q >= beatsPerBarDisp() + 1 ? {b: b + 1, q: 1} : {b, q};
+}
+// the file-frame tick of a stored anchor (resolveNote's formula, without touching the note)
+export function anchorTick(b, q) { return barStartTick(b) + ((q || 1) - 1) * beatTicks(); }
+// an annotation's [start, exclusive end or null] in file ticks
+export function annoTicks(n) {
+  const start = anchorTick(n.b1, n.q1);
+  const end = n.until ? anchorTick(n.until[0], n.until[1]) : hasEnd(n) ? barStartTick(n.b2) + (n.q2 || beatsPerBarDisp()) * beatTicks() : null;
+  return [start, end];
+}
+// shownPosParts with an explicit grid (a captured note sits up to ~16% of a step
+// off the found grid: a tenth of a 16th still reads on it)
+export function shownPosPartsG(t, g) {
+  if (!g) return posParts(t);
+  let u = (Math.max(0, t) - g.origin) / (g.beat / 4);
+  const near = Math.round(u);
+  if (Math.abs(u - near) <= 0.1) u = near;
+  return posCount(u, 4 * g.beatsPerBar);
+}
+// an annotation's anchor text in the shown frame; no grid = posAnchorText, byte for byte.
+// The end reads as the file's form does: "–8" (through bar 8), "–8 beat 2" (through
+// beat 2), else the exact "until bar 8 beat 2&" — wherever it really falls (Q8).
+export function shownAnchorText(n, g = ownBeatGrid()) {
+  if (!g || n.chopdir) return posAnchorText(n); // chop anchors are raw capture coordinates
+  const [s, e] = annoTicks(n);
+  const head = posShort(shownPosPartsG(s, g));
+  if (e === null) return head;
+  const p = shownPosPartsG(e, g);
+  if (!p.syl && !p.pct) {
+    if (p.beat === 1) return head + "–" + (p.bar - 1);
+    return head + "–" + p.bar + " beat " + (p.beat - 1);
   }
-  const f = c.found;
-  if (!f) return null;
-  const ts = S.declaredTs || (appMode() === "normal" ? f.meter : [4, 4]);
-  const beat = f.quarter * 4 / ts[1];
-  let origin = f.barOne;
-  if (S.declaredPickup) origin += Math.round((pickupTicks() - origin) / beat) * beat; // his bar 1 wins, moved onto the music's beat
-  return {beat, origin, beatsPerBar: ts[0], group: ts[1] >= 8 && ts[0] % 3 === 0 ? 3 : 0, ts};
+  return head + " until bar " + p.bar + " beat " + posBeatWord(p);
+}
+// an annotation's first and last bar in the shown frame, {b1, b2 (null = no end)}:
+// the band tooltips, subtitle, challenge title and key label. No grid: its own numbers.
+export function shownBars(n, g = ownBeatGrid()) {
+  if (!g || n.chopdir) return {b1: n.b1, b2: hasEnd(n) ? n.b2 : null};
+  const [s0, e0] = annoTicks(n);
+  const s = typeof n.start === "number" ? n.start : s0, e = typeof n.end === "number" ? n.end : e0;
+  const b1 = shownPosPartsG(s, g).bar;
+  if (e === null || e === undefined) return {b1, b2: null};
+  const p = shownPosPartsG(e, g);
+  return {b1, b2: Math.max(b1, p.beat === 1 && !p.syl && !p.pct ? p.bar - 1 : p.bar)};
+}
+// a loop target tick → "B.Q" in the shown frame (Q at 2 decimals, the form the
+// editor writes); and a loop: entry's text with its target re-read that way
+export function shownLoopTarget(tick, g = ownBeatGrid()) {
+  const [b, qRaw] = shownBQ(tick, g);
+  let bar = b, q = +qRaw.toFixed(2);
+  if (q >= shownBeatsPerBar(g) + 1) { bar++; q = 1; }
+  return bar + "." + q;
+}
+export function shownLoopText(n, g = ownBeatGrid()) {
+  if (!g || n.loopTo === undefined) return n.text;
+  return n.text.replace(/^loop:\s*\d+(?:\.\d+(?:\.\d+)?)?/, "loop: " + shownLoopTarget(n.loopTo, g));
+}
+// Which bar a NOTE belongs to (review A3): captured notes sit a little off the
+// ruler's lines, so a note is in the bar of its nearest own 16th, and a span edge
+// for notes is the line pulled back half a 16th, as the first whole tick at or
+// after it (a note at tick t is in bar b iff noteEdgeTick(b) <= t < noteEdgeTick(b + 1)).
+// Cursor landings and anchors keep the line itself. No grid: the bar line.
+export function noteEdgeTick(bar, g = ownBeatGrid(), beat = 1) {
+  if (!g) return Math.round(shownToTick(bar, beat, null));
+  return Math.max(0, Math.ceil(shownToTick(bar, beat, g) - g.beat / 8 - 1e-9));
+}
+export function noteShownBar(t, g = ownBeatGrid()) {
+  if (!g) return barAtTick(t);
+  const u = Math.round((t - g.origin) / (g.beat / 4) + 1e-9);
+  return Math.floor(u / (4 * g.beatsPerBar)) + 1;
+}
+// a length in shown beats ↔ ticks (Ask's write_notes lengths, durations in the context)
+export function shownBeatsToTicks(beats, g = ownBeatGrid()) { return beats * shownBeatLen(g); }
+export function shownTicksToBeats(ticks, g = ownBeatGrid()) { return ticks / shownBeatLen(g); }
+// Map a part written on the file's grid onto the own beat (review A8): a generator
+// writes N bars as today (file ticks from fileT0), and every onset and length
+// goes through the grid's straight line from shownT0. Whole ticks.
+export function ownWarpTick(t, fileT0, shownT0, g) {
+  if (!g) return t;
+  return Math.round(shownT0 + (t - fileT0) * g.beat / beatTicks());
+}
+// a short stamp naming the frame, so an Ask turn can tell the grid changed under it
+export function gridStamp(g = ownBeatGrid()) {
+  return g ? "own " + g.beat.toFixed(2) + "@" + g.origin.toFixed(1) + "/" + g.beatsPerBar : "file " + barTicks() + "@" + pickupTicks();
 }
 // The SHOWN bars (to-do #44, docs/plans/2026-12-04-own-beat-readout.md): what a
 // person reads or types as a bar number (LCD, Go to bar, a note's hover line, the
 // canvas label) counts the bars the ruler draws. Display only — anchors, the
 // annotation editor, generators and Ask keep barAtTick/barStartTick, the frame
 // annotations are stored in. No own grid: the file's frame, exactly as before.
-export function shownPosParts(t) {
-  const g = ownBeatGrid();
-  if (!g) return posParts(t);
-  // a captured note sits up to ~16% of a step off the found grid: a tenth of a 16th still reads on it
-  let u = (Math.max(0, t) - g.origin) / (g.beat / 4);
-  const near = Math.round(u);
-  if (Math.abs(u - near) <= 0.1) u = near;
-  return posCount(u, 4 * g.beatsPerBar);
-}
-export function shownBarAtTick(t) {
-  const g = ownBeatGrid();
+export function shownPosParts(t, g = ownBeatGrid()) { return shownPosPartsG(t, g); }
+export function shownPosText(t, g = ownBeatGrid()) { const p = shownPosPartsG(t, g); return "bar " + p.bar + " beat " + posBeatWord(p); }
+export function shownBarAtTick(t, g = ownBeatGrid()) {
   return g ? Math.floor((t - g.origin) / (g.beat * g.beatsPerBar) + 1e-9) + 1 : barAtTick(t);
 }
-export function shownBarStartTick(b) {
-  const g = ownBeatGrid();
+export function shownBarStartTick(b, g = ownBeatGrid()) {
   return g ? Math.round(g.origin + (b - 1) * g.beat * g.beatsPerBar) : barStartTick(b);
 }
-export function shownBarsCount() {
-  const g = ownBeatGrid();
+export function shownBarsCount(g = ownBeatGrid()) {
   return g ? Math.max(1, Math.ceil((S.songEndTick - g.origin) / (g.beat * g.beatsPerBar) - 1e-9)) : fullBarsCount();
 }
 // the lowest bar Go to bar reaches: 0 when music (a pickup, or notes before the found bar 1) precedes bar 1
-export function shownFirstBar() {
-  const g = ownBeatGrid();
+export function shownFirstBar(g = ownBeatGrid()) {
   return g ? (g.origin >= 1 ? 0 : 1) : pickupBeats() ? 0 : 1;
 }
 // The own grid's lines with t0 <= t < t1, `sub` lines per beat: {t, beat (on a
