@@ -2148,7 +2148,9 @@ const drive = async (app, expr) => { // run an expression to the end; yieldTask 
 const incomingApp = async () => {
   const app = await importApp();
   app.context.DecompressionStream = DecompressionStream; app.context.Response = Response; // the real fixtures are deflated
-  app.run("S.__queued = []; impQueueRun = async albums => { S.__queued.push(albums.map(a => ({kind: a.kind, label: a.label, count: a.count, titles: a.titles}))); }");
+  // a pick's albums as the queue gets them: given whole, or fed one game at a time (a many-zip or folder pick)
+  app.run(`S.__queued = []; impQueueRun = async (albums, open, resume, feed) => { const m = a => ({kind: a.kind, label: a.label, count: a.count, titles: a.titles});
+    const got = albums.map(m); if (feed) { S.impQueue = {albums: []}; await feed(x => { got.push(m(x)); return true; }, () => {}); } if (got.length) S.__queued.push(got); }`);
   return app;
 };
 
@@ -2246,6 +2248,136 @@ test("folders (＋ Folder…, a folder handed over): the folder Files makes by u
     assert.equal(app.run("S.infoFull"), "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Import › Import a folder… on the folder.");
   }
   assert.deepEqual(j(app.run("S.__queued")), []);
+});
+
+// ---- Import a folder, Retro slice (nr plans/2026-12-04-import-folder.md + its review, change 3): a game at a time
+test("import a folder: one game per folder holding music, Disc folders and a library from above join their game, a zip is its own, other files only counted, the limits cut at a game's edge; the list holds every chip kind", async () => {
+  const app = await importApp();
+  const F = (p, size = 10) => ({name: p.split("/").pop(), nrPath: p, size});
+  app.context.__pick = [F("Rips/One/01.spc"), F("Rips/One/02.spc"), F("Rips/Two/01.spc"), F("Rips/Two/Track 10.spc"), F("Rips/Two/Track 2.spc"),
+    F("Rips/Long/Disc 1/a.minipsf"), F("Rips/Long/Disc 2/b.minipsf"), F("Rips/PS/x.psflib"), F("Rips/PS/Field/a.minipsf"), F("Rips/PS/Battle/b.minipsf"),
+    F("Rips/Zips/c.zip"), F("Rips/One/cover.jpg"), F("Rips/One/info.txt"), F("Rips/.DS_Store"), F("Rips/__MACOSX/One/._01.spc"), F("Rips/dl/rip.7z"),
+    F("Rips/Midi/song.mid"), F("Rips/One/NOEXT")];
+  const fg = j(app.run("(() => { const g = folderGroups(__pick); return {...g, groups: g.groups.map(x => ({key: x.key, files: x.files.map(f => f.nrPath), zip: !!x.zipFile})), midis: g.midis.map(f => f.nrPath)}; })()"));
+  assert.deepEqual(fg.groups.map(g => g.key), ["Rips/Long", "Rips/One", "Rips/PS/Battle", "Rips/PS/Field", "Rips/Two", "Rips/Zips/c.zip"]);
+  const of = k => fg.groups.find(g => g.key === k).files;
+  assert.deepEqual(of("Rips/Long"), ["Rips/Long/Disc 1/a.minipsf", "Rips/Long/Disc 2/b.minipsf"], "two discs, one game");
+  assert.deepEqual(of("Rips/PS/Field"), ["Rips/PS/Field/a.minipsf", "Rips/PS/x.psflib"], "the library one folder up goes with each game under it");
+  assert.deepEqual(of("Rips/PS/Battle"), ["Rips/PS/Battle/b.minipsf", "Rips/PS/x.psflib"]);
+  assert.deepEqual(of("Rips/Two"), ["Rips/Two/01.spc", "Rips/Two/Track 2.spc", "Rips/Two/Track 10.spc"], "number order");
+  assert.deepEqual(of("Rips/One"), ["Rips/One/01.spc", "Rips/One/02.spc", "Rips/One/NOEXT"], "a file with no extension is tried");
+  assert.equal(fg.groups.find(g => g.key === "Rips/Zips/c.zip").zip, true);
+  assert.equal(fg.other, 3, "cover.jpg, info.txt, rip.7z counted; the system's files not");
+  assert.deepEqual(fg.archives, ["rip.7z"]);
+  assert.deepEqual(fg.midis, ["Rips/Midi/song.mid"]);
+  assert.equal(fg.cut, false);
+  // limits: 4 files allowed — the first game (2) and the second (3) would make 5: one game, never part of the next
+  const cut = j(app.run("(() => { const g = folderGroups(__pick.filter(f => /\\/(One|Two)\\/\\d/.test(f.nrPath) || /Track/.test(f.nrPath)), {files: 4, bytes: 1e9}); return {keys: g.groups.map(x => x.key), cut: g.cut}; })()"));
+  assert.deepEqual(cut, {keys: ["Rips/One"], cut: true});
+  const heavy = j(app.run("(() => { const g = folderGroups([{name: 'a.vgm', nrPath: 'R/A/a.vgm', size: 3 * 2 ** 30}, {name: 'b.vgm', nrPath: 'R/B/b.vgm', size: 3 * 2 ** 30}]); return {keys: g.groups.map(x => x.key), cut: g.cut}; })()"));
+  assert.deepEqual(heavy, {keys: ["R/A"], cut: true}, "4 GB: the second 3 GB game is left out");
+  const notes = j(app.run("folderNotes({other: 2, archives: ['x.rar'], cut: true, groups: [1], midis: [1]}, {other: 3, stopped: true, failed: ['A/1.spc (couldn\\'t download)']})"));
+  assert.deepEqual(notes, ["Stopped: the games copied before Stop were imported. Pick the folder again for the rest (games already in are skipped).",
+    "This folder is very large: importing the first 5,000 files. Pick a smaller folder for the rest.", "couldn't copy A/1.spc (couldn't download)",
+    "5 other files left alone", archiveLaterLineText("rar"), "MIDI files: pick them separately"]);
+  // every chip kind's file type and its set libraries are on the list the Retro shell copies (app-player FolderPick.swift exts)
+  const exts = j(app.run("FOLDER_IMPORT_EXTS")), kinds = j(app.run("Object.values(CHIPS).map(c => c.ext.slice(1))"));
+  for (const e of kinds.concat(["zip", "nsfe", "minipsf", "psflib", "psf2lib", "minipsf2", "usflib", "miniusf", "vgz", "m3u", "m3u8"])) assert.ok(exts.includes(e), e);
+  assert.equal(new Set(exts).size, exts.length, "no repeats");
+});
+const archiveLaterLineText = ext => "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Import › Import a folder… on the folder.";
+
+test("import a folder: the screen opens before anything is read, each game is read on its own (listed, let go, read again at its turn), a game already in is not read at all", async () => {
+  const app = await incomingApp();
+  app.context.__reads = [];
+  const nsfs = ["BattleTheme.nsf", "Cave.nsf", "victory.nsf"];
+  app.context.__mk = (bytes, p) => { const b = new Blob([bytes]); const ab = b.arrayBuffer.bind(b); return Object.assign(b, {name: p.split("/").pop(), nrPath: p, arrayBuffer: () => { app.context.__reads.push(p); return ab(); }}); };
+  app.context.__bytes = nsfs.map(n => freeBytes("nsf/" + n));
+  app.run("__pick = __bytes.map((b, i) => __mk(b, 'Sets/Game ' + (i + 1) + '/' + ['BattleTheme.nsf', 'Cave.nsf', 'victory.nsf'][i])).concat([__mk(new Uint8Array([1, 2]), 'Sets/Game 1/cover.jpg')])");
+  app.run(`S.__steps = []; impQueueRun = async (albums, open, resume, feed) => { S.__opened = albums.length; S.impQueue = {albums: []};
+    await feed(x => { S.__steps.push({label: x.label, reads: __reads.slice(), bytes: x.files.length, folder: !!x.folderFiles}); S.impQueue.albums.push(x); return true; }, () => {}); }`);
+  await drive(app, "openPickedFileList(__pick)");
+  const steps = j(app.run("S.__steps"));
+  assert.equal(app.run("S.__opened"), 0, "the queue (the screen) opens with nothing read");
+  assert.deepEqual(steps.map(x => x.reads.length), [1, 2, 3], "game n listed with only games 1..n read — never the whole pick first");
+  assert.ok(steps.every(x => x.bytes === 0 && x.folder), "the queue holds the game's files, not their bytes");
+  assert.ok(!j(app.context.__reads).includes("Sets/Game 1/cover.jpg"), "a picture is never read");
+  assert.match(app.run("S.impQueue.folderNote"), /^1 other file left alone$/);
+  // its turn: openChipAlbum reads that game's files again, and only those
+  app.context.__reads.length = 0;
+  app.run("openChipImport = async (kind, bytes, name) => { S.__open = name; return true; }");
+  await drive(app, "openChipAlbum(S.impQueue.albums[1])");
+  assert.deepEqual(j(app.context.__reads), ["Sets/Game 2/Cave.nsf"]);
+  assert.equal(app.run("S.__open"), "Cave.nsf");
+  // kept for resume: the game's files as picked (IndexedDB keeps a File on disk), its folder, its place
+  const kept = j(app.run("(() => { const k = impSrcAlbum(S.impQueue.albums[1]); return {n: k.folderFiles.length, folder: k.folder, part: k.part}; })()"));
+  assert.deepEqual(kept, {n: 1, folder: {key: "Sets/Game 2", multi: true}, part: 0});
+  // a game imported whole before, unchanged, with its songs here: "already in", not read
+  app.run(`impZipKnown = key => /^folder:game 3[|]/.test(key) ? ["albums/nes/victoryloop"] : null`);
+  app.context.__reads.length = 0;
+  await drive(app, "openPickedFileList(__pick)");
+  const again = j(app.run("S.__steps")).slice(3);
+  assert.deepEqual(again.map(x => x.label), ["Battle", "Cave", "Victoryloop"]);
+  assert.ok(!j(app.context.__reads).some(p => p.startsWith("Sets/Game 3/")), "the game already in is not read");
+});
+
+test("import a folder from the Retro shell: its copy progress opens the screen with Stop, the batch is read from the shell's copy a game at a time, a stopped batch imports what came in and says so, the copy goes after", async () => {
+  const app = await incomingApp();
+  const files = new Map([["capacitor://localhost/_capacitor_file_/c/incoming/b9-F/0/BattleTheme.nsf", freeBytes("nsf/BattleTheme.nsf")],
+    ["capacitor://localhost/_capacitor_file_/c/incoming/b9-F/1/Cave.nsf", freeBytes("nsf/Cave.nsf")]]);
+  app.context.__fetched = []; app.context.__done = []; app.context.__cancel = [];
+  app.context.fetch = async url => { if (/^capacitor:/.test(url)) app.context.__fetched.push(url); const b = files.get(url); return b ? {ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), blob: async () => new Blob([b])} : {ok: false, status: 404}; };
+  app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener() {}, getLaunchUrl: async () => null}, Import: {ready: async () => {}, done: async a => { __done.push(a.batch); }, cancelIncoming: async a => { __cancel.push(a.batch); }}}}`);
+  app.run("nativeOpenHook(); impQueuePaint = () => {}; appConfirm = async () => true");
+  app.run(`S.__steps = []; impQueueRun = async (albums, open, resume, feed) => { const q = S.impQueue = {albums: []};
+    await feed(x => { S.__steps.push({label: x.label, fetched: __fetched.length}); q.albums.push(x); return true; }, () => {}); S.__q = q; }`);
+  app.run(`window.dispatchEvent({type: "nr-incoming-progress", batch: "b9-F", phase: "listing", found: 2, name: "Sets"})`);
+  for (let i = 0; i < 50; i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  assert.equal(app.run("S.impCopy.batch"), "b9-F", "the first event opens the screen");
+  assert.equal(app.run("impCopyLine(S.impCopy)"), "Looking in Sets… 2 music files");
+  app.run(`window.dispatchEvent({type: "nr-incoming-progress", batch: "b9-F", phase: "copying", game: 1, games: 3, copied: 1, of: 3, name: "Sets/Game 2/Cave.nsf"})`);
+  assert.equal(app.run("impCopyLine(S.impCopy)"), "Copying game 2 of 3 · Game 2/Cave.nsf");
+  assert.equal(app.run("S.impQueue.copy === S.impCopy"), true, "the screen shows the copy");
+  // Stop: asked, then the shell is told; the copy's line says it finishes the game
+  await drive(app, "impStopAsk()");
+  assert.deepEqual(j(app.context.__cancel), ["b9-F"]);
+  assert.equal(app.run("impCopyLine(S.impCopy)"), "Stopping after this game…");
+  assert.equal(app.run("!!S.impQueue.stop"), false, "the import itself is not stopped: what came in imports");
+  assert.deepEqual(j(app.context.__fetched), [], "nothing read while the shell copies");
+  // the batch: two games copied of three, stopped
+  const e = u => ({name: decodeURIComponent(u.split("/").pop()), path: "Sets/Game " + (u.includes("Battle") ? 1 : 2) + "/" + decodeURIComponent(u.split("/").pop()), url: u, size: files.get(u).length});
+  app.context.__b = {type: "nr-incoming", batch: "b9-F", files: [...files.keys()].map(e), folder: true, other: 4, stopped: true};
+  app.run(`window.dispatchEvent(__b)`);
+  for (let i = 0; i < 5000 && !app.context.__done.length; i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  const steps = j(app.run("S.__steps"));
+  assert.deepEqual(steps, [{label: "Battle", fetched: 1}, {label: "Cave", fetched: 2}], "a game at a time, from the shell's copy");
+  assert.match(app.run("S.__q.folderNote"), /^Stopped: the games copied before Stop were imported\. .* · 4 other files left alone$/);
+  assert.deepEqual(j(app.context.__done), ["b9-F"], "the shell's copy goes once the import is over");
+  assert.equal(app.run("S.impCopy"), null);
+  // a pick too big for the free space: one line, nothing imported
+  app.context.__done.length = 0; app.run("S.__steps = []");
+  app.context.__b = {batch: "b9-G", files: [], folder: true, space: 3 * 1048576 * 100};
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  assert.match(app.run("S.infoFull"), /^Not enough free space for this folder: it needs about 300 MB free\./);
+  assert.deepEqual(j(app.context.__done), ["b9-G"]);
+  app.run("delete window.Capacitor");
+});
+
+test("import a folder: a real rip folder (copied out of music-downloads when it is on this machine) — two games, the notes and the archive left alone", async t => {
+  const rips = process.env.NR_RIPS || path.join(process.env.HOME || "", "work/night-roll/music-downloads");
+  const a = path.join(rips, "snes/axelay/x"), b = path.join(rips, "nes/1943");
+  if (!existsSync(a) || !existsSync(b)) { t.skip("no rip folder on this machine"); return; }
+  const app = await incomingApp();
+  const pick = [];
+  const walk = (dir, rel) => { for (const n of readdirSync(dir).sort()) { const p = path.join(dir, n); if (statSync(p).isDirectory()) walk(p, rel + "/" + n); else pick.push([rel + "/" + n, readFileSync(p)]); } };
+  walk(a, "Downloads/Game A"); walk(b, "Downloads/Game B");
+  app.context.__pick = pick.map(([p, bytes]) => Object.assign(new Blob([bytes]), {name: p.split("/").pop(), nrPath: p}));
+  await drive(app, "openPickedFileList(__pick)");
+  const q = j(app.run("S.__queued"))[0];
+  assert.deepEqual(q.map(x => x.kind).sort(), ["nsf", "spc"], "one game per folder");
+  const spc = q.find(x => x.kind === "spc");
+  assert.equal(spc.titles.length, readdirSync(a).filter(n => /\.spc$/i.test(n)).length, "every song of the SPC set listed");
+  assert.match(app.run("S.infoFull"), /2 other files left alone · This is a \.7z archive/);
 });
 
 test("import screen ▶ Play: the first game that came in; else the first already-in game; nothing when all failed or nothing finished; Play starts its first song in game order and closes the screen", async () => {

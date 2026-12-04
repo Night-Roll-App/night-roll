@@ -334,6 +334,7 @@ export const S = {
   instNavToken: 0,
   nsfSess: null,
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
+  impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
   nativeOpenBatch: null, // import/hub.js nativeOpenUrl: hand-overs arriving together, imported as one pick
   impTouchAt: 0, // when the import sheet's track list was last touched or scrolled (capture.js impBrowsing)
   impPerf: null, // ?perf=1: the stage times (ms) of the song being captured (capture.js impStage); null = not measuring

@@ -1743,7 +1743,10 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
 export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes (a view into a whole zip would keep the whole zip)
   const own = f => ({name: f.name, bytes: f.bytes && f.bytes.buffer && f.bytes.byteLength !== f.bytes.buffer.byteLength ? f.bytes.slice() : f.bytes});
   const zip = a.zipFile ? {zipFile: a.zipFile, zipName: a.zipName || a.zipFile.name, part: a.part || 0} : {}; // a game of a many-zip pick: its zip file as picked (IndexedDB keeps a File on disk, not in memory)
-  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...(a.already ? {already: true} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
+  // a game of a folder pick: its files as picked (Files), or the Retro shell's copy by address — that copy stays until
+  // the import is over (hub.js nativeIncoming), so a launch that carries on reads it again
+  const folder = a.folderFiles ? {folderFiles: a.folderFiles, folder: a.folder, part: a.part || 0} : {};
+  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...folder, ...(a.already ? {already: true} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
 }
 // The albums of a kept pick that are over, as they ended: {id, albums: {i: {ok, bad}}} in localStorage. A finished
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
@@ -1870,6 +1873,20 @@ const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", fai
 // file. The capture's own words (length, tempo, timing, warnings) are the editor's (Josh: "unless there's an
 // error importing a song, we should just get rid of all this").
 export function impRunning() { const q = S.impQueue; return !!(q && !q.done); }
+// Stop while the Retro shell copies a folder (its Import plugin's cancelIncoming): the game being copied finishes
+export function impCopyStop(c) {
+  if (!c || c.stop) return;
+  c.stop = true;
+  const C = typeof window !== "undefined" && window.Capacitor, imp = C && C.Plugins && C.Plugins.Import;
+  if (imp && imp.cancelIncoming) imp.cancelIncoming({batch: c.batch}).catch(() => { /* an older shell: the copy runs to its end */ });
+}
+// the shell's folder copy, before the games are read (hub.js nativeProgress): "Looking in Rips… 212 files", then
+// "Copying game 3 of 40 · Axelay/01 Axelay.spc"
+export function impCopyLine(c) {
+  if (c.stop) return "Stopping after this game…";
+  if (c.phase !== "copying") return "Looking in " + (c.name || "the folder") + "…" + (c.found ? " " + c.found + " music file" + (c.found === 1 ? "" : "s") : "");
+  return "Copying game " + Math.min((c.game || 0) + 1, c.games || 1) + " of " + (c.games || 1) + (c.name ? " · " + c.name.split("/").slice(-2).join("/") : "");
+}
 // The player's own sheet (#playersheet) is a modal dialog too: left live, WebKit picks it (the first in the page) as
 // THE modal and hides the import screen from VoiceOver and the UI tests while it is drawn on top. Inert, it is out.
 export function impModal(on) {
@@ -2115,18 +2132,21 @@ export function impPlayerPaint() {
     : cur && cur.resumed ? lead + "Resuming " + cur.label + " import…"
     : cur && cur.job ? (lead || "Importing ") + (vague ? "song " + (seen + 1) : seen + " of " + impSongs(total))
     : cur ? lead + (lead ? "reading " : "Reading ") + cur.label + "…"
-    : q.reading && q.reading.of ? "Reading file " + Math.min(q.reading.at + 1, q.reading.of) + " of " + q.reading.of + "…" : "Getting ready…");
+    : q.copy ? impCopyLine(q.copy)
+    : q.reading && q.reading.of ? (q.folderNote != null ? "Reading game " : "Reading file ") + Math.min(q.reading.at + 1, q.reading.of) + " of " + q.reading.of + "…" : "Getting ready…");
   const game = document.getElementById("imppgame"); // after the import: what it left in the Library (while it runs the cards say it)
   const named = q.replacedNames || []; // what a replace moved aside, while Undo is there to see it (F6)
-  impPut(game, q.done ? [impTally(q), q.undone ? "old versions back" : named.length ? named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") : "", ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : ""].filter(Boolean).join(" · ") : "");
+  impPut(game, q.done ? [impTally(q), q.folderNote || "", q.undone ? "old versions back" : named.length ? named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") : "", ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : ""].filter(Boolean).join(" · ") : "");
   impShow(game, !!q.done);
   const fxLine = impFxLine(q), fxBox = document.getElementById("imppfx");
   if (fxBox) { impPut(document.getElementById("imppfxtext"), fxLine); impShow(fxBox, !!fxLine); impShow(document.getElementById("imppfxplay"), !!fxLine && !(S.player && S.player.fx === "play")); }
   jobBarSet(document.getElementById("imppbar"), q.done && !stopped ? 1
+    : q.copy ? (q.copy.of ? q.copy.copied / q.copy.of : 0)
     : vague ? (Math.max(0, q.cur) + (cur && cur.job ? jobFraction(cur.job) : 0)) / n : total ? weight / total : 0);
-  const stop = document.getElementById("imppstop"), label = q.stop ? "Stopping…" : "Stop import";
+  const stopping = q.stop || (q.copy && q.copy.stop);
+  const stop = document.getElementById("imppstop"), label = stopping ? "Stopping…" : "Stop import";
   if (q.stopLabel !== label) { q.stopLabel = label; setControl("imppstop", {label}); }
-  stop.disabled = !!q.stop;
+  stop.disabled = !!stopping;
   impShow(stop, !q.done);
   impShow(document.getElementById("imppdone"), !!q.done);
   impShow(document.getElementById("imppundo"), !!(q.done && q.trash && q.trash.length)); // a replace moved old songs aside: they can come back
@@ -2145,6 +2165,15 @@ export function impPlayerPaint() {
 export async function impStopAsk() {
   const q = S.impQueue;
   if (!q || q.done || q.stop) return;
+  if (q.copy) { // the Retro shell is still copying a folder: the game being copied finishes, and what came in imports
+    const c = q.copy;
+    if (c.stop) return;
+    if (!(await appConfirm("Stop copying?", "The game being copied finishes. Games copied so far are imported; the rest are left in the folder.", "Stop", "Keep going"))) return;
+    if (q.copy !== c) { if (!q.done && !q.stop) return impStopAsk(); return; } // the copy ended while the question was up: it is the import now
+    impCopyStop(c);
+    impPlayerPaint();
+    return;
+  }
   if (!(await appConfirm("Stop importing?", "Songs already imported stay in your Library.", "Stop import", "Keep importing"))) return;
   if (S.impQueue !== q || q.done) return; // it finished while the question was up
   q.stop = true;
