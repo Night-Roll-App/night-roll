@@ -87,7 +87,7 @@ test("demo albums: each song is Josh's own .mid byte for byte, with every annota
     assert.ok(mine.notes.every(n => SOUND.includes(n.type)), title + ": no key, chord, section or note of his is copied");
     assert.equal(mine.notes.length, his.length);
     his.forEach((n, i) => {
-      if (typeof n.voice === "string" && /^(game|sf2):/.test(n.voice)) { assert.deepEqual(mine.notes[i], {...n, voice: "triangle"}, title + ": a game's sample cannot ship: the track plays the wave it is named after; the rest of the line is his"); assert.equal(n.track, "triangle"); }
+      if (typeof n.voice === "string" && /^(game|sf2):/.test(n.voice)) { assert.deepEqual(mine.notes[i], {...n, voice: "sf-abass"}, title + ": a game's sample cannot ship: the track plays its measured stand-in; the rest of the line is his"); assert.equal(n.track, "triangle"); }
       else assert.deepEqual(mine.notes[i], n, title + ": " + n.type + " copied whole");
     });
   }
@@ -99,11 +99,11 @@ test("demo albums: each song is Josh's own .mid byte for byte, with every annota
   assert.equal(voiceOf(ALBUMS[1], "threnody-ii", "cello"), "sf-cello");
   // every sampled voice the bundled albums name has its file, and its family is the one the app's table says
   const used = voicesUsed(DIRS.map(d => d.slice(0, -1)));
-  assert.deepEqual(used.map(v => [v.voice, v.file]), [["sf-piano", "acoustic_grand_piano"], ["sf-cello", "cello"], ["sf-contrabass", "contrabass"], ["sf-tuba", "tuba"], ["sf-violin", "violin"]]);
+  assert.deepEqual(used.map(v => [v.voice, v.file]), [["sf-abass", "acoustic_bass"], ["sf-piano", "acoustic_grand_piano"], ["sf-cello", "cello"], ["sf-contrabass", "contrabass"], ["sf-tuba", "tuba"], ["sf-violin", "violin"]]);
   assert.equal(soundfontFiles()["sf-violin"], "violin");
   for (const v of used) assert.ok(existsSync(path.join(root, "vendor/soundfonts", v.file + ".json")), v.file + ".json");
   const notice = readFileSync(path.join(root, "vendor/soundfonts/LICENSE.md"), "utf8");
-  for (const w of ["FluidR3_GM", "Frank Wen", "MIT license", "midi-js-soundfonts", "Permission is hereby granted"]) assert.ok(notice.includes(w), "the samples' notice names " + w);
+  for (const w of ["FluidR3_GM", "Frank Wen", "midi-js-soundfonts", "Benjamin Gleitzman", "CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/us/", "Changes:"]) assert.ok(notice.includes(w), "the samples' notice names " + w);
 });
 
 // The proof of "the exact same stuff that I hear in Night Roll": Night Roll (the web edition, his own file) and the
@@ -142,13 +142,14 @@ test("demo albums: every song plays in the Retro Player exactly as Night Roll pl
     ret.run("applyLevels()");
     const ours = j(ret.run(PLAN));
     assert.ok(his.tracks.length >= 2 && his.tracks.every(t => t.voice), title + ": the plan read his tracks");
-    // the one difference, said in album.json: a voice sampled from a game file cannot ship; that track plays the wave it is named after
-    const leftOut = (JSON.parse(readFileSync(path.join(root, a.dir, "album.json"), "utf8")).voicesLeftOut || []).filter(v => v.song === base && v.kind === "game" && v.plays === "triangle").map(v => v.track);
+    // the one difference, said in album.json: a voice sampled from a game file cannot ship; that track plays its stand-in
+    const leftOut = (JSON.parse(readFileSync(path.join(root, a.dir, "album.json"), "utf8")).voicesLeftOut || []).filter(v => v.song === base && v.kind === "game" && v.plays === "sf-abass").map(v => v.track);
     assert.deepEqual(leftOut, title === "Ambush" ? ["triangle"] : [], title + ": voices left out");
     for (const name of leftOut) {
       const h = his.tracks.find(t => t.name === name), o = ours.tracks.find(t => t.name === name);
       assert.match(h.voice, /^game:/);
-      assert.equal(o.voice, "triangle", "the wave the track is named after");
+      assert.equal(o.voice, "sf-abass", "the stand-in: the closest shippable voice by measurement (bundle.mjs STAND_INS)");
+      assert.equal(ret.run(`sfFileFor(${JSON.stringify(o.voice)})`), "acoustic_bass");
       for (const t of [h, o]) { t.voice = "*"; t.notes.forEach(n => { n[4] = "*"; }); }
     }
     assert.deepEqual(ours, his, title + ": the same sound plan");

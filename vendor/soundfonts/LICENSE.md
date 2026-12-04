@@ -1,19 +1,19 @@
 # Soundfont samples
 
-Per-note MP3 renderings of the FluidR3_GM soundfont (MIT license),
-taken from Benjamin Gleitzman's midi-js-soundfonts project
-(https://github.com/gleitz/midi-js-soundfonts, MIT license) and
-converted from their `-mp3.js` wrappers to plain JSON
-(note name → data URI) for Night Roll's sampled voices.
+Instrument samples: FluidR3_GM (Frank Wen), via midi-js-soundfonts by
+Benjamin Gleitzman, CC BY 3.0.
 
-FluidR3_GM by Frank Wen, MIT license.
+- Source: https://github.com/gleitz/midi-js-soundfonts (folder `FluidR3_GM`).
+  Its README: "Released under Creative Commons Attribution 3.0 license".
+- License: Creative Commons Attribution 3.0 United States,
+  https://creativecommons.org/licenses/by/3.0/us/
+- Changes: each instrument's `<name>-mp3.js` wrapper was converted to plain
+  JSON (note name → data URI), one file per instrument in this folder. The
+  per-note MP3 recordings themselves are unchanged.
 
-Note on the MP3 files: the midi-js-soundfonts README describes its
-FluidR3_GM folder as "Released under Creative Commons Attribution 3.0
-license" (https://creativecommons.org/licenses/by/3.0/us/). The credit
-above names the author and the source either way.
+## The original SoundFont
 
-## MIT license
+FluidR3_GM.sf2 is by Frank Wen, who released it under the MIT license:
 
 Copyright (c) 2000-2002, 2008 Frank Wen <getfrank@gmail.com>
 

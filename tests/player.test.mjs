@@ -706,10 +706,10 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.equal(build.edition, "player");
   assert.deepEqual(j(build.albums).sort(), ["Glass Meridian", "Lantern Keep", "Pocket Tides", "Starters"], "the Starters and Night Roll's own three albums");
   for (const f of ["albums/originals/lantern-keep/threnody.mid", "albums/originals/lantern-keep/threnody.rollnotes.json", "albums/originals/pocket-tides/album.json", "albums/originals/glass-meridian/night-black.mid"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the song and the annotations that voice it");
-  // the sampled voices: exactly the ones the bundled albums' own track lines name (tools/demo-albums/voices.mjs), with their notice — 5 of 36 files
-  assert.deepEqual(readdirSync(path.join(out, "vendor", "soundfonts")).sort(), ["LICENSE.md", "acoustic_grand_piano.json", "cello.json", "contrabass.json", "tuba.json", "violin.json"]);
-  assert.match(readFileSync(path.join(out, "vendor", "soundfonts", "LICENSE.md"), "utf8"), /FluidR3_GM[\s\S]*midi-js-soundfonts[\s\S]*Frank Wen[\s\S]*Permission is hereby granted/);
-  assert.match(readFileSync(path.join(out, "src/player/player.js"), "utf8"), /Sounds: FluidR3_GM by Frank Wen \(MIT\), via Benjamin Gleitzman's midi-js-soundfonts \(MIT\)\./, "the credit in About, in Night Roll's own words (index.html)");
+  // the sampled voices: exactly the ones the bundled albums' own track lines name (tools/demo-albums/voices.mjs), with their notice — 6 of 36 files
+  assert.deepEqual(readdirSync(path.join(out, "vendor", "soundfonts")).sort(), ["LICENSE.md", "acoustic_bass.json", "acoustic_grand_piano.json", "cello.json", "contrabass.json", "tuba.json", "violin.json"]);
+  assert.match(readFileSync(path.join(out, "vendor", "soundfonts", "LICENSE.md"), "utf8"), /Instrument samples: FluidR3_GM \(Frank Wen\), via midi-js-soundfonts by\nBenjamin Gleitzman, CC BY 3\.0\.[\s\S]*creativecommons\.org\/licenses\/by\/3\.0\/us\/[\s\S]*Changes:/);
+  assert.match(readFileSync(path.join(out, "src/player/player.js"), "utf8"), /Instrument samples: FluidR3_GM \(Frank Wen\), via midi-js-soundfonts by Benjamin Gleitzman, CC BY 3\.0 \(creativecommons\.org\/licenses\/by\/3\.0\/us\/\)/, "the credit in About, as the samples' source states their license");
   assert.ok(existsSync(path.join(out, "src/player/player.js")));
   const pj = readFileSync(path.join(out, "src/player/player.js"), "utf8");
   assert.doesNotMatch(pj, /nintendo/i, "the system search words name no maker in the store bundle (app-player check-release.sh)");

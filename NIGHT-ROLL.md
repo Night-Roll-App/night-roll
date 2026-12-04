@@ -4341,8 +4341,10 @@ Retro Player's plan for the copy, track by track and note by note).
 album.json: `artist`, `composer`, `tracks: {slug: {track}}` (the album's
 order where there is no `nsf.tracks` — album-order.js albumTrackMap reads
 either) and `voicesLeftOut`: a `game:`/`sf2:` voice is a sample out of a game
-file or a device's own font and cannot ship, so that track plays the wave it
-is named after ("triangle"), else the default wave; the bundler prints it.
+file or a device's own font and cannot ship, so that track plays its stand-in
+from bundle.mjs `STAND_INS` (the closest shippable voice by measurement:
+Ambush's bass → sf-abass, harmonic distance 12.1 dB against triangle's 22.8),
+else the wave it is named after, else the default wave; the bundler prints it.
 The first build (2026-12-03 morning) shipped these as chip files made for the
 how-to videos (albums-demo/, below): three channels and three made-up
 instruments, drums 6 LU too loud, no strings — Josh: "I was expecting to
@@ -4351,8 +4353,8 @@ file in the album's own folder, chip.js vaultFetch) still works and nothing
 uses it today.
 Sampled voices in the Retro Player: `tools/package.mjs --player` ships only
 the vendor/soundfonts files the bundled albums' own track lines name
-(tools/demo-albums/voices.mjs `voicesUsed` — never a hand list; 5 of 36 today,
-12.8 MB of 83 MB) plus vendor/soundfonts/LICENSE.md; an unknown voice, a
+(tools/demo-albums/voices.mjs `voicesUsed` — never a hand list; 6 of 36 today,
+14.8 MB of 83 MB) plus vendor/soundfonts/LICENSE.md; an unknown voice, a
 missing file or a `game:`/`sf2:` voice in a bundled album fails the build.
 The editor's bundles keep all 36. To change a song or the picks:
 `node tools/demo-albums/bundle.mjs`, then put the new .mid SHA-256s in
