@@ -1923,3 +1923,38 @@ export function askSetPref(a) {
   settingsPersist("cfgtextsize");
   return {ok: true, note: "text size set to " + v};
 }
+// write_part (Josh #1805/#1806, docs/plans/2026-12-04-write-part-writers.md §7): takes of ONE part
+// from the note model on the Mac, Claude, or both — the Write part sheet's own pwStart and
+// audition (ui/part-takes.js). The reply carries counts and writer names only.
+import { pwStart } from "./part-writer.js";
+import { pwNext, pwBack, pwKeep, pwMine, pwRemove } from "../ui/part-takes.js";
+export function askPwWriter(w) {
+  const v = w === undefined || w === null ? "" : String(w).trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!v || v === "both") return "both";
+  if (/^(note_model|notemodel|amt|free|the_note_model|model)$/.test(v)) return "amt";
+  if (/^(claude|sonnet|claude_sonnet)$/.test(v)) return "claude-sonnet";
+  if (/^(opus|claude_opus)$/.test(v)) return "claude-opus";
+  if (/^(fable|claude_fable)$/.test(v)) return "claude-fable";
+  throw new Error("writer must be one of: both, note model, Claude Sonnet, Claude Opus, Claude Fable");
+}
+export function askWritePart(a) {
+  a = a || {};
+  const take = a.take === undefined || a.take === null ? "" : String(a.take).trim().toLowerCase();
+  if (take) {
+    const fn = {next: pwNext, back: pwBack, keep: pwKeep, mine: pwMine}[take];
+    if (fn) return {ok: true, note: "Write part: " + fn()};
+    if (take === "remove") {
+      const n = a.take_number !== undefined && a.take_number !== null && a.take_number !== "" ? Math.round(+a.take_number) : (S.pw ? S.pw.active + 1 : 0);
+      return {ok: true, note: "Write part: " + pwRemove(n - 1)};
+    }
+    throw new Error("take must be next, back, keep, mine or remove (take_number = which)");
+  }
+  const gate = askWritableGate();
+  if (gate) throw new Error(gate);
+  const ti = askFindTrackIndex(a.track);
+  const {fromBar, toBar} = askDrummerRange(a);
+  const writer = askPwWriter(a.writer);
+  const takes = a.takes === undefined || a.takes === null || a.takes === "" ? 1 : Math.round(+a.takes);
+  if (!(takes >= 1 && takes <= 3)) throw new Error("takes must be 1, 2 or 3 (per writer)");
+  return {ok: true, note: pwStart({ti, fromBar, toBar, writer, takes, hint: a.hint ? String(a.hint) : ""}).note};
+}

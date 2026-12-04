@@ -374,6 +374,29 @@
   #audstrip button { min-height: 44px; }
   @media (max-width: 480px) { #audstrip .row { gap: 4px !important; } #audstrip { padding: 6px; } #audstrip button { padding: 6px 7px; min-width: 0; } } /* all five in one row on a phone */
   #audstrip .status { text-align: center; margin-top: 4px; font-size: 0.75rem; }
+  /* Write part (ui/part-takes.js): floating like the Drummer — no dimming backdrop, the roll stays live while takes loop */
+  #partsheet .sheet { width: min(720px, 100%); }
+  #partsheet.on:not(.docked) { align-items: flex-start; padding-top: 16px; background: transparent; pointer-events: none; }
+  #partsheet:not(.docked) .sheet { pointer-events: auto; max-height: calc(100dvh - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  #partsheet.docked .sheet { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #partsheet .sheet > * { flex-shrink: 0; }
+  #partsheet .pwseg { flex-wrap: wrap; }
+  #pwjobs .pwjob { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 0.75rem; color: var(--dim); min-height: 32px; }
+  #pwjobs .pwjob.why { color: var(--gold); }
+  #pwjobs .pwjob span { flex: 1; }
+  #pwtakes { border-top: 1px solid var(--grid); margin-top: 6px; padding-top: 4px; }
+  #pwtakes:empty { display: none; }
+  #pwtakes .pwtakerow { display: flex; gap: 4px; margin: 4px 0; }
+  #pwtakes .pwtake { flex: 1; text-align: left; min-height: 40px; font-family: var(--mono); font-size: 0.75rem; white-space: normal; }
+  #pwtakes .pwtake.active { border-color: var(--accent); color: var(--accent); }
+  #partsheet .pwx { min-width: 40px; min-height: 40px; color: var(--dim); }
+  #pwline.why { color: var(--gold); }
+  #pwstrip { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); z-index: 5;
+    background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
+  #pwstrip button { min-height: 44px; }
+  #pwstrip .audsclose { min-width: 44px; color: var(--dim); }
+  #pwstrip .status { text-align: center; margin-top: 4px; font-size: 0.75rem; }
+  @media (max-width: 480px) { #pwstrip .row { gap: 4px !important; } #pwstrip { padding: 6px; } #pwstrip button { padding: 6px 7px; min-width: 0; } }
   #cmpbar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-family: var(--mono); font-size: 0.75rem;
             color: var(--text); background: var(--panel); border-bottom: 1px solid var(--grid); flex-wrap: wrap; }
   #cmpbar button { min-height: 32px; padding: 4px 10px; }

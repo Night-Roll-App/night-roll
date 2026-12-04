@@ -11,6 +11,7 @@ import { saveRecentSongsRaw } from "../platform/base.js";
 import { RECENT_MAX } from "../platform/base.js";
 import { S } from "../state.js";
 import { wmRestoreOpen } from "../ui/wm.js";
+import { pwSongChanged } from "../ui/part-takes.js";
 import { prof } from "../state.js";
 import { barTicks } from "../model/rollnotes.js";
 import { beatTicks } from "../model/grid.js";
@@ -491,6 +492,7 @@ export function setSong(parsed, key) {
   S.analyzeTarget = null;
   S.drTakes = []; S.drActive = -1; // Drummer takes replay against THIS song's notes
   if (S.drAud) { S.drAud.open = false; S.drAud.entry = null; S.drAud.loopTouched = false; S.drAud.template = null; S.drAud.line = ""; } // a new song ends any audition (its notes untouched)
+  pwSongChanged(); // Write part: the round ends, its jobs on the Mac are cancelled, notes untouched
   S.declaredTs = null; S.declaredPickup = null; // meter and pickup reset to neutral until this song's notes declare one
   S.selNote = null;
   S.selClip = null;

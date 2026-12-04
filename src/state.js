@@ -162,6 +162,10 @@ export const S = {
   stemsAudio: null,
   stemsNow: null,
   stemsPollMs: 2000,
+  // Write part (src/ask/part-writer.js, src/ui/part-takes.js): the open round — its
+  // takes, jobs on the Mac and the audition's own undo entry. Session only, like drTakes.
+  pw: null,
+  pwPollMs: 2000, // tests set 0 (the vm clock is virtual)
   // Push (src/ask/push.js): the APNs device token, the registration this launch already delivered (memory only), the one-time permission ask
   pushToken: null, pushPosted: null, pushAsked: false, pushRegistered: false, pushBusy: false, pushWired: false,
   logSeq: 0,

@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Write part: takes of a part from a free note model on the Mac, from Claude (Sonnet, Opus or Fable), or both, side by side in one list labelled with who wrote each; play them over the looping bars and keep the one you like — one undo brings back what was there (#1805, #1806). Web first; the iPad app follows.
 - AI: answers quote the message they reply to; Agents column drag-resize, compact Pause (#1779, #1773, #1794)
 - AI: Agents panel keeps a job that waits on its own tests under Working, and shows progress bars for long jobs (#1784, #1786)
 - AI bridge: if Claude stops listening for your messages, you now get one note saying so (and another when it's back), and messages that sat unanswered are handed over at its next step.
