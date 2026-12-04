@@ -26,7 +26,7 @@ App Store states read 2026-11-29 from App Store Connect; no Apple replies yet as
 - [ ] **Claude:** put the video on the website and add its link to the review notes
 - [x] Apple approved: Claude told Josh
 
-## Night Roll Retro Player: waiting for Apple's review
+## Night Roll Retro Player: 1.0 (build 6) waiting for Apple's review; 1.1 (build 7) prepared
 
 Testing on Retro Dev:
 - [x] Import screen: a card per album, a bar per song, titles up front
@@ -49,10 +49,13 @@ Getting it to the store (all **Claude** unless marked):
 - [x] App Privacy: "Data Not Collected" (Josh)
 - [x] Store listing: text, screenshots, review notes, $2.99, age rating 4+
 - [x] Build 3 submitted, then pulled: it had the slow-play/rapid-Next bug
-- [x] Build 4 (the fix) submitted: WAITING FOR REVIEW
-- [x] **Claude:** build 6 (1.0) ready to swap in: today's fixes (web 1bbff1fd), check-release OK, archived, NOT uploaded; on the iPhone as "Retro Store Test"
-- [ ] **Josh:** says yes to swap build 6 in (then Claude: testflight.sh --player 6, then tools/asc/swap_build.py)
-- [ ] Apple approves: **Josh** says "release retro"
+- [x] Build 4 (the fix) submitted, then replaced by build 6
+- [x] **Claude:** build 6 (1.0): today's fixes (web 1bbff1fd), check-release OK, archived; on the iPhone as "Retro Store Test"
+- [x] **Josh** said yes; build 6 uploaded and swapped in: WAITING FOR REVIEW (submitted 2026-12-02 20:06 EST)
+- [ ] Apple approves 1.0 (goes live by itself)
+- [x] **Claude:** 1.1 build 7 prepared (app-player c86cfad): version set, web changes in app-player CHANGELOG, What's New written (no game titles), check-release OK on the signed archive, no CarPlay entitlement; NOT uploaded
+- [ ] **Claude:** when `stub-store` and the Originals voice change land on web main: rebuild the archive + check-release (one step)
+- [ ] **Josh:** "testflight retro" (build 7 to the "Josh only" group), then after 1.0 is approved "submit retro 1.1"
 
 ## Night Roll (native iPad app): LIVE on the App Store (approved 2026-11-30, released automatically) — https://apps.apple.com/app/id6826748263
 
@@ -118,8 +121,8 @@ Full list + transcript are private, outside this public repo:
 ## Next release (built on branches; nothing merges until Apple answers)
 
 Merge order after the apps are released, one at a time:
-- [ ] Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar + game order + imports resume (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
-- [ ] Retro shell KeepAwake (app-player branch `import-resume`, local; `retro-player` = build 4 in review — a rejection fix branches from `retro-player`)
+- [x] (shipped in build 6) Streaming for SNES/NES/Game Boy + no fake notes + ⏮ restarts + scrub bar + game order + imports resume (web branch `scrubber`, which holds `stream-all-chips` and `c1-margin`; on Retro Dev, Josh testing)
+- [x] (shipped in build 6) Retro shell KeepAwake; app-player's real main is `retro/main`
 - [ ] Native streaming + album export (night-roll-ipad branch `next`; on NR Native Dev)
 - [ ] Album export + one zip, web (branch `export-albums`; owed: Brave check at phone width)
 - [ ] Connect your AI, "Paste a key" (built: web `byo-ai`, iPad `byo-ai`, Fretworks `guitar-byo-ai`, claude-bridge `byo-ai`; owed: one real key test — **Josh:** a few dollars of credit or a free Google key)
