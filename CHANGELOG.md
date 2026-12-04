@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Import: a console song with no loop in its first 75 seconds no longer holds the import for minutes. The search for its loop over the 300-second retry ran 10 to 40 times slower than it needed to (the free starter zip sat at "2 of 38" in Brave for over 12 minutes; all 38 songs now come in about 12 times faster). The songs come out the same as before.
 
 - Import: a looping console song keeps every note of its last bars before the loop. When a note rang across the loop point, the notes after it were heard each time round but not drawn (Bloody Tears: the second half of bar 20). Songs imported before need importing again.
 - Retro Player: tapping a song (or ⏭ / ⏮) puts the progress bar's circle at the start in the same moment. It used to creep forward with the last song for up to half a second before it jumped home. It then stays still until the music starts.

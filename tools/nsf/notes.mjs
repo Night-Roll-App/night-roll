@@ -337,16 +337,22 @@ export function dpcmHits(apuLog, frames, frameSec) {
 function makeLoopScan(events, frames, hint) { // shared core: sync + async twins iterate it
   const evs = [...events].sort((a, b) => a.startFrame - b.startFrame);
   if (evs.length < 8) return null;
-  const byKey = new Map(); // channel:midi:startFrame -> event
-  for (const e of evs) byKey.set(e.channel + ":" + e.midi + ":" + e.startFrame, e);
+  // channel:midi -> (startFrame -> event), and each event's own row: the scan asks millions of times, and building a
+  // "channel:midi:frame" string per ask made a 300 s retry's scan take minutes (starter zip's RPGBattleTheme: 115 s
+  // in Node, the Retro import sat at "2 of 38" for 5+ min in Brave, 2026-12-03)
+  const rows = new Map(), rowOf = new Map();
+  for (const e of evs) {
+    const k = e.channel + ":" + e.midi;
+    let row = rows.get(k);
+    if (!row) rows.set(k, row = new Map());
+    row.set(e.startFrame, e);
+    rowOf.set(e, row);
+  }
   // fuzzy: driver tempo-accumulator jitter shifts a repeat by ±1 frame (and
   // first-pass init latency up to ~3) — exact-frame matching misclassifies
   const findAt = (e, frame) => {
-    for (const off of [0, -1, 1, -2, 2, -3, 3]) {
-      const hit = byKey.get(e.channel + ":" + e.midi + ":" + (frame + off));
-      if (hit) return hit;
-    }
-    return null;
+    const row = rowOf.get(e);
+    return row.get(frame) || row.get(frame - 1) || row.get(frame + 1) || row.get(frame - 2) || row.get(frame + 2) || row.get(frame - 3) || row.get(frame + 3) || null;
   };
   const partnerOk = (e, P) => {
     const partner = findAt(e, e.startFrame - P);
@@ -360,15 +366,17 @@ function makeLoopScan(events, frames, hint) { // shared core: sync + async twins
     ? [hint - 8, hint + 8, 0.25]
     : [120, frames * 0.6, 0.15];
 
+  const firstAt = P => { let lo = 0, hi = evs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (evs[m].startFrame < P) lo = m + 1; else hi = m; } return lo; };
   const evaluate = (P) => { // full trim metrics at one candidate period
+    // the events at or after P are known before the walk (evs is sorted), so the bad limit is too: a candidate
+    // is dropped at its first bad event over the limit instead of after every event — same answer, a fraction of the work
+    const from = firstAt(P), testable = evs.length - from, limit = testable * maxBadRatio;
+    if (testable < 20) return null;
     const bad = [];
-    let testable = 0;
-    for (const e of evs) {
-      if (e.startFrame < P) continue;
-      testable++;
-      if (!partnerOk(e, P)) bad.push(e);
+    for (let i = from; i < evs.length; i++) {
+      const e = evs[i];
+      if (!partnerOk(e, P)) { bad.push(e); if (bad.length > limit) return null; }
     }
-    if (testable < 20 || bad.length > testable * maxBadRatio) return null;
     bad.sort((a, b) => a.startFrame - b.startFrame);
     let cut = bad.length <= TOL ? 0 : bad[bad.length - TOL - 1].startFrame + 1; // allow TOL stragglers
     // a tight trailing cluster of "stragglers" is a loop-seam overlap (ship's
@@ -404,7 +412,7 @@ function makeLoopScan(events, frames, hint) { // shared core: sync + async twins
     for (let P = Math.max(120, P0 - 3); P <= P0 + 6; P++) {
       let exact = 0;
       for (const e of evs)
-        if (e.startFrame >= P && byKey.get(e.channel + ":" + e.midi + ":" + (e.startFrame - P))) exact++;
+        if (e.startFrame >= P && rowOf.get(e).get(e.startFrame - P)) exact++;
       if (exact > hits) { hits = exact; best = P; }
     }
     return best;
