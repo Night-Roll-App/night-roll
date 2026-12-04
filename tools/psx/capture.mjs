@@ -9,7 +9,7 @@
 // through those can change route.
 import { scanMagic } from "./psf.mjs";
 import { firstSEQ } from "./seq.mjs";
-import { parseVAB } from "./vab.mjs";
+import { firstVAB, findVB, parseVAB } from "./vab.mjs";
 import { seqNotes, findInstrDat } from "./notes.mjs";
 import { parseAKAO, akaoNotes, pickAKAO } from "./akao.mjs";
 import { findSampleBank } from "./spu-render.mjs";
@@ -22,8 +22,22 @@ export function psfSong(ram, ranges, fileName) {
   if (found.seq.length) {
     const f = firstSEQ(ram, found.seq);
     if (f && f.parsed) {
-      const vab = found.vab.length ? parseVAB(ram.subarray(found.vab[0])) : null;
-      const result = seqNotes(f.parsed.sequences[0], {vab});
+      const fv = firstVAB(ram, found.vab);
+      let vab = fv ? fv.vab : null;
+      const seqs = f.parsed.sequences, sep = f.parsed.kind === "sep";
+      const pick = sep ? pickSEP(ram, seqs) : {index: 0, notes: []};
+      const seq = seqs[pick.index];
+      if (seq.error) throw new Error(`SEP sequence ${pick.index} (the one that plays) does not read: ${seq.error}`);
+      // SEP images only, so SEQ albums stay byte-identical (open-items: some
+      // SEQ images keep their samples apart too)
+      const vbNote = sep && vab ? placeVB(ram, fv) : null;
+      if (vbNote && vbNote.vab) vab = vbNote.vab;
+      const result = seqNotes(seq, {vab});
+      const w = seq.warnings;
+      if (pick.how) w.push("song: " + pick.how, ...pick.notes);
+      if (vbNote) w.push(vbNote.warning);
+      if (f.skipped.length) w.push(`${f.skipped.length} "pQES" magic(s) that are not a SEQ/SEP skipped (${f.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.error}`).join("; ")})`);
+      if (fv && fv.skipped.length) w.push(`${fv.skipped.length} "pBAV" magic(s) without a bank's header skipped (${fv.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.why}`).join("; ")})`);
       return {kind: "seq", result, renderable: !!vab, why: vab ? null : "a SEQ with no VAB bank in the image", warnings};
     }
   }
@@ -58,4 +72,68 @@ function smdsSong(ram, pick, warnings) {
   if (vab) { w.push(`banks: ${banks.map(b => `${b.dialect} ${b.bank} (${b.count + 1} records)`).join(", ")}`); w.push(...vab.warnings); }
   if (!banks.some(b => b.bank === smds.bank)) w.push(`the song names bank ${smds.bank}, which is not in the image`);
   return {kind: "smds", result, renderable: !!vab, why: vab ? null : "an smds sequence with no dwds/wds bank in the image", warnings};
+}
+
+// Rip drivers that state which sequence of a SEP they play: a ripper's stub,
+// recognised by its own text, and the RAM byte its play call reads. Keyed on
+// the stub, never the game (CLAUDE.md, capture engines). "psf driver v1.0"
+// (Breath of Fire III and IV sets): the byte at 0x80090000 reaches the play
+// call as its sequence number; the bytes after it are the stub's other
+// parameters (reverb among them), reported, not applied.
+// `code`: the stub's code range must load the parameter block's upper half
+// (`lui rX, 0x8009`), so another stub with the same text but its numbers
+// elsewhere falls through to sequence 0 instead of reading a wrong byte.
+const SEP_RIP_DRIVERS = [
+  {text: "psf driver v1.0", from: 0x80000, to: 0x80100, seqAt: 0x90000, params: 4, code: [0x80000, 0x81000]},
+];
+
+const hasText = (ram, text, from, to) => {
+  const t = [...text].map(c => c.charCodeAt(0));
+  for (let o = from; o + t.length <= to; o++) if (t.every((c, i) => ram[o + i] === c)) return true;
+  return false;
+};
+const loadsUpper = (ram, [from, to], addr) => {
+  const hi = (0x80000000 + addr) >>> 16;
+  for (let o = from; o + 4 <= Math.min(to, ram.length); o += 4) {
+    const w = (ram[o] | ram[o + 1] << 8 | ram[o + 2] << 16 | ram[o + 3] << 24) >>> 0;
+    if (w >>> 26 === 0x0F && (w & 0xFFFF) === hi) return true;
+  }
+  return false;
+};
+const noteOns = s => s.error ? 0 : s.events.reduce((n, e) => n + (e.type === "on"), 0);
+
+// The bank's samples where the image keeps them (vab.mjs findVB). ->
+// {vab | null (keep the header's own), warning} | null when they follow the header.
+function placeVB(ram, fv) {
+  const r = findVB(ram, fv.offset, fv.vab);
+  if (r && r.adjacent) return null;
+  const at = o => "0x" + (0x80000000 + o).toString(16);
+  if (!r) return {vab: null, warning: `bank at ${at(fv.offset)}: no sample body in the image fits its sample table; read from after the header`};
+  const need = fv.vab.vags.reduce((s, v) => s + (v ? v.size : 0), 0);
+  return {vab: parseVAB(ram.subarray(fv.offset), ram.subarray(r.offset, r.offset + need)), warning: `bank at ${at(fv.offset)}: samples at ${at(r.offset)}, not after the header (every sample's frames and end flag fit there)`};
+}
+
+// A SEP is a bundle (an area's field theme, battle theme, jingle); which one
+// plays is not in the SEP. In order: its only sequence; the number a known
+// rip driver states; else sequence 0, the one Sony's play call gets when the
+// code passes no number (Resident Evil's lib plays 0), saying which others
+// hold notes. -> {index, how, notes: [warning]}
+export function pickSEP(ram, seqs) {
+  const n = seqs.length, notes = [];
+  const unread = seqs.map((s, i) => s.error ? i : -1).filter(i => i >= 0);
+  const named = i => unread.filter(k => k !== i).forEach(k => notes.push(`SEP sequence ${k} does not read (${seqs[k].error}); not the one that plays`));
+  if (n === 1) return {index: 0, how: "sequence 0 of 1 (the SEP's only one)", notes};
+  for (const drv of SEP_RIP_DRIVERS) {
+    if (!hasText(ram, drv.text, drv.from, drv.to)) continue;
+    if (!loadsUpper(ram, drv.code, drv.seqAt)) { notes.push(`rip driver text "${drv.text}" found, but its code never loads 0x${(0x80000000 + drv.seqAt).toString(16)}; its number not used`); continue; }
+    const i = ram[drv.seqAt], at = (0x80000000 + drv.seqAt).toString(16);
+    if (i >= n) throw new Error(`the rip's driver ("${drv.text}") plays sequence ${i} (byte at 0x${at}), but the SEP holds ${n}`);
+    named(i);
+    notes.push(`rip driver parameters after the sequence number: ${[...ram.subarray(drv.seqAt + 1, drv.seqAt + 1 + drv.params)].join(", ")} (reverb among them; not applied)`);
+    return {index: i, how: `sequence ${i} of ${n} (the number the rip's driver "${drv.text}" plays, byte at 0x${at})`, notes};
+  }
+  named(0);
+  const others = seqs.map((s, i) => ({i, k: noteOns(s)})).filter(x => x.i > 0 && x.k > 0);
+  if (others.length) notes.push(`SEP holds ${n} sequences; playing sequence 0; sequences ${others.map(x => x.i).join(", ")} also hold notes (${others.map(x => x.k).join(", ")})`);
+  return {index: 0, how: `sequence 0 of ${n} (no rip driver names one; the driver's first)`, notes};
 }

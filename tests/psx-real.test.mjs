@@ -468,6 +468,70 @@ for (const g of REAL_SMDS) {
   });
 }
 
+// Sony SEP read from a RAM image (docs/plans/2026-12-03-ps1-sep-ram.md):
+// Crash 2 and 3, Resident Evil, Breath of Fire III and IV. Folders as the
+// album agent's rips. Numbers recorded 2026-12-03. `pick` is the song: line's
+// "sequence N of M"; `loop` start/end ticks; `noEot` the block ends at its loop end.
+const REAL_SEP = [
+  {dir: "crash-bandicoot-2", file: "01 - Title Screen.psf", pick: "0 of 1", notes: 1427, loop: null},
+  {dir: "crash-bandicoot-2", file: "12 - Space.psf", pick: "0 of 1", notes: 4401, loop: [61437, 191999], noEot: true},
+  {dir: "crash-bandicoot-3", file: "04 - Underwater.psf", pick: "0 of 1", notes: 697, loop: [477, 107999], noEot: true},
+  {dir: "crash-bandicoot-3", file: "01 - Title Theme.psf", pick: "0 of 1", notes: 1274, loop: [7677, 46079]},
+  {dir: "resident-evil", file: "04 First Floor Mansion.psf", pick: "0 of 3", notes: 120, loop: [24, 2328], also: "sequences 1, 2 also hold notes (2, 136)"},
+  {dir: "resident-evil", file: "40 The Tyrant's Room.psf", pick: "0 of 3", notes: 26, loop: [18, 1003], meter: "header meter bytes 29, 7 are out of range; the default meter used"},
+  {dir: "resident-evil", file: "Unknown/921 - Unknown.psf", pick: "0 of 3", notes: 100, unread: /^SEP sequence 2 does not read \(SEQ: unknown meta 0x0 at 936\); not the one that plays$/},
+  {dir: "breath-of-fire-iii", file: "909 Cadaver.psf", pick: "2 of 4", notes: 281, loop: [594, 2226], bof: true, tagRatio: 0.935},
+  {dir: "breath-of-fire-iii", file: "115b Fighting Man (Variation).psf", pick: "1 of 4", notes: 378, loop: [549, 3621], bof: true, tagRatio: 0.935},
+  {dir: "breath-of-fire-iv", file: "109 NONONO.psf", pick: "3 of 6", notes: 590, loop: [5850, 25050], bof: true, tagRatio: 0.943},
+  {dir: "breath-of-fire-iv", file: "207 Get the Fish!.psf", pick: "3 of 6", notes: 82, loop: null, bof: true},
+  {dir: "breath-of-fire-iv", file: "206 What the Samba.psf", pick: "2 of 6", notes: 594, loop: [40, 17320], bof: true},
+];
+for (const g of REAL_SEP) {
+  test(`real SEP (${g.dir}, ${g.file}): sequence ${g.pick}, ${g.notes} notes, every note has a program in the bank`, {skip: !psxGame(g.dir)}, async () => {
+    const at = join(psxGame(g.dir), g.file), dir = join(at, ".."), file = at.slice(dir.length + 1);
+    const {ram, ranges, psf} = await realCapture(dir, file);
+    const song = psfSong(ram, ranges, file), r = song.result, w = r.seq.warnings;
+    assert.equal(song.kind, "seq"); assert.ok(song.renderable);
+    assert.ok(w.some(x => x.startsWith(`song: sequence ${g.pick} (`)), w.join("; "));
+    assert.equal(r.notes.length, g.notes);
+    assert.equal(r.notes.filter(n => !r.vab.programs[n.program]).length, 0);
+    if (g.loop !== undefined) assert.deepEqual(r.seq.loop && [r.seq.loop.start, r.seq.loop.end], g.loop);
+    assert.equal(w.some(x => /^no end-of-track; ends at its loop end/.test(x)), !!g.noEot, w.join("; "));
+    if (g.also) assert.ok(w.some(x => x.endsWith(g.also)), w.join("; "));
+    if (g.meter) assert.ok(w.includes(g.meter), w.join("; "));
+    if (g.unread) assert.ok(w.some(x => g.unread.test(x)), w.join("; "));
+    // every SEP image of the five keeps its samples apart from the bank header (before: silence or other data)
+    assert.ok(w.some(x => /^bank at 0x[0-9a-f]+: samples at 0x[0-9a-f]+, not after the header/.test(x)), w.join("; "));
+    if (g.bof) { // the bank is the second pBAV (0x10800), not the directory entry at 0x10018
+      assert.ok(w.some(x => /^1 "pBAV" magic\(s\) without a bank's header skipped \(0x10018: /.test(x)), w.join("; "));
+      assert.equal(r.vab.version, 7);
+      if (g.loop) { // the picked block, looped twice, is the tag's length: a wrong block would not be.
+        // tagRatio: rows whose tag (and sexypsf's recording, 909 tempo peak 0.92) run 6% shorter
+        // than our two passes — a tempo gap in the libsnd timing, open-items; pinned so it can't drift
+        const ratio = tagSecs(psf.tags.length) / twoPass(r.seq), want = g.tagRatio ?? 1;
+        assert.ok(Math.abs(ratio - want) < (g.tagRatio ? 0.01 : 0.03), `tag ${psf.tags.length} vs two passes ${twoPass(r.seq).toFixed(1)}s (ratio ${ratio.toFixed(3)}, want ${want})`);
+      }
+    }
+  });
+}
+test("real SEP albums: every file of the five folders reads (276 SEP + Crash 2's one SEQ), none refused", {skip: !["crash-bandicoot-2", "crash-bandicoot-3", "resident-evil", "breath-of-fire-iii", "breath-of-fire-iv"].every(psxGame)}, async () => {
+  const walk = d => readdirSync(d, {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(join(d, e.name)) : /\.psf$/i.test(e.name) ? [[d, e.name]] : []);
+  let sep = 0, seq = 0; const refused = [];
+  for (const a of ["crash-bandicoot-2", "crash-bandicoot-3", "resident-evil", "breath-of-fire-iii", "breath-of-fire-iv"]) {
+    for (const [d, f] of walk(psxGame(a))) {
+      try {
+        const {ram, ranges} = await realCapture(d, f);
+        const s = psfSong(ram, ranges, f);
+        const w = s.result.seq.warnings;
+        if (w.some(x => x.startsWith("song: sequence "))) sep++; else seq++;
+        if (w.some(x => /no sample body in the image fits/.test(x))) refused.push(`${a}/${f}: bank has no samples`);
+      } catch (e) { refused.push(`${a}/${f}: ${e.message}`); }
+    }
+  }
+  assert.deepEqual(refused, []);
+  assert.deepEqual([sep, seq], [276, 1]);
+});
+
 // ---- sounding-pitch offsets (2026-09-28, tools/sounding.mjs) — same
 // measurement as the N64 path (tests/n64-real.test.mjs), against the real
 // FF7 AKAO rip. Ground truth: "You Can Hear the Cry of the Planet" ch

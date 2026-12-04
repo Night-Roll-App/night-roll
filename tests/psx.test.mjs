@@ -376,3 +376,86 @@ test("pedal tone, real rip: Chrono Cross Zelbess prog 71 stays a pitched part", 
   assert.ok(p71.every(n => !groups.find(g => g.notes.includes(n)).kit), "prog 71 is in a melodic group");
   assert.match(result.seq.warnings.join("\n"), /prog 71: one pitch ×15 on a pitched, held sound \(a pedal tone\) → left melodic/);
 });
+
+// ---- SEP read from a RAM image (docs/plans/2026-12-03-ps1-sep-ram.md) ----
+// A SEP from a list of block scores, every block at 480 ticks, 120bpm, 4/4.
+const sepOf = (...scores) => new Uint8Array([0x70, 0x51, 0x45, 0x53, 0, 0, ...scores.flatMap((s, id) => [
+  id >> 8, id & 255, 0x01, 0xE0, 0x07, 0xA1, 0x20, 4, 2, ...[24, 16, 8, 0].map(k => (s.length >>> k) & 255), ...s])]);
+const EOT = [0, 0xFF, 0x2F, 0];
+const tune = key => [0, 0x90, key, 100, 0x83, 0x60, key, 0, ...EOT];
+const ENDLESS = [0, 0xB0, 99, 20, 0, 6, 127, 0, 0x90, 60, 100, 0x60, 60, 0, 0, 0xB0, 99, 30]; // loop start, count 127, one note, loop end
+const withTail = (sep, tail) => { const out = new Uint8Array(sep.length + tail.length); out.set(sep); out.set(tail, sep.length); return out; };
+
+test("SEP in RAM: the walk stops at the last real block — zeros, 0x5F fill or a header-shaped stub after it change nothing", () => {
+  const clean = sepOf(tune(60), tune(64), tune(67));
+  const ref = parseSEQ(clean);
+  assert.equal(ref.end, clean.length);
+  for (const tail of [new Array(64).fill(0), new Array(64).fill(0x5F), [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0x90, 60, 100, 0, 0, 0, 0]]) {
+    const p = parseSEQ(withTail(clean, tail));
+    assert.deepEqual(p, ref);
+  }
+  // headers that continue the id count (next id 1) but fail one other test: ticks 0 (Crash's
+  // `00 01` stub), tempo 0, size 0, size past the buffer
+  const one = sepOf(tune(60)), oneRef = parseSEQ(one);
+  for (const h of [[0, 1, 0, 0, 7, 0xA1, 0x20, 4, 2, 0, 0, 0, 9], [0, 1, 1, 0xE0, 0, 0, 0, 4, 2, 0, 0, 0, 9],
+                   [0, 1, 1, 0xE0, 7, 0xA1, 0x20, 4, 2, 0, 0, 0, 0], [0, 1, 1, 0xE0, 7, 0xA1, 0x20, 4, 2, 0, 0, 1, 0]]) {
+    const p = parseSEQ(withTail(one, [...h, 0x00, 0x90, 60, 100, 0, 0, 0, 0, 0]));
+    assert.deepEqual(p, oneRef, h.join(" "));
+  }
+});
+
+test("SEP: a block whose score does not read is an error entry; its neighbours are intact", () => {
+  const damaged = [0, 0x90, 62, 100, 0x60, 62, 0, 0, 0xFF, 0, 0]; // FF 00 00 where FF 2F 00 belongs
+  const {sequences} = parseSEQ(sepOf(tune(60), damaged, tune(67)));
+  assert.equal(sequences.length, 3);
+  assert.match(sequences[1].error, /unknown meta 0x0/);
+  assert.deepEqual(seqNotes(sequences[0]).notes.map(n => n.key), [60]);
+  assert.deepEqual(seqNotes(sequences[2]).notes.map(n => n.key), [67]);
+  assert.equal(sequences[0].error, undefined);
+});
+
+test("SEP: a block with no end-of-track ends at its endless loop end; the padding after it is not read (even and odd tails)", () => {
+  for (const tail of [[1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0]]) { // read on: bank-select 0s; odd = cut mid-event
+    const [s] = parseSEQ(sepOf([...ENDLESS, ...tail])).sequences;
+    assert.equal(s.error, undefined);
+    assert.equal(s.endTick, 96);
+    assert.deepEqual(s.loop, {start: 0, end: 96, count: 127});
+    assert.deepEqual(s.events.at(-1), {tick: 96, type: "cc", ch: 0, ctl: 99, value: 30});
+    assert.ok(s.warnings.includes(`no end-of-track; ends at its loop end, ${tail.length} bytes after it not read`), s.warnings.join("; "));
+  }
+  // without a loop end the old rules stand: a cut event throws (here: the whole SEP has no readable block)
+  assert.match(parseSEQ(sepOf([0, 0x90, 60, 100, 0x60, 60])).sequences[0].error, /truncated/);
+});
+
+test("SEP: version 0 with no block that passes the walk's test is not a SEP; an odd header meter becomes 4/4 with the bytes named", () => {
+  assert.throws(() => parseSEQ(new Uint8Array([0x70, 0x51, 0x45, 0x53, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])), /version 0 with no sequence block \(not a SEP\)/);
+  const sep = sepOf(tune(60)); sep[6 + 7] = 29; sep[6 + 8] = 7; // 29/128
+  const [s] = parseSEQ(sep).sequences;
+  assert.deepEqual([s.tsNum, s.tsDen], [4, 4]);
+  assert.equal(s.warnings[0], "header meter bytes 29, 7 are out of range; the default meter used");
+});
+
+test("firstVAB: a pBAV whose header is not a bank's (a file-directory entry) is skipped and named", async () => {
+  const { firstVAB } = await import("../tools/psx/vab.mjs");
+  const {vab} = makeTestVAB();
+  const ram = new Uint8Array(0x10000);
+  ram.set([0x70, 0x42, 0x41, 0x56, 0x06, 0x00, 0x2E, 0x2E], 0x18); // directory entry: "pBAV" then 0x2E2E0006
+  ram.set(vab, 0x800);
+  const f = firstVAB(ram, [0x18, 0x800]);
+  assert.equal(f.offset, 0x800);
+  assert.equal(f.vab.numPrograms, 2);
+  assert.equal(f.skipped.length, 1);
+  assert.match(f.skipped[0].why, /version 2e2e0006/);
+  assert.equal(firstVAB(ram, []), null);
+});
+
+test("findVB: samples right after the header stay there; a header with zeros after it finds its samples elsewhere by their frames and end flags", async () => {
+  const { findVB, parseVAB } = await import("../tools/psx/vab.mjs");
+  const {vh, vb, vab} = makeTestVAB();
+  const whole = new Uint8Array(0x40000); whole.set(vab, 0x100);
+  assert.deepEqual(findVB(whole, 0x100, parseVAB(whole.subarray(0x100))), {offset: 0x100 + vh.length, adjacent: true});
+  const apart = new Uint8Array(0x40000); apart.set(vh, 0x100); apart.set(vb, 0x20000);
+  assert.deepEqual(findVB(apart, 0x100, parseVAB(apart.subarray(0x100))), {offset: 0x20000, adjacent: false});
+  const none = new Uint8Array(0x40000); none.set(vh, 0x100);
+  assert.equal(findVB(none, 0x100, parseVAB(none.subarray(0x100))), null);
+});

@@ -208,7 +208,7 @@ answered at once, before anything slow, with a canned note in **that row's own a
 
 **Images from the AI (#1442).** `--say "caption" --image a.png [--image b.jpg] --app <id>` and `--done <n> "text" --image a.png` upload each picture (`POST /v1/images`, raw PNG/JPEG → `{id, w, h}`; kept in `<state>/images`, scaled to 2048 px on the long edge with macOS `sips`), and the note carries `images: [{id, w, h}]` (the caption may be empty). `GET /v1/images/<id>` serves it behind the token. BridgeChat shows thumbnails under the note (tap: full screen, pinch-zoom, Share/Save; cached in `Caches/BridgeChatImages`); the web window draws them with `aiNoteImages`; the push reads "Claude sent an image: caption". Apps may theme the window with `.environment(\.bridgeChatTheme, BridgeChatTheme(userBubble:noteBubble:field:))` (nil = the default look).
 
-**Replies (#1448).** In BridgeChat's Worker tab, swipe a bubble right or long-press → Reply: a bar above the box ("Replying to Claude / you", one line, ✕), and the sent message carries `replyTo: {kind, id, snippet}` (`kind` "msg" = his terminal row, "note" = an inbox note; `id` 0 = an old message saved without ids, quoted by its snippet alone). `POST /v1/terminal`, `/v1/inbox` and `/v1/terminal/done` store it (a missing snippet is filled from the stored text, minus the `<context>` block and `[App]` tag); the watcher prints `TERMINAL MSG #n [app] (reply to note #k: "…"): text`. The AI quotes with `--say "text" --reply-to 12` / `--done n "text" --reply-to note:3190`. Bubbles show a quoted strip; a tap scrolls to the original. The web window draws the strip with `aiReplyQuote`.
+**Replies (#1448).** In BridgeChat's Worker tab, swipe a bubble right or long-press → Reply: a bar above the box ("Replying to Claude / you", one line, ✕), and the sent message carries `replyTo: {kind, id, snippet}` (`kind` "msg" = his terminal row, "note" = an inbox note; `id` 0 = an old message saved without ids, quoted by its snippet alone). `POST /v1/terminal`, `/v1/inbox` and `/v1/terminal/done` store it (a missing snippet is filled from the stored text, minus the `<context>` block and `[App]` tag); the watcher prints `TERMINAL MSG #n [app] (reply to note #k: "…"): text`. The AI quotes with `--say "text" --reply-to 12` / `--done n "text" --reply-to note:3190`. Bubbles show a quoted strip; a tap scrolls to the original. The web window draws the strip with `aiReplyQuote`. Since #1779 every answer to a row quotes it by itself: `--done n` (without `--reply-to`) and the helper's quick answers carry `replyTo: {kind: "msg", id: n}`; a plain `--say` carries none. Quotes hold about two lines (160 characters), and the strip shows two lines.
 
 **Ticks (WhatsApp style).** Each terminal row from an app carries `receivedAt` (stored = one grey tick), `deliveredAt` (the watcher's GET printed it = two grey) and `readAt` (the AI acted on it: `--status --msg n`, `--done n`, a `--say` into that app, a helper ANSWERED = two blue; read implies delivered). `GET /v1/inbox?app=` adds `ticks: [{id, t, receivedAt, deliveredAt, readAt}]` (that app's last 30 own messages; omitted when empty) to the poll both clients already make. Old rows without the fields show no ticks.
 Clients: BridgeChat (`TerminalChat.applyTicks`, `AIWindow.ticks`) and `web/ticks.js` + `web/window.js` do the same — the user's message keeps `{rowId, tick: sent|delivered|read}` (set when the POST answers, moved forward by the poll, never back; a `t` more than 2 min from the message's is a reused row id and is ignored); the routine acks (`routine:true`, or their words from an older bridge) never become notes. Web markup: one `<span class="asktick sent|delivered|read">#712 ✓✓</span>` in the bubble (`host.css.tick`), there and empty from the send on so the bubble never grows; the host's CSS colours it (grey; `.read` blue). The host's inbox poll calls `aiInboxTake(host, body)` and shows what it returns.
@@ -265,7 +265,7 @@ terminal session writes code.
 
 Rows come from two writers: Claude Code's own hook events (automatic rows, #1610) and the main session's CLI (hand-made
 rows and overrides). `~/<stateDir>/agents.json` (bridge/agents.mjs) keeps up to 50 live rows and the newest 100 finished
-ones: `{id, label, model, app?, state: running|waiting|paused|done|failed|stopped, startedAt, endedAt?, finishedAt?, brief,
+ones: `{id, label, model, app?, state: running|waiting|queued|paused|done|failed|stopped, startedAt, endedAt?, finishedAt?, brief,
 status?, report?, pending?:
 pause|resume, pendingAt?, quietAt?, messages: [{at, from: main|agent, text}], rev}` plus, on automatic rows, `auto`,
 `session`, `agentType`, `parent?`, `turns`, `lastAt`. Brief and report are capped at 8 KB, a message at 4000
@@ -332,21 +332,99 @@ closes nothing. Capture (step 0a): touch
 stops by itself after 300 files or 30 minutes). SubagentStart/Stop, SessionEnd and PostToolUseFailure need Josh's
 settings paste (docs/plans/2026-12-03-auto-agent-rows-PASTE.md); until then rows come from the PreToolUse/PostToolUse
 events alone.
-- Both panels have two tabs (#1644): **Running** (running, waiting, paused) and **Finished (n)** (done, failed, stopped;
-  newest finish first, each with "Finished Today 14:05" / "Yesterday …" / "Dec 1, …"; "Show older" pages the archive).
-  A row moves to Finished by itself. The tab is remembered (`BridgeChat.agentsTab` in UserDefaults; web
-  `host.keys.agentsTab`, default `ai-agents-tab`). Ids: `ai.agents.tab.running`, `ai.agents.tab.finished`,
-  `ai.agents.older`, `ai.agents.finishedAt.<id>` (the web uses the same strings as `data-testid`).
+- Both panels have two tabs (#1644, #1702): **Now** (every row not finished, in up to three headed groups, empty ones
+  hidden: Needs a look, Working, Not started) and **Finished n** (work not on his iPad yet first, then the newest finish;
+  "Show older" pages the archive). The titles read "Now 6 · 2 need a look" and "Finished 61". A row moves to Finished by
+  itself. The tab is remembered (`BridgeChat.agentsTab` in UserDefaults; web `host.keys.agentsTab`, default
+  `ai-agents-tab`; the Now tab's stored name is still `running`). Ids: `ai.agents.tab.running`, `ai.agents.tab.finished`,
+  `ai.agents.older`, `ai.agents.group.<look|working|idle|install|finished>`, `ai.agents.line.<id>` (a finished row's
+  sentence keeps `ai.agents.finishedAt.<id>`), `ai.agents.seen.<id>` (the web uses the same strings as `data-testid`).
 - Web: `web/agents.js` (`aiAgentsPoll`, `aiAgentsLoadOlder`, `aiAgentsRender(host, el)`, `AI_AGENTS_CSS`), the twin of
   the Swift panel; an app mounts it where it wants the panel.
 - BridgeChat: the header's person-in-a-gear button (running-count badge) opens the panel — a 320 pt column on the right in a
   wide window (collapsible to a rail, closable), a sheet on a phone. Closed by default; the mode is kept in UserDefaults
   (`BridgeChat.agentsPanel`) so a relaunch reopens it. Polls every 3 s while open, 30 s otherwise (the badge).
   `AgentsStore.swift`, `AgentsPanel.swift`; identifiers in `AgentsID`; `StubBridge.setAgents` for UI tests.
+  The column's leading edge is a grip (#1773, `AgentsID.handle`): drag it to set the width (260 pt to half the window;
+  double-tap resets), kept per device in `bridgeChatAgentsWidth`. Until dragged the width follows the panel's text size.
+  A row's Pause, Resume or Seen is a round icon at the end of its title line (44 pt to touch, label in VoiceOver; #1794).
+  Settings › Agents text size (`bridgeChatAgentsTextSize`, shown with Text size when `TextSize.enable()` ran): the five
+  steps or Same as chat (the default); the panel, column or sheet, draws at it while the chat keeps the main Text size.
+
+### What a row shows (#1702 to #1704)
+
+The bridge decides it once (`agentShow` in bridge/agents.mjs) and serves it on every row, so the app and the web panel say
+the same words and the wording can be fixed by a bridge restart:
+
+`show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step}`
+
+Colour means one thing: green = working by itself, orange = look at this, red = failed, grey = not moving. `kind` picks
+the icon (never colour alone). `line` is the sentence; the clients fill its time tokens because they tick: `{last-ago}`
+("just now", "2m ago", since `lastAt`), `{last}` ("42m"), `{state}` (since `stateAt`), `{when}` (the finish, "Today
+14:05"), `{ship}` (`ship.at`). A token whose time the row lacks goes with its " · " part. `step: false` means the row's
+status line would only repeat the sentence. A client that gets no `show` (an older bridge) uses its own fallback words;
+an older app ignores `show` and keeps working (an unknown state such as `queued` stays in its first tab).
+
+| kind | group, tone | line | when |
+|---|---|---|---|
+| `card` | look, orange | Waiting for your OK: *what the card asks* ("Asked for your OK: …" for a `blocked` card) | an open card carries this agent's `agent_id` |
+| `stopped-early` | working, grey | Waiting on its report | an automatic stop with no report, or an undelivered hand-back (unsaved files are served as `unsaved`, not in the line) |
+| `failed` | finished, red | Failed: *the error's first line* · Today 14:51 | the spawn failed, or the main session marked it |
+| `quiet` | working, grey | Quiet for 42m | running **or waiting**, 30 minutes (`AGENT_QUIET_MS`) without an event |
+| `working` | working, green | Working · last step 1m ago | running |
+| `working` (with a bar) | working, green | 37 of 120 songs · last: Mario Kart 64 track 5 · just now | running or waiting, with progress (#1786); `show.bar` = {done, total} |
+| `waiting` | working, green | Waiting on its own tests or background work · last step 8m ago | its turn ended while its own background work runs |
+| `queued` | idle, grey | Not started: waiting its turn | `--agent-queued` |
+| `paused` | idle, grey | Paused. Tap Resume. | paused |
+| `done` | finished, grey | Done · Today 14:05 | reported; nothing to install |
+| `to-install` | finished, orange | Done, not on your iPad yet · Today 14:05 | `--agent-ship <id> pending` |
+| `installed` | finished, green | Done and installed (iPad + iPhone) · Today 14:20 | `--agent-ship <id> installed "iPad + iPhone"` |
+| `stopped` | finished, grey | Stopped · Today 13:10 | stopped on purpose, or its session ended |
+
+"Needs a look" means Josh has to act (#1784): only an open card puts a row there. A stop with no report, leftover files,
+a quiet row and a failed spawn are the main session's housekeeping: grey under Working (failed: red, under Finished). A
+`stopped-early` or `quiet` row moves to Finished when the agent resumes, the main session sets its state, **Seen**, or
+after 24 hours (`AGENT_LOOK_MS`; the sweep bumps its rev).
+
+**Waiting, not stopped (#1784).** A SubagentStop fires whenever the agent's turn ends, also while its own background
+work runs (Claude Code: "waiting on its own background work … may resume on its own"). `background_tasks` is the whole
+session's, with no owner, so the stop counts as waiting when an in-flight id is the agent's own: its `bg` events (a
+`run_in_background` Bash, a Bash moved to the background after its timeout, a Monitor), the ids its transcript's tool
+results name (the hook reads the last 2 MB of `agent_transcript_path` and sends them as `own`), or an agent it launched.
+
+- `--agent-queued <id> [--label "<short>"] [--model <m>] [--app <id>]`: a builder held back. `--agent-start`,
+  `--agent-resumed` or a real SubagentStart moves it on (`--agent-start <id>` alone keeps the label it was given).
+  Pause/resume on it is 409.
+- `--agent-ship <id> pending|installed|none ["<where>"]` → `ship: {state, text, at}` on an existing row (404 for an
+  unknown id; never moves a row out of Finished). The bridge cannot work this out alone: `/v1/deploy` knows an app is
+  about to relaunch, not whose work is in the build.
+- `--agent-progress <id> <done> <total> ["<last item>"] [--unit songs]` (#1786), or `POST /v1/agents {id, event:
+  "progress", done, total, item?, unit?}` from this Mac: a long batch job's count after each item. The id may be a
+  hand-made row, a Claude agent id (its automatic or linked row) or new (a running row labelled the id). Stores
+  `progress: {done, total, item, unit, at}`, sets lastAt and wakes a quiet row: fresh progress is never "May be stuck".
+  30 minutes with no count makes even a hand-made row quiet, so a dead job does not read Working forever. While the row
+  works the panels draw a thin bar (`show.bar`, only when total > 0). total 0 = unknown ("4 songs done", no bar).
+  Batch scripts call nr/bin/nr-progress (same words) or nr/lib/progress.mjs.
+- **Card join.** Wherever a card opens or closes (POST /v1/asks, a decision, expiry, gone), `askJoin` puts the agent's
+  open card on its row as `ask: {id, kind, what}` (a `permission` card before a `blocked` one) or takes it off. A card
+  the bridge lost in a restart stops showing at its own expiry.
+- **Unsaved files.** The hook sends the session's folder with `start` and `stop`, and an edited file's path with an
+  Edit/Write step (a subagent's `cwd` is its session's, not the checkout it works in: capture of 2026-12-03). After
+  answering, the bridge runs `git --no-optional-locks status --porcelain` (3 s limit, only under `BRIDGE_ROUTE_ROOT`, at
+  most 4 checkouts an agent) the first time it sees a checkout and keeps what was already changed (200 paths at most,
+  never served); when the row finishes it runs it again and stores `unsaved: {n, repo}`. Honest limits: agents share
+  checkouts, so the count is "files changed in that folder since this agent first touched it", not proof of whose they
+  are; a checkout the agent changed only through Bash is not seen; steps are sent at most once per 20 s, so a quick edit
+  in a second checkout can be missed. On a done row the count shows only in the opened details.
+- **Seen**: `POST /v1/agents/<id>/action {action: "seen"}`, the same decision listener and approver check as Pause. The
+  bridge sets `seenAt` itself; no AGENT ACTION row is queued. 409 unless the row is `stopped-early` or `quiet` and not yet under Finished.
+- Tests: `tests/fixtures/parity/agents.json` is one table (a stored row, the `show` the bridge must make of it, the
+  group, tone and filled sentence both clients must draw), read by tests/agents-auto.test.mjs, tests/parity-text.test.mjs
+  and swift AgentsTests.
 
 ### Pause / Resume from the panel (#1586)
 
-A running row has **Pause**, a paused row **Resume**; there is no Stop (Josh asks for that in the chat). The button only
+A working row has **Pause**, a paused row **Resume**; there is no Stop (Josh asks for that in the chat). The button only
 *asks*: the main session decides.
 
 - `POST /v1/agents/<id>/action {action: "pause"|"resume"}` is taken only on the decision listener

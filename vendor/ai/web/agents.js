@@ -1,9 +1,13 @@
-// web/agents.js — the Agents panel for a browser (#1503, #1644): the web twin of swift/Sources/BridgeChat/AgentsStore.swift
-// and AgentsPanel.swift. Two tabs: Running (running, waiting, paused; the newest start first) and Finished (done, failed,
-// stopped; the newest finish first, with its date and time). A row moves to Finished by itself when it finishes, and a
-// finished row stays for good: the poll brings the newest the bridge keeps in agents.json, and "Show older" pages back
-// through the rest (GET /v1/agents?finished=1&before=ms). The tab is kept in storage (host.keys.agentsTab), so a reload
-// reopens what was open. A row's tap opens its brief, thread and report.
+// web/agents.js — the Agents panel for a browser (#1503, #1644, #1702): the web twin of
+// swift/Sources/BridgeChat/AgentsStore.swift and AgentsPanel.swift. Two tabs. Now: the rows that are not finished, in up
+// to three headed groups (empty ones hidden): Needs a look, Working, Not started. Finished: the rest, rows whose work is
+// not on his device yet first, then the newest finish. What a row shows (its group, icon, colour and sentence) is the
+// bridge's `show` field (bridge/agents.mjs agentShow), so both clients say the same words; this file only fills the
+// sentence's time tokens, which tick. A row from a bridge without `show` gets aiAgentFallbackShow. A finished row stays
+// for good: the poll brings the newest the bridge keeps in agents.json, and "Show older" pages back through the rest
+// (GET /v1/agents?finished=1&before=ms). The tab is kept in storage (host.keys.agentsTab; "running" is the Now tab's
+// stored name), so a reload reopens what was open. A row's tap opens its brief, thread and report. Pause, Resume and Seen
+// are native only (a browser has no decision route).
 //
 // The box lives on host.state.agents: {agents, last, finishedTotal, olderMore, expanded, loadingOlder}. Element test ids
 // (data-testid) are the Swift panel's accessibility ids (AgentsID), so one name finds the same control on both.
@@ -15,17 +19,75 @@ export const AI_AGENTS_OLDER_PAGE = 50;
 export const AI_AGENTS_IDS = {
   tabRunning: "ai.agents.tab.running", tabFinished: "ai.agents.tab.finished", older: "ai.agents.older", empty: "ai.agents.empty",
   row: id => "ai.agents.row." + id, report: id => "ai.agents.report." + id, finishedAt: id => "ai.agents.finishedAt." + id,
+  group: g => "ai.agents.group." + g, line: id => "ai.agents.line." + id, progress: id => "ai.agents.progress." + id,
 };
+export const AI_AGENT_GROUPS = [["look", "Needs a look"], ["working", "Working"], ["idle", "Not started"]];
+// One glyph per kind (never colour alone); the tone class colours it.
+export const AI_AGENT_ICONS = {card: "✋", "stopped-early": "⚠", failed: "✕", quiet: "⚠", working: "●", waiting: "⧖", queued: "◷", paused: "‖", done: "✓", "to-install": "↓", installed: "✔", stopped: "■"};
 
-export const aiAgentFinished = a => AI_AGENT_FINISHED.includes(a && a.state);
+// The row's state ended (done, failed, stopped), whatever tab it shows under.
+export const aiAgentEnded = a => AI_AGENT_FINISHED.includes(a && a.state);
+// What a row shows when the bridge sent no `show` (an older bridge): AgentRun.fallbackShow twin.
+export function aiAgentFallbackShow(a) {
+  const s = String(a && a.state || "running"), show = (group, kind, tone, line) => ({group, kind, tone, line, step: true});
+  if (s === "running") return show("working", "working", "green", a.lastAt ? "Working · last step {last-ago}" : "Working");
+  if (s === "waiting") return show("working", "waiting", "green", "Working: waiting on its tests or build");
+  if (s === "queued") return show("idle", "queued", "grey", "Not started: waiting its turn");
+  if (s === "paused") return show("idle", "paused", "grey", "Paused. Tap Resume.");
+  if (s === "done") return show("finished", "done", "grey", "Done · {when}");
+  if (s === "failed") return show("finished", "failed", "red", "Failed · {when}");
+  if (s === "stopped") return show("finished", "stopped", "grey", "Stopped · {when}");
+  return show("idle", s, "grey", s);   // a state a newer bridge adds: under Now, grey, its own word
+}
+export function aiAgentShow(a) {
+  const s = a && a.show;
+  if (!s || typeof s !== "object" || !["look", "working", "idle", "finished"].includes(s.group) || typeof s.line !== "string") return aiAgentFallbackShow(a);
+  return {group: s.group, kind: String(s.kind || ""), tone: ["green", "orange", "red", "grey"].includes(s.tone) ? s.tone : "grey", line: s.line, step: s.step !== false, bar: aiAgentBar(s.bar)};
+}
+// A batch job's count (#1786): the bridge sends show.bar {done, total} while a row with progress works. Answers
+// {done, total, fraction} or null (no bar, or a bad one).
+export function aiAgentBar(b) {
+  if (!b || typeof b !== "object") return null;
+  const done = +b.done, total = +b.total;
+  if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0 || done < 0) return null;
+  return {done: Math.min(done, total), total, fraction: Math.min(done, total) / total};
+}
+// The Finished tab's rows: the group, not the state (a row that stopped early stays under Now until seen).
+export const aiAgentFinished = a => aiAgentShow(a).group === "finished";
 // The Finished tab's order key: finishedAt, else the end (an older bridge), else the start.
 export const aiAgentFinishTime = a => +a.finishedAt || +a.endedAt || +a.startedAt || 0;
-// Live first (the newest start), then finished (the newest finish) — bridge/agents.mjs agentsOrder.
+// "under 1m", "42m", "1h 05m", "3d" (AgentRun.spanText) and "just now", "42m ago" (AgentRun.agoText).
+export function aiAgentSpan(ms) {
+  const m = Math.floor(Math.max(0, ms) / 60000);
+  if (m < 1) return "under 1m";
+  if (m < 60) return m + "m";
+  if (m < 48 * 60) return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
+  return Math.floor(m / 1440) + "d";
+}
+export const aiAgentAgo = ms => ms < 60000 ? "just now" : aiAgentSpan(ms) + " ago";
+// The row's sentence with its time tokens filled (bridge/agents.mjs has the list). A token whose time the row lacks takes
+// its " \u00b7 " part of the sentence with it; in the first part it reads "a while".
+export function aiAgentLine(a, now = Date.now()) {
+  const vals = {"last-ago": a.lastAt ? aiAgentAgo(now - a.lastAt) : null, last: a.lastAt ? aiAgentSpan(now - a.lastAt) : null, state: a.stateAt ? aiAgentSpan(now - a.stateAt) : null,
+    when: aiAgentFinishTime(a) ? aiAgentFinishedText(aiAgentFinishTime(a), new Date(now)) : null, ship: a.ship && a.ship.at ? aiAgentFinishedText(a.ship.at, new Date(now)) : null};
+  const fill = (part, first) => {
+    let out = part;
+    for (const [k, v] of Object.entries(vals)) {
+      if (!out.includes("{" + k + "}")) continue;
+      if (v == null && !first) return null;
+      out = out.split("{" + k + "}").join(v == null ? "a while" : v);
+    }
+    return out;
+  };
+  return aiAgentShow(a).line.split(" \u00b7 ").map((p, i) => fill(p, i === 0)).filter(p => p != null).join(" \u00b7 ");
+}
+// Now's rows first (the newest start), then Finished: work not on his device yet, then the newest finish.
 export function aiAgentsOrder(list) {
+  const install = a => aiAgentShow(a).kind === "to-install" ? 0 : 1;
   return [...list].sort((a, b) => {
     const fa = aiAgentFinished(a), fb = aiAgentFinished(b);
     if (fa !== fb) return fa ? 1 : -1;
-    if (fa) return aiAgentFinishTime(b) - aiAgentFinishTime(a) || String(a.id).localeCompare(String(b.id));
+    if (fa) return install(a) - install(b) || aiAgentFinishTime(b) - aiAgentFinishTime(a) || String(a.id).localeCompare(String(b.id));
     return (+b.startedAt || 0) - (+a.startedAt || 0);
   });
 }
@@ -43,7 +105,7 @@ export function aiAgentsMerge(box, page, keepNewer = false) {
   const byId = new Map(box.agents.map(a => [a.id, a]));
   for (const a of page.agents) {
     const old = byId.get(a.id);
-    if (keepNewer && old && ((+old.rev || 0) > (+a.rev || 0) || !aiAgentFinished(old))) continue;
+    if (keepNewer && old && ((+old.rev || 0) > (+a.rev || 0) || !aiAgentEnded(old))) continue;
     byId.set(a.id, a);
   }
   box.agents = aiAgentsOrder([...byId.values()]);
@@ -53,7 +115,17 @@ export function aiAgentsMerge(box, page, keepNewer = false) {
 }
 export const aiAgentsLive = box => box.agents.filter(a => !aiAgentFinished(a));
 export const aiAgentsDone = box => box.agents.filter(aiAgentFinished);
-export const aiAgentsFinishedCount = box => Math.max(box.finishedTotal || 0, aiAgentsDone(box).length);
+export const aiAgentsGroup = (box, g) => box.agents.filter(a => aiAgentShow(a).group === g);
+export const aiAgentsLook = box => aiAgentsGroup(box, "look");
+export const aiAgentsWorking = box => aiAgentsGroup(box, "working");
+export const aiAgentsIdle = box => aiAgentsGroup(box, "idle");
+// The bridge's total counts by state; a row that ended but still shows under Now is not in the Finished tab yet.
+export const aiAgentsFinishedCount = box => Math.max((box.finishedTotal || 0) - box.agents.filter(a => aiAgentEnded(a) && !aiAgentFinished(a)).length, aiAgentsDone(box).length);
+// The tab titles: "Now 6 · 2 need a look", "Now 6", "Now"; "Finished 61".
+export function aiAgentsTabTitles(box) {
+  const n = aiAgentsLive(box).length, look = aiAgentsLook(box).length;
+  return {now: "Now" + (n ? " " + n : "") + (look ? " \u00b7 " + look + (look === 1 ? " needs a look" : " need a look") : ""), finished: "Finished " + aiAgentsFinishedCount(box)};
+}
 export const aiAgentsHasOlder = box => box.olderMore != null ? box.olderMore : aiAgentsFinishedCount(box) > aiAgentsDone(box).length;
 
 const tabKey = host => (host.keys && host.keys.agentsTab) || "ai-agents-tab";
@@ -69,9 +141,9 @@ export function aiAgentFinishedText(ms, now = new Date()) {
   if (d.toDateString() === y.toDateString()) return "Yesterday " + hm;
   return MONTHS[d.getMonth()] + " " + d.getDate() + (d.getFullYear() === now.getFullYear() ? "" : " " + d.getFullYear()) + ", " + hm;
 }
-// "42s", "4m 05s", "1h 02m" (AgentRun.elapsedText).
+// "42s", "4m 05s", "1h 02m" (AgentRun.elapsedText). Counts up for every row that has not ended (a waiting row too).
 export function aiAgentElapsed(a, now = Date.now()) {
-  const end = +a.endedAt || (a.state === "running" ? now : +a.startedAt || 0);
+  const end = +a.endedAt || (aiAgentEnded(a) ? +a.startedAt || 0 : now);
   const t = Math.max(0, Math.floor((end - (+a.startedAt || 0)) / 1000));
   if (t < 60) return t + "s";
   if (t < 3600) return Math.floor(t / 60) + "m " + String(t % 60).padStart(2, "0") + "s";
@@ -108,20 +180,28 @@ export const AI_AGENTS_CSS = `
 .ai-agents-tabs{display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid var(--ai-line,#d8d8dc)}
 .ai-agents-tab{font:inherit;font-size:13px;min-height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--ai-line,#d8d8dc);background:none;color:var(--ai-dim,#6e6e73);cursor:pointer}
 .ai-agents-tab.active{border-color:transparent;background:var(--ai-button,#e9e9ec);color:var(--ai-text,#1c1c1e);font-weight:600}
+.ai-agents-tab.look{color:#c25e00}
 .ai-agents-list{flex:1;overflow-y:auto}
+.ai-agents-group{padding:10px 14px 4px;font-size:11px;font-weight:600;letter-spacing:1px;color:var(--ai-dim,#6e6e73)}
+.ai-agents-group.look{color:#c25e00}
 .ai-agent{padding:10px 14px;border-bottom:1px solid var(--ai-line,#d8d8dc)}
 .ai-agent-head{display:flex;align-items:baseline;gap:7px;cursor:pointer}
-.ai-agent-dot{width:9px;height:9px;border-radius:50%;flex:none;background:#aeaeb2}
-.ai-agent-dot.running{background:#34c759}.ai-agent-dot.paused{background:#ffcc00}.ai-agent-dot.failed{background:#ff3b30}.ai-agent-dot.stopped{background:#ff9500}
+.ai-agent-icon{width:14px;flex:none;text-align:center;font-size:12px;color:#8e8e93}
+.ai-agent-icon.tone-green{color:#248a3d}.ai-agent-icon.tone-orange{color:#c25e00}.ai-agent-icon.tone-red{color:#d70015}
 .ai-agent-label{font-weight:600;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-agent.open .ai-agent-label{white-space:normal}
 .ai-agent-time{font-size:12px;color:var(--ai-dim,#6e6e73);font-variant-numeric:tabular-nums}
-.ai-agent-sub{padding-left:16px;font-size:13px;color:var(--ai-dim,#6e6e73)}
+.ai-agent-line{padding-left:21px;font-size:13px}
+.ai-agent-line.tone-orange{color:#c25e00}.ai-agent-line.tone-red{color:#d70015}
+.ai-agent-bar{margin:5px 0 2px 21px;height:max(4px,.3em);border-radius:999px;background:var(--ai-button,#e9e9ec);overflow:hidden}
+.ai-agent-bar>span{display:block;height:100%;border-radius:inherit;background:#248a3d}
+.ai-agent-sub{padding-left:21px;font-size:13px;color:var(--ai-dim,#6e6e73)}
 .ai-agent-model{display:inline-block;font-size:12px;font-weight:500;padding:0 6px;border-radius:9px;background:var(--ai-button,#e9e9ec);color:var(--ai-text,#1c1c1e);margin-right:6px}
-.ai-agent-body{padding:8px 0 0 16px;font-size:13px;white-space:pre-wrap}
+.ai-agent-body{padding:8px 0 0 21px;font-size:13px;white-space:pre-wrap}
 .ai-agent-h{font-size:11px;font-weight:600;letter-spacing:1px;color:var(--ai-dim,#6e6e73);margin-top:8px}
 .ai-agents-older{display:block;width:100%;min-height:44px;font:inherit;font-size:13px;font-weight:600;color:var(--ai-accent,#007aff);background:none;border:0;cursor:pointer}
 .ai-agents-empty{padding:14px;font-size:13px;color:var(--ai-dim,#6e6e73)}
+@media (prefers-color-scheme: dark){.ai-agents-tab.look,.ai-agents-group.look,.ai-agent-icon.tone-orange,.ai-agent-line.tone-orange{color:#ff9f0a}.ai-agent-icon.tone-green{color:#30d158}.ai-agent-bar>span{background:#30d158}.ai-agent-icon.tone-red,.ai-agent-line.tone-red{color:#ff453a}}
 `;
 
 function mk(tag, cls, text, testid) {
@@ -132,43 +212,63 @@ function mk(tag, cls, text, testid) {
   return e;
 }
 // Draws the panel into `el` (its children are replaced). Tapping a tab, a row or "Show older" redraws by itself.
-export function aiAgentsRender(host, el, now = Date.now()) {
-  const box = aiAgentsBox(host), tab = aiAgentsTabGet(host), redraw = () => aiAgentsRender(host, el);
+// `clock` is for tests: a fixed time that redraws keep; without it every draw reads the real clock.
+export function aiAgentsRender(host, el, clock) {
+  const now = clock == null ? Date.now() : clock;
+  const box = aiAgentsBox(host), tab = aiAgentsTabGet(host), redraw = () => aiAgentsRender(host, el, clock);
   el.innerHTML = "";
   const root = el.appendChild(mk("div", "ai-agents"));
   const tabs = root.appendChild(mk("div", "ai-agents-tabs"));
   tabs.setAttribute("role", "tablist");
-  const live = aiAgentsLive(box), done = aiAgentsDone(box);
-  for (const [t, title, id] of [["running", live.length ? "Running (" + live.length + ")" : "Running", AI_AGENTS_IDS.tabRunning], ["finished", "Finished (" + aiAgentsFinishedCount(box) + ")", AI_AGENTS_IDS.tabFinished]]) {
-    const b = tabs.appendChild(mk("button", "ai-agents-tab" + (tab === t ? " active" : ""), title, id));
+  const done = aiAgentsDone(box), titles = aiAgentsTabTitles(box);
+  for (const [t, title, id] of [["running", titles.now, AI_AGENTS_IDS.tabRunning], ["finished", titles.finished, AI_AGENTS_IDS.tabFinished]]) {
+    const b = tabs.appendChild(mk("button", "ai-agents-tab" + (tab === t ? " active" : "") + (t === "running" && aiAgentsLook(box).length ? " look" : ""), title, id));
     b.setAttribute("role", "tab"); b.setAttribute("aria-selected", tab === t ? "true" : "false");
     b.addEventListener("click", () => { aiAgentsTabSet(host, t); redraw(); });
   }
   const list = root.appendChild(mk("div", "ai-agents-list"));
-  const shown = tab === "finished" ? done : live;
-  if (!shown.length) list.appendChild(mk("div", "ai-agents-empty", tab === "finished" ? "No finished agents yet. An agent moves here when it finishes." : done.length ? "Nothing running. Finished agents are under Finished." : "No agents yet. When Claude on the Mac starts a subagent, it shows here.", AI_AGENTS_IDS.empty));
-  for (const a of shown) {
-    const open = box.expanded.has(a.id);
+  const drawRow = a => {
+    const open = box.expanded.has(a.id), show = aiAgentShow(a);
     const row = list.appendChild(mk("div", "ai-agent" + (open ? " open" : "")));
     const head = row.appendChild(mk("div", "ai-agent-head", null, AI_AGENTS_IDS.row(a.id)));
     head.setAttribute("role", "button"); head.setAttribute("aria-expanded", open ? "true" : "false");
-    head.appendChild(mk("span", "ai-agent-dot " + a.state));
+    const icon = head.appendChild(mk("span", "ai-agent-icon tone-" + show.tone, AI_AGENT_ICONS[show.kind] || "○"));
+    icon.setAttribute("aria-hidden", "true");
     head.appendChild(mk("span", "ai-agent-label", a.label || a.id));
-    head.appendChild(mk("span", "ai-agent-time", aiAgentElapsed(a, now)));
+    if (show.kind !== "queued") head.appendChild(mk("span", "ai-agent-time", aiAgentElapsed(a, now)));
     head.addEventListener("click", () => { if (box.expanded.has(a.id)) box.expanded.delete(a.id); else box.expanded.add(a.id); redraw(); });
-    const sub = row.appendChild(mk("div", "ai-agent-sub"));
-    if (a.model) sub.appendChild(mk("span", "ai-agent-model", a.model));
-    if (a.state !== "running") sub.appendChild(mk("span", null, a.state));
-    if (a.status) row.appendChild(mk("div", "ai-agent-sub", a.status));
-    if (aiAgentFinished(a)) row.appendChild(mk("div", "ai-agent-sub", "Finished " + aiAgentFinishedText(aiAgentFinishTime(a), new Date(now)), AI_AGENTS_IDS.finishedAt(a.id)));
+    row.appendChild(mk("div", "ai-agent-line tone-" + show.tone, aiAgentLine(a, now), show.group === "finished" ? AI_AGENTS_IDS.finishedAt(a.id) : AI_AGENTS_IDS.line(a.id)));
+    if (show.bar && show.group !== "finished") {
+      const bar = row.appendChild(mk("div", "ai-agent-bar", null, AI_AGENTS_IDS.progress(a.id)));
+      bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", String(show.bar.total)); bar.setAttribute("aria-valuenow", String(show.bar.done));
+      bar.setAttribute("aria-label", show.bar.done + " of " + show.bar.total);
+      bar.appendChild(mk("span")).setAttribute("style", "width:" + (show.bar.fraction * 100).toFixed(1) + "%");
+    }
+    if (a.status && show.step) row.appendChild(mk("div", "ai-agent-sub", a.status));
+    if (a.model) row.appendChild(mk("div", "ai-agent-sub")).appendChild(mk("span", "ai-agent-model", a.model));
     if (open) {
       const body = row.appendChild(mk("div", "ai-agent-body"));
+      if (a.unsaved && a.unsaved.n > 0 && show.kind !== "stopped-early") body.appendChild(mk("div", null, "Left " + a.unsaved.n + " unsaved file" + (a.unsaved.n === 1 ? "" : "s") + " in " + a.unsaved.repo + "."));
       if (a.brief) { body.appendChild(mk("div", "ai-agent-h", "BRIEF")); body.appendChild(mk("div", null, a.brief)); }
       if (Array.isArray(a.messages) && a.messages.length) {
         body.appendChild(mk("div", "ai-agent-h", "MESSAGES"));
         for (const m of a.messages) body.appendChild(mk("div", null, (m.from === "main" ? "Main → agent: " : "Agent → main: ") + m.text));
       }
       if (a.report) { body.appendChild(mk("div", "ai-agent-h", "REPORT")); body.appendChild(mk("div", null, a.report, AI_AGENTS_IDS.report(a.id))); }
+    }
+  };
+  if (tab === "finished") {
+    if (!done.length) list.appendChild(mk("div", "ai-agents-empty", "No finished agents yet. An agent moves here when it finishes.", AI_AGENTS_IDS.empty));
+    const install = done.filter(a => aiAgentShow(a).kind === "to-install");
+    if (install.length) list.appendChild(mk("div", "ai-agents-group look", "NOT ON YOUR IPAD YET", AI_AGENTS_IDS.group("install")));
+    done.forEach((a, i) => { if (install.length && i === install.length) list.appendChild(mk("div", "ai-agents-group", "FINISHED", AI_AGENTS_IDS.group("finished"))); drawRow(a); });
+  } else {
+    if (!aiAgentsLive(box).length) list.appendChild(mk("div", "ai-agents-empty", done.length ? "Nothing going on now. Finished agents are under Finished." : "No agents yet. When Claude on the Mac starts a subagent, it shows here.", AI_AGENTS_IDS.empty));
+    for (const [g, title] of AI_AGENT_GROUPS) {
+      const rows = aiAgentsGroup(box, g);
+      if (!rows.length) continue;
+      list.appendChild(mk("div", "ai-agents-group" + (g === "look" ? " look" : ""), title.toUpperCase(), AI_AGENTS_IDS.group(g)));
+      rows.forEach(drawRow);
     }
   }
   if (tab === "finished" && aiAgentsHasOlder(box)) {

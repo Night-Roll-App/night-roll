@@ -13,6 +13,11 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 - Import: Star Fox 64 music imports (all 45 songs) and plays with the game's own instruments. Before, each song came in as the wrong song (Corneria played Titania's music) and most played silent.
+- AI: answers quote the message they reply to; Agents column drag-resize, compact Pause (#1779, #1773, #1794)
+- AI: Agents panel keeps a job that waits on its own tests under Working, and shows progress bars for long jobs (#1784, #1786)
+- AI bridge: if Claude stops listening for your messages, you now get one note saying so (and another when it's back), and messages that sat unanswered are handed over at its next step.
+- Agents panel: two tabs, Now and Finished; Now groups jobs into Needs a look / Working / Not started, each with one plain sentence, and an orange badge when something needs a look.
+- Import: PlayStation songs from Crash Bandicoot 2 and 3 and Breath of Fire III and IV now come in (every song of the four albums; all failed before), each with its own instruments' sound. Where a file holds several of a game's songs, Breath of Fire plays the one its rip names. Resident Evil's files read too, but which of a file's songs plays is still being checked, so its album is not in the library yet. Three Mega Man Legends songs that would not import now do. Other PlayStation games are unchanged.
 - Import: a console song with no loop in its first 75 seconds no longer holds the import for minutes. The search for its loop over the 300-second retry ran 10 to 40 times slower than it needed to (the free starter zip sat at "2 of 38" in Brave for over 12 minutes; all 38 songs now come in about 12 times faster). The songs come out the same as before.
 
 - Import: a looping console song keeps every note of its last bars before the loop. When a note rang across the loop point, the notes after it were heard each time round but not drawn (Bloody Tears: the second half of bar 20). A NES or Game Boy song imported before this reads its notes once more the first time it is opened, and the missing notes appear; nothing needs importing again. Its old notes are kept in File → Versions… ("Before its notes were read again"), and your annotations stay where they were. If the new reading would move the loop, the length or the tempo, the song is left exactly as it was.

@@ -22,25 +22,42 @@ export function parseSEQ(buf) {
   // 16-bit sequence ID — a SEP whose first ID is 1 would read as a SEQ; Sony's
   // tools number from 0, so the collision does not arise in practice.
   if (u32(4) === 1) {
-    const seq = header(0, u16(8), u24(0x0A), d[0x0D], d[0x0E]);
-    parseScore(d, 0x0F, d.length, seq);
+    const seq = header(0, u16(8), u24(0x0A), d[0x0D], d[0x0E], false);
+    parseScore(d, 0x0F, d.length, seq, false);
     return {kind: "seq", sequences: [seq]};
   }
   if (u16(4) !== 0) throw new Error("SEQ: unknown version " + u32(4).toString(16));
+  // A SEP in a RAM image is followed by whatever the game kept after it
+  // (zeros, 0x5F fill, a stray header-shaped stub), so the walk stops at the
+  // first header that does not continue the block count 0, 1, 2…: same id
+  // as its index, ticks per quarter, tempo and size non-zero, and the block
+  // fits. The meter bytes are not tested — real blocks carry ones like 29/128.
+  // A block whose score does not read is kept with `error`, not thrown: in a
+  // bundle of an area's songs, the unread one may not be the one that plays.
   const sequences = [];
   let pos = 6;
   while (pos + 13 <= d.length) {
-    const size = u32(pos + 9);
-    const seq = header(u16(pos), u16(pos + 2), u24(pos + 4), d[pos + 7], d[pos + 8]);
-    const end = Math.min(d.length, pos + 13 + size);
-    parseScore(d, pos + 13, end, seq);
+    const id = u16(pos), ppq = u16(pos + 2), tempo = u24(pos + 4), size = u32(pos + 9);
+    if (id !== sequences.length || !ppq || !tempo || !size || pos + 13 + size > d.length) break;
+    const seq = header(id, ppq, tempo, d[pos + 7], d[pos + 8], true);
+    try { parseScore(d, pos + 13, pos + 13 + size, seq, true); }
+    catch (e) { seq.error = e.message; }
     sequences.push(seq);
-    pos = end;
+    pos += 13 + size;
   }
-  return {kind: "sep", sequences};
+  if (!sequences.length) throw new Error("SEQ: version 0 with no sequence block (not a SEP)");
+  return {kind: "sep", sequences, end: pos};
 }
 
-function header(id, ppq, tempo, tsNum, tsDenPow) {
+// A SEP block's header meter outside 1–32 over 1/2/4/8/16 is not one anyone
+// wrote (Resident Evil's carry 29/128, 65/32): the default meter, the bytes
+// named (the warning never names a meter — Learning mode, CLAUDE.md). SEQ
+// v1 headers are left as they are — Vandal Hearts' read today with 132/4 and
+// 0/1, and the gate keeps working albums byte-identical.
+function header(id, ppq, tempo, tsNum, tsDenPow, sep) {
+  const odd = sep && !(tsNum >= 1 && tsNum <= 32 && tsDenPow <= 4);
+  const warnings = odd ? [`header meter bytes ${tsNum}, ${tsDenPow} are out of range; the default meter used`] : [];
+  if (odd) { tsNum = 4; tsDenPow = 2; }
   const tsDen = 1 << tsDenPow;
   return {
     id, ppq, tempo, tsNum, tsDen,
@@ -48,11 +65,32 @@ function header(id, ppq, tempo, tsNum, tsDenPow) {
     tempoMap: [{tick: 0, usq: tempo}],   // microseconds per quarter
     timeSigs: [{tick: 0, num: tsNum, den: tsDen}],
     loop: null,                          // {start, end, count} ticks, CC99 20/30 + CC6
-    warnings: [],
+    warnings,
   };
 }
 
-function parseScore(d, start, end, seq) {
+// Some SEP blocks have no end-of-track: the score stops at a loop end that
+// repeats forever (count 127) and the block is padded to its size with bytes
+// the driver never reads, since it jumps back there. When the data runs out
+// after such a loop end (one with a loop start before it), or anything after
+// it does not read — a cut event, an unknown status or meta — the sequence
+// ends at it; without one, a clean run-out is a warning and an error throws,
+// as before. Warnings pushed after the loop end stay. SEP blocks
+// only: a SEQ v1 has no size to end at (open-items, Mega Man 8 / RE2).
+function parseScore(d, start, end, seq, sep) {
+  let at = null; // {pos, tick, events, tempos, meters} just past the last endless loop end
+  let eot = false;
+  try { eot = readScore(d, start, end, seq, mark => { at = mark; }); }
+  catch (e) { if (!at || !sep) throw e; }
+  if (eot) return;
+  if (!at || !sep) { seq.warnings.push("no end-of-sequence meta; data ran out at tick " + seq.endTick); return; }
+  seq.events.length = at.events; seq.tempoMap.length = at.tempos; seq.timeSigs.length = at.meters;
+  seq.endTick = at.tick;
+  seq.warnings.push(`no end-of-track; ends at its loop end, ${end - at.pos} bytes after it not read`);
+}
+
+// -> true at end-of-track; false when the data runs out (endTick = last tick)
+function readScore(d, start, end, seq, onEndlessLoop) {
   let pos = start, tick = 0, status = 0;
   const {events, tempoMap, timeSigs, warnings} = seq;
   let loopStart = null, loopEnd = null, loopCount = null, lastNrpn = null;
@@ -70,7 +108,7 @@ function parseScore(d, start, end, seq) {
     if (status === 0xFF) {
       need(1);
       const type = d[pos++];
-      if (type === 0x2F) { pos++; seq.endTick = tick; return; }              // FF 2F 00
+      if (type === 0x2F) { pos++; seq.endTick = tick; return true; }            // FF 2F 00
       if (type === 0x51) {                                                    // FF 51 tt tt tt
         need(3);
         tempoMap.push({tick, usq: (d[pos] << 16) | (d[pos + 1] << 8) | d[pos + 2]});
@@ -99,6 +137,8 @@ function parseScore(d, start, end, seq) {
         events.push({tick, type: "cc", ch, ctl, value});
         if (ctl === 99) { lastNrpn = value; if (value === 20) loopStart = tick; else if (value === 30) loopEnd = tick; }
         else if (ctl === 6 && lastNrpn !== null) loopCount = value;
+        if (ctl === 99 && value === 30 && loopStart !== null && (loopCount ?? 127) === 127)
+          onEndlessLoop({pos, tick, events: events.length, tempos: tempoMap.length, meters: timeSigs.length});
         break;
       }
       case 0xC0: { need(1); events.push({tick, type: "program", ch, program: d[pos++]}); break; }
@@ -108,19 +148,23 @@ function parseScore(d, start, end, seq) {
     }
     if (loopStart !== null && loopEnd !== null && !seq.loop) seq.loop = {start: loopStart, end: loopEnd, count: loopCount ?? 127};
   }
-  warnings.push("no end-of-sequence meta; data ran out at tick " + tick);
   seq.endTick = tick;
+  return false;
 }
 
 // The first "pQES" in `offsets` that parses as a SEQ/SEP -> {offset, parsed,
 // skipped: [{offset, error}]} | null. The magic alone is not a SEQ: Wild
 // Arms' sound data carries "pQES" before a version word ebf00101 no Sony
-// tool writes; those are skipped and named, not thrown.
+// tool writes; those are skipped and named, not thrown. A SEP none of whose
+// blocks reads is skipped the same way (before per-block errors it threw).
 export function firstSEQ(ram, offsets) {
   const skipped = [];
   for (const o of offsets) {
-    try { return {offset: o, parsed: parseSEQ(ram.subarray(o)), skipped}; }
-    catch (e) { skipped.push({offset: o, error: e.message}); }
+    try {
+      const parsed = parseSEQ(ram.subarray(o));
+      if (parsed.sequences.every(s => s.error)) throw new Error(`SEP: no block reads (sequence 0: ${parsed.sequences[0].error})`);
+      return {offset: o, parsed, skipped};
+    } catch (e) { skipped.push({offset: o, error: e.message}); }
   }
   return skipped.length ? {offset: null, parsed: null, skipped} : null;
 }
