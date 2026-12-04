@@ -126,6 +126,14 @@ export function playerGames() {
   }
   return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
 }
+// the launch's "library listed" mark (session/boot.js launchLine): one full Library build, timed
+export function playerLaunchMeasure() {
+  const t0 = performance.now();
+  let n = 0;
+  try { for (const g of playerGames()) n += g.all.length; } catch (err) { return; }
+  const t1 = performance.now();
+  Object.assign(S.bootMarks, {library: t1, libraryMs: t1 - t0, songs: n});
+}
 // An import the app was closed or reloaded in the middle of (jobsLoad marks it "interrupted") stops where it was and
 // nothing resumes it — the Library said nothing, and Chrono Trigger looked complete at 44 of 92 (Josh #1257).
 // Listed until dismissed or until a later import of the same game.

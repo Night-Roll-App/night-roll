@@ -74,6 +74,18 @@ test("player starters: a song that cannot open says so and the song before it do
   assert.equal(app.run("S.songKey"), app.run("S.played.at(-1)"), "the open song and the playing song agree");
 });
 
+test("launch line: store, catalog, first song and the Library's first full list, in ms since the page started", async () => {
+  const app = await createApp({edition: "player"});
+  app.context.fetch = bundleFetch();
+  app.run("globalThis.__dbg = []; logDebugImpl = m => { __dbg.push(m); }");
+  for (let i = 0; i < 400 && app.run("S.bootMarks.library") == null; i++) await new Promise(r => setTimeout(r, 5));
+  const m = j(app.run("S.bootMarks"));
+  for (const k of ["catalog", "song", "library", "libraryMs"]) assert.equal(typeof m[k], "number", k + " marked");
+  assert.ok(m.songs >= STARTERS.length, "the Library's list counted every song");
+  const line = j(app.run("__dbg")).find(x => /^launch: /.test(x));
+  assert.match(line, /^launch: store ready (\d+ ms|—), catalog \d+ ms, first song open \d+ ms, library [\d,]+ songs listed \d+ ms \(build \d+ ms\)$/);
+});
+
 // ---- a full localStorage (Josh's iPhone, 2026-12-03: 10,465,742 of 10,485,760 bytes used, 13,198 song stubs — the
 // effects backfill had written a verdict into stub after stub until the store refused). Every write is refused here.
 const fillStore = app => app.run(`globalThis.__refused = []; localStorage.setItem = k => { __refused.push(k); const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; }`);

@@ -20,6 +20,8 @@ import { reflectSongURL } from "./song.js";
 import { loadSong } from "./song.js";
 import { nativeOpenHook } from "../import/hub.js";
 import { PLAYER } from "../edition.js";
+import { playerLaunchMeasure } from "../player/player.js";
+import { logDebugImpl as logDebug } from "../ui/chrome.js";
 // The first song a fresh device sees. Overworld on the web; the app edition
 // ships only the starter albums (FF1 rips are not ours to sell), so a
 // hardcoded path would fail there (Josh, 2026-09-27: "Couldn't open
@@ -51,7 +53,7 @@ export function boot() {
     if (typeof window !== "undefined" && window.__nrBoot) { clearTimeout(window.__nrBoot); window.__nrBoot = null; }
     await restoreFolder(); // where data lives decides what the catalog holds
     renderFolderUI();
-    try { await initCatalog(); }
+    try { await initCatalog(); S.bootMarks.catalog = performance.now(); }
     catch (e) {
       const b = cfg().songsBase || "(this site)";
       setInfo("catalog failed to load from " + b + " — check File → Settings, or serve over http: " + e.message);
@@ -98,6 +100,18 @@ export function boot() {
           if (/fetch failed/.test(e.message)) return bootFallback("couldn't load " + S.currentPath).catch(() => setInfo("load failed: " + e.message));
           setInfo("load failed — open via a web server (GitHub Pages): " + e.message);
         });
-    first.finally(nativeOpenHook); // a file handed to the iPad app at launch opens over the first song, not under it
+    first.finally(() => {
+      S.bootMarks.song = performance.now();
+      nativeOpenHook(); // a file handed to the iPad app at launch opens over the first song, not under it
+      // measured after the first song, so the measure itself never delays it
+      if (PLAYER) { playerLaunchMeasure(); logDebug(launchLine()); }
+    });
   })();
+}
+// One debug line a launch (docs/plans/2026-12-03-retro-stub-store.md §7.3): ms since the page started. "library" is when
+// the first full Library list (playerGames — the work a Library tap does) was built, and how long that build took.
+export function launchLine(m = S.bootMarks) {
+  const ms = x => x == null ? "—" : Math.round(x) + " ms";
+  return "launch: store ready " + ms(m.store) + ", catalog " + ms(m.catalog) + ", first song open " + ms(m.song) +
+    ", library " + (m.songs == null ? "—" : m.songs.toLocaleString("en-US") + " songs") + " listed " + ms(m.library) + " (build " + ms(m.libraryMs) + ")";
 }

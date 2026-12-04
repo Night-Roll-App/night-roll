@@ -121,6 +121,9 @@ export const S = {
   appliedChop: null,
   lastSubtitle: null,
   _idbQueue: Promise.resolve(),
+  // launch marks, ms since the page started (performance.now): store, catalog, song (first song open), library (when
+  // the first full Library list was built), libraryMs (how long that build took), songs (how many it listed)
+  bootMarks: {},
   hlOn: localStorage.getItem("ff1roll-hl") === "1",
   lcdCache: "",
   loadGen: 0,
