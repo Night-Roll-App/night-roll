@@ -196,3 +196,194 @@ and nothing from Normal leaks into stored files or the Learning AI context.
   also in Normal mode.
 - **Q12. iPad beat source?** Default: **KeyMeterCore's MeterFinder** directly,
   no third implementation; iPad work starts after the web steps are proved.
+
+## Plan review (2026-12-04)
+
+Verdict: **go, with the changes below**. The core choice is right and checked
+against the code: anchors stay file-frame `[b.q]`, nothing is migrated, and the
+own grid (model/grid.js `ownBeatGrid`) really is mode-dependent (line 165:
+declared timesig, else the found meter in Normal, else 4), so storing own bars
+would be wrong. What the plan under-specifies is where the mapping meets notes
+that are not on the line, a grid that can change under an open sheet, and two
+places where Normal mode's bars can reach the repo. Ranked; "MUST" = the builder
+changes the plan's default.
+
+### A. Must fix before building
+
+1. **Normal mode leaks into repo files through `.notes.txt` and the query tools
+   (Q9). MUST.** `notesTxtFor` is written to the repo on Publish
+   (sync/publish.js:513, model/versions.js:461/495) and is what analysis
+   sessions read. With "ruler bars on captures" taken from `ownBeatGrid()`, a
+   device in Normal mode publishes the Waltz in 3-beat bars: the found meter in
+   a repo file and in a Claude session's context, which CLAUDE.md forbids
+   whatever mode the app is in. Rule: `.notes.txt`, `notesTxtForDoc`, tools/*.mjs
+   and anything else written to disk always use the **Learning grid** (beat +
+   bar 1, bars of his declared timesig else 4), never `appMode()`. So the grid
+   needs a mode argument, and a test: Publish in Normal and in Learning give
+   the same `.notes.txt` bytes.
+
+2. **The mapping layer must be pure over (doc, grid), not the open song.**
+   `ownBeatGrid()` reads `S.song`, `S._ownBeat`, `S.declaredTs`, `appMode()` and
+   `Date.now()`. But §5's read_song, `notesTxtFor(doc, key, chop)` (Publish all)
+   and the tools need another song's grid, and finding 1 needs a forced mode.
+   Step 1 builds `ownBeatGridFor(doc, key, {ts, pickup, mode})` and
+   `shownBQ(t, g)` / `shownToTick(bar, beat, g)` taking `g` explicitly;
+   `ownBeatGrid()` becomes the open-song wrapper. Otherwise steps 5 and 7 each
+   grow a second copy.
+
+3. **Captured notes are not on the ruler's lines; bar spans must say which bar
+   a note belongs to. MUST.** The finder accepts onsets up to 16% of a step off
+   the grid and up to 0.2 beat off the fitted line (theory/own-beat.js:160, 266;
+   the Swift comment: "each note a frame early or late"). `shownPosParts`
+   already forgives a tenth of a 16th for reading. The plan's cuts do not:
+   "delete bar 9" = `deleteTime(shownBarStartTick(9), barLen)` leaves bar 9's
+   early downbeat behind and removes bar 10's; copy bars, select, read_bars,
+   play-from-bar and a typed loop target (returns just after the downbeat's
+   onset, so the note is skipped) have the same fault. Add one helper to §2,
+   used by every span-taking caller: a note's bar/beat is that of its **nearest
+   own 16th**, and a span edge for notes is the line pulled back half a 16th
+   (`shownBarStartTick(b) − g.beat/8`, whole tick). Cursor landings and
+   annotation anchors keep the line itself. Test on the Waltz: delete ruler bar
+   9 removes exactly the notes `shownPosParts` reads as bar 9; copy bars 5
+   through 8 carries the same set.
+
+4. **The grid can change or vanish between prefill and Save.** It is re-found
+   when the note count changes, drops to null when the notes stop fitting
+   (under 24 notes, under 90% on one step, meter unsure), flips with the mode
+   and the custom grid, and its capture test re-reads every 2 s. An editor
+   opened on "bar 9", then a note deleted, then Save, would encode 9 in another
+   frame; an Ask turn that deletes notes in action 1 and addresses bars in
+   action 2 has the same problem. Rule: the editor, the bar sheets and one Ask
+   turn capture `g` once (finding 2 makes that possible) and use it to the end;
+   Ask's context names the frame's stamp so a changed one tells the AI to
+   re-read. Test: open editor → delete a note → Save unchanged = same bytes.
+
+5. **The dirty-field rule is a rewrite of `nsaveBody`, and needs exact terms.**
+   Today Save rebuilds `fresh` from the fields for every type
+   (ui/note-editor.js:1631–1755), and the prefill already rounds: `setBeatPair`
+   snaps to quarters of a beat and the end row is recomputed from `note.end`.
+   The fields (whole beat + a .25 select) cannot show "beat 2 +43%". So:
+   - dirty = the field's value at Save differs from the value prefilled
+     (not input events: the docked follow mode refills programmatically);
+   - the unit is the **pair**: start (bar+beat+sub) and end (bar+beat+sub);
+     an untouched pair copies `b1/q1` or `b2/q2/until` from `S.editingNote`
+     verbatim, a touched pair goes typed → tick → `anchorFromTick`;
+   - a type change with untouched pairs keeps the anchor;
+   - `fillBarBeatSelects` offers `g.beatsPerBar` beats, not `effTs()[0]`;
+   - the chop and pickup types share `nb1/nq1`: chop reads ruler numbers →
+     tick → raw (today `barStartTick(b1) + …`, line 1694); the pickup length
+     shows in own beats, stored `pickup: P` unchanged.
+   This also fixes today's quiet re-rounding of an off-16th anchor on open →
+   Save, which the byte test must cover in the no-grid case too.
+
+6. **Exact-equality identity breaks for typed ruler anchors.** Replace-at-the-
+   same-spot logic compares stored numbers: `dropLocalKeyAt(b1, q1)`,
+   `sameAnchor` (model/rollnotes.js:751), the key replace (858), the dedup
+   (947), `nextChordLayer` "this exact span". A position typed on the ruler
+   (4-decimal file beat) and one made from a drag or the capture pipeline
+   (file-snapped) are the same place to him and different numbers to these. §5
+   gives Ask a ¼-own-beat tick match; the editor and model need the same one
+   comparison (by tick, within the reading tolerance) on own-grid songs only.
+   File-frame songs keep exact equality.
+
+7. **Ask: lengths, not only positions.** `askBarToTick`/`askTickToBar` cover
+   where; nothing covers how long. write_notes lengths, the duration column of
+   read_bars / `askSpanNotes` / `.notes.txt` ("duration-in-quarter-notes"), and
+   edit_notes' move by bars and beats (ask/tools.js:1335) are in file beats.
+   Add `askBeatsToTicks` / `askTicksToBeats` (× `g.beat`). The context's
+   "tempo: N bpm" (ask/context.js:549, and the `.notes.txt` header) is the
+   file's; on an own grid it must be scaled (× ppq / found quarter) or the AI
+   reads every length 25% wrong on the Waltz. In Normal mode the context's
+   "meter: 4/4" line contradicts 3-beat bars: say the found count with `~`
+   there, and only there.
+
+8. **Q6's default writes wrong-sounding parts. MUST change.** Drummer, bassist
+   and write_part given ruler bars but writing file-grid notes put 480-tick
+   beats inside 1079-tick bars: the part drifts against the music within a
+   bar. Default instead: generate as today for the span's beat count, then map
+   every onset and length through the grid's straight line (the same affine map
+   as §2, whole ticks). That is small once step 1 exists and needs no generator
+   changes. Do not refuse the request (#1278).
+
+9. **Each push carries its own shipping items.** Step 8 holds CHANGELOG, help,
+   drift keyword and ai-parity to the end, but steps ship one per push and CI
+   checks the CHANGELOG on every app-code commit. Move those into each step;
+   step 8 keeps NIGHT-ROLL.md and open-items only.
+
+### B. Should fix
+
+10. **Ask's hand-written bar maths.** src/ask has about 70 conversions, several
+    not through any helper (`(bar − 1) * barTicks()` at tools.js:257–258, 1300,
+    1349; context.js:366/374). Add a test that fails if src/ask imports
+    `barStartTick`/`barBeatAt`/`barAtTick` or multiplies by `barTicks()` for a
+    position. Split step 5: **5a M** read and move (context, go_to, play,
+    select, read_bars, read_song); **5b L** writes (notes, annotations, bar
+    sheets' actions, generators).
+
+11. **Loop target at 2 decimals.** Up to 2.4 ticks off the typed line at ppq
+    480; with finding 3's rule the target must round **down** to the 2-dp value
+    at or before the span edge, never after an onset. The editor's loop prefill
+    (note-editor.js:645) is its own hand-written warp; route it through §2.
+
+12. **Exports (Q11).** On screen, "no glyph unless declared" is fine. In a
+    MusicXML / tab / print file a Normal-mode Waltz would be 3-beat measures
+    under an implied 4/4 (render/score.js:347, 374 build voices from
+    `effTs()`): invalid in other programs. Voices and the exported time take
+    the grid's count; Learning stays 4 (consistent, no tell). The exported
+    tempo needs the same scaling as finding 7.
+
+13. **Chat history across a mode switch or a declared timesig.** Saved Ask
+    turns hold the old frame's bar numbers (and, from Normal, `3/4~`). Not
+    fully solvable; the frame stamp in finding 4 covers the wrong-bar edits.
+    Check that Normal-mode turns are not replayed into a Learning context; if
+    they are, that is a leak to queue in open-items, not to fix here.
+
+14. **Insert / delete bars (Q5).** Round once, `round(N × barLen)`, not N
+    rounded bars. Later anchors are re-expressed through `shiftAnchorsIn`
+    (model/rollnotes.js:1160) with fractional beats; add insert → delete =
+    same bytes to the tests.
+
+15. **iPad (§7, Q12).** Checked: `KeyMeterCore` is a product of the
+    night-roll-ear package and is not linked today. NightRollCore's
+    Package.swift has no dependencies, and project.yml's app target lists only
+    BridgeChat, NightRollUI and NightRollCore. So "already a dependency" is
+    half true. Keep `OwnBeatGrid` in NightRollCore pure (takes quarter, bar 1,
+    count) and call the finder from the app target after adding
+    `product: KeyMeterCore` there; do not make Core depend on the ear package.
+    `MeterFinder.read` is internal: go through the public result
+    (`KMResult.beat`). Call it with no declared meter, as the JS port does
+    (the Swift's `declaredMeter` changes the read), and take nothing else from
+    the result in Learning (it also carries key and meter answers). The golden
+    numbers come from the web test, not from the Swift doc comment (it says
+    360.5; the web and the commit say 359.65). Step 9 is the two web commits
+    plus the grid: **L**, not M.
+
+### C. Notes
+
+- **Stored data:** the approach is sound. Nothing in the plan writes an anchor
+  he did not change, `noteIdentity` is untouched, and the no-grid path is
+  today's code. The risks are all in finding 5 (editor) and finding 6.
+- **Learning vs Normal:** a note's shown bar does differ (Waltz: 3-beat vs
+  4-beat bars); stored bytes do not. With finding 1 nothing mode-dependent is
+  written anywhere.
+- **Tempo changes / no clean beat:** `findOwnBeat` returns null (pause, tempo
+  change, under 90% on one line), so those songs take the file frame. Up to
+  10% of notes may sit off the line (a slowed ending): their numbers read
+  honestly with +%. Add one fixture with no clean beat to the tests.
+- **Pickups:** bar 0 only, never bar −1 (`obDownbeat`); a declared pickup snaps
+  to the nearest own beat. Covered once finding 5's pickup line is done.
+- **Cache:** the grid is keyed on note count, so moving a note does not re-find
+  until a later add or delete, and then numbers jump. Acceptable; the "grid
+  re-finds" test must change the count, and tests reset `S._ownBeat`.
+- **Tests:** the fixtures are right (the Waltz has no `.rollnotes.json`; FF1 as
+  the no-grid control; scratch annotations in memory). Add: a read-only sweep
+  "load → show → save is byte-identical" over every FF2 and FF1 capture that
+  has a `.rollnotes.json` (several hold pipeline loops such as `[18,2] → 2.1`),
+  the tests named in findings 1, 3, 4, 5, 14, and for step 3 the real-browser
+  edit → reload → compare plus `test:e2e:smoke` before the push.
+- **Sizes:** 1 **M** (pure layer + note membership), 3 **L**, 5 → 5a M + 5b L,
+  7 **M** (`notesTxtFor` is a full warp of positions and lengths), 9 **L**.
+- **Questions:** Q1, Q3, Q4, Q7, Q8, Q10 stand. Q2 stands with finding 5. Q5
+  with findings 3 and 14. **Q6 changes** (finding 8). **Q9 changes** (finding
+  1). Q11 stands on screen, changes for files (finding 12). Q12 stands with
+  finding 15.
