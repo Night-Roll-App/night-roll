@@ -493,7 +493,7 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   8 KB (lines starting `$ `, or inside a ``` fence, are commands: the apps give each a copy button). 200 open at most (a
   201st is refused with 409, never dropped); 200 done (the oldest tick goes).
 - CLI (from this Mac only, like `--agent-*`):
-  `--todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result] [--app <id>] [--note <n>]`,
+  `--todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]`,
   `--todo-done <id>`, `--todo-undo <id>`, `--todo-delete <id>`, `--todo-list [--all]`.
 - Routes: `GET /v1/todos[?since=last]` → `{last, todos}` (open ones newest first, then done ones newest tick first), or
   `{last, unchanged: true}`; `POST /v1/todos {title, ...}` (local callers only, `localCallerError`);
