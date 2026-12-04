@@ -552,3 +552,150 @@ must-fix 1 (the end check runs after both pairs resolve, kept or typed), must-fi
 - C7: `edRulerMoved`/`editorRulerFollow` (note-editor.js), `barSheetRulerMoved` (sheets.js).
 - Not converted: ✦ Annotate held in the file frame (`askInFileFrame`); generators route bars through the boundary but the A8 warp waits (captures are locked).
 - Guard: tests/own-beat.test.mjs scans src/ask for raw bar maths.
+
+## Code review: step 5 (2026-12-04)
+
+Commit c4ee8d23. Read against the plan, its review and the step 1–4 review;
+`node tools/run-tests.mjs own-beat` 27/27. Findings are from reading the code
+(no new test was written, nothing was tried in a browser); each names the test
+that would prove it.
+
+Verdict: **sound for bars and beats, three must-fixes where a value is still in
+the file's units.** Positions convert once, through one boundary, on the
+Learning grid; nothing from Normal mode reaches the AI context or a file; songs
+with no own grid get the old values. What is left half-converted is three
+annotation kinds whose VALUE (not anchor) is a file-frame number: tempo, pickup
+and chop. All three are reachable today, because annotations are editable on a
+locked capture.
+
+### Must fix
+
+1. **A tempo annotation is read and written in the file's bpm while the header
+   is in the music's.** ask/context.js:552 scales the header (`askBpm`, Waltz:
+   about 150 for a file 112). The annotation list still prints the stored
+   `tempo: 112` (ask/tools.js:185 and `askShownJSON`, 199–206, convert only
+   at/to/until/loop), and add/edit write the AI's number straight into the
+   directive (ask/tools.js:575, 659), which playback reads as file quarters
+   (model/rollnotes.js:1070). "Slow it to 140" from a context that says 150
+   stores 140 file bpm: it gets faster. `askBpm` is imported in tools.js and
+   never used. Fix: a tempo's value goes through the same factor both ways
+   (shown = stored × beatTicks / g.beat, stored = typed × g.beat / beatTicks),
+   unchanged text kept verbatim as the loop target is. Note the app's own
+   tempo field and LCD stay in file bpm, so the AI's number will differ from
+   his screen: say that in the `ruler:` line or scale those too (step 6
+   question). Test: on the Waltz, add tempo with the header's number → the
+   stored `tempodir` equals the file's.
+
+2. **Pickup: written in own beats, read back in file beats; review item 10 was
+   dropped.** `askAddPickup` converts typed beats to file beats
+   (ask/tools.js:620–621), but the context prints `pickupBeats()`
+   (ask/context.js:555, file beats), the annotation list prints the stored
+   `pickup: 0.75`, and the reply says "bar 1 now starts 0.75 beats in"
+   (tools.js:634) for a typed 1. `pickupCheck` still rounds to a quarter of a
+   FILE beat and tests "less than a bar" against the file's bar
+   (model/rollnotes.js:1317–1322): on the Waltz the AI can declare 5 own beats
+   (bar 1 then starts more than a ruler bar in, so music sits before bar 0),
+   and on a capture whose beat is longer than the file's a legal 3.5-beat
+   pickup is refused. The stored value is usually harmless because the grid
+   snaps the origin to the nearest own beat (model/grid.js:166); the numbers
+   the AI reads are wrong. The step 1–4 fix list promised this "with step 5"
+   and the build notes do not mention it. Fix: one own-beat pickup length
+   (read and write), `pickupCheck` given the grid. Test: Waltz, pickup text
+   "1" → context, list and reply all say 1; 5 is refused.
+
+3. **A chop added by the AI on an own grid lands in the wrong place.**
+   ask/tools.js:581 skips the conversion for `kind === "chop"`, so the ruler's
+   bar.beat is parsed as a raw file anchor (ruler bar 9 on the Waltz is tick
+   11515; raw `[9.1]` is 15360). The editor does ruler → tick → raw (review
+   must-fix 2). `askFindAnnotation` then cannot find a chop by bar and beat
+   (tools.js:232 excludes `chopdir`), only by id. Fix: the editor's conversion
+   (tick + `S.chopS`), and match chops by their shown tick. Test: Waltz, chop
+   start at ruler 3.1 → the cut is at `shownToTick(3)`.
+
+### Should fix
+
+4. **Normal mode's AI on the Learning ruler (the builder's pick).** Safe, and
+   disclosed in help and open-items. It is not needed for safety: bridge
+   sessions are already split by mode (`askSessionName`, ask/bridge.js:162),
+   stored turns are filtered by mode (`askBuildMessages`, ask/context.js:493),
+   and Ask writes anchors in the file's frame whatever grid it counted in. So
+   following Normal's ruler in Normal mode would leak nothing. What the pick
+   costs a Normal user on a capture whose found count is not 4 (the Waltz):
+   "go to bar 9" lands on a different bar than his ruler's 9; the reply and
+   the ☰ Notes list name different bars for the same annotation; the context
+   line "ruler: the music's own beat … counts it" (context.js:554) is untrue;
+   "new status lines" (context.js:412) carry the app's Normal-ruler bars into
+   the same message as Learning-ruler bars; "meter: 4/4" is told to an AI that
+   Normal mode allows to name the meter. Recommendation: keep the pick for
+   this push (Josh's devices are Learning), then give Normal mode
+   `ownBeatGrid("normal")` for the live context and actions, files and
+   `notesTxtForDoc` staying on Learning. Until then the Normal `ruler:` line
+   should say the count is his declared one, else four, and may differ from
+   the bars drawn.
+
+5. **The guard test is real but narrow.** It bans the nine file-frame names
+   and catches a new `barStartTick` in src/ask. It does not catch what let
+   finding 2 through: `pickupBeats()` (context.js:552, 555). Nor: a `shown*()`
+   or `ownBeatGrid()` call with no grid argument (that would follow Normal's
+   ruler, the leak the boundary exists to stop); `S.song.ppq` maths
+   (edit_notes shape points, tools.js:1277, are file quarters); raw
+   `n.b1`/`n.until` prints. The `//` strip also drops code after a `//`
+   inside a string. Add `pickupBeats`, `ownBeatGrid`, `\.ppq` and
+   `shown\w+\(` (allow-list the calls that pass a grid).
+
+6. **Bar 1 beat 1 is the song start for anchors only.** `typedAnchorFromTick`
+   covers add/edit (tested). go_to, play and select at bar 1 land on tick 6 on
+   the Waltz (`askActBarBeat`, ask/actions.js:525; select, 177), and at any
+   bar they start on the line, after a downbeat note played a hair early.
+   Whether playback or a cycle from there drops that note was not checked by
+   ear; the ruler's own bar magnet has the same landing. If it does, play and
+   select should start at `askEdge` (tick 0 for bar 1), the cursor staying on
+   the line.
+
+7. **Insert bars: an annotation typed ON the cut line may not slide.**
+   model/selection.js:473 and 532 compare `n.start >= A` with A the rounded
+   line. A typed anchor is stored at 4 decimals of a beat, so its tick is the
+   whole tick ± 0.024: about half the time it is a hair under A and stays
+   behind while its music moves (worked example, Waltz ruler bar 10: line
+   12953, stored start 12952.992). The end test got half a tick of slack
+   (475); the start needs the same. The C4 test only covers a band ENDING on
+   the line. Not reachable today (the gate is `editableSong()`, captures are
+   locked); fix with the generators' warp before an edited capture keeps its
+   beat. Test: note at ruler bar 10, insert 2 bars at 10 → it reads bar 12.
+
+8. **read_song and the notes export count bars their own way.**
+   `notesTxtForDoc` always passes `ts`, so the open song never takes its own
+   frame (model/grid.js:188): a declared pickup is ignored, and the bar count
+   uses −0.05 where the context uses −1e-9 (tools.js:361 against
+   grid.js:415), so the two can disagree by a bar. session/export-score.js:145
+   calls it with a subset of tracks: the beat is re-found on the subset, so a
+   parts export can count different bars than the song, or the file's when
+   the subset has under 24 notes. Help says exports are still on the file's
+   bars; this one is not. Pass the song's grid in.
+
+### Notes
+
+- **No own grid:** every changed call falls through to the old expression,
+  with two differences. The hand-written `(bar − 1) * barTicks()` sites now
+  count a pickup (a fix, in the CHANGELOG). `askDrummerRange`
+  (ask/tools.js:962) pulls a section's end back half a 16th on file-frame
+  songs too; `askLastBar` (context.js:128) does it only with a grid. Use that.
+- **Held grid:** `askHoldGrid` is released in a `finally`, open_song is always
+  the last action (actions.js:484), so a held grid never crosses songs.
+  `gridStamp(null)` reads the live file frame on both sides, so the editor and
+  bar sheets never refuse on an ordinary song.
+- **Editor refill (C7):** a clean editor refills on a mode switch; a typed one
+  refuses once. After the refusal the untouched pair still shows the old
+  ruler's numbers; it keeps its stored bytes, so nothing wrong is saved.
+- **Learning rules:** no found meter, count or key in the context, the frame
+  id (a hash), `notesTxtForDocOwn` or any reply. "meter: 4/4" is the declared
+  or default count as before.
+- **Lengths:** note durations, write_notes lengths and edit_notes move are in
+  own beats. `loopSeamSpans` still snaps its spans to file 16ths
+  (audio/transport.js:91). `seamParsePos` (audio/seam.js:59) floors
+  `barLen / beat`; with a 3-count grid that quotient can come out a hair
+  under 3 and refuse beat 3. Add an epsilon.
+- **Generators:** on an own grid they would erase the ruler's bars and write
+  on the file's (queued, unreachable while captures are locked).
+- Stale: `jumpBarCap`'s comment (input/gestures.js:555) still says "the
+  file's bars".
