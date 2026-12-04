@@ -108,6 +108,17 @@ localStorage write and shortened the effect verdicts. The stubs still live in a 
 A2 family, **0** `nr-imp-trash-`. So `kvMoves` stays as §3 says; no family is added; the jobs list is tiny (no Q3
 follow-up). The moved set is about 17,135 keys (the replay of step 8 gives the exact N).
 
+**Step 8, measured (builder, 2026-12-03, the same pull, the finished branch):** `tools/kv-replay.mjs … --kills 10`
+passed every check: N **17,135** moved keys, 4,919,566 characters, sha **5b182e26**; the store after the move: 17,135
+rows, the same sha, marker verified 17,135; 0 writes on a moved key in localStorage, the moved keys' sha unchanged;
+the relaunch is live and lists 13,198 imported songs = 13,198 stubs; 11 kill points (1, 5, 10, 13, 15, 16, 18, 19,
+25, 35 and 36 of 37 commits, the last just before the marker) each relaunch to the same sha. ms in the vm (fake
+IndexedDB, relative only): snapshot 128, copy 317, verify 23, first launch to live 766; relaunch store load 28,
+relaunch to live 378, one Library build 130. Launch, vm, wall clock, median of 5 (16,601 songs listed: his 13,198
+plus this checkout's catalog) — before (step 1 only): first song open 1,493 ms, Library build 595 ms; after, every
+day (the store already moved): 1,047 ms and 472 ms; after, the one migrating launch: 1,517 ms and 409 ms. The phone's
+numbers decide (§7.3); these show direction only.
+
 ## 2. What is decided
 
 1. **Where:** IndexedDB, in a new database `nr-kv` (stores `kv` and `meta`). Not Capacitor Filesystem.
