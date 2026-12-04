@@ -95,6 +95,106 @@ test("player: games know their system (folder for the catalog, file type for imp
   assert.equal(sysHeads().length, 6);
 });
 
+// Josh, Retro Player, 2026-12-03: "I want to be able to collapse systems, and I can't right now. In order to get to
+// different systems I have to scroll way around."
+test("Library systems fold: a heading is a button (aria-expanded) that folds its games; Fold all / Unfold all; remembered across a relaunch; a search and the playing song's system are never folded away; a refused write still folds", async () => {
+  const draft = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+  const storage = {"ff1roll-draft-albums/snes/sky-quest/track-01.mid": draft("Sky"), "ff1roll-draft-albums/game-boy/pocket-hero/track-01.mid": draft("Field"), "nr-player-libby": "system"};
+  const cat = 'S.CATALOG = {"Mega Man 2": [["Wily", "albums/nes/mega-man-2/wily.mid"]], "Contra": [["Jungle", "albums/nes/contra/jungle.mid"]], "Final Fantasy VII": [["Prelude", "albums/ps1/ff7/prelude.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}';
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`; // the harness keeps className and classList apart
+  const view = a => ({
+    heads: () => j(a.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssys").map(h => [h.textContent, h.getAttribute("aria-expanded")]); })()`)),
+    rows: () => j(a.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrowtitle").map(t => t.textContent); })()`)),
+    tap: label => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "pssys").find(h => h.textContent.startsWith(${JSON.stringify(label)})).click(); })()`),
+    all: () => j(a.run(`(() => { ${walk} const b = find(document.getElementById("playerbody"), "psfoldall")[0]; return [b.textContent, b.style.display || ""]; })()`)),
+    chips: () => j(a.run(`(() => { ${walk} const bar = find(document.getElementById("playerbody"), "psjump")[0]; return {shown: bar.style.display !== "none", role: bar.getAttribute("role"), chips: find(bar, "psjumpchip").map(c => [c.textContent, c.getAttribute("aria-label")])}; })()`)),
+    jump: label => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psjumpchip").find(c => c.textContent === ${JSON.stringify(label)}).click(); })()`),
+    foldAll: () => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psfoldall")[0].click(); })()`), // found by walking: the harness's getElementById hands out stand-ins
+  });
+  const app = await createApp({edition: "player", storage});
+  app.run(cat); app.run('S.currentPath = null; S.player.search = ""; S.player.libGame = null; playerSheetOpen("library")');
+  const v = view(app);
+  assert.deepEqual(v.heads(), [["Game Boy · 1 game", "true"], ["NES · 2 games", "true"], ["PS1 · 1 game", "true"], ["SNES · 1 game", "true"], ["Other · 1 game", "true"]], "every heading a button, open at first");
+  assert.deepEqual(v.all(), ["Fold all", ""]);
+  // the jump bar: a chip per system that has games, in the list's order, each named for VoiceOver
+  assert.deepEqual(v.chips(), {shown: true, role: "group", chips: [["Game Boy", "Jump to Game Boy"], ["NES", "Jump to NES"], ["PS1", "Jump to PS1"], ["SNES", "Jump to SNES"], ["Other", "Jump to Other"]]});
+  // one system folds: its games go, its line keeps the count
+  v.tap("NES");
+  assert.deepEqual(v.heads()[1], ["NES · 2 games", "false"]);
+  assert.deepEqual(v.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest", "Starters"]);
+  assert.equal(app.run('localStorage.getItem("nr-player-folded")'), '["nes"]', "one small key: the folded ids");
+  v.tap("Other");
+  assert.equal(app.run('localStorage.getItem("nr-player-folded")'), '["nes","other"]');
+  // a relaunch: a new app over the same storage comes back folded
+  const again = await createApp({edition: "player", storage: {...storage, "nr-player-folded": app.run('localStorage.getItem("nr-player-folded")')}});
+  again.run(cat); again.run('S.currentPath = null; S.player.libGame = null; playerSheetOpen("library")');
+  const v2 = view(again);
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "false", "true", "true", "false"], "still folded after a relaunch");
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest"]);
+  // a chip of a folded system unfolds it on the way there (and that is remembered); a folded system keeps its chip
+  assert.equal(v2.chips().chips.length, 5);
+  v2.jump("Other");
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "false", "true", "true", "true"]);
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest", "Starters"]);
+  assert.equal(again.run('localStorage.getItem("nr-player-folded")'), '["nes"]');
+  v2.jump("SNES"); // an open one: nothing folds or unfolds
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "false", "true", "true", "true"]);
+  v2.tap("Other");
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest"]);
+  // a search shows its matches whatever is folded, and leaves the folds alone
+  again.run('S.player.search = "wily"; playerSheetRender()');
+  assert.deepEqual(v2.rows(), ["Mega Man 2"]);
+  assert.equal(v2.all()[1], "none", "no Fold all while searching");
+  assert.equal(v2.chips().shown, false, "no jump bar while searching");
+  again.run('S.player.search = ""; S.player.bySystem = false; playerSheetRender()');
+  assert.equal(v2.chips().shown, false, "A–Z has no systems to jump to");
+  again.run("S.player.bySystem = true");
+  again.run('S.player.search = ""; playerSheetRender()');
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Final Fantasy VII", "Sky Quest"]);
+  // Fold all, then Unfold all
+  v2.foldAll();
+  assert.deepEqual(v2.rows(), [], "Fold all: headings only");
+  assert.deepEqual(v2.heads().map(h => h[1]), ["false", "false", "false", "false", "false"]);
+  assert.deepEqual(v2.all(), ["Unfold all", ""]);
+  // the playing song's system opens when the Library is come back to (sheet open, ‹ Library) — and can be folded again after
+  again.run('S.currentPath = "albums/nes/contra/jungle.mid"; playerSheetOpen("library")');
+  assert.deepEqual(v2.heads().map(h => h[1]), ["false", "true", "false", "false", "false"], "NES opened for the playing game");
+  assert.deepEqual(v2.rows(), ["Contra", "Mega Man 2"]);
+  v2.tap("NES");
+  assert.deepEqual(v2.rows(), [], "he may fold it again while it plays");
+  again.run("playerLibraryOpen()"); // the bar's Library: the playing game's page
+  assert.equal(again.run("S.player.libGame"), "pub:Contra");
+  again.run("playerGameBack()");
+  assert.deepEqual(v2.rows(), ["Contra", "Mega Man 2"], "‹ Library: the playing game's row is there");
+  v2.foldAll(); v2.foldAll();
+  assert.deepEqual(v2.heads().map(h => h[1]), ["true", "true", "true", "true", "true"], "Unfold all");
+  assert.equal(again.run('localStorage.getItem("nr-player-folded")'), null, "nothing folded: no key");
+  // a damaged or foreign list costs nothing
+  again.run('localStorage.setItem("nr-player-folded", "{oops"); playerPrefsLoad()');
+  assert.deepEqual(j(again.run("S.player.folded")), []);
+  again.run(`localStorage.setItem("nr-player-folded", '["ps1","atari",7]'); playerPrefsLoad()`);
+  assert.deepEqual(j(again.run("S.player.folded")), ["ps1"]);
+  assert.equal(again.run("S.player.bySystem"), true, "the other prefs still load");
+  // a full store (his phone, a734fcb0): every write refused — the fold still works, nothing throws
+  again.run('playerUnfoldAll(); S.currentPath = null; playerSheetOpen("library")');
+  again.run(`globalThis.__refused = []; localStorage.setItem = k => { __refused.push(k); const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; }`);
+  v2.tap("SNES");
+  assert.deepEqual(v2.heads()[3], ["SNES · 1 game", "false"]);
+  assert.deepEqual(v2.rows(), ["Pocket Hero", "Contra", "Mega Man 2", "Final Fantasy VII", "Starters"]);
+  v2.foldAll();
+  assert.deepEqual(v2.rows(), [], "Fold all with the store full");
+  assert.ok(j(again.run("__refused")).includes("nr-player-folded"), "the write was refused");
+  v2.tap("SNES");
+  assert.deepEqual(v2.rows(), ["Sky Quest"], "and unfolds again");
+  // the chevron is css off aria-expanded: VoiceOver reads the state, not a glyph
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /button\.pssys\[aria-expanded="false"\]::before \{ content: "▸"; \}/);
+  assert.match(css, /button\.pssys \{[^}]*min-height: 44px/, "a full-size tap target");
+  assert.match(css, /button\.pssys \{[^}]*position: sticky; top: var\(--psjump, 0px\)/, "a heading pins under the jump bar while its games scroll");
+  assert.match(css, /\.psjump \{ position: sticky; top: 0;[^}]*overflow-x: auto/, "the bar pins at the top and scrolls sideways");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /const h = document.createElement\("button"\); h.className = "pshead pssys"/, "the heading is a real button (the harness has no tagName)");
+});
+
 test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey system · songs line, one … per game — no Play, Shuffle or ✕ on a row; a song search lists its hits under the game", async () => {
   const draft = (t, o) => JSON.stringify({capture: true, title: t, order: o, ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
   const long = "Starfall Tactics Advance: The War of the Twin Lions (Director's Cut, International Edition)";
