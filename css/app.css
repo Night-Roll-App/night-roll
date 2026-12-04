@@ -70,17 +70,24 @@
      flex item of `header`, not `header` itself, wraps — `header` stays
      nowrap so left/crumb/right always share one row at any width). */
   .hdrleft { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; row-gap: 6px; flex: 0 1 auto; min-width: 0; }
+  /* Every Night Roll app's header brand (Josh #1849), the twin of NightRollUI's BrandBar: the mascot at 32px, then
+     "NIGHT // ROLL  <APP>" in gold monospace at 17px, semibold, 2px tracking, the slashes dim and the app's name in the
+     text colour. The web app is "NIGHT // ROLL" alone (Nocturno); the Retro Player's comes from playerBrandPaint (Spoony).
+     A narrow row keeps the mascot alone, as the native apps do. */
   .brand {
     font-family: var(--mono);
-    font-size: 0.8125rem;
-    letter-spacing: 0.14em;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: 2px;
     color: var(--gold);
     white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 8px;
   }
-  .brand span { color: var(--dim); }
+  .brand .brandslash { color: var(--dim); }
+  .brand .brandapp { color: var(--text); margin-left: calc(1.2em + 4px); }  /* two monospace spaces */
   /* Nocturno, the mascot (Josh, Terminal #283/#286; docs/brand/mascots/), drawn by tools/brand/make-icons.mjs */
-  .brand { display: inline-flex; align-items: center; gap: 8px; }
-  .brandmark { width: 28px; height: 28px; image-rendering: pixelated; flex: none; }
+  .brandmark { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+  @media (max-width: 600px) { .brand .brandword { display: none; } }
   select, button, label.filebtn {
     font-family: var(--mono);
     font-size: 0.8125rem;

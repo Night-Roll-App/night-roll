@@ -1495,13 +1495,26 @@ function renderHelp(body) {
   body.appendChild(nrAppsBlock(null, true)); // the other Night Roll apps, with App Store links
 }
 
+// The header brand every Night Roll app wears (Josh #1849; native twin: NightRollUI's BrandBar): the mascot, then
+// "NIGHT // ROLL  RETRO PLAYER". The mascot is icons/icon-192.png, which the --player package fills with Spoony the bard
+// (icons/player/); sizes are css/app.css's .brand rules.
+export function playerBrandPaint(brand) {
+  brand.innerHTML = "";
+  const img = document.createElement("img");
+  img.className = "brandmark"; img.src = "icons/icon-192.png"; img.alt = ""; img.width = 32; img.height = 32;
+  const word = document.createElement("span"); word.className = "brandword";
+  const slash = document.createElement("span"); slash.className = "brandslash"; slash.textContent = "//";
+  const appName = document.createElement("span"); appName.className = "brandapp"; appName.textContent = "RETRO PLAYER";
+  word.append("NIGHT ", slash, " ROLL", appName);
+  brand.append(img, word);
+}
+
 // ---- wiring
 export function initPlayer1() {
   if (!PLAYER) return;
   playerPrefsLoad();
   const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null; // the vm harness has no querySelector
-  // the brand mark: icons/icon-192.png, which the --player package fills with Spoony the bard (icons/player/)
-  if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
+  if (brand) playerBrandPaint(brand);
   $("playerlib").addEventListener("click", () => playerLibraryOpen());
   $("playerimport").addEventListener("click", () => playerImportTap());
   $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
