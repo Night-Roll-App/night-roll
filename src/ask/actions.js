@@ -1,5 +1,5 @@
 import { S } from "../state.js";
-import { askAt, askBarLen, askBeatsPerBar, askFirstBar, askFrameArgs, askPosText, askHoldGrid, askBarsCount } from "../model/grid.js";
+import { askAt, askLandTick, askBarLen, askBeatsPerBar, askFirstBar, askFrameArgs, askPosText, askHoldGrid, askBarsCount } from "../model/grid.js";
 import { tickToSec } from "../midi/parse.js";
 import { play } from "../audio/transport.js";
 import { stop } from "../audio/transport.js";
@@ -174,7 +174,7 @@ export const ASK_ACTIONS = [
      const from = askActInt(a.from_bar, "from_bar", askFirstBar(), nBars, nBars); // bar 0 = the pickup, selectable while one exists (#1192 §4)
      const to = askActGiven(a.to_bar) ? askActInt(a.to_bar, "to_bar", from, nBars, nBars) : from;
      const cycle = askActGiven(a.cycle) ? askActTruthy(a.cycle) : true;
-     S.rangeSel = {a: Math.max(0, Math.round(askAt(from))), b: Math.round(askAt(to + 1)), cycle}; // the ruler's lines, as a drag on it lands; bar 0 starts before the song: the span begins at tick 0
+     S.rangeSel = {a: askLandTick(from), b: Math.round(askAt(to + 1)), cycle}; // the ruler's lines, as a drag on it lands; bar 0 starts before the song: the span begins at tick 0
      editorFollowSelection(); // a docked annotation window follows it, as it follows a ruler drag
      draw(); // drawImpl persists the selection per song (rangeSelPersist), as a ruler drag does
      return "selected bar" + (from === to ? " " + from : "s " + from + "–" + to) + (cycle ? " — ▶ loops them" : "");
@@ -522,7 +522,7 @@ export function askActBarBeat(a, barKey, beatKey, cap) { // → {bar, beat, tick
   const beats = askBeatsPerBar();
   let beat = 1;
   if (askActGiven(a[beatKey])) { beat = +a[beatKey]; if (!(beat >= 1 && beat < beats + 1)) throw new Error(beatKey + " must be ≥ 1 and < " + (beats + 1) + " (" + beats + " beats per bar)"); }
-  const tick = Math.max(0, Math.round(askAt(bar, beat))); // bar 0's early beats lie before the song: land on its start
+  const tick = askLandTick(bar, beat); // bar 0's early beats lie before the song, and bar 1 beat 1 is the song start: land on it
   return {bar, beat, tick, label: bar + "." + askActBeatText(beat)};
 }
 export function askActBeatText(q) { return (Math.round(q * 100) / 100).toString(); }

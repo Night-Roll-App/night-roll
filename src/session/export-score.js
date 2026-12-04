@@ -1,7 +1,7 @@
 import { S } from "../state.js";
 import { barTicks } from "../model/rollnotes.js";
 import { effTs } from "../model/grid.js";
-import { trackIsDrums } from "../model/grid.js";
+import { trackIsDrums, ownBeatGridFor } from "../model/grid.js";
 import { sfDeclaredAtRaw } from "../model/song.js";
 import { SHARP_SPELL } from "../theory/chords.js";
 import { spellFor } from "../theory/chords.js";
@@ -142,7 +142,7 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
     }
     if (formats.notes) { // the .notes.txt dump (tools/dump_notes.mjs's shape): no key stated, sharp spelling, his declared meter or "not declared"
       files.push({name: base + suffix + ".notes.txt", mime: EXPORT_MIME.notes,
-                  data: notesTxtForDoc({...S.song, tracks: S.song.tracks.filter((tr, ti) => set.has(ti))}, title + suffix, 0, 0, 0, S.songKey) + "\n"});
+                  data: notesTxtForDoc({...S.song, tracks: S.song.tracks.filter((tr, ti) => set.has(ti))}, title + suffix, 0, 0, 0, S.songKey, exportNotesGrid()) + "\n"});
     }
   }
   if (!files.length) throw new Error("nothing to export — no staff for those parts");
@@ -150,6 +150,12 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
 }
 
 // ---- one zip for more than one file
+// the .notes.txt's grid: the WHOLE song's (a parts export re-finding the beat on its
+// subset counted other bars), Learning's, with his declared meter and pickup — a
+// file, so never the device-local custom grid toggle (step 5 review 8)
+export function exportNotesGrid() {
+  return ownBeatGridFor(S.song, S.songKey, {ts: S.declaredTs || null, pickup: S.declaredPickup || 0, mode: "learning"});
+}
 export function exportZipName(name) { return exportSafeName(name) + " – export.zip"; }
 // files → ONE {name, mime, data: Blob} zip: every file under `folder/` (the
 // zip opens to one folder, not loose files). Deflated where the platform can.

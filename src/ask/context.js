@@ -37,7 +37,7 @@ import { baseName } from "../model/rollnotes.js";
 import { nameChord } from "../theory/chords.js";
 import { askAnnotationsTextCompact } from "./tools.js";
 import { askAnnotationsText } from "./tools.js";
-import { pickupBeats } from "../model/grid.js";
+import { askPickupBeats } from "../model/grid.js";
 import { dedupedNotesWithIndex } from "../model/rollnotes.js";
 import { annoShown } from "../model/rollnotes.js";
 import { askAnnotationStructural } from "./tools.js";
@@ -549,10 +549,11 @@ export function askContext(sp, budget) { // the ONE block per request; never sto
   L.push("song: " + baseName() + (S.songKey && S.songKey.startsWith("albums/") ? " (album: " + S.songKey.split("/")[1] + ")" : "") +
          (own ? " — the user's own composition (editable)" : " — a locked capture the user is studying"));
   L.push("meter: " + ts[0] + "/" + ts[1] + " (beat = " + (ts[1] === 8 ? "eighth" : ts[1] === 16 ? "sixteenth" : ts[1] === 2 ? "half note" : "quarter") + "), tempo: " +
-         Math.round(askBpm(6e7 / tempo.usq)) + " bpm, " + askBarsCount() + " bars" + (pickupBeats() ? " and a pickup" : ""));
+         Math.round(askBpm(6e7 / tempo.usq)) + " bpm, " + askBarsCount() + " bars" + (askPickupBeats() ? " and a pickup" : ""));
   const fid = askFrameId(); // a capture whose notes keep their own beat off the file's grid: the ruler stands on it (to-do #44)
-  if (fid) L.push("ruler: the music's own beat (frame " + fid + ") — every bar, beat and length here and in your actions counts it; if this frame id differs from an earlier turn's, re-read bar numbers from this context");
-  if (pickupBeats()) L.push("pickup: " + pickupBeats() + " beat" + (pickupBeats() === 1 ? "" : "s") + " — bar 0 is the pickup, bar 1 the first full bar"); // #1192: the user set it; never suggest one
+  if (fid) L.push("ruler: the music's own beat (frame " + fid + ") — every bar, beat, length and tempo here and in your actions counts it (the app's own tempo field shows the file's number, which differs); if this frame id differs from an earlier turn's, re-read bar numbers from this context");
+  const pb = askPickupBeats(); // in the ruler's beats (step 5 review 2)
+  if (pb) L.push("pickup: " + pb + " beat" + (pb === 1 ? "" : "s") + " — bar 0 is the pickup, bar 1 the first full bar"); // #1192: the user set it; never suggest one
   L.push("tracks: " + S.song.tracks.map((t, i) => (t.name || "track " + (i + 1)) + (trackIsDrums(i) ? " (drums)" : "") + (trackAudible(i) ? "" : " (muted)")).join(", "));
   { const gs = songGroups(); // track groups: only when the song has one
     if (gs.length) L.push("track groups: " + gs.map(g => g.name + (g.auto ? " (automatic)" : "") + " = " + g.tis.map(i => S.song.tracks[i].name || "track " + (i + 1)).join(", ")).join("; ") + autoGroupsCaveat(gs)); }

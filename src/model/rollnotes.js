@@ -1314,16 +1314,23 @@ export function songStartAnchor(ts) { // ts: the meter the anchor is written in 
 // and the undo step (annoSnapshot before, one `anno` entry). Throws in plain
 // words on a bad length; nothing changed then.
 export function pickupOthersCount() { return S.rollnotes.filter(n => !isChopAnno(n) && !isSongLevelAnno(n)).length; }
-export function pickupCheck(P) { // → the snapped length, or throws
-  const beats = beatsPerBarDisp();
+// P is counted in the beats the ruler shows: on a capture's own beat (g) its beats,
+// snapped to its 16ths and held under its bar, returned in the FILE's beats (what
+// `pickup:` stores, 4 decimals); no grid: the file's beats, as always
+export function pickupCheck(P, g = null) { // → the snapped length in file beats, or throws
+  const beats = g ? g.beatsPerBar : beatsPerBarDisp();
   if (!Number.isFinite(P) || P < 0) throw new Error("a pickup is a length in beats — 1, 1.5, 0.5…");
   const snapped = Math.round(P * 4) / 4; // the editor's 16th grid
   if (snapped > beats + 1e-9) throw new Error("a pickup is less than a bar — for a longer intro, label it a section");
-  return snapped;
+  return g ? +(snapped * g.beat / beatTicks()).toFixed(4) : snapped;
 }
-export function applyPickup(P, cnote) {
+export function applyPickup(P, cnote) { return applyPickupLen(pickupCheck(+P), cnote); } // P in the file's beats, checked and snapped
+// Pn: a length pickupCheck(P, g) already returned, or a stored one kept as is —
+// never re-snapped (an own-beat length is off the file's 16ths)
+export function applyPickupLen(Pn, cnote) {
   if (S.rollnotesReadOnly) throw new Error(S.rollnotesLockReason || ROLLNOTES_LOCK_MSG); // version guard, docs/annotations-v2.md P3
-  const Pn = pickupCheck(+P);
+  Pn = +(+Pn).toFixed(4);
+  if (!Number.isFinite(Pn) || Pn < 0) throw new Error("a pickup is a length in beats — 1, 1.5, 0.5…");
   const bt = barTicks(), qt = beatTicks(), oldT = pickupTicks(), newT = Pn * qt;
   reframeAnchors(S.rollnotes, oldT, newT, bt, qt);
   for (const n of S.rollnotes.filter(n => n.pickup !== undefined)) retireEdited(n); // one per song; a synced one needs the tombstone to stay gone

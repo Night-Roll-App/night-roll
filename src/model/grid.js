@@ -380,8 +380,31 @@ export function askFrameArgs() { const g = askGrid(); return g ? [g.beat * g.bea
 // The tempo the AI reads (review A7): on an own grid the file's bpm is in the
 // file's quarters, so it is scaled to the music's (× the file's beat / the own
 // beat, in the declared beat unit). No grid: the file's.
-export function askFileBeats(ticks) { return ticks / beatTicks(); } // a pickup's stored length is in the FILE's beats
 export function askBpm(fileBpm) { const g = askGrid(); return g ? fileBpm * beatTicks() / g.beat : fileBpm; }
+export function askBpmShown(fileBpm) { return Math.round(askBpm(fileBpm)); } // the number the context's header, the list and a reply say
+// a tempo the AI typed (the music's beat) → the `tempo:` value stored (the file's quarters, playback's unit), 2 decimals
+export function askFileBpm(bpm) { const g = askGrid(); return g ? +(bpm * g.beat / beatTicks()).toFixed(2) : bpm; }
+// The pickup's length as counted on the ruler (review item 10, step 5 review 2):
+// stored in the FILE's beats (`pickup: 0.7493`), read in the grid's own beats.
+export function shownPickupBeats(g = ownBeatGrid()) { const P = pickupBeats(); return P && g ? +(pickupTicks() / g.beat).toFixed(2) : P; }
+export function askPickupBeats() { return shownPickupBeats(askGrid()); }
+export function askOwnBeats(ticks) { return ticks / askBeatLen(); } // a tick count (from the song start) in the beats the AI counts
+// Where go_to / play / select land for a ruler position: the line itself, except
+// that bar 1 beat 1 (a line a few ticks in on a capture) is the song start, the
+// rule typedAnchorFromTick gives anchors (step 5 review 6)
+export function askLandTick(bar, beat = 1) {
+  const g = askGrid(), t = askAt(bar, beat);
+  return g && t > 0 && t < g.beat / 8 ? 0 : Math.max(0, Math.round(t));
+}
+// A chop's stored anchor is RAW capture coordinates (no pickup, before the start
+// chop); the ruler reads it at raw − S.chopS. The editor's conversion (review
+// must-fix 2), shared with Ask (step 5 review 3).
+export function chopRawTick(n) { return (n.b1 - 1) * barTicks() + ((n.q1 || 1) - 1) * beatTicks(); }
+export function chopShownTick(n) { return Math.max(0, chopRawTick(n) - (S.chopS || 0)); }
+export function chopAnchorAt(t) { // a shown tick → the chop's raw {b1, q1}
+  const raw = Math.round(t) + (S.chopS || 0), bt = barTicks();
+  return {b1: Math.floor(raw / bt) + 1, q1: +((raw % bt) / beatTicks() + 1).toFixed(4)};
+}
 // one id naming the frame (no ticks, no count): a changed id tells the AI the bar numbers moved
 export function askFrameId() { const g = askGrid(); if (!g) return null; let h = 0x811c9dc5; for (const c of gridStamp(g)) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0; return h.toString(36); }
 // a shown span typed by the AI → stored file anchors, the editor's rule (review A5): the start

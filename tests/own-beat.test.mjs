@@ -555,13 +555,52 @@ test("own beat review: inserting a bar before a point text note moves it and giv
 test("own beat step 5: src/ask does no bar maths of its own — every bar and beat goes through model/grid.js's ask* boundary (review B10)", async () => {
   const { readdirSync } = await import("node:fs");
   const dir = new URL("../src/ask/", import.meta.url), bad = [];
+  // the code of a line: strings blanked, a // comment dropped (a "//" inside a string is code)
+  const codeOf = l => {
+    let out = "", q = null;
+    for (let i = 0; i < l.length; i++) {
+      const c = l[i];
+      if (q) { if (c === "\\") { i++; continue; } if (c === q) { q = null; out += c; } continue; }
+      if (c === "/" && l[i + 1] === "/") break;
+      if (c === "\"" || c === "'" || c === "`") { q = c; out += c; continue; }
+      out += c;
+    }
+    return out;
+  };
+  // every shown*() in model/grid.js whose grid parameter is `g`: a call in src/ask must pass it
+  // (a defaulted g follows the live mode's ruler — Normal's found count, the leak the boundary stops)
+  const gridSrc = readFileSync(new URL("../src/model/grid.js", import.meta.url), "utf8"), gAt = {};
+  for (const m of gridSrc.matchAll(/export function (shown\w+)\(([^)]*)\)/g)) {
+    const i = m[2].split(",").map(s => s.trim().split(/\s|=/)[0]).indexOf("g");
+    if (i >= 0) gAt[m[1]] = i;
+  }
+  const argCount = (s, from) => { // top-level args of the call whose "(" is at s[from]
+    let depth = 0, n = 0, any = false;
+    for (let i = from; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(" || c === "[" || c === "{") { depth++; if (depth === 1) continue; }
+      else if (c === ")" || c === "]" || c === "}") { depth--; if (depth === 0) return any ? n + 1 : 0; }
+      else if (c === "," && depth === 1) { n++; continue; }
+      if (depth >= 1 && !/\s/.test(c)) any = true;
+    }
+    return Infinity; // runs past the line: not judged
+  };
+  const PPQ_OK = [/\bdoc\.ppq\b/, /marchFrame\(/]; // another song's own frame (read_song); the generators, still on the file's grid until the A8 warp
   for (const f of readdirSync(dir).filter(x => x.endsWith(".js"))) {
     readFileSync(new URL(f, dir), "utf8").split("\n").forEach((l, i) => {
-      const code = l.replace(/\/\/.*$/, "");
-      if (/\b(barStartTick|barBeatAt|barAtTick|fullBarsCount|pickupTicks|beatsPerBarDisp|effTs)\b|\bbarTicks\(\)|\bbeatTicks\(\)/.test(code)) bad.push(f + ":" + (i + 1) + ": " + l.trim().slice(0, 110));
+      if (/^\s*import\b/.test(l)) return;
+      const code = codeOf(l), where = f + ":" + (i + 1) + ": " + l.trim().slice(0, 110);
+      if (/\b(barStartTick|barBeatAt|barAtTick|fullBarsCount|pickupTicks|pickupBeats|beatsPerBarDisp|effTs|ownBeatGrid|learningGrid)\b|\bbarTicks\(\)|\bbeatTicks\(\)/.test(code)) bad.push(where);
+      if (/\.ppq\b/.test(code) && !PPQ_OK.some(r => r.test(code))) bad.push(where + " (ppq)");
+      for (const m of code.matchAll(/\b(shown\w+)\(/g)) if (gAt[m[1]] !== undefined && argCount(code, m.index + m[0].length - 1) <= gAt[m[1]]) bad.push(where + " (" + m[1] + " with no grid)");
     });
   }
   assert.deepEqual(bad, []);
+  // the guard itself: each kind of slip is caught
+  assert.ok(/\bpickupBeats\b/.test(codeOf(`x = pickupBeats(); // "a"`)));
+  assert.equal(codeOf(`a = "http://x"; b = barTicks()`).includes("barTicks()"), true, "a // inside a string does not hide the code after it");
+  assert.equal(argCount("shownBQ(t)", 7) <= gAt.shownBQ, true, "shownBQ(t) has no grid");
+  assert.equal(argCount("shownBQ(t, askGrid())", 7) <= gAt.shownBQ, false);
 });
 
 test("own beat step 5: the Ask context on the Waltz counts the ruler's bars (Learning's, in both modes), its rows hold the notes that belong to each bar, the tempo is the music's, and no meter is named", () => {
@@ -690,4 +729,88 @@ test("own beat step 5 (review C4, C8): a section through ruler bar 8 keeps its b
     run(`document.getElementById("delgo").dispatchEvent(new Event("click"));`);
     assert.match(val(`S.statusHistory[S.statusHistory.length - 1].text`), /ruler changed/i, "a sheet whose ruler changed refuses");
   } finally { run(`S.gridDiv = null; S.rollnotes = []; finalizeNotes(); songLS.removeItem(draftStoreKey(${JSON.stringify(KEY)})); RULES.capture.editNotes = false; S.playCursor = 0;`); closeWaltz(); }
+});
+
+// ---- Step 5 code review (2026-12-04): the VALUES that were still in the file's units
+test("own beat step 5 review 1: a tempo the AI reads and writes is the music's — the header's number stored back is the file's tempo, 'slower' is slower, an untouched one keeps its bytes", async () => {
+  openWaltz("learning");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); S.askCaps.bridge = false;`);
+    const file = val(`6e7 / S.song.tempos[0].usq`);
+    const hdr = +val(`askContext(askSpan(), askBudget())`).match(/tempo: (\d+(?:\.\d+)?) bpm/)[1];
+    assert.ok(Math.abs(hdr - file) > 10, "the header is scaled on the Waltz: " + hdr + " vs " + file);
+    const r = await app.run(`askAct({do: [{action: "add_annotation", kind: "tempo", bar: 1, beat: 1, text: "${hdr}"}]})`);
+    assert.match(String(r), new RegExp("tempo: " + hdr + "\\b"), "the reply says the AI's number: " + r);
+    assert.ok(Math.abs(val(`S.rollnotes.find(n => n.tempodir !== undefined).tempodir`) - file) < 0.5, "the header's number is the file's tempo");
+    assert.match(val(`askAnnotationsTextCompact()`), new RegExp("tempo: " + hdr + "\\b"), "listed in the music's bpm");
+    assert.equal(val(`JSON.parse(askAnnotationsText().split("\\n").find(l => /"tempo"/.test(l))).bpm`), hdr, "the JSON block too");
+    const before = val(`S.rollnotes.find(n => n.tempodir !== undefined).text`);
+    await app.run(`askAct({do: [{action: "edit_annotation", bar: 1, beat: 1, match_text: "tempo", text: "${hdr}", comment: "kept"}]})`);
+    assert.equal(val(`S.rollnotes.find(n => n.tempodir !== undefined).text`), before, "an untouched value keeps its stored text");
+    await app.run(`askAct({do: [{action: "edit_annotation", bar: 1, beat: 1, match_text: "tempo", text: "${hdr - 10}"}]})`);
+    assert.ok(val(`S.rollnotes.find(n => n.tempodir !== undefined).tempodir`) < file, "slower is slower");
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0;`); closeWaltz(); }
+});
+
+test("own beat step 5 review 2: a pickup the AI writes as 1 reads back as 1 in the context, the list and the reply; 5 is more than a ruler bar and refused; pickupCheck rounds in the grid's beats", async () => {
+  openWaltz("learning");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); S.askCaps.bridge = false;`);
+    await assert.rejects(app.run(`askAct({do: [{action: "add_annotation", kind: "pickup", text: "5"}]})`), /less than a bar/);
+    const r = await app.run(`askAct({do: [{action: "add_annotation", kind: "pickup", text: "1"}]})`);
+    assert.match(String(r), /pickup: 1\b/, String(r));
+    assert.match(val(`askAddPickup({text: "1"}, 1, 1, "1").note`), /starts 1 beat in/);
+    assert.match(val(`askContext(askSpan(), askBudget())`), /\npickup: 1 beat —/);
+    assert.match(val(`askAnnotationsTextCompact()`), /pickup: 1\b/);
+    assert.equal(val(`JSON.parse(askAnnotationsText().split("\\n").find(l => /"pickup"/.test(l))).pickup`), 1);
+    assert.ok(Math.abs(val(`S.declaredPickup * beatTicks()`) - val(`learningGrid().beat`)) < 0.5, "stored: one own beat in the file's beats");
+    // a capture beating every 400 ticks: a typed 1 is 400 ticks, not a file quarter's 0.75
+    assert.equal(val(`pickupCheck(1, {beat: 400, beatsPerBar: 4})`), +(400 / 480).toFixed(4));
+    assert.throws(() => run(`pickupCheck(4.5, {beat: 400, beatsPerBar: 4})`), /less than a bar/);
+    assert.equal(val(`pickupCheck(3.5, {beat: 600, beatsPerBar: 4})`), +(3.5 * 600 / 480).toFixed(4), "a beat longer than the file's: 3.5 is legal");
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0;`); closeWaltz(); }
+});
+
+test("own beat step 5 review 3: a chop the AI adds at the ruler's 12.1 cuts on that line; the list shows it where it sits and finds it there", async () => {
+  openWaltz("learning");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); S.askCaps.bridge = false;`);
+    const want = Math.round(val(`shownToTick(12, 1, learningGrid())`));
+    await app.run(`askAct({do: [{action: "add_annotation", kind: "chop", bar: 12, beat: 1, text: "end"}]})`);
+    const raw = val(`(() => { const n = S.rollnotes.find(n => n.chopdir); return (n.b1 - 1) * barTicks() + ((n.q1 || 1) - 1) * beatTicks(); })()`);
+    assert.ok(Math.abs(raw - want) <= 0.5, "cut at " + raw + ", the ruler's 12.1 is " + want);
+    assert.ok(val(`!!learningGrid()`), "the cut song keeps its own beat");
+    assert.deepEqual(val(`JSON.parse(askAnnotationsText().split("\\n").find(l => /"chop"/.test(l))).at`), [12, 1]);
+    await app.run(`askAct({do: [{action: "delete_annotation", bar: 12, beat: 1, match_text: "chop"}]})`);
+    assert.ok(!val(`S.rollnotes.some(n => n.chopdir)`), "found by the ruler's bar");
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0;`); closeWaltz(); }
+});
+
+test("own beat step 5 review 6: go_to, play and select at bar 1 land on the song start, not the ruler's line a few ticks in", async () => {
+  openWaltz("learning");
+  try {
+    assert.ok(val(`shownToTick(1, 1, learningGrid())`) > 0.5);
+    await app.run(`askAct({do: [{action: "go_to", bar: 1}]})`);
+    assert.equal(val(`S.playCursor`), 0);
+    await app.run(`askAct({do: [{action: "select", from_bar: 1, to_bar: 2, cycle: false}]})`);
+    assert.equal(val(`S.rangeSel.a`), 0);
+    assert.equal(val(`askActBarBeat({bar: 1}, "bar", "beat", 99).tick`), 0, "play's landing");
+  } finally { run(`S.rangeSel = null; S.playCursor = 0;`); closeWaltz(); }
+});
+
+test("own beat step 5 review 8: read_song of the open song and the notes export count the bars the context counts — pickup kept, whole-song grid for a parts export", () => {
+  openWaltz("learning");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); S.askCaps.bridge = false; S.declaredPickup = learningGrid().beat / beatTicks(); S._ownBeat = null;`);
+    const ctxBars = +val(`askContext(askSpan(), askBudget())`).match(/(\d+) bars/)[1];
+    const doc = `parseMidi(new Uint8Array(_waltz).buffer)`;
+    const rs = val(`askReadSongText(${doc}, ${JSON.stringify(KEY)}, {})`);
+    assert.equal(+rs.split("\n")[0].match(/(\d+) bars/)[1], ctxBars, rs.split("\n")[0]);
+    assert.match(rs, /\nbar 0: /, "the pickup bar is bar 0, as in the context");
+    // a parts export (one track) counts the song's bars, not a grid re-found on that track
+    const files = val(`buildExportFiles({formats: {notes: true}, parts: [S.song.tracks.findIndex(t => t.notes.length)], split: "per_part"}, {engrave: () => []}).map(f => f.data)`);
+    const all = val(`notesTxtForDoc(S.song, "w", 0, 0, 0, S.songKey, exportNotesGrid())`);
+    assert.equal(files[0].split("\n")[0].match(/(\d+) bars/)[1], all.split("\n")[0].match(/(\d+) bars/)[1]);
+    assert.match(files[0], /\nbar 0: |own beat/, files[0].split("\n")[0]);
+  } finally { run(`S.declaredPickup = null; S._ownBeat = null; S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
 });

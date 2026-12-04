@@ -11,10 +11,10 @@ import { barTicks } from "../model/rollnotes.js";
 import { askBarsCount } from "../model/grid.js";
 import { beatTicks, gridAnchorTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
-import { ownNearBarTick } from "../model/grid.js";
+import { ownNearBarTick, ownBeatGrid, shownPickupBeats } from "../model/grid.js";
 import { shownPosParts, shownBarAtTick, shownBarStartTick, shownBarsCount, shownFirstBar, posBeatWord, shownBars } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barAtTick, fullBarsCount } from "../model/grid.js";
-import { applyPickup, pickupCheck, pickupOthersCount } from "../model/rollnotes.js";
+import { applyPickupLen, pickupCheck, pickupOthersCount } from "../model/rollnotes.js";
 import { isTripletDur } from "../model/grid.js";
 import { drumHitName } from "../model/grid.js";
 import { sfAt } from "../model/song.js";
@@ -589,7 +589,8 @@ export function barJumpPickupRender() {
   const b = document.getElementById("bjpickup"), st = document.getElementById("bjstatus");
   if (!b) return;
   b.textContent = pickupBeats() ? "Remove pickup" : "Bar 1 starts at the cursor";
-  if (st) st.textContent = pickupBeats() ? "pickup: " + pickupBeats() + " beat" + (pickupBeats() === 1 ? "" : "s") + " — bar 0 is the pickup" : "";
+  const pb = shownPickupBeats(); // in the ruler's beats on a capture's own beat
+  if (st) st.textContent = pb ? "pickup: " + pb + " beat" + (pb === 1 ? "" : "s") + " — bar 0 is the pickup" : "";
   S.rebarArmed = false; // a fresh sheet resets the two-tap
 }
 export function barJumpPickup() {
@@ -600,7 +601,8 @@ export function barJumpPickup() {
   const removing = !!pickupBeats();
   let P = 0;
   if (!removing) {
-    try { P = pickupCheck(curTick() / beatTicks()); } catch (err) { say(err.message); return false; }
+    const g = ownBeatGrid(); // the length counted on the ruler he placed the cursor on, rounded in its beats
+    try { P = pickupCheck(curTick() / (g ? g.beat : beatTicks()), g); } catch (err) { say(err.message); return false; }
     if (!P) { say("put the cursor on the first full bar's downbeat first (tap the ruler there)"); return false; }
   }
   const others = pickupOthersCount();
@@ -612,7 +614,7 @@ export function barJumpPickup() {
   }
   S.rebarArmed = false;
   const before = annoSnapshot();
-  applyPickup(P);
+  applyPickupLen(P);
   finalizeNotes();
   saveLocalNotes();
   buildScoreModel();

@@ -699,3 +699,21 @@ locked capture.
   on the file's (queued, unreachable while captures are locked).
 - Stale: `jumpBarCap`'s comment (input/gestures.js:555) still says "the
   file's bars".
+
+### Step 5 review fixes (2026-12-04)
+
+Failing-first vm tests in tests/own-beat.test.mjs ("own beat step 5 review …"):
+must-fix 1 (tempo values through `askBpmShown`/`askFileBpm` both ways; an unchanged
+one keeps its stored text; replies via `askReplyText`), 2 (`pickupCheck(P, g)` counts,
+snaps and limits in the grid's beats and returns file beats; `applyPickupLen` never
+re-snaps; context/list/reply/Go-to-bar read `shownPickupBeats`; the editor's kept
+length is copied verbatim — this closes item 10), 3 (`chopAnchorAt`/`chopShownTick`:
+Ask's chop goes ruler → tick + `S.chopS` → raw, listed and found at its shown tick).
+Should-fix 5 (guard: strings-aware comment strip, `pickupBeats`, `ownBeatGrid`,
+`learningGrid`, `.ppq` with an allow-list, `shown*()` without its grid argument;
+edit_notes shape points now in own beats), 6 (`askLandTick`: bar 1 beat 1 = tick 0
+for go_to/play/select), 8 (`askReadSongText` passes the Ask grid for the open song;
+`exportNotesGrid` = the whole song's Learning grid with declared meter and pickup,
+ignoring the custom grid; bar count epsilon 1e-9 as the context). Left: 4 (Normal
+pin, kept by the reviewer's recommendation), 7 (insert-start slack, with the A8
+warp), the Notes (seamParsePos epsilon, askDrummerRange, stale comment).

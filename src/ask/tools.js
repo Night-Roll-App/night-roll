@@ -12,8 +12,8 @@ import { baseName } from "../model/rollnotes.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { declaredTsForKey } from "../model/rollnotes.js";
 import { hasEnd } from "../model/grid.js";
-import { pickupBeats, askGrid, askAt, askEdge, askFileBeats, askNoteBar, askBarLen, askBeatLen, askBeatsPerBar, askBeatsToTicks, askBarsCount, askFirstBar, askPos, askSetEnd, askAnchorSpan, askBpm, annoTicks, anchorTick, shownLoopTarget, ownLoopTarget, ownBeatGridFor, noteEdgeTick, shownFirstBar } from "../model/grid.js";
-import { applyPickup, pickupCheck, pickupOthersCount, pickupDirText } from "../model/rollnotes.js";
+import { askGrid, askAt, askEdge, askOwnBeats, askPickupBeats, askBpmShown, askFileBpm, chopShownTick, chopAnchorAt, askNoteBar, askBarLen, askBeatLen, askBeatsPerBar, askBeatsToTicks, askBarsCount, askFirstBar, askPos, askSetEnd, askAnchorSpan, annoTicks, anchorTick, shownLoopTarget, ownLoopTarget, ownBeatGridFor, noteEdgeTick, shownFirstBar } from "../model/grid.js";
+import { applyPickup, applyPickupLen, pickupCheck, pickupOthersCount, pickupDirText } from "../model/rollnotes.js";
 import { askKeySpellComment } from "./context.js";
 import { trackIsDrums, GM_DRUM_NAMES } from "../model/grid.js";
 import { trackAudible } from "../audio/engine.js";
@@ -182,7 +182,7 @@ export function askAnnotationsTextCompact() {
     const at = sp ? "[" + sp.at.join(".") + (sp.until ? " until " + sp.until.join(".") : sp.to ? "-" + sp.to.join(".") : "") + "]" // the ruler's bars on a capture's own beat (to-do #44)
       : "[" + n.b1 + "." + (n.q1 || 1) + (n.until ? " until " + n.until[0] + "." + n.until[1] : hasEnd(n) ? "-" + n.b2 + "." + (n.q2 || 1) : "") + "]"; // #1179: an exact (exclusive) end reads "until 4.4"
     const sub = n.songnote && songNoteKind(n) !== "general" ? " (" + songNoteKind(n) + ")" : ""; // "songnote (question): Title" — his open questions, listable on request
-    return i + " " + at + " " + kind + sub + ": " + (kind === "loop" && sp ? shownLoopTarget(n.loopTo, askGrid()) : value) + askChordExtrasText(n) + (n.cnote ? " — " + n.cnote : "");
+    return i + " " + at + " " + kind + sub + ": " + (kind === "loop" && sp ? shownLoopTarget(n.loopTo, askGrid()) : askShownValue(n, kind, value)) + askChordExtrasText(n) + (n.cnote ? " — " + n.cnote : "");
   });
   return rows.length ? rows.join("\n") : "(no annotations)";
 }
@@ -191,7 +191,8 @@ export function askAnnotationsTextCompact() {
 // file's frame, where the stored numbers already are the ruler's. Chop anchors are raw coordinates.
 export function askShownSpan(n) {
   const g = askGrid();
-  if (!g || n.chopdir || n.songnote || n.study) return null;
+  if (!g || n.songnote || n.study) return null;
+  if (n.chopdir) return {at: askPos(chopShownTick(n))}; // raw capture coordinates, read where the cut sits on the ruler
   const [s, e] = annoTicks(n);
   if (e === null) return {at: askPos(s)};
   return {at: askPos(s), to: askPos(e - g.beat), until: n.until ? askPos(e) : undefined};
@@ -203,7 +204,17 @@ export function askShownJSON(n) { // the JSON block's at/to/until (and a loop's 
   if (sp.to) o.to = sp.to;
   if (sp.until) o.until = sp.until;
   if (n.loopTo !== undefined) o.loop = shownLoopTarget(n.loopTo, askGrid());
+  if (n.tempodir !== undefined) o.bpm = askBpmShown(n.tempodir);
+  if (n.pickup !== undefined) o.pickup = askPickupBeats();
   return o;
+}
+// a tempo's or a pickup's VALUE as the AI reads it (step 5 review 1, 2): the music's bpm and
+// beats on a capture's own beat; stored in the file's units. Anything else: as stored.
+export function askShownValue(n, kind, value) {
+  if (!askGrid()) return value;
+  if (kind === "tempo" && n.tempodir !== undefined) return String(askBpmShown(n.tempodir));
+  if (kind === "pickup") return String(askPickupBeats());
+  return value;
 }
 // ---- ✦ AI tools (Josh, 2026-09-26): "if I propose putting an F sharp minor
 // chord annotation on 21.1, then it should just be able to do it" — and read
@@ -229,7 +240,7 @@ export function askFindAnnotation(a) {
   if (a.bar === undefined || a.beat === undefined) throw new Error("say which annotation: its id from the context, or its bar and beat");
   const bar = Math.max(askGrid() ? askFirstBar() : 1, Math.round(+a.bar)), beat = Math.max(1, +a.beat);
   const g = askGrid(), at = askAt(bar, beat); // on a capture's own beat: the ruler's bar, matched by tick within a quarter of its beat (§5)
-  let cands = visibleNotes().filter(n => g ? !n.chopdir && typeof n.start === "number" && Math.abs(n.start - at) <= g.beat / 4 : n.b1 === bar && Math.abs((n.q1 || 1) - beat) < 1e-6);
+  let cands = visibleNotes().filter(n => g ? Math.abs((n.chopdir ? chopShownTick(n) : typeof n.start === "number" ? n.start : NaN) - at) <= g.beat / 4 : n.b1 === bar && Math.abs((n.q1 || 1) - beat) < 1e-6);
   if (a.match_text) {
     const t = String(a.match_text).trim().toLowerCase();
     const narrowed = cands.filter(n => (n.text || "").toLowerCase().includes(t));
@@ -316,7 +327,9 @@ export function askNoteValue(n, kind) { // the "text" add_annotation would need 
 export function askAnnotationStructural(n) { // meter/chop/track/audio/lane: song-structure directives, not annotations — out of scope for edit/delete_annotation (see NIGHT-ROLL.md ✦ AI)
   return !!(n.tsdir || n.chopdir || n.trackdir || n.audiodir || /^lane:\s*-?\d+\s*$/i.test(n.text || ""));
 }
-export function notesTxtForDoc(doc, name, fromBar, toBar, maxChars, key) { // notesTxtFor's shape for ANOTHER song (no key stated, sharp spelling)
+// g: the grid to count in (the open song's: read_song's askGrid, the export's whole-song grid,
+// so a parts export and the context count the same bars); undefined = found from doc
+export function notesTxtForDoc(doc, name, fromBar, toBar, maxChars, key, g) { // notesTxtFor's shape for ANOTHER song (no key stated, sharp spelling)
   const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const pn = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
   // HIS declared meter, never doc.timesig (the file's own raw label) — see
@@ -324,7 +337,7 @@ export function notesTxtForDoc(doc, name, fromBar, toBar, maxChars, key) { // no
   const declared = (S.song && key && key === S.songKey) ? S.declaredTs : declaredTsForKey(key);
   const ts = declared || [4, 4];
   const tsLabel = declared ? declared[0] + "/" + declared[1] : "4/4? (not declared)";
-  const og = ownBeatGridFor(doc, key, {ts: declared || null, mode: "learning"}); // a capture on its own beat: the ruler's bars (Learning's — never a found meter, review A1)
+  const og = g !== undefined ? g : ownBeatGridFor(doc, key, {ts: declared || null, mode: "learning"}); // a capture on its own beat: the ruler's bars (Learning's — never a found meter, review A1)
   if (og) return notesTxtForDocOwn(doc, name, fromBar, toBar, maxChars, og, tsLabel);
   const bt = ts[0] * 4 / ts[1] * doc.ppq;
   let end = 0;
@@ -358,7 +371,7 @@ export function notesTxtForDocOwn(doc, name, fromBar, toBar, maxChars, g, tsLabe
   const barLen = g.beat * g.beatsPerBar, line = b => g.origin + (b - 1) * barLen;
   let end = 0;
   doc.tracks.forEach(t => t.notes.forEach(n => { if (!n.gone) end = Math.max(end, n.t + n.d); }));
-  const nBars = Math.max(1, Math.ceil((end - g.origin) / barLen - 0.05)), first = shownFirstBar(g);
+  const nBars = Math.max(1, Math.ceil((end - g.origin) / barLen - 1e-9)), first = shownFirstBar(g); // the context's count (shownBarsCount)
   const b0 = Math.max(first, fromBar === undefined || fromBar === null || fromBar === "" ? first : Math.round(+fromBar)), b1 = Math.min(nBars, toBar || nBars);
   const fmt = x => x.toFixed(2).replace(/\.?0+$/, "");
   const beatIn = (t, b) => { let u = (t - line(b)) / (g.beat / 4); if (Math.abs(u - Math.round(u)) <= 0.1) u = Math.round(u); return u / 4 + 1; };
@@ -572,13 +585,14 @@ export function askAddAnnotation(a) { // the same text grammar the editor and th
   if (kind === "meter" || kind === "timesig") { kind = "timesig"; if (!/^\d+\s*\/\s*\d+$/.test(text)) throw new Error("a meter is written like 3/4"); } // the .rollnotes grammar's own names (batch 3, 2026-10-05: the user's declared meter and chop, dictated like any other annotation)
   else if (kind === "chop") { if (!/^(start|end)$/i.test(text)) throw new Error("chop takes start or end — the bar.beat is where it sits"); }
   else if (!["chord", "section", "key", "tempo", "loop", "note"].includes(kind)) throw new Error("kind must be chord, section, key, tempo, loop, meter, chop or note");
-  const line = (kind === "note" ? text : kind + ": " + (kind === "chop" ? text.toLowerCase() : kind === "loop" ? askLoopTarget(text) : text)) + (a.comment ? "\n" + String(a.comment).trim() : "");
+  const line = (kind === "note" ? text : kind + ": " + (kind === "chop" ? text.toLowerCase() : kind === "loop" ? askLoopTarget(text) : kind === "tempo" ? askTempoValue(text) : text)) + (a.comment ? "\n" + String(a.comment).trim() : "");
   const head = "[" + bar + "." + beat + (eb ? " - " + eb + (eq ? "." + eq : "") : "") + "]";
   const parsed = parseRollnotes(head + "\n" + line);
   if (!parsed.length) throw new Error("could not parse that annotation");
   const fresh = parsed[0];
   fresh.added = true;
-  if (askGrid() && kind !== "chop") askAnchorSpan(fresh, askAt(bar, beat), eb === null ? null : askAt(eb, eq || 1) + (eq ? askBeatLen() : askBarLen())); // the ruler's bars on a capture's own beat: typed → tick → the file anchor, as the editor's Save
+  if (askGrid() && kind === "chop") Object.assign(fresh, chopAnchorAt(askAt(bar, beat))); // the ruler's bar.beat → the raw cut, as the editor's Save (step 5 review 3)
+  else if (askGrid()) askAnchorSpan(fresh, askAt(bar, beat), eb === null ? null : askAt(eb, eq || 1) + (eq ? askBeatLen() : askBarLen())); // the ruler's bars on a capture's own beat: typed → tick → the file anchor, as the editor's Save
   if (fresh.chord) {
     Object.assign(fresh, askChordExtrasArgs(a, null));
     // stack: true — another layer over the chord already on this exact span (#1159–#1162); with no chord there the arg is harmless
@@ -601,13 +615,23 @@ export function askAddAnnotation(a) { // the same text grammar the editor and th
   if (typeof draw === "function") draw();
   if (typeof updateSongBtn === "function") updateSongBtn();
   if (typeof updateSyncBtn === "function") updateSyncBtn();
-  return {ok: true, at: head, text: fresh.text, unsynced: true, note: "written"};
+  return {ok: true, at: head, text: askReplyText(fresh), unsynced: true, note: "written"};
 }
 // a loop's return "B.Q" as the AI says it (the ruler's bars) → the stored target: on a capture's own beat
 // rounded down from the downbeat's first onset (ownLoopTarget, review B11); else as written
 export function askLoopTarget(text) {
   const g = askGrid(), m = String(text).trim().match(/^(\d+)(?:\.(\d+(?:\.\d+)?))?$/);
   return g && m ? ownLoopTarget(+m[1], m[2] ? +m[2] : 1, g) : text;
+}
+// the text a reply names: a tempo's and a pickup's value in the units the AI read it in
+export function askReplyText(n) {
+  const kind = askNoteKind(n);
+  return kind === "tempo" || kind === "pickup" ? kind + ": " + askShownValue(n, kind, askNoteValue(n, kind)) : n.text;
+}
+// a tempo as the AI says it (the music's beat, the context's number) → the stored `tempo:` value (step 5 review 1)
+export function askTempoValue(text) {
+  const m = String(text).trim().match(/^(\d+(?:\.\d+)?)$/);
+  return m ? String(askFileBpm(+m[1])) : text;
 }
 export function askActGivenArg(v) { return v !== undefined && v !== null && v !== ""; }
 // add_annotation kind pickup (#1192 §6): two ways to say it — {bar, beat} = where
@@ -617,13 +641,13 @@ export function askActGivenArg(v) { return v !== undefined && v !== null && v !=
 // `anno` undo step. Refuses more than a bar, a zero length, a locked song.
 export function askAddPickup(a, bar, beat, text) {
   let P;
-  if (askActGivenArg(a.bar) || askActGivenArg(a.beat)) P = askFileBeats(askAt(bar, beat));
-  else if (text) { P = +text.replace(/\s*beats?$/i, ""); if (Number.isFinite(P)) P = askFileBeats(askBeatsToTicks(P)); if (!Number.isFinite(P)) throw new Error("a pickup's text is its length in beats (\"1\", \"1.5\"), or say where bar 1 starts with bar and beat"); }
+  if (askActGivenArg(a.bar) || askActGivenArg(a.beat)) P = askOwnBeats(askAt(bar, beat));
+  else if (text) { P = +text.replace(/\s*beats?$/i, ""); if (!Number.isFinite(P)) throw new Error("a pickup's text is its length in beats (\"1\", \"1.5\"), or say where bar 1 starts with bar and beat"); }
   else throw new Error("say where bar 1 starts (bar, beat) or how long the pickup is (text: \"1\")");
-  P = pickupCheck(P);
+  P = pickupCheck(P, askGrid()); // counted, rounded and held under a bar in the ruler's beats; stored in the file's (review item 10)
   if (!P) throw new Error("bar 1 cannot start at the song's very start — say where the first full bar's downbeat is");
   const k = pickupOthersCount(), before = annoSnapshot();
-  const fresh = applyPickup(P, a.comment ? String(a.comment).trim() : undefined);
+  const fresh = applyPickupLen(P, a.comment ? String(a.comment).trim() : undefined);
   pushUndo({kind: "anno", json: before, what: pickupDirText(P) + " (saved)"});
   finalizeNotes();
   saveLocalNotes();
@@ -631,7 +655,7 @@ export function askAddPickup(a, bar, beat, text) {
   if (typeof draw === "function") draw();
   if (typeof updateSongBtn === "function") updateSongBtn();
   if (typeof updateSyncBtn === "function") updateSyncBtn();
-  return {ok: true, at: "[1.1]", text: fresh.text, unsynced: true, note: "written — bar 1 now starts " + P + " beat" + (P === 1 ? "" : "s") + " in, the notes before it are bar 0; " + k + " annotation" + (k === 1 ? "" : "s") + " re-expressed to keep their musical positions (one undo)"};
+  return {ok: true, at: "[1.1]", text: askReplyText(fresh), unsynced: true, note: "written — bar 1 now starts " + askPickupBeats() + " beat" + (askPickupBeats() === 1 ? "" : "s") + " in, the notes before it are bar 0; " + k + " annotation" + (k === 1 ? "" : "s") + " re-expressed to keep their musical positions (one undo)"};
 }
 export function askEditAnnotation(a) {
   if (S.rollnotesReadOnly) throw new Error(S.rollnotesLockReason || ROLLNOTES_LOCK_MSG); // version guard, docs/annotations-v2.md P3
@@ -656,7 +680,8 @@ export function askEditAnnotation(a) {
   if (!text) throw new Error("empty text");
   const comment = a.comment !== undefined ? String(a.comment).trim() : (n.cnote || "");
   const keepLoop = kind === "loop" && sp && text === shownLoopTarget(n.loopTo, askGrid()); // the target he did not change keeps its stored text
-  const line = (kind === "note" ? text : kind + ": " + (kind === "loop" ? (keepLoop ? askNoteValue(n, kind) : askLoopTarget(text)) : text)) + (comment ? "\n" + comment : "");
+  const keepTempo = kind === "tempo" && text === askShownValue(n, kind, askNoteValue(n, kind)); // an unchanged tempo keeps its stored value
+  const line = (kind === "note" ? text : kind + ": " + (kind === "loop" ? (keepLoop ? askNoteValue(n, kind) : askLoopTarget(text)) : kind === "tempo" ? (keepTempo ? askNoteValue(n, kind) : askTempoValue(text)) : text)) + (comment ? "\n" + comment : "");
   const head = "[" + bar + "." + beat + (eb ? " - " + eb + (eq ? "." + eq : "") : "") + "]";
   const parsed = parseRollnotes(head + "\n" + line);
   if (!parsed.length) throw new Error("could not parse that annotation");
@@ -693,7 +718,7 @@ export function askEditAnnotation(a) {
   if (typeof draw === "function") draw();
   if (typeof updateSongBtn === "function") updateSongBtn();
   if (typeof updateSyncBtn === "function") updateSyncBtn();
-  return {ok: true, at: head, text: fresh.text, note: "edited in place"};
+  return {ok: true, at: head, text: askReplyText(fresh), note: "edited in place"};
 }
 export function askDeleteAnnotation(a) {
   if (S.rollnotesReadOnly) throw new Error(S.rollnotesLockReason || ROLLNOTES_LOCK_MSG); // version guard, docs/annotations-v2.md P3
@@ -826,8 +851,12 @@ export async function askReadSong(a) { // another song's notes, notesTxtForDoc's
   if (!res.ok) throw new Error("could not read " + path);
   const doc = parseMidi(await res.arrayBuffer());
   const parts = askSongParts(path);
-  return notesTxtForDoc(doc, songTitleOf(path), a.from_bar, a.to_bar, 12000, path) +
+  return askReadSongText(doc, path, a) +
     (parts.length ? "\n# other parts of this song (read them too before comparing): " + parts.map(q => q.title + " — " + q.path).join("; ") : "");
+}
+// the open song read back counts the context's bars (its held Ask grid: the declared pickup kept, step 5 review 8)
+export function askReadSongText(doc, path, a) {
+  return notesTxtForDoc(doc, songTitleOf(path), a.from_bar, a.to_bar, 12000, path, S.song && path === S.songKey ? askGrid() : undefined);
 }
 export async function askReadNotes(a) { // another song's saved annotations as "[b.q - b.q] type: value — note" lines
   a = a || {};
@@ -1267,14 +1296,13 @@ function askEditNotesShape(a) {
     try { pts = JSON.parse(pts); } catch (err) { throw new Error("points must be a list like [[0.75, 127], [1.5, 68]]"); }
   }
   if (Array.isArray(pts) && pts.length) {
-    const ppq = S.song.ppq;
     const list = pts.map(pt => {
       const b = +(Array.isArray(pt) ? pt[0] : pt && pt.beat), l = +(Array.isArray(pt) ? pt[1] : pt && pt.level);
       if (!(b > 0) || !(l >= 0 && l <= 127)) throw new Error("each point is [beats after the note starts (> 0), level 0–127]");
       return {b, l};
     }).sort((x, y) => x.b - y.b);
     return {name: "points", label: "points " + list.map(q => "+" + q.b + "b→" + q.l).join(" "),
-      envFor: n => list.map(q => ({t: Math.round(q.b * ppq), r: q.l / (n.v || 80)})).filter(q => q.t > 0 && q.t < n.d)};
+      envFor: n => list.map(q => ({t: Math.round(askBeatsToTicks(q.b)), r: q.l / (n.v || 80)})).filter(q => q.t > 0 && q.t < n.d)};
   }
   const name = String(a.shape || "").trim().toLowerCase().replace(/[\s–-]+/g, "_");
   if (!SHAPE_PRESETS[name]) throw new Error("say shape: swell, fade, swell_fade or flat — or points [[beats, level]…]");

@@ -6,7 +6,7 @@ import { barTicks } from "../model/rollnotes.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barBeatAt, barAtTick } from "../model/grid.js";
-import { applyPickup, pickupCheck, pickupOthersCount, reframeAnchors, pickupAfterShift, meterFitsPickup, songStartAnchor } from "../model/rollnotes.js";
+import { applyPickupLen, pickupCheck, pickupOthersCount, reframeAnchors, pickupAfterShift, meterFitsPickup, songStartAnchor } from "../model/rollnotes.js";
 import { posText } from "../model/grid.js";
 import { isComposition } from "../model/provenance.js";
 import { parseChordSym } from "../theory/chords.js";
@@ -1782,8 +1782,8 @@ export function initNoteEditor4() {
       // first full bar's downbeat"
       let P;
       const pv = +document.getElementById("npickup").value; // on a capture's own beat the field counts its beats; stored in the file's, unchanged if left alone
-      const pIn = pre && now.p === pre.p && ed.pickup !== undefined ? ed.pickup : g ? pv * g.beat / beatTicks() : pv;
-      try { P = pickupCheck(pIn); } catch (err) { document.getElementById("nstatus").textContent = err.message; return; }
+      if (pre && now.p === pre.p && ed.pickup !== undefined) P = ed.pickup; // left alone: the stored length, byte for byte
+      else try { P = pickupCheck(pv, g); } catch (err) { document.getElementById("nstatus").textContent = err.message; return; } // rounded in the ruler's beats (review item 10)
       if (!P) { document.getElementById("nstatus").textContent = "put the cursor on the first full bar's downbeat, then + Note → Pickup"; return; }
       const others = pickupOthersCount(), moves = P * beatTicks() !== pickupTicks();
       if (moves && others > 0 && !S.rebarArmed) { // the same two-tap the meter and the chop use: never a silent move
@@ -1793,7 +1793,7 @@ export function initNoteEditor4() {
         return;
       }
       S.rebarArmed = false;
-      fresh = applyPickup(P, text || undefined); // reframes, replaces the one entry, resolves
+      fresh = applyPickupLen(P, text || undefined); // reframes, replaces the one entry, resolves
       S.rollnotes = S.rollnotes.filter(n => n !== fresh); // pushed below like every other type
     } else if (type === "chord") {
       const sym = document.getElementById("nchordsym").value.trim();
