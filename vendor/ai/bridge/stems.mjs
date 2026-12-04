@@ -17,7 +17,7 @@
 // - sweep(now) takes the clock as an argument so a test drives it without waiting.
 import fs from "node:fs";
 import path from "node:path";
-import {spawn} from "node:child_process";
+import {spawn, spawnSync} from "node:child_process";
 
 export const ID_RE = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
 export const FILE_RE = /^(?:(?:song|drums|bass|vocals|other|guitar|piano|mix)\.(?:mid|wav)|notes\.json)$/;
@@ -121,7 +121,10 @@ export function createStems({dir, py, script, noTaskpolicy = false, policy = "ut
     for (const id of ids) {
       const job = load(id);
       if (!job || job.status !== "running") continue;
-      killGroup(job, "SIGKILL");
+      // only while the recorded leader is still our engine (its command line carries the job's folder): after a reboot
+      // the pgid may be someone else's group
+      let cmd = ""; try { cmd = job.pgid ? spawnSync("/bin/ps", ["-o", "command=", "-p", String(job.pgid)], {encoding: "utf8", timeout: 3000}).stdout || "" : ""; } catch (err) { /* unknown: not ours */ }
+      if (cmd.includes(id)) killGroup(job, "SIGKILL"); else if (job.pgid) log(`stems ${id}: pgid ${job.pgid} is not this job's any more; not killed`);
       job.status = "error"; job.error = RESTARTED; job.ended = now(); job.pid = null; job.pgid = null;
       save(job);
     }
