@@ -149,7 +149,7 @@
 // "Got it (#n)." when the AI's watcher polled that app in the last 90 s
 // (`live`), else an offline line, and the bridge starts a read-only quick answer
 // itself (session `<app>-quick`; the row stays in the queue with quick:true).
-// Busy (alive, watcher not polling: a long command; see aiBusy) routes like live with the ack "Got it (#n). Claude is busy and will see it shortly."; /v1/status and /v1/ai-session carry aiState live|busy|offline (aiLive true for live and busy).
+// Busy (alive, watcher not polling: a long command; see aiNotListening) routes like live with the ack "Claude is busy and will see #n shortly."; deaf (alive, not listening) routes like offline with its own ack; /v1/status and /v1/ai-session carry aiState live|busy|deaf|offline (aiLive true for live and busy). The AI-level live comes only from the ear (polls with ear=1, #1753).
 // While the AI is live a plain question is judged by the same read-only helper
 // (#681): it answers (note + done + an "ANSWERED #n" FYI row for the watcher) or
 // says NEEDS_AI / errors / passes 60 s and the row goes to the AI as usual.
@@ -435,6 +435,14 @@ export function main(argv, profile) {
     uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag(argv, "--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(0); })
       .catch(err => { console.error("could not finish #" + id + ": " + err.message); process.exit(1); });
+    return;
+  }
+  if (has(argv, "--read")) { // the AI saw terminal row n and it needs no answer (a "thanks"): marks it read, sends no note (#1753):  --read 12
+    const id = +argv[argv.indexOf("--read") + 1];
+    if (!(id > 0)) { console.error("--read needs a row number: --read 12"); process.exit(2); }
+    fetch(base() + "/v1/terminal/read", {method: "POST", headers: authHeaders(), body: JSON.stringify({id})})
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " read"); process.exit(0); })
+      .catch(err => { console.error("could not mark #" + id + " read: " + err.message); process.exit(1); });
     return;
   }
   if (has(argv, "--to-chat")) { // the AI hands terminal row n to the sender's song chat (#1189): the row is done, its app gets a short note and the words as a kind:"chat" note the app runs in that chat:  --to-chat 12 [--song <path>] ["note"]
@@ -889,24 +897,40 @@ function notePush(n) { if (!NOTE_PUSH_APPS.includes(n.app) || (n.auto && !n.quic
 // ?since=), answered through the inbox (--say)
 const TERMINAL_FILE = path.join(STATE_DIR, "terminal.json");
 const terminalPolledAt = new Map(); // app id → when its watcher last GETed /v1/terminal (every few seconds): recent = someone is there to read it
-let aiSeenAt = 0, aiSession = null; // the last poll of ANY app, and the one registered AI session {id, at} (POST /v1/ai-session)
-// Busy (not live, not offline): the session is alive but not polling, e.g. inside a 10-minute test run. Evidence is the AI
-// session's hooks (POST /v1/ai-session/heartbeat from tools/bridge-hook.mjs on Pre/PostToolUse, UserPromptSubmit, Stop) and
-// the pid the hook registered (Claude Code's own process). Rules, in order:
-//   a registered pid that is dead            -> offline
-//   last hook was not Stop, pid alive OR hook within 15 min -> busy
-//   last hook was Stop, pid alive AND within 15 min -> busy (the watcher is about to be restarted); else offline
-//   no hook ever seen (bridge just restarted) -> offline until the next hook
-let aiHook = null; // {at, event, session, pid}
-const BUSY_MS = +process.env.BRIDGE_BUSY_MS || 15 * 60000; // BRIDGE_BUSY_MS: tests only
+// The one registered AI session {id, at, terminal, pid}. Kept in ai-session.json so a bridge restart does not forget it
+// (before #1753 a restart left no AI registered until the next SessionStart, and every hook check said "not the AI").
+const AI_SESSION_FILE = path.join(STATE_DIR, "ai-session.json");
+let aiSeenAt = 0, aiSession = (() => { const j = readJSON(AI_SESSION_FILE, null); return j && typeof j.id === "string" && j.id ? {id: j.id, at: +j.at || Date.now(), terminal: String(j.terminal || ""), pid: +j.pid > 0 ? +j.pid : 0} : null; })(); // aiSeenAt: the ear's last poll (ear=1)
+const aiSessionSave = () => { try { writeJSON(AI_SESSION_FILE, aiSession); } catch (err) { console.error("ai-session.json: " + err.message); } };
+// The truth about the AI (#1753), served as aiState. Evidence: watcher polls (aiSeenAt / terminalPolledAt), the main
+// thread's hooks (POST /v1/ai-session/heartbeat: Pre/PostToolUse, UserPromptSubmit, Stop; a subagent's hooks prove the
+// process is alive but say nothing about the main thread) and the pid the hook registered (Claude Code's own process).
+//   live     a watcher polled in the last 90 s
+//   busy     no poll; process alive; the main thread's last hook was not Stop and came in the last 15 min, or was a Stop
+//            in the last 90 s (the watcher is about to be restarted)
+//   deaf     no poll; process alive (or unknown but heard from in the last 15 min); otherwise: it is not listening
+//   offline  no registered session, its pid is dead, or nothing heard for 15 min with no pid to check
+// aiLive (old app builds) is true for live and busy only; deaf routes like offline (the quick answer runs) with its own ack.
+let aiHook = null; // {at, event, session, pid}: the main thread's last hook
+const BUSY_MS = +process.env.BRIDGE_BUSY_MS || 15 * 60000; // BRIDGE_BUSY_MS, BRIDGE_STOP_GRACE_MS: tests and drills only
+const STOP_GRACE_MS = +process.env.BRIDGE_STOP_GRACE_MS || 90000;
+const BRIDGE_STARTED_AT = Date.now();
 const pidAlive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
-function aiBusy() {
-  if (!aiSession || !aiHook || aiHook.session !== aiSession.id) return false;
-  const pid = aiHook.pid || aiSession.pid, alive = pid ? pidAlive(pid) : null, fresh = Date.now() - aiHook.at < BUSY_MS;
-  if (alive === false) return false;
-  return aiHook.event === "Stop" ? alive === true && fresh : alive === true || fresh;
+function aiNotListening() { // the state when no watcher is polling: "busy" | "deaf" | "offline"
+  if (!aiSession) return "offline";
+  const hook = aiHook && aiHook.session === aiSession.id ? aiHook : null;
+  const pid = (hook && hook.pid) || aiSession.pid, alive = pid ? pidAlive(pid) : null;
+  if (alive === false) return "offline";
+  if (!hook) return alive && Date.now() - BRIDGE_STARTED_AT < BUSY_MS ? "deaf" : "offline"; // registered and alive but no hook since the bridge started: deaf for 15 min, then offline (a pid reused after a reboot is not a session)
+  const age = Date.now() - hook.at;
+  if (hook.event === "Stop" ? age < STOP_GRACE_MS : age < BUSY_MS) return "busy";
+  return alive || age < BUSY_MS ? "deaf" : "offline";
 }
-const aiStateOf = app => terminalReachable(app) ? "live" : aiBusy() ? "busy" : "offline"; // app null = any watcher
+const EAR_LIVE_MS = +process.env.BRIDGE_EAR_LIVE_MS || 90000; // BRIDGE_EAR_LIVE_MS: tests and drills only
+const earParked = () => [...terminalWaiters].some(w => w.ear);
+const earFresh = () => earParked() || (!!aiSeenAt && Date.now() - aiSeenAt < EAR_LIVE_MS);
+const aiStateOf = app => earFresh() || (app != null && terminalReachable(app)) ? "live" : aiNotListening(); // app null = the AI itself (its ear only)
+const aiListening = state => state === "live" || state === "busy";
 const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait=N: {apps, since, res, timer}
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
@@ -920,11 +944,12 @@ const tickRows = app => terminalAll().msgs.filter(m => m.acked && m.receivedAt &
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
-function stampPoll(apps) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); aiSeenAt = now; }
+function stampPoll(apps, ear) { const now = Date.now(); for (const a of apps) terminalPolledAt.set(a, now); if (ear) aiSeenAt = now; } // ear: term-watch.sh's default form (ear=1); a health check or an --app watcher marks only its apps
 // The canned replies. Live: the AI's watcher polled this app in the last 90 s. Offline: say so, say when it was last seen, and promise the quick answer only if the bridge can really give one.
 function ackText(id, state, quickComing) {
   if (state === "live") return `Got it (#${id}).`; // routine: marked routine:true, the app shows ticks instead
   if (state === "busy") return `Claude is busy and will see #${id} shortly.`;
+  if (state === "deaf") return `Claude on the Mac isn't listening right now (${aiSeenAt ? "last heard " + clock(aiSeenAt) : "not heard since the bridge started"}). #${id} is saved and Claude gets it at its next turn.` + (quickComing ? " A quick read-only answer is coming." : "");
   return `Claude isn't running on the Mac (${aiSeenAt ? "last seen " + clock(aiSeenAt) : "not seen since the bridge started"}). #${id} is saved and Claude will get it when it starts.` + (quickComing ? " A quick read-only answer is coming." : "");
 }
 function startQuickAnswer(row) { // the offline answer: one read-only one-off, written into the row's own app by jobEnd
@@ -1024,8 +1049,83 @@ function terminalPoll(apps, since) {
   return {last: Math.min(box.last, cut - 1), msgs: rows.map(m => ({...m, app: appIdOf(m.app)}))};
 }
 function terminalNotify() { // a row was just added: answer every parked long-poll it belongs to
-  for (const w of [...terminalWaiters]) { const r = terminalPoll(w.apps, w.since); if (!r.msgs.length) continue; terminalWaiters.delete(w); clearTimeout(w.timer); stampPoll(w.apps); json(w.res, 200, r); }
+  for (const w of [...terminalWaiters]) { const r = terminalPoll(w.apps, w.since); if (!r.msgs.length) continue; terminalWaiters.delete(w); clearTimeout(w.timer); stampPoll(w.apps, w.ear); if (w.ear) earDelivered("ear"); json(w.res, 200, r); }
 }
+// ---- the ear's truth and the ladder (#1753, docs/plans/2026-12-04-robust-watcher.md). "Handed over" = at or below the
+// default watcher's cursor (term-seen-ai: the watcher moves it when it prints, the hook when it hands rows over), or, for an
+// app's own message, deliveredAt. Only rows after the ship-time watermark count, so history is never owed.
+const AI_APPS = ["night-roll", "guitar", "tuner", "chat", "piano", "front-desk"]; // term-watch.sh's default set
+const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-seen-ai");
+const earCursor = () => { try { const n = parseInt(fs.readFileSync(TERM_SEEN_AI, "utf8").trim(), 10); return Number.isFinite(n) ? n : null; } catch (err) { return null; } };
+const EAR_WATERMARK_FILE = path.join(STATE_DIR, "ear-watermark");
+const earWatermark = (() => { const w = readJSON(EAR_WATERMARK_FILE, null); if (w && Number.isFinite(+w.id)) return +w.id; const id = terminalAll().last; try { writeJSON(EAR_WATERMARK_FILE, {id, at: Date.now()}); } catch (err) { /* then every restart re-marks: still never history */ } return id; })();
+const envMs = (k, d) => +process.env[k] > 0 ? +process.env[k] : d; // BRIDGE_OWED_*, BRIDGE_ALARM_*, BRIDGE_EAR_SWEEP_MS: tests and drills only
+const OWED_NEW_MS = envMs("BRIDGE_OWED_NEW_MS", 60000), OWED_PRINTED_MS = envMs("BRIDGE_OWED_PRINTED_MS", 10 * 60000), OWED_DAY_MS = 24 * 3600000;
+const ALARM_MS = {deaf: envMs("BRIDGE_ALARM_DEAF_MS", 3 * 60000), busy: envMs("BRIDGE_ALARM_BUSY_MS", 10 * 60000), offline: OWED_NEW_MS, stalled: envMs("BRIDGE_ALARM_STALLED_MS", 5 * 60000)};
+const ALARM_GAP_MS = envMs("BRIDGE_ALARM_GAP_MS", 30 * 60000); // at most one outage push per 30 min (flapping)
+const earListable = (m, now) => m.id > earWatermark && AI_APPS.includes(appIdOf(m.app)) && !m.oneoff && !m.helper && !(m.hold && m.hold > now) && now - m.t < OWED_DAY_MS;
+function notHandedOver(now = Date.now()) { // rows nobody has given the session yet (fyi rows included: the watcher prints them too)
+  const cur = earCursor();
+  return terminalAll().msgs.filter(m => earListable(m, now) && (cur != null ? m.id > cur : m.acked && !m.deliveredAt));
+}
+const pendingRows = (now = Date.now()) => earFresh() ? [] : notHandedOver(now).filter(m => now - m.t > OWED_NEW_MS); // B.2: the hook hands these over at the next tool call
+function owedRows(now = Date.now()) { // what the Stop guard and the compaction note hand back (plan 8b.4)
+  const cur = earCursor(), past = m => cur != null && m.id > cur;
+  return terminalAll().msgs.filter(m => {
+    if (!earListable(m, now)) return false;
+    const age = now - m.t;
+    if (m.kind === "grant") return past(m) && age > OWED_NEW_MS && age < 30 * 60000;
+    if (m.kind === "agent") return past(m) && age > OWED_NEW_MS && age < 10 * 60000;
+    if (m.kind || !m.acked || m.readAt || m.done) return false;
+    return m.deliveredAt ? now - m.deliveredAt > OWED_PRINTED_MS : age > OWED_NEW_MS;
+  });
+}
+// The ladder: rows not handed over while the AI is not live (or a delivered row nothing has touched) open an outage; past the
+// state's limit Josh gets one note in the row's app and one push to every device; the fix gets a recovery note. One line per
+// outage in outages.jsonl. The poke (step 3) and the restart card (layer D) are not built.
+const OUTAGES_FILE = path.join(STATE_DIR, "outages.jsonl");
+let outage = null, lastAlarmAt = 0, lastDeliveryBy = ""; // outage: {start, kind, ids: Set, app, alarmedAt}
+function earDelivered(by) { lastDeliveryBy = by; }
+const lastHeard = () => Math.max(aiSeenAt || 0, aiHook && aiSession && aiHook.session === aiSession.id ? aiHook.at : 0);
+function stalledRow(now) { // live, an app's message handed over more than 5 min ago, and no main-thread hook since
+  const hookAt = aiHook && aiSession && aiHook.session === aiSession.id ? aiHook.at : 0;
+  return terminalAll().msgs.find(m => earListable(m, now) && !m.kind && m.acked && !m.readAt && !m.done && m.deliveredAt && now - m.deliveredAt > ALARM_MS.stalled && hookAt < m.deliveredAt);
+}
+const OUTAGE_WORDS = {deaf: "not listening", busy: "mid-task", offline: "stopped", stalled: "quiet"};
+function alarmText(kind, id) {
+  const heard = lastHeard() ? "last heard " + clock(lastHeard()) : "not heard since the bridge started";
+  if (kind === "busy") return `Claude on the Mac is mid-task and hasn't picked up #${id} for ${Math.round(ALARM_MS.busy / 60000)} min. It is saved.`;
+  if (kind === "offline") return `Claude on the Mac has stopped (${heard}). #${id} is saved for when it starts again.`;
+  if (kind === "stalled") return `Claude on the Mac got #${id} but has done nothing for ${Math.round(ALARM_MS.stalled / 60000)} min.`;
+  return `Claude on the Mac is not listening (${heard}). #${id} is saved and waits for its next turn.`;
+}
+function earSweep() {
+  const now = Date.now(), state = aiStateOf();
+  let kind = null, rows = [];
+  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi"); if (rows.length) kind = state; }
+  if (!kind) { const s = stalledRow(now); if (s) { kind = "stalled"; rows = [s]; } } // handed over and then nothing: the watcher exits on delivery, so this is checked in every state
+  if (!kind) { if (outage) outageEnd(now); return; }
+  if (!outage) outage = {start: now, kind, ids: new Set(), app: appIdOf(rows[0].app), alarmedAt: 0};
+  outage.kind = kind; for (const m of rows) outage.ids.add(m.id);
+  const first = rows[0], age = now - (kind === "stalled" ? first.deliveredAt : first.t);
+  if (outage.alarmedAt || age < ALARM_MS[kind] || now - lastAlarmAt < ALARM_GAP_MS) return;
+  const text = alarmText(kind, first.id);
+  inboxAdd(text, "terminal", first.app, {auto: true, outage: kind}); // shown in quiet apps too: not routine
+  outage.alarmedAt = lastAlarmAt = now;
+  apns.notifyAll({title: "Claude", body: text}, "outage-" + outage.start).catch(err => console.error("APNs: " + err.message));
+  console.log(`ear outage (${kind}): #${first.id} waited ${Math.round(age / 1000)} s; Josh told`);
+}
+function outageEnd(now) {
+  const o = outage; outage = null;
+  const mins = Math.max(1, Math.round((now - o.start) / 60000)), ids = [...o.ids];
+  const cur = earCursor(), box = terminalAll(), had = ids.filter(id => { const m = box.msgs.find(x => x.id === id); return cur != null ? id <= cur : !!(m && m.deliveredAt); }); // not rows that merely aged out
+  if (o.alarmedAt && had.length) inboxAdd(`Claude has #${had.join(", #")} now (it was ${OUTAGE_WORDS[o.kind]} for ${mins} min).`, "terminal", o.app, {auto: true, outage: "over"});
+  if (!o.alarmedAt && now - o.start < OWED_NEW_MS) return; // a row that waited a few seconds while the session was busy: not an outage
+  const line = {start: o.start, end: now, state: o.kind, rows: ids, alarmed: !!o.alarmedAt, repairedBy: aiStateOf() === "live" ? lastDeliveryBy || "ear" : lastDeliveryBy || aiStateOf()};
+  try { fs.mkdirSync(STATE_DIR, {recursive: true}); fs.appendFileSync(OUTAGES_FILE, JSON.stringify(line) + "\n"); } catch (err) { console.error("outages.jsonl: " + err.message); }
+  console.log(`ear outage over (${o.kind}, ${mins} min, #${ids.join(", #")}${o.alarmedAt ? ", Josh told" : ""}; repaired by ${line.repairedBy})`);
+}
+setInterval(() => { try { earSweep(); } catch (err) { console.error("ear sweep: " + err.message); } }, envMs("BRIDGE_EAR_SWEEP_MS", 15000)).unref();
 // ---- one AI (#644 Phase 3): permission cards. In memory only: a restart loses the open cards (the hook re-POSTs the same id) and every grant (fail closed).
 const asks = new Map(); // id → card {id, kind: "permission"|"blocked", session, tool, summary, detail, repo, agent_type, app, hash, createdAt, expiresAt, status: open|allowed|denied|expired, decision}
 const grants = []; // {session, tool, hash, expires}: Josh's one-time OK for a blocked call. Never in a file the AI could write; consumed by GET /v1/grants
@@ -1656,15 +1756,34 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     const id = String(b && b.session || "");
     if (!aiSession || aiSession.id !== id) return json(res, 200, {ok: false});
-    aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid: +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0)};
-    return json(res, 200, {ok: true, aiState: aiStateOf()});
+    const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
+    if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
+    else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
+    return json(res, 200, {ok: true, aiState: aiStateOf(), pending: pendingRows().length}); // pending: rows the ear has not handed over for 60 s (B.2)
+  }
+  if (url.pathname === "/v1/ai-session/owed" && req.method === "GET") { // the Stop guard and the compaction note (#1753): owed rows, each shown once (?show=12,13 stamps the ones the hook printed)
+    const why = localCallerError(req);
+    if (why) return json(res, why[0], {error: {message: why[1]}});
+    const rows = owedRows().filter(m => !m.owedShown);
+    const show = String(url.searchParams.get("show") || "").split(",").map(Number).filter(n => n > 0); // the ids the hook printed: only those count as shown
+    if (show.length) { const box = terminalAll(), now = Date.now(); for (const m of box.msgs) if (show.includes(m.id) && rows.some(r => r.id === m.id)) m.owedShown = now; writeJSON(TERMINAL_FILE, box); }
+    return json(res, 200, {msgs: rows.map(m => ({...m, app: appIdOf(m.app)}))});
+  }
+  if (url.pathname === "/v1/terminal/read" && req.method === "POST") { // {id}: --read n, the AI saw row n and it needs no answer (no note); it is no longer owed
+    const notLocal = localCallerError(req);
+    if (notLocal) return json(res, notLocal[0], {error: {message: notLocal[1]}});
+    let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
+    if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
+    terminalRead(row.id);
+    return json(res, 200, {id: row.id, app: appIdOf(row.app)});
   }
   if (url.pathname === "/v1/ai-session") { // the one AI registers itself; a second session is refused (409) while the first polled in the last 90 s, unless it says takeover or comes from the same terminal (a /clear: same tab, new id)
-    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiStateOf() !== "offline", aiState: aiStateOf(), aiSeenAt: aiSeenAt || null});
+    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), owed: owedRows().filter(m => !m.owedShown).length});
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       const id = String(b && b.session || "").replace(/[^\w.:-]/g, "").slice(0, 80), term = String(b && b.terminal || "").slice(0, 120);
-      const live = aiSession && (aiSeenAt && Date.now() - aiSeenAt < 90000 || aiBusy()), sameTerm = !!(term && aiSession && aiSession.terminal === term);
+      const st = aiStateOf(), live = aiSession && (aiListening(st) || (st === "deaf" && Date.now() - lastHeard() < BUSY_MS)), sameTerm = !!(term && aiSession && aiSession.terminal === term);
       const refuse = () => json(res, 409, {error: {message: "another AI session is live (started " + clock(aiSession.at) + ", last polled " + clock(aiSeenAt) + ")"}, registeredAt: aiSession.at, aiSeenAt});
       if (!id) { // {terminal} alone: the watcher checking it belongs to the registered session's terminal before it polls (it registers nothing)
         if (!term) return json(res, 400, {error: {message: "a registration needs a session id"}});
@@ -1673,6 +1792,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (live && aiSession.id !== id && !(b && b.takeover) && !sameTerm) return refuse();
       aiSession = {id, at: aiSession && aiSession.id === id ? aiSession.at : Date.now(), terminal: term || (aiSession && aiSession.id === id ? aiSession.terminal : ""), pid: +(b && b.pid) > 0 ? +b.pid : 0};
+      aiSessionSave();
       console.log(`ai-session ${id} registered${b && b.takeover ? " (takeover)" : sameTerm ? " (same terminal)" : ""}`);
       return json(res, 200, {ok: true, session: id, registeredAt: aiSession.at});
     }
@@ -1680,11 +1800,13 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/v1/terminal") { // POST from a client's own Terminal-style tab; GET ?since=ID&app=a,b,c[&wait=N] from the terminal session's watcher
     if (req.method === "GET") {
       const apps = appsOf(url.searchParams.get("app")), since = +(url.searchParams.get("since") || 0) || 0, wait = Math.min(25, Math.max(0, +(url.searchParams.get("wait") || 0) || 0));
-      stampPoll(apps);
+      const ear = url.searchParams.get("ear") === "1", byHook = url.searchParams.get("by") === "hook"; // ear=1: the AI's own watcher; by=hook: the session's hook handing rows over (B.2), which is not a listening ear
+      if (!byHook) stampPoll(apps, ear);
       const r = terminalPoll(apps, since);
-      if (r.msgs.length || !wait) return json(res, 200, r);
-      const w = {apps, since, res, timer: null}; // long-poll: parked until a row arrives or the wait runs out
-      w.timer = setTimeout(() => { terminalWaiters.delete(w); stampPoll(apps); json(res, 200, terminalPoll(apps, since)); }, wait * 1000);
+      if (byHook && r.msgs.length) { earDelivered("hook"); console.log(`terminal #${r.msgs.map(m => m.id).join(", #")} handed over by the hook (no ear)`); }
+      if (r.msgs.length || !wait || byHook) return json(res, 200, r);
+      const w = {apps, since, res, timer: null, ear}; // long-poll: parked until a row arrives or the wait runs out
+      w.timer = setTimeout(() => { terminalWaiters.delete(w); stampPoll(apps, ear); json(res, 200, terminalPoll(apps, since)); }, wait * 1000);
       terminalWaiters.add(w);
       res.on("close", () => { clearTimeout(w.timer); terminalWaiters.delete(w); });
       return;
@@ -1702,7 +1824,7 @@ const server = http.createServer(async (req, res) => {
       }
       const fromApp = to !== FRONT_DESK && !b.fwd; // a person's message from an app (not a hand-off, not the web's Front Desk): it gets the instant canned reply
       const quiet = fromApp && QUIET_APPS.includes(to); // NR Chat (Josh #1439): the message is for the AI itself, so any live watcher counts, the ack is ticks only and no helper answers
-      const state = quiet ? (terminalReachable(null) ? "live" : aiBusy() ? "busy" : "offline") : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : state !== "offline"; // busy routes like live // decided here, once, so a message is answered exactly once
+      const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
       const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: fromApp ? req.headers["x-nr-device"] || b.device : undefined, replyTo: replyRef(b.replyTo)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
@@ -1711,7 +1833,7 @@ const server = http.createServer(async (req, res) => {
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);
       if (fromDesk && to !== FRONT_DESK) inboxAdd("\u2192 handed to the " + workerName(to) + " Worker: " + m.text.slice(0, 120), FRONT_DESK, FRONT_DESK);
-      console.log(`terminal #${m.id} [${m.app}]${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (offline" + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
+      console.log(`terminal #${m.id} [${m.app}]${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
       terminalNotify();
       return json(res, 200, {...m, now: statusAll(m.app).now, ...(live === undefined ? {} : {live, aiState: state}), ...(ack ? {ack} : {})});
     }
@@ -1737,7 +1859,7 @@ const server = http.createServer(async (req, res) => {
       const app = appIdOf(url.searchParams.get("app")), box = statusAll(app);
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiStateOf() !== "offline", aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }

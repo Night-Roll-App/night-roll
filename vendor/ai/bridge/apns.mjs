@@ -45,7 +45,7 @@ export function noteAlert(n) { // a note's notification: the first non-empty lin
   return {title: "Claude", body: line.length > 180 ? line.slice(0, 179) + "\u2026" : line};
 }
 
-// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests). Returns {register, notifyAsk, notifyNote, configured, devices}.
+// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests). Returns {register, notifyAsk, notifyNote, notifyAll, configured, devices}.
 export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now}) {
   const DEV_FILE = path.join(dir, "devices.json");
   let cfg, warned = false, jwt = null, jwtAt = 0, jwtSig = "", rejected = null; // rejected: {at, sig} after Apple refused the token
@@ -119,6 +119,20 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     return pushAll(targets, payload, "note-" + n.id, Math.floor(t / 1000) + 86400, t);
   }
 
+  // The bridge's own alarm (#1753, the "Claude is not listening" outage note): every unmuted device of every app, so it
+  // reaches Josh whichever app he has. alert {title, body}; collapseId keeps one banner per outage.
+  async function notifyAll(alert, collapseId) {
+    if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
+    const t = now();
+    const targets = devices().filter(d => !d.muted);
+    if (!targets.length) return {sent: 0, tried: 0};
+    if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
+    if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
+    const body = String(alert && alert.body || "").slice(0, 180);
+    const payload = JSON.stringify({aps: {alert: {title: String(alert && alert.title || "Claude").slice(0, 60), body}, sound: "default", "thread-id": "notes"}});
+    return pushAll(targets, payload, String(collapseId || "alarm").slice(0, 64), Math.floor(t / 1000) + 3600, t);
+  }
+
   async function pushAll(targets, payload, collapseId, expiresSec, t) {
     let sent = 0; const dead = new Set();
     for (const d of targets) {
@@ -139,5 +153,5 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (dead.size) save(devices().filter(d => !dead.has(d.token)));
     return {sent, tried: targets.length};
   }
-  return {register, notifyAsk, notifyNote, configured, devices};
+  return {register, notifyAsk, notifyNote, notifyAll, configured, devices};
 }

@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: if Claude stops listening for your messages, you now get one note saying so (and another when it's back), and messages that sat unanswered are handed over at its next step.
 - Agents panel: two tabs, Now and Finished; Now groups jobs into Needs a look / Working / Not started, each with one plain sentence, and an orange badge when something needs a look.
 - Import: PlayStation songs from Crash Bandicoot 2 and 3 and Breath of Fire III and IV now come in (every song of the four albums; all failed before), each with its own instruments' sound. Where a file holds several of a game's songs, Breath of Fire plays the one its rip names. Resident Evil's files read too, but which of a file's songs plays is still being checked, so its album is not in the library yet. Three Mega Man Legends songs that would not import now do. Other PlayStation games are unchanged.
 - Import: a console song with no loop in its first 75 seconds no longer holds the import for minutes. The search for its loop over the 300-second retry ran 10 to 40 times slower than it needed to (the free starter zip sat at "2 of 38" in Brave for over 12 minutes; all 38 songs now come in about 12 times faster). The songs come out the same as before.
