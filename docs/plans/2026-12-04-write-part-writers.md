@@ -21,6 +21,96 @@ installs the engine and restarts the bridge.
 
 ---
 
+## 0. Review: amendments (plan review, 2026-12-04) — these override the text below where they differ
+
+Checked against the code: every function the plan names exists (`applyTake(targetTi, t0, t1, hits)` bassist.js:323,
+`applyEditEntry`, `askReadBars`, `askWritableGate`, `askFindTrackIndex`, `askDrummerRange`, `askNormChip`,
+`askNoteVel`, `drBassTrack`, `tickToSec`/`secToTick`, `countUsage`, `openVoiceMenu`, `initStems1`, `S.stemsPollMs`,
+`S.wmCloseGuards`, `S.safetyQuiet`, `#emBassist`, `#bassistsheet`, `#audstrip`, the registry's `song: false` flag,
+`ask.act.<name>` counting), and every `claude` flag in 5.5 is in `claude --help` on this Mac. What was wrong or
+missing:
+
+- **Review: R1 — usage ids with a hyphen are silently dropped (the vote would be lost).** `USAGE_ID_RE` is
+  `/^[a-z0-9_]+(\.[a-z0-9_]+){0,3}$/` and `countUsage` returns without counting on a miss. `part.keep.claude-sonnet`,
+  `part.pass.claude-opus`, `part.take.claude-fable`, `part.write.claude-sonnet`, `part.empty.*` never land. Every
+  `part.*` id uses the usage form of the writer — `amt`, `claude_sonnet`, `claude_opus`, `claude_fable` — through one
+  helper (`pwUsageId(w)`), not only the duel ids. The longest (`part.duel.claude_sonnet_over_claude_fable`) is 41
+  chars, under the 48 cap. The vm test reads `usageDoc().counts` and asserts the keys are THERE (not that
+  `countUsage` was called). Done-test 4 reads `part.keep.claude_sonnet` / `part.pass.amt`.
+- **Review: R2 — Both = the note model's take, then Sonnet's (the decided default).** Q3 and the sheet mock list
+  takes in arrival order, which puts Claude Sonnet first nearly every time. The takes LIST is ordered by writer
+  within a round: Note model, then Claude Sonnet / Opus / Fable; a late note-model take is inserted above the Claude
+  take of its round (fix up `S.pw.active` when a row is inserted before it). The first take to arrive still plays
+  at once, so he is not left waiting a minute in silence; the line says "take 1 (Note model) is ready — ◀ Back".
+  The mock's rows become `1 · Note model`, `2 · Claude Sonnet`. Test: Sonnet arrives first, the list still reads
+  Note model, Claude Sonnet, and the playing row is still the Sonnet one.
+- **Review: R3 — `audSongChanged` has no caller.** The song switch resets the Drummer inline in
+  `src/session/song.js` (lines 492-493: `S.drTakes = []…`, `if (S.drAud) {…}`). `pwSongChanged()` is wired THERE,
+  following docs/split-plan.md's import rules (through `hooks.js` if session/ may not import ui/). It must not
+  touch notes, and it DELETEs the running jobs.
+- **Review: R4 — the audition helpers are module-private.** `audRunNow`, `audRestart`, `audEndLoop` (audition.js) and
+  `stemsHeaders`, `stemsHost` (stems.js) are not exported, and top-level names are unique across src/: the copies
+  are `pwRestart`, `pwEndLoop`, `pwHeaders`, `pwUrl`. Do not export or edit the Drummer's. The pop in `pwShow` /
+  `pwMine` is followed by `scheduleUndoSave()` as in `audRunNow` / `audMine`, and `pwMine` copies `audMine`'s
+  not-on-top branch ("you edited after the last take — use undo to step back") instead of popping blindly.
+  `S.safetyQuiet` is set only when the audition's own entry is on top, and reset in a `finally`.
+- **Review: R5 — the Agents row cannot be `agentsApply(box, …)` from parts.mjs.** The box is loaded from
+  `AGENTS_FILE` and saved inside server.mjs's `/v1/agents` POST (load → `agentsSweep` → `agentsApply` →
+  `agentsSave`). `createParts` takes one injected function, `agentEvent(body)`, that server.mjs builds from exactly
+  those four calls (try/catch: a failed row never fails a job). Events: `start` (label = the job's `name`, so the
+  row is not titled by its id), `progress` per bar (`unit: "bars"`), `done` at the end — also on error, cancel and
+  timeout, so no row reads "Working" for 30 minutes. `childEnv` and `claudeOk` are closures in server.mjs too: pass
+  them in (`childEnv`, `claudeOk: () => claudeOk`).
+- **Review: R6 — one heavy job at a time must hold both ways.** The plan stops the note model while stems runs,
+  but a stems POST during a note-model job would still start a second torch process. `createStems` gains an
+  optional `busyOther()` (409 "the note model is writing a part — the separation waits for it"), with a test in
+  `stems.test.mjs`; default absent = today's behaviour. Construct parts and stems so each sees the other's
+  `running()`.
+- **Review: R7 — the Claude child.** Add `--no-session-persistence` (it exists; without it every take leaves a
+  transcript of his notes under ~/.claude/projects, which is "a session" in all but name). Keep `--safe-mode`;
+  never `--bare` (it reads no OAuth/keychain, so the child would be logged out). `--tools ""` is the documented
+  "none". Model aliases `sonnet|opus|fable` are valid. A usage-limit failure on Fable or Opus is shown as it came —
+  never silently rewritten by another model, because the row's label is the vote. The one real call in step 4 runs
+  through the builder's OWN bridge instance on a spare port (`--port`) with a temp `--state-dir`; never port 8787, never a
+  kickstart, never a bare `claude -p` from the builder's shell.
+- **Review: R8 — the runner.** (a) `ops.clip(…, clip_duration=False)` on both clips, as stage 0 (the plan dropped
+  the argument). (b) Do not `import run_stage0` (it imports `mido` at the top): copy `make_mask` and `notes_of`.
+  (c) "Target notes after the span stay in `inputs`" is read correctly from `sample.generate` (sample.py:124 turns
+  inputs after `start_time + 1` into anticipated controls) but stage 0 never ran that way — step 1 measures a take
+  with and without them and keeps them only if the take is no worse (no chain of rests). (d) `MAX_DUR` is 1000
+  (10 s), so the `min(…, MAX_DUR − 1)` clamp is right. (e) A `voice` id the Python dict does not know falls to the
+  register rule — never an error; the ids listed are real (`src/audio/voices.js` lines 58-93).
+- **Review: R9 — `askWriteNotesValidate` fails the whole list** (`{error}` naming every bad note, nothing written).
+  `write_notes` must keep that. `pwHitsFromBars` runs its own per-note loop (or a per-note helper is extracted with
+  the existing write_notes tests unchanged and green) — it does not change what `askWriteNotesValidate` returns.
+- **Review: R10 — help and menu places.** help/help.html has no "Edit/Write" tab; its sections are `views,
+  playback, tracks, explore, annot, editor, files, ask, analysis`. The entry goes right after `🎸 Bassist` (line 46,
+  `data-hsec="playback"`). The voice-menu row is built in `buildVoiceMenu(ti)` (voice-menu.js:196), not in
+  index.html. `proxy` is a local const inside chrome.js's menu wiring (line 2267): add the line beside
+  `proxy("emBassist", …)`.
+- **Review: R11 — reopen what was open (#441).** Register `S.wmOpeners.partsheet = openWritePart` and
+  `S.wmCloseGuards.partsheet` (open audition → `pwMine()`), as audition.js does for the Drummer sheet. A relaunch
+  reopens the sheet empty (takes are session-only); the Writer and takes segments come back from `nr.partwriter`.
+- **Review: R12 — native parity is not optional (#1050).** Web-first is accepted as the order, but the native
+  sheet + action is approved work: it goes in `nr/QUEUE.md` (not only open-items), and the done note says "web
+  only so far — native queued".
+- **Review: R13 — away states.** A POST that fails to connect shows "can't reach the Mac bridge…" at once (the 15
+  failed polls rule is for a job already started). With Both, each writer's failure is its own status row and never
+  cancels or hides the other's take. A device whose bridge has no `/v1/parts` (older vendored bridge, 404) says
+  "the Mac bridge needs an update for Write part".
+- **Review: R14 — small.** `SW_VERSION` is `nr-v68` today; take the next number no branch holds (the comment there
+  lists taken ones). `nr.partwriter` as a key is fine (`nr.usage`, `nr.showPublish` precedent). The validator drops
+  `d < 20` ticks while `applyTake` would stretch them to 20 — keep the drop, and count it under `bad`. Step 12's
+  proof also restores the loop and leaves playback stopped.
+
+Decided defaults, confirmed honoured by the plan as amended: five Writer choices with Both the default, remembered
+per device (`nr.partwriter`); every take labelled with its writer in ONE list; Keep counted per writer (R1); no
+existing action, sheet or generator replaced (R4, R9); note-model job one at a time (R6), `taskpolicy -c utility`,
+Agents-row progress in the nr-progress event shape (R5), timeouts, plain sentences when the Mac is away (R13);
+one validator for every writer — one note per channel, chip range, fix or drop, counts in the take's line.
+
+---
+
 ## 1. What gets built, in one paragraph
 
 A new sheet, **Write part**: pick a track, the bars, and a **Writer** (Both · Note model · Claude Sonnet · Claude Opus
