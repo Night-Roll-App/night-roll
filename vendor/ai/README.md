@@ -440,6 +440,11 @@ results name (the hook reads the last 2 MB of `agent_transcript_path` and sends 
   30 minutes with no count makes even a hand-made row quiet, so a dead job does not read Working forever. While the row
   works the panels draw a thin bar (`show.bar`, only when total > 0). total 0 = unknown ("4 songs done", no bar).
   Batch scripts call nr/bin/nr-progress (same words) or nr/lib/progress.mjs.
+- `--agent-image <row id> <png|jpg> [<more>...]` (#1653): pictures an agent made (screenshots, mockups). Each is uploaded
+  like `--image` (POST /v1/images, the notes' store), then `POST /v1/agents {id, event: "image", image: "<image id>"}`
+  puts `{id, w, h, at}` on the row's `images` (the newest 12). The row may be a hand-made row or a Claude agent id; an
+  unknown id is 404 (no new row), an unknown image id 400. NR Chat's Agents panel draws them as thumbnails under the row;
+  a tap opens one full size (swipe between them).
 - **Card join.** Wherever a card opens or closes (POST /v1/asks, a decision, expiry, gone), `askJoin` puts the agent's
   open card on its row as `ask: {id, kind, what}` (a `permission` card before a `blocked` one) or takes it off. A card
   the bridge lost in a restart stops showing at its own expiry.

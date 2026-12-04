@@ -116,7 +116,8 @@
 // <total> ["last item"] [--unit songs]` = a batch job's count after each item
 // (#1786: a thin bar on the row, and a sign of life, so a long run never reads
 // "May be stuck"); POST /v1/agents {id, event:"progress", done, total, item,
-// unit} is the same. An open card with an agent_id is
+// unit} is the same. `--agent-image <row id> <png>` = a picture it made, as a
+// thumbnail on its row (#1653; stored like --image). An open card with an agent_id is
 // joined onto that agent's row (`ask`); a stop counts the files changed in the
 // agent's folders since it started (`unsaved`, a background `git status`). The
 // panel's Seen is POST /v1/agents/<id>/action {action: "seen"} on the decision
@@ -334,6 +335,8 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-queued <id> [--label "<short>"] [--model <m>]   held back, not started yet ("Not started: waiting its turn", #1702)
 //   --agent-ship <id> pending|installed|none ["<where>"]    a finished builder's work is not on his device yet / is ("iPad + iPhone")
 //   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
+//   --agent-image <row id> <png|jpg> [<more>...]  pictures it made, as thumbnails on its row (#1653): each is uploaded like
+//                                                 --image (POST /v1/images), then POST /v1/agents {id, event:"image", image}
 export function agentArgs(argv, cmd) {
   const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token", "--unit"]);
   const i = argv.indexOf(cmd), id = argv[i + 1];
@@ -365,6 +368,11 @@ export function agentArgs(argv, cmd) {
     const n = v => /^\d+$/.test(v || "") ? +v : NaN;
     if (Number.isNaN(n(words[0])) || (words[1] != null && Number.isNaN(n(words[1])))) throw new Error("--agent-progress needs whole numbers: --agent-progress <id> <done> <total> \"<last item>\"");
     return {id, event: "progress", done: n(words[0]), total: words[1] != null ? n(words[1]) : 0, ...(words[2] ? {item: words[2]} : {}), ...(has(argv, "--unit") ? {unit: flag(argv, "--unit", "")} : {})};
+  }
+  if (cmd === "--agent-image") {
+    const paths = []; for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) paths.push(argv[k]); }
+    if (!paths.length) throw new Error("--agent-image needs a picture: --agent-image <row id> shot.png");
+    return {id, event: "image", paths};
   }
   if (cmd === "--agent-paused") return {id, event: "upsert", state: "paused"};
   if (cmd === "--agent-resumed") return {id, event: "upsert", state: "running"};
@@ -447,7 +455,7 @@ export function main(argv, profile) {
   };
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress"].find(c => has(argv, c));
+  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress", "--agent-image"].find(c => has(argv, c));
   const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-list"].find(c => has(argv, c));
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
@@ -465,6 +473,22 @@ export function main(argv, profile) {
   }
   if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
     let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
+    if (body.event === "image") { // each picture → POST /v1/images (the notes' store), then onto the row
+      (async () => {
+        for (const p of body.paths) {
+          let buf; try { buf = fs.readFileSync(p); } catch (err) { throw new Error("cannot read " + p + ": " + err.message); }
+          const up = await fetch(base() + "/v1/images", {method: "POST", headers: {...authHeaders(), "content-type": "application/octet-stream"}, body: buf});
+          const u = await up.json().catch(() => ({}));
+          if (!up.ok) throw new Error(p + ": " + (u.error && u.error.message || "HTTP " + up.status));
+          const r = await fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify({id: body.id, event: "image", image: u.id})});
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status);
+          console.log("agent " + j.agent.id + ": picture " + u.id + " (" + (j.agent.images || []).length + " on the row)");
+        }
+        process.exit(0);
+      })().catch(err => { console.error("could not add the picture to agent " + body.id + ": " + err.message); process.exit(1); });
+      return;
+    }
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : "")); process.exit(0); })
       .catch(err => { console.error("could not report agent " + body.id + ": " + err.message); process.exit(1); });
@@ -1778,6 +1802,7 @@ const server = http.createServer(async (req, res) => {
       const why = localCallerError(req);
       if (why) { console.log(`agent report refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+      if (b && b.event === "image") { try { b = {...b, image: imageRefs([b.image])[0]}; } catch (err) { return json(res, 400, {error: {message: err.message}}); } } // a stored picture's {id, w, h} (#1653)
       const box = agentsLoad(AGENTS_FILE);
       agentsSweep(box);
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }

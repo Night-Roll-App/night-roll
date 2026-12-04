@@ -22,6 +22,8 @@
 //   {ask?: {id, kind, what, expiresAt}, ship?: {state: "pending"|"installed", text, at}, unsaved?: {n, repo},
 //    seenAt?, dirty?: {<repo folder>: [path]}, grp?}                                      (what the panel shows, #1702)
 //   {progress?: {done, total, item, unit, at}}                                           (a batch job's count, #1786)
+//   {images?: [{id, w, h, at}]}                     pictures it made (#1653, to-do #20): --agent-image <id> <png>, the newest
+//                                                   AGENT_IMAGES_MAX; ids are the note store's (POST /v1/images), served by GET /v1/images/<id>
 // What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
 //   show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step, bar?: {done, total}, rank?}
 // rank (Working rows only, #1836): the clients sort Working by it, then by start as before. 0 = a working row with a step
@@ -75,7 +77,8 @@ export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
 export const AGENT_ACTIONS = ["pause", "resume"];
-export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "link", "progress"];
+export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "link", "progress", "image"];
+export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
 export const AGENT_PROGRESS_MAX = 10_000_000; // done and total: whole numbers up to this
 export const AGENT_AUTO_EVENTS = ["spawn", "start", "launched", "failed", "activity", "message", "handback", "bg", "stop", "session-end"];
 // A pause/resume request lapses after this long (review 2026-12-03, F3): a lost AGENT ACTION row would otherwise leave the
@@ -208,6 +211,8 @@ function handFind(box, id) {
 //   {id, event:"done", state?:"done"|"failed"|"stopped", report?}
 //   {id, event:"link", aka}                                this row takes the automatic events of Claude agent `aka`
 //   {id, event?:"upsert", label?, model?, app?, brief?, status?, state?, report?}   set whichever fields are given
+//   {id, event:"image", image: {id, w, h}}                 a picture it made (#1653): server.mjs checks the id is a stored
+//                                                          image first. Never makes a row (a typo must not), 404 instead.
 //   {id, event:"progress", done, total?, item?, unit?}     a batch job's count after each item (#1786): done of total
 //                                                          (total 0 = unknown), the last item's name; also a sign of life.
 //                                                          The id may be a hand-made row, a Claude agent id (its automatic or
@@ -233,7 +238,10 @@ export function agentsApply(box, body, now = Date.now()) {
   const aka = event === "link" ? String(body.aka == null ? "" : body.aka).trim() : "";
   if (event === "link" && !ID_RE.test(aka)) throw new AgentError("link needs the Claude agent id (aka)");
 
-  let a = handFind(box, id) || (event === "progress" ? autoFind(box, id) : null);   // a builder may report under its Claude agent id
+  const img = event === "image" ? body.image : null;
+  if (event === "image" && !(img && typeof img === "object" && /^[\w.-]{1,80}$/.test(String(img.id || "")))) throw new AgentError("image needs {id, w, h}");
+  let a = handFind(box, id) || (event === "progress" || event === "image" ? autoFind(box, id) : null);   // a builder may report under its Claude agent id
+  if (!a && event === "image") throw new AgentError("no row " + id + " for the picture (a typo must not make a new row)", 404);
   if (!a && event === "link") throw new AgentError("no row " + id + " to link (code review F4: a typo must not make a new row)", 404);
   if (!a && body.ship != null) throw new AgentError("no row " + id + " to mark (a typo must not make a new row)", 404);
   const merges = a && (a.auto || a.aka);
@@ -279,6 +287,10 @@ export function agentsApply(box, body, now = Date.now()) {
     if (ship === "none") delete a.ship; else a.ship = {state: ship, text: cleanText(body.shipText, 80, true), at: now};
   }
   if (event === "link") link(box, a, aka);
+  if (img) {
+    const n = v => Number.isInteger(+v) && +v > 0 ? +v : 0;
+    a.images = [...(a.images || []).filter(x => x.id !== img.id), {id: String(img.id), w: n(img.w), h: n(img.h), at: now}].slice(-AGENT_IMAGES_MAX);
+  }
   if (prog) {
     const item = cleanText(body.item, 160, true).split(" \u00b7 ").join(" - "); // " · " splits the shown sentence
     a.progress = {done: prog.done, total: prog.total, item, unit: cleanText(body.unit, 20, true), at: now};

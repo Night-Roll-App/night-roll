@@ -1,7 +1,7 @@
 {
   "LICENSE": "5a02f191a6333badf75ba07c751f1c6a5a5b1033401c0892d8124702d0af98c8",
-  "README.md": "b712313cc48d2d819461591b1a0a2fe396a340a9110808e58d2d50ca680101cf",
-  "bridge/agents.mjs": "cf4f4a166d20766b60dd052a2247dfa3b5b581acf62386592bad67521d3bf5b1",
+  "README.md": "7c04007adf4a713c578c7efb7c7151ea1226acdbb60273783aefbea0b80c1476",
+  "bridge/agents.mjs": "3d21e7b59997a378844f5b4f3ac18a9463b2e182974516d70d854b30b9737fec",
   "bridge/apns.mjs": "4cacde51e69bbe7872190b9a51010cd1428f22e5d1d8e6c8b704b2e06801f3f3",
   "bridge/launchd/README.md": "934c801a84d4cf37412422c5111dbad0d1745725bf1531d078f997edb86173f5",
   "bridge/launchd/install.sh": "9e7db4671b25dfba831643ddd0b6c2c36fd6e52cdd2fcfd2e1291706e0517a89",
@@ -10,7 +10,7 @@
   "bridge/parts/install.sh": "32aa4abf5b33e4c307edacd3df563311eb67b8e8bacd0b1b44ece531b28d528d",
   "bridge/py/nr_parts.py": "cdc44a9d7873d78076ac8f755a8bb4a0b21c37f879e18181ea322c0c58353399",
   "bridge/py/nr_stems.py": "a1ca1381665c7f698ce4a34b329995aeafe5553b8a405542ddfa327f9a08213c",
-  "bridge/server.mjs": "5f089a18a5e69c8dc60fe3aa43bb69fbb0f534e280d28af972a6b9a47cca1bfb",
+  "bridge/server.mjs": "9ec1ce14fc86c4b7c2bad8b2ace1b44f40d6314fcb8d7eb8b9d8a56b2ec0390b",
   "bridge/stems.mjs": "fdffb5bca75c92a6de7239298196e2fa54c515ea035d50c59843e3a813909662",
   "bridge/stems/install.sh": "8d1e25e38da216fce4370977beed21a81bea83e1003982b016360aa1076cc3b3",
   "bridge/todos.mjs": "763b879c0028ab887a876f4e8293a875559eaa58823d76e5dd76975e5409cd37",
