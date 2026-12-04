@@ -42,8 +42,12 @@ export function aiAgentFallbackShow(a) {
 export function aiAgentShow(a) {
   const s = a && a.show;
   if (!s || typeof s !== "object" || !["look", "working", "idle", "finished"].includes(s.group) || typeof s.line !== "string") return aiAgentFallbackShow(a);
-  return {group: s.group, kind: String(s.kind || ""), tone: ["green", "orange", "red", "grey"].includes(s.tone) ? s.tone : "grey", line: s.line, step: s.step !== false, bar: aiAgentBar(s.bar)};
+  return {group: s.group, kind: String(s.kind || ""), tone: ["green", "orange", "red", "grey"].includes(s.tone) ? s.tone : "grey", line: s.line, step: s.step !== false, bar: aiAgentBar(s.bar), rank: aiAgentRankOf(s.rank)};
 }
+// Working's tier from the bridge (#1836): 0 working now, 1 waiting, 2 grey. The bridge already held a new tier 20 s
+// before sending it; a bridge without it (or a bad one) gives 0, so the order is the old one.
+const aiAgentRankOf = r => Number.isInteger(r) && r >= 0 && r <= 9 ? r : 0;
+export const aiAgentRank = a => aiAgentShow(a).rank || 0;
 // A batch job's count (#1786): the bridge sends show.bar {done, total} while a row with progress works. Answers
 // {done, total, fraction} or null (no bar, or a bad one).
 export function aiAgentBar(b) {
@@ -81,20 +85,28 @@ export function aiAgentLine(a, now = Date.now()) {
   };
   return aiAgentShow(a).line.split(" \u00b7 ").map((p, i) => fill(p, i === 0)).filter(p => p != null).join(" \u00b7 ");
 }
-// Now's rows first (the newest start), then Finished: work not on his device yet, then the newest finish.
+// Now's rows first (Working's tier, #1836, then the newest start), then Finished: work not on his device yet, then the
+// newest finish.
 export function aiAgentsOrder(list) {
   const install = a => aiAgentShow(a).kind === "to-install" ? 0 : 1;
   return [...list].sort((a, b) => {
     const fa = aiAgentFinished(a), fb = aiAgentFinished(b);
     if (fa !== fb) return fa ? 1 : -1;
     if (fa) return install(a) - install(b) || aiAgentFinishTime(b) - aiAgentFinishTime(a) || String(a.id).localeCompare(String(b.id));
-    return (+b.startedAt || 0) - (+a.startedAt || 0);
+    return aiAgentRank(a) - aiAgentRank(b) || (+b.startedAt || 0) - (+a.startedAt || 0);
   });
+}
+// Working, with an open row kept at the tier it had when he opened it (#1836: never move the row he is reading). held:
+// {id: rank}, filled on the tap that opens a row and cleared on the one that closes it.
+export function aiAgentsWorkingOrder(rows, held = {}) {
+  const r = a => Object.prototype.hasOwnProperty.call(held, a.id) ? held[a.id] : aiAgentRank(a);
+  return rows.map((a, i) => [a, i]).sort((p, q) => r(p[0]) - r(q[0]) || (+q[0].startedAt || 0) - (+p[0].startedAt || 0) || p[1] - q[1]).map(p => p[0]);
 }
 
 export function aiAgentsBox(host) {
   const st = host.state;
   if (!st.agents) st.agents = {agents: [], last: 0, finishedTotal: null, olderMore: null, expanded: new Set(), loadingOlder: false};
+  if (!st.agents.held) st.agents.held = {};
   return st.agents;
 }
 // Folds a GET /v1/agents page in: changed rows replace their old copies; nothing is capped. A bridge whose file started
@@ -117,7 +129,7 @@ export const aiAgentsLive = box => box.agents.filter(a => !aiAgentFinished(a));
 export const aiAgentsDone = box => box.agents.filter(aiAgentFinished);
 export const aiAgentsGroup = (box, g) => box.agents.filter(a => aiAgentShow(a).group === g);
 export const aiAgentsLook = box => aiAgentsGroup(box, "look");
-export const aiAgentsWorking = box => aiAgentsGroup(box, "working");
+export const aiAgentsWorking = box => aiAgentsWorkingOrder(aiAgentsGroup(box, "working"), box.held || {});
 export const aiAgentsIdle = box => aiAgentsGroup(box, "idle");
 // The bridge's total counts by state; a row that ended but still shows under Now is not in the Finished tab yet.
 export const aiAgentsFinishedCount = box => Math.max((box.finishedTotal || 0) - box.agents.filter(a => aiAgentEnded(a) && !aiAgentFinished(a)).length, aiAgentsDone(box).length);
@@ -216,6 +228,7 @@ function mk(tag, cls, text, testid) {
 export function aiAgentsRender(host, el, clock) {
   const now = clock == null ? Date.now() : clock;
   const box = aiAgentsBox(host), tab = aiAgentsTabGet(host), redraw = () => aiAgentsRender(host, el, clock);
+  const before = aiAgentsTops(el);
   el.innerHTML = "";
   const root = el.appendChild(mk("div", "ai-agents"));
   const tabs = root.appendChild(mk("div", "ai-agents-tabs"));
@@ -236,7 +249,10 @@ export function aiAgentsRender(host, el, clock) {
     icon.setAttribute("aria-hidden", "true");
     head.appendChild(mk("span", "ai-agent-label", a.label || a.id));
     if (show.kind !== "queued") head.appendChild(mk("span", "ai-agent-time", aiAgentElapsed(a, now)));
-    head.addEventListener("click", () => { if (box.expanded.has(a.id)) box.expanded.delete(a.id); else box.expanded.add(a.id); redraw(); });
+    head.addEventListener("click", () => {
+      if (box.expanded.has(a.id)) { box.expanded.delete(a.id); delete box.held[a.id]; } else { box.expanded.add(a.id); box.held[a.id] = aiAgentRank(a); }
+      redraw();
+    });
     row.appendChild(mk("div", "ai-agent-line tone-" + show.tone, aiAgentLine(a, now), show.group === "finished" ? AI_AGENTS_IDS.finishedAt(a.id) : AI_AGENTS_IDS.line(a.id)));
     if (show.bar && show.group !== "finished") {
       const bar = row.appendChild(mk("div", "ai-agent-bar", null, AI_AGENTS_IDS.progress(a.id)));
@@ -265,7 +281,7 @@ export function aiAgentsRender(host, el, clock) {
   } else {
     if (!aiAgentsLive(box).length) list.appendChild(mk("div", "ai-agents-empty", done.length ? "Nothing going on now. Finished agents are under Finished." : "No agents yet. When Claude on the Mac starts a subagent, it shows here.", AI_AGENTS_IDS.empty));
     for (const [g, title] of AI_AGENT_GROUPS) {
-      const rows = aiAgentsGroup(box, g);
+      const rows = g === "working" ? aiAgentsWorking(box) : aiAgentsGroup(box, g);
       if (!rows.length) continue;
       list.appendChild(mk("div", "ai-agents-group" + (g === "look" ? " look" : ""), title.toUpperCase(), AI_AGENTS_IDS.group(g)));
       rows.forEach(drawRow);
@@ -275,5 +291,25 @@ export function aiAgentsRender(host, el, clock) {
     const b = list.appendChild(mk("button", "ai-agents-older", box.loadingOlder ? "Loading…" : "Show older", AI_AGENTS_IDS.older));
     b.addEventListener("click", async () => { const p = aiAgentsLoadOlder(host); redraw(); await p; redraw(); });
   }
+  aiAgentsGlide(list, before);
   return root;
+}
+// A row that changed place in the order since the last draw glides there (#1836: no jump); a row only pushed down by
+// one opening above it does not. Nothing moves for someone who asked for less motion, or where there is no Web Animations.
+function aiAgentsTops(el) {
+  const tops = new Map();
+  if (!el.querySelectorAll) return tops;
+  [...el.querySelectorAll(".ai-agent-head")].forEach((h, i) => tops.set(h.getAttribute("data-testid"), {top: h.parentNode.offsetTop, i}));
+  return tops;
+}
+function aiAgentsGlide(list, before) {
+  if (!before.size || !list.querySelectorAll) return;
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (still) return;
+  [...list.querySelectorAll(".ai-agent-head")].forEach((h, i) => {
+    const row = h.parentNode, was = before.get(h.getAttribute("data-testid"));
+    if (!was || was.i === i || typeof row.animate !== "function") return;
+    const dy = was.top - row.offsetTop;
+    if (Math.abs(dy) > 1) row.animate([{transform: "translateY(" + dy + "px)"}, {transform: "none"}], {duration: 350, easing: "ease-in-out"});
+  });
 }
