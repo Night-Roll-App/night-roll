@@ -1377,7 +1377,7 @@ export function impHaveSkip(sess, slug, skip) {
     const d = stubs.get(key), row = sess.rows[e.n];
     const title = row && row.name.value.trim();
     const next = {...d, order: i + 1, ...(src ? {src} : {}), ...(title && sess.m3uTitled ? {title} : {})};
-    if (!(d.effect && d.effect.v === EFFECT_V)) next.effect = effectOf(impEffectFacts(sess, e.n, next.title || title || "", impLoopNoted(key), 0));
+    if (!(d.effect && d.effect.v === EFFECT_V)) next.effect = effectStub(effectOf(impEffectFacts(sess, e.n, next.title || title || "", impLoopNoted(key), 0)));
     try { localStorage.setItem(draftStoreKey(key), JSON.stringify(next)); } catch (err) { return; }
     out.set(e.n, key);
   });
