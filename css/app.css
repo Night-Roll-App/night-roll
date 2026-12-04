@@ -388,7 +388,7 @@
   #pwtakes:empty { display: none; }
   #pwtakes .pwtakerow { display: flex; gap: 4px; margin: 4px 0; }
   #pwtakes .pwtake { flex: 1; text-align: left; min-height: 40px; font-family: var(--mono); font-size: 0.75rem; white-space: normal; }
-  #pwtakes .pwtake.active { border-color: var(--accent); color: var(--accent); }
+  #pwtakes .pwtake.active { border-color: var(--accent); color: var(--accent); background: var(--panel2); }
   #partsheet .pwx { min-width: 40px; min-height: 40px; color: var(--dim); }
   #pwline.why { color: var(--gold); }
   #pwstrip { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); z-index: 5;
