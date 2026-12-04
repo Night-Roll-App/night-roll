@@ -483,6 +483,30 @@ A working row has **Pause**, a paused row **Resume**; there is no Stop (Josh ask
 - BridgeChat: `AgentsStore.request(_:for:)` posts to `decideUrl` (the monitor's, else read from `/v1/status`);
   identifiers `AgentsID.pause/resume/pending(id)`; `StubBridge.setDecides()` / `setAgentActionStatus(_:)` for tests.
 
+## To-do panel (#1856, #1857)
+
+A list that the chat cannot scroll away: things only the person can do by hand (sign in, plug in, tap Allow, test on a
+device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todos.json`.
+
+- Kinds: `for-you` (the main list; `for-josh` is taken as another name) and `result` (a finding; same list, small
+  "Result" tag). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?}`. Title 300 characters, detail
+  8 KB (lines starting `$ `, or inside a ``` fence, are commands: the apps give each a copy button). 200 open at most (a
+  201st is refused with 409, never dropped); 200 done (the oldest tick goes).
+- CLI (from this Mac only, like `--agent-*`):
+  `--todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result] [--app <id>] [--note <n>]`,
+  `--todo-done <id>`, `--todo-undo <id>`, `--todo-delete <id>`, `--todo-list [--all]`.
+- Routes: `GET /v1/todos[?since=last]` → `{last, todos}` (open ones newest first, then done ones newest tick first), or
+  `{last, unchanged: true}`; `POST /v1/todos {title, ...}` (local callers only, `localCallerError`);
+  `POST /v1/todos/<id>/action {action: done|undo|delete}` (the apps' tick, un-tick and swipe; 404 unknown id).
+- Asking about a row: `replyTo {kind: "todo", id, snippet}`; `tools/term-watch.sh` prints `[about to-do #<id>: <title>]`.
+- BridgeChat: `TodosStore` / `TodosPanel` (`TodosID`). On a wide window it sits under the Agents panel in the right-hand
+  column, a draggable divider between them (`TodosStore.split`, 20 to 80 percent); it has its own close and collapse
+  (the header alone stays under Agents), and either panel may be shown alone. Tabs For you (the default) and Done. A tap
+  opens a row's detail, the round tick moves it to Done (and back), a swipe deletes it, a long-press offers Ask about
+  this (the row quoted above the box) and Delete. Header button (checklist, open count) on wide windows; ⋯ menu item
+  everywhere; a sheet on a phone. Open, collapsed, tab, open rows and the divider are kept (UserDefaults
+  `BridgeChat.todos*`). `StubBridge.setTodos(_:)` / `.todos` for tests. Not in `web/` yet.
+
 ## A Worker message handed to a song's chat (#1189, library side)
 
 `web/forward.js` and `swift/Sources/BridgeChat/ChatForwards.swift` keep the books for the bridge's `kind:"chat"` notes:

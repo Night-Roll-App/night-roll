@@ -314,6 +314,7 @@ import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createParts} from "./parts.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText} from "./todos.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, AGENT_SHIP_STATES} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -370,6 +371,29 @@ export function agentArgs(argv, cmd) {
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
 }
+// The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
+//   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result] [--app <id>] [--note <n>]
+//   --todo-done <id> / --todo-undo <id> / --todo-delete <id>
+//   --todo-list [--all]                           open ones (--all: done ones too)
+// todoArgs answers {method, path, body?} for the request (exported for the tests).
+export function todoArgs(argv, cmd) {
+  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--port", "--host", "--token"]);
+  const i = argv.indexOf(cmd), arg = argv[i + 1];
+  if (cmd === "--todo-list") return {method: "GET", path: "/v1/todos"};
+  if (cmd === "--todo-add") {
+    if (arg == null || valued.has(arg) || !String(arg).trim()) throw new Error("--todo-add needs the title: --todo-add \"Sign in to Xcode\" [--detail \"...\"] [--kind for-you|result]");
+    const file = flag(argv, "--detail-file", "");
+    let detail; if (file) { try { detail = fs.readFileSync(file, "utf8"); } catch (err) { throw new Error("cannot read " + file + ": " + err.message); } } else if (has(argv, "--detail")) detail = flag(argv, "--detail", "");
+    const body = {title: String(arg).trim(), ...(detail != null ? {detail} : {})};
+    if (has(argv, "--kind")) body.kind = flag(argv, "--kind", "");
+    if (has(argv, "--app")) body.app = flag(argv, "--app", "");
+    if (has(argv, "--note")) { const n = String(flag(argv, "--note", "")).replace(/^#/, ""); if (!/^\d+$/.test(n)) throw new Error("--note takes a note number: --note 3190"); body.note = +n; }
+    return {method: "POST", path: "/v1/todos", body};
+  }
+  const id = String(arg || "").replace(/^#/, "");
+  if (!/^\d+$/.test(id)) throw new Error(cmd + " needs the to-do's number: " + cmd + " 3");
+  return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: cmd.slice("--todo-".length)}};
+}
 function replyFlag(v) { const m = String(v || "").trim().match(/^(note|n|msg|row|#)?[:#]?(\d+)$/i); return m ? {kind: m[1] && /^n/i.test(m[1]) ? "note" : "msg", id: +m[2]} : null; } // --reply-to 12 = his row #12; note:3190 = a note
 
 function parseUpstream(s, countSoFar) { const m = s.match(/^([\w-]+)=(.+)$/); return m ? {name: m[1], url: m[2].replace(/\/+$/, "")} : {name: "server" + (countSoFar + 1), url: s.replace(/\/+$/, "")}; }
@@ -421,6 +445,21 @@ export function main(argv, profile) {
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
   const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress"].find(c => has(argv, c));
+  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-list"].find(c => has(argv, c));
+  if (todoCmd) { // the To-do panel (#1856): see todoArgs
+    let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
+    fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
+      .then(async res => {
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
+        if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has(argv, "--all")}));
+        else if (todoCmd === "--todo-add") console.log("to-do #" + j.todo.id + " added: " + j.todo.title);
+        else console.log("to-do #" + r.path.split("/")[3] + ": " + (todoCmd === "--todo-delete" ? "deleted" : j.todo && j.todo.done ? "done" : "open"));
+        process.exit(0);
+      })
+      .catch(err => { console.error("could not reach the bridge's to-dos: " + err.message); process.exit(1); });
+    return;
+  }
   if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
     let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
@@ -554,6 +593,7 @@ const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
 const AGENTS_FILE = path.join(STATE_DIR, "agents.json");
+const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
 const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
 const agentAutos = [], AGENT_AUTO_MAX = +process.env.BRIDGE_AGENT_AUTO_MAX || 300; // automatic agent events in the last minute, one global bucket (review R3; BRIDGE_AGENT_AUTO_MAX: tests only)
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
@@ -917,13 +957,20 @@ function imageStore(buf) { // raw PNG/JPEG bytes → <images>/<id>.<ext>, scaled
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
 // Reply-to (#1448): a message or note may quote an earlier one. replyTo {kind: "note"|"msg", id, snippet}: "note" = an inbox note (the AI's),
 // "msg" = a terminal row (the person's). {kind: "agent", agent: "<agent id>", snippet} (#1842): a message about an Agents-panel
-// row; the watcher prints "[about agent <id>: <snippet>]" so the AI can look the agent up. A missing snippet is filled from the stored row/note; an unknown id keeps the caller's snippet or is dropped.
+// row; the watcher prints "[about agent <id>: <snippet>]" so the AI can look the agent up. {kind: "todo", id, snippet} (#1856):
+// a To-do row; the watcher prints "[about to-do #<id>: <snippet>]". A missing snippet is filled from the stored row/note; an unknown id keeps the caller's snippet or is dropped.
 function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").replace(/^\s*\[[^\]\n]{1,40}\]\s*/, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim(); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
 function replyRef(r) {
   if (!r || typeof r !== "object") return undefined;
   if (r.kind === "agent") { // an Agents-panel row he asks about (#1842): its id for the AI, its label and state as the quote
     const agent = String(r.agent || "").replace(/\s+/g, " ").trim().slice(0, 120), snippet = replySnippet(r.snippet).slice(0, 200);
     return agent ? {kind: "agent", id: 0, agent, snippet} : snippet ? {kind: "note", id: 0, snippet} : undefined;
+  }
+  if (r.kind === "todo") { // a To-do row asked about (#1856): its number for the AI, its title as the quote
+    const id = Math.floor(+r.id);
+    let snippet = replySnippet(r.snippet).slice(0, 200);
+    if (!snippet && id > 0) { const t = todosLoad(TODOS_FILE).todos.find(x => x.id === id); snippet = t ? replySnippet(t.title) : ""; }
+    return id > 0 ? {kind: "todo", id, snippet} : snippet ? {kind: "note", id: 0, snippet} : undefined;
   }
   const kind = r.kind === "msg" || r.kind === "row" ? "msg" : "note", id = Math.floor(+r.id);
   if (!(id > 0)) { const sn = replySnippet(r.snippet).slice(0, 200); return sn ? {kind, id: 0, snippet: sn} : undefined; } // a message saved before ids were kept: the quote alone
@@ -1641,6 +1688,27 @@ const server = http.createServer(async (req, res) => {
     terminalNotify();
     console.log(`reaction #${row.id} [${appIdOf(note.app)}] ${emoji ? emoji : "un-reacted " + was} on note #${note.id}`);
     return json(res, 200, {ok: true, note: note.id, reaction: emoji || null, row: row.id});
+  }
+  const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
+  if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const box = todosLoad(TODOS_FILE);
+    let r; try { r = todosAct(box, todoAct[1], b && b.action); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (r.changed) { todosSave(TODOS_FILE, box); console.log(`to-do #${todoAct[1]}: ${b.action}`); }
+    return json(res, 200, {last: box.last, todo: r.todo});
+  }
+  if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?} only from a process on this Mac (--todo-add)
+    if (req.method === "GET") return json(res, 200, todosView(todosLoad(TODOS_FILE), url.searchParams.get("since")));
+    if (req.method === "POST") {
+      const why = localCallerError(req);
+      if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+      let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+      const box = todosLoad(TODOS_FILE);
+      let t; try { t = todosAdd(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      todosSave(TODOS_FILE, box);
+      console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}`);
+      return json(res, 200, {last: box.last, todo: t});
+    }
   }
   const agentAct = /^\/v1\/agents\/([^/]+)\/action$/.exec(url.pathname);
   if (agentAct && req.method === "POST") { // the panel's Pause/Resume (#1586): {action: "pause"|"resume"}. Only the approver's device, exactly like a card decision (approverError). It grants nothing: it queues an AGENT ACTION row; the main session decides and sets the state
