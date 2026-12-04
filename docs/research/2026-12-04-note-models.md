@@ -347,6 +347,91 @@ Not on the path: from-scratch training (options B and C).
 
 ---
 
+## Stage 0 results (2026-12-04, Josh #1775)
+
+**It works.** Stock AMT medium (`stanford-crfm/music-medium-800k`, Apache-2.0 confirmed on the model
+card, ungated, 1.44 GB) ran on the M1 Max's GPU (PyTorch MPS) and wrote usable parts for all three test
+songs. Twelve takes; Josh has not listened yet.
+
+**Setup.** Everything is in `~/work/night-roll/models/amt/` (venv, repo clone, weights, scripts, takes);
+nothing installed outside it. Takes and a README on opening them: `models/amt/takes/`.
+Script: `models/amt/scripts/run_stage0.py`; raw numbers: `takes/results.json`.
+
+**Inputs** (scratch copies of captures, not Josh's songs). One part removed in bars 5 through 12; bars
+1 through 4 of that part given as a start; the other parts given in full as "controls".
+
+| song | removed part | original notes in bars 5 through 12 |
+|---|---|---|
+| NES, Mega Man 2, Air Man | triangle (bass) | 62 |
+| Game Boy, Pokémon Red, Route 1 | pulse2 (melody) | 65 |
+| SNES, Super Mario World, Athletic | voice1 (bass) | 85 |
+
+Plus one continuation per song: bars 1 through 8 given, AMT writes all parts for bars 9 through 16.
+
+### Speed (M1 Max, MPS, fp32)
+
+- Load: 0.5 s once the weights are on disk.
+- **Infill takes: 30 to 78 s each (0.63 to 0.99 s per written note).** NES 71, 41, 40 s; Game Boy 50,
+  30, 38 s; SNES 78, 49, 47 s.
+- **Continuation (all parts, 8 bars): 197 to 256 s** (204 to 268 notes, about 1 s per note).
+- One model step at full context is about 215 ms; each note costs 3 steps. fp16 was no faster; CPU was
+  6× slower. The repo's sampler re-reads the whole 1,024-token window for every step (no cache), so a
+  cached sampler should cut this a lot **[unverified]**.
+
+### Counts (no grading of the music)
+
+"Song's pitch set" = the 12 pitch classes the original song uses anywhere; no key is named.
+
+| take | notes | in song's pitch set | in the part's original range | same-onset clashes | overlaps* | in chip range |
+|---|---|---|---|---|---|---|
+| NES triangle 1 / 2 / 3 | 72 / 62 / 61 | all | all | 0 / 0 / 0 | 16 / 14 / 12 | all (triangle 21–96) |
+| Game Boy pulse2 1 / 2 / 3 | 73 / 48 / 59 | all | 71 / 38 / 59 | 0 / 0 / 0 | 6 / 6 / 5 | all (pulse 36–108) |
+| SNES voice1 1 / 2 / 3 | 92 / 64 / 60 | all | 88 / 64 / 60 | 7 / 0 / 0 | 0 / 0 / 0 | n/a |
+| NES continue (p1, p2, tri) | 36, 36, 68 (+64 noise) | all | all | 0 | 5, 5, 14 | all |
+| Game Boy continue (p1, p2, wave) | 68, 40, 32 (+77 noise) | all | 62, 40, 11 | **32**, 0, 0 | 1, 1, 10 | all |
+| SNES continue (v0–v3) | 91, 80, 57, 40 | all | 86, 80, 54, 39 | 0 | 2, 0, 5, 0 | n/a |
+
+\* An overlap = a note still sounding when the next starts (a one-voice channel just cuts it). The
+original parts count the same way: NES triangle 13, Game Boy pulse2 5, SNES voice1 0, because AMT
+rounds to 10 ms. Same-onset clashes are real two-note chords on one channel and need fixing.
+
+**Reading:**
+- Every written note, in every take, uses a pitch class the song already uses. Note counts sit near the
+  original's (NES 61–72 vs 62; Game Boy 48–73 vs 65; SNES 60–92 vs 85).
+- **NES playability: all 3 triangle takes are playable as written**: one note at a time, all in range.
+- Game Boy take 2 drifts below the melody's usual range (10 of 48 notes). The Game Boy continuation
+  stacks chords on pulse1 (32 clashes) and moves the wave part out of its range (21 of 32 notes).
+- So the validator planned for stage 2 (one note per channel, chip range) is needed for continuations
+  and for some infill takes. Infill held up better than continuation.
+
+### Problems hit (and fixed in the script, not in the repo)
+
+1. **Default attention breaks the model.** In transformers 4.57 the default SDPA attention gives wrong
+   output for this checkpoint (loss 6.9 per token vs 0.3–1.2; generation jumps straight to the end).
+   Loading with `attn_implementation="eager"` fixes it. The repo pins transformers 4.29.2, which has
+   no Python 3.13 build, so this matters for any install.
+2. **Infill must match the README's format.** If the kept parts appear both as plain history and as
+   controls, the model writes a chain of one-second rests (0 to 20 notes). With the kept parts given
+   only as controls and the history holding only the part being written, every take filled the span.
+3. **Parts are told apart only by MIDI program.** Captures carry no programs (or all the same one), so
+   each part gets a stand-in General MIDI program before tokenising (pulse → square lead, triangle and
+   bass → synth bass, …). Stage 2 needs a fixed table for this per system.
+4. **Writing one part only:** the stock sampler may write any instrument. A mask at the note step keeps
+   it to the removed part; no other constraint was added.
+5. **Time is in seconds** (10 ms steps, at most 100 s per window). The takes are written back at the
+   song's own tempo so bars line up; a song with tempo changes would need a tempo map.
+
+### Not done yet
+
+- Josh's listening (stage 0 asked him for ten). Stage 0 also called for twenty takes; this run made 12.
+- Speed with a cached sampler.
+
+**Next step: wire it in (stage 2)**: a bridge job that runs the infill script on the Mac, a
+`write_part` action, the validator (one note per channel, chip range), and takes into the Next list. A
+cached sampler first if 30–80 s per take is too slow to wait for.
+
+---
+
 ## Sources
 
 Models
