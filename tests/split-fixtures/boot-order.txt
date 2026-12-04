@@ -457,6 +457,8 @@ $("playermenuclose").addEventListener("click", () => playerMenuClose());
 if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
 $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); }, {passive: true});
 $("imppplay").addEventListener("click", () => { playerPlayImported(); });
+const fxPlay = $("imppfxplay");
+if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); });
 $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
 $("playerplay").addEventListener("click", () => playerToggle());
 $("playerprev").addEventListener("click", playerPrev);
@@ -476,10 +478,18 @@ let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, in
 setInterval(() => {
 initPlayerScrub();
 playerLayout();
-setTimeout(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }, 3000);
+setTimeout(() => kvOpen().then(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000);
+const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
+kvOpen().then(libRedraw);
+songLSOnRemote(libRedraw);
 if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
 let firstRun = false;
 try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
 if (firstRun) {
+const st = kvState();
+if (st.mode === "off") return;
+const hide = () => { kvFlush(); };
+try {
+try {
 (async function boot() {
 if (typeof window !== "undefined" && window.__NR_EXPOSE) exposeGlobals();

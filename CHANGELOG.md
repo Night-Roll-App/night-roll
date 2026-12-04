@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: your song list moves from the small settings store (about 5 MB, full on a big library) into the device's database, which has room for far more. The first launch after the update copies every entry, checks the copy entry by entry, and only then switches over — a few seconds once, with "Moving your library: n of N" on screen. Nothing is deleted: the old entries stay where they were. If the copy cannot be made or checked, the app keeps using the old store and tries again next launch; the ⚠ log says which.
 - Retro Player: the debug log says how long each launch took — catalog, first song, and building the whole Library list, in ms.
 - Retro Player: songs open again on a device whose storage is full. A step added on 2026-12-03 wrote a note into every imported song's entry until the device's small settings store had no room left; after that every song said "couldn't open". Opening and playing no longer depend on that store having room, the notes are now a third of the size (existing ones are shortened, nothing is removed), and the app keeps some room free. When the store is nearly full the ⚠ log says so, and the debug log shows what fills it.
 - Album play and the Retro Player: a song that fails to open no longer leaves the song before it playing under the new song's name. It says why, moves on to the next song, and if nothing opens the name on screen goes back to the song that is open.

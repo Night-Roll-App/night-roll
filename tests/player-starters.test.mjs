@@ -107,7 +107,7 @@ test("full storage: every starter still opens and plays — A, then B, then B ag
 test("full storage: an imported game's song opens too (its stub is on the device; the store takes nothing more)", async () => {
   const stub = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "sq1", notes: [{t: 0, d: 96, p: 60, v: 90}]}]});
   const keys = ["albums/snes/wild-guns/track-01.mid", "albums/snes/wild-guns/track-02.mid"];
-  const app = await createApp({edition: "player", storage: {["ff1roll-draft-" + keys[0]]: stub("Opening"), ["ff1roll-draft-" + keys[1]]: stub("Stage 1")}});
+  const app = await createApp({edition: "player", idb: false, storage: {["ff1roll-draft-" + keys[0]]: stub("Opening"), ["ff1roll-draft-" + keys[1]]: stub("Stage 1")}});
   app.context.fetch = bundleFetch();
   for (let i = 0; i < 400 && !app.run("S.songKey"); i++) await new Promise(r => setTimeout(r, 5));
   app.run("S.played = []; play = async () => { S.played.push(S.songKey); }; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}");
@@ -124,7 +124,9 @@ test("full storage: an imported game's song opens too (its stub is on the device
   }
 });
 
-// a localStorage with a size limit, counted as WebKit counts it (keys + values, in characters)
+// a localStorage with a size limit, counted as WebKit counts it (keys + values, in characters). The tests below run with
+// the song store off (idb: false) — the song list in localStorage, where its room is what they measure; in live mode the
+// stubs are in IndexedDB and impStoreHasRoom is always true (songstore tests)
 const limitStore = (app, chars) => app.run(`{
   const real = localStorage.setItem.bind(localStorage);
   globalThis.__used = () => { let n = 0; for (const k of Object.keys(localStorage)) { const v = localStorage.getItem(k); if (typeof v === "string") n += k.length + v.length; } return n; };
@@ -137,7 +139,7 @@ test("effects backfill never fills the store: a song's verdict is its version al
   const stub = (i, effect) => JSON.stringify({capture: true, title: "Track " + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, ...(effect ? {effect} : {})});
   for (let i = 0; i < N; i++) storage["ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid"] =
     stub(i, i < 30 ? {isEffect: false, reason: "loops", v: 1} : i === 30 ? {isEffect: true, reason: "short: 3 s, no loop", v: 1} : null); // 30 written whole by the first build, one effect, 29 not classified yet
-  const app = await createApp({edition: "player", storage});
+  const app = await createApp({edition: "player", idb: false, storage});
   const key = i => "ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid";
   const eff = i => JSON.parse(app.run(`localStorage.getItem(${JSON.stringify(key(i))})`)).effect;
   // the store is full to the last character, as the first build left it
@@ -169,7 +171,7 @@ test("storage report: what fills localStorage, by family of keys, largest first 
   const storage = {"ff1roll-mode": "learning"};
   for (let i = 0; i < 20; i++) storage["ff1roll-draft-albums/nes/g/track-" + i + ".mid"] = JSON.stringify({capture: true, title: "T" + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, effect: {v: 1}});
   for (let i = 0; i < 5; i++) storage["ff1roll-notes-albums/nes/g/track-" + i + ".mid"] = "[]";
-  const app = await createApp({edition: "player", storage});
+  const app = await createApp({edition: "player", idb: false, storage});
   const r = j(app.run("storageReport()"));
   assert.equal(r.families[0].name, "ff1roll-draft");
   assert.equal(r.families[0].count, 20);

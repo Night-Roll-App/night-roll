@@ -90,7 +90,7 @@ import { fileStatus } from "../ui/chrome.js";
 import { folderFromInput } from "../model/provenance.js";
 import { ctlCopy } from "../midi/parse.js";
 import { PLAYER } from "../edition.js";
-import { songLS } from "../platform/songstore.js";
+import { songLS, kvOpen } from "../platform/songstore.js";
 
 // ---- Import hub (docs/import-hub-design.md): File → Import… opens one screen,
 // one section per format, instead of the old <label for="fileinput"> that just
@@ -916,8 +916,9 @@ export function fsubImportAlbum(slug) {
 export function initHub1() {
   if (PLAYER) { // an import the app was closed in carries on by itself (capture.js impResumeBoot) — after jobsLoad (initSheets9, later in main.js) and boot's own song open
     S.impResumeCheck = true;
-    setTimeout(() => impResumeBoot(openChipAlbum).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
-    setTimeout(() => { try { impTrashPurge(); } catch (err) { setInfo("⚠ old versions could not be tidied: " + err.message); } }, 1400); // replace's moved songs: a cut-short move finished, 14-day-old ones purged
+    // both read and remove stubs: never before the song store has answered (an absent stub then is "not known yet")
+    setTimeout(() => kvOpen().then(() => impResumeBoot(openChipAlbum)).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
+    setTimeout(() => kvOpen().then(() => { try { impTrashPurge(); } catch (err) { setInfo("⚠ old versions could not be tidied: " + err.message); } }), 1400); // replace's moved songs: a cut-short move finished, 14-day-old ones purged
   }
   document.getElementById("cfgnsfcreate").addEventListener("click", async e => {
     const btn = e.currentTarget, out = document.getElementById("cfgnsfstatus");

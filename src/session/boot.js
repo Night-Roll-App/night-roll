@@ -20,6 +20,7 @@ import { reflectSongURL } from "./song.js";
 import { loadSong } from "./song.js";
 import { nativeOpenHook } from "../import/hub.js";
 import { PLAYER } from "../edition.js";
+import { kvOpen, kvProgressLine, kvState } from "../platform/songstore.js";
 import { playerLaunchMeasure } from "../player/player.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { songLS } from "../platform/songstore.js";
@@ -52,6 +53,9 @@ export function boot() {
     // running, so the dangerous window has passed — clear it now, not at the
     // end of boot(), so a slow catalog fetch can never trip a false alarm.
     if (typeof window !== "undefined" && window.__nrBoot) { clearTimeout(window.__nrBoot); window.__nrBoot = null; }
+    // the Player's song list is in memory before anything reads it (the first launch after the update moves it here,
+    // a few seconds once); every other edition: off, and boot goes on in the same turn as before the store existed
+    if (kvState().mode === "opening") await kvOpen({progress: kvProgressLine});
     await restoreFolder(); // where data lives decides what the catalog holds
     renderFolderUI();
     try { await initCatalog(); S.bootMarks.catalog = performance.now(); }

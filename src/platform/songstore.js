@@ -216,6 +216,7 @@ export function kvDateOf(at) { const d = new Date(at); return isNaN(d) ? String(
 // with the mode it ended in. Never writes to localStorage except the one-word hint, inside try.
 export function kvOpen(opts = {}) {
   const st = kvState();
+  if (typeof opts.progress === "function") st.progress = opts.progress; // whichever caller came first, boot's line is shown
   if (st.mode !== "opening") return Promise.resolve(st.mode);
   if (st.opening) return st.opening;
   const run = {cancelled: false, settled: false};
@@ -248,12 +249,15 @@ async function kvRun(st, run, opts) {
   catch (e) { return {mode: "legacy", why: "the marker could not be read: " + (e && e.message || e)}; } // nothing cleared
   if (kvVerified(rec)) {
     st.moved = {at: rec.at, count: rec.count, sha: rec.sha};
+    const tl = Date.now();
     const map = await kvLoad(db);
+    st.times = {load: Date.now() - tl};
     if (!hint) kvHintWrite(rec.at);
     return {mode: "live", map};
   }
   // not moved yet, or a run that was cut short, or the store was lost since: copy from localStorage's old keys
   if (run.cancelled) return {mode: "legacy", why: "cancelled"};
+  const times = st.times = {}, t0 = Date.now(); // wall clock, for the report and the replay
   const snap = new Map();
   let chars = 0;
   for (const k of Object.keys(localStorage)) {
@@ -265,7 +269,8 @@ async function kvRun(st, run, opts) {
   const keys = [...snap.keys()].sort();
   const sha = await kvHash(keys, snap);
   const N = keys.length;
-  const progress = typeof opts.progress === "function" ? opts.progress : () => {};
+  times.snapshot = Date.now() - t0;
+  const progress = (d, n) => { if (typeof st.progress === "function") st.progress(d, n); };
   // another tab may have finished the move: every step first reads the marker, in the same transaction, and stops
   let other = false;
   const guarded = body => (kv, meta) => { const r = meta.get("state"); r.onsuccess = () => { if (kvVerified(r.result)) other = true; else body(kv, meta); }; };
@@ -278,8 +283,10 @@ async function kvRun(st, run, opts) {
       await kvTx(db, "readwrite", guarded(kv => { for (const k of part) kv.put({k, v: snap.get(k)}); }));
       progress(Math.min(N, i + st.chunk), N);
     }
+    times.copy = Date.now() - t0 - times.snapshot;
     if (!other) {
       const rows = await kvTx(db, "readonly", kv => kv.getAll());
+      times.verify = Date.now() - t0 - times.snapshot - times.copy;
       const bad = rows.length !== N ? "rows " + rows.length + " of " + N : (() => { for (const r of rows) if (!snap.has(r.k) || snap.get(r.k) !== r.v) return "a row differs"; return ""; })();
       if (bad) return {mode: "legacy", why: "the copy did not verify (" + bad + ")"};
       if (run.cancelled) return {mode: "legacy", why: "cancelled"};

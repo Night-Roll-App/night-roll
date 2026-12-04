@@ -73,7 +73,7 @@ import { PERF_FLAGS } from "../platform/base.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { jobCancel } from "../ui/sheets.js";
 import { setControl } from "../ui/controls.js";
-import { songLS } from "../platform/songstore.js";
+import { songLS, kvState } from "../platform/songstore.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -836,6 +836,8 @@ export async function impCaptureCommit(sess, n, res, api, i) {
       if (has === false) throw new Error("its notes could not be stored on this device");
       if (has && S.impNotes) S.impNotes.add(row.key);
     }
+    // …and its stub and loop note: in the Player's song store they are queued, and a song marked done must have landed
+    if (!(await songLS.flush())) throw new Error("its entry in the song list could not be saved on this device");
     row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + cap.bpm + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
@@ -2118,6 +2120,7 @@ export function initCapture1() {
 // write then failed every open.
 export const IMP_FX_RESERVE = 150000, IMP_FX_PROBE_EVERY = 500; // characters kept free; a probe covers that many small writes (≈ 40 characters each)
 export function impStoreHasRoom(chars) { // can localStorage take this much more? (no API says: a scratch write does)
+  if (kvState().mode === "live") return true; // the song list is in the song store (platform/songstore.js): its writes never need this room
   const k = "nr-room-probe";
   try { localStorage.setItem(k, "x".repeat(chars)); localStorage.removeItem(k); return true; }
   catch (err) { try { localStorage.removeItem(k); } catch (e) { /* nothing written */ } return false; }

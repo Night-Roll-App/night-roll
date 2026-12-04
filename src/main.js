@@ -45,6 +45,7 @@ import { initPush1 } from "./ask/push.js";
 import { initAnnotate1 } from "./ask/annotate.js";
 import { initAlbum1 } from "./session/album.js";
 import { initPlayer1 } from "./player/player.js";
+import { initSongstore1 } from "./platform/songstore.js";
 import { initBoot1, boot } from "./session/boot.js";
 
 installHooks(); // docs/split-phase2-plan.md §1 M1: before any init*() / top-level effect — every S.hooks port throws if called first
@@ -126,6 +127,7 @@ initSaveAudit1(); // Settings → Other → Check saved copies (read-only, docs/
 initSheets9();
 initAudition1(); // the Drummer audition bar + its strip over the roll (ui/audition.js)
 initPlayer1(); // the Retro Player edition's bar, sheet and lock-screen handlers — a no-op in every other edition (src/player/player.js)
+initSongstore1(); // the Player's song store: flush on hide, the two-tab channel — a no-op where the store is off (platform/songstore.js)
 boot();
 
 if (typeof window !== "undefined" && window.__NR_EXPOSE) exposeGlobals();

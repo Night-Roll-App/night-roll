@@ -78,7 +78,7 @@ test("player: games know their system (folder for the catalog, file type for imp
   // the toggle: a device-local pref, off by default
   assert.equal(app.run("S.player.bySystem"), false);
   app.run("playerSetBySystem(true)");
-  assert.equal(app.run('localStorage.getItem("nr-player-libby")'), "system");
+  assert.equal(app.run('songLS.getItem("nr-player-libby")'), "system");
   app.run("S.player.bySystem = false; playerPrefsLoad()");
   assert.equal(app.run("S.player.bySystem"), true);
   app.run('playerSheetOpen("library")');
@@ -287,8 +287,8 @@ test("Library game page (retro-ui plan step 3): a row opens it — the full titl
   assert.deepEqual(j(lit()), [], "for a moment");
   app.run('document.getElementById("playerbody").scrollTop = 5; playerSheetRender(); S.flush()');
   assert.equal(app.run('document.getElementById("playerbody").scrollTop'), 5, "a redraw does not scroll again");
-  assert.equal(app.run('localStorage.getItem("nr-player-libat")'), "pub:" + long, "a device pref");
-  assert.equal(app.run('localStorage.getItem("nr-player-libgame")'), null, "no page open");
+  assert.equal(app.run('songLS.getItem("nr-player-libat")'), "pub:" + long, "a device pref");
+  assert.equal(app.run('songLS.getItem("nr-player-libgame")'), null, "no page open");
 });
 
 test("Library place survives a relaunch (Josh #441): the open game page comes back, and the list opens at the game row last opened", async () => {
@@ -774,7 +774,7 @@ test("import: a set named by title only takes its order from the tags' disc/trac
   app.run(`document.getElementById("impslug").value = "Chrono Trigger"`);
   const res = `{cap: {secs: 1, bpm: 120, looped: false, snapped: true, warnings: []}, parsed: {ppq: 96, tempos: [], tracks: []}, tracks: [], secs: 1, tagged: true, slug: "chrono-trigger"}`;
   for (const n of [4, 1]) await app.run(`(async () => { const r = ${res}; await impCaptureCommit(S.nsfSess, ${n}, r); })()`);
-  const order = k => app.run(`(JSON.parse(localStorage.getItem(draftStoreKey(S.nsfSess.rows[${k}].key))) || {}).order`);
+  const order = k => app.run(`(JSON.parse(songLS.getItem(draftStoreKey(S.nsfSess.rows[${k}].key))) || {}).order`);
   assert.equal(order(4), 4);
   assert.equal(order(1), 1);
 });
@@ -805,11 +805,11 @@ test("import: re-importing an album already here captures nothing it has — its
   app.run(`document.getElementById("impslug").value = "Chrono Trigger"`);
   const res = `{cap: {secs: 1, bpm: 120, looped: false, snapped: true, warnings: []}, parsed: {ppq: 96, tempos: [], tracks: []}, tracks: [], secs: 1, tagged: true, slug: "chrono-trigger"}`;
   for (const n of [1, 2, 3]) await app.run(`(async () => { const r = ${res}; await impCaptureCommit(S.nsfSess, ${n}, r); })()`);
-  const stub = k => JSON.parse(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/${k}.mid"))`));
+  const stub = k => JSON.parse(app.run(`songLS.getItem(draftStoreKey("albums/snes/chrono-trigger/${k}.mid"))`));
   assert.equal(stub("presentiment").src, "presentiment.spc", "a capture records its file");
   assert.equal(stub("presentiment").order, 1);
   // an older capture (no src): matched by its title-key
-  app.run(`{ const k = draftStoreKey("albums/snes/chrono-trigger/ayla-s-theme.mid"); const d = JSON.parse(localStorage.getItem(k)); delete d.src; localStorage.setItem(k, JSON.stringify(d)); }`);
+  app.run(`{ const k = draftStoreKey("albums/snes/chrono-trigger/ayla-s-theme.mid"); const d = JSON.parse(songLS.getItem(k)); delete d.src; songLS.setItem(k, JSON.stringify(d)); }`);
   // the same files again, with a playlist that puts Zeal Palace first
   app.context.__b = files.concat([{name: "ct.m3u", bytes: new TextEncoder().encode("zeal-palace.spc\n")}]);
   assert.equal(await app.run("importTagged(__b).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
@@ -835,7 +835,7 @@ test("import: a zip imported before, unchanged, with its songs still here, is 'a
   assert.deepEqual(await pick(zip), [["Alpha Quest", false, key]], "never imported: it imports, carrying its key");
   app.run(`impZipRemember(${JSON.stringify(key)}, "albums/snes/alpha-quest")`);
   assert.deepEqual(await pick(zip), [["Alpha Quest", false, key]], "remembered but its songs are gone: it imports");
-  app.run(`localStorage.setItem(draftStoreKey("albums/snes/alpha-quest/opening.mid"), JSON.stringify({capture: true, title: "Opening"}))`);
+  app.run(`songLS.setItem(draftStoreKey("albums/snes/alpha-quest/opening.mid"), JSON.stringify({capture: true, title: "Opening"}))`);
   assert.deepEqual(await pick(zip), [["Alpha Quest", true, key]], "the same zip, its songs here: already in, skipped");
   const changed = storedZip([["Alpha Quest (SNES)/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha Quest (SNES)/02 Field.spc", spcTagged("Alpha Quest", "Field")], ["alpha-quest.m3u", new TextEncoder().encode("02 Field.spc\n")]]);
   assert.equal((await pick(changed))[0][1], false, "a playlist added: another key, it imports (and keeps the songs already in — impHaveSkip)");
@@ -858,7 +858,7 @@ test("import: a song whose notes never reached IndexedDB is not in — its captu
   const commit = n => app.run(`(async () => { try { await impCaptureCommit(S.nsfSess, ${n}, ${res}); return "saved"; } catch (err) { return err.message; } })()`);
   assert.equal(await commit(1), "its notes could not be stored on this device", "no notes: the song fails, never '✓ saved'");
   const key = "albums/snes/chrono-trigger/zeal-palace.mid";
-  assert.match(app.run(`localStorage.getItem(draftStoreKey(${JSON.stringify(key)}))`), /"tracksRef":1/, "the stub went in at once");
+  assert.match(app.run(`songLS.getItem(draftStoreKey(${JSON.stringify(key)}))`), /"tracksRef":1/, "the stub went in at once");
   app.run(`idbDraftPut = async k => { __notes.add(k); return true; }`);
   assert.equal(await commit(2), "saved", "notes landed: saved");
   await app.run("impNotesRefresh()");
@@ -877,7 +877,7 @@ test("import: a song whose notes never reached IndexedDB is not in — its captu
 test("Retro Player: a local album's Game order / A–Z switch — draft.order or titles, one device pref (Josh #1408)", async () => {
   const app = await importApp();
   app.run(`for (const [k, title, order] of [["albums/imports/t/b.mid", "Beta", 1], ["albums/imports/t/a.mid", "Alpha", 2], ["albums/imports/t/c.mid", "Gamma", 0]])
-    localStorage.setItem(draftStoreKey(k), JSON.stringify({title, ...(order ? {order} : {})}))`);
+    songLS.setItem(draftStoreKey(k), JSON.stringify({title, ...(order ? {order} : {})}))`);
   const keys = `["albums/imports/t/a.mid", "albums/imports/t/b.mid", "albums/imports/t/c.mid"]`;
   app.run(`S.albumOrderPref = "game"`);
   assert.deepEqual(j(app.run(`playerLocalOrder(${keys}, true)`)), ["albums/imports/t/b.mid", "albums/imports/t/a.mid", "albums/imports/t/c.mid"], "game order: recorded places, then the rest");
@@ -952,7 +952,7 @@ const resumeApp = async () => {
       if (__cut && __cut[0] === slug && __cut[1] === n) { api.update(i, {st: "running", pct: 0.4}); await new Promise(r => { __gate = r; }); }
       __captured.push(slug + " " + n);
       const key = "albums/snes/" + slugify(slug) + "/song-" + n + ".mid";
-      localStorage.setItem(draftStoreKey(key), JSON.stringify({capture: true, title: "Song " + n}));
+      songLS.setItem(draftStoreKey(key), JSON.stringify({capture: true, title: "Song " + n}));
       S.nsfSess.rows[n].key = key; api.update(i, {st: "done", pct: 1, key}); return true;
     };
     __album = (label, n) => ({kind: "spc", label, count: n, titles: Array.from({length: n}, (_, i) => label + " " + (i + 1)), files: Array.from({length: n}, (_, i) => ({name: label + "-" + (i + 1) + ".spc", bytes: new Uint8Array([i])})), m3us: []});
@@ -987,9 +987,9 @@ test("player import resume: an import the app was closed in carries on by itself
   const job = j(app.run("S.impQueue.albums[0].job"));
   assert.equal(job.state, "done");
   assert.deepEqual(job.items.map(x => x.key), [1, 2, 3, 4, 5].map(n => "albums/snes/chrono-trigger/song-" + n + ".mid"), "one draft per song, none doubled");
-  for (let n = 1; n <= 5; n++) assert.notEqual(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/song-${n}.mid"))`), null, "song " + n + " is in the Library");
+  for (let n = 1; n <= 5; n++) assert.notEqual(app.run(`songLS.getItem(draftStoreKey("albums/snes/chrono-trigger/song-${n}.mid"))`), null, "song " + n + " is in the Library");
   assert.equal(app.run("Object.keys(__kept).length"), 0, "the finished import's kept copy is deleted");
-  assert.equal(app.run(`localStorage.getItem(IMP_SRC_ENDED)`), null);
+  assert.equal(app.run(`songLS.getItem(IMP_SRC_ENDED)`), null);
   assert.equal(app.run("playerStoppedImports().length"), 0, "the resumed import retires the old job's note");
   assert.equal(app.el("impptitle").textContent, "Import finished");
 });
@@ -1000,7 +1000,7 @@ test("player import resume: two games — the first came in before the app close
   await flush();
   assert.deepEqual(j(app.run("__captured")), ["Alpha Quest 1", "Alpha Quest 2", "Beta Saga 1", "Beta Saga 2"]);
   app.run(`S.jobs = S.jobs.filter(x => x.album !== 0); jobsSave(true)`); // jobsAutoClear: a finished job leaves the list after 10 s
-  app.run(`localStorage.removeItem(draftStoreKey("albums/snes/beta-saga/song-1.mid"))`); // he deleted one of them meanwhile
+  app.run(`songLS.removeItem(draftStoreKey("albums/snes/beta-saga/song-1.mid"))`); // he deleted one of them meanwhile
   app.run("impCheckpoint(); __relaunch(); __opened = []");
   app.run(`__cut = null; __run2 = impResumeBoot(__openAlbum)`);
   assert.equal(await app.run("__run2"), true);
@@ -1019,7 +1019,7 @@ test("player import resume: Stop import deletes the kept copy (the songs already
   await app.run("__run1");
   assert.equal(app.run("S.impQueue.done"), true);
   assert.equal(app.run("Object.keys(__kept).length"), 0, "stopped: the kept copy goes");
-  assert.notEqual(app.run(`localStorage.getItem(draftStoreKey("albums/snes/chrono-trigger/song-1.mid"))`), null, "a song already in stays");
+  assert.notEqual(app.run(`songLS.getItem(draftStoreKey("albums/snes/chrono-trigger/song-1.mid"))`), null, "a song already in stays");
   assert.equal(await app.run("impResumeBoot(__openAlbum)"), false, "nothing to carry on");
   // a kept copy, then a new pick: one kept import at a time
   app.run(`__kept = {"imp-old": {id: "imp-old", started: 1, albums: []}}; __cut = null`);
@@ -1034,14 +1034,14 @@ test("player import resume, song by song (#1402): the kept progress resumes at t
   assert.deepEqual(j(app.run("__captured")), ["Chrono Trigger 1", "Chrono Trigger 2", "Chrono Trigger 3"]);
   assert.equal(app.run("__progWrites"), 4, "one write per song started (songs 1-4), none per tick");
   assert.deepEqual(j(app.run("Object.values(__prog)[0]")), {songs: {1: {st: "done", key: "albums/snes/chrono-trigger/song-1.mid"}, 2: {st: "done", key: "albums/snes/chrono-trigger/song-2.mid"}, 3: {st: "done", key: "albums/snes/chrono-trigger/song-3.mid"}}, run: {n: 4, hits: 1}, end: null});
-  app.run(`localStorage.removeItem("ff1roll-jobs"); __relaunch()`); // the mirror is gone (a full localStorage, a kill inside its 250 ms)
+  app.run(`songLS.removeItem("ff1roll-jobs"); __relaunch()`); // the mirror is gone (a full localStorage, a kill inside its 250 ms)
   assert.equal(app.run("S.jobs.length"), 0);
   app.run(`__cut = null; __run2 = impResumeBoot(__openAlbum)`);
   assert.equal(await app.run("__run2"), true);
   assert.deepEqual(j(app.run("__captured.slice(3)")), ["Chrono Trigger 4", "Chrono Trigger 5", "Chrono Trigger 6"], "from song 4 on; 1-3 not again");
   const job = j(app.run("S.impQueue.albums[0].job"));
   assert.deepEqual(job.items.map(x => x.key), [1, 2, 3, 4, 5, 6].map(n => "albums/snes/chrono-trigger/song-" + n + ".mid"));
-  const drafts = j(app.run(`Object.keys(localStorage).filter(k => k.includes("chrono-trigger"))`)).length;
+  const drafts = j(app.run(`songLS.keys().filter(k => k.includes("chrono-trigger"))`)).length;
   assert.equal(drafts, 6, "six songs, six drafts");
   assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.st, a.ok])")), [["done", 6]]);
   assert.equal(app.run("Object.keys(__prog).length + Object.keys(__kept).length"), 0, "the progress goes with the kept copy");
@@ -1100,7 +1100,7 @@ test("player import resume: the source — the kept copy is the pick's own bytes
   const cap = readFileSync(path.join(root, "src/import/capture.js"), "utf8"), st = readFileSync(path.join(root, "src/platform/storage.js"), "utf8"), hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
   assert.match(st, /indexedDB\.open\("ff1roll", 7\)/);
   assert.match(st, /if \(!db\.objectStoreNames\.contains\("impsrc"\)\) db\.createObjectStore\("impsrc"\);/);
-  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n\s*setTimeout\(\(\) => impResumeBoot\(openChipAlbum\)/);
+  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n(\s*\/\/[^\n]*\n)?\s*setTimeout\(\(\) => kvOpen\(\)\.then\(\(\) => impResumeBoot\(openChipAlbum\)\)/, "after the song store answers (docs/plans/2026-12-03-retro-stub-store.md §4.2)");
   assert.match(cap, /if \(document\.visibilityState === "hidden"\) impCheckpoint\(\);/);
   assert.match(cap, /nativeCall\("KeepAwake", "set", \{on: !!on\}\)/);
 });
@@ -1158,7 +1158,7 @@ test("import queue: a sheet closed mid-import stays closed when the next album o
 // wrong, ✕ did not say whether it stops the import, Open was no use, the messages were ours, "tap to read" could
 // not be tapped). A fake album opener and a job the test steps by hand stand in for the capture; the queue, the
 // paint and the buttons are the app's own.
-const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+const flush = async () => { for (let i = 0; i < 60; i++) await new Promise(r => setImmediate(r)); }; // enough turns for the fake IndexedDB (setImmediate per request) the Player runs on
 const importScreen = async edition => {
   const app = await createApp(edition ? {edition} : {});
   app.run(`__ctl = []; __wake = {asked: 0, released: 0};
@@ -1272,7 +1272,7 @@ test("player import screen: a tap in the list between progress paints lands ever
     __openAlbum = async a => { S.nsfSess = __sess(a.titles); document.getElementById("impslug").value = a.label; return true; };
     captureJobStart = ns => jobStart("capture", "t", ns.map(n => ({label: S.nsfSess.trackList[n - 1].title})), api => new Promise(res => { __ctl.push({api, res}); }));
     __run = impQueueRun([{label: "Long Album", count: 90, titles: Array.from({length: 90}, (_, i) => "Song " + (i + 1))}], __openAlbum)`);
-  for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+  await flush();
   const head = app.run(`S.impQueue.albums[0].ui.head`), list = app.run(`document.getElementById("impplist")`);
   assert.equal(app.run(`S.impQueue.albums[0].ui.rows.length`), 90, "every song of a long album has its row");
   let folded = false;
@@ -1936,8 +1936,8 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
   const plan = j(app.run(`__plan = impReplacePlan("spring.zip|120|dddd", "albums/nes/", ${files})`));
   assert.deepEqual(plan.dirs, ["albums/nes/16-928e000000/"], "the zip's name nominated the folder, its songs' files confirmed it — whatever the new title is");
   assert.deepEqual(plan.old.map(o => o.key.split("/").pop()), ["first.mid", "gone.mid", "second.mid"], "the song with annotations is never old");
-  app.run(`localStorage.setItem("ff1roll-draft-albums/nes/spring-ost/opening.mid", ${JSON.stringify(capStub("Opening", 1, "spring.nsf#1", "spring.zip"))});
-    localStorage.setItem("ff1roll-draft-albums/nes/spring-ost/battle.mid", ${JSON.stringify(capStub("Battle", 2, "spring-v2.nsf#2", "spring.zip"))})`);
+  app.run(`songLS.setItem("ff1roll-draft-albums/nes/spring-ost/opening.mid", ${JSON.stringify(capStub("Opening", 1, "spring.nsf#1", "spring.zip"))});
+    songLS.setItem("ff1roll-draft-albums/nes/spring-ost/battle.mid", ${JSON.stringify(capStub("Battle", 2, "spring-v2.nsf#2", "spring.zip"))})`);
   app.run(`S.currentPath = "albums/nes/16-928e000000/second.mid"; S.playing = false`); // the last song is open (relaunched onto it)
   const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/spring-ost/opening.mid", order: 1, src: "spring.nsf#1"}, {key: "albums/nes/spring-ost/battle.mid", order: 2, src: "spring-v2.nsf#2"}])`));
   for (let i = 0; i < 50; i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
@@ -1946,14 +1946,14 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
   assert.deepEqual(r.moved, {"albums/nes/16-928e000000/first.mid": "albums/nes/spring-ost/opening.mid", "albums/nes/16-928e000000/second.mid": "albums/nes/spring-ost/battle.mid"}, "by its file, else by its place");
   const games = () => j(app.run("playerGames()")).map(g => [g.title, g.songs.map(s => s[0])]).sort();
   assert.deepEqual(games(), [["16 928e000000", ["Noted"]], ["Other", ["Other"]], ["Spring Ost", ["Opening", "Battle"]]], "the new album; the annotated song where it was; the other album untouched");
-  assert.match(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/16-928e000000/noted.mid")`), /bass doubles/, "annotations are never touched");
-  assert.match(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/16-928e000000/second.mid")`), /loop: 5\.1/, "a moved song's capture-only notes stay for Undo (the purge takes them)");
-  const rec = j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify(r.trash)}))`));
+  assert.match(app.run(`songLS.getItem("ff1roll-notes-albums/nes/16-928e000000/noted.mid")`), /bass doubles/, "annotations are never touched");
+  assert.match(app.run(`songLS.getItem("ff1roll-notes-albums/nes/16-928e000000/second.mid")`), /loop: 5\.1/, "a moved song's capture-only notes stay for Undo (the purge takes them)");
+  const rec = j(app.run(`JSON.parse(songLS.getItem(${JSON.stringify(r.trash)}))`));
   assert.match(r.trash, /^nr-imp-trash-\d{4}-\d\d-\d\d-/, "a dated trash record");
   assert.deepEqual([rec.songs.length, rec.done], [3, 1], "the three stubs, kept whole");
   assert.deepEqual(j(app.run("recentSongs()")), [{key: "albums/nes/spring-ost/battle.mid", title: "Battle"}, {key: "albums/nes/other/track.mid", title: "Other"}, {key: "albums/nes/spring-ost/opening.mid", title: "Opening"}], "Recent follows each song, in place");
-  assert.equal(app.run(`localStorage.getItem("ff1roll-lastsong")`), "albums/nes/spring-ost/battle.mid");
-  assert.deepEqual(j(app.run(`JSON.parse(localStorage.getItem(IMP_ZIPS))["spring.zip|100|aaaa"].dirs`)), ["albums/nes/16-928e000000"], "the old zip's record keeps the folder that still holds a song");
+  assert.equal(app.run(`songLS.getItem("ff1roll-lastsong")`), "albums/nes/spring-ost/battle.mid");
+  assert.deepEqual(j(app.run(`JSON.parse(songLS.getItem(IMP_ZIPS))["spring.zip|100|aaaa"].dirs`)), ["albums/nes/16-928e000000"], "the old zip's record keeps the folder that still holds a song");
   // the next change finds the album by draft.zip on its songs
   assert.deepEqual(j(app.run(`impReplacePlan("spring.zip|130|eeee", "albums/nes/", ["spring.nsf#1", "spring-v2.nsf#2"])`)).dirs, ["albums/nes/spring-ost/"]);
   // Undo on the finished screen: the old songs come back beside the new ones, the record goes
@@ -1963,7 +1963,7 @@ test("a changed zip of an album already here replaces it (Josh #1581): found by 
   app.el("imppundo").click();
   assert.equal(app.el("imppundo").style.display, "none");
   assert.match(app.el("imppgame").textContent, /1 updated · old versions back/);
-  assert.equal(app.run(`localStorage.getItem(${JSON.stringify(r.trash)})`), null);
+  assert.equal(app.run(`songLS.getItem(${JSON.stringify(r.trash)})`), null);
   assert.deepEqual(games(), [["16 928e000000", ["First", "Second", "Gone", "Noted"]], ["Other", ["Other"]], ["Spring Ost", ["Opening", "Battle"]]]);
 });
 
@@ -1994,7 +1994,7 @@ test("replace never reaches another source (review R1-R3, R6): two different zip
   // a many-game zip changed: game 1's plan holds game 1's songs only; finishing it leaves games 2…n whole
   const p1 = plan("pack.zip|2|bbbb", "albums/nes/", ["one.nsf#1", "one.nsf#2", "one.nsf#3"]);
   assert.deepEqual([p1.dirs, p1.old.map(o => o.key)], [["albums/nes/game-one/"], ["albums/nes/game-one/a.mid", "albums/nes/game-one/b.mid", "albums/nes/game-one/c.mid"]]);
-  app.run(`localStorage.setItem("ff1roll-draft-albums/nes/one-fixed/a.mid", ${JSON.stringify(capStub("A2", 1, "one.nsf#1", "pack.zip"))})`);
+  app.run(`songLS.setItem("ff1roll-draft-albums/nes/one-fixed/a.mid", ${JSON.stringify(capStub("A2", 1, "one.nsf#1", "pack.zip"))})`);
   app.context.__p1 = p1;
   app.run(`impReplaceFinish(__p1, [{key: "albums/nes/one-fixed/a.mid", order: 1, src: "one.nsf#1"}])`); // the import stopped after game 1
   assert.equal(app.run(`importDraftKeys().filter(k => k.startsWith("albums/nes/game-two/")).length`), 3, "game 2's songs are all there");
@@ -2002,8 +2002,8 @@ test("replace never reaches another source (review R1-R3, R6): two different zip
   // two albums in one folder: only this zip's songs, never the folder
   const p3 = plan("pack.zip|2|bbbb", "albums/nes/", ["three.nsf#1", "three.nsf#2", "three.nsf#3"]);
   assert.deepEqual(p3.old.map(o => o.key.split("/").pop()), ["a.mid", "b.mid", "c.mid"], "not d/e (untagged, other files) nor f (another zip)");
-  assert.equal(app.run(`localStorage.setItem("ff1roll-ts-x", "4/4"), impHasAnnotations("x")`), false, "the meter stash every opened song got before 2026-12-03 is not his (a played song is replaced too)");
-  assert.equal(app.run(`localStorage.setItem("ff1roll-edits-x", "[]"), impHasAnnotations("x")`), true, "an edits record keeps a song");
+  assert.equal(app.run(`songLS.setItem("ff1roll-ts-x", "4/4"), impHasAnnotations("x")`), false, "the meter stash every opened song got before 2026-12-03 is not his (a played song is replaced too)");
+  assert.equal(app.run(`songLS.setItem("ff1roll-edits-x", "[]"), impHasAnnotations("x")`), true, "an edits record keeps a song");
 });
 
 test("replace is the Retro Player's only (review R5): the DAW's plan is always empty, so its captures and annotations are never moved", async () => {
@@ -2026,18 +2026,18 @@ test("a song with a hand-written meter (timesig: note) is never replaced (third 
   const plan = j(app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`));
   assert.deepEqual(plan.old.map(o => o.key.split("/").pop()), ["a.mid", "c.mid"], "not planned");
   // he wrote the meter after the plan was made: the finish leaves it too
-  app.run(`localStorage.setItem("ff1roll-notes-albums/nes/old/c.mid", ${JSON.stringify(ts)})`);
-  app.run(`localStorage.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
+  app.run(`songLS.setItem("ff1roll-notes-albums/nes/old/c.mid", ${JSON.stringify(ts)})`);
+  app.run(`songLS.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
   const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/new/a.mid", order: 1, src: "s.nsf#1"}])`));
   assert.deepEqual(r.removed, ["albums/nes/old/a.mid"], "only the song without one moved");
-  for (const k of ["b", "c"]) assert.notEqual(app.run(`localStorage.getItem("ff1roll-draft-albums/nes/old/${k}.mid")`), null, k + " stays");
+  for (const k of ["b", "c"]) assert.notEqual(app.run(`songLS.getItem("ff1roll-draft-albums/nes/old/${k}.mid")`), null, k + " stays");
   // a moved song he gave a meter while it waited in the trash record: the purge keeps it in the record, notes and all
-  app.run(`localStorage.setItem("ff1roll-notes-albums/nes/old/a.mid", ${JSON.stringify(ts)})`);
+  app.run(`songLS.setItem("ff1roll-notes-albums/nes/old/a.mid", ${JSON.stringify(ts)})`);
   for (const d of [14, 15, 16]) app.run(`impTrashPurge(${now + d * day})`);
-  const rec = j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify(r.trash)}))`));
+  const rec = j(app.run(`JSON.parse(songLS.getItem(${JSON.stringify(r.trash)}))`));
   assert.deepEqual(rec.songs.map(s => s[0]), ["albums/nes/old/a.mid"], "the record keeps it past 14 days and 3 opened days");
-  for (const k of ["a", "b", "c"]) assert.match(app.run(`localStorage.getItem("ff1roll-notes-albums/nes/old/${k}.mid")`), /timesig: 3\/4/, k + ": his meter is untouched");
-  assert.equal(app.run(`localStorage.getItem("ff1roll-ts-albums/nes/old/b.mid")`), "4/4");
+  for (const k of ["a", "b", "c"]) assert.match(app.run(`songLS.getItem("ff1roll-notes-albums/nes/old/${k}.mid")`), /timesig: 3\/4/, k + ": his meter is untouched");
+  assert.equal(app.run(`songLS.getItem("ff1roll-ts-albums/nes/old/b.mid")`), "4/4");
 });
 
 test("replace's safety copy (review R4): a move a crash cut short is finished at launch; the purge deletes only after 14 days, never a song that is back or annotated; a plan outlives a crash for the resumed album", async () => {
@@ -2047,32 +2047,32 @@ test("replace's safety copy (review R4): a move a crash cut short is finished at
     ...drafts("albums/nes/new", [["a", "A2", "s.nsf#1"]], "s.zip"),
     "ff1roll-recent": JSON.stringify([{key: "albums/nes/old/a.mid", title: "A"}]),
   }});
-  const raw = k => app.run(`localStorage.getItem("ff1roll-draft-${k}")`);
+  const raw = k => app.run(`songLS.getItem("ff1roll-draft-${k}")`);
   const rec = {at: now, zip: "s.zip|2|b", dir: "albums/nes/old/", prev: {}, songs: [["albums/nes/old/a.mid", raw("albums/nes/old/a.mid")]], moved: {"albums/nes/old/a.mid": "albums/nes/new/a.mid"}, done: 0};
-  app.run(`localStorage.setItem("nr-imp-trash-2026-12-03-x1", ${JSON.stringify(JSON.stringify(rec))})`); // the record was written, the app died before the stub moved
+  app.run(`songLS.setItem("nr-imp-trash-2026-12-03-x1", ${JSON.stringify(JSON.stringify(rec))})`); // the record was written, the app died before the stub moved
   app.run("impTrashPurge()");
   assert.equal(raw("albums/nes/old/a.mid"), null, "the launch finished the move");
   assert.deepEqual(j(app.run("recentSongs()")).map(r => r.key), ["albums/nes/new/a.mid"]);
-  assert.equal(j(app.run(`JSON.parse(localStorage.getItem("nr-imp-trash-2026-12-03-x1"))`)).done, 1);
+  assert.equal(j(app.run(`JSON.parse(songLS.getItem("nr-imp-trash-2026-12-03-x1"))`)).done, 1);
   app.run(`impTrashPurge(${now - 3 * day})`);
-  assert.notEqual(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "a clock earlier than the record: never");
+  assert.notEqual(app.run(`songLS.getItem("nr-imp-trash-2026-12-03-x1")`), null, "a clock earlier than the record: never");
   app.run(`impTrashPurge(${now + 13 * day})`);
-  assert.notEqual(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "13 days on: still there for Undo");
+  assert.notEqual(app.run(`songLS.getItem("nr-imp-trash-2026-12-03-x1")`), null, "13 days on: still there for Undo");
   const back = {...rec, songs: [["albums/nes/old/b.mid", raw("albums/nes/old/b.mid")]], done: 1}; // a record whose song is back (re-imported, or put back)
-  app.run(`localStorage.setItem("nr-imp-trash-2026-12-03-x2", ${JSON.stringify(JSON.stringify(back))})`);
+  app.run(`songLS.setItem("nr-imp-trash-2026-12-03-x2", ${JSON.stringify(JSON.stringify(back))})`);
   app.run(`impTrashPurge(${now + 15 * day})`);
-  assert.notEqual(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "15 days by the clock, but opened on 2 days only: kept (a clock set forward)");
+  assert.notEqual(app.run(`songLS.getItem("nr-imp-trash-2026-12-03-x1")`), null, "15 days by the clock, but opened on 2 days only: kept (a clock set forward)");
   app.run(`impTrashPurge(${now + 16 * day})`);
-  assert.equal(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x1")`), null, "14 days and 3 days opened: purged");
+  assert.equal(app.run(`songLS.getItem("nr-imp-trash-2026-12-03-x1")`), null, "14 days and 3 days opened: purged");
   app.run(`impTrashPurge(${now + 17 * day})`); // x2's third day
-  assert.equal(app.run(`localStorage.getItem("nr-imp-trash-2026-12-03-x2")`), null);
+  assert.equal(app.run(`songLS.getItem("nr-imp-trash-2026-12-03-x2")`), null);
   assert.notEqual(raw("albums/nes/old/b.mid"), null, "a song that is back is never deleted");
   // the plan made before a crash is the resumed album's
   app.run(`impPlanKeep("imp-x", 2, {zip: "s.zip|2|b", dir: "albums/nes/old/", prev: [], old: [{key: "albums/nes/old/b.mid"}]})`);
   assert.equal(j(app.run(`impPlanFor("imp-x", 2)`)).old[0].key, "albums/nes/old/b.mid");
   app.run(`impPlanDrop("imp-x", 2)`);
   assert.equal(app.run(`impPlanFor("imp-x", 2)`), null);
-  assert.equal(app.run(`localStorage.getItem(IMP_PLANS)`), null, "no empty record left");
+  assert.equal(app.run(`songLS.getItem(IMP_PLANS)`), null, "no empty record left");
 });
 
 test("replace while a song of the album plays (review R8): Up next and its unshuffled order follow, the place in it stays on the playing song, which becomes its successor once paused", async () => {
@@ -2083,7 +2083,7 @@ test("replace while a song of the album plays (review R8): Up next and its unshu
   app.run(`S.albumRun = {list: [["C", "${old[2]}"], ["A", "${old[0]}"], ["B", "${old[1]}"]], idx: 2}; S.player.queueOrig = [["A", "${old[0]}"], ["B", "${old[1]}"], ["C", "${old[2]}"]];
     S.currentPath = "${old[1]}"; S.playing = true`);
   app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2"])`);
-  app.run(`localStorage.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))}); localStorage.setItem("ff1roll-draft-albums/nes/new/b.mid", ${JSON.stringify(capStub("B2", 2, "s.nsf#2", "s.zip"))})`); // the import wrote its songs
+  app.run(`songLS.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))}); songLS.setItem("ff1roll-draft-albums/nes/new/b.mid", ${JSON.stringify(capStub("B2", 2, "s.nsf#2", "s.zip"))})`); // the import wrote its songs
   app.run(`impReplaceFinish(__plan, [{key: "albums/nes/new/a.mid", order: 1, src: "s.nsf#1"}, {key: "albums/nes/new/b.mid", order: 2, src: "s.nsf#2"}])`);
   assert.deepEqual(j(app.run("S.albumRun.list")), [["A2", "albums/nes/new/a.mid"], ["B2", "albums/nes/new/b.mid"]], "the song with no successor leaves Up next");
   assert.equal(app.run("S.albumRun.idx"), 1, "still on the playing song");
@@ -2117,7 +2117,7 @@ test("a whole library picked again (Josh #1584): unchanged zips are skipped from
   const storage = {};
   for (let i = 0; i < 40; i++) storage["ff1roll-draft-albums/snes/game-" + i + "/song.mid"] = stub("Song " + i);
   const app = await importApp();
-  for (const [k, v] of Object.entries(storage)) app.run(`localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`);
+  for (const [k, v] of Object.entries(storage)) app.run(`songLS.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`);
   app.context.__reads = 0;
   app.context.__files = Array.from({length: 40}, (_, i) => {
     const b = new Blob([storedZip([["Game " + i + "/01.spc", spcTagged("Game " + i, "Song")]])]);
@@ -2148,25 +2148,27 @@ test("a status line said while the Library sheet covers the bar also shows under
   assert.equal(app.el("playersheetstatus").textContent, "nothing to import in that archive — no music files in it");
 });
 test("replace, re-review F4-F8: Undo that cannot put everything back says so and keeps the rest undoable (never re-removed at launch); a zip of several games is known only once all came in; a one-file legacy album needs the same song count; no room for the safety copy = nothing moved, not remembered", async () => {
-  const app = await createApp({edition: "player", storage: {
+  // the song store off (idb: false): a full localStorage refusing one write is what F4 and F8 are about; in live mode
+  // song-list writes go to IndexedDB and never throw (songstore tests 9b/15 cover its refusals)
+  const app = await createApp({edition: "player", idb: false, storage: {
     ...drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"], ["c", "C", "s.nsf#3"]], "s.zip"),
     ...drafts("albums/gb/town", [["a", "A", "Town.gbs#1"], ["b", "B", "Town.gbs#2"], ["c", "C", "Town.gbs#3"]]),
   }});
   // F4
   app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`);
-  app.run(`localStorage.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
+  app.run(`songLS.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
   const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/new/a.mid", order: 1, src: "s.nsf#1"}])`));
   assert.equal(r.removed.length, 3);
   app.run(`__set = localStorage.setItem.bind(localStorage); localStorage.setItem = (k, v) => { if (k.endsWith("old/b.mid") || k.endsWith("old/c.mid")) throw new Error("QuotaExceededError"); return __set(k, v); }`);
   const u = j(app.run(`impTrashUndo([${JSON.stringify(r.trash)}])`));
   app.run("localStorage.setItem = __set");
   assert.deepEqual([u.back, u.of, u.left], [1, 3, [r.trash]], "1 of 3 back; the record stays");
-  const rec = j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify(r.trash)}))`));
+  const rec = j(app.run(`JSON.parse(songLS.getItem(${JSON.stringify(r.trash)}))`));
   assert.deepEqual([rec.undone, rec.songs.map(s => s[0])], [1, ["albums/nes/old/b.mid", "albums/nes/old/c.mid"]]);
   app.run("impTrashPurge()");
-  assert.notEqual(app.run(`localStorage.getItem("ff1roll-draft-albums/nes/old/a.mid")`), null, "the launch does not move the put-back song away again");
+  assert.notEqual(app.run(`songLS.getItem("ff1roll-draft-albums/nes/old/a.mid")`), null, "the launch does not move the put-back song away again");
   assert.equal(j(app.run(`impTrashUndo([${JSON.stringify(r.trash)}])`)).back, 2, "room again: the rest come back");
-  assert.equal(app.run(`localStorage.getItem(${JSON.stringify(r.trash)})`), null);
+  assert.equal(app.run(`songLS.getItem(${JSON.stringify(r.trash)})`), null);
   // F5
   app.run(`impZipRemember("pack.zip|9|aa", "albums/nes/old", 0, 3)`);
   assert.equal(app.run(`impZipKnown("pack.zip|9|aa")`), null, "game 1 of 3: not known — games 2 and 3 import next time");
