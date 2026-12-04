@@ -1820,6 +1820,8 @@ const server = http.createServer(async (req, res) => {
     if (emoji == null) return json(res, 400, {error: {message: "reactions are " + REACTIONS.join(" ")}});
     const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
     if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
+    // #1826: only his own messages have a bubble (the ticks carry acked rows); a tapback on a REACTION/AGENT/GRANT row was stored and never seen
+    if (row.kind || !row.acked || row.fwd) return json(res, 409, {error: {message: "#" + row.id + " is " + (row.kind ? "a " + row.kind + " row" : "not a message he typed") + ", which has no bubble to react on: react to his message"}});
     if (emoji) terminalMark(row.id, {reaction: emoji, done: row.done || Date.now()}); else { const box = terminalAll(), m = box.msgs.find(x => x.id === row.id); delete m.reaction; writeJSON(TERMINAL_FILE, box); }
     terminalRead(row.id);
     console.log(`terminal #${row.id} [${appIdOf(row.app)}] reacted ${emoji || "(removed)"}`);
