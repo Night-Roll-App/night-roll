@@ -217,7 +217,9 @@
 // GET /v1/inbox?since=ID · POST /v1/inbox · POST /v1/inbox/react · POST /v1/terminal/react · GET|POST /v1/status ·
 // POST /v1/deploy · GET|POST /v1/app-state · GET|POST /v1/terminal ·
 // POST /v1/backup {key, doc, notes?, at} · GET /v1/backups?key=… ·
-// GET /v1/backups/<dir>/<file> · PUT /v1/takes/<app>/<id>/<name> (raw body,
+// GET /v1/backups/<dir>/<file> · POST /v1/transcribe (dictation: one JSON line
+// {words, apple, app, seconds}, "\n", m4a|wav → {text, engine, ms, clip?}) ·
+// POST /v1/transcribe/<id>/sent (docs/transcribe.md) · PUT /v1/takes/<app>/<id>/<name> (raw body,
 // streamed to disk under takes/; 409 over a different-size file) ·
 // GET /v1/takes/<app> · GET|DELETE /v1/sessions/:key (usage
 // {turns, tokens, cost, lastCompact}; DELETE drops the session id so the
@@ -313,6 +315,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
+import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText} from "./todos.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, AGENT_SHIP_STATES} from "./agents.mjs";
@@ -1234,6 +1237,16 @@ const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read b
 const STEMS_DIR = process.env.BRIDGE_STEMS_DIR || path.join(STATE_DIR, "stems");
 const stems = createStems({dir: STEMS_DIR, py: process.env.BRIDGE_STEMS_PY === "node" ? process.execPath : process.env.BRIDGE_STEMS_PY || path.join(STATE_DIR, "stems", "venv", "bin", "python"), script: process.env.BRIDGE_STEMS_SCRIPT || new URL("./py/nr_stems.py", import.meta.url).pathname, noTaskpolicy: !!process.env.BRIDGE_STEMS_NO_TASKPOLICY, policy: process.env.BRIDGE_STEMS_POLICY || "utility", timeoutMs: +process.env.BRIDGE_STEMS_TIMEOUT_MS || undefined, max: +process.env.BRIDGE_STEMS_MAX || undefined, busyOther: () => parts.running()});
 stems.startupCleanup(); stems.sweep(); setInterval(() => stems.sweep(), 3600e3).unref();
+// Dictation on the Mac (bridge/transcribe.mjs, docs/transcribe.md): whisper.cpp's whisper-server + models from
+// bridge/transcribe/install.sh under <state>/transcribe/. BRIDGE_TRANSCRIBE_BIN=node + _SCRIPT is the tests' fake.
+const TRANSCRIBE_DIR = process.env.BRIDGE_TRANSCRIBE_DIR || path.join(STATE_DIR, "transcribe");
+const transcribe = createTranscribe({dir: TRANSCRIBE_DIR, bin: process.env.BRIDGE_TRANSCRIBE_BIN === "node" ? process.execPath : process.env.BRIDGE_TRANSCRIBE_BIN || undefined,
+  script: process.env.BRIDGE_TRANSCRIBE_SCRIPT || null, model: process.env.BRIDGE_TRANSCRIBE_MODEL || undefined, vadModel: process.env.BRIDGE_TRANSCRIBE_VAD || undefined,
+  keep: +process.env.BRIDGE_TRANSCRIBE_KEEP || 0, idleMs: +process.env.BRIDGE_TRANSCRIBE_IDLE_MS || undefined, timeoutMs: +process.env.BRIDGE_TRANSCRIBE_TIMEOUT_MS || 0,
+  max: +process.env.BRIDGE_TRANSCRIBE_MAX || undefined, convert: process.env.BRIDGE_TRANSCRIBE_CONVERT || undefined, policy: process.env.BRIDGE_TRANSCRIBE_POLICY || null});
+transcribe.startupCleanup(); setInterval(() => transcribe.sweep(), 3600e3).unref();
+process.once("exit", () => transcribe.stop("bridge exit")); // the warm engine holds 1.6 GB; never leave it behind
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(sig)) process.once(sig, () => { transcribe.stop("bridge " + sig); process.exit(128 + os.constants.signals[sig]); });
 // Write part (bridge/parts.mjs, docs/parts.md): the note model (bridge/py/nr_parts.py, engine from
 // bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
 // BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
@@ -1635,8 +1648,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, stems: stems.installed(), parts: parts.installed()});
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, stems: stems.installed(), parts: parts.installed(), transcribe: transcribe.installed()});
   if (url.pathname.startsWith("/v1/stems") && await stems.handle(req, res, url, {json})) return; // /v1/stems, /v1/stems/:id[/input|/files/:name]
+  if (url.pathname.startsWith("/v1/transcribe") && await transcribe.handle(req, res, url, {json})) return; // POST /v1/transcribe, /v1/transcribe/:id/sent
   if (url.pathname.startsWith("/v1/parts") && await parts.handle(req, res, url, {json})) return; // /v1/parts, /v1/parts/:id[/kept]
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {
@@ -2016,7 +2030,7 @@ const server = http.createServer(async (req, res) => {
       const app = appIdOf(url.searchParams.get("app")), box = statusAll(app);
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -2254,6 +2268,7 @@ server.listen(PORT, HOST, async () => {
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
     `\n  stems:       ${STEMS_DIR} (engine ${stems.installed() ? "installed" : "NOT installed: bridge/stems/install.sh"})` +
+    `\n  transcribe:  ${TRANSCRIBE_DIR} (${transcribe.installed() ? "engine installed" + (transcribe.statusField().keep ? ", keeps " + transcribe.statusField().keep + " clips" : "") : "NOT installed: bridge/transcribe/install.sh"})` +
     `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });

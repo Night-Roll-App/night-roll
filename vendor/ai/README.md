@@ -165,11 +165,20 @@ parity with Night Roll's window (minus song features) is tracked row by row in `
   session line, Compact behind the in-package `BridgeConfirmSheet` (no native dialogs), Clear chat in the header
   as a two-tap button (first tap arms "Tap again to clear" for 3 s; no card — Josh #1009/#1010), screenshot and
   picture attachments, paste, dictation, composing notice. `ChatPanel` is a thin wrapper.
-- Dictation clean-up (`DictationText`, `DictationWords`): the recognizer is told which phrases to expect (shared ones plus
-  `ChatHost.dictationWords()`, at most 100), a known mis-hearing is fixed as it is heard (`DictationText.fixUps` plus the host's
+- Dictation clean-up (`DictationText`, `DictationWords`): the word list (shared ones plus `ChatHost.dictationWords()`, at most 100)
+  is no longer sent as recognizer hints (#1875: they made live words lag ~30 s; UserDefaults `dictationHints` brings them back),
+  but it still goes to the Mac's Whisper as its prompt. A known mis-hearing is fixed as it is heard (`DictationText.fixUps` plus the host's
   `dictationFixUps`), a late result that repeats words already shown is dropped, and when a dictation ends (Stop, Send) a run of
   8+ words heard twice that starts with a capital loses its later copy. A tapped Stop waits up to 1 s for the last words (`finish()`).
   Every chat's system prompt says the user's messages are dictated (`DICTATED_SYS`); the watcher prints a `DICTATED:` line.
+- Dictation on the Mac (#1869, docs/transcribe.md): a host that sets `dictationUsesMac` records the same tap at 16 kHz mono
+  (`ClipRecorder`); on Stop or Send the clip goes up as AAC to `POST /v1/transcribe` (whisper.cpp, warm, the word list as prompt)
+  and its text replaces Apple's in the box (`DictationRefiner`, `DictatedPart`: an edit after Stop wins, the text before Speak is
+  never touched). The wait is 5 s + 15% of the clip, at most 60 s; then Apple's words stay ("Mac didn't answer, used iPad text").
+  Send while it works clears the box at once and posts when the Mac's words land ("sending…"). Settings › Use my Mac for
+  dictation turns it off. A bridge without `bridge/transcribe/install.sh` behaves as before. Offline, Apple's recognizer gets an
+  on-device custom language model (`CustomModel`) trained on the host's fixed names (`dictationModelWords`,
+  `dictationPronunciations`). UI tests: `NR_FAKE_DICTATION` (`ScriptedDictation`) + `StubBridge.setTranscribe`.
 - `BridgeMonitor` polls `GET /v1/status` and `GET /v1/inbox`; `TerminalChat` posts `POST /v1/terminal`.
 - Routes used: `POST /v1/chat/completions`, `GET|DELETE /v1/jobs/:id`, `GET /v1/models`, `POST /v1/terminal`,
   `GET /v1/inbox`, `GET /v1/status`, `GET|POST /v1/terminal-prefs`, `GET|DELETE /v1/sessions/:key`,
