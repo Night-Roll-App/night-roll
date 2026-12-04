@@ -124,6 +124,7 @@ export const S = {
   // launch marks, ms since the page started (performance.now): store, catalog, song (first song open), library (when
   // the first full Library list was built), libraryMs (how long that build took), songs (how many it listed)
   bootMarks: {},
+  kv: null, // platform/songstore.js: the song store's mode, Map, write queue and channel (kvState builds it at first use)
   hlOn: localStorage.getItem("ff1roll-hl") === "1",
   lcdCache: "",
   loadGen: 0,

@@ -272,7 +272,7 @@ function buildRuntime(opts = {}) {
     createElement: () => makeEl(),
     createTextNode: (t) => ({ text: t }),
   });
-  const windowEl = listenable({ devicePixelRatio: 1 });
+  const windowEl = listenable({ devicePixelRatio: 1, ...(opts.window || {}) }); // opts.window: flags a page sets before its modules run (the app's document-start scripts)
   const FakeCtx = fakeAudio(clock);
   windowEl.AudioContext = FakeCtx;
   windowEl.webkitAudioContext = FakeCtx;

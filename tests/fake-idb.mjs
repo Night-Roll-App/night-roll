@@ -15,6 +15,7 @@
 // Switches (`fake.fail`, changeable at any time): open (the open request errors), openHang (it never answers),
 // put (every put/add request errors: the quota), commit (a read-write transaction aborts at commit), commitsLeft
 // (a number: after that many read-write commits every later transaction never finishes — the app was killed),
+// only (a database name: commit and commitsLeft count that database alone),
 // readGetAll (a function rows → rows, to corrupt what a getAll returns), hangAll (nothing answers from now on).
 const later = fn => setImmediate(fn);
 const err = (name, message) => { const e = new Error(message || name); e.name = name; return e; };
@@ -130,14 +131,17 @@ class Tx {
   _finish() {
     if (this._done) return;
     const f = this._fake;
-    if (this.mode === "readwrite") {
+    if (this.mode === "readwrite" && (!f.fail.only || f.fail.only === this._db.name)) {
       if (typeof f.fail.commitsLeft === "number") {
         if (f.fail.commitsLeft <= 0) { f.fail.hangAll = true; return; } // killed: this one never lands, nothing answers
         f.fail.commitsLeft--;
       }
       if (f.fail.commit) { this._abort(err("AbortError", "commit failed (fake)")); return; }
+    }
+    if (this.mode === "readwrite") {
       for (const [name, rows] of this._copies) this._db._data.set(name, rows);
       f.commits++;
+      if (f.onCommit) f.onCommit(this._db.name, [...this._copies.keys()]);
     }
     this._done = true;
     if (this.oncomplete) this.oncomplete({target: this, type: "complete"});
