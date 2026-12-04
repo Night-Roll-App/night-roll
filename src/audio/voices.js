@@ -51,7 +51,7 @@ export function voiceType(ti) {
 }
 // per-track voice override (Josh, 2026-08-15): tap the selected chip again to
 // pick. "auto" = the classic NES assignment above. Persists per song+device.
-// Sampled voices: FluidR3_GM per-note MP3s (vendor/soundfonts/*.json, MIT —
+// Sampled voices: FluidR3_GM per-note MP3s (vendor/soundfonts/*.json, CC BY 3.0 —
 // see LICENSE.md there). Fetched ONLY when a track uses one (~2MB each,
 // browser-cached); only the pitches the song actually plays get decoded.
 export const SF_VOICES = [ // [voice id, menu label, soundfont file]

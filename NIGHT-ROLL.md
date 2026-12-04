@@ -202,7 +202,7 @@ color menu, now grouped by family (Josh 2026-08-15: flat list got too
 long): NES / waves, then SAMPLED instruments (his call after the synth
 patches sounded "just okay") — 36 FluidR3_GM instruments across Keys &
 mallets, Guitar & bass, Strings, Winds, Brass, Organ & choir, as
-per-note MP3s in vendor/soundfonts/*.json (MIT, see LICENSE.md there;
+per-note MP3s in vendor/soundfonts/*.json (CC BY 3.0 via midi-js-soundfonts, see LICENSE.md there;
 ~2MB per instrument, ~85MB total in the repo — web sessions should
 clone with `--filter=blob:limit=1m` to skip them). The menu opens in
 the current voice's family; ‹ backs out to the family list. Lazy per song: nothing
