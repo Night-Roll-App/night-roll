@@ -16,9 +16,9 @@
 // NSF/GBS rip: the file's own song numbers), "none" (no number anywhere: the import falls back to A–Z by file name).
 // A library album: "order" (songs that recorded one) or "none" (an import from before draft.order: A–Z).
 import "./vm-flag.mjs";
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { libraryEntries, isLibrary } from "./phone-library.mjs";
 import { fileURLToPath } from "node:url";
 import { gatherFiles, openImportSession } from "./import-set.mjs";
 import { parseTrackName } from "./spc/spc.mjs";
@@ -67,18 +67,7 @@ export async function auditRip(label, files) {
     untaggedFirst: lead, effects: fx.map(x => x.title + " (" + x.fx.reason + ")"), first: titles.slice(0, 3)};
 }
 
-// ---- a phone library
-function libraryEntries(p) { // [[key, value]] of localStorage
-  const st = statSync(p);
-  if (st.isFile()) { // localstorage.sqlite3: ItemTable(key TEXT, value BLOB UTF-16LE)
-    const q = spawnSync("sqlite3", ["-readonly", p, "SELECT key, hex(value) FROM ItemTable"], {encoding: "utf8", maxBuffer: 1 << 30});
-    if (q.status !== 0) throw new Error("sqlite3: " + q.stderr);
-    return q.stdout.split("\n").filter(Boolean).map(l => { const i = l.indexOf("|"); return [l.slice(0, i), Buffer.from(l.slice(i + 1), "hex").toString("utf16le")]; });
-  }
-  const dir = existsSync(path.join(p, "raw/localStorage")) ? path.join(p, "raw/localStorage") : p;
-  const dec = s => s.replace(/%2F/g, "/").replace(/%7C/g, "|").replace(/%25/g, "%");
-  return readdirSync(dir).filter(f => f.endsWith(".json")).map(f => [dec(f.slice(0, -5)), readFileSync(path.join(dir, f), "utf8")]);
-}
+// ---- a phone library (tools/phone-library.mjs reads it)
 export function auditLibrary(entries) {
   const albums = {};
   for (const [k, v] of entries) {
@@ -96,7 +85,6 @@ export function auditLibrary(entries) {
       unclassified: list.filter(s => !s.effect).length, first: titles.slice(0, 3)};
   });
 }
-const isLibrary = p => { const st = statSync(p); return st.isFile() ? /\.sqlite3?$/i.test(p) : existsSync(path.join(p, "raw/localStorage")); };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), json = args.includes("--json"), paths = args.filter(a => a !== "--json");
