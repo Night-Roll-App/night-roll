@@ -15,6 +15,8 @@
 //
 // Gzip (.vgz): parseVGM refuses compressed bytes (pure sync, browser-safe);
 // inflateVGM() handles both via DecompressionStream or node:zlib.
+import { cleanCredit } from "../credit.mjs";
+export { CREDIT_V, cleanCredit } from "../credit.mjs"; // as tools/nsf/nsf.mjs: the import reads them off the chip's module set
 
 export const SAMPLE_RATE = 44100;
 export const YM2612_NTSC = 7670454;
@@ -193,6 +195,7 @@ export function parseVGM(input) {
   if (!clocks.psg && log.some(w => w.chip === "psg")) clocks.psg = SN76489_NTSC;
   return {
     version, clocks, gd3,
+    credit: cleanCredit(gd3 && gd3.author), // this song's composer credit: the GD3 author (tools/credit.mjs)
     totalSamples: totalSamples || t,
     loopSample, loopSamples,
     endSample: t,

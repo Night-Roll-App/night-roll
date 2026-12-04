@@ -1,0 +1,237 @@
+// Composer credits (docs/plans/2026-12-03-retro-composers.md step 1): every
+// format's reader returns the credit its file states, and the import writes
+// it into the song's stub as `composer` + `creditV`. Fixture bytes are made
+// here (the make-test-* generators plus a tag written in); no rip travels in
+// the repo. The real-file numbers come from tools/credit-audit.mjs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./harness.mjs";
+import { CREDIT_V, cleanCredit, decodeTagBytes, fieldCredit, psfTagCredit, psfFileCredit, musicByCredit } from "../tools/credit.mjs";
+import { parseNSF, nsfeToNsf } from "../tools/nsf/nsf.mjs";
+import { parseGBS } from "../tools/gbs/gbs.mjs";
+import { parseSPC } from "../tools/spc/spc.mjs";
+import { parsePSF } from "../tools/psx/psf.mjs";
+import { parsePSF2 } from "../tools/ps2/psf2.mjs";
+import { parseUSF } from "../tools/n64/usf.mjs";
+import { makeTestNSF } from "../tools/nsf/make-test-nsf.mjs";
+import { makeTestGBS } from "../tools/gbs/make-test-gbs.mjs";
+import { makeTestSPC } from "../tools/spc/make-test-spc.mjs";
+
+const utf8 = s => new TextEncoder().encode(s);
+const latin1 = s => Uint8Array.from(s, c => c.charCodeAt(0)); // one byte per character (the names here are all below U+0100)
+const field = (d, off, len, bytes) => { for (let i = 0; i < len; i++) d[off + i] = i < bytes.length ? bytes[i] : 0; return d; };
+const HULS = "Chris Hülsbeck", JEAN = "Jean-François Freitas";
+
+// ---- fixtures ----
+const nsfWith = artist => field(new Uint8Array(makeTestNSF()), 0x2E, 32, artist);
+const gbsWith = author => field(new Uint8Array(makeTestGBS()), 0x30, 32, author);
+// NSFe around the synthetic NSF (tests/nsf.test.mjs nsfeOf), with the auth chunk's bytes given
+function nsfeWith(authBytes, {listed = true} = {}) {
+  const d = new Uint8Array(makeTestNSF()), parts = [utf8("NSFE")];
+  const chunk = (id, body) => { const h = new Uint8Array(8); new DataView(h.buffer).setUint32(0, body.length, true); h.set([...id].map(c => c.charCodeAt(0)), 4); parts.push(h, body); };
+  chunk("INFO", new Uint8Array([...d.subarray(0x08, 0x0E), d[0x7A], d[0x7B], 1, 0]));
+  chunk("DATA", d.subarray(0x80));
+  chunk("BANK", d.subarray(0x70, 0x78));
+  chunk("auth", authBytes);
+  if (listed) chunk("tlbl", utf8("Opening\0"));
+  chunk("NEND", new Uint8Array(0));
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+const auth = (...strs) => { const out = []; for (const s of strs) out.push(...(typeof s === "string" ? utf8(s) : s), 0); return new Uint8Array(out); };
+// ID666, both layouts: the text one keeps the length as digits (seconds 0xA9 ×3, fade 0xAC ×5) and the artist at
+// 0xB1; the binary one keeps them as numbers (seconds ×3, fade ×4) and the artist at 0xB0
+function spcWith({artist, binary = false, seconds = 120, title = "Song", game = "Game", xid6 = null}) {
+  let d = new Uint8Array(makeTestSPC());
+  d[0x23] = 26;
+  for (let i = 0x2E; i < 0x100; i++) d[i] = 0;
+  field(d, 0x2E, 32, utf8(title)); field(d, 0x4E, 32, utf8(game));
+  if (binary) { d[0xA9] = seconds & 255; d[0xAA] = seconds >> 8; field(d, 0xB0, 32, artist); }
+  else { field(d, 0xA9, 3, utf8(String(seconds))); field(d, 0xAC, 5, utf8("5000")); field(d, 0xB1, 32, artist); d[0xD2] = 0x30; }
+  if (xid6) { // extended tag after the 64 KB RAM + DSP block: "xid6", size, then {id, type 1 = string, length} + data padded to 4
+    const body = [];
+    for (const [id, bytes] of xid6) { const s = [...bytes, 0]; body.push(id, 1, s.length & 255, s.length >> 8, ...s); while (body.length % 4) body.push(0); }
+    const x = new Uint8Array(0x10200 + 8 + body.length);
+    x.set(d.subarray(0, 0x10200));
+    x.set([0x78, 0x69, 0x64, 0x36, body.length & 255, body.length >> 8, 0, 0, ...body], 0x10200);
+    d = x;
+  }
+  return d;
+}
+// a PSF-container file: version byte, a reserved area, no program, then the [TAG] block as given bytes
+function psfWith(version, tagBytes, reserved = []) {
+  const n = reserved.length;
+  return new Uint8Array([0x50, 0x53, 0x46, version, n & 255, n >> 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...reserved, ...utf8("[TAG]"), ...tagBytes]);
+}
+const USF_EMPTY = [0, 0, 0, 0, 0, 0, 0, 0]; // "no ROM image", "no save state"
+
+// ---- the shared rule ----
+test("credit: a name is the file's string, trimmed; empty, a placeholder or non-text is none", () => {
+  assert.equal(CREDIT_V, 1);
+  assert.equal(cleanCredit("  Noriko Matsueda, Takahito Eguchi "), "Noriko Matsueda, Takahito Eguchi", "kept as written");
+  for (const none of ["", "   ", "<?>", "?", "??", "Unknown", "unknown", null, undefined, "a\u0001b", "Jean-Fran�ois"]) assert.equal(cleanCredit(none), "", JSON.stringify(none));
+  assert.equal(cleanCredit("Unknown Composer Name"), "Unknown Composer Name", "only the bare placeholder is dropped");
+});
+test("credit: tag bytes read as UTF-8 when they are valid UTF-8, else Latin-1; a character cut by the field's end is dropped", () => {
+  assert.equal(decodeTagBytes(utf8(JEAN)), JEAN);
+  assert.equal(decodeTagBytes(latin1(JEAN)), JEAN, "the same name written one byte per letter");
+  assert.equal(decodeTagBytes(latin1(HULS)), HULS);
+  assert.equal(decodeTagBytes(new Uint8Array([0x41, 0x42, 0, 0x43])), "AB", "stops at the first NUL");
+  const full = utf8("x".repeat(31) + "é").subarray(0, 32); // 31 letters + the first byte of a 2-byte é: a 32-byte field cut mid-character
+  assert.equal(fieldCredit(full), "x".repeat(31));
+  assert.equal(fieldCredit(utf8("<?>")), "");
+});
+
+// ---- one reader per format ----
+test("NSF: the header's artist (0x2E) is the credit; '<?>' means none", () => {
+  assert.equal(parseNSF(nsfWith(utf8("Test Composer"))).credit, "Test Composer");
+  assert.equal(parseNSF(nsfWith(utf8("<?>"))).credit, "");
+  assert.equal(parseNSF(nsfWith(utf8("<?>"))).artist, "<?>", "the raw field is still there for the import sheet's heading");
+  assert.equal(parseNSF(nsfWith([])).credit, "");
+  assert.equal(parseNSF(nsfWith(latin1(HULS))).credit, HULS);
+  assert.equal(parseNSF(nsfWith(utf8("S.Fukutake,K.Hanzawa,H.Funauchi"))).credit, "S.Fukutake,K.Hanzawa,H.Funauchi", "31 characters: all the header holds");
+});
+test("NSFe: the auth chunk's second string, whole — not the 31 characters the rebuilt header keeps", () => {
+  const long = "Shinichi Fukutake, Kazuo Hanzawa, Hiroshi Funauchi";
+  const e = nsfeToNsf(nsfeWith(auth("Game", long, "1990 Nobody", "a ripper")));
+  assert.equal(e.credit, long);
+  assert.equal(parseNSF(e.bytes).credit, long.slice(0, 31), "the plain NSF it becomes holds the cut name");
+  assert.equal(nsfeToNsf(nsfeWith(auth("Game", "<?>", "1990 Nobody"))).credit, "");
+  assert.equal(nsfeToNsf(nsfeWith(auth("Game"))).credit, "", "an auth chunk with the game only");
+  assert.equal(nsfeToNsf(nsfeWith(auth("Game", utf8(JEAN)))).credit, JEAN);
+  assert.equal(nsfeToNsf(nsfeWith(auth("Game", latin1(JEAN)))).credit, JEAN);
+});
+test("NES .m3u: the '# Music by' comment line is the album's credit; a placeholder there is none", () => {
+  const m3u = "# Test Game\n# Music by Kumi Yamaga\n# Copyright 1988 Nobody\n# Ripped by a ripper\n\nTest Game.nsf::NSF,13,Title Screen,0:18.900,,0\n";
+  assert.equal(musicByCredit(m3u), "Kumi Yamaga");
+  assert.equal(musicByCredit(m3u.replace(/\n/g, "\r\n")), "Kumi Yamaga", "CRLF lines");
+  assert.equal(musicByCredit("﻿#Music by  A. Composer, B. Composer \n"), "A. Composer, B. Composer");
+  assert.equal(musicByCredit("# Music by <?>\nx.nsf::NSF,1,T,0:10,,0\n"), "");
+  assert.equal(musicByCredit("# Music by\n"), "");
+  assert.equal(musicByCredit("x.nsf::NSF,1,Game - Artist - Music by Night,0:10,,0\n"), "", "only a comment line counts");
+  assert.equal(musicByCredit("# Ripped by Someone\n"), "", "never the ripper");
+});
+test("GBS: the header's author (0x30) is the credit; '<?>' means none", () => {
+  assert.equal(parseGBS(gbsWith(utf8("Hirokazu Tanaka"))).credit, "Hirokazu Tanaka");
+  assert.equal(parseGBS(gbsWith(utf8("<?>"))).credit, "");
+  assert.equal(parseGBS(gbsWith(latin1(HULS))).credit, HULS);
+});
+test("SPC ID666, text layout: the artist at 0xB1, UTF-8 or Latin-1; the xid6 long form wins when it is a real name", () => {
+  const a = parseSPC(spcWith({artist: utf8("Yasunori Mitsuda")}));
+  assert.equal(a.tags.textFormat, true);
+  assert.equal(a.tags.artist, "Yasunori Mitsuda");
+  assert.equal(a.credit, "Yasunori Mitsuda");
+  assert.equal(parseSPC(spcWith({artist: latin1(HULS)})).credit, HULS);
+  assert.equal(parseSPC(spcWith({artist: utf8(JEAN)})).credit, JEAN, "UTF-8 bytes are not read as Jean-FranÃ§ois");
+  assert.equal(parseSPC(spcWith({artist: utf8("Unknown")})).credit, "");
+  assert.equal(parseSPC(spcWith({artist: []})).credit, "");
+  const long = "Nobuo Uematsu, Yasunori Mitsuda, Noriko Matsueda";
+  assert.equal(parseSPC(spcWith({artist: utf8(long.slice(0, 32)), xid6: [[0x03, utf8(long)]]})).credit, long);
+  assert.equal(parseSPC(spcWith({artist: utf8("Koji Kondo"), xid6: [[0x03, utf8("<?>")]]})).credit, "Koji Kondo", "a placeholder long form falls back to the header");
+  assert.equal(parseSPC(spcWith({artist: utf8("x"), xid6: [[0x03, latin1(JEAN)]]})).credit, JEAN);
+});
+test("SPC ID666, binary layout: the artist is at 0xB0 — read at 0xB1 it lost its first letter", () => {
+  const b = parseSPC(spcWith({artist: utf8("Koji Kondo"), binary: true}));
+  assert.equal(b.tags.textFormat, false);
+  assert.equal(b.tags.seconds, 120);
+  assert.equal(b.tags.artist, "Koji Kondo");
+  assert.equal(b.credit, "Koji Kondo");
+  assert.equal(parseSPC(spcWith({artist: latin1(HULS), binary: true})).credit, HULS);
+  // a binary file with no length set looks like text to the digit test; the letter at 0xB0 still places the name
+  assert.equal(parseSPC(spcWith({artist: utf8("Koji Kondo"), binary: true, seconds: 0})).credit, "Koji Kondo");
+  assert.equal(parseSPC(spcWith({artist: utf8("0 Kondo")})).credit, "0 Kondo", "a text file's name is not moved");
+});
+test("PSF family (PSF, PSF2, USF): composer= is preferred over artist=; Latin-1 tags read right; a library's tag reads the same way", () => {
+  const both = utf8("title=Song\nartist=The Sound Team\ncomposer=Nobuo Uematsu\nlength=1:00\n");
+  assert.equal(parsePSF(psfWith(0x01, both)).credit, "Nobuo Uematsu");
+  assert.equal(parsePSF(psfWith(0x01, both)).tags.artist, "The Sound Team", "the tags object is as it was");
+  assert.equal(parsePSF2(psfWith(0x02, both)).credit, "Nobuo Uematsu");
+  assert.equal(parseUSF(psfWith(0x21, both, USF_EMPTY)).credit, "Nobuo Uematsu");
+  const artistOnly = utf8("title=Song\r\nartist=Yoko Shimomura\r\n");
+  assert.equal(parsePSF(psfWith(0x01, artistOnly)).credit, "Yoko Shimomura");
+  assert.equal(parsePSF2(psfWith(0x02, artistOnly)).credit, "Yoko Shimomura");
+  assert.equal(parseUSF(psfWith(0x21, artistOnly, USF_EMPTY)).credit, "Yoko Shimomura");
+  assert.equal(psfTagCredit(utf8("composer=?\nartist=Koji Kondo\n")), "Koji Kondo", "a placeholder composer falls back to the artist");
+  assert.equal(psfTagCredit(utf8("composer=A\ncomposer=B\n")), "A, B", "a key written twice is one credit");
+  assert.equal(parsePSF(psfWith(0x01, latin1("artist=" + JEAN + "\n"))).credit, JEAN);
+  assert.equal(parsePSF(psfWith(0x01, utf8("utf8=1\nartist=" + JEAN + "\n"))).credit, JEAN);
+  assert.equal(parsePSF(psfWith(0x01, utf8("title=Song\n"))).credit, "");
+  assert.equal(parsePSF(new Uint8Array([0x50, 0x53, 0x46, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).credit, "", "no [TAG] block");
+  assert.equal(psfFileCredit(psfWith(0x01, utf8("artist=Lib Artist\n"))), "Lib Artist");
+  assert.equal(psfFileCredit(new Uint8Array([1, 2, 3])), "", "not a PSF");
+});
+
+// ---- carried through the import into the stub ----
+const importApp = async () => {
+  const app = await createApp();
+  app.context.__NSF = {...(await import("../tools/nsf/nsf.mjs"))};
+  app.context.__SPC = {...(await import("../tools/spc/spc.mjs"))};
+  app.context.__PSF = {...(await import("../tools/psx/psf.mjs"))};
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {nsf: __NSF, spc: __SPC, psf: __PSF})"); // the vm has no dynamic import()
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout; // the open and the commit yield on the clock
+  return app;
+};
+const RES = `{cap: {secs: 1, bpm: 120, looped: false, snapped: true, warnings: []}, parsed: {ppq: 96, tempos: [], tracks: []}, tracks: [], secs: 1, tagged: true, slug: __slug}`;
+const commit = async (app, slug, rows) => {
+  app.context.__slug = slug;
+  app.run(`document.getElementById("impslug").value = __slug`);
+  for (const n of rows) await app.run(`(async () => { const r = ${RES}; await impCaptureCommit(S.nsfSess, ${n}, r); })()`);
+  return n => JSON.parse(app.run(`localStorage.getItem(draftStoreKey(S.nsfSess.rows[${n}].key))`));
+};
+
+test("import, NES: the stub gets the header's name; the playlist's '# Music by' line when it says more; nothing for '<?>' — and creditV either way", async () => {
+  const app = await importApp();
+  const line = "Game.nsf::NSF,1,Tune,0:08,,0\n";
+  const pick = async files => { app.context.__loaded = files; await app.run("openPickedFiles(__loaded)"); return commit(app, "credit-test", [1]); };
+  let stub = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("Test Composer"))}]);
+  assert.equal(stub(1).composer, "Test Composer");
+  assert.equal(stub(1).creditV, 1);
+  stub = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("<?>"))}]);
+  assert.equal("composer" in stub(1), false, "no name in the file: no field");
+  assert.equal(stub(1).creditV, 1, "but the file has been read");
+  stub = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("<?>"))}, {name: "Game.m3u", bytes: utf8("# Game\n# Music by Kumi Yamaga\n\n" + line)}]);
+  assert.equal(stub(1).composer, "Kumi Yamaga", "the header says <?>, the playlist names her");
+  assert.equal(stub(1).title, "Tune", "the playlist still names the song");
+  stub = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("S.Fukutake,K.Hanzawa,H.Funauchi"))}, {name: "Game.m3u", bytes: utf8("# Music by Shinichi Fukutake, Kazuo Hanzawa, Hiroshi Funauchi\n" + line)}]);
+  assert.equal(stub(1).composer, "Shinichi Fukutake, Kazuo Hanzawa, Hiroshi Funauchi", "the playlist's line is longer than the 31-character header");
+  stub = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("Test Composer"))}, {name: "Game.m3u", bytes: utf8("# Music by <?>\n" + line)}]);
+  assert.equal(stub(1).composer, "Test Composer", "a placeholder line does not blank the header's name");
+  // an .nsfe: its whole auth name, through the playlist nsfeExpand writes beside the rebuilt .nsf
+  const long = "Shinichi Fukutake, Kazuo Hanzawa, Hiroshi Funauchi";
+  stub = await pick([{name: "Game.nsfe", bytes: nsfeWith(auth("NSFe Game", long, "1990 Nobody", "a ripper"))}]);
+  assert.equal(stub(1).composer, long);
+  assert.equal(stub(1).title, "Opening");
+  assert.equal(stub(1).capture, true, "the rest of the stub is as it was");
+});
+test("import, one file per song (SPC): each stub carries its own file's credit, not the first file's", async () => {
+  const app = await importApp();
+  app.context.__set = [
+    {name: "01 One.spc", bytes: spcWith({artist: utf8("Yasunori Mitsuda"), title: "One", game: "Credit Quest"})},
+    {name: "02 Two.spc", bytes: spcWith({artist: utf8("Nobuo Uematsu"), title: "Two", game: "Credit Quest"})},
+    {name: "03 Three.spc", bytes: spcWith({artist: [], title: "Three", game: "Credit Quest"})},
+    {name: "04 Four.spc", bytes: spcWith({artist: latin1(HULS), title: "Four", game: "Credit Quest", binary: true})},
+  ];
+  assert.equal(await app.run("importTagged(__set).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
+  const stub = await commit(app, "credit-quest", [1, 2, 3, 4]);
+  assert.deepEqual([1, 2, 3, 4].map(n => stub(n).composer), ["Yasunori Mitsuda", "Nobuo Uematsu", undefined, HULS]);
+  assert.deepEqual([1, 2, 3, 4].map(n => stub(n).creditV), [1, 1, 1, 1]);
+});
+test("import, PSF: composer= over artist=; a song with neither takes its library's; a reader too old to read credits marks nothing", async () => {
+  const app = await importApp();
+  const mini = tags => psfWith(0x01, utf8("_lib=Set.psflib\n" + tags));
+  app.context.__set = [
+    {name: "01 a.minipsf", bytes: mini("title=A\ngame=Credit Saga\nartist=The Sound Team\ncomposer=Yoko Shimomura\n")},
+    {name: "02 b.minipsf", bytes: mini("title=B\ngame=Credit Saga\nartist=Hitoshi Sakimoto\n")},
+    {name: "03 c.minipsf", bytes: mini("title=C\ngame=Credit Saga\n")},
+    {name: "Set.psflib", bytes: psfWith(0x01, utf8("artist=Lib Artist\n"))},
+  ];
+  assert.equal(await app.run("importTagged(__set).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
+  assert.deepEqual(JSON.parse(app.run("JSON.stringify([1, 2, 3].map(n => impCredit(S.nsfSess, n)))")), ["Yoko Shimomura", "Hitoshi Sakimoto", "Lib Artist"]);
+  const stub = await commit(app, "credit-saga", [1, 3]);
+  assert.equal(stub(1).composer, "Yoko Shimomura");
+  assert.equal(stub(3).composer, "Lib Artist");
+  assert.equal(stub(3).creditV, 1);
+  app.run("S.nsfSess.M = {...S.nsfSess.M, cleanCredit: undefined}");
+  assert.deepEqual(JSON.parse(app.run("JSON.stringify(impCreditStub(S.nsfSess, 1))")), {}, "no reader: no composer and no creditV, so a later pass reads the file");
+});

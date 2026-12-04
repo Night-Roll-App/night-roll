@@ -3,6 +3,8 @@
 // a (frame, order-within-frame) timestamp. No audio is rendered — the log
 // IS the output.
 import { CPU6502 } from "./cpu6502.mjs";
+import { fieldCredit } from "../credit.mjs";
+export { CREDIT_V, cleanCredit, musicByCredit } from "../credit.mjs"; // the import reads them off the chip's module set (src/import/capture.js impCredit)
 
 // Expansion sound chips (header byte 0x7B, one bit each): the 2A03 pipeline
 // captures none of them, and a file that uses one keeps its lead voices
@@ -23,7 +25,7 @@ export function nsfeToNsf(buf) {
   if (String.fromCharCode(...d.subarray(0, 4)) !== "NSFE") throw new Error("not an NSFe file");
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
   const strs = b => { const out = []; let cur = ""; for (const c of b) { if (c) cur += String.fromCharCode(c); else { out.push(cur); cur = ""; } } if (cur) out.push(cur); return out; };
-  let info = null, data = null, bank = null, rate = null, auth = [], tlbl = [], time = [], fade = [], plst = null;
+  let info = null, data = null, bank = null, rate = null, auth = [], authBytes = null, tlbl = [], time = [], fade = [], plst = null;
   for (let o = 4; o + 8 <= d.length;) {
     const len = dv.getUint32(o, true), id = String.fromCharCode(...d.subarray(o + 4, o + 8)), body = d.subarray(o + 8, o + 8 + len);
     o += 8 + len;
@@ -32,7 +34,7 @@ export function nsfeToNsf(buf) {
     else if (id === "DATA") data = body;
     else if (id === "BANK") bank = body;
     else if (id === "RATE") rate = body;
-    else if (id === "auth") auth = strs(body);
+    else if (id === "auth") { auth = strs(body); authBytes = body; }
     else if (id === "tlbl") tlbl = strs(body);
     else if (id === "time" || id === "fade") { const a = []; for (let i = 0; i + 4 <= body.length; i += 4) a.push(new DataView(body.buffer, body.byteOffset + i, 4).getInt32(0, true)); if (id === "time") time = a; else fade = a; }
     else if (id === "plst") plst = [...body];
@@ -53,7 +55,10 @@ export function nsfeToNsf(buf) {
   h.set(data, 0x80);
   const order = plst && plst.length ? plst.filter(i => i < songs) : [...Array(songs).keys()];
   const tracks = order.map(i => ({n: i + 1, title: tlbl[i] || "", ms: time[i] != null && time[i] >= 0 ? time[i] : -1, fadeMs: fade[i] != null && fade[i] >= 0 ? fade[i] : -1}));
-  return {bytes: h, game: auth[0] || "", artist: auth[1] || "", copyright: auth[2] || "", ripper: auth[3] || "",
+  // credit: auth's second string whole (the rebuilt header above stops at 31 characters), decoded as text
+  let credit = "";
+  if (authBytes) { const a = authBytes.indexOf(0) + 1; if (a > 0) credit = fieldCredit(authBytes.subarray(a)); }
+  return {bytes: h, game: auth[0] || "", artist: auth[1] || "", copyright: auth[2] || "", ripper: auth[3] || "", credit,
           tracks, listed: !!(tlbl.length || time.length || (plst && plst.length))};
 }
 export function parseNSF(buf, opts = {}) {
@@ -78,6 +83,7 @@ export function parseNSF(buf, opts = {}) {
     playAddr: u16(0x0C),
     name: str(0x0E, 32),
     artist: str(0x2E, 32),
+    credit: fieldCredit(d.subarray(0x2E, 0x4E)), // the artist as a composer credit: "" for "<?>" (tools/credit.mjs)
     copyright: str(0x4E, 32),
     playSpeedNTSC: u16(0x6E) || 16639, // microseconds between play calls
     banks,
