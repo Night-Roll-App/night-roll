@@ -126,7 +126,7 @@ export function aiReplyQuote(host, div, replyTo) {
   if (!div || !replyTo || !replyTo.snippet) return;
   const q = document.createElement("div");
   q.style.cssText = "border-left:3px solid currentColor;padding:2px 8px;margin-bottom:6px;opacity:.7;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
-  q.textContent = (replyTo.kind === "msg" ? "You: " : "Claude: ") + replyTo.snippet;
+  q.textContent = (replyTo.kind === "msg" ? "You: " : replyTo.kind === "agent" ? "Agent: " : "Claude: ") + replyTo.snippet;
   div.insertBefore(q, div.firstChild);
 }
 export function aiShowThinking(host, live, raw) { // Qwen-style <think> blocks stay out of the bubble; the words so far are kept per job

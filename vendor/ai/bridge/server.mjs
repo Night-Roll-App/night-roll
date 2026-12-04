@@ -903,10 +903,15 @@ function imageStore(buf) { // raw PNG/JPEG bytes → <images>/<id>.<ext>, scaled
 }
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
 // Reply-to (#1448): a message or note may quote an earlier one. replyTo {kind: "note"|"msg", id, snippet}: "note" = an inbox note (the AI's),
-// "msg" = a terminal row (the person's). A missing snippet is filled from the stored row/note; an unknown id keeps the caller's snippet or is dropped.
+// "msg" = a terminal row (the person's). {kind: "agent", agent: "<agent id>", snippet} (#1842): a message about an Agents-panel
+// row; the watcher prints "[about agent <id>: <snippet>]" so the AI can look the agent up. A missing snippet is filled from the stored row/note; an unknown id keeps the caller's snippet or is dropped.
 function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").replace(/^\s*\[[^\]\n]{1,40}\]\s*/, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim(); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
 function replyRef(r) {
   if (!r || typeof r !== "object") return undefined;
+  if (r.kind === "agent") { // an Agents-panel row he asks about (#1842): its id for the AI, its label and state as the quote
+    const agent = String(r.agent || "").replace(/\s+/g, " ").trim().slice(0, 120), snippet = replySnippet(r.snippet).slice(0, 200);
+    return agent ? {kind: "agent", id: 0, agent, snippet} : snippet ? {kind: "note", id: 0, snippet} : undefined;
+  }
   const kind = r.kind === "msg" || r.kind === "row" ? "msg" : "note", id = Math.floor(+r.id);
   if (!(id > 0)) { const sn = replySnippet(r.snippet).slice(0, 200); return sn ? {kind, id: 0, snippet: sn} : undefined; } // a message saved before ids were kept: the quote alone
   let snippet = replySnippet(r.snippet);
