@@ -206,13 +206,13 @@ test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey s
   app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = "albums/starters/fur-elise.mid"; playerSheetOpen("library")');
   const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
   const rows = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").map(r => {
-    const main = r.children[0], more = r.children[1], meta = main.children[1];
-    return {title: main.children[0].textContent, cls: main.children[0].className, meta: meta.children.length ? meta.children[0].textContent + meta.children[1].text : meta.textContent,
+    const main = r.children[0], more = r.children[1], tx = main.children[1], meta = tx.children[1];
+    return {cover: main.children[0].className, title: tx.children[0].textContent, cls: tx.children[0].className, meta: meta.children.length ? meta.children[0].textContent + meta.children[1].text : meta.textContent,
       kids: r.children.length, more: more.textContent, label: more.getAttribute("aria-label"), now: r.className.split(" ").includes("now")}; }); })()`));
   assert.deepEqual(rows(), [
-    {title: "Starfall", cls: "psrowtitle", meta: "SNES · 2 songs", kids: 2, more: "…", label: "More for Starfall", now: false},
-    {title: long, cls: "psrowtitle", meta: "NES · 2 songs", kids: 2, more: "…", label: "More for " + long, now: false},
-    {title: "Starters", cls: "psrowtitle", meta: "Playing · 1 song", kids: 2, more: "…", label: "More for Starters", now: true},
+    {cover: "pscover", title: "Starfall", cls: "psrowtitle", meta: "SNES · 2 songs", kids: 2, more: "…", label: "More for Starfall", now: false},
+    {cover: "pscover", title: long, cls: "psrowtitle", meta: "NES · 2 songs", kids: 2, more: "…", label: "More for " + long, now: false},
+    {cover: "pscover", title: "Starters", cls: "psrowtitle", meta: "Playing · 1 song", kids: 2, more: "…", label: "More for Starters", now: true},
   ], "a row is the title and one … — the playing game says Playing on its grey line");
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   const rule = css.match(/\n\s*\.psrowtitle \{[^}]*\}/)[0]; // the row's own rule (Grid's adds a size only)
@@ -487,7 +487,7 @@ test("Library game page (retro-ui plan step 3): a row opens it — the full titl
   assert.ok(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").length; })()`), "the rows are back");
   app.run("S.flush()");
   assert.equal(app.run('document.getElementById("playerbody").scrollTop'), 900 - (600 - 60) / 2, "the game's row, centred");
-  const lit = () => app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psflash").map(r => r.children[0].children[0].textContent); })()`);
+  const lit = () => app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psflash").map(r => r.children[0].children[1].children[0].textContent); })()`);
   assert.deepEqual(j(lit()), [long], "that row is lit");
   app.tick(1300);
   assert.deepEqual(j(lit()), [], "for a moment");

@@ -680,6 +680,32 @@ export function playerGameMeta(g, playing, full) { // the grey line under a titl
   if (g.house) return [playing ? "Playing" : "", playerHouseLine(g), count].filter(Boolean).join(" · "); // "Night Roll · 3 songs": no console's name on what is not a game
   return [playing ? "Playing" : "", full ? g.artist : "", g.system, count].filter(Boolean).join(" · "); // the artist, where the album names one (album.json): on the game's page
 }
+// ---- covers the app draws (plan §3.4): chip files carry no art, so every game gets a square of its own — the system's
+// name, the title's initials, the system's colour along the bottom and one of three faint patterns picked by a hash of
+// the title (two NES games differ). Same title → same cover on every device; nothing is stored. A real picture
+// (g.art, from a later import step, plan Q4) takes the square when there is one.
+export const PLAYER_COVER_TINT = {"NES": "#5B78E8", "Game Boy": "#A6D82B", "SNES": "#9B7BEA", "Genesis": "#4DE3F0", "PS1": "#E4C36A", "PS2": "#E0607E", "N64": "#5FD38D", "Other": "#6B77A0"};
+const COVER_SMALL = new Set(["of", "the", "and", "a", "an", "to", "in", "on", "for"]);
+export function playerCoverInitials(title) { // first letters of up to three words (small words skipped); a number stays whole; at most four characters
+  const w = String(title || "").replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(x => x && !COVER_SMALL.has(x.toLowerCase()));
+  return w.slice(0, 3).map(x => /^\p{N}+$/u.test(x) ? x : x[0].toUpperCase()).join("").slice(0, 4) || "♪";
+}
+export function playerCoverHash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; } // FNV-1a
+export function playerCover(g) {
+  if (g && g.art) return '<img class="pscoverimg" alt="" src="' + String(g.art).replace(/[&"<>]/g, c => "&#" + c.charCodeAt(0) + ";") + '">';
+  const sys = g && PLAYER_COVER_TINT[g.system] ? g.system : PLAYER_OTHER_SYSTEM, c = PLAYER_COVER_TINT[sys];
+  const h = playerCoverHash(g && g.title || ""), ini = playerCoverInitials(g && g.title), kind = h % 3;
+  let pat = ""; // faint: the initials read first
+  if (kind === 0) for (let i = -2; i < 8; i++) pat += `<rect x="${i * 20 + (h >> 4) % 12}" y="-20" width="7" height="160" transform="rotate(28 50 50)" fill="${c}" opacity=".12"/>`;
+  else if (kind === 1) for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) { if ((h >> ((y * 5 + x) % 28)) & 1) pat += `<rect x="${x * 20}" y="${y * 20}" width="20" height="20" fill="${c}" opacity=".09"/>`; }
+  else for (let i = 0; i < 5; i++) pat += `<circle cx="${(h >> 3) % 100}" cy="${(h >> 9) % 100}" r="${18 + i * 17}" fill="none" stroke="${c}" stroke-width="3" opacity=".07"/>`;
+  const size = ini.length > 3 ? 25 : ini.length > 2 ? 30 : 36, label = sys.toUpperCase();
+  return '<svg class="pscoversvg" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><rect width="100" height="100" fill="#1C2340"/>' + pat +
+    `<rect y="88" width="100" height="12" fill="${c}"/><rect x="4" y="6" width="${label.length * 7 + 10}" height="15" rx="3" fill="#1C2340"/>` +
+    `<text class="pscoversys" x="8" y="17" font-size="9" font-weight="700" letter-spacing="1" fill="${c}">${label}</text>` +
+    `<text class="pscoverini" x="50" y="${ini.length > 2 ? 62 : 64}" text-anchor="middle" font-size="${size}" font-weight="700" fill="#E6EBFA">${ini}</text></svg>`;
+}
+function coverEl(g, cls) { const s = document.createElement("span"); s.className = "pscover" + (cls ? " " + cls : ""); s.setAttribute("aria-hidden", "true"); s.innerHTML = playerCover(g); return s; } // initials and system label are letters/digits and our own words: no title text in the markup
 function metaLine(g, playing, cls, full) {
   const m = document.createElement("span"); m.className = cls;
   if (playing) { const p = document.createElement("span"); p.className = "psplaying"; p.textContent = "Playing"; m.append(p, document.createTextNode(" · " + playerGameMeta(g, false, full))); }
@@ -912,7 +938,9 @@ export function playerMarkDone() { S.player.mark = null; playerSheetRender(); }
 export function playerMenuOpen(g, from) { // from: the control that opened it — focus goes back there on close
   S.player.menu = g.id;
   const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = g.title;
-  playerMenuShow([t, metaLine(g, false, "psmenumeta", true)], playerMenuItems(g), "More for " + g.title, from);
+  const id = document.createElement("div"); id.className = "psmenuid"; const tx = document.createElement("div"); tx.className = "psmenutx";
+  tx.append(t, metaLine(g, false, "psmenumeta", true)); id.append(coverEl(g), tx);
+  playerMenuShow([id], playerMenuItems(g), "More for " + g.title, from);
 }
 export function playerMenuShow(headEls, items, label, from) {
   const ov = $("playermenu"), head = $("playermenuhead"), body = $("playermenubody");
@@ -1052,7 +1080,8 @@ function renderLibrary(body) {
     if (g.id === S.player.libAt) atRow = row;
     const main = document.createElement("button"); main.className = "psrowmain";
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
-    main.append(t, metaLine(g, isCur, "psrowmeta"));
+    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, metaLine(g, isCur, "psrowmeta"));
+    main.append(coverEl(g), tx);
     const wasLong = playerLongPress(main, () => playerMenuOpen(g, main));
     main.addEventListener("click", e => { if (!wasLong(e)) playerGameOpen(g.id); });
     const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
@@ -1155,7 +1184,7 @@ function renderGamePage(body, g) {
   const credit = document.createElement("span"); credit.className = "psgamecredit"; credit.id = "playergamecredit"; credit.setAttribute("data-game", g.id);
   S.player.creditLine = credit;
   playerCreditShow(credit, playerCreditOf(g)); // null while the file is read: hidden until it lands, so nothing jumps for a game with none
-  side.append(t, metaLine(g, playing, "psgamemeta", true), credit, acts);
+  side.append(coverEl(g, "psgamecover"), t, metaLine(g, playing, "psgamemeta", true), credit, acts);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
   const tagged = new Set(g.tagged || []);
