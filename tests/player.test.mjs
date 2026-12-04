@@ -1840,6 +1840,53 @@ test("player: the scrubber — drag follows the finger with no seek, the release
   assert.ok(bad.failed, "a time it can't read is refused");
 });
 
+test("player: a new song's bar starts at its top and only moves forward — the last song's paused spot never shows on it (Josh, iPhone, 2026-12-03, Graveyard/Ambush: \"goes pretty far to the right and then bounces back, and then the song starts\")", async () => {
+  const app = await createApp({edition: "player", intervals: true}); // the player's 500 ms poll runs, as on the device
+  const A = "albums/originals/x/long.mid", B = "albums/originals/x/short.mid";
+  const now = () => app.run("String(S.player.shown && S.player.shown.sec)");
+  const bar = () => app.el("playerprog");
+  // A is 100 s, paused at 1:30
+  app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200;
+    S.currentPath = "${A}"; S.songKey = "${A}"; S.playing = false; ensureAudio();`);
+  app.tick(600); // the poll has seen A
+  app.run("S.player.pausedAt = 90");
+  app.tick(600);
+  assert.equal(bar().getAttribute("aria-valuenow"), "90", "paused A shows its spot");
+  // the tap on B: the album names it first, the load opens a 30 s song (a long load on the phone: the poll ticks meanwhile)
+  bar().classList.remove("snap");
+  app.run(`S.currentPath = "${B}"`);
+  const seen = [];
+  for (let ms = 0; ms < 1500; ms += 100) {
+    if (ms === 0) app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 60; S.songKey = "${B}"`);
+    app.tick(100);
+    seen.push(Number(bar().getAttribute("aria-valuenow")));
+  }
+  // until the poll redraws it the bar still shows A's 1:30; from the first redraw on, B's top. It read A's 1:30
+  // against B's 30 s length (the right end, "30") for a poll before it went back
+  const first0 = seen.indexOf(0);
+  assert.ok(first0 >= 0 && first0 <= 5, "redrawn within a poll: " + seen);
+  assert.deepEqual(seen.slice(0, first0).filter(s => s !== 90), [], "nothing but A's own spot before: " + seen);
+  assert.deepEqual(seen.slice(first0).filter(s => s !== 0), [], "B's top after, never its right end: " + seen);
+  assert.equal(bar().classList.contains("snap"), true, "the change to B snaps the thumb home — no half-second slide back");
+  // the transport starts: playT0 a little ahead, the position clamps at 0 until the clock reaches it, then follows it
+  app.run(`S.playing = true; S.playOffset = 0; S.playT0 = S.audio.currentTime + 0.08; S.loopSeg = {start: 0, end: 30}`);
+  bar().classList.remove("snap");
+  let last = 0;
+  for (let f = 0; f < 120; f++) { // two seconds of 60 Hz frames
+    app.tick(1000 / 60);
+    const sec = app.run("playSec()"), audio = app.run("S.audio.currentTime - S.playT0");
+    assert.ok(sec >= last - 1e-9, "monotonic: frame " + f + " went back from " + last + " to " + sec);
+    assert.ok(sec <= Math.max(0, audio) + 1 / 60 + 1e-9, "never ahead of the audio clock: frame " + f);
+    last = sec;
+  }
+  assert.ok(Number(now()) > 1.4 && Number(now()) <= 2, "the bar follows the song: " + now());
+  assert.equal(bar().classList.contains("snap"), false, "forward steps slide; nothing snaps while the song plays on");
+  // a song opened by loadSong drops the last song's spot at once (before its fetch), not at the next poll
+  app.run(`S.playing = false; S.player.pausedAt = 12`);
+  app.run(`loadSong("${A}").catch(() => {})`);
+  assert.equal(app.run("S.player.pausedAt"), 0);
+});
+
 test("player: the scrubber is the dock's own progress bar (no second bar), in every layout, with a 44 px slider", () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8");
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");

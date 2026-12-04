@@ -472,6 +472,13 @@ const PLAY_D = "M7 4.5v15L20 12z", PAUSE_D = "M6 4.5h4v15H6zM14 4.5h4v15h-4z";
 export function fmtClock(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
 // the scrubber and "0:41 / 2:10": the song's own length, whatever the roll's zoom (a looping song's later passes wrap
 // the bar); while a finger holds the thumb, the finger's spot
+export const PLAYER_BAR_SLIDE_SEC = 2.5; // more than one poll's step at the fastest speed: past it the bar snaps
+// no transition for this change: the class holds through the next style pass (two frames), then the slide is back
+export function playerBarSnap(bar) {
+  bar.classList.add("snap");
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : f => setTimeout(f, 16);
+  raf(() => raf(() => bar.classList.remove("snap")));
+}
 export function playerSongLen() { return S.song && S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0; }
 export function playerProgress() {
   const el = $("playertime"); if (!el) return;
@@ -481,8 +488,13 @@ export function playerProgress() {
   const at = dur ? Math.max(0, Math.min(pos, dur)) : 0;
   el.textContent = dur ? fmtClock(at) + " / " + fmtClock(dur) : "";
   const f = dur ? at / dur : 0;
-  if (document.body && document.body.style) document.body.style.setProperty("--pprog", f.toFixed(4));
   const bar = $("playerprog"), lp = $("pscrubpos"), lr = $("pscrubrem");
+  // the bar slides (.5 s, css) only for the step a playing song makes between polls; a new song, a loop wrap or a seek
+  // snaps there — sliding back to the top while the next song already played read as a jump (Josh, 2026-12-03)
+  const was = S.player.shown, key = S.currentPath || "";
+  if (bar && was && (was.key !== key || at < was.sec - 0.05 || at > was.sec + PLAYER_BAR_SLIDE_SEC)) playerBarSnap(bar);
+  S.player.shown = {key, sec: at};
+  if (document.body && document.body.style) document.body.style.setProperty("--pprog", f.toFixed(4));
   if (lp) lp.textContent = fmtClock(at);
   if (lr) lr.textContent = dur ? "−" + fmtClock(dur - Math.floor(at)) : "";
   if (bar) {
@@ -1304,9 +1316,11 @@ export function initPlayer1() {
     // after a hand-over while the Library is open said nothing at all), then goes
     const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
     if ($("playersheetstatus").textContent !== sheetLine) $("playersheetstatus").textContent = sheetLine;
+    const moved = S.currentPath !== lastKey;
+    if (moved) { S.player.np = null; S.player.pausedAt = 0; } // before the bar reads it: the last song's spot is not this one's
     playerProgress();
     if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
-    if (S.currentPath !== lastKey || !!S.playing !== lastPlaying) { const moved = S.currentPath !== lastKey; lastKey = S.currentPath; lastPlaying = !!S.playing; if (moved) { S.player.np = null; S.player.pausedAt = 0; } playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
+    if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
     lastWaiting = !!play.waiting;
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }

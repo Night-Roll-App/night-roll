@@ -1608,7 +1608,7 @@
   #pscrubtrack { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--grid); }
   #playerprogfill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 2px; width: calc(var(--pprog, 0) * 100%); background: var(--gold); transition: width .5s linear; }
   #pscrubthumb { position: absolute; top: 50%; left: calc(var(--pprog, 0) * 100%); width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--gold); box-shadow: 0 1px 3px rgba(0,0,0,.5); transition: left .5s linear, transform .12s; }
-  #playerprog.scrubbing #playerprogfill, #playerprog.scrubbing #pscrubthumb { transition: none; }
+  #playerprog.scrubbing #playerprogfill, #playerprog.scrubbing #pscrubthumb, #playerprog.snap #playerprogfill, #playerprog.snap #pscrubthumb { transition: none; }
   #playerprog.scrubbing #pscrubthumb { transform: scale(1.45); }
   #playerprog:focus-visible #pscrubthumb { outline: 2px solid var(--accent); outline-offset: 2px; }
   #playerprog.scrubbing ~ #pscrubrem, #playerscrub:has(.scrubbing) #pscrubpos { color: var(--text); }

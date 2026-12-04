@@ -380,6 +380,10 @@ export function reflectSongURL(path) { // the address bar always holds a shareab
 export async function loadSong(path) {
   if (S.gridDiv) { S.gridDiv = null; syncDurSeg(); } // a custom grid is per passage, never per session: it must not follow you to the next song
   stop();
+  // an opened song starts at its top (setSong), so the Retro Player's paused spot goes now: its bar read the last
+  // song's spot against the new song's length until its 500 ms poll caught the change — the thumb ran right, then
+  // back, then the song started (Josh, 2026-12-03); the same song opened again starts at 0 too
+  if (S.player) S.player.pausedAt = 0;
   S.songLoading = true;
   try {
     await loadSongInner(path);
