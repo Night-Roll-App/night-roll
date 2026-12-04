@@ -13,6 +13,7 @@
 // (data-testid) are the Swift panel's accessibility ids (AgentsID), so one name finds the same control on both.
 import { aiBridgeGet } from "./bridge-client.js";
 import { aiStorage } from "./backends.js";
+import { aiImageUrl } from "./window.js";
 
 export const AI_AGENT_FINISHED = ["done", "failed", "stopped"];
 export const AI_AGENTS_OLDER_PAGE = 50;
@@ -20,6 +21,7 @@ export const AI_AGENTS_IDS = {
   tabRunning: "ai.agents.tab.running", tabFinished: "ai.agents.tab.finished", older: "ai.agents.older", empty: "ai.agents.empty",
   row: id => "ai.agents.row." + id, report: id => "ai.agents.report." + id, finishedAt: id => "ai.agents.finishedAt." + id,
   group: g => "ai.agents.group." + g, line: id => "ai.agents.line." + id, progress: id => "ai.agents.progress." + id,
+  images: id => "ai.agents.images." + id, image: id => "ai.agents.image." + id,
 };
 export const AI_AGENT_GROUPS = [["look", "Needs a look"], ["working", "Working"], ["idle", "Not started"]];
 // One glyph per kind (never colour alone); the tone class colours it.
@@ -56,6 +58,9 @@ export function aiAgentBar(b) {
   if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0 || done < 0) return null;
   return {done: Math.min(done, total), total, fraction: Math.min(done, total) / total};
 }
+// The pictures a row's strip shows (#1653, AgentRun.rowImages): the bridge keeps them oldest first; the newest 4 first.
+export const AI_AGENT_IMAGES_SHOWN = 4;
+export const aiAgentImages = a => (Array.isArray(a && a.images) ? a.images : []).filter(im => im && im.id).slice(-AI_AGENT_IMAGES_SHOWN).reverse();
 // The Finished tab's rows: the group, not the state (a row that stopped early stays under Now until seen).
 export const aiAgentFinished = a => aiAgentShow(a).group === "finished";
 // The Finished tab's order key: finishedAt, else the end (an older bridge), else the start.
@@ -209,6 +214,8 @@ export const AI_AGENTS_CSS = `
 .ai-agent-bar>span{display:block;height:100%;border-radius:inherit;background:#248a3d}
 .ai-agent-sub{padding-left:21px;font-size:13px;color:var(--ai-dim,#6e6e73)}
 .ai-agent-model{display:inline-block;font-size:12px;font-weight:500;padding:0 6px;border-radius:9px;background:var(--ai-button,#e9e9ec);color:var(--ai-text,#1c1c1e);margin-right:6px}
+.ai-agent-pics{display:flex;gap:6px;padding:6px 0 2px 21px;overflow-x:auto}
+.ai-agent-pic{width:64px;height:64px;flex:none;object-fit:cover;border-radius:8px;background:var(--ai-button,#e9e9ec);cursor:zoom-in}
 .ai-agent-body{padding:8px 0 0 21px;font-size:13px;white-space:pre-wrap}
 .ai-agent-h{font-size:11px;font-weight:600;letter-spacing:1px;color:var(--ai-dim,#6e6e73);margin-top:8px}
 .ai-agents-older{display:block;width:100%;min-height:44px;font:inherit;font-size:13px;font-weight:600;color:var(--ai-accent,#007aff);background:none;border:0;cursor:pointer}
@@ -262,6 +269,7 @@ export function aiAgentsRender(host, el, clock) {
     }
     if (a.status && show.step) row.appendChild(mk("div", "ai-agent-sub", a.status));
     if (a.model) row.appendChild(mk("div", "ai-agent-sub")).appendChild(mk("span", "ai-agent-model", a.model));
+    aiAgentPictures(host, row, a);
     if (open) {
       const body = row.appendChild(mk("div", "ai-agent-body"));
       if (a.unsaved && a.unsaved.n > 0 && show.kind !== "stopped-early") body.appendChild(mk("div", null, "Left " + a.unsaved.n + " unsaved file" + (a.unsaved.n === 1 ? "" : "s") + " in " + a.unsaved.repo + "."));
@@ -293,6 +301,23 @@ export function aiAgentsRender(host, el, clock) {
   }
   aiAgentsGlide(list, before);
   return root;
+}
+// The pictures the agent made (#1653): the newest 4 as thumbnails under the row, closed or open; outside the head, so a
+// tap never opens or closes the row. A tap opens the full picture in a new tab (the notes' pictures do the same).
+function aiAgentPictures(host, row, a) {
+  const ims = aiAgentImages(a);
+  if (!ims.length) return;
+  const strip = row.appendChild(mk("div", "ai-agent-pics", null, AI_AGENTS_IDS.images(a.id)));
+  for (const im of ims) {
+    const img = strip.appendChild(mk("img", "ai-agent-pic", null, AI_AGENTS_IDS.image(im.id)));
+    img.setAttribute("alt", "Picture from " + (a.label || a.id));
+    img.setAttribute("role", "button");
+    aiImageUrl(host, im.id).then(u => {
+      if (!u) { img.setAttribute("alt", "(picture unavailable)"); return; }
+      img.setAttribute("src", u);
+      img.addEventListener("click", () => window.open(u, "_blank"));
+    });
+  }
 }
 // A row that changed place in the order since the last draw glides there (#1836: no jump); a row only pushed down by
 // one opening above it does not. Nothing moves for someone who asked for less motion, or where there is no Web Animations.

@@ -443,8 +443,9 @@ results name (the hook reads the last 2 MB of `agent_transcript_path` and sends 
 - `--agent-image <row id> <png|jpg> [<more>...]` (#1653): pictures an agent made (screenshots, mockups). Each is uploaded
   like `--image` (POST /v1/images, the notes' store), then `POST /v1/agents {id, event: "image", image: "<image id>"}`
   puts `{id, w, h, at}` on the row's `images` (the newest 12). The row may be a hand-made row or a Claude agent id; an
-  unknown id is 404 (no new row), an unknown image id 400. NR Chat's Agents panel draws them as thumbnails under the row;
-  a tap opens one full size (swipe between them).
+  unknown id is 404 (no new row), an unknown image id 400. Both Agents panels draw the newest 4 as thumbnails under the
+  row, newest first (`AgentRun.rowImages`, web `aiAgentImages`); a tap opens one full size (native: swipe between them;
+  web: a new tab).
 - **Card join.** Wherever a card opens or closes (POST /v1/asks, a decision, expiry, gone), `askJoin` puts the agent's
   open card on its row as `ask: {id, kind, what}` (a `permission` card before a `blocked` one) or takes it off. A card
   the bridge lost in a restart stops showing at its own expiry.
@@ -555,3 +556,5 @@ while the bridge's status says `desk: true` (an old bridge keeps the per-app Ask
 - The Worker tab is the old Terminal tab, unchanged.
 
 `BridgeChatTestSupport` (swift/) is test-only: the stub bridge and the shared AI panel UI tests; no app target depends on it.
+
+Every user-facing commit adds a CHANGELOG.md Unreleased line (plain words, what the person sees).

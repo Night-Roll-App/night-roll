@@ -42,4 +42,5 @@ export {
   aiAgentsLive, aiAgentsDone, aiAgentsFinishedCount, aiAgentsHasOlder, aiAgentsTabGet, aiAgentsTabSet, aiAgentFinishedText, aiAgentElapsed,
   aiAgentsPoll, aiAgentsLoadOlder, aiAgentsRender,
   AI_AGENT_GROUPS, AI_AGENT_ICONS, aiAgentEnded, aiAgentShow, aiAgentBar, aiAgentFallbackShow, aiAgentSpan, aiAgentAgo, aiAgentLine, aiAgentsGroup, aiAgentsLook, aiAgentsWorking, aiAgentsWorkingOrder, aiAgentRank, aiAgentsIdle, aiAgentsTabTitles,
+  AI_AGENT_IMAGES_SHOWN, aiAgentImages,
 } from "./agents.js";

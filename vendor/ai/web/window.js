@@ -104,6 +104,16 @@ export function aiBubble(host, role, text) {
 // A note's pictures (#1442: the AI's --image): thumbnails under the words. GET /v1/images/<id> needs the bridge's headers, so each
 // is fetched and shown from a blob URL (kept per id for the page's life); a tap opens the full picture in a new tab.
 const aiImageUrls = new Map();
+// One stored picture's blob URL, or null (unreachable, gone): fetched once per id for the page's life. The Agents panel's
+// thumbnails (#1653) share it, so a picture on a note and on a row loads once.
+export function aiImageUrl(host, id) {
+  const known = aiImageUrls.get(id);
+  if (known) return known;
+  const got = aiBridgeGet(host, "/v1/images/" + encodeURIComponent(id)).then(r => r.ok ? r.blob() : null).then(b => b && URL.createObjectURL(b)).catch(() => null);
+  aiImageUrls.set(id, got);
+  got.then(u => { if (!u) aiImageUrls.delete(id); });
+  return got;
+}
 export function aiNoteImages(host, div, images) {
   if (!div || !Array.isArray(images) || !images.length) return;
   const row = document.createElement("div");
@@ -115,10 +125,7 @@ export function aiNoteImages(host, div, images) {
     img.alt = "picture from Claude"; img.style.cssText = "max-width:220px;max-height:220px;border-radius:8px;cursor:zoom-in;display:block";
     if (im.w && im.h) img.style.aspectRatio = im.w + " / " + im.h;
     row.appendChild(img);
-    const known = aiImageUrls.get(im.id);
-    const got = known || aiBridgeGet(host, "/v1/images/" + encodeURIComponent(im.id)).then(r => r.ok ? r.blob() : null).then(b => b && URL.createObjectURL(b)).catch(() => null);
-    if (!known) aiImageUrls.set(im.id, got);
-    got.then(u => { if (u) { img.src = u; img.addEventListener("click", () => window.open(u, "_blank")); } else { aiImageUrls.delete(im.id); img.alt = "(picture unavailable)"; } });
+    aiImageUrl(host, im.id).then(u => { if (u) { img.src = u; img.addEventListener("click", () => window.open(u, "_blank")); } else img.alt = "(picture unavailable)"; });
   }
 }
 // A reply's quote (#1448: `--reply-to`, or a message the native chat sent as a reply): a one-line strip at the top of the bubble.
