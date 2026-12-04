@@ -79,7 +79,7 @@ import { effTs } from "../model/grid.js";
 import { posParts } from "../model/grid.js";
 import { pickupBeats, barAtTick } from "../model/grid.js";
 import { gridAnchorTick } from "../model/grid.js";
-import { ownBeatGrid, ownGridLines } from "../model/grid.js";
+import { ownBeatGrid, ownGridLines, shownBpm } from "../model/grid.js";
 import { shownPosParts, shownBarAtTick, shownFirstBar, shownBars } from "../model/grid.js";
 import { trackShown } from "../render/roll.js";
 import { trackColor } from "../render/roll.js";
@@ -1284,7 +1284,7 @@ export function updateLCD() {
   const bar = pos.bar, beat = pos.beat + (sub ? pos.syl || "\u00a0" : ""), pct = S.playing || !sub ? 0 : pos.pct;
   let usq = S.song.tempos[0].usq;
   for (const tp of S.song.tempos) { if (tp.tick <= t) usq = tp.usq; else break; }
-  const bpm = Math.round(6e7 / usq * S.playRate);
+  const bpm = Math.round(shownBpm(6e7 / usq) * S.playRate); // the music's beat on a capture's own grid, as ✦ Ask reads it
   // Normal mode, a capture on its own beat: the count its bars hold, "~" = estimate
   // (like the key's "Gm~"). Learning: his declared count or "4/4?" — never the found one.
   const own = !S.declaredTs && appMode() === "normal" ? ownBeatGrid() : null;

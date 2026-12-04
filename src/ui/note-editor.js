@@ -4,7 +4,7 @@ import { resolveNote } from "../model/rollnotes.js";
 import { visibleNotes } from "../model/rollnotes.js";
 import { barTicks } from "../model/rollnotes.js";
 import { beatsPerBarDisp } from "../model/grid.js";
-import { hasEnd } from "../model/grid.js";
+import { hasEnd, shownBpm, fileBpmFromShown } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barBeatAt, barAtTick } from "../model/grid.js";
 import { applyPickupLen, pickupCheck, pickupOthersCount, reframeAnchors, pickupAfterShift, meterFitsPickup, songStartAnchor } from "../model/rollnotes.js";
 import { posText } from "../model/grid.js";
@@ -586,7 +586,7 @@ export function edBQ(t) {
 export function edReadPairs() {
   const v = id => document.getElementById(id).value;
   return {s: [v("nb1"), v("nq1"), v("ns1")].join(","), e: v("nb2") === "" ? "" : [v("nb2"), v("nq2"), v("ns2")].join(","),
-          l: [v("nlb"), v("nlq"), v("nls")].join(","), p: v("npickup")};
+          l: [v("nlb"), v("nlq"), v("nls")].join(","), p: v("npickup"), t: v("ntempo")};
 }
 export function getBeatPair(qid, sid) {
   return (+document.getElementById(qid).value || 1) + (+document.getElementById(sid).value || 0);
@@ -649,8 +649,9 @@ export function editorFill(note, presetType, opts) {
   if (type === "tempo") {
     let usq = S.song.tempos[0].usq;
     for (const tp of S.song.tempos) { if (tp.tick <= at0) usq = tp.usq; else break; }
+    // the music's bpm on a capture's own grid (the LCD's and ✦ Ask's); stored in the file's quarters
     document.getElementById("ntempo").value =
-      note && note.tempodir !== undefined ? String(note.tempodir) : String(Math.round(6e7 / usq));
+      String(Math.round(shownBpm(note && note.tempodir !== undefined ? note.tempodir : 6e7 / usq, S.edGrid)));
   }
   if (type === "timesig" && note) {
     document.getElementById("ntsnum").value = String(note.tsdir[0]);
@@ -1718,8 +1719,10 @@ export function initNoteEditor4() {
                  text: "key: " + tonic + "?", keypartial: tonic, cnote: text || undefined, added: true};
       }
     } else if (type === "tempo") {
-      const bpm = Math.max(20, Math.min(400, +document.getElementById("ntempo").value || 120));
-      fresh = {b1, q1, b2: null, q2: null, text: "tempo: " + bpm, tempodir: bpm, cnote: text || undefined, added: true};
+      const tempoKept = !!pre && now.t === pre.t && ed.tempodir !== undefined; // untouched: the stored text, byte for byte
+      const shown = Math.max(20, Math.min(400, +document.getElementById("ntempo").value || 120));
+      const bpm = tempoKept ? ed.tempodir : fileBpmFromShown(shown, g);
+      fresh = {b1, q1, b2: null, q2: null, text: tempoKept ? ed.text : "tempo: " + bpm, tempodir: bpm, cnote: text || undefined, added: true};
     } else if (type === "timesig") {
       const num = +document.getElementById("ntsnum").value, den = +document.getElementById("ntsden").value;
       const oldTs = effTs();

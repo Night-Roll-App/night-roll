@@ -14,7 +14,7 @@ import { wmRestoreOpen } from "../ui/wm.js";
 import { pwSongChanged } from "../ui/part-takes.js";
 import { prof } from "../state.js";
 import { barTicks } from "../model/rollnotes.js";
-import { beatTicks } from "../model/grid.js";
+import { beatTicks, shownBpm } from "../model/grid.js";
 import { barStartTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { declaredPickupOf } from "../model/rollnotes.js";
@@ -553,7 +553,7 @@ export function fitViewImpl() { // on song load: the whole song flush on screen 
 // playback speed slider: 25–200% of the song's own tempo, persists across songs
 export function updateSongMetaImpl() { // bpm label shows what you actually hear
   if (!S.song) return;
-  const native = Math.round(6e7 / S.song.tempos[0].usq);
+  const native = Math.round(shownBpm(6e7 / S.song.tempos[0].usq)); // the music's beat on a capture's own grid (the LCD's and ✦ Ask's number)
   const eff = Math.round(native * S.playRate);
   document.getElementById("songmeta").textContent =
     (S.playRate === 1 ? native + "bpm" : eff + "bpm (native " + native + ")") +

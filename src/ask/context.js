@@ -551,7 +551,7 @@ export function askContext(sp, budget) { // the ONE block per request; never sto
   L.push("meter: " + ts[0] + "/" + ts[1] + " (beat = " + (ts[1] === 8 ? "eighth" : ts[1] === 16 ? "sixteenth" : ts[1] === 2 ? "half note" : "quarter") + "), tempo: " +
          Math.round(askBpm(6e7 / tempo.usq)) + " bpm, " + askBarsCount() + " bars" + (askPickupBeats() ? " and a pickup" : ""));
   const fid = askFrameId(); // a capture whose notes keep their own beat off the file's grid: the ruler stands on it (to-do #44)
-  if (fid) L.push("ruler: the music's own beat (frame " + fid + ") — every bar, beat, length and tempo here and in your actions counts it (the app's own tempo field shows the file's number, which differs); if this frame id differs from an earlier turn's, re-read bar numbers from this context");
+  if (fid) L.push("ruler: the music's own beat (frame " + fid + ") — every bar, beat, length and tempo here and in your actions counts it (the app's tempo readout and tempo field show the same bpm); if this frame id differs from an earlier turn's, re-read bar numbers from this context");
   const pb = askPickupBeats(); // in the ruler's beats (step 5 review 2)
   if (pb) L.push("pickup: " + pb + " beat" + (pb === 1 ? "" : "s") + " — bar 0 is the pickup, bar 1 the first full bar"); // #1192: the user set it; never suggest one
   L.push("tracks: " + S.song.tracks.map((t, i) => (t.name || "track " + (i + 1)) + (trackIsDrums(i) ? " (drums)" : "") + (trackAudible(i) ? "" : " (muted)")).join(", "));

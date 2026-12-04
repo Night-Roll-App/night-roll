@@ -952,3 +952,33 @@ test("own beat step 7: the query tools read the Learning ruler's bars on a captu
   assert.equal(q.fmtBQ(ff1, ff1.barTicks * 8 + ff1.beatTicks), "9.2");
   assert.equal(q.parseBQ(ff1, "9.2"), ff1.barTicks * 8 + ff1.beatTicks + (ff1.pickupTicks || 0));
 });
+
+// ---- The tempo on screen agrees with the AI (step 5 review 1's open question): the music's beat
+test("own beat: the LCD, the song's bpm label and the tempo field read the music's bpm, as ✦ Ask does; a typed one is stored in the file's, an untouched one keeps its bytes; no own grid = the file's", () => {
+  openWaltz("learning");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); S.askCaps.bridge = false; S.playRate = 1; if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];`);
+    const file = val(`6e7 / S.song.tempos[0].usq`), music = val(`askBpmShown(6e7 / S.song.tempos[0].usq)`);
+    assert.ok(Math.abs(music - file) > 10);
+    run(`S.lcdCache = null; updateLCD(); updateSongMeta();`);
+    assert.equal(val(`document.getElementById("lcdtempo").textContent`), String(music), "the LCD says what the AI says");
+    assert.match(val(`document.getElementById("songmeta").textContent`), new RegExp("^" + music + "bpm"));
+    run(`openEditor(null, "tempo", {atStart: true});`);
+    assert.equal(val(`document.getElementById("ntempo").value`), String(music), "the field prefills the music's bpm");
+    run(`document.getElementById("nsave").dispatchEvent(new Event("click"));`);
+    assert.ok(Math.abs(val(`S.rollnotes.find(n => n.tempodir !== undefined).tempodir`) - file) < 0.5, "stored in the file's quarters: playback unchanged");
+    // an existing one: shown scaled, Save untouched = same bytes, a typed slower one is slower
+    scratchAnnos([{at: [1, 1], type: "tempo", bpm: 132}]);
+    const before = val(`S.rollnotes.find(n => n.tempodir !== undefined).text`);
+    run(`openEditor(S.rollnotes.find(n => n.tempodir !== undefined));`);
+    assert.equal(val(`document.getElementById("ntempo").value`), String(val(`askBpmShown(132)`)));
+    run(`document.getElementById("nsave").dispatchEvent(new Event("click"));`);
+    assert.equal(val(`S.rollnotes.find(n => n.tempodir !== undefined).text`), before, "open → Save keeps the stored text");
+    run(`openEditor(S.rollnotes.find(n => n.tempodir !== undefined)); document.getElementById("ntempo").value = "${music - 20}"; document.getElementById("nsave").dispatchEvent(new Event("click"));`);
+    const slower = val(`S.rollnotes.find(n => n.tempodir !== undefined).tempodir`);
+    assert.ok(slower < 132 && Math.abs(slower - (music - 20) * val(`learningGrid().beat / beatTicks()`)) < 0.01, "typed in the music's bpm: " + slower);
+    // no own grid: the file's bpm, as before
+    run(`S.songKey = "local/own-beat-scratch.mid"; S._ownBeat = null; S.lcdCache = null; updateLCD();`);
+    assert.equal(val(`document.getElementById("lcdtempo").textContent`), String(Math.round(file)));
+  } finally { run(`S.rollnotes = []; finalizeNotes(); document.getElementById("noteeditor").classList.remove("on");`); closeWaltz(); }
+});

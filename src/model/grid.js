@@ -386,10 +386,17 @@ export function askFrameArgs() { const g = askGrid(); return g ? [g.beat * g.bea
 // The tempo the AI reads (review A7): on an own grid the file's bpm is in the
 // file's quarters, so it is scaled to the music's (× the file's beat / the own
 // beat, in the declared beat unit). No grid: the file's.
-export function askBpm(fileBpm) { const g = askGrid(); return g ? fileBpm * beatTicks() / g.beat : fileBpm; }
+export function askBpm(fileBpm) { return shownBpm(fileBpm, askGrid()); }
+// The tempo a person reads and types (the LCD, the song's bpm label, the tempo
+// field): the same music's beat, so the screen and ✦ Ask say one number (step 5
+// review 1's open question). Stored `tempo:` values and playback stay in the
+// file's quarters. No own grid: the file's bpm.
+export function shownBpm(fileBpm, g = ownBeatGrid()) { return g ? fileBpm * beatTicks() / g.beat : fileBpm; }
+// a typed bpm (the music's beat) → the stored file bpm, 2 decimals
+export function fileBpmFromShown(bpm, g = ownBeatGrid()) { return g ? +(bpm * g.beat / beatTicks()).toFixed(2) : bpm; }
 export function askBpmShown(fileBpm) { return Math.round(askBpm(fileBpm)); } // the number the context's header, the list and a reply say
 // a tempo the AI typed (the music's beat) → the `tempo:` value stored (the file's quarters, playback's unit), 2 decimals
-export function askFileBpm(bpm) { const g = askGrid(); return g ? +(bpm * g.beat / beatTicks()).toFixed(2) : bpm; }
+export function askFileBpm(bpm) { return fileBpmFromShown(bpm, askGrid()); }
 // The pickup's length as counted on the ruler (review item 10, step 5 review 2):
 // stored in the FILE's beats (`pickup: 0.7493`), read in the grid's own beats.
 export function shownPickupBeats(g = ownBeatGrid()) { const P = pickupBeats(); return P && g ? +(pickupTicks() / g.beat).toFixed(2) : P; }
