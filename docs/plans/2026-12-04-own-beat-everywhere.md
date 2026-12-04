@@ -734,3 +734,142 @@ warp), the Notes (seamParsePos epsilon, askDrummerRange, stale comment).
 
 - Picked for step 5 review 1's question: the screen follows the AI. `shownBpm` / `fileBpmFromShown` (model/grid.js; `askBpm`/`askFileBpm` now wrap them) scale the LCD, the song's bpm label and the tempo field on an own grid (the view's grid; the editor's held `S.edGrid`); the field is a dirty field (`edReadPairs().t`): untouched keeps the stored text. Ask's ruler line no longer warns of two numbers.
 - Review 7: `openGapShift`/`closeGap` give an anchor half a tick of start slack on the exact (own-grid) path. `seamParsePos`: `floor(barTicks / beatTicks + 1e-9)`.
+
+## Code review: steps 6–7 (2026-12-04)
+
+Commits 71d50cbc (score view + exports), 6d009d26 (.notes.txt, query tools,
+dump_notes), fa3ca505 (tempo on screen), c415677f (cut-line slack, seam
+epsilon). Read against the plan and its three reviews; `node tools/run-tests.mjs
+own-beat` 41/41; `tools/span.mjs` run once on the Waltz (header line, ruler
+bars, no meter). Findings are from reading the code (no new test written,
+nothing tried in a browser); each names the test that would prove it.
+
+Verdict: **sound; one small must-fix, on songs with no own grid.** Stored data
+is untouched, every written file and the query tools sit on the Learning grid
+in both modes, nothing found (count, meter, key) reaches a file or a Learning
+screen, and the MIDI pick is right.
+
+### Must fix
+
+1. **The tempo field now rounds a stored tempo on every song, not only on an
+   own grid.** ui/note-editor.js:653–654 prefills
+   `Math.round(shownBpm(note.tempodir …))`; before fa3ca505 an existing entry
+   showed `String(note.tempodir)`. A stored `tempo: 112.5` (the editor always
+   allowed fractions; Ask writes 2 decimals) now opens as 113 on a composition.
+   The bytes are safe (untouched = kept, 1722), but the field shows a number
+   that is not the stored one, and typing 113 "to match" keeps 112.5. This is
+   the one place "no own grid = unchanged" does not hold. Fix: no grid →
+   `String(note.tempodir)` as before; on a grid show 2 decimals trimmed rather
+   than a whole number, so open → retype the same number is also a no-op.
+   Test: scratch 4/4 song, `tempo: 112.5` → the field reads 112.5.
+
+### Should fix
+
+2. **A tempo entry's own text still shows the file's number.** The ☰ Notes
+   list, band tooltip and undo label print `n.text` (ui/note-editor.js:962,
+   ui/notes.js:154's rows): "tempo: 112" beside an LCD and an editor field
+   that say 150 on the Waltz. Ask's list already converts (`askShownJSON`).
+   Give the list a shown text for `tempodir` on an own grid, as `shownLoopText`
+   does for loops.
+
+3. **Normal mode with a found count over 8: the screen's bpm and Ask's differ.**
+   `shownBpm` takes the live grid (model/grid.js:394): in Normal with no
+   declared meter and a found x/8, `g.beat` is the eighth, so the LCD, bpm label
+   and tempo field read twice what Ask (Learning grid, quarter) and the exports
+   say. ask/context.js:554 now tells the AI "the app's tempo readout and tempo
+   field show the same bpm". True on the Waltz (3/4), untrue there. Either
+   count the screen's bpm in quarters of the music always (`found.quarter`), or
+   drop the claim from the Normal context. Test: a 6/8 capture in Normal,
+   LCD = `askBpmShown`.
+
+4. **`.notes.txt` of a song that is not open ignores its pickup.**
+   model/rollnotes.js:867 passes `pickup: 0` unless the song is the open one,
+   and its meter only from this device's stash (`declaredTsForKey`). The folder
+   write (model/versions.js:495) and Publish all then count a capture with a
+   declared pickup from another bar 1 than the same song opened, and than
+   tools/dump_notes.mjs (which reads the sidecar's pickup): three writers, two
+   answers. Publish itself is not affected today (sync/publish.js:512 writes
+   the dump for compositions only, which have no own grid). Fix: read the
+   pickup from the notes the caller already holds (`declaredPickupOf`), as
+   dump_notes does. `S._ownBeatDocs` is still never cleared (step 1–4 review).
+
+5. **The tools' JSON has no frame marker in three of six, and the unit label
+   is wrong in text.** `--json` from annotations.mjs, pitch-census.mjs and
+   song-diff.mjs carries no `frame: "ruler"` (at, span, loop-targets do), and
+   `frameLine` is text-only. Text output still prints lengths as `1.026q` and
+   the JSON field is `durQ` / `quarters` while the value is the ruler's beats
+   (tools/span.mjs:20, pitch-census.mjs:21). song-diff takes one header for
+   two songs whose grids can differ (an edit that re-finds the beat renumbers
+   one side). annotations.mjs:34 prints `to` as the start of the last beat
+   covered on a grid, and `b2.q2` (whole bar → ".1") off one. Put `frame` in
+   `outJson` for every tool, print `b` not `q` on a grid, and say the `to`
+   rule in WEB-SESSION.md.
+
+6. **A note between a tenth and a half of a 16th early reads two ways.**
+   `.notes.txt` rows put it in the next bar at beat 0.9x
+   (model/rollnotes.js:836–839); `fmtBQ` (tools/query-lib.mjs:134–140) and
+   `askPos` put it in the previous bar at beat 4.9x. Both are honest, but the
+   same note has two addresses in one analysis session. Use the row's rule
+   (bar of the nearest own 16th) in `fmtBQ`.
+
+7. **Normal mode's exports count Learning's bars (the builder's pick).** Safe,
+   and the same pick as Ask's in step 5. Cost to a Normal user: the screen
+   shows the Waltz in 3-beat measures, the printed pages, MusicXML and tab of
+   the same song come out in 4-beat measures with the time hidden (review B12
+   asked for the grid's count in the file). Nothing leaks either way, since an
+   export is a device file, not the repo. Keep for this push; when Normal's
+   Ask follows Normal's ruler (step 5 review 4), give exports made in Normal
+   the same. `.notes.txt` and the tools stay on Learning always.
+
+8. **A declared count shorter than the music before bar 1.** The score has one
+   measure 0 from tick 0 to bar 1 (render/score.js:112–114), the ruler draws
+   bar 0, −1, … (`ownGridLines`). With a declared 2/4 on a capture whose found
+   bar 1 is 2.5 beats in, measure 0 is longer than a bar and the MusicXML
+   pickup measure overfills. Not reachable on the Waltz; cap measure 0 at one
+   bar or cut it as the ruler does.
+
+### Checked and fine
+
+- **Stored data.** Nothing in the four commits writes an anchor or a note.
+  Tempos: `S.song.tempos`, `tempodir` and playback stay in the file's quarters;
+  an untouched tempo keeps `ed.text` and `ed.tempodir` (note-editor.js:1722–
+  1725, `pre.t` is in `edReadPairs`); a typed one is `fileBpmFromShown` at 2
+  decimals. Exports build scaled COPIES of the tempo map
+  (session/export-score.js:119). The half-tick slack (model/selection.js:473,
+  532) applies only on the exact path.
+- **Files on the Learning grid.** `filesGrid()` (model/grid.js:187) forces
+  mode "learning", his declared meter and pickup, and never passes `gridDiv`;
+  MusicXML, tab, pages (score-print.js:179 and export-score.js:116) and the
+  notes export all take it; `notesTxtFor` and query-lib/dump_notes build the
+  same grid. Tests prove equal bytes Normal / Learning / custom grid.
+- **No meter or key in Learning.** The score's time glyph is drawn only from
+  `S.declaredTs` (render/score.js:334, 497); on an undeclared Waltz Learning
+  shows 4-beat measures with no glyph, and MusicXML writes
+  `<time print-object="no">` 4/4 (the default it wrote before). `m.ts` only
+  sizes VexFlow's voices. Headers say "N beats a bar (the declared count, else
+  four)" and state no key. The bpm shown is the beat the ruler already draws.
+- **MIDI export keeps the file's ticks: right.** In a capture the ticks are
+  the time; the exported .mid is the stored music and plays identically.
+  Re-timing it would write different note data than the song holds and need
+  the tempo map rescaled with it. If a DAW-ready copy is wanted, that is a
+  separate "MIDI on the music's beat" option, not this default.
+- **Score tap / erase.** `scoreMeasureAtX` (input/gestures.js:283) uses the
+  model's `mIndex`/`mStart`, the same pair `drawScore`, the lasso and
+  `scorePencilTick` use; the old `x / (bt·ppt)` was one measure off after any
+  pickup, on every song. `geo.tick` and the time map are file ticks
+  (`tickOf`), so the cursor and playhead stay in the roll's time.
+- **The warp.** Starts and lengths are quantized in notation ticks, measures
+  cut there, the layout in file ticks on the ruler's lines; a note a hair
+  before its line lands in the line's measure (same rule as `noteEdgeTick`).
+  `scoreModelStale` rebuilds once per ruler change; the stamp is stable, so no
+  rebuild loop.
+- **No own grid.** `buildScoreModelFor(…, null)` is the old body value for
+  value (`vStart` = `mStart`, `tickOf` = identity, `ts` = `effTs()`);
+  `exportBpm`, `shownBpm`, `fileBpmFromShown`, `parseBQ`/`fmtBQ`/`lenQ` return
+  the old expression; FF1 tested. The one exception is must-fix 1.
+- **WEB-SESSION.md** has the three lines for the tools (ruler bars, early
+  notes, lengths, "never infer a meter"); tools/README.md is updated. Missing
+  only what finding 5 names.
+- No committed capture `.notes.txt` was regenerated here; any capture with an
+  own grid that has one still counts the file's bars until
+  `node tools/dump_notes.mjs` is run on its album (the Waltz has none).
