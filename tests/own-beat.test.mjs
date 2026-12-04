@@ -120,3 +120,71 @@ test("own beat: a capture on its file's grid gets none (its bars are already the
     assert.equal(val(`ownBeatGrid()`), null);
   } finally { run(`delete albumMetaCache["albums/nes/own-beat-grid"]; S._ownBeat = null; S.songKey = null; setAppMode("learning");`); }
 });
+
+// To-do #44 (docs/plans/2026-12-04-own-beat-readout.md): what a person READS or
+// TYPES as a bar number counts the ruler's bars; anchors stay in the file's.
+test("own beat, readouts: the LCD, Go to bar, a note's line and the canvas label count the ruler's bars; anchors keep the file's frame", () => {
+  openWaltz("normal");
+  try {
+    const g = val(`ownBeatGrid()`);
+    const line9 = val(`ownGridLines(ownBeatGrid(), 0, S.songEndTick).find(l => l.bar === 9)`);
+    assert.ok(line9, "the ruler draws a bar 9");
+    // the cursor a hair past the ruler's bar 9 line: the LCD says bar 9 beat 1
+    run(`S.playing = false; S.playCursor = ${Math.round(line9.t) + 1}; S.lcdCache = null; updateLCD();`);
+    assert.equal(val(`document.getElementById("lcdbar").textContent`), "9", "the LCD's bar is the ruler's");
+    assert.match(val(`document.getElementById("lcdbeat").textContent`), /^1/, "beat 1 on the bar line");
+    assert.equal(val(`document.getElementById("lcdmeter").textContent`), "3/4~", "Normal: the count the bars hold, flagged as an estimate");
+    // the file's frame says something else there — the mismatch this fixes — and is what anchors use
+    assert.notEqual(val(`barAtTick(S.playCursor)`), 9, "the file's bar differs on this capture");
+    assert.equal(val(`barStartTick(9)`), 8 * 1920, "barStartTick (anchors) keeps the file's frame");
+    // a beat later: beat 2 of the same bar
+    run(`S.playCursor = ${Math.round(line9.t + g.beat) + 1}; S.lcdCache = null; updateLCD();`);
+    assert.equal(val(`document.getElementById("lcdbar").textContent`), "9");
+    assert.match(val(`document.getElementById("lcdbeat").textContent`), /^2/);
+    // Go to bar: prefill and landing on the ruler's lines
+    run(`openBarJump();`);
+    assert.equal(val(`document.getElementById("bjbar").value`), "9", "prefilled with the ruler's bar");
+    assert.equal(val(`document.getElementById("bjof").textContent`), "of " + val(`shownBarsCount()`));
+    run(`document.getElementById("bjbar").value = "5"; barJumpGo();`);
+    const line5 = val(`ownGridLines(ownBeatGrid(), 0, S.songEndTick).find(l => l.bar === 5).t`);
+    assert.equal(val(`S.playCursor`), Math.round(line5), "Go to bar 5 lands on the ruler's bar 5 line");
+    // a note's tap/hover line
+    const ni = val(`S.song.tracks.findIndex(t => t.notes.length)`);
+    const nt = val(`S.song.tracks[${ni}].notes[0].t`);
+    assert.match(val(`noteLabel(${ni}, 0)`), new RegExp(" · bar " + val(`shownPosParts(${nt}).bar`) + " beat "));
+    // the canvas label's bar range
+    run(`S.view.x = ${line9.t} * pxPerTick(); updateCanvasA11y();`);
+    assert.match(val(`canvas.getAttribute("aria-label")`), /bars 9–/);
+    // nothing stored moved
+    assert.deepEqual(val(`Array.from(writeMidi(S.song))`), BYTES);
+  } finally { run(`S.view.x = 0; S.playCursor = 0; document.getElementById("barjumpsheet").classList.remove("on");`); closeWaltz(); }
+});
+
+test("own beat, readouts in Learning mode: the LCD counts the ruler's four-beat bars and shows no found meter", () => {
+  openWaltz("learning");
+  try {
+    const g = val(`ownBeatGrid()`);
+    assert.equal(g.beatsPerBar, 4);
+    const l = val(`ownGridLines(ownBeatGrid(), 0, S.songEndTick).find(l => l.bar === 6)`);
+    run(`S.playing = false; S.playCursor = ${Math.round(l.t + 3 * g.beat) + 1}; S.lcdCache = null; updateLCD();`);
+    assert.equal(val(`document.getElementById("lcdbar").textContent`), "6");
+    assert.match(val(`document.getElementById("lcdbeat").textContent`), /^4/, "four beats a bar: beat 4 exists");
+    assert.equal(val(`document.getElementById("lcdmeter").textContent`), "4/4?", "the undeclared default, never the found count");
+    run(`S.declaredTs = [3, 4]; S.lcdCache = null; updateLCD();`);
+    assert.equal(val(`document.getElementById("lcdmeter").textContent`), "3/4", "his declared count");
+  } finally { run(`S.playCursor = 0;`); closeWaltz(); }
+});
+
+test("own beat, readouts: a song with no own grid reads exactly as before", () => {
+  run(`setAppMode("normal"); S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "p", notes: [{t: 0, d: 480, p: 60, v: 90}]}]};
+       S.songKey = "local/own-beat-readout-scratch.mid"; S._ownBeat = null; S.gridDiv = null; S.declaredTs = null; S.declaredPickup = null; S.songEndTick = 4 * 1920;`);
+  try {
+    assert.equal(val(`ownBeatGrid()`), null);
+    for (const t of [0, 1, 479, 480, 1920, 2400, 5000]) {
+      assert.deepEqual(val(`shownPosParts(${t})`), val(`posParts(${t})`));
+      assert.equal(val(`shownBarAtTick(${t})`), val(`barAtTick(${t})`));
+    }
+    assert.equal(val(`shownBarStartTick(3)`), val(`barStartTick(3)`));
+    assert.equal(val(`shownBarsCount()`), val(`fullBarsCount()`));
+  } finally { run(`S.songKey = null; S._ownBeat = null; setAppMode("learning");`); }
+});
