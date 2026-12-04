@@ -395,7 +395,9 @@ export function expandKeyName(name) { // "Gm" -> "G minor", "C" -> "C major" —
 // finalizeNotes to SET the label and by askContext (Learning) to read the
 // identical text without touching the DOM (the leak this fixed: askContext
 // used to read the live label, which in Normal now says "(estimated)").
-export function keyLabelState() {
+// g: the frame its key ranges count in — the ruler's (default); Ask passes null
+// (the file's bars) until the rest of its context moves to the ruler (to-do #44 step 5)
+export function keyLabelState(g = ownBeatGrid()) {
   const partials = visibleNotes().filter(n => n.keypartial).map(n => n.keypartial + "?"); // visibleNotes: Learning hides ✦ AI estimates (model/rollnotes.js)
   // Normal, nothing declared or stored: offer the estimate, labelled, with
   // a one-tap way to promote it to a real key: annotation. Learning never
@@ -403,7 +405,7 @@ export function keyLabelState() {
   // never called there (see the spy test).
   const est = !S.keyRegions.length && !partials.length && appMode() === "normal" ? estimateKey() : null;
   const text = S.keyRegions.length
-    ? "key: " + S.keyRegions.map(r => { const sb = shownBars(r); return r.name + (sb.b2 ? "(" + sb.b1 + "–" + sb.b2 + ")" : ""); }).join(", ") + " ✓"
+    ? "key: " + S.keyRegions.map(r => { const sb = shownBars(r, g); return r.name + (sb.b2 ? "(" + sb.b1 + "–" + sb.b2 + ")" : ""); }).join(", ") + " ✓"
     : partials.length
     ? "key: " + partials.join(", ") + " — tonic stored, NOT applied"
     : est

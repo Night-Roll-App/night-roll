@@ -533,3 +533,13 @@ both in the editor's Save and both are one-line guards.
   already read as the same place.
 - **Module rules.** New state is on `S` (state.js:44–47), no top-level `let`,
   names unique, split check clean.
+
+### Review fixes (2026-12-04)
+
+Fixed with a failing-first vm test each (tests/own-beat.test.mjs "own beat review …"):
+must-fix 1 (the end check runs after both pairs resolve, kept or typed), must-fix 2
+(`startKept && ed.chopdir`), should-fix 3 (`shownBars` uses the end only when
+`hasEnd`; the subtitle test is anchored), 6 (`keyLabelState(g)`, Ask passes null),
+9 (cancel restores the stored `b1/q1/b2/q2/until`), and the insert-no-`to` test from
+"Checked and fine". Left: 4 and 8 (before step 5b; captures are locked), 5 and 7
+(with step 5), 10 (pickupCheck rounding in own beats, with step 5).

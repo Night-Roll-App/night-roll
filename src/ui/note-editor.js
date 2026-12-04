@@ -1672,10 +1672,11 @@ export function initNoteEditor4() {
     else if (withEnd && !endKept && document.getElementById("nb2").value !== "") { // "ends at" → the stored "through" (to: bar of the last tick, beats from that bar's start)
       const qt = beatTicks(), nb2 = +document.getElementById("nb2").value, eq = getBeatPair("nq2", "ns2");
       endTick = g ? Math.round(shownToTick(nb2, eq, g)) : barStartTick(nb2) + (eq - 1) * qt;
-      if (endTick <= anchorTick(b1, q1)) { document.getElementById("nstatus").textContent = "The end has to come after the start."; return; }
       b2raw = barAtTick(endTick - 1);
       q2raw = Math.round((endTick - barStartTick(b2raw)) / qt * 10000) / 10000;
     }
+    // typed or kept, the end must follow the start: a moved start past a kept end is refused, never stored inverted
+    if (endTick !== null && endTick <= anchorTick(b1, q1)) { document.getElementById("nstatus").textContent = "The end has to come after the start."; return; }
     const hasEndRaw = b2raw !== null; // an end in bar 0 is an end (hasEnd in model/grid.js)
     if (S.editingNote) retireEdited(S.editingNote);
     let fresh;
@@ -1730,7 +1731,7 @@ export function initNoteEditor4() {
     } else if (type === "chop") {
       const cmode = document.getElementById("nchopmode").value;
       const cbt0 = barTicks();
-      const raw = startKept ? Math.round((ed.b1 - 1) * cbt0 + ((ed.q1 || 1) - 1) * beatTicks()) // left alone: the stored raw cut
+      const raw = startKept && ed.chopdir ? Math.round((ed.b1 - 1) * cbt0 + ((ed.q1 || 1) - 1) * beatTicks()) // left alone: the stored raw cut
         : Math.round(typedStart) + S.chopS; // fields are displayed coords (the ruler's bars / the pickup frame); the directive stores raw
       const newS = cmode === "start" ? raw : S.chopS;
       const delta = S.chopS - newS;
@@ -1749,7 +1750,7 @@ export function initNoteEditor4() {
       if (cmode === "start" && delta !== 0) for (const n of shiftAnchors(delta)) tombstone(n, fr);
       S.rollnotes = S.rollnotes.filter(n => n.chopdir !== cmode); // one chop per side
       const cbt = barTicks();
-      fresh = startKept ? {b1: ed.b1, q1: ed.q1, b2: null, q2: null, text: "chop: " + cmode, added: true}
+      fresh = startKept && ed.chopdir ? {b1: ed.b1, q1: ed.q1, b2: null, q2: null, text: "chop: " + cmode, added: true} // a note retyped as Chop: its anchor is in the shown frame, so it goes through raw
         : {b1: Math.floor(raw / cbt) + 1, q1: g ? +((raw % cbt) / beatTicks() + 1).toFixed(4) : snapBeat((raw % cbt) / beatTicks() + 1),
                b2: null, q2: null, text: "chop: " + cmode, added: true};
     } else if (type === "pickup") {

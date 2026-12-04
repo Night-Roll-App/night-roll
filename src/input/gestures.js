@@ -1126,9 +1126,8 @@ export function initGestures1() {
         });
       }
       if (S.drag.bandEdge) { // restore the band's original span
-        const be = S.drag.bandEdge;
-        setAnchorBQ(be.n, be.s0);
-        setEndBQ(be.n, be.e0);
+        const be = S.drag.bandEdge; // the stored anchor fields as they were: the snapping setters would move an off-16th (ruler-typed) anchor
+        for (const k of ["b1", "q1", "b2", "q2", "until"]) { if (k in be.orig) be.n[k] = Array.isArray(be.orig[k]) ? be.orig[k].slice() : be.orig[k]; else delete be.n[k]; }
         resolveNote(be.n);
       }
       S.lassoRect = null;

@@ -517,11 +517,13 @@ export function askTerminalContext() {
 }
 
 // askKeyStateLine (P4): Learning matches keyLabelState()'s text BYTE FOR
-// BYTE (built from data now, never the DOM — see keyLabelState's comment);
+// BYTE (built from data now, never the DOM — see keyLabelState's comment),
+// its key ranges in the file's bars like the rest of the context (null grid;
+// on a capture's own beat the label counts the ruler's until step 5);
 // Normal states declared-vs-estimated plainly instead, since an estimate
 // may be named under RULE_NORMAL.
 export function askKeyStateLine() {
-  if (appMode() !== "normal") return "key state: " + keyLabelState().text + " — 'not set' means the user has NOT discovered the key; do not reveal it";
+  if (appMode() !== "normal") return "key state: " + keyLabelState(null).text + " — 'not set' means the user has NOT discovered the key; do not reveal it";
   if (S.keyRegions.length) return "key state: declared " + S.keyRegions.map(r => r.name + (r.b2 ? "(" + r.b1 + "–" + r.b2 + ")" : "")).join(", ");
   const est = estimateKey();
   return est ? "key state: estimated " + est.name + " (Krumhansl, confidence " + (Math.round(est.conf * 100) / 100) + ")"

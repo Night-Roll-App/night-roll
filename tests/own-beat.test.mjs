@@ -288,7 +288,7 @@ test("own beat, display: the ☰ Notes list, band tooltip and subtitle read the 
     // the band tooltip / subtitle bars
     assert.deepEqual(val(`shownBars(S.rollnotes.find(n => n.chord))`), {b1: 5, b2: 6});
     run(`S.subOn = true; S.playCursor = Math.round(shownToTick(9)) + 2; S.lastSubtitle = undefined; updateSubtitle();`);
-    assert.match(val(`(document.getElementById("subtitle").children || []).map(c => c.textContent || "").join("|")`), /^bar 9/);
+    assert.match(val(`(document.getElementById("subtitle").children || []).map(c => c.textContent || "").join("|")`), /^bar 9(?![–\d])/);
     // Learning: four-beat bars renumber; the stored list is the same bytes
     run(`setAppMode("learning"); S._ownBeat = null; renderNoteList();`);
     const rowsL = noteRows();
@@ -449,4 +449,101 @@ test("own beat, bar sheets: delete ruler bar 9 removes exactly the notes that be
     assert.deepEqual(all().map(mask), notes0.map(mask), "insert 2 → delete 2: the same notes");
     assert.deepEqual(entryLines(), lines0, "and the same annotation bytes");
   } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0; songLS.removeItem(draftStoreKey(${JSON.stringify(KEY)})); RULES.capture.editNotes = false;`); closeWaltz(); }
+});
+
+// Code review of steps 1-4 (docs/plans/2026-12-04-own-beat-everywhere.md), must-fix 1:
+// a kept end is checked against a moved start, on every song.
+function plainScratch(key) {
+  run(`setAppMode("learning"); S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "p", notes: [{t: 0, d: 480, p: 60, v: 90}]}]};
+       S.song.rawNotes = null; S.chopS = 0; S.chopE = null; S.appliedChop = null; S.rollnotesReadOnly = false;
+       S.songKey = ${JSON.stringify(key)}; S._ownBeat = null; S.gridDiv = null; S.declaredTs = null; S.declaredPickup = null; S.songEndTick = 16 * 1920; S.rebarArmed = false;`);
+}
+test("own beat review 1: moving a section's start past its kept end is refused and the entry's bytes stay", () => {
+  plainScratch("local/own-beat-inverted-scratch.mid");
+  try {
+    scratchAnnos([{at: [5, 1], to: [8], type: "section", label: "A"}]);
+    const before = entryLines();
+    run(`document.getElementById("nstatus").textContent = "";`);
+    openSave(0, `document.getElementById("nb1").value = "12"; setBeatPair("nq1", "ns1", 1);`);
+    assert.match(val(`document.getElementById("nstatus").textContent`), /end has to come after the start/);
+    assert.deepEqual(entryLines(), before, "the section is unchanged");
+    // a start moved inside the kept span still saves
+    openSave(0, `document.getElementById("nb1").value = "6"; setBeatPair("nq1", "ns1", 1);`);
+    const j = val(`noteToJSON(S.rollnotes.find(n => n.section))`);
+    assert.deepEqual([j.at, j.to], [[6, 1], [8]]);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.songKey = null; S._ownBeat = null; document.getElementById("noteeditor").classList.remove("on");`); }
+});
+
+// must-fix 2: a text note retyped as Chop with its start left alone reads its
+// shown position, so the raw cut is that tick plus the existing start chop.
+test("own beat review 2: a note at bar 3 retyped as a start Chop, start untouched, cuts at the shown tick + the existing chop", () => {
+  plainScratch("local/own-beat-chop-scratch.mid");
+  try {
+    run(`S.chopS = 1920;`);
+    scratchAnnos([{at: [3, 1], text: "cut here"}, {at: [6, 1], text: "other"}]);
+    run(`S.chopS = 1920;`);
+    const i = val(`S.rollnotes.findIndex(n => n.text === "cut here")`);
+    const retype = `document.getElementById("ntype").value = "chop"; applyEditorType(); document.getElementById("nchopmode").value = "start";`;
+    openSave(i, retype);
+    run(`document.getElementById("nsave").dispatchEvent(new Event("click"));`); // the two-tap: annotations shift
+    const c = val(`(() => { const c = S.rollnotes.find(n => n.chopdir === "start"); return c ? {b1: c.b1, q1: c.q1, raw: (c.b1 - 1) * barTicks() + ((c.q1 || 1) - 1) * beatTicks()} : null; })()`);
+    assert.ok(c, "the chop is written");
+    assert.equal(c.raw, 2 * 1920 + 1920, "raw = shown bar 3 + the existing chop: " + JSON.stringify(c));
+  } finally { run(`S.rollnotes = []; S.chopS = 0; finalizeNotes(); S.songKey = null; S._ownBeat = null; S.rebarArmed = false; document.getElementById("noteeditor").classList.remove("on");`); }
+});
+
+// should-fix 3: a point note reads one bar on an own grid (finalizeNotes' made-up end is not its end)
+test("own beat review 3: point notes, chords and sections read one bar on the Waltz", () => {
+  openWaltz("normal");
+  try {
+    const a9 = val(`anchorFromTick(shownToTick(9))`), a11 = val(`anchorFromTick(shownToTick(11))`);
+    scratchAnnos([{at: [a9.b, a9.q], text: "point"}, {at: [a11.b, a11.q], text: "next"}, {at: [a9.b, a9.q], type: "chord", chord: "C"}]);
+    assert.deepEqual(val(`shownBars(S.rollnotes.find(n => n.text === "point"))`), {b1: 9, b2: null});
+    assert.deepEqual(val(`shownBars(S.rollnotes.find(n => n.chord))`), {b1: 9, b2: null});
+    assert.equal(val(`annoLabel(S.rollnotes.find(n => n.text === "point"))`).includes("bar 9–"), false);
+    run(`S.subOn = true; S.playCursor = Math.round(shownToTick(9)) + 2; S.lastSubtitle = undefined; updateSubtitle();`);
+    assert.match(val(`(document.getElementById("subtitle").children || []).map(c => c.textContent || "").join("|")`), /^bar 9(?![–\d])/);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0;`); closeWaltz(); }
+});
+
+// should-fix 9: a cancelled band edge drag (a second finger) puts the stored anchor back as it was, not re-snapped to the file's 16ths
+test("own beat review 9: a band edge drag cancelled by a second finger keeps the ruler-typed anchors byte for byte", () => {
+  openWaltz("normal");
+  try {
+    const a5 = val(`anchorFromTick(shownToTick(5))`), a7 = val(`anchorFromTick(shownToTick(7))`);
+    scratchAnnos([{at: [a5.b, a5.q], to: [a7.b, a7.q], until: [a7.b, a7.q], type: "chord", chord: "C"}]);
+    const before = entryLines();
+    run(`(() => { const n = S.rollnotes.find(n => n.chord);
+      S.drag = {id: 1, ptype: "touch", x: 0, y: 0, bandEdge: {n, side: "end", s0: n.start, e0: n.end, pre: annoSnapshot(), orig: {...n}}};
+      setAnchorBQ(n, n.start + 200); setEndBQ(n, n.end + 300); resolveNote(n); })()`);
+    assert.notDeepEqual(entryLines(), before, "the drag moved it");
+    app.dispatch("roll", {type: "pointerdown", pointerId: 2, isPrimary: false, pointerType: "touch", clientX: 10, clientY: 10, button: 0});
+    assert.deepEqual(entryLines(), before, "cancel: the same bytes");
+  } finally { run(`S.drag = null; S.pinch = null; S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
+});
+
+// should-fix 6: Ask's key-state line counts the file's bars like the rest of its context until step 5
+test("own beat review 6: Ask's Learning key-state line gives a ranged key in the file's bars; the label keeps the ruler's", () => {
+  openWaltz("learning");
+  try {
+    scratchAnnos([{at: [9, 1], to: [16], type: "key", key: "C"}, {at: [17, 1], type: "key", key: "G"}]);
+    const r = val(`(() => { const k = S.keyRegions[0]; return {file: "(" + k.b1 + "–" + k.b2 + ")", sb: shownBars(k)}; })()`);
+    assert.notEqual(r.sb.b1, 9, "the ruler's bars differ from the file's on this capture: " + JSON.stringify(r));
+    assert.ok(val(`askKeyStateLine()`).includes("C" + r.file), val(`askKeyStateLine()`));
+    assert.ok(val(`keyLabelState().text`).includes("C(" + r.sb.b1 + "–" + r.sb.b2 + ")"), val(`keyLabelState().text`));
+  } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
+});
+
+// the review's "older bug" check: Insert bars no longer writes a point note's made-up end as a real one
+test("own beat review: inserting a bar before a point text note moves it and gives it no `to` (plain 4/4 scratch)", () => {
+  plainScratch("local/own-beat-insert-scratch.mid");
+  try {
+    scratchAnnos([{at: [6, 1], text: "point"}, {at: [9, 1], text: "next"}]);
+    assert.ok(val(`!!editableSong()`), "the scratch song is editable");
+    run(`S.playCursor = barStartTick(3); S.insUnit = "bars"; openInsertBars(); document.getElementById("insb").value = "3"; document.getElementById("insq").value = "1"; document.getElementById("insn").value = "1";
+         document.getElementById("insgo").dispatchEvent(new Event("click"));`);
+    const j = val(`noteToJSON(S.rollnotes.find(n => n.text === "point"))`);
+    assert.deepEqual(j.at, [7, 1]);
+    assert.equal(j.to, undefined, JSON.stringify(j));
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.songKey = null; S._ownBeat = null; S.playCursor = 0;`); }
 });

@@ -253,7 +253,8 @@ export function shownAnchorText(n, g = ownBeatGrid()) {
 export function shownBars(n, g = ownBeatGrid()) {
   if (!g || n.chopdir) return {b1: n.b1, b2: hasEnd(n) ? n.b2 : null};
   const [s0, e0] = annoTicks(n);
-  const s = typeof n.start === "number" ? n.start : s0, e = typeof n.end === "number" ? n.end : e0;
+  const s = typeof n.start === "number" ? n.start : s0;
+  const e = !hasEnd(n) ? null : typeof n.end === "number" ? n.end : e0; // a point note's n.end is finalizeNotes' made-up one (the next note), not its end
   const b1 = shownPosPartsG(s, g).bar;
   if (e === null || e === undefined) return {b1, b2: null};
   const p = shownPosPartsG(e, g);
