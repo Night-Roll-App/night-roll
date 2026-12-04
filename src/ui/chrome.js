@@ -229,6 +229,7 @@ import { openSyncSheet } from "./sheets.js";
 import { EDITION } from "../edition.js";
 import { PLAYER } from "../edition.js";
 import { countUsage } from "../platform/usage.js";
+import { songLS } from "../platform/songstore.js";
 
 export function publishBtnShown() { // device-local pref nr.showPublish; absent = shown
   try { return localStorage.getItem("nr.showPublish") !== "0"; } catch (err) { return true; }
@@ -243,6 +244,7 @@ export function updateSyncBtnImpl() {
   // shown even unconnected (Josh #1084/#1087: hidden, he could not find it); the sheet says where to add a token.
   // View > Display > Publish button (Josh #1088) hides it per device.
   btn.style.display = publishBtnShown() ? "" : "none";
+  if (!songLS.ready()) return; // the Player's song store is still opening: counted when it answers (songstore.js kvSettled)
   const n = pendingSongs().length;
   btn.textContent = n ? "Publish (" + n + ")" : "Publish"; // one pending song is a count too (Josh: "the publish doesn't have a one"); shows even at N=0 once connected
 }
@@ -341,7 +343,7 @@ export function updateSongBtnImpl() { // breadcrumb: Album › Title, with the r
   setDocTitle(S.currentPath ? songTitleOf(S.currentPath) : null);
   if (!S.currentPath) return;
   const group = Object.entries(S.CATALOG).find(([, songs]) => songs.some(([, p]) => p === S.currentPath));
-  const local = localStorage.getItem("ff1roll-draft-" + S.currentPath) !== null;
+  const local = songLS.getItem("ff1roll-draft-" + S.currentPath) !== null;
   const folder = group ? group[0] : local ? folderTitle(folderOf(S.currentPath)) : null;
   const where = document.createElement("span");
   where.className = "crumbwhere";
@@ -687,7 +689,7 @@ export function pendingSongs() { // every song with music or annotations to ship
 export function pendingChats() { // the shared chats first (never syncable() — no song behind them), then chat-only songs
   const songs = new Set(pendingSongs());
   const shared = [], own = [];
-  for (const k of Object.keys(localStorage)) {
+  for (const k of Object.keys(localStorage)) { // ff1roll-ask- chats only: a family that never moves
     if (!k.startsWith("ff1roll-ask-")) continue;
     const key = k.slice("ff1roll-ask-".length);
     if (key === "general" || key === "terminal") { if (askUnsavedCount(k) > 0) shared.push(key); continue; }
@@ -699,7 +701,7 @@ export function pendingAll() { return [...pendingSongs(), ...pendingChats()]; } 
 
 // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
 export function dirtySongs() { // songs with unsynced local notes on this device
-  return Object.keys(localStorage)
+  return songLS.keys()
     .filter(k => k.startsWith("ff1roll-notes-"))
     .map(k => k.slice("ff1roll-notes-".length))
     .filter(syncable); // same exclusions as syncable() below (local/, uncommitted captures)
@@ -709,7 +711,7 @@ export function dirtySongs() { // songs with unsynced local notes on this device
 // commit is never a blind dialog — you see exactly what's outstanding
 export function draftDirtyState(key) { // "never" (no save yet) | "edited" (since the last save) | null
   try {
-    const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null");
+    const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null");
     if (!d || !d.dirty) return null;
     return d.savedStamp ? "edited" : "never";
   } catch (err) { return null; }
@@ -721,7 +723,7 @@ export function syncable(key) { // local/ has no repo path; an uncommitted captu
   // Once committed the draft is gone (isCaptureKey still says locked, via
   // album.json, but draftStoreKey(key) is null) and annotations sync normally.
   return !key.startsWith("local/") &&
-         !(isCaptureKey(key) && localStorage.getItem(draftStoreKey(key)) !== null);
+         !(isCaptureKey(key) && songLS.getItem(draftStoreKey(key)) !== null);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -1451,7 +1453,7 @@ export function songStatus(key) { // the word on a LOCAL row
   if (isUnsaved(key)) return "never saved";
   if (!catalogHas(key)) return "not published";
   let d = null;
-  try { d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
+  try { d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
   if (d && d.dirty) return "changed since publish";
   if (dirtySongs().includes(key)) return "annotations changed here";
   return "published";
@@ -1505,7 +1507,7 @@ export function draftRow(key, label, rerender, extra) { // open + (optional extr
       return;
     }
     for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"])
-      localStorage.removeItem(pre + key);
+      songLS.removeItem(pre + key);
     idbDraftDelete(key);
     rerender();
   });
@@ -1516,8 +1518,8 @@ export function draftRow(key, label, rerender, extra) { // open + (optional extr
 // the band the Analyze sheet is currently open on
 export function setSecDepth(next) { // clamped stepper (the wrap-around cycle read as awkward)
   next = Math.max(0, Math.min(S.secMaxDepth - 1, next));
-  if (next >= S.secMaxDepth - 1) localStorage.removeItem("ff1roll-secdepth-" + S.songKey);
-  else localStorage.setItem("ff1roll-secdepth-" + S.songKey, String(next));
+  if (next >= S.secMaxDepth - 1) songLS.removeItem("ff1roll-secdepth-" + S.songKey);
+  else songLS.setItem("ff1roll-secdepth-" + S.songKey, String(next));
   finalizeNotes();
   setInfo(next >= S.secMaxDepth - 1 ? "all " + S.secMaxDepth + " section levels shown"
                                   : "showing " + (next + 1) + " of " + S.secMaxDepth + " section levels (deeper ones still drive the drums)");
@@ -1532,11 +1534,13 @@ export function cycleSecDepth() { // the gutter chevron keeps its one-tap cycle 
 // shown list only: drops a song that's gone from BOTH this device's drafts
 // and the catalog — but only once the catalog has actually loaded (an empty
 // CATALOG at boot means "don't know yet", not "gone"; a genuinely missing
-// song still fails gracefully through loadSong's own error path)
+// song still fails gracefully through loadSong's own error path). The same
+// for the drafts: while the song store opens an absent draft is "not known
+// yet" (songLS.ready(), plan R3), so nothing is dropped until it is ready.
 export function recentSongsForMenu() {
   const list = recentSongs();
-  const catalogKnown = Object.keys(S.CATALOG).length > 0;
-  const kept = list.filter(r => localStorage.getItem(draftStoreKey(r.key)) !== null || !catalogKnown || catalogHas(r.key));
+  const catalogKnown = Object.keys(S.CATALOG).length > 0 && songLS.absentIsGone(); // store opening or a read-only old copy: absent is not gone
+  const kept = list.filter(r => songLS.getItem(draftStoreKey(r.key)) !== null || !catalogKnown || catalogHas(r.key));
   if (kept.length !== list.length) saveRecentSongsRaw(kept);
   return kept;
 }
@@ -1594,7 +1598,7 @@ export function songPitchExtent() { // lowest..highest sounding pitch of the (tr
 // states of one path, not two songs. Both pickers (renderFolder here, hub.js
 // fsubFolder) draw it through these helpers so they cannot drift apart.
 export function songListTree() { return folderTree([...new Set([...publishedPaths(), ...draftKeys()])]); }
-export function hasLocalCopy(key) { return localStorage.getItem(draftStoreKey(key)) !== null; }
+export function hasLocalCopy(key) { return songLS.getItem(draftStoreKey(key)) !== null; }
 export function songListWord(key) { // only when something here is not in the repo; a clean song says nothing, with or without a copy
   if (!hasLocalCopy(key)) return "";
   const w = songStatus(key);
@@ -1774,7 +1778,7 @@ export function renderOpenRecentRow() {
 export async function openRecentSong(key) {
   key = movedSongKey(key); // a stored path from before a repo rename (a chat's switch, an old row)
   albumClear(); // picking a song by hand ends an album run — Open…'s own rule (fsubFolder), for a local copy too (it skipped the draft branch before 2026-10-05)
-  if (localStorage.getItem(draftStoreKey(key)) !== null) { await openDraft(key); return S.songKey === key; }
+  if (songLS.getItem(draftStoreKey(key)) !== null) { await openDraft(key); return S.songKey === key; }
   S.currentPath = key;
   rememberLastSong(key);
   reflectSongURL(key);
@@ -2445,7 +2449,7 @@ export function initChrome12() {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      const hasDraft = localStorage.getItem(draftStoreKey(S.songKey)) !== null;
+      const hasDraft = songLS.getItem(draftStoreKey(S.songKey)) !== null;
       if (hasDraft && !(S.song && S.song.savedStamp)) { // never committed: rename the file itself
         const newKey = renameImportDraft(S.songKey, raw);
         if (newKey === null) { fileStatus("⚠ A draft named \"" + slugify(raw) + "\" already exists."); return; }

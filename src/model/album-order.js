@@ -2,11 +2,12 @@ import { S } from "../state.js";
 import { albumMetaCache } from "./provenance.js";
 import { folderOf } from "./catalog.js";
 import { draftStoreKey } from "../platform/storage.js";
+import { songLS } from "../platform/songstore.js";
 
 // "game" the moment an album HAS track data (albumHasTrackData gates it)
 export function setAlbumOrderPref(mode) {
   S.albumOrderPref = mode === "az" ? "az" : "game";
-  localStorage.setItem("ff1roll-albumorder", S.albumOrderPref);
+  try { localStorage.setItem("ff1roll-albumorder", S.albumOrderPref); } catch (err) { /* full or private: this launch only */ }
 }
 export function slugOfPath(path) { return path.split("/").pop().replace(/\.mid$/i, ""); }
 export function albumTrackMap(album) { // slug -> {track, disc} for this album's songs, from the warmed album.json cache (albumMetaFor, at boot) — or null if it hasn't loaded yet / has none
@@ -75,7 +76,7 @@ export function albumOrderControl(album, onChange) { // the "Game order | A–Z"
 // as the import listed it (impCaptureCommit — playlist, then track numbers, then A–Z). The same "Game order | A–Z"
 // pref picks between that and the titles (Josh #1408). Imports from before draft.order: no order, so A–Z.
 export function draftOrderOf(key) {
-  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && d.order > 0 ? d.order : null; } catch (err) { return null; }
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return d && d.order > 0 ? d.order : null; } catch (err) { return null; }
 }
 export function localHasOrder(keys) { return keys.some(k => draftOrderOf(k) != null); }
 // keys in the pref's order: "game" = recorded places first, unrecorded after; ties and "az" by title — a capture with
@@ -121,7 +122,7 @@ export function effectOf(f) {
 // iPhone's 10 MB localStorage (Josh, Retro Dev, 2026-12-03) — after which no song opened.
 export function effectStub(e) { return e && e.isEffect ? e : {v: e && e.v != null ? e.v : EFFECT_V}; }
 export function draftEffectOf(key) { // the stored verdict, or null (not classified yet: a song)
-  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && d.effect && typeof d.effect === "object" ? d.effect : null; } catch (err) { return null; }
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return d && d.effect && typeof d.effect === "object" ? d.effect : null; } catch (err) { return null; }
 }
 export function albumEffectOf(album, path) { const t = albumTrackMap(album); const e = t && t[slugOfPath(path)] && t[slugOfPath(path)].effect; return e && typeof e === "object" ? e : null; }
 // A track's kind (Josh #1630, app-player docs/plans/2026-12-03-sound-effects-choice.md §3.1): the listener's own mark if
@@ -129,17 +130,17 @@ export function albumEffectOf(album, path) { const t = albumTrackMap(album); con
 // verdict rewrites draft.effect and never touches it. A move changes that one track; it teaches nothing.
 export function effectRule(verdict, user) { return user === true || user === false ? user : !!(verdict && verdict.isEffect); }
 export function draftIsEffect(key) { // one read of the stub: both fields
-  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return !!d && effectRule(d.effect, d.effectUser); } catch (err) { return false; }
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return !!d && effectRule(d.effect, d.effectUser); } catch (err) { return false; }
 }
 export function draftEffectUserOf(key) {
-  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && (d.effectUser === true || d.effectUser === false) ? d.effectUser : null; } catch (err) { return null; }
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return d && (d.effectUser === true || d.effectUser === false) ? d.effectUser : null; } catch (err) { return null; }
 }
 export function draftSetEffectUser(key, on) { // the one write of a move: this stub's effectUser, nothing else in it
   try {
-    const raw = localStorage.getItem(draftStoreKey(key)); if (raw == null) return false;
+    const raw = songLS.getItem(draftStoreKey(key)); if (raw == null) return false;
     const d = JSON.parse(raw); if (!d || typeof d !== "object") return false;
     d.effectUser = !!on;
-    localStorage.setItem(draftStoreKey(key), JSON.stringify(d));
+    songLS.setItem(draftStoreKey(key), JSON.stringify(d));
     return true;
   } catch (err) { return false; }
 }

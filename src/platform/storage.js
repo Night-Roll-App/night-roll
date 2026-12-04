@@ -2,6 +2,7 @@ import { S } from "../state.js";
 import { BUNDLED, SITE_REPO, SITE_NSF_REPO, SITE_OLD_OWNER } from "../edition.js";
 import { LINK_SONGS } from "./base.js";
 import { logErr } from "../hooks.js";
+import { kvRawScan, kvState, kvMoves, kvFamily } from "./songstore.js";
 
 // bytes: this device's IndexedDB first (written at import, BEFORE decode —
 // Safari's decodeAudioData detaches the input buffer), then the song's
@@ -77,25 +78,62 @@ export function draftStoreKey(key) { return "ff1roll-draft-" + key; }
 // opening and nothing said the store was full): characters of key + value per family of keys ("ff1roll-draft",
 // "ff1roll-notes", …), largest first. WebKit and Chromium allow about 5.2 million characters a site.
 export const STORE_LIMIT_CHARS = 5242880;
-export function storageReport() {
-  const fam = new Map();
-  let used = 0, keys = 0;
-  try {
-    for (const k of Object.keys(localStorage)) {
-      const v = localStorage.getItem(k);
-      if (typeof v !== "string") continue;
-      const n = k.length + v.length, m = /^[\w.]+?-[a-z]+/i.exec(k), name = m ? m[0] : k;
-      const f = fam.get(name) || {name, count: 0, chars: 0};
-      f.count++; f.chars += n; fam.set(name, f);
-      used += n; keys++;
-    }
-  } catch (err) { /* private mode: nothing to count */ }
-  return {used, keys, families: [...fam.values()].sort((x, y) => y.chars - x.chars)};
+// The Player's song store (platform/songstore.js) adds `store` (what it holds, the move's record, writes waiting after
+// an error, what navigator.storage.persist() answered) and `kept` (the old copy: moved-family keys still in
+// localStorage, never read since the move). Runs off the launch path (the backfill's line, 3 s in; window.nrStorageLine).
+const familyAdd = (fam, k, v) => {
+  const n = k.length + v.length, name = kvFamily(k);
+  const f = fam.get(name) || {name, count: 0, chars: 0};
+  f.count++; f.chars += n; fam.set(name, f);
+  return n;
+};
+const famList = fam => [...fam.values()].sort((x, y) => y.chars - x.chars);
+// raw: a previous report's `raw` (localStorage's part), reused instead of scanning every key again
+export function storageReport(raw = null) {
+  const st = kvState();
+  if (!raw) {
+    const fam = new Map(), kept = {keys: 0, chars: 0};
+    let used = 0, keys = 0;
+    try {
+      kvRawScan((k, v) => { // localStorage itself, the old copy included: what fills this store
+        if (typeof v !== "string") return;
+        const n = familyAdd(fam, k, v);
+        used += n; keys++;
+        if (st.mode !== "off" && kvMoves(k)) { kept.keys++; kept.chars += n; }
+      });
+    } catch (err) { /* private mode: nothing to count */ }
+    raw = {used, keys, families: famList(fam), kept};
+  }
+  const r = {used: raw.used, keys: raw.keys, families: raw.families};
+  Object.defineProperty(r, "raw", {value: raw, enumerable: false}); // not part of the report's JSON
+  if (st.mode === "off") return r;
+  const kept = raw.kept;
+  const sfam = new Map();
+  let schars = 0;
+  if (st.map) for (const [k, v] of st.map) schars += familyAdd(sfam, k, v);
+  r.store = {mode: st.mode, reason: st.reason || "", keys: st.map ? st.map.size : 0, chars: schars, families: famList(sfam),
+    moved: st.moved, early: st.early, failed: st.failed, persist: st.persist, persisted: st.persisted};
+  r.kept = kept;
+  return r;
 }
 export function storageReportLine(r = storageReport()) {
-  const kb = n => n >= 10240 ? Math.round(n / 1024) + " K" : (n / 1024).toFixed(1) + " K";
-  const top = r.families.slice(0, 6).map(f => f.name + " " + f.count + " × = " + kb(f.chars));
-  return "storage: " + kb(r.used) + " of about " + kb(STORE_LIMIT_CHARS) + " characters used (" + Math.round(100 * r.used / STORE_LIMIT_CHARS) + "%), " + r.keys + " keys — " + top.join(", ");
+  const kb0 = n => n >= 10240 ? Math.round(n / 1024) + " K" : (n / 1024).toFixed(1) + " K"; // the localStorage-only line, as it was
+  const s = r.store, persist = s ? "persist: " + (s.persist || "unknown") + (s.persisted == null ? "" : ", persisted " + s.persisted) : "";
+  const kb = s && s.mode === "live" ? n => n >= 10240 ? Math.round(n / 1024).toLocaleString("en-US") + " K" : kb0(n) : kb0;
+  const top = fams => fams.slice(0, 6).map(f => f.name + " " + f.count + " × = " + kb(f.chars));
+  const ls = kb(r.used) + " of about " + kb(STORE_LIMIT_CHARS) + " characters";
+  const pct = " (" + Math.round(100 * r.used / STORE_LIMIT_CHARS) + "%)";
+  if (s && s.mode === "live") {
+    const n = x => x.toLocaleString("en-US");
+    const mv = s.moved ? "moved " + String(new Date(s.moved.at).toISOString()).slice(0, 10) + ", " + n(s.moved.count) + " of " + n(s.moved.count) + " verified, sha " + String(s.moved.sha).slice(0, 8) : "move not recorded";
+    return "storage: song list in IndexedDB, " + n(s.keys) + " keys, " + kb(s.chars) + " characters (" + top(s.families).join(", ") + "); " + mv +
+      (s.failed ? "; " + s.failed + " change" + (s.failed === 1 ? "" : "s") + " waiting to be saved" : "") +
+      (s.early && s.early.n ? "; " + s.early.n + " touched before the store was ready (" + s.early.families.join(", ") + ")" : "") +
+      "; localStorage " + ls + pct + ", of it " + kb(r.kept.chars) + " is the old copy kept (" + n(r.kept.keys) + " keys); " + persist;
+  }
+  const line = "storage: " + kb(r.used) + " of about " + kb(STORE_LIMIT_CHARS) + " characters used" + pct + ", " + r.keys + " keys — " + top(r.families).join(", ");
+  if (s) return line + " — song list still in localStorage (" + (s.mode === "opening" ? "the store is still opening" : s.reason || s.mode) + ")" + (s.persist ? "; " + persist : "");
+  return line;
 }
 // ---------------------------------------------------------------- NSF import
 // Import… byte-sniffs the picked file: MIDI loads as before; an NSF (NESM

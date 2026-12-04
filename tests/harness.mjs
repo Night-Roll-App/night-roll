@@ -20,6 +20,8 @@ import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseModule } from "../tools/split/scope.mjs";
+import { makeFakeIdb as makeFakeIdbLocal } from "./fake-idb.mjs";
+export { makeFakeIdb } from "./fake-idb.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -233,6 +235,9 @@ function buildRuntime(opts = {}) {
   // its own `storage`, which skips this default entirely.
   if (!opts.storage) store.set("ff1roll-mode", "learning");
   for (const [k, v] of Object.entries(opts.storage || {})) store.set(k, String(v)); // keys present BEFORE boot: the migrations run against them
+  const lsWrites = [];
+  const rtTrap = {fn: null}; // set by createAppModule once the song store's module is loaded
+  const lsUsed = () => { let n = 0; for (const [k, v] of store) n += k.length + v.length; return n; };
 
   // fake clock: setTimeout/performance.now share one timeline; tick(ms) fires
   // due timers in order (the dwell tests depend on exact ordering)
@@ -271,7 +276,7 @@ function buildRuntime(opts = {}) {
     createElement: () => makeEl(),
     createTextNode: (t) => ({ text: t }),
   });
-  const windowEl = listenable({ devicePixelRatio: 1 });
+  const windowEl = listenable({ devicePixelRatio: 1, ...(opts.window || {}) }); // opts.window: flags a page sets before its modules run (the app's document-start scripts)
   const FakeCtx = fakeAudio(clock);
   windowEl.AudioContext = FakeCtx;
   windowEl.webkitAudioContext = FakeCtx;
@@ -285,10 +290,21 @@ function buildRuntime(opts = {}) {
     window: windowEl,
     // Proxy so Object.keys(localStorage) enumerates stored keys, like the real
     // thing (draftKeys/dirtySongs scan that way)
+    // opts.lsLimit: a size limit counted as WebKit counts it (characters of keys + values); a write past it throws
+    // QuotaExceededError. Every setItem/removeItem key is logged in lsWrites (the replay counts writes to moved keys).
     localStorage: new Proxy({
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
+      getItem: (k) => { if (rtTrap.fn) rtTrap.fn(k, "read"); return store.has(k) ? store.get(k) : null; },
+      setItem: (k, v) => {
+        k = String(k); v = String(v);
+        if (rtTrap.fn) rtTrap.fn(k, "write");
+        lsWrites.push(k);
+        if (opts.lsLimit) {
+          const old = store.has(k) ? k.length + store.get(k).length : 0;
+          if (lsUsed() - old + k.length + v.length > opts.lsLimit) { const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; }
+        }
+        store.set(k, v);
+      },
+      removeItem: (k) => { if (rtTrap.fn) rtTrap.fn(String(k), "remove"); lsWrites.push(String(k)); store.delete(k); },
     }, {
       ownKeys: (t) => [...Object.keys(t), ...store.keys()],
       getOwnPropertyDescriptor: (t, k) => store.has(k)
@@ -319,10 +335,15 @@ function buildRuntime(opts = {}) {
     btoa: (s) => Buffer.from(s, "binary").toString("base64"),
     Math, JSON, // share so test-side values compare cleanly
   };
+  // opts.idb: a fake IndexedDB (tests/fake-idb.mjs makeFakeIdb()) — pass the same one to the next createApp for a
+  // relaunch on the same device. Without it the app has no indexedDB at all, as before.
+  if (opts.idb) { sandbox.indexedDB = opts.idb.indexedDB; sandbox.IDBKeyRange = opts.idb.IDBKeyRange; }
   return {
     sandbox,
     /** The in-memory localStorage backing store (for asserting persistence). */
     store,
+    lsWrites,
+    rtTrap,
     /** Advance the fake clock, firing due setTimeout callbacks in order. */
     tick,
     /** Element stub by id (same instance the app holds). */
@@ -440,6 +461,9 @@ function scopeProxy(mods, metaByAbs) {
 async function createAppModule(opts, root) {
   if (typeof vm.SourceTextModule !== "function")
     throw new Error("vm.SourceTextModule is missing — run node with --experimental-vm-modules (package.json's test scripts already carry it; tools/vm-flag.mjs re-execs a direct `node tools/x.mjs` invocation with it)");
+  // the Retro Player runs on a fake IndexedDB by default, as on a device (its song list lives there): opts.idb = false
+  // for a Player with no IndexedDB at all (the song store off, localStorage as before)
+  if (opts.edition === "player" && opts.idb === undefined) opts = {...opts, idb: makeFakeIdbLocal()};
   const rt = buildRuntime(opts);
   const context = vm.createContext(rt.sandbox);
   const mods = new Map(); // abs path -> vm.SourceTextModule
@@ -458,10 +482,26 @@ async function createAppModule(opts, root) {
   await entry.link((specifier, referencingModule) => load(fileURLToPath(new URL(specifier, referencingModule.identifier))));
   context.__nrScope = scopeProxy(mods, metaByAbs);
   entry.evaluate(); // NOT awaited: synchronous for modules without top-level await (true of this app) — boot keeps going in microtasks exactly as it does today
+  const run = (code) => vm.runInContext("with (__nrScope) {\n" + code + "\n}", context);
+  // The song store's trap (docs/plans/2026-12-03-retro-stub-store.md §7.1): once it is live, a direct localStorage call
+  // on a moved key throws — such a call would read the frozen old copy or write where nothing reads. kvRawScan (the
+  // named reader of the old copy) is let through. opts.trap = false turns it off.
+  const ssAbs = [...mods.keys()].find(a => /[\\/]platform[\\/]songstore\.js$/.test(a));
+  if (ssAbs && opts.trap !== false) {
+    const ns = mods.get(ssAbs).namespace;
+    const S = mods.get([...mods.keys()].find(a => /[\\/]src[\\/]state\.js$/.test(a))).namespace.S;
+    rt.rtTrap.fn = (k, op) => { // reads S.kv as it is (kvState would build it)
+      if (!S.kv || S.kv.mode !== "live" || S.kv.rawDepth || !ns.kvMoves(k)) return;
+      throw new Error("direct localStorage " + op + " of a moved key while the song store is live: " + k + " (use songLS)");
+    };
+  }
+  // a Player test's first line must not run while the store is still opening (opts.awaitStore = false: a test that
+  // drives the opening itself — a hung or killed store)
+  if (opts.edition === "player" && opts.idb && opts.awaitStore !== false) await run("kvOpen()");
   return {
     context,
-    run: (code) => vm.runInContext("with (__nrScope) {\n" + code + "\n}", context),
-    store: rt.store, tick: rt.tick, el: rt.el,
+    run,
+    store: rt.store, lsWrites: rt.lsWrites, tick: rt.tick, el: rt.el,
     dispatch: rt.dispatch, docDispatch: rt.docDispatch, winDispatch: rt.winDispatch,
   };
 }

@@ -18,6 +18,7 @@ import { SYNTH_LEVEL } from "./loudness.js";
 import { measureLoudness } from "./loudness.js";
 import { loudMix } from "./loudness.js";
 import { LOUD_VERSION } from "./loudness.js";
+import { songLS } from "../platform/songstore.js";
 
 export function loudCacheSlot(key) { return "ff1roll-loud:" + LOUD_VERSION + ":" + key; } // a new measurement version never reads an old one
 const LOUD_MEASURE_MAX_SEC = 300; // the in-app fallback reads at most this much of a render (a whole song in practice)
@@ -64,11 +65,11 @@ export function applyLevels({keepGain = false} = {}) {
 // a draft, an album measured before its next --apply)
 export function loudCacheGet(key) {
   if (!key) return null;
-  try { const v = JSON.parse(localStorage.getItem(loudCacheSlot(key)) || "null"); return v && Number.isFinite(v.lufs) ? v : null; } catch (err) { return null; }
+  try { const v = JSON.parse(songLS.getItem(loudCacheSlot(key)) || "null"); return v && Number.isFinite(v.lufs) ? v : null; } catch (err) { return null; }
 }
 export function loudCachePut(key, loud) {
   if (!key || !loud || !Number.isFinite(loud.lufs)) return;
-  try { localStorage.setItem(loudCacheSlot(key), JSON.stringify({lufs: loud.lufs, peak: loud.peak})); } catch (err) { /* full or private mode: measured again next time */ }
+  try { songLS.setItem(loudCacheSlot(key), JSON.stringify({lufs: loud.lufs, peak: loud.peak})); } catch (err) { /* full or private mode: measured again next time */ }
 }
 // the measurement for a render that just came in (chipPublish): the album's
 // stored one, else this device's cache, else measured from the render's own

@@ -103,6 +103,7 @@ import { rememberLastSong } from "../platform/base.js";
 import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
 import { fileKey } from "../midi/parse.js";
+import { songLS } from "../platform/songstore.js";
 
 export function rememberRecentSong(key) {
   if (LINK_SONGS || !key || isUnsaved(key)) return;
@@ -402,7 +403,7 @@ export async function loadSong(path) {
 }
 export async function loadSongInner(path) {
   path = movedSongKey(path); // a song renamed in the repo opens where it lives now (base.js MOVED_SONGS)
-  const draftRaw = LINK_SONGS ? null : localStorage.getItem("ff1roll-draft-" + path); // a linked song never meets this device's drafts
+  const draftRaw = LINK_SONGS ? null : songLS.getItem("ff1roll-draft-" + path); // a linked song never meets this device's drafts
   if (draftRaw) {
     // cross-device freshness (Josh, 2026-08-16): a Save from another machine
     // stamps the repo file; if it's newer than this draft's base, the draft
@@ -428,7 +429,7 @@ export async function loadSongInner(path) {
         "Keep this device's draft"));
       if (takeNewer) {
         for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"])
-          localStorage.removeItem(pre + path);
+          songLS.removeItem(pre + path);
         idbDraftDelete(path);
         // fall through to the normal repo load below
       } else {

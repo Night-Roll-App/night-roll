@@ -71,6 +71,7 @@ import { initCatalog } from "../model/catalog.js";
 import { ctlCopy } from "../midi/parse.js";
 import { fileKey } from "../midi/parse.js";
 import { syncRawNotes } from "../model/rollnotes.js";
+import { songLS } from "../platform/songstore.js";
 
 // roots the user cannot save into
 export function folderChoices() { // the folders a Save can go to: this device's plus the repo's, own folders only, last used first
@@ -98,8 +99,8 @@ export function renameLocalKeys(oldKey, newKey) { // every per-song key on this 
   migrateVersions(oldKey); // fold any pre-versions checkpoint/stash in under the OLD key first, so a rename can't strand them
   for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-", "ff1roll-versions-",
                      "ff1roll-tombs-", "ff1roll-origin-", "ff1roll-range-", "ff1roll-comments-"]) { // a deletion of a synced note must stay dead at the new path too (moveComposition); origin rides too (P4, docs/annotations-v2.md)
-    const v = localStorage.getItem(pre + oldKey);
-    if (v !== null) { localStorage.setItem(pre + newKey, v); localStorage.removeItem(pre + oldKey); }
+    const v = songLS.getItem(pre + oldKey);
+    if (v !== null) { songLS.setItem(pre + newKey, v); songLS.removeItem(pre + oldKey); }
   }
   idbDraftMove(oldKey, newKey);
   idbAudioMove(oldKey, newKey);
@@ -115,16 +116,16 @@ export function renameLocalKeys(oldKey, newKey) { // every per-song key on this 
 export async function saveSongAs(folder, name) { // first Save Version of an Untitled song: it gets a folder and a name, then its first version
   if (!S.song || !isUnsaved(S.songKey)) return false;
   const newKey = "albums/" + folder + "/" + slugify(name) + ".mid";
-  if (localStorage.getItem(draftStoreKey(newKey)) !== null) { // Josh: "if you already have a local version, it could maybe overwrite that one"
+  if (songLS.getItem(draftStoreKey(newKey)) !== null) { // Josh: "if you already have a local version, it could maybe overwrite that one"
     const ok = await appConfirm("REPLACE " + songTitleOf(newKey).toUpperCase() + "?", "A local copy with that name already exists in " + folderTitle(folder) + ". Replace it with this song?", "Replace", "Keep both");
     if (!ok) return false;
-    for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-", "ff1roll-versions-", "ff1roll-origin-"]) localStorage.removeItem(pre + newKey);
+    for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-", "ff1roll-versions-", "ff1roll-origin-"]) songLS.removeItem(pre + newKey);
     idbDraftDelete(newKey);
   }
   renameLocalKeys(S.songKey, newKey);
   try { // the typed name is the title; the filename is its slug
-    const d = JSON.parse(localStorage.getItem(draftStoreKey(newKey)) || "null");
-    if (d) { d.title = name.trim(); localStorage.setItem(draftStoreKey(newKey), JSON.stringify(d)); }
+    const d = JSON.parse(songLS.getItem(draftStoreKey(newKey)) || "null");
+    if (d) { d.title = name.trim(); songLS.setItem(draftStoreKey(newKey), JSON.stringify(d)); }
   } catch (err) { /* the slug will do */ }
   localStorage.setItem("ff1roll-lastfolder", folder);
   saveVersion(true);
@@ -323,7 +324,7 @@ export async function revertSongToRepo(key) { // a Publish row's Revert: any pen
   const chatN = askUnsavedCount(chatKey);
   const chatPhrase = chatN ? chatN + " chat message" + (chatN === 1 ? "" : "s") : "";
   let notes = [];
-  try { notes = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { /* corrupt: treat as none */ }
+  try { notes = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { /* corrupt: treat as none */ }
   const hasEdits = !!draftDirtyState(key) || notes.length > 0;
   const dropChat = !hasEdits && !!chatPhrase;
   const drops = hasEdits ? "your edits" : chatPhrase;
@@ -388,7 +389,7 @@ export async function moveComposition(destDir) {
     // pending (Bugs found in this refactor: annotationsFor(newKey) finds
     // nothing on disk at a path nothing has ever been published to yet).
     const priorNotes = await annotationsFor(oldKey);
-    const origLocalNotes = localStorage.getItem("ff1roll-notes-" + oldKey); // restored verbatim if the publish below fails
+    const origLocalNotes = songLS.getItem("ff1roll-notes-" + oldKey); // restored verbatim if the publish below fails
     // every per-song key (draft, local notes, tombstones, midSig) rides to
     // newKey FIRST, so publishSong below is publishing the open song at its
     // new path — one publish function, no hand-written writes here (Josh's
@@ -401,15 +402,15 @@ export async function moveComposition(destDir) {
     // (newKey) inside publishSong reproduces the full set.
     const seed = priorNotes.map(n => ({b1: n.b1, q1: n.q1, b2: n.b2, q2: n.q2, until: n.until || undefined, text: n.text,
       section: n.section || undefined, chord: n.chord || undefined, cnote: n.cnote || undefined, roman: n.roman || undefined, no5: n.no5 || undefined, layer: n.layer || undefined, pedal: n.pedal || undefined, keydir: n.keydir}));
-    if (seed.length) localStorage.setItem("ff1roll-notes-" + newKey, JSON.stringify(seed));
-    else localStorage.removeItem("ff1roll-notes-" + newKey);
+    if (seed.length) songLS.setItem("ff1roll-notes-" + newKey, JSON.stringify(seed));
+    else songLS.removeItem("ff1roll-notes-" + newKey);
     try {
-      const d = JSON.parse(localStorage.getItem(draftStoreKey(newKey)) || "null");
+      const d = JSON.parse(songLS.getItem(draftStoreKey(newKey)) || "null");
       // the rename carried the OLD path's midSig along; left alone,
       // publishSong would see "already matches" and skip writing the .mid
       // at newKey, leaving the move mid-less. Clearing it makes publishSong
       // treat the .mid as never-written here.
-      if (d && d.midSig !== undefined) { delete d.midSig; localStorage.setItem(draftStoreKey(newKey), JSON.stringify(d)); }
+      if (d && d.midSig !== undefined) { delete d.midSig; songLS.setItem(draftStoreKey(newKey), JSON.stringify(d)); }
     } catch (err) { /* no draft to clear */ }
     let clipFiles = [];
     try {
@@ -418,7 +419,7 @@ export async function moveComposition(destDir) {
     } catch (err) {
       renameLocalKeys(newKey, oldKey); // failed before any delete — the old files (and clips) are intact; undo the rename so the device still points at a path that has them
       // renameLocalKeys just carried the FULL snapshot back under "ff1roll-notes-" + oldKey (it followed the "ff1roll-notes-" prefix); oldKey's own disk file already had the ones that weren't local-only, so put back exactly what was there before this attempt, not the superset
-      if (origLocalNotes === null) localStorage.removeItem("ff1roll-notes-" + oldKey); else localStorage.setItem("ff1roll-notes-" + oldKey, origLocalNotes);
+      if (origLocalNotes === null) songLS.removeItem("ff1roll-notes-" + oldKey); else songLS.setItem("ff1roll-notes-" + oldKey, origLocalNotes);
       throw err;
     }
     // a delete that silently fails is how a Move becomes two copies of a song

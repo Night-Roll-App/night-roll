@@ -74,6 +74,24 @@ test("player starters: a song that cannot open says so and the song before it do
   assert.equal(app.run("S.songKey"), app.run("S.played.at(-1)"), "the open song and the playing song agree");
 });
 
+test("launch line: store, catalog, first song and the Library's first full list, in ms since the page started", async () => {
+  // the Library is built for the line only with the debug log on (a whole build every launch otherwise)
+  const off = await createApp({edition: "player"});
+  off.context.fetch = bundleFetch();
+  for (let i = 0; i < 400 && off.run("S.bootMarks.song") == null; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(off.run("S.bootMarks.libraryMs"), undefined, "debug log off: no Library build at launch");
+  assert.match(off.run("window.nrStorageLine()"), / \| launch: .* library [\d,]+ songs listed \d+ ms \(build \d+ ms\)$/, "the Debug storage line measures it when asked");
+  const app = await createApp({edition: "player", storage: {"ff1roll-debuglog": "1"}});
+  app.context.fetch = bundleFetch();
+  app.run("globalThis.__dbg = []; logDebugImpl = m => { __dbg.push(m); }");
+  for (let i = 0; i < 400 && app.run("S.bootMarks.library") == null; i++) await new Promise(r => setTimeout(r, 5));
+  const m = j(app.run("S.bootMarks"));
+  for (const k of ["catalog", "song", "library", "libraryMs"]) assert.equal(typeof m[k], "number", k + " marked");
+  assert.ok(m.songs >= STARTERS.length, "the Library's list counted every song");
+  const line = j(app.run("__dbg")).find(x => /^launch: /.test(x));
+  assert.match(line, /^launch: store ready (\d+ ms|—), catalog \d+ ms, first song open \d+ ms, library [\d,]+ songs listed \d+ ms \(build \d+ ms\)$/);
+});
+
 // ---- a full localStorage (Josh's iPhone, 2026-12-03: 10,465,742 of 10,485,760 bytes used, 13,198 song stubs — the
 // effects backfill had written a verdict into stub after stub until the store refused). Every write is refused here.
 const fillStore = app => app.run(`globalThis.__refused = []; localStorage.setItem = k => { __refused.push(k); const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; }`);
@@ -92,10 +110,11 @@ test("full storage: every starter still opens and plays — A, then B, then B ag
   assert.ok(app.run("__refused.length") > 0, "writes were refused all along");
 });
 
-test("full storage: an imported game's song opens too (its stub is on the device; the store takes nothing more)", async () => {
+for (const [mode, extra] of [["store off", {idb: false}], ["song store live", {}]]) test("full storage (" + mode + "): an imported game's song opens too (its stub is on the device; the store takes nothing more)", async () => {
   const stub = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "sq1", notes: [{t: 0, d: 96, p: 60, v: 90}]}]});
   const keys = ["albums/snes/wild-guns/track-01.mid", "albums/snes/wild-guns/track-02.mid"];
-  const app = await createApp({edition: "player", storage: {["ff1roll-draft-" + keys[0]]: stub("Opening"), ["ff1roll-draft-" + keys[1]]: stub("Stage 1")}});
+  const app = await createApp({edition: "player", ...extra, storage: {["ff1roll-draft-" + keys[0]]: stub("Opening"), ["ff1roll-draft-" + keys[1]]: stub("Stage 1")}});
+  assert.equal(app.run("kvState().mode"), extra.idb === false ? "off" : "live");
   app.context.fetch = bundleFetch();
   for (let i = 0; i < 400 && !app.run("S.songKey"); i++) await new Promise(r => setTimeout(r, 5));
   app.run("S.played = []; play = async () => { S.played.push(S.songKey); }; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}");
@@ -112,7 +131,9 @@ test("full storage: an imported game's song opens too (its stub is on the device
   }
 });
 
-// a localStorage with a size limit, counted as WebKit counts it (keys + values, in characters)
+// a localStorage with a size limit, counted as WebKit counts it (keys + values, in characters). The tests below run with
+// the song store off (idb: false) — the song list in localStorage, where its room is what they measure; in live mode the
+// stubs are in IndexedDB and impStoreHasRoom is always true (songstore tests)
 const limitStore = (app, chars) => app.run(`{
   const real = localStorage.setItem.bind(localStorage);
   globalThis.__used = () => { let n = 0; for (const k of Object.keys(localStorage)) { const v = localStorage.getItem(k); if (typeof v === "string") n += k.length + v.length; } return n; };
@@ -125,7 +146,7 @@ test("effects backfill never fills the store: a song's verdict is its version al
   const stub = (i, effect) => JSON.stringify({capture: true, title: "Track " + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, ...(effect ? {effect} : {})});
   for (let i = 0; i < N; i++) storage["ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid"] =
     stub(i, i < 30 ? {isEffect: false, reason: "loops", v: 1} : i === 30 ? {isEffect: true, reason: "short: 3 s, no loop", v: 1} : null); // 30 written whole by the first build, one effect, 29 not classified yet
-  const app = await createApp({edition: "player", storage});
+  const app = await createApp({edition: "player", idb: false, storage});
   const key = i => "ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid";
   const eff = i => JSON.parse(app.run(`localStorage.getItem(${JSON.stringify(key(i))})`)).effect;
   // the store is full to the last character, as the first build left it
@@ -153,11 +174,33 @@ test("effects backfill never fills the store: a song's verdict is its version al
   assert.equal(eff(99), undefined);
 });
 
+test("effects backfill, song store live: localStorage full to the last character changes nothing — whole verdicts shortened, every song classified, nothing written to localStorage", async () => {
+  const N = 60, storage = {};
+  const stub = (i, effect) => JSON.stringify({capture: true, title: "Track " + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, ...(effect ? {effect} : {})});
+  const key = i => "ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid";
+  for (let i = 0; i < N; i++) storage[key(i)] = stub(i, i < 30 ? {isEffect: false, reason: "loops", v: 1} : i === 30 ? {isEffect: true, reason: "short: 3 s, no loop", v: 1} : null);
+  const app = await createApp({edition: "player", storage});
+  assert.equal(app.run("kvState().mode"), "live");
+  const eff = i => JSON.parse(app.run(`songLS.getItem(${JSON.stringify(key(i))})`)).effect;
+  fillStore(app); // localStorage refuses every write
+  app.lsWrites.length = 0;
+  assert.equal(app.run("impStoreHasRoom(IMP_FX_RESERVE)"), true, "the song list's room is the store's, not localStorage's");
+  assert.equal(await app.run("impEffectsBackfill()"), 29, "the 29 unclassified songs get their verdict at once");
+  assert.deepEqual(eff(0), {v: 1});
+  assert.deepEqual(eff(30), {isEffect: true, reason: "short: 3 s, no loop", v: 1});
+  assert.ok(eff(45) && eff(45).v === 1);
+  assert.equal(await app.run("songLS.flush()"), true);
+  assert.deepEqual(app.lsWrites.filter(k => k.startsWith("ff1roll-draft-")), [], "no stub written to localStorage");
+  assert.deepEqual(j(app.run("__refused")).filter(k => k.startsWith("ff1roll-draft-")), [], "…nor tried");
+  for (let i = 0; i < N; i++) assert.equal(app.store.get(key(i)), storage[key(i)], "the old copy as it was: " + i);
+  assert.equal(await app.run("impEffectsBackfill()"), 0, "nothing left to do");
+});
+
 test("storage report: what fills localStorage, by family of keys, largest first — in the debug log at launch", async () => {
   const storage = {"ff1roll-mode": "learning"};
   for (let i = 0; i < 20; i++) storage["ff1roll-draft-albums/nes/g/track-" + i + ".mid"] = JSON.stringify({capture: true, title: "T" + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, effect: {v: 1}});
   for (let i = 0; i < 5; i++) storage["ff1roll-notes-albums/nes/g/track-" + i + ".mid"] = "[]";
-  const app = await createApp({edition: "player", storage});
+  const app = await createApp({edition: "player", idb: false, storage});
   const r = j(app.run("storageReport()"));
   assert.equal(r.families[0].name, "ff1roll-draft");
   assert.equal(r.families[0].count, 20);

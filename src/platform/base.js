@@ -1,5 +1,6 @@
 import { S } from "../state.js";
 import { idbDraftMove, idbAudioMove } from "./storage.js";
+import { songLS } from "./songstore.js";
 
 /* ============================================================================
    NIGHT ROLL — one file, by design (tests extract this script; no build step).
@@ -168,20 +169,21 @@ export function movedSongValue(prefix, v) {
 // the editor never holds a retired path — Publish writes where the key says.
 export function movedSongKey(key) {
   if (typeof key !== "string" || !Object.prototype.hasOwnProperty.call(MOVED_SONGS, key)) return key;
-  migrateMovedSongs();
+  migrateMovedSongs(songLS);
   return MOVED_SONGS[key];
 }
-export function migrateMovedSongs() {
+// store: raw localStorage from initBase2 (it runs before the song store opens), songLS from any later open
+export function migrateMovedSongs(store = songLS) {
   for (const [op, np] of Object.entries(MOVED_SONGS)) {
-    for (const k of Object.keys(localStorage)) {
+    for (const k of (store === localStorage ? Object.keys(localStorage) : store.keys())) {
       const at = k.startsWith("ff1roll-") ? k.indexOf("-" + op) : -1;
       if (at < 0) continue;
       const pre = k.slice(0, at + 1), tail = k.slice(at + 1 + op.length); // tail: the ♪ chat's own records (-epoch, -seen, -sentctx)
       if (tail && tail[0] !== "-") continue;
       const nk = pre + np + tail;
-      if (localStorage.getItem(nk) !== null) continue;
-      localStorage.setItem(nk, tail ? localStorage.getItem(k) : movedSongValue(pre, localStorage.getItem(k)));
-      localStorage.removeItem(k);
+      if (store.getItem(nk) !== null) continue;
+      store.setItem(nk, tail ? store.getItem(k) : movedSongValue(pre, store.getItem(k)));
+      store.removeItem(k);
     }
     if (typeof indexedDB !== "undefined") { idbDraftMove(op, np); idbAudioMove(op, np); }
     const list = recentSongs();
@@ -195,68 +197,76 @@ export function migrateMovedSongs() {
 
 export function initBase2() {
   (function migrateAlbumPaths() {
-    const remap = v => v.replace(/^(ff1roll-(?:notes|edits|ts)-)?midi\//, "$1albums/final-fantasy-i/songs/")
-                       .replace(/^(ff1roll-(?:notes|edits|ts)-)?compositions\//, "$1albums/compositions/");
-    for (const k of Object.keys(localStorage)) {
-      if (!/^ff1roll-(notes|edits|ts)-(midi|compositions)\//.test(k)) continue;
-      const nk = remap(k);
-      if (!localStorage.getItem(nk)) localStorage.setItem(nk, localStorage.getItem(k));
-      localStorage.removeItem(k);
-    }
-    const last = localStorage.getItem("ff1roll-lastsong");
-    if (last && /^(midi|compositions)\//.test(last))
-      rememberLastSong(remap(last));
-    // second wave (same day): ff1 filename prefix dropped, multiword names hyphenated
-    const SONGS = "albums/final-fantasy-i/songs/";
-    const RENAME = {ff1corneliacastle: "cornelia-castle", ff1gurguvolcano: "gurgu-volcano",
-      ff1matouyascave: "matoyas-cave", ff1chaostemple: "chaos-temple",
-      ff1floatingcastle: "floating-castle", ff1underwaterpalace: "underwater-palace",
-      ff1gameover: "game-over"};
-    const remap2 = v => v.replace(new RegExp("(" + SONGS.replace(/[/]/g, "\\/") + ")ff1([a-z]+)(\\.mid)"),
-      (all, pre, base, ext) => pre + (RENAME["ff1" + base] || base) + ext);
-    for (const k of Object.keys(localStorage)) {
-      if (!/^ff1roll-(notes|edits|ts)-/.test(k) || !k.includes(SONGS + "ff1")) continue;
-      const nk = remap2(k);
-      if (nk !== k) {
+    try {
+      const remap = v => v.replace(/^(ff1roll-(?:notes|edits|ts)-)?midi\//, "$1albums/final-fantasy-i/songs/")
+                         .replace(/^(ff1roll-(?:notes|edits|ts)-)?compositions\//, "$1albums/compositions/");
+      for (const k of Object.keys(localStorage)) {
+        if (!/^ff1roll-(notes|edits|ts)-(midi|compositions)\//.test(k)) continue;
+        const nk = remap(k);
         if (!localStorage.getItem(nk)) localStorage.setItem(nk, localStorage.getItem(k));
         localStorage.removeItem(k);
       }
-    }
-    const last2 = localStorage.getItem("ff1roll-lastsong");
-    if (last2 && last2.includes(SONGS + "ff1"))
-      rememberLastSong(remap2(last2));
-    // third wave (2026-09-23, Josh's cleanup): two of his songs moved — every
-    // per-song key rides along so no device shows an orphan draft
-    const MOVED = {"albums/compositions/nightroll/town-theme.mid": "albums/compositions/nightroll/carnival.mid",
-                   "albums/compositions/KeyChangeTest-07-26.mid": "albums/compositions/nightroll/KeyChangeTest-07-26.mid"};
-    for (const k of Object.keys(localStorage)) {
-      const m = k.match(/^(ff1roll-(?:notes|edits|ts|draft|tombs|lastsync)-)(.+)$/);
-      if (!m || !MOVED[m[2]]) continue;
-      const nk = m[1] + MOVED[m[2]];
-      if (!localStorage.getItem(nk)) localStorage.setItem(nk, localStorage.getItem(k));
-      localStorage.removeItem(k);
-    }
-    const last3 = localStorage.getItem("ff1roll-lastsong");
-    if (last3 && MOVED[last3]) rememberLastSong(MOVED[last3]);
-    // fourth wave (2026-09-27, "just folders"): whole folders moved under console
-    // folders — every per-song key follows by prefix (MOVED_DIRS, defined with the
-    // link parser); a capture's draft from imports/ is stamped as a capture so
-    // it stays read-only (its new folder no longer says so by name)
-    for (const k of Object.keys(localStorage)) {
-      const m = k.match(/^(ff1roll-(?:notes|edits|ts|draft|tombs|lastsync|save|stash|ask)-)(.+)$/);
-      if (!m) continue;
-      const np = movedDirPath(m[2]);
-      if (!np) continue;
-      let v = localStorage.getItem(k);
-      if (m[1] === "ff1roll-draft-" && m[2].startsWith("albums/imports/")) {
-        try { const d = JSON.parse(v); if (d && typeof d === "object") { d.capture = true; v = JSON.stringify(d); } } catch (err) { /* keep as is */ }
-        if (typeof idbDraftMove === "function") idbDraftMove(m[2], np); // big drafts keep their notes in IndexedDB
+      const last = localStorage.getItem("ff1roll-lastsong");
+      if (last && /^(midi|compositions)\//.test(last))
+        rememberLastSong(remap(last));
+    } catch (err) { /* full or private: the first wave waits for the next launch */ }
+    try {
+      // second wave (same day): ff1 filename prefix dropped, multiword names hyphenated
+      const SONGS = "albums/final-fantasy-i/songs/";
+      const RENAME = {ff1corneliacastle: "cornelia-castle", ff1gurguvolcano: "gurgu-volcano",
+        ff1matouyascave: "matoyas-cave", ff1chaostemple: "chaos-temple",
+        ff1floatingcastle: "floating-castle", ff1underwaterpalace: "underwater-palace",
+        ff1gameover: "game-over"};
+      const remap2 = v => v.replace(new RegExp("(" + SONGS.replace(/[/]/g, "\\/") + ")ff1([a-z]+)(\\.mid)"),
+        (all, pre, base, ext) => pre + (RENAME["ff1" + base] || base) + ext);
+      for (const k of Object.keys(localStorage)) {
+        if (!/^ff1roll-(notes|edits|ts)-/.test(k) || !k.includes(SONGS + "ff1")) continue;
+        const nk = remap2(k);
+        if (nk !== k) {
+          if (!localStorage.getItem(nk)) localStorage.setItem(nk, localStorage.getItem(k));
+          localStorage.removeItem(k);
+        }
       }
-      if (!localStorage.getItem(m[1] + np)) localStorage.setItem(m[1] + np, v);
-      localStorage.removeItem(k);
-    }
-    const last4 = localStorage.getItem("ff1roll-lastsong");
-    if (last4 && movedDirPath(last4)) rememberLastSong(movedDirPath(last4));
-    migrateMovedSongs();
+      const last2 = localStorage.getItem("ff1roll-lastsong");
+      if (last2 && last2.includes(SONGS + "ff1"))
+        rememberLastSong(remap2(last2));
+    } catch (err) { /* full or private: the second wave waits for the next launch */ }
+    try {
+      // third wave (2026-09-23, Josh's cleanup): two of his songs moved — every
+      // per-song key rides along so no device shows an orphan draft
+      const MOVED = {"albums/compositions/nightroll/town-theme.mid": "albums/compositions/nightroll/carnival.mid",
+                     "albums/compositions/KeyChangeTest-07-26.mid": "albums/compositions/nightroll/KeyChangeTest-07-26.mid"};
+      for (const k of Object.keys(localStorage)) {
+        const m = k.match(/^(ff1roll-(?:notes|edits|ts|draft|tombs|lastsync)-)(.+)$/);
+        if (!m || !MOVED[m[2]]) continue;
+        const nk = m[1] + MOVED[m[2]];
+        if (!localStorage.getItem(nk)) localStorage.setItem(nk, localStorage.getItem(k));
+        localStorage.removeItem(k);
+      }
+      const last3 = localStorage.getItem("ff1roll-lastsong");
+      if (last3 && MOVED[last3]) rememberLastSong(MOVED[last3]);
+    } catch (err) { /* full or private: the third wave waits for the next launch */ }
+    try {
+      // fourth wave (2026-09-27, "just folders"): whole folders moved under console
+      // folders — every per-song key follows by prefix (MOVED_DIRS, defined with the
+      // link parser); a capture's draft from imports/ is stamped as a capture so
+      // it stays read-only (its new folder no longer says so by name)
+      for (const k of Object.keys(localStorage)) {
+        const m = k.match(/^(ff1roll-(?:notes|edits|ts|draft|tombs|lastsync|save|stash|ask)-)(.+)$/);
+        if (!m) continue;
+        const np = movedDirPath(m[2]);
+        if (!np) continue;
+        let v = localStorage.getItem(k);
+        if (m[1] === "ff1roll-draft-" && m[2].startsWith("albums/imports/")) {
+          try { const d = JSON.parse(v); if (d && typeof d === "object") { d.capture = true; v = JSON.stringify(d); } } catch (err) { /* keep as is */ }
+          if (typeof idbDraftMove === "function") idbDraftMove(m[2], np); // big drafts keep their notes in IndexedDB
+        }
+        if (!localStorage.getItem(m[1] + np)) localStorage.setItem(m[1] + np, v);
+        localStorage.removeItem(k);
+      }
+      const last4 = localStorage.getItem("ff1roll-lastsong");
+      if (last4 && movedDirPath(last4)) rememberLastSong(movedDirPath(last4));
+    } catch (err) { /* full or private: the fourth wave waits for the next launch */ }
+    try { migrateMovedSongs(localStorage); } catch (err) { /* full or private: the fifth wave waits for the next launch */ }
   })();
 }

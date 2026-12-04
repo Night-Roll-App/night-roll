@@ -40,6 +40,7 @@ import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, imp
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
+import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -146,6 +147,14 @@ export function playerGames() {
   const same = (a, b) => a.folder === b.dir || (a.system === b.system && a.title.toLowerCase() === b.title.toLowerCase());
   return out.filter(g => !(g.bundled && g.system && mine.some(m => same(m, g))))
     .sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
+}
+// the launch's "library listed" mark (session/boot.js launchLine): one full Library build, timed
+export function playerLaunchMeasure() {
+  const t0 = performance.now();
+  let n = 0;
+  try { for (const g of playerGames()) n += g.all.length; } catch (err) { return; }
+  const t1 = performance.now();
+  Object.assign(S.bootMarks, {library: t1, libraryMs: t1 - t0, songs: n});
 }
 // An import the app was closed or reloaded in the middle of (jobsLoad marks it "interrupted") stops where it was and
 // nothing resumes it — the Library said nothing, and Chrono Trigger looked complete at 44 of 92 (Josh #1257).
@@ -407,7 +416,7 @@ export function playerRemoveGame(game) {
     if (!run.list.length) albumClear(); else albumStrip();
   }
   for (const k of keys) {
-    for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"]) { try { localStorage.removeItem(pre + k); } catch (err) { /* private mode */ } }
+    for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"]) { try { songLS.removeItem(pre + k); } catch (err) { /* private mode */ } }
     idbDraftDelete(k);
   }
   setInfo("removed " + game.title + " from this device");
@@ -598,7 +607,8 @@ export function playerSheetRender() {
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
   body.innerHTML = ""; S.player.jumpSync = null; // the Library's list sets it again
   const tab = S.player.tab;
-  if (tab === "library") renderLibrary(body);
+  if (tab === "library" && !songLS.ready()) body.appendChild(head("Loading your library…")); // drawn again once the song store answers (initPlayer1)
+  else if (tab === "library") renderLibrary(body);
   else if (tab === "queue") renderQueue(body);
   else if (tab === "tracks") renderTracks(body);
   else if (tab === "settings") renderSettings(body);
@@ -1466,7 +1476,12 @@ export function initPlayer1() {
   initPlayerScrub();
   playerLayout();
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
-  setTimeout(() => { if (impRunning()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }, 3000);
+  setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000);
+  // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
+  // and when another tab of the web player changed the list
+  const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
+  kvOpen().then(libRedraw);
+  songLSOnRemote(libRedraw);
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
   if (firstRun) { // a fresh device: the Library IS the first screen

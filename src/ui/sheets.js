@@ -205,6 +205,7 @@ import { publishOpenComposition } from "../sync/publish.js";
 import { publishSong } from "../sync/publish.js";
 import { renderNoteList } from "./notes.js";
 import { notelistSheet } from "./notes.js";
+import { songLS } from "../platform/songstore.js";
 
 export function jobCancel(id) { const c = jobControls[id]; if (c) c.aborted = true; const j = S.jobs.find(x => x.id === id); if (j && j.state === "queued") jobApi(j).cancel(); }
 export function renderJobs() {
@@ -426,7 +427,7 @@ export function dropLocalSong(key) { // Revert to repo copy's discard: the curre
   pushVersion(key, "Before going back"); // migrates any pre-versions checkpoint/stash too; a no-op when there's nothing local yet
   for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-",
                      "ff1roll-tombs-", "ff1roll-lastsync-"])
-    localStorage.removeItem(pre + key);
+    songLS.removeItem(pre + key);
   idbDraftDelete(key);
 }
 export async function askCopyText(text, b) {
@@ -1124,7 +1125,7 @@ export function renderSyncPending() {
       o.textContent = "Open";
       o.title = "Open this song here";
       o.addEventListener("click", () => {
-        (localStorage.getItem(draftStoreKey(key)) !== null ? openDraft(key) : loadSong(key)).then(openSyncSheet);
+        (songLS.getItem(draftStoreKey(key)) !== null ? openDraft(key) : loadSong(key)).then(openSyncSheet);
       });
       title.appendChild(o);
     }
@@ -1161,7 +1162,7 @@ export function renderSyncPending() {
       }
     }
     let notes = [];
-    try { notes = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { notes = []; }
+    try { notes = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { notes = []; }
     if (notes.length) {
       line(block, "✎ " + notes.length + " annotation" + (notes.length === 1 ? "" : "s") + " unsynced");
       notes.forEach((n, i) => {
@@ -1340,12 +1341,12 @@ export async function goBackToVersion(key, idx) {
   S.restoringVersion = key;
   let said = null;
   try {
-    if (v.notes) localStorage.setItem("ff1roll-notes-" + key, JSON.stringify(v.notes)); else localStorage.removeItem("ff1roll-notes-" + key);
-    if (v.ts) localStorage.setItem("ff1roll-ts-" + key, v.ts); else localStorage.removeItem("ff1roll-ts-" + key);
+    if (v.notes) songLS.setItem("ff1roll-notes-" + key, JSON.stringify(v.notes)); else songLS.removeItem("ff1roll-notes-" + key);
+    if (v.ts) songLS.setItem("ff1roll-ts-" + key, v.ts); else songLS.removeItem("ff1roll-ts-" + key);
     const d = JSON.parse(JSON.stringify(held));
     said = await legacyChopRepairSafe(key, d); // a Version from before `whole: 1` (bug 2, B3) — checked before it is written
     // repaired (or held in IndexedDB): through draftWrite, so the marker waits for the notes (H2); else verbatim, as before
-    if (v.draft.safetyRec || JSON.stringify(d) !== JSON.stringify(held)) draftWrite(key, d); else localStorage.setItem(draftStoreKey(key), JSON.stringify(v.draft));
+    if (v.draft.safetyRec || JSON.stringify(d) !== JSON.stringify(held)) draftWrite(key, d); else songLS.setItem(draftStoreKey(key), JSON.stringify(v.draft));
     S.editUndo = []; S.editRedo = []; undoClear(key); // going back voids the saved undo history too (model/undo-persist.js)
   } finally { S.restoringVersion = null; }
   if (key === S.songKey) await openDraft(key);

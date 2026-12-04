@@ -23,6 +23,7 @@ import { clampViewImpl as clampView, drawImpl as draw, songRegionRight, setInfoI
 import { trackColor, topRow } from "../render/roll.js";
 import { trackIsDrums } from "../model/grid.js";
 import { saveTrackDirs, renderTrackbarImpl as renderTrackbar } from "./trackbar.js";
+import { songLS } from "../platform/songstore.js";
 
 // "none" = taken out of the automatic Drums group on purpose (a drum track
 // with no word at all would fall straight back into it)
@@ -59,7 +60,7 @@ export function autoGroupChip(key) {
   const chip = meta.nsf.chip || "nsf";
   if (!AUTO_GROUP_CHIPS[chip]) return null;
   if (originOf(key) !== "capture") return null;
-  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); if (d && !d.capture) return null; } catch (err) { return null; }
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); if (d && !d.capture) return null; } catch (err) { return null; }
   return chip;
 }
 // A track's one program value (every "pg" event the same), else null. Cached

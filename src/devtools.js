@@ -49,6 +49,7 @@ import * as platformBase from "./platform/base.js";
 import * as platformMode from "./platform/mode.js";
 import * as platformUsage from "./platform/usage.js";
 import * as platformStorage from "./platform/storage.js";
+import * as platformSongstore from "./platform/songstore.js";
 import * as platformFolder from "./platform/folder.js";
 import * as platformNative from "./platform/native.js";
 import * as audioEngine from "./audio/engine.js";
@@ -152,7 +153,7 @@ export function exposeGlobals() {
                      theoryFactsCommon, theoryFactsPattern, theoryFactsForm, theoryFactsMelody, theoryFactsRhythm, theoryFactsBass, theoryFactsVoices, theoryFactsFormat,
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
-                     platformBase, platformMode, platformUsage, platformStorage, platformFolder, platformNative,
+                     platformBase, platformMode, platformUsage, platformStorage, platformSongstore, platformFolder, platformNative,
                      audioEngine, audioVoices, audioTransport, audioSeam,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,

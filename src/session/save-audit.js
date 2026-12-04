@@ -23,6 +23,7 @@ import { cmpDiff } from "../render/compare.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
+import { songLS } from "../platform/songstore.js";
 
 export const AUDIT_CHOP_RE = /^chop:\s*(start|end)\s*$/i;
 export const AUDIT_TS_RE = /^timesig:\s*(\d+)\s*\/\s*(\d+)/i;
@@ -82,7 +83,7 @@ export function auditStepB(r) {
 export async function auditOne(key) {
   const row = {key, store: key.startsWith("local/") ? "local" : draftInIdb(key) ? "idb" : "ls"};
   let d = null;
-  try { d = JSON.parse(localStorage.getItem(draftStoreKey(key))); } catch (err) { d = null; }
+  try { d = JSON.parse(songLS.getItem(draftStoreKey(key))); } catch (err) { d = null; }
   if (!d) return {...row, error: "draft unreadable"};
   if (d.tracksRef && !d.tracks) {
     const v = await idbDraftGet(key);
@@ -102,7 +103,7 @@ export async function auditOne(key) {
     } catch (err) { row.repo = "failed"; }
   }
   let local = [];
-  try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
+  try { local = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
   const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480);
   row.chop = chop.active ? "start " + chop.start + (chop.end !== null ? ", end " + chop.end : "") + " (ticks, " + chop.ts.join("/") + ")" : "none";
   let pub = null;
@@ -169,7 +170,7 @@ export async function legacyChopRepair(key, d, rollText) { // rollText: the publ
     } catch (err) { return null; }
   }
   let local = [];
-  try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
+  try { local = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
   const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480);
   // the stub alone: the stored notes are already right (code review H2)
   const mark = async () => { d.whole = 1; await draftWriteMarked(key, d, false); return null; };

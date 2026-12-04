@@ -60,7 +60,7 @@ test("replace end to end on real captures (re-review F2): the free Spring OST ca
   const before = lib();
   const caveKeys = before.find(([f]) => /cave/i.test(f))[1], oldKeys = before.find(([f]) => !/cave/i.test(f))[1];
   assert.ok(oldKeys.length >= 5, "Spring OST came in: " + JSON.stringify(before));
-  const looping = oldKeys.filter(k => /"loop: /.test(app.run(`localStorage.getItem(${JSON.stringify("ff1roll-notes-" + k)})`) || ""));
+  const looping = oldKeys.filter(k => /"loop: /.test(app.run(`songLS.getItem(${JSON.stringify("ff1roll-notes-" + k)})`) || ""));
   assert.ok(looping.length, "some captured songs carry the capture's own loop note");
   assert.equal(app.run(`${JSON.stringify(oldKeys)}.some(impHasAnnotations)`), false, "a capture's own notes are not his annotations");
   // third pass: an old song he played is replaced all the same; a song of the other album is open when the new zip
@@ -68,14 +68,14 @@ test("replace end to end on real captures (re-review F2): the free Spring OST ca
   const opened = () => j(app.run("S.song.tracks.map(t => t.notes)"));
   await app.run(`openDraft(${JSON.stringify(oldKeys[0])})`);
   await app.run(`song.notesReady`);
-  assert.equal(app.run(`localStorage.getItem(${JSON.stringify("ff1roll-ts-" + oldKeys[0])})`), null, "opening a song with no timesig: note stashes no meter (2026-12-03)");
+  assert.equal(app.run(`songLS.getItem(${JSON.stringify("ff1roll-ts-" + oldKeys[0])})`), null, "opening a song with no timesig: note stashes no meter (2026-12-03)");
   // a device from before 2026-12-03 stashed the ruler's 4/4 for every song opened: still not his annotation
-  app.run(`localStorage.setItem(${JSON.stringify("ff1roll-ts-" + oldKeys[0])}, "4/4")`);
+  app.run(`songLS.setItem(${JSON.stringify("ff1roll-ts-" + oldKeys[0])}, "4/4")`);
   await app.run(`openDraft(${JSON.stringify(caveKeys[0])})`);
   assert.equal(app.run("S.songKey"), caveKeys[0]);
   const caveNotes = opened();
   assert.ok(caveNotes.some(n => n.length), "the Cave song has notes to compare");
-  const store = () => JSON.parse(app.run("JSON.stringify(Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])))"));
+  const store = () => JSON.parse(app.run("JSON.stringify(Object.fromEntries(songLS.keys().map(k => [k, songLS.getItem(k)])))"));
   const pre = store(); // after the opens: opening a song may rewrite its own stub (legacy chop repair's whole: 1)
   const caveStubs = caveKeys.map(k => pre["ff1roll-draft-" + k]);
   // the same game, rebuilt: a playlist names its songs (each song's key is its title, so every key is new)
@@ -85,8 +85,8 @@ test("replace end to end on real captures (re-review F2): the free Spring OST ca
   const after = lib(), have = new Set(after.flatMap(([, ks]) => ks));
   assert.deepEqual(oldKeys.filter(k => have.has(k)), [], "every old song moved aside, looping ones too");
   const newKeys = after.find(([f]) => !/cave/i.test(f))[1];
-  assert.deepEqual(newKeys.map(k => j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify("ff1roll-draft-" + k)})).title`))).slice(0, 3), names.slice(0, 3), "the new names");
-  assert.deepEqual(caveKeys.map(k => app.run(`localStorage.getItem(${JSON.stringify("ff1roll-draft-" + k)})`)), caveStubs, "the other album untouched");
+  assert.deepEqual(newKeys.map(k => j(app.run(`JSON.parse(songLS.getItem(${JSON.stringify("ff1roll-draft-" + k)})).title`))).slice(0, 3), names.slice(0, 3), "the new names");
+  assert.deepEqual(caveKeys.map(k => app.run(`songLS.getItem(${JSON.stringify("ff1roll-draft-" + k)})`)), caveStubs, "the other album untouched");
   assert.equal(app.run("S.impQueue.trash.length"), 1);
   // nothing else in storage changed: only the old stubs, the new songs' records, the trash record, Recent, the last
   // song, the remembered zips (and a plan an import keeps while it runs)
@@ -110,9 +110,9 @@ test("replace end to end on real captures (re-review F2): the free Spring OST ca
   const back = new Set(lib().flatMap(([, ks]) => ks));
   assert.deepEqual(oldKeys.filter(k => !back.has(k)), [], "all back");
   for (const k of oldKeys) {
-    const d = j(app.run(`JSON.parse(localStorage.getItem(${JSON.stringify("ff1roll-draft-" + k)}))`));
+    const d = j(app.run(`JSON.parse(songLS.getItem(${JSON.stringify("ff1roll-draft-" + k)}))`));
     const notes = d.tracksRef ? await app.run(`idbDraftHas(${JSON.stringify(k)})`) : (d.tracks || []).some(t => t.notes.length);
     assert.ok(notes, k + ": its notes are there to play");
   }
-  assert.equal(app.run(`JSON.parse(localStorage.getItem("ff1roll-notes-" + ${JSON.stringify(looping[0])}))[0].text.startsWith("loop: ")`), true, "the loop note stayed for Undo");
+  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-notes-" + ${JSON.stringify(looping[0])}))[0].text.startsWith("loop: ")`), true, "the loop note stayed for Undo");
 });

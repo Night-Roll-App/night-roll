@@ -9,13 +9,14 @@ import { serializeNotesList, declaredTsForKey, dedupedNotesWithIndex } from "../
 import { nsfURL } from "../platform/storage.js";
 import { nativeFs, nativeDirHandle, folderWrite } from "../platform/folder.js";
 import { USAGE_KEY } from "../platform/usage.js";
+import { songLS } from "../platform/songstore.js";
 
 export const exportState = {running: false}; // one export at a time
 
 function lsAdapter() {
   return {
-    keys() { return Object.keys(localStorage).filter(k => k !== USAGE_KEY); }, // the usage counter is a dev log, not data to carry off
-    get(k) { return localStorage.getItem(k); },
+    keys() { return songLS.keys().filter(k => k !== USAGE_KEY); }, // the usage counter is a dev log, not data to carry off
+    get(k) { return songLS.getItem(k); },
   };
 }
 function idbAdapter() { // read-only: open the current version as-is (never onupgradeneeded), readonly transactions

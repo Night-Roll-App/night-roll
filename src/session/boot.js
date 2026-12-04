@@ -9,7 +9,8 @@ import { titleCaseSlug } from "../model/catalog.js";
 import { restoreFolder } from "../platform/folder.js";
 import { renderFolderUI } from "../ui/sheets.js";
 import { initCatalog } from "../model/catalog.js";
-import { cfg } from "../platform/storage.js";
+import { cfg, storageReport, storageReportLine } from "../platform/storage.js";
+import { debugLogOn } from "../model/jobs.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { S } from "../state.js";
 import { folderOnly } from "../platform/folder.js";
@@ -20,6 +21,10 @@ import { reflectSongURL } from "./song.js";
 import { loadSong } from "./song.js";
 import { nativeOpenHook } from "../import/hub.js";
 import { PLAYER } from "../edition.js";
+import { kvOpen, kvProgressLine, kvState } from "../platform/songstore.js";
+import { playerLaunchMeasure } from "../player/player.js";
+import { logDebugImpl as logDebug } from "../ui/chrome.js";
+import { songLS } from "../platform/songstore.js";
 // The first song a fresh device sees. Overworld on the web; the app edition
 // ships only the starter albums (FF1 rips are not ours to sell), so a
 // hardcoded path would fail there (Josh, 2026-09-27: "Couldn't open
@@ -49,9 +54,22 @@ export function boot() {
     // running, so the dangerous window has passed — clear it now, not at the
     // end of boot(), so a slow catalog fetch can never trip a false alarm.
     if (typeof window !== "undefined" && window.__nrBoot) { clearTimeout(window.__nrBoot); window.__nrBoot = null; }
+    // the Debug app's storage.log and a support check read this (AppDelegate.swift StorageLog, plan §7.6)
+    // localStorage is scanned once a launch for it (the store's part is fresh each call)
+    if (PLAYER && typeof window !== "undefined") {
+      let raw = null;
+      window.nrStorageLine = () => {
+        if (S.bootMarks.song != null && S.bootMarks.libraryMs == null) playerLaunchMeasure();
+        const r = storageReport(raw); raw = r.raw;
+        return storageReportLine(r) + " | " + launchLine();
+      };
+    }
+    // the Player's song list is in memory before anything reads it (the first launch after the update moves it here,
+    // a few seconds once); every other edition: off, and boot goes on in the same turn as before the store existed
+    if (kvState().mode === "opening") await kvOpen({progress: kvProgressLine});
     await restoreFolder(); // where data lives decides what the catalog holds
     renderFolderUI();
-    try { await initCatalog(); }
+    try { await initCatalog(); S.bootMarks.catalog = performance.now(); }
     catch (e) {
       const b = cfg().songsBase || "(this site)";
       setInfo("catalog failed to load from " + b + " — check File → Settings, or serve over http: " + e.message);
@@ -61,7 +79,9 @@ export function boot() {
     const qsong = typeof location !== "undefined" ? songPathFromURL(location.href) : null; // shared link wins — ?song= (old) or the path form
     const last = localStorage.getItem("ff1roll-lastsong");
     // drafts aren't in the manifest but are perfectly loadable (draft-wins path)
-    const loadable = p => all.includes(p) || (p && localStorage.getItem("ff1roll-draft-" + p));
+    // …and on a read-only old copy (the Player's store failed to open) an imported song missing from it is not gone:
+    // it is tried, and a song that cannot open falls back below as any dead link does
+    const loadable = p => all.includes(p) || (p && songLS.getItem("ff1roll-draft-" + p)) || (p && !songLS.absentIsGone() && /^albums\//.test(p));
     if (folderOnly() && !qsong && !loadable(last)) { // his list, not Overworld: first of his songs, or a fresh one
       if (all.length) S.currentPath = all[0];
       else {
@@ -98,6 +118,19 @@ export function boot() {
           if (/fetch failed/.test(e.message)) return bootFallback("couldn't load " + S.currentPath).catch(() => setInfo("load failed: " + e.message));
           setInfo("load failed — open via a web server (GitHub Pages): " + e.message);
         });
-    first.finally(nativeOpenHook); // a file handed to the iPad app at launch opens over the first song, not under it
+    first.finally(() => {
+      S.bootMarks.song = performance.now();
+      nativeOpenHook(); // a file handed to the iPad app at launch opens over the first song, not under it
+      // measured after the first song, so the measure itself never delays it — and only with the debug log on (a whole
+      // Library build); window.nrStorageLine measures on its first call otherwise
+      if (PLAYER) { if (debugLogOn()) playerLaunchMeasure(); logDebug(launchLine()); }
+    });
   })();
+}
+// One debug line a launch (docs/plans/2026-12-03-retro-stub-store.md §7.3): ms since the page started. "library" is when
+// the first full Library list (playerGames — the work a Library tap does) was built, and how long that build took.
+export function launchLine(m = S.bootMarks) {
+  const ms = x => x == null ? "—" : Math.round(x) + " ms";
+  return "launch: store ready " + ms(m.store) + ", catalog " + ms(m.catalog) + ", first song open " + ms(m.song) +
+    ", library " + (m.songs == null ? "—" : m.songs.toLocaleString("en-US") + " songs") + " listed " + ms(m.library) + " (build " + ms(m.libraryMs) + ")";
 }

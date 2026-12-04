@@ -73,6 +73,7 @@ import { PERF_FLAGS } from "../platform/base.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { jobCancel } from "../ui/sheets.js";
 import { setControl } from "../ui/controls.js";
+import { songLS, kvState, kvOpen } from "../platform/songstore.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -222,7 +223,7 @@ export function impEffectFacts(sess, n, title, looped, capSecs) {
   return {secs: (e && e.len) || capSecs || 0, looped: !!looped, title, comment: tags.comment || "", ost: on === true, listed, offOst: !!file && on !== true && sess.ostShare >= 0.5};
 }
 export function impLoopNoted(key) { // the capture found a loop: its note says where ("loop: b.q")
-  try { const a = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); return Array.isArray(a) && a.some(x => x && /^loop:/.test(String(x.text || ""))); } catch (err) { return false; }
+  try { const a = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); return Array.isArray(a) && a.some(x => x && /^loop:/.test(String(x.text || ""))); } catch (err) { return false; }
 }
 // A plain playlist's file names → each picked file's place in it (Josh #1408: FF7 came in A–Z, "A Great Success" first).
 // A line names a file by its base name: exactly, then ignoring case, then loosely (case folded, runs of
@@ -287,11 +288,11 @@ export function renameImportDraft(oldKey, raw) { // returns the new key; null = 
   const base = slugify(raw);
   const dir = oldKey.slice(0, oldKey.lastIndexOf("/") + 1);
   const newKey = dir + base + ".mid";
-  if (newKey !== oldKey && localStorage.getItem(draftStoreKey(newKey)) !== null) return null;
+  if (newKey !== oldKey && songLS.getItem(draftStoreKey(newKey)) !== null) return null;
   if (newKey !== oldKey) {
     for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"]) {
-      const v = localStorage.getItem(pre + oldKey);
-      if (v !== null) { localStorage.setItem(pre + newKey, v); localStorage.removeItem(pre + oldKey); }
+      const v = songLS.getItem(pre + oldKey);
+      if (v !== null) { songLS.setItem(pre + newKey, v); songLS.removeItem(pre + oldKey); }
     }
     idbDraftMove(oldKey, newKey); // the notes follow the stub
     if (S.songKey === oldKey) { // renamed the song being auditioned — follow it
@@ -303,9 +304,9 @@ export function renameImportDraft(oldKey, raw) { // returns the new key; null = 
     }
   }
   try { // the typed name (punctuation intact) rides the draft into Commit
-    const d = JSON.parse(localStorage.getItem(draftStoreKey(newKey)));
+    const d = JSON.parse(songLS.getItem(draftStoreKey(newKey)));
     d.title = raw.trim();
-    localStorage.setItem(draftStoreKey(newKey), JSON.stringify(d));
+    songLS.setItem(draftStoreKey(newKey), JSON.stringify(d));
   } catch (err) { /* draft absent — nothing to title */ }
   return newKey;
 }
@@ -821,7 +822,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     }
     const key = dir + base + ".mid";
     row.key = key;
-    localStorage.removeItem("ff1roll-notes-" + key); // stale loop note dies with the old capture
+    songLS.removeItem("ff1roll-notes-" + key); // stale loop note dies with the old capture
     // order: the row's place in the album as listed (file/tag numbers, the playlist, the slots) — the Retro Player's
     // library lists a local album by it; the key alone is the title, i.e. A–Z (Josh #1257)
     const order = (sess.trackList || []).findIndex(e => e.n === n) + 1;
@@ -843,7 +844,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
         if (tr.notes.length && tr.notes.length <= 6 && tr.notes.every(x => x.d >= parsed.ppq * 8) && !tr.notes.some(x => x.ch === 9))
           anns.push({b1: 1, q1: 1, b2: null, q2: null, text: "track: tr" + (ti + 1) + " voice=sine"});
       });
-      if (anns.length) localStorage.setItem("ff1roll-notes-" + row.key, JSON.stringify(anns)); // row.key: where the draft is NOW
+      if (anns.length) songLS.setItem("ff1roll-notes-" + row.key, JSON.stringify(anns)); // row.key: where the draft is NOW
     row.secs = cap.secs; // chip-audio render length for this track
     if (chip.key === row.key) { chip.key = null; updateChipBtn(); } // re-capture invalidates rendered audio
     // NSF bytes + track number persist on this device so chip audio outlives
@@ -869,6 +870,8 @@ export async function impCaptureCommit(sess, n, res, api, i) {
       if (has === false) throw new Error("its notes could not be stored on this device");
       if (has && S.impNotes) S.impNotes.add(row.key);
     }
+    // …and its stub and loop note: in the Player's song store they are queued, and a song marked done must have landed
+    if (!(await songLS.flush())) throw new Error("its entry in the song list could not be saved on this device");
     row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + cap.bpm + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
@@ -986,7 +989,7 @@ export async function commitImports(status, keys) { // ONE commit for the whole 
       const importOrigin = {kind: "import", at: new Date().toISOString()};
       setOrigin(key, importOrigin);
       let local = [];
-      try { local = LINK_SONGS ? [] : JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { /* none */ }
+      try { local = LINK_SONGS ? [] : JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { /* none */ }
       if (local.length) {
         const stamp = Date.now();
         const content = serializeNotesList(local, 4, base, stamp, importOrigin);
@@ -1073,8 +1076,8 @@ export async function commitImports(status, keys) { // ONE commit for the whole 
     for (const b of bridges)
       localStorage.setItem("ff1roll-lastsync-" + b.key, JSON.stringify({t: b.stamp, text: b.content}));
     for (const key of keys) { // repo owns them now; drafts + note stashes retire
-      localStorage.removeItem(draftStoreKey(key));
-      localStorage.removeItem("ff1roll-notes-" + key);
+      songLS.removeItem(draftStoreKey(key));
+      songLS.removeItem("ff1roll-notes-" + key);
       if (key === S.songKey && S.song) S.song.savedStamp = Date.now();
     }
     // the site serves the OLD manifest for about a minute after the commit, so
@@ -1111,7 +1114,7 @@ export async function impZipKey(name, file) { // file: a File/Blob, or bytes
   const head = await part(0, Math.min(K, size)), tail = await part(Math.max(0, size - K), size);
   return String(name).split(/[\\/]/).pop().toLowerCase() + "|" + size + "|" + impZipHash(head, tail);
 }
-function impZipsRead() { try { return JSON.parse(localStorage.getItem(IMP_ZIPS) || "{}") || {}; } catch (err) { return {}; } }
+function impZipsRead() { try { return JSON.parse(songLS.getItem(IMP_ZIPS) || "{}") || {}; } catch (err) { return {}; } }
 // part/of (review F5): which album of the zip this is, of how many — a zip of 5 games is known only once all 5 came
 // in whole (stopped after game 1, the next pick imports games 2-5 again instead of "already in")
 export function impZipRemember(key, dir, part, of) {
@@ -1120,7 +1123,7 @@ export function impZipRemember(key, dir, part, of) {
   dirs.add(dir);
   if (part != null) parts.add(part);
   all[key] = {dirs: [...dirs], at: Date.now(), ...(of > 1 ? {parts: [...parts], of} : {})};
-  try { localStorage.setItem(IMP_ZIPS, JSON.stringify(all)); } catch (err) { /* full: the zip imports again next time */ }
+  try { songLS.setItem(IMP_ZIPS, JSON.stringify(all)); } catch (err) { /* full: the zip imports again next time */ }
 }
 // ---- A changed zip of an album already here REPLACES it (Josh #1581: 38 zips rebuilt with corrected titles left the
 // old, badly named songs beside the new ones) — in the Retro Player only: the DAW keeps every song (its captures carry
@@ -1159,7 +1162,7 @@ const IMP_CAPTURE_NOTE = /^(?:loop: \d+(?:\.\d+)*|track: tr\d+ voice=sine)$/;
 export function impHasAnnotations(key) {
   try {
     if (localStorage.getItem("ff1roll-edits-" + key) != null) return true;
-    const raw = localStorage.getItem("ff1roll-notes-" + key);
+    const raw = songLS.getItem("ff1roll-notes-" + key);
     if (raw == null) return false;
     const list = JSON.parse(raw);
     return !Array.isArray(list) || list.some(n => !n || !IMP_CAPTURE_NOTE.test(String(n.text || "").trim()));
@@ -1176,7 +1179,7 @@ export function impIndex() {
 }
 export function impIndexStale(keys) { if (!S.impIdx) return; S.impIdx.dirs = null; for (const k of keys || []) S.impIdx.stubs.delete(k); }
 function impStub(x, k) {
-  if (!x.stubs.has(k)) { let d = null; try { d = JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); } catch (err) { d = null; } x.stubs.set(k, d); }
+  if (!x.stubs.has(k)) { let d = null; try { d = JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { d = null; } x.stubs.set(k, d); }
   return x.stubs.get(k);
 }
 // files: the new album's sources as its songs' draft.src says them ("x.nsf#3", "01 Title.spc")
@@ -1211,8 +1214,8 @@ export function impReplacePlan(zipKey, consoleDir, files) {
   return old.length ? {zip: zipKey, dir, dirs: [dir], prev: prevOf[dir] || [], old} : null;
 }
 // A plan outlives a crash between the capture and its finish: kept by import + album, a resumed album finishes it.
-function impPlansRead() { try { return JSON.parse(localStorage.getItem(IMP_PLANS) || "{}") || {}; } catch (err) { return {}; } }
-function impPlansWrite(all) { try { if (Object.keys(all).length) localStorage.setItem(IMP_PLANS, JSON.stringify(all)); else localStorage.removeItem(IMP_PLANS); } catch (err) { /* full: a crash then leaves both versions, nothing lost */ } }
+function impPlansRead() { try { return JSON.parse(songLS.getItem(IMP_PLANS) || "{}") || {}; } catch (err) { return {}; } }
+function impPlansWrite(all) { try { if (Object.keys(all).length) songLS.setItem(IMP_PLANS, JSON.stringify(all)); else songLS.removeItem(IMP_PLANS); } catch (err) { /* full: a crash then leaves both versions, nothing lost */ } }
 export function impPlanKeep(id, i, plan) { if (!id) return; const all = impPlansRead(); all[id + ":" + i] = {...plan, at: Date.now()}; impPlansWrite(all); }
 export function impPlanFor(id, i) { return id ? impPlansRead()[id + ":" + i] || null : null; }
 export function impPlanDrop(id, i) { if (!id) return; const all = impPlansRead(); if (all[id + ":" + i]) { delete all[id + ":" + i]; impPlansWrite(all); } }
@@ -1222,7 +1225,7 @@ export function impReplaceFinish(plan, written) {
   const keep = new Set(written.map(w => w.key)), moved = {}, songs = [];
   for (const o of plan.old) {
     if (keep.has(o.key)) continue;
-    const raw = localStorage.getItem(draftStoreKey(o.key));
+    const raw = songLS.getItem(draftStoreKey(o.key));
     if (raw == null || impHasAnnotations(o.key)) continue; // gone already; annotated since the plan: it stays
     const next = (o.src && written.find(w => w.src === o.src)) || (o.order && written.find(w => w.order === o.order)) || null;
     if (next) {
@@ -1239,7 +1242,7 @@ export function impReplaceFinish(plan, written) {
   const rec = {at, zip: plan.zip || "", dir: plan.dir || "", prev, songs, moved, done: 0};
   const recText = JSON.stringify(rec);
   if (!impStoreHasRoom(recText.length + IMP_FX_RESERVE)) return {removed: [], moved: {}, trash: null, full: true}; // the copy would take the store's last room (then no song opens): nothing moves (both versions stay)
-  try { localStorage.setItem(id, recText); } catch (err) { return {removed: [], moved: {}, trash: null, full: true}; } // no room for the safety copy: nothing moves (both versions stay)
+  try { songLS.setItem(id, recText); } catch (err) { return {removed: [], moved: {}, trash: null, full: true}; } // no room for the safety copy: nothing moves (both versions stay)
   const gone = new Set(songs.map(s => s[0]));
   impTrashApply(id, rec);
   // what is open and queued here (a launch finishing a cut-short move has none of it)
@@ -1276,7 +1279,7 @@ export function impSwapDue() { // the player's tick: a replaced song that was pl
 // the copy in the record; Recent and the last song follow; the zip records lose the folders left without songs
 function impTrashApply(id, rec) {
   const gone = new Set();
-  for (const [k, raw] of rec.songs) { try { if (localStorage.getItem(draftStoreKey(k)) === raw) localStorage.removeItem(draftStoreKey(k)); } catch (err) { /* private mode */ } gone.add(k); }
+  for (const [k, raw] of rec.songs) { try { if (songLS.getItem(draftStoreKey(k)) === raw) songLS.removeItem(draftStoreKey(k)); } catch (err) { /* private mode */ } gone.add(k); }
   const moved = rec.moved || {};
   try { // Recent: the successor takes the old song's place (once), a song with none leaves the list
     const seen = new Set(), list = [];
@@ -1296,7 +1299,7 @@ function impTrashApply(id, rec) {
     zips[k].dirs = (zips[k].dirs || []).filter(d => live.some(s => s.startsWith(d + "/")));
     if (!zips[k].dirs.length) delete zips[k];
   }
-  try { localStorage.setItem(IMP_ZIPS, JSON.stringify(zips)); localStorage.setItem(id, JSON.stringify({...rec, done: 1})); } catch (err) { /* full: the launch tries again */ }
+  try { songLS.setItem(IMP_ZIPS, JSON.stringify(zips)); songLS.setItem(id, JSON.stringify({...rec, done: 1})); } catch (err) { /* full: the launch tries again */ }
 }
 // Undo: the moved songs come back beside the new ones, the old zip's record with them. A song that could not come back
 // (storage full) stays in its record, marked undone — the launch never moves the others away again (F4).
@@ -1305,28 +1308,28 @@ export function impTrashUndo(ids) {
   let back = 0, of = 0;
   const zips = impZipsRead(), left = [];
   for (const id of ids || []) {
-    let rec = null; try { rec = JSON.parse(localStorage.getItem(id) || "null"); } catch (err) { rec = null; }
+    let rec = null; try { rec = JSON.parse(songLS.getItem(id) || "null"); } catch (err) { rec = null; }
     if (!rec || !Array.isArray(rec.songs)) continue;
     const still = [];
     for (const [k, raw] of rec.songs) {
       of++;
-      if (localStorage.getItem(draftStoreKey(k)) != null) { back++; continue; } // already here
-      try { localStorage.setItem(draftStoreKey(k), raw); back++; } catch (err) { still.push([k, raw]); }
+      if (songLS.getItem(draftStoreKey(k)) != null) { back++; continue; } // already here
+      try { songLS.setItem(draftStoreKey(k), raw); back++; } catch (err) { still.push([k, raw]); }
     }
     for (const [k, e] of Object.entries(rec.prev || {})) zips[k] = {...e, dirs: [...new Set([...((zips[k] && zips[k].dirs) || []), ...(e.dirs || [])])]};
     try {
-      if (!still.length) localStorage.removeItem(id);
-      else { localStorage.setItem(id, JSON.stringify({...rec, songs: still, undone: 1})); left.push(id); } // smaller than before: it fits
+      if (!still.length) songLS.removeItem(id);
+      else { songLS.setItem(id, JSON.stringify({...rec, songs: still, undone: 1})); left.push(id); } // smaller than before: it fits
     } catch (err) { left.push(id); }
   }
-  try { localStorage.setItem(IMP_ZIPS, JSON.stringify(zips)); } catch (err) { /* full */ }
+  try { songLS.setItem(IMP_ZIPS, JSON.stringify(zips)); } catch (err) { /* full */ }
   impIndexStale();
   return {back, of, left};
 }
 // The records still kept (Settings › Old versions): [{id, at, dir, songs}] newest first
 export function impTrashList() {
   const out = [];
-  try { for (const id of Object.keys(localStorage)) if (id.startsWith(IMP_TRASH)) { const r = JSON.parse(localStorage.getItem(id) || "null"); if (r && Array.isArray(r.songs)) out.push({id, at: r.at || 0, dir: r.dir || "", songs: r.songs.length}); } } catch (err) { /* unreadable: not listed */ }
+  try { for (const id of songLS.keys()) if (id.startsWith(IMP_TRASH)) { const r = JSON.parse(songLS.getItem(id) || "null"); if (r && Array.isArray(r.songs)) out.push({id, at: r.at || 0, dir: r.dir || "", songs: r.songs.length}); } } catch (err) { /* unreadable: not listed */ }
   return out.sort((a, b) => b.at - a.at);
 }
 // At launch (Player): a move a crash cut short is finished (never one Undo started); a record is purged only after
@@ -1335,32 +1338,32 @@ export function impTrashList() {
 // their capture-only notes record and stored chip entries — never a song that is back, never one he annotated.
 export function impTrashPurge(now) {
   const t = now || Date.now(), today = new Date(t).toISOString().slice(0, 10);
-  let ids = []; try { ids = Object.keys(localStorage).filter(k => k.startsWith(IMP_TRASH)); } catch (err) { return; }
+  let ids = []; try { ids = songLS.keys().filter(k => k.startsWith(IMP_TRASH)); } catch (err) { return; }
   for (const id of ids) {
-    let rec = null; try { rec = JSON.parse(localStorage.getItem(id) || "null"); } catch (err) { rec = null; }
+    let rec = null; try { rec = JSON.parse(songLS.getItem(id) || "null"); } catch (err) { rec = null; }
     if (!rec || !Array.isArray(rec.songs)) continue; // unreadable: left as it is
     if (!rec.done && !rec.undone) { impTrashApply(id, rec); continue; }
     if (t < rec.at) continue;
     const seen = Array.isArray(rec.seen) ? rec.seen : [];
-    if (!seen.includes(today)) { seen.push(today); rec.seen = seen; try { localStorage.setItem(id, JSON.stringify(rec)); } catch (err) { /* full: counted next time */ } }
+    if (!seen.includes(today)) { seen.push(today); rec.seen = seen; try { songLS.setItem(id, JSON.stringify(rec)); } catch (err) { /* full: counted next time */ } }
     if (t - rec.at < IMP_TRASH_DAYS * 864e5 || seen.length < IMP_TRASH_SEEN) continue;
     const bases = {}, kept = [];
     for (const [k, raw] of rec.songs) {
-      if (localStorage.getItem(draftStoreKey(k)) != null) continue; // back: it is a song again
+      if (songLS.getItem(draftStoreKey(k)) != null) continue; // back: it is a song again
       if (impHasAnnotations(k)) { kept.push([k, raw]); continue; } // his notes: the record keeps it
       idbDraftDelete(k);
-      try { localStorage.removeItem("ff1roll-notes-" + k); localStorage.removeItem("ff1roll-ts-" + k); } catch (err) { /* private mode */ } // the capture's own loop note, the meter stash of a song opened
+      try { songLS.removeItem("ff1roll-notes-" + k); songLS.removeItem("ff1roll-ts-" + k); } catch (err) { /* private mode */ } // the capture's own loop note, the meter stash of a song opened
       const dir = k.slice(0, k.lastIndexOf("/")), slug = dir.split("/").pop();
       (bases[slug] = bases[slug] || []).push(k.slice(dir.length + 1).replace(/\.mid$/, ""));
     }
     for (const [slug, list] of Object.entries(bases)) idbNsfDropTracks(slug, list);
-    try { if (kept.length) localStorage.setItem(id, JSON.stringify({...rec, songs: kept})); else localStorage.removeItem(id); } catch (err) { /* private mode */ }
+    try { if (kept.length) songLS.setItem(id, JSON.stringify({...rec, songs: kept})); else songLS.removeItem(id); } catch (err) { /* private mode */ }
   }
   const plans = impPlansRead(); // a plan whose import never came back
   for (const [k, p] of Object.entries(plans)) if (!p.at || t - p.at > IMP_TRASH_DAYS * 864e5) delete plans[k];
   impPlansWrite(plans);
 }
-function songTitleFor(key) { try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return (d && d.title) || key.split("/").pop().replace(/\.mid$/, ""); } catch (err) { return key; } }
+function songTitleFor(key) { try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return (d && d.title) || key.split("/").pop().replace(/\.mid$/, ""); } catch (err) { return key; } }
 export function impZipKnown(key) { // the folders this zip made, every one still holding songs here, each with its notes — else null
   const e = impZipsRead()[key];
   if (!e || !e.dirs || !e.dirs.length) return null;
@@ -1372,7 +1375,7 @@ export function impZipKnown(key) { // the folders this zip made, every one still
 // (S.impNotes, read by impNotesRefresh). A stub left without notes — an app closed before they landed — imports again.
 export async function impNotesRefresh() { S.impNotes = await idbDraftKeys(); }
 export function impHasNotes(key) {
-  const stub = localStorage.getItem(draftStoreKey(key));
+  const stub = songLS.getItem(draftStoreKey(key));
   if (stub == null) return false;
   return !S.impNotes || !/"tracksRef":1[,}]/.test(stub) || S.impNotes.has(key);
 }
@@ -1394,7 +1397,7 @@ export function impHaveSkip(sess, slug, skip) {
   const dir = impDirFor(sess.chip) + slug + "/";
   const stubs = new Map();
   for (const k of importDraftKeys()) if (k.startsWith(dir) && k.indexOf("/", dir.length) < 0) {
-    try { const d = JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); if (d && d.capture && impHasNotes(k)) stubs.set(k, d); } catch (err) { /* unreadable: captured again */ }
+    try { const d = JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); if (d && d.capture && impHasNotes(k)) stubs.set(k, d); } catch (err) { /* unreadable: captured again */ }
   }
   if (!stubs.size) return out;
   const list = sess.trackList || [];
@@ -1412,7 +1415,7 @@ export function impHaveSkip(sess, slug, skip) {
     const title = row && row.name.value.trim();
     const next = {...d, order: i + 1, ...(src ? {src} : {}), ...(title && sess.m3uTitled ? {title} : {})};
     if (!(d.effect && d.effect.v === EFFECT_V)) next.effect = effectStub(effectOf(impEffectFacts(sess, e.n, next.title || title || "", impLoopNoted(key), 0)));
-    try { localStorage.setItem(draftStoreKey(key), JSON.stringify(next)); } catch (err) { return; }
+    try { songLS.setItem(draftStoreKey(key), JSON.stringify(next)); } catch (err) { return; }
     out.set(e.n, key);
   });
   return out;
@@ -1490,6 +1493,7 @@ export function impLabelCmp(a, b) { // game names A–Z, "The " ignored, numbers
   return k(a).localeCompare(k(b), undefined, {numeric: true, sensitivity: "base"});
 }
 export async function impQueueRun(albums, openAlbum, resume, feed) {
+  if (!songLS.ready()) await kvOpen(); // every import path ends here: none starts before the song store answers
   const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume};
@@ -1627,14 +1631,14 @@ export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
 export const IMP_SRC_ENDED = "ff1roll-impsrc";
 export function impSrcEnded(id) {
-  try { const r = JSON.parse(localStorage.getItem(IMP_SRC_ENDED) || "null"); return r && r.id === id && r.albums ? r.albums : {}; } catch (err) { return {}; }
+  try { const r = JSON.parse(songLS.getItem(IMP_SRC_ENDED) || "null"); return r && r.id === id && r.albums ? r.albums : {}; } catch (err) { return {}; }
 }
 export function impSrcEnd(id, i, a) { // id null: forget it
   try {
-    if (!id) { localStorage.removeItem(IMP_SRC_ENDED); return; }
+    if (!id) { songLS.removeItem(IMP_SRC_ENDED); return; }
     const albums = impSrcEnded(id);
     albums[i] = {ok: a.ok, bad: a.bad};
-    localStorage.setItem(IMP_SRC_ENDED, JSON.stringify({id, albums}));
+    songLS.setItem(IMP_SRC_ENDED, JSON.stringify({id, albums}));
   } catch (err) { /* private mode: the jobs still say most of it */ }
 }
 export function impResumeJob(id, i) { // the newest capture job of album i of kept pick id
@@ -2151,18 +2155,19 @@ export function initCapture1() {
 // write then failed every open.
 export const IMP_FX_RESERVE = 150000, IMP_FX_PROBE_EVERY = 500; // characters kept free; a probe covers that many small writes (≈ 40 characters each)
 export function impStoreHasRoom(chars) { // can localStorage take this much more? (no API says: a scratch write does)
+  if (kvState().mode === "live") return true; // the song list is in the song store (platform/songstore.js): its writes never need this room
   const k = "nr-room-probe";
   try { localStorage.setItem(k, "x".repeat(chars)); localStorage.removeItem(k); return true; }
   catch (err) { try { localStorage.removeItem(k); } catch (e) { /* nothing written */ } return false; }
 }
 export async function impEffectsBackfill() {
   const dirs = {};
-  const stubOf = k => { try { return JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
+  const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
   const due = d => d && d.capture && !(d.effect && d.effect.v === EFFECT_V);
   for (const k of importDraftKeys()) {
     const d = stubOf(k);
     if (d && d.effect && typeof d.effect === "object" && !d.effect.isEffect && Object.keys(d.effect).length > 1) { // a song's verdict stored whole: its version alone
-      try { localStorage.setItem(draftStoreKey(k), JSON.stringify({...d, effect: effectStub(d.effect)})); } catch (err) { /* stays as it is */ }
+      try { songLS.setItem(draftStoreKey(k), JSON.stringify({...d, effect: effectStub(d.effect)})); } catch (err) { /* stays as it is */ }
     }
     if (due(d)) { const f = k.slice(0, k.lastIndexOf("/") + 1); (dirs[f] = dirs[f] || []).push(k); }
   }
@@ -2194,7 +2199,7 @@ export async function impEffectsBackfill() {
       const tags = (p && p.tags) || {};
       const effect = effectOf({secs: tags.seconds || (t && t.secs) || 0, looped: impLoopNoted(k), title: d.title || k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, ""), comment: tags.comment || "", ost: on === true, listed, offOst: (!!p || on != null) && on !== true && share >= 0.5});
       if (room <= 0) { if (!impStoreHasRoom(IMP_FX_RESERVE)) return done; room = IMP_FX_PROBE_EVERY; } // short of room: the rest when there is some
-      try { localStorage.setItem(draftStoreKey(k), JSON.stringify({...d, effect: effectStub(effect)})); done++; room--; } catch (err) { return done; }
+      try { songLS.setItem(draftStoreKey(k), JSON.stringify({...d, effect: effectStub(effect)})); done++; room--; } catch (err) { return done; }
     }
   }
   return done;
