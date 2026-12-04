@@ -348,8 +348,8 @@
      "synth": -13.7
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "fanfare-unused": {
@@ -520,8 +520,8 @@
      "synth": -16.2
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "get-sea-harp": {
@@ -668,6 +668,10 @@
      "lufs": -27,
      "peak": -5.5,
      "synth": -24
+    },
+    "cap": {
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "instrument-room": {
@@ -692,8 +696,8 @@
      "synth": -20.1
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "key-cavern": {
@@ -722,8 +726,8 @@
      "synth": -13.7
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "learn-frog-s-song-of-soul": {
@@ -935,8 +939,8 @@
      "synth": -27.2
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "opening-the-wind-fish-s-egg-eight-instruments": {
@@ -965,8 +969,8 @@
      "synth": -14.6
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "opening-the-wind-fish-s-egg-four-instruments": {
@@ -980,8 +984,8 @@
      "synth": -15.8
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "opening-the-wind-fish-s-egg-seven-instruments": {
@@ -1010,8 +1014,8 @@
      "synth": -14.6
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "opening-the-wind-fish-s-egg-three-instruments": {
@@ -1238,8 +1242,8 @@
      "synth": -6.3
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "tail-cave": {
@@ -1343,8 +1347,8 @@
      "synth": -19.3
     },
     "cap": {
-     "v": 2,
-     "code": "6495f9af"
+     "v": 4,
+     "code": "0850bddc"
     }
    },
    "underground": {
