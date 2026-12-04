@@ -265,7 +265,7 @@ terminal session writes code.
 
 Rows come from two writers: Claude Code's own hook events (automatic rows, #1610) and the main session's CLI (hand-made
 rows and overrides). `~/<stateDir>/agents.json` (bridge/agents.mjs) keeps up to 50 live rows and the newest 100 finished
-ones: `{id, label, model, app?, state: running|waiting|paused|done|failed|stopped, startedAt, endedAt?, finishedAt?, brief,
+ones: `{id, label, model, app?, state: running|waiting|queued|paused|done|failed|stopped, startedAt, endedAt?, finishedAt?, brief,
 status?, report?, pending?:
 pause|resume, pendingAt?, quietAt?, messages: [{at, from: main|agent, text}], rev}` plus, on automatic rows, `auto`,
 `session`, `agentType`, `parent?`, `turns`, `lastAt`. Brief and report are capped at 8 KB, a message at 4000
@@ -332,11 +332,13 @@ closes nothing. Capture (step 0a): touch
 stops by itself after 300 files or 30 minutes). SubagentStart/Stop, SessionEnd and PostToolUseFailure need Josh's
 settings paste (docs/plans/2026-12-03-auto-agent-rows-PASTE.md); until then rows come from the PreToolUse/PostToolUse
 events alone.
-- Both panels have two tabs (#1644): **Running** (running, waiting, paused) and **Finished (n)** (done, failed, stopped;
-  newest finish first, each with "Finished Today 14:05" / "Yesterday …" / "Dec 1, …"; "Show older" pages the archive).
-  A row moves to Finished by itself. The tab is remembered (`BridgeChat.agentsTab` in UserDefaults; web
-  `host.keys.agentsTab`, default `ai-agents-tab`). Ids: `ai.agents.tab.running`, `ai.agents.tab.finished`,
-  `ai.agents.older`, `ai.agents.finishedAt.<id>` (the web uses the same strings as `data-testid`).
+- Both panels have two tabs (#1644, #1702): **Now** (every row not finished, in up to three headed groups, empty ones
+  hidden: Needs a look, Working, Not started) and **Finished n** (work not on his iPad yet first, then the newest finish;
+  "Show older" pages the archive). The titles read "Now 6 · 2 need a look" and "Finished 61". A row moves to Finished by
+  itself. The tab is remembered (`BridgeChat.agentsTab` in UserDefaults; web `host.keys.agentsTab`, default
+  `ai-agents-tab`; the Now tab's stored name is still `running`). Ids: `ai.agents.tab.running`, `ai.agents.tab.finished`,
+  `ai.agents.older`, `ai.agents.group.<look|working|idle|install|finished>`, `ai.agents.line.<id>` (a finished row's
+  sentence keeps `ai.agents.finishedAt.<id>`), `ai.agents.seen.<id>` (the web uses the same strings as `data-testid`).
 - Web: `web/agents.js` (`aiAgentsPoll`, `aiAgentsLoadOlder`, `aiAgentsRender(host, el)`, `AI_AGENTS_CSS`), the twin of
   the Swift panel; an app mounts it where it wants the panel.
 - BridgeChat: the header's person-in-a-gear button (running-count badge) opens the panel — a 320 pt column on the right in a
@@ -344,9 +346,65 @@ events alone.
   (`BridgeChat.agentsPanel`) so a relaunch reopens it. Polls every 3 s while open, 30 s otherwise (the badge).
   `AgentsStore.swift`, `AgentsPanel.swift`; identifiers in `AgentsID`; `StubBridge.setAgents` for UI tests.
 
+### What a row shows (#1702 to #1704)
+
+The bridge decides it once (`agentShow` in bridge/agents.mjs) and serves it on every row, so the app and the web panel say
+the same words and the wording can be fixed by a bridge restart:
+
+`show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step}`
+
+Colour means one thing: green = working by itself, orange = look at this, red = failed, grey = not moving. `kind` picks
+the icon (never colour alone). `line` is the sentence; the clients fill its time tokens because they tick: `{last-ago}`
+("just now", "2m ago", since `lastAt`), `{last}` ("42m"), `{state}` (since `stateAt`), `{when}` (the finish, "Today
+14:05"), `{ship}` (`ship.at`). A token whose time the row lacks goes with its " · " part. `step: false` means the row's
+status line would only repeat the sentence. A client that gets no `show` (an older bridge) uses its own fallback words;
+an older app ignores `show` and keeps working (an unknown state such as `queued` stays in its first tab).
+
+| kind | group, tone | line | when |
+|---|---|---|---|
+| `card` | look, orange | Waiting for your OK: *what the card asks* ("Asked for your OK: …" for a `blocked` card) | an open card carries this agent's `agent_id` |
+| `stopped-early` | look, orange | Stopped early, no report. Left 6 unsaved files in night-roll-chat. | an automatic stop with no report, or an undelivered hand-back |
+| `failed` | look, red | Failed: *the error's first line* | the spawn failed, or the main session marked it |
+| `quiet` | look, orange | No sign of life for 42m. May be stuck. | running **or waiting**, 30 minutes (`AGENT_QUIET_MS`) without an event |
+| `working` | working, green | Working · last step 1m ago | running |
+| `waiting` | working, green | Working: waiting on its tests or build · 8m | its turn ended, its own background job runs |
+| `queued` | idle, grey | Not started: waiting its turn | `--agent-queued` |
+| `paused` | idle, grey | Paused. Tap Resume. | paused |
+| `done` | finished, grey | Done · Today 14:05 | reported; nothing to install |
+| `to-install` | finished, orange | Done, not on your iPad yet · Today 14:05 | `--agent-ship <id> pending` |
+| `installed` | finished, green | Done and installed (iPad + iPhone) · Today 14:20 | `--agent-ship <id> installed "iPad + iPhone"` |
+| `stopped` | finished, grey | Stopped · Today 13:10 | stopped on purpose, or its session ended |
+
+A `stopped-early`, `failed` or `quiet` row stays under "Needs a look" until the agent resumes, the main session sets its
+state, he taps **Seen**, or 24 hours pass (`AGENT_LOOK_MS`; the sweep bumps its rev). A quiet row he has seen goes back
+under Working in grey until it moves or goes quiet again.
+
+- `--agent-queued <id> [--label "<short>"] [--model <m>] [--app <id>]`: a builder held back. `--agent-start`,
+  `--agent-resumed` or a real SubagentStart moves it on (`--agent-start <id>` alone keeps the label it was given).
+  Pause/resume on it is 409.
+- `--agent-ship <id> pending|installed|none ["<where>"]` → `ship: {state, text, at}` on an existing row (404 for an
+  unknown id; never moves a row out of Finished). The bridge cannot work this out alone: `/v1/deploy` knows an app is
+  about to relaunch, not whose work is in the build.
+- **Card join.** Wherever a card opens or closes (POST /v1/asks, a decision, expiry, gone), `askJoin` puts the agent's
+  open card on its row as `ask: {id, kind, what}` (a `permission` card before a `blocked` one) or takes it off. A card
+  the bridge lost in a restart stops showing at its own expiry.
+- **Unsaved files.** The hook sends the session's folder with `start` and `stop`, and an edited file's path with an
+  Edit/Write step (a subagent's `cwd` is its session's, not the checkout it works in: capture of 2026-12-03). After
+  answering, the bridge runs `git --no-optional-locks status --porcelain` (3 s limit, only under `BRIDGE_ROUTE_ROOT`, at
+  most 4 checkouts an agent) the first time it sees a checkout and keeps what was already changed (200 paths at most,
+  never served); when the row finishes it runs it again and stores `unsaved: {n, repo}`. Honest limits: agents share
+  checkouts, so the count is "files changed in that folder since this agent first touched it", not proof of whose they
+  are; a checkout the agent changed only through Bash is not seen; steps are sent at most once per 20 s, so a quick edit
+  in a second checkout can be missed. On a done row the count shows only in the opened details.
+- **Seen**: `POST /v1/agents/<id>/action {action: "seen"}`, the same decision listener and approver check as Pause. The
+  bridge sets `seenAt` itself; no AGENT ACTION row is queued. 409 unless the row needs a look and no card explains it.
+- Tests: `tests/fixtures/parity/agents.json` is one table (a stored row, the `show` the bridge must make of it, the
+  group, tone and filled sentence both clients must draw), read by tests/agents-auto.test.mjs, tests/parity-text.test.mjs
+  and swift AgentsTests.
+
 ### Pause / Resume from the panel (#1586)
 
-A running row has **Pause**, a paused row **Resume**; there is no Stop (Josh asks for that in the chat). The button only
+A working row has **Pause**, a paused row **Resume**; there is no Stop (Josh asks for that in the chat). The button only
 *asks*: the main session decides.
 
 - `POST /v1/agents/<id>/action {action: "pause"|"resume"}` is taken only on the decision listener

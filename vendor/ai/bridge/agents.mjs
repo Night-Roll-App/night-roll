@@ -13,6 +13,18 @@
 //    messages, rev, touched?, handLabel?, aka?,                                         (hand-made / overrides)
 //    auto?, session?, agentType?, parent?, toolUseId?, turns?, lastAt?, stateAt?, act?: {text, at}, quietAt?,
 //    stopBy?, hb?: "pre"|"post", bg?: [taskId]}                                         (automatic)
+//   {ask?: {id, kind, what, expiresAt}, ship?: {state: "pending"|"installed", text, at}, unsaved?: {n, repo},
+//    seenAt?, dirty?: {<repo folder>: [path]}, grp?}                                      (what the panel shows, #1702)
+// What a row SHOWS is decided here, once, for both clients (#1702 to #1704): agentShow answers
+//   show: {group: look|working|idle|finished, kind, tone: green|orange|red|grey, line, step}
+// and every served row carries it, with lastAt (its last event), stateAt and quietAt. `line` is the sentence; the
+// clients fill its time tokens, which tick: {last-ago} ("just now", "2m ago": since lastAt), {last} ("42m": since
+// lastAt), {state} (since stateAt), {when} (the finish: "Today 14:05"), {ship} (ship.at, the same way). `step` false =
+// the row's status line would only repeat the sentence. A client that reads no `show` keeps its old words.
+// Hand signals (the main session's CLI): state `queued` (--agent-queued: held back, not started) and `ship`
+// (--agent-ship pending|installed|none: whether a finished builder's work is on his device). Joined by the bridge:
+// `ask` (an open permission card of this agent, server.mjs askJoin) and `unsaved` (git status at the start and at the
+// stop, agentsDirtyStart/Stop). `seenAt`: he tapped Seen on a row that needed a look (agentsSeen; no AGENT ACTION row).
 // Pause/resume (#1586): the panel's button asks (POST /v1/agents/<id>/action, the approver's device only); agentsRequest
 // marks `pending` ("pause" | "resume") and the bridge queues an AGENT ACTION row for the main session, which decides and
 // sets the state itself (--agent-paused / --agent-resumed); any state the main session sets clears `pending`. Automatic
@@ -26,6 +38,7 @@
 // every request reads stays small. A short helper that ended inside its first 60 s was never listed and still is not.
 import fs from "node:fs";
 import path from "node:path";
+import {execFile} from "node:child_process";
 
 export const AGENTS_MAX = 50;            // live rows (running, waiting, paused); finished rows are not counted
 export const AGENTS_AUTO_MAX = 30;        // live untouched automatic rows inside the 50
@@ -41,8 +54,13 @@ export const AGENT_MSGS_MAX = 30;
 export const AGENT_TEXT_MAX = 8 * 1024;   // brief, report: bytes (UTF-8)
 export const AGENT_MSG_MAX = 4000;        // one message: characters
 export const AGENT_BG_MAX = 50;
-export const AGENT_STATES = ["running", "waiting", "paused", "done", "failed", "stopped"];
-const HAND_STATES = ["running", "paused", "done", "failed", "stopped"]; // what the CLI may set; `waiting` is automatic only
+export const AGENT_STATES = ["running", "waiting", "queued", "paused", "done", "failed", "stopped"];
+const HAND_STATES = ["running", "queued", "paused", "done", "failed", "stopped"]; // what the CLI may set; `waiting` is automatic only
+export const AGENT_SHIP_STATES = ["pending", "installed", "none"];
+export const AGENT_LOOK_MS = 24 * 60 * 60 * 1000; // a row that needs a look and gets none moves to Finished by itself
+export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an agent's start
+export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
+const SESSION_ENDED = "Its session ended";
 export const AGENT_ACTIONS = ["pause", "resume"];
 export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "link"];
 export const AGENT_AUTO_EVENTS = ["spawn", "start", "launched", "failed", "activity", "message", "handback", "bg", "stop", "session-end"];
@@ -133,7 +151,7 @@ function archiveOld(box) {
 const ensure = box => { box.young = box.young || []; box.spawns = box.spawns || []; box.made = box.made || []; return box; };
 
 // Running, waiting and paused first (the newest start first), then the finished ones, the newest finish first (#1644).
-const live = a => a.state === "running" || a.state === "waiting" || a.state === "paused";
+const live = a => a.state === "running" || a.state === "waiting" || a.state === "paused" || a.state === "queued";
 export const agentsOrder = list => [...list].sort((a, b) => live(b) - live(a) || (live(a) ? (b.startedAt || 0) - (a.startedAt || 0) : finishTime(b) - finishTime(a)));
 const autoUntouched = a => a.auto && !a.touched;
 
@@ -189,17 +207,23 @@ export function agentsApply(box, body, now = Date.now()) {
     if (!["main", "agent"].includes(String(body.from))) throw new AgentError("from must be main or agent");
     if (!String(body.text || "").trim()) throw new AgentError("a message needs text");
   }
-  if (event === "done" && (body.state === "running" || body.state === "paused")) throw new AgentError("done takes state done, failed or stopped");
+  if (event === "done" && (body.state === "running" || body.state === "paused" || body.state === "queued")) throw new AgentError("done takes state done, failed or stopped");
+  if (body.ship != null && !AGENT_SHIP_STATES.includes(String(body.ship))) throw new AgentError("ship must be one of " + AGENT_SHIP_STATES.join(", "));
   const aka = event === "link" ? String(body.aka == null ? "" : body.aka).trim() : "";
   if (event === "link" && !ID_RE.test(aka)) throw new AgentError("link needs the Claude agent id (aka)");
 
   let a = handFind(box, id);
   if (!a && event === "link") throw new AgentError("no row " + id + " to link (code review F4: a typo must not make a new row)", 404);
+  if (!a && body.ship != null) throw new AgentError("no row " + id + " to mark (a typo must not make a new row)", 404);
   const merges = a && (a.auto || a.aka);
   if (!a || (event === "start" && !merges)) {
+    const held = a && a.state === "queued" ? a : null; // a row that waited its turn keeps what it was given
     if (a) box.agents.splice(box.agents.indexOf(a), 1);
     a = {id, label: id, model: "", state: "running", startedAt: now, brief: "", messages: []};
+    if (held) { a.label = held.label; a.model = held.model; a.brief = held.brief; if (held.app) a.app = held.app; if (held.handLabel) a.handLabel = true; }
     box.agents.push(a);
+    if (held && body.label === id) body = {...body, label: null};   // the CLI's default label (the id) does not replace a real one
+    if (held && body.model === "") body = {...body, model: null};
   }
   a.touched = true;
   const set = (k, v, n) => { if (v != null) a[k] = cleanText(v, n, true); }; // the hand route cleans too (F8): the coordinator may paste agent text
@@ -224,9 +248,14 @@ export function agentsApply(box, body, now = Date.now()) {
       a.state = state; a.stateBy = "hand";
       delete a.pending; delete a.pendingAt;   // the main session answered a pause/resume request (or overruled it)
       delete a.stopBy;                        // a state set by hand: only a real SubagentStart moves it again
-      if (state === "running") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
+      delete a.seenAt;
+      if (state === "running" || state === "queued") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
       stampFinish(a, now);
     }
+  }
+  if (event === "upsert" && body.ship != null) {
+    const ship = String(body.ship);
+    if (ship === "none") delete a.ship; else a.ship = {state: ship, text: cleanText(body.shipText, 80, true), at: now};
   }
   if (event === "link") link(box, a, aka);
   a.rev = ++box.last;
@@ -277,7 +306,7 @@ const mayReport = a => !a.handReport && (sameRun(a) || a.stateBy !== "hand");
 function autoState(a, state, line, now) {
   a.state = state; a.stateAt = now; a.stateBy = "auto";
   if (line != null) a.act = {text: line, at: now};
-  if (state === "running" || state === "waiting") delete a.endedAt; else if (!a.endedAt) a.endedAt = now;
+  if (state === "running" || state === "waiting") { delete a.endedAt; delete a.seenAt; delete a.unsaved; } else if (!a.endedAt) a.endedAt = now;
   if (state === "done" || state === "failed" || state === "stopped") { delete a.pending; delete a.pendingAt; }
   stampFinish(a, now);
 }
@@ -310,7 +339,7 @@ export function agentsAuto(box, ev, now = Date.now()) {
     const session = idOf("session", true);
     if (["clear", "resume"].includes(String(ev.reason || ""))) return {changed: false}; // whether background agents outlive /clear or /resume is unknown (R11)
     let changed = false;
-    for (const a of [...box.agents, ...box.young]) if (a.session === session && (a.auto || a.aka) && sameRun(a)) { autoState(a, "stopped", "Its session ended", now); a.stopBy = "auto"; touch(a); changed = true; }
+    for (const a of [...box.agents, ...box.young]) if (a.session === session && (a.auto || a.aka) && sameRun(a)) { autoState(a, "stopped", SESSION_ENDED, now); a.stopBy = "auto"; touch(a); changed = true; }
     return {changed};
   }
   if (event === "failed") {
@@ -424,7 +453,11 @@ export function agentsSweep(box, now = Date.now()) {
   let changed = false;
   for (const a of box.agents) {
     if (a.pending && !pendingLive(a, now)) { delete a.pending; delete a.pendingAt; a.rev = ++box.last; changed = true; }
-    if ((a.auto || a.aka) && a.state === "running" && !a.quietAt && now - (+a.lastAt || +a.startedAt || now) >= AGENT_QUIET_MS) { a.quietAt = now; a.rev = ++box.last; changed = true; }
+    if ((a.auto || a.aka) && sameRun(a) && !a.quietAt && now - (+a.lastAt || +a.startedAt || now) >= AGENT_QUIET_MS) { a.quietAt = now; a.rev = ++box.last; changed = true; } // waiting too (#1702): a dead build never wakes its agent
+    if (a.ask && now >= (+a.ask.expiresAt || 0)) { delete a.ask; a.rev = ++box.last; changed = true; } // a card the bridge lost (a restart) never holds the row
+    const grp = agentShow(a, now).group;   // "needs a look" for a day, then Finished by itself: time alone moves it, so the sweep bumps rev
+    if (a.grp === "look" && grp === "finished") { a.rev = ++box.last; changed = true; }
+    if (grp === "look" ? a.grp !== "look" : a.grp != null) { if (grp === "look") a.grp = "look"; else delete a.grp; changed = true; }
   }
   const n = box.spawns.length;
   box.spawns = box.spawns.filter(s => now - s.at < AGENT_SPAWN_MS);
@@ -463,29 +496,145 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
 // GET /v1/agents[?since=N]: every listed agent changed after rev N (all of them for 0), live first (newest start), then
 // the finished ones in agents.json (newest finish). Young automatic rows are not listed. `status` is the hand-set line
 // while it is newer than the row's last automatic state change, else the automatic step (act.text); the store's working
-// fields (hb, bg, resolved, stopBy) are not served. `finished` counts every finished row, archived ones included.
-const shown = a => {
+// fields (hb, bg, resolved, stopBy, dirty) are not served. Served on purpose: lastAt, stateAt, quietAt and `show`. `finished` counts every finished row, archived ones included.
+const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
+const shown = (a, now = Date.now()) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted"]) delete v[k]; // session ids stay on the Mac (F9)
-  const hand = a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
-  if (!hand && a.act && a.act.text) v.status = a.act.text;
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp"]) delete v[k]; // session ids stay on the Mac (F9)
+  if (!handStatus(a) && a.act && a.act.text) v.status = a.act.text;
+  if (a.ask) v.ask = {id: a.ask.id, kind: a.ask.kind, what: a.ask.what};
+  v.show = agentShow(a, now);
   return v;
 };
+
+// What the panel shows for a row (#1702 to #1704), first match wins. See the header for the fields and the time tokens.
+export function agentShow(a, now = Date.now()) {
+  const show = (group, kind, tone, line, step = true) => ({group, kind, tone, line, step});
+  const old = now - finishTime(a) >= AGENT_LOOK_MS;
+  const hand = handStatus(a);
+  if (a.ask && now < (+a.ask.expiresAt || 0) && !finished(a)) return show("look", "card", "orange", (a.ask.kind === "blocked" ? "Asked for your OK: " : "Waiting for your OK: ") + a.ask.what);
+  if (a.state === "failed") {
+    const why = hand ? a.status : a.act && a.act.text || "";
+    return show(a.seenAt || old ? "finished" : "look", "failed", "red", (why ? "Failed: " + why : "Failed") + (a.seenAt || old ? " \u00b7 {when}" : ""), false);
+  }
+  const early = a.state === "stopped" && a.stopBy === "auto" && (!a.report || a.hb === "pre") && !(a.act && a.act.text === SESSION_ENDED);
+  if (early && !a.seenAt && !old) {
+    const u = a.unsaved && a.unsaved.n > 0 ? ` Left ${a.unsaved.n} unsaved file${a.unsaved.n === 1 ? "" : "s"} in ${a.unsaved.repo}.` : "";
+    return show("look", "stopped-early", "orange", (a.hb === "pre" ? "Stopped early: its report did not arrive." : "Stopped early, no report.") + u, hand);
+  }
+  if (sameRun(a) && a.quietAt) {
+    if (now - a.quietAt >= AGENT_LOOK_MS) return show("finished", "quiet", "grey", "Went quiet {last} ago. Probably gone.");
+    if ((+a.seenAt || 0) >= a.quietAt) return show("working", "quiet", "grey", "Quiet for {last}. You have seen it.");
+    return show("look", "quiet", "orange", "No sign of life for {last}. May be stuck.");
+  }
+  if (a.state === "running") return show("working", "working", "green", a.lastAt ? "Working \u00b7 last step {last-ago}" : "Working");
+  if (a.state === "waiting") return show("working", "waiting", "green", "Working: waiting on its tests or build" + (a.stateAt ? " \u00b7 {state}" : ""), hand);
+  if (a.state === "queued") return show("idle", "queued", "grey", "Not started: waiting its turn");
+  if (a.state === "paused") return show("idle", "paused", "grey", "Paused. Tap Resume.");
+  if (a.state === "done") {
+    const ship = a.ship && a.ship.state;
+    if (ship === "pending") return show("finished", "to-install", "orange", "Done, not on your iPad yet \u00b7 {when}", hand);
+    if (ship === "installed") return show("finished", "installed", "green", "Done and installed" + (a.ship.text ? " (" + a.ship.text + ")" : "") + " \u00b7 {ship}", hand);
+    return show("finished", "done", "grey", "Done \u00b7 {when}", hand);
+  }
+  return show("finished", "stopped", "grey", (early ? "Stopped early" : "Stopped") + " \u00b7 {when}", hand || !early);
+}
+
+// The card join (#1702): `card` is this agent's open card ({id, kind, what, expiresAt}) or null for none. Answers whether
+// the row changed (then save). An unknown agent changes nothing.
+export function agentsAsk(box, agentId, card) {
+  ensure(box);
+  const a = ID_RE.test(String(agentId || "")) ? autoFind(box, String(agentId)) : null;
+  if (!a) return false;
+  if (!card) { if (!a.ask) return false; delete a.ask; a.rev = ++box.last; return true; }
+  const ask = {id: String(card.id || "").slice(0, 64), kind: card.kind === "blocked" ? "blocked" : "permission", what: cleanText(card.what, 120, true) || "Use " + (cleanText(card.tool, 40, true) || "a tool"), expiresAt: +card.expiresAt || 0};
+  if (a.ask && a.ask.id === ask.id && a.ask.kind === ask.kind && a.ask.what === ask.what && a.ask.expiresAt === ask.expiresAt) return false;
+  a.ask = ask; a.rev = ++box.last;
+  return true;
+}
+
+// Seen (#1702): his tap on a row that needs a look and that no card explains. The bridge sets seenAt itself; the main
+// session is not asked. Throws 404 (no such agent) or 409 (the row does not need a look, or it waits on a card).
+export function agentsSeen(box, rawId, now = Date.now()) {
+  const id = cleanId(rawId);
+  const a = id && box.agents.find(x => x.id === id);
+  if (!a) throw new AgentError("no such agent", 404);
+  const s = agentShow(a, now);
+  if (s.group !== "look" || !["stopped-early", "failed", "quiet"].includes(s.kind)) throw new AgentError("that agent does not need a look", 409);
+  a.seenAt = now; a.rev = ++box.last;
+  return {agent: a, fresh: true};
+}
+export const agentsShown = (box, a, now = Date.now()) => shown(a, now);
+
+// ---- unsaved files (#1702): `git status` in the agent's folders at its start and again when it stops. Several agents
+// share a checkout, so the count is "files changed in that folder since this agent started", never proof of whose.
+// The changed paths of the checkout holding `dir`: {repo: <its top folder>, name, paths, more} or null (not under root,
+// not a folder, not a checkout, or git took over 3 s). Never throws; never run on a request's path.
+export function agentsDirty(dir, root) {
+  return new Promise(resolve => {
+    let d; try { d = fs.realpathSync(path.resolve(String(dir || ""))); } catch (err) { return resolve(null); }
+    let r; try { r = fs.realpathSync(path.resolve(String(root || ""))); } catch (err) { return resolve(null); }
+    if (!(d === r || d.startsWith(r + path.sep))) return resolve(null);
+    try { if (!fs.statSync(d).isDirectory()) return resolve(null); } catch (err) { return resolve(null); }
+    const git = (args, done) => execFile("git", ["--no-optional-locks", "-C", d, ...args], {timeout: 3000, maxBuffer: 4 * 1024 * 1024, env: {...process.env, GIT_TERMINAL_PROMPT: "0"}}, (err, out) => done(err ? null : String(out)));
+    git(["rev-parse", "--show-toplevel"], top => {
+      const repo = top && top.trim();
+      if (!repo || !(repo === r || repo.startsWith(r + path.sep))) return resolve(null);
+      git(["status", "--porcelain", "-z"], out => {
+        if (out == null) return resolve(null);
+        const parts = out.split("\0").filter(Boolean), paths = [];
+        for (let i = 0; i < parts.length; i++) { const p = parts[i]; paths.push(p.slice(3)); if (/^[RC]/.test(p)) i++; } // a rename's old name follows it
+        resolve({repo, name: path.basename(repo), paths: paths.slice(0, AGENT_DIRTY_MAX), more: paths.length > AGENT_DIRTY_MAX});
+      });
+    });
+  });
+}
+// Keeps what was already changed in `info.repo` when the agent first touched it. `skip` (a path inside it, the file the
+// agent is about to edit) is left out, so it counts as the agent's. Quiet: nothing the panel shows changes.
+export function agentsDirtyStart(box, agentId, info, skip = "") {
+  const a = info && autoFind(ensure(box), String(agentId));
+  if (!a) return false;
+  a.dirty = a.dirty || {};
+  if (a.dirty[info.repo] || Object.keys(a.dirty).length >= AGENT_DIRTY_REPOS) return false;
+  a.dirty[info.repo] = info.more ? null : info.paths.filter(p => p !== skip); // null = too many to compare: never counted
+  return true;
+}
+// Whether a first look at checkout `repo` is still wanted for this agent (a known row that has not recorded it).
+export const agentsDirtyNeeds = (box, agentId, repo) => { const a = autoFind(ensure(box), String(agentId)); return !!a && !(a.dirty && repo in a.dirty) && Object.keys(a.dirty || {}).length < AGENT_DIRTY_REPOS; };
+export const agentsDirtyRepos = (box, agentId) => { const a = autoFind(ensure(box), String(agentId)); return a && a.dirty && !live(a) ? Object.keys(a.dirty).filter(k => a.dirty[k]) : []; };
+// At the stop: `infos` are agentsDirty answers for agentsDirtyRepos. Stores unsaved {n, repo} (repo: the folders' names)
+// on a finished row and bumps rev when it changed.
+export function agentsDirtyStop(box, agentId, infos) {
+  const a = autoFind(ensure(box), String(agentId));
+  if (!a || live(a) || !a.dirty) return false;
+  let n = 0; const names = [];
+  for (const info of infos) {
+    const was = info && a.dirty[info.repo];
+    if (!was) continue;
+    const had = new Set(was), k = info.paths.filter(p => !had.has(p)).length;
+    if (k) { n += k; names.push(info.name); }
+  }
+  const next = n ? {n, repo: names.join(", ")} : null;
+  if (JSON.stringify(a.unsaved || null) === JSON.stringify(next)) return false;
+  if (next) a.unsaved = next; else delete a.unsaved;
+  a.rev = ++box.last;
+  return true;
+}
 const finishedCount = box => (box.agents || []).filter(finished).length + (+box.archived || 0);
-export function agentsView(box, since = 0) {
+export function agentsView(box, since = 0, now = Date.now()) {
   const n = +since || 0;
   const unlisted = (box.young || []).filter(a => a.unlisted).length;
-  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n)).map(shown), finished: finishedCount(box), ...(unlisted ? {unlisted} : {})};
+  return {last: box.last, agents: agentsOrder(box.agents.filter(a => (a.rev || 0) > n)).map(a => shown(a, now)), finished: finishedCount(box), ...(unlisted ? {unlisted} : {})};
 }
 
 // GET /v1/agents?finished=1[&before=ms][&limit=n] (#1644): finished rows, the newest finish first, those that finished
 // before `before` (all for none), at most `limit` (50; 200 at most). `archived` is agentsArchiveRead's rows. A row in both
 // the hot list and the archive (a crash between the two writes, or an archived id that ran again) is served once, the
 // hot copy winning. Answers {last, agents, more, finished}.
-export function agentsFinishedPage(box, archived = [], before = 0, limit = 50) {
+export function agentsFinishedPage(box, archived = [], before = 0, limit = 50, now = Date.now()) {
   const b = +before || 0, n = Math.max(1, Math.min(AGENTS_PAGE_MAX, Math.floor(+limit) || 50));
   const seen = new Set(box.agents.filter(a => !finished(a)).map(a => a.id)), all = []; // a live row is not also finished
   for (const a of [...box.agents.filter(finished), ...[...archived].reverse()]) { if (seen.has(a.id) || !finished(a)) continue; seen.add(a.id); all.push(a); }
   const rows = all.filter(a => !b || finishTime(a) < b).sort((p, q) => finishTime(q) - finishTime(p));
-  return {last: box.last, agents: rows.slice(0, n).map(a => shown({...a, finishedAt: finishTime(a)})), more: rows.length > n, finished: finishedCount(box)};
+  return {last: box.last, agents: rows.slice(0, n).map(a => shown({...a, finishedAt: finishTime(a)}, now)), more: rows.length > n, finished: finishedCount(box)};
 }

@@ -107,6 +107,15 @@
 // a web page), Host 127.0.0.1|localhost:<port> (403), application/json (415).
 // A 60-second agentsSweep marks quiet rows and lists young ones. Store, states
 // and bounds: bridge/agents.mjs.
+// What a row shows (#1702): every served row carries `show` {group, kind, tone,
+// line, step}, decided in bridge/agents.mjs agentShow, so both clients say the
+// same words. `--agent-queued <id> [--label "x"] [--model m]` = held back, not
+// started; `--agent-ship <id> pending|installed|none ["iPad + iPhone"]` = whether
+// a finished builder's work is on his device. An open card with an agent_id is
+// joined onto that agent's row (`ask`); a stop counts the files changed in the
+// agent's folders since it started (`unsaved`, a background `git status`). The
+// panel's Seen is POST /v1/agents/<id>/action {action: "seen"} on the decision
+// listener: the bridge sets seenAt itself and queues nothing.
 // Pause/resume (#1586): the panel's button POSTs /v1/agents/<id>/action
 // {action: "pause"|"resume"} to the decision listener — the approver's device
 // only, exactly like a card decision (approverError); 10 a minute (429 past
@@ -294,7 +303,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, AGENT_SHIP_STATES} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -307,6 +316,8 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-paused <id> / --agent-resumed <id>    the main session paused / resumed it (answers an AGENT ACTION row, #1586)
 //   --agent-label <id> "<text>"                   a hand-set label (never overwritten by an automatic event, #1610)
 //   --agent-link <row id> <claude agent id>       a hand-made row takes that agent's automatic events (review R10)
+//   --agent-queued <id> [--label "<short>"] [--model <m>]   held back, not started yet ("Not started: waiting its turn", #1702)
+//   --agent-ship <id> pending|installed|none ["<where>"]    a finished builder's work is not on his device yet / is ("iPad + iPhone")
 export function agentArgs(argv, cmd) {
   const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token"]);
   const i = argv.indexOf(cmd), id = argv[i + 1];
@@ -327,6 +338,12 @@ export function agentArgs(argv, cmd) {
     return {id, event: "msg", from, text: t};
   }
   if (cmd === "--agent-status") return {id, event: "status", text: text()};
+  if (cmd === "--agent-queued") return {id, event: "upsert", state: "queued", ...(has(argv, "--label") ? {label: flag(argv, "--label", id)} : {}), ...(has(argv, "--model") ? {model: flag(argv, "--model", "")} : {}), ...(has(argv, "--app") ? {app: flag(argv, "--app", "")} : {})};
+  if (cmd === "--agent-ship") {
+    const words = []; for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) words.push(argv[k].trim()); }
+    if (!AGENT_SHIP_STATES.includes(words[0])) throw new Error("--agent-ship needs pending, installed or none: --agent-ship <id> installed \"iPad + iPhone\"");
+    return {id, event: "upsert", ship: words[0], ...(words[1] ? {shipText: words[1]} : {})};
+  }
   if (cmd === "--agent-paused") return {id, event: "upsert", state: "paused"};
   if (cmd === "--agent-resumed") return {id, event: "upsert", state: "running"};
   if (cmd === "--agent-label") { const t = text(); if (!t) throw new Error("--agent-label needs the text: --agent-label <id> \"label\""); return {id, event: "upsert", label: t}; }
@@ -385,7 +402,7 @@ export function main(argv, profile) {
   };
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link"].find(c => has(argv, c));
+  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship"].find(c => has(argv, c));
   if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
     let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
@@ -1028,9 +1045,46 @@ function asksLog(o) { try { fs.mkdirSync(STATE_DIR, {recursive: true}); fs.appen
 // A permission card's hook long-polls it every ≤31 s (wait 25 + retry); no poll for this long means the hook (and the
 // call that asked) is gone. BRIDGE_ASK_STALE_MS: tests only.
 const ASK_STALE_MS = +process.env.BRIDGE_ASK_STALE_MS || 90 * 1000;
+// The Agents panel's "Waiting for your OK" (#1702): the row of the agent that asked carries its open card (a permission
+// card before a blocked one, then the newest), and loses it when the last one closes. Called wherever a card opens or closes.
+function askJoin(agentId) {
+  if (!agentId) return;
+  try {
+    const open = [...asks.values()].filter(a => a.status === "open" && a.agent_id === agentId).sort((p, q) => (p.kind === "permission" ? 0 : 1) - (q.kind === "permission" ? 0 : 1) || q.createdAt - p.createdAt)[0];
+    const box = agentsLoad(AGENTS_FILE);
+    if (agentsAsk(box, agentId, open || null)) agentsSave(AGENTS_FILE, box);
+  } catch (err) { console.error("ask join: " + err.message); }
+}
+// Unsaved files (#1702): `git status` in an agent's folders, in the background after the answer is sent. Its start (the
+// session's folder) and the first file it edits in another checkout record what was already changed there; when it
+// finishes, the files changed since are counted onto the row (`unsaved`). bridge/agents.mjs agentsDirty has the limits.
+const dirtRepo = new Map(); // folder → its checkout's top folder (so a known checkout costs no git run)
+function agentDirt(ev) {
+  const id = String(ev && ev.agentId || "");
+  if (!id) return;
+  const withBox = fn => { try { const box = agentsLoad(AGENTS_FILE); if (fn(box)) agentsSave(AGENTS_FILE, box); } catch (err) { console.error("agent unsaved files: " + err.message); } };
+  const first = (dir, file) => {
+    const known = dirtRepo.get(dir);
+    if (known && !agentsDirtyNeeds(agentsLoad(AGENTS_FILE), id, known)) return;
+    agentsDirty(dir, ROUTE_ROOT).then(info => {
+      if (!info) return;
+      if (dirtRepo.size > 500) dirtRepo.clear();
+      dirtRepo.set(dir, info.repo);
+      let skip = ""; if (file) { try { skip = path.relative(info.repo, path.join(fs.realpathSync(dir), path.basename(file))); } catch (err) { /* gone */ } }
+      withBox(box => agentsDirtyStart(box, id, info, skip));
+    });
+  };
+  if (ev.event === "start" && typeof ev.cwd === "string" && ev.cwd) first(path.resolve(ev.cwd), "");
+  if (ev.event === "activity" && typeof ev.file === "string" && ev.file) first(path.dirname(path.resolve(ev.file)), ev.file);
+  if (["stop", "handback", "launched"].includes(ev.event)) {
+    const repos = agentsDirtyRepos(agentsLoad(AGENTS_FILE), id);
+    if (repos.length) Promise.all(repos.map(r => agentsDirty(r, ROUTE_ROOT))).then(infos => withBox(box => agentsDirtyStop(box, id, infos)));
+  }
+}
 function askGone(a, why) { // the asker stopped: the card closes as "gone" (a deny in effect: nothing is granted)
   if (a.status !== "open") return false;
   a.status = "gone"; a.decision = null; a.expiresAt = Math.min(a.expiresAt, Date.now());
+  askJoin(a.agent_id);
   asksLog({ev: "gone", id: a.id, kind: a.kind, tool: a.tool, why});
   console.log(`ask ${a.id} gone (${why})`);
   asksNotify(a);
@@ -1039,7 +1093,7 @@ function askGone(a, why) { // the asker stopped: the card closes as "gone" (a de
 function asksSweep() {
   const now = Date.now();
   for (const a of asks.values()) {
-    if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); }
+    if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); askJoin(a.agent_id); }
     if (a.status === "open" && a.kind === "permission" && now - (a.polledAt || a.createdAt) > ASK_STALE_MS && ![...asksWaiters].some(w => w.id === a.id)) askGone(a, "its hook stopped waiting");
     if (a.status !== "open" && now - a.expiresAt > 3600000) asks.delete(a.id);
   }
@@ -1424,6 +1478,13 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     let id; try { id = decodeURIComponent(agentAct[1]); } catch (err) { return json(res, 400, {error: {message: "bad agent id"}}); }
     const box = agentsLoad(AGENTS_FILE);
+    agentsSweep(box, now);
+    if (b && b.action === "seen") { // Seen (#1702): the bridge marks the row itself; no AGENT ACTION row, the main session is not asked
+      let r; try { r = agentsSeen(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      agentsSave(AGENTS_FILE, box);
+      console.log(`agent seen: ${r.agent.id}`);
+      return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: false});
+    }
     let r; try { r = agentsRequest(box, id, b && b.action, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (r.fresh) {
       agentsSave(AGENTS_FILE, box);
@@ -1432,7 +1493,7 @@ const server = http.createServer(async (req, res) => {
       terminalNotify();
       console.log(`agent action #${row.id}: ${r.agent.pending} ${r.agent.id}`);
     }
-    return json(res, 200, {last: box.last, agent: r.agent, queued: r.fresh});
+    return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: r.fresh});
   }
   if (url.pathname === "/v1/agents/auto" && req.method === "POST") { // the hook's automatic agent events (#1610): writes agents.json and nothing else (no asks, grants or terminal rows; review R2, R4)
     const why = localCallerError(req);
@@ -1447,7 +1508,8 @@ const server = http.createServer(async (req, res) => {
     const swept = agentsSweep(box, now);
     let r; try { r = agentsAuto(box, b, now); } catch (err) { if (swept) agentsSave(AGENTS_FILE, box); return json(res, err.code || 400, {error: {message: err.message}}); }
     if (r.changed || swept) agentsSave(AGENTS_FILE, box);
-    return json(res, 200, {last: box.last, changed: !!r.changed});
+    json(res, 200, {last: box.last, changed: !!r.changed});
+    return agentDirt(b);
   }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from a process on this Mac (the CLI's --agent-*)
     if (req.method === "GET") {
@@ -1521,6 +1583,7 @@ const server = http.createServer(async (req, res) => {
       const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary: str(b.summary, 1000), detail: str(b.detail, 1000), what: str(b.what, 300), reason: str(b.reason != null ? b.reason : b.kind === "blocked" ? b.detail : "", 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: str(b.hash, 80), createdAt: now, polledAt: now,
         expiresAt: Math.min(now + ASK_MAX_MS, Math.max(now + 100, +b.expiresAt || now + 600000)), status: "open", decision: null};
       asks.set(aid, a);
+      askJoin(a.agent_id);
       apns.notifyAsk(a, !!b.app).catch(err => console.error("APNs: " + err.message)); // fire and forget; a push failure never blocks the card
       asksLog({ev: "ask", id: aid, kind: a.kind, tool: a.tool, summary: a.summary.slice(0, 200), detail: a.detail.slice(0, 200), repo: a.repo, agent_type: a.agent_type});
       console.log(`ask ${aid} [${a.kind}] ${a.tool}: ${a.summary.slice(0, 80)}`);
@@ -1552,6 +1615,7 @@ const server = http.createServer(async (req, res) => {
       if (a.status !== "open") { asksLog({ev: "late", id, status: a.status}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); }
       const decision = b && b.decision === "allow" ? "allow" : "deny"; // anything but exactly "allow" is a deny
       a.status = decision === "allow" ? "allowed" : "denied"; a.decision = decision;
+      askJoin(a.agent_id);
       const tapped = appIdOf(b && b.app || a.app);
       let grantRow;
       if (decision === "allow" && a.kind === "blocked") {
