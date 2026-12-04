@@ -2641,3 +2641,20 @@ test("player: ▶ after a return to the app plays out loud — an engine rebuilt
     assert.equal(app.run("navigator.audioSession.type"), "playback", "and the music still has the playback session (ambient = muted by the ring switch)");
   } finally { run(`stop(); navigator.audioSession = __navAS;`); }
 });
+
+test("header brand (#1849): one look in every app — mascot 32px, NIGHT // ROLL in gold mono 17px, the app's name after, mascot alone when narrow", () => {
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  const brand = css.match(/\n  \.brand \{([^}]*)\}/)[1];
+  for (const rule of ["font-family: var(--mono)", "font-size: 1.0625rem", "font-weight: 600", "letter-spacing: 2px", "color: var(--gold)"]) assert.ok(brand.includes(rule), rule);
+  assert.match(css, /\.brandmark \{ width: 32px; height: 32px;/, "the mascot at NightRollUI BrandBar's 32");
+  assert.match(css, /\.brand \.brandslash \{ color: var\(--dim\); \}/);
+  assert.match(css, /\.brand \.brandapp \{ color: var\(--text\);/);
+  assert.match(css, /@media \(max-width: 600px\) \{ \.brand \.brandword \{ display: none; \} \}/, "a narrow row keeps the mascot alone");
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /<div class="brand"><img class="brandmark" src="icons\/mark.svg" alt="" width="32" height="32"><span class="brandword">NIGHT <span class="brandslash">\/\/<\/span> ROLL<\/span><\/div>/, "the web app: NIGHT // ROLL alone");
+  const js = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  const paint = js.slice(js.indexOf("export function playerBrandPaint"), js.indexOf("// ---- wiring"));
+  assert.match(paint, /appName\.textContent = "RETRO PLAYER"/);
+  assert.match(paint, /word\.append\("NIGHT ", slash, " ROLL", appName\)/);
+  assert.match(paint, /img\.width = 32; img\.height = 32/);
+});

@@ -459,7 +459,7 @@ audUi();
 if (!PLAYER) return;
 playerPrefsLoad();
 const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null;
-if (brand) { brand.innerHTML = ""; const img = document.createElement("img"); img.className = "brandmark"; img.src = "icons/icon-192.png"; img.style.imageRendering = "pixelated"; img.alt = ""; img.width = 28; img.height = 28; brand.append(img, document.createTextNode("RETRO PLAYER")); }
+if (brand) playerBrandPaint(brand);
 $("playerlib").addEventListener("click", () => playerLibraryOpen());
 $("playerimport").addEventListener("click", () => playerImportTap());
 $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
