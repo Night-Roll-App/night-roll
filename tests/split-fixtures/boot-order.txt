@@ -455,7 +455,7 @@ $("playerimport").addEventListener("click", () => playerImportTap());
 $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
 $("playermenuclose").addEventListener("click", () => playerMenuClose());
 if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
-$("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); }, {passive: true});
+$("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true});
 $("imppplay").addEventListener("click", () => { playerPlayImported(); });
 const fxPlay = $("imppfxplay");
 if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); });
