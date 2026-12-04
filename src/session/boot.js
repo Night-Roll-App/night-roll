@@ -22,6 +22,7 @@ import { nativeOpenHook } from "../import/hub.js";
 import { PLAYER } from "../edition.js";
 import { playerLaunchMeasure } from "../player/player.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
+import { songLS } from "../platform/songstore.js";
 // The first song a fresh device sees. Overworld on the web; the app edition
 // ships only the starter albums (FF1 rips are not ours to sell), so a
 // hardcoded path would fail there (Josh, 2026-09-27: "Couldn't open
@@ -63,7 +64,7 @@ export function boot() {
     const qsong = typeof location !== "undefined" ? songPathFromURL(location.href) : null; // shared link wins — ?song= (old) or the path form
     const last = localStorage.getItem("ff1roll-lastsong");
     // drafts aren't in the manifest but are perfectly loadable (draft-wins path)
-    const loadable = p => all.includes(p) || (p && localStorage.getItem("ff1roll-draft-" + p));
+    const loadable = p => all.includes(p) || (p && songLS.getItem("ff1roll-draft-" + p));
     if (folderOnly() && !qsong && !loadable(last)) { // his list, not Overworld: first of his songs, or a fresh one
       if (all.length) S.currentPath = all[0];
       else {

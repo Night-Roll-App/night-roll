@@ -7,6 +7,7 @@ import { songRegionRight } from "./chrome.js";
 import { S } from "../state.js";
 import { playSec } from "../audio/transport.js";
 import { PERF_NOSCENE } from "../platform/base.js";
+import { kvRawScan } from "../platform/songstore.js";
 
 export function initPerf1() {
   if (PERF_FLAGS.get("dpr")) { // override the source, not the call sites — every
@@ -158,10 +159,10 @@ export function initPerf2() {
       let bytes = 0, keys = 0;
       const per = [];
       try {
-        for (const k of Object.keys(localStorage)) {
-          const n = (k.length + (localStorage.getItem(k) || "").length) * 2; // UTF-16
+        kvRawScan((k, v) => { // localStorage itself, the song store's old copy included
+          const n = (k.length + (v || "").length) * 2; // UTF-16
           bytes += n; keys++; per.push([k, n]);
-        }
+        });
       } catch (err) { return "unavailable"; }
       per.sort((a, b) => b[1] - a[1]);
       return Math.round(bytes / 1024) + " KB in " + keys + " keys; top: " +

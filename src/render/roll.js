@@ -18,6 +18,7 @@ import { isDirective } from "../model/rollnotes.js";
 import { visibleNotes } from "../model/rollnotes.js";
 import { isCopyableAnno } from "../model/rollnotes.js";
 import { isUndrawnAnno } from "../model/rollnotes.js";
+import { songLS } from "../platform/songstore.js";
 
 export const DRUM_LABELS = {35: "kick2", 36: "kick", 37: "stick", 38: "snare", 40: "snar2",
   41: "tomF", 42: "hat", 43: "tomL", 44: "hatP", 45: "tom", 46: "hatO",
@@ -302,12 +303,12 @@ export function viewPersistSoon() {
   viewPersistSoon.last = sig;
   clearTimeout(viewPersistSoon.t);
   const k = S.songKey, mode = S.viewMode, snap = {pxq: v.pxq, rowH: v.rowH, x: Math.round(v.x), y: Math.round(v.y)};
-  viewPersistSoon.t = setTimeout(() => { try { localStorage.setItem(viewKey(k, mode), JSON.stringify(snap)); } catch (err) { /* private mode */ } }, 400);
+  viewPersistSoon.t = setTimeout(() => { try { songLS.setItem(viewKey(k, mode), JSON.stringify(snap)); } catch (err) { /* private mode */ } }, 400);
 }
 export function viewRestore() {
   if (!S.songKey) return false;
   let v = null;
-  try { v = JSON.parse(localStorage.getItem(viewKey(S.songKey, S.viewMode)) || "null"); } catch (err) { v = null; }
+  try { v = JSON.parse(songLS.getItem(viewKey(S.songKey, S.viewMode)) || "null"); } catch (err) { v = null; }
   if (!v || !(v.pxq > 0) || !(v.rowH > 0)) return false;
   S.view.pxq = v.pxq; S.view.rowH = v.rowH; S.view.x = v.x || 0; S.view.y = v.y || 0;
   return true; // clampView (the caller's next step) still enforces the floors and the song's bounds
@@ -323,11 +324,11 @@ export function rangeSelPersist() {
   const r = S.rangeSel, sig = r ? r.a + ":" + r.b + ":" + (r.cycle ? 1 : 0) + ":" + (r.off ? 1 : 0) : "";
   if (sig === rangeSelPersist.last && S.songKey === rangeSelPersist.key) return;
   rangeSelPersist.last = sig; rangeSelPersist.key = S.songKey;
-  try { if (r) localStorage.setItem(rangeSelKey(S.songKey), JSON.stringify({a: r.a, b: r.b, cycle: !!r.cycle, off: !!r.off})); else localStorage.removeItem(rangeSelKey(S.songKey)); } catch (err) { /* private mode: session only */ }
+  try { if (r) songLS.setItem(rangeSelKey(S.songKey), JSON.stringify({a: r.a, b: r.b, cycle: !!r.cycle, off: !!r.off})); else songLS.removeItem(rangeSelKey(S.songKey)); } catch (err) { /* private mode: session only */ }
 }
 export function rangeSelRestore(k) {
   rangeSelPersist.key = k; rangeSelPersist.last = undefined;
-  try { const r = JSON.parse(localStorage.getItem(rangeSelKey(k)) || "null"); if (r && r.b > r.a) { rangeSelPersist.last = r.a + ":" + r.b + ":" + (r.cycle ? 1 : 0) + ":" + (r.off ? 1 : 0); return {a: r.a, b: r.b, cycle: !!r.cycle, ...(r.off ? {off: true} : {})}; } } catch (err) { /* corrupt: none */ }
+  try { const r = JSON.parse(songLS.getItem(rangeSelKey(k)) || "null"); if (r && r.b > r.a) { rangeSelPersist.last = r.a + ":" + r.b + ":" + (r.cycle ? 1 : 0) + ":" + (r.off ? 1 : 0); return {a: r.a, b: r.b, cycle: !!r.cycle, ...(r.off ? {off: true} : {})}; } } catch (err) { /* corrupt: none */ }
   return null;
 }
 // the dashed "added this session" outline — a device-local View toggle, off

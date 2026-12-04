@@ -47,6 +47,7 @@ import { askAnnotationStructural } from "./tools.js";
 import { askHost } from "./host.js";
 import { aiSentKey, aiSentGet, aiSentStage, aiSentStageBars, AI_SENT_BARS_CAP, aiSentCommit, aiSentDrop, aiSentReset, aiEpochKey, aiEpochGet, aiEpochSet, aiEpochNote, aiCachedBlock } from "../../vendor/ai/web/ctx-cache.js";
 import { aiStripContext } from "../../vendor/ai/web/store.js";
+import { songLS } from "../platform/songstore.js";
 
 // resolved in boot() once the manifest is in
 export function songTitleOfImpl(path) {
@@ -56,7 +57,7 @@ export function songTitleOfImpl(path) {
   }
   const base = path.split("/").pop().replace(/\.midi?$/i, "");
   try { // a draft may carry a typed title (rename / import naming)
-    const d = JSON.parse(localStorage.getItem("ff1roll-draft-" + path) || "null");
+    const d = JSON.parse(songLS.getItem("ff1roll-draft-" + path) || "null");
     if (d && d.title) return impDisplayTitle(d, base);
   } catch (err) { /* corrupt draft */ }
   return titleCaseSlug(base);
@@ -68,7 +69,7 @@ export function songTitleOfImpl(path) {
 // other song context) — one wording, never duplicated (Josh, 2026-09-30).
 export function songWhereLabel(path) {
   const group = Object.entries(S.CATALOG).find(([, songs]) => songs.some(([, p]) => p === path));
-  const local = localStorage.getItem("ff1roll-draft-" + path) !== null;
+  const local = songLS.getItem("ff1roll-draft-" + path) !== null;
   return (LINK_SONGS ? "🔗 " + linkRepoLabel(LINK_SONGS) + " › " : "") + (local || !group ? "Local" : "Published");
 }
 

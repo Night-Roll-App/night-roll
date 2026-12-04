@@ -54,6 +54,7 @@ import { aiProbeTimeoutMs } from "../../vendor/ai/web/reach.js";
 import { aiInboxTake, aiNoteImages, aiReplyQuote } from "../../vendor/ai/web/window.js";
 import { askForwardTake } from "./forward.js";
 import { aiStripContext } from "../../vendor/ai/web/store.js";
+import { songLS } from "../platform/songstore.js";
 
 // ---- history: per song, context stripped at SAVE time, capped so it can
 // never crowd out saveDraft (drafts are the only copy of unsynced music)
@@ -420,7 +421,7 @@ export function deployBeforeInstall() {
     // "detect" a change on every single tick. musicSig reads only ppq/tracks/
     // tempos/timesigs, same fields Save Version's own dirty check uses.
     const curSig = musicSig(draftDoc(false));
-    let curNotes = null; try { const n = localStorage.getItem("ff1roll-notes-" + S.songKey); curNotes = n ? JSON.parse(n) : null; } catch (err) { curNotes = null; }
+    let curNotes = null; try { const n = songLS.getItem("ff1roll-notes-" + S.songKey); curNotes = n ? JSON.parse(n) : null; } catch (err) { curNotes = null; }
     const draftChanged = !newest || musicSig(newest.draft) !== curSig;
     const notesChanged = !newest || JSON.stringify(newest.notes || null) !== JSON.stringify(curNotes);
     if (draftChanged || notesChanged) {

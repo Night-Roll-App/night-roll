@@ -883,6 +883,7 @@ import { openDrummer } from "../ui/sheets.js";
 import { wmCloseWindow, wmAllowed, wmInnerWidth, wmDockSide, wmDockBottomWindow, wmFloat, wmWhereIs } from "../ui/wm.js";
 import { AROUND_LAYERS } from "../gen/around.js";
 import { MARCH_BOOK, marchCustom, marchFrame } from "../gen/march.js";
+import { songLS } from "../platform/songstore.js";
 export function askDrummerRange(a) {
   const bt = barTicks(), nBars = askBarsCount();
   if (a.section !== undefined && a.section !== null && String(a.section).trim()) {
@@ -1771,7 +1772,7 @@ export async function askSongFile(a) {
     const folder = askActGiven(a.folder) ? folderFromInput(String(a.folder)) : (localStorage.getItem("ff1roll-lastfolder") || "my-covers");
     if (!folder) throw new Error("\"" + a.folder + "\" isn't a usable folder name — pick another");
     const newKey = "albums/" + folder + "/" + slugify(title) + ".mid";
-    if (localStorage.getItem(draftStoreKey(newKey)) !== null) throw new Error("a local copy named \"" + title + "\" already exists in " + folder + " — pick a different title (saveSongAs would ask to replace it, a tap this can't make)");
+    if (songLS.getItem(draftStoreKey(newKey)) !== null) throw new Error("a local copy named \"" + title + "\" already exists in " + folder + " — pick a different title (saveSongAs would ask to replace it, a tap this can't make)");
     if (S.playing) stop();
     createComposition(120, 4, 4); // the form's own defaults — bpm/meter aren't in this action's args
     const ok = await saveSongAs(folder, title);
@@ -1809,7 +1810,7 @@ export async function askSongFile(a) {
     const title = String(a.title || "").trim();
     if (!title) throw new Error("say the new name");
     if (!S.song || !S.songKey) throw new Error("no song open");
-    const hasDraft = localStorage.getItem(draftStoreKey(S.songKey)) !== null;
+    const hasDraft = songLS.getItem(draftStoreKey(S.songKey)) !== null;
     if (hasDraft && !(S.song && S.song.savedStamp)) { // never committed: renames the file itself, like the File menu's own form
       const newKey = renameImportDraft(S.songKey, title);
       if (newKey === null) throw new Error("a draft named \"" + slugify(title) + "\" already exists");

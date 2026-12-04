@@ -81,6 +81,7 @@ import { pubJobOneMotion } from "../ui/sheets.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
 import { countUsage } from "../platform/usage.js";
+import { songLS } from "../platform/songstore.js";
 
 export async function putSongsText(path, text, h) { // text sibling files in the songs repo
   if (folderActive()) { await folderWrite(path, text); return {ok: true, status: 200}; }
@@ -356,7 +357,7 @@ export function publishJobStart(slug, keys, statusFn) {
   return jobStart("publish", title, [{label: keys.length + " track" + (keys.length === 1 ? "" : "s")}], async api => {
     api.update(0, {st: "running"});
     await commitImports(s => { api.note(s); statusFn && statusFn(s); }, keys);
-    const left = keys.filter(k => localStorage.getItem(draftStoreKey(k)) !== null && importDraftKeys().includes(k));
+    const left = keys.filter(k => songLS.getItem(draftStoreKey(k)) !== null && importDraftKeys().includes(k));
     api.update(0, {st: left.length ? "failed" : "done", msg: left.length ? left.length + " not published" : ""});
     if (left.length) throw new Error(left.length + " of " + keys.length + " not published");
   }, {slug, keys});
@@ -449,7 +450,7 @@ export async function publishSong(key, h, report) {
   const hisMusic = isOpen ? isComposition() : isCompositionKey(key); // never local/ — it has no repo path to publish a .mid to (bakesTempo, playback-only, is the wider one)
   const notes = await annotationsFor(key); // repo file + local additions, tombstones subtracted (Bugs found: a tombstoned note republished)
   let stored = null;
-  try { stored = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); } catch (err) { stored = null; }
+  try { stored = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { stored = null; }
 
   let doc = null, chop = null;
   if (hisMusic && stored) {
@@ -551,11 +552,11 @@ export async function copyAudioClips(oldKey, newKey, h, report) {
 }
 export function discardPending(key, idx) { // drop one never-synced note from the stash
   let notes = [];
-  try { notes = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); }
+  try { notes = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); }
   catch (err) {}
   const [gone] = notes.splice(idx, 1);
-  if (notes.length) localStorage.setItem("ff1roll-notes-" + key, JSON.stringify(notes));
-  else localStorage.removeItem("ff1roll-notes-" + key);
+  if (notes.length) songLS.setItem("ff1roll-notes-" + key, JSON.stringify(notes));
+  else songLS.removeItem("ff1roll-notes-" + key);
   if (gone && key === S.songKey) { // it may be live in the open song — drop there too
     const k = S.rollnotes.findIndex(n => n.added && n.b1 === gone.b1 &&
       n.q1 === gone.q1 && n.text === gone.text);
@@ -588,7 +589,7 @@ export function markPublished(key, stamp, content, opts) {
       if (isComposition() && !opts.keepDraft) saveDraft(true); // draft now clean, based on this save
     }
     if (opts.midSig !== undefined) { // patch in the baked signature saveDraft(true) doesn't know about
-      let d = null; try { d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
+      let d = null; try { d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
       if (d) { d.midSig = opts.midSig; try { draftWrite(key, d); } catch (err) {} }
     }
     S.lastSubtitle = undefined;
@@ -596,9 +597,9 @@ export function markPublished(key, stamp, content, opts) {
     draw();
   } else {
     recordLastSync(key, content || "");
-    localStorage.removeItem("ff1roll-notes-" + key); // this device's local additions are now canonical in the repo file
+    songLS.removeItem("ff1roll-notes-" + key); // this device's local additions are now canonical in the repo file
     let d = null;
-    try { d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
+    try { d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
     if (d) {
       d.dirty = false;
       if (stamp) d.savedStamp = stamp;
@@ -702,7 +703,7 @@ export async function fingerprintOldDrafts() {
   try {
     for (const key of draftKeys()) {
       if (!syncable(key)) continue;
-      let d = null; try { d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
+      let d = null; try { d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
       if (!d || !d.dirty) { pubCheck.delete(key); continue; }
       if (!d.tracks) { pubCheck.set(key, "not checked: its notes live in this device's database (an import)"); continue; }
       const r = await pubCompareDraft(key, d);
