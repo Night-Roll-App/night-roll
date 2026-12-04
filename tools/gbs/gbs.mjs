@@ -5,6 +5,8 @@
 // Format facts: tools/gbs/RESEARCH.md §1.
 import { SM83 } from "./cpu-sm83.mjs";
 import { microYield } from "../nsf/nsf.mjs";
+import { fieldCredit } from "../credit.mjs";
+export { CREDIT_V, cleanCredit, musicByCredit } from "../credit.mjs"; // as tools/nsf/nsf.mjs: the import reads them off the chip's module set
 
 export const GB_CLOCK = 4194304;            // DMG master clock, Hz
 const VBLANK_HZ = GB_CLOCK / 70224;         // 59.7275 Hz, one LCD frame
@@ -39,6 +41,7 @@ export function parseGBS(buf) {
     playRateHz,
     name: str(0x10, 32),
     artist: str(0x30, 32),
+    credit: fieldCredit(d.subarray(0x30, 0x50)), // the author as a composer credit: "" for "<?>" (tools/credit.mjs)
     copyright: str(0x50, 32),
     data: d.subarray(0x70),
   };

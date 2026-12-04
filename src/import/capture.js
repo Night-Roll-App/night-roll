@@ -460,7 +460,40 @@ export function impTrackPlan(M, set, fileSet, m3uList, strays) {
   }).filter(e => e && e.slot >= 1 && e.slot <= fileSet[e.file].parsed.songs);
   return fileSet.flatMap((f, fi) => Array.from({length: f.parsed.songs}, (_, i) => ({n: f.offset + i + 1, slot: i + 1, file: fi, title: fi ? fileBase(f) + " track-" + String(i + 1).padStart(2, "0") : null})));
 }
-export async function openChipImport(kind, bytes, name, m3uList, files, playlist) {
+// The composer credit a song's own rip states (docs/plans/2026-12-03-retro-composers.md §2); "" when it states none —
+// a blank is never filled from a company, a ripper or a table of games. A one-song file: its own tag (the reader's
+// `credit`: composer= then artist=, xid6 then ID666, the GD3 author), else the tag of a library it names (a PS1
+// set's .psflib). A whole-soundtrack file: its header's name, or the album playlist's "# Music by" line when that
+// says more — the header stops at 31 characters, and an .nsfe's whole name arrives as that line (hub.js nsfeExpand).
+export function impCredit(sess, n) {
+  const M = sess.M || {}, row = (sess.rows && sess.rows[n]) || {};
+  if (!M.cleanCredit) return "";
+  const own = M.cleanCredit((row.parsed || sess.nsf || {}).credit);
+  if (sess.set) {
+    if (own || !M.psfFileCredit || !M.libLookup) return own;
+    for (const lib of (row.parsed && row.parsed.libs) || []) {
+      const f = M.libLookup(sess.libs, lib), c = f && f.bytes ? M.psfFileCredit(f.bytes) : "";
+      if (c) return c;
+    }
+    return "";
+  }
+  const by = M.cleanCredit(sess.musicBy);
+  return by.length > own.length ? by : own;
+}
+// The stub's two fields: composer (absent when the file has none) and creditV — "this song's file has been read for
+// a credit", the mark a later backfill skips. A reader module too old to read credits marks nothing.
+// OFF until the IndexedDB stub store lands (Retro 1.1): the stubs still live in localStorage, which a full phone had
+// no room left in (2026-12-03), and these fields add ~35 characters a song. The game page reads the credit from the
+// chip file at display time meanwhile (src/player/player.js playerCreditOf). Turning this on is the whole change.
+export const IMP_CREDIT_STUBS = false;
+export function impCreditStub(sess, n) {
+  const M = sess.M || {};
+  if (!IMP_CREDIT_STUBS || !M.cleanCredit || !M.CREDIT_V) return {};
+  const composer = impCredit(sess, n);
+  return {...(composer ? {composer} : {}), creditV: M.CREDIT_V};
+}
+// m3uTexts: the album's playlists as text, for their "# Music by" comment (impCredit)
+export async function openChipImport(kind, bytes, name, m3uList, files, playlist, m3uTexts) {
   kind = kind || "nsf";
   const M = await chipModules(kind);
   const perFile = !!CHIPS[kind].perFile;
@@ -504,7 +537,8 @@ export async function openChipImport(kind, bytes, name, m3uList, files, playlist
     }
     let off = 0; for (const f of fileSet) { f.offset = off; off += f.parsed.songs; }
   }
-  S.nsfSess = {chip: kind, M, nsf, bytes: perFile ? null : bytes, set, files: fileSet, libs: perFile ? libFiles : null, rows: []};
+  const musicBy = M.musicByCredit && Array.isArray(m3uTexts) ? m3uTexts.map(t => M.musicByCredit(t)).sort((a, b) => b.length - a.length)[0] || "" : "";
+  S.nsfSess = {chip: kind, M, nsf, bytes: perFile ? null : bytes, set, files: fileSet, libs: perFile ? libFiles : null, musicBy, rows: []};
   document.getElementById("imptitle").textContent =
     ((nsf.name || name) + (nsf.artist && nsf.artist !== "<?>" ? " — " + nsf.artist : "")).toUpperCase();
   document.getElementById("impslug").value = titleCaseSlug(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows; slugify() of it gives the folder slug back
@@ -794,7 +828,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     // src: the file the song came from — a re-import of that file skips its capture (impHaveSkip)
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impCreditStub(sess, n), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();

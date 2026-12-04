@@ -1668,6 +1668,8 @@
   #playerbody .psrowmain:active, #playerbody .pssong:active, #playermenu .psmenuitem:active { transform: none; filter: none; background: var(--panel2); }
   .psrowtitle { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
   .psrowmeta, .psgamemeta, .psmenumeta { font-size: 0.875rem; color: var(--dim); }
+  /* "Music by …" under the game's line (docs/plans/2026-12-03-retro-composers.md §4.1): the same grey, two lines at most, then … */
+  .psgamecredit { font-size: 0.875rem; color: var(--dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .psrow.now .psrowtitle, .psplaying { color: var(--gold); }
   .psrow { transition: background-color 0.6s ease-out; }
   .psrow.psflash { background: var(--panel2); transition: none; } /* ‹ Library: the game you came from, lit for a moment */

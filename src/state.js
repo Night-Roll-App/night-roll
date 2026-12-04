@@ -225,6 +225,8 @@ export const S = {
     jumpSync: null, // the Library list's own function that lights the jump bar's chip for the system in view (#playerbody's scroll calls it); null on other pages
     libScrolledAt: 0, // performance.now() of #playerbody's last scroll: a press before it is never a long press
     fxOpen: null, // the game id whose Sound effects fold is open on its page (memory only)
+    credits: {}, // game id → {n: its track count, text: the "Music by" credit ("" = none), loading?, failed?: when}: read at display time, memory only (playerCreditOf)
+    creditLine: null, // the open game page's "Music by" element (a credit read after the page drew fills it in place)
     fx: "skip", // sound effects (#1630): "skip" (the default) or "play" with the songs; device pref nr-player-fx
     fxGame: {}, // a game's own sound-effects choice, game id → "skip" | "play" (only where it differs); device pref nr-player-fxgame
     mark: null, // the game id whose "Mark sound effects…" page is open (memory only)
