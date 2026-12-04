@@ -1,6 +1,6 @@
 import { FOLDER_NAMES } from "../model/catalog.js";
 import { S } from "../state.js";
-import { expandZips, isZip, zipName } from "./zip.js";
+import { expandZips, isZip, zipName, zipEocdOf, zipCdEntries, zipLocalHeaderLength, zipJunk, inflateRaw, ZIP_TAIL } from "./zip.js";
 import { renameImportDraft } from "./capture.js";
 import { impRowId } from "./capture.js";
 import { chipVaultFileSlug } from "../audio/chip.js";
@@ -25,7 +25,8 @@ import { streamedAudioMagic } from "./capture.js";
 import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge } from "./capture.js";
+import { impQueuePaint } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld } from "./capture.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -392,8 +393,12 @@ export async function importTagged(loaded) {
 // one album from importAlbums into the import sheet; true once its session is open
 export async function openChipAlbum(a) {
   if (a.zipFile) { // a game of a many-zip pick (openPickedFileList): its zip is read again now, on its own
-    const r = await zipPickAlbums(a.zipFile, a.zipName);
-    a = r.albums[a.part || 0];
+    const r = await zipPickAlbums(a.zipFile, a.zipName, a.zipChunk); // a zip too big to read whole: only this game's piece
+    a = r.albums[a.zipChunk != null ? a.chunkPart || 0 : a.part || 0];
+    if (!a) throw new Error("its files could not be read");
+  } else if (a.folderFiles) { // a game of a folder pick (folderFeed): its files are read again now, on their own
+    const albums = await folderGameAlbums(a.folderFiles, a.folder.key, a.folder.multi, a.folder.suffix);
+    a = albums[a.part || 0];
     if (!a) throw new Error("its files could not be read");
   }
   const names = a.m3us.length ? [].concat(...a.m3us.map(x => parseM3u(decodeM3u(x.bytes)))) : null;
@@ -443,13 +448,17 @@ export function archiveLaterLine(name) {
 export async function openPickedFileList(files) { // File objects from the picker, a drop, a folder or a hand-over
   // an import picked while the song store is still opening would see no stubs and no zip record and write over them
   if (!songLS.ready()) await kvOpen();
+  // a folder: a game at a time (folderFeed). The Player only: the editor's folder pick still takes SoundFonts,
+  // recordings and MIDI by their header (code review 13)
+  if (PLAYER && files.some(f => pickedFolderOf(f).zip)) return openFolderPick(files);
   const later = files.filter(f => ARCHIVE_LATER.test(f.name)); // archives we cannot read yet: said, never parsed as music
   if (later.length) {
     setInfo(archiveLaterLine(later[0].name));
     files = files.filter(f => !later.includes(f));
     if (!files.length) return;
   }
-  if (files.length < 2 || !files.every(f => zipName(f.name))) {
+  const bigZip = PLAYER && files.length === 1 && zipName(files[0].name) && (files[0].size || 0) >= importPartBytes(); // read in pieces, below
+  if ((files.length < 2 && !bigZip) || !files.every(f => zipName(f.name))) {
     let loaded = [];
     for (const f of files) {
       if (pickedFolderOf(f).zip && /^\./.test(f.name)) continue; // a folder's hidden files (.DS_Store, ._x) are the system's, not his
@@ -481,7 +490,7 @@ export async function openPickedFileList(files) { // File objects from the picke
       if (!r.albums.length) empty.push(files[i].name);
       for (let k = 0; k < r.albums.length; k++) {
         const a = r.albums[k];
-        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, note: a.note || "", files: [], m3us: [], zipFile: files[i], zipName: files[i].name, part: k, zipKey})) return;
+        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, note: a.note || "", files: [], m3us: [], zipFile: files[i], zipName: files[i].name, part: k, zipKey, ...zipChunkOf(a)})) return;
         found++;
       }
       r = null;
@@ -492,12 +501,333 @@ export async function openPickedFileList(files) { // File objects from the picke
     else if (skipped.length) setInfo("zip: skipped " + skipped.length + " entr" + (skipped.length === 1 ? "y" : "ies") + " (" + skipped.slice(0, 3).join(", ") + (skipped.length > 3 ? ", …" : "") + ")");
   });
 }
-// one zip of a pick, read whole on its own, as openPickedFiles reads a pick: its chip albums (bytes and all) and the entries it skipped
-export async function zipPickAlbums(file, name) {
-  const z = await expandZips([{name: name || file.name, bytes: new Uint8Array(await file.arrayBuffer())}]);
+// ---- Import a folder (nr plans/2026-12-04-import-folder.md, review change 3 — Retro's slice). A folder pick used to
+// read every file it held into memory before the import screen came (the #1383 failure, on the folder path). Now the
+// screen opens at once and the pick goes through the queue a game at a time, as many zips do: each game's files are
+// read to list its songs and let go, then read again when its turn comes. The queue holds File references (or, from
+// the Retro shell, the address of its copy — nativeIncoming), never the bytes. The same rule as the shell's
+// FolderPick.swift makes the games:
+//  · a folder that directly holds music files is one game; a "Disc 1"/"CD 2" folder is part of its parent's game
+//  · a zip in the folder is a game of its own (several, when it holds several)
+//  · a set library (.psflib, .psf2lib, .usflib) in a folder above goes with every game below it
+//  · only the kinds the import reads are taken (FOLDER_IMPORT_EXTS; a file with no extension is tried); every other
+//    file is left alone and counted; .7z/.rar/.rsn get archiveLaterLine
+// A flat folder of many one-song files stays one game, the way a pick of those files is one (in parts, past importPartBytes).
+// The list the Retro shell copies (app-player FolderPick.swift exts — its unit test and check-release.sh compare them).
+export const FOLDER_IMPORT_EXTS = ["zip", "nsf", "nsfe", "gbs", "spc", "vgm", "vgz", "psf", "minipsf", "psflib", "psf2", "minipsf2", "psf2lib", "usf", "miniusf", "usflib", "m3u", "m3u8", "mid", "midi"];
+export const FOLDER_LIB = /\.(psflib|psf2lib|usflib)$/i;
+export const FOLDER_DISC = /^(disc|disk|cd)[ _-]*[0-9a-z]{1,2}$/i;
+export const FOLDER_MAX_FILES = 5000, FOLDER_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+// What one game may read into the page at once (code review 2, #1383: a pick read whole reloaded the page). A game
+// bigger than this is split into parts ("Game (part 2)"), each with the game's libraries and playlists; one file
+// bigger than this on its own is left out and said (the shell does not copy it: FolderPick.swift maxFileBytes); a zip
+// bigger than this is read in ranges, a folder of it at a time (zipPickAlbums).
+export const IMPORT_PART_BYTES = 64 * 1024 * 1024;
+export function importPartBytes() { return S.impPartBytes || IMPORT_PART_BYTES; }
+export function folderPathOf(f) { return String((f && (f.nrPath || f.webkitRelativePath)) || (f && f.name) || ""); }
+const folderShared = p => FOLDER_LIB.test(p) || /\.m3u8?$/i.test(p); // what every part of a split game carries
+// one game's files → its parts, each under cap; a file that cannot fit (with the game's libraries) goes in big
+export function folderParts(files, cap, big) {
+  const sz = f => f.size || 0, name = f => folderPathOf(f).split("/").pop();
+  const shared = files.filter(f => folderShared(folderPathOf(f))), rest = files.filter(f => !folderShared(folderPathOf(f)));
+  const base = shared.reduce((t, f) => t + sz(f), 0);
+  if (base > cap) { big.push(...shared.filter(f => FOLDER_LIB.test(folderPathOf(f))).map(name)); return []; }
+  const parts = [];
+  let cur = [], n = base;
+  for (const f of rest) {
+    if (sz(f) + base > cap) { big.push(name(f)); continue; }
+    if (cur.length && n + sz(f) > cap) { parts.push(cur); cur = []; n = base; }
+    cur.push(f); n += sz(f);
+  }
+  if (cur.length) parts.push(cur);
+  return parts.map(p => p.concat(shared));
+}
+// pure: the picked files → {groups: [{key, files, zipFile?, suffix?}], midis, other, archives, cut, big}
+export function folderGroups(files, limits) {
+  const lim = limits || {files: FOLDER_MAX_FILES, bytes: FOLDER_MAX_BYTES};
+  const cap = lim.part || importPartBytes();
+  const cmp = (a, b) => a.localeCompare(b, undefined, {numeric: true});
+  const kept = [], midis = [], archives = [], big = [];
+  let other = 0;
+  for (const f of files) {
+    const p = folderPathOf(f), parts = p.split("/").filter(Boolean), name = parts[parts.length - 1] || f.name || "";
+    if (parts.some(x => x.startsWith(".") || x === "__MACOSX")) continue; // the system's files (.DS_Store, ._x), not his
+    const m = /\.([a-z0-9]+)$/i.exec(name), ext = m ? m[1].toLowerCase() : "";
+    if (ARCHIVE_LATER.test(name)) { archives.push(name); other++; continue; }
+    if (ext && !FOLDER_IMPORT_EXTS.includes(ext)) { other++; continue; }
+    if (ext === "mid" || ext === "midi") { midis.push(f); continue; }
+    kept.push({f, p, dir: parts.slice(0, -1).join("/"), ext});
+  }
+  kept.sort((a, b) => cmp(a.p, b.p));
+  const keyOf = k => {
+    if (k.ext === "zip") return k.p;
+    const parts = k.dir.split("/");
+    return parts.length > 1 && FOLDER_DISC.test(parts[parts.length - 1]) ? parts.slice(0, -1).join("/") : k.dir;
+  };
+  const libs = kept.filter(k => FOLDER_LIB.test(k.p)), order = [], by = new Map();
+  for (const k of kept) {
+    if (FOLDER_LIB.test(k.p)) continue;
+    const key = keyOf(k);
+    if (!by.has(key)) { by.set(key, []); order.push(key); }
+    by.get(key).push(k);
+  }
+  const libsFor = dir => libs.filter(l => dir === l.dir || dir.startsWith(l.dir + "/"));
+  const groups = [], seen = new Set();
+  let n = 0, bytes = 0, cut = false;
+  for (const key of order) {
+    const own = by.get(key);
+    const zip = own[0].ext === "zip";
+    const dirs = [...new Set(own.map(k => k.dir))];
+    const mine = zip ? own : own.concat(libs.filter(l => dirs.includes(l.dir) || key === l.dir || key.startsWith(l.dir + "/"))); // its own folders' libraries, and those above
+    const fresh = mine.filter(k => !seen.has(k.p));
+    const b = fresh.reduce((t, k) => t + (k.f.size || 0), 0);
+    if (n + fresh.length > lim.files || bytes + b > lim.bytes) { cut = true; break; } // at a game's edge, never half a game
+    n += fresh.length; bytes += b;
+    for (const k of fresh) seen.add(k.p);
+    if (zip) { groups.push({key, files: [mine[0].f], zipFile: mine[0].f}); continue; }
+    // Disc folders join their game, unless two of them hold a library or playlist of the same name: then the second
+    // would be renamed and its songs would load the first disc's (code review 15) — each disc is its own game
+    const named = new Map();
+    for (const k of mine) if (folderShared(k.p) && k.dir !== key && dirs.includes(k.dir)) { const nm = k.p.split("/").pop().toLowerCase(); named.set(nm, (named.get(nm) || 0) + 1); }
+    const split = dirs.length > 1 && [...named.values()].some(c => c > 1);
+    const sets = split ? dirs.map(d => ({key: d, suffix: " — " + d.split("/").pop(), files: own.filter(k => k.dir === d).concat(libsFor(d)).map(k => k.f)}))
+      : [{key, suffix: "", files: mine.map(k => k.f)}];
+    for (const s of sets) {
+      const parts = folderParts(s.files, cap, big);
+      parts.forEach((p, i) => groups.push({key: s.key, files: p, ...(s.suffix || parts.length > 1 ? {suffix: s.suffix + (parts.length > 1 ? " (part " + (i + 1) + ")" : "")} : {})}));
+    }
+  }
+  return {groups, midis, other, archives, cut, big};
+}
+// a folder game's import key, from its files' paths and sizes (nothing read): impZipKnown says "already in" for a
+// folder imported whole before, unchanged, its songs still here
+export function folderKey(g) {
+  let h = 2166136261, size = 0;
+  const list = g.files.map(f => folderPathOf(f) + ":" + (f.size || 0)).sort();
+  for (const line of list) for (let i = 0; i < line.length; i++) { h ^= line.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  for (const f of g.files) size += f.size || 0;
+  return "folder:" + String(g.key.split("/").pop()).toLowerCase().replace(/\|/g, " ") + (g.suffix ? String(g.suffix).toLowerCase().replace(/\|/g, " ") : "") + "|" + size + "|" + h.toString(16);
+}
+// A file of the Retro shell's copy is held by address ({nrUrl}, nativeIncoming's folderRef) and by its place under the
+// shell's incoming folder ({nrRel}: "<batch>/<slot>/<name>"). The address names the app's container, which an app
+// update can change, so a resume rebuilds it from the shell's incoming folder as this page sees it (code review 6).
+export async function pickedUrl(f) {
+  if (f.nrRel && !S.impIncomingBase && S.impReadyP) await S.impReadyP;
+  return f.nrRel && S.impIncomingBase ? S.impIncomingBase.replace(/\/+$/, "") + "/" + f.nrRel : f.nrUrl;
+}
+const isRef = f => !!(f && (f.nrUrl || f.nrRel) && typeof f.arrayBuffer !== "function");
+// a picked file's bytes: a File/Blob, or the Retro shell's copy by its address
+export async function pickedBytes(f) {
+  if (isRef(f)) {
+    const r = await fetch(await pickedUrl(f));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  return new Uint8Array(await f.arrayBuffer());
+}
+// bytes a to b of a picked file, without reading the rest (the shell's copy: a Range request, which Capacitor's file
+// handler answers with 206; one that sends the whole file is cut here)
+export async function pickedRange(f, a, b) {
+  if (b <= a) return new Uint8Array(0);
+  if (isRef(f)) {
+    const r = await fetch(await pickedUrl(f), {headers: {Range: "bytes=" + a + "-" + (b - 1)}});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const u = new Uint8Array(await r.arrayBuffer());
+    return r.status === 206 ? u : u.slice(a, b);
+  }
+  return new Uint8Array(await f.slice(a, b).arrayBuffer());
+}
+// a picked file as impZipKey reads it (its two ends): the shell's copy by ranges, never whole (code review 14)
+export function pickedBlob(f) {
+  if (!isRef(f)) return f;
+  return {name: f.name, size: f.size || 0, slice: (a, b) => ({arrayBuffer: async () => { const u = await pickedRange(f, a, b); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }})};
+}
+// one folder game, read now and on its own: its chip albums (bytes and all). The game's files share one folder (its
+// key) so a Disc 1/Disc 2 game and a library from above make one album; a name that repeats inside it gets " 2".
+// multi: the pick holds other games beside it under the same top folder (the label names its folder, as a zip's does);
+// suffix: " (part 2)" for a part of a game too big to read at once, " — Disc 2" for a disc read on its own
+export async function folderGameAlbums(files, key, multi, suffix) {
+  const parts = String(key).split("/"), top = parts[0], dir = parts.slice(1).join("/");
+  const loaded = [], used = new Set();
+  for (const f of files) {
+    let name = f.name || folderPathOf(f).split("/").pop();
+    for (let i = 2; used.has(name.toLowerCase()); i++) name = (f.name || "").replace(/(\.[a-z0-9]+)?$/i, " " + i + "$1");
+    used.add(name.toLowerCase());
+    loaded.push({name, bytes: await pickedBytes(f), zip: top, dir});
+  }
+  const all = await nsfeExpand(loaded);
+  const chips = all.filter(x => /\.m3u8?$/i.test(x.name) || chipKindOf(x.bytes, x.name));
+  const albums = chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [];
+  if (multi && dir) for (const a of albums) if (a.label === top) a.label = top + " — " + dir.split("/").pop();
+  if (suffix) for (const a of albums) a.label += suffix;
+  return albums;
+}
+const listOf = (xs, n) => xs.slice(0, n).join(", ") + (xs.length > n ? " and " + (xs.length - n) + " more" : "");
+// the lines a folder pick ends with: what was left alone, cut or stopped (info: the shell's batch fields)
+export function folderNotes(fg, info) {
+  const i = info || {}, out = [];
+  const other = (fg.other || 0) + (i.other || 0);
+  if (i.space) out.push("Not enough free space for this folder: it needs about " + Math.ceil(i.space / 1048576) + " MB free. Free some space or pick a smaller folder.");
+  if (i.offline) out.push("Stopped: the files were not arriving (no connection?). Pick the folder again for the rest (games already in are skipped).");
+  else if (i.stopped) out.push("Stopped: the games copied before Stop were imported. Pick the folder again for the rest (games already in are skipped).");
+  if (fg.cut || i.cut) out.push("This folder is very large: importing the first " + FOLDER_MAX_FILES.toLocaleString("en-US") + " files. Pick a smaller folder for the rest.");
+  const failed = i.failed || [];
+  if (failed.length) out.push("couldn't copy " + listOf(failed, 3));
+  const big = (fg.big || []).concat(i.tooBig || []);
+  if (big.length) out.push("left out, too big to read at once (over " + Math.round(importPartBytes() / 1048576) + " MB): " + listOf([...new Set(big)], 3));
+  if (other) out.push(other + " other file" + (other === 1 ? "" : "s") + " left alone");
+  const arc = (fg.archives || []).concat(i.archives || []);
+  if (arc.length) out.push(archiveLaterLine(arc[0]));
+  if (fg.midis && fg.midis.length && fg.groups.length) out.push("MIDI files: pick them separately");
+  return out;
+}
+const zipChunkOf = a => a.chunk != null ? {zipChunk: a.chunk, chunkPart: a.chunkPart} : {};
+// the queue's feed for a folder pick: every game listed (read once, let go), "already in" ones not read at all
+export async function folderFeed(fg, add, at) {
+  await impNotesRefresh(); // impZipKnown: a game whose songs lost their notes imports again
+  const tops = new Map();
+  for (const g of fg.groups) if (!g.zipFile) { const t = g.key.split("/")[0]; tops.set(t, (tops.get(t) || 0) + 1); }
+  let found = 0;
+  const skipped = [];
+  for (let i = 0; i < fg.groups.length; i++) {
+    at(i, fg.groups.length);
+    const g = fg.groups[i];
+    if (g.zipFile) {
+      let zipKey = null; try { zipKey = await impZipKey(g.zipFile.name, pickedBlob(g.zipFile)); } catch (err) { zipKey = null; }
+      const known = zipKey && impZipKnown(zipKey);
+      if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return found; found++; continue; }
+      let r;
+      try { r = await zipPickAlbums(g.zipFile, g.zipFile.name); } catch (err) { skipped.push(g.zipFile.name + " (" + err.message + ")"); continue; }
+      for (let k = 0; k < r.albums.length; k++) {
+        const a = r.albums[k];
+        if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, note: a.note || "", files: [], m3us: [], zipFile: g.zipFile, zipName: g.zipFile.name, part: k, zipKey, ...zipChunkOf(a)})) return found;
+        found++;
+      }
+      r = null;
+      await yieldTask();
+      continue;
+    }
+    const zipKey = folderKey(g), known = impZipKnown(zipKey);
+    if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return found; found++; continue; }
+    const multi = (tops.get(g.key.split("/")[0]) || 0) > 1;
+    let albums;
+    try { albums = await folderGameAlbums(g.files, g.key, multi, g.suffix); } catch (err) { skipped.push(g.key.split("/").pop() + " (" + err.message + ")"); continue; }
+    for (let k = 0; k < albums.length; k++) {
+      const a = albums[k];
+      if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, note: a.note || "", files: [], m3us: [], folderFiles: g.files, folder: {key: g.key, multi, ...(g.suffix ? {suffix: g.suffix} : {})}, part: k, zipKey})) return found;
+      found++;
+    }
+    albums = null;
+    await yieldTask();
+  }
+  if (skipped.length) setInfo("couldn't read " + listOf(skipped, 3));
+  return found;
+}
+// a folder pick (the browser's folder input, a folder dropped or handed over, or the Retro shell's copy of one).
+// keepIn: {batch} — the shell batch it came in (a resume that lists the games again: folderRelist)
+export async function openFolderPick(files, info, copy, keepIn) {
+  if (!songLS.ready()) await kvOpen();
+  let fg = copy ? null : folderGroups(files);
+  let notes = fg ? folderNotes(fg, info) : [];
+  if (fg && !fg.groups.length) return folderEnd(fg, notes);
+  await impQueueRun([], openChipAlbum, null, async (add, at, keep) => {
+    const q = S.impQueue;
+    if (copy) { // the Retro shell is still copying the folder: the screen shows that (impPlayerPaint), Stop reaches it
+      q.copy = copy;
+      const got = await copy.arrived;
+      if (q.copy === copy) q.copy = null;
+      files = got.files; info = got.info;
+      fg = folderGroups(files);
+      notes = folderNotes(fg, info);
+    }
+    q.folderNote = notes.join(" · ");
+    // kept before any game is read (code review 1): a page that reloads while the games are listed carries on by
+    // listing them again (impResumeBoot → folderRelist), and the shell's copy is let go once that is over
+    if (fg.groups.length && keep) await keep({batch: (copy && copy.batch) || (keepIn && keepIn.batch) || null, relist: {files: files.map(f => ({f, p: folderPathOf(f)})), info: info || null}});
+    const found = fg.groups.length ? await folderFeed(fg, add, at) : 0;
+    if (!found && !(fg.midis.length && !fg.groups.length)) setInfo(notes.length ? notes.join(" · ") : "nothing to import in that folder — no music files in it");
+    else if (notes.length) setInfo(notes.join(" · "));
+  });
+  if (fg && !fg.groups.length) await folderEnd(fg, notes);
+}
+// a kept folder pick the page reloaded in while its games were being listed: listed again, from the same files
+export async function folderRelist(rec) {
+  const r = (rec && rec.relist) || {};
+  const files = (r.files || []).map(x => { const f = x && x.f; if (f && x.p && !f.nrPath) try { f.nrPath = x.p; } catch (err) { /* a frozen object keeps its own path */ } return f; }).filter(Boolean);
+  if (!files.length) return false;
+  await openFolderPick(files, r.info || null, null, {batch: rec.batch || null});
+  return true;
+}
+async function folderEnd(fg, notes) { // no game in the pick: its MIDI files the old way, else the line that says why
+  if (fg.midis.length) {
+    const loaded = [];
+    for (const f of fg.midis) loaded.push({name: f.name, bytes: await pickedBytes(f)});
+    await openPickedFiles(loaded);
+    if (notes.length) setInfo(notes.join(" · "));
+    return;
+  }
+  setInfo(notes.length && !(notes.length === 1 && / left alone$/.test(notes[0])) ? notes.join(" · ") : "nothing to import in that folder — no music files in it");
+}
+// one zip of a pick, read on its own: its chip albums (bytes and all) and the entries it skipped. A zip under
+// importPartBytes() is read whole, as openPickedFiles reads a pick; a bigger one in ranges (zipStreamAlbums), and
+// chunk (its album's zipChunk) reads only that piece of it
+export async function zipPickAlbums(file, name, chunk) {
+  if ((file.size || 0) >= importPartBytes()) return zipStreamAlbums(file, name || file.name, chunk);
+  const z = await expandZips([{name: name || file.name, bytes: await pickedBytes(file)}]);
   const files = await nsfeExpand(z.files);
   const chips = files.filter(x => /\.m3u8?$/i.test(x.name) || chipKindOf(x.bytes, x.name));
   return {albums: chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [], skipped: z.skipped};
+}
+// a big zip, a piece at a time: its directory is read from its end, its entries cut into pieces under the cap the
+// way a folder's games are (one folder of it, split into parts when it is bigger, its libraries and playlists in
+// each), and only the entries of one piece are read and inflated at once. Each album says its piece (chunk) and its
+// place in it (chunkPart), so its turn reads that piece alone.
+export async function zipStreamAlbums(file, name, only) {
+  const cap = importPartBytes(), size = file.size || 0;
+  const eo = zipEocdOf(await pickedRange(file, Math.max(0, size - ZIP_TAIL), size));
+  const entries = zipCdEntries(await pickedRange(file, eo.cdOff, eo.cdOff + eo.cdSize), 0, eo.count);
+  const skipped = [], kept = [];
+  for (const en of entries) {
+    if (zipJunk(en)) { if (!en.dir && en.usize) skipped.push(en.name); continue; }
+    if (en.method !== 0 && en.method !== 8) { skipped.push(en.name); continue; }
+    if (en.usize > cap) { skipped.push(en.name + " (too big to read at once)"); continue; }
+    kept.push({en, p: en.name, dir: en.name.split("/").slice(0, -1).join("/")});
+  }
+  const lib = k => FOLDER_LIB.test(k.p), shared = k => folderShared(k.p);
+  const dirs = [...new Set(kept.filter(k => !shared(k)).map(k => k.dir))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+  const pieces = [];
+  for (const d of dirs) {
+    const common = kept.filter(k => (lib(k) && (k.dir === "" || d === k.dir || d.startsWith(k.dir + "/"))) || (!lib(k) && shared(k) && k.dir === d));
+    const base = common.reduce((t, k) => t + k.en.usize, 0);
+    if (base > cap) { skipped.push(d + "/ (too big to read at once)"); continue; }
+    const mine = [];
+    let cur = [], n = base;
+    for (const k of kept) {
+      if (shared(k) || k.dir !== d) continue;
+      if (cur.length && n + k.en.usize > cap) { mine.push(cur); cur = []; n = base; }
+      cur.push(k); n += k.en.usize;
+    }
+    if (cur.length) mine.push(cur);
+    mine.forEach((m, i) => pieces.push({items: m.concat(common), suffix: mine.length > 1 ? " (part " + (i + 1) + ")" : ""}));
+  }
+  const albums = [];
+  for (let c = 0; c < pieces.length; c++) {
+    if (only != null && c !== only) continue;
+    const loaded = [];
+    for (const k of pieces[c].items) {
+      try {
+        const head = await pickedRange(file, k.en.offset, k.en.offset + 30), at = k.en.offset + zipLocalHeaderLength(head);
+        const raw = await pickedRange(file, at, at + k.en.csize);
+        loaded.push({name: k.p.split("/").pop(), bytes: k.en.method === 0 ? raw : await inflateRaw(raw), dir: k.dir, zip: name});
+      } catch (err) { skipped.push(k.p); }
+    }
+    const all = await nsfeExpand(loaded);
+    const chips = all.filter(x => /\.m3u8?$/i.test(x.name) || chipKindOf(x.bytes, x.name));
+    const as = chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [];
+    as.forEach((a, k) => { a.chunk = c; a.chunkPart = k; a.label += pieces[c].suffix; albums.push(a); });
+    await yieldTask();
+  }
+  return {albums, skipped};
 }
 // what counts as music in a pick: a chip file, a playlist, a SoundFont, audio, or a MIDI header anywhere in it
 export function isMusicFile(f) {
@@ -618,8 +948,10 @@ export function nativeOpenHook() { // boot, after the first song: the cold-start
     const imp = nativeImport();
     if (imp) { // the Retro Player shell's own path (1.1): files come as nr-incoming batches, file: URLs on appUrlOpen are the same files again
       // Capacitor's triggerEvent copies the batch's fields onto the event itself (e.batch, e.files), not e.detail
-      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files}); });
-      imp.ready().catch(() => {});
+      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files, folder: e.folder, other: e.other, archives: e.archives, cut: e.cut, stopped: e.stopped, failed: e.failed, space: e.space, tooBig: e.tooBig, offline: e.offline}); });
+      window.addEventListener("nr-incoming-progress", e => { nativeProgress(e); });
+      // ready: the shell sends what it holds (again, after a page reload: code review 3) and says where its copies are
+      S.impReadyP = imp.ready().then(r => { if (r && r.incoming) S.impIncomingBase = String(r.incoming); }).catch(() => {});
     }
     const open = url => { if (imp && /^file:/i.test(url || "")) return; nativeOpenUrl(url); };
     app.addListener("appUrlOpen", e => { open(e && e.url); });
@@ -657,13 +989,52 @@ function incomingFile(blob, e) {
   if (path.includes("/")) f.nrPath = path;
   return f;
 }
+// the shell is listing or copying a folder (ImportPlugin nr-incoming-progress): the first event of a batch opens the
+// import screen, which shows it ("Copying game 3 of 40") with Stop until the batch itself comes (nativeIncoming)
+export function nativeProgress(p) {
+  if (!p || !p.batch) return;
+  let c = S.impCopy;
+  if (!c || c.batch !== p.batch) {
+    c = S.impCopy = {batch: p.batch, phase: "", found: 0, game: 0, games: 0, copied: 0, of: 0, name: "", stop: false, over: false};
+    c.arrived = new Promise(res => { c.arrive = res; });
+    stop();
+    closeFileMenus();
+    c.finished = openFolderPick([], null, c).catch(err => setInfo("could not import: " + err.message)).finally(() => { c.over = true; });
+  }
+  for (const k of ["phase", "found", "game", "games", "copied", "of", "name"]) if (p[k] != null) c[k] = p[k];
+  impQueuePaint();
+}
 // a lone file that is none of the music kinds is a MIDI: it opens as a local draft, as nativeOpenUrl does
 function handedOverMidi(bytes, name) {
   return !isZip(bytes) && !zipName(name) && !chipKindOf(bytes, name) && !/\.nsfe$/i.test(name) && !audioMagic(bytes) && !streamedAudioMagic(bytes) && !/\.m3u8?$/i.test(name) && !ARCHIVE_LATER.test(name);
 }
+// A folder (batch.folder): the files stay in the shell's copy, held by address ({name, nrPath, size, nrUrl}) and read
+// a game at a time (folderFeed); the copy goes once the import is over. While the shell copies, its
+// nr-incoming-progress events open the import screen (nativeProgress) and this batch is handed to it.
+export function folderRef(e) {
+  const url = String(e.url || ""), m = /\/incoming\/(b[0-9]+-[0-9A-Fa-f-]+\/.+)$/.exec(url);
+  return {name: String(e.name || "file"), nrPath: String(e.path || e.name || ""), size: +e.size || 0, nrUrl: url, ...(m ? {nrRel: m[1]} : {})};
+}
 export async function nativeIncoming(batch) {
   const imp = nativeImport(), list = batch && Array.isArray(batch.files) ? batch.files : [];
   const files = [], bad = [];
+  // the shell sends a batch again after a page reload until the page says done (code review 3): one the kept import
+  // already holds is carried on by impResumeBoot, never imported twice — and its copy stays until that is over
+  if (batch && batch.batch && await impBatchHeld(batch.batch)) return true;
+  if (batch && batch.folder) {
+    const info = {other: batch.other || 0, archives: batch.archives || [], cut: !!batch.cut, stopped: !!batch.stopped, failed: batch.failed || [], space: batch.space || 0, tooBig: batch.tooBig || [], offline: !!batch.offline};
+    const refs = list.map(folderRef);
+    try {
+      const c = S.impCopy;
+      if (c && c.batch === batch.batch && !c.over) { c.arrive({files: refs, info}); await c.finished; }
+      else { stop(); closeFileMenus(); await openFolderPick(refs, info, null, {batch: batch.batch}); }
+      return true;
+    } catch (err) { setInfo("could not import: " + err.message); return false; }
+    finally {
+      if (S.impCopy && S.impCopy.batch === batch.batch) S.impCopy = null;
+      if (imp && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
+    }
+  }
   try {
     for (const e of list) {
       try {
@@ -680,7 +1051,8 @@ export async function nativeIncoming(batch) {
       const bytes = new Uint8Array(await files[0].arrayBuffer());
       if (handedOverMidi(bytes, files[0].name)) { localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), files[0].name); return true; }
     }
-    await openPickedFileList(files);
+    S.impBatchIn = batch && batch.batch || null; // the queue keeps it with the pick (impQueueRun), so a resume lets the copy go
+    try { await openPickedFileList(files); } finally { S.impBatchIn = null; }
     if (badLine) setInfo(badLine);
     return true;
   } catch (err) { setInfo("could not import: " + err.message); return false; }
@@ -923,7 +1295,7 @@ export function initHub1() {
     S.impResumeCheck = true;
     // both read and remove stubs: never before the song store has answered (an absent stub then is "not known yet"), and
     // not at all on a read-only old copy (what they wrote would last this launch only; what they miss is not gone)
-    setTimeout(() => kvOpen().then(() => songLS.absentIsGone() ? impResumeBoot(openChipAlbum) : null).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
+    setTimeout(() => kvOpen().then(() => songLS.absentIsGone() ? impResumeBoot(openChipAlbum, folderRelist) : null).catch(err => setInfo("⚠ the import could not carry on: " + err.message)), 1500);
     setTimeout(() => kvOpen().then(() => { if (!songLS.absentIsGone()) return; try { impTrashPurge(); } catch (err) { setInfo("⚠ old versions could not be tidied: " + err.message); } }), 1400); // replace's moved songs: a cut-short move finished, 14-day-old ones purged
   }
   document.getElementById("cfgnsfcreate").addEventListener("click", async e => {

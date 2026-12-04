@@ -334,6 +334,10 @@ export const S = {
   instNavToken: 0,
   nsfSess: null,
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
+  impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
+  impBatchIn: null, // import/hub.js nativeIncoming: the shell batch being opened now (impQueueRun keeps its id with the pick, so a resume lets the shell's copy go)
+  impIncomingBase: "", impReadyP: null, // import/hub.js nativeOpenHook: the shell's incoming folder as this page addresses it (Import.ready), and that call
+  impPartBytes: 0, // import/hub.js importPartBytes: a test's smaller cap on what one game reads at once; 0 = IMPORT_PART_BYTES
   nativeOpenBatch: null, // import/hub.js nativeOpenUrl: hand-overs arriving together, imported as one pick
   impTouchAt: 0, // when the import sheet's track list was last touched or scrolled (capture.js impBrowsing)
   impPerf: null, // ?perf=1: the stage times (ms) of the song being captured (capture.js impStage); null = not measuring

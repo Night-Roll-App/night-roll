@@ -3398,6 +3398,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Drag its round thumb", // 2026-11-29: the Retro Player's scrubber (player.js initPlayerScrub / playerSeek)
     "drawn cover", "now-playing strip", // 2026-12-03: the Retro Player Library's covers, List | Grid and strip (player.js playerCover / playerLibView / playerStrip, #1621)
     "replaces its game", // Josh #1581: a changed zip replaces its album (capture.js impReplacePlan / impReplaceFinish)
+    "Copying game 3 of 40", "other files left alone", "pick several folders at once", // nr plans/2026-12-04-import-folder.md Retro slice: the shell's copy + Stop (hub.js nativeProgress, capture.js impCopyLine), the filter's count (hub.js folderNotes), several folders per pick
     "▶ Play", "Import a folder…", // 2026-12-02 Retro import plan steps 2-3: Play after an import (player.js playerPlayImported), folders (hub.js pickFolder; ＋ Import's second line since #1621)
     "Remove from this iPhone…", "‹ Library", "long press", // #1621 retro-ui plan steps 1-3: Library rows with one …, a game's own page (player.js renderLibrary / renderGamePage / playerMenuItems)
     "three albums of Night Roll's own music", // 2026-12-03: Lantern Keep / Pocket Tides / Glass Meridian in the default library (tools/demo-albums/bundle.mjs, player.js playerGames)
