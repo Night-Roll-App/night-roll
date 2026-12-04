@@ -23,6 +23,15 @@ The three albums are now his songs + their sound annotations in albums/originals
 - **The demo-video chip files (albums-demo/) still have the loud drums**: noise channel 2.9 LU under the pitched channels on Ambush where his mix has drums 9.3 LU under (Graveyard 5.6 vs 9.1; Threnody II on Game Boy 3.9 vs 11.4; SNES drum voice peaks 8 dB over each melody voice). Fixed levels in tools/demo-albums/{nes,gb,spc}.mjs (NES_DRUM / GB_DRUM / SPC_DRUM ignore velocity and track volume). Only the how-to videos use them now. The chip renderers themselves measured clean: 0 samples at full scale on all nine, peaks −1.6 to −6.8 dBFS after the song gain, so no shared-engine fault was found behind "I hear clipping" on Game Boy.
 - `nsf.local` (a console file read from the album's own folder, chip.js) has no user now; left in place.
 
+## Loop seam re-capture (2026-12-04) — done for 67 songs in 21 albums; left open
+Device imports read their notes once on open (efc3269e, capture.js seamRereadSoon). Published albums: every song
+whose whole change was the seam's gained onsets was re-captured (cap.v 4, one commit per album). Held, because the
+dry run showed more than the seam (timeline changed, loop moved, or onsets lost — Josh's keep-old+add-copy rule
+applies, or a -recapture copy's loop note is missing): 57 songs, e.g. FF1 prelude/epilogue, Ninja Gaiden II
+credits/cutscenes, Link's Awakening main-theme/seashell-sword, Super Mario Land pipe-room, FF Legend battles.
+Not run: nes/ninja-gaiden (recapture.mjs: commitImports wrote no .mid for any of its 33 rows), game-boy/tetris
+(recapture.mjs crash: impBrowsing list.querySelector in the vm). SNES: tagged, never had the scan's cut — nothing to do.
+
 ## Queue: composer credits after the stub store (docs/plans/2026-12-03-retro-composers.md)
 Retro 1.1 shipped steps 1 and part of 4: every reader returns the credit, and the game page shows "Music by …" read from the chip file at display time, memory only (NIGHT-ROLL.md "Composer credits"). Waiting on the IndexedDB stub store above: (1) flip `IMP_CREDIT_STUBS` in src/import/capture.js so the import writes `composer` + `creditV` into each stub (re-record capture-golden: the flow stub gains `creditV`; put back the stub assertions in tests/credit.test.mjs); (2) the backfill (plan step 6), only when `S.kv.mode === "live"`; (3) then the rest of the plan: per-song lines on mixed albums, lock-screen artist, Up next heading, search by composer, the hand-edit sheet, starters' `composers` in album.json. Picked for 1.1: the plan's "A, B, C and N more" rule for several composers.
 
