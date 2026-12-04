@@ -21,7 +21,11 @@ for (const f of readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith(".mid")
   const app = await createApp();
   app.context.midiBytes = [...readFileSync(path.join(MIDI, f))];
   const rnPath = path.join(MIDI, f.replace(/\.mid$/, ".rollnotes.json"));
-  app.context.rollnotesText = existsSync(rnPath) ? readFileSync(rnPath, "utf8") : ""; // the song's pickup, if he set one (#1192) — nothing else of the sidecar is read here
+  app.context.rollnotesText = existsSync(rnPath) ? readFileSync(rnPath, "utf8") : ""; // the song's pickup and declared meter, if he set them (#1192) — nothing else of the sidecar is read here
+  // a capture (the album's nsf block) on the music's own beat counts the Learning ruler's bars (to-do #44 step 7)
+  app.context.dumpKey = path.relative(ROOT, path.join(MIDI, f));
+  const albumJson = path.join(ROOT, path.relative(ROOT, MIDI).replace(/\/songs$/, ""), "album.json");
+  app.context.albumNsf = existsSync(albumJson) ? !!JSON.parse(readFileSync(albumJson, "utf8")).nsf : false;
   const text = app.run(`(() => {
     const NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
     const pn = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
@@ -30,6 +34,13 @@ for (const f of readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith(".mid")
     let end = 0;
     r.tracks.forEach(t => t.notes.forEach(n => end = Math.max(end, n.t + n.d)));
     const P = rollnotesText ? (declaredPickupOf(parseRollnotesJSON(rollnotesText)) || 0) : 0;
+    const tsNote = rollnotesText ? parseRollnotesJSON(rollnotesText).find(n => /^timesig:\\s*\\d+\\s*\\/\\s*\\d+/.test(n.text || "")) : null;
+    const declared = tsNote ? tsNote.text.match(/(\\d+)\\s*\\/\\s*(\\d+)/).slice(1, 3).map(Number) : null;
+    const albumDir = dumpKey.replace(/\\/(?:songs\\/)?[^/]+\\.mid$/, "");
+    if (albumNsf) albumMetaCache[albumDir] = {nsf: true};
+    const og = ownBeatGridFor(r, dumpKey, {ts: declared, pickup: P, mode: "learning"});
+    delete albumMetaCache[albumDir];
+    if (og) return notesTxtForDocOwn(r, ${JSON.stringify(f)}, undefined, undefined, 0, og, declared ? declared.join("/") : "4/4? (not declared)") + "\\n";
     const T = P * (r.ppq * 4 / r.timesig[1]); // the pickup frame (#1192): rows start at "bar 0:" when the song has a pickup, as the app shows
     const nBars = Math.ceil((end - T) / bt - 0.05);
     const L = [];

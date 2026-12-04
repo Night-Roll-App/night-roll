@@ -34,10 +34,11 @@ for (const sArg of songs) {
       .map(n => pitchName(n.p) + (n.t === t ? "" : "(sustains)"));
     if (hits.length) atTarget.push({track: tr.name, pitches: hits});
   }
-  out.push({song: doc.path, anchor: fmtBQ(doc, ((loop.b1 - 1) * doc.barTicks) + (loop.q1 - 1) * doc.beatTicks),
-            target: fmtBQ(doc, t), atTarget});
+  out.push({song: doc.path, ...(loop.own ? {frame: "ruler"} : {}), // a capture's own beat: the ruler's bars (to-do #44 step 7)
+            anchor: loop.own ? fmtBQ(doc, loop.own.s) : fmtBQ(doc, ((loop.b1 - 1) * doc.barTicks) + (loop.q1 - 1) * doc.beatTicks),
+            target: loop.own ? loop.own.loopShown : fmtBQ(doc, t), atTarget});
 }
 outJson(json, out, list => list.map(o =>
   o.loop === null ? `${o.song}: no loop annotation\n`
-  : `${o.song}: loop ${o.anchor} → ${o.target}\n` +
+  : `${o.song}: loop ${o.anchor} → ${o.target}${o.frame ? " (bars count the ruler)" : ""}\n` +
     o.atTarget.map(tr => `  ${tr.track}: ${tr.pitches.join(" ")}`).join("\n") + "\n").join(""));

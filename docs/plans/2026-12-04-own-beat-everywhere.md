@@ -724,3 +724,8 @@ warp), the Notes (seamParsePos epsilon, askDrummerRange, stale comment).
 - `scoreModelStale()` rebuilds the view when the ruler changes (mode switch, re-found beat, declared meter).
 - scoreTap/scoreErase used `mi · m.bt` — wrong with a pickup too (pre-existing); now `scoreMeasureAtX` → `mIndex`.
 - MusicXML/tab: `bt = vbt`, `pickup = vT`, `ts = model.ts`, keys at `tickOf(v)`, tempos moved to v and scaled (`exportBpm`). Printed pages (Export score) use the same Learning model. MIDI export keeps the file's own ticks (the plan's §3 lists score, MusicXML, tab, print only).
+
+## Step 7 (query tools + .notes.txt) — build notes (2026-12-04)
+
+- `notesTxtForDocOwn` moved to model/rollnotes.js (one writer for read_song, the notes export, Publish's `.notes.txt` and tools/dump_notes.mjs); a second header line "# bars count the ruler: … N beats a bar (the declared count, else four)". `notesTxtFor` takes it on `ownBeatGridFor(doc, key, {ts, pickup, mode: "learning"})` — never `appMode()`, never `S.gridDiv`; a chop adds one header line.
+- tools/query-lib.mjs: `doc.grid` = the Learning grid (album.json's nsf block set only for that question); `parseBQ`/`fmtBQ` count the ruler (fmtBQ with the readouts' tenth-of-a-16th tolerance), `parseEdge`/`atEnd` give notes' span edges (nearest own 16th), `lenQ` lengths in own beats, `frameLine` the header. at/span/pitch-census/song-diff/annotations/loop-targets print the header and use these; annotations' `to` on a grid = the start of the last beat covered. No grid: byte for byte as before.

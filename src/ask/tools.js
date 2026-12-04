@@ -5,6 +5,7 @@ import { setKeepPitch } from "../audio/chip-pitch.js";
 import { dedupedNotesWithIndex } from "../model/rollnotes.js";
 import { annoShown } from "../model/rollnotes.js";
 import { FILE_UNDER } from "../model/rollnotes.js";
+import { notesTxtForDocOwn } from "../model/rollnotes.js";
 import { visibleNotes } from "../model/rollnotes.js";
 import { S } from "../state.js";
 import { noteToJSON } from "../model/rollnotes.js";
@@ -356,38 +357,6 @@ export function notesTxtForDoc(doc, name, fromBar, toBar, maxChars, key, g) { //
       if (!ns.length) continue;
       const row = "bar " + (b + 1) + ": " + ns.map(n => fmt((n.t - b * bt) / doc.ppq + 1) + " " + pn(n.p) + " " + fmt(n.d / doc.ppq)).join(", ");
       if (maxChars && size + row.length + 40 > maxChars) { cut = b + 1; break; }
-      rows.push(row); size += row.length + 1;
-    }
-    if (rows.length) { L.push("", "## track " + (ti + 1) + (tr.name ? " (" + tr.name + ")" : "")); L.push(...rows); }
-  });
-  if (cut !== null) L.push("# (cut at bar " + cut + " to fit — the rest: from_bar " + cut + (b1 < nBars ? ", to_bar " + b1 : "") + ")");
-  return L.join("\n");
-}
-// notesTxtForDoc on a capture's own beat (to-do #44 §5): bars of the music's beat from its bar 1,
-// a note in the bar of its nearest own 16th, beats and lengths in its own beats, the tempo scaled
-export function notesTxtForDocOwn(doc, name, fromBar, toBar, maxChars, g, tsLabel) {
-  const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const pn = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
-  const barLen = g.beat * g.beatsPerBar, line = b => g.origin + (b - 1) * barLen;
-  let end = 0;
-  doc.tracks.forEach(t => t.notes.forEach(n => { if (!n.gone) end = Math.max(end, n.t + n.d); }));
-  const nBars = Math.max(1, Math.ceil((end - g.origin) / barLen - 1e-9)), first = shownFirstBar(g); // the context's count (shownBarsCount)
-  const b0 = Math.max(first, fromBar === undefined || fromBar === null || fromBar === "" ? first : Math.round(+fromBar)), b1 = Math.min(nBars, toBar || nBars);
-  const fmt = x => x.toFixed(2).replace(/\.?0+$/, "");
-  const beatIn = (t, b) => { let u = (t - line(b)) / (g.beat / 4); if (Math.abs(u - Math.round(u)) <= 0.1) u = Math.round(u); return u / 4 + 1; };
-  const bpm = 6e7 / doc.tempos[0].usq * (doc.ppq * 4 / g.ts[1]) / g.beat;
-  const L = ["# " + name + " — " + tsLabel + ", " + Math.round(bpm) + "bpm, " + nBars + " bars on the music's own beat" + (b0 > first || b1 < nBars ? " (bars " + b0 + "–" + b1 + " shown)" : ""),
-             "# Format: bar N: beat pitch duration-in-beats; duration is GATE TIME, rhythm comes from onset spacing; sharp spelling, no key stated"];
-  let size = L.join("\n").length, cut = null;
-  doc.tracks.forEach((tr, ti) => {
-    const rows = [];
-    for (let b = b0; b <= b1; b++) {
-      if (cut !== null && b > cut) break;
-      const e0 = Math.max(0, noteEdgeTick(b, g)), e1 = noteEdgeTick(b + 1, g);
-      const ns = tr.notes.filter(n => !n.gone && n.t >= e0 && n.t < e1);
-      if (!ns.length) continue;
-      const row = "bar " + b + ": " + ns.map(n => fmt(beatIn(n.t, b)) + " " + pn(n.p) + " " + fmt(n.d / g.beat)).join(", ");
-      if (maxChars && size + row.length + 40 > maxChars) { cut = b; break; }
       rows.push(row); size += row.length + 1;
     }
     if (rows.length) { L.push("", "## track " + (ti + 1) + (tr.name ? " (" + tr.name + ")" : "")); L.push(...rows); }

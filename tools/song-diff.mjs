@@ -2,7 +2,7 @@
 // Per-track added / removed / changed notes, de-duplicated, grouped by bar.
 // The hand-rolled diff from 2026-08-18, correct by default.
 import "./vm-flag.mjs"; // first: re-execs with --experimental-vm-modules if missing (docs/split-plan.md §3.5)
-import { loadSong, fmtBQ, pitchName, outJson } from "./query-lib.mjs";
+import { loadSong, fmtBQ, lenQ, frameLine, pitchName, outJson } from "./query-lib.mjs";
 
 const argv = process.argv.slice(2).filter(a => a !== "--json");
 const json = process.argv.includes("--json");
@@ -17,7 +17,7 @@ for (const name of names) {
   const ta = A.tracks.find(t => t.name === name), tb = B.tracks.find(t => t.name === name);
   const ma = new Map((ta ? ta.notes : []).map(n => [key(n), n]));
   const mb = new Map((tb ? tb.notes : []).map(n => [key(n), n]));
-  const fmt = (doc, n) => `${pitchName(n.p)}@${fmtBQ(doc, n.t)}(${+(n.d / doc.ppq).toFixed(3)}q v${n.v})`;
+  const fmt = (doc, n) => `${pitchName(n.p)}@${fmtBQ(doc, n.t)}(${+lenQ(doc, n.d).toFixed(3)}q v${n.v})`;
   const added = [...mb.values()].filter(n => !ma.has(key(n))).map(n => fmt(B, n));
   const removed = [...ma.values()].filter(n => !mb.has(key(n))).map(n => fmt(A, n));
   const changed = [...mb.values()].filter(n => {
@@ -28,7 +28,7 @@ for (const name of names) {
     out.tracks.push({track: name, onlyIn: !ta ? "new" : !tb ? "old" : undefined, added, removed, changed});
 }
 outJson(json, out, o => {
-  let s = `${o.old} → ${o.new}\n`;
+  let s = (frameLine(A) || frameLine(B)) + `${o.old} → ${o.new}\n`;
   if (!o.tracks.length) return s + "  identical (by start+pitch, duration, velocity)\n";
   for (const tr of o.tracks) {
     s += `  ${tr.track}${tr.onlyIn ? " (only in " + tr.onlyIn + ")" : ""}:\n`;

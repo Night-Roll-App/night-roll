@@ -5,7 +5,7 @@
 // --comments ALSO prints the coach's <song>.comments.json, verbatim (her words,
 // her name and time) — only when asked; the default dump never reads that file.
 import "./vm-flag.mjs"; // first: re-execs with --experimental-vm-modules if missing (docs/split-plan.md §3.5)
-import { loadSong, fmtBQ, outJson, resolveSong } from "./query-lib.mjs";
+import { loadSong, fmtBQ, frameLine, outJson, resolveSong } from "./query-lib.mjs";
 import { existsSync, readFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
@@ -26,8 +26,12 @@ const typeOf = n =>
   n.songnote ? "songnote" : // his titled song notes: "songnote: <title>" in `text`, the body in `note`
   n.pickup !== undefined ? "pickup" : // the song's pickup (#1192): "pickup: N" beats before bar 1; every anchor is in that frame (bar 0 = the pickup)
   /^lane:/.test(n.text) ? "lane" : /^chop:/.test(n.text) ? "chop" : "text";
+// on a capture's own beat (n.own): where it sits on the ruler — at = its start, to = the
+// start of the last beat it covers (q2's inclusive meaning), loops' targets as the ruler reads them
 const rows = doc.rollnotes.map(n => ({
-  type: typeOf(n), at: n.b1 + "." + n.q1, to: n.b2 ? n.b2 + "." + (n.q2 ?? 1) : null,
+  type: typeOf(n),
+  at: n.own ? fmtBQ(doc, n.own.s) : n.b1 + "." + n.q1,
+  to: n.own ? (n.own.e === null ? null : fmtBQ(doc, Math.max(n.own.s, n.own.e - doc.grid.beat))) : n.b2 ? n.b2 + "." + (n.q2 ?? 1) : null,
   text: n.text, note: n.note || undefined,
 })).filter(r => !typeArg || r.type === typeArg);
 
@@ -51,7 +55,7 @@ if (withComments) {
   comments = existsSync(cp) ? (JSON.parse(readFileSync(cp, "utf8")).comments || []) : [];
 }
 outJson(json, {song: doc.path, annotations: rows, anomalies, ...(comments ? {comments} : {})}, o => {
-  let s = `${o.song}\n`;
+  let s = frameLine(doc) + `${o.song}\n`;
   for (const r of o.annotations)
     s += `  ${r.type.padEnd(8)} ${r.at}${r.to ? "–" + r.to : ""}  ${r.text}${r.note ? "  ✱ " + r.note.split("\n")[0] : ""}\n`;
   s += o.anomalies.length ? "ANOMALIES:\n" + o.anomalies.map(a => "  ⚠ " + a).join("\n") + "\n" : "no anomalies\n";

@@ -21,7 +21,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `sounding.mjs` | Sounding-pitch offsets for sequence-chip captures (PS1, N64): typed note vs what the sample plays. |
 | `percussion-census.mjs --album <console>/<slug>\|<files>` | PS1/PS2: per channel group, whether the capture's kitify marks it kit and by which rule (or `melodic bank`: a drum table kitify measured as pitched), with each program's sample facts (one-shot, root confidence, flatness, harmonicity); rips cached like `recapture.mjs`. |
 | `kit-guess.mjs` | Guesses which drum index is kick / snare / hats from rhythm alone. |
-| `query-lib.mjs` | The shared loader the query tools are built on. |
+| `query-lib.mjs` | The shared loader the query tools are built on. On a capture with its own beat, `doc.grid` (the Learning ruler) makes parseBQ/fmtBQ count the ruler's bars. |
 | `vm-flag.mjs` | Import first in any directly-run tool: re-execs Node with `--experimental-vm-modules`. |
 
 ## Repo and app maintenance
@@ -31,7 +31,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `build_help.mjs` | Generates `docs/HELP.md` from `help/help.html` + the help tabs in index.html. Never edit the output. |
 | `build_ask_help.mjs` | Writes Help → AI's "AI commands" rows into `help/help.html` (between the ask-commands markers) from the act registry (src/ask/actions.js); run it after adding an action, then `build_help.mjs`. A vm test fails while the rows are stale. |
 | `build_manifest.mjs` | Builds `albums/manifest.json` by scanning `albums/*/` (titles from filenames + each `album.json`). |
-| `dump_notes.mjs [dir ...]` | Writes `<song>.notes.txt` beside every .mid — plain-text dumps analysis sessions can read. Reads the sidecar's `pickup` (#1192): rows then start at `bar 0:`, as the app numbers them. |
+| `dump_notes.mjs [dir ...]` | Writes `<song>.notes.txt` beside every .mid — plain-text dumps analysis sessions can read. Reads the sidecar's `pickup` (#1192): rows then start at `bar 0:`, as the app numbers them. A capture on its own beat (to-do #44) gets the app's own-beat dump: the Learning ruler's bars, byte-identical to the app's .notes.txt. |
 | `musicxml-dump.mjs <song.mid> [--rollnotes f\|none] [--out f] [--parts shown\|all] [--txt]` | Export score / tab's MusicXML (and, with `--txt`, its ASCII tab files) for one song, headless through the app's own loader and writers — the ship checklist's file and the guitar app's round-trip fixture. A key only where the song's own rollnotes declare one. |
 | `musicxml-check.sh <file.musicxml> [...]` | Validates MusicXML against the W3C 4.0 XSD vendored in `tests/fixtures/musicxml-xsd/` (xmllint `--nonet`, the schema's own catalog). Exit 0 = well-formed and schema-valid. |
 | `album-order.mjs [--write]` | Orders an album's songs by the game's own track order instead of alphabetically. |

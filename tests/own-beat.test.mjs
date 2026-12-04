@@ -906,3 +906,49 @@ test("own beat step 6: MusicXML and the .txt tab count the Learning grid's bars 
     for (const [, d] of learning) assert.doesNotMatch(String(d), /3\/4|beats>3</, "no found meter in a file");
   } finally { closeWaltz(); }
 });
+
+// ---- Step 7: the query tools and .notes.txt on the Learning grid (review A1: files and analysis sessions never see Normal's count)
+test("own beat step 7: the published .notes.txt counts the Learning ruler's bars on the Waltz — same bytes in Normal and Learning and with a custom grid on; no meter found, no key", () => {
+  try {
+    const txt = (mode, gridDiv) => { openWaltz(mode); run(`S.gridDiv = ${gridDiv || null}; S.rollnotes = []; finalizeNotes();`); return val(`notesTxtFor()`); };
+    const learning = txt("learning"), normal = txt("normal"), custom = txt("learning", 6);
+    assert.equal(normal, learning, "Normal mode's found count never reaches the file");
+    assert.equal(custom, learning, "the device's custom grid toggle never reaches the file");
+    assert.match(learning.split("\n")[0], /bars on the music's own beat/, learning.split("\n")[0]);
+    assert.match(learning, /\n# bars count the ruler\b/, "the one header line Q9 asks for");
+    assert.doesNotMatch(learning, /3\/4|~|key:/, "no found meter, no key");
+    // a row's beats sit on the ruler: the bass's downbeat in bar 9 reads beat 1
+    openWaltz("learning");
+    const want = val(`(() => { const g = learningGrid(), e0 = noteEdgeTick(9, g), e1 = noteEdgeTick(10, g); return S.song.tracks.map(t => t.notes.filter(n => n.t >= e0 && n.t < e1).length); })()`);
+    const tracks = learning.split("\n## track ").slice(1);
+    tracks.forEach((block, i) => {
+      const row = block.split("\n").find(l => /^bar 9: /.test(l));
+      assert.equal(row ? row.split(", ").length : 0, want[i], "track " + (i + 1) + " bar 9 holds the notes that belong to ruler bar 9");
+    });
+  } finally { run(`S.gridDiv = null;`); closeWaltz(); }
+});
+
+test("own beat step 7: the query tools read the Learning ruler's bars on a capture (one header line, no meter), an FF1 capture on its file's grid exactly as before", async () => {
+  const q = await import("../tools/query-lib.mjs");
+  const doc = await q.loadSong("albums/nes/final-fantasy-ii/waltz.mid");
+  assert.ok(doc.grid, "the Waltz has its own beat in the tools");
+  assert.equal(doc.grid.beatsPerBar, 4, "Learning's count (nothing declared): four");
+  openWaltz("learning");
+  try {
+    const line9 = val(`shownToTick(9, 1, learningGrid())`);
+    assert.ok(Math.abs(q.parseBQ(doc, "9.1") - line9) < 0.5, "9.1 is the ruler's line");
+    assert.equal(q.fmtBQ(doc, Math.round(line9) - 2), "9.1", "a note a hair early reads on its line");
+    assert.equal(q.fmtBQ(doc, line9 + doc.grid.beat * 1.5), "9.2.5");
+  } finally { closeWaltz(); }
+  // the CLI: a header line, the onset of the bar-9 downbeat on 9.1
+  const { execFileSync } = await import("node:child_process");
+  const at = execFileSync(process.execPath, ["tools/at.mjs", "albums/nes/final-fantasy-ii/waltz.mid", "9.1"], {cwd: new URL("..", import.meta.url), encoding: "utf8"});
+  assert.match(at, /^# bars count the ruler/m, at.split("\n")[0]);
+  assert.match(at, /onset 9\.1 .*starts here/, at);
+  assert.doesNotMatch(at, /\d\/\d|meter|key/i, "no meter, no key");
+  // FF1: no own grid, the file's frame byte for byte
+  const ff1 = await q.loadSong("albums/nes/final-fantasy-i/songs/overworld.mid");
+  assert.equal(ff1.grid, null);
+  assert.equal(q.fmtBQ(ff1, ff1.barTicks * 8 + ff1.beatTicks), "9.2");
+  assert.equal(q.parseBQ(ff1, "9.2"), ff1.barTicks * 8 + ff1.beatTicks + (ff1.pickupTicks || 0));
+});
