@@ -35,10 +35,18 @@ export function lockedAnnoSong() { return !!S.song && !editableSong() && !LINK_S
 // reason read_bars reads S.song rather than the repo file). Audio tracks
 // have no notes and are left out; the drum flag is read BEFORE the filter so
 // trackIsDrums sees the real track index.
-export function factsDocFromState() {
-  return {ppq: S.song.ppq, barTicks: barTicks(), beatTicks: beatTicks(),
+// g: an own grid (✦ Annotate on a capture) — the facts then count the ruler's bars:
+// every tick moved onto a line where the ruler's bar k starts at (k − 1) bars, whole
+// ticks, so a fact's "bar 9" is the ruler's 9. No grid: the file's frame as before.
+export function factsDocFromState(g = null) {
+  const doc = {ppq: S.song.ppq, barTicks: barTicks(), beatTicks: beatTicks(),
     tracks: S.song.tracks.map((t, ti) => ({name: t.name, kind: t.kind, drums: trackIsDrums(ti), notes: t.notes.filter(n => !n.gone)})).filter(t => t.kind !== "audio"),
     rollnotes: visibleNotes()}; // visibleNotes: the FACTS (Analyze, Annotate, the ✦ Ask grounding) never see a Learning-hidden ✦ AI estimate
+  if (!g) return doc;
+  const k = doc.beatTicks / g.beat, v = t => Math.round((t - g.origin) * k);
+  return {...doc, barTicks: doc.beatTicks * g.beatsPerBar,
+    tracks: doc.tracks.map(t => ({...t, notes: t.notes.map(n => ({...n, t: v(n.t), d: Math.max(1, Math.round(n.d * k))}))})),
+    rollnotes: doc.rollnotes.map(n => ({...n, start: v(n.start), ...(typeof n.end === "number" ? {end: v(n.end)} : {})}))};
 }
 
 // ---- estimateKey (P3): Krumhansl-Schmuckler, Normal mode only ----

@@ -19,6 +19,7 @@ import { askKeySpellComment } from "./context.js";
 import { trackIsDrums, GM_DRUM_NAMES } from "../model/grid.js";
 import { trackAudible } from "../audio/engine.js";
 import { askBarRow } from "./context.js";
+import { askLastBar } from "./context.js";
 import { askSpanNotesCompact } from "./context.js";
 import { LETTER_PC } from "../theory/chords.js";
 import { pedalLabel } from "../theory/chords.js";
@@ -950,6 +951,8 @@ import { wmCloseWindow, wmAllowed, wmInnerWidth, wmDockSide, wmDockBottomWindow,
 import { AROUND_LAYERS } from "../gen/around.js";
 import { MARCH_BOOK, marchCustom, marchFrame } from "../gen/march.js";
 import { songLS } from "../platform/songstore.js";
+// a capture's own beat: the generators write on the music's beat in the ruler's bars (genOnGrid, review A8); no grid = nothing added
+export function askGenGrid() { const g = askGrid(); return g ? {grid: g} : {}; }
 export function askDrummerRange(a) {
   const bt = askBarLen(), nBars = askBarsCount();
   if (a.section !== undefined && a.section !== null && String(a.section).trim()) {
@@ -957,7 +960,7 @@ export function askDrummerRange(a) {
     const secs = visibleNotes().filter(n => n.section && String(n.text || "").trim().toLowerCase() === want); // visibleNotes: no Learning-hidden ✦ AI section
     const span = n => { // the Drummer sheet's own prefill convention: a point section is one bar, a ranged one ends where its last beat ends
       const from = Math.max(1, askNoteBar(n.start)), e = n.end || n.start + bt; // bar 0 is never a generator target (plan Q6)
-      return {fromBar: from, toBar: Math.max(from, askNoteBar(e - 1 - askBeatLen() / 8))};
+      return {fromBar: from, toBar: Math.max(from, askLastBar(e))}; // the half-16th pull-back only on an own grid (a file-frame end a hair into a bar covers it)
     };
     if (secs.length === 1) return span(secs[0]);
     if (secs.length > 1) throw new Error("\"" + a.section + "\" labels " + secs.length + " spans (" + secs.map(n => { const r = span(n); return "bars " + r.fromBar + "–" + r.toBar; }).join(", ") + ") — say which bars");
@@ -1058,7 +1061,7 @@ export function askDrummerAudition(a) {
       if (bad.length) throw new Error("add: " + bad.join(", ") + " — the layers are bass_drum, cymbals, shape, ornaments");
       add = AROUND_LAYERS.filter(x => want.includes(x));
     }
-    opts = {style: "around", ...(backbone ? {backbone} : {}), add, fromBar, toBar, t0: askEdge(fromBar), t1: askEdge(toBar + 1),
+    opts = {style: "around", ...(backbone ? {backbone} : {}), add, fromBar, toBar, t0: askEdge(fromBar), t1: askEdge(toBar + 1), ...askGenGrid(),
       from: fromBar, to: toBar + 1, q: [1, 1], ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
   } else if (!(S.drAud && S.drAud.template)) throw new Error("say the bars and the backbone first (e.g. backbone snare, from_bar 1, to_bar 8)");
   if (!audNext(opts)) throw new Error((S.drAud && S.drAud.why) || S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
@@ -1086,7 +1089,7 @@ export function askDrummerMarch(a) {
   }
   const off = k => a[k] === false || String(a[k]).toLowerCase() === "false";
   const opts = {style: "march", busy, hard: busy, fillAmt: 0, parts: "all", follow: "bass", feel: "normal", bass: !off("bass_drum"), cymbals: !off("cymbals"),
-    fromBar, toBar, t0, t1, from: fromBar, to: toBar + 1, q: [1, 1], ...(cadence ? {cadence} : {}), ...(custom ? {custom} : {}),
+    fromBar, toBar, t0, t1, from: fromBar, to: toBar + 1, q: [1, 1], ...askGenGrid(), ...(cadence ? {cadence} : {}), ...(custom ? {custom} : {}),
     ...(given("seed") ? {walkSeed: Math.round(+a.seed) >>> 0} : {}),
     ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
   if (!audNext(opts)) throw new Error((S.drAud && S.drAud.why) || S.drLast && S.drLast.refused || "the Drummer refused — nothing changed");
@@ -1145,7 +1148,7 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
   if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1)) // drGenerate's own refusal, raised BEFORE it erases anything
     throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
   const seed = a.seed !== undefined && a.seed !== null && a.seed !== "" ? (Math.round(+a.seed) >>> 0) : (Math.random() * 0xFFFFFFFF) >>> 0; // the ONLY nondeterminism, same as the sheet's Generate
-  const opts = {busy, hard, fillAmt, feel, parts, follow, followTis, fromBar, toBar,
+  const opts = {busy, hard, fillAmt, feel, parts, follow, followTis, fromBar, toBar, ...askGenGrid(),
     ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
   const k = drGenerate(seed, opts);
   S.drTakes.push({seed, ...opts, from: fromBar, to: toBar + 1, q: [1, 1]}); // the sheet's take chips show and replay it (to = exclusive bar, as the sheet's own fields)
@@ -1225,7 +1228,7 @@ export function askBassist(a) {
   }
   const before = S.song.tracks[targetTi].notes.filter(n => !n.gone && n.t >= t0 && n.t < t1).length;
   const seed = a.seed !== undefined && a.seed !== null && a.seed !== "" ? (Math.round(+a.seed) >>> 0) : (Math.random() * 0xFFFFFFFF) >>> 0; // the ONLY nondeterminism, same as the sheet's Generate
-  const opts = {style, busy, oct, follow, targetTi, fromBar, toBar};
+  const opts = {style, busy, oct, follow, targetTi, fromBar, toBar, ...askGenGrid()};
   const k = bsGenerate(seed, opts);
   if (madeTrack) undoTrackAdd(targetTi, undoLen); // a bass track the Bassist made leaves with its take, same as the Drummer's kit
   const where = fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar;

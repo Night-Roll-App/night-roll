@@ -382,6 +382,7 @@ export function safetyBaseHere() { S.safetyBase = S.song ? {song: S.song, key: S
 
 export function saveDraft(clean) { // clean=true right after a successful Publish; the working copy follows every edit regardless (crash recovery)
   if (!isComposition() && !isLocalDraft()) return;
+  if (S.genFrame) return; // a generator is running in its own-beat frame: genOnGrid saves once the ticks are the music's again
   if (S.cmp && S.cmp.showing === "repo") return; // the saved copy is swapped in: writing it over the draft would destroy his edits
   if (S.restoringVersion === S.songKey) return; // a Version is being put back: the song on screen is about to be replaced (M5)
   try {

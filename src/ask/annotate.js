@@ -6,7 +6,7 @@ import { parseRollnotes } from "../model/rollnotes.js";
 import { resolveNote } from "../model/rollnotes.js";
 import { dropSupersededBy } from "../model/rollnotes.js";
 import { ROLLNOTES_LOCK_MSG } from "../model/rollnotes.js";
-import { askBeatsPerBar, askBarLen, askBeatLen, askEdge, askBarsCount, askInFileFrame } from "../model/grid.js";
+import { askBeatsPerBar, askBarLen, askBeatLen, askEdge, askBarsCount, askWithGrid, askGrid, askAt, askPos, askAnchorSpan, annoTicks, shownBars } from "../model/grid.js";
 import { trackIsDrums } from "../model/grid.js";
 import { annoSnapshot } from "../model/edits.js";
 import { pushUndo } from "../model/edits.js";
@@ -89,6 +89,23 @@ export function annotateSpanQ(bpb, b1, q1, b2, q2) { // [start, end) in absolute
   const end = b2 ? (b2 - 1) * bpb + (q2 || bpb) : start + 1e-6;
   return [start, end];
 }
+// A stored annotation's span in the same beats, counted on Ask's frame: on a capture's
+// own beat its anchors (the file's) go through their ticks to the ruler's beats from
+// bar 1's line; no grid = annotateSpanQ on its own numbers, as before.
+export function annotateNoteSpanQ(n, bpb) {
+  if (!askGrid()) return annotateSpanQ(bpb, n.b1, n.q1, n.b2, n.q2);
+  const [s, e] = annoTicks(n), q = t => (t - askAt(1)) / askBeatLen();
+  return [q(s), e === null ? q(s) + 1e-6 : q(e)];
+}
+function annotateNoteBar(n) { return askGrid() ? shownBars(n, askGrid()).b1 : n.b1; }
+// his annotation's head as the model reads it: the ruler's bar.beat on an own grid (the end = its last beat's start)
+function annotateNoteHead(n) {
+  if (!askGrid()) return annotateHead({bar: n.b1, beat: n.q1 || 1, endBar: n.b2, endBeat: n.q2});
+  const [s, e] = annoTicks(n), [b, q] = askPos(s);
+  if (e === null) return "[" + b + "." + q + "]";
+  const [eb, eq] = askPos(e - askBeatLen());
+  return "[" + b + "." + q + " - " + eb + "." + eq + "]";
+}
 // ---- the reply: JSON only, but a model may still wrap it in a fence or a
 // sentence — take the outermost {…}; anything that will not parse is "no
 // usable reply", not a guess.
@@ -169,7 +186,7 @@ export function annotateValidate(obj, {nBars, bpb, kinds}) {
 // skipped; `merged` drops an estimate that overlaps one already accepted in
 // this run (a section straddling two windows, two chords on one span).
 export function annotateOverlaps(items, existing, bpb) {
-  const theirs = existing.filter(n => !n.ai).map(n => ({kind: annotateKind(n), bar: n.b1, span: annotateSpanQ(bpb, n.b1, n.q1, n.b2, n.q2)})).filter(x => x.kind);
+  const theirs = existing.filter(n => !n.ai).map(n => ({kind: annotateKind(n), bar: annotateNoteBar(n), span: annotateNoteSpanQ(n, bpb)})).filter(x => x.kind);
   const hits = (a, b) => a[0] < b[1] && b[0] < a[1];
   const accepted = [], skipped = [], merged = [];
   for (const it of items) {
@@ -197,16 +214,24 @@ export function annotateRedraw() {
 // one pushUndo for the batch (the adoptAllChords pattern). A re-run replaces
 // an earlier AI estimate of the same kind on the same span instead of
 // stacking a twin beside it.
+// On a capture's own beat the bars are the ruler's: typed → tick → the file anchor, the
+// same askAnchorSpan add_annotation uses, and "the same span" is matched by tick
+// within a quarter of the ruler's beat (no grid: the stored numbers, exactly).
 export function annotateWrite(items, meta) {
+  const g = askGrid();
   const fresh = items.map(it => {
     const parsed = parseRollnotes(annotateHead(it) + "\n" + it.kind + ": " + it.text);
     if (!parsed.length) throw new Error("could not write " + it.kind + " " + JSON.stringify(it.text) + " at " + annotateHead(it));
+    if (g) askAnchorSpan(parsed[0], askAt(it.bar, it.beat), !it.endBar ? null : it.endBeat ? askAt(it.endBar, it.endBeat) + askBeatLen() : askAt(it.endBar + 1));
     return {it, n: parsed[0]};
   });
   if (!fresh.length) return 0;
   const before = annoSnapshot();
-  const same = (n, it) => n.ai && annotateKind(n) === it.kind && n.b1 === it.bar && (n.q1 || 1) === it.beat && (n.b2 || null) === (it.endBar || null) && (n.q2 || null) === (it.endBeat || null);
-  for (const {it} of fresh) S.rollnotes = S.rollnotes.filter(n => !same(n, it));
+  const near = (a, b) => a === null ? b === null : b !== null && Math.abs(a - b) <= askBeatLen() / 4;
+  const same = g
+    ? (n, it, f) => { if (!n.ai || annotateKind(n) !== it.kind) return false; const [s, e] = annoTicks(n), [fs, fe] = annoTicks(f); return near(s, fs) && near(e, fe); }
+    : (n, it) => n.ai && annotateKind(n) === it.kind && n.b1 === it.bar && (n.q1 || 1) === it.beat && (n.b2 || null) === (it.endBar || null) && (n.q2 || null) === (it.endBeat || null);
+  for (const {it, n: f} of fresh) S.rollnotes = S.rollnotes.filter(n => !same(n, it, f));
   for (const {n} of fresh) {
     n.added = true;
     n.ai = {model: meta.model, at: meta.at};
@@ -235,7 +260,9 @@ export function annotateClear() { // every tagged note, through the editor's own
 // on its own, every reply validated, then the accepted estimates written
 // together. Per-bar cost comes from askBarRow — the ONE place the row format
 // lives — so the split can't drift from what askSpanNotesCompact emits.
-export function annotateBarCosts() { return askInFileFrame(() => { // ✦ Annotate stays in the file's frame for now (its facts, his anchors and its replies are file-frame)
+// The bars are Ask's (the ruler's on a capture's own beat, Learning's count — never a
+// found meter); one run holds the grid it started on (g) to its last write.
+export function annotateBarCosts(g = askGrid()) { return askWithGrid(g, () => {
   const bt = askBarLen(), qt = askBeatLen(), n = askBarsCount();
   const costs = new Array(n).fill(0);
   S.song.tracks.forEach((tr, ti) => {
@@ -258,7 +285,7 @@ export function annotateWindows(costs, cap) { // [from, to] (1-based, inclusive)
 export function annotateWindowCap(budget) { return Math.max(400, budget.span - 24 * (S.song ? S.song.tracks.length : 0)); } // the track heads come off the top
 export function annotateCut(text, cap) { return text.length > cap ? text.slice(0, cap).replace(/\n[^\n]*$/, "") + "\n  … (cut)" : text; }
 export function annotateFacts(from, to, cap) { // the theory FACTS toolkit as grounding: deterministic, from the notes; a kind that cannot speak for this span is left out, never a failure
-  const doc = factsDocFromState();
+  const doc = factsDocFromState(askGrid()); // on an own grid the facts count the ruler's bars too
   const t0 = (from - 1) * doc.barTicks, t1 = to * doc.barTicks;
   const blocks = [["form", () => formFacts(doc, {from: t0, to: t1})], ["bass", () => bassFacts(doc, {from: t0, to: t1})],
                   ["melody", () => melodyFacts(doc, {from: t0, to: t1})], ["rhythm", () => rhythmFacts(doc, {from: t0, to: t1})]];
@@ -270,10 +297,10 @@ export function annotateFacts(from, to, cap) { // the theory FACTS toolkit as gr
 }
 export function annotateTheirs(from, to, bpb) { // the user's own annotations in the window, so the model builds on them (and knows an overlapping estimate is discarded)
   const [w0, w1] = [(from - 1) * bpb, to * bpb];
-  return S.rollnotes.filter(n => !n.ai && annotateKind(n)).filter(n => { const [s, e] = annotateSpanQ(bpb, n.b1, n.q1, n.b2, n.q2); return s < w1 && e > w0; })
-    .sort((a, b) => a.start - b.start).map(n => annotateHead({bar: n.b1, beat: n.q1 || 1, endBar: n.b2, endBeat: n.q2}) + " " + annotateKind(n) + ": " + n.text);
+  return S.rollnotes.filter(n => !n.ai && annotateKind(n)).filter(n => { const [s, e] = annotateNoteSpanQ(n, bpb); return s < w1 && e > w0; })
+    .sort((a, b) => a.start - b.start).map(n => annotateNoteHead(n) + " " + annotateKind(n) + ": " + n.text);
 }
-export function annotateRequest(o) { return askInFileFrame(() => annotateRequestIn(o)); }
+export function annotateRequest(o) { return askWithGrid(o.g === undefined ? askGrid() : o.g, () => annotateRequestIn(o)); }
 function annotateRequestIn({from, to, nBars, bpb, kinds, budget, title}) {
   const asked = ["sections", "chords", "keys"].filter(k => kinds[k]);
   const L = ["song: " + title, "bars " + from + "–" + to + " of " + nBars + " · meter: " + bpb + " beats per bar", "wanted: " + asked.join(", ")];
@@ -305,8 +332,9 @@ export async function annotateRun(opts = {}) {
   if (cfg().aiBackend !== "browser" && !(await aiHostOk(aiUrl()))) throw new Error("not sent — the server was not approved");
   const say = opts.say || (() => {});
   const budget = askBudget();
-  const [nBars, bpb] = askInFileFrame(() => [askBarsCount(), askBeatsPerBar()]);
-  const windows = annotateWindows(annotateBarCosts(), annotateWindowCap(budget));
+  const g = askGrid(); // held from the first window to the write (review A4)
+  const [nBars, bpb] = askWithGrid(g, () => [askBarsCount(), askBeatsPerBar()]);
+  const windows = annotateWindows(annotateBarCosts(g), annotateWindowCap(budget));
   const key = S.songKey, title = songTitleOf(key);
   const meta = {model: askModelName(), at: new Date().toISOString()};
   return new Promise((resolve, reject) => {
@@ -319,7 +347,7 @@ export async function annotateRun(opts = {}) {
           if (api.aborted) break;
           api.update(0, {st: "running", pct: i / windows.length, msg: "bars " + from + "–" + to});
           say("asking about bars " + from + "–" + to + (windows.length > 1 ? " (" + (i + 1) + " of " + windows.length + ")" : "") + "…");
-          const content = annotateRequest({from, to, nBars, bpb, kinds, budget, title});
+          const content = annotateRequest({from, to, nBars, bpb, kinds, budget, title, g});
           const out = await aiProvider().chat({system: ANNOTATE_SYS, messages: [{role: "user", content}], signal: ctl.signal, tools: [],
             onDelta: () => { if (api.aborted) ctl.abort(); }, onStatus: t => api.note(t)});
           replies.push({from, to, out});
@@ -332,9 +360,9 @@ export async function annotateRun(opts = {}) {
           catch (err) { throw new Error((windows.length > 1 ? "bars " + r.from + "–" + r.to + ": " : "") + err.message); }
         }
         items = items.filter(it => it.bar >= 1 && it.bar <= nBars);
-        const {accepted, skipped, merged} = annotateOverlaps(items, S.rollnotes, bpb);
+        const {accepted, skipped, merged} = askWithGrid(g, () => annotateOverlaps(items, S.rollnotes, bpb));
         say("writing…");
-        const written = annotateWrite(accepted, meta);
+        const written = askWithGrid(g, () => annotateWrite(accepted, meta));
         S.annotateLast = {written, skipped: skipped.length, merged: merged.length, windows: windows.length, items: accepted, at: meta.at};
         api.update(0, {st: "done", pct: 1, msg: annotateSummary(S.annotateLast)});
         setInfo("✦ AI estimates: " + annotateSummary(S.annotateLast));

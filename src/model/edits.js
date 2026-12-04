@@ -160,6 +160,7 @@ export function foldOldOverlay() {
   S.song.overlayFold = {key: S.songKey, raw, need};
 }
 export function saveEdits() {
+  if (S.genFrame) return; // a generator is running in its own-beat frame: genOnGrid saves once the ticks are the music's again
   S.editGen++; // a playing song hears the edit without stop/play (audio/transport.js picks it up)
   // label review is on-demand only (Josh, 2026-08-19: unsolicited verdicts are
   // not in the spirit of the project) — edits just retire any review flags

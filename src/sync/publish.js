@@ -665,34 +665,38 @@ export function publishAllJobStart(statusFn, onlyKeys) { // onlyKeys: one row's 
   const items = pending.map(key => ({label: chats.includes(key) ? pendingChatLabel(key) : songTitleOf(key), key}));
   const jobTitle = onlyKeys && pending.length === 1 ? "Publish " + items[0].label : onlyKeys && pending.every(k => chats.includes(k)) ? "Publish chats" : "Publish all";
   return jobStart("publishall", jobTitle, items, async api => {
-    const token = writeToken();
-    if (!token) throw new Error("No GitHub token stored yet — add one in File → Settings.");
-    const h = ghHeaders(token);
-    let failed = 0, anyPublished = false;
-    for (let i = 0; i < pending.length; i++) {
-      if (api.aborted) { for (let j = i; j < pending.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
-      const key = pending[i], short = items[i].label;
-      api.update(i, {st: "running", pct: 0});
-      api.note("Publishing " + short + "…");
-      try {
-        if (chats.includes(key)) await askCommitLog(h, key); // a chat: the log only, never publishSong — general/terminal have no song (publishSong on "terminal" once wrote terminal.rollnotes.json), and a chat-only song has no music or annotations to write
-        else { await publishSong(key, h, m => api.note(short + ": " + m)); anyPublished = true; }
-        api.update(i, {st: "done", pct: 1});
-      } catch (err) {
-        failed++;
-        api.update(i, {st: "failed", msg: err.message});
-      }
-    }
-    if (anyPublished) try { await writeSongsReadme(h); } catch (err) { /* never fatal for the publish itself — the README is best-effort */ } // once per job, not once per song (Bugs found, docs/provenance-plan.md)
-    await initCatalog().catch(() => {});
-    updateSyncBtn();
-    updateSongBtn();
-    renderSyncPending();
-    const msg = failed ? failed + " of " + pending.length + " failed to publish" : "Published " + (pending.length === 1 ? items[0].label : pending.length) + " ✓";
-    api.note(msg);
-    statusFn && statusFn(msg);
-    if (failed) throw new Error(msg);
+    try { await publishAllRun(api, pending, chats, items, statusFn); }
+    finally { S._ownBeatDocs.clear(); } // the not-open songs' own-beat cache holds every parsed song it saw (step 1–4 review)
   }, {keys: onlyKeys ? onlyKeys.slice() : null}); // the selection stays with the job: Retry re-runs these keys, not everything pending
+}
+async function publishAllRun(api, pending, chats, items, statusFn) {
+  const token = writeToken();
+  if (!token) throw new Error("No GitHub token stored yet — add one in File → Settings.");
+  const h = ghHeaders(token);
+  let failed = 0, anyPublished = false;
+  for (let i = 0; i < pending.length; i++) {
+    if (api.aborted) { for (let j = i; j < pending.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
+    const key = pending[i], short = items[i].label;
+    api.update(i, {st: "running", pct: 0});
+    api.note("Publishing " + short + "…");
+    try {
+      if (chats.includes(key)) await askCommitLog(h, key); // a chat: the log only, never publishSong — general/terminal have no song (publishSong on "terminal" once wrote terminal.rollnotes.json), and a chat-only song has no music or annotations to write
+      else { await publishSong(key, h, m => api.note(short + ": " + m)); anyPublished = true; }
+      api.update(i, {st: "done", pct: 1});
+    } catch (err) {
+      failed++;
+      api.update(i, {st: "failed", msg: err.message});
+    }
+  }
+  if (anyPublished) try { await writeSongsReadme(h); } catch (err) { /* never fatal for the publish itself — the README is best-effort */ } // once per job, not once per song (Bugs found, docs/provenance-plan.md)
+  await initCatalog().catch(() => {});
+  updateSyncBtn();
+  updateSongBtn();
+  renderSyncPending();
+  const msg = failed ? failed + " of " + pending.length + " failed to publish" : "Published " + (pending.length === 1 ? items[0].label : pending.length) + " ✓";
+  api.note(msg);
+  statusFn && statusFn(msg);
+  if (failed) throw new Error(msg);
 }
 export async function fingerprintOldDrafts() {
   if (S.pubCheckRunning || LINK_SONGS) return;

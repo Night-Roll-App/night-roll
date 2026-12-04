@@ -3,6 +3,7 @@ import { visibleNotes } from "../model/rollnotes.js";
 import { S } from "../state.js";
 import { trackIsDrums } from "../model/grid.js";
 import { barStartTick, barAtTick } from "../model/grid.js";
+import { ownToFileFrame, ownFromFileFrame, noteEdgeTick } from "../model/grid.js";
 import { beatTicks } from "../model/grid.js";
 import { posParts } from "../model/grid.js";
 import { posShort } from "../model/grid.js";
@@ -226,7 +227,56 @@ export function drBpmAt(t) { // the tempo in force at tick t (graces and rolls a
 }
 export function fmtBarBeat(t) { return posShort(posParts(t)); } // the shared position words (model/grid.js)
 
+// ---- A generator on a capture's own beat (to-do #44, plan review A8). The
+// generators count the file's bars; a capture's music beats on its own line (the
+// FF2 Waltz: every ~360 of 480 ticks), so a part written on file beats drifts off
+// it within a bar. opts.grid (✦ Ask's held Learning grid: his declared count, else
+// four — the file's count too, so bar k maps to bar k) runs `gen` in a frame where
+// the ruler's bar k IS the file's bar k: every note, annotation, key region and
+// tempo is moved onto that straight line for the one synchronous call, so the
+// generator reads the music where it plays and writes on its beat; then his notes
+// get their exact ticks back and what it wrote comes back through the same line
+// (onsets and lengths, whole ticks; raw twins and undo snapshots with it). Nothing
+// is saved while the ticks are in that frame (S.genFrame); the edit is saved once,
+// after. t0/t1 (real ticks, default the ruler's note edges) are moved the same way.
+export function genOnGrid(o, gen) {
+  const g = o.grid, song = S.song, tracks = song.tracks, k = beatTicks() / g.beat;
+  const fwd = t => ownToFileFrame(t, g), back = v => Math.round(ownFromFileFrame(v, g));
+  const nTracks = tracks.length, lens = tracks.map(tr => tr.notes.length), saved = tracks.map(tr => tr.notes.map(n => [n.t, n.d]));
+  const spans = [...S.rollnotes, ...(S.keyRegions || [])].map(n => [n, n.start, n.end]);
+  const tempos = song.tempos, undoLen = S.editUndo.length;
+  const t0 = fwd(o.t0 !== undefined ? o.t0 : noteEdgeTick(o.fromBar, g)), t1 = fwd(o.t1 !== undefined ? o.t1 : noteEdgeTick(o.toBar + 1, g));
+  for (const tr of tracks) for (const n of tr.notes) { n.t = fwd(n.t); n.d *= k; }
+  for (const [n] of spans) { n.start = fwd(n.start); if (typeof n.end === "number") n.end = fwd(n.end); }
+  if (tempos) song.tempos = tempos.map(e => ({...e, tick: e.tick ? Math.max(0, fwd(e.tick)) : 0, usq: e.usq / k})); // the music's bpm (a fill's density reads it)
+  S.genFrame = true;
+  try { return gen({...o, grid: undefined, t0, t1}); }
+  finally {
+    S.genFrame = false;
+    song.tempos = tempos;
+    for (const [n, s, e] of spans) { n.start = s; n.end = e; }
+    tracks.forEach((tr, ti) => tr.notes.forEach((n, ni) => {
+      if (ti < nTracks && ni < lens[ti]) { [n.t, n.d] = saved[ti][ni]; return; }
+      n.t = back(n.t); n.d = Math.max(1, Math.round(n.d / k));
+      const rn = song.rawNotes && n.ri !== undefined && song.rawNotes[ti] && song.rawNotes[ti][n.ri];
+      if (rn) { rn.t = n.t + S.chopS; rn.d = n.d; }
+    }));
+    const fix = e => { // an undo entry that snapshots one of his notes (Around my part's "mod") holds its real ticks
+      if (e.kind === "group") for (const x of e.entries) fix(x);
+      else if (e.kind === "mod") for (const it of e.items || []) if (it.ti < nTracks && it.ni < lens[it.ti] && it.t !== undefined) [it.t, it.d] = saved[it.ti][it.ni];
+    };
+    S.editUndo.slice(undoLen).forEach(fix);
+    if (S.editUndo.length > undoLen) {
+      if (tracks.length > nTracks) saveDraft();
+      saveEdits();
+      computeSongEnd();
+      if (S.viewMode === "score") buildScoreModel();
+      draw();
+    }
+  }
+}
 export function drGenerate(seed, energyOrOpts, fromBar, toBar, t0Override, t1Override, fillAmt) {
+  if (energyOrOpts && typeof energyOrOpts === "object" && energyOrOpts.grid) return genOnGrid(energyOrOpts, o => drGenerate(seed, o));
   // v2 (advisor spec): busy = density, hard = velocity, follow = what the kick
   // listens to, feel = backbeat rate. Legacy positional call maps energy ->
   // busy = hard = energy, and hard 3 / follow bass / feel normal is BIT-

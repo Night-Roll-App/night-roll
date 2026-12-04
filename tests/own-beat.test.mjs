@@ -1085,3 +1085,127 @@ test("own beat leftover (step 5 review 7): an annotation typed ON the ruler's ba
     assert.equal(val(`shownBars(S.rollnotes.find(n => n.text === "ten")).b1`), 12, "it reads bar 12, with its music");
   } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
 });
+
+// ---- To-do #44 web leftovers (open-items "Bars on the music's own beat")
+test("own beat leftover: ✦ Annotate counts the ruler's bars on the Waltz — its windows, the NOTES it sends, his annotations it lists and clashes with, and the anchors it writes; Learning still refuses it", () => {
+  openWaltz("normal");
+  try {
+    run(`S.rollnotes = []; finalizeNotes();`);
+    const g = val(`learningGrid()`), line = (b, q = 1) => val(`shownToTick(${b}, ${q}, learningGrid())`);
+    assert.ok(g, "the Waltz has an own grid");
+    assert.equal(val(`annotateBarCosts().length`), val(`shownBarsCount(learningGrid())`), "one window cost per ruler bar");
+    assert.notEqual(val(`annotateBarCosts().length`), val(`fullBarsCount()`), "not the file's bar count (the case)");
+    const req = val(`annotateRequest({from: 9, to: 10, nBars: shownBarsCount(learningGrid()), bpb: 4, kinds: {sections: true, chords: true, keys: true}, budget: askBudget(), title: "t"})`);
+    const notes = req.slice(req.indexOf("NOTES:\n") + 7);
+    assert.equal(notes, val(`askSpanNotesCompact(noteEdgeTick(9, learningGrid()), noteEdgeTick(11, learningGrid()), askBudget().span + 400)`), "the NOTES are the ruler's bars 9 through 10");
+    assert.match(req, /meter: 4 beats per bar/);
+    assert.doesNotMatch(req, /3 beats|3\/4/, "no found meter");
+    // his own section on ruler bars 9 through 10 (stored in the file's frame)
+    const a9 = val(`anchorFromTick(shownToTick(9, 1, learningGrid()))`), a11 = val(`anchorFromTick(shownToTick(11, 1, learningGrid()))`);
+    scratchAnnos([{at: [a9.b, a9.q], until: [a11.b, a11.q], type: "section", label: "His"}]);
+    assert.match(val(`annotateTheirs(9, 10, 4).join("\\n")`), /^\[9\.1 - 10\.4\] section: His/, "listed in the ruler's bars");
+    const items = [{kind: "section", bar: 9, beat: 1, endBar: 10, endBeat: null, text: "B"}, {kind: "section", bar: 13, beat: 1, endBar: 16, endBeat: null, text: "C"},
+                   {kind: "chord", bar: 13, beat: 2, endBar: 13, endBeat: 3, text: "G"}];
+    const r = val(`(() => { const r = annotateOverlaps(${JSON.stringify(items)}, S.rollnotes, 4); return {acc: r.accepted.map(x => x.text), skip: r.skipped.map(x => x.text)}; })()`);
+    assert.deepEqual(r, {acc: ["C", "G"], skip: ["B"]}, "his section on the ruler's 9 through 10 wins over an estimate there");
+    run(`annotateWrite(${JSON.stringify(items.slice(1))}, {model: "m", at: "x"});`);
+    const w = val(`(() => { const s = S.rollnotes.find(n => n.ai && n.section), c = S.rollnotes.find(n => n.ai && n.chord);
+      return {s: annoTicks(s), sb: shownBars(s, learningGrid()), c: annoTicks(c)}; })()`);
+    assert.deepEqual(w.sb, {b1: 13, b2: 16});
+    assert.ok(Math.abs(w.s[0] - line(13)) <= 0.5 && Math.abs(w.s[1] - line(17)) <= 1, "section C on the ruler's 13 up to 17: " + JSON.stringify(w.s));
+    assert.ok(Math.abs(w.c[0] - line(13, 2)) <= 0.5 && Math.abs(w.c[1] - line(13, 4)) <= 1, "chord G from 13.2 through beat 3: " + JSON.stringify(w.c));
+    run(`annotateWrite(${JSON.stringify(items.slice(1))}, {model: "m", at: "y"});`);
+    assert.equal(val(`S.rollnotes.filter(n => n.ai).length`), 2, "a re-run replaces its own estimates on the same ruler span");
+    // Learning: still never reachable
+    run(`setAppMode("learning");`);
+    assert.match(val(`annotateGate()`), /Normal mode only/);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); songLS.removeItem(notesStoreKey());`); closeWaltz(); }
+});
+
+test("own beat leftover: ✦ Annotate on a song with no own grid sends and writes the file's bars exactly as before", () => {
+  plainScratch("local/own-beat-annotate-nogrid.mid");
+  try {
+    run(`setAppMode("normal"); S.rollnotes = []; finalizeNotes();`);
+    assert.equal(val(`annotateBarCosts().length`), val(`fullBarsCount()`));
+    run(`annotateWrite([{kind: "chord", bar: 3, beat: 2, endBar: 3, endBeat: 3, text: "G"}], {model: "m", at: "x"});`);
+    assert.deepEqual(val(`(() => { const j = noteToJSON(S.rollnotes[0]); return [j.at, j.to]; })()`), [[3, 2], [3, 3]]);
+  } finally { run(`S.rollnotes = []; finalizeNotes(); songLS.removeItem(notesStoreKey()); setAppMode("learning"); S.songKey = null; S._ownBeat = null;`); }
+});
+
+// the Waltz with its music unlocked (the harness only: a capture's notes are locked in the app)
+function unlockWaltz() { run(`songLS.setItem(draftStoreKey(S.songKey), "{}"); RULES.capture.editNotes = true;`); }
+function relockWaltz() { run(`songLS.removeItem(draftStoreKey(${JSON.stringify(KEY)})); localStorage.removeItem("ff1roll-edits-" + ${JSON.stringify(KEY)}); RULES.capture.editNotes = false; drTakes = []; bsTakes = [];`); }
+const allNotes = () => val(`S.song.tracks.map(t => t.notes.map(n => [n.t, n.d, n.p, !!n.gone]))`);
+function addedSince(before) { return val(`S.song.tracks.flatMap((t, ti) => t.notes.slice(${JSON.stringify(before.map(t => t.length))}[ti] || 0).filter(n => !n.gone).map(n => ({ti, t: n.t, d: n.d})))`); }
+// onsets: the song's own note onsets — a kick that follows the bass lands on the captured bass note itself
+function onOwnSixteenths(hits, g, from, to, onsets = []) {
+  const s = g.beat / 4;
+  for (const h of hits) {
+    const u = (h.t - g.origin) / s;
+    assert.ok(Math.abs(u - Math.round(u)) * s <= 1.5 || onsets.some(t => Math.abs(t - h.t) <= 1), "on an own 16th or on his note: " + h.t + " (" + (u - Math.round(u)).toFixed(3) + " of a 16th off)");
+    assert.ok(h.t >= from && h.t < to, "inside the ruler's bars: " + h.t + " in [" + from + ", " + to + ")");
+  }
+}
+test("own beat leftover (review A8): the Drummer and the Bassist on the ruler's bars 9 through 10 write on the music's beat — every onset on an own 16th inside those bars, lengths in own beats; his notes keep their ticks; one undo; the stored overlay holds the real ticks", async () => {
+  openWaltz("learning");
+  unlockWaltz();
+  try {
+    // read before the call: the take's notes change the note count, and the grid is found again from them
+    const g = val(`learningGrid()`), from = val(`noteEdgeTick(9, learningGrid())`), to = val(`noteEdgeTick(11, learningGrid())`), line9 = val(`shownToTick(9, 1, learningGrid())`);
+    const before = allNotes();
+    await app.run(`askAct({do: [{action: "drummer", from_bar: 9, to_bar: 10, seed: 7, fills: 0}]})`);
+    const dr = addedSince(before);
+    assert.ok(dr.length >= 8, "the Drummer wrote hits: " + dr.length);
+    onOwnSixteenths(dr, g, from, to, before.flat().map(n => n[0]));
+    const grid16 = dr.filter(h => { const u = (h.t - g.origin) / (g.beat / 4); return Math.abs(u - Math.round(u)) * g.beat / 4 <= 1.5; });
+    assert.ok(grid16.length >= dr.length - 4, "all but the bass-following kicks on own 16ths: " + grid16.length + " of " + dr.length);
+    assert.ok(dr.some(h => Math.abs(h.t - line9) <= 1.5), "a hit on the ruler's bar 9 downbeat");
+    assert.deepEqual(allNotes().slice(0, before.length).map((t, i) => t.slice(0, before[i].length)), before, "his notes untouched");
+    const ov = val(`JSON.parse(localStorage.getItem(editsKey())).added.map(n => n.t).sort((a, b) => a - b)`);
+    assert.deepEqual(ov, dr.map(h => h.t + val(`S.chopS`)).sort((a, b) => a - b), "the saved overlay holds the real ticks");
+    run(`editUndoPop();`);
+    assert.deepEqual(addedSince(before), [], "one undo takes the take (and its kit track) away");
+    // the Bassist: chug eighths on the music's beat, each under half an own beat
+    const b2 = allNotes();
+    await app.run(`askAct({do: [{action: "bassist", from_bar: 9, to_bar: 10, track: "new", style: "chug", seed: 3}]})`);
+    const bs = addedSince(b2);
+    assert.ok(bs.length >= 8, "the Bassist wrote notes: " + bs.length);
+    onOwnSixteenths(bs, g, from, to);
+    for (const h of bs) assert.ok(h.d <= g.beat * 0.5 + 1, "an eighth's length in own beats: " + h.d);
+    assert.deepEqual(allNotes().slice(0, b2.length).map((t, i) => t.slice(0, b2[i].length)), b2, "his notes untouched");
+  } finally { run(`while (S.editUndo.length) editUndoPop();`); relockWaltz(); closeWaltz(); }
+});
+
+test("own beat leftover (review A4): a Write part take is read on the grid its request was made on, though the ruler changed while the writer worked", () => {
+  openWaltz("learning");
+  try {
+    const ti = val(`S.song.tracks.findIndex((t, i) => t.notes.length && !trackIsDrums(i))`);
+    const line9 = val(`Math.round(shownToTick(9, 1, learningGrid()))`);
+    run(`globalThis.__pw = pwRequest({ti: ${ti}, fromBar: 9, toBar: 10, writer: "claude-sonnet"});`);
+    run(`S.declaredTs = [3, 4]; S._ownBeat = null;`);
+    assert.notEqual(val(`Math.round(shownToTick(9, 1, learningGrid()))`), line9, "the ruler moved (the case)");
+    const take = val(`pwTakeOf("claude-sonnet", {notes: [{bar: 9, beat: 1, dur_beats: 1, pitch: "C4"}]}, __pw.win)`);
+    assert.ok(take.hits && take.hits.length === 1, JSON.stringify(take));
+    assert.equal(take.hits[0].t, line9, "bar 9 of the ruler the request counted");
+  } finally { run(`delete globalThis.__pw;`); closeWaltz(); }
+});
+
+test("own beat leftover (step 5 review notes): askDrummerRange pulls a section's end back half a 16th only on an own grid — a file-frame section reaching into bar 4 covers bar 4", () => {
+  plainScratch("local/own-beat-drrange.mid");
+  try {
+    scratchAnnos([{at: [3, 1], to: [4, 1], until: [4, 1.1], type: "section", label: "Z"}]);
+    assert.ok(val(`S.rollnotes[0].end - barStartTick(4)`) < 60, "the end is less than half a 16th into bar 4 (the case): " + val(`S.rollnotes[0].end`));
+    assert.deepEqual(val(`askDrummerRange({section: "Z"})`), {fromBar: 3, toBar: 4});
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.songKey = null; S._ownBeat = null;`); }
+});
+
+test("own beat leftover (step 1–4 review): Publish all clears the not-open songs' own-beat cache when it ends, also when it fails", async () => {
+  run(`S._ownBeatDocs.set("x", {song: null, n: 0, found: null});
+       globalThis.__real = {pendingSongs, writeToken}; pendingSongs = () => ["albums/x/y.mid"]; writeToken = () => null;
+       jobs = jobs.filter(j => j.kind !== "publishall"); globalThis.__job = publishAllJobStart(() => {});`);
+  try {
+    for (let i = 0; i < 50 && val(`__job.state`) === "running"; i++) await new Promise(r => setImmediate(r));
+    assert.notEqual(val(`__job.state`), "running");
+    assert.equal(val(`S._ownBeatDocs.size`), 0);
+  } finally { run(`pendingSongs = __real.pendingSongs; writeToken = __real.writeToken; jobs = jobs.filter(j => j.id !== __job.id); localStorage.removeItem("ff1roll-jobs"); delete globalThis.__job;`); }
+});
