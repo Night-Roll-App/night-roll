@@ -2380,6 +2380,65 @@ test("import a folder: a real rip folder (copied out of music-downloads when it 
   assert.match(app.run("S.infoFull"), /2 other files left alone · This is a \.7z archive/);
 });
 
+test("nsfTwins (For Claude #47): same name and song count, or same song count, title, load and init — never across folders, never on song count alone", async () => {
+  const app = await importApp();
+  app.context.__T = (a, b) => app.run(`nsfTwins(${JSON.stringify(a)}, ${JSON.stringify(b)})`);
+  const h = (o = {}) => ({songs: 45, load: 0x8000, init: 0xA000, title: "metroid", ...o});
+  const T = app.context.__T;
+  assert.equal(T({name: "Metroid.nsf", head: h()}, {name: "Metroid.nsfe", head: h({title: "x"})}), true, "same name, same count");
+  assert.equal(T({name: "Metroid.nsf", head: h({songs: 40})}, {name: "Metroid.nsfe", head: h()}), false, "same name, other count");
+  assert.equal(T({name: "rip.nsf", head: h()}, {name: "Metroid.nsfe", head: h()}), true, "other name, same header");
+  assert.equal(T({name: "rip.nsf", head: h({init: 0xA003})}, {name: "Metroid.nsfe", head: h()}), false, "other name, other init");
+  assert.equal(T({name: "rip.nsf", head: h({title: "zelda"})}, {name: "Metroid.nsfe", head: h()}), false, "other name, other title");
+  assert.equal(T({name: "rip.nsf", head: h({title: ""})}, {name: "Metroid.nsfe", head: h({title: ""})}), false, "no title: not enough");
+  assert.equal(T({name: "Metroid.nsf", dir: "A", head: h()}, {name: "Metroid.nsfe", dir: "B", head: h()}), false, "other folder");
+});
+
+// For Claude #47: a game folder holding the .nsf and the .nsfe of one game imported as one album with every song twice
+// ("90 songs in files · playlist lists 45"). The .nsfe (names, lengths) is kept, its twin left alone and said.
+test("an .nsf and the .nsfe of the same game (real rips, read from music-downloads when on this machine): one album of the .nsfe's songs, the twin left alone and said — folder and multi-file pick; two different games never merge", async t => {
+  const rips = process.env.NR_RIPS || path.join(process.env.HOME || "", "work/night-roll/music-downloads");
+  const dir = path.join(rips, "nes/metroid/x"), other = path.join(rips, "nes/1943/x"), silius = path.join(rips, "nes/journey-to-silius/x");
+  if (![dir, other, silius].every(existsSync)) { t.skip("no rip folder on this machine"); return; }
+  const pair = d => { const ns = readdirSync(d); return {nsf: ns.find(n => /\.nsf$/i.test(n)), nsfe: ns.find(n => /\.nsfe$/i.test(n))}; };
+  const m = pair(dir), base = m.nsfe.replace(/\.nsfe$/i, "");
+  const app = await incomingApp();
+  app.run(`impQueueRun = async (albums, open, resume, feed) => { const m = a => ({kind: a.kind, label: a.label, titles: a.titles, note: a.note || ""});
+    const got = albums.map(m); if (feed) { S.impQueue = {albums: []}; await feed(x => { got.push(m(x)); return true; }, () => {}); } S.__queued.push(got); }`);
+  const blob = (bytes, name, p) => Object.assign(new Blob([bytes]), p ? {name, nrPath: p} : {name});
+  const pick = async files => { app.run("S.__queued = []"); app.context.__pick = files; await drive(app, "openPickedFileList(__pick)"); return j(app.run("S.__queued")).flat(); };
+  const nsf = readFileSync(path.join(dir, m.nsf)), nsfe = readFileSync(path.join(dir, m.nsfe));
+  const twinLine = new RegExp("left alone: " + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\.nsf \\(same game as " + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\.nsfe\\)");
+  // a folder holding both
+  let q = await pick([blob(nsf, m.nsf, "Downloads/Metroid/" + m.nsf), blob(nsfe, m.nsfe, "Downloads/Metroid/" + m.nsfe)]);
+  assert.equal(q.length, 1, "one album");
+  const solo = (await pick([blob(nsfe, m.nsfe, "Downloads/Metroid/" + m.nsfe)]))[0];
+  assert.deepEqual(q[0].titles, solo.titles, "the .nsfe's songs, once each (as the .nsfe alone imports)");
+  assert.doesNotMatch(q[0].note, /songs in files/, "no doubled count: " + q[0].note);
+  assert.match(q[0].note, twinLine);
+  // a multi-file pick of the same two (no folder)
+  q = await pick([blob(nsf, m.nsf), blob(nsfe, m.nsfe)]);
+  assert.equal(q.length, 1);
+  assert.deepEqual(q[0].titles, solo.titles);
+  assert.match(q[0].note, twinLine);
+  // other names, same game: the header (song count, title, load, init) matches
+  q = await pick([blob(nsf, "metroid-rip.nsf", "Downloads/M/metroid-rip.nsf"), blob(nsfe, m.nsfe, "Downloads/M/" + m.nsfe)]);
+  assert.deepEqual(q[0].titles, solo.titles);
+  assert.match(q[0].note, /left alone: metroid-rip\.nsf \(same game as /);
+  // same name, the header's title differs (a Japanese title in one): same name and song count is enough
+  const s = pair(silius);
+  q = await pick([blob(readFileSync(path.join(silius, s.nsf)), s.nsf), blob(readFileSync(path.join(silius, s.nsfe)), s.nsfe)]);
+  assert.equal(q.length, 1);
+  assert.match(q[0].note, /left alone: .*\.nsf \(same game as /);
+  // two different games, even named alike, never merge and nothing is left alone
+  const o = pair(other);
+  q = await pick([blob(readFileSync(path.join(other, o.nsf)), base + ".nsf", "Downloads/Mix/" + base + ".nsf"), blob(nsfe, m.nsfe, "Downloads/Mix/" + m.nsfe)]);
+  assert.ok(q.every(a => !/left alone:/.test(a.note)), "different games: nothing left alone: " + JSON.stringify(q.map(a => a.note)));
+  q = await pick([blob(readFileSync(path.join(other, o.nsf)), o.nsf), blob(nsfe, m.nsfe)]); // picked as files: an album per game
+  assert.equal(q.length, 2, "two games, two albums: " + JSON.stringify(q.map(a => a.label)));
+  assert.ok(q.every(a => !/left alone:/.test(a.note)));
+});
+
 // ---- Import a folder, code review of the Retro slice (nr plans/2026-12-04-import-folder.md "Code review: Retro slice")
 test("import a folder, code review 1/3/4/6: the pick is kept before any game is read; sent again after a reload it is not imported twice; the resume lists the games again from the shell's copy at its new address, keeps the pick's lines and lets the copy go", async () => {
   const app = await importApp();

@@ -332,7 +332,9 @@ export function importAlbums(items) {
     const per = !!(CHIPS[g.kind] && CHIPS[g.kind].perFile);
     const files = g.files.slice().sort(byName), m3us = g.m3us.slice().sort(byName);
     const titles = importAlbumTitles(files, per, m3us);
-    return {kind: g.kind, label, zip: g.zip, count: per ? g.files.length : 0, titles, note: importPlaylistNote(files, per, m3us, titles),
+    const twins = files.filter(f => f.twinLeft).map(f => "left alone: " + f.twinLeft); // nsfeExpand's dropped .nsf twin
+    const note = [importPlaylistNote(files, per, m3us, titles)].concat(twins).filter(Boolean).join(" · ");
+    return {kind: g.kind, label, zip: g.zip, count: per ? g.files.length : 0, titles, note,
             files: files.concat(g.libs).map(f => ({name: f.name, bytes: f.bytes})),
             m3us: m3us.map(f => ({name: f.name, bytes: f.bytes}))};
   });
@@ -370,7 +372,7 @@ export async function importTagged(loaded) {
   let last = performance.now(); // every file of the pick is parsed here: hand the thread back each 8 ms of it (a 92-file album was one block)
   for (const f of loaded) {
     if (performance.now() - last >= 8) { await yieldTask(); last = performance.now(); }
-    const it = {name: f.name, bytes: f.bytes, zip: f.zip || "", dir: f.dir || "", kind: null, game: "", lib: false, libRefs: [], m3u: null};
+    const it = {name: f.name, bytes: f.bytes, zip: f.zip || "", dir: f.dir || "", kind: null, game: "", lib: false, libRefs: [], m3u: null, ...(f.twinLeft ? {twinLeft: f.twinLeft} : {})};
     out.push(it);
     if (/\.m3u8?$/i.test(f.name)) { const text = decodeM3u(f.bytes); it.m3u = parseM3u(text).map(e => String(e.file || "").toLowerCase()).filter(Boolean).concat(parsePlaylist(text).map(x => x.toLowerCase())); continue; }
     it.kind = chipKindOf(f.bytes, f.name);
@@ -409,13 +411,36 @@ export async function openChipAlbum(a) {
 // its titles/lengths/order ride the M3U path (the game name from auth is
 // the NSF header's, which names the album). Track lengths: time, fade kept
 // in the fade field as m3u lines do.
+// An .nsf beside the .nsfe of the same game (For Claude #47: one album, every song twice) is left alone and the
+// .nsfe kept (names, lengths). Twins only when they match: the same name and song count, or the same song count,
+// header title, load and init address. Same zip/folder only. Two different games never pair.
+export function nsfTwinHead(b) {
+  if (!(b && b.length >= 0x80 && String.fromCharCode(...b.subarray(0, 5)) === "NESM\x1a")) return null;
+  return {songs: b[6], load: b[8] | b[9] << 8, init: b[10] | b[11] << 8, title: String.fromCharCode(...b.subarray(0x0E, 0x2E)).replace(/\0[\s\S]*$/, "").trim().toLowerCase()};
+}
+export function nsfTwins(nsf, nsfe) { // nsf, nsfe: {name, zip, dir, head}
+  if ((nsf.zip || "") !== (nsfe.zip || "") || (nsf.dir || "") !== (nsfe.dir || "") || !nsf.head || !nsfe.head || nsf.head.songs !== nsfe.head.songs) return false;
+  const a = nsf.head, b = nsfe.head;
+  return nsf.name.replace(/\.nsf$/i, "").toLowerCase() === nsfe.name.replace(/\.nsfe$/i, "").toLowerCase() || (!!a.title && a.title === b.title && a.load === b.load && a.init === b.init);
+}
 export async function nsfeExpand(loaded) {
-  if (!loaded.some(f => f.bytes.length > 8 && String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) return loaded;
+  const isNsfe = f => f.bytes.length > 8 && String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE";
+  if (!loaded.some(isNsfe)) return loaded;
   const M = await chipModules("nsf"), out = [];
+  const made = new Map(loaded.filter(isNsfe).map(f => [f, M.nsfeToNsf(f.bytes)]));
+  const twin = new Map(), taken = new Set(); // a plain .nsf → the .nsfe it is the twin of
   for (const f of loaded) {
-    if (!(f.bytes.length > 8 && String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE")) { out.push(f); continue; }
-    const e = M.nsfeToNsf(f.bytes), base = f.name.replace(/\.nsfe$/i, "");
-    out.push({...f, name: base + ".nsf", bytes: e.bytes});
+    const h = !isNsfe(f) && nsfTwinHead(f.bytes);
+    if (!h) continue;
+    const e = [...made.keys()].find(x => !taken.has(x) && nsfTwins({...f, head: h}, {...x, head: nsfTwinHead(made.get(x).bytes)}));
+    if (e) { twin.set(f, e); taken.add(e); }
+  }
+  const leftOf = new Map([...twin].map(([n, e]) => [e, n.name + " (same game as " + e.name + ")"]));
+  for (const f of loaded) {
+    if (twin.has(f)) continue;
+    if (!isNsfe(f)) { out.push(f); continue; }
+    const e = made.get(f), base = f.name.replace(/\.nsfe$/i, "");
+    out.push({...f, name: base + ".nsf", bytes: e.bytes, ...(leftOf.has(f) ? {twinLeft: leftOf.get(f)} : {})});
     if (!e.listed) continue;
     const clean = s => String(s || "?").replace(/ - /g, " – ").replace(/,/g, "\\,");
     const hms = ms => { const t = Math.max(0, ms) / 1000; return Math.floor(t / 3600) + ":" + String(Math.floor(t / 60) % 60).padStart(2, "0") + ":" + (t % 60).toFixed(3).padStart(6, "0"); };
