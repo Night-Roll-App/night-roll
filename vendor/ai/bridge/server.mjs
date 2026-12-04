@@ -372,7 +372,7 @@ export function agentArgs(argv, cmd) {
   return {id, event: "done", state, ...(report != null ? {report} : {})};
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
-//   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude] [--app <id>] [--note <n>]
+//   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]
 //   --todo-done <id> / --todo-undo <id> / --todo-delete <id>
 //   --todo-list [--all]                           open ones (--all: done ones too)
 // todoArgs answers {method, path, body?} for the request (exported for the tests).
@@ -381,7 +381,7 @@ export function todoArgs(argv, cmd) {
   const i = argv.indexOf(cmd), arg = argv[i + 1];
   if (cmd === "--todo-list") return {method: "GET", path: "/v1/todos"};
   if (cmd === "--todo-add") {
-    if (arg == null || valued.has(arg) || !String(arg).trim()) throw new Error("--todo-add needs the title: --todo-add \"Sign in to Xcode\" [--detail \"...\"] [--kind for-you|result|for-claude]");
+    if (arg == null || valued.has(arg) || !String(arg).trim()) throw new Error("--todo-add needs the title: --todo-add \"Sign in to Xcode\" [--detail \"...\"] [--kind for-you|result|for-claude|open]");
     const file = flag(argv, "--detail-file", "");
     let detail; if (file) { try { detail = fs.readFileSync(file, "utf8"); } catch (err) { throw new Error("cannot read " + file + ": " + err.message); } } else if (has(argv, "--detail")) detail = flag(argv, "--detail", "");
     const body = {title: String(arg).trim(), ...(detail != null ? {detail} : {})};
