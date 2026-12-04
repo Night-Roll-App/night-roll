@@ -390,7 +390,10 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
   if (loop) { // trim to intro + one pass, timing backported from later passes
     events = M.backportTiming(events, loop.period);
     keptFrames = loop.keep;
-    events = events.filter(ev => ev.startFrame < loop.onsets - 3)
+    // every onset up to the cut (keep), not just up to `onsets`: when a tail rings past `onsets`, keep sits later and the
+    // loop played is [keep - period, keep) — the onsets between are the next pass's, and the chip plays them there
+    // (Bloody Tears: pulse onsets from bar 20 beat 3 on were heard every pass and never drawn, Josh 2026-12-03)
+    events = events.filter(ev => ev.startFrame < loop.keep - 3)
       .map(ev => ({...ev, endFrame: Math.min(ev.endFrame, keptFrames)}));
   } else if (!CHIPS[kind || "nsf"].tagged && M.trimSustainedTail) {
     // no loop found: the capture ran to its seconds ceiling, but the driver
@@ -413,7 +416,7 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
   let hits = hitsOf ? hitsOf(apuLog, frames, frameSec).map(h => ({...h, startFrame: h.startFrame - t0, endFrame: h.endFrame - t0})).filter(h => h.startFrame >= 0) : [];
   if (hits.length) {
     if (loop) hits = M.backportTiming(hits, loop.period);
-    const until = loop ? loop.onsets - 3 : keptFrames;
+    const until = loop ? loop.keep - 3 : keptFrames;
     hits = hits.filter(h => h.startFrame < until).map(h => ({...h, endFrame: Math.min(h.endFrame, keptFrames)})).filter(h => h.endFrame > h.startFrame);
   }
   const bpm = await impStage("fit", () => M.fitBpmAsync ? M.fitBpmAsync(events, frameSec, 120) : M.fitBpm(events, frameSec, 120)); // the yielding twin (tools/nsf/notes.mjs)

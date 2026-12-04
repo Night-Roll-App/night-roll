@@ -1117,3 +1117,42 @@ test("NSFe import: the pick becomes the NSF plus a playlist — track count, tit
   const albums = val(`importAlbums(__tagged).map(a => [a.kind, a.files.length, a.m3us.length])`);
   assert.deepEqual(albums, [["nsf", 1, 1]], "one album: the NSF with its playlist");
 });
+
+// A tail ringing past the loop scan's `onsets` moves the cut (keep) later, and the loop played is [keep - period, keep).
+// Bloody Tears (Castlevania II): the triangle's half note from bar 20 beat 3 pushed keep to bar 21 while the onsets
+// stopped at beat 3 — every pass the chip played bar 20's second half and the roll showed nothing (Josh 2026-12-03).
+// The roll after the loop must equal the roll one period back: every onset the game plays in a later pass sits on the
+// captured .mid at t - period.
+test("loop seam: every onset the chip plays after the loop is on the roll one period back (a tail ringing past the cut)", async () => {
+  // frameSec 1/60, 120 bpm (a bar = 120 frames). One period = 4 bars; an intro note rings 100 frames, so the scan's
+  // `onsets` sits at P + 100, and a triangle note from 60 to 120 in each period rings past it: keep = P + 120
+  const P = 480, frames = 3 * P + 60;
+  const events = [{channel: "pulse2", midi: 72, startFrame: 0, endFrame: 100, vol: 10}];
+  for (let k = 0; k < 4; k++) {
+    const b = k * P;
+    for (let i = 0; i < 32; i++) events.push({channel: "pulse1", midi: 62 + (i * 5) % 17, startFrame: b + i * 15, endFrame: b + i * 15 + 10, vol: 10});
+    events.push({channel: "triangle", midi: 45, startFrame: b + 60, endFrame: b + 120, vol: 15});
+  }
+  for (let i = events.length - 1; i >= 0; i--) { if (events[i].startFrame >= frames) events.splice(i, 1); else events[i].endFrame = Math.min(events[i].endFrame, frames); }
+  const M = {...(await import("../tools/nsf/nsf.mjs")), ...(await import("../tools/nsf/notes.mjs")), ...(await import("../tools/nsf/midi-write.mjs"))};
+  M.runNSFAsync = async () => ({apuLog: [], frames, frameSec: 1 / 60, events: events.map(e => ({...e}))});
+  const app = await createApp();
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  app.context.__M = M;
+  const cap = await app.run(`captureChipTrack("nsf", __M, {}, 1, 30, null)`);
+  assert.ok(cap && cap.looped && cap.loopAnchor && cap.loopTarget, "the capture found the loop");
+  app.context.__b = [...cap.bytes];
+  const roll = JSON.parse(app.run(`JSON.stringify((() => { const s = parseMidi(new Uint8Array(__b).buffer);
+    return s.tracks.flatMap(t => t.notes.map(n => ({ch: t.name, p: n.p, f: n.t * s.tempos[0].usq / 1e6 / s.ppq * 60}))); })())`));
+  const beatF = 60 / cap.bpm * 60, at = q => ((q[0] - 1) * 4 + q[1] - 1) * beatF;
+  const A = at(cap.loopAnchor), L = A - at(cap.loopTarget);
+  assert.ok(Math.abs(L - P) < 1, "the loop is one period: " + L);
+  assert.ok(Math.abs(A - (P + 120)) < 2, "the triangle's tail moved the cut to P + 120 (the case under test): " + A);
+  const heard = events.filter(e => e.startFrame >= A && e.startFrame < A + 2 * L - 4);
+  assert.ok(heard.length > 60);
+  const undrawn = heard.filter(e => {
+    const back = (e.startFrame - A) % L + A - L;
+    return !roll.some(n => n.ch === e.channel && n.p === e.midi && Math.abs(n.f - back) < 2);
+  });
+  assert.deepEqual(undrawn.map(e => e.channel + " " + e.midi + " @" + e.startFrame), [], "heard after the loop, not on the roll one period back");
+});

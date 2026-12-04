@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Import: a looping console song keeps every note of its last bars before the loop. When a note rang across the loop point, the notes after it were heard each time round but not drawn (Bloody Tears: the second half of bar 20). Songs imported before need importing again.
 - Retro Player: tapping a song (or ⏭ / ⏮) puts the progress bar's circle at the start in the same moment. It used to creep forward with the last song for up to half a second before it jumped home. It then stays still until the music starts.
 - Retro Player: your song list moves from the small settings store (about 5 MB, full on a big library) into the device's database, which has room for far more. The first launch after the update copies every entry, checks the copy entry by entry, and only then switches over — a few seconds once, with "Moving your library: n of N" on screen. Nothing is deleted: the old entries stay where they were. If the copy cannot be made or checked, the app keeps using the old store and tries again next launch; the ⚠ log says which.
 - Retro Player song list move, safer: the copy's check and its "done" mark are one step, so a second open tab can never leave an empty list marked done; an import picked while the list is still loading waits for it instead of writing over it; a save that hangs gives up after 10 seconds and is tried again; when only the old copy can be shown, nothing is tidied, resumed or pruned from it.

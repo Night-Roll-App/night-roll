@@ -115,9 +115,11 @@ for (const [track, name, seconds] of TRACKS) {
   if (loop) {
     events = backportTiming(events, loop.period);
     keptFrames = loop.keep;
-    // no pass-2 onsets — the guard absorbs accumulator jitter (a pass-2
+    // onsets up to the cut (keep): the loop is [keep - period, keep), so the
+    // onsets past `onsets` that a ringing tail pulls in belong to it (the app's
+    // capture.js, Josh 2026-12-03); the guard absorbs accumulator jitter (a pass-2
     // downbeat can land a frame before the exact period boundary)
-    events = events.filter(e => e.startFrame < loop.onsets - 3)
+    events = events.filter(e => e.startFrame < loop.keep - 3)
       .map(e => ({...e, endFrame: Math.min(e.endFrame, keptFrames)}));
   }
 
