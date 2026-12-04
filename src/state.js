@@ -231,6 +231,7 @@ export const S = {
     libFocus: false, // set by the bar's Library button: the next render scrolls the playing song into view
     libToList: false, // one shot, set by the import screen's Done: the bar's Library opens the list, not the open song's game
     menu: null, // the "…" sheet's game id while it is open (long press or "…")
+    menuFrom: null, // the control that opened the "…" list (focus returns to it on close); null while it is closed
     scrub: null, // the scrubber while a finger holds it: {id, sec, cursor} — the seek waits for the release
     // the Help tab (src/player/help-*.js): memory only — a chat with the device's own model is never stored
     help: {entries: null, load: null, status: null, stale: false, history: [], seq: 0, live: null, search: "", answer: null}},

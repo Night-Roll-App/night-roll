@@ -269,9 +269,10 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   // the starters (not imported, no game order): Play and Shuffle only
   app.run(`${row(1)}.children[1].click()`);
   assert.deepEqual(menu(), ["Play", "Shuffle"]);
-  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), "true", "the sheet under the … list is hidden from VoiceOver (two aria-modal dialogs: an iPad kept the sheet)");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), true, "the page under the … list is inert while it is open");
+  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "the dialog that holds the list is never hidden from VoiceOver");
   app.run('playerMenuClose()');
-  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "and back when it closes");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false, "and live again when it closes");
   // a tap outside it on a phone: not closed on pointerdown (the lift's click fell through to the row under it on the
   // iPhone, review S4) — the backdrop's own click closes it
   app.run(`${row(1)}.children[1].click()`);
@@ -448,13 +449,80 @@ test("player: the bar's Library opens the playing song's game page, scrolled to 
   assert.equal(app.run('document.getElementById("playertitle").textContent'), "Settings", "the header names the tab");
 });
 
+test("Library … list is one modal with the sheet: inside #playersheet, focus goes to its first line on open and back to the … button on every close, the page under it is inert, nothing in it is aria-hidden", async () => {
+  const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  // the markup: #playermenu is a child of the #playersheet dialog, after the page (#playerpage), not a second top-level dialog
+  const at = html.indexOf('<div class="overlay" id="playersheet"'), end = html.indexOf('<div class="overlay" id="helpsheet"');
+  assert.ok(at > 0 && end > at);
+  const sheet = html.slice(at, end);
+  const depthAt = i => (sheet.slice(0, i).match(/<div\b/g) || []).length - (sheet.slice(0, i).match(/<\/div>/g) || []).length;
+  const menuAt = sheet.indexOf('<div class="overlay" id="playermenu"');
+  assert.ok(menuAt > 0, "#playermenu is between #playersheet and the next sheet");
+  assert.equal(depthAt(menuAt), 1, "a direct child of #playersheet — outside the page it makes inert");
+  assert.ok(sheet.indexOf('<div class="sheet help" id="playerpage">') > 0 && sheet.indexOf('id="playerpage"') < menuAt, "after the page: wm.js takes a sheet's first .sheet as its own");
+  assert.equal((sheet.match(/<div\b/g) || []).length, (sheet.match(/<\/div>/g) || []).length, "the sheet's markup closes where it should");
+  assert.doesNotMatch(sheet.slice(menuAt).replace(/<span aria-hidden="true">✕<\/span>/, ""), /aria-hidden/, "nothing in the list is aria-hidden but the ✕ glyph");
+  assert.doesNotMatch(css, /#playersheet \.sheet[ >{]/, "the sheet's own rules take the page only (#playersheet > .sheet), never the list's sheet inside it");
+  const app = await createApp({edition: "player"});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}');
+  app.tick(5000);
+  app.run('S.focusLog = []; S.player.bySystem = false; S.player.search = ""; S.currentPath = null; playerSheetOpen("library")');
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const more = `(() => { ${walk} return find(document.getElementById("playerbody"), "psmore")[0]; })()`;
+  app.run(`{ const m = ${more}; m.focus = () => S.focusLog.push("more"); document.getElementById("playerpage").focus = () => S.focusLog.push("page"); document.getElementById("playerimport").focus = () => S.focusLog.push("import"); }`);
+  const log = () => j(app.run("S.focusLog"));
+  const open = () => { app.run(`{ S.focusLog.length = 0; ${more}.click(); }`); };
+  open();
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true);
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), true, "the page under the list is inert");
+  assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "the dialog is not hidden");
+  assert.equal(app.run('document.getElementById("playermenu").getAttribute("aria-hidden")'), null);
+  assert.deepEqual(j(app.run('document.getElementById("playermenubody").children.map(c => [c.getAttribute("role"), c.getAttribute("aria-hidden"), c.hasAttribute("inert")])')), [["menuitem", null, false], ["menuitem", null, false]], "its lines are menu items, none hidden");
+  assert.equal(app.run(`S.player.menuFrom === ${more}`), true, "it remembers the … button");
+  // ✕ / a choice (playerMenuClose): inert off first, then focus back on the … button
+  app.run('playerMenuClose()');
+  assert.deepEqual(log(), ["more"], "close gives focus back to the … button");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false);
+  assert.equal(app.run("S.player.menuFrom"), null);
+  app.run('playerMenuClose()');
+  assert.deepEqual(log(), ["more"], "a close with nothing open moves no focus");
+  // Escape and wm.js's own closes only drop the class; the observer's playerMenuA11y finishes the job
+  open();
+  app.run('document.getElementById("playermenu").classList.remove("on"); playerMenuA11y()');
+  assert.deepEqual(log(), ["more"], "Escape gives focus back too");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false);
+  // focus on open: the first line, after the page went inert (the lines are made inside playerMenuShow, so their
+  // focus() is watched through createElement)
+  const src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
+  const show = src.slice(src.indexOf("export function playerMenuShow("), src.indexOf("export function playerMenuClose("));
+  assert.ok(show.indexOf("S.player.menuFrom =") < show.indexOf('ov.classList.add("on")') && show.indexOf('ov.classList.add("on")') < show.indexOf("playerMenuA11y()") && show.indexOf("playerMenuA11y()") < show.indexOf("first.focus("), "opener read, then open + inert, then focus");
+  app.run(`{ const mk = document.createElement; document.createElement = (...a) => { const el = mk(...a); el.focus = () => S.focusLog.push((el.className || "?") + (document.getElementById("playerpage").hasAttribute("inert") ? " (page inert)" : "")); return el; }; S.focusLog.length = 0; ${more}.click(); document.createElement = mk; }`);
+  assert.deepEqual(log(), ["psmenuitem (page inert)"], "focus moves to the first line of the list, once");
+  assert.equal(app.run('document.getElementById("playermenubody").children[0].textContent'), "Play");
+  // a redraw replaced the … button while the list was open: focus goes to the page, not to a node that is gone
+  app.run(`S.player.menuFrom = {isConnected: false, focus: () => S.focusLog.push("gone")}; S.focusLog.length = 0; playerMenuClose()`);
+  assert.deepEqual(log(), ["page"]);
+  // a long press on iOS focuses nothing: the caller names the opener; ＋ Import's list returns to ＋ Import
+  app.run('S.focusLog.length = 0; folderPickable = () => true; playerImportTap()');
+  assert.equal(app.run('S.player.menuFrom === document.getElementById("playerimport")'), true);
+  app.run('playerMenuClose()');
+  assert.deepEqual(log(), ["import"]);
+  // the list never outlives the sheet, and a click that lands on the sheet while the list is open closes neither
+  open();
+  app.run('{ const sh = document.getElementById("playersheet"); sh.dispatchEvent({type: "click", target: sh, currentTarget: sh}); }');
+  assert.equal(app.run('document.getElementById("playersheet").classList.contains("on") && document.getElementById("playermenu").classList.contains("on")'), true, "a long press let go over the list: its click reaches the sheet and closes nothing");
+  app.run('playerSheetClose()');
+  assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "closing the sheet closes its list");
+  assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false);
+});
+
 test("Library sheet (retro-ui plan step 1): the header — tab name, ＋ Import, Close — and the tabs never scroll, the body does; Old versions lines wrap; the sliders take our accent", async () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
   assert.match(html, /<h2 id="playerhead"><span class="wmtitle" id="playertitle">Library<\/span><button id="playerimport" class="primary" aria-label="Import">＋ Import<\/button><\/h2>/);
   assert.match(html, /id="playermenu" style="z-index:75"/, "the … list sits over the full-screen Library (70), under the confirm sheet (80)");
-  assert.match(css, /body\[data-edition="player"\] #playersheet \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
+  assert.match(css, /body\[data-edition="player"\] #playersheet > \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
   assert.match(css, /body\[data-edition="player"\] #playerbody \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/, "its body does");
-  assert.match(css, /#playersheet \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
+  assert.match(css, /#playersheet > \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
   assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto;/, "tabs scroll sideways at large text, never wrap");
   assert.match(css, /#playersheet input\[type=range\] \{ accent-color: var\(--accent\); \}/);
   assert.match(src, /t\.className = "meta pstatus psold"/, "Old versions: .pstatus wraps (.meta is nowrap)");
@@ -1240,7 +1308,7 @@ test("import sheet: phone full-screen rules, compact rows, the album queue's mar
 test("library sheet: full-screen on a phone — no grip, no drag, no stored spot, labelled Close", () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), wm = readFileSync(path.join(root, "src/ui/wm.js"), "utf8");
   assert.match(html, /id="playerclose"[^>]*><span class="xi"[^>]*>✕<\/span><span class="xl">Close<\/span>/, "Close has a text label for phones");
-  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#playersheet\.on \{[^}]*\}\n\s*#playersheet \.sheet \{ position: fixed !important; inset: 0;[^}]*env\(safe-area-inset-top\)/, "same breakpoints as the import sheet; safe-area padding");
+  assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#playersheet\.on \{[^}]*\}\n\s*#playersheet > \.sheet \{ position: fixed !important; inset: 0;[^}]*env\(safe-area-inset-top\)/, "same breakpoints as the import sheet; safe-area padding");
   assert.match(css, /#playersheet \.sheetgrip \{ display: none; \}/, "no grip on a phone");
   assert.match(wm, /if \(playerSheetPhone\(t\)\) return null;/, "no drag on a phone");
   assert.match(wm, /if \(playerSheetPhone\(grip\)\) return;/, "no resize on a phone");

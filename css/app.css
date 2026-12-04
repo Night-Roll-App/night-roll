@@ -1635,11 +1635,11 @@
   /* the Library (docs/plans/2026-12-03-retro-ui.md, Josh #1621). The sheet's header — tab name, ＋ Import, Close —
      and the tabs never scroll: #playerbody scrolls under them, so no row slides beneath Close (it covered Shuffle
      and ✕). Titles are the system font and wrap whole; a row is the title, a grey line and one "…". */
-  body[data-edition="player"] #playersheet .sheet { position: relative; overflow: hidden; overflow: clip; } /* clip: not a scroll container, so nothing can scroll the header away */
+  body[data-edition="player"] #playersheet > .sheet { position: relative; overflow: hidden; overflow: clip; } /* clip: not a scroll container, so nothing can scroll the header away */
   body[data-edition="player"] #playerbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   #playerbody > * { flex-shrink: 0; } /* the body scrolls: its rows keep their height (the A–Z switch was crushed at 150% text) */
-  #playersheet .sheet > .sheetx { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 3; }
-  #playersheet .sheet > .sheetx + h2 { margin-top: 0; }
+  #playersheet > .sheet > .sheetx { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 3; }
+  #playersheet > .sheet > .sheetx + h2 { margin-top: 0; }
   #playersheet #playerhead { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-right: 54px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
   #playertitle { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
@@ -1737,11 +1737,11 @@
   #playerbody .pshelpfoot { margin: 0; font-size: 0.75rem; }
   #playerhelplist { display: flex; flex-direction: column; gap: 6px; }
   #playerhelplist .pshelptitle { text-align: left; min-height: 44px; white-space: normal; }
-  body[data-edition="player"] #playersheet .sheet { width: min(640px, 100%); }
+  body[data-edition="player"] #playersheet > .sheet { width: min(640px, 100%); }
   /* an iPad: the sheet gets wider (plan Q7) and a game's page is two columns — title and buttons stay on the left,
      the songs scroll on the right */
   @media (min-width: 700px) and (min-height: 501px) {
-    body[data-edition="player"] #playersheet .sheet { width: min(900px, 100%); }
+    body[data-edition="player"] #playersheet > .sheet { width: min(900px, 100%); }
     .psgamepage { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 28px; align-items: start; }
     /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
        as the songs scrolled (review M1) */
@@ -1753,14 +1753,14 @@
      (wm.js skips drag/grip/restore there), safe-area padding, a labelled Close */
   @media (max-width: 480px), (max-height: 500px) {
     #playersheet.on { padding: 0; align-items: stretch; justify-content: stretch; position: fixed; z-index: 70; }
-    #playersheet .sheet { position: fixed !important; inset: 0; width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
+    #playersheet > .sheet { position: fixed !important; inset: 0; width: auto !important; height: auto !important; max-width: none !important; max-height: none !important;
                           transform: none !important; margin: 0 !important; border: 0; border-radius: 0; box-sizing: border-box; -webkit-overflow-scrolling: touch;
                           padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
     #playersheet .sheetgrip { display: none; }
-    #playersheet .sheet > h2 { cursor: default; touch-action: auto; }
+    #playersheet > .sheet > h2 { cursor: default; touch-action: auto; }
     #playerclose { min-height: 44px; padding: 4px 12px; font-weight: 600; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1rem; }
     #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
-    #playersheet .sheet > .sheetx { top: max(12px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
+    #playersheet > .sheet > .sheetx { top: max(12px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
     #playersheet #playerhead { padding-right: 5.5rem; font-size: clamp(1.25rem, 5.5vw, 1.75rem); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6) */
     #playermenu.on { align-items: flex-end; padding: 0; z-index: 75; }
     #playermenu .sheet { width: 100%; max-width: none; max-height: 85dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
