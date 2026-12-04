@@ -6,6 +6,7 @@
 // "Real rips"). Browser-clean: no Node imports, nothing here inflates.
 import { parsePSF, isPSF } from "../psx/psf.mjs";
 import { libKey } from "../libname.mjs";
+import { psfFileCredit } from "../credit.mjs"; // read here, not through parsePSF: that import carries no ?v buster and may be an older copy
 
 export const USF_VERSION = 0x21;
 
@@ -43,7 +44,7 @@ export function parseUSF(buf) {
   const r = psf.reserved;
   const rom = parseSR64(r, 0);
   const state = parseSR64(r, rom.end);
-  return {tags: psf.tags, libs: psf.libs, rom: rom.chunks, state: state.chunks, programSize: psf.programSize};
+  return {tags: psf.tags, libs: psf.libs, credit: psfFileCredit(d), rom: rom.chunks, state: state.chunks, programSize: psf.programSize};
 }
 
 // A sparse byte image: pages written in load order (lib first, then the
@@ -173,3 +174,4 @@ export function rdramOf(state) {
 }
 
 export { libKey, libLookup } from "../libname.mjs"; // shared _lib tag resolution (exact, case, loose)
+export { CREDIT_V, cleanCredit, psfFileCredit } from "../credit.mjs"; // as tools/psx/psf.mjs
