@@ -1153,9 +1153,10 @@ bank headers, or none refutes it) plus one tbl of the same count; anything
 less is not located. OoT-style tables in Star Fox 64's order (sample bank,
 sequence, font, sequence-font) pair correctly and the sample bank table is
 picked by structure. With no `USF_GAMES` entry the id comes from the mini's
-own overrides (`miniOverrideSequenceId`: an `addiu a1` word, one argument
-register, or one small RAM word — each checked against the lib's value at
-the same place; a whole-save-state mini is refused). The dialect is chosen
+own overrides (`miniOverrideSequenceId`: an `addiu a1` word or one argument
+register — each checked against the lib's value at the same place; a
+whole-save-state mini is refused; a lone small RAM word is never read as an
+id, see Star Fox 64 below). The dialect is chosen
 once per set (`setDialect`, cached on the lib): the generation's own unless
 a sequence breaks it, else the single other dialect none breaks; the parser
 gained `abi: "sf64"` (Star Fox 64's player, also Wave Race 64's: OoT layer
@@ -1164,11 +1165,28 @@ and sequence ops, its own channel low map, full channel ops only above
 at 26807 Hz, and the renderer scales pitch and reverb windows by
 `res.outputRate` (set only when it differs from 32 kHz by over 1 %, so the
 SM64/OoT/MM renders are unchanged). An alias row whose script reads io ports
-is refused (the game's code picks the section). Star Fox 64 is still
-blocked: its minis name a sound-test index, not a sequence id (the sf64
-dialect itself matches the console when given the right id). Yoshi's
+is refused (the game's code picks the section). Yoshi's
 Story captures but our lazyusf2 plays its rips silent, so nothing verifies
 it; held. Tests: the EAD-family block in tests/n64.test.mjs.
+
+**Star Fox 64 (2026-12-04, #1513/#1752).** Its minis set one RAM word, the
+sound-test index (0..0x2C), not a sequence id; read as an id it played the
+wrong songs (Corneria = Titania, Bolse = Warp = Boss B = Katt). The game's
+play function (0x8001DA90) reads row [index] of its own table (0x800C1A64,
+6-byte rows): the sequence id is byte 1, and byte 4 goes to io port 0
+before the play (0 turns a part off: "Boss B (without trumpets)"). The
+`USF_GAMES` entry NFXE says only where: `{kind: "ram-table", addr, table,
+stride, count, id, ports}` (`miniTableRow`); every value is read from the rip;
+a mini that leaves the index alone plays the lib's own (Venom: 0x0F), and an
+index past the game's bound (0x2D) names no row. The sf64 player keeps
+fonts another way (bank.mjs `FONT_LAYOUTS`, chosen by the capture's
+`res.abi`): the blob is {drums, instruments[]} with no sound-effect slot,
+and the sound-font list's records are 0xC bytes; its first records are not
+in the rip, so `findSoundFontList` also tries the start each matching record
+implies. Verified against lazyusf2: rendered-vs-rip confusion matrix 12/12
+(diagonal 0.61–0.82, best other ≤ 0.54), absolute pitch shift 0 on 6
+rule-picked songs. All 45 minis capture. Test: "Star Fox 64 (real rip)"
+in tests/n64-real.test.mjs (N64_SF64_DIR or music-downloads).
 
 **Chip render in a Worker (2026-09-27, afternoon).** The console render
 ran on the page's thread in 35 ms slices: the first Play after opening a

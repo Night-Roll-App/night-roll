@@ -305,6 +305,7 @@ export function decodeLiA1(word) {
 export function miniSequenceId(set, rule = {kind: "li-a1"}) {
   const {ram} = rdramOf(set.state);
   if (rule.kind === "ram") return ram.coverage(rule.addr, 4) < 1 ? null : ram.u32(rule.addr);
+  if (rule.kind === "ram-table") { const r = miniTableRow(set, rule); return r ? r.id : null; }
   const pcb = set.state.read(0x4c, 4, {strict: true});
   const pc = (pcb[0] | (pcb[1] << 8) | (pcb[2] << 16) | (pcb[3] << 24)) >>> 0;
   const at = (pc & 0x1FFFFFFF) + 4;
@@ -336,19 +337,19 @@ export function miniOverrideRegs(set) {
   }
   return out;
 }
-// No manifest rule and no patch at PC + 4: which sequence the mini's own overrides name. Three
-// readings, each only when it is the one candidate, tried in this order (rare.mjs miniRareTrack reads
-// the same overrides with small words before registers; the orders differ on purpose: an EAD mini
-// that sets an argument register names the call's argument, a stray small word is the weaker sign):
+// No manifest rule and no patch at PC + 4: which sequence the mini's own overrides name. Two
+// readings, each only when it is the one candidate, tried in this order:
 //   "li-a1" an override word that decodes as `addiu a1, zero, n` anywhere (the play call's argument
 //           patched in place: Mario Kart 64, Wave Race 64);
-//   "reg"   one argument register a0..a3 set below the table's count (Yoshi's Story, 1080°);
-//   "word"  one RAM word set below the count.
+//   "reg"   one argument register a0..a3 set below the table's count (Yoshi's Story).
 // Each is checked against the lib, which is itself a song of the set: at the same address (register)
-// the lib must hold the same kind of value (an `addiu a1` / a value below the count; a word the lib's
-// state leaves out is a 0, the rips keep only non-zero bytes), else the word is
-// a flag, a volume or a timer, and the mini is refused. A mini carrying a whole save state is refused
-// for the two weaker readings. Returns {id, kind, at} or null.
+// the lib must hold the same kind of value (an `addiu a1` / a value below the count; a register the lib's
+// state leaves out is a 0, the rips keep only non-zero bytes), else the mini is refused. A mini carrying
+// a whole save state is refused for "reg". A lone small RAM word is NOT read as an id: Star Fox 64's minis
+// set one, and it is the sound-test index the game maps through its own table (read as an id it played
+// the wrong songs: Corneria = Titania, Bolse = Warp); such a set needs a manifest rule that says where the
+// game's table is ("ram-table", miniTableRow). rare.mjs miniRareTrack keeps its own small-word reading.
+// Returns {id, kind, at} or null.
 export function miniOverrideSequenceId(set, count) {
   const {ram} = rdramOf(set.state);
   const libWord = addr => { for (const L of set.libs || []) for (const c of L.state || []) if (c.offset <= addr + PJ64_RDRAM && c.offset + c.bytes.length >= addr + PJ64_RDRAM + 4) { const k = addr + PJ64_RDRAM - c.offset, b = c.bytes; return (b[k] | (b[k + 1] << 8) | (b[k + 2] << 16) | (b[k + 3] << 24)) >>> 0; } return null; };
@@ -361,9 +362,25 @@ export function miniOverrideSequenceId(set, count) {
   if (state.length > 8) return null;
   const regs = miniOverrideRegs(set).filter(g => g.reg >= 4 && g.reg <= 7 && g.value < count);
   if (regs.length === 1) { const lv = libReg(regs[0].reg) ?? 0; return lv < count ? {id: regs[0].value, kind: "reg", at: regs[0].reg} : null; }
-  const small = words.filter(w => w.value < count);
-  if (small.length === 1) { const lv = libWord(small[0].addr) ?? 0; return lv < count ? {id: small[0].value, kind: "word", at: small[0].addr} : null; }
   return null;
+}
+
+// A manifest rule {kind: "ram-table", addr, table, stride, id, ports}: the mini sets an index word at
+// `addr`, and the game plays row [index] of its own table in RAM (`stride` bytes a row; the sequence id
+// is the byte at `id`, and each {port: byte} of `ports` is written to that io port before the play).
+// The rule says only where the game keeps them; every value is read from the rip. The index is the merged
+// state's word, so a mini that sets nothing plays the lib's own index (Star Fox 64's Venom: the lib holds
+// 0x0F). `count`: the rows the game's play function accepts (its bounds check); an index at or past it
+// takes another path in the game's code and names no row. Returns {index, id, io: {port: byte}, at} or null.
+export function miniTableRow(set, rule) {
+  const {ram} = rdramOf(set.state);
+  if (ram.coverage(rule.addr, 4) < 1) return null;
+  const index = ram.u32(rule.addr);
+  const at = rule.table + index * rule.stride;
+  if (index >= rule.count || ram.coverage(at, rule.stride) < 1) return null;
+  const io = {};
+  for (const [port, k] of Object.entries(rule.ports || {})) io[port] = (ram.u8(at + k) << 24) >> 24; // s8, as the player keeps them
+  return {index, id: ram.u8(at + rule.id), io, at};
 }
 
 // Sets are told apart by the usflib the minis name (the ROM header page is
@@ -380,6 +397,11 @@ export const USF_GAMES = {
   "nus-nbke-usa.usflib": {code: "NBKE", title: "Banjo-Kazooie", abi: "rare", seqId: {kind: "ram", addr: 0x24FFF0}},
   // the minis set a0 to the song (found generically); the two that set nothing play the lib's own a0
   "nus-ndye-usa.usflib": {code: "NDYE", title: "Diddy Kong Racing", abi: "rare", seqId: {kind: "reg", reg: 4}},
+  // the minis set the sound-test index (0..0x2C: the play function's `slti at, a1, 0x2D`); the play
+  // function (0x8001DA90) reads row [index] of the game's table at 0x800C1A64 (6-byte rows): the sequence
+  // id is byte 1, and byte 4 goes to io port 0 (SEQCMD 0x7 before the play: 0 turns a part off, as in
+  // "Boss B (without trumpets)"). The player is the sf64 dialect (found generically too: setDialect)
+  "nus-nfxe-usa.usflib": {code: "NFXE", title: "Star Fox 64", abi: "sf64", seqId: {kind: "ram-table", addr: 0x1AF18C, table: 0x0C1A64, stride: 6, count: 0x2D, id: 1, ports: {0: 4}}},
 };
 export function gameOfSet(set) {
   const lib = (set.order || []).find(n => /\.usflib$/i.test(n));
@@ -422,21 +444,34 @@ export function findSynthesisReverb(ram) {
 // pointers are live only for a font the game had loaded (a font loaded into
 // the same cache slot earlier leaves its stale pointer behind), so callers
 // use it only for fonts the ROM pages do not carry.
-export function findSoundFontList(ram, fontTable) {
+// `stride`: 0x14 for OoT / MM; Star Fox 64's records are 0xC (no sfx fields; bank.mjs FONT_LAYOUTS).
+export function findSoundFontList(ram, fontTable, stride = 0x14) {
   const sig = i => { const e = fontTable.entriesAt + i * 16; return ram.coverage(e + 10, 4) < 1 ? null : [ram.u8(e + 12), ram.u8(e + 13), ram.u8(e + 10), ram.u8(e + 11)]; };
   const sigs = []; for (let i = 0; i < fontTable.count; i++) sigs.push(sig(i));
-  for (const r of ram.runs()) {
-    for (let p = r.offset & ~3; p + 4 <= r.offset + r.length; p += 4) {
-      let hit = 0, miss = false;
-      for (let i = 0; i < fontTable.count && !miss; i++) {
-        const q = p + i * 0x14, s = sigs[i];
-        if (!s || ram.coverage(q, 4) < 1) continue;
-        if (ram.u8(q) === s[0] && ram.u8(q + 1) === s[1] && ram.u8(q + 2) === s[2] && ram.u8(q + 3) === s[3]) hit++; else miss = true;
-      }
-      if (!miss && hit >= 3) return p;
+  const hits = p => {
+    let hit = 0;
+    for (let i = 0; i < fontTable.count; i++) {
+      const q = p + i * stride, s = sigs[i];
+      if (!s || q < 0 || ram.coverage(q, 4) < 1) continue;
+      if (ram.u8(q) === s[0] && ram.u8(q + 1) === s[1] && ram.u8(q + 2) === s[2] && ram.u8(q + 3) === s[3]) hit++; else return 0;
     }
+    return hit;
+  };
+  for (const r of ram.runs()) for (let p = r.offset & ~3; p + 4 <= r.offset + r.length; p += 4) if (hits(p) >= 3) return p;
+  // the list's first records may be missing from the rip (the rips keep only bytes the game read; Star Fox
+  // 64's fonts 0..10 were never touched), so the array's start is not in any run: try the start each
+  // matching record implies; the one that agrees with the most records wins, and a tie names none (fonts
+  // that share a signature can make a shifted start fit too)
+  const bySig = new Map();
+  sigs.forEach((s, i) => { if (s) { const k = s.join(); (bySig.get(k) || bySig.set(k, []).get(k)).push(i); } });
+  const starts = new Set();
+  for (const r of ram.runs()) for (let p = r.offset & ~3; p + 4 <= r.offset + r.length; p += 4) {
+    const is = bySig.get([ram.u8(p), ram.u8(p + 1), ram.u8(p + 2), ram.u8(p + 3)].join());
+    if (is) for (const i of is) if (p - i * stride >= 0) starts.add(p - i * stride);
   }
-  return null;
+  let best = null, bestHits = 2, tie = false;
+  for (const p of starts) { const h = hits(p); if (h > bestHits) { best = p; bestHits = h; tie = false; } else if (h === bestHits && best != null) tie = true; }
+  return tie ? null : best;
 }
 
 // oot generation: gAudioCtx.synthesisReverbs[] — SynthesisReverb (oot

@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Import: Star Fox 64 music imports (all 45 songs) and plays with the game's own instruments. Before, each song came in as the wrong song (Corneria played Titania's music) and most played silent.
 - Import: a console song with no loop in its first 75 seconds no longer holds the import for minutes. The search for its loop over the 300-second retry ran 10 to 40 times slower than it needed to (the free starter zip sat at "2 of 38" in Brave for over 12 minutes; all 38 songs now come in about 12 times faster). The songs come out the same as before.
 
 - Import: a looping console song keeps every note of its last bars before the loop. When a note rang across the loop point, the notes after it were heard each time round but not drawn (Bloody Tears: the second half of bar 20). A NES or Game Boy song imported before this reads its notes once more the first time it is opened, and the missing notes appear; nothing needs importing again. Its old notes are kept in File → Versions… ("Before its notes were read again"), and your annotations stay where they were. If the new reading would move the loop, the length or the tempo, the song is left exactly as it was.

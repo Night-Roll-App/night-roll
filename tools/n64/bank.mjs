@@ -231,6 +231,18 @@ export function readBank(rom, files, bankId) {
 export const OOT_DEFAULT_ENVELOPE = [[1, 32000], [1000, 32000], [-1, 0]]; // gDefaultEnvelope (oot/mm data.c)
 export const OOT_DEFAULT_DECAY_INDEX = 0xF0;                              // AudioSeq_InitSequenceChannel: adsr.decayIndex
 
+// Where a font's fields sit, per player dialect (engine data, not game data). OoT / MM: the blob is
+// {Drum** drums; SoundEffect* sfx; Instrument* instruments[]} and a soundFontList record is 0x14 bytes
+// with the instruments pointer at +8. sf64 (Star Fox 64; sf64 decomp audio_load.c AudioLoad_RelocateFont,
+// checked against the rip: a resident font's word 0 is its drum list, words 1.. its instruments): the
+// blob is {Drum** drums; Instrument* instruments[]} — no sound effects — and a record is 0xC bytes
+// {u8 numInstruments, numDrums, sampleBankId1, sampleBankId2; Instrument** instruments; Drum** drums}.
+export const FONT_LAYOUTS = {
+  oot: {blobInst: 8, blobSfx: 4, listStride: 0x14, listInst: 8},
+  sf64: {blobInst: 4, blobSfx: null, listStride: 0xC, listInst: 4},
+};
+const fontLayout = abi => FONT_LAYOUTS[abi === "sf64" ? "sf64" : "oot"];
+
 export function ootMemory(set) {
   const {ram} = rdramOf(set.state), rom = set.rom;
   const img = a => (a >>> 0) >= 0x80000000 ? [ram, (a >>> 0) & 0x1FFFFFFF] : [rom, a >>> 0];
@@ -239,23 +251,25 @@ export function ootMemory(set) {
 }
 
 // -> where font `fontId`'s blob is: {base (in ootMemory's address space), source: "rom" | "ram", present}
-export function ootFontSource(set, loc, fontId, mem = ootMemory(set)) {
-  const {ram, rom} = mem;
+export function ootFontSource(set, loc, fontId, mem = ootMemory(set), abi = "oot") {
+  const {ram, rom} = mem, L = fontLayout(abi);
   const fonts = readAudioTable(ram, loc.fontTable), e = fonts[fontId];
   if (!e) throw new Error(`font ${fontId}: its table entry is not in the rip`);
   const romCov = rom.coverage(e.rom, e.size);
   if (romCov > 0) return {base: e.rom, size: e.size, source: "rom", present: romCov};
-  const list = loc.soundFontList !== undefined ? loc.soundFontList : (loc.soundFontList = findSoundFontList(ram, loc.fontTable));
-  if (list != null && ram.coverage(list + fontId * 0x14 + 8, 4) === 1) {
-    const ip = ram.u32(list + fontId * 0x14 + 8);
-    if ((ip >>> 24) === 0x80) { const base = (ip - 8) >>> 0; return {base, size: e.size, source: "ram", present: ram.coverage(base & 0x1FFFFFFF, e.size)}; }
+  const key = L.listStride === 0x14 ? "soundFontList" : "soundFontList" + L.listStride;
+  const list = loc[key] !== undefined ? loc[key] : (loc[key] = findSoundFontList(ram, loc.fontTable, L.listStride));
+  if (list != null && ram.coverage(list + fontId * L.listStride + L.listInst, 4) === 1) {
+    const ip = ram.u32(list + fontId * L.listStride + L.listInst);
+    if ((ip >>> 24) === 0x80) { const base = (ip - L.blobInst) >>> 0; return {base, size: e.size, source: "ram", present: ram.coverage(base & 0x1FFFFFFF, e.size)}; }
   }
   throw new Error(`font ${fontId}: neither in the rip's ROM pages nor resident in its RDRAM`);
 }
 
-export function readFont(set, loc, fontId, {mem = ootMemory(set)} = {}) {
-  const {ram} = mem, v = mem.view;
-  const src = ootFontSource(set, loc, fontId, mem);
+// `abi`: the player dialect (the capture's res.abi), which says where the font's fields sit (FONT_LAYOUTS)
+export function readFont(set, loc, fontId, {mem = ootMemory(set), abi = "oot"} = {}) {
+  const {ram} = mem, v = mem.view, L = fontLayout(abi);
+  const src = ootFontSource(set, loc, fontId, mem, abi);
   const e = loc.fontTable.entriesAt + fontId * 16;
   const bank1 = ram.u8(e + 10), bank2 = ram.u8(e + 11), numInstruments = ram.u8(e + 12), numDrums = ram.u8(e + 13), numSfx = ram.u16(e + 14);
   const sampleBanks = loc.sampleBankTable ? readAudioTable(ram, loc.sampleBankTable) : [];
@@ -302,7 +316,7 @@ export function readFont(set, loc, fontId, {mem = ootMemory(set)} = {}) {
   const tuned = at => { const s = v.u32(at); return s ? {sample: sampleAt(R(s)), tuning: v.f32(at + 4)} : null; };
   const instruments = [];
   for (let i = 0; i < Math.min(numInstruments, 126); i++) {         // RelocateFont: ids 126, 127 are reserved
-    const off = v.u32(base + 8 + i * 4);
+    const off = v.u32(base + L.blobInst + i * 4);
     if (!off) { instruments.push(null); continue; }
     const at = R(off);
     const lo = v.u8(at + 1), hi = v.u8(at + 2);
@@ -317,7 +331,7 @@ export function readFont(set, loc, fontId, {mem = ootMemory(set)} = {}) {
     const at = R(off);
     drums.push({index: i, at, present: v.coverage(at, 0x10), decayIndex: v.u8(at), pan: v.u8(at + 1), sound: tuned(at + 4), envelope: envelopeAt(R(v.u32(at + 12)))});
   }
-  const sl = v.u32(base + 4), sfx = [];
+  const sl = L.blobSfx == null ? 0 : v.u32(base + L.blobSfx), sfx = [];
   for (let i = 0; i < (sl ? numSfx : 0); i++) sfx.push(tuned(R(sl) + i * 8));
   return {
     id: fontId, gen: "oot", source: src.source, base, size: src.size, present: src.present, sampleBankIds: [bank1, bank2],

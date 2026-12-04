@@ -132,7 +132,7 @@ function eadSong(lib, title, set, seq, res, secs, gen, loc) {
   const banks = new Map();
   const bankOf = i => {
     const id = seq.banks[i] != null ? seq.banks[i] : seq.banks[0];
-    if (!banks.has(id)) { try { banks.set(id, gen === "oot" ? readFont(set, loc, id, {mem}) : readBank(set.rom, files, id)); } catch (e) { lib.warn(`${title}: ${gen === "oot" ? "font" : "bank"} ${id}: ${e.message}`); banks.set(id, null); } }
+    if (!banks.has(id)) { try { banks.set(id, gen === "oot" ? readFont(set, loc, id, {mem, abi: res.abi}) : readBank(set.rom, files, id)); } catch (e) { lib.warn(`${title}: ${gen === "oot" ? "font" : "bank"} ${id}: ${e.message}`); banks.set(id, null); } }
     return banks.get(id);
   };
   const cap = gen === "oot" ? OOT_CAP : SM64_CAP;
