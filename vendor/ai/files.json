@@ -7,7 +7,7 @@
   "bridge/launchd/install.sh": "9e7db4671b25dfba831643ddd0b6c2c36fd6e52cdd2fcfd2e1291706e0517a89",
   "bridge/launchd/template.plist": "aed13dab1da5dc5067b780df4ba57b65a8b7591d503693a8717c7885bf084ad3",
   "bridge/py/nr_stems.py": "a1ca1381665c7f698ce4a34b329995aeafe5553b8a405542ddfa327f9a08213c",
-  "bridge/server.mjs": "f6800c4853ee5f81c35575b3283089896a95d09ad2ac10537dc295fc433ed792",
+  "bridge/server.mjs": "c484bae28be99921d181b218cf1dc8078e37d7d5a4163b8fedfea2e3876a8add",
   "bridge/stems.mjs": "f4fe2f83091a8ce03eeb17b8bda6ed673bb6b7e38c91f1f55606f4a7b81c4160",
   "bridge/stems/install.sh": "8d1e25e38da216fce4370977beed21a81bea83e1003982b016360aa1076cc3b3",
   "web/agents.js": "474c3a93f661f724a1b8d26ffc90af48b0d7eadc2b449552b9708ccda4ae500e",
