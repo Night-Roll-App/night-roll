@@ -12,8 +12,10 @@
 //   node tools/changelog-check.mjs --staged --msg-file F   (commit-msg hook: the commit being made)
 //
 // Exempt: tests, docs/*.md, CI config, tools/, song saves (albums/, .mid,
-// .rollnotes*, .notes.txt, .ask.md), and any commit whose message has a line
-// `Changelog: none — <reason>`.
+// .rollnotes*, .notes.txt, .ask.md), any commit whose message has a line
+// `Changelog: none — <reason>`, and a claude-bridge vendor sync (subject
+// "AI: vendor claude-bridge …", touching only vendor/ and sw.js's cache bump):
+// the change is the bridge's, recorded in claude-bridge's own commits (#1878).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,6 +41,9 @@ export const needsChangelog = (profile, path) =>
   (PROFILES[profile] || []).some(r => r.test(path)) && !EXEMPT.some(r => r.test(path));
 
 export const hasOptOut = msg => /^Changelog:\s*none\b/im.test(msg);
+
+export const isVendorSync = (subject, files) =>
+  /^AI: vendor claude-bridge\b/.test(subject) && files.length > 0 && files.every(f => /^vendor\//.test(f) || f === "sw.js");
 
 export function detectProfile(root) {
   const has = p => existsSync(join(root, p));
@@ -81,8 +86,11 @@ export function check({ cwd = process.cwd(), range, profile } = {}) {
   const offenders = [];
   for (const sha of shas) {
     if (hasOptOut(git("log", "-1", "--format=%B", sha))) continue;
-    const files = git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha).split("\n").filter(f => f && needsChangelog(profile, f));
-    if (files.length) offenders.push({ sha: sha.slice(0, 8), subject: git("log", "-1", "--format=%s", sha), files });
+    const all = git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha).split("\n").filter(Boolean);
+    const subject = git("log", "-1", "--format=%s", sha);
+    if (isVendorSync(subject, all)) continue;
+    const files = all.filter(f => needsChangelog(profile, f));
+    if (files.length) offenders.push({ sha: sha.slice(0, 8), subject, files });
   }
   const pass = changelogTouched || offenders.length === 0;
   return { pass, profile, commits: shas.length, changelogTouched, offenders, range: `${a.slice(0, 8)}..${bSha.slice(0, 8)}` };
@@ -103,6 +111,7 @@ export function checkStaged({ cwd = process.cwd(), msgFile, profile } = {}) {
   try { git("rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { merging = false; }
   if (merging || /^TestFlight build\b/i.test(subject) || hasOptOut(msg)) return result(true);
   const staged = git("diff", "--cached", "--name-only", "--no-renames").split("\n").filter(Boolean);
+  if (isVendorSync(subject, staged)) return result(true);
   if (staged.includes("CHANGELOG.md")) return { ...result(true), changelogTouched: true };
   const files = staged.filter(f => needsChangelog(profile, f));
   return result(files.length === 0, files);

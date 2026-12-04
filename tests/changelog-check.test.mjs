@@ -115,3 +115,20 @@ test("staged mode (commit-msg hook)", async () => {
     assert.equal(run("Merge branch x").pass, true);
   } finally { r.done(); }
 });
+
+test("claude-bridge vendor syncs (vendor/ + sw.js only) need no line; anything else in them, or another subject, still does (#1878)", () => {
+  const r = mk();
+  try {
+    const base = r.commit({ "README.md": "a" });
+    r.commit({ "vendor/ai/VERSION": "1", "vendor/ai/bridge/server.mjs": "x", "sw.js": "v1" }, "AI: vendor claude-bridge 35d5de1 — dictation (#1869)");
+    assert.equal(check({ cwd: r.d, range: `${base}..HEAD`, profile: "daw" }).pass, true);
+    const mid = r.commit({ "vendor/ai/VERSION": "2", "src/a.js": "1" }, "AI: vendor claude-bridge abc — and an app change");
+    let res = check({ cwd: r.d, range: `${mid}~1..HEAD`, profile: "daw" });
+    assert.equal(res.pass, false);
+    assert.deepEqual(res.offenders[0].files, ["src/a.js", "vendor/ai/VERSION"]);
+    const m2 = r.commit({ "README.md": "c" });
+    r.commit({ "vendor/ai/VERSION": "3" }, "bump the vendored bridge");
+    res = check({ cwd: r.d, range: `${m2}..HEAD`, profile: "daw" });
+    assert.equal(res.pass, false, "only the sync subject is exempt");
+  } finally { r.done(); }
+});

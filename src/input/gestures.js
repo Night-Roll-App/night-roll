@@ -12,10 +12,10 @@ import { askBarsCount } from "../ask/tools.js";
 import { beatTicks, gridAnchorTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { ownNearBarTick } from "../model/grid.js";
+import { shownPosParts, shownBarAtTick, shownBarStartTick, shownBarsCount, shownFirstBar, posBeatWord } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barAtTick, fullBarsCount } from "../model/grid.js";
 import { applyPickup, pickupCheck, pickupOthersCount } from "../model/rollnotes.js";
 import { isTripletDur } from "../model/grid.js";
-import { posText } from "../model/grid.js";
 import { drumHitName } from "../model/grid.js";
 import { sfAt } from "../model/song.js";
 import { pitchNameAt } from "../model/song.js";
@@ -217,7 +217,8 @@ export function noteLabel(ti, ni) {
   const n = S.song.tracks[ti].notes[ni];
   const name = drumHitName(ti, n.p) || pitchNameAt(n.p, n.t, sfAt(n.t)); // his chord band spells the note (#1171)
   const tname = S.song.tracks[ti].name || "tr" + (ti+1);
-  return name + " · " + posText(n.t) + " · " +
+  const pos = shownPosParts(n.t); // the ruler's bars (a capture on its own beat counts those, display only)
+  return name + " · bar " + pos.bar + " beat " + posBeatWord(pos) + " · " +
          (n.d / S.song.ppq).toFixed(2) + "q · vel " + n.v + " · " + tname + (n.added ? " · added" : "");
 }
 
@@ -542,16 +543,16 @@ export function seekOrMoveCursor(target, opts = {}) {
 export function openBarJump() {
   if (!S.song) return;
   const inp = document.getElementById("bjbar");
-  const bars = askBarsCount();
-  inp.value = String(barAtTick(curTick()));
-  inp.min = String(pickupBeats() ? 0 : 1); // bar 0 = the pickup bar (#1192)
+  const bars = shownBarsCount(); // the ruler's bars: a capture on its own beat counts those (display only, to-do #44)
+  inp.value = String(shownBarAtTick(curTick()));
+  inp.min = String(shownFirstBar()); // bar 0 = the pickup bar (#1192)
   inp.max = String(bars);
   document.getElementById("bjof").textContent = "of " + bars + (pickupBeats() ? " (+ pickup)" : "");
   barJumpPickupRender();
   document.getElementById("barjumpsheet").classList.add("on");
   softFocus(inp, true); // digits replace the old bar — with a keyboard; on touch, a tap on the box (View › Display → Jump into text boxes)
 }
-export function jumpBarCap() { return askBarsCount() + (editableSong() ? PAN_TAIL_BARS : 0); }
+export function jumpBarCap() { return askBarsCount() + (editableSong() ? PAN_TAIL_BARS : 0); } // Ask's go_to: the file's bars, the frame anchors are stored in
 export function jumpToTick(tick) { // Go to bar's tail, shared with Ask's go_to action (src/ask/actions.js): seek (restart there while playing), then bring an off-screen cursor into view
   seekOrMoveCursor(tick, {fromHere: true, noCountIn: true});
   // "without scrolling" is the point: bring an off-screen cursor into view a
@@ -568,9 +569,9 @@ export function barJumpGo() {
   // your own song reaches PAN_TAIL_BARS past its end — the empty bars the roll
   // already pans into to write in (clampView); a song you can only read ends
   // where its music ends
-  const bars = askBarsCount(), cap = jumpBarCap();
-  const bar = Math.max(pickupBeats() ? 0 : 1, Math.min(cap, n)); // 0 reaches the pickup bar (#1192)
-  const tick = Math.max(0, barStartTick(bar)); // bar 0 "starts" before the song: land on its first real tick
+  const bars = shownBarsCount(), cap = bars + (editableSong() ? PAN_TAIL_BARS : 0); // the ruler's bars (to-do #44)
+  const bar = Math.max(shownFirstBar(), Math.min(cap, n)); // 0 reaches the pickup bar (#1192)
+  const tick = Math.max(0, shownBarStartTick(bar)); // bar 0 "starts" before the song: land on its first real tick
   document.getElementById("barjumpsheet").classList.remove("on");
   jumpToTick(tick);
   setInfo(bar === n ? "bar " + bar + (bar === 0 ? " (the pickup)" : "")

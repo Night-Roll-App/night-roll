@@ -296,7 +296,7 @@ test("game page: 'Music by' from each imported game's own chip file (NES, Game B
   assert.equal(await gamePage(app, "loc:nes/nameless-nes"), null, "'<?>' in the file: no line at all");
   // the line sits under the game's "System · N songs" line
   const order = JSON.parse(app.run(`(() => { ${walk} const side = find(document.getElementById("playerbody"), "psgameside")[0]; return JSON.stringify([...side.children].map(c => String(c.className || "").split(" ")[0])); })()`));
-  assert.deepEqual(order.slice(0, 3), ["psgamename", "psgamemeta", "psgamecredit"]);
+  assert.deepEqual(order.slice(0, 4), ["pscover", "psgamename", "psgamemeta", "psgamecredit"], "cover (#1621), then name, the System · N songs line, then the credit");
   // memory only: the reads are kept per game in S.player.credits, nothing reaches localStorage (the prefs the page
   // already writes — the open game — are the only keys that move)
   assert.equal(app.run(`S.player.credits["loc:nes/credit-nes"].text`), "Test Composer");

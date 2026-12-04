@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Game captures on their own beat: the bar | beat readout, Go to bar, a tapped note's position and the screen-reader label now count the bars the ruler draws (to-do #44), so the ruler and the readout agree. Normal mode's meter cell shows the found count with a ~; Learning mode's stays 4/4? until you declare one. Annotations, the AI and the score view keep the file's bars; nothing in the song changes.
 - Game captures: bar and beat lines on the music's own beat (#1797, #1823). A capture whose ticks drift off its music (FF2's Waltz beats every ~360 of its 480 ticks) now draws its roll lines, ruler numbers and the falling-notes view on the beat the notes keep, so the bars sit on the bass downbeats. Learning mode keeps your declared count (else four beats) and shows no meter; nothing in the song changes.
 - The header brand matches the iPad apps (#1849): Nocturno at 32px and "NIGHT // ROLL" in gold monospace at 17px; the Retro Player reads "NIGHT // ROLL  RETRO PLAYER" with Spoony. A narrow window shows the mascot alone.
 - Write part: takes of a part from a free note model on the Mac, from Claude (Sonnet, Opus or Fable), or both, side by side in one list labelled with who wrote each; play them over the looping bars and keep the one you like — one undo brings back what was there (#1805, #1806). Web first; the iPad app follows.

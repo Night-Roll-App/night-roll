@@ -166,7 +166,38 @@ export function ownBeatGrid() {
   const beat = f.quarter * 4 / ts[1];
   let origin = f.barOne;
   if (S.declaredPickup) origin += Math.round((pickupTicks() - origin) / beat) * beat; // his bar 1 wins, moved onto the music's beat
-  return {beat, origin, beatsPerBar: ts[0], group: ts[1] >= 8 && ts[0] % 3 === 0 ? 3 : 0};
+  return {beat, origin, beatsPerBar: ts[0], group: ts[1] >= 8 && ts[0] % 3 === 0 ? 3 : 0, ts};
+}
+// The SHOWN bars (to-do #44, docs/plans/2026-12-04-own-beat-readout.md): what a
+// person reads or types as a bar number (LCD, Go to bar, a note's hover line, the
+// canvas label) counts the bars the ruler draws. Display only — anchors, the
+// annotation editor, generators and Ask keep barAtTick/barStartTick, the frame
+// annotations are stored in. No own grid: the file's frame, exactly as before.
+export function shownPosParts(t) {
+  const g = ownBeatGrid();
+  if (!g) return posParts(t);
+  // a captured note sits up to ~16% of a step off the found grid: a tenth of a 16th still reads on it
+  let u = (Math.max(0, t) - g.origin) / (g.beat / 4);
+  const near = Math.round(u);
+  if (Math.abs(u - near) <= 0.1) u = near;
+  return posCount(u, 4 * g.beatsPerBar);
+}
+export function shownBarAtTick(t) {
+  const g = ownBeatGrid();
+  return g ? Math.floor((t - g.origin) / (g.beat * g.beatsPerBar) + 1e-9) + 1 : barAtTick(t);
+}
+export function shownBarStartTick(b) {
+  const g = ownBeatGrid();
+  return g ? Math.round(g.origin + (b - 1) * g.beat * g.beatsPerBar) : barStartTick(b);
+}
+export function shownBarsCount() {
+  const g = ownBeatGrid();
+  return g ? Math.max(1, Math.ceil((S.songEndTick - g.origin) / (g.beat * g.beatsPerBar) - 1e-9)) : fullBarsCount();
+}
+// the lowest bar Go to bar reaches: 0 when music (a pickup, or notes before the found bar 1) precedes bar 1
+export function shownFirstBar() {
+  const g = ownBeatGrid();
+  return g ? (g.origin >= 1 ? 0 : 1) : pickupBeats() ? 0 : 1;
 }
 // The own grid's lines with t0 <= t < t1, `sub` lines per beat: {t, beat (on a
 // beat), bar (its number at a bar line — 0 and below before bar 1 — else null), group}

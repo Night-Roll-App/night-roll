@@ -80,6 +80,7 @@ import { posParts } from "../model/grid.js";
 import { pickupBeats, barAtTick } from "../model/grid.js";
 import { gridAnchorTick } from "../model/grid.js";
 import { ownBeatGrid, ownGridLines } from "../model/grid.js";
+import { shownPosParts, shownBarAtTick, shownFirstBar } from "../model/grid.js";
 import { trackShown } from "../render/roll.js";
 import { trackColor } from "../render/roll.js";
 import { trackAudible } from "../audio/engine.js";
@@ -803,8 +804,8 @@ export function updateCanvasA11y() {
   const viewName = S.viewMode === "score" ? "Score" : S.viewMode === "tracks" ? "Tracks" : "Roll";
   const ppt = pxPerTick(), bt = barTicks();
   const W = Math.max(0, ((wrap && wrap.clientWidth) || 0) - S.RULER_W);
-  const barFrom = Math.max(pickupBeats() ? 0 : 1, barAtTick(S.view.x / ppt));
-  const barTo = Math.max(barFrom, barAtTick((S.view.x + W) / ppt));
+  const barFrom = Math.max(shownFirstBar(), shownBarAtTick(S.view.x / ppt)); // the ruler's bars (own beat on a capture, to-do #44)
+  const barTo = Math.max(barFrom, shownBarAtTick((S.view.x + W) / ppt));
   const nt = S.song.tracks.length;
   el.setAttribute("aria-label", title + " — " + viewName + " view, bars " + barFrom + "–" + barTo + ", " + nt + " track" + (nt === 1 ? "" : "s"));
 }
@@ -1274,7 +1275,7 @@ export function updateLCD() {
   // counted beat ("2&"); the off-grid "+NN%" takes the BEAT label's line —
   // no new cell on the iPad row — and stays hidden while playing (it would
   // flicker every frame; the syllable alone counts along)
-  const pos = posParts(t);
+  const pos = shownPosParts(t); // the ruler's bars: a capture on its own beat counts those (display only, to-do #44)
   const sub = showBeatSub();
   // with subdivisions on, the syllable keeps a fixed slot (a no-break space when
   // there is none) so "1" → "1&" never shifts the beat number (Josh #190; mono LCD)
@@ -1282,7 +1283,10 @@ export function updateLCD() {
   let usq = S.song.tempos[0].usq;
   for (const tp of S.song.tempos) { if (tp.tick <= t) usq = tp.usq; else break; }
   const bpm = Math.round(6e7 / usq * S.playRate);
-  const meter = S.declaredTs ? S.declaredTs[0] + "/" + S.declaredTs[1] : "4/4?";
+  // Normal mode, a capture on its own beat: the count its bars hold, "~" = estimate
+  // (like the key's "Gm~"). Learning: his declared count or "4/4?" — never the found one.
+  const own = !S.declaredTs && appMode() === "normal" ? ownBeatGrid() : null;
+  const meter = S.declaredTs ? S.declaredTs[0] + "/" + S.declaredTs[1] : own ? own.ts[0] + "/" + own.ts[1] + "~" : "4/4?";
   const partial = visibleNotes().find(n => n.keypartial);
   // same honesty as the meter's "4/4?": undeclared key = the C default, flagged.
   // Normal, nothing declared/stored: "Gm~" — the estimate, tilde flags it as

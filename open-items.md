@@ -10,7 +10,7 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 
 ## Bars on the music's own beat — web DAW (#1797, #1823, 2026-12-04; shipped, theory/own-beat.js)
 Captures off their file's grid draw roll/ruler/strip/fall lines on the found beat (FF2 Waltz: 16/16 bar lines on the bass). Left open:
-- Draw-only by design: anchors, the position readout, the annotation list's "bar N" and the score view keep the FILE's bars (loops/annotations are stored in that frame). On such a capture the ruler's numbers and the readout's bar can differ. Moving the frame itself would re-anchor stored annotations — needs Josh's ruling first.
+- Readouts done (to-do #44, docs/plans/2026-12-04-own-beat-readout.md): the LCD, Go to bar, a note's tap line and the canvas label count the ruler's bars (display-only mapping; Normal's meter cell shows the found count with ~). Still in the FILE's bars by design: anchors, the annotation list/editor, Ask (context + go_to) and the score view. Queued: the score view on the own beat (needs engraving the regridded notes, plan Q1) and Ask/annotation list in own bars (plan Q2/Q3, defaults = keep file bars).
 - Learning mode: picked "beat + bar 1 from the finder, count = his declared timesig else 4" (a 3-beat bar would tell him the meter). Say if he wants the found count in Learning too.
 - Native (night-roll-ipad) twin not done here.
 
