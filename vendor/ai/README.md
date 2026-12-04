@@ -345,6 +345,9 @@ events alone.
   wide window (collapsible to a rail, closable), a sheet on a phone. Closed by default; the mode is kept in UserDefaults
   (`BridgeChat.agentsPanel`) so a relaunch reopens it. Polls every 3 s while open, 30 s otherwise (the badge).
   `AgentsStore.swift`, `AgentsPanel.swift`; identifiers in `AgentsID`; `StubBridge.setAgents` for UI tests.
+  The column's leading edge is a grip (#1773, `AgentsID.handle`): drag it to set the width (260 pt to half the window;
+  double-tap resets), kept per device in `bridgeChatAgentsWidth`. Until dragged the width follows the panel's text size.
+  A row's Pause, Resume or Seen is a round icon at the end of its title line (44 pt to touch, label in VoiceOver; #1794).
   Settings › Agents text size (`bridgeChatAgentsTextSize`, shown with Text size when `TextSize.enable()` ran): the five
   steps or Same as chat (the default); the panel, column or sheet, draws at it while the chat keeps the main Text size.
 

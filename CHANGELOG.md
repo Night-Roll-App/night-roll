@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI: answers quote the message they reply to; Agents column drag-resize, compact Pause (#1779, #1773, #1794)
 - AI: Agents panel keeps a job that waits on its own tests under Working, and shows progress bars for long jobs (#1784, #1786)
 - AI bridge: if Claude stops listening for your messages, you now get one note saying so (and another when it's back), and messages that sat unanswered are handed over at its next step.
 - Agents panel: two tabs, Now and Finished; Now groups jobs into Needs a look / Working / Not started, each with one plain sentence, and an orange badge when something needs a look.
