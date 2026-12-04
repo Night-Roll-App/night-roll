@@ -179,6 +179,11 @@
 // /v1/status {text, msg} takes the app from row msg. EVERY claude child is
 // read-only (--tools Read,Glob,Grep,WebFetch,WebSearch) and gets
 // NR_BRIDGE_CHILD=1; only the interactive terminal session writes code.
+
+// Reactions (#1814/#1817): POST /v1/inbox/react {note, emoji} is his tapback on a note (❤️ 👍 👎 ‼️ ❓; "" removes
+// it): stored as note.reaction and queued as a kind:"reaction" row (react: {note, emoji, off?}) the watcher prints as
+// REACTION; never owed, acked with --read. POST /v1/terminal/react {id, emoji} (--react n ❤️) is the AI's tapback on
+// his row: row.reaction, the row done and read, no note; the app reads it from the inbox poll's ticks.
 //
 // Push (#1093): a new card also goes out as an Apple Push alert to the registered devices of its app
 // (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?} (x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
@@ -209,7 +214,7 @@
 //
 // Endpoints: GET /v1/models · POST /v1/chat/completions (stream or not) ·
 // GET /v1/jobs (probe: {ok, running}) · GET|DELETE /v1/jobs/:id ·
-// GET /v1/inbox?since=ID · POST /v1/inbox · GET|POST /v1/status ·
+// GET /v1/inbox?since=ID · POST /v1/inbox · POST /v1/inbox/react · POST /v1/terminal/react · GET|POST /v1/status ·
 // POST /v1/deploy · GET|POST /v1/app-state · GET|POST /v1/terminal ·
 // POST /v1/backup {key, doc, notes?, at} · GET /v1/backups?key=… ·
 // GET /v1/backups/<dir>/<file> · PUT /v1/takes/<app>/<id>/<name> (raw body,
@@ -308,6 +313,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
+import {createParts} from "./parts.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, AGENT_SHIP_STATES} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -447,6 +453,14 @@ export function main(argv, profile) {
     uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag(argv, "--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(0); })
       .catch(err => { console.error("could not finish #" + id + ": " + err.message); process.exit(1); });
+    return;
+  }
+  if (has(argv, "--react")) { // the AI answers terminal row n with a tapback, no words (#1817): the row is done and his bubble shows it:  --react 12 ❤️  (👍 👎 ‼️ ❓; "" takes it off)
+    const i = argv.indexOf("--react"), id = +argv[i + 1], emoji = String(argv[i + 2] || "").trim();
+    if (!(id > 0)) { console.error("--react needs a row number and a reaction: --react 12 ❤️"); process.exit(2); }
+    fetch(base() + "/v1/terminal/react", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, emoji})})
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + (j.reaction ? " reacted " + j.reaction : " reaction removed")); process.exit(0); })
+      .catch(err => { console.error("could not react to #" + id + ": " + err.message); process.exit(1); });
     return;
   }
   if (has(argv, "--read")) { // the AI saw terminal row n and it needs no answer (a "thanks"): marks it read, sends no note (#1753):  --read 12
@@ -836,6 +850,8 @@ function recordQuota(info) {
   const pct = win => win && typeof win.utilization === "number" ? {pct: Math.round(win.utilization * 100), resetsAt: win.resetsAt || null} : null;
   lastQuota = {fiveHour: pct(w.five_hour), sevenDay: pct(w.seven_day), at: Date.now()};
 }
+const REACTIONS = ["\u2764\uFE0F", "\u{1F44D}", "\u{1F44E}", "\u203C\uFE0F", "\u2753"]; // ❤️ 👍 👎 ‼️ ❓ (#1814): the tapbacks a note can carry, one at a time
+const reactionOf = e => { const s = String(e || "").trim(), bare = x => x.replace(/\uFE0F/g, ""); return s ? REACTIONS.find(r => bare(r) === bare(s)) ?? null : ""; }; // "" = none; null = not one of them (a typed ❤ without its variation selector still counts)
 function inboxAll() { const j = readJSON(INBOX_FILE, {last: 0, notes: []}); return j && Array.isArray(j.notes) ? j : {last: 0, notes: []}; }
 // which app a note / terminal message / status line is for: "night-roll" (also what legacy untagged rows and requests mean), "guitar", "tuner", any string
 const DEFAULT_APP = "night-roll";
@@ -950,12 +966,12 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
 function terminalRead(id) { const box = terminalAll(), m = box.msgs.find(x => x.id === id); if (!m || m.readAt) return; const now = Date.now(); m.readAt = now; if (!m.deliveredAt) m.deliveredAt = now; writeJSON(TERMINAL_FILE, box); }
-const tickRows = app => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null})); // a person's own messages from this app, for the app's poll
+const tickRows = app => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {})})); // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
@@ -1151,8 +1167,18 @@ const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read b
 // Stem separation + notes on the Mac (bridge/stems.mjs, docs/stems.md). The engine is a python venv the install
 // script makes under <state>/stems/; BRIDGE_STEMS_PY/BRIDGE_STEMS_SCRIPT point elsewhere (tests: node + a fake).
 const STEMS_DIR = process.env.BRIDGE_STEMS_DIR || path.join(STATE_DIR, "stems");
-const stems = createStems({dir: STEMS_DIR, py: process.env.BRIDGE_STEMS_PY === "node" ? process.execPath : process.env.BRIDGE_STEMS_PY || path.join(STATE_DIR, "stems", "venv", "bin", "python"), script: process.env.BRIDGE_STEMS_SCRIPT || new URL("./py/nr_stems.py", import.meta.url).pathname, noTaskpolicy: !!process.env.BRIDGE_STEMS_NO_TASKPOLICY, policy: process.env.BRIDGE_STEMS_POLICY || "utility", timeoutMs: +process.env.BRIDGE_STEMS_TIMEOUT_MS || undefined, max: +process.env.BRIDGE_STEMS_MAX || undefined});
+const stems = createStems({dir: STEMS_DIR, py: process.env.BRIDGE_STEMS_PY === "node" ? process.execPath : process.env.BRIDGE_STEMS_PY || path.join(STATE_DIR, "stems", "venv", "bin", "python"), script: process.env.BRIDGE_STEMS_SCRIPT || new URL("./py/nr_stems.py", import.meta.url).pathname, noTaskpolicy: !!process.env.BRIDGE_STEMS_NO_TASKPOLICY, policy: process.env.BRIDGE_STEMS_POLICY || "utility", timeoutMs: +process.env.BRIDGE_STEMS_TIMEOUT_MS || undefined, max: +process.env.BRIDGE_STEMS_MAX || undefined, busyOther: () => parts.running()});
 stems.startupCleanup(); stems.sweep(); setInterval(() => stems.sweep(), 3600e3).unref();
+// Write part (bridge/parts.mjs, docs/parts.md): the note model (bridge/py/nr_parts.py, engine from
+// bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
+// BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
+const PARTS_DIR = process.env.BRIDGE_PARTS_DIR || path.join(STATE_DIR, "parts");
+const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); agentsSave(AGENTS_FILE, box); };
+const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "engine.json"), py: process.env.BRIDGE_PARTS_PY === "node" ? process.execPath : process.env.BRIDGE_PARTS_PY || null,
+  script: process.env.BRIDGE_PARTS_SCRIPT || new URL("./py/nr_parts.py", import.meta.url).pathname, claudeBin: CLAUDE_BIN, childEnv, claudeOk: () => claudeOk,
+  busyOther: () => stems.running(), agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
+  amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: +process.env.BRIDGE_PARTS_CLAUDE_MS ? {sonnet: +process.env.BRIDGE_PARTS_CLAUDE_MS, opus: +process.env.BRIDGE_PARTS_CLAUDE_MS, fable: +process.env.BRIDGE_PARTS_CLAUDE_MS} : undefined});
+parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
 const ASK_MAX_MS = 31 * 60 * 1000, GRANT_MS = +process.env.BRIDGE_GRANT_MS || 10 * 60 * 1000; // BRIDGE_GRANT_MS: tests only
 const csv = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
 const APPROVER = process.env.BRIDGE_APPROVER || "", APPROVER_IPS = csv(process.env.BRIDGE_APPROVER_IPS); // the tailnet login and device addresses a decision must come from
@@ -1544,8 +1570,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, stems: stems.installed()});
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, stems: stems.installed(), parts: parts.installed()});
   if (url.pathname.startsWith("/v1/stems") && await stems.handle(req, res, url, {json})) return; // /v1/stems, /v1/stems/:id[/input|/files/:name]
+  if (url.pathname.startsWith("/v1/parts") && await parts.handle(req, res, url, {json})) return; // /v1/parts, /v1/parts/:id[/kept]
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {
     const key = sanitizeSongKey(decodeURIComponent(sm[1])) || "default"; // the exact rule songKeyOf applies to x-nr-song, so the same chat always lands on the same row
@@ -1581,6 +1608,21 @@ const server = http.createServer(async (req, res) => {
       console.log(`inbox #${note.id} [${note.app}] from ${note.from}: ${note.text.slice(0, 80)}`);
       return json(res, 200, note);
     }
+  }
+  if (url.pathname === "/v1/inbox/react" && req.method === "POST") { // {note, emoji} (#1814): his tapback on a note; emoji "" takes it off. Stored on the note, and a kind:"reaction" row wakes the AI (printed as REACTION, acked with --read, never owed)
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const emoji = reactionOf(b && b.emoji);
+    if (emoji == null) return json(res, 400, {error: {message: "reactions are " + REACTIONS.join(" ")}});
+    const box = inboxAll(), note = box.notes.find(n => n.id === +(b && b.note));
+    if (!note) return json(res, 404, {error: {message: "no note #" + (b && b.note) + " (older than the last 200?)"}});
+    const was = note.reaction || "";
+    if (was === emoji) return json(res, 200, {ok: true, note: note.id, reaction: emoji || null, row: null}); // a repeat (a retry) queues nothing
+    if (emoji) note.reaction = emoji; else delete note.reaction;
+    writeJSON(INBOX_FILE, box);
+    const row = terminalAdd(replySnippet(note.text).slice(0, 80), null, note.app, null, {kind: "reaction", react: {note: note.id, emoji: emoji || was, ...(emoji ? {} : {off: true})}});
+    terminalNotify();
+    console.log(`reaction #${row.id} [${appIdOf(note.app)}] ${emoji ? emoji : "un-reacted " + was} on note #${note.id}`);
+    return json(res, 200, {ok: true, note: note.id, reaction: emoji || null, row: row.id});
   }
   const agentAct = /^\/v1\/agents\/([^/]+)\/action$/.exec(url.pathname);
   if (agentAct && req.method === "POST") { // the panel's Pause/Resume (#1586): {action: "pause"|"resume"}. Only the approver's device, exactly like a card decision (approverError). It grants nothing: it queues an AGENT ACTION row; the main session decides and sets the state
@@ -1784,6 +1826,19 @@ const server = http.createServer(async (req, res) => {
     if (show.length) { const box = terminalAll(), now = Date.now(); for (const m of box.msgs) if (show.includes(m.id) && rows.some(r => r.id === m.id)) m.owedShown = now; writeJSON(TERMINAL_FILE, box); }
     return json(res, 200, {msgs: rows.map(m => ({...m, app: appIdOf(m.app)}))});
   }
+  if (url.pathname === "/v1/terminal/react" && req.method === "POST") { // {id, emoji} (#1817): --react n ❤️, the AI answers row n with a tapback instead of words: stored on the row (the app reads it with the ticks), row done, no note; emoji "" takes it off
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const emoji = reactionOf(b && b.emoji);
+    if (emoji == null) return json(res, 400, {error: {message: "reactions are " + REACTIONS.join(" ")}});
+    const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
+    if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
+    // #1826: only his own messages have a bubble (the ticks carry acked rows); a tapback on a REACTION/AGENT/GRANT row was stored and never seen
+    if (row.kind || !row.acked || row.fwd) return json(res, 409, {error: {message: "#" + row.id + " is " + (row.kind ? "a " + row.kind + " row" : "not a message he typed") + ", which has no bubble to react on: react to his message"}});
+    if (emoji) terminalMark(row.id, {reaction: emoji, done: row.done || Date.now()}); else { const box = terminalAll(), m = box.msgs.find(x => x.id === row.id); delete m.reaction; writeJSON(TERMINAL_FILE, box); }
+    terminalRead(row.id);
+    console.log(`terminal #${row.id} [${appIdOf(row.app)}] reacted ${emoji || "(removed)"}`);
+    return json(res, 200, {ok: true, id: row.id, reaction: emoji || null});
+  }
   if (url.pathname === "/v1/terminal/read" && req.method === "POST") { // {id}: --read n, the AI saw row n and it needs no answer (no note); it is no longer owed
     const notLocal = localCallerError(req);
     if (notLocal) return json(res, notLocal[0], {error: {message: notLocal[1]}});
@@ -1874,7 +1929,7 @@ const server = http.createServer(async (req, res) => {
       const app = appIdOf(url.searchParams.get("app")), box = statusAll(app);
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -2112,6 +2167,7 @@ server.listen(PORT, HOST, async () => {
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
     `\n  stems:       ${STEMS_DIR} (engine ${stems.installed() ? "installed" : "NOT installed: bridge/stems/install.sh"})` +
+    `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });
 return server;

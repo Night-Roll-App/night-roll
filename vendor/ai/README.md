@@ -162,6 +162,9 @@ parity with Night Roll's window (minus song features) is tracked row by row in `
 - Stems + notes (docs/stems.md): `PUT /v1/stems/<id>/input`, `POST|GET|DELETE /v1/stems/<id>`, `GET /v1/stems/<id>/files/<name>`,
   `GET /v1/stems` — one recording split into stems on the Mac (Demucs) with each stem's notes as a MIDI track (Basic Pitch);
   a python venv from `bridge/stems/install.sh`; 503 `install: true` without it. `x-nr-app` required.
+- Write part (docs/parts.md): `GET /v1/parts`, `POST|GET|DELETE /v1/parts/<id>`, `POST /v1/parts/<id>/kept` — takes of
+  ONE part written by the note model on the Mac (AMT, `bridge/py/nr_parts.py`, engine from `bridge/parts/install.sh
+  --link`) or by a one-shot Claude child (Sonnet, Opus, Fable; no tools, no session); one job per writer, takes inline.
 - Fixtures in `tests/fixtures/parity/*.json` are shared: `swift test` (in `swift/`) and
   `tests/parity-text.test.mjs` both read them, so a format change breaks both suites.
 - `tests/lint.test.mjs` also walks `swift/Sources` (skipping dot-directories): no app vocabulary, no `.alert(`,
