@@ -325,7 +325,7 @@ test("MM New Wave Bossa Nova (real set): runseq to 0x4D keeps port 4 = 1, so cha
 
 // ---- the rest of the EAD family (docs/plans/2026-12-02-n64-ead-family.md) ----
 import { locateEAD, miniOverrideSequenceId } from "../tools/n64/ead-usf.mjs";
-import { PJ64_RDRAM } from "../tools/n64/usf.mjs";
+import { PJ64_RDRAM, rdramOf } from "../tools/n64/usf.mjs";
 
 test("sm64 channel E5 and ED still parse and stub (the sf64 dialect must not change the sm64 table)", () => {
   const res = parseSequence(Uint8Array.from([0xD7, 0x00, 0x01, 0x90, 0x00, 0x09, 0xFD, 0x10, 0xFF, 0xE5, 0x05, 0xED, 0x07, 0xFF]));
@@ -405,12 +405,30 @@ test("oot-generation tables: the sample bank table is picked by structure in bot
   }
 });
 
-test("mini's sequence id without a manifest: an override word that is `addiu a1, zero, n` where the lib has one too; a lone small word only where the lib's word is small too", () => {
+test("mini's sequence id without a manifest: an override word that is `addiu a1, zero, n` where the lib has one too; a lone small word is never read as an id", () => {
   const st = ramState([]);
   const lib = (addr, v) => ({state: [{offset: PJ64_RDRAM + addr, bytes: Uint8Array.from(le32(v))}]});
   const mini = (addr, v) => ({state: st, top: {state: [{offset: PJ64_RDRAM + addr, bytes: Uint8Array.from(le32(v))}]}});
   assert.deepEqual(miniOverrideSequenceId({...mini(0xC5CE0, 0x24050003), libs: [lib(0xC5CE0, 0x24050001)]}, 30), {id: 3, kind: "li-a1", at: 0xC5CE0});
   assert.equal(miniOverrideSequenceId({...mini(0xC5CE0, 0x24050003), libs: [lib(0xC5CE0, 0x8FBF0014)]}, 30), null, "the lib holds no addiu a1 there");
-  assert.deepEqual(miniOverrideSequenceId({...mini(0x1AF18C, 5), libs: [lib(0x1AF18C, 2)]}, 66), {id: 5, kind: "word", at: 0x1AF18C});
-  assert.equal(miniOverrideSequenceId({...mini(0x1AF18C, 5), libs: [lib(0x1AF18C, 0x3F800000)]}, 66), null, "a float there in the lib: not an id");
+  // Star Fox 64's minis set one small word: the sound-test index, which the game maps through its own table
+  // (read as an id it played the wrong songs), so a lone small word names no sequence
+  assert.equal(miniOverrideSequenceId({...mini(0x1AF18C, 5), libs: [lib(0x1AF18C, 2)]}, 66), null);
+  assert.equal(miniOverrideSequenceId({...mini(0x1AF18C, 5), libs: [lib(0x1AF18C, 0x3F800000)]}, 66), null);
+});
+
+test("sound-font list: OoT's 0x14 records, or the sf64 player's 0xC records whose first entries the rip lacks", async () => {
+  const {findSoundFontList} = await import("../tools/n64/ead-usf.mjs");
+  const sigs = [[0x7F, 0, 0, 0xFF], [0x10, 0x40, 3, 0xFF], [3, 0, 3, 0xFF], [0x0A, 0x40, 3, 0xFF], [0x0C, 0x20, 2, 0xFF], [0x05, 0x10, 1, 0xFF]];
+  const tableAt = 0x10000, w = sig => ((sig[0] << 24) | (sig[1] << 16) | (sig[2] << 8) | sig[3]) >>> 0;
+  const rows = sigs.flatMap((s, i) => [[tableAt + 16 * i + 8, 0x02040000 | (s[2] << 8) | s[3]], [tableAt + 16 * i + 12, (s[0] << 24) | (s[1] << 16)]]);
+  const fontTable = {entriesAt: tableAt, count: sigs.length};
+  const base = 0x2DB7C0;
+  // sf64: records 0 and 1 never read by the game (not in the rip); 2.. present
+  const {ram} = rdramOf(ramState([...rows, ...sigs.slice(2).map((s, k) => [base + 0xC * (k + 2), w(s)])]));
+  assert.equal(findSoundFontList(ram, fontTable, 0xC), base);
+  assert.equal(findSoundFontList(ram, fontTable), null, "the OoT stride does not fit these records");
+  // oot: the whole list present, found by the first scan
+  const oot = rdramOf(ramState([...rows, ...sigs.map((s, i) => [0x30000 + 0x14 * i, w(s)])])).ram;
+  assert.equal(findSoundFontList(oot, fontTable), 0x30000);
 });

@@ -510,7 +510,7 @@ function prepareOotGen(result, opts = {}) {
   const out = {sampleRate, seconds: 0, silent: [], warnings: [], reverb: null, reverbs: []};
   const warned = new Set();
   const warn = w => { if (!warned.has(w)) { warned.add(w); out.warnings.push(w); } };
-  const fontOf = i => { const id = fontIds[i] != null ? fontIds[i] : fontIds[0]; if (!fonts.has(id)) { try { fonts.set(id, readFont(set, loc, id, {mem})); } catch (e) { warn(e.message); fonts.set(id, null); } } return fonts.get(id); };
+  const fontOf = i => { const id = fontIds[i] != null ? fontIds[i] : fontIds[0]; if (!fonts.has(id)) { try { fonts.set(id, readFont(set, loc, id, {mem, abi: result.abi})); } catch (e) { warn(e.message); fonts.set(id, null); } } return fonts.get(id); };
   const groups = channelGroups(result, opts.meter || {});
   // the synthesis reverbs: opts.reverbs (null = dry), else the capture's, else the rip's RAM
   let reverbs = opts.reverbs !== undefined ? opts.reverbs : opts.reverb === null || opts.reverb === false ? null : result.reverbs;
@@ -723,7 +723,7 @@ export function noteEnvelopes(result, opts = {}) {
     if (!cache.has(id)) {
       let b = null;
       try {
-        if (oot) { if (!loc) { loc = opts.loc && opts.loc.gen === "oot" ? opts.loc : locateEAD(set); mem = ootMemory(set); } b = readFont(set, loc, id, {mem}); }
+        if (oot) { if (!loc) { loc = opts.loc && opts.loc.gen === "oot" ? opts.loc : locateEAD(set); mem = ootMemory(set); } b = readFont(set, loc, id, {mem, abi: result.abi}); }
         else { if (!files) files = opts.files || result.audioFiles || findAudioFiles(rom, opts.loc || null); b = readBank(rom, files, id); }
       } catch { b = null; }
       cache.set(id, b);

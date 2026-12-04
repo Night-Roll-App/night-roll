@@ -2,7 +2,7 @@
 // (the app's capture, its chip render, the worker's) used to carry their
 // own copies of the locate/id/bytes/presence steps; one function now.
 import { rdramOf } from "./usf.mjs";
-import { gameOfSet, locateEAD, miniSequenceId, miniOverrideSequenceId, miniOverrideWords, findCachedSequences, findSynthesisReverb, findOotReverbs } from "./ead-usf.mjs";
+import { gameOfSet, locateEAD, miniSequenceId, miniTableRow, miniOverrideSequenceId, miniOverrideWords, findCachedSequences, findSynthesisReverb, findOotReverbs } from "./ead-usf.mjs";
 import { parseSequence } from "./seq-libultra.mjs";
 import { findAudioFiles, readBank } from "./bank.mjs";
 import { rareSequenceOfSet } from "./rare.mjs";
@@ -179,7 +179,7 @@ export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
   // theme plays its intro only with it); the table is indexed by the low 7 bits
   const id = raw == null ? null : raw & 0x7F, variation = raw == null ? 0 : raw & 0x80;
   const seq = id == null ? null : loc.sequences[id];
-  if (id == null && !game) {
+  if (id == null && (!game || game.seqId.kind === "ram-table")) {
     const n = ((set.top && set.top.state) || []).length;
     throw new Error(n > 8 ? "this rip carries a whole save state (" + n + " pieces of game state), not a sequence number; the song it plays is decided by the game's code, which Night Roll cannot tell"
                           : "this rip names no sequence Night Roll can read (it plays the library's own song, or sets the song through the game's code)");
@@ -199,9 +199,12 @@ export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
   // the oot generation: the io ports the save state holds for the starting player, and the other
   // sequences of the set for the script's ldseq B0 / runseq C4
   // the dialect: the manifest's, else one per set (setDialect); the player struct parkedPlayerIo reads is
-  // OoT's and MM's (oot include/audio.h) — Star Fox 64's is another layout, so no io is read there
+  // OoT's and MM's (oot include/audio.h) — the sf64 player is another layout, so no parked io is read there
   const abi = game ? game.abi : setDialect(set, loc, ram);
-  const parked = abi === "oot" || abi === "mm" ? parkedPlayerIo(set, ram) : null;
+  // a manifest "ram-table" row carries the io ports the game writes before the play (ead-usf miniTableRow)
+  const row = game && game.seqId.kind === "ram-table" ? miniTableRow(set, game.seqId) : null;
+  const parked = row ? {player: null, io: row.io, at: row.at, index: row.index}
+    : abi === "oot" || abi === "mm" ? parkedPlayerIo(set, ram) : null;
   let cached = null;
   const loads = new Map(), loadSeq = n => {
     if (!loads.has(n)) loads.set(n, sequenceImageOf(set, ram, loc, n, cached || (cached = findCachedSequences(ram, loc.sequences))));
@@ -221,10 +224,10 @@ export function sequenceOfSet(set, {maxSeconds = 600} = {}) {
   // within 1 % of the 32 kHz the renderer assumes (SM64, OoT, MM: 32006 Hz) the render stays as it was
   if (rate && Math.abs(rate - 32000) > 320) res.outputRate = rate;
   // an alias row (size 0 in the table: AudioLoad_GetRealTableIndex) plays another sequence's script; when
-  // that script picks its section from the io ports, the game's code sets them per id (Star Fox 64's
-  // stage themes all alias sequence 19) and the rip holds no trace of which — capturing it would give
-  // every alias the same default section, so it is refused
-  if (seq.aliasOf != null && res.ioReads > 0 && !parked)
+  // that script picks its section from the io ports, the game's code sets them per id and the rip holds
+  // no trace of which — capturing it would give every alias the same default section, so it is refused
+  // (a manifest table row sets only the ports it lists, so it does not lift the refusal)
+  if (seq.aliasOf != null && res.ioReads > 0 && (!parked || row))
     throw new Error("this song is a section of sequence " + seq.aliasOf + " that the game picks with its own code; Night Roll cannot tell which section");
   res.io = parked;
   res.sequenceId = id; res.variation = variation;

@@ -22,7 +22,7 @@ import { expandBook, decodeFrames } from "../tools/n64/vadpcm.mjs";
 import { renderN64, Vibrato } from "../tools/n64/render.mjs";
 import { channelGroups } from "../tools/n64/notes.mjs";
 import { tickSeconds } from "../tools/n64/seq-libultra.mjs";
-import { sequenceOfSet } from "../tools/n64/capture.mjs";
+import { sequenceOfSet, setDialect } from "../tools/n64/capture.mjs";
 import { findMusicTable, findRareBankFile, readRareBank, miniOverrideWords, findFxParams } from "../tools/n64/rare.mjs";
 import { toMidi, splitSlides } from "../tools/n64/notes.mjs";
 import { soundingOffsets, applySoundingOffsets } from "../tools/sounding.mjs";
@@ -221,8 +221,22 @@ test("mini sequence id: `addiu a1, zero, n` after the saved PC (SM64/OoT rips) o
   for (const [k, g] of Object.entries(USF_GAMES)) {
     assert.match(k, /^nus-[a-z0-9]{4}-[a-z]{3}\.usflib$/);
     assert.equal(g.code.toLowerCase(), k.slice(4, 8));
-    assert.ok(["sm64", "oot", "mm", "rare"].includes(g.abi));
+    assert.ok(["sm64", "oot", "mm", "sf64", "rare"].includes(g.abi));
+    // a manifest says only where to look: an address, a register, a table's place and row layout
+    assert.ok(["li-a1", "ram", "reg", "ram-table"].includes(g.seqId.kind), k);
   }
+  // "ram-table": the index word picks a row of the game's own table; the id and io ports come from the rip
+  const tbl = {kind: "ram-table", addr: 0x1AF18C, table: 0xC1A64, stride: 6, count: 4, id: 1, ports: {0: 4}};
+  const stateWith = v => { const st = new SparseImage(); st.write(0, Uint8Array.from([...le32(0x23D8A6C8), ...le32(0x400000)]));
+    // row 2 = 0xC1A70: 80 3C 00 18 00 00 (id 0x3C, port 0 = 0); the state keeps RDRAM as little-endian words
+    st.write(PJ64_RDRAM + 0xC1A70, Uint8Array.from([...le32(0x803C0018), ...le32(0)]));
+    st.write(PJ64_RDRAM + 0xC1A7C, Uint8Array.from([...le32(0x80220000), ...le32(0)])); // row 4, past the game's bound
+    if (v != null) st.write(PJ64_RDRAM + 0x1AF18C, Uint8Array.from(le32(v)));
+    return {state: st}; };
+  assert.equal(miniSequenceId(stateWith(2), tbl), 0x3C);
+  assert.equal(miniSequenceId(stateWith(null), tbl), null, "the index word is not in the rip");
+  assert.equal(miniSequenceId(stateWith(3), tbl), null, "a row the rip lacks");
+  assert.equal(miniSequenceId(stateWith(4), tbl), null, "an index the game's play function does not accept");
   assert.equal(gameOfSet({order: ["NUS-NSME-USA.usflib", "x.miniusf"]}).abi, "sm64");
   assert.equal(gameOfSet({order: ["NUS-NZSE-USA.usflib", "x.miniusf"]}).abi, "mm");
   assert.equal(gameOfSet({order: ["NUS-XXXX-USA.usflib"]}), null);
@@ -995,4 +1009,48 @@ test("DK64 (real rip): the sequence players pick the song (Wrinkly Kong is not t
   const slots = Object.entries(DK64_SLOTS).flatMap(([at, names]) => names.split(" ").map(n => [n, +at]));
   assert.equal(slots.length + moved.size, readdirSync(DK64_ARCHIVE).filter(n => /\.usf$/.test(n)).length, "every mini is listed");
   for (const [m, at] of slots) assert.equal(cap(m).seq.ram, at, m);
+});
+
+// ---- Star Fox 64 (the EAD family, docs/plans/2026-12-02-n64-ead-family.md) ----
+// Its minis set the sound-test index at 0x801AF18C (0..0x2C), not a sequence id: the game plays row
+// [index] of its own sound-test table (0x800C1A64, 6-byte rows; the play function reads the sequence id
+// from byte 1 and passes byte 4 as io port 0). Read as a sequence id, the index played the wrong song
+// (Corneria = Titania, Bolse = Warp = Boss B = Katt). Rip not in the repo: N64_SF64_DIR or the
+// music-downloads folder (sf64 decomp bgm ids for the checks: Opening 35, Title 34, Select 36, Map 60).
+const SF64 = [process.env.N64_SF64_DIR, join(process.env.HOME || "", "work/night-roll/music-downloads/n64/star-fox-64/x")]
+  .find(d => d && existsSync(join(d, "NUS-NFXE-USA.usflib")));
+test("Star Fox 64 (real rip): the minis' sound-test index plays the row of the game's own table, with its io port 0", {skip: !SF64 && "no Star Fox 64 rip"}, () => {
+  const cap = m => sequenceOfSet(rareSet(SF64, m + ".miniusf"), {maxSeconds: 30});
+  const want = {"03 Select": 36, "04 Map": 60, "09 Corneria": 2, "11 Meteo": 3, "17 Titania And Macbeth": 4, "16 Zoness": 6,
+                "19 Bolse": 12, "21 Warp": 58, "26 Boss B": 19, "33 Katt's Theme": 54, "24 Starwolf's Theme": 43, "35 Mission Failed": 49};
+  for (const [m, id] of Object.entries(want)) {
+    const out = cap(m);
+    assert.equal(out.id, id, m);
+    assert.equal(out.res.idReading.kind, "ram-table", m);
+    assert.equal(out.res.abi, "sf64", m);
+  }
+  // Boss B and "Boss B (without trumpets)" are one sequence; the row's byte 4 sets io port 0 (0xFF = -1, the default; 0 = without)
+  const b = cap("26 Boss B"), nt = cap("91 Boss B (without trumpets)");
+  assert.equal(nt.id, 19);
+  assert.deepEqual([b.res.io.io[0], nt.res.io.io[0]], [-1, 0]);
+  assert.ok(nt.res.notes.length < b.res.notes.length, "the trumpets' channel stays off: " + nt.res.notes.length + " vs " + b.res.notes.length);
+  // a mini that leaves the index alone plays the lib's own: the lib's state holds index 0x0F (sequence 8)
+  const venom = cap("20 Venom");
+  assert.deepEqual([venom.id, venom.res.idReading.kind], [8, "ram-table"]);
+  // the manifest names the dialect; generic detection agrees
+  const set = rareSet(SF64, "09 Corneria.miniusf");
+  assert.equal(setDialect(set, locateEAD(set), rdramOf(set.state).ram), "sf64");
+});
+test("Star Fox 64 (real rip): fonts in the sf64 layout — a resident font from the 0xC-record list, a ROM font's instruments from word 1", {skip: !SF64 && "no Star Fox 64 rip"}, async () => {
+  for (const [m, font, source] of [["09 Corneria", 24, "ram"], ["19 Bolse", 28, "rom"]]) {
+    const set = rareSet(SF64, m + ".miniusf"), out = sequenceOfSet(set, {maxSeconds: 30});
+    assert.deepEqual(out.seq.banks, [font], m);
+    const f = readFont(set, out.loc, font, {abi: "sf64"});
+    assert.equal(f.source, source, m);
+    assert.deepEqual(f.instruments.slice(0, 5).map(i => !!(i && i.normal && i.normal.sample.dataPresent > 0.9)), [true, true, true, true, true], m);
+    const r = await renderN64(out.res, {set, banks: out.seq.banks, sampleRate: 22050, keepSeconds: 12, meter: {tsNum: 4, tsDen: 4}});
+    assert.ok(!r.warnings.some(w => /neither in the rip|is not in font/.test(w)), m + ": " + r.warnings.join("; "));
+    let peak = 0; for (const k of Object.keys(r)) if (r[k] && r[k].l instanceof Float32Array) for (const v of r[k].l) peak = Math.max(peak, Math.abs(v));
+    assert.ok(peak > 0.05, m + " sounds: " + peak);
+  }
 });

@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 - AI: react to messages with ❤️ 👍 👎 ‼️ ❓, both ways (#1814, #1817)
+- Import: Star Fox 64 music imports (all 45 songs) and plays with the game's own instruments. Before, each song came in as the wrong song (Corneria played Titania's music) and most played silent.
 - AI: answers quote the message they reply to; Agents column drag-resize, compact Pause (#1779, #1773, #1794)
 - AI: Agents panel keeps a job that waits on its own tests under Working, and shows progress bars for long jobs (#1784, #1786)
 - AI bridge: if Claude stops listening for your messages, you now get one note saying so (and another when it's back), and messages that sat unanswered are handed over at its next step.
