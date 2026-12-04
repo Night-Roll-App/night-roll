@@ -59,6 +59,62 @@ export function parseVAB(vh, vb = null) {
   };
 }
 
+// The first "pBAV" in `offsets` whose header is a bank's (version <= 7, at
+// most 128 programs, at most 254 samples) -> {offset, vab, skipped:
+// [{offset, why}]} | null. The magic alone is not a bank: Breath of Fire's
+// images start with a file directory whose entry for the bank holds the
+// letters "pBAV" ahead of a version word 0x2E2E0006.
+export function firstVAB(ram, offsets) {
+  const skipped = [];
+  for (const o of offsets) {
+    const d = ram.subarray(o);
+    if (!isVAB(d)) { skipped.push({offset: o, why: "no pBAV header"}); continue; }
+    const version = (d[4] | (d[5] << 8) | (d[6] << 16) | (d[7] << 24)) >>> 0;
+    const programs = d[0x12] | (d[0x13] << 8), vags = d[0x16] | (d[0x17] << 8);
+    if (version > 7 || programs > 128 || vags > 254) { skipped.push({offset: o, why: `version ${version.toString(16)}, ${programs} programs, ${vags} samples: not a bank header`}); continue; }
+    return {offset: o, vab: parseVAB(d), skipped};
+  }
+  return skipped.length ? {offset: null, vab: null, skipped} : null;
+}
+
+// Does a VB body start at `base`? Every sample's 16-byte frames carry a valid
+// header (shift <= 12, filter <= 4), its last frame has the end flag, and the
+// body is not all zero. -> number of samples whose first frame is 16 zero
+// bytes (Sony's tools open each sample with one), or -1 when it does not fit.
+export function vbScore(ram, base, vags) {
+  let zeroFirst = 0, any = false;
+  const ok = vags.filter(v => v && v.size && v.size % 16 === 0);
+  // end flags first: one byte per sample rejects almost every offset (the scan runs per song)
+  for (const v of ok) { const e = base + v.offset + v.size; if (base + v.offset < 0 || e > ram.length || !(ram[e - 15] & 1)) return -1; }
+  for (const v of ok) {
+    const s = base + v.offset, e = s + v.size;
+    for (let f = s; f < e; f += 16) { const h = ram[f]; if ((h & 15) > 12 || (h >> 4) > 4) return -1; }
+    let z = true;
+    for (let i = s; i < s + 16; i++) if (ram[i]) { z = false; break; }
+    if (z) zeroFirst++;
+    if (!any) for (let i = s; i < e; i++) if (ram[i]) { any = true; break; }
+  }
+  return any ? zeroFirst : -1;
+}
+
+// Where the bank's samples (VB) are in a RAM image. Sony's lib uploads the
+// VB from wherever the game loaded it, so it need not follow the header:
+// Resident Evil's minis keep the header at +0x6488 and the samples at
+// 0x801A0000, Crash 2's lib leaves other data after the header. The body
+// right after the header when it fits; else the 16-byte-aligned offset that
+// fits best (most samples opening on a zero frame, then the first). ->
+// {offset, adjacent: bool} | null when nothing in the image fits.
+export function findVB(ram, headerAt, vab) {
+  const adj = headerAt + vab.headerSize;
+  if (vbScore(ram, adj, vab.vags) >= 0) return {offset: adj, adjacent: true};
+  let best = null, bestScore = -1;
+  for (let b = 0; b + 16 <= ram.length; b += 16) {
+    const s = vbScore(ram, b, vab.vags);
+    if (s > bestScore) { best = b; bestScore = s; }
+  }
+  return best == null ? null : {offset: best, adjacent: false};
+}
+
 // tones of `program` that answer to `key` (layers overlap); [] if none
 export function tonesFor(vab, program, key) {
   const p = vab.programs[program];

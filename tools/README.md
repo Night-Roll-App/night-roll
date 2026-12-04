@@ -95,7 +95,7 @@ file or the save state, never from a per-game table.
 | `gbs/` | Game Boy — `.gbs` (SM83 + APU). |
 | `spc/` | Super NES — `.spc` (SPC700 + DSP, BRR samples). |
 | `vgm/` | Sega Genesis / Mega Drive — `.vgm` / `.vgz` (the file already is the register-write log). |
-| `psx/` | PlayStation — SEQ/SEP + VAB, PSF (AKAO and the stock driver), SPU render. |
+| `psx/` | PlayStation — SEQ/SEP + VAB, PSF (AKAO and the stock driver), SPU render. `capture-hash.mjs` hashes every song's capture (before/after gate); `verify-rip.mjs` scores a capture against a reference player's recording. |
 | `ps2/` | PlayStation 2 — PSF2/minipsf2 (Square BGM/WD, Sony SQ/HD/BD). |
 | `n64/` | Nintendo 64 — USF (EAD and Rare drivers, VADPCM). |
 | `instruments/` | The driver-neutral instrument library: extract from any rip, verify, play, export to SF2/SFZ. |

@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { makeTestAKAO, makeTestSEQ } from "../tools/psx/make-test-seq.mjs";
+import { makeTestAKAO, makeTestSEQ, makeTestVAB } from "../tools/psx/make-test-seq.mjs";
 import { parseSEQ } from "../tools/psx/seq.mjs";
 import { parseAKAO, akaoNotes } from "../tools/psx/akao.mjs";
 import { makeMidi, seqNotes } from "../tools/psx/notes.mjs";
@@ -167,4 +167,76 @@ test("real rip (FF7, Cry of the Planet): the held D's 879 slides are links with 
   assert.ok(count("cc91") > 0);
   assert.ok(count("program") > 0);
   assert.equal(captureDiff(v1, v2).verdict, "VELOCITY");
+});
+
+// ---- SEP read from a RAM image: which block plays (docs/plans/2026-12-03-ps1-sep-ram.md §2.4) ----
+const sepImage = ({stub = null, seqByte = 0, blocks = [60, 64, 67], dirEntry = false, stubCode = true} = {}) => {
+  const tune = key => key == null ? [0, 0xB0, 99, 20, 0, 0xFF, 0x2F, 0] : [0, 0xC0, 0, 0, 0x90, key, 100, 0x83, 0x60, key, 0, 0, 0xFF, 0x2F, 0];
+  const sep = [0x70, 0x51, 0x45, 0x53, 0, 0, ...blocks.flatMap((k, id) => { const s = tune(k); return [0, id, 0x01, 0xE0, 0x07, 0xA1, 0x20, 4, 2, 0, 0, s.length >> 8, s.length & 255, ...s]; })];
+  const ram = new Uint8Array(0x200000);
+  if (dirEntry) ram.set([0x70, 0x42, 0x41, 0x56, 0x06, 0x00, 0x2E, 0x2E], 0x10018);
+  ram.set(sep, 0x10100);
+  ram.set(makeTestVAB().vab, 0x10800);
+  if (stub) ram.set([...new TextEncoder().encode(stub)], 0x80040);
+  if (stub && stubCode) ram.set([0x09, 0x80, 0x02, 0x3C], 0x80200); // lui v0, 0x8009
+  ram[0x90000] = seqByte; ram.set([3, 0x40, 0, 0], 0x90001);
+  return ram;
+};
+const keys = s => s.result.notes.map(n => n.key);
+
+test("SEP pick: the rip driver's stub text + its sequence byte name the block; the bank is the first real pBAV", () => {
+  const s = psfSong(sepImage({stub: "psf driver v1.0", seqByte: 2, dirEntry: true}), [], "t.psf");
+  assert.equal(s.kind, "seq");
+  assert.ok(s.renderable);
+  assert.deepEqual(keys(s), [67]);
+  const w = s.result.seq.warnings;
+  assert.ok(w.some(x => /^song: sequence 2 of 3 \(the number the rip's driver "psf driver v1\.0" plays, byte at 0x80090000\)$/.test(x)), w.join("\n"));
+  assert.ok(w.some(x => /rip driver parameters after the sequence number: 3, 64, 0, 0/.test(x)));
+  assert.ok(w.some(x => /1 "pBAV" magic\(s\) without a bank's header skipped \(0x10018: version 2e2e0006/.test(x)));
+  assert.equal(s.result.vab.numPrograms, 2);
+});
+
+test("SEP pick: a driver byte past the last block refuses the song; no stub plays sequence 0 and names the others with notes", () => {
+  assert.throws(() => psfSong(sepImage({stub: "psf driver v1.0", seqByte: 5}), [], "t.psf"), /plays sequence 5 \(byte at 0x80090000\), but the SEP holds 3/);
+  const s = psfSong(sepImage({seqByte: 2}), [], "t.psf");
+  assert.deepEqual(keys(s), [60]);
+  const w = s.result.seq.warnings;
+  assert.ok(w.includes("song: sequence 0 of 3 (no rip driver names one; the driver's first)"), w.join("\n"));
+  assert.ok(w.includes("SEP holds 3 sequences; playing sequence 0; sequences 1, 2 also hold notes (1, 1)"), w.join("\n"));
+  const quiet = psfSong(sepImage({blocks: [60, null]}), [], "t.psf").result.seq.warnings;
+  assert.ok(!quiet.some(x => /also hold notes/.test(x)), quiet.join("\n"));
+  const one = psfSong(sepImage({stub: "psf driver v1.0", seqByte: 7, blocks: [62]}), [], "t.psf");
+  assert.deepEqual(keys(one), [62]);
+  // the text without code that loads the byte's address: its number is not trusted
+  const bare = psfSong(sepImage({stub: "psf driver v1.0", seqByte: 2, stubCode: false}), [], "t.psf");
+  assert.deepEqual(keys(bare), [60]);
+  assert.ok(bare.result.seq.warnings.some(x => /found, but its code never loads 0x80090000/.test(x)), bare.result.seq.warnings.join("\n"));
+});
+
+test("SEP bank: samples kept apart from the header are found and used, said in a warning; samples after the header give no warning", () => {
+  const ram = sepImage({blocks: [60]});
+  assert.ok(!psfSong(ram, [], "t.psf").result.seq.warnings.some(x => /samples at/.test(x)));
+  const {vh, vb} = makeTestVAB();
+  ram.fill(0, 0x10800, 0x10800 + vh.length + vb.length); ram.set(vh, 0x10800); ram.set(vb, 0x40000);
+  const s = psfSong(ram, [], "t.psf");
+  assert.ok(s.result.seq.warnings.includes("bank at 0x80010800: samples at 0x80040000, not after the header (every sample's frames and end flag fit there)"), s.result.seq.warnings.join("\n"));
+  assert.deepEqual([...s.result.vab.body.subarray(0, vb.length)], [...vb]);
+});
+
+test("SEP pick: a SEQ v1 image gives the result it gave before the SEP rules (no pick, no new warnings)", async () => {
+  const { makeTestPSF } = await import("../tools/psx/make-test-seq.mjs");
+  const chain = await loadPSFChain(makeTestPSF(), () => null, {name: "t.psf"});
+  const {ram, ranges} = assembleRam(chain);
+  const s = psfSong(ram, ranges, "t.psf");
+  const { parseVAB } = await import("../tools/psx/vab.mjs");
+  const { scanMagic } = await import("../tools/psx/psf.mjs");
+  const m = scanMagic(ram);
+  const direct = seqNotes(parseSEQ(ram.subarray(m.seq[0])).sequences[0], {vab: parseVAB(ram.subarray(m.vab[0]))});
+  assert.deepEqual(s.result.notes, direct.notes);
+  assert.deepEqual(s.result.seq, direct.seq);
+  assert.deepEqual(s.result.seq.warnings, []);
+  // recorded from origin/main's psfSong before the SEP rules (3982a1a2)
+  const { createHash } = await import("node:crypto"), r = s.result;
+  const j = JSON.stringify({notes: r.notes, events: r.seq.events, tempo: r.seq.tempoMap, meters: r.seq.timeSigs, loop: r.seq.loop, endTick: r.seq.endTick, warnings: r.seq.warnings, kind: s.kind});
+  assert.equal(createHash("sha256").update(j).digest("hex").slice(0, 16), "83fea279296c2090");
 });

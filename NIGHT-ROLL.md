@@ -1052,6 +1052,54 @@ warning says; two blocks in the song's own file take the first, counted. Tests:
 tests/psx-smds.test.mjs (synthetic), tests/psx-real.test.mjs "real smds"
 (PSX_PSF_DIR).
 
+**PlayStation: Sony SEP read from a RAM image (2026-12-04; plan
+docs/plans/2026-12-03-ps1-sep-ram.md).** Crash 2 and 3, Resident Evil,
+Breath of Fire III and IV: 276 SEP songs that all threw before. Five
+generic rules. The SEQ v1 parse is unchanged; bank and magic selection
+(`firstVAB`, the skipped-magic warnings) are shared with SEQ songs, and
+the 22-album gate below shows every working album byte-identical. `parseSEQ` (tools/psx/seq.mjs):
+the block walk stops at the first header that does not continue the id
+count 0, 1, 2… (ticks, tempo and size non-zero, block fits; meter bytes
+not tested) and returns `end`; no such block → "not a SEP"; a block whose
+score throws is kept with `error`; a SEP block with no end-of-track ends
+at its last endless loop end (controller 99 = 30, count 127), the padding
+after it unread and counted in a warning; a SEP header meter outside
+1–32 over 1–16 becomes 4/4, the bytes named. `firstVAB` (vab.mjs) skips a
+`pBAV` whose header is not a bank's (Breath of Fire's file directory entry).
+`pickSEP` (capture.mjs) chooses the block that plays: the only one; else
+the number a known rip driver states — `SEP_RIP_DRIVERS`, keyed on the
+ripper's stub text, never the game: "psf driver v1.0" at 0x80080000 plays
+the byte at 0x80090000 (disassembled in both Breath of Fire sets: that byte
+is the play call's sequence argument); else sequence 0, what Sony's lib
+plays when the code passes no number (Resident Evil), with a warning
+naming the other blocks that hold notes. Every SEP song carries a
+`song: sequence N of M (how)` warning. The bank's samples (VB) need not
+follow its header: Sony's lib uploads them from wherever the game loaded
+them, and in all 276 SEP images they sit elsewhere (Resident Evil
+0x801A0000; before this the render read zeros or unrelated bytes).
+`findVB` (vab.mjs) keeps the body after the header when every sample's
+16-byte frames have valid headers and its last frame the end flag; else it
+takes the offset in the image where they do (most samples opening on a zero
+frame), and the capture says `bank at …: samples at …`. SEP images only, so
+SEQ albums stay byte-identical; some SEQ images have the same problem
+(open-items). Verified 2026-12-04 against sexypsf recordings, 40 songs: every
+song's render matches its own recording best of its album's set; no
+transposition; the Breath of Fire byte confirmed by ear-free measurement
+(115a/115b and 908/909 share one SEP, each recording matches its own block).
+Not settled: Resident Evil's block (3 of 9 checked songs score another block
+higher, weakly), a ~6% tempo gap on some Breath of Fire songs, Crash's
+recordings run at 50 Hz (the libs are the Europe exe). Tools: `tools/psx/capture-hash.mjs
+[--render] <album dir>…` — one line per file: kind or error, a hash of the
+notes/events/tempo/meters/loop/warnings, with --render a hash of the
+first 20 s of renderSpu — the before/after gate for capture changes;
+`tools/psx/verify-rip.mjs --player <bin> --out <wav dir> <album dir>
+<song>…` — our capture against a reference recording (block identity,
+song matrix, pitch, per-channel, tempo sweep, loop period, controls; numbers
+only). The reference player is sexypsf, built outside the repo at
+~/work/night-roll/tools-bin/sexypsf-wav (`in.psf out.wav seconds`, no BIOS,
+WAV only). Tests: tests/psx.test.mjs and tests/psx-capture-v2.test.mjs
+"SEP …" (synthetic), tests/psx-real.test.mjs "real SEP" (PSX_PSF_DIR).
+
 **Nintendo 64 import (2026-09-27; verified on the real Super Mario 64
 set).** The sixth chip, the second sequence one. A USF set is many
 `.miniusf` (a save-state word or two each) plus ONE `.usflib` carrying
