@@ -41,5 +41,5 @@ export {
   AI_AGENT_FINISHED, AI_AGENTS_OLDER_PAGE, AI_AGENTS_IDS, AI_AGENTS_CSS, aiAgentFinished, aiAgentFinishTime, aiAgentsOrder, aiAgentsBox, aiAgentsMerge,
   aiAgentsLive, aiAgentsDone, aiAgentsFinishedCount, aiAgentsHasOlder, aiAgentsTabGet, aiAgentsTabSet, aiAgentFinishedText, aiAgentElapsed,
   aiAgentsPoll, aiAgentsLoadOlder, aiAgentsRender,
-  AI_AGENT_GROUPS, AI_AGENT_ICONS, aiAgentEnded, aiAgentShow, aiAgentFallbackShow, aiAgentSpan, aiAgentAgo, aiAgentLine, aiAgentsGroup, aiAgentsLook, aiAgentsWorking, aiAgentsIdle, aiAgentsTabTitles,
+  AI_AGENT_GROUPS, AI_AGENT_ICONS, aiAgentEnded, aiAgentShow, aiAgentBar, aiAgentFallbackShow, aiAgentSpan, aiAgentAgo, aiAgentLine, aiAgentsGroup, aiAgentsLook, aiAgentsWorking, aiAgentsIdle, aiAgentsTabTitles,
 } from "./agents.js";

@@ -87,7 +87,8 @@
 // replyTo {kind: "msg"|"note", id, snippet?}: the row/note it answers, quoted
 // as a strip in the chat. `--say`/`--done n "text" --reply-to 12` quotes his
 // row #12; `--reply-to note:3190` quotes a note. A missing snippet is filled
-// from the stored text. The watcher prints "(reply to #n: …)".
+// from the stored text. The watcher prints "(reply to #n: …)". `--done n` without --reply-to
+// quotes row n itself (#1779), as do the helper's quick answers.
 //
 // Status line: `--status "text"` (or POST /v1/status {text}) sets a
 // current one-liner and keeps the last 10 with timestamps; `--status ""`
@@ -111,7 +112,11 @@
 // line, step}, decided in bridge/agents.mjs agentShow, so both clients say the
 // same words. `--agent-queued <id> [--label "x"] [--model m]` = held back, not
 // started; `--agent-ship <id> pending|installed|none ["iPad + iPhone"]` = whether
-// a finished builder's work is on his device. An open card with an agent_id is
+// a finished builder's work is on his device. `--agent-progress <id> <done>
+// <total> ["last item"] [--unit songs]` = a batch job's count after each item
+// (#1786: a thin bar on the row, and a sign of life, so a long run never reads
+// "May be stuck"); POST /v1/agents {id, event:"progress", done, total, item,
+// unit} is the same. An open card with an agent_id is
 // joined onto that agent's row (`ask`); a stop counts the files changed in the
 // agent's folders since it started (`unsaved`, a background `git status`). The
 // panel's Seen is POST /v1/agents/<id>/action {action: "seen"} on the decision
@@ -318,8 +323,9 @@ function has(argv, name) { return argv.includes(name); }
 //   --agent-link <row id> <claude agent id>       a hand-made row takes that agent's automatic events (review R10)
 //   --agent-queued <id> [--label "<short>"] [--model <m>]   held back, not started yet ("Not started: waiting its turn", #1702)
 //   --agent-ship <id> pending|installed|none ["<where>"]    a finished builder's work is not on his device yet / is ("iPad + iPhone")
+//   --agent-progress <id> <done> <total> ["<last item>"] [--unit songs]   a batch job's count after each item (#1786; total 0 = unknown)
 export function agentArgs(argv, cmd) {
-  const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token"]);
+  const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token", "--unit"]);
   const i = argv.indexOf(cmd), id = argv[i + 1];
   if (!id || id.startsWith("--")) throw new Error(cmd + " needs the agent's id: " + cmd + " <id> ...");
   const text = () => { for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) return argv[k].trim(); } return ""; };
@@ -343,6 +349,12 @@ export function agentArgs(argv, cmd) {
     const words = []; for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) words.push(argv[k].trim()); }
     if (!AGENT_SHIP_STATES.includes(words[0])) throw new Error("--agent-ship needs pending, installed or none: --agent-ship <id> installed \"iPad + iPhone\"");
     return {id, event: "upsert", ship: words[0], ...(words[1] ? {shipText: words[1]} : {})};
+  }
+  if (cmd === "--agent-progress") {
+    const words = []; for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) words.push(argv[k].trim()); }
+    const n = v => /^\d+$/.test(v || "") ? +v : NaN;
+    if (Number.isNaN(n(words[0])) || (words[1] != null && Number.isNaN(n(words[1])))) throw new Error("--agent-progress needs whole numbers: --agent-progress <id> <done> <total> \"<last item>\"");
+    return {id, event: "progress", done: n(words[0]), total: words[1] != null ? n(words[1]) : 0, ...(words[2] ? {item: words[2]} : {}), ...(has(argv, "--unit") ? {unit: flag(argv, "--unit", "")} : {})};
   }
   if (cmd === "--agent-paused") return {id, event: "upsert", state: "paused"};
   if (cmd === "--agent-resumed") return {id, event: "upsert", state: "running"};
@@ -402,11 +414,11 @@ export function main(argv, profile) {
   };
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship"].find(c => has(argv, c));
+  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress"].find(c => has(argv, c));
   if (agentCmd) { // the Agents panel (#1503): the main session reports its subagents — see agentArgs
     let body; try { body = agentArgs(argv, agentCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : "")); process.exit(0); })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : "")); process.exit(0); })
       .catch(err => { console.error("could not report agent " + body.id + ": " + err.message); process.exit(1); });
     return;
   }
@@ -703,7 +715,7 @@ function jobEnd(job, err) {
   if (job.desk && !job.killed) { // a Front Desk one-off: the bridge writes the answer into the thread, so it lands even if the app went to the background
     const text = job.status === "error" ? "\u26a0 one-off failed: " + job.error : String(job.text || "").trim();
     if (text && job.quick) { // an offline quick answer (#644): into the row's OWN app as a terminal note, so old and new builds both show it in the Worker tab
-      const note = inboxAdd(job.status === "error" ? "Quick answer failed: " + job.error : "Quick answer, read-only (Claude isn't running on the Mac): " + text, "terminal", job.app, {auto: true, quick: true});
+      const note = inboxAdd(job.status === "error" ? "Quick answer failed: " + job.error : "Quick answer, read-only (Claude isn't running on the Mac): " + text, "terminal", job.app, {auto: true, quick: true, replyTo: rowReply({id: job.desk})});
       terminalMark(job.desk, {answered: note.id});
     } else if (text) { const note = inboxAdd(text, "one-off", FRONT_DESK); terminalMark(job.desk, {answered: note.id}); }
   }
@@ -876,15 +888,18 @@ function imageStore(buf) { // raw PNG/JPEG bytes → <images>/<id>.<ext>, scaled
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
 // Reply-to (#1448): a message or note may quote an earlier one. replyTo {kind: "note"|"msg", id, snippet}: "note" = an inbox note (the AI's),
 // "msg" = a terminal row (the person's). A missing snippet is filled from the stored row/note; an unknown id keeps the caller's snippet or is dropped.
-function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").replace(/^\s*\[[^\]\n]{1,40}\]\s*/, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim(); return t.length > 80 ? t.slice(0, 79).trimEnd() + "\u2026" : t; }
+function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").replace(/^\s*\[[^\]\n]{1,40}\]\s*/, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim(); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
 function replyRef(r) {
   if (!r || typeof r !== "object") return undefined;
   const kind = r.kind === "msg" || r.kind === "row" ? "msg" : "note", id = Math.floor(+r.id);
-  if (!(id > 0)) { const sn = replySnippet(r.snippet).slice(0, 120); return sn ? {kind, id: 0, snippet: sn} : undefined; } // a message saved before ids were kept: the quote alone
+  if (!(id > 0)) { const sn = replySnippet(r.snippet).slice(0, 200); return sn ? {kind, id: 0, snippet: sn} : undefined; } // a message saved before ids were kept: the quote alone
   let snippet = replySnippet(r.snippet);
   if (!snippet) { const src = kind === "msg" ? terminalAll().msgs.find(m => m.id === id) : inboxAll().notes.find(n => n.id === id); snippet = src ? replySnippet(src.text) || (src.images ? "\u{1F5BC} picture" : "") : ""; }
-  return {kind, id, snippet: snippet.slice(0, 120)};
+  return {kind, id, snippet: snippet.slice(0, 200)};
 }
+// Every answer to his row quotes that row (#1779): `--done n` and the helper's quick answers carry replyTo {kind: "msg", id: n}
+// unless the caller named another. Old clients ignore the field and show the note as before.
+const rowReply = row => replyRef({kind: "msg", id: row.id});
 // Apps whose notes also go out as Apple Push (NR Chat: the chat IS the app, so a reply should reach a closed app). The canned acks
 // (auto) stay quiet; a quick answer (auto + quick) is a real reply and pushes.
 const NOTE_PUSH_APPS = ["chat"];
@@ -1033,7 +1048,7 @@ function routeEnd(job) { // ANSWER: the app gets the note, the row is done, the 
   const m = /^ANSWER:\s*([\s\S]*\S)/.exec(raw);
   const text = m ? m[1].trim() : "";
   if (!text || /NEEDS_AI/.test(text)) { terminalMark(row.id, {hold: 0}); terminalNotify(); return; }
-  const note = inboxAdd("Quick answer: " + text, "terminal", row.app, {auto: true, quick: true});
+  const note = inboxAdd("Quick answer: " + text, "terminal", row.app, {auto: true, quick: true, replyTo: rowReply(row)});
   terminalMark(row.id, {answered: note.id, helper: true, done: Date.now(), hold: 0}); terminalRead(row.id);
   terminalAdd(`ANSWERED #${row.id} [${row.app}] by helper: ${one(row.text, 200)} \u2192 ${one(text, 400)}`, null, row.app, null, {kind: "fyi"});
   terminalNotify();
@@ -1646,7 +1661,7 @@ const server = http.createServer(async (req, res) => {
     const text = String(b.text || "").trim();
     if (row.helper) return json(res, 409, {error: {message: "#" + row.id + " was already answered by the helper; nothing to do"}});
     let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
-    const replyTo = replyRef(b.replyTo);
+    const replyTo = replyRef(b.replyTo) || rowReply(row);
     const note = text || images.length ? inboxAdd(text, b.from || "terminal", row.app, images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined) : null;
     terminalMark(row.id, {done: Date.now(), ...(note ? {answered: note.id} : {})}); terminalRead(row.id);
     console.log(`terminal #${row.id} [${appIdOf(row.app)}] done${note ? ", note #" + note.id : ""}`);
