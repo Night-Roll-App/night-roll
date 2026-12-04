@@ -49,7 +49,14 @@ export function chipTrackNo() { // NSF track number from the LIVE import session
     if (S.nsfSess.rows[n] && S.nsfSess.rows[n].key === S.songKey) return n;
   return null;
 }
-export async function vaultFetch(file) {
+export async function vaultFetch(file, local) {
+  // local (album.json nsf.local): the console file sits in the album's own folder under albums/ — Night Roll's own
+  // albums, in the bundle and on the site — and is read like the album's songs are, never from an archive
+  if (local) {
+    const r = await readData("songs", "albums/" + file);
+    if (!r || !r.ok) throw new Error("HTTP " + (r ? r.status : "?"));
+    return new Uint8Array(await r.arrayBuffer());
+  }
   // raw-first: a PUBLIC archive serves tokenless with open CORS — chip audio
   // needs zero setup. Private forks fall back to the API + token.
   try {
@@ -545,9 +552,13 @@ export async function chipSource() { // {bytes, n, secs} for the current song, o
   const base = S.songKey.split("/").pop().replace(/\.mid$/, "");
   // this device already has the bytes? (import happened here, or vault cached)
   const im = S.songKey.match(/^albums\/imports\/([^/]+)\//);
-  const meta = await albumMetaFor(S.songKey);
+  let meta = await albumMetaFor(S.songKey);
   const dir0 = (S.songKey.match(/^(albums\/.+?)\/(?:songs\/)?[^/]+\.mid$/) || [])[1];
   if (!meta && albumMetaFor.lastFail && albumMetaFor.lastFail.dir === dir0) chip.fail = {key: S.songKey, why: "the album's info didn't load (" + albumMetaFor.lastFail.why + ")"};
+  // a bundled album's info (nsf.local) speaks for its own songs only: the same zip imported on this device lands in
+  // the same folder under its own track names, and plays from its own record as it did before the album was bundled
+  if (meta && meta.nsf && meta.nsf.local && !(meta.nsf.tracks && meta.nsf.tracks[base] != null)) meta = null;
+  const local = !!(meta && meta.nsf && meta.nsf.local); // read from the bundle each time: no device copy to go stale when the album is rebuilt
   // the record's slug: a published album names it (nsf.vault); an unpublished
   // capture has no album.json, so its folder IS the slug (impTrackKey builds
   // albums/<console>/<slug>/…). Only the legacy imports/ prefix was checked
@@ -557,7 +568,7 @@ export async function chipSource() { // {bytes, n, secs} for the current song, o
     (isCaptureKey(S.songKey) ? S.songKey.replace(/\/[^/]+\.mid$/, "").split("/").pop() : null);
   if (!slug) return null;
   const metaTr = meta && meta.nsf && meta.nsf.tracks && meta.nsf.tracks[base];
-  const rec = await idbNsfGet(slug);
+  const rec = local ? null : await idbNsfGet(slug);
   let tr = (rec && rec.tracks && rec.tracks[base]) || metaTr;
   if (tr === undefined || tr === null) return null;
   if (typeof tr === "number") tr = {n: tr};
@@ -570,12 +581,12 @@ export async function chipSource() { // {bytes, n, secs} for the current song, o
   const perFile = !own && (!!(meta && meta.nsf && meta.nsf.perFile) || !!(tr && tr.bytes));
   let bytes = perFile || own ? tr.bytes : rec && rec.bytes;
   if (!bytes && (own || (meta && meta.nsf && meta.nsf.vault))) { // fall back to the vault, then cache
-    console.log("[chip] fetching the console file from the archive…");
+    console.log(local ? "[chip] reading the console file from the album's folder…" : "[chip] fetching the console file from the archive…");
     try {
-      if (own) { bytes = await vaultFetch(tr.vault); if (bytes) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
+      if (own) { bytes = await vaultFetch(tr.vault, local); if (bytes && !local) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
       // tr.rip: a "(re-capture)" copy plays the rip of the song it was captured from (its own base names no archive file)
-      else if (perFile) { bytes = await vaultFetch(chipVaultFile(meta.nsf, tr.rip || base)); if (bytes) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
-      else { bytes = await vaultFetch(meta.nsf.vault); if (bytes) idbNsfPut(slug, bytes, meta.nsf.tracks || {}, kind); }
+      else if (perFile) { bytes = await vaultFetch(chipVaultFile(meta.nsf, tr.rip || base), local); if (bytes && !local) idbNsfPut(slug, null, {[base]: {...tr, bytes}}, kind); }
+      else { bytes = await vaultFetch(meta.nsf.vault, local); if (bytes && !local) idbNsfPut(slug, bytes, meta.nsf.tracks || {}, kind); }
     } catch (err) { // say WHY and stand down to synthesized voices — never a stuck banner
       chip.fail = {key: S.songKey, why: "the console file didn't download (" + err.message + ")"};
       return null;

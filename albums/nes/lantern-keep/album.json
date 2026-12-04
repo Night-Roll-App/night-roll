@@ -1,0 +1,28 @@
+{
+ "title": "Lantern Keep",
+ "artist": "Night Roll",
+ "composer": "Josh Cough",
+ "order": 50,
+ "songs": {},
+ "nsf": {
+  "local": true,
+  "vault": "nes/lantern-keep/lantern-keep.nsf",
+  "tracks": {
+   "ambush": {
+    "n": 2,
+    "secs": 29.068333000000003,
+    "track": 2
+   },
+   "graveyard": {
+    "n": 1,
+    "secs": 30.915262000000002,
+    "track": 1
+   },
+   "threnody": {
+    "n": 3,
+    "secs": 31.996797,
+    "track": 3
+   }
+  }
+ }
+}

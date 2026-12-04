@@ -4325,7 +4325,24 @@ it. `initCatalog` in the app also fetches the bundle's own
 `albums/manifest.json` and unions it (repo titles win) so the starters
 list offline or with a repo that lacks them; `readData` for a
 `bundledPath()` (albums/starters/…) asks the repo first and falls back
-to the bundle. Harness: `createApp({edition: "app"})` swaps the
+to the bundle. Since 2026-12-03 the bundle also carries Night Roll's own
+three chip albums (`BUNDLED_DIRS` in platform/folder.js = tools/package.mjs
+`ALLOWED_ALBUM_DIRS`): albums/nes/lantern-keep, albums/game-boy/pocket-tides,
+albums/snes/glass-meridian — Josh's songs as real chip files, captured ahead of
+time by `tools/demo-albums/bundle.mjs` (the app's own import, headless) so they
+are catalog albums like the Starters: read-only, no song card in localStorage,
+present on every install from the manifest. Their chip files sit in the album
+folder (exact paths in `ALLOWED_AUDIO_PATHS`) and album.json says
+`nsf.local: true`: `vaultFetch(file, local)` reads `albums/<vault>` through
+`readData` (bundle or site) instead of the archive, with no IndexedDB copy.
+`chipSource` ignores a local album's info for a song it does not list (the same
+zip imported on the device lands in the same folder as track-NN and keeps its
+own record); `playerGames()` hides a bundled console album while an import
+with the same folder (or title + system) exists. album.json may carry `artist`
+(shown on the game's page and the lock screen) and `composer` / `composers`
+(per song; stored only — the composer design decides the UI). To change a
+song: `node tools/demo-albums/build.mjs && node tools/demo-albums/bundle.mjs`,
+then add the new .mid SHA-256s to app-player tools/check-release.sh. Harness: `createApp({edition: "app"})` swaps the
 EDITION line like the packager does.
 
 **Settings tabs (2026-09-27).** The sheet is three panes behind a `.seg`

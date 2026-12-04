@@ -7543,6 +7543,23 @@
   ]
  },
  {
+  "title": "Glass Meridian",
+  "songs": [
+   {
+    "title": "Baseball Beach Song",
+    "path": "albums/snes/glass-meridian/baseball-beach-song.mid"
+   },
+   {
+    "title": "Blades Under a Red Moon",
+    "path": "albums/snes/glass-meridian/blades-under-a-red-moon.mid"
+   },
+   {
+    "title": "Night Black",
+    "path": "albums/snes/glass-meridian/night-black.mid"
+   }
+  ]
+ },
+ {
   "title": "GoldenEye 007",
   "songs": [
    {
@@ -8391,6 +8408,23 @@
    {
     "title": "Title",
     "path": "albums/game-boy/kirbys-dream-land/title.mid"
+   }
+  ]
+ },
+ {
+  "title": "Lantern Keep",
+  "songs": [
+   {
+    "title": "Ambush",
+    "path": "albums/nes/lantern-keep/ambush.mid"
+   },
+   {
+    "title": "Graveyard",
+    "path": "albums/nes/lantern-keep/graveyard.mid"
+   },
+   {
+    "title": "Threnody",
+    "path": "albums/nes/lantern-keep/threnody.mid"
    }
   ]
  },
@@ -9796,6 +9830,23 @@
    {
     "title": "Wheel of Fortune",
     "path": "albums/ps1/parasite-eve/wheel-of-fortune.mid"
+   }
+  ]
+ },
+ {
+  "title": "Pocket Tides",
+  "songs": [
+   {
+    "title": "Borrowed Tears",
+    "path": "albums/game-boy/pocket-tides/borrowed-tears.mid"
+   },
+   {
+    "title": "Carnival",
+    "path": "albums/game-boy/pocket-tides/carnival.mid"
+   },
+   {
+    "title": "Threnody II",
+    "path": "albums/game-boy/pocket-tides/threnody-ii.mid"
    }
   ]
  },

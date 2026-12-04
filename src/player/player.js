@@ -26,7 +26,8 @@ import { localFolders } from "../session/files.js";
 import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf, draftIsEffect, draftEffectUserOf, draftSetEffectUser } from "../model/album-order.js";
 import { appConfirmImpl as appConfirm } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
 import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
-import { isCaptureKey } from "../model/provenance.js";
+import { isCaptureKey, albumMetaCache } from "../model/provenance.js";
+import { bundledPath } from "../platform/folder.js";
 import { recentSongs } from "../platform/base.js";
 import { idbDraftDelete, impSrcDelete } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
@@ -114,7 +115,8 @@ export function playerGames() {
     if (!list || !list.length) continue;
     const id = "pub:" + album, fxMode = playerFxMode(id);
     const split = playerFxSplit(albumEffectiveOrder(album).map(([t, p]) => [t, p]), p => { const e = albumEffectOf(album, p); return !!(e && e.isEffect); }, fxMode);
-    out.push({id, title: album, system: playerSystemOf(list[0][1]), local: false, ordered: albumHasTrackData(album), fxMode, ...split});
+    const meta = albumMetaCache["albums/" + folderOf(list[0][1])];
+    out.push({id, title: album, system: playerSystemOf(list[0][1]), artist: (meta && typeof meta.artist === "string" && meta.artist) || "", local: false, bundled: bundledPath(list[0][1]), dir: folderOf(list[0][1]), ordered: albumHasTrackData(album), fxMode, ...split});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
@@ -124,7 +126,12 @@ export function playerGames() {
     const split = playerFxSplit(playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]), draftIsEffect, fxMode); // his mark, else the import's verdict
     out.push({id, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
   }
-  return out.sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
+  // a bundled console album the user also imported (the same zip: same folder, or the same title on the same system)
+  // lists once, as the import — theirs to reorder, mark and remove; the bundled copy returns when the import goes
+  const mine = out.filter(g => g.local);
+  const same = (a, b) => a.folder === b.dir || (a.system === b.system && a.title.toLowerCase() === b.title.toLowerCase());
+  return out.filter(g => !(g.bundled && g.system && mine.some(m => same(m, g))))
+    .sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
 }
 // An import the app was closed or reloaded in the middle of (jobsLoad marks it "interrupted") stops where it was and
 // nothing resumes it — the Library said nothing, and Chrono Trigger looked complete at 44 of 92 (Josh #1257).
@@ -398,7 +405,7 @@ export function playerBar() {
   $("playerplayglyph").setAttribute("d", S.playing || waiting ? PAUSE_D : PLAY_D);
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
-  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
+  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: (game && game.artist) || "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
 }
 // The lock screen's progress bar and length (Josh #1233: "no progress bar or song length"). Seconds, at the speed in
 // force (a speed change rescales the song's own clock, so the rate the system counts at stays 1).
@@ -563,7 +570,7 @@ export function playerDeviceWord() { // the Remove line names the device the son
 export function playerGameMeta(g, playing, full) { // the grey line under a title: "Playing · SNES · 14 songs"; full (the game's page, its "…"): "· 9 sound effects" too
   const n = g.songs.length, fx = (g.effects || []).length;
   const count = g.tagged && g.tagged.length ? n + (n === 1 ? " track" : " tracks") : n + (n === 1 ? " song" : " songs") + (full && fx ? " · " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
-  return [playing ? "Playing" : "", g.system, count].filter(Boolean).join(" · ");
+  return [playing ? "Playing" : "", full ? g.artist : "", g.system, count].filter(Boolean).join(" · "); // the artist, where the album names one (album.json): on the game's page
 }
 function metaLine(g, playing, cls, full) {
   const m = document.createElement("span"); m.className = cls;
@@ -1122,6 +1129,7 @@ function renderHelp(body) {
   body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded. Import your own files from Files or any app's share sheet."));
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
+  body.appendChild(p("Lantern Keep (NES), Pocket Tides (Game Boy) and Glass Meridian (SNES) are Night Roll's own albums: original songs written in Night Roll, built into real chip files and played through the same emulation as anything you import."));
   body.appendChild(p("Night Roll, the piano-roll editor these tools come from, is a separate iPad app."));
   body.appendChild(nrAppsBlock(null, true)); // the other Night Roll apps, with App Store links
 }

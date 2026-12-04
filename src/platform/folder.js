@@ -193,7 +193,10 @@ export function repoRefresh(key, net, had) {
     } catch (err) { /* offline or slow: the copy stands */ } finally { S.repoRefreshing.delete(key); }
   })();
 }
-export function bundledPath(path) { return /^albums\/starters\//.test(path); }
+// What the packaged app carries under albums/ (tools/package.mjs ALLOWED_ALBUM_DIRS): the Starters, and Night Roll's
+// own three chip albums (tools/demo-albums/bundle.mjs) — read-only, listed from the bundle's manifest, never a draft.
+export const BUNDLED_DIRS = ["albums/starters/", "albums/nes/lantern-keep/", "albums/game-boy/pocket-tides/", "albums/snes/glass-meridian/"];
+export function bundledPath(path) { return BUNDLED_DIRS.some(d => String(path || "").startsWith(d)); }
 export async function restoreFolder() { // boot: the remembered folder, or the OPFS sandbox on request
   try {
     const q = typeof location !== "undefined" && /[?&]folder=opfs\b/.test(location.search);
