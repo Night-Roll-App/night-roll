@@ -10,7 +10,11 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 
 ## Bars on the music's own beat — web DAW (#1797, #1823, 2026-12-04; shipped, theory/own-beat.js)
 Captures off their file's grid draw roll/ruler/strip/fall lines on the found beat (FF2 Waltz: 16/16 bar lines on the bass). Left open:
-- Readouts done (to-do #44, docs/plans/2026-12-04-own-beat-readout.md): the LCD, Go to bar, a note's tap line and the canvas label count the ruler's bars (display-only mapping; Normal's meter cell shows the found count with ~). Still in the FILE's bars by design: anchors, the annotation list/editor, Ask (context + go_to) and the score view. Queued: the score view on the own beat (needs engraving the regridded notes, plan Q1) and Ask/annotation list in own bars (plan Q2/Q3, defaults = keep file bars).
+- Readouts done (to-do #44, docs/plans/2026-12-04-own-beat-readout.md): the LCD, Go to bar, a note's tap line and the canvas label count the ruler's bars.
+- To-do #44 part 2 (docs/plans/2026-12-04-own-beat-everywhere.md), web steps 1–4 shipped: the mapping layer (model/grid.js), the ☰ Notes list/band lines/subtitle, the annotation editor with the dirty-field rule (browser-proved edit→reload→compare), Insert/Delete bars. Anchors stay in the file's frame; nothing migrated.
+- QUEUED (web, plan steps 5–7, in this order): **5 Ask** — must move as ONE piece (context, go_to/play/select/read_bars/read_song, every write action, copy/insert/delete bars, add/edit_annotation by tick, generators mapped through the grid per review A8, tempo scaled per A7, frame stamp per A4; the guard test from B10) — a half-converted Ask would read ruler bars and write file bars. **6 Score view + exports** (warp per §6, voices/exported time from the grid per B12). **7 Query tools + `.notes.txt`** on the LEARNING grid only (review A1; test: Publish in Normal and Learning = same bytes). Then the iPad steps 9–11.
+- Found while building: a capture's music is locked (✎ Edit makes a "copy" origin), so an edited capture loses its own grid (originOf ≠ capture) and the bar sheets' own-beat path is reached by annotations only. Picked: leave it; say if an edited capture should keep its beat.
+- Fixed on the way: Insert bars gave a plain text note an end (openGapShift moved the synthetic n.end; now only real spans, as closeGap).
 - Learning mode: picked "beat + bar 1 from the finder, count = his declared timesig else 4" (a 3-beat bar would tell him the meter). Say if he wants the found count in Learning too.
 - Native (night-roll-ipad) twin not done here.
 

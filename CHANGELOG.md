@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Insert bars no longer gives a plain text note an end it never had (it now moves only real spans, as Delete bars always did). On a game capture on its own beat, Insert/Delete bars count the ruler's bars, a downbeat note played a hair early goes with its own bar, and annotations they move keep their exact spot (to-do #44).
 - Game captures on their own beat: the annotation editor shows and takes the ruler's bars (to-do #44) — type bar 9 and it lands on the ruler's 9, a loop's return lands just before that downbeat's note. A start or end you don't change keeps its stored spot exactly: open → Save writes nothing new on any song (an off-grid annotation is no longer quietly rounded), and changing only the words never moves it.
 - Game captures on their own beat: the ☰ Notes list (annotation bars, a loop's target), a chord or section band's tap line, the lyric line under the roll and the key label now count the ruler's bars too (to-do #44). An annotation off the ruler's beat reads where it really sits ("beat 2 +43%"). Stored annotations are untouched: switching Learning/Normal renumbers them, never moves them.
 

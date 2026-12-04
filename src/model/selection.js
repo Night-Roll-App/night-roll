@@ -6,7 +6,8 @@ import { beatTicks } from "./grid.js";
 import { hasEnd } from "./grid.js";
 import { barBeatAt } from "./grid.js";
 import { setAnchorBQ } from "../hooks.js";
-import { setEndBQ } from "./rollnotes.js";
+import { setEndBQ, setEndUnits } from "./rollnotes.js";
+import { ownBeatGrid, anchorFromTick, pickupTicks } from "./grid.js";
 import { snapBeat } from "./grid.js";
 import { transposeChordLabel } from "../theory/chords.js";
 import { keyNameToSf } from "../theory/key.js";
@@ -438,6 +439,17 @@ export function splitApply(items, cutFor) { // shared: cut each note at cutFor(n
 // this same shift into a BIGGER undo group (their own addBatch of copied
 // notes) instead of duplicating the shift logic beside it. Returns the raw
 // pieces; callers push their own undo entry and run their own save/draw.
+// An anchor moved by Insert/Delete bars. On a capture's own beat the shift is not a
+// whole file 16th, so the anchor is kept exactly (4-decimal beats) instead of
+// re-snapped to the file's 16ths — insert then delete gives its bytes back (to-do #44).
+function gapSetStart(n, tick) {
+  if (!ownBeatGrid()) { setAnchorBQ(n, tick); return; }
+  const a = anchorFromTick(Math.max(0, tick)); n.b1 = a.b; n.q1 = a.q;
+}
+function gapSetEnd(n, tick) {
+  if (!ownBeatGrid()) { setEndBQ(n, tick); return; }
+  setEndUnits(n, tick, barTicks(), beatTicks(), pickupTicks(), q => +q.toFixed(4));
+}
 export function openGapShift(T, delta) {
   const annoBefore = annoSnapshot();
   const modItems = [];
@@ -454,15 +466,15 @@ export function openGapShift(T, delta) {
     if (isSongLevelAnno(n)) continue; // sheet answers and song notes sit at 1.1 by convention, not by music — bar edits leave them
     if (n.start >= T) { // at/after the point: the whole annotation slides
       if (!n.added) tombstone(n); // a published entry moved in place must be retired, or Publish/reload rebuilds it at the old bar (saveLocalNotes keeps only added ones)
-      setAnchorBQ(n, n.start + delta);
-      if (n.end !== null && n.end !== undefined) setEndBQ(n, n.end + delta);
+      gapSetStart(n, n.start + delta);
+      if (n.b2 !== undefined && n.b2 !== null) gapSetEnd(n, n.end + delta); // a REAL end only (closeGap's rule): a point note's synthetic n.end must not become a stored end
       n.added = true;
       resolveNote(n); touched++;
-    } else if (n.end !== null && n.end !== undefined && n.end > T) {
+    } else if (n.b2 !== undefined && n.b2 !== null && n.end > T) {
       // straddler: started before, still open PAST the point — stretch; an
       // annotation ending exactly AT the point stays put (Josh's spec)
       if (!n.added) tombstone(n);
-      setEndBQ(n, n.end + delta);
+      gapSetEnd(n, n.end + delta);
       n.added = true;
       resolveNote(n); touched++;
     }
@@ -522,8 +534,8 @@ export function closeGap(T, len) {
     const newEnd = hasEnd ? clamp(n.end) : n.end;
     if (newStart !== n.start || newEnd !== n.end) {
       if (!n.added) tombstone(n); // as in openGapShift: a published entry changed in place is retired and re-saved as a local copy
-      setAnchorBQ(n, newStart);
-      if (hasEnd) setEndBQ(n, newEnd);
+      gapSetStart(n, newStart);
+      if (hasEnd) gapSetEnd(n, newEnd);
       n.added = true;
       resolveNote(n);
       touched++;

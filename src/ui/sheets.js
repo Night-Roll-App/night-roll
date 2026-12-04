@@ -102,6 +102,7 @@ import { idbDraftOp } from "../platform/storage.js";
 import { idbOpen } from "../platform/storage.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { barAtTick, barBeatAt, barStartTick, fullBarsCount } from "../model/grid.js";
+import { ownBeatGrid, shownBarAtTick, shownBQ, shownToTick, noteEdgeTick } from "../model/grid.js";
 import { addTrackUndoable } from "../model/edits.js";
 import { saveDraft } from "../model/versions.js";
 import { sectionLane } from "../gen/drummer.js";
@@ -1295,10 +1296,15 @@ export function syncPublishedOne(result = "") {
   }, 900);
 }
 
+// Insert / Delete bars count the ruler's bars (to-do #44 step 4): on a capture's
+// own beat the bar typed is the ruler's, the length is its bars/beats rounded once
+// to whole ticks, and the cut runs from the line pulled back half a 16th, so a
+// downbeat note played a hair early goes with its own bar (review A3, B14). The
+// grid is taken when the sheet opens and held to Go (review A4).
 export function openInsertBars() {
-  const bt = barTicks(), qt = beatTicks();
-  document.getElementById("insb").value = Math.max(1, barAtTick(S.playCursor)); // bars 1 and up (inserting into the pickup is refused, #1192 Q6)
-  document.getElementById("insq").value = Math.round(barBeatAt(Math.max(S.playCursor, barStartTick(1)))[1] * 100) / 100;
+  const g = S.barSheetGrid = ownBeatGrid();
+  document.getElementById("insb").value = Math.max(1, shownBarAtTick(S.playCursor, g)); // bars 1 and up (inserting into the pickup is refused, #1192 Q6)
+  document.getElementById("insq").value = Math.round(shownBQ(Math.max(S.playCursor, shownToTick(1, 1, g)), g)[1] * 100) / 100;
   const row = document.getElementById("insunit");
   row.innerHTML = "";
   for (const u of ["bars", "beats", "16ths"]) {
@@ -1313,8 +1319,8 @@ export function openInsertBars() {
   document.getElementById("insbarsheet").classList.add("on");
 }
 export function openDeleteBars() {
-  const bt = barTicks();
-  document.getElementById("delb").value = Math.max(1, barAtTick(S.playCursor));
+  const g = S.barSheetGrid = ownBeatGrid();
+  document.getElementById("delb").value = Math.max(1, shownBarAtTick(S.playCursor, g));
   document.getElementById("deln").value = 1;
   document.getElementById("delbarsheet").classList.add("on");
 }
@@ -1599,9 +1605,11 @@ export function initSheets1() {
     const b = Math.max(1, Math.round(+document.getElementById("insb").value || 1));
     const q = Math.max(1, +document.getElementById("insq").value || 1);
     const n = Math.max(1, Math.round(+document.getElementById("insn").value || 1));
-    const T = Math.round(barStartTick(b) + (q - 1) * qt); // the pickup frame (#1192)
-    const delta = n * (S.insUnit === "bars" ? bt : S.insUnit === "beats" ? qt : qt / 4);
-    const k = insertTime(T, Math.round(delta));
+    const g = S.barSheetGrid;
+    const T = g ? noteEdgeTick(b, g, q) : Math.round(barStartTick(b) + (q - 1) * qt); // the pickup frame (#1192); the ruler's line on an own beat
+    const delta = g ? (S.insUnit === "bars" ? noteEdgeTick(b + n, g, q) - T : Math.round(n * (S.insUnit === "beats" ? g.beat : g.beat / 4)))
+      : Math.round(n * (S.insUnit === "bars" ? bt : S.insUnit === "beats" ? qt : qt / 4));
+    const k = insertTime(T, delta);
     document.getElementById("insbarsheet").classList.remove("on");
     setInfo(k ? "inserted " + n + " " + S.insUnit + " at " + b + "." + q + " — " + k + " things moved (one undo undoes)"
               : "nothing to insert into — is this song editable?");
@@ -1612,7 +1620,8 @@ export function initSheets1() {
     const bt = barTicks();
     const fromBar = Math.max(1, Math.round(+document.getElementById("delb").value || 1));
     const n = Math.max(1, Math.round(+document.getElementById("deln").value || 1));
-    const r = deleteTime(barStartTick(fromBar), n * bt);
+    const g = S.barSheetGrid;
+    const r = g ? deleteTime(noteEdgeTick(fromBar, g), noteEdgeTick(fromBar + n, g) - noteEdgeTick(fromBar, g)) : deleteTime(barStartTick(fromBar), n * bt);
     document.getElementById("delbarsheet").classList.remove("on");
     const where = n > 1 ? ("bar " + fromBar + "–" + (fromBar + n - 1)) : ("bar " + fromBar);
     setInfo(r ? where + " removed — everything after moved " + n + " bar" + (n === 1 ? "" : "s") + " earlier" +

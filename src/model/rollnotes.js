@@ -735,16 +735,19 @@ export function minEndTick(T, bt, qt) { return T > 0 ? T - bt + qt : qt; }
 // on a capture's own beat, which is kept exactly at 4 decimals (to-do #44)
 export function setEndUnits(n, tick, bt, qt, T = 0, snap = snapBeat) {
   const e = Math.max(minEndTick(T, bt, qt), tick);
-  const [ub, uqRaw] = frameBQ(e, T, bt, qt), uq = snap(uqRaw);
+  const beats = bt / qt, exact = snap !== snapBeat;
+  // the exact path: a beat that rounds onto the next bar line is that bar's (float ticks sit a hair under the line)
+  const norm = (b, q) => exact && q >= beats + 1 - 1e-9 ? [b + 1, +(q - beats).toFixed(4)] : [b, q];
+  const [ub, uq] = norm(...(([b, q]) => [b, snap(q)])(frameBQ(e, T, bt, qt)));
   if (n.chord && Math.abs(uq - Math.round(uq)) > 1e-9) {
     n.until = [ub, uq];
     n.b2 = ub; n.q2 = Math.max(1, Math.floor(uq));
     return;
   }
   delete n.until;
-  const [b2, q2] = frameBQ(e - qt, T, bt, qt);
+  const [b2, q2] = norm(...(([b, q]) => [b, snap(q)])(frameBQ(e - qt, T, bt, qt)));
   n.b2 = b2;
-  n.q2 = snap(q2);
+  n.q2 = q2;
 }
 // Editing an annotation used to leave the old one sitting beside the new one:
 // airship ended up with two keys at 1.1, two chord bands on 15.1–15.4, and the

@@ -414,3 +414,39 @@ test("own beat, editor: text-only edit keeps the anchor; a typed ruler bar 9 sto
     assert.equal(lp.shown, "loop: 3.1", "it reads the ruler's 3.1");
   } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
 });
+
+// Step 4 (review A3, B14): Insert / Delete bars count the ruler's bars.
+test("own beat, bar sheets: delete ruler bar 9 removes exactly the notes that belong to bar 9; insert 2 bars then delete them gives the same bytes back", () => {
+  openWaltz("normal");
+  try {
+    scratchAnnos([{at: [7, 1], text: "later"}]);
+    // a capture's music is locked in the app today (✎ Edit makes a copy); the sheets' own-beat path is proved by unlocking it here, in the harness only
+    run(`songLS.setItem(draftStoreKey(S.songKey), "{}"); RULES.capture.editNotes = true;`);
+    assert.ok(val(`editableSong()`), "the capture's music is editable here");
+    const all = () => val(`S.song.tracks.flatMap((t, ti) => t.notes.filter(n => !n.gone).map(n => ({ti, t: n.t, p: n.p, d: n.d})))`);
+    const before = all();
+    const g = val(`ownBeatGrid()`);
+    const in9 = before.filter(n => val(`noteShownBar(${n.t})`) === 9);
+    assert.ok(in9.length > 0);
+    const len = val(`noteEdgeTick(10) - noteEdgeTick(9)`), e9 = val(`noteEdgeTick(9)`);
+    run(`S.playCursor = Math.round(shownToTick(9)); openDeleteBars(); document.getElementById("delb").value = "9"; document.getElementById("deln").value = "1";
+         document.getElementById("delgo").dispatchEvent(new Event("click"));`);
+    const after = all();
+    const key = n => n.ti + ":" + n.p + ":" + n.t;
+    const want = before.filter(n => !in9.includes(n)).map(n => ({...n, t: n.t >= e9 ? n.t - len : n.t}));
+    assert.deepEqual(after.map(key).sort(), want.map(key).sort(), `bar 9 (${in9.length} notes) out, the rest ${len} ticks earlier; beat ${g.beat}`);
+    // insert → delete: the same bytes (fresh copy)
+    run(`setSong(parseMidi(new Uint8Array(_waltz).buffer, {trust: true}), ${JSON.stringify(KEY)}); S._ownBeat = null;`);
+    scratchAnnos([{at: [7, 1], text: "later"}, {at: [3, 2], to: [8, 1], type: "section", label: "A"}]);
+    const notes0 = all(), lines0 = entryLines();
+    run(`S.playCursor = Math.round(shownToTick(5)); S.insUnit = "bars"; openInsertBars(); document.getElementById("insb").value = "5"; document.getElementById("insq").value = "1"; document.getElementById("insn").value = "2";
+         document.getElementById("insgo").dispatchEvent(new Event("click"));`);
+    assert.notDeepEqual(all(), notes0, "the insert moved notes");
+    run(`openDeleteBars(); document.getElementById("delb").value = "5"; document.getElementById("deln").value = "2"; document.getElementById("delgo").dispatchEvent(new Event("click"));`);
+    // every note back where it was; one sounding ACROSS the cut is clipped by Delete as on any song (closeGap), so its length is not compared
+    const e5 = val(`noteEdgeTick(5)`), crossK = new Set(notes0.filter(n => n.t < e5 && n.t + n.d > e5).map(key));
+    const mask = n => ({...n, d: crossK.has(key(n)) ? 0 : n.d});
+    assert.deepEqual(all().map(mask), notes0.map(mask), "insert 2 → delete 2: the same notes");
+    assert.deepEqual(entryLines(), lines0, "and the same annotation bytes");
+  } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0; songLS.removeItem(draftStoreKey(${JSON.stringify(KEY)})); RULES.capture.editNotes = false;`); closeWaltz(); }
+});
