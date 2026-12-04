@@ -261,11 +261,31 @@ export function shownBars(n, g = ownBeatGrid()) {
 }
 // a loop target tick → "B.Q" in the shown frame (Q at 2 decimals, the form the
 // editor writes); and a loop: entry's text with its target re-read that way
-export function shownLoopTarget(tick, g = ownBeatGrid()) {
+// A typed own-beat target is stored just before its line (ownLoopTarget, below),
+// so a target up to half an own 16th early reads as that line; anything else
+// reads where it is.
+export function shownLoopBQ(tick, g = ownBeatGrid()) {
+  if (g) {
+    const u = (tick - g.origin) / (g.beat / 4), n = Math.round(u);
+    if (n - u >= 0 && n - u < 0.5) tick = g.origin + n * g.beat / 4;
+  }
   const [b, qRaw] = shownBQ(tick, g);
   let bar = b, q = +qRaw.toFixed(2);
   if (q >= shownBeatsPerBar(g) + 1) { bar++; q = 1; }
-  return bar + "." + q;
+  return [bar, q];
+}
+export function shownLoopTarget(tick, g = ownBeatGrid()) { const [b, q] = shownLoopBQ(tick, g); return b + "." + q; }
+// A loop target typed as a shown bar/beat → the stored "B.Q" (file frame, Q at 2
+// decimals as today). On an own grid (review B11) the 2-decimal value is rounded
+// DOWN from the earliest onset that belongs to that line (else the line itself),
+// so the return never lands just after the downbeat's note and skips it.
+export function ownLoopTarget(bar, beat, g = ownBeatGrid()) {
+  if (!g) return bar + "." + beat;
+  const line = Math.max(0, shownToTick(bar, beat, g)), edge = line - g.beat / 8;
+  let t = line;
+  if (S.song) for (const tr of S.song.tracks) for (const n of tr.notes) if (!n.gone && n.t >= edge && n.t < t) t = n.t;
+  const [fb, fq] = barBeatAt(Math.max(0, t));
+  return fb + "." + Math.max(1, Math.floor(fq * 100 + 1e-6) / 100);
 }
 export function shownLoopText(n, g = ownBeatGrid()) {
   if (!g || n.loopTo === undefined) return n.text;

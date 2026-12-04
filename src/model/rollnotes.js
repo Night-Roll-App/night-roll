@@ -8,6 +8,7 @@ import { beatsPerBarDisp } from "./grid.js";
 import { snapBeat } from "./grid.js";
 import { pickupTicks, frameBQ, hasEnd } from "./grid.js";
 import { effTs } from "./grid.js";
+import { ownBeatGrid, anchorTick, annoTicks } from "./grid.js";
 import { tombKeyFor, tombstone } from "./edits.js";
 import { noteIdentity } from "./edits.js";
 import { retireEdited } from "./edits.js";
@@ -230,7 +231,21 @@ export function nextChordLayer(fresh) {
   for (const n of S.rollnotes) if (n.chord && sameChordSpan(n, fresh)) top = Math.max(top, chordLayer(n));
   return top >= 0 ? top + 1 : undefined;
 }
+// To-do #44 review A6: on a capture with an own grid, a spot typed on the ruler
+// (4-decimal file beats) and one made by a drag (file-snapped) are the same place
+// to him: compared by tick, within a tenth of an own 16th. File-frame songs keep
+// exact equality.
+export function sameSpot(b1, q1, b2, q2) {
+  if (b1 === b2 && (q1 || 1) === (q2 || 1)) return true;
+  const g = ownBeatGrid();
+  return !!g && Math.abs(anchorTick(b1, q1) - anchorTick(b2, q2)) <= g.beat / 40;
+}
 export function sameChordSpan(n, fresh) {
+  const g = ownBeatGrid();
+  if (g && !(n.chopdir || fresh.chopdir)) {
+    const [s1, e1] = annoTicks(n), [s2, e2] = annoTicks(fresh), tol = g.beat / 40;
+    return Math.abs(s1 - s2) <= tol && (e1 === null) === (e2 === null) && (e1 === null || Math.abs(e1 - e2) <= tol);
+  }
   return n.b1 === fresh.b1 && (n.q1 || 1) === (fresh.q1 || 1) && (hasEnd(n) ? n.b2 : null) === (hasEnd(fresh) ? fresh.b2 : null) && (n.q2 || null) === (fresh.q2 || null) &&
          (n.until ? n.until.join() : "") === (fresh.until ? fresh.until.join() : ""); // #1179: an exact end is part of the span
 }
@@ -716,9 +731,11 @@ export function setEndBQ(n, tick) { setEndUnits(n, tick, barTicks(), beatTicks()
 // starts (bar 1 without a pickup, bar 0 with one) — a band is at least a beat
 // long from there, and never a bar before bar 0
 export function minEndTick(T, bt, qt) { return T > 0 ? T - bt + qt : qt; }
-export function setEndUnits(n, tick, bt, qt, T = 0) {
+// snap: the beat rounding — the 16th (snapBeat) everywhere, except a position typed
+// on a capture's own beat, which is kept exactly at 4 decimals (to-do #44)
+export function setEndUnits(n, tick, bt, qt, T = 0, snap = snapBeat) {
   const e = Math.max(minEndTick(T, bt, qt), tick);
-  const [ub, uqRaw] = frameBQ(e, T, bt, qt), uq = snapBeat(uqRaw);
+  const [ub, uqRaw] = frameBQ(e, T, bt, qt), uq = snap(uqRaw);
   if (n.chord && Math.abs(uq - Math.round(uq)) > 1e-9) {
     n.until = [ub, uq];
     n.b2 = ub; n.q2 = Math.max(1, Math.floor(uq));
@@ -727,7 +744,7 @@ export function setEndUnits(n, tick, bt, qt, T = 0) {
   delete n.until;
   const [b2, q2] = frameBQ(e - qt, T, bt, qt);
   n.b2 = b2;
-  n.q2 = snapBeat(q2);
+  n.q2 = snap(q2);
 }
 // Editing an annotation used to leave the old one sitting beside the new one:
 // airship ended up with two keys at 1.1, two chord bands on 15.1–15.4, and the
@@ -748,7 +765,7 @@ export function setEndUnits(n, tick, bt, qt, T = 0) {
 //           10-05 finding 1). putStudyEntry is the write path; this is the
 //           net under any other caller.
 export function dropSupersededBy(fresh) {
-  const sameAnchor = n => n.b1 === fresh.b1 && (n.q1 || 1) === (fresh.q1 || 1);
+  const sameAnchor = n => sameSpot(n.b1, n.q1, fresh.b1, fresh.q1);
   // chords: the identical span AND the same layer — a chord he stacked over
   // another (layer ≥ 1) stands beside it, never in its place (#1159–#1162);
   // a pedal and a chord never replace each other either (#1177) — only a
@@ -855,7 +872,7 @@ export function notesTxtFor(doc, key, chop) { // defaults to the open song; Publ
 // true beat. Only an exact anchor collision is a replacement. The keyset
 // button always sets q1:1, so it still replaces the bar's downbeat key.
 export function dropLocalKeyAt(bar, q = 1) {
-  const isHit = n => (n.keydir !== undefined || n.keypartial) && n.b1 === bar && (n.q1 || 1) === q;
+  const isHit = n => (n.keydir !== undefined || n.keypartial) && sameSpot(n.b1, n.q1, bar, q);
   // a PUBLISHED key (no `added`) dropped without a tombstone came straight back
   // from the repo file on the next load/Publish — two keys at one anchor in a
   // real song. tombstone() skips never-synced notes (they die with saveLocalNotes).

@@ -335,3 +335,82 @@ test("own beat, display: load → show → save is byte-identical for every FF1 
   assert.ok(n >= 20, "files swept: " + n);
   console.log(`OWNBEAT sweep: ${n / 2} annotation files byte-identical in both modes; ${own} on an own grid`);
 });
+
+// Step 3 (review A4, A5): the annotation editor shows the ruler's bars and Save
+// re-encodes only a pair he changed.
+const entryLines = () => val(`serializeRollnotes().split("\\n").filter(l => l.startsWith("  {")).map(l => l.trim().replace(/,$/, "")).sort()`);
+const SCRATCH = [{at: [6, 2.4321], text: "off the grid"}, {at: [3, 2], to: [4, 1], until: [4, 1.75], type: "chord", chord: "C"},
+  {at: [2, 1], to: [5], type: "section", label: "A"}, {at: [8, 4.5], type: "loop", loop: "2.4.5"}, {at: [1, 1], type: "key", key: "C"},
+  {at: [7, 3], text: "his words: B part from bar 9"}];
+function openSave(i, edits = "") {
+  run(`if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];`); // the chord chips' lookup; the harness document has none
+  run(`openEditor(S.rollnotes[${i}]); ${edits} document.getElementById("nsave").dispatchEvent(new Event("click"));`);
+}
+
+test("own beat, editor: open → Save with no edit writes the same bytes for every kind (both modes, and on a song with no own grid); the fields show the ruler's bars", () => {
+  for (const mode of ["normal", "learning"]) {
+    openWaltz(mode);
+    try {
+      scratchAnnos(SCRATCH);
+      const before = entryLines();
+      for (let k = 0; k < SCRATCH.length; k++) {
+        // the entry may have moved to the end after an earlier Save: find it by its own text
+        const want = before[k];
+        const i = val(`S.rollnotes.findIndex(n => JSON.stringify(noteToJSON(n)) === ${JSON.stringify(want)})`);
+        assert.ok(i >= 0, "found " + want);
+        openSave(i);
+        assert.deepEqual(entryLines(), before, `${mode}: open → Save of ${want}`);
+      }
+      assert.deepEqual(val(`Array.from(writeMidi(S.song))`), BYTES);
+      // the fields: the ruler's bars and its count of beats (Learning: 4, Normal: the found 3)
+      const ni = val(`S.rollnotes.findIndex(n => n.text === "off the grid")`);
+      run(`openEditor(S.rollnotes[${ni}]);`);
+      assert.equal(val(`document.getElementById("nb1").value`), String(val(`edBQ(S.rollnotes[${ni}].start)[0]`)));
+      assert.equal(val(`document.getElementById("nq1").children.length`), mode === "normal" ? 3 : 4, "beats a bar in the select");
+      run(`document.getElementById("noteeditor").classList.remove("on");`);
+    } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
+  }
+  // no own grid: the off-16th anchor is no longer re-rounded by an untouched Save
+  run(`setAppMode("learning"); S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "p", notes: [{t: 0, d: 480, p: 60, v: 90}]}]};
+       S.songKey = "local/own-beat-editor-scratch.mid"; S._ownBeat = null; S.gridDiv = null; S.declaredTs = null; S.declaredPickup = null; S.songEndTick = 12 * 1920;`);
+  try {
+    scratchAnnos(SCRATCH);
+    const before = entryLines();
+    const i = val(`S.rollnotes.findIndex(n => n.text === "off the grid")`);
+    openSave(i);
+    assert.deepEqual(entryLines(), before, "no grid: open → Save keeps [6, 2.4321]");
+  } finally { run(`S.rollnotes = []; S.songKey = null; S._ownBeat = null;`); }
+});
+
+test("own beat, editor: text-only edit keeps the anchor; a typed ruler bar 9 stores the file anchor on the ruler's line; a deleted note between open and Save changes nothing stored; a typed loop target never lands after its downbeat's note", () => {
+  openWaltz("normal");
+  try {
+    scratchAnnos(SCRATCH);
+    const at0 = val(`noteToJSON(S.rollnotes.find(n => n.text === "off the grid")).at`);
+    openSave(val(`S.rollnotes.findIndex(n => n.text === "off the grid")`), `document.getElementById("ntext").value = "new words";`);
+    assert.deepEqual(val(`noteToJSON(S.rollnotes.find(n => n.text === "new words")).at`), at0, "text only: same anchor");
+    // ruler bar 9 beat 1 typed
+    openSave(val(`S.rollnotes.findIndex(n => n.text === "new words")`), `document.getElementById("nb1").value = "9"; setBeatPair("nq1", "ns1", 1);`);
+    const n9 = val(`(() => { const n = S.rollnotes.find(n => n.text === "new words"); return {t: anchorTick(n.b1, n.q1), j: noteToJSON(n)}; })()`);
+    assert.ok(Math.abs(n9.t - val(`shownBarStartTick(9)`)) <= 0.5, `stored at ${n9.t}, ruler 9 at ${val(`shownBarStartTick(9)`)}`);
+    assert.equal(val(`shownAnchorText(S.rollnotes.find(n => n.text === "new words"))`), "bar 9");
+    // his free text naming a bar is never rewritten
+    assert.ok(val(`S.rollnotes.some(n => n.text === "his words: B part from bar 9")`));
+    // open the editor, delete a song note (the grid is re-found on the next read), Save unchanged: same bytes
+    const before = entryLines();
+    const ci = val(`S.rollnotes.findIndex(n => n.chord)`);
+    run(`if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];`);
+    run(`openEditor(S.rollnotes[${ci}]); const tr = S.song.tracks.find(t => t.notes.length > 5); tr.notes.splice(3, 1); S._ownBeat = null; ownBeatGrid();`);
+    run(`document.getElementById("nsave").dispatchEvent(new Event("click"));`);
+    assert.deepEqual(entryLines(), before, "the grid held from open to Save");
+    run(`S.song = parseMidi(new Uint8Array(_waltz).buffer, {trust: true}); S._ownBeat = null;`); // the capture back as it was
+    // a typed loop target on ruler bar 3 beat 1: at or before the line and before every onset that belongs to it
+    const li = val(`S.rollnotes.findIndex(n => n.loopTo !== undefined)`);
+    openSave(li, `document.getElementById("nlb").value = "3"; setBeatPair("nlq", "nls", 1);`);
+    const lp = val(`(() => { const n = S.rollnotes.find(n => n.loopTo !== undefined); const line = shownToTick(3, 1), e = noteEdgeTick(3);
+      const first = Math.min(line, ...S.song.tracks.flatMap(t => t.notes.filter(x => x.t >= e && x.t <= line).map(x => x.t)));
+      return {to: n.loopTo, line, first, text: n.text, shown: shownLoopText(n)}; })()`);
+    assert.ok(lp.to <= lp.first + 1e-9 && lp.to >= lp.first - 5, JSON.stringify(lp));
+    assert.equal(lp.shown, "loop: 3.1", "it reads the ruler's 3.1");
+  } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
+});

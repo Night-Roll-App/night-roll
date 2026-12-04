@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Game captures on their own beat: the annotation editor shows and takes the ruler's bars (to-do #44) — type bar 9 and it lands on the ruler's 9, a loop's return lands just before that downbeat's note. A start or end you don't change keeps its stored spot exactly: open → Save writes nothing new on any song (an off-grid annotation is no longer quietly rounded), and changing only the words never moves it.
 - Game captures on their own beat: the ☰ Notes list (annotation bars, a loop's target), a chord or section band's tap line, the lyric line under the roll and the key label now count the ruler's bars too (to-do #44). An annotation off the ruler's beat reads where it really sits ("beat 2 +43%"). Stored annotations are untouched: switching Learning/Normal renumbers them, never moves them.
 
 - Retro Player, import: a game folder (or a pick) holding both the .nsf and the .nsfe of one game no longer imports every song twice. The .nsfe is kept (it has the song names and lengths) and the import screen says "left alone: X.nsf (same game as X.nsfe)". Two different games are never merged (To-do #47).

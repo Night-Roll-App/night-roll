@@ -36,7 +36,8 @@ import { appMode } from "../platform/mode.js";
 import { nameChord } from "../theory/chords.js";
 import { snapBeat } from "../model/grid.js";
 import { drumHitName, trackIsDrums } from "../model/grid.js";
-import { setEndBQ } from "../model/rollnotes.js";
+import { setEndBQ, setEndUnits } from "../model/rollnotes.js";
+import { ownBeatGrid, shownBQ, shownToTick, anchorFromTick, anchorTick, annoTicks, shownBarsCount, shownFirstBar, shownLoopBQ, ownLoopTarget, shownPosText, shownBars } from "../model/grid.js";
 import { isSongLevelAnno } from "../model/rollnotes.js";
 import { dropSupersededBy } from "../model/rollnotes.js";
 import { nextChordLayer } from "../model/rollnotes.js";
@@ -166,8 +167,10 @@ export const PROG_LIB = [
 // ---------------------------------------------------------------- note editor
 export const editor = document.getElementById("noteeditor");
 export function fillBarBeatSelects() {
-  const bars = Math.max(1, Math.round((S.songEndTick - pickupTicks()) / barTicks()));
-  const beatsPerBar = beatsPerBarDisp();
+  const g = S.edGrid; // a capture's own beat: the ruler's bars and its count (to-do #44)
+  const bars = g ? shownBarsCount(g) : Math.max(1, Math.round((S.songEndTick - pickupTicks()) / barTicks()));
+  const beatsPerBar = g ? g.beatsPerBar : beatsPerBarDisp();
+  const firstBar = g ? shownFirstBar(g) : pickupBeats() ? 0 : 1;
   const mkBars = (id, noneOption, pastEnd) => {
     const s = document.getElementById(id);
     s.innerHTML = "";
@@ -178,7 +181,7 @@ export function fillBarBeatSelects() {
     }
     // pastEnd: one extra bar so a loop's "from" can name the absolute end
     // of the song — bar N+1 beat 1 IS the end of bar N
-    for (let b = pickupBeats() ? 0 : 1; b <= bars + (pastEnd ? 1 : 0); b++) { // bar 0 = the pickup bar, offered only while one exists (#1192 C8: a loop may return to it)
+    for (let b = firstBar; b <= bars + (pastEnd ? 1 : 0); b++) { // bar 0 = the pickup bar, offered only while one exists (#1192 C8: a loop may return to it)
       const o = document.createElement("option");
       o.value = String(b); o.textContent = String(b);
       s.appendChild(o);
@@ -572,6 +575,19 @@ export function setBeatPair(qid, sid, q) { // 2.75 → beat "2", sub ".75"
   document.getElementById(qid).value = String(beat);
   document.getElementById(sid).value = String(Math.round((q - beat) * 4) / 4);
 }
+// A tick → the [bar, 16th-snapped beat] the fields show, in the frame the entry was
+// filled in (S.edGrid: a capture's own beat, else the file's — to-do #44)
+export function edBQ(t) {
+  const g = S.edGrid, [b, q] = shownBQ(t, g), s = snapBeat(q);
+  return g && s >= g.beatsPerBar + 1 ? [b + 1, 1] : [b, s];
+}
+// the span, loop target and pickup fields as they read now — S.edPre holds them
+// as filled for S.editingNote; Save re-encodes only a pair that differs (review A5)
+export function edReadPairs() {
+  const v = id => document.getElementById(id).value;
+  return {s: [v("nb1"), v("nq1"), v("ns1")].join(","), e: v("nb2") === "" ? "" : [v("nb2"), v("nq2"), v("ns2")].join(","),
+          l: [v("nlb"), v("nlq"), v("nls")].join(","), p: v("npickup")};
+}
 export function getBeatPair(qid, sid) {
   return (+document.getElementById(qid).value || 1) + (+document.getElementById(sid).value || 0);
 }
@@ -601,17 +617,18 @@ export function editorFill(note, presetType, opts) {
   micStop(true);
   S.editingNote = note || null;
   S.edFollow.stack = null; // an ordinary entry unless editorLoad says it stacks (＋ Another chord here)
+  S.edGrid = ownBeatGrid(); // held until Save: a note deleted meanwhile may re-find the grid (review A4)
   fillBarBeatSelects();
   const bt = barTicks();
   // a tapped note anchors a new note: tapping no longer moves the cursor
   // (DAW habit, 2026-09-29), and tap-a-note → + Note is how Josh annotates
   const at0 = opts && opts.atStart ? 0 : !note && S.selNote && S.song.tracks[S.selNote.ti] && S.song.tracks[S.selNote.ti].notes[S.selNote.ni] ? S.song.tracks[S.selNote.ti].notes[S.selNote.ni].t : S.playCursor;
-  let [b1, q1] = barBeatAt(at0); q1 = snapBeat(q1); // the pickup frame: a cursor before bar 1 prefills bar 0 (#1192); at tick 0 that is "the song start" for a key/meter/tempo (C3)
+  let [b1, q1] = edBQ(at0); // the pickup frame: a cursor before bar 1 prefills bar 0 (#1192); at tick 0 that is "the song start" for a key/meter/tempo (C3)
   let b2 = "", q2 = "";
   if (!note && S.rangeSel && !(opts && opts.atStart)) { // prefill the from/to fields from the ruler selection
-    [b1, q1] = barBeatAt(S.rangeSel.a); q1 = snapBeat(q1);
+    [b1, q1] = edBQ(S.rangeSel.a);
     if (S.rangeSel.b > S.rangeSel.a) { // the span's own end, to the 16th — a 16th-long chord stays a 16th (Josh #154)
-      [b2, q2] = barBeatAt(S.rangeSel.b); q2 = snapBeat(q2);
+      [b2, q2] = edBQ(S.rangeSel.b);
     }
   }
   const type = note ? (note.songnote ? "song" : note.chord ? "chord" : note.section ? "section"
@@ -641,17 +658,19 @@ export function editorFill(note, presetType, opts) {
   }
   S.rebarArmed = false; // any editor open resets the two-tap warning
   if (type === "loop" && note) {
-    const lbt = barTicks();
-    document.getElementById("nlb").value = String(Math.floor(note.loopTo / lbt) + 1);
-    setBeatPair("nlq", "nls", (note.loopTo % lbt) / beatTicks() + 1);
+    const [lb, lq] = shownLoopBQ(note.loopTo, S.edGrid); // the ruler's bars on a capture's own beat; the pickup frame otherwise
+    document.getElementById("nlb").value = String(lb);
+    setBeatPair("nlq", "nls", lq);
   }
-  document.getElementById("nb1").value = String(note ? note.b1 : b1);
-  setBeatPair("nq1", "ns1", note ? note.q1 : q1);
+  if (note && S.edGrid && typeof note.start === "number") [b1, q1] = edBQ(note.start); // shown in the ruler's bars; Save keeps the stored anchor unless he changes it
+  else if (note) { b1 = note.b1; q1 = note.q1; }
+  document.getElementById("nb1").value = String(b1);
+  setBeatPair("nq1", "ns1", q1);
   // the second row is where the span ENDS (Josh, 2026-10-06, #154/#156): the
   // file still stores "through" (to: [bar, beats-from-the-bar's-start]); only
   // this row shows and reads it as an end position, so every existing
   // annotation keeps its exact span and anything down to a 16th can be written
-  if (note && hasEnd(note) && note.end !== null && note.end !== undefined) { [b2, q2] = barBeatAt(note.end); q2 = snapBeat(q2); }
+  if (note && hasEnd(note) && note.end !== null && note.end !== undefined) [b2, q2] = edBQ(note.end);
   else if (note) { b2 = ""; q2 = ""; }
   document.getElementById("nb2").value = b2 ? String(b2) : "";
   setBeatPair("nq2", "ns2", q2 || 1);
@@ -660,12 +679,13 @@ export function editorFill(note, presetType, opts) {
     // overriding the raw-space b1/q1 the directive itself stores
     document.getElementById("nchopmode").value = note.chopdir;
     const dt = note.chopdir === "start" ? 0 : Math.max(0, (S.chopE !== null ? S.chopE : 0) - S.chopS);
-    const [cb, cq] = barBeatAt(dt);
+    const [cb, cq] = edBQ(dt);
     document.getElementById("nb1").value = String(cb);
     setBeatPair("nq1", "ns1", cq);
   }
   if (type === "pickup") { // the length from the CURSOR he placed (Learning: never from the music); an existing entry shows its own
-    const P = note ? note.pickup : Math.round(Math.max(0, at0) / beatTicks() * 4) / 4;
+    const g = S.edGrid, unit = g ? g.beat : beatTicks(); // on a capture's own beat the length counts its beats
+    const P = note ? (g ? +(note.pickup * beatTicks() / unit).toFixed(2) : note.pickup) : Math.round(Math.max(0, at0) / unit * 4) / 4;
     document.getElementById("npickup").value = String(P);
     pickupLiveLine();
   }
@@ -694,6 +714,7 @@ export function editorFill(note, presetType, opts) {
   document.getElementById("nstatus").textContent = note && !note.added
     ? "Synced note — edits and deletes become permanent when you Sync." : "";
   applyEditorType();
+  S.edPre = note ? edReadPairs() : null;
   return type;
 }
 export function updateEditButtons() { // disabled = "this can't do anything right now"
@@ -734,7 +755,9 @@ export function setAnchorBQImpl(n, tick) { // start anchor from a tick, in the p
 export function pickupLiveLine() {
   const el = document.getElementById("npickupat"), P = +document.getElementById("npickup").value;
   if (!el) return;
-  el.textContent = !(P > 0) ? "put the cursor on the first full bar's downbeat" : P > beatsPerBarDisp() ? "a pickup is less than a bar" : "bar 1 starts at " + posText(P * beatTicks()) + (pickupBeats() ? " (now)" : "");
+  const g = S.edGrid;
+  el.textContent = !(P > 0) ? "put the cursor on the first full bar's downbeat" : P > (g ? g.beatsPerBar : beatsPerBarDisp()) ? "a pickup is less than a bar"
+    : "bar 1 starts at " + (g ? shownPosText(P * g.beat, g) : posText(P * beatTicks())) + (pickupBeats() ? " (now)" : "");
 }
 export function lassoedAnnosImpl() { return S.lassoAnno ? visibleNotes().filter(n => annoInLasso(n, S.lassoAnno)) : []; } // visibleNotes: the lasso acts only on what is shown (Learning hides ✦ AI estimates)
 
@@ -931,7 +954,8 @@ export function editUndoPop() {
 // An annotation undo step names what it holds and where (Josh, Terminal #247:
 // undoing "a few times" must never silently take a text note he can't see).
 export function annoLabel(n) {
-  const bars = n.songnote || n.pickup !== undefined ? "" : " · bar " + n.b1 + (hasEnd(n) && n.b2 !== n.b1 ? "–" + n.b2 : "");
+  const sb = shownBars(n); // the ruler's bars (to-do #44)
+  const bars = n.songnote || n.pickup !== undefined ? "" : " · bar " + sb.b1 + (sb.b2 !== null && sb.b2 !== sb.b1 ? "–" + sb.b2 : "");
   const word = n.songnote ? "song note \u201c" + n.songnote.title + "\u201d"
     : n.chord ? "chord " + n.text : n.section ? "section " + n.text
     : n.keydir !== undefined || n.keypartial || n.tsdir || n.tempodir !== undefined || n.chopdir || n.pickup !== undefined || /^loop:/.test(n.text || "") ? n.text
@@ -1211,11 +1235,10 @@ export function editorStripFlash() { // a tap held behind the strip must visibly
   el.classList.add("flash");
 }
 export function editorSetSpan(a, b) { // from/end rows from ticks, to the 16th
-  const bt = barTicks(), qt = beatTicks();
-  const [ab, aq] = barBeatAt(a);
+  const [ab, aq] = edBQ(a);
   document.getElementById("nb1").value = String(ab);
   setBeatPair("nq1", "ns1", aq);
-  if (b > a) { const [bb, bq] = barBeatAt(b); document.getElementById("nb2").value = String(bb); setBeatPair("nq2", "ns2", bq); }
+  if (b > a) { const [bb, bq] = edBQ(b); document.getElementById("nb2").value = String(bb); setBeatPair("nq2", "ns2", bq); }
 }
 export function editorTrackEdited() { // edge case 6: dragging the loaded band's edge moves its from/end live, no strip
   const f = S.edFollow, n = S.editingNote;
@@ -1225,6 +1248,7 @@ export function editorTrackEdited() { // edge case 6: dragging the loaded band's
   f.noteSpan = k;
   const clean = !editorDirty();
   editorSetSpan(n.start, n.end);
+  S.edPre = edReadPairs(); // the band's own new span: still untouched by him
   if (clean) f.baseSpan = editorSpanKey();
 }
 export function editorLoad(t, msg) {
@@ -1628,15 +1652,27 @@ export function initNoteEditor4() {
       finalizeNotes();
       return made;
     }
-    const b1v = document.getElementById("nb1").value, minBar = pickupBeats() ? 0 : 1; // bar 0 exists only while a pickup does (#1192)
-    const b1 = Math.max(minBar, b1v === "" ? 1 : +b1v);
-    const q1 = Math.max(1, getBeatPair("nq1", "ns1"));
-    let b2raw = null, q2raw = 0;
+    // The dirty-field rule (to-do #44 review A5): the fields show the frame the
+    // entry was filled in (S.edGrid — the ruler's bars on a capture's own beat);
+    // a start or end pair he did not change keeps the stored anchor VERBATIM, so
+    // open → Save writes the same bytes (and an off-16th anchor is never quietly
+    // re-rounded). A changed pair goes typed → tick → the file anchor.
+    const g = S.edGrid, ed = S.editingNote, now = edReadPairs(), pre = ed ? S.edPre : null;
+    const startKept = !!pre && now.s === pre.s && ed.b1 !== undefined;
+    const endKept = !!pre && now.e === pre.e;
+    const b1v = document.getElementById("nb1").value, minBar = g ? shownFirstBar(g) : pickupBeats() ? 0 : 1; // bar 0 exists only while a pickup does (#1192)
+    let b1 = Math.max(minBar, b1v === "" ? 1 : +b1v);
+    let q1 = Math.max(1, getBeatPair("nq1", "ns1"));
+    const typedStart = Math.max(0, g ? shownToTick(b1, q1, g) : barStartTick(b1) + (q1 - 1) * beatTicks()); // the start as typed, file ticks
+    if (startKept) { b1 = ed.b1; q1 = ed.q1 || 1; }
+    else if (g) { const a = anchorFromTick(typedStart); b1 = a.b; q1 = a.q; }
+    let b2raw = null, q2raw = 0, endTick = null, untilKept;
     const withEnd = !["loop", "timesig", "chop", "tempo", "pickup"].includes(type); // these hide the end row: a stale hidden end must not refuse the Save (Josh #1147)
-    if (withEnd && document.getElementById("nb2").value !== "") { // "ends at" → the stored "through" (to: bar of the last tick, beats from that bar's start)
-      const qt = beatTicks();
-      const endTick = barStartTick(+document.getElementById("nb2").value) + (getBeatPair("nq2", "ns2") - 1) * qt;
-      if (endTick <= barStartTick(b1) + (q1 - 1) * qt) { document.getElementById("nstatus").textContent = "The end has to come after the start."; return; }
+    if (withEnd && endKept && hasEnd(ed)) { b2raw = ed.b2; q2raw = ed.q2 || 0; untilKept = ed.until; endTick = annoTicks(ed)[1]; }
+    else if (withEnd && !endKept && document.getElementById("nb2").value !== "") { // "ends at" → the stored "through" (to: bar of the last tick, beats from that bar's start)
+      const qt = beatTicks(), nb2 = +document.getElementById("nb2").value, eq = getBeatPair("nq2", "ns2");
+      endTick = g ? Math.round(shownToTick(nb2, eq, g)) : barStartTick(nb2) + (eq - 1) * qt;
+      if (endTick <= anchorTick(b1, q1)) { document.getElementById("nstatus").textContent = "The end has to come after the start."; return; }
       b2raw = barAtTick(endTick - 1);
       q2raw = Math.round((endTick - barStartTick(b2raw)) / qt * 10000) / 10000;
     }
@@ -1686,13 +1722,16 @@ export function initNoteEditor4() {
     } else if (type === "loop") {
       const lbv = document.getElementById("nlb").value, lb = Math.max(minBar, lbv === "" ? 1 : +lbv); // `loop: 0.4` = back to the pickup (#1192 C8)
       const lq = getBeatPair("nlq", "nls");
+      // the target he left alone keeps its stored text; a typed one goes through the shown frame (review B11)
+      const keptTarget = pre && now.l === pre.l && ed.loopTo !== undefined ? ((ed.text || "").match(/^loop:\s*(\d+(?:\.\d+(?:\.\d+)?)?)/) || [])[1] : null;
       // one loop point per song: a new one replaces any local one
       S.rollnotes = S.rollnotes.filter(n => !(n.added && n.loopTo !== undefined));
-      fresh = {b1, q1, b2: null, q2: null, text: "loop: " + lb + "." + lq, cnote: text || undefined, added: true};
+      fresh = {b1, q1, b2: null, q2: null, text: "loop: " + (keptTarget || ownLoopTarget(lb, lq, g)), cnote: text || undefined, added: true};
     } else if (type === "chop") {
       const cmode = document.getElementById("nchopmode").value;
-      const dispTick = barStartTick(b1) + (q1 - 1) * beatTicks();
-      const raw = dispTick + S.chopS; // fields are displayed coords (the pickup frame); the directive stores raw
+      const cbt0 = barTicks();
+      const raw = startKept ? Math.round((ed.b1 - 1) * cbt0 + ((ed.q1 || 1) - 1) * beatTicks()) // left alone: the stored raw cut
+        : Math.round(typedStart) + S.chopS; // fields are displayed coords (the ruler's bars / the pickup frame); the directive stores raw
       const newS = cmode === "start" ? raw : S.chopS;
       const delta = S.chopS - newS;
       const others = S.rollnotes.filter(n => !n.chopdir && !isSongLevelAnno(n)).length;
@@ -1710,14 +1749,17 @@ export function initNoteEditor4() {
       if (cmode === "start" && delta !== 0) for (const n of shiftAnchors(delta)) tombstone(n, fr);
       S.rollnotes = S.rollnotes.filter(n => n.chopdir !== cmode); // one chop per side
       const cbt = barTicks();
-      fresh = {b1: Math.floor(raw / cbt) + 1, q1: snapBeat((raw % cbt) / beatTicks() + 1),
+      fresh = startKept ? {b1: ed.b1, q1: ed.q1, b2: null, q2: null, text: "chop: " + cmode, added: true}
+        : {b1: Math.floor(raw / cbt) + 1, q1: g ? +((raw % cbt) / beatTicks() + 1).toFixed(4) : snapBeat((raw % cbt) / beatTicks() + 1),
                b2: null, q2: null, text: "chop: " + cmode, added: true};
     } else if (type === "pickup") {
       // the length comes from the field (prefilled from the cursor — never the
       // music, Learning mode); nothing happens at tick 0: "put the cursor on the
       // first full bar's downbeat"
       let P;
-      try { P = pickupCheck(+document.getElementById("npickup").value); } catch (err) { document.getElementById("nstatus").textContent = err.message; return; }
+      const pv = +document.getElementById("npickup").value; // on a capture's own beat the field counts its beats; stored in the file's, unchanged if left alone
+      const pIn = pre && now.p === pre.p && ed.pickup !== undefined ? ed.pickup : g ? pv * g.beat / beatTicks() : pv;
+      try { P = pickupCheck(pIn); } catch (err) { document.getElementById("nstatus").textContent = err.message; return; }
       if (!P) { document.getElementById("nstatus").textContent = "put the cursor on the first full bar's downbeat, then + Note → Pickup"; return; }
       const others = pickupOthersCount(), moves = P * beatTicks() !== pickupTicks();
       if (moves && others > 0 && !S.rebarArmed) { // the same two-tap the meter and the chop use: never a silent move
@@ -1742,7 +1784,9 @@ export function initNoteEditor4() {
       // layer (#1159–#1162): an edit keeps the chord's own; ＋ Another chord here takes the one above the chords on this exact span; anything else has none
       if (S.editingNote && S.editingNote.layer > 0) fresh.layer = S.editingNote.layer;
       else if (!S.editingNote && S.edFollow.stack) { const l = nextChordLayer(fresh); if (l) fresh.layer = l; }
-      if (hasEndRaw) setEndBQ(fresh, barStartTick(+document.getElementById("nb2").value) + (getBeatPair("nq2", "ns2") - 1) * beatTicks()); // #1179: an end off a whole beat (the ruler's half-beat snap, the ends-at subdivision) is kept exactly, as `until`
+      if (hasEndRaw && endKept) { /* his end, as stored (below) */ }
+      else if (hasEndRaw && g) setEndUnits(fresh, endTick, barTicks(), beatTicks(), pickupTicks(), q => +q.toFixed(4)); // typed on the ruler: exact, never re-snapped to the file's 16ths
+      else if (hasEndRaw) setEndBQ(fresh, endTick); // #1179: an end off a whole beat (the ruler's half-beat snap, the ends-at subdivision) is kept exactly, as `until`
     } else if (type === "section") {
       const label = document.getElementById("nsectlabel").value.trim();
       if (!label) { document.getElementById("nstatus").textContent = "Section label is empty."; return; }
@@ -1753,6 +1797,7 @@ export function initNoteEditor4() {
     } else {
       fresh = {b1, q1, b2: hasEndRaw ? b2raw : null, q2: hasEndRaw ? (q2raw || null) : null, text, added: true};
     }
+    if (withEnd && hasEndRaw && endKept && untilKept) fresh.until = untilKept.slice(); // an end he left alone keeps its exact form
     if (editorTopic() && ["note", "chord", "section", "key"].includes(type)) fresh.topic = editorTopic();
     dropSupersededBy(fresh);
     const made = resolveNote(fresh);
