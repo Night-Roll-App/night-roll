@@ -5,7 +5,7 @@
 // --comments ALSO prints the coach's <song>.comments.json, verbatim (her words,
 // her name and time) — only when asked; the default dump never reads that file.
 import "./vm-flag.mjs"; // first: re-execs with --experimental-vm-modules if missing (docs/split-plan.md §3.5)
-import { loadSong, fmtBQ, frameLine, outJson, resolveSong } from "./query-lib.mjs";
+import { loadSong, fmtBQ, frameLine, frameTag, outJson, resolveSong } from "./query-lib.mjs";
 import { existsSync, readFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
@@ -54,7 +54,7 @@ if (withComments) {
   const cp = resolveSong(songArg).replace(/\.mid$/, ".comments.json");
   comments = existsSync(cp) ? (JSON.parse(readFileSync(cp, "utf8")).comments || []) : [];
 }
-outJson(json, {song: doc.path, annotations: rows, anomalies, ...(comments ? {comments} : {})}, o => {
+outJson(json, {song: doc.path, ...frameTag(doc), annotations: rows, anomalies, ...(comments ? {comments} : {})}, o => {
   let s = frameLine(doc) + `${o.song}\n`;
   for (const r of o.annotations)
     s += `  ${r.type.padEnd(8)} ${r.at}${r.to ? "–" + r.to : ""}  ${r.text}${r.note ? "  ✱ " + r.note.split("\n")[0] : ""}\n`;

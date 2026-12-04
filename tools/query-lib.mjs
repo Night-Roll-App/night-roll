@@ -125,15 +125,21 @@ export function atEnd(doc, s) {
   return g ? Math.ceil(parseBQ(doc, s) + g.beat / 8 - 1e-9) : parseBQ(doc, s) + 1;
 }
 export function lenQ(doc, ticks) { return ticks / (doc.grid ? doc.grid.beat : doc.ppq); } // quarters, or the ruler's beats
+// what a length printed by lenQ is called: text suffix "q" (quarters) or "b" (the
+// ruler's beats), and the --json field — no grid keeps the old names exactly
+export function lenUnit(doc) { return doc.grid ? "b" : "q"; }
+export function lenKey(doc, quarterName = "durQ") { return doc.grid ? (quarterName === "durQ" ? "durBeats" : "beats") : quarterName; }
+// every tool's --json names its frame on a capture's own beat (at, span, loop-targets already did)
+export function frameTag(doc) { return doc.grid ? {frame: "ruler"} : {}; }
 export function frameLine(doc) {
   const g = doc.grid;
   return g ? "# bars count the ruler: the music's own beat from its first downbeat, " + g.beatsPerBar + " beats a bar (the declared count, else four); lengths in its beats\n" : "";
 }
 export function fmtBQ(doc, tick) {
   const g = doc.grid;
-  if (g) { // the readouts' tolerance: a note a tenth of a 16th off a 16th reads on it
+  if (g) { // the bar of the nearest own 16th (the .notes.txt rows' rule, so an early note has one address); a tenth of a 16th off reads on it
     const barLen = g.beat * g.beatsPerBar;
-    const bar = Math.floor((tick + g.beat / 40 - g.origin) / barLen + 1e-9) + 1;
+    const bar = Math.floor(Math.round((tick - g.origin) / (g.beat / 4) + 1e-9) / (4 * g.beatsPerBar)) + 1;
     let u = (tick - g.origin - (bar - 1) * barLen) / (g.beat / 4);
     if (Math.abs(u - Math.round(u)) <= 0.1) u = Math.round(u);
     return bar + "." + Math.round((u / 4 + 1) * 100) / 100;

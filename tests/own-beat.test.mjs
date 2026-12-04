@@ -971,7 +971,7 @@ test("own beat: the LCD, the song's bpm label and the tempo field read the music
     scratchAnnos([{at: [1, 1], type: "tempo", bpm: 132}]);
     const before = val(`S.rollnotes.find(n => n.tempodir !== undefined).text`);
     run(`openEditor(S.rollnotes.find(n => n.tempodir !== undefined));`);
-    assert.equal(val(`document.getElementById("ntempo").value`), String(val(`askBpmShown(132)`)));
+    assert.equal(val(`document.getElementById("ntempo").value`), String(+val(`askBpm(132)`).toFixed(2)), "2 decimals, so retyping it is a no-op");
     run(`document.getElementById("nsave").dispatchEvent(new Event("click"));`);
     assert.equal(val(`S.rollnotes.find(n => n.tempodir !== undefined).text`), before, "open → Save keeps the stored text");
     run(`openEditor(S.rollnotes.find(n => n.tempodir !== undefined)); document.getElementById("ntempo").value = "${music - 20}"; document.getElementById("nsave").dispatchEvent(new Event("click"));`);
@@ -981,6 +981,87 @@ test("own beat: the LCD, the song's bpm label and the tempo field read the music
     run(`S.songKey = "local/own-beat-scratch.mid"; S._ownBeat = null; S.lcdCache = null; updateLCD();`);
     assert.equal(val(`document.getElementById("lcdtempo").textContent`), String(Math.round(file)));
   } finally { run(`S.rollnotes = []; finalizeNotes(); document.getElementById("noteeditor").classList.remove("on");`); closeWaltz(); }
+});
+
+// steps 6–7 review, must-fix 1: the field shows the stored tempo exactly when there is no own grid
+test("own beat review 6-7 (1): a stored tempo 112.5 on a plain song opens as 112.5, not 113", () => {
+  plainScratch("local/own-beat-tempo-scratch.mid");
+  try {
+    run(`if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];`);
+    scratchAnnos([{at: [1, 1], type: "tempo", bpm: 112.5}]);
+    run(`openEditor(S.rollnotes.find(n => n.tempodir !== undefined));`);
+    assert.equal(val(`document.getElementById("ntempo").value`), "112.5");
+  } finally { run(`S.rollnotes = []; finalizeNotes(); document.getElementById("noteeditor").classList.remove("on"); S.songKey = null;`); }
+});
+
+test("own beat review 6-7 (3): Normal mode with a found x/8 — the LCD and the tempo field say Ask's bpm (the quarter), and a typed one round-trips", () => {
+  openWaltz("normal");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); S.askCaps.bridge = false; S.playRate = 1; if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];
+         ownBeatGrid(); S._ownBeat.found = {...S._ownBeat.found, meter: [6, 8]};`);
+    assert.equal(val(`ownBeatGrid().ts[1]`), 8, "the case: Normal's grid counts eighths");
+    const ask = val(`askBpmShown(6e7 / S.song.tempos[0].usq)`);
+    run(`S.lcdCache = null; updateLCD();`);
+    assert.equal(val(`document.getElementById("lcdtempo").textContent`), String(ask), "the LCD says what the AI says");
+    assert.ok(Math.abs(val(`fileBpmFromShown(shownBpm(132))`) - 132) < 0.01, "shown → stored is the same line");
+  } finally { run(`S._ownBeat = null; S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
+});
+
+test("own beat review 6-7 (2): the ☰ Notes list and band text of a tempo entry show the music's bpm on an own grid; the stored text is untouched", () => {
+  openWaltz("learning");
+  try {
+    scratchAnnos([{at: [1, 1], type: "tempo", bpm: 132}]);
+    const n = `S.rollnotes.find(x => x.tempodir !== undefined)`;
+    assert.equal(val(`shownTempoText(${n})`), "tempo: " + val(`Math.round(shownBpm(132))`));
+    assert.equal(val(`${n}.text`), "tempo: 132", "stored text kept");
+    run(`S.songKey = "local/own-beat-scratch.mid"; S._ownBeat = null;`);
+    assert.equal(val(`shownTempoText(${n})`), "tempo: 132", "no own grid: the stored text");
+  } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
+});
+
+test("own beat review 6-7 (4): the .notes.txt of a song that is not open counts its declared pickup, as the open song's does", () => {
+  openWaltz("learning");
+  try {
+    run(`S.rollnotes = []; finalizeNotes(); S.declaredPickup = 2; S._ownBeat = null;`);
+    const open = val(`notesTxtFor()`);
+    run(`S.declaredPickup = null; S._ownBeat = null; S._ownBeatDocs.clear();`);
+    const doc = `{...S.song}`; // the same notes, handed in as Publish all hands another song's draft
+    assert.equal(val(`notesTxtFor(${doc}, ${JSON.stringify(KEY)}, null, 2)`), open, "same bar 1 as the open song");
+    assert.notEqual(val(`notesTxtFor(${doc}, ${JSON.stringify(KEY)}, null, 0)`), open, "the pickup matters here");
+  } finally { run(`S.declaredPickup = null; S._ownBeat = null;`); closeWaltz(); }
+});
+
+test("own beat review 6-7 (6): the tools put a note up to half a 16th early in the bar its .notes.txt row does", async () => {
+  const q = await import("../tools/query-lib.mjs");
+  const doc = await q.loadSong("albums/nes/final-fantasy-ii/waltz.mid");
+  const line9 = q.parseBQ(doc, "9.1"), early = Math.round(line9 - doc.grid.beat / 4 * 0.3);
+  assert.match(q.fmtBQ(doc, early), /^9\.0\.9/, "bar 9 at beat 0.9x, as the row reads it: " + q.fmtBQ(doc, early));
+  assert.match(q.fmtBQ(doc, Math.round(line9 - doc.grid.beat / 4 * 0.7)), /^8\.4\.8/, "past half a 16th: the bar before");
+  assert.equal(q.lenUnit(doc), "b");
+  assert.deepEqual(q.frameTag(doc), {frame: "ruler"});
+});
+
+test("own beat review 6-7 (8): a declared count shorter than the music before bar 1 cuts it as the ruler does — no measure longer than a bar, measure 0's number is the ruler's", () => {
+  openWaltz("learning");
+  try {
+    run(`S.declaredTs = [2, 4]; S.declaredPickup = 2.5; S._ownBeat = null;`);
+    const r = val(`(() => {
+      const g = ownBeatGrid(), m = buildScoreModelFor(null, g), Q = {w: 4, h: 2, q: 1, "8": 0.5, "16": 0.25};
+      const lens = [], starts = [];
+      for (let mi = 0; mi < 6; mi++) lens.push(m.staves.reduce((a, st) => Math.max(a, (st.measures[mi] || []).reduce((s, e) => s + Q[e.dur] * (e.dots ? 1.5 : 1), 0)), 0));
+      for (let k = m.first + 1; k <= 4; k++) starts.push([k, m.mStart(k - m.first), shownToTick(k, 1, g)]);
+      return {first: m.first, lens, starts, bpb: g.beatsPerBar, origin: g.origin, bar: g.beat * g.beatsPerBar, head: m.vHead, vbt: m.vbt};
+    })()`);
+    assert.ok(r.origin > r.bar, "the case: bar 1 is more than a bar in (" + r.origin + " vs " + r.bar + ")");
+    assert.equal(r.first, -1, "bars −1, 0, 1 … as the ruler draws them");
+    assert.ok(r.head > 0 && r.head <= r.vbt, "measure 0 at most a bar: " + r.head);
+    for (const l of r.lens) assert.ok(l <= r.bpb, "no measure overfills: " + r.lens.join(","));
+    for (const [k, got, want] of r.starts) assert.ok(Math.abs(got - want) <= 0.5, "measure for bar " + k + " starts on the ruler's line: " + got + " vs " + want);
+    const xml = val(`buildExportFiles({formats: {musicxml: true}, parts: "all"}, {engrave: () => []}).map(f => f.data)[0]`);
+    assert.match(xml, /<measure number="-1" implicit="yes">/);
+    assert.match(xml, /<measure number="0" implicit="yes">/);
+    assert.match(xml, /<measure number="1">/);
+  } finally { run(`S.declaredTs = null; S.declaredPickup = null; S._ownBeat = null;`); closeWaltz(); }
 });
 
 // ---- Cheap leftovers from the step 5 review (open-items)

@@ -90,7 +90,9 @@ export function musicXmlDocument(o) {
       const tick0 = mStart(mi), mTicks = mLen(mi), btDiv = Math.round(mTicks / ppq * MXL_DIVISIONS); // the guard below uses the measure's own length
       const sfNow = o.keyAt(tick0), sfPrev = mi > 0 ? o.keyAt(mStart(mi - 1)) : undefined;
       const spell = o.spellAt(tick0);
-      L.push(T > 0 ? (mi === 0 ? '    <measure number="0" implicit="yes">' : '    <measure number="' + mi + '">') : '    <measure number="' + (mi + 1) + '">');
+      // o.first: the number of measure 0 when music before bar 1 spans more than a bar (−1, 0, 1, … as the ruler counts); default 0
+      const f0 = T > 0 ? (o.first || 0) : 1;
+      L.push(T > 0 && mi === 0 ? '    <measure number="' + f0 + '" implicit="yes">' : '    <measure number="' + (mi + f0) + '"' + (mi + f0 < 1 ? ' implicit="yes"' : "") + ">");
       if (mi === 0) {
         const a = ["<divisions>" + MXL_DIVISIONS + "</divisions>"];
         if (sfNow !== null && sfNow !== undefined) a.push("<key><fifths>" + sfNow + "</fifths></key>");

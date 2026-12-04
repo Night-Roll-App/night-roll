@@ -164,7 +164,9 @@ function ownGridFrom(found, ts, pickupT, mode) {
   const beat = found.quarter * 4 / t[1];
   let origin = found.barOne;
   if (pickupT) origin += Math.round((pickupT - origin) / beat) * beat; // his bar 1 wins, moved onto the music's beat
-  return {beat, origin, beatsPerBar: t[0], group: t[1] >= 8 && t[0] % 3 === 0 ? 3 : 0, ts: t};
+  // bpmBeat: the beat a tempo is counted in — the declared unit, else the quarter,
+  // in every mode, so Normal's found x/8 never doubles the screen's bpm against ✦ Ask's
+  return {beat, origin, beatsPerBar: t[0], group: t[1] >= 8 && t[0] % 3 === 0 ? 3 : 0, ts: t, bpmBeat: found.quarter * 4 / (ts ? ts[1] : 4)};
 }
 export function ownBeatGrid(mode) {
   if (!S.song || S.gridDiv) return null;
@@ -298,6 +300,12 @@ export function shownLoopText(n, g = ownBeatGrid()) {
   if (!g || n.loopTo === undefined) return n.text;
   return n.text.replace(/^loop:\s*\d+(?:\.\d+(?:\.\d+)?)?/, "loop: " + shownLoopTarget(n.loopTo, g));
 }
+// a tempo entry's text as read on a capture's own beat: the music's bpm (the LCD's,
+// the field's, ✦ Ask's); the stored text keeps the file's quarters
+export function shownTempoText(n, g = ownBeatGrid()) {
+  if (!g || n.tempodir === undefined) return n.text;
+  return n.text.replace(/^tempo:\s*\d+(?:\.\d+)?/, "tempo: " + Math.round(shownBpm(n.tempodir, g)));
+}
 // Which bar a NOTE belongs to (review A3): captured notes sit a little off the
 // ruler's lines, so a note is in the bar of its nearest own 16th, and a span edge
 // for notes is the line pulled back half a 16th, as the first whole tick at or
@@ -391,9 +399,9 @@ export function askBpm(fileBpm) { return shownBpm(fileBpm, askGrid()); }
 // field): the same music's beat, so the screen and ✦ Ask say one number (step 5
 // review 1's open question). Stored `tempo:` values and playback stay in the
 // file's quarters. No own grid: the file's bpm.
-export function shownBpm(fileBpm, g = ownBeatGrid()) { return g ? fileBpm * beatTicks() / g.beat : fileBpm; }
+export function shownBpm(fileBpm, g = ownBeatGrid()) { return g ? fileBpm * beatTicks() / (g.bpmBeat || g.beat) : fileBpm; }
 // a typed bpm (the music's beat) → the stored file bpm, 2 decimals
-export function fileBpmFromShown(bpm, g = ownBeatGrid()) { return g ? +(bpm * g.beat / beatTicks()).toFixed(2) : bpm; }
+export function fileBpmFromShown(bpm, g = ownBeatGrid()) { return g ? +(bpm * (g.bpmBeat || g.beat) / beatTicks()).toFixed(2) : bpm; }
 export function askBpmShown(fileBpm) { return Math.round(askBpm(fileBpm)); } // the number the context's header, the list and a reply say
 // a tempo the AI typed (the music's beat) → the `tempo:` value stored (the file's quarters, playback's unit), 2 decimals
 export function askFileBpm(bpm) { return fileBpmFromShown(bpm, askGrid()); }

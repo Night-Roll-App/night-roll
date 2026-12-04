@@ -4,7 +4,7 @@ import { resolveNote } from "../model/rollnotes.js";
 import { visibleNotes } from "../model/rollnotes.js";
 import { barTicks } from "../model/rollnotes.js";
 import { beatsPerBarDisp } from "../model/grid.js";
-import { hasEnd, shownBpm, fileBpmFromShown } from "../model/grid.js";
+import { hasEnd, shownBpm, fileBpmFromShown, shownTempoText } from "../model/grid.js";
 import { pickupBeats, pickupTicks, barStartTick, barBeatAt, barAtTick } from "../model/grid.js";
 import { applyPickupLen, pickupCheck, pickupOthersCount, reframeAnchors, pickupAfterShift, meterFitsPickup, songStartAnchor } from "../model/rollnotes.js";
 import { posText } from "../model/grid.js";
@@ -649,9 +649,13 @@ export function editorFill(note, presetType, opts) {
   if (type === "tempo") {
     let usq = S.song.tempos[0].usq;
     for (const tp of S.song.tempos) { if (tp.tick <= at0) usq = tp.usq; else break; }
-    // the music's bpm on a capture's own grid (the LCD's and ✦ Ask's); stored in the file's quarters
+    // the music's bpm on a capture's own grid (the LCD's and ✦ Ask's); stored in the file's quarters.
+    // An existing entry shows its stored number exactly with no own grid (112.5 stays 112.5),
+    // 2 decimals on one; a new entry the current tempo, whole.
+    const stored = note && note.tempodir !== undefined ? note.tempodir : null;
     document.getElementById("ntempo").value =
-      String(Math.round(shownBpm(note && note.tempodir !== undefined ? note.tempodir : 6e7 / usq, S.edGrid)));
+      stored === null ? String(Math.round(shownBpm(6e7 / usq, S.edGrid)))
+      : S.edGrid ? String(+shownBpm(stored, S.edGrid).toFixed(2)) : String(stored);
   }
   if (type === "timesig" && note) {
     document.getElementById("ntsnum").value = String(note.tsdir[0]);
@@ -959,7 +963,8 @@ export function annoLabel(n) {
   const bars = n.songnote || n.pickup !== undefined ? "" : " · bar " + sb.b1 + (sb.b2 !== null && sb.b2 !== sb.b1 ? "–" + sb.b2 : "");
   const word = n.songnote ? "song note \u201c" + n.songnote.title + "\u201d"
     : n.chord ? "chord " + n.text : n.section ? "section " + n.text
-    : n.keydir !== undefined || n.keypartial || n.tsdir || n.tempodir !== undefined || n.chopdir || n.pickup !== undefined || /^loop:/.test(n.text || "") ? n.text
+    : n.tempodir !== undefined ? shownTempoText(n) // the music's bpm, as the LCD says it
+    : n.keydir !== undefined || n.keypartial || n.tsdir || n.chopdir || n.pickup !== undefined || /^loop:/.test(n.text || "") ? n.text
     : "note \u201c" + String(n.text || "").split("\n")[0].slice(0, 30) + "\u201d";
   return word + bars;
 }

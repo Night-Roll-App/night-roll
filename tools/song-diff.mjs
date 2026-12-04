@@ -2,7 +2,7 @@
 // Per-track added / removed / changed notes, de-duplicated, grouped by bar.
 // The hand-rolled diff from 2026-08-18, correct by default.
 import "./vm-flag.mjs"; // first: re-execs with --experimental-vm-modules if missing (docs/split-plan.md §3.5)
-import { loadSong, fmtBQ, lenQ, frameLine, pitchName, outJson } from "./query-lib.mjs";
+import { loadSong, fmtBQ, lenQ, lenUnit, frameLine, pitchName, outJson } from "./query-lib.mjs";
 
 const argv = process.argv.slice(2).filter(a => a !== "--json");
 const json = process.argv.includes("--json");
@@ -11,13 +11,15 @@ if (!oldArg || !newArg) { console.error("usage: song-diff.mjs <old.mid> <new.mid
 
 const A = await loadSong(oldArg), B = await loadSong(newArg);
 const key = n => n.t + ":" + n.p;
-const out = {old: A.path, new: B.path, tracks: []};
+// each side counts its own ruler (an edit can re-find the beat): the frame per side
+const sameRuler = !A.grid === !B.grid && (!A.grid || (A.grid.beat === B.grid.beat && A.grid.origin === B.grid.origin && A.grid.beatsPerBar === B.grid.beatsPerBar));
+const out = {old: A.path, new: B.path, ...(A.grid || B.grid ? {frame: "ruler"} : {}), ...(sameRuler ? {} : {frames: {old: A.grid ? "ruler" : "file", new: B.grid ? "ruler" : "file", differ: true}}), tracks: []};
 const names = [...new Set([...A.tracks.map(t => t.name), ...B.tracks.map(t => t.name)])];
 for (const name of names) {
   const ta = A.tracks.find(t => t.name === name), tb = B.tracks.find(t => t.name === name);
   const ma = new Map((ta ? ta.notes : []).map(n => [key(n), n]));
   const mb = new Map((tb ? tb.notes : []).map(n => [key(n), n]));
-  const fmt = (doc, n) => `${pitchName(n.p)}@${fmtBQ(doc, n.t)}(${+lenQ(doc, n.d).toFixed(3)}q v${n.v})`;
+  const fmt = (doc, n) => `${pitchName(n.p)}@${fmtBQ(doc, n.t)}(${+lenQ(doc, n.d).toFixed(3)}${lenUnit(doc)} v${n.v})`;
   const added = [...mb.values()].filter(n => !ma.has(key(n))).map(n => fmt(B, n));
   const removed = [...ma.values()].filter(n => !mb.has(key(n))).map(n => fmt(A, n));
   const changed = [...mb.values()].filter(n => {
@@ -28,7 +30,7 @@ for (const name of names) {
     out.tracks.push({track: name, onlyIn: !ta ? "new" : !tb ? "old" : undefined, added, removed, changed});
 }
 outJson(json, out, o => {
-  let s = (frameLine(A) || frameLine(B)) + `${o.old} → ${o.new}\n`;
+  let s = (frameLine(A) || frameLine(B)) + (sameRuler ? "" : "# the two sides count different rulers (the beat was re-found, or only one has its own): each side's bar.beat is its own song's\n") + `${o.old} → ${o.new}\n`;
   if (!o.tracks.length) return s + "  identical (by start+pitch, duration, velocity)\n";
   for (const tr of o.tracks) {
     s += `  ${tr.track}${tr.onlyIn ? " (only in " + tr.onlyIn + ")" : ""}:\n`;

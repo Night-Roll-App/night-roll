@@ -46,7 +46,7 @@ import { beatsPerBarDisp } from "../model/grid.js";
 import { declaredTsForKey } from "../model/rollnotes.js";
 import { serializeNotesList } from "../model/rollnotes.js";
 import { originFor } from "../model/provenance.js";
-import { notesTxtFor } from "../model/rollnotes.js";
+import { notesTxtFor, declaredPickupOf } from "../model/rollnotes.js";
 import { askCommitLog } from "../ask/bridge.js";
 import { filesMirror } from "../model/versions.js";
 import { filesMirrorFor } from "../model/versions.js";
@@ -510,7 +510,7 @@ export async function publishSong(key, h, report) {
   }
 
   if (hisMusic && doc) {
-    const r3 = await putSongsText(base + ".notes.txt", notesTxtFor(doc, key, chop), h); // the displayed frame + a chop header (H3)
+    const r3 = await putSongsText(base + ".notes.txt", notesTxtFor(doc, key, chop, isOpen ? undefined : declaredPickupOf(notes) || 0), h); // the displayed frame + a chop header (H3); its own pickup
     if (!r3.ok) throw new Error(".notes.txt HTTP " + r3.status);
   }
 
@@ -518,7 +518,7 @@ export async function publishSong(key, h, report) {
 
   if (hisMusic) await uploadAudioClipsFor(key, notes, h, report); // recordings ride along, next to the .mid; "local" ones never (Bugs found: Publish all skipped this for a not-open song)
   if (wroteMid) await updateManifest(h, albums => manifestPlace(albums, null, key));
-  if (hisMusic && doc) { if (isOpen) await filesMirror(); else await filesMirrorFor(key, doc, content, chop).catch(() => {}); } // the iPad app: the Files copy follows every Publish, not just the open song's (Bugs found)
+  if (hisMusic && doc) { if (isOpen) await filesMirror(); else await filesMirrorFor(key, doc, content, chop, declaredPickupOf(notes) || 0).catch(() => {}); } // the iPad app: the Files copy follows every Publish, not just the open song's (Bugs found)
 
   markPublished(key, stamp, content, {midSig: doc ? midSig : undefined});
   if (isOpen) cmpExit(); // published: the saved copy is now yours, nothing left to compare (Josh, Terminal #390)

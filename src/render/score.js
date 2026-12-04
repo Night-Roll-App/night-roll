@@ -102,16 +102,19 @@ export function buildScoreModelFor(trackSet, g = ownBeatGrid()) {
   const tickOf = g ? v => Math.max(0, Math.round(g.origin + (v - vT) / sc)) : v => v;
   let lastV = 0;
   S.song.tracks.forEach(tr => tr.notes.forEach(n => { if (!n.gone) lastV = Math.max(lastV, toV(n.t + n.d)); }));
-  const T = vT;
-  const nMeasures = T > 0 ? 1 + Math.max(1, Math.ceil((lastV - T) / bt - 0.05)) : Math.max(1, Math.ceil(lastV / bt - 0.05));
-  const vStart = mi => T > 0 ? (mi === 0 ? 0 : T + (mi - 1) * bt) : mi * bt;
-  const vLen = mi => T > 0 && mi === 0 ? T : bt;
-  const vIndex = v => T > 0 ? (v < T ? 0 : Math.floor((v - T) / bt) + 1) : Math.floor(v / bt);
+  // the music before bar 1 is cut as the ruler cuts it (steps 6–7 review 8): a
+  // declared count shorter than that stretch gives bars 0, −1, … — P measures, the
+  // first (index 0) partial, `head` long; no own grid: one pickup measure, [0, T)
+  const T = vT, P = T > 0 ? (g ? Math.ceil(T / bt - 1e-9) : 1) : 0, H = T - Math.max(0, P - 1) * bt;
+  const nMeasures = P ? P + Math.max(1, Math.ceil((lastV - T) / bt - 0.05)) : Math.max(1, Math.ceil(lastV / bt - 0.05));
+  const vStart = mi => P ? (mi === 0 ? 0 : H + (mi - 1) * bt) : mi * bt;
+  const vLen = mi => P && mi === 0 ? H : bt;
+  const vIndex = v => P ? (v < H ? 0 : Math.floor((v - H) / bt) + 1) : Math.floor(v / bt);
   // the measures in FILE ticks (layout, playhead, taps): the ruler's lines
-  const fBar = g ? g.beat * g.beatsPerBar : bt, fT = g ? g.origin : T;
-  const mStart = !g ? vStart : mi => T > 0 ? (mi === 0 ? 0 : fT + (mi - 1) * fBar) : fT + mi * fBar;
-  const mLen = !g ? vLen : mi => T > 0 && mi === 0 ? fT : fBar;
-  const mIndex = !g ? vIndex : t => T > 0 ? (t < fT ? 0 : Math.floor((t - fT) / fBar + 1e-9) + 1) : Math.max(0, Math.floor((t - fT) / fBar + 1e-9));
+  const fBar = g ? g.beat * g.beatsPerBar : bt, fT = g ? g.origin : T, fH = fT - Math.max(0, P - 1) * fBar;
+  const mStart = !g ? vStart : mi => P ? (mi === 0 ? 0 : fH + (mi - 1) * fBar) : fT + mi * fBar;
+  const mLen = !g ? vLen : mi => P && mi === 0 ? fH : fBar;
+  const mIndex = !g ? vIndex : t => P ? (t < fH ? 0 : Math.floor((t - fH) / fBar + 1e-9) + 1) : Math.max(0, Math.floor((t - fT) / fBar + 1e-9));
   const sf0 = sfAt(0);
   const staves = [];
   S.song.tracks.forEach((tr, ti) => {
@@ -245,10 +248,11 @@ export function buildScoreModelFor(trackSet, g = ownBeatGrid()) {
   const quartersPerBar = fBar / S.song.ppq; // the zoom is px per FILE quarter
   const pxqMin = Math.min(140, Math.max(24, Math.ceil((maxEv * 24 + 72) / quartersPerBar)));
   // bt/T: file ticks (the view); vbt/vT: notation ticks (the exports' measures, the
-  // pages' spacing); ts: the voices' count; first: the bar number of measure 0;
-  // beatT: a counted beat in file ticks; stamp: the ruler it was cut on
-  return {nMeasures, bt: fBar, T: g ? (T > 0 ? fT : 0) : T, vbt: bt, vT: T, mStart, mLen, mIndex, tickOf, toV, ts: g ? g.ts : effTs(),
-          first: T > 0 ? 0 : 1, beatT: g ? g.beat : beatTicks(), stamp: gridStamp(g),
+  // pages' spacing); vHead: measure 0's length in notation ticks (the exports'
+  // pickup measure, never longer than a bar); ts: the voices' count; first: the
+  // bar number of measure 0; beatT: a counted beat in file ticks; stamp: the ruler it was cut on
+  return {nMeasures, bt: fBar, T: g ? (T > 0 ? fT : 0) : T, vbt: bt, vT: T, vHead: P ? H : 0, mStart, mLen, mIndex, tickOf, toV, ts: g ? g.ts : effTs(),
+          first: P ? 1 - P : 1, beatT: g ? g.beat : beatTicks(), stamp: gridStamp(g),
           sf: sf0, keyName: SF_MAJOR[sf0] || "C", staves, pxqMin};
 }
 buildScoreModelImpl = prof("buildScoreModel", buildScoreModelImpl); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()

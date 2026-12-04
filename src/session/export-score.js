@@ -131,14 +131,14 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
     }
     if (formats.musicxml) {
       files.push({name: base + suffix + ".musicxml", mime: EXPORT_MIME.musicxml,
-                  data: musicXmlDocument({title, album, ppq, bt: model.vbt, pickup: model.vT, ts: model.ts, declaredTs: S.declaredTs, staves: model.staves, trackNames,
+                  data: musicXmlDocument({title, album, ppq, bt: model.vbt, pickup: model.vHead, first: model.first, ts: model.ts, declaredTs: S.declaredTs, staves: model.staves, trackNames,
                                           tempos, keyAt, spellAt, tab: {tracks: new Set(tabTracks)}})});
     }
     if (formats.tab) {
       for (const st of model.staves) {
         if (st.drums || !tabTracks.includes(st.ti)) continue;
         files.push({name: base + "-" + exportSafeName(exportTrackName(st.ti)) + "-tab.txt", mime: EXPORT_MIME.tab,
-                    data: asciiTab({title, track: exportTrackName(st.ti), measures: st.measures, bt: model.vbt, ppq, pickup: model.vT, tempoBpm, declaredTs: S.declaredTs})});
+                    data: asciiTab({title, track: exportTrackName(st.ti), measures: st.measures, bt: model.vbt, ppq, pickup: model.vHead, first: model.first, tempoBpm, declaredTs: S.declaredTs})});
       }
     }
     if (formats.midi) {

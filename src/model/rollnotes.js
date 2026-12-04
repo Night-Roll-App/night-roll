@@ -8,7 +8,7 @@ import { beatsPerBarDisp } from "./grid.js";
 import { snapBeat } from "./grid.js";
 import { pickupTicks, frameBQ, hasEnd } from "./grid.js";
 import { effTs } from "./grid.js";
-import { ownBeatGrid, anchorTick, annoTicks, ownBeatGridFor, noteEdgeTick, shownFirstBar } from "./grid.js";
+import { ownBeatGrid, anchorTick, annoTicks, ownBeatGridFor, noteEdgeTick, shownFirstBar, shownTempoText } from "./grid.js";
 import { tombKeyFor, tombstone } from "./edits.js";
 import { noteIdentity } from "./edits.js";
 import { retireEdited } from "./edits.js";
@@ -250,6 +250,7 @@ export function sameChordSpan(n, fresh) {
          (n.until ? n.until.join() : "") === (fresh.until ? fresh.until.join() : ""); // #1179: an exact end is part of the span
 }
 export function chordBandText(n) { // the band's readout everywhere it is shown: "F# · ♭VII · no5"
+  if (n.tempodir !== undefined) return shownTempoText(n); // the music's bpm on a capture's own beat (the LCD's)
   return n.text + (n.chord && n.roman ? " · " + romanPretty(n.roman) : "") + (n.chord && n.no5 ? " · no5" : "");
 }
 // Does a list of schema entries declare a pickup (#1192)? Read BEFORE the
@@ -849,7 +850,9 @@ export function notesTxtForDocOwn(doc, name, fromBar, toBar, maxChars, g, tsLabe
 // DISPLAYED frame so its bar numbers match the annotations beside it (review
 // H3); a passed doc is the whole song (the draft) and is carved here, the open
 // song (no doc) is the view already. A header line names the chop.
-export function notesTxtFor(doc, key, chop) { // defaults to the open song; Publish all passes another song's draft // the web-session dump: claude.ai reads text, not .mid binaries
+// pickup: that song's declared pickup in beats (declaredPickupOf its notes, as
+// tools/dump_notes.mjs reads it); omitted = the open song's, else none
+export function notesTxtFor(doc, key, chop, pickup) { // defaults to the open song; Publish all passes another song's draft // the web-session dump: claude.ai reads text, not .mid binaries
   if (!doc && S.song && (S.chopS || S.chopE !== null)) chop = {start: S.chopS || 0, end: S.chopE};
   else if (doc && chop) doc = {...doc, tracks: doc.tracks.map(tr => ({...tr, notes: carveNotes(tr.notes, chop.start, chop.end)}))};
   doc = doc || S.song; key = key || S.songKey;
@@ -864,7 +867,8 @@ export function notesTxtFor(doc, key, chop) { // defaults to the open song; Publ
   // a capture on its own beat (to-do #44 step 7): the Learning ruler's bars — his
   // declared meter and pickup, never Normal mode's found count, never the device's
   // custom grid (review A1: this file is what analysis sessions read)
-  const og = ownBeatGridFor(doc, key, {ts: declared || null, pickup: S.song && key === S.songKey ? S.declaredPickup || 0 : 0, mode: "learning"});
+  const P = pickup !== undefined && pickup !== null ? pickup : S.song && key === S.songKey ? S.declaredPickup || 0 : 0;
+  const og = ownBeatGridFor(doc, key, {ts: declared || null, pickup: P, mode: "learning"});
   if (og) {
     const txt = notesTxtForDocOwn(doc, (key || "song").split("/").pop(), undefined, undefined, 0, og, tsLabel).split("\n");
     if (chop) txt.splice(1, 0, "# chop: part of the whole song shown, counted from its own first downbeat; the .mid holds the whole song");

@@ -484,7 +484,7 @@ export async function localDraftTracks(key, d) {
 // just built and wrote to the repo — reused here rather than rebuilt so the
 // two copies can't drift. Best-effort like filesMirror, but quietly: this
 // runs inside a batch job, not a single song's own status line.
-export async function filesMirrorFor(key, doc, content, chop) {
+export async function filesMirrorFor(key, doc, content, chop, pickup) { // pickup: that song's declared beats (its notes'), so .notes.txt counts its bar 1
   const fs = nativeFs();
   if (!fs || !key) return false;
   const root = nativeDirHandle(fs, "");
@@ -492,7 +492,7 @@ export async function filesMirrorFor(key, doc, content, chop) {
   try {
     await folderWrite(key, writeMidi(doc), root);
     await folderWrite(base + ".rollnotes.json", content, root);
-    await folderWrite(base + ".notes.txt", notesTxtFor(doc, key, chop), root);
+    await folderWrite(base + ".notes.txt", notesTxtFor(doc, key, chop, pickup), root);
     return true;
   } catch (err) { return false; }
 }

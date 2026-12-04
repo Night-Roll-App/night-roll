@@ -137,7 +137,11 @@ or note classification. Findings stay Josh's.
 # A coach's <song>.comments.json is hers: web sessions do not read it unasked (`--comments` prints it when Josh asks); relay her words as written, add no analysis.
     #   (every query tool runs the app in Learning mode: ✦ AI-tagged estimates in a rollnotes file are hidden from it — his analysis only)
     #   (a game capture on its own beat — the first output line says "# bars count the ruler": bar.beat counts the bars his ruler draws
-    #    in Learning mode (his declared count, else four beats), notes a hair early belong to the next line, lengths are in those beats.
+    #    in Learning mode (his declared count, else four beats), notes a hair early belong to the next line, lengths are in those beats
+    #    (text "1.03b", --json durBeats / beats and frame: "ruler"; off a capture's own beat "q", durQ / quarters as always).
+    #    A note up to half a 16th early reads in the next bar at beat 0.9x — the same address as its .notes.txt row.
+    #    annotations.mjs `to` on the ruler = the start of the last beat the span covers; off it the stored b2.q2 (a whole-bar end reads "N.1").
+    #    song-diff says when its two sides count different rulers (a re-found beat): each side's bars are its own song's.
     #    Bars typed to the tools are read the same way. Its .notes.txt counts the same bars. Never infer a meter from that count.)
     #   (--type analysis: his Analysis-sheet entries — item + tick in the text column, his answer after ✱; they are his findings, read them, never write them)
     #   (--type songnote: his titled song notes — "songnote: <title>" in the text column, the body after ✱; ideas about the whole song, his — read them, never write them)

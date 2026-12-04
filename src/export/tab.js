@@ -113,7 +113,7 @@ export function tabBarsPerSystem(sixteenthsPerBar) { return Math.max(1, Math.flo
 // next 16th widens that column on EVERY string, so the six rows stay aligned. `|` at bar lines; bar numbers above each system;
 // the header is the track name (and the song's), the meter only when declared,
 // the tempo from the file's own map; a legend line only when something folded.
-export function asciiTab({title, track, measures, bt, ppq, positions, tempoBpm, declaredTs, tuning, names, pickup} = {}) {
+export function asciiTab({title, track, measures, bt, ppq, positions, tempoBpm, declaredTs, tuning, names, pickup, first} = {}) {
   const tun = tuning || TAB_TUNING, nm = names || TAB_STRING_NAMES;
   const grid = ppq / 4;
   const perBar = Math.max(1, Math.round(bt / grid));
@@ -157,7 +157,7 @@ export function asciiTab({title, track, measures, bt, ppq, positions, tempoBpm, 
     // bar numbers: each at its bar's first column (rows are "e|" + bar + "|" + bar …)
     let numLine = "  ";
     sys.forEach((rows, j) => {
-      const label = String(b0 + j + (T > 0 ? 0 : 1)); // with a pickup the first measure is 0
+      const label = String(b0 + j + (T > 0 ? first || 0 : 1)); // with a pickup the first measure is 0 (or −1, … as the ruler counts)
       numLine = numLine.padEnd(2 + sys.slice(0, j).reduce((a, r) => a + r[0].length + 1, 0), " ") + label;
     });
     lines.push(numLine);
