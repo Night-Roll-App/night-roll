@@ -2,6 +2,7 @@ import { S } from "../state.js";
 import { BUNDLED, SITE_REPO, SITE_NSF_REPO, SITE_OLD_OWNER } from "../edition.js";
 import { LINK_SONGS } from "./base.js";
 import { logErr } from "../hooks.js";
+import { kvRawScan } from "./songstore.js";
 
 // bytes: this device's IndexedDB first (written at import, BEFORE decode —
 // Safari's decodeAudioData detaches the input buffer), then the song's
@@ -81,14 +82,13 @@ export function storageReport() {
   const fam = new Map();
   let used = 0, keys = 0;
   try {
-    for (const k of Object.keys(localStorage)) {
-      const v = localStorage.getItem(k);
-      if (typeof v !== "string") continue;
+    kvRawScan((k, v) => { // localStorage itself, the old copy included: what fills this store
+      if (typeof v !== "string") return;
       const n = k.length + v.length, m = /^[\w.]+?-[a-z]+/i.exec(k), name = m ? m[0] : k;
       const f = fam.get(name) || {name, count: 0, chars: 0};
       f.count++; f.chars += n; fam.set(name, f);
       used += n; keys++;
-    }
+    });
   } catch (err) { /* private mode: nothing to count */ }
   return {used, keys, families: [...fam.values()].sort((x, y) => y.chars - x.chars)};
 }

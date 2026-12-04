@@ -16,6 +16,7 @@ import { LINK_SONGS } from "../platform/base.js";
 import { readData } from "../platform/folder.js";
 import { setAnchorBQ } from "../hooks.js";
 import { appMode } from "../platform/mode.js";
+import { songLS } from "../platform/songstore.js";
 
 // ---------------------------------------------------------------- rollnotes
 export function barTicks() { return beatsPerBarEff() * S.song.ppq; }
@@ -775,16 +776,16 @@ export function dropSupersededBy(fresh) {
 export function tsStashWrite(key, ts) {
   if (!key) return;
   try {
-    if (ts) localStorage.setItem("ff1roll-ts-" + key, "declared " + ts[0] + "/" + ts[1]);
-    else localStorage.removeItem("ff1roll-ts-" + key);
+    if (ts) songLS.setItem("ff1roll-ts-" + key, "declared " + ts[0] + "/" + ts[1]);
+    else songLS.removeItem("ff1roll-ts-" + key);
   } catch (err) { /* private mode */ }
 }
 export function declaredTsForKey(key) {
   if (!key) return null;
-  const stash = localStorage.getItem("ff1roll-ts-" + key);
+  const stash = songLS.getItem("ff1roll-ts-" + key);
   if (stash) { const m = /^declared (\d+)\/(\d+)$/.exec(stash); if (m) return [+m[1], +m[2]]; }
   let local = null;
-  try { local = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "null"); } catch (err) { local = null; }
+  try { local = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "null"); } catch (err) { local = null; }
   if (Array.isArray(local)) {
     const tsNote = local.find(n => /^timesig:\s*\d+\s*\/\s*\d+/.test(n.text || ""));
     if (tsNote) { const m = /^timesig:\s*(\d+)\s*\/\s*(\d+)/.exec(tsNote.text); if (m) return [+m[1], +m[2]]; }
@@ -890,7 +891,7 @@ export function subtractTombstones(notes, key) {
 // song that isn't open
 export function mergeLocalAdditions(notes, key, fileFrame, ppq = 480) {
   let local = [];
-  try { local = LINK_SONGS ? [] : JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "[]"); }
+  try { local = LINK_SONGS ? [] : JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); }
   catch (err) { /* corrupted local notes */ }
   // The frame (#1192 review C2, data-safety plan §3). A re-bar, a start chop
   // and a pickup re-express every SYNCED anchor in memory only; the local

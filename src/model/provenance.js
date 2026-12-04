@@ -4,6 +4,7 @@ import { S } from "../state.js";
 import { bundledPath } from "../platform/folder.js";
 import { titleCaseSlug } from "./catalog.js";
 import { folderOf } from "./catalog.js";
+import { songLS } from "../platform/songstore.js";
 
 // NSF vault: a PRIVATE repo (Josh's design, 2026-08-17) holding the NSFs the
 // public repo must not — album.json links to it (vault file + track map, pure
@@ -63,7 +64,7 @@ export const READONLY_DIRS = ["albums/nes/final-fantasy-i/", "albums/starters/",
 export function isCaptureKey(key) {
   if (!key || !key.startsWith("albums/")) return false;
   if (key.startsWith("albums/imports/")) return true;
-  try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); if (d && d.capture) return true; } catch (err) { /* not a draft */ }
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); if (d && d.capture) return true; } catch (err) { /* not a draft */ }
   const dir = key.replace(/\/(?:songs\/)?[^/]+\.mid$/, "");
   const meta = typeof albumMetaCache === "object" ? albumMetaCache[dir] : null;
   return !!(meta && meta.nsf);
@@ -81,7 +82,7 @@ export function isComposition() { // the local copy, nothing else (a "forked fro
   // exists and RULES[originOf(key)].writesMid" for every key that reaches
   // here (ownFolderPath already excludes capture/starter), so no behavior
   // changes either way — rewriting the body would only add risk for it.
-  return ownFolderPath(S.songKey) && localStorage.getItem(draftStoreKey(S.songKey)) !== null;
+  return ownFolderPath(S.songKey) && songLS.getItem(draftStoreKey(S.songKey)) !== null;
 }
 // Josh's ruling (2026-09-30, docs/provenance-plan.md): tempo: annotations
 // bake into the .mid only for songs HE WROTE — compositions, copies, local
@@ -91,7 +92,7 @@ export function isComposition() { // the local copy, nothing else (a "forked fro
 // today's predicate, built from the existing "his song" checks; P1's origin
 // model (docs/provenance-plan.md) replaces it with a stored origin.
 export function bakesTempo(key) {
-  return !!key && (key.startsWith("local/") || ownFolderPath(key)) && localStorage.getItem(draftStoreKey(key)) !== null && rulesFor(key).bakeTempo;
+  return !!key && (key.startsWith("local/") || ownFolderPath(key)) && songLS.getItem(draftStoreKey(key)) !== null && rulesFor(key).bakeTempo;
 }
 // ---- P1 (docs/provenance-plan.md): one origin per song, one rule table ----
 // composition (made in Night Roll) · copy (Save As/Move; carries a "forked
@@ -109,7 +110,7 @@ export function hasProvenanceNote(key) { // same "live vs stashed" pattern as de
   // still finds for a not-open key, where only local additions are stashed).
   if (S.song && key === S.songKey && S.rollnotesOrigin && (S.rollnotesOrigin.from || S.rollnotesOrigin.movedFrom)) return true;
   let list = (S.song && key === S.songKey) ? S.rollnotes : null;
-  if (!list) { try { list = JSON.parse(localStorage.getItem("ff1roll-notes-" + key) || "null"); } catch (err) { list = null; } }
+  if (!list) { try { list = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "null"); } catch (err) { list = null; } }
   return Array.isArray(list) && list.some(n => PROVENANCE_RE.test(n.text || ""));
 }
 export function originOf(key) {
@@ -123,7 +124,7 @@ export function originOf(key) {
   if (bundledPath(key)) return "starter";
   if (key.startsWith("local/") || ownFolderPath(key)) {
     let d = null;
-    try { d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
+    try { d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { d = null; }
     if (d && d.source) return "import";
     if (hasProvenanceNote(key)) return "copy";
   }
@@ -167,10 +168,10 @@ export function rulesFor(key) { return RULES[originOf(key)]; }
 export function canEditMusic(key) {
   if (!key) return true; // songKey === null: nothing saved yet, always editable
   if (key.startsWith("local/")) return true; // never published; this device's only copy — same as isLocalDraft(), no draft-exists gate (it's the only copy there IS)
-  return localStorage.getItem(draftStoreKey(key)) !== null && rulesFor(key).editNotes;
+  return songLS.getItem(draftStoreKey(key)) !== null && rulesFor(key).editNotes;
 }
 export function bakesMeter(key) { // Q9: a declared meter bakes wherever tempo bakes — same domain as bakesTempo
-  return !!key && (key.startsWith("local/") || ownFolderPath(key)) && localStorage.getItem(draftStoreKey(key)) !== null && rulesFor(key).bakeMeter;
+  return !!key && (key.startsWith("local/") || ownFolderPath(key)) && songLS.getItem(draftStoreKey(key)) !== null && rulesFor(key).bakeMeter;
 }
 // The two albums the app itself named; every other folder is titled by its
 // last segment (album.json can override on the repo side)
@@ -188,7 +189,7 @@ export function slugify(s) {
 // folder and a name (Josh, 2026-09-27: "it's just unnamed until you save it.
 // And then when you save it, you pick what folder it goes into and you give
 // it a name").
-export function untitledKey() { let n = 1; while (localStorage.getItem(draftStoreKey("local/untitled-" + n + ".mid"))) n++; return "local/untitled-" + n + ".mid"; }
+export function untitledKey() { let n = 1; while (songLS.getItem(draftStoreKey("local/untitled-" + n + ".mid"))) n++; return "local/untitled-" + n + ".mid"; }
 export function isUnsaved(key) { return !!key && key.startsWith("local/"); }
 export const RESERVED_FOLDERS = ["final-fantasy-i", "imports", "starters", "local", "albums"];
 export function folderFromInput(text) { // "NES/My Covers" → "nes/my-covers"; null when empty or reserved
@@ -201,5 +202,5 @@ export function chosenFolder(sel, inp) { // the select, or the typed folder; nul
   return folderFromInput(inp.value);
 }
 export function isCompositionKey(key) { // isComposition() for a song that is not open (no rollnotes to consult: the draft decides)
-  return ownFolderPath(key) && localStorage.getItem(draftStoreKey(key)) !== null;
+  return ownFolderPath(key) && songLS.getItem(draftStoreKey(key)) !== null;
 }

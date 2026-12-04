@@ -1,5 +1,6 @@
 import { S } from "../state.js";
 import { barTicks } from "./rollnotes.js";
+import { songLS } from "../platform/songstore.js";
 
 // grid phase origin, set IN the grid sheet (bar.beat)
 export function pencilTicks() { return Math.max(1, Math.round(S.song.ppq * S.pencilDur)); }
@@ -124,7 +125,7 @@ export function barBeatAt(tick) { return frameBQ(tick, pickupTicks(), barTicks()
 // the song's bar count in the pickup frame: full bars after T (the pickup bar is "and a pickup", never counted)
 export function fullBarsCount() { return Math.max(1, Math.ceil((S.songEndTick - pickupTicks()) / barTicks() - 1e-9)); }
 export function secDepthCap() { // device pref, per song: how many section levels show
-  const v = S.songKey ? localStorage.getItem("ff1roll-secdepth-" + S.songKey) : null;
+  const v = S.songKey ? songLS.getItem("ff1roll-secdepth-" + S.songKey) : null;
   return v === null ? 99 : Math.max(0, +v);
 }
 // "noise" = the NES noise channel — percussion by hardware definition

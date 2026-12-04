@@ -16,6 +16,7 @@ import { saveDraft } from "./versions.js";
 import { computeSongEnd } from "./song.js";
 import { updateSongMeta } from "../hooks.js";
 import { scheduleUndoSave } from "./undo-persist.js";
+import { songLS } from "../platform/songstore.js";
 
 // ---------------------------------------------------------------- edits
 export function editsKey() { return S.songKey ? "ff1roll-edits-" + S.songKey : null; }
@@ -97,8 +98,8 @@ export function saveLocalNotes() {
       section: n.section || undefined, chord: n.chord || undefined,
       cnote: n.cnote || undefined, roman: n.roman || undefined, no5: n.no5 || undefined, layer: n.layer || undefined, pedal: n.pedal || undefined, keydir: n.keydir, ai: n.ai || undefined, topic: n.topic || undefined, // ai: the ✦ AI-estimate tag survives a reload like the rest of the note
       extra: n.extra || undefined})); // extra: a newer build's fields ride the unsynced store too (model/rollnotes.js ROLLNOTES_FIELDS)
-  if (local.length) localStorage.setItem(notesStoreKey(), JSON.stringify(local));
-  else localStorage.removeItem(notesStoreKey());
+  if (local.length) songLS.setItem(notesStoreKey(), JSON.stringify(local));
+  else songLS.removeItem(notesStoreKey());
   scheduleUndoSave(); // an annotation edit saves no draft, but its undo step still follows it to disk
   updateSyncBtn();
   if (typeof updateSongBtn === "function") updateSongBtn(); // the ● counts unpublished annotations (songUnsaved)

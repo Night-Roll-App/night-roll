@@ -37,11 +37,12 @@ import { bakeMeter } from "./rollnotes.js";
 import { ctlCopy } from "../midi/parse.js";
 import { fileKey } from "../midi/parse.js";
 import { scheduleUndoSave } from "./undo-persist.js";
+import { songLS } from "../platform/songstore.js";
 
 export function songDirtyFlag() { // the draft records dirty; a clean Save clears it
   if (!S.song || !isComposition()) return false;
   try {
-    const d = JSON.parse(localStorage.getItem(draftStoreKey(S.songKey)) || "null");
+    const d = JSON.parse(songLS.getItem(draftStoreKey(S.songKey)) || "null");
     return !!(d && d.dirty);
   } catch (e) { return false; }
 }
@@ -148,7 +149,7 @@ export const VERSION_DOC_CAP = 300000;
 export function tracksSig(tracks) { const s = JSON.stringify(tracks || []); return s.length + ":" + fnv1a32(s).toString(16); }
 export async function pushVersionDoc(key, label, doc, safety) {
   const at = Date.now();
-  let notes = null; try { const n = localStorage.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
+  let notes = null; try { const n = songLS.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
   let draft = doc, rec = null;
   if (doc.tracksRef) {
     rec = "safety:" + key + "@" + at;
@@ -158,7 +159,7 @@ export async function pushVersionDoc(key, label, doc, safety) {
     if (JSON.stringify(held) !== JSON.stringify(tracks)) { idbDraftDelete(rec); return false; }
     draft = {...head, safetyRec: rec};
   }
-  const entry = {at, label, draft, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1, sig: tracksSig(doc.tracks)} : {})};
+  const entry = {at, label, draft, notes, ts: songLS.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1, sig: tracksSig(doc.tracks)} : {})};
   const fail = () => { if (rec) idbDraftDelete(rec); return false; };
   if (JSON.stringify(entry).length > VERSION_DOC_CAP) return fail();
   try {
@@ -226,20 +227,20 @@ export function readVersions(key) { return migrateVersions(key); }
 // published song, or a capture with no music draft at all)
 export function pushVersion(key, label) {
   const list = migrateVersions(key); // legacy checkpoint/stash join the list first, so a fresh push never outranks or drops them
-  const draftRaw = localStorage.getItem(draftStoreKey(key));
+  const draftRaw = songLS.getItem(draftStoreKey(key));
   if (draftRaw === null) return false;
   let draft = null; try { draft = JSON.parse(draftRaw); } catch (err) { return false; }
-  let notes = null; try { const n = localStorage.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
-  list.push({at: Date.now(), label, draft, notes, ts: localStorage.getItem("ff1roll-ts-" + key) || null});
+  let notes = null; try { const n = songLS.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
+  list.push({at: Date.now(), label, draft, notes, ts: songLS.getItem("ff1roll-ts-" + key) || null});
   writeVersionsRaw(key, list);
   return true;
 }
 export function songUnsaved() { // what the ● means: "not published yet" — only Publish clears it; Save Version never does
   if (!S.song || !isComposition()) return false;
-  return songDirtyFlag() || localStorage.getItem("ff1roll-notes-" + S.songKey) !== null; // unpublished annotations count too: a tempo note changes what Publish bakes into the .mid
+  return songDirtyFlag() || songLS.getItem("ff1roll-notes-" + S.songKey) !== null; // unpublished annotations count too: a tempo note changes what Publish bakes into the .mid
 }
 export function draftKeys() {
-  return Object.keys(localStorage).filter(k => k.startsWith("ff1roll-draft-"))
+  return songLS.keys().filter(k => k.startsWith("ff1roll-draft-"))
     .map(k => k.slice("ff1roll-draft-".length)).sort();
 }
 
@@ -254,15 +255,15 @@ export function draftWrite(key, doc) { // synchronous for the caller; the notes 
     // review H2): a stub that was not yet marked is written unmarked and
     // marked once the put answers true — if it is still the newest stub
     const mark = stub.whole;
-    if (mark && !WHOLE_MARK_RE.test(localStorage.getItem(sk) || "")) {
+    if (mark && !WHOLE_MARK_RE.test(songLS.getItem(sk) || "")) {
       delete stub.whole;
       const plain = JSON.stringify(stub);
-      localStorage.setItem(sk, plain);
+      songLS.setItem(sk, plain);
       Promise.resolve(landed).then(ok => {
-        if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
+        if (ok === true && songLS.getItem(sk) === plain) try { songLS.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
       });
-    } else localStorage.setItem(sk, JSON.stringify(stub));
-  } else localStorage.setItem(draftStoreKey(key), JSON.stringify(doc));
+    } else songLS.setItem(sk, JSON.stringify(stub));
+  } else songLS.setItem(draftStoreKey(key), JSON.stringify(doc));
 }
 // The chop repair's write (code review H2): the `whole: 1` marker vouches
 // for the notes, so it never lands ahead of them. Where the notes live in
@@ -272,13 +273,13 @@ export function draftWrite(key, doc) { // synchronous for the caller; the notes 
 // rewritten — its notes are already right. Answers true once marked.
 export async function draftWriteMarked(key, doc, notesChanged) {
   const sk = draftStoreKey(key), local = key.startsWith("local/");
-  let stored = null; try { stored = JSON.parse(localStorage.getItem(sk) || "null"); } catch (err) { stored = null; }
+  let stored = null; try { stored = JSON.parse(songLS.getItem(sk) || "null"); } catch (err) { stored = null; }
   const inIdb = local ? !!(stored && stored.tracksRef) : draftInIdb(key);
   const {tracks, seq: oldSeq, ...head} = doc;
   try {
     if (!inIdb) { // one synchronous write: marker and notes land together
       const seq = local ? {seq: ((stored && stored.seq) || 0) + 1} : {}; // local: seq stays the last key (localDraftWrite)
-      localStorage.setItem(sk, JSON.stringify({...head, tracks, ...seq}));
+      songLS.setItem(sk, JSON.stringify({...head, tracks, ...seq}));
       return true;
     }
     let seq = stored && stored.seq;
@@ -286,7 +287,7 @@ export async function draftWriteMarked(key, doc, notesChanged) {
       if (local) seq = (seq || 0) + 1;
       if (await idbDraftPut(key, local ? {seq, tracks} : tracks) !== true) return false;
     }
-    localStorage.setItem(sk, JSON.stringify({...head, tracksRef: 1, ...(local ? {seq} : {})}));
+    songLS.setItem(sk, JSON.stringify({...head, tracksRef: 1, ...(local ? {seq} : {})}));
     return true;
   } catch (err) { return false; }
 }
@@ -306,14 +307,14 @@ export function localDraftWrite(key, doc) {
   // seq is the LAST key written (below), so the last "seq": in the stored
   // JSON is it — no parse of a whole song on every edit (a "seq": inside a
   // string would be escaped, \"seq\")
-  const old = localStorage.getItem(draftStoreKey(key)) || "", at = old.lastIndexOf('"seq":');
+  const old = songLS.getItem(draftStoreKey(key)) || "", at = old.lastIndexOf('"seq":');
   const prev = at < 0 ? 0 : parseInt(old.slice(at + 6), 10) || 0;
   doc = {...doc, seq: prev + 1};
   const idb = typeof indexedDB !== "undefined";
   const landed = idb ? idbDraftPut(key, {seq: doc.seq, tracks: doc.tracks}) : true;
   const whole = JSON.stringify(doc);
   if (!idb || whole.length <= 500000) {
-    try { localStorage.setItem(draftStoreKey(key), whole); return true; }
+    try { songLS.setItem(draftStoreKey(key), whole); return true; }
     catch (err) { if (!idb) throw err; } // full: the stub below is smaller
   }
   if (localDraftWrite.warned !== key) { localDraftWrite.warned = key; logErr(key.split("/").pop() + " is too big to keep whole on this device — its newest edit is safe only a moment after you make it (IndexedDB)"); }
@@ -323,13 +324,13 @@ export function localDraftWrite(key, doc) {
   if (mark && !WHOLE_MARK_RE.test(old)) { // as draftWrite: the marker waits for the notes (code review H2)
     delete stub.whole;
     const plain = JSON.stringify(stub), sk = draftStoreKey(key);
-    localStorage.setItem(sk, plain);
+    songLS.setItem(sk, plain);
     return Promise.resolve(landed).then(ok => {
-      if (ok === true && localStorage.getItem(sk) === plain) try { localStorage.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
+      if (ok === true && songLS.getItem(sk) === plain) try { songLS.setItem(sk, JSON.stringify({...stub, whole: mark})); } catch (err) { /* the next edit marks it */ }
       return ok;
     });
   }
-  localStorage.setItem(draftStoreKey(key), JSON.stringify(stub));
+  songLS.setItem(draftStoreKey(key), JSON.stringify(stub));
   return landed;
 }
 
@@ -419,7 +420,7 @@ export function retireOldOverlay(f, landed) {
 }
 export function filesMirrorSoon() { clearTimeout(S.filesMirrorT); S.filesMirrorT = setTimeout(filesMirror, 2000); }
 export async function draftRead(key) { // the whole draft, notes included, or null
-  const raw = localStorage.getItem(draftStoreKey(key));
+  const raw = songLS.getItem(draftStoreKey(key));
   if (raw === null) return null;
   let d = null; try { d = JSON.parse(raw); } catch (err) { return null; }
   if (d && d.tracksRef && !d.tracks) {
