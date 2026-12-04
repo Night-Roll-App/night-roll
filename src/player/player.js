@@ -95,6 +95,14 @@ export const PLAYER_SYSTEMS = [
   {dir: "n64", label: "N64", words: ["n64", "nintendo 64"]},
 ];
 export const PLAYER_OTHER_SYSTEM = "Other"; // MIDI imports and the starters: no console
+// The house section (Josh, 2026-12-03: his own albums under NES / Game Boy / SNES "might look sketchy" as fake games):
+// Night Roll's three albums that ship in the app list in one section of their own, last; the Starters are not
+// originals and stay under Other. A house album keeps its console in g.system (a search for "nes" still finds Lantern
+// Keep; the dedupe against the user's own import of the same zip reads it), and its line names that console's sound.
+// The wording is Josh's (he picked "Night Roll Originals"): only here. The id is the fold pref's key and never
+// follows the wording.
+export const PLAYER_HOUSE = {id: "originals", label: "Night Roll Originals", chip: "Originals", artist: "Night Roll", sound: " sound"};
+export function playerHouseLine(g) { return (g.artist || PLAYER_HOUSE.artist) + " · " + g.system + PLAYER_HOUSE.sound; } // "Night Roll · NES sound"
 export function playerSystemOf(path) {
   const top = folderOf(path || "").split("/")[0];
   const sys = PLAYER_SYSTEMS.find(x => x.dir === top);
@@ -120,7 +128,7 @@ export function playerGames() {
     const id = "pub:" + album, fxMode = playerFxMode(id);
     const split = playerFxSplit(albumEffectiveOrder(album).map(([t, p]) => [t, p]), p => { const e = albumEffectOf(album, p); return !!(e && e.isEffect); }, fxMode);
     const meta = albumMetaCache["albums/" + folderOf(list[0][1])];
-    out.push({id, title: album, system: playerSystemOf(list[0][1]), artist: (meta && typeof meta.artist === "string" && meta.artist) || "", local: false, bundled: bundledPath(list[0][1]), dir: folderOf(list[0][1]), ordered: albumHasTrackData(album), fxMode, ...split});
+    out.push({id, title: album, system: playerSystemOf(list[0][1]), artist: (meta && typeof meta.artist === "string" && meta.artist) || "", local: false, bundled: bundledPath(list[0][1]), house: bundledPath(list[0][1]) && !!playerSystemOf(list[0][1]), dir: folderOf(list[0][1]), ordered: albumHasTrackData(album), fxMode, ...split});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
@@ -174,23 +182,27 @@ export function playerFilter(games, q) { // a search hits the game, its system, 
   const out = [];
   for (const g of games) {
     const words = (PLAYER_SYSTEMS.find(x => x.label === g.system) || {words: []}).words;
-    if ((g.title + " " + g.system + " " + words.join(" ")).toLowerCase().includes(q)) { out.push(g); continue; }
+    const house = g.house ? " " + PLAYER_HOUSE.label + " " + playerHouseLine(g) : "";
+    if ((g.title + " " + g.system + " " + words.join(" ") + house).toLowerCase().includes(q)) { out.push(g); continue; }
     const songs = g.songs.filter(([t]) => t.toLowerCase().includes(q)), effects = (g.effects || []).filter(([t]) => t.toLowerCase().includes(q));
     if (songs.length || effects.length) out.push({...g, songs, effects});
   }
   return out;
 }
-export function playerBySystem(games) { // [{label, games}] A–Z by name, Other last; empty systems left out (Josh #1400)
+export function playerBySystem(games) { // [{id, label, chip, unit, games}] A–Z by name, Other then the house section last; empty ones left out (Josh #1400)
   const order = PLAYER_SYSTEMS.map(x => x.label).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).concat(PLAYER_OTHER_SYSTEM);
-  const groups = new Map(order.map(l => [l, []]));
-  for (const g of games) groups.get(g.system || PLAYER_OTHER_SYSTEM).push(g);
-  return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
+  const groups = new Map(order.map(l => [l, []])), house = [];
+  for (const g of games) (g.house ? house : groups.get(g.system || PLAYER_OTHER_SYSTEM)).push(g);
+  const out = order.filter(l => groups.get(l).length).map(label => ({id: playerSystemId(label), label, chip: label, unit: "game", games: groups.get(label)}));
+  if (house.length) out.push({id: PLAYER_HOUSE.id, label: PLAYER_HOUSE.label, chip: PLAYER_HOUSE.chip, unit: "album", games: house});
+  return out;
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
 // Folded systems (Josh, 2026-12-03: "I have to scroll way around"): a heading folds its games away. The list of folded
 // ids is one small device pref; a search shows every match whatever is folded. The write is its own guarded one (his
 // phone's localStorage was full, a734fcb0): refused, the fold still holds until the app closes.
-export function playerSystemIds() { return PLAYER_SYSTEMS.map(x => x.dir).concat("other"); }
+export function playerSystemIds() { return PLAYER_SYSTEMS.map(x => x.dir).concat("other", PLAYER_HOUSE.id); }
+export function playerGroupId(g) { return g.house ? PLAYER_HOUSE.id : playerSystemId(g.system); } // the By system section a game lists in
 export function playerSystemId(label) { const sys = PLAYER_SYSTEMS.find(x => x.label === label); return sys ? sys.dir : "other"; }
 export function playerIsFolded(id) { return (S.player.folded || []).includes(id); }
 export function playerSetFolded(ids) {
@@ -204,7 +216,7 @@ export function playerFoldAll(ids) { playerSetFolded((S.player.folded || []).con
 export function playerUnfoldAll() { playerSetFolded([]); }
 export function playerUnfoldPlaying(games) { // back at the list: the playing song's system is open, so its Playing mark shows
   const cur = S.currentPath ? gameOfPath(games || playerGames(), S.currentPath) : null;
-  const id = cur ? playerSystemId(cur.system) : null;
+  const id = cur ? playerGroupId(cur) : null;
   if (id && playerIsFolded(id)) playerSetFolded(S.player.folded.filter(x => x !== id));
 }
 export function playerListOf(g, path) { // the queue a path plays in: its game's songs, or its effects (they are their own queue)
@@ -594,6 +606,7 @@ export function playerDeviceWord() { // the Remove line names the device the son
 export function playerGameMeta(g, playing, full) { // the grey line under a title: "Playing · SNES · 14 songs"; full (the game's page, its "…"): "· 9 sound effects" too
   const n = g.songs.length, fx = (g.effects || []).length;
   const count = g.tagged && g.tagged.length ? n + (n === 1 ? " track" : " tracks") : n + (n === 1 ? " song" : " songs") + (full && fx ? " · " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
+  if (g.house) return [playing ? "Playing" : "", playerHouseLine(g), count].filter(Boolean).join(" · "); // "Night Roll · NES sound · 3 songs": never a bare console name on what is not a game
   return [playing ? "Playing" : "", full ? g.artist : "", g.system, count].filter(Boolean).join(" · "); // the artist, where the album names one (album.json): on the game's page
 }
 function metaLine(g, playing, cls, full) {
@@ -852,19 +865,19 @@ function renderLibrary(body) {
     if (!S.player.bySystem) { for (const g of shown) gameRow(g); return; }
     const groups = playerBySystem(shown), searching = !!(S.player.search || "").trim();
     if (!searching) {
-      foldNow.ids = groups.map(grp => playerSystemId(grp.label)); foldNow.all = foldNow.ids.every(playerIsFolded);
+      foldNow.ids = groups.map(grp => grp.id); foldNow.all = foldNow.ids.every(playerIsFolded);
       foldAll.textContent = foldNow.all ? "Unfold all" : "Fold all"; foldAll.style.display = "";
       if (groups.length > 1) jump.style.display = "";
       for (const grp of groups) {
-        const id = playerSystemId(grp.label), c = document.createElement("button"); c.className = "psjumpchip"; c.textContent = grp.label; c.setAttribute("aria-label", "Jump to " + grp.label);
+        const id = grp.id, c = document.createElement("button"); c.className = "psjumpchip"; c.textContent = grp.chip; c.setAttribute("aria-label", "Jump to " + grp.label);
         c.addEventListener("click", () => jumpTo(id));
         chips.set(id, c); jump.appendChild(c);
       }
     }
     for (const grp of groups) { // a heading per system; a tap folds its games away (the chevron is css, off aria-expanded)
-      const text = grp.label + " · " + grp.games.length + (grp.games.length === 1 ? " game" : " games");
+      const text = grp.label + " · " + grp.games.length + " " + grp.unit + (grp.games.length === 1 ? "" : "s");
       if (searching) { const h = head(text); h.classList.add("pssys"); list.appendChild(h); for (const g of grp.games) gameRow(g); continue; } // a search's matches are never folded away
-      const id = playerSystemId(grp.label), folded = playerIsFolded(id);
+      const id = grp.id, folded = playerIsFolded(id);
       const h = document.createElement("button"); h.className = "pshead pssys"; h.textContent = text; h.setAttribute("aria-expanded", String(!folded));
       h.addEventListener("click", () => { // the list is rebuilt: a heading folded from deep in its games comes back to the line with the next system under it, and focus (VoiceOver's too) stays on it
         playerFoldToggle(id); renderList();
@@ -1217,7 +1230,7 @@ function renderHelp(body) {
   body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded. Import your own files from Files or any app's share sheet."));
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
-  body.appendChild(p("Lantern Keep (NES), Pocket Tides (Game Boy) and Glass Meridian (SNES) are Night Roll's own albums: original songs written in Night Roll, built into real chip files and played through the same emulation as anything you import."));
+  body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep (NES sound), Pocket Tides (Game Boy sound) and Glass Meridian (SNES sound) are Night Roll's own albums, not games: original songs written in Night Roll, built into real chip files and played through the same emulation as anything you import."));
   body.appendChild(p("Night Roll, the piano-roll editor these tools come from, is a separate iPad app."));
   body.appendChild(nrAppsBlock(null, true)); // the other Night Roll apps, with App Store links
 }

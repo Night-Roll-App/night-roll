@@ -220,7 +220,7 @@ export const S = {
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
-    folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other"); device pref nr-player-folded
+    folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other", "originals"); device pref nr-player-folded
     jumpSync: null, // the Library list's own function that lights the jump bar's chip for the system in view (#playerbody's scroll calls it); null on other pages
     libScrolledAt: 0, // performance.now() of #playerbody's last scroll: a press before it is never a long press
     fxOpen: null, // the game id whose Sound effects fold is open on its page (memory only)

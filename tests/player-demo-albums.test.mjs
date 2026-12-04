@@ -80,13 +80,17 @@ test("demo albums: a fresh library lists the three albums and their nine songs u
     assert.equal(g.local, false, "part of the app, like the Starters: nothing to remove, nothing stored");
     assert.deepEqual(g.songs, a.songs.map(([t], i) => [t, pathOf(a, i)]), a.title + ": its songs, in album order");
     assert.equal(g.effects, 0);
-    assert.equal(app.run(`playerGameMeta(playerGames().find(x => x.title === ${JSON.stringify(a.title)}), false, true)`), "Night Roll · " + a.system + " · 3 songs");
-    assert.equal(app.run(`playerGameMeta(playerGames().find(x => x.title === ${JSON.stringify(a.title)}), false)`), a.system + " · 3 songs", "the list's own line is unchanged");
+    assert.equal(app.run(`playerGameMeta(playerGames().find(x => x.title === ${JSON.stringify(a.title)}), false, true)`), "Night Roll · " + a.system + " sound · 3 songs");
+    assert.equal(app.run(`playerGameMeta(playerGames().find(x => x.title === ${JSON.stringify(a.title)}), false)`), "Night Roll · " + a.system + " sound · 3 songs", "the list's line names the console's sound, never a bare console");
   }
   assert.equal(games.reduce((n, g) => n + (g.title === "Starters" ? 0 : g.songs.length), 0), 9);
   assert.deepEqual(j(app.run("playerBySystem(playerGames()).map(s => [s.label, s.games.map(g => g.title)])")),
-    [["Game Boy", ["Pocket Tides"]], ["NES", ["Lantern Keep"]], ["SNES", ["Glass Meridian"]], ["Other", ["Starters"]]]);
+    [["Other", ["Starters"]], ["Night Roll Originals", ["Glass Meridian", "Lantern Keep", "Pocket Tides"]]], "his albums in the house section, not under the systems; the Starters where they were");
+  assert.equal(app.run(`playerGameMeta(playerGames().find(x => x.title === "Starters"), false)`), "4 songs", "the Starters' line is unchanged");
   assert.deepEqual(j(app.run(`playerFilter(playerGames(), "snes").map(g => g.title)`)), ["Glass Meridian"]);
+  assert.deepEqual(j(app.run(`playerFilter(playerGames(), "nes").map(g => g.title)`)), ["Lantern Keep"], "the console is still its own field");
+  assert.deepEqual(j(app.run(`playerFilter(playerGames(), "gb").map(g => g.title)`)), ["Pocket Tides"]);
+  assert.deepEqual(j(app.run(`playerFilter(playerGames(), "originals").map(g => g.title)`)), ["Glass Meridian", "Lantern Keep", "Pocket Tides"]);
   assert.deepEqual(drafts(app), [], "no song card in localStorage");
   for (const a of ALBUMS) {
     assert.equal(app.run(`isCaptureKey(${JSON.stringify(pathOf(a, 0))})`), true, "a capture: read-only");
@@ -159,4 +163,53 @@ test("demo albums: an install that already has imports gets them once; an album 
   // removed, the bundled album is back
   app.run(`playerRemoveGame(playerGames().find(x => x.id === "loc:nes/lantern-keep"))`);
   assert.ok(j(app.run("playerGames().map(g => g.id)")).includes("pub:Lantern Keep"));
+});
+
+// Josh, 2026-12-03: his own albums under NES / Game Boy / SNES "might look sketchy" as fake games — one house section,
+// "Night Roll Originals", last; the Starters stay under Other.
+test("demo albums: By system lists them in the Night Roll Originals section, last — its own chip, an albums count, a fold that is remembered by a fixed id; a console search finds them there; imports sit above it", async () => {
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const view = a => ({
+    heads: () => j(a.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssys").map(h => [h.textContent, h.getAttribute("aria-expanded")]); })()`)),
+    rows: () => j(a.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").map(r => [find(r, "psrowtitle")[0].textContent, find(r, "psrowmeta")[0].textContent]); })()`)),
+    tap: label => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "pssys").find(h => h.textContent.startsWith(${JSON.stringify(label)})).click(); })()`),
+    chips: () => j(a.run(`(() => { ${walk} const bar = find(document.getElementById("playerbody"), "psjump")[0]; return {shown: bar.style.display !== "none", chips: find(bar, "psjumpchip").map(c => [c.textContent, c.getAttribute("aria-label")])}; })()`)),
+    jump: label => a.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psjumpchip").find(c => c.textContent === ${JSON.stringify(label)}).click(); })()`),
+  });
+  const open = a => a.run('S.currentPath = null; S.player.search = ""; S.player.libGame = null; playerSetBySystem(true); playerSheetOpen("library")');
+  const OURS = [["Glass Meridian", "Night Roll · SNES sound · 3 songs"], ["Lantern Keep", "Night Roll · NES sound · 3 songs"], ["Pocket Tides", "Night Roll · Game Boy sound · 3 songs"]];
+  // an empty library: Other (the Starters) and the house section
+  const app = await player(); open(app);
+  const v = view(app);
+  assert.deepEqual(v.heads(), [["Other · 1 game", "true"], ["Night Roll Originals · 3 albums", "true"]]);
+  assert.deepEqual(v.rows(), [["Starters", "4 songs"], ...OURS]);
+  assert.deepEqual(v.chips(), {shown: true, chips: [["Other", "Jump to Other"], ["Originals", "Jump to Night Roll Originals"]]});
+  v.tap("Night Roll Originals");
+  assert.deepEqual(v.heads()[1], ["Night Roll Originals · 3 albums", "false"]);
+  assert.deepEqual(v.rows(), [["Starters", "4 songs"]]);
+  assert.equal(app.run('localStorage.getItem("nr-player-folded")'), '["originals"]', "the fold's key is the fixed id, not the wording");
+  app.run("S.player.folded = []; playerPrefsLoad()");
+  assert.deepEqual(j(app.run("S.player.folded")), ["originals"], "and it loads back");
+  v.jump("Originals");
+  assert.deepEqual(v.heads()[1], ["Night Roll Originals · 3 albums", "true"], "its chip unfolds it");
+  v.tap("Night Roll Originals");
+  // a console's name finds its album, in the house section, whatever is folded
+  app.run('S.player.search = "nes"; playerSheetRender()');
+  assert.deepEqual(v.heads().map(h => h[0]), ["Night Roll Originals · 1 album"]);
+  assert.deepEqual(v.rows(), [OURS[1]]);
+  // the playing album's section opens when the Library is come back to
+  app.run(`S.player.search = ""; S.currentPath = ${JSON.stringify(pathOf(ALBUMS[0], 0))}; playerSheetOpen("library")`);
+  assert.deepEqual(v.heads()[1], ["Night Roll Originals · 3 albums", "true"]);
+  // A–Z: one list, the same lines
+  app.run('S.currentPath = null; playerSetBySystem(false); playerSheetRender()');
+  assert.deepEqual(v.rows(), [OURS[0], OURS[1], OURS[2], ["Starters", "4 songs"]]);
+  // with imports: the systems first, the house section last; his own import of Lantern Keep is an NES game of his
+  const stub = (t, order) => JSON.stringify({capture: true, title: t, order, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "pulse1", notes: [{t: 0, d: 96, p: 60, v: 90}]}]});
+  const storage = {"ff1roll-draft-albums/snes/wild-guns/track-01.mid": stub("Stage 1", 1), "ff1roll-draft-albums/nes/lantern-keep/track-01.mid": stub("Graveyard", 1)};
+  const mine = await player(storage); open(mine);
+  const v2 = view(mine);
+  assert.deepEqual(v2.heads().map(h => h[0]), ["NES · 1 game", "SNES · 1 game", "Other · 1 game", "Night Roll Originals · 2 albums"]);
+  assert.deepEqual(v2.chips().chips.map(c => c[0]), ["NES", "SNES", "Other", "Originals"]);
+  assert.deepEqual(v2.rows(), [["Lantern Keep", "NES · 1 song"], ["Wild Guns", "SNES · 1 song"], ["Starters", "4 songs"], OURS[0], OURS[2]]);
+  assert.deepEqual(j(mine.run(`playerFilter(playerGames(), "snes").map(g => g.title)`)), ["Glass Meridian", "Wild Guns"]);
 });
