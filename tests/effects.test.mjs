@@ -123,7 +123,7 @@ test("backfill (#1629): songs imported before the verdict get it once from the s
   app.run(`idbNsfGet = async slug => slug === "chrono-trigger" ? __rec : null; chipModules.cache = Object.assign(chipModules.cache || {}, {spc: {parseSPC: __parseSPC}})`);
   assert.equal(await app.run("impEffectsBackfill()"), 6);
   const got = b => JSON.parse(app.run(`localStorage.getItem("ff1roll-draft-${ct}${b}.mid")`));
-  const verdict = Object.fromEntries(Object.keys(songs).map(b => [b, got(b).effect.isEffect]));
+  const verdict = Object.fromEntries(Object.keys(songs).map(b => [b, !!got(b).effect.isEffect]));
   assert.deepEqual(verdict, {presentiment: false, goodnight: false, "peaceful-days": false, "ozzie-scream": true, "leene-s-bell": true, "prison-tower": false});
   assert.equal(got("leene-s-bell").effect.reason, "not on the soundtrack its set tags, 12 s, no loop");
   for (const [b, [s]] of Object.entries(songs)) { const {effect, ...rest} = got(b); assert.deepEqual(rest, s, b + ": every other field as it was"); }
@@ -150,7 +150,7 @@ test("backfill (#1629): a one-file rip's album that holds fewer songs than its f
     app.run(`idbNsfGet = async () => ({chip: "nsf", bytes: new Uint8Array(8), tracks: {"game-over": {n: 5, secs: 3}, "stage-1": {n: 2, secs: 90}}});
       chipModules.cache = Object.assign(chipModules.cache || {}, {nsf: {parseNSF: () => ({songs: __slots})}})`);
     await app.run("impEffectsBackfill()");
-    return JSON.parse(app.run(`localStorage.getItem("ff1roll-draft-albums/nes/tmnt/game-over.mid")`)).effect.isEffect;
+    return JSON.parse(app.run(`localStorage.getItem("ff1roll-draft-albums/nes/tmnt/game-over.mid")`)).effect.isEffect === true;
   };
   assert.equal(await run(120), false, "2 songs of 120 slots: a playlist listed them");
   assert.equal(await run(2), true, "every slot imported: nothing vouches for a 3 s slot");

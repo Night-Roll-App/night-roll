@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: songs open again on a device whose storage is full. A step added on 2026-12-03 wrote a note into every imported song's entry until the device's small settings store had no room left; after that every song said "couldn't open". Opening and playing no longer depend on that store having room, the notes are now a third of the size (existing ones are shortened, nothing is removed), and the app keeps some room free. When the store is nearly full the ⚠ log says so, and the debug log shows what fills it.
 - Album play and the Retro Player: a song that fails to open no longer leaves the song before it playing under the new song's name. It says why, moves on to the next song, and if nothing opens the name on screen goes back to the song that is open.
 - Retro Player: you choose what happens to a game's sound effects. Settings › Sound effects: **Skip** (the default — they wait at the bottom of each game) or **Play with the songs** (among the songs, tagged EFFECT); a game's "…" list holds its own choice. A track filed wrong moves in one tap: **Song** beside an effect, press and hold a song › Move to sound effects, or "…" › **Mark sound effects…** for a button on every track. The finished import says how many effects came in and offers **Play them with the songs**; nothing is asked during an import. (#1630)
 - AI panel: after a network drop the Night Roll page notices the AI server is back within a couple of seconds, like the apps. (#1640)

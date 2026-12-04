@@ -73,3 +73,99 @@ test("player starters: a song that cannot open says so and the song before it do
   else assert.equal(app.run("S.played.at(-1)"), app.run("S.currentPath"), "it skipped on: what plays is what the bar names");
   assert.equal(app.run("S.songKey"), app.run("S.played.at(-1)"), "the open song and the playing song agree");
 });
+
+// ---- a full localStorage (Josh's iPhone, 2026-12-03: 10,465,742 of 10,485,760 bytes used, 13,198 song stubs — the
+// effects backfill had written a verdict into stub after stub until the store refused). Every write is refused here.
+const fillStore = app => app.run(`globalThis.__refused = []; localStorage.setItem = k => { __refused.push(k); const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; }`);
+
+test("full storage: every starter still opens and plays — A, then B, then B again; nothing says couldn't", async () => {
+  const app = await playerWithStarters();
+  fillStore(app);
+  for (const [, a] of STARTERS) for (const [tb, b] of STARTERS) for (const p of [a, b, b]) {
+    app.run("S.infoFull = ''");
+    await pick(app, p);
+    assert.doesNotMatch(app.run("S.infoFull || ''"), /couldn't|quota/i, tb + ": no failure said");
+    assert.equal(app.run("S.songKey"), p, "the open song is the picked one");
+    assert.equal(app.run("S.played.at(-1)"), p, "play() started the picked song");
+    assert.equal(app.run("S.trackState.length"), app.run("S.song.tracks.length"), "the open finished: the roll's own state is this song's");
+  }
+  assert.ok(app.run("__refused.length") > 0, "writes were refused all along");
+});
+
+test("full storage: an imported game's song opens too (its stub is on the device; the store takes nothing more)", async () => {
+  const stub = t => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "sq1", notes: [{t: 0, d: 96, p: 60, v: 90}]}]});
+  const keys = ["albums/snes/wild-guns/track-01.mid", "albums/snes/wild-guns/track-02.mid"];
+  const app = await createApp({edition: "player", storage: {["ff1roll-draft-" + keys[0]]: stub("Opening"), ["ff1roll-draft-" + keys[1]]: stub("Stage 1")}});
+  app.context.fetch = bundleFetch();
+  for (let i = 0; i < 400 && !app.run("S.songKey"); i++) await new Promise(r => setTimeout(r, 5));
+  app.run("S.played = []; play = async () => { S.played.push(S.songKey); }; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}");
+  fillStore(app);
+  const g = () => app.run(`playerGames().find(x => x.id === "loc:snes/wild-guns")`);
+  assert.equal(g().songs.length, 2);
+  for (const k of [keys[0], keys[1], keys[1], STARTERS[0][1], keys[0]]) {
+    app.run("S.infoFull = ''");
+    if (k.startsWith("albums/starters/")) await app.run(`(() => { const g = playerGames().find(x => x.id === "pub:Starters"); return playerQueueStart(g.songs, g.songs.findIndex(s => s[1] === ${JSON.stringify(k)})); })()`);
+    else await app.run(`(() => { const g = playerGames().find(x => x.id === "loc:snes/wild-guns"); return playerQueueStart(g.songs, g.songs.findIndex(s => s[1] === ${JSON.stringify(k)})); })()`);
+    assert.doesNotMatch(app.run("S.infoFull || ''"), /couldn't|quota/i);
+    assert.equal(app.run("S.songKey"), k);
+    assert.equal(app.run("S.played.at(-1)"), k);
+  }
+});
+
+// a localStorage with a size limit, counted as WebKit counts it (keys + values, in characters)
+const limitStore = (app, chars) => app.run(`{
+  const real = localStorage.setItem.bind(localStorage);
+  globalThis.__used = () => { let n = 0; for (const k of Object.keys(localStorage)) { const v = localStorage.getItem(k); if (typeof v === "string") n += k.length + v.length; } return n; };
+  globalThis.__limit = ${chars};
+  localStorage.setItem = (k, v) => { const old = localStorage.getItem(k); const next = __used() - (old == null ? 0 : k.length + old.length) + k.length + String(v).length; if (next > __limit) { const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; } real(k, v); };
+}`);
+
+test("effects backfill never fills the store: a song's verdict is its version alone, whole ones are shortened, and it stops while room is left", async () => {
+  const N = 60, storage = {};
+  const stub = (i, effect) => JSON.stringify({capture: true, title: "Track " + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, ...(effect ? {effect} : {})});
+  for (let i = 0; i < N; i++) storage["ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid"] =
+    stub(i, i < 30 ? {isEffect: false, reason: "loops", v: 1} : i === 30 ? {isEffect: true, reason: "short: 3 s, no loop", v: 1} : null); // 30 written whole by the first build, one effect, 29 not classified yet
+  const app = await createApp({edition: "player", storage});
+  const key = i => "ff1roll-draft-albums/snes/big-game/track-" + String(i).padStart(2, "0") + ".mid";
+  const eff = i => JSON.parse(app.run(`localStorage.getItem(${JSON.stringify(key(i))})`)).effect;
+  // the store is full to the last character, as the first build left it
+  limitStore(app, 0); app.run("__limit = __used()");
+  const before = app.run("__used()");
+  const n = await app.run("impEffectsBackfill()");
+  assert.deepEqual(eff(0), {v: 1}, "a song's whole verdict is shortened to its version");
+  assert.deepEqual(eff(30), {isEffect: true, reason: "short: 3 s, no loop", v: 1}, "an effect keeps its reason");
+  assert.equal(n, 0, "no room for the reserve: nothing new is written");
+  assert.equal(eff(45), undefined, "…the unclassified wait");
+  assert.ok(app.run("__used()") < before, "the store has room again: " + before + " → " + app.run("__used()"));
+  assert.equal(app.run(`draftIsEffect(${JSON.stringify(key(0).slice("ff1roll-draft-".length))})`), false);
+  assert.equal(app.run(`draftIsEffect(${JSON.stringify(key(30).slice("ff1roll-draft-".length))})`), true);
+  assert.equal(app.run(`draftIsEffect(${JSON.stringify(key(45).slice("ff1roll-draft-".length))})`), false, "not classified yet: a song");
+  // room for the reserve and more: the rest are classified, compactly, and the reserve is still free after
+  app.run("__limit = __used() + IMP_FX_RESERVE + 5000");
+  const m = await app.run("impEffectsBackfill()");
+  assert.equal(m, 29, "the 29 unclassified songs get their verdict");
+  assert.ok(eff(45) && eff(45).v === 1);
+  assert.ok(app.run("__limit - __used()") >= app.run("IMP_FX_RESERVE") - 29 * 120, "what it kept free is still free");
+  assert.equal(await app.run("impEffectsBackfill()"), 0, "nothing left to do");
+  // a store with less than the reserve free: a new unclassified song adds nothing
+  app.run(`{ const k = ${JSON.stringify(key(99))}; localStorage.setItem(k, ${JSON.stringify(stub(99, null))}); } __limit = __used() + 2000`);
+  assert.equal(await app.run("impEffectsBackfill()"), 0);
+  assert.equal(eff(99), undefined);
+});
+
+test("storage report: what fills localStorage, by family of keys, largest first — in the debug log at launch", async () => {
+  const storage = {"ff1roll-mode": "learning"};
+  for (let i = 0; i < 20; i++) storage["ff1roll-draft-albums/nes/g/track-" + i + ".mid"] = JSON.stringify({capture: true, title: "T" + i, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, effect: {v: 1}});
+  for (let i = 0; i < 5; i++) storage["ff1roll-notes-albums/nes/g/track-" + i + ".mid"] = "[]";
+  const app = await createApp({edition: "player", storage});
+  const r = j(app.run("storageReport()"));
+  assert.equal(r.families[0].name, "ff1roll-draft");
+  assert.equal(r.families[0].count, 20);
+  assert.equal(r.families.find(f => f.name === "ff1roll-notes").count, 5);
+  assert.equal(r.used, r.families.reduce((a, f) => a + f.chars, 0));
+  assert.match(app.run("storageReportLine()"), /^storage: .* of about 5120 K characters used \(\d+%\), \d+ keys — ff1roll-draft 20 × = /);
+  limitStore(app, 0); app.run("__limit = __used() + 100");
+  app.run("globalThis.__dbg = []; globalThis.__real = logDebugImpl; logDebugImpl = m => { __dbg.push(m); }");
+  await app.run("impEffectsBackfill()");
+  assert.ok(j(app.run("__dbg")).some(m => /^storage: .*NEARLY FULL/.test(m)), "the launch says the store is nearly full, with the measure");
+});

@@ -8,6 +8,9 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Queue: localStorage is at its limit on Josh's iPhone (found 2026-12-03, the "couldn't open" bug)
+Measured on the iPhone's Retro Dev: 10,465,742 of 10,485,760 bytes used; 13,198 song stubs (`ff1roll-draft-`, about 500 bytes each) are 7.8 MB of it, 3,481 `ff1roll-notes-` 0.4 MB. The fix shipped keeps opens working and shortens the effect verdicts (about 0.5 MB back), but the stubs themselves do not fit a growing library: the next few thousand imported songs fill the store again and imports then stop saving. Needed: move the import stubs out of localStorage (IndexedDB, with an in-memory index for the synchronous readers — `draftKeys`, `playerGames`, `isCaptureKey`), behind a migration that keeps every stub. Needs a plan (nr-full): save/load. Until then the ⚠ log says when less than 150,000 characters are free, and the debug log carries the measured line each launch.
+
 ## JOSH AT THE MAC — Learning-mode wording in CLAUDE.md (#1562, 2026-12-03)
 CLAUDE.md's Learning-mode rule says "in every Claude session with him", which keeps misleading sessions into applying it to Piano/Guitar. Josh: it covers only DAW song analysis (figuring out a song's key/meter himself); practice apps need the meter. Same conflict in night-roll-piano/CLAUDE.md ("never name an imported song's key or meter") — reword both. Proposed edit (needs Josh at the Mac; terminal messages can't change CLAUDE.md): scope the rule to "song analysis in the Night Roll DAW" and add "Practice apps (Piano, Guitar) show meters, keys and counts freely."
 

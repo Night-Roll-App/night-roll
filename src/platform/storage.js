@@ -73,6 +73,30 @@ export async function idbSf2Get(slug) {
   } catch (err) { return null; }
 }
 export function draftStoreKey(key) { return "ff1roll-draft-" + key; }
+// What fills this device's localStorage, measured (Josh, Retro Dev, 2026-12-03: a full store stopped every song from
+// opening and nothing said the store was full): characters of key + value per family of keys ("ff1roll-draft",
+// "ff1roll-notes", …), largest first. WebKit and Chromium allow about 5.2 million characters a site.
+export const STORE_LIMIT_CHARS = 5242880;
+export function storageReport() {
+  const fam = new Map();
+  let used = 0, keys = 0;
+  try {
+    for (const k of Object.keys(localStorage)) {
+      const v = localStorage.getItem(k);
+      if (typeof v !== "string") continue;
+      const n = k.length + v.length, m = /^[\w.]+?-[a-z]+/i.exec(k), name = m ? m[0] : k;
+      const f = fam.get(name) || {name, count: 0, chars: 0};
+      f.count++; f.chars += n; fam.set(name, f);
+      used += n; keys++;
+    }
+  } catch (err) { /* private mode: nothing to count */ }
+  return {used, keys, families: [...fam.values()].sort((x, y) => y.chars - x.chars)};
+}
+export function storageReportLine(r = storageReport()) {
+  const kb = n => n >= 10240 ? Math.round(n / 1024) + " K" : (n / 1024).toFixed(1) + " K";
+  const top = r.families.slice(0, 6).map(f => f.name + " " + f.count + " × = " + kb(f.chars));
+  return "storage: " + kb(r.used) + " of about " + kb(STORE_LIMIT_CHARS) + " characters used (" + Math.round(100 * r.used / STORE_LIMIT_CHARS) + "%), " + r.keys + " keys — " + top.join(", ");
+}
 // ---------------------------------------------------------------- NSF import
 // Import… byte-sniffs the picked file: MIDI loads as before; an NSF (NESM
 // header) opens the capture panel instead. Capture runs the ROM's play

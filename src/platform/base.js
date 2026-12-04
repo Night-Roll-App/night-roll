@@ -42,7 +42,10 @@ export function linkSongsBase(v) {
 }
 export const LINK_SONGS = (() => { try { return linkSongsBase(new URL(location.href).searchParams.get("songs")); } catch (e) { return null; } })();
 export function linkRepoLabel(base) { const m = /^https:\/\/raw\.githubusercontent\.com\/([\w.-]+\/[\w.-]+)\/main$/.exec(base || ""); return m ? m[1] : (base || ""); }
-export function rememberLastSong(key) { if (!LINK_SONGS) localStorage.setItem("ff1roll-lastsong", key); }
+// Where-you-left-off and the Recent list are conveniences: a full store (QuotaExceededError) must never stop the song
+// from opening — setSong and albumPlayIdx call these mid-open (Josh, Retro Dev, 2026-12-03: every open failed with
+// "couldn't open …" on a phone whose localStorage had 20 KB left of its 10 MB).
+export function rememberLastSong(key) { if (LINK_SONGS) return; try { localStorage.setItem("ff1roll-lastsong", key); } catch (err) { /* full or private: this launch only */ } }
 // a linked song is not "where you left off"
 // File ▾ → Open Recent (2026-10-01): a device-local "songs you've had open"
 // list — {key, title} so the menu never needs the catalog just to show a
@@ -59,7 +62,7 @@ export function recentSongs() { // this device's list, newest first — never th
   try { const a = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); return Array.isArray(a) ? a : []; }
   catch (e) { return []; }
 }
-export function saveRecentSongsRaw(list) { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); }
+export function saveRecentSongsRaw(list) { try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (err) { /* full or private: the list stays as it was */ } }
 export function clearRecentSongs() { saveRecentSongsRaw([]); }
 // "Just folders" (2026-09-27, docs/song-organization-proposal.md): the corpora
 // moved under console folders in one batch. Old links and every per-song key

@@ -4405,7 +4405,15 @@ playlist line (`listed`: an NSF .m3u names its music) → song; else under 8 s w
 (`offOst`, the set ≥ half tagged) under 30 s with no loop → effect. `impEffectFacts` (capture.js) gathers the facts
 at capture (the rip's tag/playlist length, never the capture's 12 s floor); `impEffectsBackfill` classifies stubs
 from before, once, 3 s after the Player boots: the stored chip file's tags (IDB nsf record), the loop note, and for a
-one-file album whether it holds fewer songs than its file has slots — it adds the field and nothing else. The
+one-file album whether it holds fewer songs than its file has slots — it adds the field and nothing else. A stub
+keeps a song's verdict as its version alone (`effectStub`: `{v}`; an effect keeps `{isEffect, reason, v}`), the
+backfill first shortens verdicts an earlier build stored whole, and it adds new ones only while `IMP_FX_RESERVE`
+(150,000 characters, probed by `impStoreHasRoom`) stays free: the first build wrote until localStorage refused, on
+13,198 stubs, and with the store full `setSong`'s Recent write threw and no song opened (2026-12-03). The same
+reserve gates a replace's safety copy (`impReplaceFinish`). Writes made while a song opens (`rememberLastSong`,
+`saveRecentSongsRaw`) never throw. `storageReport()` / `storageReportLine()` (platform/storage.js) measure what fills
+localStorage by family of keys; the backfill logs the line to the debug log each launch and puts one line in the ⚠
+log when less than the reserve is free. The
 Player's `playerGames` splits each game into `songs` (Play, Shuffle, Next, Up next) and `effects` (a folded "Sound
 effects (n)" part, `.pseffectshead`; a tap queues the effects); `playerRemoveGame` takes both. How a listener keeps
 effects among the songs is open (#1630, a design on top of this flag). Order: album.json `track` numbers usually

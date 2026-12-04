@@ -116,6 +116,10 @@ export function effectOf(f) {
   if (f && f.offOst && secs > 0 && secs < 30 && !looped) return out(true, "not on the soundtrack its set tags, " + s + ", no loop");
   return out(false, looped ? "loops" : secs ? s : "length unknown");
 }
+// What a stub keeps of a verdict: an effect whole (its reason is shown under it); a song its version alone. The reason
+// of a song is never read, and "isEffect":false,"reason":"loops" on each of 13,198 stubs took the last 0.9 MB of an
+// iPhone's 10 MB localStorage (Josh, Retro Dev, 2026-12-03) — after which no song opened.
+export function effectStub(e) { return e && e.isEffect ? e : {v: e && e.v != null ? e.v : EFFECT_V}; }
 export function draftEffectOf(key) { // the stored verdict, or null (not classified yet: a song)
   try { const d = JSON.parse(localStorage.getItem(draftStoreKey(key)) || "null"); return d && d.effect && typeof d.effect === "object" ? d.effect : null; } catch (err) { return null; }
 }

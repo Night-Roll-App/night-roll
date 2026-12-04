@@ -21,8 +21,8 @@ import { chipModules } from "../audio/chip.js";
 import { CHIPS } from "../audio/chip.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
-import { draftStoreKey } from "../platform/storage.js";
-import { effectOf, EFFECT_V, draftEffectUserOf, draftSetEffectUser, draftIsEffect } from "../model/album-order.js";
+import { draftStoreKey, storageReportLine } from "../platform/storage.js";
+import { effectOf, effectStub, EFFECT_V, draftEffectUserOf, draftSetEffectUser, draftIsEffect } from "../model/album-order.js";
 import { idbDraftMove } from "../platform/storage.js";
 import { rememberLastSong } from "../platform/base.js";
 import { reflectSongURL, loadSong } from "../session/song.js";
@@ -794,7 +794,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     // src: the file the song came from — a re-import of that file skips its capture (impHaveSkip)
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs)), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -1203,7 +1203,9 @@ export function impReplaceFinish(plan, written) {
   for (const k of plan.prev || []) if (zips[k]) prev[k] = zips[k];
   const id = IMP_TRASH + new Date(at).toISOString().slice(0, 10) + "-" + at.toString(36) + Math.random().toString(36).slice(2, 5);
   const rec = {at, zip: plan.zip || "", dir: plan.dir || "", prev, songs, moved, done: 0};
-  try { localStorage.setItem(id, JSON.stringify(rec)); } catch (err) { return {removed: [], moved: {}, trash: null, full: true}; } // no room for the safety copy: nothing moves (both versions stay)
+  const recText = JSON.stringify(rec);
+  if (!impStoreHasRoom(recText.length + IMP_FX_RESERVE)) return {removed: [], moved: {}, trash: null, full: true}; // the copy would take the store's last room (then no song opens): nothing moves (both versions stay)
+  try { localStorage.setItem(id, recText); } catch (err) { return {removed: [], moved: {}, trash: null, full: true}; } // no room for the safety copy: nothing moves (both versions stay)
   const gone = new Set(songs.map(s => s[0]));
   impTrashApply(id, rec);
   // what is open and queued here (a launch finishing a cut-short move has none of it)
@@ -2108,12 +2110,32 @@ export function initCapture1() {
 // loop note, and the chip file stored for chip audio (its tags: length, comment, soundtrack number; a one-file album's
 // track: the capture's length, and a playlist chose its songs when the file has more slots than the album has songs). The stub gains its effect field and nothing else changes; nothing is removed. A
 // stub written since the read keeps whatever it has. → how many songs were classified.
+// It never fills the store: a song's verdict is kept as its version alone (effectStub), verdicts written whole by the
+// first build are shortened first (each such write shrinks its stub, so it lands even in a full store), and new ones are
+// added only while IMP_FX_RESERVE characters stay free — the rest wait for room (those songs list as songs meanwhile).
+// The first build wrote until the store refused, every launch: nothing else could be written, and setSong's own small
+// write then failed every open.
+export const IMP_FX_RESERVE = 150000, IMP_FX_PROBE_EVERY = 500; // characters kept free; a probe covers that many small writes (≈ 40 characters each)
+export function impStoreHasRoom(chars) { // can localStorage take this much more? (no API says: a scratch write does)
+  const k = "nr-room-probe";
+  try { localStorage.setItem(k, "x".repeat(chars)); localStorage.removeItem(k); return true; }
+  catch (err) { try { localStorage.removeItem(k); } catch (e) { /* nothing written */ } return false; }
+}
 export async function impEffectsBackfill() {
   const dirs = {};
   const stubOf = k => { try { return JSON.parse(localStorage.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
   const due = d => d && d.capture && !(d.effect && d.effect.v === EFFECT_V);
-  for (const k of importDraftKeys()) if (due(stubOf(k))) { const f = k.slice(0, k.lastIndexOf("/") + 1); (dirs[f] = dirs[f] || []).push(k); }
-  let done = 0;
+  for (const k of importDraftKeys()) {
+    const d = stubOf(k);
+    if (d && d.effect && typeof d.effect === "object" && !d.effect.isEffect && Object.keys(d.effect).length > 1) { // a song's verdict stored whole: its version alone
+      try { localStorage.setItem(draftStoreKey(k), JSON.stringify({...d, effect: effectStub(d.effect)})); } catch (err) { /* stays as it is */ }
+    }
+    if (due(d)) { const f = k.slice(0, k.lastIndexOf("/") + 1); (dirs[f] = dirs[f] || []).push(k); }
+  }
+  let done = 0, room = 0; // room: writes left before the next probe
+  const tight = !impStoreHasRoom(IMP_FX_RESERVE);
+  logDebug(storageReportLine() + (tight ? " — NEARLY FULL: less than " + IMP_FX_RESERVE + " characters free" : "")); // once a launch, after the shortening above
+  if (tight) logErr("This device's storage for the song list is nearly full. Songs still open and play; new imports and changed settings may not be kept. Nothing was removed.");
   for (const [dir, keys] of Object.entries(dirs)) {
     const slug = dir.replace(/\/$/, "").split("/").pop();
     let rec = null; try { rec = await idbNsfGet(slug); } catch (err) { rec = null; }
@@ -2137,7 +2159,8 @@ export async function impEffectsBackfill() {
       if (!due(d)) continue;
       const tags = (p && p.tags) || {};
       const effect = effectOf({secs: tags.seconds || (t && t.secs) || 0, looped: impLoopNoted(k), title: d.title || k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, ""), comment: tags.comment || "", ost: on === true, listed, offOst: (!!p || on != null) && on !== true && share >= 0.5});
-      try { localStorage.setItem(draftStoreKey(k), JSON.stringify({...d, effect})); done++; } catch (err) { return done; } // full: the rest next launch
+      if (room <= 0) { if (!impStoreHasRoom(IMP_FX_RESERVE)) return done; room = IMP_FX_PROBE_EVERY; } // short of room: the rest when there is some
+      try { localStorage.setItem(draftStoreKey(k), JSON.stringify({...d, effect: effectStub(effect)})); done++; room--; } catch (err) { return done; }
     }
   }
   return done;
