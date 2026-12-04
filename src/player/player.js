@@ -60,6 +60,10 @@ export function playerPrefsLoad() {
     const fg = JSON.parse(localStorage.getItem(PREF + "fxgame") || "{}"); p.fxGame = {}; // a game's own choice, by game id
     if (fg && typeof fg === "object") for (const [k, v] of Object.entries(fg)) if (v === "skip" || v === "play") p.fxGame[k] = v;
   } catch (err) { /* private mode: defaults */ }
+  try { // its own try: a damaged list costs the folds, never the prefs above
+    const f = JSON.parse(localStorage.getItem(PREF + "folded") || "[]");
+    p.folded = Array.isArray(f) ? playerSystemIds().filter(id => f.includes(id)) : [];
+  } catch (err) { p.folded = []; }
 }
 export function playerPrefsSave() {
   const p = S.player;
@@ -176,6 +180,26 @@ export function playerBySystem(games) { // [{label, games}] A–Z by name, Other
   return order.filter(l => groups.get(l).length).map(label => ({label, games: groups.get(label)}));
 }
 export function playerSetBySystem(on) { S.player.bySystem = !!on; playerPrefsSave(); }
+// Folded systems (Josh, 2026-12-03: "I have to scroll way around"): a heading folds its games away. The list of folded
+// ids is one small device pref; a search shows every match whatever is folded. The write is its own guarded one (his
+// phone's localStorage was full, a734fcb0): refused, the fold still holds until the app closes.
+export function playerSystemIds() { return PLAYER_SYSTEMS.map(x => x.dir).concat("other"); }
+export function playerSystemId(label) { const sys = PLAYER_SYSTEMS.find(x => x.label === label); return sys ? sys.dir : "other"; }
+export function playerIsFolded(id) { return (S.player.folded || []).includes(id); }
+export function playerSetFolded(ids) {
+  S.player.folded = playerSystemIds().filter(id => ids.includes(id));
+  try {
+    if (S.player.folded.length) localStorage.setItem(PREF + "folded", JSON.stringify(S.player.folded)); else localStorage.removeItem(PREF + "folded");
+  } catch (err) { /* full or private: folded for this launch only */ }
+}
+export function playerFoldToggle(id) { const f = S.player.folded || []; playerSetFolded(f.includes(id) ? f.filter(x => x !== id) : f.concat(id)); }
+export function playerFoldAll(ids) { playerSetFolded((S.player.folded || []).concat(ids)); } // the systems in the list now; one that arrives later comes open
+export function playerUnfoldAll() { playerSetFolded([]); }
+export function playerUnfoldPlaying(games) { // back at the list: the playing song's system is open, so its Playing mark shows
+  const cur = S.currentPath ? gameOfPath(games || playerGames(), S.currentPath) : null;
+  const id = cur ? playerSystemId(cur.system) : null;
+  if (id && playerIsFolded(id)) playerSetFolded(S.player.folded.filter(x => x !== id));
+}
 export function playerListOf(g, path) { // the queue a path plays in: its game's songs, or its effects (they are their own queue)
   return (g.effects || []).some(([, p]) => p === path) ? g.effects : g.songs;
 }
@@ -535,7 +559,7 @@ export function playerSheetRender() {
   S.player.tab = playerTabOf(S.player.tab);
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
-  body.innerHTML = "";
+  body.innerHTML = ""; S.player.jumpSync = null; // the Library's list sets it again
   const tab = S.player.tab;
   if (tab === "library") renderLibrary(body);
   else if (tab === "queue") renderQueue(body);
@@ -732,7 +756,43 @@ function renderLibrary(body) {
     b.addEventListener("click", () => { playerSetBySystem(on); for (const x of sort.children) { const me = x === b; x.classList.toggle("on", me); x.setAttribute("aria-pressed", String(me)); } renderList(); });
     sort.appendChild(b);
   }
-  body.appendChild(sort);
+  // Fold all / Unfold all beside the order switch: By system only, and not while a search lists its matches
+  const foldNow = {ids: [], all: false};
+  const foldAll = document.createElement("button"); foldAll.id = "playerfoldall"; foldAll.className = "psfoldall"; foldAll.style.display = "none";
+  foldAll.addEventListener("click", () => { if (foldNow.all) playerUnfoldAll(); else playerFoldAll(foldNow.ids); renderList(); });
+  const sortRow = document.createElement("div"); sortRow.className = "pssortrow"; sortRow.append(sort, foldAll);
+  body.appendChild(sortRow);
+  // The jump bar (Josh, 2026-12-03: "I have to scroll so far up or down to find the next system"): a chip per system in
+  // the list, pinned at the top of the scroller; the chip of the system in view is lit. Under it each system's heading
+  // pins too (css, at --psjump = the bar's height), so its fold is always in reach.
+  const jump = document.createElement("div"); jump.id = "playerjump"; jump.className = "psjump"; jump.setAttribute("role", "group"); jump.setAttribute("aria-label", "Jump to a system"); jump.style.display = "none";
+  body.appendChild(jump);
+  const chips = new Map(), jumpAt = {id: null, top: 0, lit: null};
+  const pinLine = () => body.getBoundingClientRect().top + (jump.style.display === "none" ? 0 : jump.offsetHeight || 0);
+  const natTop = id => sysMarks.get(id).getBoundingClientRect().top; // where the heading sits unpinned: an empty mark before it (a pinned heading reports the line it is held at)
+  const headToLine = id => { body.scrollTop = Math.max(0, (body.scrollTop || 0) + natTop(id) - pinLine()); };
+  const jumpSync = () => {
+    const shown = jump.style.display !== "none";
+    if (list.style.setProperty) list.style.setProperty("--psjump", (shown ? jump.offsetHeight || 0 : 0) + "px");
+    if (!shown) return;
+    const line = pinLine() + 1; let cur = null;
+    for (const [id, h] of sysHeads) { if (cur === null || h.getBoundingClientRect().top <= line) cur = id; }
+    if (jumpAt.id && chips.has(jumpAt.id) && Math.abs((body.scrollTop || 0) - jumpAt.top) < 2) cur = jumpAt.id; else jumpAt.id = null; // a last system too short to reach the line is still the one he picked
+    for (const [id, c] of chips) { c.classList.toggle("on", id === cur); c.setAttribute("aria-current", String(id === cur)); }
+    const c = chips.get(cur);
+    if (c && jumpAt.lit !== cur) { // the lit chip stays in sight in a bar that scrolls sideways (never scrollIntoView: it moves the sheet)
+      const l = c.offsetLeft || 0, r = l + (c.offsetWidth || 0);
+      if (l < jump.scrollLeft) jump.scrollLeft = Math.max(0, l - 8); else if (r > jump.scrollLeft + jump.clientWidth) jump.scrollLeft = r - jump.clientWidth + 8;
+    }
+    jumpAt.lit = cur;
+  };
+  S.player.jumpSync = jumpSync;
+  const jumpTo = id => {
+    if (playerIsFolded(id)) { playerFoldToggle(id); renderList(); }
+    const h = sysHeads.get(id); if (!h) return;
+    headToLine(id); jumpAt.id = id; jumpAt.top = body.scrollTop || 0;
+    jumpSync(); if (h.focus) h.focus({preventScroll: true}); // VoiceOver lands on the system it asked for
+  };
   const live = jobsFind("capture", null, true);
   if (live) { const p = document.createElement("div"); p.className = "meta pstatus"; p.textContent = "⏳ importing " + live.title + " — tracks appear as they finish"; body.appendChild(p); }
   for (const j of playerStoppedImports()) {
@@ -769,7 +829,11 @@ function renderLibrary(body) {
     }
   };
   const renderList = () => {
-    list.innerHTML = "";
+    list.innerHTML = ""; sysHeads.clear(); sysMarks.clear(); foldAll.style.display = "none";
+    jump.innerHTML = ""; chips.clear(); jump.style.display = "none"; jumpAt.lit = null;
+    try { renderRows(); } finally { jumpSync(); }
+  };
+  const renderRows = () => {
     const shown = playerFilter(games, S.player.search);
     if (!games.length) { list.appendChild(head("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
     if (!shown.length) { list.appendChild(head("No match")); return; }
@@ -779,17 +843,41 @@ function renderLibrary(body) {
       for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(psSongRow("▶", songTitleOf(p), g.title, () => { const l = playerListOf(g, p); playerQueueStart(l, l.findIndex(([, x]) => x === p)); }, false)).classList.add("psrecent"); } // an effect plays in its effects
     }
     if (!S.player.bySystem) { for (const g of shown) gameRow(g); return; }
-    for (const grp of playerBySystem(shown)) { // every system open, a plain heading over its games (plan Q5)
-      const h = head(grp.label + " · " + grp.games.length + (grp.games.length === 1 ? " game" : " games")); h.classList.add("pssys");
-      list.appendChild(h);
-      for (const g of grp.games) gameRow(g);
+    const groups = playerBySystem(shown), searching = !!(S.player.search || "").trim();
+    if (!searching) {
+      foldNow.ids = groups.map(grp => playerSystemId(grp.label)); foldNow.all = foldNow.ids.every(playerIsFolded);
+      foldAll.textContent = foldNow.all ? "Unfold all" : "Fold all"; foldAll.style.display = "";
+      if (groups.length > 1) jump.style.display = "";
+      for (const grp of groups) {
+        const id = playerSystemId(grp.label), c = document.createElement("button"); c.className = "psjumpchip"; c.textContent = grp.label; c.setAttribute("aria-label", "Jump to " + grp.label);
+        c.addEventListener("click", () => jumpTo(id));
+        chips.set(id, c); jump.appendChild(c);
+      }
+    }
+    for (const grp of groups) { // a heading per system; a tap folds its games away (the chevron is css, off aria-expanded)
+      const text = grp.label + " · " + grp.games.length + (grp.games.length === 1 ? " game" : " games");
+      if (searching) { const h = head(text); h.classList.add("pssys"); list.appendChild(h); for (const g of grp.games) gameRow(g); continue; } // a search's matches are never folded away
+      const id = playerSystemId(grp.label), folded = playerIsFolded(id);
+      const h = document.createElement("button"); h.className = "pshead pssys"; h.textContent = text; h.setAttribute("aria-expanded", String(!folded));
+      h.addEventListener("click", () => { // the list is rebuilt: a heading folded from deep in its games comes back to the line with the next system under it, and focus (VoiceOver's too) stays on it
+        playerFoldToggle(id); renderList();
+        const again = sysHeads.get(id); if (!again) return;
+        if (natTop(id) < pinLine()) headToLine(id);
+        jumpSync(); if (again.focus) again.focus({preventScroll: true});
+      });
+      const mark = document.createElement("div"); mark.className = "pssysmark"; sysMarks.set(id, mark);
+      sysHeads.set(id, h); list.append(mark, h);
+      if (!folded) for (const g of grp.games) gameRow(g);
     }
   };
   let atRow = null;
+  const sysHeads = new Map(), sysMarks = new Map();
+  const focus = S.player.libAtFocus; S.player.libAtFocus = false;
+  if (focus) playerUnfoldPlaying(games); // arriving at the list (sheet open, ‹ Library, the Library tab): the playing game's row can be seen
   renderList();
+  requestAnimationFrame(() => { if (S.player.jumpSync === jumpSync) jumpSync(); }); // the bar's height is known once the sheet is laid out
   // back from a game page, or the list opening: its row in view, lit for a moment. Two frames late: the sheet's
   // layout must exist first (wm.js zeroes .sheet's scroll on open — not #playerbody's, which is the scroller here)
-  const focus = S.player.libAtFocus; S.player.libAtFocus = false;
   if (focus && atRow && !S.player.search) {
     const row = atRow;
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1139,7 +1227,7 @@ export function initPlayer1() {
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
   // playerMenuA11y on every open and close: wm.js's backdrop and Escape close the list without playerMenuClose
   if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
-  $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); }, {passive: true}); // playerLongPress: a scroll ends any press
+  $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true}); // playerLongPress: a scroll ends any press
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   const fxPlay = $("imppfxplay"); if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); }); // the finished import's one line about effects (#1630 §3.5)
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));

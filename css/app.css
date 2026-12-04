@@ -1648,6 +1648,20 @@
   #playerbody .pssort button { font-family: var(--sans); font-size: 0.9375rem; }
   #playerlist { display: flex; flex-direction: column; }
   #playerlist .pssys { text-transform: uppercase; padding-top: 14px; }
+  /* a system's heading is a button that folds its games (chevron off aria-expanded, so VoiceOver reads the state, not the glyph) */
+  #playerlist button.pssys { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 4px 6px; background: var(--panel); border: 0; border-radius: 0; text-align: left; -webkit-user-select: none; user-select: none;
+                               position: sticky; top: var(--psjump, 0px); z-index: 1; } /* pinned under the jump bar while its games scroll: the fold stays in reach */
+  /* the jump bar: a chip per system, pinned at the top of the scroller, sideways-scrolling when they do not fit */
+  #playerbody .psjump { position: sticky; top: 0; display: flex; z-index: 2; gap: 6px; padding: 4px 0; background: var(--panel); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #playerbody .psjump::-webkit-scrollbar { display: none; }
+  #playerbody .psjumpchip { flex: none; min-height: 40px; padding: 4px 14px; border-radius: 20px; font-family: var(--sans); font-size: 0.9375rem; white-space: nowrap; color: var(--dim); }
+  #playerbody .psjumpchip.on { color: var(--gold); border-color: var(--gold); }
+  #playerlist button.pssys::before { content: "▾"; flex: none; width: 1em; font-size: 0.875rem; color: var(--text); }
+  #playerlist button.pssys[aria-expanded="false"]::before { content: "▸"; }
+  #playerlist button.pssys[aria-expanded="false"] { border-bottom: 1px solid var(--grid); color: var(--text); }
+  #playerlist button.pssys:active { transform: none; filter: none; background: var(--panel2); }
+  #playerbody .pssortrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #playerbody .psfoldall { flex: none; min-height: 36px; padding: 4px 12px; background: none; border: 0; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; }
   .psrow { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--grid); }
   #playerbody .psrowmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 60px; padding: 10px 4px; background: none; border: 0; border-radius: 0;
                            text-align: left; font-family: var(--sans); color: var(--text); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
