@@ -35,6 +35,14 @@ export const CLAUDE_BUSY = "two Claude takes are already being written";
 export const RESTARTED = "bridge restarted";
 const TASKPOLICY = "/usr/sbin/taskpolicy";
 const MODEL_NAME = {sonnet: "Sonnet", opus: "Opus", fable: "Fable"};
+// The Agents row says what the job is in plain words (Josh #1837: "triangle, bars 9 through 16" meant nothing):
+// "Free note model writing a triangle part, bars 9 through 16 (Prelude)". name is the app's "<track>, bars …".
+export function partRowLabel({writer, name, song}) {
+  const who = writer === "amt" ? "Free note model" : "Claude " + (MODEL_NAME[String(writer).replace(/^claude-/, "")] || writer);
+  const m = String(name || "").match(/^(.+?),\s*(bars?\s.+)$/);
+  const what = m ? `a ${m[1]} part, ${m[2]}` : (name && name !== "part" ? name : "a part");
+  return `${who} writing ${what}${song ? ` (${song})` : ""}`;
+}
 const PITCH_RE = /^[A-Ga-g][#b]?-?\d{1,2}$/;
 
 // The Claude writer's default system prompt and answer shape (docs/parts.md "the Claude writer"). An app's own rules
@@ -87,7 +95,7 @@ export function cleanRequest(b) {
   const lo = Number.isInteger(g.lo) ? Math.min(127, Math.max(0, g.lo)) : 0, hi = Number.isInteger(g.hi) ? Math.min(127, Math.max(0, g.hi)) : 127;
   if (lo > hi) return bad("target", "lo ≤ hi");
   if (tracks[g.index].drums) return bad("target", "a drum track");
-  const req = {writer: b.writer, takes, seed, name: text(b.name, 120) || "part", system: SYSTEMS.includes(b.system) ? b.system : "other",
+  const req = {writer: b.writer, takes, seed, name: text(b.name, 120) || "part", song: text(b.song, 80), system: SYSTEMS.includes(b.system) ? b.system : "other",
     span: {start: s.start, end: s.end, bars}, barStarts, target: {index: g.index, lo, hi}, tracks, hint: text(b.hint, 120)};
   if (b.writer !== "amt") {
     if (typeof b.text !== "string" || !b.text.trim()) return bad("text", "the bars as text, for a Claude writer");
@@ -181,7 +189,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     if (status === "done" && job.writer === "amt") job.pct = 1;
     job.child = null; job.pid = null; job.pgid = null;
     save(job);
-    if (job.writer === "amt") {
+    {
       if (status === "error") agent({id: "part-" + job.id, event: "status", text: String(error).trim().split("\n").pop().slice(0, 200)}); // the Failed row says why: the last line (a traceback's own error)
       agent({id: "part-" + job.id, event: "done", state: status === "done" ? "done" : status === "cancelled" ? "stopped" : "failed"});
     }
@@ -203,7 +211,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
       if (job.pgid && ownsGroup(job)) killGroup(job, "SIGKILL"); else if (job.pgid) log(`parts ${id}: pgid ${job.pgid} is not this job's any more; not killed`);
       job.status = "error"; job.error = RESTARTED; job.ended = now(); job.pid = null; job.pgid = null;
       save(job);
-      if (job.writer === "amt") agent({id: "part-" + job.id, event: "done", state: "failed"});
+      agent({id: "part-" + job.id, event: "done", state: "failed"});
     }
   }
 
@@ -222,7 +230,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     for (const k of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"]) if (process.env[k]) env[k] = process.env[k];
     const child = spawnGroup(job, cmd, args, {stdio: ["ignore", "pipe", "pipe"], env});
     save(job);
-    agent({id: "part-" + job.id, event: "start", label: job.name, model: "note model"});
+    agent({id: "part-" + job.id, event: "start", label: job.label || job.name, model: "note model"});
     let buf = "";
     child.stdout.on("data", d => {
       buf += d;
@@ -237,7 +245,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
           if (fin(m.pct)) job.pct = Math.min(1, Math.max(0, m.pct));
           save(job);
           const key = job.take + ":" + job.bar;
-          if (job.bars && job.lastBar !== key) { job.lastBar = key; agent({id: "part-" + job.id, event: "progress", done: Math.min(job.bar || 0, job.bars), total: job.bars, item: job.name, unit: "bars"}); } // at most one event per bar
+          if (job.bars && job.lastBar !== key) { job.lastBar = key; agent({id: "part-" + job.id, event: "progress", done: Math.min(job.bar || 0, job.bars), total: job.bars, item: job.label || job.name, unit: "bars"}); } // at most one event per bar
           continue;
         }
         if (Number.isInteger(m.take) && typeof m.file === "string" && /^take-[123]\.json$/.test(m.file)) {
@@ -294,6 +302,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     });
     job.stage = "write";
     save(job);
+    agent({id: "part-" + job.id, event: "start", label: job.label || job.name, model: model});
     (async () => {
       for (let k = 1; k <= job.takes; k++) {
         job.take = k; save(job);
@@ -361,7 +370,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     const [, id, sub] = m;
     if (!id) {
       if (req.method !== "GET") { json(res, 405, {error: {message: "GET only"}}); return true; }
-      json(res, 200, {installed: installed(), claude: !!claudeOk(), writers: WRITERS, running: runningOf(() => true).map(j => ({id: j.id, writer: j.writer, name: j.name, pct: j.pct == null ? null : j.pct}))});
+      json(res, 200, {installed: installed(), claude: !!claudeOk(), writers: WRITERS, running: runningOf(() => true).map(j => ({id: j.id, writer: j.writer, name: j.name, label: j.label || j.name, pct: j.pct == null ? null : j.pct}))});
       return true;
     }
     if (!ID_RE.test(id)) { json(res, 400, {error: {message: "bad id (yyyymmdd-hhmmss-xxxx)"}}); return true; }
@@ -415,7 +424,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
         if (runningOf(j => j.writer !== "amt").length >= 2) { jobs.delete(id); json(res, 409, {error: {message: CLAUDE_BUSY}}); return true; }
       }
       const app = text(req.headers["x-nr-app"], 40).replace(/[^\w.-]/g, "") || "app";
-      const job = {id, app, writer: r.writer, name: r.name, status: "running", stage: r.writer === "amt" ? "load" : "write", take: 1, takes: r.takes,
+      const job = {id, app, writer: r.writer, name: r.name, label: partRowLabel(r), status: "running", stage: r.writer === "amt" ? "load" : "write", take: 1, takes: r.takes,
         bar: r.writer === "amt" ? 0 : null, bars: r.writer === "amt" ? r.span.bars : null, notes: r.writer === "amt" ? 0 : null, pct: r.writer === "amt" ? 0 : null,
         started: now(), ended: null, error: null, done: [], pid: null, pgid: null, stderr: [], subs: new Set(), child: null, timer: null};
       jobs.set(id, job);
