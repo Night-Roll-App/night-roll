@@ -8,6 +8,15 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Write part — writers on the Mac (#1805/#1806, 2026-12-04; branch write-part, plan docs/plans/2026-12-04-write-part-writers.md)
+Web app side built (NIGHT-ROLL.md "Write part — writers on the Mac"); the bridge side is its own builder's (claude-bridge parts.mjs). Left open:
+- **Native parity (#1050)**: the same sheet + `write_part` action in night-roll-ipad against the same `/v1/parts` routes and request (queued in nr/QUEUE.md). Web only so far.
+- **Proof** (plan step 12): done-tests 1–5 against the live bridge once it is vendored and the engine installed; the screenshot goes in the done note.
+- **Read the keep counts after a week** (~2026-12-11): Settings › Other › Copy usage → `part.keep.*`, `part.pass.*`, `part.duel.*` per writer, plus the Mac's job.json `kept` fields — the vote on whether the note model earns a place; nothing existing is replaced until then (#1806).
+- **Speed**: a cached sampler (keep the model loaded between takes of one round, or a KV-cache in the runner) if a note-model take stays near a minute.
+- A fine-tune of the note model stays stage 1 of docs/research/2026-12-04-note-models.md — not started.
+- The Capacitor package (night-roll-app/www): check src/ask/part-writer.js and src/ui/part-takes.js are in the package list at the next iPad web-bundle sync (memory: iPad bundle differs from web).
+
 ## Built 2026-12-03, branch stub-store (daw-stub-store + app-player-stub-store worktrees): the Retro Player's song list moves to IndexedDB
 Closes "localStorage is at its limit on Josh's iPhone". Plan docs/plans/2026-12-03-retro-stub-store.md; NIGHT-ROLL.md "Song store (nr-kv)". Ship: merge, then the phone's storage.log (§7.6). Follow-ups queued:
 - **Q2 — delete the old localStorage copy (needs Josh's word).** After the move his phone still holds the old keys (about 10 MB). Default: never by itself; a later build offers Settings › "Free 10 MB of old song cards", which first checks every old key is in the new store. That build must also change mode.js's first-run scan (it reads the old copy to ask "was this device used"). Hold until `persist()`'s answer on the phone is known (WebKit eviction of IndexedDB vs localStorage is unverified).

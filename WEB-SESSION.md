@@ -147,6 +147,8 @@ or note classification. Findings stay Josh's.
                                                              # + pedals; parallel 5ths/8ves/crossings — docs/theory-toolkit.md
     node tools/harmony.mjs <song> roman|cadences|nct|modulation|chromatic  # VERDICTS from HIS key:/chord bands only — run only when he asks for that reading (docs/theory-harmony.md)
 
+(`tools/part-request.mjs` is not one of these: it asks the Mac bridge for Write part takes and needs the live bridge — not for web sessions.)
+
 `<song>` is a bare name (`overworld`, `cool-bmaj-progression`) or a path.
 All take `--json`. Stacked duplicate notes are de-duplicated by default.
 If a question is answerable by one of these, run it — do not answer from
