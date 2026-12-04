@@ -215,7 +215,7 @@ test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey s
     {title: "Starters", cls: "psrowtitle", meta: "Playing · 1 song", kids: 2, more: "…", label: "More for Starters", now: true},
   ], "a row is the title and one … — the playing game says Playing on its grey line");
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
-  const rule = css.match(/\.psrowtitle \{[^}]*\}/)[0];
+  const rule = css.match(/\n\s*\.psrowtitle \{[^}]*\}/)[0]; // the row's own rule (Grid's adds a size only)
   assert.doesNotMatch(rule, /ellipsis|nowrap/, "the title is never cut");
   assert.match(rule, /white-space: normal/);
   assert.doesNotMatch(css, /\.psgametitle|\.psdel|\.pssyshead/, "the old card rules are gone");

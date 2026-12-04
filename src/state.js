@@ -231,6 +231,7 @@ export const S = {
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
     folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other", "originals"); device pref nr-player-folded
     jumpSync: null, // the Library list's own function that lights the jump bar's chip for the system in view (#playerbody's scroll calls it); null on other pages
+    libView: null, // the Library's List | Grid (plan step 5): "list" | "grid", null = by the window (playerLibView); device pref nr-player-libview
     libScrolledAt: 0, // performance.now() of #playerbody's last scroll: a press before it is never a long press
     fxOpen: null, // the game id whose Sound effects fold is open on its page (memory only)
     credits: {}, // game id → {n: its track count, text: the "Music by" credit ("" = none), loading?, failed?: when}: read at display time, memory only (playerCreditOf)
