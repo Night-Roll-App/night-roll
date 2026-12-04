@@ -24,8 +24,26 @@ export function zipEntries(bytes) {
   const e = findEocd(b);
   if (e < 0) throw new Error("not a zip archive (no central directory)");
   const count = dv.getUint16(e + 10, true), cdOff = dv.getUint32(e + 16, true);
+  return zipCdEntries(b, cdOff, count);
+}
+// A zip too big to hold whole (hub.js zipPickAlbums, a game at a time) is read in ranges: its last 64 KB for the
+// end record (where the central directory is and how big), then the directory, then each entry's own bytes.
+export const ZIP_TAIL = 65557;
+export function zipEocdOf(tail) { // the end record in the zip's last bytes: {count, cdOff, cdSize}
+  const e = findEocd(tail);
+  if (e < 0) throw new Error("not a zip archive (no central directory)");
+  const dv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+  return {count: dv.getUint16(e + 10, true), cdSize: dv.getUint32(e + 12, true), cdOff: dv.getUint32(e + 16, true)};
+}
+export function zipLocalHeaderLength(head) { // a local header's own length (its name and extra field), from its first 30 bytes
+  const dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  if (head.length < 30 || dv.getUint32(0, true) !== 0x04034b50) throw new Error("bad local header");
+  return 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
+}
+// the entries of a central directory held at b[p…] (the whole zip, or the directory alone with p = 0)
+export function zipCdEntries(b, p, count) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const out = [];
-  let p = cdOff;
   const dec = new TextDecoder();
   for (let i = 0; i < count && p + 46 <= b.length; i++) {
     if (dv.getUint32(p, true) !== 0x02014b50) break;
@@ -52,11 +70,12 @@ export async function inflateRaw(data, inflater) { // inflater: a test override 
   const ds = new DecompressionStream("deflate-raw");
   return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer());
 }
+export function zipJunk(en) { return en.dir || !en.usize || /(^|\/)(__MACOSX\/|\.)/.test(en.name); } // folders, empty entries, the system's files
 // [{name, bytes}] for every readable file in the archive (basenames only), plus `skipped` names
 export async function unzip(bytes, inflater) {
   const files = [], skipped = [];
   for (const en of zipEntries(bytes)) {
-    if (en.dir || !en.usize || /(^|\/)(__MACOSX\/|\.)/.test(en.name)) { if (!en.dir && en.usize) skipped.push(en.name); continue; }
+    if (zipJunk(en)) { if (!en.dir && en.usize) skipped.push(en.name); continue; }
     try {
       const raw = zipLocalData(bytes, en);
       const out = en.method === 0 ? raw.slice() : en.method === 8 ? await inflateRaw(raw, inflater) : null;

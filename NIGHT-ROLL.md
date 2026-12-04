@@ -4506,6 +4506,25 @@ Import a folder… hands over), `-nrImportSlow <s>`. vm tests: "import a
 folder: …" in tests/player.test.mjs (one reads a real rip folder from
 ~/work/night-roll/music-downloads when it is on the machine, skipped in CI).
 
+Code-review fixes (same plan, "Code review: Retro slice"): the Player only
+(`PLAYER` gate; the editor's folder pick goes the old way). The feed's third
+argument `keep(extra)` writes the kept record **before** any game is listed
+(`{albums: [], relist: {files, info}, batch}`); `impResumeBoot(openAlbum,
+folderRelist)` lists such a pick again. The record also keeps `batch` (the
+shell's batch id; `S.impBatchIn` for non-folder hand-overs) and `note`
+(`q.folderNote`), so a resumed queue paints its lines and calls
+`Import.done` (`impBatchDone`) when it ends. The shell keeps every batch until
+done and sends them all again on `ready()` (a page reload);
+`nativeIncoming` drops one the running or kept import holds (`impBatchHeld`).
+`Import.ready` answers `{incoming}` (`S.impIncomingBase`): a ref's `nrRel`
+rebuilds its address at resume. One game reads at most `importPartBytes()`
+(`IMPORT_PART_BYTES`, 64 MB; `S.impPartBytes` in tests) at once:
+`folderGroups` splits a bigger game into parts (`suffix` " (part N)", its
+libraries and playlists in each), leaves a file over it out (`big`, the
+shell's `tooBig`), and splits Disc folders whose libraries share a name; a
+zip that big is read by ranges (`pickedRange`, a `Range` request on the
+shell's copy; `zipStreamAlbums`, albums carry `zipChunk`/`chunkPart`).
+
 **Sound effects: the listener's choice (Josh #1630, app-player docs/plans/2026-12-03-sound-effects-choice.md).**
 A track's kind = his mark if there is one, else the verdict: `effectRule(draft.effect, draft.effectUser)` /
 `draftIsEffect(key)` (model/album-order.js). `draft.effectUser` (true / false / absent) is written only by his tap

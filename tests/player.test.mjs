@@ -1378,7 +1378,7 @@ test("player import resume: the source — the kept copy is the pick's own bytes
   const cap = readFileSync(path.join(root, "src/import/capture.js"), "utf8"), st = readFileSync(path.join(root, "src/platform/storage.js"), "utf8"), hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
   assert.match(st, /indexedDB\.open\("ff1roll", 7\)/);
   assert.match(st, /if \(!db\.objectStoreNames\.contains\("impsrc"\)\) db\.createObjectStore\("impsrc"\);/);
-  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n(\s*\/\/[^\n]*\n)?(\s*\/\/[^\n]*\n)?\s*setTimeout\(\(\) => kvOpen\(\)\.then\(\(\) => songLS\.absentIsGone\(\) \? impResumeBoot\(openChipAlbum\)/,"after the song store answers (docs/plans/2026-12-03-retro-stub-store.md §4.2)");
+  assert.match(hub, /if \(PLAYER\) \{[^\n]*\n\s*S\.impResumeCheck = true;\n(\s*\/\/[^\n]*\n)?(\s*\/\/[^\n]*\n)?\s*setTimeout\(\(\) => kvOpen\(\)\.then\(\(\) => songLS\.absentIsGone\(\) \? impResumeBoot\(openChipAlbum, folderRelist\)/,"after the song store answers (docs/plans/2026-12-03-retro-stub-store.md §4.2)");
   assert.match(cap, /if \(document\.visibilityState === "hidden"\) impCheckpoint\(\);/);
   assert.match(cap, /nativeCall\("KeepAwake", "set", \{on: !!on\}\)/);
 });
@@ -2274,7 +2274,7 @@ test("import a folder: one game per folder holding music, Disc folders and a lib
   // limits: 4 files allowed — the first game (2) and the second (3) would make 5: one game, never part of the next
   const cut = j(app.run("(() => { const g = folderGroups(__pick.filter(f => /\\/(One|Two)\\/\\d/.test(f.nrPath) || /Track/.test(f.nrPath)), {files: 4, bytes: 1e9}); return {keys: g.groups.map(x => x.key), cut: g.cut}; })()"));
   assert.deepEqual(cut, {keys: ["Rips/One"], cut: true});
-  const heavy = j(app.run("(() => { const g = folderGroups([{name: 'a.vgm', nrPath: 'R/A/a.vgm', size: 3 * 2 ** 30}, {name: 'b.vgm', nrPath: 'R/B/b.vgm', size: 3 * 2 ** 30}]); return {keys: g.groups.map(x => x.key), cut: g.cut}; })()"));
+  const heavy = j(app.run("(() => { const g = folderGroups([{name: 'a.vgm', nrPath: 'R/A/a.vgm', size: 3 * 2 ** 30}, {name: 'b.vgm', nrPath: 'R/B/b.vgm', size: 3 * 2 ** 30}], {files: 5000, bytes: 4 * 2 ** 30, part: 2 ** 40}); return {keys: g.groups.map(x => x.key), cut: g.cut}; })()"));
   assert.deepEqual(heavy, {keys: ["R/A"], cut: true}, "4 GB: the second 3 GB game is left out");
   const notes = j(app.run("folderNotes({other: 2, archives: ['x.rar'], cut: true, groups: [1], midis: [1]}, {other: 3, stopped: true, failed: ['A/1.spc (couldn\\'t download)']})"));
   assert.deepEqual(notes, ["Stopped: the games copied before Stop were imported. Pick the folder again for the rest (games already in are skipped).",
@@ -2378,6 +2378,97 @@ test("import a folder: a real rip folder (copied out of music-downloads when it 
   const spc = q.find(x => x.kind === "spc");
   assert.equal(spc.titles.length, readdirSync(a).filter(n => /\.spc$/i.test(n)).length, "every song of the SPC set listed");
   assert.match(app.run("S.infoFull"), /2 other files left alone · This is a \.7z archive/);
+});
+
+// ---- Import a folder, code review of the Retro slice (nr plans/2026-12-04-import-folder.md "Code review: Retro slice")
+test("import a folder, code review 1/3/4/6: the pick is kept before any game is read; sent again after a reload it is not imported twice; the resume lists the games again from the shell's copy at its new address, keeps the pick's lines and lets the copy go", async () => {
+  const app = await importApp();
+  const OLD = "capacitor://localhost/_capacitor_file_/var/OLD/Library/Caches/incoming", NEW = "capacitor://localhost/_capacitor_file_/var/NEW/Library/Caches/incoming";
+  const names = ["BattleTheme.nsf", "Cave.nsf"], bytes = names.map(n => freeBytes("nsf/" + n));
+  app.context.__done = []; app.context.__fetched = [];
+  app.context.fetch = async url => { app.context.__fetched.push(url); const i = names.findIndex(n => url.endsWith("/" + n)); const ok = i >= 0 && (url.startsWith(OLD) || url.startsWith(NEW)); const b = ok ? bytes[i] : null;
+    return b ? {ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), blob: async () => new Blob([b])} : {ok: false, status: 404}; };
+  app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener() {}, getLaunchUrl: async () => null}, Import: {ready: async () => ({incoming: "${NEW}"}), done: async a => { __done.push(a.batch); }}}}`);
+  app.run(`S.__puts = []; S.__recs = []; S.__store = null;
+    impSrcPut = async rec => { S.__puts.push({listed: S.impQueue ? S.impQueue.albums.length : -1, albums: rec.albums.length, relist: rec.relist ? rec.relist.files.map(x => x.p) : null, batch: rec.batch, note: rec.note || ""}); S.__recs.push(rec); S.__store = rec; return true; };
+    impSrcGet = async () => S.__store; impSrcDelete = async () => { S.__store = null; return true; }; impProgGet = async () => ({}); impProgPut = async () => true;
+    openChipImport = async () => null; impQueuePaint = () => {}; impPlayerPaint = () => {}`);
+  const batch = {batch: "b5-AB", folder: true, other: 1, files: names.map((n, i) => ({name: n, path: "Sets/Game " + (i + 1) + "/" + n, url: OLD + "/b5-AB/" + i + "/" + n, size: bytes[i].length}))};
+  app.context.__b = batch;
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  const puts = j(app.run("S.__puts"));
+  assert.deepEqual(puts[0], {listed: 0, albums: 0, relist: ["Sets/Game 1/BattleTheme.nsf", "Sets/Game 2/Cave.nsf"], batch: "b5-AB", note: ""}, "kept before the first game is listed");
+  assert.equal(puts[1].albums, 2);
+  assert.equal(puts[1].note, "1 other file left alone", "the pick's lines are kept with it");
+  assert.deepEqual(j(app.context.__done), ["b5-AB", "b5-AB"], "the queue and the hand-over both let the copy go");
+  // the page reloads while the games are listed: what was kept is the early record; the shell sends the batch again
+  app.run("S.__store = S.__recs[0]; S.impQueue = null; S.__puts = []; nativeOpenHook()");
+  await drive(app, "S.impReadyP");
+  app.context.__fetched.length = 0; app.context.__done.length = 0;
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  assert.deepEqual(j(app.context.__fetched), [], "sent again: not read, not imported twice");
+  assert.deepEqual(j(app.context.__done), [], "and its copy stays for the resume");
+  // the resume lists the games again, from the copy at the container's new address
+  assert.equal(await drive(app, "impResumeBoot(openChipAlbum, folderRelist)"), true);
+  assert.ok(app.context.__fetched.length >= 2 && app.context.__fetched.every(u => u.startsWith(NEW)), "rebuilt from the shell's incoming folder: " + app.context.__fetched[0]);
+  assert.equal(j(app.run("S.__puts"))[0].listed, 0, "kept again before listing");
+  assert.deepEqual(j(app.context.__done), ["b5-AB"], "the resumed import lets the shell's copy go");
+  // the page reloads during the songs: the resume of the kept albums keeps the pick's lines and lets the copy go
+  app.run("S.__store = S.__recs[1]; S.impQueue = null");
+  app.context.__done.length = 0;
+  assert.equal(await drive(app, "impResumeBoot(openChipAlbum, folderRelist)"), true);
+  assert.equal(app.run("S.impQueue.folderNote"), "1 other file left alone", "the finished screen still says what was left alone");
+  assert.deepEqual(j(app.context.__done), ["b5-AB"]);
+  app.run("delete window.Capacitor");
+});
+
+test("import a folder, code review 2/15: a game over the cap comes in parts with its libraries in each, a file over it is left out and named, two discs with one library name are two games; a big zip is read in ranges, a piece at a time, never whole", async () => {
+  const app = await incomingApp();
+  const F = (p, size) => ({name: p.split("/").pop(), nrPath: p, size});
+  app.context.__pick = [F("R/Flat/1.spc", 40), F("R/Flat/2.spc", 40), F("R/Flat/3.spc", 40), F("R/Flat/4.spc", 40), F("R/Flat/5.spc", 40), F("R/Flat/x.psflib", 20),
+    F("R/Flat/huge.spc", 200), F("R/Fat/a.minipsf", 10), F("R/Fat/y.psflib", 150),
+    F("R/Long/Disc 1/a.minipsf", 10), F("R/Long/Disc 1/z.psflib", 10), F("R/Long/Disc 2/b.minipsf", 10), F("R/Long/Disc 2/z.psflib", 10)];
+  const fg = j(app.run("(() => { const g = folderGroups(__pick, {files: 5000, bytes: 1e12, part: 100}); return {groups: g.groups.map(x => ({key: x.key, suffix: x.suffix || '', files: x.files.map(f => f.nrPath.split('/').slice(-2).join('/'))})), big: g.big}; })()"));
+  assert.deepEqual(fg.groups.filter(g => g.key === "R/Flat").map(g => [g.suffix, g.files]), [
+    [" (part 1)", ["Flat/1.spc", "Flat/2.spc", "Flat/x.psflib"]], [" (part 2)", ["Flat/3.spc", "Flat/4.spc", "Flat/x.psflib"]], [" (part 3)", ["Flat/5.spc", "Flat/x.psflib"]]]);
+  assert.deepEqual(fg.big.sort(), ["huge.spc", "y.psflib"], "a file over the cap, and a game whose library is, left out and named");
+  assert.deepEqual(fg.groups.filter(g => g.key.startsWith("R/Long")).map(g => [g.key, g.suffix, g.files]), [
+    ["R/Long/Disc 1", " — Disc 1", ["Disc 1/a.minipsf", "Disc 1/z.psflib"]], ["R/Long/Disc 2", " — Disc 2", ["Disc 2/b.minipsf", "Disc 2/z.psflib"]]], "each disc with its own library");
+  assert.match(j(app.run("folderNotes({big: ['huge.spc'], groups: []}, {tooBig: ['b.vgm'], offline: true})")).join(" | "), /^Stopped: the files were not arriving \(no connection\?\)\..* \| left out, too big to read at once \(over 64 MB\): huge\.spc, b\.vgm$/);
+  // a zip over the cap: its directory from the end, then one piece's entries at a time
+  const spc = spcTagged("Alpha Quest", "Opening").length;
+  app.run(`S.impPartBytes = ${spc * 3 + 100}`);
+  const zip = storedZip(["Opening", "Field", "Town", "Battle", "Ending"].map((t, i) => ["Alpha/0" + (i + 1) + " " + t + ".spc", spcTagged("Alpha Quest", t)]));
+  app.context.__zipBytes = zip; app.context.__reads = []; app.context.__whole = 0;
+  app.run(`__zf = (() => { const b = new Blob([__zipBytes]); const sl = b.slice.bind(b); return Object.assign(b, {name: "Alpha.zip", arrayBuffer: async () => { __whole++; return __zipBytes.buffer; }, slice: (a, e) => { __reads.push(e - a); return sl(a, e); }}); })()`);
+  const all = j(await drive(app, "zipPickAlbums(__zf, 'Alpha.zip').then(r => r.albums.map(a => ({label: a.label, count: a.count, chunk: a.chunk, chunkPart: a.chunkPart})))"));
+  assert.deepEqual(all, [{label: "Alpha Quest (part 1)", count: 3, chunk: 0, chunkPart: 0}, {label: "Alpha Quest (part 2)", count: 2, chunk: 1, chunkPart: 0}]);
+  assert.equal(app.context.__whole, 0, "never read whole");
+  assert.ok(Math.max(...app.context.__reads) <= spc * 3 + 100, "no read bigger than the cap");
+  // its turn: only its own piece is read
+  app.context.__reads.length = 0;
+  app.run("openChipImport = async (kind, bytes, name, names, files) => { S.__opened = files.map(f => f.name); return true; }");
+  assert.equal(await drive(app, "openChipAlbum({zipFile: __zf, zipName: 'Alpha.zip', zipChunk: 1, chunkPart: 0})"), true);
+  assert.deepEqual(j(app.run("S.__opened")), ["04 Battle.spc", "05 Ending.spc"]);
+  assert.ok(app.context.__reads.slice(2).reduce((t, n) => t + n, 0) < zip.length / 2, "past the end record and the directory, the other piece is not read");
+  // the shell's copy is read by Range requests
+  app.context.__ranges = [];
+  app.context.fetch = async (url, o) => { const r = o && o.headers && o.headers.Range; app.context.__ranges.push(r); const [a, b] = r.slice(6).split("-").map(Number); const u = zip.slice(a, b + 1); return {ok: true, status: 206, arrayBuffer: async () => u.buffer}; };
+  app.run(`S.__ref = {name: "Alpha.zip", nrPath: "Alpha.zip", size: ${zip.length}, nrUrl: "capacitor://localhost/_capacitor_file_/x/incoming/b1-A/0/Alpha.zip"}`);
+  assert.equal(j(await drive(app, "zipPickAlbums(S.__ref, 'Alpha.zip').then(r => r.albums.length)")), 2);
+  assert.ok(app.context.__ranges.every(r => /^bytes=\d+-\d+$/.test(r)), "every read a range");
+  const key = await drive(app, "impZipKey('Alpha.zip', pickedBlob(S.__ref))");
+  assert.match(key, /^alpha\.zip\|\d+\|/, "its key from its two ends, by range");
+  app.run("S.impPartBytes = 0");
+});
+
+test("import a folder, code review 13: the editor's folder pick goes the old way (SoundFonts, recordings, any MIDI by its header); only the Player reads a folder a game at a time", async () => {
+  const app = await createApp();
+  app.run("S.__fp = false; openFolderPick = async () => { S.__fp = true; }; openPickedFiles = async l => { S.__opf = l.map(f => f.name); }");
+  app.context.__pick = [Object.assign(new Blob([new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6])]), {name: "tune.kar", nrPath: "Dir/tune.kar"})];
+  await drive(app, "openPickedFileList(__pick)");
+  assert.equal(app.run("S.__fp"), false);
+  assert.deepEqual(j(app.run("S.__opf")), ["tune.kar"]);
 });
 
 test("import screen ▶ Play: the first game that came in; else the first already-in game; nothing when all failed or nothing finished; Play starts its first song in game order and closes the screen", async () => {
