@@ -195,6 +195,7 @@ import { openInsertBars } from "./sheets.js";
 import { openDeleteBars } from "./sheets.js";
 import { openDrummer } from "./sheets.js";
 import { openBassist } from "./sheets.js";
+import { openWritePart } from "./part-takes.js";
 import { fillFolderSelect } from "../session/files.js";
 import { importDraftKeys } from "../import/capture.js";
 import { publishLabel } from "./sheets.js";
@@ -2291,6 +2292,7 @@ export function initChrome11() {
     proxy("emFill", () => document.getElementById("drumfillbtn").click());
     proxy("emDrummer", () => openDrummer());
     proxy("emBassist", () => openBassist());
+    proxy("emWritePart", () => openWritePart());
   }
   document.getElementById("filesheetbtn").addEventListener("click", e => {
     if (filesheet.classList.contains("on")) { closeFileMenus(); return; }

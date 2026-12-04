@@ -36,6 +36,7 @@ import { initPerf1, initPerf2 } from "./ui/perf.js";
 import { initHub1 } from "./import/hub.js";
 import { initCapture1 } from "./import/capture.js";
 import { initStems1 } from "./import/stems.js";
+import { initPartWriter1 } from "./ui/part-takes.js";
 import { initExport1 } from "./session/export-score.js";
 import { initPublish1, initPublish2, initPublish3 } from "./sync/publish.js";
 import { initBackend1 } from "./ask/backend.js";
@@ -100,6 +101,7 @@ initPublish2();
 initChrome12();
 initCapture1();
 initStems1(); // Stems + notes from a recording: JOB_KINDS.stems, the hub row, #stemssheet
+initPartWriter1(); // Write part: #partsheet, #pwstrip, the audition of takes from the Mac's writers (ui/part-takes.js)
 initExport1(); // Export score / tab: the File row, #exportsheet (session/export-score.js)
 initChrome13();
 initNoteEditor5();

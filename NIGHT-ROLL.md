@@ -6069,6 +6069,75 @@ behind the bridge; nothing ships in the app.
 - **Native** (phase 3, night-roll-ipad): plan §7 — not built yet; the web
   entry's words are the fixture `Tests/Fixtures/ask-actions.json` reads.
 
+## Write part — writers on the Mac (web, 2026-12-04)
+
+Plan: docs/plans/2026-12-04-write-part-writers.md (§0 amendments override the
+rest). Josh #1805/#1806: try the free note model (AMT, on the Mac) for writing
+a part, pick between it and Claude (and which Claude), hear them one right
+after the other — and nothing existing replaced. The Bassist, the Drummer,
+`write_notes` and the song chat are untouched.
+
+- **Doors**: the voice & color menu's **✎ Write part…** row (`#vmwritepart`,
+  not on a drum or audio track, own songs only), Edit ▾ → **✎ Write part…**
+  (`#emWritePart`, `proxy` in chrome.js), and the act action `write_part`.
+- **Modules**: `src/ask/part-writer.js` (logic, no DOM — in ask/, not gen/ as
+  the plan said, because it reads bars through `askBarRow`/`parsePitch` and
+  gen/ may not import ask/) and `src/ui/part-takes.js` (sheet `#partsheet`,
+  strip `#pwstrip`, the audition). State: `S.pw` (the round: takes, jobs,
+  the audition's undo entry, loop) and `S.pwPollMs` (tests 0). Session only.
+  `initPartWriter1()` after `initStems1()`; SW_VERSION nr-v69.
+- **Writers**: `amt` "Note model", `claude-sonnet`, `claude-opus`,
+  `claude-fable`; the sheet's choice adds **Both** (= `amt` then
+  `claude-sonnet`, the default). Device pref `nr.partwriter` `{writer, takes}`.
+  Both is two POSTs, so each writer has its own row, error and ✕.
+- **Request** (`pwRequest`, the bridge contract §5.2): every non-audio track's
+  notes as `[t, d, p]` in native-rate SECONDS from the window's start (read
+  through the tempo map; the Mac never sees ticks or meter), up to 16 bars of
+  context before and 4 after the span, the window ≤ 95 s, the span ≤ 16 bars
+  and ≤ 60 s (refused in a sentence past either). The target's own notes
+  inside the span are left out (a rewrite). `system` from the track names
+  (pulse1+pulse2+triangle → nes, +wave → gb, voiceN → snes, else the key's
+  folder, else other); `target {index, lo, hi}` from `pwRange`. Claude
+  writers also get `text`: `askBarRow` rows for every track with NO key line
+  in either mode, then `WRITE / RANGE / ONE VOICE / ASKED FOR` lines.
+- **Validator** (`pwValidate`, the same call for every writer): outside the
+  bars → dropped (a note past the end is cut there); out of range → octaves,
+  else dropped; one-voice tracks (`pwMono`: chip channel, SNES voice, or a
+  track whose notes never overlap) keep one note per onset — the highest, the
+  lowest on `drBassTrack()` — and a note still sounding at the next onset is
+  cut; exact duplicates and < 20 ticks dropped. The note model's seconds snap
+  to a 1/4- or 1/3-beat line within 35 ms (`snapped` counted). Claude's
+  `{bar, beat, dur_beats, pitch}` drop a bad note and count it (the whole
+  list never fails, unlike `askWriteNotesValidate`). The take's line is
+  counts only. A take the validator empties is not listed: "<writer>: nothing
+  usable came back (N notes dropped)".
+- **Audition**: `ui/audition.js`'s contract re-done for stored takes —
+  `pwShow(i)` pops the audition's own entry (only while it is on top, no
+  redo) and re-applies it silently, then `applyTake` puts the take on: ten
+  Nexts are one undo. Takes list in writer order within a round (the note
+  model's above Claude's, R2) whatever order they arrive; the first to arrive
+  plays at once; later ones say "take N (writer) is ready — ◀ Back / Next ▸".
+  Next at the end of the list (no job running) asks the same writers again.
+  Keep / mine end the loop and stop playback; a take arriving after Keep or
+  mine only joins the list. A Drummer audition open when a take lands is
+  kept first (Q13). A song switch (`pwSongChanged`, session/song.js) DELETEs
+  running jobs and drops the round, notes untouched.
+- **Usage** (the vote; writer ids with `_`, `USAGE_ID_RE` has no hyphen):
+  `part.write.<w>` per job, `part.take.<w>` per landed take, `part.empty.<w>`,
+  `part.keep.<w>`, `part.pass.<w>` per other take, `part.duel.<w>_over_<x>`
+  per losing writer, `part.mine`. Keep also POSTs `{take}` to each job's
+  `/kept` (0 = not kept) so the Mac's job.json holds the vote.
+- **Away states** (plain sentences on the job's row): no bridge URL; a POST
+  that cannot connect ("can't reach the Mac bridge…" at once); a bridge with
+  no `/v1/parts` (404 → "the Mac bridge needs an update for Write part");
+  503/409/errors shown as the bridge words them (409 retried every 5 s for
+  3 min); 15 failed polls give up.
+- **Terminal**: `tools/part-request.mjs <song.mid> --track <name> --bars a-b
+  --writer both [--dry]` — the request from `pwRequest`, POSTed to the live
+  bridge, each take through `pwTakeOf`; refuses albums/compositions/.
+- Tests: tests/part-writer.test.mjs (fake bridge on `app.context.fetch`).
+  Native (night-roll-ipad) is queued: same routes, same request.
+
 ## Terminal import (tools/import-set.mjs) — 2026-09-27
 
 Import → Capture all → Publish for a whole chip-music set, from the

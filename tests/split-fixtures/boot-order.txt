@@ -272,6 +272,15 @@ document.getElementById("stemsclose").addEventListener("click", stemsSheetClose)
 document.getElementById("stemsopen").addEventListener("click", () => {
 document.getElementById("stemsrerun").addEventListener("click", () => {
 setTimeout(stemsResumeInterrupted, 2000);
+const on = (id, fn) => { const b = pwEl(id); if (b) b.addEventListener("click", fn); };
+on("pwwrite", () => pwSheetWrite());
+for (const [a, b, fn] of [["pwback", "pwsback", pwBack], ["pwnext", "pwsnext", pwNext], ["pwkeep", "pwskeep", pwKeep], ["pwmine", "pwsmine", pwMine], ["pwplay", "pwsplay", pwToggle]]) {
+on("pwsclose", () => pwMine());
+S.wmCloseGuards.partsheet = () => { if (S.pw && S.pw.open) pwMine(); return true; };
+S.wmOpeners.partsheet = () => openWritePart();
+const sheet = pwEl("partsheet");
+if (sheet && typeof MutationObserver !== "undefined") new MutationObserver(() => pwUi()).observe(sheet, {attributes: true, attributeFilter: ["class"]});
+pwUi();
 JOB_KINDS.export = {label: j => "Export · " + j.title};
 document.getElementById("filedlscore").addEventListener("click", () => { closeFileMenus(); exportSheetOpen(); });
 for (const [id, what] of [["exWhatSong", "song"], ["exWhatAlbum", "album"], ["exWhatFolder", "folder"]]) {
@@ -365,6 +374,7 @@ makeWindow("jobssheet", {dockable: true});
 makeWindow("syncsheet", {dockable: true});
 makeWindow("mixersheet", {dockable: true});
 makeWindow("studysheet", {dockable: true});
+makeWindow("partsheet", {dockable: true});
 makeWindow("drummersheet", {dockable: true});
 makeWindow("noteeditor", {dockable: true});
 makeWindow("pubjobsheet", {dockable: false});

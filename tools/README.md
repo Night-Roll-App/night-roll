@@ -75,6 +75,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | Script | Does |
 |---|---|
 | `claude-bridge.mjs` | Night Roll's shim onto the claude-bridge library in `vendor/ai/` — the server in front of local models and Claude Code, and its CLI (`--say`, `--status`, …). |
+| `part-request.mjs <song.mid> --track <name> --bars <a>-<b> [--writer both\|amt\|claude-sonnet\|claude-opus\|claude-fable] [--dry]` | Write part from the terminal: the app's own `pwRequest()` builds the request, the Mac bridge's `/v1/parts` writes the takes, the app's validator reports each (writer, seconds, counts — never a pitch name). Needs the live bridge; refuses albums/compositions/. |
 | `term-watch.sh` | The terminal session's watcher for the app's ⌨ Terminal tab: waits on the bridge's `/v1/terminal`, prints new messages and exits (or `WATCH RENEW` after ~105 min); run in the background and relaunch every exit — CLAUDE.md "Bridge + Terminal tab". |
 | `ai-profile.mjs` | Night Roll's profile for that library: the system prompts and names the server used to hardcode. |
 | `ai-sync.mjs` | Vendors the library (`Night-Roll-App/claude-bridge`) into `vendor/ai/` as a plain copy. |

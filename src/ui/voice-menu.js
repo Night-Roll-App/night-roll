@@ -26,6 +26,7 @@ import { setInfoImpl as setInfo } from "./chrome.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { trackPan } from "../audio/engine.js";
 import { editableSong } from "../model/song.js";
+import { openWritePart } from "./part-takes.js";
 import { trackIsDrums } from "../model/grid.js";
 import { trackFileDrums } from "../model/grid.js";
 import { DRUM_NAME_RE } from "../model/grid.js";
@@ -281,6 +282,16 @@ export function buildVoiceMenu(ti) { // content only — picks refresh in place;
       wr.style.cssText = "padding:0 10px 2px;font-family:var(--mono);font-size:0.625rem;color:var(--dim)";
       wr.textContent = why;
       menu.appendChild(wr);
+    }
+    if (!eff && editableSong()) { // Write part (#1805): takes of this track's part from a writer on the Mac
+      const wp = document.createElement("button");
+      wp.id = "vmwritepart";
+      wp.style.cssText = "min-height:32px;padding:2px 10px;margin:2px 10px;display:block;width:calc(100% - 20px);text-align:left";
+      wp.textContent = "✎ Write part…";
+      wp.setAttribute("aria-label", "Write part — " + name);
+      wp.title = "Takes of this part from the note model on the Mac, Claude, or both";
+      wp.addEventListener("click", () => { menu.classList.remove("on"); openWritePart(ti); });
+      menu.appendChild(wp);
     }
   }
   const cur = tr.voice || "auto";

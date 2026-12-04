@@ -299,6 +299,12 @@
     <button id="audssimpler" aria-label="The same take, simpler">− simpler</button><button id="audsbusier" aria-label="The same take, busier">+ busier</button><button id="audsmore" aria-label="More like this take">≈ more like this</button>
   </div>
   <div class="status" id="audsline"></div>
+</div>
+<div id="pwstrip" class="audstrip" role="toolbar" aria-label="Part takes audition" style="display:none">
+  <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:center">
+    <button id="pwsback" aria-label="Previous take">◀ Back</button><button id="pwsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="pwsnext">Next ▸</button><button id="pwskeep">✓ Keep</button><button id="pwsmine">mine</button><button id="pwsclose" class="audsclose" aria-label="Close without keeping — puts back what was there">✕</button>
+  </div>
+  <div class="status" id="pwsline"></div>
 </div></div>
 <div id="dockrightinner"><div id="wmdivider-right-inner" class="wmdivider-x" role="separator" aria-orientation="vertical" aria-label="Resize the docked panel"></div></div>
 </div><!-- /songcenter -->
@@ -1363,6 +1369,7 @@
   <button class="fitem" id="emFill">🥁  Drum pattern…</button>
   <button class="fitem" id="emDrummer"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/><circle cx="7.5" cy="16.5" r="1.5"/><circle cx="7.5" cy="7.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="16.5" cy="16.5" r="1.5"/><circle cx="16.5" cy="7.5" r="1.5"/></svg>  Drummer…</button>
   <button class="fitem" id="emBassist">🎸  Bassist…</button>
+  <button class="fitem" id="emWritePart">✎  Write part…</button>
 </div>
 
 <div id="filesheet">
@@ -1652,6 +1659,38 @@
       <button id="errcopy">Copy all</button>
       <button id="errclear">Clear</button>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="partsheet">
+  <div class="sheet">
+    <h2 id="partsheet-h2">WRITE PART</h2>
+    <div class="row" style="flex-wrap:wrap;gap:6px">
+      <span class="lbl">onto</span>
+      <select id="pwtrack" aria-label="Which track to write" style="min-height:40px"></select>
+      <span class="lbl">from bar</span>
+      <input type="number" id="pwfrom" value="1" min="1" style="width:64px;min-height:40px" aria-label="From bar">
+      <span class="lbl">to bar</span>
+      <input type="number" id="pwto" value="8" min="1" style="width:64px;min-height:40px" aria-label="To bar (included)">
+    </div>
+    <div class="row" style="flex-wrap:wrap;gap:10px">
+      <span class="lbl">writer</span><div class="seg drseg pwseg" id="pwwriter" aria-label="Who writes the takes"></div>
+    </div>
+    <div class="row" style="flex-wrap:wrap;gap:10px">
+      <span class="lbl">takes each</span><div class="seg drseg" id="pwtakesn" aria-label="Takes from each writer"></div>
+      <button class="primary" id="pwwrite">✎ Write</button>
+    </div>
+    <div id="pwjobs" aria-live="polite"></div>
+    <div id="pwtakes" aria-label="Takes"></div>
+    <div class="status" id="pwline"></div>
+    <div class="row audbar" style="margin-top:8px;flex-wrap:wrap;gap:8px">
+      <button id="pwback" aria-label="Previous take">◀ Back</button>
+      <button id="pwplay" aria-label="Play or stop">▶ / ■</button>
+      <button id="pwnext" aria-label="Next take">Next ▸</button>
+      <button id="pwkeep" aria-label="Keep this take">✓ Keep</button>
+      <button id="pwmine" aria-label="Put back what was there before">mine</button>
+    </div>
+    <p class="meta" style="margin:8px 0 0;white-space:normal">Each take replaces the bars on that track and plays them looping — every take is ONE undo step; Keep ends it, mine puts back what was there. Free on the Mac: the note model. Claude takes use your Claude plan.</p>
   </div>
 </div>
 
@@ -2014,6 +2053,8 @@
 <link rel="modulepreload" href="src/player/player.js">
 <link rel="modulepreload" href="src/import/capture.js">
 <link rel="modulepreload" href="src/import/stems.js">
+<link rel="modulepreload" href="src/ask/part-writer.js">
+<link rel="modulepreload" href="src/ui/part-takes.js">
 <link rel="modulepreload" href="src/sync/publish.js">
 <link rel="modulepreload" href="src/gen/drummer.js">
 <link rel="modulepreload" href="src/gen/around.js">

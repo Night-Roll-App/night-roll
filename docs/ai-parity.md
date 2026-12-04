@@ -172,6 +172,7 @@ silently.
 | 🥁 Drum pattern | — | covered by the Drummer tool | — | — |
 | **Drummer** (+ audition, Around my part, March cadence book) | shipped; audition + Around my part 2026-11-30; cadence book + simpler/busier/more + AI take 2026-11-30 (phase 2) | yes | `drummer {…, style?, cadence?, pattern?, ending4?, ending8?, grid?, cymbals?, backbone?, add?, take: next\|back\|keep\|mine\|simpler\|busier\|more\|remove, take_number?, panel: left\|right\|bottom\|float\|open\|close}` (remove + panel 2026-12-01, #1364/#1365) | — |
 | 🎸 Bassist | — | yes; pitches come from your declared chords, and Ask's reply never names chords it guessed when there are none | `bassist {from_bar, to_bar, track?, style?, busy?, octave?, follow?}` | M |
+| ✎ Write part (#1805/#1806, docs/plans/2026-12-04-write-part-writers.md) | web 2026-12-04; native queued (nr/QUEUE.md) | yes; takes from the note model on the Mac, Claude Sonnet/Opus/Fable, or both, in one list labelled by writer; the reply carries counts and writer names only | `write_part {track, from_bar, to_bar \| section, writer?, takes?, hint?, take?, take_number?}` | M |
 
 #### Annotations and keys
 
@@ -355,6 +356,7 @@ and fails if the menu ever grows past half the twelve-tool menu.
 | `keep_that` | track? | edits — **done batch 7** |
 | `coach_comments` | op? (read\|import), text? | answered, on request only — Q30-36 (2026-10-14); her comments are not in the context block |
 | `bassist` | from_bar, to_bar \| section, track?, style?, busy?, octave?, follow?, seed? | edits — **done batch 4** |
+| `write_part` | track, from_bar, to_bar \| section, writer? (both\|note_model\|claude_sonnet\|claude_opus\|claude_fable), takes? 1–3, hint?, take? next\|back\|keep\|mine\|remove, take_number? | edits — **done 2026-12-04** (answers at once; takes land on the sheet over the next minute) |
 | `drummer` | from_bar, to_bar \| section \| bars, from_beat?, to_beat? (rewrite only those beats of each bar, the rest kept — #1277), energy?, busy?, hard?, fills?, feel?, parts?, follow?, seed?, style? (groove\|march), cadence?, pattern?/ending4?/ending8?/grid? (an AI take in the cadence notation), bass_drum?, cymbals?, backbone?, add?, take? | edits — done (batch 0, folded into `act` batch 1); `style: "march"` (2026-10-28; the cadence book 2026-11-30, phase 2) = a cadence from the book through the audition, same action not a new tool |
 | `song_file` | new\|save_version\|versions\|save_as\|rename\|share_link, title?, label?, folder? | answered — **done batch 8** (`song: false`; its own sub-action arg is also named `action` — a model sends it under `args` to avoid colliding with the item's own, as `album`'s does) |
 | `check` | chord\|key_vs_file\|meter_vs_file, bar?, beat? | answered, on request only |
@@ -397,6 +399,7 @@ never guesses.
 - "What can you do?" / "Help with drummer." — act: help
 - "Open Graveyard." / "Open Graveyard and play it from bar 9." — act: open_song (batch 2, 2026-10-05): the switch waits for the reply to land, the ↪ line and the carried-over request land in Graveyard's chat (§4)
 - "Bass line for bars 1 to 16, busy 2, follow the drums." — act: bassist (batch 4, 2026-10-05): the same bsGenerate the Bassist sheet runs, one undo, the reply never names the chord it read or inferred
+- "Write part: a bass on the triangle for bars 1 through 8, one take from each writer." / "next take" / "keep" — act: write_part (2026-12-04): the Write part sheet's own pwStart and audition; bassist stays the default for a bass line with no writer named
 - "Delete the notes on pulse 1 in bars 5 and 6." — act: edit_notes delete (batch 5, 2026-10-05)
 - "Quantize the triangle in bars 1 to 8 to a 16th, 75 percent." — act: edit_notes quantize
 - "Make bar 4's notes on pulse 1 softer — velocity 60." / "…louder, +10." — act: edit_notes velocity (absolute or relative)

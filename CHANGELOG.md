@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Write part: takes of a part from a free note model on the Mac, from Claude (Sonnet, Opus or Fable), or both, side by side in one list labelled with who wrote each; play them over the looping bars and keep the one you like — one undo brings back what was there (#1805, #1806). Web first; the iPad app follows.
 - AI: react to messages with ❤️ 👍 👎 ‼️ ❓, both ways (#1814, #1817)
 - Import: Star Fox 64 music imports (all 45 songs) and plays with the game's own instruments. Before, each song came in as the wrong song (Corneria played Titania's music) and most played silent.
 - AI: answers quote the message they reply to; Agents column drag-resize, compact Pause (#1779, #1773, #1794)
