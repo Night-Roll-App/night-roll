@@ -574,7 +574,20 @@ const TAKE_REPLACEABLE = ["usage.json"]; // the app's daily control-use counts (
 const TAKE_SEG = /^[\w.-]{1,80}$/;
 const TURN_MS = 20 * 60 * 1000;
 const READ_TOOLS = ["Read", "Glob", "Grep", "WebFetch", "WebSearch"]; // every claude child the bridge starts gets exactly these (#644): the one AI in the terminal is the only writer
-const childEnv = () => ({...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1"}); // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
+// A long-lived login token Josh stored with tools/keeper-token.sh (#1855: his login could expire while he is away):
+// login keychain item nightroll-claude-oauth, read through /usr/bin/security (the item trusts it, so no prompt), cached
+// 10 min, never logged. BRIDGE_KEYCHAIN_TOKEN=off skips it (tests). Absent → the children use the normal login.
+let keychainTok = {at: 0, v: ""};
+function keychainToken() {
+  if (process.env.BRIDGE_KEYCHAIN_TOKEN === "off" || process.platform !== "darwin") return "";
+  if (Date.now() - keychainTok.at > 10 * 60000) {
+    let v = "";
+    try { const r = spawnSync("/usr/bin/security", ["find-generic-password", "-s", "nightroll-claude-oauth", "-w"], {timeout: 3000, stdio: ["ignore", "pipe", "ignore"]}); if (r.status === 0) v = String(r.stdout).trim(); } catch (err) { v = ""; }
+    keychainTok = {at: Date.now(), v};
+  }
+  return keychainTok.v;
+}
+const childEnv = () => { const tok = keychainToken(); return {...process.env, CLAUDECODE: "", NR_BRIDGE_CHILD: "1", ...(tok ? {CLAUDE_CODE_OAUTH_TOKEN: tok} : {})}; }; // the hooks (Phase 2) skip a session that carries NR_BRIDGE_CHILD
 // A song chat's Claude runs without this Mac's coding setup (song-chat-context plan step 1): --safe-mode drops
 // CLAUDE.md, plugins and their hooks, skills and MCP but keeps the subscription login and --tools (--bare would
 // drop the login); auto-memory (MEMORY.md) is switched off by setting and env. The rules a song chat needs from

@@ -136,6 +136,20 @@ whatever `profile.repo` supplies.
 login and restarts it if it crashes (`--uninstall` removes it). See
 `bridge/launchd/README.md`.
 
+The keeper (#1854): `sh tools/keeper-install.sh` installs launch agent
+`com.nightroll.claude-keeper`, which runs `tools/keeper.mjs` every 120 s. When
+no AI has been live for 5 min and no interactive `claude` runs in
+night-roll-daw, it starts one in `screen -dmS nr-keeper` (Josh's own permission
+mode; `screen -r nr-keeper` to look at it), which follows CLAUDE.md's session
+start and says "Back after a restart". At most 3 starts an hour, then one note
+and a 6 h pause; it also notes once when bridge jobs fail on the Claude login.
+Pause: `touch ~/.night-roll-bridge/keeper.off`. Check: `node tools/keeper.mjs
+--dry-run`. Log: `~/Library/Logs/nightroll-keeper.log`. A long-lived login:
+`claude setup-token`, then `sh tools/keeper-token.sh` stores it in the login
+keychain (`nightroll-claude-oauth`); the keeper's session and the bridge's
+Claude children use it as `CLAUDE_CODE_OAUTH_TOKEN`. Plan:
+`docs/plans/2026-12-04-claude-keeper.md`.
+
 ## swift/ (BridgeChat)
 
 The Swift package the native apps (Night Roll Tuner, Night Roll Guitar) use for their AI window. It talks only to
