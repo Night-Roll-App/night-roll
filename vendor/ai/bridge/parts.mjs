@@ -19,7 +19,7 @@
 //   label is the vote.
 import fs from "node:fs";
 import path from "node:path";
-import {spawn} from "node:child_process";
+import {spawn, spawnSync} from "node:child_process";
 
 export const ID_RE = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
 export const WRITERS = ["amt", "claude-sonnet", "claude-opus", "claude-fable"];
@@ -118,12 +118,20 @@ export function claudeNotes(stdout) {
   return notes;
 }
 // A failed CLI run → the sentence the app shows: is_error's result (a usage-limit line passes through as it came),
-// else the last stderr lines.
-function claudeFailure(stdout, stderr, code) {
+// else the last stderr lines, else the exit code. A result that is not an error (the model's own words) is never shown.
+export function claudeFailure(stdout, stderr, code) {
   let r = null; try { r = JSON.parse(String(stdout).trim()); } catch (err) { /* not json */ }
   if (r && r.is_error && r.result) return text(r.result, 500);
   const tail = String(stderr).split("\n").map(l => l.trim()).filter(Boolean).slice(-6).join("\n");
-  return tail || (r && typeof r.result === "string" && r.result ? text(r.result, 500) : "Claude exited " + code);
+  return tail || "Claude exited " + code;
+}
+// The models that answered (the result's modelUsage keys) must include the family asked for: a reply from another
+// model would carry the wrong writer label, and the label is the vote. Absent modelUsage = nothing to check.
+export function modelMismatch(stdout, family) {
+  let r = null; try { r = JSON.parse(String(stdout).trim()); } catch (err) { return null; }
+  const keys = r && r.modelUsage && typeof r.modelUsage === "object" ? Object.keys(r.modelUsage) : [];
+  if (!keys.length || keys.some(k => k.toLowerCase().includes(family))) return null;
+  return keys.join(", ");
 }
 
 export function createParts({dir, engineFile, py: pyOverride, script, claudeBin = "claude", childEnv = () => ({...process.env, NR_BRIDGE_CHILD: "1"}),
@@ -174,18 +182,25 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     job.child = null; job.pid = null; job.pgid = null;
     save(job);
     if (job.writer === "amt") {
-      if (status === "error") agent({id: "part-" + job.id, event: "status", text: String(error).split("\n")[0].slice(0, 200)}); // the Failed row says why
+      if (status === "error") agent({id: "part-" + job.id, event: "status", text: String(error).trim().split("\n").pop().slice(0, 200)}); // the Failed row says why: the last line (a traceback's own error)
       agent({id: "part-" + job.id, event: "done", state: status === "done" ? "done" : status === "cancelled" ? "stopped" : "failed"});
     }
     log(`parts ${job.id} ${job.writer} ${status}${error ? ": " + String(error).split("\n")[0].slice(0, 120) : ""}`);
   }
 
+  // A recorded pgid is killed only while its leader is still our child: after a reboot the number may belong to
+  // someone else's group. The note model's command line carries the job's folder (its id); a Claude child's carries
+  // the writer's own flags.
+  function ownsGroup(job) {
+    let cmd = ""; try { cmd = spawnSync("/bin/ps", ["-o", "command=", "-p", String(job.pgid)], {encoding: "utf8", timeout: 3000}).stdout || ""; } catch (err) { return false; }
+    return cmd.includes(job.id) || (job.writer !== "amt" && cmd.includes("--no-session-persistence") && cmd.includes("--json-schema"));
+  }
   function startupCleanup() {
     let ids = []; try { ids = fs.readdirSync(dir).filter(n => ID_RE.test(n)); } catch (err) { /* empty */ }
     for (const id of ids) {
       const job = load(id);
       if (!job || job.status !== "running") continue;
-      killGroup(job, "SIGKILL");
+      if (job.pgid && ownsGroup(job)) killGroup(job, "SIGKILL"); else if (job.pgid) log(`parts ${id}: pgid ${job.pgid} is not this job's any more; not killed`);
       job.status = "error"; job.error = RESTARTED; job.ended = now(); job.pid = null; job.pgid = null;
       save(job);
       if (job.writer === "amt") agent({id: "part-" + job.id, event: "done", state: "failed"});
@@ -237,7 +252,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     });
     child.stderr.on("data", d => { job.stderr.push(...String(d).split(/[\n\r]/).filter(l => l.trim() && !/it\/s\]/.test(l))); if (job.stderr.length > 40) job.stderr = job.stderr.slice(-40); }); // tqdm bars are not errors
     child.on("error", err => end(job, "error", "could not start the note model: " + err.message));
-    child.on("exit", (code, sig) => {
+    child.on("close", (code, sig) => { // close, not exit: the last stdout line (the final take) is read first
       if (job.status !== "running") return;
       if (job.cancelling) return end(job, "cancelled");
       if (code === 0) return end(job, "done");
@@ -266,12 +281,14 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
       child.stdin.on("error", () => { /* a child that died before reading */ });
       child.stdin.end(prompt);
       child.on("error", err => finish({error: "could not start Claude: " + err.message}));
-      child.on("exit", code => {
+      child.on("close", code => { // close, not exit: all of stdout is in
         if (job.cancelling) return finish({stop: true});
-        if (code !== 0) return finish({error: claudeFailure(out, errText, code)});
-        let usage = null; try { const r = JSON.parse(out.trim()); usage = r.usage ? {in: r.usage.input_tokens, out: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens, cacheWrite: r.usage.cache_creation_input_tokens} : null; } catch (err) { /* counted as no answer below */ }
-        let from = "none"; try { const r = JSON.parse(out.trim()); from = r.structured_output && typeof r.structured_output === "object" ? "structured_output" : "result"; } catch (err) { /* no json */ }
-        log(`parts ${job.id}: ${label} answered in ${from}`); // where the CLI put the schema answer (docs/parts.md)
+        let r = null; try { r = JSON.parse(out.trim()); } catch (err) { /* counted as no answer below */ }
+        if (code !== 0 || (r && r.is_error)) return finish({error: claudeFailure(out, errText, code)}); // a limit is not retried
+        const other = modelMismatch(out, model);
+        if (other) return finish({error: `${label} was asked, but ${other} answered`});
+        const usage = r && r.usage ? {in: r.usage.input_tokens, out: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens, cacheWrite: r.usage.cache_creation_input_tokens} : null;
+        log(`parts ${job.id}: ${label} answered in ${r && r.structured_output && typeof r.structured_output === "object" ? "structured_output" : r ? "result" : "no json"}`); // where the CLI put the schema answer (docs/parts.md)
         finish({notes: claudeNotes(out), usage});
       });
     });
@@ -332,10 +349,10 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
       return true;
     }
   }
-  async function readBody(req, max) {
-    let raw = "";
-    for await (const c of req) { raw += c; if (raw.length > max) return {tooBig: true}; }
-    return {raw};
+  async function readBody(req, max) { // bytes, then one utf8 decode: a character split across chunks stays whole
+    const chunks = []; let n = 0;
+    for await (const c of req) { n += c.length; if (n > max) return {tooBig: true}; chunks.push(c); }
+    return {raw: Buffer.concat(chunks).toString("utf8")};
   }
   async function route(req, res, url, {json}) {
     const m = url.pathname.match(/^\/v1\/parts(?:\/([^/]+))?(?:\/(kept))?$/);
@@ -352,6 +369,7 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
     if (sub === "kept") {
       if (req.method !== "POST") { json(res, 405, {error: {message: "POST only"}}); return true; }
       if (!job) { json(res, 404, {error: {message: "no such job"}}); return true; }
+      if (job.status !== "done") { json(res, 409, {error: {message: "the job is " + job.status + "; a take is kept only from a finished job"}}); return true; }
       const {raw, tooBig} = await readBody(req, 4096);
       if (tooBig) { json(res, 413, {error: {message: "too big"}}); return true; }
       let b; try { b = JSON.parse(raw || "{}"); } catch (err) { json(res, 400, {error: {message: "bad JSON"}}); return true; }
@@ -401,9 +419,11 @@ export function createParts({dir, engineFile, py: pyOverride, script, claudeBin 
         bar: r.writer === "amt" ? 0 : null, bars: r.writer === "amt" ? r.span.bars : null, notes: r.writer === "amt" ? 0 : null, pct: r.writer === "amt" ? 0 : null,
         started: now(), ended: null, error: null, done: [], pid: null, pgid: null, stderr: [], subs: new Set(), child: null, timer: null};
       jobs.set(id, job);
-      fs.mkdirSync(jobDir(id), {recursive: true});
-      fs.writeFileSync(path.join(jobDir(id), "request.json"), JSON.stringify(r));
-      try { if (r.writer === "amt") startAmt(job); else startClaude(job, r); } catch (err) { end(job, "error", "could not start: " + err.message); json(res, 500, {error: {message: "could not start: " + err.message}}); return true; }
+      try {
+        fs.mkdirSync(jobDir(id), {recursive: true});
+        fs.writeFileSync(path.join(jobDir(id), "request.json"), JSON.stringify(r));
+        if (r.writer === "amt") startAmt(job); else startClaude(job, r);
+      } catch (err) { end(job, "error", "could not start: " + err.message); json(res, 500, {error: {message: "could not start: " + err.message}}); return true; }
       log(`parts ${id} start ${r.writer} (${r.name})`);
       json(res, 200, {id, status: "running"});
       return true;
