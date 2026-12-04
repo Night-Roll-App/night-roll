@@ -4326,23 +4326,37 @@ it. `initCatalog` in the app also fetches the bundle's own
 list offline or with a repo that lacks them; `readData` for a
 `bundledPath()` (albums/starters/…) asks the repo first and falls back
 to the bundle. Since 2026-12-03 the bundle also carries Night Roll's own
-three chip albums (`BUNDLED_DIRS` in platform/folder.js = tools/package.mjs
-`ALLOWED_ALBUM_DIRS`): albums/nes/lantern-keep, albums/game-boy/pocket-tides,
-albums/snes/glass-meridian — Josh's songs as real chip files, captured ahead of
-time by `tools/demo-albums/bundle.mjs` (the app's own import, headless) so they
-are catalog albums like the Starters: read-only, no song card in localStorage,
-present on every install from the manifest. Their chip files sit in the album
-folder (exact paths in `ALLOWED_AUDIO_PATHS`) and album.json says
-`nsf.local: true`: `vaultFetch(file, local)` reads `albums/<vault>` through
-`readData` (bundle or site) instead of the archive, with no IndexedDB copy.
-`chipSource` ignores a local album's info for a song it does not list (the same
-zip imported on the device lands in the same folder as track-NN and keeps its
-own record); `playerGames()` hides a bundled console album while an import
-with the same folder (or title + system) exists. album.json may carry `artist`
-(shown on the game's page and the lock screen) and `composer` / `composers`
-(per song; stored only — the composer design decides the UI). To change a
-song: `node tools/demo-albums/build.mjs && node tools/demo-albums/bundle.mjs`,
-then add the new .mid SHA-256s to app-player tools/check-release.sh. Harness: `createApp({edition: "app"})` swaps the
+three albums (`BUNDLED_DIRS` in platform/folder.js = tools/package.mjs
+`ALLOWED_ALBUM_DIRS`): albums/originals/lantern-keep, pocket-tides,
+glass-meridian — the "Night Roll Originals". Each song is Josh's own song as
+Night Roll plays it: `tools/demo-albums/bundle.mjs` copies the .mid byte for
+byte from albums/compositions/ (read only) and writes beside it the
+annotations that decide its sound, whole (track: voice / vol / mute / pan,
+tempo:, timesig:, loop:, lane:, pickup:); keys, chords, sections and notes
+stay home. Origin "starter": read-only, no song card in localStorage, present
+on every install from the manifest; no `nsf` block, so the synth plays them
+(src/audio/ has no edition switch — the same plan in is the same sound out;
+tests/player-demo-albums compares Night Roll's plan for his file with the
+Retro Player's plan for the copy, track by track and note by note).
+album.json: `artist`, `composer`, `tracks: {slug: {track}}` (the album's
+order where there is no `nsf.tracks` — album-order.js albumTrackMap reads
+either) and `voicesLeftOut`: a `game:`/`sf2:` voice is a sample out of a game
+file or a device's own font and cannot ship, so that track plays the wave it
+is named after ("triangle"), else the default wave; the bundler prints it.
+The first build (2026-12-03 morning) shipped these as chip files made for the
+how-to videos (albums-demo/, below): three channels and three made-up
+instruments, drums 6 LU too loud, no strings — Josh: "I was expecting to
+hear the exact same stuff that I hear in Night Roll". `nsf.local` (a console
+file in the album's own folder, chip.js vaultFetch) still works and nothing
+uses it today.
+Sampled voices in the Retro Player: `tools/package.mjs --player` ships only
+the vendor/soundfonts files the bundled albums' own track lines name
+(tools/demo-albums/voices.mjs `voicesUsed` — never a hand list; 5 of 36 today,
+12.8 MB of 83 MB) plus vendor/soundfonts/LICENSE.md; an unknown voice, a
+missing file or a `game:`/`sf2:` voice in a bundled album fails the build.
+The editor's bundles keep all 36. To change a song or the picks:
+`node tools/demo-albums/bundle.mjs`, then put the new .mid SHA-256s in
+app-player tools/check-release.sh. Harness: `createApp({edition: "app"})` swaps the
 EDITION line like the packager does.
 
 **Settings tabs (2026-09-27).** The sheet is three panes behind a `.seg`

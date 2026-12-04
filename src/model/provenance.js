@@ -55,8 +55,8 @@ export const PROVENANCE_RE = /^(forked|moved) from /;
 // outside the read-only corpora — and this device holds its local copy (or
 // the song carries provenance). The FF1 corpus, chip captures and the
 // bundled starters are annotate-only; Save As forks them into a folder.
-export const READONLY_DIRS = ["albums/nes/final-fantasy-i/", "albums/starters/", "albums/imports/"];
-// the FF1 corpus, the bundled starters, the pre-move imports folder
+export const READONLY_DIRS = ["albums/nes/final-fantasy-i/", "albums/starters/", "albums/originals/", "albums/imports/"];
+// the FF1 corpus, the bundled starters, Night Roll's own bundled albums, the pre-move imports folder
 // A chip capture is read-only wherever its folder sits (Josh's "NES/My Covers"
 // may live beside "nes/mega-man-2"): known by its draft's capture stamp on
 // the device that made it, by album.json's nsf block anywhere else.
@@ -190,7 +190,7 @@ export function slugify(s) {
 // it a name").
 export function untitledKey() { let n = 1; while (localStorage.getItem(draftStoreKey("local/untitled-" + n + ".mid"))) n++; return "local/untitled-" + n + ".mid"; }
 export function isUnsaved(key) { return !!key && key.startsWith("local/"); }
-export const RESERVED_FOLDERS = ["final-fantasy-i", "imports", "starters", "local", "albums"];
+export const RESERVED_FOLDERS = ["final-fantasy-i", "imports", "starters", "originals", "local", "albums"];
 export function folderFromInput(text) { // "NES/My Covers" → "nes/my-covers"; null when empty or reserved
   const parts = (text || "").split("/").map(slugify).filter(x => x && x !== "untitled");
   if (!parts.length || RESERVED_FOLDERS.includes(parts[0])) return null;

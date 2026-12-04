@@ -1,0 +1,22 @@
+{
+ "title": "Pocket Tides",
+ "artist": "Night Roll",
+ "composer": "Josh Cough",
+ "order": 50,
+ "songs": {
+  "carnival": "Carnival",
+  "borrowed-tears": "Borrowed Tears",
+  "threnody-ii": "Threnody II"
+ },
+ "tracks": {
+  "carnival": {
+   "track": 1
+  },
+  "borrowed-tears": {
+   "track": 2
+  },
+  "threnody-ii": {
+   "track": 3
+  }
+ }
+}

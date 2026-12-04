@@ -23,7 +23,7 @@
 // build (night-roll-app/build-ipad.sh) packages without it and keeps them.
 //
 // The ship guard (exit 1 on any hit): no album but albums/starters/** and Night
-// Roll's own three chip albums (ALLOWED_ALBUM_DIRS) in the output; no file anywhere in it whose path or text mentions a game we do not
+// Roll's own three albums (albums/originals/**, ALLOWED_ALBUM_DIRS) in the output; no file anywhere in it whose path or text mentions a game we do not
 // own (final-fantasy, mega-man, tmnt, nintendo, capcom, konami, square) except
 // index.html's own prose about the site; nothing from albums/compositions/,
 // journals or analysis docs; index.html identical to the repo's apart from
@@ -36,6 +36,7 @@ import {readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync,
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {execSync} from "node:child_process";
+import {voicesUsed} from "./demo-albums/voices.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
@@ -57,10 +58,16 @@ const STORE_TEXT =/\.(html|js|mjs|json|md|txt|css|webmanifest|svg|xml)$|^[^.]+$/
 // game-audio files; a .mid is music too unless it is one of the starters
 const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gbs|gsf|minigsf|vgm|vgz|gym|2sf|ncsf|ssf|dsf|hes|kss|ay|sap|mod|xm|it|s3m|vab|seq|psarc|wem|sng|mid|midi|wav|m4a|mp3|ogg|flac|caf|aif|aiff|opus)$/i;
 // the same list is in every store app's tools/check-release.sh; rendered audio (wav m4a ...) ships only at an exact path here
-// Night Roll's own albums (tools/demo-albums/bundle.mjs; Josh, 2026-12-03: his songs ship as the default library): their chip files, exact paths
-const ALLOWED_AUDIO_PATHS = ["albums/nes/lantern-keep/lantern-keep.nsf", "albums/game-boy/pocket-tides/pocket-tides.gbs",
-  "albums/snes/glass-meridian/blades-under-a-red-moon.spc", "albums/snes/glass-meridian/baseball-beach-song.spc", "albums/snes/glass-meridian/night-black.spc"];
-const ALLOWED_ALBUM_DIRS = ["albums/starters", "albums/nes/lantern-keep", "albums/game-boy/pocket-tides", "albums/snes/glass-meridian"]; // = src/platform/folder.js BUNDLED_DIRS
+const ALLOWED_AUDIO_PATHS = []; // none today: Night Roll's own albums are .mid + annotations, played by the app's synth
+// Night Roll's own albums (tools/demo-albums/bundle.mjs; Josh, 2026-12-03: his songs ship as the default library)
+const ALLOWED_ALBUM_DIRS = ["albums/starters", "albums/originals/lantern-keep", "albums/originals/pocket-tides", "albums/originals/glass-meridian"]; // = src/platform/folder.js BUNDLED_DIRS
+// --player: of vendor/soundfonts (36 instruments, 83 MB) only the files the bundled albums' own track: annotations
+// name ship (tools/demo-albums/voices.mjs; Josh, 2026-12-03) — the player has no voice menu and an import never uses
+// one. A voice with no file, or a game:/sf2: voice, fails the build there. The editor's bundles keep the whole set.
+const SOUNDFONT_DIR = path.join(ROOT, "vendor", "soundfonts");
+let PLAYER_VOICES = [];
+if (PLAYER) try { PLAYER_VOICES = voicesUsed(ALLOWED_ALBUM_DIRS); } catch (err) { console.error("SHIP GUARD FAILED:\n  " + (err && err.message || err)); process.exit(1); }
+const SOUNDFONT_SKIP = PLAYER ? readdirSync(SOUNDFONT_DIR).filter(f => f.endsWith(".json") && !PLAYER_VOICES.some(v => v.file + ".json" === f)).map(f => path.join(SOUNDFONT_DIR, f)) : [];
 const FORBIDDEN = /final[-_ ]?fantasy|mega[-_ ]?man|tmnt|teenage mutant|nintendo|capcom|konami|square ?enix|castlevania|zelda|metroid/i;
 const TOP_FILES = ["index.html", "sw.js", "app.webmanifest", "404.html", "LICENSE"];
 const TOP_DIRS = ["vendor", "icons", "src", "css", "help"];
@@ -317,7 +324,7 @@ if (!CHECK_ONLY) {
   rmSync(OUT, {recursive: true, force: true});
   mkdirSync(OUT, {recursive: true});
   for (const f of TOP_FILES) if (existsSync(path.join(ROOT, f))) copyFileSync(path.join(ROOT, f), path.join(OUT, f));
-  for (const d of TOP_DIRS) if (existsSync(path.join(ROOT, d))) copyDir(path.join(ROOT, d), path.join(OUT, d), d === "vendor" ? [path.join(ROOT, "vendor", "ai", "bridge")] : d === "icons" ? [path.join(ROOT, "icons", "player")] : []);
+  for (const d of TOP_DIRS) if (existsSync(path.join(ROOT, d))) copyDir(path.join(ROOT, d), path.join(OUT, d), d === "vendor" ? [path.join(ROOT, "vendor", "ai", "bridge"), ...SOUNDFONT_SKIP] : d === "icons" ? [path.join(ROOT, "icons", "player")] : []);
   // the Retro Player wears its own icon (Spoony the bard, docs/brand/mascots/spoony/P27-1024.png, Josh 2026-11-28):
   // icons/player/ replaces the web/PWA icons by name; no other edition ships that folder
   if (PLAYER) for (const f of readdirSync(path.join(ROOT, "icons", "player"))) copyFileSync(path.join(ROOT, "icons", "player", f), path.join(OUT, "icons", f));
@@ -382,6 +389,12 @@ if (STORE) for (const f of files) {
     });
   }
 }
+// --player: the sampled voices in the output are exactly the ones its albums name, each with the license notice beside it
+if (PLAYER && !CHECK_ONLY) {
+  const got = files.map(rel).filter(r => /^vendor\/soundfonts\/.*\.json$/.test(r)).sort(), want = PLAYER_VOICES.map(v => "vendor/soundfonts/" + v.file + ".json").sort();
+  if (got.join() !== want.join()) fail("player: vendor/soundfonts holds " + (got.join(", ") || "nothing") + "; the bundled albums name " + (want.join(", ") || "nothing"));
+  if (want.length && !existsSync(path.join(OUT, "vendor", "soundfonts", "LICENSE.md"))) fail("player: vendor/soundfonts/LICENSE.md (the samples' license notice) is not in the output");
+}
 for (const m of SRC.unresolved) fail("src/" + m + " is imported but does not exist");
 for (const m of SRC.all) if (!SRC.reachable.includes(m)) fail("src/" + m + " exists but is not reachable from src/main.js");
 // Files the library's index.js exports (transitively) are its public API for
@@ -414,4 +427,5 @@ if (problems.length) {
   process.exit(1);
 }
 const size = files.reduce((n, f) => n + statSync(f).size, 0);
-console.log((CHECK_ONLY ? "ship guard: clean (check only)" : "packaged" + (PLAYER ? " (player)" : STORE ? " (store)" : "") + " → " + OUT) + "\n  runtime modules: " + RUNTIME.length + "\n  albums: " + (shipManifest.map(a => a.title).join(", ") || "(none yet — add albums/starters/)") + "\n  songs: " + shipManifest.reduce((n, a) => n + a.songs.length, 0) + (CHECK_ONLY ? "" : "\n  files: " + files.length + ", " + (size / 1048576).toFixed(1) + " MB"));
+console.log((CHECK_ONLY ? "ship guard: clean (check only)" : "packaged" + (PLAYER ? " (player)" : STORE ? " (store)" : "") + " → " + OUT) + "\n  runtime modules: " + RUNTIME.length + "\n  albums: " + (shipManifest.map(a => a.title).join(", ") || "(none yet — add albums/starters/)") + "\n  songs: " + shipManifest.reduce((n, a) => n + a.songs.length, 0) + (CHECK_ONLY ? "" : "\n  files: " + files.length + ", " + (size / 1048576).toFixed(1) + " MB") +
+  (PLAYER ? "\n  sampled voices: " + (PLAYER_VOICES.map(v => v.voice + " " + (statSync(path.join(SOUNDFONT_DIR, v.file + ".json")).size / 1048576).toFixed(1) + " MB").join(", ") || "none") : ""));

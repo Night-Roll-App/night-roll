@@ -1,0 +1,9 @@
+{ "format": "night-roll-annotations", "version": 2, "song": "ambush", "origin": {"kind":"starter"}, "notes": [
+  {"at":[1,1],"type":"timesig","timesig":"4/4"},
+  {"at":[1,1],"type":"lane","lane":28},
+  {"at":[1,1],"type":"track","track":"voice5","voice":"square"},
+  {"at":[1,1],"type":"track","track":"pulse2","voice":"square25"},
+  {"at":[1,1],"type":"track","track":"pulse1","voice":"square"},
+  {"at":[1,1],"type":"track","track":"triangle","voice":"triangle"},
+  {"at":[21,1],"type":"loop","loop":"5.1"}
+] }

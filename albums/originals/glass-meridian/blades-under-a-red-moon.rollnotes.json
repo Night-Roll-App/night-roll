@@ -1,0 +1,8 @@
+{ "format": "night-roll-annotations", "version": 2, "song": "blades-under-a-red-moon", "origin": {"kind":"starter"}, "notes": [
+  {"at":[1,1],"type":"tempo","bpm":175},
+  {"at":[1,1],"type":"lane","lane":35},
+  {"at":[1,1],"type":"timesig","timesig":"4/4"},
+  {"at":[1,1],"type":"track","track":"pulse1.1","voice":"square"},
+  {"at":[1,1],"to":[27,2],"type":"track","track":"pulse2.1","voice":"square25","color":"#9b59d0"},
+  {"at":[35,3],"to":[36,2],"type":"loop","loop":"3.1"}
+] }

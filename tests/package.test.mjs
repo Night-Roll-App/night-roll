@@ -38,8 +38,8 @@ test("package: builds the app edition into a temp dir with only starter albums a
   const files = walk(out).map(f => path.relative(out, f));
   assert.ok(!files.some(f => /final-fantasy|mega-man|tmnt|compositions/.test(f)), "no game albums or compositions in the output");
   const manifest = JSON.parse(readFileSync(path.join(out, "albums", "manifest.json"), "utf8"));
-  // the Starters and Night Roll's own three chip albums (tools/demo-albums/bundle.mjs), nothing else
-  const OURS = ["albums/starters/", "albums/nes/lantern-keep/", "albums/game-boy/pocket-tides/", "albums/snes/glass-meridian/"];
+  // the Starters and Night Roll's own three albums (tools/demo-albums/bundle.mjs), nothing else
+  const OURS = ["albums/starters/", "albums/originals/lantern-keep/", "albums/originals/pocket-tides/", "albums/originals/glass-meridian/"];
   for (const al of manifest) for (const s of al.songs) { assert.ok(OURS.some(d => s.path.startsWith(d)), s.path); assert.ok(existsSync(path.join(out, s.path)), s.path); }
   assert.deepEqual(manifest.map(al => al.title).sort(), ["Glass Meridian", "Lantern Keep", "Pocket Tides", "Starters"]);
   assert.deepEqual(files.filter(f => f.startsWith("albums/")).map(f => f.split("/").slice(0, -1).join("/") + "/").filter((d, i, l) => d !== "albums/" && l.indexOf(d) === i).sort(), OURS.slice().sort(), "no other album folder");
@@ -126,7 +126,7 @@ test("package --store: the TestFlight bundle names no repo, no site, no archive,
       const m = bad.exec(readFileSync(path.join(out, f), "utf8"));
       assert.equal(m, null, f + " mentions " + (m && m[0]));
     }
-    if (/\.(nsf|spc|psf|minipsf|usf|gbs|vgm|psarc|wem|midi?)$/i.test(f)) assert.ok(/^albums\/(starters|nes\/lantern-keep|game-boy\/pocket-tides|snes\/glass-meridian)\//.test(f), "music outside the starters and Night Roll's own albums: " + f);
+    if (/\.(nsf|spc|psf|minipsf|usf|gbs|vgm|psarc|wem|midi?)$/i.test(f)) assert.ok(/^albums\/(starters|originals\/(lantern-keep|pocket-tides|glass-meridian))\/[^/]+\.mid$/.test(f), "music outside the starters and Night Roll's own albums, or a console file: " + f);
   }
   // the guard's own regexes fire on what they must and not on a URL built from a typed repo
   const src = readFileSync(tool, "utf8");

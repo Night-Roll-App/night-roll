@@ -96,13 +96,15 @@ export const PLAYER_SYSTEMS = [
 ];
 export const PLAYER_OTHER_SYSTEM = "Other"; // MIDI imports and the starters: no console
 // The house section (Josh, 2026-12-03: his own albums under NES / Game Boy / SNES "might look sketchy" as fake games):
-// Night Roll's three albums that ship in the app list in one section of their own, last; the Starters are not
-// originals and stay under Other. A house album keeps its console in g.system (a search for "nes" still finds Lantern
-// Keep; the dedupe against the user's own import of the same zip reads it), and its line names that console's sound.
+// Night Roll's three albums that ship in the app (albums/originals/) list in one section of their own, last; the
+// Starters are not originals and stay under Other. A house album is no console's: his songs with the voices he wrote
+// them on, played by the synth as Night Roll plays them (Josh, 2026-12-03: "I was expecting to hear the exact same
+// stuff that I hear in Night Roll" — the first build's chip files were three channels and made-up instruments), so
+// it has no system and its line names the artist alone.
 // The wording is Josh's (he picked "Night Roll Originals"): only here. The id is the fold pref's key and never
 // follows the wording.
-export const PLAYER_HOUSE = {id: "originals", label: "Night Roll Originals", chip: "Originals", artist: "Night Roll", sound: " sound"};
-export function playerHouseLine(g) { return (g.artist || PLAYER_HOUSE.artist) + " · " + g.system + PLAYER_HOUSE.sound; } // "Night Roll · NES sound"
+export const PLAYER_HOUSE = {id: "originals", label: "Night Roll Originals", chip: "Originals", artist: "Night Roll", dir: "albums/originals/"};
+export function playerHouseLine(g) { return g.artist || PLAYER_HOUSE.artist; } // "Night Roll"
 export function playerSystemOf(path) {
   const top = folderOf(path || "").split("/")[0];
   const sys = PLAYER_SYSTEMS.find(x => x.dir === top);
@@ -128,7 +130,7 @@ export function playerGames() {
     const id = "pub:" + album, fxMode = playerFxMode(id);
     const split = playerFxSplit(albumEffectiveOrder(album).map(([t, p]) => [t, p]), p => { const e = albumEffectOf(album, p); return !!(e && e.isEffect); }, fxMode);
     const meta = albumMetaCache["albums/" + folderOf(list[0][1])];
-    out.push({id, title: album, system: playerSystemOf(list[0][1]), artist: (meta && typeof meta.artist === "string" && meta.artist) || "", local: false, bundled: bundledPath(list[0][1]), house: bundledPath(list[0][1]) && !!playerSystemOf(list[0][1]), dir: folderOf(list[0][1]), ordered: albumHasTrackData(album), fxMode, ...split});
+    out.push({id, title: album, system: playerSystemOf(list[0][1]), artist: (meta && typeof meta.artist === "string" && meta.artist) || "", local: false, bundled: bundledPath(list[0][1]), house: bundledPath(list[0][1]) && list[0][1].startsWith(PLAYER_HOUSE.dir), dir: folderOf(list[0][1]), ordered: albumHasTrackData(album), fxMode, ...split});
   }
   const folders = localFolders();
   for (const [folder, keys] of Object.entries(folders)) {
@@ -606,7 +608,7 @@ export function playerDeviceWord() { // the Remove line names the device the son
 export function playerGameMeta(g, playing, full) { // the grey line under a title: "Playing · SNES · 14 songs"; full (the game's page, its "…"): "· 9 sound effects" too
   const n = g.songs.length, fx = (g.effects || []).length;
   const count = g.tagged && g.tagged.length ? n + (n === 1 ? " track" : " tracks") : n + (n === 1 ? " song" : " songs") + (full && fx ? " · " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
-  if (g.house) return [playing ? "Playing" : "", playerHouseLine(g), count].filter(Boolean).join(" · "); // "Night Roll · NES sound · 3 songs": never a bare console name on what is not a game
+  if (g.house) return [playing ? "Playing" : "", playerHouseLine(g), count].filter(Boolean).join(" · "); // "Night Roll · 3 songs": no console's name on what is not a game
   return [playing ? "Playing" : "", full ? g.artist : "", g.system, count].filter(Boolean).join(" · "); // the artist, where the album names one (album.json): on the game's page
 }
 function metaLine(g, playing, cls, full) {
@@ -1230,7 +1232,8 @@ function renderHelp(body) {
   body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded. Import your own files from Files or any app's share sheet."));
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
-  body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep (NES sound), Pocket Tides (Game Boy sound) and Glass Meridian (SNES sound) are Night Roll's own albums, not games: original songs written in Night Roll, built into real chip files and played through the same emulation as anything you import."));
+  body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep, Pocket Tides and Glass Meridian are Night Roll's own albums, not games: original songs written in Night Roll, played here with the same instruments they were written on."));
+  body.appendChild(p("Sounds: FluidR3_GM by Frank Wen (MIT), via Benjamin Gleitzman's midi-js-soundfonts (MIT)."));
   body.appendChild(p("Night Roll, the piano-roll editor these tools come from, is a separate iPad app."));
   body.appendChild(nrAppsBlock(null, true)); // the other Night Roll apps, with App Store links
 }

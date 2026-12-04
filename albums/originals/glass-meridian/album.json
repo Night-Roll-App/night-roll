@@ -1,0 +1,22 @@
+{
+ "title": "Glass Meridian",
+ "artist": "Night Roll",
+ "composer": "Josh Cough",
+ "order": 50,
+ "songs": {
+  "blades-under-a-red-moon": "Blades Under a Red Moon",
+  "baseball-beach-song": "Baseball Beach Song",
+  "night-black": "Night Black"
+ },
+ "tracks": {
+  "blades-under-a-red-moon": {
+   "track": 1
+  },
+  "baseball-beach-song": {
+   "track": 2
+  },
+  "night-black": {
+   "track": 3
+  }
+ }
+}

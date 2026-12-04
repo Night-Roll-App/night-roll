@@ -1,86 +1,74 @@
 #!/usr/bin/env node
-// Puts the demo albums (albums-demo/, written by build.mjs) into albums/ as bundled, read-only albums: the Retro
-// Player's and the app's default library beside the Starters (Josh, 2026-12-03: "Get my music out there… it can
-// serve as music for those systems"). Usage: node tools/demo-albums/build.mjs && node tools/demo-albums/bundle.mjs
+// Puts Night Roll's own three albums into albums/originals/ as bundled, read-only albums: the Retro Player's and the
+// app's default library beside the Starters (Josh, 2026-12-03: "Get my music out there").
+// Usage: node tools/demo-albums/bundle.mjs
 //
-// Each zip goes through the app's own Import → Capture all → Publish (tools/import-set.mjs: the real chip emulation
-// and note capture, in the vm), so albums/<console>/<slug>/ holds what a published capture album holds: the .mid per
-// song, its loop note, album.json with the nsf: block. Three things are added here, none of them music:
-//   - the chip files themselves sit IN the album folder and album.json says nsf.local: true — the console voice is
-//     rendered from them (src/audio/chip.js vaultFetch), read from the bundle or the site, never from an archive
-//   - nsf.tracks[].track: the album's own order (the playlist's, the file names')
-//   - artist "Night Roll", composer "Josh Cough"
-// Captured ahead of time, not on first launch: an import on the device writes a song card per track into its storage
-// and shows up as the user's own import; these are part of the app, like the Starters (tools/package.mjs
-// ALLOWED_ALBUM_DIRS, src/platform/folder.js BUNDLED_DIRS).
-import "../vm-flag.mjs";
-import { readFileSync, writeFileSync, rmSync, readdirSync, existsSync } from "node:fs";
+// Each song is his own song as Night Roll plays it (Josh, 2026-12-03: "I was expecting to hear the exact same stuff
+// that I hear in Night Roll"): the .mid copied byte for byte from albums/compositions/ (read only — never written)
+// and, beside it, the annotations that decide its sound, copied whole: track: (voice, volume, mute, pan), tempo:,
+// timesig:, loop:, lane:. His analysis (keys, chords, sections, notes) stays home. Nothing is arranged, thinned or
+// re-voiced here; the app's own synth plays the copy exactly as it plays the source (tests/player-demo-albums).
+// These replaced the chip files of 2026-12-03 (build.mjs's .nsf/.gbs/.spc, made for the how-to videos: three
+// channels and made-up instruments, not his voices). build.mjs still writes those into albums-demo/.
+//
+// A voice that cannot ship stops the build or is said out loud, never silently swapped:
+//   - sf-* (the sampled instruments): its vendor/soundfonts file must exist — tools/package.mjs --player ships
+//     exactly the files these albums name, read from the bundled annotations, not from a list
+//   - game:/sf2: (a sample out of a game file or a device's own SoundFont): not ours to ship. The track plays the
+//     wave it is named after (his tracks are named for the chip voice they were written for: "triangle"), else the
+//     app's default wave; the build prints it and album.json lists it ("voicesLeftOut").
+import { readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, copyFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { importSet, gatherFiles } from "../import-set.mjs";
+import { NES_ALBUM } from "./nes.mjs";
+import { GB_ALBUM } from "./gb.mjs";
+import { SPC_ALBUM } from "./spc.mjs";
+import { voicesUsed } from "./voices.mjs";
 
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 export const ARTIST = "Night Roll", COMPOSER = "Josh Cough";
-export const BUNDLED_DEMO = [
-  {slug: "lantern-keep", title: "Lantern Keep", console: "nes", ext: ".nsf"},
-  {slug: "pocket-tides", title: "Pocket Tides", console: "game-boy", ext: ".gbs"},
-  {slug: "glass-meridian", title: "Glass Meridian", console: "snes", ext: ".spc", perFile: true},
-];
-// one fixed stamp: a rebuild of unchanged songs writes the same bytes
-const AT = "2026-12-03T00:00:00.000Z", STAMP = Date.parse(AT);
-const baseOf = key => key.split("/").pop().replace(/\.mid$/, "");
-const spcTitle = b => new TextDecoder("latin1").decode(b.subarray(0x2E, 0x4E)).replace(/\0.*$/, "").trim();
+export const ORIGINALS_DIR = "albums/originals";
+// the albums and their songs are the demo albums' own lists (nes.mjs / gb.mjs / spc.mjs: Josh's picks, his order)
+export const BUNDLED_DEMO = [NES_ALBUM, GB_ALBUM, SPC_ALBUM].map(a => ({slug: a.file, title: a.game, songs: a.songs}));
+export const SOUND_TYPES = ["track", "tempo", "timesig", "loop", "lane", "pickup"]; // what a song's playback reads
+const WAVES = ["triangle", "square", "sine", "sawtooth"]; // src/audio/voices.js VOICE_GROUPS "NES / waves" ids a track may be named after
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-async function bundle(a) {
-  const dir = path.join(ROOT, "albums", a.console, a.slug);
+function bundle(a) {
+  const dir = path.join(ROOT, ORIGINALS_DIR, a.slug);
   rmSync(dir, {recursive: true, force: true}); // ours alone: every file in it is written below
-  const zip = path.join(ROOT, "albums-demo", a.slug + ".zip");
-  const res = await importSet({src: zip, slug: a.slug, title: a.title, console: a.console, out: ROOT, publish: false, secs: null}, console.log);
-  const bad = res.rows.filter(r => r.st !== "done" || !r.key);
-  if (bad.length) throw new Error(a.slug + ": not captured: " + bad.map(r => r.title + " (" + (r.msg || r.st) + ")").join(", "));
-  const metaFile = path.join(dir, "album.json");
-  const meta = JSON.parse(readFileSync(metaFile, "utf8"));
-  res.rows.forEach((r, i) => {
-    const t = meta.nsf.tracks[baseOf(r.key)];
-    if (!t) throw new Error(a.slug + ": album.json has no track for " + r.key);
-    t.track = i + 1;
-  });
-  const picked = gatherFiles(zip);
-  if (a.perFile) { // one chip file per song, beside its .mid under the same name
-    const chips = picked.filter(f => f.name.toLowerCase().endsWith(a.ext));
-    if (chips.length !== res.rows.length) throw new Error(a.slug + ": " + chips.length + " chip files for " + res.rows.length + " songs");
-    res.rows.forEach((r, i) => {
-      if (spcTitle(chips[i].bytes) !== r.title) throw new Error(a.slug + ": " + chips[i].name + " is not " + r.title);
-      writeFileSync(path.join(dir, baseOf(r.key) + a.ext), chips[i].bytes);
+  mkdirSync(dir, {recursive: true});
+  const songs = {}, tracks = {}, leftOut = [];
+  a.songs.forEach((s, i) => {
+    const base = slug(s.title), src = path.join(ROOT, "albums", "compositions", s.id);
+    copyFileSync(src + ".mid", path.join(dir, base + ".mid"));
+    const all = existsSync(src + ".rollnotes.json") ? JSON.parse(readFileSync(src + ".rollnotes.json", "utf8")).notes || [] : [];
+    const kept = all.filter(n => SOUND_TYPES.includes(n.type)).map(n => {
+      if (n.type !== "track" || typeof n.voice !== "string" || !/^(game|sf2):/.test(n.voice)) return n;
+      const {voice, ...rest} = n;
+      const wave = WAVES.includes(String(n.track).toLowerCase()) ? String(n.track).toLowerCase() : null;
+      leftOut.push({song: base, track: n.track, kind: voice.split(":")[0], plays: wave || "auto"});
+      return wave ? {...rest, voice: wave} : rest;
     });
-    meta.nsf.vault = a.console + "/" + a.slug + "/";
-  } else {
-    const chip = picked.find(f => f.name.toLowerCase().endsWith(a.ext));
-    if (!chip) throw new Error(a.slug + ": no " + a.ext + " in the zip");
-    writeFileSync(path.join(dir, a.slug + a.ext), chip.bytes);
-    meta.nsf.vault = a.console + "/" + a.slug + "/" + a.slug + a.ext;
-  }
-  const {title, order, songs, nsf, ...rest} = meta;
-  writeFileSync(metaFile, JSON.stringify({title, artist: ARTIST, composer: COMPOSER, order, songs, nsf: {local: true, ...nsf}, ...rest}, null, 1) + "\n");
-  for (const f of readdirSync(dir)) {
-    if (!f.endsWith(".rollnotes.json")) continue;
-    const p = path.join(dir, f);
-    writeFileSync(p, readFileSync(p, "utf8").replace(/"at":"\d{4}-[^"]+"/, '"at":"' + AT + '"').replace(/"stamp": \d+/, '"stamp": ' + STAMP));
-  }
-  return res.rows.length;
+    writeFileSync(path.join(dir, base + ".rollnotes.json"),
+      '{ "format": "night-roll-annotations", "version": 2, "song": ' + JSON.stringify(base) + ', "origin": {"kind":"starter"}, "notes": [\n' +
+      kept.map(n => "  " + JSON.stringify(n)).join(",\n") + "\n] }\n");
+    songs[base] = s.title;
+    tracks[base] = {track: i + 1};
+  });
+  for (const l of leftOut) console.log("! " + a.slug + "/" + l.song + ": track \"" + l.track + "\" uses a " + l.kind + ": sample that cannot ship — it plays " + (l.plays === "auto" ? "the default wave" : "the " + l.plays + " wave"));
+  writeFileSync(path.join(dir, "album.json"), JSON.stringify({title: a.title, artist: ARTIST, composer: COMPOSER, order: 50, songs, tracks, ...(leftOut.length ? {voicesLeftOut: leftOut} : {})}, null, 1) + "\n");
+  return a.songs.length;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  (async () => {
+  try {
     let n = 0;
-    for (const a of BUNDLED_DEMO) {
-      if (!existsSync(path.join(ROOT, "albums-demo", a.slug + ".zip"))) throw new Error("albums-demo/" + a.slug + ".zip is missing: run tools/demo-albums/build.mjs first");
-      n += await bundle(a);
-    }
+    for (const a of BUNDLED_DEMO) n += bundle(a);
+    const used = voicesUsed(BUNDLED_DEMO.map(a => ORIGINALS_DIR + "/" + a.slug));
     const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "build_manifest.mjs")], {encoding: "utf8"});
     if (r.status !== 0) throw new Error(r.stderr);
-    console.log("# bundled " + BUNDLED_DEMO.length + " albums, " + n + " songs");
-    process.exit(0); // the app's timers are real ones in the vm and would keep node alive
-  })().catch(err => { console.error("bundle: " + (err && err.message || err)); process.exit(1); });
+    console.log("# bundled " + BUNDLED_DEMO.length + " albums, " + n + " songs; sampled voices: " + (used.map(v => v.voice + " (" + v.file + ".json)").join(", ") || "none"));
+  } catch (err) { console.error("bundle: " + (err && err.message || err)); process.exit(1); }
 }

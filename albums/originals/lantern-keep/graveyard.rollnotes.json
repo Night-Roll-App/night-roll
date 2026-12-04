@@ -1,0 +1,8 @@
+{ "format": "night-roll-annotations", "version": 2, "song": "graveyard", "origin": {"kind":"starter"}, "notes": [
+  {"at":[1,1],"type":"timesig","timesig":"4/4"},
+  {"at":[1,1],"type":"lane","lane":35},
+  {"at":[1,1],"type":"tempo","bpm":96},
+  {"at":[1,1],"type":"track","track":"triangle","voice":"triangle","vol":1.5},
+  {"at":[6,1],"type":"tempo","bpm":192},
+  {"at":[22,2],"type":"loop","loop":"6.1"}
+] }
