@@ -7,5 +7,11 @@
   "gymnopedie-no-1": "Gymnopédie No. 1 (Satie)",
   "moonlight-sonata-1": "Moonlight Sonata, 1st movement (Beethoven)",
   "bach-prelude-in-c": "Prelude in C (Bach, BWV 846)"
+ },
+ "composers": {
+  "fur-elise": "Ludwig van Beethoven",
+  "gymnopedie-no-1": "Erik Satie",
+  "moonlight-sonata-1": "Ludwig van Beethoven",
+  "bach-prelude-in-c": "Johann Sebastian Bach"
  }
 }

@@ -636,7 +636,8 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.equal(build.player, true);
   assert.equal(build.store, true);
   assert.equal(build.edition, "player");
-  assert.deepEqual(j(build.albums), ["Starters"]);
+  assert.deepEqual(j(build.albums).sort(), ["Glass Meridian", "Lantern Keep", "Pocket Tides", "Starters"], "the Starters and Night Roll's own three chip albums");
+  for (const f of ["albums/nes/lantern-keep/lantern-keep.nsf", "albums/game-boy/pocket-tides/pocket-tides.gbs", "albums/snes/glass-meridian/night-black.spc", "albums/snes/glass-meridian/album.json"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the console voice is rendered from it");
   assert.ok(existsSync(path.join(out, "src/player/player.js")));
   const pj = readFileSync(path.join(out, "src/player/player.js"), "utf8");
   assert.doesNotMatch(pj, /nintendo/i, "the system search words name no maker in the store bundle (app-player check-release.sh)");

@@ -22,8 +22,8 @@
 // archive, his tailnet, the CDLC sites and game-audio files. Josh's own iPad
 // build (night-roll-app/build-ipad.sh) packages without it and keeps them.
 //
-// The ship guard (exit 1 on any hit): no album but albums/starters/** in the
-// output; no file anywhere in it whose path or text mentions a game we do not
+// The ship guard (exit 1 on any hit): no album but albums/starters/** and Night
+// Roll's own three chip albums (ALLOWED_ALBUM_DIRS) in the output; no file anywhere in it whose path or text mentions a game we do not
 // own (final-fantasy, mega-man, tmnt, nintendo, capcom, konami, square) except
 // index.html's own prose about the site; nothing from albums/compositions/,
 // journals or analysis docs; index.html identical to the repo's apart from
@@ -57,8 +57,10 @@ const STORE_TEXT =/\.(html|js|mjs|json|md|txt|css|webmanifest|svg|xml)$|^[^.]+$/
 // game-audio files; a .mid is music too unless it is one of the starters
 const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gbs|gsf|minigsf|vgm|vgz|gym|2sf|ncsf|ssf|dsf|hes|kss|ay|sap|mod|xm|it|s3m|vab|seq|psarc|wem|sng|mid|midi|wav|m4a|mp3|ogg|flac|caf|aif|aiff|opus)$/i;
 // the same list is in every store app's tools/check-release.sh; rendered audio (wav m4a ...) ships only at an exact path here
-const ALLOWED_AUDIO_PATHS = [];
-const ALLOWED_ALBUM_DIRS = ["albums/starters"];
+// Night Roll's own albums (tools/demo-albums/bundle.mjs; Josh, 2026-12-03: his songs ship as the default library): their chip files, exact paths
+const ALLOWED_AUDIO_PATHS = ["albums/nes/lantern-keep/lantern-keep.nsf", "albums/game-boy/pocket-tides/pocket-tides.gbs",
+  "albums/snes/glass-meridian/blades-under-a-red-moon.spc", "albums/snes/glass-meridian/baseball-beach-song.spc", "albums/snes/glass-meridian/night-black.spc"];
+const ALLOWED_ALBUM_DIRS = ["albums/starters", "albums/nes/lantern-keep", "albums/game-boy/pocket-tides", "albums/snes/glass-meridian"]; // = src/platform/folder.js BUNDLED_DIRS
 const FORBIDDEN = /final[-_ ]?fantasy|mega[-_ ]?man|tmnt|teenage mutant|nintendo|capcom|konami|square ?enix|castlevania|zelda|metroid/i;
 const TOP_FILES = ["index.html", "sw.js", "app.webmanifest", "404.html", "LICENSE"];
 const TOP_DIRS = ["vendor", "icons", "src", "css", "help"];

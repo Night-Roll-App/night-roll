@@ -3396,6 +3396,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "replaces its game", // Josh #1581: a changed zip replaces its album (capture.js impReplacePlan / impReplaceFinish)
     "▶ Play", "Import a folder…", // 2026-12-02 Retro import plan steps 2-3: Play after an import (player.js playerPlayImported), folders (hub.js pickFolder; ＋ Import's second line since #1621)
     "Remove from this iPhone…", "‹ Library", "long press", // #1621 retro-ui plan steps 1-3: Library rows with one …, a game's own page (player.js renderLibrary / renderGamePage / playerMenuItems)
+    "three albums of Night Roll's own music", // 2026-12-03: Lantern Keep / Pocket Tides / Glass Meridian in the default library (tools/demo-albums/bundle.mjs, player.js playerGames)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));
