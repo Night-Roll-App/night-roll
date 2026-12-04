@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: tapping a song (or ⏭ / ⏮) puts the progress bar's circle at the start in the same moment. It used to creep forward with the last song for up to half a second before it jumped home. It then stays still until the music starts.
 - Retro Player: picking a song after a pause no longer runs the progress bar's circle to the right and back before the song starts. The bar starts at the new song's beginning and moves forward with it; a new song, a loop back or a seek jumps the circle there at once instead of sliding it back.
 - Retro Player: a game's page names who wrote its music, **Music by …**, under its system and song count, read from the game's own files (the NES, Game Boy, SNES, PlayStation, N64 and Genesis files all carry a composer field). When the songs credit different people it lists the names, most songs first, three at most, then "and 2 more". A game whose files name no one shows no line. Night Roll Originals say **Music by Josh Cough**. Nothing is stored for it: the name is read when the page opens. Fixed on the way: a Super Nintendo file in the older binary tag layout lost the first letter of its composer, and accented names (Hülsbeck, François) read as garbled letters.
 - About: the instrument samples' credit reads "FluidR3_GM (Frank Wen), via midi-js-soundfonts by Benjamin Gleitzman, CC BY 3.0" (it said MIT), matching vendor/soundfonts/LICENSE.md.

@@ -1887,6 +1887,43 @@ test("player: a new song's bar starts at its top and only moves forward — the 
   assert.equal(app.run("S.player.pausedAt"), 0);
 });
 
+test("player: from a song tap the bar sits at 0 with zero motion until the audio clock starts, then only moves forward (Josh, 2026-12-03, after bbb989e5: \"only moves by a tiny bit now at the beginning\")", async () => {
+  const app = await createApp({edition: "player", intervals: true});
+  const A = "albums/originals/x/long.mid", B = "albums/originals/x/short.mid";
+  const bar = () => app.el("playerprog");
+  const drawn = () => JSON.parse(app.run("JSON.stringify(S.player.shown)"));
+  // A plays, 40 s in: the bar shows it, its last step still sliding (css .5 s)
+  app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200;
+    S.currentPath = "${A}"; S.songKey = "${A}"; ensureAudio(); S.playing = true; S.playOffset = 40; S.playT0 = S.audio.currentTime; S.loopSeg = {start: 0, end: 100}`);
+  app.tick(600);
+  assert.ok(drawn().key === A && drawn().sec >= 40, "A's spot drawn: " + JSON.stringify(drawn()));
+  bar().classList.remove("snap");
+  // the tap on B; its load never finishes in this test (a slow phone): nothing else may move the bar
+  app.context.fetch = () => new Promise(() => {});
+  app.run(`playerQueueStart([["A", "${A}"], ["B", "${B}"]], 1)`);
+  // in the tap's own task, before any poll: drawn at B's top, snapped (the old slide is cut, not run on to its end)
+  assert.deepEqual(drawn(), {key: B, sec: 0}, "the tap itself draws 0");
+  assert.equal(bar().classList.contains("snap"), true, "the tap's draw snaps: A's slide does not run on");
+  assert.equal(bar().getAttribute("aria-valuenow"), "0");
+  // the voices load (1.2 s of frames): the drawn spot never leaves 0
+  for (let f = 0; f < 72; f++) { app.tick(1000 / 60); assert.deepEqual(drawn(), {key: B, sec: 0}, "loading, frame " + f); }
+  // the transport starts with its lead (playT0 just ahead): still 0 until the audio clock reaches playT0
+  app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 60; S.songKey = "${B}";
+    S.playing = true; S.playOffset = 0; S.playT0 = S.audio.currentTime + 0.4; S.loopSeg = {start: 0, end: 30}`);
+  let moved = null, last = 0;
+  for (let f = 0; f < 120; f++) {
+    app.tick(1000 / 60);
+    const d = drawn(), clock = app.run("S.audio.currentTime - S.playT0");
+    assert.equal(d.key, B);
+    if (clock <= 0) assert.equal(d.sec, 0, "before the audio clock starts, frame " + f + " drew " + d.sec);
+    assert.ok(d.sec >= last, "only forward: frame " + f);
+    assert.ok(d.sec <= Math.max(0, clock) + 1e-9, "never ahead of the audio clock: frame " + f);
+    if (moved === null && d.sec > 0) moved = clock;
+    last = d.sec;
+  }
+  assert.ok(moved !== null && moved > 0, "it moves once the audio runs: " + moved);
+});
+
 test("player: the scrubber is the dock's own progress bar (no second bar), in every layout, with a 44 px slider", () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8");
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");

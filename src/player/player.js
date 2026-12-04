@@ -303,7 +303,9 @@ export function playerQueueStart(songs, idx) {
   S.albumRun = {album: "queue", list, idx: Math.max(0, at), passes: S.player.passes, gen: 0};
   albumStrip();
   playerSheetClose();
-  return albumPlayIdx(Math.max(0, at)).catch(playerPlayFailed);
+  const p = albumPlayIdx(Math.max(0, at)).catch(playerPlayFailed);
+  playerProgress(); // the tap draws the new song's top at once: see playerProgress
+  return p;
 }
 // a play that throws must say so: the player's ▶ and its library rows are the only controls, and a swallowed rejection
 // left a tap with no sound, no moving cursor and no message
@@ -333,7 +335,7 @@ export function playerQueueFromCurrent() { // Prev/Next with no run: the game th
   albumStrip();
   return at;
 }
-export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerBar(); }
+export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerProgress(); playerBar(); }
 // ⏮ (the button and the lock screen's previous-track): a music player's rule — past the first 3 s of the song it
 // restarts the song (paused stays paused, at the start); inside them it goes to the previous song (Josh, 2026-11-29:
 // it always went back a song)
@@ -346,11 +348,11 @@ export function playerPrev() {
   if (S.currentPath && S.song && playerSongPos() > PLAYER_PREV_RESTART_SEC) {
     if (S.playing) { stop(); play(0, {noCountIn: true}).catch(playerPlayFailed); }
     else { S.player.pausedAt = 0; S.playCursor = 0; draw(); }
-    playerBar();
+    playerProgress(); playerBar();
     return;
   }
   if (!S.albumRun && playerQueueFromCurrent() === null) return;
-  albumPrev(); playerBar();
+  albumPrev(); playerProgress(); playerBar();
 }
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
   if (!S.currentPath && S.song) return; // a song still loaded but nothing open: its album was removed, so ▶ has nothing to play
@@ -490,7 +492,9 @@ export function playerProgress() {
   const f = dur ? at / dur : 0;
   const bar = $("playerprog"), lp = $("pscrubpos"), lr = $("pscrubrem");
   // the bar slides (.5 s, css) only for the step a playing song makes between polls; a new song, a loop wrap or a seek
-  // snaps there — sliding back to the top while the next song already played read as a jump (Josh, 2026-12-03)
+  // snaps there — sliding back to the top while the next song already played read as a jump (Josh, 2026-12-03). A song
+  // tap, ⏭ and ⏮ draw here at once too: left to the 500 ms poll, the last song's half-second slide ran on after the
+  // tap (15 px measured in Brave) before the snap home — "only moves by a tiny bit now at the beginning" (2026-12-03)
   const was = S.player.shown, key = S.currentPath || "";
   if (bar && was && (was.key !== key || at < was.sec - 0.05 || at > was.sec + PLAYER_BAR_SLIDE_SEC)) playerBarSnap(bar);
   S.player.shown = {key, sec: at};
@@ -1210,7 +1214,7 @@ function renderQueue(body) {
   why.textContent = "Plays after this song. Starting a track lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
   body.appendChild(why);
   if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
-  next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerSheetClose(); })));
+  next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerProgress(); playerSheetClose(); })));
 }
 function renderTracks(body) {
   if (!S.song) { body.appendChild(head("No song open")); return; }
