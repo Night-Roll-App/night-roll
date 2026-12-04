@@ -181,6 +181,12 @@ export function ownBeatGrid(mode) {
 }
 // the open song's grid as files and analysis sessions see it: always Learning's (review A1)
 export function learningGrid() { return ownBeatGrid("learning"); }
+// the open song's grid for anything WRITTEN (exports, printed pages, .notes.txt):
+// Learning's, with his declared meter and pickup, and never the device-local
+// custom grid toggle (step 5 review 8; step 1–4 review "Normal mode → files")
+export function filesGrid() {
+  return S.song ? ownBeatGridFor(S.song, S.songKey, {ts: S.declaredTs || null, pickup: S.declaredPickup || 0, mode: "learning"}) : null;
+}
 // Any song's grid: frame = {ts: declared [n, d] or null, pickup: declared beats or 0,
 // mode: "learning" (the default — files) | "normal", gridDiv}. key decides "capture".
 export function ownBeatGridFor(song, key, frame = {}) {

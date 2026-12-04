@@ -278,14 +278,20 @@ export function scorePencil(pos) {
   setInfo(noteLabel(st.ti, tr.notes.length - 1));
   draw();
 }
+// the measure under screen x: the model's own measures (a pickup's short measure 0,
+// a capture's bars on its own beat — to-do #44 step 6), never x / one bar width
+export function scoreMeasureAtX(x) {
+  const m = S.scoreModel;
+  return Math.min(m.nMeasures - 1, Math.max(0, m.mIndex((x - S.RULER_W + S.view.x) / pxPerTick())));
+}
 export function scoreErase(pos) {
   const m = S.scoreModel;
   if (!m) return;
   const ppt = pxPerTick();
-  const mi = Math.floor((pos.x - S.RULER_W + S.view.x) / (m.bt * ppt));
+  const mi = scoreMeasureAtX(pos.x);
   const entry = S.scoreCache.get(mi);
   if (!entry) return;
-  const localX = pos.x - (S.RULER_W + mi * m.bt * ppt - S.view.x - SCORE_PAD);
+  const localX = pos.x - (S.RULER_W + m.mStart(mi) * ppt - S.view.x - SCORE_PAD);
   const localY = pos.y - (S.RULER_H + 4 - (S.view.y || 0));
   for (const g of entry.geo) {
     if (localX >= g.x0 && localX <= g.x1 && localY >= g.y0 && localY <= g.y1 && g.refs[0]) {
@@ -305,11 +311,10 @@ export function scoreErase(pos) {
 export function scoreTap(pos) {
   const m = S.scoreModel;
   const ppt = pxPerTick();
-  const mw = m.bt * ppt;
-  const mi = Math.floor((pos.x - S.RULER_W + S.view.x) / mw);
+  const mi = scoreMeasureAtX(pos.x);
   const entry = S.scoreCache.get(mi);
   if (entry) {
-    const localX = pos.x - (S.RULER_W + mi * m.bt * ppt - S.view.x - SCORE_PAD);
+    const localX = pos.x - (S.RULER_W + m.mStart(mi) * ppt - S.view.x - SCORE_PAD);
     const localY = pos.y - (S.RULER_H + 4 - (S.view.y || 0));
     for (const g of entry.geo) {
       if (localX >= g.x0 && localX <= g.x1 && localY >= g.y0 && localY <= g.y1) {

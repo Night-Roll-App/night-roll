@@ -717,3 +717,10 @@ for go_to/play/select), 8 (`askReadSongText` passes the Ask grid for the open so
 ignoring the custom grid; bar count epsilon 1e-9 as the context). Left: 4 (Normal
 pin, kept by the reviewer's recommendation), 7 (insert-start slack, with the A8
 warp), the Notes (seamParsePos epsilon, askDrummerRange, stale comment).
+
+## Step 6 (score + exports) — build notes (2026-12-04)
+
+- `buildScoreModelFor(trackSet, g)` works in notation ticks v = vT + (t − origin)·qv/g.beat (qv = ppq·4/ts[1]); the view passes the ruler's grid (`ownBeatGrid()`), files pass `filesGrid()` (Learning, declared meter + pickup, never the custom grid). Measure 0 only when tick 0 is half a 16th or more before bar 1. Pieces keep v in `start` (exports read it), `tickOf(v)` gives the file tick for geo, timeMap and taps; `mStart/mLen/mIndex` are file ticks on the ruler's lines. New fields: `vbt`, `vT`, `ts`, `first`, `beatT`, `stamp`.
+- `scoreModelStale()` rebuilds the view when the ruler changes (mode switch, re-found beat, declared meter).
+- scoreTap/scoreErase used `mi · m.bt` — wrong with a pickup too (pre-existing); now `scoreMeasureAtX` → `mIndex`.
+- MusicXML/tab: `bt = vbt`, `pickup = vT`, `ts = model.ts`, keys at `tickOf(v)`, tempos moved to v and scaled (`exportBpm`). Printed pages (Export score) use the same Learning model. MIDI export keeps the file's own ticks (the plan's §3 lists score, MusicXML, tab, print only).

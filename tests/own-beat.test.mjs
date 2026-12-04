@@ -814,3 +814,95 @@ test("own beat step 5 review 8: read_song of the open song and the notes export 
     assert.match(files[0], /\nbar 0: |own beat/, files[0].split("\n")[0]);
   } finally { run(`S.declaredPickup = null; S._ownBeat = null; S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
 });
+
+// ---- Step 6: the score view and the exports on the ruler's own beat
+// the bar number of the model's measure index mi (index 0 is bar 0 when the model has a pickup measure)
+function scoreBars(mode) {
+  openWaltz(mode);
+  return val(`(() => {
+    const m = buildScoreModelFor(null), g = ownBeatGrid(), first = m.first !== undefined ? m.first : m.T > 0 ? 0 : 1;
+    const Q = {w: 4, h: 2, q: 1, "8": 0.5, "16": 0.25}, beats = [], starts = [], wrong = [];
+    for (let k = 1; k <= 12; k++) starts.push([k, m.mStart(k - first), shownBarStartTick(k, g)]);
+    for (let mi = 0; mi < m.nMeasures; mi++) {
+      let most = 0;
+      for (const st of m.staves) {
+        if (st.drums) continue;
+        let q = 0;
+        for (const e of st.measures[mi] || []) {
+          q += Q[e.dur] * (e.dots ? 1.5 : 1);
+          if (!e.rest && !e.tieFrom) for (const r of e.refs) { const n = S.song.tracks[r.ti].notes[r.ni]; if (noteShownBar(n.t, g) !== mi + first) wrong.push([mi + first, n.t]); }
+        }
+        most = Math.max(most, q);
+      }
+      beats.push(most);
+    }
+    return {ts: m.ts || null, starts, beats, wrong: wrong.slice(0, 5), nWrong: wrong.length, beatsPerBar: g.beatsPerBar};
+  })()`);
+}
+test("own beat step 6: the score's measure k starts at the ruler's bar k; a Waltz measure holds 3 beats in Normal and 4 in Learning; every note sits in the measure of its ruler bar", () => {
+  try {
+    for (const mode of ["normal", "learning"]) {
+      const r = scoreBars(mode);
+      for (const [k, got, want] of r.starts) assert.ok(Math.abs(got - want) <= 0.5, mode + ": measure for bar " + k + " starts at " + got + ", the ruler's line is " + want);
+      assert.equal(Math.max(...r.beats), r.beatsPerBar, mode + ": the fullest measure holds the ruler's count: " + r.beats.slice(0, 12).join(","));
+      assert.equal(r.nWrong, 0, mode + ": notes in another bar than the ruler's: " + JSON.stringify(r.wrong));
+      assert.deepEqual(r.ts, mode === "normal" ? [3, 4] : [4, 4], "the voices' count is the grid's");
+    }
+  } finally { closeWaltz(); }
+});
+
+test("own beat step 6: the score model follows a ruler that changes (Learning ↔ Normal); no own grid = the file's measures as before", () => {
+  openWaltz("normal");
+  try {
+    run(`S.scoreModel = buildScoreModelFor(null);`);
+    assert.equal(val(`scoreModelStale()`), false);
+    run(`setAppMode("learning");`);
+    assert.equal(val(`scoreModelStale()`), true, "a mode switch moves the ruler: the score rebuilds");
+    run(`S.scoreModel = buildScoreModelFor(null);`);
+    assert.equal(val(`scoreModelStale()`), false);
+    run(`S.songKey = "local/own-beat-scratch.mid"; S._ownBeat = null;`);
+    const m = val(`(m => ({s: [m.mStart(0), m.mStart(3)], l: m.mLen(2), i: m.mIndex(1920 * 3 + 5), first: m.first, ts: m.ts}))(buildScoreModelFor(null))`);
+    assert.deepEqual(m, {s: [0, 5760], l: 1920, i: 3, first: 1, ts: [4, 4]}, "not a capture: the file's bars");
+  } finally { run(`S.scoreModel = null;`); closeWaltz(); }
+});
+
+test("own beat step 6: a score tap finds the note in a measure that does not start at a multiple of the bar (a pickup), and on the Waltz's own bars", () => {
+  run(`setAppMode("learning"); S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}],
+         tracks: [{name: "pulse1", notes: Array.from({length: 20}, (_, i) => ({t: i * 480, d: 400, p: 60 + (i % 5), v: 90}))}]};
+       S.songKey = "local/own-beat-score-tap.mid"; S.declaredPickup = 1; S.declaredTs = null; S._ownBeat = null; S.view.x = 0; S.view.y = 0;
+       S.scoreModel = buildScoreModelFor(null); S.scoreCache.clear();`);
+  try {
+    const tap = mi => val(`(() => {
+      const m = S.scoreModel, ppt = pxPerTick(), mi = ${mi}, want = m.mStart(mi) + 7;
+      S.scoreCache.set(mi, {geo: [{x0: 0, x1: 1e5, y0: -1e5, y1: 1e5, tick: want, refs: [{ti: 0, ni: 0}], ti: 0, pitches: [60]}], timeMap: [], mw: m.mLen(mi) * ppt, noteStartX: 0});
+      S.playCursor = -1;
+      scoreTap({x: S.RULER_W + m.mStart(mi) * ppt - S.view.x + 3, y: 200});
+      return [S.playCursor, want];
+    })()`);
+    const [got, want] = tap(3);
+    assert.equal(got, want, "measure 3 (bar 3 after the pickup) is the one tapped");
+  } finally { run(`S.scoreModel = null; S.scoreCache.clear(); S.declaredPickup = null; S.selNote = null; S.playCursor = 0; S.songKey = null;`); }
+});
+
+test("own beat step 6: MusicXML and the .txt tab count the Learning grid's bars whatever the mode — same bytes from Normal and Learning, 4 beats a measure, the tempo the music's", () => {
+  try {
+    const files = mode => { openWaltz(mode); return val(`buildExportFiles({formats: {musicxml: true, tab: true}, parts: "all"}, {engrave: () => []}).map(f => [f.name, f.data])`); };
+    const normal = files("normal"), learning = files("learning");
+    assert.deepEqual(normal, learning, "files never carry Normal mode's found count");
+    const xml = learning.find(f => /\.musicxml$/.test(f[0]))[1];
+    assert.match(xml, /<time print-object="no"><beats>4<\/beats><beat-type>4<\/beat-type><\/time>/, "Learning: four, hidden — no meter told");
+    const bpm = val(`6e7 / S.song.tempos[0].usq * beatTicks() / learningGrid().beat`);
+    const per = +xml.match(/<per-minute>([\d.]+)<\/per-minute>/)[1];
+    assert.ok(Math.abs(per - bpm) < 0.6, "the tempo of the music's beat: " + per + " vs " + bpm.toFixed(2));
+    const nMeasures = val(`buildScoreModelFor(new Set(S.song.tracks.map((t, i) => i)), learningGrid()).nMeasures`);
+    const first = xml.slice(0, xml.indexOf("</part>"));
+    assert.equal((first.match(/<measure /g) || []).length, nMeasures, "one measure per ruler bar");
+    for (const m of first.split("<measure ").slice(1)) {
+      const sum = [...m.split("<backup>")[0].matchAll(/<note>(?!<chord\/>)[\s\S]*?<duration>(\d+)<\/duration>/g)].reduce((a, x) => a + +x[1], 0);
+      assert.ok(sum <= 4 * 8, "a measure holds at most four beats: " + sum);
+    }
+    const tab = learning.find(f => /-tab\.txt$/.test(f[0]));
+    if (tab) assert.match(tab[1], new RegExp("♩ = " + Math.round(bpm) + "\\b"), "the tab's tempo is the music's");
+    for (const [, d] of learning) assert.doesNotMatch(String(d), /3\/4|beats>3</, "no found meter in a file");
+  } finally { closeWaltz(); }
+});

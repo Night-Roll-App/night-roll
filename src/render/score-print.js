@@ -1,5 +1,6 @@
 import { S } from "../state.js";
-import { VF, STAVE_H, SCORE_TOP, SCORE_INTRO_W, engraveMeasure, buildScoreModelImpl, scoreStaffOffsets } from "./score.js";
+import { VF, STAVE_H, SCORE_TOP, SCORE_INTRO_W, engraveMeasure, buildScoreModelFor, scoreStaffOffsets } from "./score.js";
+import { filesGrid } from "../model/grid.js";
 import { songTitleOf, setInfo, logErr } from "../hooks.js";
 import { deliverAudioFile } from "../audio/bounce.js";
 
@@ -55,7 +56,7 @@ export function scorePageLayout(model, ppq, paper, tabTracks = null) {
   const contentW = p.w - 2 * PRINT_MARGIN;
   const pxq = Math.max(PRINT_PXQ_MIN, model.pxqMin || 0);
   const lineW = contentW - SCORE_INTRO_W; // the clef column rides the first bar
-  const measuresPerSystem = Math.max(1, Math.floor(lineW / Math.ceil(model.bt / ppq * pxq)));
+  const measuresPerSystem = Math.max(1, Math.floor(lineW / Math.ceil((model.vbt || model.bt) / ppq * pxq)));
   const measureW = Math.floor(lineW / measuresPerSystem);
   const systemH = SCORE_TOP + scoreStaffOffsets(model, tabTracks).height + PRINT_SYSTEM_GAP;
   const bodyH = p.h - 2 * PRINT_MARGIN;
@@ -174,12 +175,12 @@ export function scoreAlbumLine(key) {
 export async function exportScore(paper, engrave = engraveScorePages) {
   if (!S.song) { setInfo("open a song first"); return null; }
   if (!S.song.tracks.some(tr => tr.notes && tr.notes.some(n => !n.gone))) { setInfo("nothing to print — the song has no notes yet"); return null; }
-  if (!S.scoreModel) buildScoreModelImpl(); // same layer: the body, not the hooks.js port (check.mjs rule 10)
-  const m = S.scoreModel;
+  // the view's staves, cut on the Learning grid's bars: a file never carries Normal mode's found count (to-do #44 step 6)
+  const m = buildScoreModelFor(null, filesGrid());
   if (!m || !m.staves.length) { setInfo("nothing to print — the score view has no staves to show"); return null; }
   const layout = scorePageLayout(m, S.song.ppq, paper);
   let pages;
-  try { pages = engrave(layout); }
+  try { pages = engrave(layout, m); }
   catch (err) { logErr("Export score: " + (err && err.message || err)); return null; }
   const base = S.songKey ? S.songKey.split("/").pop().replace(/\.midi?$/i, "") : "song";
   const name = base + "-score.html";

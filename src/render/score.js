@@ -19,7 +19,7 @@ import { drawLasso } from "./roll.js";
 import { secToTick } from "../midi/parse.js";
 import { playSec } from "../audio/transport.js";
 import { beatsPerBarDisp } from "../model/grid.js";
-import { pickupTicks, beatTicks } from "../model/grid.js";
+import { pickupTicks, beatTicks, ownBeatGrid, gridStamp } from "../model/grid.js";
 
 // ---------------------------------------------------------------- score view
 export const VF = (() => {
@@ -82,20 +82,36 @@ export function buildScoreModelImpl() {
 // harness and for any part filter without touching S.scoreModel (the view's
 // own, always the shown set). trackSet: a Set of track indices, or null =
 // the tracks the score view shows (trackShown: H flag, hide-drums).
-export function buildScoreModelFor(trackSet) {
+export function buildScoreModelFor(trackSet, g = ownBeatGrid()) {
   const inSet = ti => trackSet ? trackSet.has(ti) : trackShown(ti);
-  const bt = barTicks();
   const grid = S.song.ppq / 4; // 16th grid
-  let lastTick = 0;
-  S.song.tracks.forEach(tr => tr.notes.forEach(n => { if (!n.gone) lastTick = Math.max(lastTick, n.t + n.d); }));
-  // the pickup frame (#1192 review C6): measure 0 = [0, T) when a pickup exists,
-  // measure k = [T + (k−1)·bt, T + k·bt); the layout is tick-linear, so measure
-  // 0 is engraved as wide as its ticks. Without a pickup: today's measures.
-  const T = pickupTicks();
-  const nMeasures = T > 0 ? 1 + Math.max(1, Math.ceil((lastTick - T) / bt - 0.05)) : Math.max(1, Math.ceil(lastTick / bt - 0.05));
-  const mStart = mi => T > 0 ? (mi === 0 ? 0 : T + (mi - 1) * bt) : mi * bt;
-  const mLen = mi => T > 0 && mi === 0 ? T : bt;
-  const mIndex = t => T > 0 ? (t < T ? 0 : Math.floor((t - T) / bt) + 1) : Math.floor(t / bt);
+  // The frame the measures are cut in (to-do #44 §6). Everything below works in
+  // NOTATION ticks v: no own grid = the file's ticks (the pickup frame, #1192
+  // review C6: measure 0 = [0, T) when a pickup exists). On a capture's own beat
+  // (g: the view passes the ruler's, exports the Learning grid) the time axis is
+  // warped so an own beat is a file-length beat, v = vT + (t − origin)·qv/g.beat,
+  // starts and lengths quantized there; measure 0 exists only when tick 0 sits at
+  // least half a 16th before bar 1. Each piece keeps its file tick (tickOf) for the
+  // tick-linear layout, the playhead and hit-testing, so measure k starts at the
+  // ruler's bar k. obRegridded is the same straight line (theory/own-beat.js).
+  const qv = g ? S.song.ppq * 4 / g.ts[1] : beatTicks();
+  const sc = g ? qv / g.beat : 1;
+  const vT = g ? Math.max(0, -Math.round(-g.origin * sc / grid) * grid) : pickupTicks();
+  const bt = g ? qv * g.beatsPerBar : barTicks(); // notation ticks per measure
+  const toV = g ? t => vT + (t - g.origin) * sc : t => t;
+  const tickOf = g ? v => Math.max(0, Math.round(g.origin + (v - vT) / sc)) : v => v;
+  let lastV = 0;
+  S.song.tracks.forEach(tr => tr.notes.forEach(n => { if (!n.gone) lastV = Math.max(lastV, toV(n.t + n.d)); }));
+  const T = vT;
+  const nMeasures = T > 0 ? 1 + Math.max(1, Math.ceil((lastV - T) / bt - 0.05)) : Math.max(1, Math.ceil(lastV / bt - 0.05));
+  const vStart = mi => T > 0 ? (mi === 0 ? 0 : T + (mi - 1) * bt) : mi * bt;
+  const vLen = mi => T > 0 && mi === 0 ? T : bt;
+  const vIndex = v => T > 0 ? (v < T ? 0 : Math.floor((v - T) / bt) + 1) : Math.floor(v / bt);
+  // the measures in FILE ticks (layout, playhead, taps): the ruler's lines
+  const fBar = g ? g.beat * g.beatsPerBar : bt, fT = g ? g.origin : T;
+  const mStart = !g ? vStart : mi => T > 0 ? (mi === 0 ? 0 : fT + (mi - 1) * fBar) : fT + mi * fBar;
+  const mLen = !g ? vLen : mi => T > 0 && mi === 0 ? fT : fBar;
+  const mIndex = !g ? vIndex : t => T > 0 ? (t < fT ? 0 : Math.floor((t - fT) / fBar + 1e-9) + 1) : Math.max(0, Math.floor((t - fT) / fBar + 1e-9));
   const sf0 = sfAt(0);
   const staves = [];
   S.song.tracks.forEach((tr, ti) => {
@@ -108,8 +124,8 @@ export function buildScoreModelFor(trackSet) {
     for (let ni = 0; ni < tr.notes.length; ni++) {
       const n = tr.notes[ni];
       if (n.gone) continue;
-      const qt = Math.round(n.t / grid) * grid;
-      const qd = Math.max(grid, Math.round(n.d / grid) * grid);
+      const qt = Math.max(0, Math.round(toV(n.t) / grid) * grid);
+      const qd = Math.max(grid, Math.round(n.d * sc / grid) * grid);
       const cur = byStart.get(qt);
       if (cur) {
         if (!cur.pitches.includes(n.p)) { cur.pitches.push(n.p); cur.refs.push({ti, ni}); }
@@ -131,9 +147,9 @@ export function buildScoreModelFor(trackSet) {
     const pushRest = (from, to) => {
       let f = from;
       while (f < to - 1) {
-        const mi = mIndex(f);
+        const mi = vIndex(f);
         if (mi >= nMeasures) break;
-        const mEnd = Math.min(to, mStart(mi) + mLen(mi));
+        const mEnd = Math.min(to, vStart(mi) + vLen(mi));
         for (const p of durationPieces(mEnd - f, S.song.ppq)) {
           measures[mi].push({rest: true, start: f, dur: p.dur, dots: p.dots});
           f += p.ticks;
@@ -148,9 +164,9 @@ export function buildScoreModelFor(trackSet) {
       const endT = e.start + e.dur;
       let prevPiece = null;
       while (f < endT - 1) {
-        const mi = mIndex(f);
+        const mi = vIndex(f);
         if (mi >= nMeasures) break;
-        const mEnd = Math.min(endT, mStart(mi) + mLen(mi));
+        const mEnd = Math.min(endT, vStart(mi) + vLen(mi));
         for (const p of durationPieces(mEnd - f, S.song.ppq)) {
           const piece = {rest: false, start: f, dur: p.dur, dots: p.dots,
                          pitches: e.pitches.slice().sort((a, b) => a - b), refs: e.refs,
@@ -176,7 +192,7 @@ export function buildScoreModelFor(trackSet) {
       const n = tr.notes[ni];
       if (n.gone) continue;
       const role = drumScoreRole(n.p);
-      const qt = Math.round(n.t / grid) * grid;
+      const qt = Math.max(0, Math.round(toV(n.t) / grid) * grid);
       const lane = role.hand ? streams.hands : streams.feet;
       const cur = lane.get(qt);
       const key = role.key + (role.x ? "/x2" : "");
@@ -190,14 +206,14 @@ export function buildScoreModelFor(trackSet) {
       const ms = Array.from({length: nMeasures}, () => []);
       let pos = 0;
       for (const e of evs) {
-        const mi = mIndex(e.start);
+        const mi = vIndex(e.start);
         if (mi >= nMeasures) break;
         if (fillRests && e.start > pos) { // rests in the hands voice keep the meter legible
           let f = pos;
           while (f < e.start - 1) {
-            const rmi = mIndex(f);
+            const rmi = vIndex(f);
             if (rmi >= nMeasures) break;
-            const rEnd = Math.min(e.start, mStart(rmi) + mLen(rmi));
+            const rEnd = Math.min(e.start, vStart(rmi) + vLen(rmi));
             for (const p of durationPieces(rEnd - f, S.song.ppq)) {
               ms[rmi].push({rest: true, start: f, dur: p.dur, dots: p.dots});
               f += p.ticks;
@@ -206,7 +222,7 @@ export function buildScoreModelFor(trackSet) {
             f = Math.max(f, rEnd);
           }
         }
-        const cap = Math.min(e.dur, mStart(mi) + mLen(mi) - e.start); // hits never tie across barlines
+        const cap = Math.min(e.dur, vStart(mi) + vLen(mi) - e.start); // hits never tie across barlines
         for (const p of durationPieces(cap, S.song.ppq)) {
           ms[mi].push({rest: false, start: e.start, dur: p.dur, dots: p.dots, keys: e.keys, refs: e.refs});
           break; // one engraved piece per hit
@@ -226,12 +242,20 @@ export function buildScoreModelFor(trackSet) {
     const n = st.measures[k].length + (st.measuresFeet ? st.measuresFeet[k].length : 0);
     maxEv = Math.max(maxEv, n);
   }
-  const quartersPerBar = bt / S.song.ppq;
+  const quartersPerBar = fBar / S.song.ppq; // the zoom is px per FILE quarter
   const pxqMin = Math.min(140, Math.max(24, Math.ceil((maxEv * 24 + 72) / quartersPerBar)));
-  return {nMeasures, bt, T, mStart, mLen, mIndex, sf: sf0, keyName: SF_MAJOR[sf0] || "C", staves, pxqMin};
+  // bt/T: file ticks (the view); vbt/vT: notation ticks (the exports' measures, the
+  // pages' spacing); ts: the voices' count; first: the bar number of measure 0;
+  // beatT: a counted beat in file ticks; stamp: the ruler it was cut on
+  return {nMeasures, bt: fBar, T: g ? (T > 0 ? fT : 0) : T, vbt: bt, vT: T, mStart, mLen, mIndex, tickOf, toV, ts: g ? g.ts : effTs(),
+          first: T > 0 ? 0 : 1, beatT: g ? g.beat : beatTicks(), stamp: gridStamp(g),
+          sf: sf0, keyName: SF_MAJOR[sf0] || "C", staves, pxqMin};
 }
 buildScoreModelImpl = prof("buildScoreModel", buildScoreModelImpl); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
 
+// the ruler moved under the model (Learning ↔ Normal, a re-found beat, a declared
+// meter): its measures no longer stand on the bars drawn above them
+export function scoreModelStale() { return !!S.scoreModel && S.scoreModel.stamp !== gridStamp(); }
 export function scoreContentH() {
   return S.scoreModel ? SCORE_TOP + S.scoreModel.staves.length * STAVE_H + 30 : 0;
 }
@@ -344,7 +368,7 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
         e.vn = vn;
         vnotes.push(vn);
       }
-      const voice = new VF.Voice({num_beats: effTs()[0], beat_value: effTs()[1]});
+      const voice = new VF.Voice({num_beats: m.ts[0], beat_value: m.ts[1]});
       voice.setMode(VF.Voice.Mode.SOFT);
       voice.addTickables(vnotes);
       return {voice, vnotes};
@@ -371,7 +395,7 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
         tn.setStyle({fillStyle: opts.ink || st.color, strokeStyle: opts.ink || st.color});
         return tn;
       });
-      tabVoice = new VF.Voice({num_beats: effTs()[0], beat_value: effTs()[1]});
+      tabVoice = new VF.Voice({num_beats: m.ts[0], beat_value: m.ts[1]});
       tabVoice.setMode(VF.Voice.Mode.SOFT);
       tabVoice.addTickables(tnotes);
     }
@@ -421,12 +445,13 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
       if (!e.vn) continue;
       const bx = e.vn.getBoundingBox();
       if (!e.rest && bx) {
-        geo.push({tick: e.start, x0: bx.x - 2, x1: bx.x + bx.w + 2, y0: bx.y - 2, y1: bx.y + bx.h + 2,
+        geo.push({tick: m.tickOf(e.start), x0: bx.x - 2, x1: bx.x + bx.w + 2, y0: bx.y - 2, y1: bx.y + bx.h + 2,
                   refs: e.refs, ti: st.ti,
                   pitches: e.pitches || e.refs.map(r => S.song.tracks[r.ti].notes[r.ni].p)});
       }
-      if (si === 0 || !timeMap.some(tm => tm.tick === e.start)) {
-        timeMap.push({tick: e.start, x: e.vn.getAbsoluteX()});
+      const tk = m.tickOf(e.start); // the piece's FILE tick: the playhead glides in the roll's time
+      if (si === 0 || !timeMap.some(tm => tm.tick === tk)) {
+        timeMap.push({tick: tk, x: e.vn.getAbsoluteX()});
       }
       delete e.vn;
     }
@@ -512,7 +537,9 @@ export function scoreXToTick(x) { // inverse, coarse: linear within measure
   return Math.max(0, t);
 }
 export function drawScore(W, H, skipCursor) { // skipCursor: playbackFrame's cached scene — the overlay draws the playhead
+  if (scoreModelStale()) buildScoreModelImpl();
   const m = S.scoreModel;
+  if (!m) return;
   const ppt = pxPerTick();
   // during a pinch, keep the stale-zoom cache and blit it scaled — a full
   // VexFlow re-engrave per pointermove melts the iPad; rebuild once at gesture end
@@ -594,7 +621,7 @@ export function drawScorePencilGuides(W, H) { // faint beat lines wherever the l
     if (scoreMeasureAnchors(mi) >= 2) continue; // engraved anchors govern there
     const entry = S.scoreCache.get(mi);
     const nsx = entry ? entry.noteStartX : SCORE_PAD;
-    const mw = m.mLen(mi) * ppt, bpb = Math.max(1, Math.round(m.mLen(mi) / beatTicks())); // measure 0 has the pickup's beats only
+    const mw = m.mLen(mi) * ppt, bpb = Math.max(1, Math.round(m.mLen(mi) / m.beatT)); // measure 0 has the pickup's beats only
     const x0 = S.RULER_W + m.mStart(mi) * ppt - S.view.x - SCORE_PAD;
     const usable = mw + SCORE_PAD - nsx;
     ctx.globalAlpha = 0.25;

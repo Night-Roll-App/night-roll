@@ -1,7 +1,5 @@
 import { S } from "../state.js";
-import { barTicks } from "../model/rollnotes.js";
-import { effTs } from "../model/grid.js";
-import { trackIsDrums, ownBeatGridFor } from "../model/grid.js";
+import { trackIsDrums, filesGrid } from "../model/grid.js";
 import { sfDeclaredAtRaw } from "../model/song.js";
 import { SHARP_SPELL } from "../theory/chords.js";
 import { spellFor } from "../theory/chords.js";
@@ -104,14 +102,21 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
   const title = S.songKey ? songTitleOf(S.songKey) : "Untitled";
   const album = scoreAlbumLine(S.songKey);
   const base = exportFileBase();
-  const bt = barTicks(), ppq = S.song.ppq;
-  const keyAt = tick => sfDeclaredAtRaw(tick); // committed declarations only — review blocker 3
-  const spellAt = tick => { const sf = sfDeclaredAtRaw(tick); return sf === null ? SHARP_SPELL : spellFor(sf); }; // as engraveMeasure spells
-  const tempoBpm = S.song.tempos && S.song.tempos.length ? Math.round(6e7 / S.song.tempos[0].usq) : null;
+  const ppq = S.song.ppq;
+  // Files count the Learning grid's bars (to-do #44 step 6, review B12): on a
+  // capture's own beat the measures, the time and the tempo are the music's, his
+  // declared count else 4 — never Normal mode's found one, never the device's
+  // custom grid. The model's notation ticks (v) stand in for ticks in the files;
+  // keys are looked up at the matching file tick. No own grid: v = the file's ticks.
+  const g = exportNotesGrid();
+  const tempoBpm = S.song.tempos && S.song.tempos.length ? Math.round(exportBpm(6e7 / S.song.tempos[0].usq, g)) : null;
   const files = [];
   for (const group of groups) {
     const set = new Set(group);
-    const model = buildScoreModelFor(set);
+    const model = buildScoreModelFor(set, g);
+    const keyAt = v => sfDeclaredAtRaw(model.tickOf(v)); // committed declarations only — review blocker 3
+    const spellAt = v => { const sf = sfDeclaredAtRaw(model.tickOf(v)); return sf === null ? SHARP_SPELL : spellFor(sf); }; // as engraveMeasure spells
+    const tempos = g ? (S.song.tempos || []).map(tp => ({...tp, tick: Math.max(0, Math.round(model.toV(tp.tick))), usq: 6e7 / exportBpm(6e7 / tp.usq, g)})) : S.song.tempos;
     if (!model.staves.length) continue;
     const suffix = req.split === "per_part" ? " — " + exportSafeName(exportTrackName(group[0])) : "";
     const trackNames = model.staves.map(st => exportTrackName(st.ti));
@@ -126,14 +131,14 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
     }
     if (formats.musicxml) {
       files.push({name: base + suffix + ".musicxml", mime: EXPORT_MIME.musicxml,
-                  data: musicXmlDocument({title, album, ppq, bt, pickup: model.T, ts: effTs(), declaredTs: S.declaredTs, staves: model.staves, trackNames,
-                                          tempos: S.song.tempos, keyAt, spellAt, tab: {tracks: new Set(tabTracks)}})});
+                  data: musicXmlDocument({title, album, ppq, bt: model.vbt, pickup: model.vT, ts: model.ts, declaredTs: S.declaredTs, staves: model.staves, trackNames,
+                                          tempos, keyAt, spellAt, tab: {tracks: new Set(tabTracks)}})});
     }
     if (formats.tab) {
       for (const st of model.staves) {
         if (st.drums || !tabTracks.includes(st.ti)) continue;
         files.push({name: base + "-" + exportSafeName(exportTrackName(st.ti)) + "-tab.txt", mime: EXPORT_MIME.tab,
-                    data: asciiTab({title, track: exportTrackName(st.ti), measures: st.measures, bt, ppq, pickup: model.T, tempoBpm, declaredTs: S.declaredTs})});
+                    data: asciiTab({title, track: exportTrackName(st.ti), measures: st.measures, bt: model.vbt, ppq, pickup: model.vT, tempoBpm, declaredTs: S.declaredTs})});
       }
     }
     if (formats.midi) {
@@ -153,9 +158,10 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
 // the .notes.txt's grid: the WHOLE song's (a parts export re-finding the beat on its
 // subset counted other bars), Learning's, with his declared meter and pickup — a
 // file, so never the device-local custom grid toggle (step 5 review 8)
-export function exportNotesGrid() {
-  return ownBeatGridFor(S.song, S.songKey, {ts: S.declaredTs || null, pickup: S.declaredPickup || 0, mode: "learning"});
-}
+// a file tempo (bpm of the file's quarters) as the music's beat counts it: × the
+// file's beat / the own beat, in the grid's beat unit (askBpm's factor, the files' grid)
+export function exportBpm(fileBpm, g) { return g ? fileBpm * (S.song.ppq * 4 / g.ts[1]) / g.beat : fileBpm; }
+export function exportNotesGrid() { return filesGrid(); }
 export function exportZipName(name) { return exportSafeName(name) + " – export.zip"; }
 // files → ONE {name, mime, data: Blob} zip: every file under `folder/` (the
 // zip opens to one folder, not loose files). Deflated where the platform can.
