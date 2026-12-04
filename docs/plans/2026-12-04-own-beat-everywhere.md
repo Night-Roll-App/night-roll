@@ -387,3 +387,149 @@ changes the plan's default.
   with findings 3 and 14. **Q6 changes** (finding 8). **Q9 changes** (finding
   1). Q11 stands on screen, changes for files (finding 12). Q12 stands with
   finding 15.
+
+## Code review: web steps 1–4 (2026-12-04)
+
+Commits acc60b17, c3570f64, 56f7c832. Read against the plan and its review;
+`node tools/run-tests.mjs own-beat` 14/14, `node tools/split/check.mjs` 0
+violations. Findings are from reading the code (no new test was written);
+each names the test that would prove it.
+
+Verdict: **sound, two small must-fixes before step 5.** Open → Save byte
+identity holds, nothing from Normal mode reaches a file, the grid is held from
+open to Save, and nearest-16th membership is consistent. The must-fixes are
+both in the editor's Save and both are one-line guards.
+
+### Must fix
+
+1. **A kept end is never checked against a moved start (every song, not only
+   captures).** ui/note-editor.js:1671 takes the stored end when the end pair
+   is untouched and skips the "The end has to come after the start" test, which
+   now runs only in the typed-end branch (1672–1675). Open a section on bars 5
+   through 8, change only the start to bar 12, Save: the entry is stored with
+   its end before its start. Before c3570f64 this was refused. It is hidden on
+   screen (session/song.js:261 draws an inverted band as one bar), so the bad
+   span sits in the file unseen. Fix: after both pairs are resolved, refuse
+   when `endTick !== null && endTick <= anchorTick(b1, q1)`. Test: that edit on
+   a plain 4/4 scratch song is refused and the entry's bytes are unchanged.
+
+2. **A note turned into a chop with its start left alone cuts at the wrong
+   place.** ui/note-editor.js:1733 and 1752 read `ed.b1/q1` as a stored RAW
+   cut whenever the start pair is untouched, but `ed` is only a chop when
+   `ed.chopdir` is set. For a text note retyped as Chop, its anchor is in the
+   shown frame: the cut lands early by the existing start chop (`S.chopS`) and
+   by the pickup. A start chop moves every annotation. The loop and pickup
+   branches have this guard (`ed.loopTo !== undefined`, `ed.pickup !==
+   undefined`); chop does not. Fix: `startKept && ed.chopdir` in both places.
+   Test: scratch song with a start chop, note at bar 3 → type Chop → Save
+   stores raw = shown tick + chopS.
+
+### Should fix
+
+3. **Point notes read as a span on an own-grid capture.** model/grid.js:256
+   (`shownBars`) takes `n.end` whenever it is a number, but finalizeNotes gives
+   every plain note a made-up end (the next note's start, session/song.js:156)
+   and every point chord or section one file bar (261). So on the Waltz the
+   subtitle (ui/chrome.js:1337) reads "bar 9–11" for a one-point note, undo
+   labels (ui/note-editor.js:957) and a point chord's tap line
+   (input/gestures.js:841, 962) grow a range too. The no-grid branch is right
+   (`hasEnd(n)`). Fix: use the end only when `hasEnd(n)`. The subtitle test
+   passes today because `/^bar 9/` also matches "bar 9–11"; anchor it.
+
+4. **Insert bars on an own grid stretches a band that ends on the cut line;
+   Delete trims one.** ui/sheets.js:1609 cuts at `noteEdgeTick` (the line
+   pulled back half a 16th), and model/selection.js:473 stretches any
+   annotation whose end is past the cut. A section through bar 8 ends on line
+   9, which is after the pulled-back cut, so "insert 2 bars at 9" grows it by
+   two bars (his rule: one ending at the point stays put). closeGap's clamp
+   (selection.js:500) pulls the same end back half a 16th. The insert → delete
+   test cannot see this: the two errors cancel. Not reachable in the app today
+   (a capture's notes are locked), so fix before step 5b or before an edited
+   capture keeps its beat: notes cut at the edge, annotations compare against
+   the line (edge + `g.beat / 8`). Test: section through ruler bar 8, insert at
+   9, same bytes for that entry.
+
+5. **The ruler's bar 1 beat 1 is no longer the song start.** On the Waltz bar
+   1 is at tick 5.9, so a new key, tempo or meter saved at the prefilled "1 /
+   1" is stored `[1, 1.0125]` (tick 6), not `[1, 1]`. The key check then says
+   the key does not cover the song (model/song.js:109 wants `start <= 0`), the
+   first downbeat's notes played a hair early fall outside the key, and the
+   tempo starts 6 ticks in. Fix: a typed start within half an own 16th of tick
+   0 stores the song-start anchor. The same thing happens at every bar line (a
+   key typed at ruler bar 9 misses bar 9's early downbeat note): readers that
+   ask "which notes are in this span" need `noteEdgeTick`, as review A3 gave
+   the bar sheets. Queue with step 5.
+
+6. **Ask already sees one line in ruler bars.** ask/context.js:524 sends
+   `keyLabelState().text`, which now prints key ranges through `shownBars`
+   (ui/chrome.js:406). Until step 5 lands, every other bar number in the
+   context is the file's, so on a capture with ranged keys the AI gets two
+   frames in one message. No Normal-mode leak (this branch is Learning's), but
+   it breaks "Ask moves as one piece". Give `keyLabelState` a grid argument and
+   pass the file frame from Ask until 5a.
+
+7. **A grid held past a ruler he can see change.** `S.edGrid` is right for
+   byte safety, but the docked editor stays loaded across a Learning ↔ Normal
+   switch or a re-found grid, and the fields are not refilled
+   (`editorTrackEdited` returns when the span is unchanged,
+   ui/note-editor.js:1247). He then reads "bar 9" off the new ruler, types it,
+   and Save encodes it in the old frame. Fix: when `gridStamp(S.edGrid) !==
+   gridStamp()`, refill a clean editor; for a dirty one, say so in the strip
+   instead of saving in a frame that is no longer on screen. Same for the bar
+   sheets' Go.
+
+8. **The bar sheets hold the grid, the anchor movers do not.**
+   model/selection.js:446 and 450 ask `ownBeatGrid()` live to choose exact or
+   snapped. If the grid is gone by Go (review A4's case), the cut uses the held
+   grid while every moved anchor is re-snapped to the file's 16ths. Pass the
+   choice in from the caller.
+
+9. **Other movers still re-snap an anchor typed on the ruler.** Step 3 makes
+   anchors that are not on a file 16th normal on captures. A cancelled band
+   edge drag "restores" through the snapping setters (input/gestures.js:1130–
+   1131), so cancelling moves both ends to file 16ths (up to 60 ticks at ppq
+   480) with nothing done by him; restore the saved `b1/q1/b2/q2/until`
+   instead. Annotation paste (model/selection.js:256) and the move drag
+   (gestures.js:800) snap too; those follow Q7 and can wait for the snapping
+   work.
+
+10. **Pickup length on an own beat.** The field counts own beats
+    (ui/note-editor.js:1761) but `pickupCheck` rounds to a quarter of a FILE
+    beat (model/rollnotes.js:1320). The Waltz is lucky (0.7493 → 0.75); a
+    capture beating every 400 ticks stores 0.75 for a typed 1 (40 ticks short)
+    and reopens as 0.9. Round in own beats, then convert.
+
+### Checked and fine
+
+- **Open → Save byte identity.** Untouched pairs copy `b1/q1`, `b2/q2`,
+  `until`, the loop's stored text and `pickup` verbatim; a refused Save puts
+  the retired entry back (ui/note-editor.js:1089). A legacy whole-bar chord
+  (`to: [4]`) is no longer rewritten with an explicit beat. The docked follow
+  refill resets `S.edPre` with the fields (1251), so a band edge drag is not
+  mistaken for typing.
+- **The "older bug" change is safe.** model/selection.js:470/473 now test
+  `n.b2`, the same test as `hasEnd` (model/grid.js:292) and as closeGap (533).
+  The parser derives `b2` for an `until` without `to` (model/rollnotes.js:281),
+  so no real end is skipped. Only made-up ends stop being written. It changes
+  every song and has no test off a capture: add one (4/4 scratch, text note at
+  bar 6, insert a bar at 3 → the entry has no `to`).
+- **Normal mode → files and AI.** Steps 1–4 store only ticks re-expressed in
+  the file's frame; no count, meter or mode is written. `ownBeatGridFor`
+  defaults to Learning. For step 7: on the open song it returns null while a
+  custom grid is on (model/grid.js:188 → `S.gridDiv`), so `.notes.txt` bytes
+  would depend on a device-local toggle; files must ignore it. `S._ownBeatDocs`
+  keeps every parsed song it sees; clear it when Publish all ends.
+- **Nearest-16th membership.** `noteEdgeTick` and `noteShownBar` agree at the
+  half-16th boundary; `ownLoopTarget` rounds down and never lands after the
+  downbeat's note.
+- **Edge cases.** No own grid: every changed function falls through to the old
+  expression (the insert delta is the same rounding as before). Tempo change:
+  no grid, file frame (tested). Pickup: `anchorFromTick` returns bar 0;
+  `shownFirstBar` gates it. A deleted note: `noteCount` counts deleted notes
+  too, so Delete bars does not re-find the grid mid-shift.
+- **Tolerances.** `sameSpot` and `sameChordSpan` (model/rollnotes.js:238, 243)
+  match within a tenth of an own 16th (9 ticks on the Waltz) and only when a
+  grid exists; that is the readout's own tolerance, so two anchors it merges
+  already read as the same place.
+- **Module rules.** New state is on `S` (state.js:44–47), no top-level `let`,
+  names unique, split check clean.
