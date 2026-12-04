@@ -5,6 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createApp, makeFakeIdb } from "./harness.mjs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const j = x => JSON.parse(JSON.stringify(x));
 const stub = (t, extra = {}) => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracksRef: 1, ...extra});
@@ -312,4 +315,40 @@ test("songstore 19: the store is lost after the move (eviction, site data cleare
   idb.relaunch();
   const a3 = await launch(lsOf(a2), idb);
   assert.equal(j(a3.run("__errs")).filter(m => /restored/.test(m)).length, 0, "said once, not every launch");
+});
+
+// ---- 12: the drift guard (static). Every moved family is reached through songLS; a direct localStorage call on one
+// would read the frozen old copy or write where nothing reads, once the Player is live.
+test("songstore 12: drift guard — no module but songstore.js, base.js's initBase2 and mode.js touches a moved family through localStorage", () => {
+  const SRC = fileURLToPath(new URL("../src/", import.meta.url));
+  const files = [];
+  const walk = d => { for (const e of readdirSync(d, {withFileTypes: true})) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith(".js")) files.push(p); } };
+  walk(SRC);
+  const FAMILY = /ff1roll-(draft|notes|ts|view|range|secdepth)-|ff1roll-loud:|nr-imp-trash-|nr-imported-zips|nr-imp-plans|ff1roll-impsrc|\b(draftStoreKey|notesStoreKey|viewKey|rangeSelKey|loudCacheSlot)\(|\bIMP_(ZIPS|PLANS|TRASH|SRC_ENDED)\b/;
+  // Object.keys(localStorage) outside the exempt files, allowed only on lines that say why:
+  //   ff1roll-ask-        chrome.js pendingChats: the ♪ chats, a family that never moves
+  //   store === localStorage  base.js migrateMovedSongs: the raw branch is initBase2's call (before the store opens);
+  //                       every other caller passes songLS and takes store.keys()
+  const SCAN_OK = [/ff1roll-ask-/, /store === localStorage \? Object\.keys\(localStorage\) : store\.keys\(\)/];
+  const bad = [];
+  let seen = 0;
+  for (const f of files) {
+    const rel = relative(SRC, f).split(sep).join("/");
+    if (rel === "platform/songstore.js" || rel === "platform/mode.js") continue;
+    const lines = readFileSync(f, "utf8").split("\n");
+    let inInit = false;
+    lines.forEach((l, i) => {
+      if (rel === "platform/base.js") { // initBase2's old-path waves run raw, before the store opens (plan §4.2)
+        if (/^export function initBase2\(/.test(l)) inInit = true;
+        else if (inInit && /^}/.test(l)) { inInit = false; return; }
+        if (inInit) return;
+      }
+      if (!/\blocalStorage\b/.test(l)) return;
+      seen++;
+      if (FAMILY.test(l)) bad.push(rel + ":" + (i + 1) + "  " + l.trim());
+      else if (/Object\.keys\(localStorage\)/.test(l) && !SCAN_OK.some(re => re.test(l))) bad.push(rel + ":" + (i + 1) + "  " + l.trim());
+    });
+  }
+  assert.ok(files.length > 100 && seen > 100, "the guard read src/ (" + files.length + " files, " + seen + " localStorage lines)");
+  assert.deepEqual(bad, [], "moved families reach localStorage directly — use songLS (src/platform/songstore.js):\n" + bad.join("\n"));
 });

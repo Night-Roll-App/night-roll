@@ -39,6 +39,7 @@ import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, imp
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
+import { songLS } from "../platform/songstore.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -368,7 +369,7 @@ export function playerRemoveGame(game) {
     if (!run.list.length) albumClear(); else albumStrip();
   }
   for (const k of keys) {
-    for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"]) { try { localStorage.removeItem(pre + k); } catch (err) { /* private mode */ } }
+    for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"]) { try { songLS.removeItem(pre + k); } catch (err) { /* private mode */ } }
     idbDraftDelete(k);
   }
   setInfo("removed " + game.title + " from this device");
