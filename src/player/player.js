@@ -124,6 +124,18 @@ export function playerFxSplit(all, isFx, mode) { // → {all, songs, effects, ma
   if (mode === "play") return {all, songs: all, effects: [], marked, tagged: marked, fx: marked.length};
   return {all, songs, effects, marked, tagged: [], fx: marked.length};
 }
+// a game named only by its folder (an import keeps a slug): Roman numerals upper-case, small words lower-case after
+// the first (plan §3.6, Q2: "Fighter Ii" → "Fighter II"). The Player's display only — titleCaseSlug and what is stored
+// stay as they are; a real name (an album's folder name, FOLDER_NAMES) is shown as given.
+const TITLE_SMALL = new Set(["a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs"]);
+export function playerDisplayTitle(slug) {
+  return String(slug || "").split("-").filter(Boolean).map((w, i) => {
+    const lo = w.toLowerCase();
+    if (/^x{0,3}(ix|iv|v?i{0,3})$/.test(lo) && lo !== "") return lo.toUpperCase(); // I…XXXIX: a sequel's number, never "Mix" or "Did"
+    if (i > 0 && TITLE_SMALL.has(lo)) return lo;
+    return w[0].toUpperCase() + w.slice(1);
+  }).join(" ");
+}
 export function playerGames() {
   const out = [];
   for (const [album, list] of Object.entries(S.CATALOG)) {
@@ -139,7 +151,8 @@ export function playerGames() {
     const capture = keys.every(isCaptureKey);
     const id = "loc:" + folder, fxMode = playerFxMode(id);
     const split = playerFxSplit(playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]), draftIsEffect, fxMode); // his mark, else the import's verdict
-    out.push({id, folder, title: segTitle(folder) || titleCaseSlug(folder.split("/").pop()), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
+    const seg = folder.split("/").pop(), named = segTitle(folder);
+    out.push({id, folder, title: named && named !== titleCaseSlug(seg) ? named : playerDisplayTitle(seg), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
   }
   // a bundled console album the user also imported (the same zip: same folder, or the same title on the same system)
   // lists once, as the import — theirs to reorder, mark and remove; the bundled copy returns when the import goes
