@@ -313,6 +313,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
+import {createParts} from "./parts.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, AGENT_SHIP_STATES} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -1166,8 +1167,18 @@ const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read b
 // Stem separation + notes on the Mac (bridge/stems.mjs, docs/stems.md). The engine is a python venv the install
 // script makes under <state>/stems/; BRIDGE_STEMS_PY/BRIDGE_STEMS_SCRIPT point elsewhere (tests: node + a fake).
 const STEMS_DIR = process.env.BRIDGE_STEMS_DIR || path.join(STATE_DIR, "stems");
-const stems = createStems({dir: STEMS_DIR, py: process.env.BRIDGE_STEMS_PY === "node" ? process.execPath : process.env.BRIDGE_STEMS_PY || path.join(STATE_DIR, "stems", "venv", "bin", "python"), script: process.env.BRIDGE_STEMS_SCRIPT || new URL("./py/nr_stems.py", import.meta.url).pathname, noTaskpolicy: !!process.env.BRIDGE_STEMS_NO_TASKPOLICY, policy: process.env.BRIDGE_STEMS_POLICY || "utility", timeoutMs: +process.env.BRIDGE_STEMS_TIMEOUT_MS || undefined, max: +process.env.BRIDGE_STEMS_MAX || undefined});
+const stems = createStems({dir: STEMS_DIR, py: process.env.BRIDGE_STEMS_PY === "node" ? process.execPath : process.env.BRIDGE_STEMS_PY || path.join(STATE_DIR, "stems", "venv", "bin", "python"), script: process.env.BRIDGE_STEMS_SCRIPT || new URL("./py/nr_stems.py", import.meta.url).pathname, noTaskpolicy: !!process.env.BRIDGE_STEMS_NO_TASKPOLICY, policy: process.env.BRIDGE_STEMS_POLICY || "utility", timeoutMs: +process.env.BRIDGE_STEMS_TIMEOUT_MS || undefined, max: +process.env.BRIDGE_STEMS_MAX || undefined, busyOther: () => parts.running()});
 stems.startupCleanup(); stems.sweep(); setInterval(() => stems.sweep(), 3600e3).unref();
+// Write part (bridge/parts.mjs, docs/parts.md): the note model (bridge/py/nr_parts.py, engine from
+// bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
+// BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
+const PARTS_DIR = process.env.BRIDGE_PARTS_DIR || path.join(STATE_DIR, "parts");
+const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); agentsSave(AGENTS_FILE, box); };
+const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "engine.json"), py: process.env.BRIDGE_PARTS_PY === "node" ? process.execPath : process.env.BRIDGE_PARTS_PY || null,
+  script: process.env.BRIDGE_PARTS_SCRIPT || new URL("./py/nr_parts.py", import.meta.url).pathname, claudeBin: CLAUDE_BIN, childEnv, claudeOk: () => claudeOk,
+  busyOther: () => stems.running(), agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
+  amtTakeMs: +process.env.BRIDGE_PARTS_TAKE_MS || undefined, claudeMs: +process.env.BRIDGE_PARTS_CLAUDE_MS ? {sonnet: +process.env.BRIDGE_PARTS_CLAUDE_MS, opus: +process.env.BRIDGE_PARTS_CLAUDE_MS, fable: +process.env.BRIDGE_PARTS_CLAUDE_MS} : undefined});
+parts.startupCleanup(); parts.sweep(); setInterval(() => parts.sweep(), 3600e3).unref();
 const ASK_MAX_MS = 31 * 60 * 1000, GRANT_MS = +process.env.BRIDGE_GRANT_MS || 10 * 60 * 1000; // BRIDGE_GRANT_MS: tests only
 const csv = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
 const APPROVER = process.env.BRIDGE_APPROVER || "", APPROVER_IPS = csv(process.env.BRIDGE_APPROVER_IPS); // the tailnet login and device addresses a decision must come from
@@ -1559,8 +1570,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (!authorized(req)) return json(res, 401, {error: {message: "this bridge wants its token"}});
   if (req.method === "GET" && url.pathname === "/v1/models") { const {models} = await listModels(); return json(res, 200, {object: "list", data: models}); }
-  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, stems: stems.installed()});
+  if (req.method === "GET" && url.pathname === "/v1/jobs") return json(res, 200, {ok: true, running: [...jobs.values()].filter(j => j.status === "running").length, inbox: true, terminal: true, terminalLive: terminalReachable(), desk: true, sessions: true, stems: stems.installed(), parts: parts.installed()});
   if (url.pathname.startsWith("/v1/stems") && await stems.handle(req, res, url, {json})) return; // /v1/stems, /v1/stems/:id[/input|/files/:name]
+  if (url.pathname.startsWith("/v1/parts") && await parts.handle(req, res, url, {json})) return; // /v1/parts, /v1/parts/:id[/kept]
   const sm = url.pathname.match(/^\/v1\/sessions\/([^/]+)(\/compact)?$/); // session controls: usage + Clear-really-resets + Compact
   if (sm) {
     const key = sanitizeSongKey(decodeURIComponent(sm[1])) || "default"; // the exact rule songKeyOf applies to x-nr-song, so the same chat always lands on the same row
@@ -1917,7 +1929,7 @@ const server = http.createServer(async (req, res) => {
       const app = appIdOf(url.searchParams.get("app")), box = statusAll(app);
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -2155,6 +2167,7 @@ server.listen(PORT, HOST, async () => {
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
     `\n  takes:       ${TAKES_DIR} (PUT /v1/takes/<app>/<id>/<name>, never pruned)` +
     `\n  stems:       ${STEMS_DIR} (engine ${stems.installed() ? "installed" : "NOT installed: bridge/stems/install.sh"})` +
+    `\n  parts:       ${PARTS_DIR} (note model ${parts.installed() ? "installed" : "NOT installed: bridge/parts/install.sh"}; Claude writers ${claudeOk ? "yes" : "no"})` +
     `\n  sessions:    ${SESSIONS_FILE} (one Claude Code session per chat) · inbox: ${INBOX_FILE} (--say "text")`);
 });
 return server;

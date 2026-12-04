@@ -27,6 +27,7 @@ export const TIMEOUT_MS = 40 * 60 * 1000; // htdemucs_ft on a 10-min file under 
 export const KEEP_WAV_MS = 7 * 86400e3, KEEP_MID_MS = 30 * 86400e3, CAP_BYTES = 10 * 1024 * 1024 * 1024;
 export const NOT_INSTALLED = "stems engine not installed — run bridge/stems/install.sh on the Mac";
 export const RESTARTED = "bridge restarted";
+export const PARTS_BUSY = "the note model is writing a part — the separation waits for it";
 const TASKPOLICY = "/usr/sbin/taskpolicy";
 // The CPU clamp a job runs under. Measured 2026-10-30 on the M1 Max: `-b` (background QoS) pins torch to the two
 // efficiency cores and throttles it to ~25% of one core while anything is on screen — a 3-min song would take hours.
@@ -66,7 +67,8 @@ export function cleanOptions(b) {
   };
 }
 
-export function createStems({dir, py, script, noTaskpolicy = false, policy = "utility", timeoutMs = TIMEOUT_MS, max = STEMS_MAX, log = console.log, now = Date.now}) {
+export function createStems({dir, py, script, noTaskpolicy = false, policy = "utility", timeoutMs = TIMEOUT_MS, max = STEMS_MAX, log = console.log, now = Date.now, busyOther = null}) {
+  // busyOther(): another heavy job on this Mac (the note model, bridge/parts.mjs) — a POST then waits with 409. Absent = never.
   const clamp = POLICIES[policy] === undefined ? POLICIES.utility : POLICIES[policy];
   fs.mkdirSync(dir, {recursive: true});
   const jobs = new Map(); // id → job (in memory while the bridge runs; job.json is the record)
@@ -266,12 +268,15 @@ export function createStems({dir, py, script, noTaskpolicy = false, policy = "ut
       if (!installed()) { json(res, 503, {error: {message: NOT_INSTALLED}, install: true}); return true; }
       const busy = () => running() || (starting ? load(starting) || {id: starting, name: starting} : null);
       const refuse = other => { json(res, 409, {error: {message: other.id === id ? "this separation is already running" : "a separation is running: " + other.name + (etaMin(other) ? "; it finishes in about " + etaMin(other) + " min" : "")}, running: other.id}); return true; };
+      const heavy = () => { const o = busyOther && busyOther(); if (o) json(res, 409, {error: {message: PARTS_BUSY}, running: o.id || null}); return !!o; };
+      if (heavy()) return true;
       let other = busy(); if (other) return refuse(other);
       starting = id;
       try {
         let raw = ""; for await (const c of req) { raw += c; if (raw.length > 64 * 1024) { json(res, 413, {error: {message: "options too big"}}); return true; } }
         let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (err) { json(res, 400, {error: {message: "bad JSON"}}); return true; }
         other = running(); if (other) return refuse(other); // a job that started while this body streamed in
+        if (heavy()) return true;
         const options = cleanOptions(b);
         const j = job || {id, name: slugOf(path.basename(input)), subs: new Set()};
         if (!job) jobs.set(id, j);
