@@ -143,6 +143,9 @@ night-roll-daw, it starts one in `screen -dmS nr-keeper` (Josh's own permission
 mode; `screen -r nr-keeper` to look at it), which follows CLAUDE.md's session
 start and says "Back after a restart". At most 3 starts an hour, then one note
 and a 6 h pause; it also notes once when bridge jobs fail on the Claude login.
+A claude in the repo that has not listened for 20 min gets one note;
+Josh replies "restart claude" (the bridge writes `keeper.restart`) and the next
+pass replaces it (SIGTERM, SIGKILL after 30 s; never while the AI is live).
 Pause: `touch ~/.night-roll-bridge/keeper.off`. Check: `node tools/keeper.mjs
 --dry-run`. Log: `~/Library/Logs/nightroll-keeper.log`. A long-lived login:
 `claude setup-token`, then `sh tools/keeper-token.sh` stores it in the login
