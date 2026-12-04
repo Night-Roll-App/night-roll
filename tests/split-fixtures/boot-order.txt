@@ -468,7 +468,7 @@ $("playerrepeat").addEventListener("click", playerCycleRepeat);
 $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
 $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
 $("playerclose").addEventListener("click", playerSheetClose);
-$("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
+$("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget && !$("playermenu").classList.contains("on")) playerSheetClose(); });
 for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); });
 initPlayerHelpModel();
 nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});

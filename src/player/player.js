@@ -419,7 +419,7 @@ export function playerSheetOpen(tab) {
   $("playersheet").classList.add("on");
   playerSheetRender();
 }
-export function playerSheetClose() { const el = $("playersheet"); if (el) el.classList.remove("on"); }
+export function playerSheetClose() { playerMenuClose(); const el = $("playersheet"); if (el) el.classList.remove("on"); } // the "…" list is inside the sheet: it never outlives it
 export function playerBar() {
   const run = S.albumRun;
   const now = $("playernow"); if (!now) return;
@@ -698,26 +698,27 @@ export function playerTrackMenuItems(g, path) {
   const isFx = (g.marked || []).includes(path);
   return [isFx ? {label: "Move to songs", icon: PICO.up, run: () => playerMoveTrack(g, path, false)} : {label: "Move to sound effects", icon: PICO.down, run: () => playerMoveTrack(g, path, true)}];
 }
-export function playerTrackMenu(g, path) {
+export function playerTrackMenu(g, path, from) {
   const items = playerTrackMenuItems(g, path);
   if (!items.length) return;
   const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = songTitleOf(path);
   const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = g.title;
-  playerMenuShow([t, m], items, "More for " + songTitleOf(path));
+  playerMenuShow([t, m], items, "More for " + songTitleOf(path), from);
 }
 export function playerMarkOpen(id) { S.player.mark = id; S.player.libGame = id; playerPrefsSave(); playerSheetOpen("library"); }
 export function playerMarkDone() { S.player.mark = null; playerSheetRender(); }
-export function playerMenuOpen(g) {
+export function playerMenuOpen(g, from) { // from: the control that opened it — focus goes back there on close
   S.player.menu = g.id;
   const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = g.title;
-  playerMenuShow([t, metaLine(g, false, "psmenumeta", true)], playerMenuItems(g), "More for " + g.title);
+  playerMenuShow([t, metaLine(g, false, "psmenumeta", true)], playerMenuItems(g), "More for " + g.title, from);
 }
-export function playerMenuShow(headEls, items, label) {
+export function playerMenuShow(headEls, items, label, from) {
   const ov = $("playermenu"), head = $("playermenuhead"), body = $("playermenubody");
   if (!ov || !head || !body) return;
   head.innerHTML = ""; for (const el of headEls) head.appendChild(el);
   $("playermenulabel").textContent = label;
   body.innerHTML = "";
+  let first = null;
   for (const it of items) {
     if (it.heading) { const h = document.createElement("div"); h.className = "psmenuhd"; h.textContent = it.heading; body.appendChild(h); continue; }
     const b = document.createElement("button"); b.className = "psmenuitem" + (it.cls ? " " + it.cls : "");
@@ -726,18 +727,32 @@ export function playerMenuShow(headEls, items, label) {
     b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
     b.addEventListener("click", () => { playerMenuClose(); it.run(); });
     body.appendChild(b);
+    if (!first) first = b;
+  }
+  if (!ov.classList.contains("on")) { // the opener, read before the page goes inert (inert blurs it); a tap on iOS focuses nothing, so callers pass it
+    const act = typeof document !== "undefined" ? document.activeElement : null;
+    S.player.menuFrom = from || (act && act !== document.body ? act : null) || $("playerpage");
   }
   ov.classList.add("on");
   playerMenuA11y();
+  if (first && typeof first.focus === "function") try { first.focus({preventScroll: true}); } catch (err) {} // VoiceOver and the keyboard start on the first line, not on the list's frame
 }
 export function playerMenuClose() { S.player.menu = null; const ov = $("playermenu"); if (ov) ov.classList.remove("on"); playerMenuA11y(); }
-// two aria-modal dialogs at once: WebKit on an iPad kept the Library sheet as the modal one and hid the "…" list from
-// VoiceOver (and XCUITest). While the list is open the sheet under it is aria-hidden. Tried and dropped (XCUITest,
-// 2026-12-03): a never-modal sheet (the iPad still hid the list) and flipping aria-modal (the iPhone lost the page).
-// (#confirmsheet over #playersheet works as is: it comes first in index.html.)
+// One modal: the "…" list is a child of #playersheet (index.html), so whichever dialog a screen reader takes as the
+// modal one, the list is inside it. As a second top-level aria-modal dialog WebKit kept the Library sheet as the modal
+// one and VoiceOver could not reach the list; hiding the sheet with aria-hidden instead left its "…" button — the place
+// focus returns to — hidden as well. While the list is open the page under it (#playerpage) is inert: out of the
+// accessibility tree, the Tab order and reach of a tap. On every close (✕, backdrop, Escape, a choice) inert comes off
+// first, then focus goes back to the control that opened the list, or to the page if a redraw has replaced it.
+// Tried and dropped (XCUITest, 2026-12-03): a never-modal sheet and flipping aria-modal.
 export function playerMenuA11y() {
-  const ov = $("playermenu"), sh = $("playersheet"); if (!ov || !sh) return;
-  if (ov.classList.contains("on")) sh.setAttribute("aria-hidden", "true"); else sh.removeAttribute("aria-hidden");
+  const ov = $("playermenu"), page = $("playerpage"); if (!ov || !page) return;
+  if (ov.classList.contains("on")) { page.setAttribute("inert", ""); return; }
+  page.removeAttribute("inert");
+  const from = S.player.menuFrom; S.player.menuFrom = null;
+  if (!from) return; // not open before this call
+  const to = from.isConnected === false ? page : from;
+  if (typeof to.focus === "function") try { to.focus({preventScroll: true}); } catch (err) {}
 }
 export function playerMenuRemove(g) { // asked in an in-app sheet; nothing goes until Remove is tapped
   const n = g.songs.length, fx = (g.effects || []).length, dev = playerDeviceWord(); // it removes both: the confirm counts both (review S2)
@@ -756,7 +771,7 @@ export function playerImportTap() { // ＋ Import: files, or a folder where one 
   playerMenuShow([t], [
     {label: "Import files…", icon: PICO.file, run: () => $("fileinput").click()}, // on the tap itself: a file picker needs the gesture
     {label: "Import a folder…", icon: PICO.folder, run: () => pickFolder()},
-  ], "Import");
+  ], "Import", $("playerimport"));
 }
 function renderLibrary(body) {
   const games = playerGames();
@@ -831,10 +846,10 @@ function renderLibrary(body) {
     const main = document.createElement("button"); main.className = "psrowmain";
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
     main.append(t, metaLine(g, isCur, "psrowmeta"));
-    const wasLong = playerLongPress(main, () => playerMenuOpen(g));
+    const wasLong = playerLongPress(main, () => playerMenuOpen(g, main));
     main.addEventListener("click", e => { if (!wasLong(e)) playerGameOpen(g.id); });
     const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
-    more.addEventListener("click", () => playerMenuOpen(g));
+    more.addEventListener("click", () => playerMenuOpen(g, more));
     row.append(main, more);
     list.appendChild(row);
     const q = (S.player.search || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -916,7 +931,7 @@ function renderGamePage(body, g) {
   back.innerHTML = '<span aria-hidden="true">‹</span> Library';
   back.addEventListener("click", playerGameBack);
   const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + g.title);
-  more.addEventListener("click", () => playerMenuOpen(g));
+  more.addEventListener("click", () => playerMenuOpen(g, more));
   bar.append(back, more);
   const pg = document.createElement("div"); pg.className = "psgamepage";
   const side = document.createElement("div"); side.className = "psgameside";
@@ -982,7 +997,7 @@ function renderGamePage(body, g) {
 // 10 px rule, playerLongPress). A bundled game's rows only play.
 function playerHoldable(r, g, path, tap) {
   if (!g.local) { r.addEventListener("click", tap); return; }
-  const wasLong = playerLongPress(r, () => playerTrackMenu(g, path));
+  const wasLong = playerLongPress(r, () => playerTrackMenu(g, path, r));
   r.addEventListener("click", e => { if (!wasLong(e)) tap(); });
 }
 // "Mark sound effects…" (plan §3.4, screen E): every track of the game in game order, one worded button each — the
@@ -1260,7 +1275,9 @@ export function initPlayer1() {
   $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
-  $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget) playerSheetClose(); });
+  // not while the "…" list is open: a mouse held on a row (long press) and let go over the list sends its click to
+  // their common parent — this sheet — and would close both
+  $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget && !$("playermenu").classList.contains("on")) playerSheetClose(); });
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
