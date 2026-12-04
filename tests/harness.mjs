@@ -20,6 +20,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseModule } from "../tools/split/scope.mjs";
+export { makeFakeIdb } from "./fake-idb.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -319,6 +320,9 @@ function buildRuntime(opts = {}) {
     btoa: (s) => Buffer.from(s, "binary").toString("base64"),
     Math, JSON, // share so test-side values compare cleanly
   };
+  // opts.idb: a fake IndexedDB (tests/fake-idb.mjs makeFakeIdb()) — pass the same one to the next createApp for a
+  // relaunch on the same device. Without it the app has no indexedDB at all, as before.
+  if (opts.idb) { sandbox.indexedDB = opts.idb.indexedDB; sandbox.IDBKeyRange = opts.idb.IDBKeyRange; }
   return {
     sandbox,
     /** The in-memory localStorage backing store (for asserting persistence). */
