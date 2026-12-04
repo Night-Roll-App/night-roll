@@ -181,7 +181,7 @@ const commit = async (app, slug, rows) => {
   app.context.__slug = slug;
   app.run(`document.getElementById("impslug").value = __slug`);
   for (const n of rows) await app.run(`(async () => { const r = ${RES}; await impCaptureCommit(S.nsfSess, ${n}, r); })()`);
-  return n => JSON.parse(app.run(`localStorage.getItem(draftStoreKey(S.nsfSess.rows[${n}].key))`));
+  return n => JSON.parse(app.run(`songLS.getItem(draftStoreKey(S.nsfSess.rows[${n}].key))`));
 };
 const credits = (app, rows) => JSON.parse(app.run(`JSON.stringify(${JSON.stringify(rows)}.map(n => impCredit(S.nsfSess, n)))`));
 const noFields = (stub, label) => { assert.equal("composer" in stub, false, label + ": no composer in the stub"); assert.equal("creditV" in stub, false, label + ": no creditV in the stub"); };
@@ -256,7 +256,9 @@ test("album line: one credit as written; songs that disagree list the names, mos
 });
 
 const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`; // the harness keeps className and classList apart
-const lsBytes = app => app.run("Object.keys(localStorage).reduce((n, k) => n + k.length + String(localStorage.getItem(k)).length, 0)");
+// raw localStorage as the device holds it (app.store): a moved key read through the vm's localStorage trips the song-store trap
+const lsKeys = (app, pref) => [...app.store.keys()].filter(k => k.startsWith("nr-player-") === pref).sort();
+const lsBytes = (app, keys = [...app.store.keys()]) => keys.reduce((n, k) => n + k.length + String(app.store.get(k)).length, 0);
 async function gamePage(app, id) { // the game's page drawn, the credit read; → the "Music by" line's text, or null when it is hidden
   app.run(`S.player.search = ""; playerGameOpen(${JSON.stringify(id)}); playerSheetOpen("library")`);
   for (let i = 0; i < 200 && app.run(`(S.player.credits[${JSON.stringify(id)}] || {}).loading === true`); i++) await new Promise(r => setTimeout(r, 2));
@@ -285,7 +287,7 @@ test("game page: 'Music by' from each imported game's own chip file (NES, Game B
   };
   app.run("S.CATALOG = {}; idbNsfGet = async slug => __recs[slug] || null; S.currentPath = null; S.player.libGame = null; playerSheetOpen(\"library\")");
   const before = lsBytes(app);
-  const prefsOnly = () => JSON.parse(app.run(`JSON.stringify(Object.keys(localStorage).filter(k => !k.startsWith("nr-player-")).sort())`));
+  const prefsOnly = () => lsKeys(app, false);
   const keysBefore = prefsOnly();
   assert.equal(await gamePage(app, "loc:nes/credit-nes"), "Music by Test Composer");
   assert.equal(await gamePage(app, "loc:game-boy/credit-gb"), "Music by Hirokazu Tanaka");
@@ -300,13 +302,13 @@ test("game page: 'Music by' from each imported game's own chip file (NES, Game B
   assert.equal(app.run(`S.player.credits["loc:nes/credit-nes"].text`), "Test Composer");
   assert.deepEqual(prefsOnly(), keysBefore, "no new key");
   const after = lsBytes(app);
-  const prefBytes = app.run(`Object.keys(localStorage).filter(k => k.startsWith("nr-player-")).reduce((n, k) => n + k.length + localStorage.getItem(k).length, 0)`);
+  const prefBytes = lsBytes(app, lsKeys(app, true));
   assert.ok(after - before <= prefBytes, "the only growth is the page's own device prefs: " + (after - before) + " bytes");
   // a second visit reads nothing again
   app.run("idbNsfGet = async () => { throw new Error('read again'); }");
   assert.equal(await gamePage(app, "loc:nes/credit-nes"), "Music by Test Composer");
   // nothing written into the song cards either
-  for (const k of Object.keys(storage)) { const d = JSON.parse(app.run(`localStorage.getItem(${JSON.stringify(k)})`)); assert.equal("composer" in d, false, k); }
+  for (const k of Object.keys(storage)) { const d = JSON.parse(app.run(`songLS.getItem(${JSON.stringify(k)})`)); assert.equal("composer" in d, false, k); }
 });
 test("game page: Night Roll Originals say 'Music by Josh Cough' from their album.json; an album with no composer and no chip file shows nothing; no localStorage growth", async () => {
   const {readFileSync} = await import("node:fs");
@@ -320,11 +322,11 @@ test("game page: Night Roll Originals say 'Music by Josh Cough' from their album
   app.run(`Object.assign(albumMetaCache, __metas); S.CATALOG = {"Lantern Keep": [["Graveyard", "albums/originals/lantern-keep/graveyard.mid"], ["Ambush", "albums/originals/lantern-keep/ambush.mid"]],
     "Pocket Tides": [["Carnival", "albums/originals/pocket-tides/carnival.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]};
     S.currentPath = null; S.player.libGame = null; playerSheetOpen("library")`);
-  const before = lsBytes(app), keys = JSON.parse(app.run(`JSON.stringify(Object.keys(localStorage).filter(k => !k.startsWith("nr-player-")).sort())`));
+  const before = lsBytes(app), keys = lsKeys(app, false);
   assert.equal(await gamePage(app, "pub:Lantern Keep"), "Music by Josh Cough");
   assert.equal(await gamePage(app, "pub:Pocket Tides"), "Music by Josh Cough");
   assert.equal(await gamePage(app, "pub:Starters"), null, "no composer in its album.json and no chip file: no line");
-  assert.deepEqual(JSON.parse(app.run(`JSON.stringify(Object.keys(localStorage).filter(k => !k.startsWith("nr-player-")).sort())`)), keys, "no new key");
-  const prefBytes = app.run(`Object.keys(localStorage).filter(k => k.startsWith("nr-player-")).reduce((n, k) => n + k.length + localStorage.getItem(k).length, 0)`);
+  assert.deepEqual(lsKeys(app, false), keys, "no new key");
+  const prefBytes = lsBytes(app, lsKeys(app, true));
   assert.ok(lsBytes(app) - before <= prefBytes, "no growth beyond the page's own device prefs");
 });
