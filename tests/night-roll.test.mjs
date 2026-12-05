@@ -3369,6 +3369,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Game order", "more than one chip file", "one file name per line", "already in, skipped", // #1408, #1415: a plain playlist orders a one-song-file set
     "Sound effects · 18", // #1629: a game's effects fold at its end; Play, Shuffle and Next skip them
     "Keep my library in iCloud", // nr icloud-sync plan slice 2: Settings › iCloud in the Retro Player (switch, status line, Copy sync report)
+    "Putting your Library in iCloud", // nr icloud-sync plan slice 4: the games already in the Library go up, one at a time
     "Play with the songs", // #1630: the choice — Settings, a game's …, the finished import; Song / Move to sound effects / Mark sound effects…
     "without touching your cycle",
     "drag the tag to scrub",

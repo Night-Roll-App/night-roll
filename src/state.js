@@ -341,7 +341,7 @@ export const S = {
   instNavToken: 0,
   nsfSess: null,
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
-  cloud: {status: null, queue: [], busy: false, poll: 0, pageError: ""}, // player/cloud.js: the shell's last iCloud status, games waiting to be staged
+  cloud: {status: null, queue: [], busy: false, poll: 0, pageError: "", backfill: null, want: false, gone: new Set(), retry: 0}, // player/cloud.js: the shell's last iCloud status, games waiting to be staged; backfill: the old Library going up ({total, done, sent, noFiles, setAside, failed, todo}); gone: folders removed this launch
   impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
   impBatchIn: null, // import/hub.js nativeIncoming: the shell batch being opened now (impQueueRun keeps its id with the pick, so a resume lets the shell's copy go)
   impIncomingBase: "", impReadyP: null, // import/hub.js nativeOpenHook: the shell's incoming folder as this page addresses it (Import.ready), and that call
