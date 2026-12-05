@@ -54,7 +54,7 @@ function* reconstructSteps(apuLog, frames, frameSec) {
   const ch = {
     pulse1: {base: 0x4000, on: false, midi: null, vol: 0, period: 0, enabled: false},
     pulse2: {base: 0x4004, on: false, midi: null, vol: 0, period: 0, enabled: false},
-    triangle: {base: 0x4008, on: false, midi: null, vol: 1, period: 0, enabled: false, control: false, reload: 0, flag: false, linCount: 0, length: 0, tk: 0, sim: false},
+    triangle: {base: 0x4008, on: false, midi: null, vol: 1, period: 0, enabled: false, control: false, reload: 0, flag: false, linCount: 0, length: 0, tk: 0, sim: false, fc5: false, fcBase: 0, qc: 0, noteQc: 0},
     noise: {base: 0x400C, on: false, midi: null, vol: 0, period: 0, enabled: false},
   };
   const events = []; // {channel, startFrame, endFrame|null, midi, periodValue}
@@ -86,16 +86,28 @@ function* reconstructSteps(apuLog, frames, frameSec) {
   // down at 120 Hz unless $4008 bit 7 halts it) silence it with NO register
   // write. $4008 bit 7 also holds the linear counter reloading, so the note
   // then sounds until the driver changes it. Time is counted in quarter-frame
-  // ticks (4 per video frame), the renderer's own cadence.
+  // ticks (4 per video frame), the renderer's own cadence. The frame counter ($4017, as apu-render.mjs): tick t is
+  // step (t - fcBase) of the sequence since its last restart; 4-step clocks the linear counter every step and the
+  // length counter every 2nd, 5-step (bit 7) steps 1 2 3 _ 5 with length on 2 and 5 — the counters at 4/5 speed.
   const triSounds = c => c.length > 0 && (c.linCount > 0 || (c.flag && c.reload > 0));
+  const triClock = (c, quarter, half) => {
+    if (quarter) {
+      c.qc++;
+      if (c.flag) c.linCount = c.reload; else if (c.linCount > 0) c.linCount--;
+      if (!c.control) c.flag = false;
+    }
+    if (half && !c.control && c.length > 0) c.length--;
+  };
   const triAdvance = (c, target4) => {
     while (c.tk < target4) {
       if (!(c.length > 0 && (c.flag || c.linCount > 0))) { c.tk = target4; break; }
-      if (c.flag) c.linCount = c.reload; else if (c.linCount > 0) c.linCount--;
-      if (!c.control) c.flag = false;
-      if ((c.tk & 1) && !c.control && c.length > 0) c.length--;
+      const j = (c.tk + 1 - c.fcBase) % (c.fc5 ? 5 : 4);
+      triClock(c, !c.fc5 || j !== 4, c.fc5 ? j === 2 || j === 0 : j % 2 === 0);
       c.tk++;
       const s = triSounds(c);
+      // silenced at the first quarter clock after it began: a mute ($4008 reload 0 + $400B) that landed while the old
+      // count had a tick left — the chip holds the new period under 5 ms, nothing heard (Castlevania II Monster Dance)
+      if (!s && c.sim && open.triangle && c.qc - c.noteQc <= 1) open.triangle.drop = true;
       if (s !== c.sim) { c.sim = s; update("triangle", c, Math.ceil(c.tk / 4)); }
     }
   };
@@ -145,6 +157,7 @@ function* reconstructSteps(apuLog, frames, frameSec) {
         ...(name !== "noise" ? {bendSeries: [[0, 0]]} : {}),
         ...(duty !== undefined ? {dutySeries: [[0, duty]]} : {})};
       events.push(open[name]);
+      if (name === "triangle") c.noteQc = c.qc;
     }
   };
 
@@ -153,6 +166,12 @@ function* reconstructSteps(apuLog, frames, frameSec) {
     if ((++step & 2047) === 0) yield;
     const {addr, value, frame} = w;
     triAdvance(ch.triangle, 4 * frame);
+    if (addr === 0x4017) { // the frame counter restarts here; bit 7 (5-step) also clocks quarter + half at once
+      const c = ch.triangle;
+      c.fc5 = !!(value & 0x80); c.fcBase = 4 * frame;
+      if (c.fc5) { triClock(c, true, true); const s = triSounds(c); if (s !== c.sim) { c.sim = s; update("triangle", c, frame); } }
+      continue;
+    }
     if (addr === 0x4015) {
       ch.pulse1.enabled = !!(value & 1);
       ch.pulse2.enabled = !!(value & 2);
@@ -215,7 +234,7 @@ function* reconstructSteps(apuLog, frames, frameSec) {
   triAdvance(ch.triangle, 4 * frames);
   for (const name of Object.keys(open)) open[name].endFrame = frames;
   for (const e of events) if (e.endFrame === null) e.endFrame = frames;
-  return collapseSlides(events);
+  return collapseSlides(events.filter(e => !e.drop));
 }
 
 // Slide collapse (MM2 2026-08-16): drivers render glissandi as per-frame
@@ -380,15 +399,21 @@ function makeLoopScan(events, frames, hint) { // shared core: sync + async twins
   const noiseTwin = (e, P) => { for (let d = -3; d <= 3; d++) if (noiseAt.has(e.startFrame - P + d)) return true; return false; };
   const jitterCut = (all, P) => {
     const bad = all.filter(e => !(e.channel === "noise" && noiseTwin(e, P)));
+    // Jitter is what every pass does a little of. A first pass after the cut that differs where no later pass does is
+    // a first pass that plays once (Castlevania "Wicked Child": a pulse run, triangle and noise fills at the
+    // turnaround, a held note every pass after — 5 onsets, under 1%, so the loop body replayed the run): the pass
+    // right after the cut may differ no more than the worst full pass after it.
     const ok = R => {
       let i = 0;
       while (i < bad.length && bad[i].startFrame < R) i++;
+      const full = [];
       for (let w = R; w < frames; w += P) {
         let n = 0;
         while (i < bad.length && bad[i].startFrame < w + P) { n++; i++; }
         if (n > Math.max(1, Math.ceil(0.01 * (firstAt(w + P) - firstAt(w))))) return false; // 1%: a short wrong period passes a flat 3 a window
+        if (w + P <= frames) full.push(n);
       }
-      return true;
+      return full.length > 0 && full[0] <= Math.max(0, ...full.slice(1));
     };
     if (ok(0)) return 0;
     for (const b of bad) if (ok(b.startFrame + 1)) return b.startFrame + 1;

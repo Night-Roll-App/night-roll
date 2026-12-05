@@ -23,13 +23,13 @@
     "track": 10,
     "loud": {
      "v": 1,
-     "lufs": -21.2,
-     "peak": -8.4,
-     "synth": -11.6
+     "lufs": -21,
+     "peak": -9.3,
+     "synth": -12.6
     },
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     }
    },
    "death": {
@@ -38,13 +38,13 @@
     "track": 14,
     "loud": {
      "v": 1,
-     "lufs": -18.9,
-     "peak": -11.3,
-     "synth": -8
+     "lufs": -18.7,
+     "peak": -10.7,
+     "synth": -8.4
     },
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     }
    },
    "game-complete": {
@@ -53,8 +53,8 @@
     "track": 12,
     "loud": {
      "v": 1,
-     "lufs": -16.6,
-     "peak": -7.7,
+     "lufs": -17.1,
+     "peak": -7.6,
      "synth": -10
     },
     "cap": {
@@ -68,13 +68,13 @@
     "track": 15,
     "loud": {
      "v": 1,
-     "lufs": -21.7,
-     "peak": -8.5,
-     "synth": -10.6
+     "lufs": -21.8,
+     "peak": -9.4,
+     "synth": -15.2
     },
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     }
    },
    "heart-of-fire-prisonhold": {
@@ -83,13 +83,13 @@
     "track": 6,
     "cap": {
      "v": 4,
-     "code": "0850bddc"
+     "code": "f3fe1e13"
     },
     "loud": {
      "v": 1,
-     "lufs": -21,
-     "peak": -8.2,
-     "synth": -10.7
+     "lufs": -20.8,
+     "peak": -9,
+     "synth": -12.6
     }
    },
    "introduction-castle-gate": {
@@ -97,14 +97,14 @@
     "secs": 7.399704,
     "track": 1,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     },
     "loud": {
      "v": 1,
-     "lufs": -19,
-     "peak": -10.3,
-     "synth": -10.6
+     "lufs": -18.9,
+     "peak": -9.9,
+     "synth": -11.4
     }
    },
    "nightmare-dracula-s-quarters": {
@@ -113,13 +113,13 @@
     "track": 8,
     "loud": {
      "v": 1,
-     "lufs": -22.9,
-     "peak": -8.2,
-     "synth": -11.1
+     "lufs": -22.5,
+     "peak": -8.8,
+     "synth": -13.2
     },
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     }
    },
    "out-of-time-upper-terrace": {
@@ -128,9 +128,9 @@
     "track": 7,
     "loud": {
      "v": 1,
-     "lufs": -20.5,
-     "peak": -8.6,
-     "synth": -10.7
+     "lufs": -20.3,
+     "peak": -9,
+     "synth": -13
     },
     "cap": {
      "v": 3,
@@ -143,8 +143,8 @@
     "track": 9,
     "loud": {
      "v": 1,
-     "lufs": -18.4,
-     "peak": -9.2,
+     "lufs": -18.5,
+     "peak": -10.8,
      "synth": -10.7
     }
    },
@@ -153,14 +153,14 @@
     "secs": 34.398624,
     "track": 3,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     },
     "loud": {
      "v": 1,
-     "lufs": -21.1,
-     "peak": -8.8,
-     "synth": -10.7
+     "lufs": -21,
+     "peak": -8.7,
+     "synth": -12.4
     }
    },
    "vampire-killer-courtyard": {
@@ -168,14 +168,14 @@
     "secs": 29.898804000000002,
     "track": 2,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     },
     "loud": {
      "v": 1,
-     "lufs": -20.8,
-     "peak": -9.6,
-     "synth": -10.8
+     "lufs": -20.7,
+     "peak": -9.5,
+     "synth": -12.7
     }
    },
    "victory": {
@@ -189,8 +189,8 @@
     "loud": {
      "v": 1,
      "lufs": -19.1,
-     "peak": -9,
-     "synth": -11
+     "peak": -8.7,
+     "synth": -12.2
     }
    },
    "voyager-ending": {
@@ -198,14 +198,14 @@
     "secs": 53.08121,
     "track": 13,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     },
     "loud": {
      "v": 1,
-     "lufs": -18.8,
-     "peak": -9.5,
-     "synth": -9.6
+     "lufs": -18.7,
+     "peak": -9.6,
+     "synth": -10.6
     }
    },
    "walking-edge-castle-swamp": {
@@ -213,14 +213,14 @@
     "secs": 41.598336,
     "track": 5,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "f3fe1e13"
     },
     "loud": {
      "v": 1,
-     "lufs": -20.6,
-     "peak": -5.9,
-     "synth": -10.3
+     "lufs": -20.2,
+     "peak": -7,
+     "synth": -11.8
     }
    },
    "wicked-child-upper-yard": {
@@ -229,13 +229,13 @@
     "track": 4,
     "cap": {
      "v": 4,
-     "code": "0850bddc"
+     "code": "606528e7"
     },
     "loud": {
      "v": 1,
-     "lufs": -20.1,
-     "peak": -7.1,
-     "synth": -10.6
+     "lufs": -20,
+     "peak": -7.8,
+     "synth": -12.5
     }
    }
   }

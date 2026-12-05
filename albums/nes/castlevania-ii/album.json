@@ -22,14 +22,14 @@
     "secs": 91.063024,
     "track": 9,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
      "lufs": -21.6,
-     "peak": -4.1,
-     "synth": -10.8
+     "peak": -3.7,
+     "synth": -11
     }
    },
    "bloody-tears-street-day-time-bgm": {
@@ -38,12 +38,12 @@
     "track": 2,
     "cap": {
      "v": 4,
-     "code": "0850bddc"
+     "code": "4b901377"
     },
     "loud": {
      "v": 1,
-     "lufs": -20.3,
-     "peak": -4.5,
+     "lufs": -20.4,
+     "peak": -4.1,
      "synth": -10.5
     }
    },
@@ -54,12 +54,12 @@
     "loud": {
      "v": 1,
      "lufs": -19.5,
-     "peak": -4.7,
-     "synth": -10.9
+     "peak": -5,
+     "synth": -10
     },
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "533bbcec"
     }
    },
    "game-over-game-over": {
@@ -67,14 +67,14 @@
     "secs": 5.066464,
     "track": 7,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "4b901377"
     },
     "loud": {
      "v": 1,
      "lufs": -22.2,
-     "peak": -9,
-     "synth": -10.8
+     "peak": -10.7,
+     "synth": -11.6
     }
    },
    "last-boss-last-boss-bgm": {
@@ -82,8 +82,8 @@
     "secs": 8.532992,
     "track": 6,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
@@ -97,14 +97,14 @@
     "secs": 15.99936,
     "track": 8,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "4b901377"
     },
     "loud": {
      "v": 1,
-     "lufs": -22.1,
-     "peak": -4.9,
-     "synth": -10.9
+     "lufs": -21.9,
+     "peak": -5.2,
+     "synth": -11.2
     }
    },
    "monster-dance-night-bgm": {
@@ -113,13 +113,13 @@
     "track": 3,
     "loud": {
      "v": 1,
-     "lufs": -19.7,
-     "peak": -4.9,
-     "synth": -10.8
+     "lufs": -19.9,
+     "peak": -4,
+     "synth": -10
     },
     "cap": {
      "v": 4,
-     "code": "0850bddc"
+     "code": "533bbcec"
     }
    },
    "the-silence-of-the-daylight-town-stage-bgm": {
@@ -127,13 +127,13 @@
     "secs": 34.131968,
     "track": 1,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "4b901377"
     },
     "loud": {
      "v": 1,
      "lufs": -20.2,
-     "peak": -4.9,
+     "peak": -3.6,
      "synth": -10.2
     }
    },
@@ -142,14 +142,14 @@
     "secs": 19.199232000000002,
     "track": 5,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
      "lufs": -22,
-     "peak": -4,
-     "synth": -10.9
+     "peak": -5,
+     "synth": -11
     }
    },
    "dwelling-of-doom-mansion-bgm-recapture": {
@@ -157,13 +157,13 @@
     "secs": 25.432316,
     "track": 4,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
      "lufs": -19.5,
-     "peak": -4.7,
+     "peak": -5,
      "synth": -10
     }
    },
@@ -173,12 +173,12 @@
     "track": 3,
     "cap": {
      "v": 4,
-     "code": "0850bddc"
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
-     "lufs": -19.7,
-     "peak": -4.9,
+     "lufs": -19.9,
+     "peak": -4,
      "synth": -10
     }
    }

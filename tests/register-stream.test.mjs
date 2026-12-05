@@ -67,13 +67,17 @@ for (const [label, make, song, secs] of nesCases) {
   });
   test(`NES ${label}: renderApu and the renderer in slices equal the frozen whole render, bit-exact`, async () => {
     const cap = FN.runNSF(FN.parseNSF(bytes()), song, secs);
-    const oracle = FNA.renderApu(cap.apuLog, cap.frames, cap.frameSec, {sampleRate: 44100, prg: cap.prg});
-    const now = renderApu(cap.apuLog, cap.frames, cap.frameSec, {sampleRate: 44100, prg: cap.prg});
+    // 2026-12-05: the chip's shared mixers (pulse1+pulse2, triangle+noise+DMC) moved the pulse and noise parts on
+    // purpose (tests/nsf.test.mjs "mixer: …"); the triangle and dpcm parts stay frozen-exact (these fixtures never
+    // write $4017). The slices below are held to today's whole render, bit for bit.
+    const frozen = FNA.renderApu(cap.apuLog, cap.frames, cap.frameSec, {sampleRate: 44100, prg: cap.prg});
+    const oracle = renderApu(cap.apuLog, cap.frames, cap.frameSec, {sampleRate: 44100, prg: cap.prg});
     const nowAsync = await renderApu(cap.apuLog, cap.frames, cap.frameSec, {sampleRate: 44100, prg: cap.prg, chunk: 3001, onProgress: () => {}});
     assert.equal(!!oracle.dpcm, dmcUsed(cap.apuLog));
+    assert.equal(!!frozen.dpcm, !!oracle.dpcm);
+    for (const name of ["triangle", "dpcm"]) if (frozen[name]) assert.ok(sameBits(oracle[name], frozen[name]), "frozen " + name);
     for (const name of NES_PARTS) {
-      if (!oracle[name]) { assert.equal(now[name], undefined, name); continue; }
-      assert.ok(sameBits(now[name], oracle[name]), "renderApu " + name);
+      if (!oracle[name]) continue;
       assert.ok(sameBits(nowAsync[name], oracle[name]), "renderApu (chunked async) " + name);
     }
     const writes = [...cap.apuLog, ...(oracle.dpcm ? cap.prg.bankLog : [])].sort((a, b) => a.frame - b.frame || a.order - b.order);
@@ -86,7 +90,7 @@ for (const [label, make, song, secs] of nesCases) {
   });
   test(`NES ${label}: createNsfStream (emulator and renderer interleaved) equals the two-phase whole render; prime lead == whole lead`, () => {
     const cap = FN.runNSF(FN.parseNSF(bytes()), song, secs);
-    const oracle = FNA.renderApu(cap.apuLog, cap.frames, cap.frameSec, {sampleRate: 44100, prg: cap.prg});
+    const oracle = renderApu(cap.apuLog, cap.frames, cap.frameSec, {sampleRate: 44100, prg: cap.prg});
     const ev = nsfReconstruct(cap.apuLog, cap.frames, cap.frameSec);
     const wholeLead = (ev.length ? Math.min(...ev.map(e => e.startFrame)) : 0) * cap.frameSec;
     for (const sizes of [[11025], RANDOM]) {
