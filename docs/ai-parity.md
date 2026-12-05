@@ -102,7 +102,7 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | Speed slider, master volume | — | yes | `set_playback {speed?, volume?}` | S |
 | View › Display › Publish button (hide/show the footer Publish, Josh #1088) | — | yes (a device pref) | `set_pref {name:"publish_button", value}` | S |
 | View › Display › Volume slider (show the top bar's 🔊, 2026-10-07; the level itself is automatic — the song gain) | — | yes (a device pref) | `set_pref {name:"volume_slider", value}` | S |
-| View › Display › Instrument groups (a SNES / N64 capture's automatic groups by the file's sample / instrument number, 2026-12-01) | — | yes (a device pref) | `set_pref {name:"auto_groups", value}` | S |
+| View › Display › Instrument groups (a SNES / N64 capture's automatic groups by the file's sample / instrument number, 2026-12-01) | — | yes (a device pref) — **web-only**: NR Native has no automatic instrument groups, so its `set_pref` list leaves `auto_groups` out (night-roll-ipad `AppTools.webOnly`) and refuses it by name; `keep_pitch` runs natively (the recording piece's keep-pitch box; console songs there keep their pitch at every speed) | `set_pref {name:"auto_groups", value}` | S |
 | ⏱ Metronome on/off, bpm, follow song, count-in | — | yes | `set_playback {metronome?, met_bpm?, met_follow?, count_in?}` | M |
 | Play album, next/previous, leave the album | — | yes | `album {action:"play"\|"next"\|"prev"\|"leave", album?, song?}` | S |
 | Game order / A–Z | — | yes (a device pref) | `set_pref {name:"album_order", value}` | S |
