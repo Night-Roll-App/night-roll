@@ -92,6 +92,12 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | Grid… | — | no — a finger aid for dragging; Ask's tools take exact beats | — | — |
 | VoiceOver labels | — | not applicable | — | — |
 
+#### Retro Player › the Import folder (2026-12-05, nr import-folder plan step 7)
+
+| feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
+|---|---|---|---|---|
+| Import folder (Files › On My iPhone › Retro Player › Import; the Library's waiting line with Import, the note of what came in, Settings › Check now) | — | not applicable: Retro Player feature, the folder exists only in the native shell. The player's Help chip `show_import_folder` (`PLAYER_HELP_ACTIONS`) opens its help entry and, in the app, looks in the folder | — | — |
+
 #### Retro Player › Settings › iCloud (2026-12-05, nr icloud-sync plan slice 2)
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |

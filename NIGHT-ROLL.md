@@ -4566,6 +4566,35 @@ Import a folder… hands over), `-nrImportSlow <s>`. vm tests: "import a
 folder: …" in tests/player.test.mjs (one reads a real rip folder from
 ~/work/night-roll/music-downloads when it is on the machine, skipped in CI).
 
+The Import folder (nr plans/2026-12-04-import-folder.md step 7; Retro shell
+`RetroInbox.swift` over night-roll-ear's `ImportInbox.swift`, synced by
+`tools/inbox-sync.sh`): the shell claims what sits in Documents/Import (and a
+Finder drop at the top of Documents) on `ready()`, on each return to the front
+and from its folder watcher, after asking the page
+(`window.retroInboxMayStart` = hub.js `inboxMayStart`: nothing plays, no import
+runs or waits to resume). Not now: `nr-inbox-waiting {n, line}` →
+`S.inboxWaiting`, the Library line with Import (`inboxScan(true)` stops the
+music and looks with force). Claimed: one `nr-incoming` batch with
+`inbox: true`, `items: [{item, name}]` and each file's `item` (a claimed file
+by its address under Import/.working — `nrWork`, rebuilt from `ready()`'s
+`working` — a claimed folder as the shell's filtered copy).
+`nativeInboxIncoming` waits for any import or resume, keeps each MIDI as a
+local draft without opening it (`localMidiKeep`; already there = already in),
+makes a loose file a game of its own and runs the rest through
+`openFolderPick` with `S.impInboxIn` (no `stop()`; `nativeProgress` skips it
+for `p.inbox`). `impQueueRun` keeps `q.inbox` (in the kept record too, for a
+resume); at its end `impBatchDone(batch, impInboxSay(q))` sends
+`Import.inboxDone {batch, results: [{item, ok, songs, already, reason,
+notNow?}]}` (`impInboxResults`: an album's songs to its first item, a
+stopped or unreached game → notNow, a failed one its line, `q.unread` from
+`folderFeed`) BEFORE `done` — a `done` with no answer files the items under
+Couldn't import (two strikes). The shell answers `nr-inbox-note {line}` →
+`S.inboxNote` (kept in localStorage until OK). Settings › Import folder ›
+Check now and the Help chip `show_import_folder` call `inboxScan(false)`.
+Debug-only shell flags: `-nrInbox <p>[|<p>]`, `-nrOpenInPlace 1`. Tests:
+"Import folder: …" in tests/player.test.mjs; the shell's tools/inbox-test.sh
+and AppUITests/ImportFolderInboxUITests.
+
 Code-review fixes (same plan, "Code review: Retro slice"): the Player only
 (`PLAYER` gate; the editor's folder pick goes the old way). The feed's third
 argument `keep(extra)` writes the kept record **before** any game is listed

@@ -36,6 +36,7 @@ import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
+import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
 import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
@@ -1085,6 +1086,7 @@ function renderLibrary(body) {
     ok.addEventListener("click", () => { impHeldDismiss(); playerSheetRender(); });
     p.append(t, retry, ok); body.appendChild(p);
   }
+  playerInboxLines(body);
   const list = document.createElement("div"); list.id = "playerlist"; body.appendChild(list);
   const cloudBox = document.createElement("div"); cloudBox.id = "playercloud"; body.appendChild(cloudBox); // games only in iCloud (Settings › iCloud): playerCloudPaint
   S.player.cloudBox = cloudBox;
@@ -1369,6 +1371,28 @@ function renderTracks(body) {
   });
 }
 function renderTracksRefresh(body) { body.innerHTML = ""; renderTracks(body); }
+// ---- the Import folder (Retro shell RetroInbox; hub.js nativeInboxIncoming): what waits there while music plays, with
+// Import (stops the music and starts them), and what the last items did, until OK
+export function playerInboxLines(body) {
+  const w = S.inboxWaiting;
+  if (w && w.n && !impRunning()) {
+    const p = document.createElement("div"); p.className = "row pstopped"; p.id = "pinbox";
+    const t = document.createElement("div"); t.className = "meta pstatus"; t.style.flex = "1"; t.textContent = w.line || playerInboxWaitingLine(w.n);
+    const b = document.createElement("button"); b.id = "pinboximport"; b.textContent = "Import"; b.setAttribute("aria-label", "Import the new files in your Import folder");
+    b.addEventListener("click", () => { inboxScan(true); S.inboxWaiting = null; playerSheetRender(); });
+    p.append(t, b); body.appendChild(p);
+  }
+  if (S.inboxNote) {
+    const p = document.createElement("div"); p.className = "row pstopped"; p.id = "pinboxnote";
+    const t = document.createElement("div"); t.className = "meta pstatus"; t.style.flex = "1"; t.textContent = S.inboxNote;
+    const ok = document.createElement("button"); ok.textContent = "OK"; ok.setAttribute("aria-label", "Dismiss this note");
+    ok.addEventListener("click", () => { inboxNoteSet(""); playerSheetRender(); });
+    p.append(t, ok); body.appendChild(p);
+  }
+}
+// = night-roll-ear InboxWords.waiting (the shell sends its own line; this is for a line it left empty)
+export function playerInboxWaitingLine(n) { return n === 1 ? "1 new file in your Import folder" : n + " new files in your Import folder"; }
+export function playerInboxPlace() { return "Files › On My " + playerDeviceWord() + " › Retro Player › Import"; }
 function renderSettings(body) {
   body.appendChild(head("LOOP COUNT · how many times a looping song plays before the next one"));
   const passes = document.createElement("div"); passes.className = "row";
@@ -1403,6 +1427,15 @@ function renderSettings(body) {
   fxHow.textContent = S.player.fx === "play" ? "Sound effects sit among the songs, tagged EFFECT, and Play, Next and Shuffle play them." : "Sound effects wait at the bottom of each game; Play, Next and Shuffle skip them, and a tap still plays one. A game's own choice is in its … list.";
   body.appendChild(fxHow);
   cloudSettingsBlock(body, playerSheetRender); // Settings › iCloud: only in a Retro build whose shell has it (./cloud.js)
+  const imp = nativeImport();
+  if (imp && imp.inboxScan) { // the Import folder: only a shell that has one
+    body.appendChild(head("IMPORT FOLDER · music put there imports by itself"));
+    const row = document.createElement("div"); row.className = "row";
+    const t = document.createElement("span"); t.className = "meta pstatus"; t.style.flex = "1"; t.textContent = playerInboxPlace();
+    const b = document.createElement("button"); b.type = "button"; b.id = "pinboxcheck"; b.textContent = "Check now";
+    b.addEventListener("click", () => { inboxScan(false); setInfo("looking in your Import folder"); });
+    row.append(t, b); body.appendChild(row);
+  }
   const old = impTrashList(); // a changed zip's replaced songs, kept 14 days (capture.js impTrash*): Undo after the import screen
   if (old.length) {
     body.appendChild(head("OLD VERSIONS · songs a changed zip replaced, kept for 14 days"));
@@ -1435,9 +1468,21 @@ export const PLAYER_HELP_ACTIONS = {
   open_import: {gloss: "Import files…", run: () => { playerSheetOpen("library"); $("fileinput").click(); }}, // on the tap itself: a file picker needs the gesture
   open_folder_import: {gloss: "Import a folder…", run: () => { playerSheetOpen("library"); pickFolder(); }}, // the shell's folder picker, or a browser's folder input
   show_up_next: {gloss: "Show Up next", run: () => playerSheetOpen("queue")},
+  show_import_folder: {gloss: "Show the Import folder", run: () => { playerHelpShowEntry("import-folder"); inboxScan(false); }}, // the help entry; in the app, a look in the folder too
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
   library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); S.player.libGame = null; playerSheetOpen("library"); }}, // the list, not a game's page
 };
+// Help opened on one entry (its title as the search, so its text shows): the Import folder's action
+export function playerHelpShowEntry(id) {
+  S.player.tab = "help";
+  playerSheetOpen("help");
+  playerHelpLoad().then(list => {
+    const e = (list || []).find(x => x.id === id);
+    if (!e) return;
+    S.player.help.search = playerHelpShownTitle(e.title);
+    if (S.player.tab === "help") playerSheetRender();
+  });
+}
 // on screen every entry was "Retro Player: …", pushing the useful words right (plan §3.6, item 19); the stored text,
 // the search and the on-device model keep the full title
 export function playerHelpShownTitle(t) { const s = String(t || "").replace(/^Retro Player:\s*/, ""); return s ? s[0].toUpperCase() + s.slice(1) : String(t || ""); }
@@ -1596,6 +1641,7 @@ export function initPlayer1() {
   // import screen as hovers over changing content (Josh, iPad, 2026-11-29: "every fifth or tenth click"). Done
   // opens the Library, which draws it then.
   jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
+  window.addEventListener("nr-inbox-changed", () => { if ((!S.impQueue || S.impQueue.done) && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }); // the Import folder's lines
   // the footer (where setInfo writes) is hidden here: its line shows under the bar instead; the same tick keeps the
   // bar and the lock screen current and starts "Capture all" the moment a chip import opens (one tap from Files to music)
   // a phone shows the line as a passing toast over the roll (.stale hides it after 4 s); an iPad keeps it under the bar

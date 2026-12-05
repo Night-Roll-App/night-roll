@@ -4096,3 +4096,154 @@ test("iCloud slice 8 review: a mark first seen as its game goes up is undated; a
   const newest = cloud.lines.filter(x => x.key === "pref|passes").sort((x, y) => y.at - x.at)[0];
   assert.deepEqual([newest.value, newest.device, newest.at], ["2", "phone001", T + 201], "and is now the newest line");
 });
+
+// ---- the Import folder (nr plans/2026-12-04-import-folder.md step 7; shell RetroInbox): an inbox batch imports as a folder
+// pick with the music left on, a MIDI is kept and not opened, and the shell gets one answer per item before done
+const midiBytes = () => new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 12, 0, 0x90, 60, 100, 96, 0x80, 60, 0, 0, 0xff, 0x2f, 0]);
+const inboxShell = (app, files) => {
+  app.context.__calls = []; app.context.__stops = 0; app.context.__openedDraft = 0;
+  app.context.fetch = async url => { const b = files.get(url); return b ? {ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), blob: async () => new Blob([b])} : {ok: false, status: 404}; };
+  app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener() {}, getLaunchUrl: async () => null}, Import: {
+    ready: async () => ({incoming: "capacitor://localhost/_capacitor_file_/c/incoming", working: "capacitor://localhost/_capacitor_file_/d/Documents/Import/.working"}),
+    done: async a => { __calls.push(["done", a.batch]); }, inboxDone: async a => { __calls.push(["inboxDone", a.batch, a.results]); },
+    inboxScan: async a => { __calls.push(["inboxScan", !!a.force]); }}}}`);
+  app.run("stop = () => { __stops++; }; openDraft = () => { __openedDraft++; }; impQueuePaint = () => {}");
+  // the queue's start and end as impQueueRun makes them (q.inbox from S.impInboxIn; every game in; answered by impInboxSay)
+  app.run(`impQueueRun = async (albums, open, resume, feed) => { const q = S.impQueue = {albums: [], batch: S.impInboxIn && S.impInboxIn.batch, inbox: S.impInboxIn, done: false};
+    if (q.inbox) q.inbox.ran = true;
+    await feed(x => { q.albums.push({label: x.label, st: x.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: x}); return true; }, () => {}, async () => {});
+    for (const a of q.albums) if (a.st === "waiting") { a.st = "done"; a.ok = a.count || 1; }
+    q.done = true; impBatchDone(q.batch, impInboxSay(q)); }`);
+};
+const W = "capacitor://localhost/_capacitor_file_/d/Documents/Import/.working/";
+test("Import folder: an inbox batch goes the folder pick's way with the music on (no stop), a loose file is a game of its own, a MIDI is kept and not opened, and the shell gets one answer per item — done, already, failed, a failed fetch — before done", async () => {
+  const app = await incomingApp();
+  const files = new Map([
+    [W + "i1/a.zip", storedZip([["Alpha/01.spc", spcTagged("Alpha Quest", "Opening")]])],
+    [W + "i2/Cave.nsf", freeBytes("nsf/Cave.nsf")],
+    ["capacitor://localhost/_capacitor_file_/c/incoming/b5-IN/0/Game/01.spc", spcTagged("Gamma Tune", "Theme")],
+    [W + "i5/Tune.mid", midiBytes()],
+  ]);
+  inboxShell(app, files);
+  app.run("nativeOpenHook()");
+  await drive(app, "S.impReadyP");
+  assert.equal(app.run("S.impWorkingBase"), "capacitor://localhost/_capacitor_file_/d/Documents/Import/.working");
+  app.run("S.playing = true");
+  assert.equal(app.run("window.retroInboxMayStart()"), false, "music plays: the shell waits");
+  const e = (item, path, url) => ({name: path.split("/").pop(), path, url, size: (files.get(url) || [0]).length, item});
+  app.context.__b = {type: "nr-incoming", batch: "b5-IN", inbox: true,
+    items: [{item: "i1", name: "a.zip"}, {item: "i2", name: "Cave.nsf"}, {item: "i3", name: "Game"}, {item: "i4", name: "Gone.zip"}, {item: "i5", name: "Tune.mid"}],
+    files: [e("i1", "a.zip", W + "i1/a.zip"), e("i2", "Cave.nsf", W + "i2/Cave.nsf"), e("i3", "Game/01.spc", "capacitor://localhost/_capacitor_file_/c/incoming/b5-IN/0/Game/01.spc"),
+      {name: "Gone.zip", path: "Gone.zip", url: W + "i4/Gone.zip", size: 100, item: "i4"}, e("i5", "Tune.mid", W + "i5/Tune.mid")]};
+  app.run(`window.dispatchEvent(__b)`);
+  for (let i = 0; i < 5000 && !app.context.__calls.some(c => c[0] === "done"); i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  const calls = j(app.context.__calls);
+  assert.deepEqual(calls.map(c => c[0]), ["inboxDone", "done"], "the answers first, then the batch is let go");
+  const by = Object.fromEntries(calls[0][2].map(r => [r.item, r]));
+  assert.deepEqual(Object.keys(by).sort(), ["i1", "i2", "i3", "i4", "i5"], "one answer per item");
+  assert.equal(by.i1.ok, true); assert.equal(by.i1.songs, 1);
+  assert.equal(by.i2.ok, true); assert.ok(by.i2.songs >= 1, "a loose file is a game");
+  assert.equal(by.i3.ok, true); assert.equal(by.i3.songs, 1);
+  assert.equal(by.i4.ok, false); assert.match(by.i4.reason, /^Gone\.zip: couldn't read it \(HTTP 404\)$/);
+  assert.deepEqual([by.i5.ok, by.i5.songs], [true, 1], "the MIDI is kept as a song");
+  assert.ok(app.run(`draftKeys().includes("local/tune.mid")`), "as a local draft");
+  assert.equal(app.context.__openedDraft, 0, "and not opened over the song that plays");
+  assert.equal(app.context.__stops, 0, "the music is not stopped");
+  // the same MIDI again: already in
+  app.context.__calls.length = 0;
+  app.context.__b = {type: "nr-incoming", batch: "b6-IN", inbox: true, items: [{item: "i9", name: "Tune.mid"}], files: [e("i9", "Tune.mid", W + "i5/Tune.mid")]};
+  app.run(`window.dispatchEvent(__b)`);
+  for (let i = 0; i < 2000 && !app.context.__calls.some(c => c[0] === "done"); i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  assert.deepEqual(j(app.context.__calls), [["inboxDone", "b6-IN", [{item: "i9", ok: true, songs: 0, already: 1, reason: ""}]], ["done", "b6-IN"]], "a lone MIDI never opens; one already here is already in");
+  assert.equal(app.context.__openedDraft, 0);
+  app.run("delete window.Capacitor");
+});
+
+test("Import folder: a kept import resumes first — an inbox batch waits for it; the waiting line shows while music plays, Import stops it and looks with force; the note of what came in stays until OK; Settings › Check now", async () => {
+  const app = await incomingApp();
+  const files = new Map([[W + "i1/Cave.nsf", freeBytes("nsf/Cave.nsf")]]);
+  inboxShell(app, files);
+  app.run("nativeOpenHook()");
+  for (let i = 0; i < 40; i++) { await new Promise(r => setImmediate(r)); app.tick(100); } // boot's own resume look (1.5 s) is over
+  app.run("S.impResumeCheck = true"); // as at launch, before it looks
+  assert.equal(app.run("inboxMayStart()"), false, "a resume may still come: not now");
+  app.context.__b = {type: "nr-incoming", batch: "b7-IN", inbox: true, items: [{item: "i1", name: "Cave.nsf"}], files: [{name: "Cave.nsf", path: "Cave.nsf", url: W + "i1/Cave.nsf", size: files.get(W + "i1/Cave.nsf").length, item: "i1"}]};
+  app.run(`window.dispatchEvent(__b)`);
+  for (let i = 0; i < 200; i++) { await new Promise(r => setImmediate(r)); app.tick(10); }
+  assert.deepEqual(j(app.context.__calls), [], "waits while the kept import is looked at");
+  assert.equal(app.run("S.impQueue"), null);
+  app.run("S.impResumeCheck = false");
+  for (let i = 0; i < 5000 && !app.context.__calls.some(c => c[0] === "done"); i++) { await new Promise(r => setImmediate(r)); app.tick(10); }
+  assert.deepEqual(j(app.context.__calls).map(c => c[0]), ["inboxDone", "done"], "then it runs");
+  assert.equal(app.run("inboxMayStart()"), true, "nothing plays, nothing runs: the shell may start");
+  // the waiting line while music plays
+  app.context.__calls.length = 0;
+  app.run("S.playing = true");
+  app.run(`window.dispatchEvent({type: "nr-inbox-waiting", n: 3, line: "3 new files in your Import folder"})`);
+  app.run(`playerSheetOpen("library")`);
+  assert.equal(findIn(app, "pinbox").children[0].textContent, "3 new files in your Import folder");
+  assert.equal(findIn(app, "pinboximport").textContent, "Import");
+  findIn(app, "pinboximport").dispatchEvent({type: "click"});
+  assert.equal(app.context.__stops, 1, "Import stops the music");
+  assert.deepEqual(j(app.context.__calls), [["inboxScan", true]], "and looks with force");
+  assert.equal(findIn(app, "pinbox"), null, "the line goes");
+  app.run(`window.dispatchEvent({type: "nr-inbox-waiting", n: 0, line: ""})`);
+  assert.equal(app.run("S.inboxWaiting"), null);
+  // what came in: kept until OK (a relaunch reads it back)
+  app.run(`window.dispatchEvent({type: "nr-inbox-note", line: "Imported 12 songs from your Import folder · 1 already in"})`);
+  app.run(`playerSheetOpen("library")`);
+  assert.equal(findIn(app, "pinboxnote").children[0].textContent, "Imported 12 songs from your Import folder · 1 already in");
+  app.run("S.inboxNote = null; inboxNoteSet(null)");
+  assert.equal(app.run("S.inboxNote"), "Imported 12 songs from your Import folder · 1 already in", "read back after a relaunch");
+  app.run(`playerSheetOpen("library")`);
+  findIn(app, "pinboxnote").children[1].dispatchEvent({type: "click"});
+  assert.equal(app.run("S.inboxNote"), null);
+  assert.equal(findIn(app, "pinboxnote"), null);
+  // Settings › Import folder › Check now: a look, not forced
+  app.context.__calls.length = 0;
+  app.run(`S.player.tab = "settings"; playerSheetRender()`);
+  findIn(app, "pinboxcheck").dispatchEvent({type: "click"});
+  assert.deepEqual(j(app.context.__calls), [["inboxScan", false]]);
+  // Help's chip: the entry, and a look
+  app.context.__calls.length = 0;
+  app.run(`PLAYER_HELP_ACTIONS.show_import_folder.run()`);
+  assert.equal(app.run("S.player.tab"), "help");
+  assert.deepEqual(j(app.context.__calls), [["inboxScan", false]]);
+  app.run("delete window.Capacitor");
+});
+
+test("Import folder: answers per item from the queue's albums — songs to an album's first item, a stopped or never-started game puts its item back, a failed one gives its line, a game read from two items counts for both", async () => {
+  const app = await createApp({edition: "player"});
+  const inbox = {batch: "b1", items: [{item: "a"}, {item: "b"}, {item: "c"}, {item: "d"}, {item: "e"}, {item: "f"}], pre: {f: {songs: 0, already: 0, reason: "Bad.mid: couldn't read it (bad header)"}}};
+  app.context.__in = inbox;
+  app.context.__albums = [
+    {label: "A1", st: "done", ok: 4, bad: ["Song 3: Couldn't read this song"], src: {zipFile: {nrItem: "a"}}},
+    {label: "A2", st: "already", ok: 0, bad: [], src: {zipFile: {nrItem: "a"}}},
+    {label: "B", st: "skipped", ok: 0, bad: [], src: {folderFiles: [{nrItem: "b"}]}},
+    {label: "C", st: "failed", ok: 0, bad: [], msg: "no songs captured", src: {folderFiles: [{nrItem: "c"}]}},
+    {label: "DE", st: "done", ok: 2, bad: [], src: {folderFiles: [{nrItem: "d"}, {nrItem: "e"}, {nrItem: "d"}]}},
+  ];
+  const r = j(app.run("impInboxResults(__in, __albums, [])"));
+  assert.deepEqual(r, [
+    {item: "a", ok: true, songs: 4, already: 1, reason: "A1 — Song 3: Couldn't read this song"},
+    {item: "b", ok: false, songs: 0, already: 0, reason: "", notNow: true},
+    {item: "c", ok: false, songs: 0, already: 0, reason: "C: no songs captured"},
+    {item: "d", ok: true, songs: 2, already: 0, reason: ""},
+    {item: "e", ok: true, songs: 0, already: 0, reason: ""},
+    {item: "f", ok: false, songs: 0, already: 0, reason: "Bad.mid: couldn't read it (bad header)"},
+  ]);
+  // a queue cut off by another (ran, never answered): what it never reached goes back to Import
+  assert.deepEqual(j(app.run(`impInboxResults({items: [{item: "x"}]}, [], [], true)`)), [{item: "x", ok: false, songs: 0, already: 0, reason: "", notNow: true}]);
+});
+
+test("Import folder: the real queue takes the batch (S.impInboxIn), keeps it with the pick for a resume, and answers the shell even when no game was found", async () => {
+  const app = await resumeApp();
+  app.run(`__calls = []; __recs = []; __put = impSrcPut; impSrcPut = async rec => { __recs.push(JSON.parse(JSON.stringify(rec))); return __put(rec); };
+    window.Capacitor = {Plugins: {Import: {done: async a => { __calls.push(["done", a.batch]); }, inboxDone: async a => { __calls.push(["inboxDone", a.batch, a.results]); }}}}`);
+  app.run(`S.impInboxIn = {batch: "b8-IN", items: [{item: "i1", name: "Notes"}], pre: {}}; S.impBatchIn = "b8-IN"`);
+  await app.run(`impQueueRun([], __openAlbum, null, async (add, at, keep) => { await keep({batch: "b8-IN"}); })`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(j(app.run("__recs"))[0].inbox, {batch: "b8-IN", items: [{item: "i1", name: "Notes"}], pre: {}}, "kept with the pick: a resume still answers");
+  assert.deepEqual(j(app.run("__calls")), [["inboxDone", "b8-IN", [{item: "i1", ok: false, songs: 0, already: 0, reason: ""}]], ["done", "b8-IN"]], "nothing in it: answered (the shell files it as not a kind it takes)");
+  app.run("S.impInboxIn = null; S.impBatchIn = null; delete window.Capacitor");
+});

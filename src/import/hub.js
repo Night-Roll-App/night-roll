@@ -27,6 +27,7 @@ import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
 import { impQueuePaint } from "./capture.js";
 import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld } from "./capture.js";
+import { impRunning, impBatchDone, impInboxResults } from "./capture.js";
 import { cloudImported, cloudHolding } from "../player/cloud.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
@@ -60,7 +61,7 @@ import { updateTrackGains } from "../audio/engine.js";
 import { computeSongEnd } from "../model/song.js";
 import { drawImpl as draw } from "../ui/chrome.js";
 import { slugify } from "../model/provenance.js";
-import { draftWrite } from "../model/versions.js";
+import { draftWrite, draftKeys } from "../model/versions.js";
 import { openDraft } from "../session/song.js";
 import { iconSvg } from "../ui/icons.js";
 import { filesub } from "../ui/chrome.js";
@@ -675,11 +676,14 @@ export function folderKey(g) {
 // A file of the Retro shell's copy is held by address ({nrUrl}, nativeIncoming's folderRef) and by its place under the
 // shell's incoming folder ({nrRel}: "<batch>/<slot>/<name>"). The address names the app's container, which an app
 // update can change, so a resume rebuilds it from the shell's incoming folder as this page sees it (code review 6).
+// A file claimed from the Import folder is served where it is ({nrWork}: "<item>/<name>" under Import/.working), rebuilt the
+// same way from the base ready() says.
 export async function pickedUrl(f) {
-  if (f.nrRel && !S.impIncomingBase && S.impReadyP) await S.impReadyP;
+  if ((f.nrRel && !S.impIncomingBase || f.nrWork && !S.impWorkingBase) && S.impReadyP) await S.impReadyP;
+  if (f.nrWork && S.impWorkingBase) return S.impWorkingBase.replace(/\/+$/, "") + "/" + f.nrWork;
   return f.nrRel && S.impIncomingBase ? S.impIncomingBase.replace(/\/+$/, "") + "/" + f.nrRel : f.nrUrl;
 }
-const isRef = f => !!(f && (f.nrUrl || f.nrRel) && typeof f.arrayBuffer !== "function");
+const isRef = f => !!(f && (f.nrUrl || f.nrRel || f.nrWork) && typeof f.arrayBuffer !== "function");
 // A file of the shell's copy is read in 4 MB Range requests into one buffer of its size. Fetched whole, the shell's file
 // handler reads all of it into the app's memory first and the page holds the response and its copy (iCloud step 0: a
 // 300 MB file took the web view past 2 GB); in pieces the app stays flat and the page holds the file once.
@@ -769,6 +773,11 @@ export function folderNotes(fg, info) {
   return out;
 }
 const zipChunkOf = a => a.chunk != null ? {zipChunk: a.chunk, chunkPart: a.chunkPart} : {};
+// a game of an Import-folder batch the feed could not read: its item's reason (capture.js impInboxResults)
+function inboxUnread(g, line) {
+  const q = S.impQueue, f = g.zipFile || (g.files && g.files[0]);
+  if (q && q.inbox && f && f.nrItem) (q.unread = q.unread || []).push({item: f.nrItem, line});
+}
 // the queue's feed for a folder pick: every game listed (read once, let go), "already in" ones not read at all
 export async function folderFeed(fg, add, at) {
   await impNotesRefresh(); // impZipKnown: a game whose songs lost their notes imports again
@@ -784,7 +793,8 @@ export async function folderFeed(fg, add, at) {
       const known = zipKey && impZipKnown(zipKey);
       if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return found; found++; continue; }
       let r;
-      try { r = await zipPickAlbums(g.zipFile, g.zipFile.name); } catch (err) { skipped.push(g.zipFile.name + " (" + err.message + ")"); continue; }
+      try { r = await zipPickAlbums(g.zipFile, g.zipFile.name); } catch (err) { skipped.push(g.zipFile.name + " (" + err.message + ")"); inboxUnread(g, g.zipFile.name + ": couldn't read it (" + err.message + ")"); continue; }
+      if (!r.albums.length) inboxUnread(g, g.zipFile.name + ": no music files in it");
       for (let k = 0; k < r.albums.length; k++) {
         const a = r.albums[k];
         if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, note: a.note || "", files: [], m3us: [], zipFile: g.zipFile, zipName: g.zipFile.name, part: k, zipKey, ...zipChunkOf(a)})) return found;
@@ -798,7 +808,7 @@ export async function folderFeed(fg, add, at) {
     if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return found; found++; continue; }
     const multi = (tops.get(g.key.split("/")[0]) || 0) > 1;
     let albums;
-    try { albums = await folderGameAlbums(g.files, g.key, multi, g.suffix); } catch (err) { skipped.push(g.key.split("/").pop() + " (" + err.message + ")"); continue; }
+    try { albums = await folderGameAlbums(g.files, g.key, multi, g.suffix); } catch (err) { skipped.push(g.key.split("/").pop() + " (" + err.message + ")"); inboxUnread(g, g.key.split("/").pop() + ": couldn't read it (" + err.message + ")"); continue; }
     for (let k = 0; k < albums.length; k++) {
       const a = albums[k];
       if (!add({kind: a.kind, label: a.label, count: a.count, titles: a.titles, note: a.note || "", files: [], m3us: [], folderFiles: g.files, folder: {key: g.key, multi, ...(g.suffix ? {suffix: g.suffix} : {})}, part: k, zipKey})) return found;
@@ -824,6 +834,7 @@ export async function openFolderPick(files, info, copy, keepIn) {
       const got = await copy.arrived;
       if (q.copy === copy) q.copy = null;
       files = got.files; info = got.info;
+      if (got.inbox) { q.inbox = got.inbox; got.inbox.ran = true; } // an Import-folder batch the shell copied a folder of
       fg = folderGroups(files);
       notes = folderNotes(fg, info);
     }
@@ -1035,10 +1046,18 @@ export function nativeOpenHook() { // boot, after the first song: the cold-start
     const imp = nativeImport();
     if (imp) { // the Retro Player shell's own path (1.1): files come as nr-incoming batches, file: URLs on appUrlOpen are the same files again
       // Capacitor's triggerEvent copies the batch's fields onto the event itself (e.batch, e.files), not e.detail
-      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files, cloud: e.cloud, folder: e.folder, other: e.other, archives: e.archives, cut: e.cut, stopped: e.stopped, failed: e.failed, space: e.space, tooBig: e.tooBig, offline: e.offline}); });
+      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files, cloud: e.cloud, folder: e.folder, other: e.other, archives: e.archives, cut: e.cut, stopped: e.stopped, failed: e.failed, space: e.space, tooBig: e.tooBig, offline: e.offline, inbox: e.inbox, items: e.items}); });
       window.addEventListener("nr-incoming-progress", e => { nativeProgress(e); });
+      // the Import folder (shell RetroInbox): the waiting line, and the line of what the last items did
+      window.addEventListener("nr-inbox-waiting", e => { inboxWaitingSet(e && e.n, e && e.line); });
+      window.addEventListener("nr-inbox-note", e => { inboxNoteSet(e && e.line); });
+      window.retroInboxMayStart = inboxMayStart;
+      inboxNoteSet(null);
       // ready: the shell sends what it holds (again, after a page reload: code review 3) and says where its copies are
-      S.impReadyP = imp.ready().then(r => { if (r && r.incoming) S.impIncomingBase = String(r.incoming); }).catch(() => {});
+      S.impReadyP = imp.ready().then(r => {
+        if (r && r.incoming) S.impIncomingBase = String(r.incoming);
+        if (r && r.working) S.impWorkingBase = String(r.working);
+      }).catch(() => {});
     }
     const open = url => { if (imp && /^file:/i.test(url || "")) return; nativeOpenUrl(url); };
     app.addListener("appUrlOpen", e => { open(e && e.url); });
@@ -1084,7 +1103,7 @@ export function nativeProgress(p) {
   if (!c || c.batch !== p.batch) {
     c = S.impCopy = {batch: p.batch, phase: "", found: 0, game: 0, games: 0, copied: 0, of: 0, name: "", stop: false, over: false};
     c.arrived = new Promise(res => { c.arrive = res; });
-    stop();
+    if (!p.inbox) stop(); // a folder from the Import folder: the music plays on
     closeFileMenus();
     c.finished = openFolderPick([], null, c).catch(err => setInfo("could not import: " + err.message)).finally(() => { c.over = true; });
   }
@@ -1099,8 +1118,90 @@ function handedOverMidi(bytes, name) {
 // a game at a time (folderFeed); the copy goes once the import is over. While the shell copies, its
 // nr-incoming-progress events open the import screen (nativeProgress) and this batch is handed to it.
 export function folderRef(e) {
-  const url = String(e.url || ""), m = /\/incoming\/(b[0-9]+-[0-9A-Fa-f-]+\/.+)$/.exec(url);
-  return {name: String(e.name || "file"), nrPath: String(e.path || e.name || ""), size: +e.size || 0, nrUrl: url, ...(m ? {nrRel: m[1]} : {})};
+  const url = String(e.url || ""), m = /\/incoming\/(b[0-9]+-[0-9A-Fa-f-]+\/.+)$/.exec(url), w = /\/Import\/\.working\/(.+)$/.exec(url);
+  return {name: String(e.name || "file"), nrPath: String(e.path || e.name || ""), size: +e.size || 0, nrUrl: url, ...(m ? {nrRel: m[1]} : {}), ...(w ? {nrWork: w[1]} : {}), ...(e.item ? {nrItem: String(e.item)} : {})};
+}
+// ---- The Import folder (Retro Player; nr plans/2026-12-04-import-folder.md step 7). The shell (RetroInbox) claims what he
+// put in Files › On My iPad › Retro Player › Import (or dropped on the app's name from a Mac) and sends it as one batch:
+// inbox: true, every file with its item, items: every claim. It imports as a folder pick does (a loose file is a game of
+// its own), with the music left playing, a MIDI kept as a draft and never opened over the song he is in; once the queue
+// is over the shell gets one answer per item (Import.inboxDone, sent by capture.js impBatchDone before done) and moves
+// each to Imported, Couldn't import (with the queue's reason) or back into Import.
+// The shell asks first (window.retroInboxMayStart): nothing plays, no import runs or waits to resume. If not, it says
+// how many wait (nr-inbox-waiting) and the Library shows "N new files in your Import folder — Import".
+export function inboxMayStart() {
+  const c = S.impCopy;
+  return !S.playing && !impRunning() && !S.impResumeCheck && !S.impHeld && !S.impCloudIn && !(c && !c.over);
+}
+export function inboxWaitingSet(n, line) {
+  n = Math.max(0, +n || 0);
+  S.inboxWaiting = n ? {n, line: String(line || "")} : null;
+  inboxRepaint();
+}
+const INBOX_NOTE = "nr-inbox-note";
+// the line of what the last items did (the shell's InboxRun.line), shown in the Library until OK; null: read it back
+export function inboxNoteSet(line) {
+  try {
+    if (line === null) { S.inboxNote = localStorage.getItem(INBOX_NOTE) || null; inboxRepaint(); return; }
+    S.inboxNote = line ? String(line) : null;
+    if (S.inboxNote) localStorage.setItem(INBOX_NOTE, S.inboxNote); else localStorage.removeItem(INBOX_NOTE);
+  } catch (err) { /* private mode: shown until the app closes */ }
+  inboxRepaint();
+}
+function inboxRepaint() { try { if (typeof window !== "undefined" && window.dispatchEvent && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("nr-inbox-changed")); } catch (err) { /* no window */ } }
+// look now: the Library line's Import (force: starts while music plays, after stopping it) and Settings › Check now
+export function inboxScan(force) {
+  const imp = nativeImport();
+  if (!imp || !imp.inboxScan) return false;
+  if (force) stop();
+  imp.inboxScan({force: !!force}).catch(() => { /* an older shell */ });
+  return true;
+}
+const INBOX_MIDI = /\.(midi?)$/i;
+async function inboxMidi(ref) { // a MIDI of the Import folder: kept as a local draft, not opened
+  try {
+    const key = localMidiKey(ref.name);
+    if (draftKeys().includes(key)) return {already: 1};
+    const bytes = await pickedBytes(ref);
+    localMidiKeep(parseMidi(bytes.buffer, {trust: true, foreign: true}), ref.name);
+    return {songs: 1};
+  } catch (err) { return {reason: ref.name + ": couldn't read it (" + err.message + ")"}; }
+}
+export async function nativeInboxIncoming(batch, list) {
+  const id = batch.batch, c0 = S.impCopy, copying = !!(c0 && c0.batch === id && !c0.over);
+  const inbox = {batch: id, items: (Array.isArray(batch.items) ? batch.items : []).map(x => ({item: String(x.item), name: String(x.name || "")})), pre: {}};
+  // a kept import goes first (it was there before these): the items wait for it, they are claimed already
+  if (!copying) while (impRunning() || S.impResumeCheck || S.impHeld) await new Promise(r => setTimeout(r, 500));
+  const refs = list.map(folderRef);
+  for (const r of refs) if (!inbox.items.some(x => x.item === r.nrItem) && r.nrItem) inbox.items.push({item: r.nrItem, name: r.name});
+  // a loose file is a game of its own (a folder of one), named by its file: two loose files never become one game
+  const used = new Set(refs.filter(r => r.nrPath.includes("/")).map(r => r.nrPath.split("/")[0].toLowerCase()));
+  for (const r of refs) {
+    if (r.nrPath.includes("/") || /\.zip$/i.test(r.name) || INBOX_MIDI.test(r.name)) continue;
+    let top = r.name.replace(/\.[^.]+$/, "") || r.name;
+    for (let n = 2; used.has(top.toLowerCase()); n++) top = (r.name.replace(/\.[^.]+$/, "") || r.name) + " " + n;
+    used.add(top.toLowerCase());
+    r.nrPath = top + "/" + r.name;
+  }
+  const pre = (item, o) => { const p = inbox.pre[item] = inbox.pre[item] || {songs: 0, already: 0, reason: ""}; p.songs += o.songs || 0; p.already += o.already || 0; if (o.reason) p.reason += (p.reason ? "\n" : "") + o.reason; };
+  for (const r of refs) if (INBOX_MIDI.test(r.name)) pre(r.nrItem || "", await inboxMidi(r));
+  const rest = refs.filter(r => !INBOX_MIDI.test(r.name));
+  const info = {other: batch.other || 0, archives: batch.archives || [], cut: !!batch.cut, stopped: !!batch.stopped, failed: batch.failed || [], space: batch.space || 0, tooBig: batch.tooBig || [], offline: !!batch.offline};
+  try {
+    const c = S.impCopy;
+    if (c && c.batch === id && !c.over) { c.arrive({files: rest, info, inbox}); await c.finished; }
+    else if (rest.length) {
+      closeFileMenus();
+      S.impInboxIn = inbox; // the queue keeps it (impQueueRun), so a resume still answers the shell
+      try { await openFolderPick(rest, info, null, {batch: id}); } finally { S.impInboxIn = null; }
+    }
+    return true;
+  } catch (err) { setInfo("could not import: " + err.message); return false; }
+  finally {
+    if (S.impCopy && S.impCopy.batch === id) S.impCopy = null;
+    // no queue answered it (all MIDI, no game in it, a queue cut off by another): answered here
+    if (!inbox.said) { inbox.said = true; impBatchDone(id, impInboxResults(inbox, [], [], inbox.ran)); }
+  }
 }
 export async function nativeIncoming(batch) {
   const imp = nativeImport(), list = batch && Array.isArray(batch.files) ? batch.files : [];
@@ -1108,6 +1209,7 @@ export async function nativeIncoming(batch) {
   // the shell sends a batch again after a page reload until the page says done (code review 3): one the kept import
   // already holds is carried on by impResumeBoot, never imported twice — and its copy stays until that is over
   if (batch && batch.batch && await impBatchHeld(batch.batch)) return true;
+  if (batch && batch.inbox) return nativeInboxIncoming(batch, list);
   if (batch && batch.cloud) return nativeCloudIncoming(batch, list);
   if (batch && batch.folder) {
     const info = {other: batch.other || 0, archives: batch.archives || [], cut: !!batch.cut, stopped: !!batch.stopped, failed: batch.failed || [], space: batch.space || 0, tooBig: batch.tooBig || [], offline: !!batch.offline};
@@ -1292,7 +1394,14 @@ export function localMidiOpen(parsed, name) {
   // a local MIDI becomes a device-local draft (Josh's report 2026-08-15:
   // switching songs used to lose it with no way back) — reopen from
   // Open → drafts; ✕ there to let it go; never synced to the repo
-  const key = "local/" + slugify(name.replace(/\.(midi?|smf|kar|rmi)$/i, "")) + ".mid";
+  const key = localMidiKeep(parsed, name);
+  openDraft(key);
+  setInfo(name + " imported — edits stay on this device; reopen from Open");
+}
+export const localMidiKey = name => "local/" + slugify(String(name).replace(/\.(midi?|smf|kar|rmi)$/i, "")) + ".mid";
+// the draft a local MIDI becomes, written and not opened (the Import folder keeps the song on that plays: inboxMidi)
+export function localMidiKeep(parsed, name) {
+  const key = localMidiKey(name);
   draftWrite(key, {
     savedStamp: 0, dirty: true, whole: 1, title: name, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // whole: a fresh import is the whole file (bug 2)
     ...(parsed.source ? {source: parsed.source} : {}), // the file's OWN meter/key history, kept apart from what he later declares (docs/declared-vs-learner-spec.md)
@@ -1314,8 +1423,7 @@ export function localMidiOpen(parsed, name) {
       if (nt.lg) o.lg = 1; // glide link (CC84): plays on from the note before it
       return o;
     })}))});
-  openDraft(key);
-  setInfo(name + " imported — edits stay on this device; reopen from Open");
+  return key;
 }
 export function fsubItem(label, onTap, dim, icon) { // icon: an ICON table name — label is always a hardcoded string, never user text, so innerHTML is safe here
   const b = document.createElement("button");

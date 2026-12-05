@@ -346,6 +346,9 @@ export const S = {
   impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
   impCloudIn: null, // import/hub.js cloudGameImport: {id, batch} of the game from iCloud being opened now, until capture.js impQueueRun claims it (imports it quietly and answers the shell)
   impBatchIn: null, // import/hub.js nativeIncoming: the shell batch being opened now (impQueueRun keeps its id with the pick, so a resume lets the shell's copy go)
+  impInboxIn: null, // import/hub.js nativeInboxIncoming: the Import-folder batch being opened now ({batch, items, pre}), until impQueueRun takes it
+  impWorkingBase: "", // the shell's Import/.working folder as this page addresses it (Import.ready): a claimed file is served there
+  inboxWaiting: null, inboxNote: null, // the Import folder: {n, line} waiting (nr-inbox-waiting), the line of what the last items did (nr-inbox-note)
   impIncomingBase: "", impReadyP: null, // import/hub.js nativeOpenHook: the shell's incoming folder as this page addresses it (Import.ready), and that call
   impPartBytes: 0, // import/hub.js importPartBytes: a test's smaller cap on what one game reads at once; 0 = IMPORT_PART_BYTES
   nativeOpenBatch: null, // import/hub.js nativeOpenUrl: hand-overs arriving together, imported as one pick

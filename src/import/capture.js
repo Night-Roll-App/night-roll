@@ -1656,6 +1656,9 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume,
     batch: (resume && resume.batch) || (claim ? claim.batch : S.impBatchIn) || null, // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
     cloud, quiet: !!cloud, cloudSaid: false};
+  // an Import-folder batch (hub.js nativeInboxIncoming): answered item by item when the queue ends (impInboxSay)
+  const inbox = (resume && resume.inbox) || (!claim && feed && S.impInboxIn) || null;
+  if (inbox) { q.inbox = inbox; inbox.ran = true; }
   if (resume && resume.note) q.folderNote = resume.note; // a folder pick's lines (stopped, left alone…), kept with it
   S.impQueue = q;
   if (q.cloud && resume) cloudHolding(q.cloud, () => S.impQueue === q && !q.done, q.batch); // a resumed game from iCloud: the page still holds it (hub.js cloudGameImport holds a new one)
@@ -1688,13 +1691,13 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
       if (extra && extra.batch) q.batch = extra.batch;
       impSrcEnd(null);
       impHeldGone(q.id);
-      q.kept = await impSrcPut({id: q.id, started: Date.now(), albums: [], ...(extra || {}), batch: q.batch, ...(S.impListTries ? {listTries: S.impListTries} : {})}); // listTries: impResumeBoot's count of listings that died
+      q.kept = await impSrcPut({id: q.id, started: Date.now(), albums: [], ...(extra || {}), batch: q.batch, ...(q.inbox ? {inbox: impInboxKept(q.inbox)} : {}), ...(S.impListTries ? {listTries: S.impListTries} : {})}); // listTries: impResumeBoot's count of listings that died
     });
     q.reading = null;
     if (S.impQueue !== q) return;
     if (!q.albums.length) { // no music in any of the zips: no screen to stay on (the hub says why)
       if (q.kept) impSrcDelete(q.id);
-      impBatchDone(q.batch);
+      impBatchDone(q.batch, impInboxSay(q));
       S.impQueue = null;
       document.getElementById("importsheet").classList.remove("on");
       impModal(false);
@@ -1705,7 +1708,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   // the Player keeps a copy of the picked files until the import is over (impSrcPut): closed or killed mid-way, the
   // next launch carries on from the next song by itself. Kept before the first song, so no song comes in uncovered.
   S.impListTries = 0; // listed: a kill from here on resumes by its games, not by listing again
-  if (q.id && !resume) { impHeldGone(q.id); impSrcEnd(null); S.impProg = {id: q.id, albums: {}}; await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src)), batch: q.batch, note: q.folderNote || "", ...(q.cloud ? {cloud: q.cloud} : {})}); }
+  if (q.id && !resume) { impHeldGone(q.id); impSrcEnd(null); S.impProg = {id: q.id, albums: {}}; await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src)), batch: q.batch, note: q.folderNote || "", ...(q.cloud ? {cloud: q.cloud} : {}), ...(q.inbox ? {inbox: impInboxKept(q.inbox)} : {})}); }
   else if (q.id && !(S.impProg && S.impProg.id === q.id)) S.impProg = {id: q.id, albums: await impProgGet(q.id)};
   const ended = resume ? impSrcEnded(q.id) : {};
   // a game from iCloud cut off by a newer queue: its kept record goes too, or the next launch resumes it from a hand-over
@@ -1793,7 +1796,8 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   impWake(false);
   if (q.quiet) S.nsfSess = null; // a game from iCloud: no screen shows its session, and its bytes would stay held into the next game (code review 4)
   if (q.id) { impSrcDelete(q.id); impSrcEnd(null); if (S.impProg && S.impProg.id === q.id) S.impProg = null; } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
-  impBatchDone(q.batch); // and the shell's copy (a resumed import has no nativeIncoming left to say so: code review 4)
+  impBatchDone(q.batch, impInboxSay(q)); // and the shell's copy (a resumed import has no nativeIncoming left to say so: code review 4)
+  impInboxNudge();
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
   const lost = q.albums.filter(a => a.st !== "done" && a.st !== "already").length, already = q.albums.filter(a => a.st === "already").length;
   const fails = q.albums.filter(a => a.st !== "already").flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
@@ -1933,13 +1937,16 @@ export async function impResumeBoot(openAlbum, relist) {
         const i = rec.albums.findIndex((a, k) => { const p = impProgOf(rec.id, k), j = impResumeJob(rec.id, k); return ((ended[k] || (p && p.end) || {}).ok) || (j && j.state === "done" && j.items.some(x => x.st === "done")); });
         cloudImported(rec.cloud, i >= 0, i >= 0 ? impCloudFolder(impResumeJob(rec.id, i)) : "", rec.batch);
       }
-      impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; impBatchDone(rec.batch); return false;
+      const fin = rec.inbox ? impInboxResults(rec.inbox, rec.albums.map((a, i) => { const e = ended[i] || (impProgOf(rec.id, i) || {}).end, j = impResumeJob(rec.id, i);
+        const ok = e ? e.ok || 0 : j ? j.items.filter(x => x.st === "done").length : 0;
+        return {src: a, label: a.label, st: a.already ? "already" : ok ? "done" : "failed", ok, bad: (e && e.bad) || [], msg: ok ? "" : "no songs captured"}; }), []) : null;
+      impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; impBatchDone(rec.batch, fin); return false;
     }
     S.impResumeCheck = false;
-    await impQueueRun(rec.albums, openAlbum, {id: rec.id, batch: rec.batch || null, note: rec.note || "", cloud: rec.cloud || null});
+    await impQueueRun(rec.albums, openAlbum, {id: rec.id, batch: rec.batch || null, note: rec.note || "", cloud: rec.cloud || null, inbox: rec.inbox || null});
     return true;
   } finally {
-    if (S.impResumeCheck) { S.impResumeCheck = false; jobsNotify(); } // nothing to carry on: the Library may show its ⚠ note now
+    if (S.impResumeCheck) { S.impResumeCheck = false; jobsNotify(); impInboxNudge(); } // nothing to carry on: the Library may show its ⚠ note now (and the Import folder may start)
   }
 }
 // ---- Crash-safe resume (iCloud code review 5): a game that kills the page while its files are read would resume, and
@@ -2028,9 +2035,59 @@ const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", fai
 function impCloudFolder(job) { return job && job.chip && job.slug ? (impDirFor(job.chip) + job.slug).replace(/^albums\//, "") : ""; }
 export function impRunning() { const q = S.impQueue; return !!(q && !q.done); }
 // The Retro shell's copy of a batch (Caches/incoming/<batch>) goes once its import is over, resumed or not
-export function impBatchDone(id) {
+// inbox: an Import-folder batch's answers (impInboxResults), sent first: a done with none first sends its items to
+// Couldn't import (the shell's two-strikes rule for a batch the page let go)
+export function impBatchDone(id, inbox) {
   const C = typeof window !== "undefined" && window.Capacitor, imp = C && C.Plugins && C.Plugins.Import;
-  if (id && imp && imp.done) imp.done({batch: id}).catch(() => { /* the 7-day sweep takes it */ });
+  if (!id || !imp || !imp.done) return;
+  const done = () => imp.done({batch: id}).catch(() => { /* the 7-day sweep takes it */ });
+  if (inbox && imp.inboxDone) imp.inboxDone({batch: id, results: inbox}).catch(() => {}).then(done);
+  else done();
+}
+// ---- the Import folder's answers (hub.js nativeInboxIncoming; the shell's RetroInbox.result reads them)
+// The items of an album: the file(s) it was made from, each carrying the item it was claimed in (hub.js folderRef nrItem)
+export function impInboxItemsOf(src) {
+  const files = src ? (src.zipFile ? [src.zipFile] : src.folderFiles || []) : [];
+  return [...new Set(files.map(f => f && f.nrItem).filter(Boolean))];
+}
+// pure: one answer per item — {item, ok, songs, already, reason, notNow?}. An album's songs go to its first item (another
+// item whose files it used is ok with none); one stopped or never started puts its item back (notNow); a failed one gives
+// its line. ran: a queue took it but never answered (cut off by another): everything not answered goes back.
+export function impInboxResults(inbox, albums, unread, ran) {
+  const by = new Map((inbox.items || []).map(x => [x.item, {item: x.item, ok: false, songs: 0, already: 0, reason: [], notNow: false}]));
+  for (const [item, p] of Object.entries(inbox.pre || {})) {
+    const r = by.get(item);
+    if (!r) continue;
+    r.songs += p.songs || 0; r.already += p.already || 0;
+    if (p.songs || p.already) r.ok = true;
+    if (p.reason) r.reason.push(p.reason);
+  }
+  const seen = new Set();
+  for (const a of albums || []) {
+    const its = impInboxItemsOf(a.src), r = by.get(its[0]);
+    if (!r) continue;
+    seen.add(r.item);
+    if (a.st === "done" || a.st === "already") for (const it of its.slice(1)) { const o = by.get(it); if (o) { o.ok = true; seen.add(it); } }
+    if (a.st === "done") { r.ok = true; r.songs += a.ok || 0; for (const b of a.bad || []) r.reason.push(a.label + " — " + b); }
+    else if (a.st === "already") r.already++;
+    else if (a.st === "failed") r.reason.push(a.label + ": " + (a.msg || "couldn't import it"));
+    else r.notNow = true; // skipped, cancelled, or never reached
+  }
+  for (const u of unread || []) { const r = by.get(u.item); if (r) { r.reason.push(u.line); seen.add(u.item); } }
+  if (ran) for (const r of by.values()) if (!seen.has(r.item) && !(inbox.pre || {})[r.item]) r.notNow = true;
+  return [...by.values()].map(r => ({item: r.item, ok: r.ok, songs: r.songs, already: r.already, reason: r.reason.join("\n"), ...(r.notNow ? {notNow: true} : {})}));
+}
+// the queue's answers, once (a queue cut off before its end answers nothing: hub.js answers for it)
+export function impInboxSay(q) {
+  if (!q || !q.inbox || q.inbox.said) return null;
+  q.inbox.said = true;
+  return impInboxResults(q.inbox, q.albums, q.unread);
+}
+const impInboxKept = x => ({batch: x.batch, items: x.items, pre: x.pre}); // what the kept record holds of it
+// an import of his ended (or a resume found nothing): items that waited in the Import folder may start now
+export function impInboxNudge() {
+  const C = typeof window !== "undefined" && window.Capacitor, imp = C && C.Plugins && C.Plugins.Import;
+  if (S.inboxWaiting && S.inboxWaiting.n && imp && imp.inboxScan) imp.inboxScan({}).catch(() => {});
 }
 // a batch the shell sent again after a page reload: true when this page's import or the kept one already holds it
 export async function impBatchHeld(id) {
