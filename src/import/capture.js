@@ -434,19 +434,26 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
     const ph = ev.startFrame % grid;
     if (Math.min(ph, grid - ph) > 1.6) far++;
   }
-  const snap = far / Math.max(1, timed) < 0.12;
+  let snap = far / Math.max(1, timed) < 0.12;
+  // A driver that changes its own speed (Metal Storm's final boss, Josh #1931) fits no one grid — or fits only a
+  // 16th of 4.5 frames or less, which the gate's 1.6 frames holds whatever the onsets (a "300 bpm" fit): a tempo
+  // map that follows its speed puts every section on the grid, and the bars pass faster instead of filling up
+  // (notes.mjs fitTempoMap; null when one tempo holds). A capture that snaps on a coarser grid is never touched.
+  const tempoMap = M.fitTempoMap && (!snap || grid <= 4.5) ? await impStage("fit", () => M.fitTempoMap(events, frameSec, bpm)) : null;
+  if (tempoMap) snap = true;
   // the runner's own warnings (SPC: a root that fell back to the default) and any note the MIDI could not hold
   const warnings = [...(res.warnings || [])];
-  const bytes = await impStage("midi", () => (M.makeMidi.yielding || M.makeMidi)(hits.length ? events.concat(hits) : events, {bpm, tsNum: 4, tsDen: 4, frameSec, snap, ...CHIPS[kind || "nsf"].midiOpts(M), warnings})); // the yielding twin (tools/nsf/midi-write.mjs)
-  const beatSec = 60 / bpm;
-  const backBeats = loop ? (loop.keep - loop.period) * frameSec / beatSec : statedLoop != null ? statedLoop * frameSec / beatSec : 0;
+  const bytes = await impStage("midi", () => (M.makeMidi.yielding || M.makeMidi)(hits.length ? events.concat(hits) : events, {bpm, tempoMap, tsNum: 4, tsDen: 4, frameSec, snap, ...CHIPS[kind || "nsf"].midiOpts(M), warnings})); // the yielding twin (tools/nsf/midi-write.mjs)
+  const beatsAt = f => tempoMap ? M.beatsAtFrame(tempoMap, f, frameSec) : f * frameSec * bpm / 60; // a frame's beat, through the tempo map when there is one
+  const backBeats = loop ? beatsAt(loop.keep - loop.period) : statedLoop != null ? beatsAt(statedLoop) : 0;
   const bq = beats => { // beats-from-zero -> [bar, beat] on the 16th grid (4/4 until re-barred)
     const qb = Math.round(beats * 4) / 4;
     return [Math.floor(qb / 4) + 1, qb - Math.floor(qb / 4) * 4 + 1];
   };
   const loops = !!loop || statedLoop != null;
-  return {bytes, bpm, secs: keptFrames * frameSec, looped: loops, snapped: snap,
-          loopAnchor: loops && backBeats > 0.4 ? bq(keptFrames * frameSec / beatSec) : null,
+  return {bytes, bpm: tempoMap ? +tempoMap[0].bpm.toFixed(2) : bpm, secs: keptFrames * frameSec, looped: loops, snapped: snap,
+          ...(tempoMap ? {tempoMap: tempoMap.map(k => +k.bpm.toFixed(2))} : {}),
+          loopAnchor: loops && backBeats > 0.4 ? bq(beatsAt(keptFrames)) : null,
           loopTarget: loops && backBeats > 0.4 ? bq(backBeats) : null, ...(warnings.length ? {warnings} : {})};
 }
 // An album's songs in the order the capture runs them, with their titles: set (one file per song, ordered by
@@ -879,7 +886,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     }
     // …and its stub and loop note: in the Player's song store they are queued, and a song marked done must have landed
     if (!(await songLS.flush())) throw new Error("its entry in the song list could not be saved on this device");
-    row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + cap.bpm + "bpm · " +
+    row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + (cap.tempoMap ? cap.tempoMap[0] + "→" + cap.tempoMap[cap.tempoMap.length - 1] : cap.bpm) + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
                          (cap.snapped ? "" : " · raw timing (tempo shifts)") +
                          (cap.warnings && cap.warnings.length ? " · " + cap.warnings.length + " warning" + (cap.warnings.length === 1 ? "" : "s") + (PLAYER ? "" : " (tap to read)") : ""); // the player shows no capture words at all: nothing there to tap // "1 note" read as one musical note (Josh, 2026-09-27)
