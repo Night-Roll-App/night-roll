@@ -1078,6 +1078,7 @@ export async function previewNote(ti, pitch, tick, durSec = 0.3) { // tick: the 
   await resumeAudio(); // clock is frozen until the context actually runs
   openMaster(); // master may be faded out from the last stop
   const tr = S.song && S.song.tracks[ti];
+  if (!tr) return; // a stalled clock can hold the resume until after a song change: the tapped track is gone
   if (tr && chipActive() && chipHas(tr.name) && (!tr.voice || tr.voice === "auto") && !trackIsDrums(ti)) { // a chip song: the game's own instrument, if the worker still holds the set
     if (isSnesVoiceTrack(tr.name)) { const slice = chipNoteSlice(tr, pitch, tick); if (slice) { playChipSlice(ti, tr, slice); return; } } // the song's own render is the exact sound; the worker's note preview (tools/spc/preview.mjs) is hear-sound's fallback
     const buf = await chipPreviewBuffer(tr.name, pitch, tr.offset || 0, tick, S.song.ppq, tick == null ? undefined : tickToSec(S.song, tick) * S.playRate);

@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Tapping a note right as you switch songs no longer leaves an error behind when the sound wakes up late: the preview of a track the new song doesn't have is simply dropped.
 - Drag a folder onto the import hub (File → Import…): its files come in with the folders they sit in, the same as picking that folder (before, a dropped folder imported nothing). Files dragged alone go as before. The help's Import… entry says so. Ask: not applicable (a drag is a gesture; import_folder already opens the folder picker).
 - Retro Player (with its next iCloud build): with Settings › iCloud on, your loop count, fade, sound-effects choices (Settings and each game's), By system / A–Z and the Song / Effect marks you set follow you to your other iPhone or iPad, once the game is on both. When two devices differ the newest change wins and the other stays in your iCloud, never lost. Repeat, shuffle, Up next, Recent and List / Grid stay on each device. Copy sync report counts what came over.
 - Retro Player: a game that makes the app close while its files are being read (one too big for the device) no longer makes the app close again at every launch. It is not read again by itself: the app opens to the Library, which says "couldn't import — the app closed while reading its files" with Retry and OK; a game from iCloud says "Couldn't bring it in — tap to try again" on its row. Reading a Genesis (VGM) game for the import list no longer builds the whole song twice.

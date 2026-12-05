@@ -10,8 +10,22 @@ import { writeSongMidi, trackBytes } from "../tools/nsf/midi-write.mjs";
 // a run that loses its tail (a force-exited child dropped 11 unflushed results
 // on macOS, 2026-10-08) must fail, not print "fail 0"
 let registeredTests = 0;
-const test = (...a) => { registeredTests++; return nodeTest(...a); };
-after(() => { if (process.env.NR_TEST_COUNT_FILE) writeFileSync(process.env.NR_TEST_COUNT_FILE, String(registeredTests)); });
+// NR_SHARD="k/size" (set by tools/run-tests.mjs): this process registers only
+// tests k·size … (k+1)·size−1 in file order. Node never frees a
+// vm.SourceTextModule (checked on 22 and 23: a dropped context stays pinned by
+// its ModuleWrap's global handle), so every createApp keeps ~17 MB of compiled
+// src/ until the process ends; the whole file in one process outgrew the CI
+// runner's 4 GB heap ~725 tests in (2026-12-05). Contiguous slices keep the
+// order that tests sharing the top-level `app` rely on.
+const [shardK, shardSize] = (process.env.NR_SHARD || "").split("/").map(Number);
+let seenTests = 0;
+const test = (...a) => {
+  const i = seenTests++;
+  if (shardSize > 0 && Math.floor(i / shardSize) !== shardK) return;
+  registeredTests++; return nodeTest(...a);
+};
+// "registered seen": the runner checks the first against the report and plans the remaining shards from the second
+after(() => { if (process.env.NR_TEST_COUNT_FILE) writeFileSync(process.env.NR_TEST_COUNT_FILE, `${registeredTests} ${seenTests}`); });
 
 const app = await createApp();
 const run = (code) => app.run(code);
@@ -8811,7 +8825,11 @@ test("batch 3: reading and publishing through act — list_songs names albums, p
     assert.match(ls, /FF1:\n  Graveyard — albums\/ff1\/graveyard\.mid/);
     assert.match(ls, /on this device only:\n(.*\n)*  Fold Test — local\/fold-test\.mid/);
     await assert.rejects(run(`askAct({do: [{action: "read_song", path: "nothing-here"}]})`), /no song named "nothing-here" — list_songs lists them[\s\S]*read_song \{path, from_bar\?, to_bar\?\}/);
-    assert.match(await aval(`askAct({do: [{action: "read_notes", path: "Graveyard"}]})`), /^\(no annotations( saved for albums\/ff1\/graveyard\.mid)?\)$/, "the name resolved; nothing is published for it here (no network in tests)");
+    // nothing published for it: readData answers not-found (it used to inherit a stub an earlier test left on readData/fetch)
+    run(`globalThis.__rnPrevReadData = readData; readData = async () => ({ok: false, status: 404});`);
+    try {
+      assert.match(await aval(`askAct({do: [{action: "read_notes", path: "Graveyard"}]})`), /^\(no annotations( saved for albums\/ff1\/graveyard\.mid)?\)$/, "the name resolved; nothing is published for it here");
+    } finally { run(`readData = __rnPrevReadData; delete globalThis.__rnPrevReadData;`); }
     await assert.rejects(run(`askAct({do: [{action: "read_song", path: "Graveyard", from_bar: 1, to_bar: 4}]})`), e => !/no song named|which one/.test(e.message), "the name resolved (the read itself fails here: no network in tests)");
     run(`localStorage.setItem(draftStoreKey("local/graveyard.mid"), "{}");`);
     await assert.rejects(run(`askAct({do: [{action: "read_song", path: "graveyard"}]})`), /which one\? Graveyard \(FF1\) or Graveyard \(/, "never a guess between the two");
@@ -10380,6 +10398,7 @@ test("status: /v1/status is polled like the inbox — the strip shows in EVERY t
   run(`globalThis.__realFetch = globalThis.fetch; globalThis.__realAiUrl = aiUrl;
        aiUrl = () => "http://localhost:8788"; // "local": askInboxAllowed needs no host allow-listing
        askStatusNow = null; askStatusRecent = []; askStatusNo = ""; askGeneral = false; askCaps = {bridge: false, terminal: false};
+       askMoreShow(false); // ⋯ starts folded, as the markup has it (the stub DOM has no style until something sets one)
        globalThis.__calls = 0;
        globalThis.fetch = async (u) => { if (!String(u).includes("/v1/status")) return Promise.reject(new Error("no network in tests"));
          __calls++; return {ok: true, status: 200,
@@ -18668,7 +18687,9 @@ test("stems: act split_stems — refused without a recording and with a bad knob
     run(`song.tracks.push({name: "take", kind: "audio", clips: [{file: "take.wav", offset: 0, len: null}], notes: []});`);
     await assert.rejects(askActRun(`askAct({do: [{action: "split_stems", model: "foo"}]})`), /model must be one of htdemucs/);
     await assert.rejects(askActRun(`askAct({do: [{action: "split_stems", frame: 3}]})`), /frame must be a number between 0 and 1/);
-    assert.equal(fake.calls.length, 0, "a bad arg sends nothing");
+    // the song's album.json read (albumMetaCache, fired by installActSong on a fresh app) is not a send
+    const sent = fake.calls.filter(c => !/\/album\.json(\?|$)/.test(c.url));
+    assert.equal(sent.length, 0, "a bad arg sends nothing: " + JSON.stringify(sent.map(c => c.method + " " + c.url)));
     const r = await askActRun(`askAct({do: [{action: "split_stems", preset: "clean", drums: "frame", mix: "off"}]})`);
     assert.equal(typeof r === "string" ? r : r.final, "splitting take.wav on the Mac — ⏳ in the footer shows progress; the new song (take-stems) opens when it's done");
     assert.ok(await stemsSettle(() => fake.calls.some(c => c.method === "POST")), "the job reached the Mac");
@@ -20017,6 +20038,13 @@ test("Drummer takes: remove — the playing take gives way to its neighbour (sam
 
 test("Drummer window: dockable like the AI panel, reopens after a relaunch; ✕ closes without keeping; the strip has its own ✕", () => {
   installAskDrummerSong();
+  // drBuildControls asks document.querySelector/querySelectorAll, which the harness DOM lacks; this used to ride on stubs earlier tests left behind
+  run(`globalThis.__drPrevQs = [document.querySelector, document.querySelectorAll];
+       if (typeof document.querySelector !== "function") document.querySelector = () => null;
+       if (typeof document.querySelectorAll !== "function") document.querySelectorAll = () => [];`);
+  try { drummerWindowChecks(); } finally { run(`[document.querySelector, document.querySelectorAll] = __drPrevQs; delete globalThis.__drPrevQs;`); }
+});
+function drummerWindowChecks() {
   assert.equal(val(`WM_WINDOWS.drummersheet.dockable`), true);
   assert.equal(val(`typeof wmOpeners.drummersheet`), "function", "#441: a relaunch reopens it");
   assert.match(val(`askDrummer({panel: "right"}).note`), /docked right/);
@@ -20036,7 +20064,7 @@ test("Drummer window: dockable like the AI panel, reopens after a relaunch; ✕ 
   assert.match(val(`askDrummer({panel: "float"}).note`), /floating at the top of the roll/);
   assert.equal(val(`wmWhereIs(wm, "drummersheet")`), null);
   run(`askDrummer({panel: "close"}); drTakes = []; drAud = null;`);
-});
+}
 
 test("Around my part: no kit notes in the range refuses with nothing changed", () => {
   installAskDrummerSong();

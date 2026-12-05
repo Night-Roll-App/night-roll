@@ -15,7 +15,11 @@ Tests: `npm test` (tools/run-tests.mjs: every vm test file, one at a time,
 zero deps, Node's built-in runner). `python3 -m http.server 8000` hosts
 the app at localhost:8000 (fetch needs http, so file:// won't work).
 `tests/harness.mjs` loads src/ as real ES modules in a vm with a stub DOM
-(docs/split-plan.md §3). Covers the
+(docs/split-plan.md §3). Node never frees a vm.SourceTextModule, so every
+createApp() stays in the heap (~17 MB) until its process ends: run-tests
+runs night-roll.test.mjs in 150-test slices, one process each (NR_SHARD;
+SHARDED in run-tests). A test must set up the stubs it needs itself — one
+that leans on a stub an earlier test left behind fails in its slice. Covers the
 pure logic: MIDI parse, rollnotes parse/serialize round-trip, key math,
 chord namer, duration decomposition, tempo maps, edit persistence. Run them
 before committing player changes; add cases when touching that logic.

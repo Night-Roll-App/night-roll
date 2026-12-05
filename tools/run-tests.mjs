@@ -24,6 +24,11 @@ const FILES = [
 // Files here write how many tests they registered (NR_TEST_COUNT_FILE); a run
 // that reports fewer fails.
 const COUNTED = new Set(["night-roll"]);
+// Files run in slices of this many tests, one process each (NR_SHARD in the
+// file): Node never frees a vm.SourceTextModule, so each createApp stays in the
+// heap until its process ends, and night-roll whole ran out of the CI runner's
+// 4 GB heap (2026-12-05). The busiest 150-test slice peaks under 2 GB.
+const SHARDED = new Map([["night-roll", 150]]);
 
 // a name or a path ("tests/night-roll.test.mjs"); an unknown one is an error —
 // a path once filtered to zero files and still printed "all test files passed"
@@ -52,19 +57,39 @@ const runFile = (args, env) => new Promise(resolve => {
   const t = setTimeout(() => { timedOut = true; killGroup(); }, 300000);
   current.on("exit", (status, signal) => { clearTimeout(t); killGroup(); resolve({status, signal: timedOut ? "SIGKILL (timeout)" : signal}); });
 });
-for (const f of only.length ? FILES.filter(x => only.includes(x)) : FILES) {
-  const tap = join(tmp, `${f}.tap`), countFile = join(tmp, `${f}.count`);
+// one process: true when it passed (and, for a COUNTED file, reported every
+// test it registered); total = the file's whole test count when it wrote one
+const runOne = async (f, shard) => {
+  const tag = shard ? `${f}#${shard.k}` : f;
+  const tap = join(tmp, `${tag}.tap`), countFile = join(tmp, `${tag}.count`);
   const args = ["--experimental-vm-modules", "--test", "--test-reporter=spec", "--test-reporter-destination=stdout",
     "--test-reporter=tap", `--test-reporter-destination=${tap}`, `tests/${f}.test.mjs`];
-  const r = await runFile(args, {...process.env, NR_TEST_COUNT_FILE: countFile});
-  if (r.status !== 0) { failed.push(f); if (r.signal) console.error(`\n✖ ${f}: killed (${r.signal}) — wedged or over 300 s`); continue; }
-  if (!COUNTED.has(f)) continue;
-  const registered = existsSync(countFile) ? +readFileSync(countFile, "utf8") : NaN;
+  const env = {...process.env, NR_TEST_COUNT_FILE: countFile};
+  if (shard) env.NR_SHARD = `${shard.k}/${shard.size}`;
+  const r = await runFile(args, env);
+  const [registered, total] = existsSync(countFile) ? readFileSync(countFile, "utf8").trim().split(/\s+/).map(Number) : [NaN, NaN];
+  if (r.status !== 0) { if (r.signal) console.error(`\n✖ ${tag}: killed (${r.signal}) — wedged or over 300 s`); return {ok: false, total}; }
+  if (!COUNTED.has(f)) return {ok: true, total};
   const reported = +((existsSync(tap) ? readFileSync(tap, "utf8") : "").match(/^# tests (\d+)$/m) || [])[1];
   if (!(registered > 0) || reported !== registered) {
-    failed.push(f);
-    console.error(`\n✖ ${f}: ${registered} tests registered, ${reported} reported — results went missing`);
+    console.error(`\n✖ ${tag}: ${registered} tests registered, ${reported} reported — results went missing`);
+    return {ok: false, total};
   }
+  return {ok: true, total};
+};
+for (const f of only.length ? FILES.filter(x => only.includes(x)) : FILES) {
+  const size = SHARDED.get(f);
+  if (!size) { if (!(await runOne(f)).ok) failed.push(f); continue; }
+  // the first slice reports the file's total; a slice that dies before writing
+  // it still lets the later slices run, planned from the last known total
+  let ok = true, total = NaN;
+  for (let k = 0; k === 0 || k * size < total; k++) {
+    const r = await runOne(f, {k, size});
+    if (r.total > 0) total = r.total;
+    if (!r.ok) ok = false;
+    if (!(total > 0)) { console.error(`\n✖ ${f}#${k}: wrote no test count — the remaining slices cannot be planned`); ok = false; break; }
+  }
+  if (!ok) failed.push(f);
 }
 rmSync(tmp, {recursive: true, force: true});
 if (failed.length) {
