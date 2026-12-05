@@ -212,7 +212,7 @@ export async function cloudBackfillPlan(p) {
   const tries = triesLoad(), todo = [];
   let setAside = 0;
   for (const g of playerGames()) {
-    if (!g.local || !g.folder || S.cloud.gone.has(g.folder)) continue;
+    if (!g.local || !g.folder || S.cloud.gone.has(g.folder) || !cloudImportFolder(g.folder)) continue; // a MIDI folder keeps no files
     const sig = await cloudGameSig(gameKeys(g));
     if (sent[g.folder] === sig || staged.has(g.folder)) continue;
     if ((+tries[g.folder] || 0) >= CLOUD_TRIES) { setAside++; continue; }
@@ -236,7 +236,9 @@ export async function cloudBackfillStep(p, fs) {
   const tries = triesLoad();
   tries[item.folder] = (+tries[item.folder] || 0) + 1; triesSave(tries); // before the record is read: a kill while it is written counts
   try {
-    const rec = await idbNsfGet(g.folder.split("/").pop());
+    let rec = await idbNsfGet(g.folder.split("/").pop());
+    // the record is keyed by the slug alone: one whose chip files under another console is that game's, not this one's
+    if (rec && g.folder.split("/")[0] !== "imports" && (CONSOLE_OF[rec.chip || "nsf"] || "") !== g.folder.split("/")[0]) rec = null;
     const raw = cloudLibraryFiles(g, rec, key => { try { return JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { return null; } });
     const files = raw.length ? await cloudGameFiles(raw) : [];
     if (!files.length) b.noFiles++;
@@ -256,6 +258,8 @@ export async function cloudBackfillStep(p, fs) {
   b.done++;
   return true;
 }
+// a Library folder an import of console files made (capture.js impDirFor: albums/<console>/ or the legacy imports/)
+export function cloudImportFolder(folder) { const top = String(folder || "").split("/")[0]; return top === "imports" || Object.values(CONSOLE_OF).includes(top); }
 // The system word stage.json carries: the one a new import sends (CONSOLE_OF's value is the Library folder's top)
 export function cloudSystemOf(folder) { const top = String(folder || "").split("/")[0]; return Object.values(CONSOLE_OF).includes(top) ? top : "other"; }
 // player.js playerRemoveGame: the game leaves this device, so nothing of it starts going up now — not a queued import,

@@ -3204,19 +3204,23 @@ test("iCloud backfill: a Library game is rebuilt from what the device keeps — 
   assert.deepEqual(j(app.run("parsePlaylist(__m3u)")), ["01 One.minipsf", "02 Two.minipsf"]);
   // nothing kept (a Genesis set keeps no files; a MIDI import has no record): nothing to send
   assert.equal(app.run(`cloudLibraryFiles({folder: "genesis/x", title: "X", songs: [["I", "albums/genesis/x/i.mid"]]}, {chip: "vgm", tracks: {i: {n: 1}}}, k => null).length`), 0);
-  assert.equal(app.run(`cloudLibraryFiles({folder: "other/m", title: "M", songs: []}, null, k => null).length`), 0);
+  assert.equal(app.run(`cloudLibraryFiles({folder: "other/m", title: "M", songs: []}, null, k => null).length`), 0);  assert.equal(app.run(`cloudImportFolder("nes/alpha")`), true);
+  assert.equal(app.run(`cloudImportFolder("imports/old")`), true, "the legacy imports/ folder");
+  assert.equal(app.run(`cloudImportFolder("local/alpha")`), false, "a MIDI folder: its slug may be a console game's record");
 });
 
 test("iCloud backfill: switched on, every game already in the Library goes up one at a time, marked with its folder and songs; a removed game never goes; the next wake sends nothing again", async () => {
   const app = await bfApp();
   assert.deepEqual(j(app.run("playerGames().filter(g => g.local).map(g => g.folder).sort()")), ["genesis/gamma", "nes/alpha", "nes/delta", "snes/beta"]);
+  // a game under another console with the same slug as a record of a different chip: that record is not its files
+  app.run(`songLS.setItem("ff1roll-draft-albums/snes/alpha/opening.mid", ${JSON.stringify(stub("Opening", "Alpha.spc", 1))})`);
   app.run(`playerRemoveGame(playerGames().find(g => g.folder === "nes/delta"))`); // its record stays in IndexedDB: the backfill must not read the store's keys
   const sh = bfShell();
   app.context.window.Capacitor = sh.Capacitor;
   await app.run("cloudWake()");
   await until(app, bfDone, "the backfill");
   const st = sh.stages();
-  assert.deepEqual(st.map(s => s.folder), ["nes/alpha", "snes/beta"], "one game at a time, in folder order; Genesis kept no files; the removed game never");
+  assert.deepEqual(st.map(s => s.folder), ["nes/alpha", "snes/beta"], "one game at a time, in folder order; Genesis kept no files; the removed game never; snes/alpha is not nes/alpha's record");
   assert.equal(st[0].title, "Alpha");
   assert.equal(st[0].system, "nes");
   assert.equal(st[0].songs, 2);
@@ -3230,7 +3234,7 @@ test("iCloud backfill: switched on, every game already in the Library goes up on
   assert.deepEqual(sh.calls.filter(c => c[0] === "known"), [["known", true]], "planned once, partial stages cleared first");
   assert.ok(!sh.fsCalls.some(c => c[1].includes("delta")), "nothing of the removed game written");
   const report = await app.run("cloudReport()");
-  assert.match(report, /Library backup: 3 of 3 handled this launch, 2 sent, 1 with no files kept/);
+  assert.match(report, /Library backup: 4 of 4 handled this launch, 2 sent, 2 with no files kept/);
   assert.doesNotMatch(report, /Alpha|Beta|Theme/, "the report never names a game");
   assert.equal(app.run(`localStorage.getItem("nr-cloud-try")`), null, "no tries left behind after a game went up");
   // the next wake (a return to the app, or a relaunch): what went up is known by the shell, nothing goes again
