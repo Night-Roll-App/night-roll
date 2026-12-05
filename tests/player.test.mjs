@@ -3824,3 +3824,191 @@ test("iCloud slice 3: an answer the shell never got (a reload, a refused call) i
   assert.deepEqual(sh.answers, [{id: "c".repeat(32), ok: false}], "sent again at the wake");
   assert.equal(app.run(`localStorage.getItem(CLOUD_ANSWER_KEY)`), null, "and let go once the shell has it");
 });
+
+// ---- Settings › iCloud slice 8 (nr docs/plans/2026-12-04-icloud-sync.md §4.5): loop points, Song/Effect marks, a game's
+// sound-effects choice and the prefs that follow him. Each device appends dated lines to its own state journal (the
+// shell's Cloud.state; tested with two real device journals in app-player tools/cloud-test.sh); here a shared list
+// stands in for iCloud and two apps are two devices with the same game (set id SID, folder nes/alpha).
+const SID = "0123456789abcdef0123456789abcdef";
+const stateCloud = () => ({lines: []}); // [{key, value, at, device}]
+const stateShell = (cloud, device, opts = {}) => {
+  const sh = cloudShell(); sh.st.on = true; sh.st.state = "ready";
+  const C = sh.Capacitor.Plugins.Cloud;
+  C.known = async () => ({sent: {}, staged: [], refused: {}, ids: opts.ids || {"nes/alpha": SID}});
+  C.state = async a => {
+    sh.calls.push(["state", (a.lines || []).length]);
+    if (opts.off) return {on: false};
+    let written = 0;
+    for (const l of a.lines || []) {
+      const v = l.value == null ? null : l.value;
+      if (opts.failWrite || cloud.lines.some(x => x.device === device && x.key === l.key && x.value === v && x.at === l.at)) continue;
+      cloud.lines.push({key: l.key, value: v, at: l.at, device}); written++;
+    }
+    const newer = (x, y) => x.at !== y.at ? x.at > y.at : x.device > y.device;
+    const win = {}, own = {};
+    for (const l of cloud.lines) { if (!win[l.key] || newer(l, win[l.key])) win[l.key] = l; if (l.device === device && (!own[l.key] || newer(l, own[l.key]))) own[l.key] = l; }
+    const out = l => ({at: l.at, mine: l.device === device, ...(l.value != null ? {value: l.value} : {})});
+    const map = m => Object.fromEntries(Object.entries(m).map(([k, l]) => [k, out(l)]));
+    return {on: true, winners: map(win), own: map(own), written, refused: 0, waiting: 0, skipped: 0};
+  };
+  return sh;
+};
+const loopNote = (b1, to) => JSON.stringify([{b1, q1: 1, b2: null, q2: null, text: "loop: " + to}, {b1: 1, q1: 1, b2: null, q2: null, text: "track: tr3 voice=sine"}]);
+const stateApp = async (extra = {}) => {
+  const app = await createApp({edition: "player", idb: makeFakeIdb(), storage: {
+    "ff1roll-draft-albums/nes/alpha/opening.mid": stub("Opening", "Alpha Quest.nsf#1", 1),
+    "ff1roll-draft-albums/nes/alpha/field-night.mid": stub("Field", "Rips/Alpha Quest.nsf#3", 2),
+    "ff1roll-notes-albums/nes/alpha/opening.mid": loopNote(12, "3.1"),
+    "ff1roll-notes-albums/nes/alpha/field-night.mid": loopNote(20, "2.1"),
+    ...(extra.storage || {})}});
+  await until(app, "songLS.ready()", "the song store");
+  app.run(`S.cloud.status = {on: true, state: "ready"}`);
+  return app;
+};
+const keysIn = cloud => cloud.lines.map(l => l.key).sort();
+const loopOf = (app, key) => app.run(`(JSON.parse(songLS.getItem("ff1roll-notes-${key}") || "[]").find(n => /^loop:/.test(n.text)) || null)`);
+
+test("iCloud slice 8: a song is named by its game's set id + its file inside the game, never its path", async () => {
+  const app = await createApp({edition: "player"});
+  assert.equal(app.run(`cloudSongSrc("Rips/Alpha Quest.nsf#3")`), "alpha quest.nsf#3", "the file's own name, without its folder, any case");
+  assert.equal(app.run(`cloudSongSrc("C:\\\\x\\\\01 Theme.SPC")`), "01 theme.spc");
+  assert.equal(app.run(`cloudSongSrc("")`), "");
+  assert.equal(app.run(`cloudSongSrc(null)`), "");
+  assert.equal(app.run(`cloudLoopOf(${JSON.stringify(loopNote(12, "3.1"))})`), "12.1>3.1");
+  assert.equal(app.run(`cloudLoopOf("[]")`), "", "no loop");
+  assert.equal(app.run(`cloudLoopOf(null)`), "", "no notes");
+  assert.equal(app.run(`cloudLoopOf(${JSON.stringify(JSON.stringify([{b1: 1, q1: 1, text: "loop: 1.1"}, {b1: 2, q1: 1, text: "loop: 1.1"}]))})`), null, "two loop notes: not one value, never synced");
+});
+
+test("iCloud slice 8: the prefs that follow him and his Song/Effect marks reach the other device; defaults and this device's own screen prefs never go", async () => {
+  const cloud = stateCloud();
+  const ipad = await stateApp(), phone = await stateApp();
+  const a = stateShell(cloud, "ipad0001"), b = stateShell(cloud, "phone001");
+  ipad.context.window.Capacitor = a.Capacitor; phone.context.window.Capacitor = b.Capacitor;
+  ipad.run(`S.player.passes = 4; S.player.fx = "play"; S.player.repeat = "one"; S.player.shuffle = true; S.player.libView = "grid"; S.player.folded = ["nes"]; S.player.fxGame = {"loc:nes/alpha": "skip"}; draftSetEffectUser("albums/nes/alpha/opening.mid", true)`);
+  await ipad.run("cloudStateSync()");
+  assert.deepEqual(keysIn(cloud), ["fx|" + SID, "mark|" + SID + "|alpha quest.nsf#1", "pref|fx", "pref|passes"],
+    "his choices only: not fade or By system (still the defaults), not repeat, shuffle, List/Grid or folded systems (this device's), not the capture's loop points");
+  assert.ok(cloud.lines.every(l => l.at === 1), "values from before this device joined carry no date (1): any later change wins over them");
+  await phone.run("cloudStateSync()");
+  assert.equal(phone.run("S.player.passes"), 4, "the loop count followed");
+  assert.equal(phone.run("S.player.fx"), "play");
+  assert.equal(phone.run(`S.player.fxGame["loc:nes/alpha"]`), "skip", "the game's own choice, found by its set id");
+  assert.equal(phone.run(`draftEffectUserOf("albums/nes/alpha/opening.mid")`), true, "the mark, found by the song's file");
+  assert.equal(phone.run("S.player.repeat"), "all", "repeat stays this device's");
+  assert.equal(phone.run("S.player.shuffle"), false, "shuffle stays this device's");
+  assert.equal(phone.run(`localStorage.getItem("nr-player-passes")`), "4", "saved as his own pref is");
+  assert.equal(keysIn(cloud).length, 4, "the phone wrote nothing: it had nothing of its own");
+  // the newer change wins on both; the older stays in the iPad's journal
+  phone.run("playerSetPasses(6)");
+  await phone.run("cloudStateSync()");
+  await ipad.run("cloudStateSync()");
+  assert.equal(ipad.run("S.player.passes"), 6, "the phone's later change reached the iPad");
+  assert.deepEqual(cloud.lines.filter(l => l.key === "pref|passes").map(l => [l.device, l.value]), [["ipad0001", "4"], ["phone001", "6"]], "both kept: nothing dropped");
+  const ps = cloud.lines.find(l => l.device === "phone001" && l.key === "pref|passes");
+  assert.ok(ps.at > 1000, "a change made after joining carries its time");
+  // a game's choice cleared (it follows Settings again) travels as a cleared value
+  ipad.run(`playerSetFxGame("loc:nes/alpha", "play")`); // = the device's own: the game's choice is cleared
+  await ipad.run("cloudStateSync()");
+  await phone.run("cloudStateSync()");
+  assert.equal(phone.run(`"loc:nes/alpha" in S.player.fxGame`), false, "cleared on the phone too");
+  const n = cloud.lines.length;
+  await ipad.run("cloudStateSync()"); await phone.run("cloudStateSync()");
+  assert.equal(cloud.lines.length, n, "nothing changed: nothing written");
+});
+
+test("iCloud slice 8: a value of his is never replaced before it is in his journal — the shell could not write it: it waits", async () => {
+  const cloud = stateCloud();
+  const phone = await stateApp();
+  phone.context.window.Capacitor = stateShell(cloud, "phone001").Capacitor;
+  await phone.run("cloudStateSync()"); // joined: nothing of its own yet
+  const b = stateShell(cloud, "phone001", {failWrite: true});
+  phone.context.window.Capacitor = b.Capacitor;
+  cloud.lines.push({key: "pref|passes", value: "9", at: Date.now() - 60000, device: "ipad0001"});
+  phone.run("playerSetPasses(3)");
+  await phone.run("cloudStateSync()");
+  assert.equal(phone.run("S.player.passes"), 3, "his own change stays");
+  assert.equal(phone.run("S.cloud.stateLast.waiting"), 1, "counted as waiting");
+  b.Capacitor.Plugins.Cloud.state = stateShell(cloud, "phone001").Capacitor.Plugins.Cloud.state;
+  await phone.run("cloudStateSync()");
+  assert.equal(phone.run("S.player.passes"), 3, "written now, and newer than the iPad's");
+  assert.deepEqual(cloud.lines.filter(l => l.key === "pref|passes").map(l => l.value), ["9", "3"]);
+});
+
+test("iCloud slice 8: loop points — the capture's own never travel; one set by hand comes over only onto the same reading of the song, never onto the open song, and goes on to the next device with its reading", async () => {
+  const cloud = stateCloud();
+  const phone = await stateApp({storage: {"ff1roll-notes-albums/nes/alpha/field-night.mid": loopNote(21, "2.1")}}); // another app version read this song differently
+  const b = stateShell(cloud, "phone001");
+  phone.context.window.Capacitor = b.Capacitor;
+  const T = Date.now() - 60000;
+  cloud.lines.push({key: "loop|" + SID + "|alpha quest.nsf#1", value: JSON.stringify({loop: "14.1>5.1", base: "12.1>3.1"}), at: T, device: "ipad0001"});
+  cloud.lines.push({key: "loop|" + SID + "|alpha quest.nsf#3", value: JSON.stringify({loop: "30.1>2.1", base: "20.1>2.1"}), at: T, device: "ipad0001"});
+  phone.run(`S.songKey = "albums/nes/alpha/opening.mid"`);
+  await phone.run("cloudStateSync()");
+  assert.equal(j(loopOf(phone, "albums/nes/alpha/opening.mid")).text, "loop: 3.1", "the open song waits");
+  assert.equal(phone.run("S.cloud.stateLast.waiting"), 1);
+  phone.run(`S.songKey = null`);
+  await phone.run("cloudStateSync()");
+  const l = j(loopOf(phone, "albums/nes/alpha/opening.mid"));
+  assert.deepEqual([l.b1, l.q1, l.text], [14, 1, "loop: 5.1"], "his loop point, on the same reading");
+  assert.equal(phone.run(`JSON.parse(songLS.getItem("ff1roll-notes-albums/nes/alpha/opening.mid")).some(n => n.text === "track: tr3 voice=sine")`), true, "the song's other notes stay");
+  assert.equal(j(loopOf(phone, "albums/nes/alpha/field-night.mid")).text, "loop: 2.1", "another reading of the song: left as it was");
+  assert.equal(j(loopOf(phone, "albums/nes/alpha/field-night.mid")).b1, 21);
+  assert.equal(phone.run("S.cloud.stateLast.kept"), 1, "and counted");
+  assert.deepEqual(keysIn(cloud).filter(k => k.startsWith("loop|")).length, 2, "the phone sent no loop of its own");
+  // a line with no date (a capture's reading, logged) is never applied
+  cloud.lines.push({key: "loop|" + SID + "|alpha quest.nsf#1", value: JSON.stringify({loop: "1.1>1.1", base: "12.1>3.1"}), at: 0, device: "zzzz0001"});
+  await phone.run("cloudStateSync()");
+  assert.equal(j(loopOf(phone, "albums/nes/alpha/opening.mid")).text, "loop: 5.1", "a dateless line never wins over his");
+  // changed again here (a loop editor, a later version): it goes up with the reading it was made from, and the iPad's
+  // older one stays in the iPad's journal
+  phone.run(`songLS.setItem("ff1roll-notes-albums/nes/alpha/opening.mid", ${JSON.stringify(loopNote(16, "5.1"))})`);
+  await phone.run("cloudStateSync()");
+  const mine = cloud.lines.filter(x => x.device === "phone001" && x.key.startsWith("loop|"));
+  assert.equal(mine.length, 1);
+  assert.deepEqual(JSON.parse(mine[0].value), {loop: "16.1>5.1", base: "12.1>3.1"});
+  assert.ok(mine[0].at > T);
+});
+
+test("iCloud slice 8: a game removed and imported again gets his marks back from the journal", async () => {
+  const cloud = stateCloud();
+  const app = await stateApp();
+  const sh = stateShell(cloud, "phone001");
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`draftSetEffectUser("albums/nes/alpha/field-night.mid", true)`);
+  await app.run("cloudStateSync()");
+  assert.equal(cloud.lines.length, 1);
+  // gone from the Library (and so from the shell's folder list), then back with a fresh stub
+  const C = sh.Capacitor.Plugins.Cloud;
+  C.known = async () => ({sent: {}, staged: [], refused: {}, ids: {}});
+  app.run(`songLS.removeItem(draftStoreKey("albums/nes/alpha/field-night.mid")); songLS.removeItem(draftStoreKey("albums/nes/alpha/opening.mid"))`);
+  await app.run("cloudStateSync()");
+  app.run(`songLS.setItem(draftStoreKey("albums/nes/alpha/field-night.mid"), ${JSON.stringify(stub("Field", "Alpha Quest.nsf#3", 2))}); songLS.setItem(draftStoreKey("albums/nes/alpha/opening.mid"), ${JSON.stringify(stub("Opening", "Alpha Quest.nsf#1", 1))})`);
+  C.known = async () => ({sent: {}, staged: [], refused: {}, ids: {"nes/alpha": SID}});
+  await app.run("cloudStateSync()");
+  assert.equal(app.run(`draftEffectUserOf("albums/nes/alpha/field-night.mid")`), true, "his mark is back");
+  assert.equal(cloud.lines.length, 1, "and not sent again as a new line");
+});
+
+test("iCloud slice 8: nothing without the switch, the shell or the song store; a change of a pref that follows him syncs soon, a screen pref does not", async () => {
+  const cloud = stateCloud();
+  const app = await stateApp();
+  assert.equal(await app.run("cloudStateSync()"), null, "no shell");
+  const off = stateShell(cloud, "phone001", {off: true});
+  app.context.window.Capacitor = off.Capacitor;
+  app.run("playerSetPasses(5)");
+  await app.run("cloudStateSync()");
+  assert.equal(cloud.lines.length, 0, "the shell says off: nothing");
+  assert.equal(app.run(`localStorage.getItem(CLOUD_STATE_KEY)`), null, "and nothing recorded as sent");
+  const sh = stateShell(cloud, "phone001");
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`S.cloud.status = {on: false, state: "off"}`);
+  app.run("playerSetPasses(6)"); app.tick(3000); await turns();
+  assert.equal(sh.calls.filter(c => c[0] === "state").length, 0, "switch off: not asked");
+  app.run(`S.cloud.status = {on: true, state: "ready"}`);
+  app.run("playerSetPasses(7)"); app.tick(3000); await turns(); await turns();
+  assert.equal(sh.calls.filter(c => c[0] === "state").length, 1, "a pref that follows him: synced soon");
+  app.run(`S.player.libAt = "loc:nes/alpha"; playerPrefsSave()`); app.tick(3000); await turns();
+  assert.equal(sh.calls.filter(c => c[0] === "state").length, 1, "the list's place: no sync");
+  assert.equal(cloud.lines.find(l => l.key === "pref|passes").value, "7");
+});

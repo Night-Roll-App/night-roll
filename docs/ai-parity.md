@@ -99,6 +99,7 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | Keep my library in iCloud (switch, status line, Copy sync report) | `icloud {op: on\|off\|status\|report}` | yes (a device setting; errors outside the Retro app) | shipped | S |
 | The games already in the Library go up (slice 4: progress in the status line, counts in the report) | `icloud {op: status\|report}` (starts with `on`) | yes (reads only) | shipped | S |
 | Games only in iCloud come down (slice 3: cloud rows in the Library, a tap downloads, Download all, removed-here rows) | `icloud {op: download}` (Download all); `status` counts them | yes (a tap on one row stays the user's: a removed game comes back only by its own tap) | shipped | S |
+| Loop count, fade, sound effects, By system and his Song / Effect marks follow him (slice 8: each device's state journal, newest wins) | the existing actions change those prefs and marks; `icloud {op: report}` counts what came over | yes (automatic once on; nothing to ask) | shipped (spec text) | S |
 
 #### Playback
 

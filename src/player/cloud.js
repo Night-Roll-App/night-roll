@@ -30,6 +30,7 @@ import { songLS } from "../platform/songstore.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { chipExt, CHIPS } from "../audio/chip.js";
 import { playerGames, playerSystemOf, playerCloudPaint } from "./player.js";
+import { cloudStateSoon, cloudStateReport } from "./cloud-state.js";
 
 export const CLOUD_PIECE = 4 * 1024 * 1024;
 export const CLOUD_STAGE = "cloud-out"; // under the app's Caches (Filesystem directory CACHE): the shell's CloudLibrary.Paths.stage
@@ -380,7 +381,7 @@ export async function cloudSetOn(on) {
   if (!p) throw new Error("iCloud is only in the Retro Player app on iPhone and iPad");
   S.cloud.status = await p.setOn({on: !!on});
   if (!on) { S.cloud.queue.length = 0; S.cloud.want = false; S.cloud.backfill = null; }
-  else cloudBackfillWant();
+  else { cloudBackfillWant(); cloudStateSoon(); }
   cloudPaint();
   return S.cloud.status;
 }
@@ -388,7 +389,7 @@ export async function cloudReport() {
   const p = cloudPlugin();
   if (!p) throw new Error("iCloud is only in the Retro Player app on iPhone and iPad");
   const r = await p.report();
-  return String((r && r.text) || "") + "\n" + cloudBackfillReport(S.cloud.backfill);
+  return String((r && r.text) || "") + "\n" + cloudBackfillReport(S.cloud.backfill) + "\n" + cloudStateReport(S.cloud.stateLast);
 }
 // on and iCloud there: the old Library is looked over (again) by the worker
 function cloudBackfillWant() {
@@ -425,7 +426,7 @@ export function cloudSettingsBlock(body, rerender) {
   err.textContent = e ? "Last problem: " + e : ""; err.style.display = e ? "" : "none";
   body.appendChild(err);
   const how = document.createElement("p"); how.className = "meta pstatus";
-  how.textContent = "Your games are also kept in your own private iCloud, so they are not lost with this device: each game you import, and the games already in your Library, one at a time while the app is open. It counts against your iCloud storage. Nothing is shared and only you can see it. Removing a game here never removes it from iCloud, and switching this off keeps what is already there. Games from your other iPhone or iPad show in the Library with a cloud mark: small ones come in by themselves, a tap brings in any other.";
+  how.textContent = "Your games are also kept in your own private iCloud, so they are not lost with this device: each game you import, and the games already in your Library, one at a time while the app is open. It counts against your iCloud storage. Nothing is shared and only you can see it. Removing a game here never removes it from iCloud, and switching this off keeps what is already there. Games from your other iPhone or iPad show in the Library with a cloud mark: small ones come in by themselves, a tap brings in any other. Your loop count, fade, sound-effects choices, By system / A–Z and the Song / Effect marks you set follow you to your other iPhone or iPad too (the newest change wins; repeat, shuffle and Up next stay on each device).";
   body.appendChild(how);
   const all = cloudDownloadAllIds();
   if (all.length) {
@@ -474,6 +475,7 @@ export async function cloudWake() {
   if (S.cloud.queue.length) cloudDrain();
   cloudBackfillWant();
   await cloudRowsRefresh();
+  cloudStateSoon(); // slice 8: loop points, marks and prefs from his other devices
   return S.cloud.status;
 }
 export function initCloud1() { // player.js initPlayer1, player edition only
@@ -483,7 +485,7 @@ export function initCloud1() { // player.js initPlayer1, player edition only
   const p = cloudPlugin();
   if (p && typeof p.addListener === "function") try { p.addListener("change", () => { cloudRowsRefresh(); }); } catch (err) { /* an older shell */ }
   // the folder stand-in (and a quiet iCloud) sends no "change": look again every minute while the app is on screen
-  setInterval(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") cloudRowsRefresh(); }, 60000);
+  setInterval(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") { cloudRowsRefresh(); cloudStateSoon(); } }, 60000);
 }
 
 // ---- 5. games only in iCloud (slice 3)
@@ -576,6 +578,7 @@ function cloudAnswerSend(p, id, ok, folder, batch) {
       const t = answersLoad(); if (t[id] && (t[id].batch || "") === batch) { delete t[id]; answersSave(t); } // a newer answer for a later hand-over stays
       if (st && st.on != null) S.cloud.status = st;
       cloudPaint();
+      if (ok) cloudStateSoon(); // a game came in: his marks and loop points for it
       return cloudRowsRefresh();
     })
     .catch(() => { /* kept: sent again at the next wake */ });

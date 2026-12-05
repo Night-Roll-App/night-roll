@@ -99,7 +99,7 @@ test("help ranker: the entry a question is about comes first; nothing matches â†
   const order = ["overview", "library-view", "import", "folder", "playlists", "order", "composer", "systems", "ours", "effects", "up-next", "scrubber", "loop-fade", "icloud", "more-apps", "lock-screen"];
   assert.deepEqual(all.picked.map(e => e.id), order.filter(id => all.picked.some(e => e.id === id)), "page order");
   assert.ok(all.text.length <= 3000);
-  assert.deepEqual(j(app.run('playerHelpSearch(S.player.help.entries, "fade loop").map(e => e.id)')), ["loop-fade"]);
+  assert.deepEqual(j(app.run('playerHelpSearch(S.player.help.entries, "fade loop").map(e => e.id)')), ["loop-fade", "icloud"], "iCloud names the loop count and fade that follow him (slice 8)");
   assert.equal(app.run('playerHelpSearch(S.player.help.entries, "").length'), 16);
   assert.equal(top("What other Night Roll apps are there?"), "more-apps");
   assert.equal(top("Can I keep my games in iCloud?"), "icloud");
