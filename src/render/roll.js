@@ -7,7 +7,7 @@ import { pickupTicks, barStartTick } from "../model/grid.js";
 import { kitKeyOf } from "../model/grid.js";
 import { ownBeatGrid, ownGridLines } from "../model/grid.js";
 import { secToTick } from "../midi/parse.js";
-import { playSec } from "../audio/transport.js";
+import { heardSec } from "../audio/transport.js";
 import { scoreTickToX } from "./score.js";
 import { barTicks } from "../model/rollnotes.js";
 import { beatTicks } from "../model/grid.js";
@@ -245,7 +245,7 @@ export function sectionPathAt(tick) {
                   .sort((a, b) => a.depth - b.depth).map(s => s.text).join(" › ");
 }
 export function curTick() {
-  return S.playing ? secToTick(S.song, playSec()) : S.playCursor;
+  return S.playing ? secToTick(S.song, heardSec()) : S.playCursor;
 }
 // hidden = the track's own H (a saved track: directive), or the session-wide "Hide drum tracks" switch (S.hideDrums), which hides
 // every drum track without touching a directive — the song file and its annotations never change;
@@ -366,7 +366,7 @@ export function stripPlayheadX() {
   // a scrub mid-play follows the finger, not the audio (which keeps rolling
   // until release, when playback picks up from where the finger lifted)
   const scrubbing = S.drag && S.drag.stripCursor && S.drag.moved;
-  const tick = S.playing && !scrubbing ? secToTick(S.song, playSec()) : S.playCursor;
+  const tick = S.playing && !scrubbing ? secToTick(S.song, heardSec()) : S.playCursor;
   return S.viewMode === "score" && S.scoreModel ? scoreTickToX(tick) : S.RULER_W + tick * pxPerTick() - S.view.x;
 }
 // the playhead's handle (Josh, 2026-10-04): ONE rounded tag inside the strip,

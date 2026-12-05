@@ -55,6 +55,7 @@ export const S = {
   playing: false,
   playT0: 0,
   playOffset: 0,
+  outLatencyNative: 0, // seconds, the Retro shell's AVAudioSession output latency (transport.js outputLatencySec)
   schedIdx: 0,
   schedEvents: [],
   raf: 0,

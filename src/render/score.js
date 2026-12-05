@@ -17,7 +17,7 @@ import { ctx } from "./roll.js";
 import { css } from "./roll.js";
 import { drawLasso } from "./roll.js";
 import { secToTick } from "../midi/parse.js";
-import { playSec } from "../audio/transport.js";
+import { heardSec } from "../audio/transport.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { pickupTicks, beatTicks, ownBeatGrid, gridStamp } from "../model/grid.js";
 
@@ -594,7 +594,7 @@ export function drawScore(W, H, skipCursor) { // skipCursor: playbackFrame's cac
   // (drawStripPlayhead, drawn after drawRuler in drawFull)
   if (skipCursor) return; // a playhead baked into the cache stayed as a second gold line (Josh, 2026-09-29, score view)
   if (S.playing) {
-    const x = scoreTickToX(secToTick(S.song, playSec()));
+    const x = scoreTickToX(secToTick(S.song, heardSec()));
     ctx.fillStyle = css("--gold");
     ctx.fillRect(x, 0, 1.5, H);
   } else {

@@ -12780,3 +12780,16 @@ docs/plans/2026-11-29-demo-albums.md (PS1 and N64 left out). The files are ours,
 - tests/demo-albums.test.mjs: every arranged note comes back from the console's own CPU + reconstructor on two passes,
   the renderers are not silent, and the app's import (importTagged / importAlbums / nsfeExpand / expandZips +
   captureChipTrack) names one album per system with the scene titles and captures ≥ 97% of the notes.
+
+## Heard time vs render time (Retro #1921, 2026-12-05)
+
+`AudioContext.currentTime` is where the graph renders; the ear hears it the output's latency later (16 ms on a
+Mac's speakers in Brave, 150–300 ms over Bluetooth/AirPods). `playSec()` stays the render clock for everything that
+schedules, wraps or resumes (chip-stream pumps, seams, metronome, pause/resume, record). Marks a person reads use
+`heardSec()` = `playSecAt(currentTime - outputLatencySec())`: the roll/tracks/score playhead and strip
+(`curTick`, `stripPlayheadX`), the follow scroll, the keyboard lights and Fall, the Retro dock's clock and scrubber,
+the lock-screen position. `outputLatencySec()` reads, every frame, the larger of `AudioContext.outputLatency`
+(else `baseLatency`) and `S.outLatencyNative` — the Retro shell's AVAudioSession `outputLatency + ioBufferDuration`,
+asked at boot (`NowPlaying.latency`) and re-sent on every route change (`nr-output-latency` {sec};
+src/player/nowplaying.js `nowPlayingLatencyWatch`). WKWebView reports no `outputLatency`, so on iOS only the shell
+knows it. Gated on `PLAYER` for now; the DAW twin is in open-items.md.

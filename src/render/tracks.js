@@ -17,7 +17,7 @@ import { tickToSec } from "../midi/parse.js";
 import { stretchPending } from "../audio/clips.js";
 import { drawRangeTints } from "./roll.js";
 import { secToTick } from "../midi/parse.js";
-import { playSec } from "../audio/transport.js";
+import { heardSec } from "../audio/transport.js";
 
 // ---- TRACKS VIEW (advisor-designed, 2026-08-22): one lane per track, note
 // thumbnails per-lane-normalized, headers with M/S/fader. Time axis is the
@@ -235,7 +235,7 @@ export function drawTracks(W, H, skipCursor) {
   // WITH a playhead, so a frozen twin stood beside the moving one (Josh,
   // 2026-09-16, graveyard-2 in Tracks)
   if (skipCursor) return;
-  const x = S.RULER_W + (S.playing ? secToTick(S.song, playSec()) : S.playCursor) * ppt - S.view.x;
+  const x = S.RULER_W + (S.playing ? secToTick(S.song, heardSec()) : S.playCursor) * ppt - S.view.x;
   ctx.fillStyle = S.playing ? css("--gold") : css("--accent");
   ctx.fillRect(x - (S.playing ? 0 : 1), 0, S.playing ? 1.5 : 2.5, H); // the handle is the strip's tag (drawStripPlayhead)
 }

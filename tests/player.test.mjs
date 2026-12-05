@@ -2902,6 +2902,38 @@ test("player: the system's Now Playing is told the song, the game, playing or pa
   assert.equal(app.run('window.nrCarPlayPlay("no-such-game", 0)'), false);
 });
 
+test("player: the playhead, clock and scrubber show what is HEARD — the context clock minus the output latency (Bluetooth 150–300 ms), read live; the scheduler keeps the render clock (Josh #1921: \"Retro play header seems ahead of the music\")", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 120;
+    S.currentPath = "albums/x/a.mid"; S.songKey = S.currentPath; S.playing = true; S.playOffset = 0; S.loopSeg = null; S.albumRun = null;
+    S.audio = {currentTime: 110, outputLatency: 0.25, baseLatency: 0.005}; S.playT0 = 100`);
+  // a browser that reports it: AudioContext.outputLatency (AirPods-size figure)
+  assert.ok(Math.abs(app.run("playSec()") - 10) < 1e-9, "the scheduler's clock is untouched");
+  assert.ok(Math.abs(app.run("tickToSec(S.song, curTick())") - 9.75) < 1e-6, "the roll's playhead is 250 ms behind the render clock: " + app.run("tickToSec(S.song, curTick())"));
+  app.run("playerProgress()");
+  assert.ok(Math.abs(app.run("S.player.shown.sec") - 9.75) < 1e-6, "the dock's clock and scrubber too");
+  // WebKit (the shell's WKWebView) has no outputLatency: the shell's AVAudioSession figure, sent as an event on a route change
+  app.run("S.audio.outputLatency = undefined");
+  app.winDispatch({type: "nr-output-latency", sec: 0.2});
+  assert.ok(Math.abs(app.run("S.outLatencyNative") - 0.2) < 1e-9, "the shell's event lands");
+  assert.ok(Math.abs(app.run("tickToSec(S.song, curTick())") - 9.8) < 1e-6, "the shell's figure is used");
+  app.winDispatch({type: "nr-output-latency", sec: 0.012}); // the AirPods come out: the speaker again
+  assert.ok(Math.abs(app.run("tickToSec(S.song, curTick())") - (10 - 0.012)) < 1e-6, "a route change moves it live");
+  app.winDispatch({type: "nr-output-latency", sec: "junk"});
+  assert.ok(Math.abs(app.run("S.outLatencyNative") - 0.012) < 1e-9, "a bad report is ignored");
+  // the start holds at 0 while the first notes are still on their way to the ear
+  app.run("S.outLatencyNative = 0.2; S.audio.currentTime = 100.1");
+  assert.equal(app.run("curTick()"), 0);
+  // the shell answers the boot query too
+  const app2 = await createApp({edition: "player", window: {Capacitor: {isNativePlatform: () => true, nativePromise: (p, m) => Promise.resolve(p === "NowPlaying" && m === "latency" ? {sec: 0.18} : {})}}});
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.ok(Math.abs(app2.run("S.outLatencyNative") - 0.18) < 1e-9, "boot asks the shell: " + app2.run("S.outLatencyNative"));
+  // the DAW (web and app) is not changed here: its twin is queued
+  const daw = await createApp({edition: "web"});
+  daw.run(`S.audio = {currentTime: 110, outputLatency: 0.25}; S.playT0 = 100; S.playOffset = 0; S.loopSeg = null`);
+  assert.equal(daw.run("outputLatencySec()"), 0);
+});
+
 test("player: ▶ after a return to the app plays out loud — an engine rebuilt inside the tap keeps the music's audio session (#1676: playhead moving, no sound, until ⏮)", async () => {
   // Back in the app, idle: the wake put the page on "ambient" (mixes, and the silent switch mutes it). ▶ asks for
   // "playback", then finds iOS left the context's clock dead and rebuilds the engine inside the tap. The rebuild used

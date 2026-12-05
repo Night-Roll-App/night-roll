@@ -2,7 +2,7 @@ import { LETTER_PC } from "../theory/chords.js";
 import { S, prof } from "../state.js";
 import { trackIsDrums } from "../model/grid.js";
 import { ownBeatGrid, ownGridLines } from "../model/grid.js";
-import { playSec } from "../audio/transport.js";
+import { heardSec } from "../audio/transport.js";
 import { trackAudible } from "../audio/engine.js";
 import { css } from "./roll.js";
 import { trackColor } from "./roll.js";
@@ -60,7 +60,7 @@ export function instLitPitches() { // sel = lasso'd, live = sounding — both pi
   }
   const live = new Map();
   if (S.playing && S.audio) {
-    const s = playSec();
+    const s = heardSec();
     for (const e of S.schedEvents) {
       if (e.sec > s) break; // sorted by sec
       if (s < e.sec + e.dur && trackAudible(e.ti) && !(e.n.ch === 9 || trackIsDrums(e.ti)) && !live.has(e.n.p))
@@ -354,7 +354,7 @@ drawGuitar = prof("drawGuitar", drawGuitar); // ?perf=1 attribution (docs/split-
 export function gtrFold(p) { return tabFold(p, GTR_TUNING, GTR_FRETS); } // octave-fold a pitch into the fretboard's range; shift = octaves moved
 export const FALL_WINDOW = 4.5; // seconds of upcoming music filling the drop
 export function drawFall(W, H) {
-  const nowSec = S.playing ? playSec() : tickToSec(S.song, S.playCursor);
+  const nowSec = S.playing ? heardSec() : tickToSec(S.song, S.playCursor);
   const pps = H / FALL_WINDOW;
   const secY = s => H - (s - nowSec) * pps;
   const g = instGeom(W);
