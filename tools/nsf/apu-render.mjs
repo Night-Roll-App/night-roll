@@ -8,8 +8,11 @@
 // renderApu(apuLog, frames, frameSec, {sampleRate, keepFrames, onProgress, prg})
 //   -> {pulse1, pulse2, triangle, noise[, dpcm]: Float32Array, sampleRate, seconds}
 // Per-channel buffers so the app's mute/solo gain nodes keep working; the
-// cross-channel mixer nonlinearity is approximated per channel (audibly
-// negligible next to timbre/envelope truth).
+// parts are shares of the chip's two nonlinear mixers (pulse1+pulse2, and
+// triangle+noise+DMC), so they sum to its real output: noise under a sounding
+// triangle is ~1.3 dB quieter than noise alone, as on the console (2026-12-05;
+// before, each channel had its own curve). The frame counter follows $4017:
+// bit 7 = the 5-step sequence, envelopes and length counters at 4/5 speed.
 //
 // DPCM (the delta-modulation sample channel, $4010-$4013 + $4015 bit 4): its
 // samples are bytes in the cartridge's PRG at $C000-$FFFF, so the render
@@ -166,6 +169,11 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
       if ((addr >= 0x4010 && addr <= 0x4013) || addr === 0x4015) dmcWrite(dmc, addr, v);
       if ((addr === 0x4011 && (v & 0x7F)) || (addr === 0x4015 && (v & 0x10))) dmcTouched = true;
     }
+    if (addr === 0x4017) { // the frame counter restarts: bit 7 = 5-step, with an immediate quarter + half clock
+      fc5 = !!(v & 0x80); fcStep = 0; nextQF = curS + qfSamples;
+      if (fc5) { quarterFrame(); halfFrame(); }
+      return;
+    }
     if (addr === 0x4015) {
       p[0].enabled = !!(v & 1); p[1].enabled = !!(v & 2);
       tri.enabled = !!(v & 4); noi.enabled = !!(v & 8);
@@ -240,10 +248,13 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
     if (!noi.lenHalt && noi.length > 0) noi.length--;
   };
 
-  // per-channel Nesdev output curves (single-channel view of the mixer)
-  const pulseOut = lvl => lvl ? 95.88 / (8128 / lvl + 100) : 0;
-  const triOut = lvl => 159.79 / (1 / (lvl / 8227) + 100);
-  const noiOut = lvl => lvl ? 159.79 / (1 / (lvl / 12241) + 100) : 0;
+  // The Nesdev mixer: one nonlinear curve over pulse1+pulse2, another over triangle+noise+DMC. The parts still sum
+  // to the chip's output; how each group's sum is split into parts:
+  // - pulses: each gets half its alone level plus half its increment over the other, so neither is mixed first
+  //   and two equal pulses split the sum equally;
+  // - TND: the triangle alone, noise on top of it, the DMC on top of both (tndOut above). Muting noise or dpcm
+  //   leaves the parts under it exactly as a song without them renders.
+  const pulseMix = sum => sum ? 95.88 / (8128 / sum + 100) : 0;
 
   // 4x internal oversampling: fast pitch zaps (MM2 title sweeps the triangle
   // to period 0 = 56kHz — 40 sequencer steps per 44.1k sample) alias into
@@ -253,8 +264,11 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
   const iRate = sampleRate * OS;
   const cpuPerSample = CPU / iRate;
   const samplesPerFrame = frameSec * iRate;
-  const qfSamples = iRate / 240; // quarter-frame cadence
-  let nextQF = qfSamples, qfCount = 0;
+  // the frame counter: a step every 1/240 s since its last restart; 4-step = quarter clock every step, half clock
+  // every 2nd; 5-step = steps 1 2 3 _ 5, half clocks on 2 and 5 (192 / 96 Hz). curS: the internal sample a write
+  // lands on, where a $4017 write restarts it
+  const qfSamples = iRate / 240;
+  let nextQF = qfSamples, fcStep = 0, fc5 = false, curS = 0;
   const acc = {pulse1: 0, pulse2: 0, triangle: 0, noise: 0, dpcm: 0};
   let pos = 0; // output samples rendered so far
 
@@ -283,18 +297,21 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
     if (dmcTouched && !out.dpcm) out.dpcm = new Float32Array(out.pulse1.length);
     for (let s = from; s < to; s++) {
       const frameNow = s / samplesPerFrame;
+      curS = s;
       while (wi < writes.length && writes[wi].frame <= frameNow) {
         applyWrite(writes[wi].addr, writes[wi].value);
         wi++;
         if (dmcTouched && !out.dpcm) out.dpcm = new Float32Array(out.pulse1.length);
       }
       if (s >= nextQF) {
-        quarterFrame();
-        if (qfCount % 2 === 1) halfFrame();
-        qfCount++;
+        const k = fc5 ? fcStep % 5 : fcStep % 4;
+        if (k !== 3 || !fc5) quarterFrame();
+        if (fc5 ? k === 1 || k === 4 : k % 2 === 1) halfFrame();
+        fcStep++;
         nextQF += qfSamples;
       }
       // pulses: sequencer steps at CPU/2 / (timer+1)
+      let lv1 = 0, lv2 = 0;
       for (let i = 0; i < 2; i++) {
         const ch = p[i];
         let lvl = 0;
@@ -307,14 +324,18 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
           if (ch.phase >= 1) { ch.seq = (ch.seq + Math.floor(ch.phase)) & 7; ch.phase %= 1; }
           if (DUTY[ch.duty][ch.seq]) lvl = envOut(ch.env);
         }
-        acc[i === 0 ? "pulse1" : "pulse2"] += pulseOut(lvl) * 2;
+        if (i === 0) lv1 = lvl; else lv2 = lvl;
       }
+      const both = pulseMix(lv1 + lv2), a1 = pulseMix(lv1), a2 = pulseMix(lv2);
+      acc.pulse1 += a1 + both - a2; // ½(alone + increment) × 2
+      acc.pulse2 += a2 + both - a1;
       // triangle: sequencer at CPU / (timer+1); holds last value when gated
       if (tri.enabled && tri.length > 0 && tri.linear > 0 && tri.timer >= 2) {
         tri.phase += cpuPerSample / (tri.timer + 1);
         if (tri.phase >= 1) { tri.seq = (tri.seq + Math.floor(tri.phase)) & 31; tri.phase %= 1; }
       }
-      acc.triangle += triOut(TRI_SEQ[tri.seq]) * 2;
+      const t = TRI_SEQ[tri.seq], tOut = tndOut(t, 0, 0);
+      acc.triangle += tOut * 2;
       // noise: LFSR clocks every noi.period CPU cycles
       if (noi.enabled && noi.length > 0) {
         noi.phase += cpuPerSample / noi.period;
@@ -323,12 +344,13 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
           noi.lfsr = (noi.lfsr >> 1) | (fb << 14);
           noi.phase--;
         }
-        acc.noise += (noi.lfsr & 1) ? 0 : noiOut(envOut(noi.env)) * 2;
       }
+      const nn = (noi.enabled && noi.length > 0 && !(noi.lfsr & 1)) ? envOut(noi.env) : 0;
+      const tnOut = nn ? tndOut(t, nn, 0) : tOut;
+      acc.noise += (tnOut - tOut) * 2;
       if (dmc) {
         dmcRun(dmc, cpuPerSample);
-        const t = TRI_SEQ[tri.seq], nn = (noi.enabled && noi.length > 0 && !(noi.lfsr & 1)) ? envOut(noi.env) : 0;
-        acc.dpcm += (tndOut(t, nn, dmc.level) - tndOut(t, nn, 0)) * 2;
+        acc.dpcm += (tndOut(t, nn, dmc.level) - tnOut) * 2;
       }
       if ((s + 1) % OS === 0) { // decimate: mean of the OS internal samples
         const o = ((s + 1) / OS) - 1 + base;

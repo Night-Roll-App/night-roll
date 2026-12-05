@@ -1737,6 +1737,26 @@ writes it and uploads the album's NSF to the archive; FF1's album.json
 maps all 19 tracks to ff1.nsf, so the whole analysis album plays with
 the console's own voice on any device with the token.
 
+**Frame counter and shared mixers** (2026-12-05, the Kickle Cubicle check
+#1928/#1930). `apu-render.mjs` runs the frame counter from $4017: every
+write restarts the sequence; bit 7 picks 5-step (quarter clocks on steps
+1 2 3 5, half clocks on 2 and 5 — envelopes, length counters and the
+triangle's linear counter at 4/5 speed, 192/96 Hz) and clocks quarter +
+half at once. A driver that writes $4017 once (Castlevania, Kickle,
+Gradius, TMNT…) gets the slow counters; one that rewrites $C0 every play
+call (Nintendo's: SMB, Zelda, Metroid, Kirby) restarts the sequence each
+frame and keeps 4 quarter clocks a frame. `notes.mjs`'s triangle runs the
+same sequence in its quarter-frame ticks (`fc5`/`fcBase`), so a 5-step
+song's linear-counter notes end where the chip ends them. Mixing: the
+parts are shares of Nesdev's two nonlinear curves — pulse1+pulse2 split
+symmetrically (each: half its level alone + half its increment over the
+other), triangle alone, noise on top of it, DMC on top of both — so they
+sum to the chip and noise under a sounding triangle sits ~1.3 dB lower.
+A triangle that has stopped holds its last step's level, which still
+compresses the noise (as on the console). Pinned in tests/nsf.test.mjs
+("frame counter: …", "mixer: …"); gme is the timing reference only (its
+mix is linear).
+
 **Several albums in one pick** (2026-11-28, Josh on the iPhone: two SNES
 zips + an NSF became one 174-track album named after the first zip's game,
 the NSF dropped). `openPickedFiles` no longer takes "every chip file of the

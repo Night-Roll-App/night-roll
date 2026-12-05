@@ -730,13 +730,16 @@ test("DPCM render: a log that never uses the channel gets no dpcm part and the s
 // FF1 never touches the DMC: its console voice must render bit for bit as it
 // did before DPCM existed (hashes taken from the pre-DPCM renderer, 12 s at
 // 44.1 kHz). Vault-only file, so CI skips, like the FF1 import test.
+// 2026-12-05: the pulses now share one nonlinear mixer (two sounding pulses
+// each sit a little lower), so the pulse hashes were re-pinned; triangle and
+// noise are the pre-DPCM bytes still.
 const FF1_NSF_FILE = new URL("../albums/nes/final-fantasy-i/reference/ff1.nsf", import.meta.url);
 test("DPCM render: FF1 renders byte-identical to the pre-DPCM renderer, with no dpcm part",
      {skip: !existsSync(FF1_NSF_FILE) && "ff1.nsf not present (vault-only)"}, () => {
   const nsf = parseNSF(readFileSync(FF1_NSF_FILE));
   const pinned = {
-    3: {pulse1: "67e10beb16", pulse2: "fe28fa693a", triangle: "a17771d7cf", noise: "e0ef40c437"},
-    17: {pulse1: "7f6128dfc6", pulse2: "0b9857b40b", triangle: "0ec47fd2e0", noise: "e0ef40c437"},
+    3: {pulse1: "82cd306772", pulse2: "a817a8ef46", triangle: "a17771d7cf", noise: "e0ef40c437"},
+    17: {pulse1: "c2edbd965f", pulse2: "f2a3febda0", triangle: "0ec47fd2e0", noise: "e0ef40c437"},
   };
   for (const [t, want] of Object.entries(pinned)) {
     const res = runNSF(nsf, +t, 12);
@@ -1041,6 +1044,63 @@ test("triangle: a note ends where its linear counter runs out, and a $4008 bit-7
   assert.deepEqual(tri([w(0, 0x4015, 4), w(10, 0x4008, 0x7F), w(10, 0x400A, 0x40), w(10, 0x400B, 0x18)]), [[10, 11]]);
   // no $400B ever loaded the length counter: the hardware is silent however the period moves (Zelda track 2's opening)
   assert.deepEqual(tri([w(0, 0x4015, 4), w(1, 0x4008, 0x1F), w(1, 0x400A, 0x40)]), []);
+});
+
+// ---- the frame counter ($4017) and the shared mixers (the Kickle Cubicle check, #1928/#1930)
+// $4017 bit 7 picks the 5-step sequence: 4 quarter-frame and 2 half-frame clocks per 37282 CPU cycles instead of
+// per 29830, so envelopes, length counters and the triangle's linear counter run at 4/5 speed. Every $4017 write
+// restarts the sequence (bit 7: with an immediate quarter + half clock), so a driver rewriting $C0 each frame still
+// gets 4 quarter clocks a frame (Nintendo's driver: SMB, Zelda, Metroid). Generic: register writes only.
+const lastEdge = (a, fs) => { for (let i = a.length - 1; i > 0; i--) if (Math.abs(a[i] - a[i - 1]) > 1e-3) return i / fs; return 0; };
+test("frame counter: $4017 bit 7 written once runs envelopes and length counters at 4/5 speed; rewritten every frame it keeps 4 clocks a frame", () => {
+  const w = (frame, addr, value) => ({frame, addr, value});
+  const env = [w(0, 0x4015, 1), w(2, 0x4000, 0x83), w(2, 0x4002, 0xFD), w(2, 0x4003, 0x08)]; // pulse1 A4, hardware envelope period 3, no loop, length 254 half-frames
+  const len = [w(0, 0x4015, 1), w(2, 0x4000, 0x9F), w(2, 0x4002, 0xFD), w(2, 0x4003, 0x10)]; // constant vol 15, length index 2 = 20 half-frames
+  const once = [w(0, 0x4017, 0xC0)], every = Array.from({length: 60}, (_, f) => w(f, 0x4017, 0xC0));
+  const ends = (pre, log) => lastEdge(renderApu([...pre, ...log], 60, 1 / 60, {sampleRate: 44100}).pulse1, 44100) - 2 / 60;
+  const e4 = ends([], env), e5 = ends(once, env), eEvery = ends(every, env);
+  assert.ok(Math.abs(e4 - 61 / 240) < 0.01, "4-step: 1 + 15×4 quarter clocks at 240 Hz, got " + e4.toFixed(3));
+  assert.ok(Math.abs(e5 / e4 - 1.25) < 0.04, `5-step: the envelope takes 5/4 as long (${e4.toFixed(3)} → ${e5.toFixed(3)} s)`);
+  assert.ok(Math.abs(eEvery - e4) < 0.01, `$C0 every frame: 4 quarter clocks a frame, as 4-step (${eEvery.toFixed(3)} s)`);
+  const l4 = ends([], len), l5 = ends(once, len), lEvery = ends(every, len);
+  assert.ok(Math.abs(l4 - 20 / 120) < 0.01, "4-step: 20 half-frames at 120 Hz, got " + l4.toFixed(3));
+  assert.ok(Math.abs(l5 / l4 - 1.25) < 0.05, `5-step: the length counter takes 5/4 as long (${l4.toFixed(3)} → ${l5.toFixed(3)} s)`);
+  assert.ok(Math.abs(lEvery - l4) < 0.01, `$C0 every frame: 2 half clocks a frame (${lEvery.toFixed(3)} s)`);
+  // the note reconstructor's triangle (linear counter 127, length 254 half-frames): 128 quarter clocks from frame 10
+  const tri = pre => reconstruct([w(0, 0x4015, 4), ...pre, w(10, 0x4008, 0x7F), w(10, 0x400A, 0x40), w(10, 0x400B, 0x08)].sort((a, b) => a.frame - b.frame), 100, 1 / 60)
+    .filter(e => e.channel === "triangle").map(e => [e.startFrame, e.endFrame]);
+  assert.deepEqual(tri([]), [[10, 42]], "4-step: 128 quarter clocks = 32 frames");
+  assert.deepEqual(tri(once), [[10, 50]], "5-step: 128 quarter clocks = 32 sequences of 5 steps = 40 frames");
+  assert.deepEqual(tri(Array.from({length: 100}, (_, f) => w(f, 0x4017, 0xC0))), [[10, 42]], "$C0 every frame: as 4-step");
+});
+
+test("mixer: noise shares the triangle's nonlinear mixer and the two pulses share theirs — each part is quieter while its partner sounds", () => {
+  const w = (frame, addr, value) => ({frame, addr, value});
+  const on = w(0, 0x4015, 0x0F);
+  const tri = [w(1, 0x4008, 0xFF), w(1, 0x400A, 0x40), w(1, 0x400B, 0x08)];   // held triangle
+  const noi = [w(1, 0x400C, 0x3F), w(1, 0x400E, 0x03), w(1, 0x400F, 0x08)];   // noise, constant vol 15, length halted
+  const p1 = [w(1, 0x4000, 0xBF), w(1, 0x4002, 0xFD), w(1, 0x4003, 0x08)];    // pulse1 A4, 50%, vol 15
+  const p2 = [w(1, 0x4004, 0xBF), w(1, 0x4006, 0xA9), w(1, 0x4007, 0x08)];    // pulse2 E5, 50%, vol 15
+  const r = log => renderApu([on, ...log], 60, 1 / 60, {sampleRate: 44100});
+  const rms = a => { let s = 0; for (let i = 11025; i < 41895; i++) s += a[i] * a[i]; return Math.sqrt(s / 30870); };
+  const db = (a, b) => 20 * Math.log10(rms(a) / rms(b));
+  const noiseAlone = r(noi), triAlone = r(tri), both = r([...tri, ...noi]);
+  // Nesdev's TND curve: a noise step of 15 on top of triangle level t is tnd(t, 15) - tnd(t, 0). A triangle that
+  // never played rests at step 0 of its sequence (level 15); a sounding one walks 15..0..15
+  const tnd = (t, n) => { const x = t / 8227 + n / 12241; return x ? 159.79 / (1 / x + 100) : 0; };
+  const step = t => tnd(t, 15) - tnd(t, 0), seq = [...Array(32).keys()].map(i => i < 16 ? 15 - i : i - 16);
+  const want = 20 * Math.log10(Math.sqrt(seq.reduce((s, t) => s + step(t) ** 2, 0) / 32) / step(15));
+  const dNoise = db(both.noise, noiseAlone.noise);
+  assert.ok(Math.abs(dNoise - want) < 0.3, `noise level follows the triangle under it: ${dNoise.toFixed(2)} dB, Nesdev ${want.toFixed(2)} dB`);
+  const old = 159.79 / (12241 / 15 + 100); // the old per-channel curve: noise as if the triangle were at 0
+  assert.ok(20 * Math.log10(Math.sqrt(seq.reduce((s, t) => s + step(t) ** 2, 0) / 32) / old) < -1, "under a sounding triangle the shared curve is over 1 dB below the old per-channel one");
+  assert.deepEqual(both.triangle, triAlone.triangle, "the triangle part is the triangle alone (noise rides on top of it)");
+  const p1Alone = r(p1), p2Alone = r(p2), pp = r([...p1, ...p2]);
+  const d1 = db(pp.pulse1, p1Alone.pulse1), d2 = db(pp.pulse2, p2Alone.pulse2);
+  assert.ok(d1 < -0.2 && d1 > -2, "pulse1 beside pulse2: " + d1.toFixed(2) + " dB");
+  assert.ok(d2 < -0.2 && d2 > -2, "pulse2 beside pulse1: " + d2.toFixed(2) + " dB");
+  assert.ok(Math.abs(d1 - d2) < 0.3, `neither pulse is mixed first (${d1.toFixed(2)} vs ${d2.toFixed(2)} dB)`);
+  assert.deepEqual(r([...p1, ...noi]).pulse1, p1Alone.pulse1, "the groups are separate: noise never touches a pulse");
 });
 
 const ZELDA_RIP = ripAt("legend-of-zelda.nsf");

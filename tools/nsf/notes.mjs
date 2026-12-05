@@ -54,7 +54,7 @@ function* reconstructSteps(apuLog, frames, frameSec) {
   const ch = {
     pulse1: {base: 0x4000, on: false, midi: null, vol: 0, period: 0, enabled: false},
     pulse2: {base: 0x4004, on: false, midi: null, vol: 0, period: 0, enabled: false},
-    triangle: {base: 0x4008, on: false, midi: null, vol: 1, period: 0, enabled: false, control: false, reload: 0, flag: false, linCount: 0, length: 0, tk: 0, sim: false},
+    triangle: {base: 0x4008, on: false, midi: null, vol: 1, period: 0, enabled: false, control: false, reload: 0, flag: false, linCount: 0, length: 0, tk: 0, sim: false, fc5: false, fcBase: 0},
     noise: {base: 0x400C, on: false, midi: null, vol: 0, period: 0, enabled: false},
   };
   const events = []; // {channel, startFrame, endFrame|null, midi, periodValue}
@@ -86,14 +86,22 @@ function* reconstructSteps(apuLog, frames, frameSec) {
   // down at 120 Hz unless $4008 bit 7 halts it) silence it with NO register
   // write. $4008 bit 7 also holds the linear counter reloading, so the note
   // then sounds until the driver changes it. Time is counted in quarter-frame
-  // ticks (4 per video frame), the renderer's own cadence.
+  // ticks (4 per video frame), the renderer's own cadence. The frame counter ($4017, as apu-render.mjs): tick t is
+  // step (t - fcBase) of the sequence since its last restart; 4-step clocks the linear counter every step and the
+  // length counter every 2nd, 5-step (bit 7) steps 1 2 3 _ 5 with length on 2 and 5 — the counters at 4/5 speed.
   const triSounds = c => c.length > 0 && (c.linCount > 0 || (c.flag && c.reload > 0));
+  const triClock = (c, quarter, half) => {
+    if (quarter) {
+      if (c.flag) c.linCount = c.reload; else if (c.linCount > 0) c.linCount--;
+      if (!c.control) c.flag = false;
+    }
+    if (half && !c.control && c.length > 0) c.length--;
+  };
   const triAdvance = (c, target4) => {
     while (c.tk < target4) {
       if (!(c.length > 0 && (c.flag || c.linCount > 0))) { c.tk = target4; break; }
-      if (c.flag) c.linCount = c.reload; else if (c.linCount > 0) c.linCount--;
-      if (!c.control) c.flag = false;
-      if ((c.tk & 1) && !c.control && c.length > 0) c.length--;
+      const j = (c.tk + 1 - c.fcBase) % (c.fc5 ? 5 : 4);
+      triClock(c, !c.fc5 || j !== 4, c.fc5 ? j === 2 || j === 0 : j % 2 === 0);
       c.tk++;
       const s = triSounds(c);
       if (s !== c.sim) { c.sim = s; update("triangle", c, Math.ceil(c.tk / 4)); }
@@ -153,6 +161,12 @@ function* reconstructSteps(apuLog, frames, frameSec) {
     if ((++step & 2047) === 0) yield;
     const {addr, value, frame} = w;
     triAdvance(ch.triangle, 4 * frame);
+    if (addr === 0x4017) { // the frame counter restarts here; bit 7 (5-step) also clocks quarter + half at once
+      const c = ch.triangle;
+      c.fc5 = !!(value & 0x80); c.fcBase = 4 * frame;
+      if (c.fc5) { triClock(c, true, true); const s = triSounds(c); if (s !== c.sim) { c.sim = s; update("triangle", c, frame); } }
+      continue;
+    }
     if (addr === 0x4015) {
       ch.pulse1.enabled = !!(value & 1);
       ch.pulse2.enabled = !!(value & 2);
