@@ -97,6 +97,7 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
 |---|---|---|---|---|
 | Keep my library in iCloud (switch, status line, Copy sync report) | `icloud {op: on\|off\|status\|report}` | yes (a device setting; errors outside the Retro app) | shipped | S |
+| The games already in the Library go up (slice 4: progress in the status line, counts in the report) | `icloud {op: status\|report}` (starts with `on`) | yes (reads only) | shipped | S |
 
 #### Playback
 
