@@ -42,6 +42,7 @@ import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
 import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
+import { cloudStateSoon } from "./cloud-state.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -83,6 +84,7 @@ export function playerPrefsSave() {
     localStorage.setItem(PREF + "fx", p.fx === "play" ? "play" : "skip");
     if (p.fxGame && Object.keys(p.fxGame).length) localStorage.setItem(PREF + "fxgame", JSON.stringify(p.fxGame)); else localStorage.removeItem(PREF + "fxgame");
   } catch (err) { /* private mode */ }
+  cloudStateSoon(true); // Settings › iCloud: the prefs that follow him go to his other devices (only when one of those changed)
 }
 
 // ---- the library model: games → tracks, from the bundled catalog and this device's imports
@@ -291,6 +293,7 @@ export function playerMoveTrack(g, path, toEffect) {
   const title = songTitleOf(path);
   const mode = playerFxMode(g.id);
   setInfo(toEffect ? title + " moved to sound effects" + (mode === "skip" ? " — bottom of this game" : "") : title + " moved to songs");
+  cloudStateSoon(); // his mark goes to his other devices (Settings › iCloud)
   playerQueueResync();
   if ($("playersheet") && $("playersheet").classList.contains("on")) playerSheetRender();
   playerBar();

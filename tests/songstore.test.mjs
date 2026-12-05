@@ -28,7 +28,7 @@ function device(n = 20) {
   return s;
 }
 const MOVES = k => /^ff1roll-draft-albums\/(imports|nes|game-boy|snes|genesis|ps1|ps2|n64)\//.test(k) ||
-  /^(ff1roll-(notes|ts|view|range|secdepth)-|ff1roll-loud:|nr-imp-trash-)/.test(k) || ["nr-imported-zips", "nr-imp-plans", "ff1roll-impsrc"].includes(k);
+  /^(ff1roll-(notes|ts|view|range|secdepth)-|ff1roll-loud:|nr-imp-trash-)/.test(k) || ["nr-imported-zips", "nr-imp-plans", "ff1roll-impsrc", "nr-cloud-state"].includes(k);
 const moved = s => Object.fromEntries(Object.entries(s).filter(([k]) => MOVES(k)));
 const sha = s => { const ks = Object.keys(s).sort(); return createHash("sha256").update(ks.map(k => k + "\0" + s[k] + "\0").join(""), "utf8").digest("hex"); };
 const lsOf = app => Object.fromEntries(app.store);

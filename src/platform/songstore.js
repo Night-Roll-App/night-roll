@@ -25,7 +25,7 @@ export const KV_DB = "nr-kv", KV_HINT = "nr-kv";
 // where an import's stub lives: storage.js IMP_DIR and every CONSOLE_OF folder (tests/songstore.test.mjs holds the two equal)
 export const KV_DRAFT_DIRS = ["albums/imports/", "albums/nes/", "albums/game-boy/", "albums/snes/", "albums/genesis/", "albums/ps1/", "albums/ps2/", "albums/n64/"];
 export const KV_PREFIXES = ["ff1roll-notes-", "ff1roll-ts-", "ff1roll-view-", "ff1roll-range-", "ff1roll-secdepth-", "ff1roll-loud:", "nr-imp-trash-"];
-export const KV_NAMES = ["nr-imported-zips", "nr-imp-plans", "ff1roll-impsrc"];
+export const KV_NAMES = ["nr-imported-zips", "nr-imp-plans", "ff1roll-impsrc", "nr-cloud-state"]; // nr-cloud-state: iCloud slice 8 bookkeeping (one entry per song with a loop)
 export const KV_CHUNK = 500;
 export const KV_OPEN_MS = 5000, KV_LIMIT_MS = 30000, KV_WRITE_MS = 10000;
 // Which keys live in nr-kv. A draft moves only when it is an import's stub (its notes are in IndexedDB already); a

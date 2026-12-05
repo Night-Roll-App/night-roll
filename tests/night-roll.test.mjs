@@ -3371,6 +3371,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Sound effects · 18", // #1629: a game's effects fold at its end; Play, Shuffle and Next skip them
     "Keep my library in iCloud", // nr icloud-sync plan slice 2: Settings › iCloud in the Retro Player (switch, status line, Copy sync report)
     "Putting your Library in iCloud", // nr icloud-sync plan slice 4: the games already in the Library go up, one at a time
+    "follow you to your other iPhone or iPad", // nr icloud-sync plan slice 8: loop count, fade, sound effects, By system and his marks on every device
     "IN ICLOUD", "Download all", // nr icloud-sync plan slice 3: games only in iCloud as cloud rows; Settings › iCloud › Download all
     "Play with the songs", // #1630: the choice — Settings, a game's …, the finished import; Song / Move to sound effects / Mark sound effects…
     "without touching your cycle",
