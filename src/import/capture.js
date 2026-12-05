@@ -1637,12 +1637,17 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   // A game coming down from iCloud (hub.js nativeIncoming, a batch with cloud: <set id>; player/cloud.js) imports quietly:
   // no screen, nothing made inert, no wake lock, the music plays on. His own pick never takes its place mid-way (the
   // capture it started would refuse the next): it waits for that game to finish, then shows its screen as always.
-  const cloud = S.impCloudIn || (resume && resume.cloud) || null;
-  if (!cloud) while (S.impQueue && !S.impQueue.done && S.impQueue.quiet) await new Promise(r => setTimeout(r, 500));
+  // The claim (hub.js openPickedFileList) is taken once, here: a pick of his after this line never reads it. The iCloud
+  // game in turn waits for any import running, right up to taking S.impQueue (nothing async between the wait and that).
+  const claim = !feed && S.impCloudIn ? S.impCloudIn : null;
+  if (claim) S.impCloudIn = null;
+  const cloud = (claim && claim.id) || (resume && resume.cloud) || null;
+  if (cloud) while (impRunning()) await new Promise(r => setTimeout(r, 500));
+  else while (S.impQueue && !S.impQueue.done && S.impQueue.quiet) await new Promise(r => setTimeout(r, 500));
   const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume,
-    batch: (resume && resume.batch) || S.impBatchIn || null, // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
+    batch: (resume && resume.batch) || (claim ? claim.batch : S.impBatchIn) || null, // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
     cloud, quiet: !!cloud, cloudSaid: false};
   if (resume && resume.note) q.folderNote = resume.note; // a folder pick's lines (stopped, left alone…), kept with it
   S.impQueue = q;
@@ -1704,6 +1709,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
       if (before) a.job = before;
       a.ok = e.ok || 0; a.bad = e.bad || []; a.st = a.ok ? "done" : "failed";
       if (!a.ok) a.msg = "no songs captured";
+      if (q.cloud && a.ok && !q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, true, impCloudFolder(before)); } // came in before the reload: answered as in
       impQueuePaint();
       continue;
     }
@@ -1892,7 +1898,13 @@ export async function impResumeBoot(openAlbum, relist) {
     }
     const ended = impSrcEnded(rec.id);
     S.impProg = {id: rec.id, albums: await impProgGet(rec.id)};
-    if (rec.albums.every((a, i) => { const j = impResumeJob(rec.id, i), p = impProgOf(rec.id, i); return ended[i] || (p && p.end) || (j && j.state === "done"); })) { impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; impBatchDone(rec.batch); return false; } // it had finished as the app closed
+    if (rec.albums.every((a, i) => { const j = impResumeJob(rec.id, i), p = impProgOf(rec.id, i); return ended[i] || (p && p.end) || (j && j.state === "done"); })) { // it had finished as the app closed
+      if (rec.cloud) { // a game from iCloud: the shell is told how it ended (its answer may not have gone out)
+        const i = rec.albums.findIndex((a, k) => { const p = impProgOf(rec.id, k), j = impResumeJob(rec.id, k); return ((ended[k] || (p && p.end) || {}).ok) || (j && j.state === "done" && j.items.some(x => x.st === "done")); });
+        cloudImported(rec.cloud, i >= 0, i >= 0 ? impCloudFolder(impResumeJob(rec.id, i)) : "");
+      }
+      impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; impBatchDone(rec.batch); return false;
+    }
     S.impResumeCheck = false;
     await impQueueRun(rec.albums, openAlbum, {id: rec.id, batch: rec.batch || null, note: rec.note || "", cloud: rec.cloud || null});
     return true;
@@ -1924,6 +1936,8 @@ const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", fai
 // Only real failures are shown, in plain words: a song that could not be read, a silent one, a missing library
 // file. The capture's own words (length, tempo, timing, warnings) are the editor's (Josh: "unless there's an
 // error importing a song, we should just get rid of all this").
+// the Library folder a capture job made ("nes/castlevania"), for the shell's record of a game from iCloud; "" unknown
+function impCloudFolder(job) { return job && job.chip && job.slug ? (impDirFor(job.chip) + job.slug).replace(/^albums\//, "") : ""; }
 export function impRunning() { const q = S.impQueue; return !!(q && !q.done); }
 // The Retro shell's copy of a batch (Caches/incoming/<batch>) goes once its import is over, resumed or not
 export function impBatchDone(id) {

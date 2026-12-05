@@ -3453,9 +3453,10 @@ test("iCloud slice 3: a game from iCloud is imported quietly — no music stoppe
   const sh = dlShell([]); sh.st.on = true; sh.st.state = "ready";
   app.context.window.Capacitor = sh.Capacitor;
   app.run(`__staged = []; cloudAfterImport = (sess, a) => { __staged.push(a.label); return true; }`);
-  app.run(`S.impCloudIn = "${"f".repeat(32)}"`);
+  app.run(`S.impCloudIn = {id: "${"f".repeat(32)}", batch: null}`);
   const run = app.run(`impQueueRun([__album("Cloud Quest", 2)], __openAlbum)`);
-  app.run(`S.impCloudIn = null`);
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.equal(app.run(`S.impCloudIn`), null, "the claim is taken once: a pick of his after this is never taken for the game from iCloud");
   assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false, "no import screen");
   assert.equal(app.run(`document.getElementById("playersheet").hasAttribute("inert")`), false, "the Library takes taps");
   await run;
@@ -3468,14 +3469,14 @@ test("iCloud slice 3: a game from iCloud is imported quietly — no music stoppe
   assert.equal(sh.answers[0].folder, "snes/cloud-quest");
   assert.equal(sh.answers[0].sig, await app.run(`cloudGameSig(["albums/snes/cloud-quest/song-1.mid", "albums/snes/cloud-quest/song-2.mid"])`));
   // one that failed: told so (the row then waits for a tap)
-  app.run(`S.impCloudIn = "${"e".repeat(32)}"; __open3 = async a => false`);
+  app.run(`S.impCloudIn = {id: "${"e".repeat(32)}"}; __open3 = async a => false`);
   const r2 = app.run(`impQueueRun([__album("Broken", 1)], __open3)`);
   app.run(`S.impCloudIn = null`);
   await r2;
   for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
   assert.deepEqual(sh.answers.at(-1), {id: "e".repeat(32), ok: false});
   // his own pick waits for a game from iCloud to finish, never takes its place
-  app.run(`S.impCloudIn = "${"d".repeat(32)}"; __cut = ["Slow Cloud", 2]`);
+  app.run(`S.impCloudIn = {id: "${"d".repeat(32)}"}; __cut = ["Slow Cloud", 2]`);
   const slow = app.run(`impQueueRun([__album("Slow Cloud", 2)], __openAlbum)`);
   app.run(`S.impCloudIn = null`);
   for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
@@ -3499,7 +3500,7 @@ test("iCloud slice 3: a cloud batch from the shell goes in without stopping the 
   sh.Capacitor.Plugins.Import = {ready: async () => {}, done: async a => { app.context.__done.push(a.batch); }};
   sh.Capacitor.Plugins.App = {addListener() {}, getLaunchUrl: async () => null};
   app.context.window.Capacitor = sh.Capacitor;
-  app.run(`__seen = null; __realStop = stop; stop = () => { __stops++; }; openPickedFileList = async files => { __seen = {names: files.map(f => f.name), cloud: S.impCloudIn, batch: S.impBatchIn}; }`);
+  app.run(`__seen = null; __realStop = stop; stop = () => { __stops++; }; openPickedFileList = async (files, cloud) => { __seen = {names: files.map(f => f.name), cloud: cloud && cloud.id, batch: cloud && cloud.batch}; }`);
   app.context.__b = {batch: "b1-AB", cloud: id, files: [{name: "x.nsf", path: "x.nsf", url: "capacitor://localhost/_capacitor_file_/c/incoming/b1-AB/0/x.nsf", size: 3}]};
   assert.equal(await drive(app, "nativeIncoming(__b)"), true);
   assert.deepEqual(j(app.run("__seen")), {names: ["x.nsf"], cloud: id, batch: "b1-AB"}, "imported as a game from iCloud");
@@ -3533,4 +3534,20 @@ test("iCloud slice 3: the Ask action downloads everything only in iCloud on requ
   assert.ok(!r.failed, JSON.stringify(r));
   assert.deepEqual(sh.downloads.at(-1), [crow("a1", "").id], "Download all: not the one removed here");
   assert.match(r.lines.join(" "), /1 game asked for/);
+});
+
+test("iCloud slice 3: an answer the shell never got (a reload, a refused call) is kept on the device and sent again at the next wake — the shell would otherwise hold that game and bring nothing more down", async () => {
+  const app = await bfApp();
+  const sh = dlShell([]);
+  app.context.window.Capacitor = sh.Capacitor;
+  const C = sh.Capacitor.Plugins.Cloud, real = C.imported;
+  C.imported = async () => { throw new Error("page going away"); };
+  app.run(`cloudImported("${"c".repeat(32)}", false)`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(j(app.run(`JSON.parse(localStorage.getItem(CLOUD_ANSWER_KEY))`)), {["c".repeat(32)]: {ok: false, folder: ""}}, "kept");
+  C.imported = real;
+  await app.run(`cloudWake()`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(sh.answers, [{id: "c".repeat(32), ok: false}], "sent again at the wake");
+  assert.equal(app.run(`localStorage.getItem(CLOUD_ANSWER_KEY)`), null, "and let go once the shell has it");
 });

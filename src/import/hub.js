@@ -26,7 +26,7 @@ import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
 import { impQueuePaint } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld, impRunning } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld } from "./capture.js";
 import { cloudImported } from "../player/cloud.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
@@ -473,9 +473,13 @@ export function archiveLaterLine(name) {
 // their songs (the same reading as a single pick's, so the screen names them the same), its bytes let go before
 // the next; and once more when its game's turn comes. The queue holds each game as its zip's File and its place
 // among that zip's games, never the bytes. Anything else (one file, or loose files) is read as it always was.
-export async function openPickedFileList(files) { // File objects from the picker, a drop, a folder or a hand-over
+export async function openPickedFileList(files, cloud) { // File objects from the picker, a drop, a folder or a hand-over
   // an import picked while the song store is still opening would see no stubs and no zip record and write over them
   if (!songLS.ready()) await kvOpen();
+  // cloud: {id, batch} of a game from iCloud (nativeCloudIncoming). Its claim (S.impCloudIn) is held from here until its
+  // queue takes it (capture.js impQueueRun); any other pick waits here meanwhile, so it is never taken for that game.
+  while (S.impCloudIn) await new Promise(r => setTimeout(r, 300));
+  if (cloud && typeof cloud === "object" && cloud.id) S.impCloudIn = {id: String(cloud.id), batch: cloud.batch || null};
   // a folder: a game at a time (folderFeed). The Player only: the editor's folder pick still takes SoundFonts,
   // recordings and MIDI by their header (code review 13)
   if (PLAYER && files.some(f => pickedFolderOf(f).zip)) return openFolderPick(files);
@@ -1091,11 +1095,15 @@ export async function nativeIncoming(batch) {
 // and checked against game.json). It waits for an import of his to end, then goes in quietly (capture.js impQueueRun,
 // S.impCloudIn): the music is not stopped, no menu is closed, no screen opens. impQueueRun answers the shell
 // (Cloud.imported); a batch that never reaches it (no music in it, a file that would not read) is answered here as failed.
-async function nativeCloudIncoming(batch, list) {
+function nativeCloudIncoming(batch, list) { // one at a time, in the order they came
+  const run = (S.cloud.inChain || Promise.resolve()).then(() => nativeCloudOne(batch, list));
+  S.cloud.inChain = run.catch(() => false);
+  return run;
+}
+async function nativeCloudOne(batch, list) {
   const imp = nativeImport(), id = String(batch.cloud);
   S.cloud.said.delete(id); // a game tried again this launch (a tap after it failed) is answered again
   try {
-    while (impRunning()) await new Promise(r => setTimeout(r, 3000));
     const files = [];
     for (const e of list) {
       const r = await fetch(e.url);
@@ -1103,8 +1111,8 @@ async function nativeCloudIncoming(batch, list) {
       files.push(incomingFile(await r.blob(), {...e, path: e.name})); // loose files, never a folder pick
     }
     if (!files.length) throw new Error("no files");
-    S.impBatchIn = batch.batch; S.impCloudIn = id;
-    try { await openPickedFileList(files); } finally { S.impBatchIn = null; S.impCloudIn = null; }
+    try { await openPickedFileList(files, {id, batch: batch.batch || null}); }
+    finally { if (S.impCloudIn && S.impCloudIn.id === id) S.impCloudIn = null; }
     return true;
   } catch (err) { return false; }
   finally {

@@ -468,6 +468,7 @@ export async function cloudWake() {
   if (!p) return null;
   try { S.cloud.status = await p.start(); } catch (err) { return null; }
   cloudPaint();
+  cloudAnswersReplay();
   if (S.cloud.queue.length) cloudDrain();
   cloudBackfillWant();
   await cloudRowsRefresh();
@@ -526,16 +527,36 @@ export function cloudDownloadAllIds() { return (S.cloud.rows || []).filter(r => 
 export function cloudDownloadAll() { return cloudDownload(cloudDownloadAllIds()); }
 // The page's answer for a game the shell handed over (capture.js impQueueRun; hub.js when it never got that far):
 // ok, with the Library folder it made and that folder's songs (cloudGameSig, as the backfill knows a game sent).
+// Kept until the shell has it (CLOUD_ANSWER_KEY): a page reload or a kill between the import's end and the answer would
+// leave the shell holding that game (one at a time: nothing more comes down); cloudWake sends what is left.
+export const CLOUD_ANSWER_KEY = "nr-cloud-answers"; // localStorage {id: {ok, folder}}: device-local bookkeeping, never song state
+function answersLoad() { try { const t = JSON.parse(localStorage.getItem(CLOUD_ANSWER_KEY) || "{}"); return t && typeof t === "object" ? t : {}; } catch (err) { return {}; } }
+function answersSave(t) { try { if (Object.keys(t).length) localStorage.setItem(CLOUD_ANSWER_KEY, JSON.stringify(t)); else localStorage.removeItem(CLOUD_ANSWER_KEY); } catch (err) { /* full or private: this launch only */ } }
 export function cloudImported(id, ok, folder) {
   const p = cloudPlugin();
   if (!id) return;
-  S.cloud.said.add(String(id));
+  id = String(id);
+  S.cloud.said.add(id);
   if (!p || typeof p.imported !== "function") return;
+  const t = answersLoad(); t[id] = {ok: !!ok, folder: folder || ""}; answersSave(t);
+  cloudAnswerSend(p, id, !!ok, folder || "");
+}
+function cloudAnswerSend(p, id, ok, folder) {
   const lib = ok && folder ? libraryGame(folder) : null;
-  (lib ? cloudGameSig(gameKeys(lib)) : Promise.resolve(""))
-    .then(sig => p.imported({id: String(id), ok: !!ok, ...(lib && sig ? {folder, sig} : {})}))
-    .then(st => { if (st && st.on != null) S.cloud.status = st; cloudPaint(); return cloudRowsRefresh(); })
-    .catch(() => { /* the shell asks for it again at the next launch */ });
+  return (lib ? cloudGameSig(gameKeys(lib)) : Promise.resolve(""))
+    .then(sig => p.imported({id, ok, ...(lib && sig ? {folder, sig} : {})}))
+    .then(st => {
+      const t = answersLoad(); delete t[id]; answersSave(t);
+      if (st && st.on != null) S.cloud.status = st;
+      cloudPaint();
+      return cloudRowsRefresh();
+    })
+    .catch(() => { /* kept: sent again at the next wake */ });
+}
+function cloudAnswersReplay() {
+  const p = cloudPlugin();
+  if (!p || typeof p.imported !== "function") return;
+  for (const [id, a] of Object.entries(answersLoad())) cloudAnswerSend(p, id, !!(a && a.ok), (a && a.folder) || "");
 }
 // a cloud row's grey line: what it is, then what a tap does or what is happening
 export function cloudRowLine(r, dev, st) {
