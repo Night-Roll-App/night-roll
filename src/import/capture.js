@@ -1637,7 +1637,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   // A game coming down from iCloud (hub.js nativeIncoming, a batch with cloud: <set id>; player/cloud.js) imports quietly:
   // no screen, nothing made inert, no wake lock, the music plays on. His own pick never takes its place mid-way (the
   // capture it started would refuse the next): it waits for that game to finish, then shows its screen as always.
-  // The claim (hub.js openPickedFileList) is taken once, here: a pick of his after this line never reads it. The iCloud
+  // The claim (hub.js cloudGameImport) is taken once, here: a pick of his after this line never reads it. The iCloud
   // game in turn waits for any import running, right up to taking S.impQueue (nothing async between the wait and that).
   const claim = !feed && S.impCloudIn ? S.impCloudIn : null;
   if (claim) S.impCloudIn = null;
@@ -1651,7 +1651,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     cloud, quiet: !!cloud, cloudSaid: false};
   if (resume && resume.note) q.folderNote = resume.note; // a folder pick's lines (stopped, left alone…), kept with it
   S.impQueue = q;
-  if (q.cloud) cloudHolding(q); // the shell hands a game over again after 30 minutes with no word: a long import keeps it
+  if (q.cloud && resume) cloudHolding(q.cloud, () => S.impQueue === q && !q.done); // a resumed game from iCloud: the page still holds it (hub.js cloudGameImport holds a new one)
   S.impIdx = null; // read the library once for this import (impIndex)
   impKeepDrop();
   if (!q.quiet) {
@@ -1773,6 +1773,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   q.done = true; q.cur = -1;
   if (q.cloud && !q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, false); } // nothing came in: the shell lets it wait for a tap
   impWake(false);
+  if (q.quiet) S.nsfSess = null; // a game from iCloud: no screen shows its session, and its bytes would stay held into the next game (code review 4)
   if (q.id) { impSrcDelete(q.id); impSrcEnd(null); if (S.impProg && S.impProg.id === q.id) S.impProg = null; } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
   impBatchDone(q.batch); // and the shell's copy (a resumed import has no nativeIncoming left to say so: code review 4)
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);

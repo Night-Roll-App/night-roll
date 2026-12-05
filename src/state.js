@@ -344,7 +344,7 @@ export const S = {
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
   cloud: {status: null, queue: [], busy: false, poll: 0, pageError: "", backfill: null, want: false, gone: new Set(), retry: 0, rows: null, said: new Set(), libPoll: 0, rowsSig: "", inChain: null}, // player/cloud.js: the shell's last iCloud status, games waiting to be staged; backfill: the old Library going up ({total, done, sent, noFiles, setAside, failed, todo}); gone: folders removed this launch; rows: the games only in iCloud (Cloud.list); said: games from iCloud answered this launch (Cloud.imported); rowsSig: what the cloud section last drew
   impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
-  impCloudIn: null, // import/hub.js openPickedFileList: {id, batch} of the game from iCloud being opened now, until capture.js impQueueRun claims it (imports it quietly and answers the shell)
+  impCloudIn: null, // import/hub.js cloudGameImport: {id, batch} of the game from iCloud being opened now, until capture.js impQueueRun claims it (imports it quietly and answers the shell)
   impBatchIn: null, // import/hub.js nativeIncoming: the shell batch being opened now (impQueueRun keeps its id with the pick, so a resume lets the shell's copy go)
   impIncomingBase: "", impReadyP: null, // import/hub.js nativeOpenHook: the shell's incoming folder as this page addresses it (Import.ready), and that call
   impPartBytes: 0, // import/hub.js importPartBytes: a test's smaller cap on what one game reads at once; 0 = IMPORT_PART_BYTES

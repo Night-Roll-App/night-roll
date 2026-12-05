@@ -27,7 +27,7 @@ import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
 import { impQueuePaint } from "./capture.js";
 import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld } from "./capture.js";
-import { cloudImported } from "../player/cloud.js";
+import { cloudImported, cloudHolding } from "../player/cloud.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -660,7 +660,7 @@ export async function pickedBytes(f) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     return new Uint8Array(await r.arrayBuffer());
   }
-  const out = new Uint8Array(size);
+  let out = null; // made once the first piece is a 206: a handler that sends the whole file is not held twice
   for (let a = 0; a < size; a += PICKED_PIECE) {
     const b = Math.min(size, a + PICKED_PIECE);
     const r = await fetch(url, {headers: {Range: "bytes=" + a + "-" + (b - 1)}});
@@ -671,6 +671,7 @@ export async function pickedBytes(f) {
       return u;
     }
     if (u.length !== b - a) throw new Error("the file is not the size it was handed over at");
+    if (!out) out = new Uint8Array(size);
     out.set(u, a);
   }
   return out;
@@ -1135,18 +1136,26 @@ async function nativeCloudOne(batch, list) {
     if (imp && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
   }
 }
-// One game from iCloud through the queue as one album of loose files (a folder game with no folder: folderGameAlbums reads
-// its files at its turn, the way openPickedFiles would have read them whole). The claim (S.impCloudIn) waits for any
-// other claim and is taken by impQueueRun; its own label comes from the files' tags at its turn.
+// One game from iCloud through the queue as one folder game named by its title (the cloud row's, else its first file's
+// name): folderGameAlbums reads its files at its turn and groups them as one source, so a game that was one album where
+// it was imported (a zip, a folder) is one album here — loose files would split one-song files by their game tags and
+// only the first album would come in (code review 1). The shell is told the page holds it from now (cloudHolding), also
+// while it waits behind an import of his. The claim (S.impCloudIn) is taken by impQueueRun.
 export async function cloudGameImport(refs, cloud) {
-  if (!songLS.ready()) await kvOpen();
   const id = String(cloud.id);
-  while (S.impCloudIn) await new Promise(r => setTimeout(r, 300));
-  S.impCloudIn = {id, batch: cloud.batch || null};
+  let over = false;
+  cloudHolding(id, () => !over);
   try {
-    const label = String(refs[0].name || "").replace(/\.[^.]*$/, "") || "iCloud game";
-    await impQueueRun([{kind: null, label, count: 0, titles: null, note: "", files: [], m3us: [], folderFiles: refs, folder: {key: ""}, part: 0}], openChipAlbum);
-  } finally { if (S.impCloudIn && S.impCloudIn.id === id) S.impCloudIn = null; }
+    if (!songLS.ready()) await kvOpen();
+    while (S.impCloudIn) await new Promise(r => setTimeout(r, 300));
+    S.impCloudIn = {id, batch: cloud.batch || null};
+    try {
+      const row = (S.cloud.rows || []).find(r => r && r.id === id);
+      const base = String(refs[0].name || "").replace(/\.[^.]*$/, "");
+      const title = (String((row && row.title) || "").trim() || base || "iCloud game").replace(/[\/\\]+/g, " ").trim();
+      await impQueueRun([{kind: null, label: title, count: 0, titles: null, note: "", files: [], m3us: [], folderFiles: refs, folder: {key: title}, part: 0}], openChipAlbum);
+    } finally { if (S.impCloudIn && S.impCloudIn.id === id) S.impCloudIn = null; }
+  } finally { over = true; }
 }
 export async function importAudioFiles(items) { // items: {name, bytes: Uint8Array, type}
   if (!S.song) return;
