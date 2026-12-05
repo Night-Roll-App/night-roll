@@ -465,17 +465,21 @@ export function pickedFolderOf(f) {
 // folder is read from its entry tree instead, each file carrying its place under the folder (nrPath, as a folder input's
 // webkitRelativePath), and then goes where a folder pick goes. Hidden files are the system's; 8 folders deep is the
 // last level read, as the native walk's. The entries are taken before the first await: a drop's items die after it.
+export const DROP_MAX_ENTRIES = 200000;
 export async function droppedFiles(dt) {
   const entries = [...((dt && dt.items) || [])].map(i => (i && i.kind === "file" && i.webkitGetAsEntry) ? i.webkitGetAsEntry() : null);
   if (!entries.some(e => e && e.isDirectory)) return [...((dt && dt.files) || [])];
+  // 200,000 entries looked at is the native walk's own stop (FolderLimits.maxVisited): a File is a handle, not its bytes, and
+  // the folder pick's 5,000-file / 4 GB cut still applies to the music in what was listed
   const out = [];
+  let seen = 0;
   const fileOf = e => new Promise((ok, no) => e.file(ok, no));
   const kidsOf = async d => {
     const r = d.createReader(), all = [];
     for (;;) { const got = await new Promise((ok, no) => r.readEntries(ok, no)); if (!got.length) return all; all.push(...got); }
   };
   const walk = async (e, at, depth) => {
-    if (!e || /^\./.test(e.name)) return;
+    if (!e || /^\./.test(e.name) || ++seen > DROP_MAX_ENTRIES) return;
     if (e.isFile) {
       try { const f = await fileOf(e); if (at.includes("/")) try { f.nrPath = at; } catch (err) { /* a frozen File keeps its name */ } out.push(f); }
       catch (err) { /* a file the browser cannot hand over is left out */ }
