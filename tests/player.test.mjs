@@ -4159,6 +4159,38 @@ test("Import folder: an inbox batch goes the folder pick's way with the music on
   app.run("delete window.Capacitor");
 });
 
+test("Import folder (Retro review item 7): loose files that belong together are one game — a PSF set with its library, a playlist with the files it names; any other loose file stays a game of its own", async () => {
+  const app = await createApp({edition: "player"});
+  app.context.__names = ["Battle.nsf", "FF7 01.minipsf", "FF7 02.minipsf", "ff7.psflib", "Spring.m3u", "another new soundtrack.nsf", "Zelda 01.miniusf", "zelda.usflib", "Lone.psf", "Lone 2.psf"];
+  app.context.__lists = {"spring.m3u": "# a comment\r\nAnother new soundtrack.nsf::NSF,3,Third,0:01:30.000,,5\nsub/another new soundtrack.nsf::NSF,1,First\n\nmissing.nsf\n"};
+  assert.deepEqual(j(app.run("inboxLooseTops(__names, __lists)")),
+    ["Battle", "ff7", "ff7", "ff7", "Spring", "Spring", "zelda", "zelda", "Lone", "Lone 2"]);
+  assert.deepEqual(j(app.run(`inboxLooseTops(["A.psf", "Set.m3u", "B.minipsf", "b.psflib"], {"set.m3u": "A.psf\\nB.minipsf\\n"})`)), ["Set", "Set", "Set", "Set"],
+    "a playlist naming a set's song brings the whole set");
+  assert.deepEqual(j(app.run(`inboxLooseTops(["Song.nsf", "Song.psf"], {})`)), ["Song", "Song 2"], "one name used twice gets ' 2'");
+  assert.deepEqual(j(app.run(`inboxLooseTops(["Song.nsf"], {}, new Set(["song"]))`)), ["Song 2"], "never a folder item's name");
+});
+
+test("Import folder (Retro review item 7): a loose playlist and the NSF it names, claimed as two items, import as one game and both items are answered", async () => {
+  const app = await incomingApp();
+  const m3u = new TextEncoder().encode("another new soundtrack.nsf::NSF,3,Spring OST - Third,0:01:30.000,,5\nanother new soundtrack.nsf::NSF,1,Spring OST - First,0:01:30.000,,5\n");
+  const files = new Map([[W + "i1/another new soundtrack.nsf", freeBytes("nsf/another new soundtrack.nsf")], [W + "i2/spring.m3u", m3u]]);
+  inboxShell(app, files);
+  app.run("nativeOpenHook()");
+  await drive(app, "S.impReadyP");
+  const e = (item, name) => ({name, path: name, url: W + item + "/" + name, size: files.get(W + item + "/" + name).length, item});
+  app.context.__b = {type: "nr-incoming", batch: "b11-IN", inbox: true, items: [{item: "i1", name: "another new soundtrack.nsf"}, {item: "i2", name: "spring.m3u"}],
+    files: [e("i1", "another new soundtrack.nsf"), e("i2", "spring.m3u")]};
+  app.run(`window.dispatchEvent(__b)`);
+  for (let i = 0; i < 5000 && !app.context.__calls.some(c => c[0] === "done"); i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+  assert.equal(app.run("S.impQueue.albums.length"), 1, "one game");
+  const by = Object.fromEntries(j(app.context.__calls)[0][2].map(r => [r.item, r]));
+  assert.equal(by.i1.ok, true);
+  assert.equal(by.i2.ok, true, "the playlist's item went into that game (never back to Import for good)");
+  assert.equal(by.i2.notNow, undefined);
+  app.run("delete window.Capacitor");
+});
+
 test("Import folder: a kept import resumes first — an inbox batch waits for it; the waiting line shows while music plays, Import stops it and looks with force; the note of what came in stays until OK; Settings › Check now", async () => {
   const app = await incomingApp();
   const files = new Map([[W + "i1/Cave.nsf", freeBytes("nsf/Cave.nsf")]]);
@@ -4231,6 +4263,13 @@ test("Import folder: answers per item from the queue's albums — songs to an al
     {item: "d", ok: true, songs: 2, already: 0, reason: ""},
     {item: "e", ok: true, songs: 0, already: 0, reason: ""},
     {item: "f", ok: false, songs: 0, already: 0, reason: "Bad.mid: couldn't read it (bad header)"},
+  ]);
+  // a game read from two items that failed, or never ran: both items get its reason, or both go back (never split)
+  assert.deepEqual(j(app.run(`impInboxResults({items: [{item: "p"}, {item: "q"}, {item: "s"}, {item: "t"}]}, [{label: "PQ", st: "failed", msg: "needs ff7.psflib", src: {folderFiles: [{nrItem: "p"}, {nrItem: "q"}]}}, {label: "ST", st: "skipped", src: {folderFiles: [{nrItem: "s"}, {nrItem: "t"}]}}], [])`)), [
+    {item: "p", ok: false, songs: 0, already: 0, reason: "PQ: needs ff7.psflib"},
+    {item: "q", ok: false, songs: 0, already: 0, reason: "PQ: needs ff7.psflib"},
+    {item: "s", ok: false, songs: 0, already: 0, reason: "", notNow: true},
+    {item: "t", ok: false, songs: 0, already: 0, reason: "", notNow: true},
   ]);
   // a queue cut off by another (ran, never answered): what it never reached goes back to Import
   assert.deepEqual(j(app.run(`impInboxResults({items: [{item: "x"}]}, [], [], true)`)), [{item: "x", ok: false, songs: 0, already: 0, reason: "", notNow: true}]);

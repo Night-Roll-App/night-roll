@@ -2070,8 +2070,10 @@ export function impInboxResults(inbox, albums, unread, ran) {
     if (a.st === "done" || a.st === "already") for (const it of its.slice(1)) { const o = by.get(it); if (o) { o.ok = true; seen.add(it); } }
     if (a.st === "done") { r.ok = true; r.songs += a.ok || 0; for (const b of a.bad || []) r.reason.push(a.label + " — " + b); }
     else if (a.st === "already") r.already++;
-    else if (a.st === "failed") r.reason.push(a.label + ": " + (a.msg || "couldn't import it"));
-    else r.notNow = true; // skipped, cancelled, or never reached
+    // a game made of several items (a set and its library, a playlist and its files: hub.js inboxLooseTops) goes the same
+    // way for all of them: each says why it failed, or all go back to Import together, never split
+    else if (a.st === "failed") for (const it of its) { const o = by.get(it); if (o) { o.reason.push(a.label + ": " + (a.msg || "couldn't import it")); seen.add(it); } }
+    else for (const it of its) { const o = by.get(it); if (o) { o.notNow = true; seen.add(it); } } // skipped, cancelled, or never reached
   }
   for (const u of unread || []) { const r = by.get(u.item); if (r) { r.reason.push(u.line); seen.add(u.item); } }
   if (ran) for (const r of by.values()) if (!seen.has(r.item) && !(inbox.pre || {})[r.item]) r.notNow = true;

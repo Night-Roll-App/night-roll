@@ -1186,6 +1186,51 @@ async function inboxMidi(ref) { // a MIDI of the Import folder: kept as a local 
     return {songs: 1};
   } catch (err) { return {reason: ref.name + ": couldn't read it (" + err.message + ")"}; }
 }
+// Loose files of the Import folder (each its own item) → the game folder each is read under (Retro review item 7). The
+// folder pick's rules, as if the loose files were one folder: a set's mini files (.minipsf, .minipsf2, .miniusf) and its
+// library (.psflib, .psf2lib, .usflib) are one game; a playlist (.m3u) and the files it names are one game. Any other
+// loose file is a game of its own. The name: the playlist's, else the library's, else the file's; one used twice gets " 2".
+// names: the loose files' names in batch order; lists: {lower-case playlist name: its text}; used: names already taken
+const LOOSE_FAMILY = {minipsf: "psf", psflib: "psf", minipsf2: "psf2", psf2lib: "psf2", miniusf: "usf", usflib: "usf"};
+export function inboxLooseTops(names, lists, used) {
+  const n = names.length, up = names.map((_, i) => i);
+  const root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const join = (a, b) => { a = root(a); b = root(b); if (a !== b) up[Math.max(a, b)] = Math.min(a, b); };
+  const ext = s => { const m = /\.([a-z0-9]+)$/i.exec(s); return m ? m[1].toLowerCase() : ""; };
+  const stem = s => s.replace(/\.[^.]+$/, "") || s;
+  const family = new Map(), byName = new Map();
+  names.forEach((s, i) => {
+    const f = LOOSE_FAMILY[ext(s)];
+    if (f) { if (family.has(f)) join(family.get(f), i); else family.set(f, i); }
+    if (!byName.has(s.toLowerCase())) byName.set(s.toLowerCase(), i);
+  });
+  names.forEach((s, i) => {
+    if (!/^m3u8?$/.test(ext(s))) return;
+    for (const line of String((lists || {})[s.toLowerCase()] || "").split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) continue;
+      const k = byName.get(t.split("::")[0].split(/[\\/]/).pop().trim().toLowerCase());
+      if (k != null) join(i, k);
+    }
+  });
+  const pick = new Map(); // a game → the file it is named by
+  const rank = s => /^m3u8?$/.test(ext(s)) ? 0 : /lib$/.test(ext(s)) ? 1 : 2;
+  for (let i = 0; i < n; i++) { const r = root(i), p = pick.get(r); if (p == null || rank(names[i]) < rank(names[p])) pick.set(r, i); }
+  const taken = new Set(used || []), top = new Map(), out = [];
+  for (let i = 0; i < n; i++) {
+    const r = root(i);
+    if (!top.has(r)) {
+      const base = stem(names[pick.get(r)]);
+      let t = base;
+      for (let k = 2; taken.has(t.toLowerCase()); k++) t = base + " " + k;
+      taken.add(t.toLowerCase());
+      top.set(r, t);
+    }
+    out.push(top.get(r));
+  }
+  return out;
+}
+const INBOX_LIST_MAX = 1024 * 1024; // a playlist is a few lines: one bigger than this is not read to group by
 export async function nativeInboxIncoming(batch, list) {
   const id = batch.batch, c0 = S.impCopy, copying = !!(c0 && c0.batch === id && !c0.over);
   const inbox = {batch: id, items: (Array.isArray(batch.items) ? batch.items : []).map(x => ({item: String(x.item), name: String(x.name || "")})), pre: {}};
@@ -1195,15 +1240,15 @@ export async function nativeInboxIncoming(batch, list) {
   for (const r of refs) if (!inbox.items.some(x => x.item === r.nrItem) && r.nrItem) inbox.items.push({item: r.nrItem, name: r.name});
   // a held game waits for his Retry or OK, which may never come: the items go back to Import now (review should-fix 6)
   if (!copying && S.impHeld) { inbox.said = true; impBatchDone(id, impInboxResults(inbox, [], [], true)); return false; }
-  // a loose file is a game of its own (a folder of one), named by its file: two loose files never become one game
+  // a loose file goes in a game folder of its own, shared only with the loose files it belongs with (inboxLooseTops)
   const used = new Set(refs.filter(r => r.nrPath.includes("/")).map(r => r.nrPath.split("/")[0].toLowerCase()));
-  for (const r of refs) {
-    if (r.nrPath.includes("/") || /\.zip$/i.test(r.name) || INBOX_MIDI.test(r.name)) continue;
-    let top = r.name.replace(/\.[^.]+$/, "") || r.name;
-    for (let n = 2; used.has(top.toLowerCase()); n++) top = (r.name.replace(/\.[^.]+$/, "") || r.name) + " " + n;
-    used.add(top.toLowerCase());
-    r.nrPath = top + "/" + r.name;
+  const loose = refs.filter(r => !r.nrPath.includes("/") && !/\.zip$/i.test(r.name) && !INBOX_MIDI.test(r.name));
+  const lists = {};
+  for (const r of loose) {
+    if (!/\.m3u8?$/i.test(r.name) || (r.size || 0) > INBOX_LIST_MAX) continue;
+    try { lists[r.name.toLowerCase()] = new TextDecoder().decode(await pickedBytes(r)); } catch (err) { /* read again with its game, which says why */ }
   }
+  inboxLooseTops(loose.map(r => r.name), lists, used).forEach((top, i) => { loose[i].nrPath = top + "/" + loose[i].name; });
   const pre = (item, o) => { const p = inbox.pre[item] = inbox.pre[item] || {songs: 0, already: 0, reason: ""}; p.songs += o.songs || 0; p.already += o.already || 0; if (o.reason) p.reason += (p.reason ? "\n" : "") + o.reason; };
   for (const r of refs) if (INBOX_MIDI.test(r.name)) pre(r.nrItem || "", await inboxMidi(r));
   const rest = refs.filter(r => !INBOX_MIDI.test(r.name));
