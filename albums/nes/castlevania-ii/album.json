@@ -23,7 +23,7 @@
     "track": 9,
     "cap": {
      "v": 4,
-     "code": "4b901377"
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
@@ -59,7 +59,7 @@
     },
     "cap": {
      "v": 4,
-     "code": "4b901377"
+     "code": "533bbcec"
     }
    },
    "game-over-game-over": {
@@ -82,8 +82,8 @@
     "secs": 8.532992,
     "track": 6,
     "cap": {
-     "v": 3,
-     "code": "04201c0e"
+     "v": 4,
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
@@ -119,7 +119,7 @@
     },
     "cap": {
      "v": 4,
-     "code": "0850bddc"
+     "code": "533bbcec"
     }
    },
    "the-silence-of-the-daylight-town-stage-bgm": {
@@ -143,7 +143,7 @@
     "track": 5,
     "cap": {
      "v": 4,
-     "code": "4b901377"
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
@@ -158,7 +158,7 @@
     "track": 4,
     "cap": {
      "v": 4,
-     "code": "4b901377"
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
@@ -173,7 +173,7 @@
     "track": 3,
     "cap": {
      "v": 4,
-     "code": "0850bddc"
+     "code": "533bbcec"
     },
     "loud": {
      "v": 1,
