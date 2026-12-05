@@ -697,6 +697,88 @@ function* fitBpmSteps(events, frameSec, seedBpm) {
     .sort((a, b) => Math.abs(a.bpm - seedBpm) - Math.abs(b.bpm - seedBpm))[0].bpm;
 }
 
+// A driver that changes its own speed mid-song (Metal Storm's final boss, Josh #1931: a row every 15 frames,
+// then 12, 10, 9, 8, 7 — the same rows, played faster) fits no single grid: one tempo crams the later rows
+// into each bar. fitTempoMap follows the speed instead, read from the onsets alone (no driver or game table).
+// It walks the onsets in runs: a run's grid is the subdivision of its window's coarsest grid (the row) nearest
+// the current 16th, and the run lasts while the onsets sit on it. A run whose grid is the current 16th times
+// 1, 2, 3, 4, 3/2, 4/3 or their inverses (within 4%) is the same speed with other note values (16ths after
+// 8ths, triplets) and keeps the tempo; any other ratio is a new speed, the same note value played faster or
+// slower — so a doubling is never a tempo change (it reads as finer notes), only a step like 15 → 12 frames.
+// The first run's 16th is the subdivision nearest the seed's. Returns null when the onsets sit on `bpm`'s 16ths,
+// when the speed never changes, or when the walk explains too little (a fermata, rubato: the caller keeps what
+// it had). Else knots [{frame, beat, bpm}] from frame 0 beat 0, one per speed change, each beat on a 16th or a
+// triplet slot and each bpm taken from its knot-to-knot span, so a MIDI tempo map built from them lands every
+// knot on its exact frame (beatsAtFrame reads the same line). Tolerances shrink with the grid: the snap gate's
+// 1.6 frames holds anything on a 3-frame 16th (a "300 bpm" fit took 15/12/10-frame rows as one tempo) and
+// 12-frame rows on a 7.5-frame one; and no grid finer than 3.4 frames (a 2.5-frame one held a whole ending).
+const TM_TOL = 1.6, TM_SHARE = 0.12, TM_WIN = 16, TM_MIN_REGION = 24, TM_MIN_U = 3.4;
+const TM_SAME = [1, 2, 3, 4, 1 / 2, 1 / 3, 1 / 4, 3 / 2, 2 / 3, 4 / 3, 3 / 4];
+const tmTol = u => Math.min(TM_TOL, Math.max(0.75, u * 0.13));
+export function fitTempoMap(events, frameSec, bpm, seedBpm = 120) {
+  const on = [...new Set(events.filter(e => e.channel !== "noise" && e.drum == null).map(e => e.startFrame))].sort((a, b) => a - b);
+  if (on.length < TM_WIN * 2) return null;
+  const g0 = 60 / bpm / 4 / frameSec;
+  const offBeat = (b, u) => Math.abs(4 * b - Math.round(4 * b)) * u; // frames off the nearest 16th
+  { let far = 0; for (const f of on) if (offBeat(f / (4 * g0), g0) > tmTol(g0)) far++; if (far / on.length < TM_SHARE) return null; } // one tempo holds
+  // the coarsest unit the window's onsets sit on, anchored at its first onset, refined to its best fit within 3%
+  const quantum = w => {
+    const fit = u => { let n = 0, err = 0; for (const f of w) { const x = (f - w[0]) / u, e = Math.abs(x - Math.round(x)) * u; if (e <= tmTol(u)) { n++; err += e; } } return n >= w.length - 1 ? err : -1; };
+    let top = 0;
+    for (let u = Math.min(64, (w[w.length - 1] - w[0]) / 2); u >= TM_MIN_U; u -= 0.02) if (fit(u) >= 0) { top = u; break; }
+    if (!top) return null;
+    let best = top, bestErr = fit(top);
+    for (let u = top; u >= top * 0.97; u -= 0.005) { const e = fit(u); if (e >= 0 && e < bestErr - 1e-9) { best = u; bestErr = e; } }
+    return best;
+  };
+  const nearest = (q, ref) => { let u = q; for (let k = 1; k <= 8 && q / k >= TM_MIN_U; k++) if (Math.abs(Math.log(q / k / ref)) < Math.abs(Math.log(u / ref))) u = q / k; return u; };
+  const slot = b => { const s16 = Math.round(b * 4) / 4, s6 = Math.round(b * 6) / 6; return Math.abs(b - s16) <= Math.abs(b - s6) ? s16 : s6; };
+  const regions = []; // speeds: {fa, ba, u (frames per 16th), n onsets}
+  let u16 = 60 / seedBpm / 4 / frameSec, fa = 0, ba = 0, i = 0, strays = 0;
+  const beatAt = f => ba + (f - fa) / (4 * u16);
+  while (i < on.length) {
+    const q = quantum(on.slice(i, i + TM_WIN));
+    if (!q) return null;
+    const ug = nearest(q, u16);
+    const same = regions.length && TM_SAME.some(r => Math.abs(ug / u16 / r - 1) < 0.04);
+    const b = regions.length ? slot(beatAt(on[i])) : Math.round(on[i] / ug) / 4;
+    if (!same) { u16 = ug; regions.push({fa: on[i], ba: b, u: ug, n: 0}); }
+    fa = on[i]; ba = b; // every run re-anchors on its first onset: a grid line on both sides
+    let j = i + 1, last = i;
+    while (j < on.length) {
+      const x = (on[j] - fa) / ug;
+      if (Math.abs(x - Math.round(x)) * ug <= tmTol(ug)) { last = j; j++; continue; }
+      const y = j + 1 < on.length ? (on[j + 1] - fa) / ug : NaN;
+      if (Math.abs(y - Math.round(y)) * ug <= tmTol(ug)) { j++; continue; } // one stray onset is not a new run
+      break;
+    }
+    if (last === i) { if (++strays > on.length * 0.05) return null; last = i + 1; } // an onset no grid holds: step over it
+    regions[regions.length - 1].n += last - i;
+    i = last;
+    if (j >= on.length) { regions[regions.length - 1].n++; break; }
+  }
+  if (regions.length < 2 || regions.length > on.length / TM_MIN_REGION) return null;
+  if (regions.some((r, k) => k < regions.length - 1 && r.n < TM_MIN_REGION)) return null; // a speed held for a moment is a glitch, not a section
+  const knots = [{frame: 0, beat: 0}];
+  for (const r of regions.slice(1)) if (r.ba > knots[knots.length - 1].beat) knots.push({frame: r.fa, beat: r.ba});
+  if (knots.length < 2) return null;
+  for (let k = 0; k < knots.length; k++) {
+    const nx = knots[k + 1];
+    knots[k].bpm = +(nx ? 60 * (nx.beat - knots[k].beat) / ((nx.frame - knots[k].frame) * frameSec) : 60 / (4 * regions[regions.length - 1].u * frameSec)).toFixed(4);
+  }
+  // the map must hold the onsets it was read from (16ths or triplet slots, the tolerance of each span's grid)
+  let far = 0;
+  for (const f of on) { const k = knotAt(knots, f), u = 15 / k.bpm / frameSec, b = beatsAtFrame(knots, f, frameSec); if (Math.abs(b - slot(b)) * 4 * u > tmTol(u)) far++; }
+  return far / on.length < TM_SHARE ? knots : null;
+}
+function knotAt(map, f) { let k = map[0]; for (const m of map) if (m.frame <= f) k = m; else break; return k; }
+// a frame's beat on a tempo map (fitTempoMap's knots), or on one bpm when map is null
+export function beatsAtFrame(map, f, frameSec, bpm) {
+  if (!map) return f * frameSec * bpm / 60;
+  const k = knotAt(map, f);
+  return k.beat + (f - k.frame) * frameSec * k.bpm / 60;
+}
+
 // Stage 3: events -> the repo's .notes.txt format. Bars need a tempo the
 // chip doesn't carry — bpm/timesig come from the caller (known per song).
 // source/volNote name the chip: the Game Boy pipeline reuses this writer

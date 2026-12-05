@@ -58,6 +58,7 @@ import { fallActive } from "../render/roll.js";
 import { drawInst } from "../render/instrument.js";
 import { secToTick } from "../midi/parse.js";
 import { playSec } from "../audio/transport.js";
+import { heardSec } from "../audio/transport.js";
 import { pxPerTick } from "../render/roll.js";
 import { css } from "../render/roll.js";
 import { drawStripPlayhead } from "../render/roll.js";
@@ -953,7 +954,7 @@ export function drawFull(skipCursor) {
   // triangle under the ruler covered the first row of notes (Josh, 2026-10-04).
   if (skipCursor) { /* playbackFrame lays the playhead over the cached scene */ }
   else if (S.playing) {
-    const tick = secToTick(S.song, playSec());
+    const tick = secToTick(S.song, heardSec());
     const x = S.RULER_W + tick * ppt - S.view.x;
     ctx.fillStyle = css("--gold");
     ctx.fillRect(x, 0, 1.5, H);

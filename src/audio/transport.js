@@ -125,6 +125,23 @@ export function albumEndSec(seg, wholeEnd, hasMaterial, passes = ALBUM_PASSES, c
 }
 
 export function playSec() { return playSecAt(S.audio.currentTime); } // current position on the song timeline, seconds
+// What the ear hears lags the context clock: currentTime is where the graph renders, the speaker plays it
+// outputLatency later — 16 ms on a Mac's own output (Brave), 150–300 ms over Bluetooth (Josh #1921: "Retro play
+// header seems ahead of the music", AirPods/Bluetooth on the iPhone). Marks a person reads (playhead, clock, scrubber)
+// use heardSec(); the scheduler, loop seams, the metronome and pause/resume keep playSec(). The figure is read live
+// every frame, never a constant: AudioContext.outputLatency where the browser has it, else the Retro shell's
+// AVAudioSession outputLatency + ioBufferDuration (S.outLatencyNative, re-sent on every route change), else
+// baseLatency; the larger when both are there (they measure the same path, so never added). Every edition: the
+// Retro Player, Night Roll on the web and the iPad app's web build (its shell answers the same NowPlaying.latency).
+// Record keeps playSec(): a key is placed on the render clock, nothing here is taken off it.
+export const OUT_LATENCY_MAX_SEC = 1; // a figure past this is a bad report, not a device
+export function outputLatencySec() {
+  if (!S.audio) return 0;
+  const ok = v => Number.isFinite(v) && v > 0 ? v : 0;
+  const web = ok(S.audio.outputLatency) || ok(S.audio.baseLatency);
+  return Math.min(OUT_LATENCY_MAX_SEC, Math.max(web, ok(S.outLatencyNative)));
+}
+export function heardSec() { return playSecAt(S.audio.currentTime - outputLatencySec()); }
 export function playSecAt(t) { // …at context time t (a fill session's whole render starts at a T just ahead: chip-stream.js)
   if (S.loopSeg && S.loopSeg.spans) return seamAt(S.loopSeg.spans, t - S.playT0).pos; // a seam cycle: spans back to back (seam.js)
   const s = Math.max(0, t - S.playT0) + S.playOffset; // playT0 starts slightly ahead; a count-in holds the playhead at its start, even mid-song
@@ -494,7 +511,7 @@ async function playInner(fromSec, opts, gen) {
   S.followFree = false;
   const tick = () => {
     if (!S.playing) return;
-    const x = secToTick(S.song, playSec()) * pxPerTick();
+    const x = secToTick(S.song, heardSec()) * pxPerTick(); // follows the line the eye sees
     const W = wrap.clientWidth - S.RULER_W;
     const handMidGesture = S.drag && (S.drag.ruler || S.drag.rangeEdge || S.drag.bandEdge || S.drag.stripCursor || S.drag.seamEdge);
     if (S.followFree) {

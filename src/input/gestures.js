@@ -40,6 +40,7 @@ import { updateSubtitleImpl as updateSubtitle } from "../ui/chrome.js";
 import { moveSnapTicks } from "../model/grid.js";
 import { wrap } from "../render/roll.js";
 import { playSec } from "../audio/transport.js";
+import { heardSec } from "../audio/transport.js";
 import { tickToSec } from "../midi/parse.js";
 import { FALL_WINDOW } from "../render/instrument.js";
 import { instGeom } from "../render/instrument.js";
@@ -365,7 +366,7 @@ export function finalizeLasso() {
   if (fallActive()) {
     // fall geometry: x = key column, y = time (bottom edge = now, later above)
     const W = wrap.clientWidth, H = wrap.clientHeight;
-    const nowSec = S.playing ? playSec() : tickToSec(S.song, S.playCursor);
+    const nowSec = S.playing ? heardSec() : tickToSec(S.song, S.playCursor);
     const pps = H / FALL_WINDOW;
     const sLo = nowSec + (H - y1) / pps, sHi = nowSec + (H - y0) / pps;
     const g = instGeom(W);
@@ -440,7 +441,7 @@ export function toggleSel(hit) { // lasso-mode tap on a note: in/out of the sele
 }
 export function fallHitNote(pos) { // reverse of drawFall's geometry
   const W = wrap.clientWidth, H = wrap.clientHeight;
-  const nowSec = S.playing ? playSec() : tickToSec(S.song, S.playCursor);
+  const nowSec = S.playing ? heardSec() : tickToSec(S.song, S.playCursor);
   const pps = H / FALL_WINDOW;
   const g = instGeom(W);
   let best = null;

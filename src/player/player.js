@@ -13,7 +13,7 @@ import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
-import { stop, play, playSec, albumStrip, playCancel } from "../audio/transport.js";
+import { stop, play, playSec, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
 import { clampViewImpl as clampView } from "../ui/chrome.js";
 import { canvas, pxPerTick } from "../render/roll.js";
@@ -31,7 +31,7 @@ import { bundledPath } from "../platform/folder.js";
 import { recentSongs } from "../platform/base.js";
 import { idbDraftDelete, impSrcDelete, idbNsfGet } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
-import { nowPlayingUpdate, nowPlayingHandlers, nowPlayingCarPlayHooks } from "./nowplaying.js";
+import { nowPlayingUpdate, nowPlayingHandlers, nowPlayingCarPlayHooks, nowPlayingLatencyWatch } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
@@ -510,9 +510,9 @@ export function playerNowTimes() {
   const whole = S.songEndTick > 0 ? tickToSec(S.song, S.songEndTick) : 0;
   const fit = (duration, position) => Number.isFinite(duration) && duration > 0 ? {duration, position: Math.max(0, Math.min(duration, position || 0))} : null;
   if (!S.playing) { const np = S.player.np; return fit(np && np.key === S.currentPath && np.duration > 0 ? np.duration : whole, S.player.pausedAt); }
-  if (S.albumRun && S.albumEndAbs !== null) return fit(S.albumEndAbs + S.playOffset, Math.max(0, S.audio.currentTime - S.playT0) + S.playOffset);
+  if (S.albumRun && S.albumEndAbs !== null) return fit(S.albumEndAbs + S.playOffset, Math.max(0, S.audio.currentTime - outputLatencySec() - S.playT0) + S.playOffset);
   const seg = S.loopSeg;
-  return fit(seg && !seg.spans && seg.end > seg.start ? seg.end : whole, playSec());
+  return fit(seg && !seg.spans && seg.end > seg.start ? seg.end : whole, heardSec());
 }
 // the system counts the position forward by itself from the last report; a loop wrap, a seek or a length that
 // arrived late (the run's end is set when play really starts) puts it wrong, and only then is it told again
@@ -538,7 +538,7 @@ export function playerProgress() {
   const el = $("playertime"); if (!el) return;
   const dur = playerSongLen();
   const scrub = S.player.scrub;
-  const pos = !S.song ? 0 : scrub ? scrub.sec : S.playing ? playSec() : (S.player.pausedAt || 0);
+  const pos = !S.song ? 0 : scrub ? scrub.sec : S.playing ? heardSec() : (S.player.pausedAt || 0);
   const at = dur ? Math.max(0, Math.min(pos, dur)) : 0;
   el.textContent = dur ? fmtClock(at) + " / " + fmtClock(dur) : "";
   const f = dur ? at / dur : 0;
@@ -622,7 +622,7 @@ export function initPlayerScrub() {
     if (!step && e.key !== "Home") return;
     e.preventDefault(); e.stopPropagation(); // the DAW's arrows move the cursor by bars
     if (!S.song) return;
-    const now = S.playing ? playSec() : (S.player.pausedAt || 0);
+    const now = S.playing ? heardSec() : (S.player.pausedAt || 0);
     playerSeek(e.key === "Home" ? 0 : Math.min(now, playerSongLen()) + step);
   });
 }
@@ -1511,6 +1511,7 @@ export function playerBrandPaint(brand) {
 
 // ---- wiring
 export function initPlayer1() {
+  nowPlayingLatencyWatch(sec => { S.outLatencyNative = sec; }); // every edition: the playhead follows the ear (Josh #1921; the DAW shell answers too)
   if (!PLAYER) return;
   playerPrefsLoad();
   const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null; // the vm harness has no querySelector

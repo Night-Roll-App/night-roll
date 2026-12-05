@@ -20534,3 +20534,29 @@ test("auto track groups: real files, read-only — a SNES and an N64 capture ope
   const ps1 = open(AUTO_REAL.ps1);
   assert.ok(!ps1.some(g => /^(Program|Sample|Instrument) /.test(g)), "PS1 waits for the inst: recapture: " + ps1.join(", "));
 });
+
+test("Night Roll (web + iPad app): the playhead shows what is HEARD — the render clock minus the output latency, read live; the scheduler and Record keep the render clock (twin of Retro #1921)", async () => {
+  for (const edition of ["web", "app"]) {
+    const a = await createApp({edition}); const arun = c => a.run(c);
+    arun(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.playing = true; S.playOffset = 0; S.loopSeg = null;
+      S.audio = {currentTime: 110, outputLatency: 0.25, baseLatency: 0.005}; S.playT0 = 100`);
+    assert.ok(Math.abs(arun("playSec()") - 10) < 1e-9, edition + ": the scheduler's clock is untouched");
+    assert.ok(Math.abs(arun("tickToSec(S.song, curTick())") - 9.75) < 1e-6, edition + ": the roll's playhead is 250 ms behind the render clock: " + arun("tickToSec(S.song, curTick())"));
+    // WKWebView has no outputLatency: the shell's AVAudioSession figure, sent on a route change
+    arun("S.audio.outputLatency = undefined");
+    a.winDispatch({type: "nr-output-latency", sec: 0.2});
+    assert.ok(Math.abs(arun("tickToSec(S.song, curTick())") - 9.8) < 1e-6, edition + ": the shell's figure is used: " + arun("tickToSec(S.song, curTick())"));
+  }
+  // Record places a key at the render clock (no latency compensation of its own, so nothing is taken off twice)
+  const r = await createApp(); const rrun = c => r.run(c);
+  rrun(`createComposition(120, 4, 4); ensureAudio(); selTrack = 0; playOffset = 0; loopSeg = null; playing = true;
+    playT0 = audio.currentTime; recording = true; recTake = []; recPending = new Map(); localStorage.removeItem("ff1roll-recsnap");
+    S.outLatencyNative = 0.25`);
+  r.tick(100);
+  rrun(`recNoteOn("k1", 64, 90)`); r.tick(200); rrun(`recNoteOff("k1")`);
+  assert.equal(rrun("song.tracks[0].notes[0].t"), 96, "Record: 0.1 s on the render clock = tick 96, untouched by the 250 ms");
+  // the iPad app's shell answers the boot query
+  const app2 = await createApp({edition: "app", window: {Capacitor: {isNativePlatform: () => true, nativePromise: (p, m) => Promise.resolve(p === "NowPlaying" && m === "latency" ? {sec: 0.18} : {})}}});
+  for (let i = 0; i < 5; i++) await new Promise(res => setImmediate(res));
+  assert.ok(Math.abs(app2.run("S.outLatencyNative") - 0.18) < 1e-9, "boot asks the iPad app's shell: " + app2.run("S.outLatencyNative"));
+});

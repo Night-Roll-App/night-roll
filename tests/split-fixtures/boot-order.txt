@@ -456,6 +456,7 @@ S.wmOpeners.drummersheet = openDrummer;
 const sheet = document.getElementById("drummersheet");
 if (sheet && typeof MutationObserver !== "undefined") new MutationObserver(() => audUi()).observe(sheet, {attributes: true, attributeFilter: ["class"]});
 audUi();
+nowPlayingLatencyWatch(sec => { S.outLatencyNative = sec; });
 if (!PLAYER) return;
 playerPrefsLoad();
 const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null;

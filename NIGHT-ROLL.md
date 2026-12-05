@@ -6295,6 +6295,54 @@ tests/spc-render.test.mjs "KON wins over a KOFF bit…", tests/import-audit.test
 (scoring on synthetic signals; the real DQ/Dracula X rips when present, CI
 skips).
 
+## Tempo maps for drivers that change speed (tools/nsf/notes.mjs fitTempoMap) — 2026-12-05
+
+Josh #1931 (Retro Player): Metal Storm's final boss "gets faster and faster …
+but our bar numbers remain equally spaced". Measured from the rip (NSF track
+12): the bass plays one note per row, and the rows are 15 frames apart for 32
+notes, then 12 (32), 10 (64), 9 (32), 8 (32) and 7 from frame 2048 on — the
+same rows, played faster. The capture wrote ONE tempo (128.68 bpm, the 7-frame
+section's) with raw timing, so the bass went from 8 notes a bar to 16 while
+every bar lasted 1.87 s.
+
+`captureChipTrack` now asks `fitTempoMap(events, frameSec, bpm)` whenever the
+snap gate fails or the fitted 16th is 4.5 frames or less (the gate's 1.6 frames
+holds anything there; a script that sped up 15/12/10 frames fitted "300 bpm"
+and snapped). From the onsets alone (no driver or game table) it walks runs:
+a run's grid is the subdivision of its 16-onset window's coarsest grid nearest
+the current 16th, held while the onsets sit on it (tolerance 0.13 × the grid,
+0.75–1.6 frames). A run whose grid is the current 16th × 1, 2, 3, 4, 3/2, 4/3
+or an inverse (within 4%) keeps the tempo (finer notes, triplets, a driver's
+rounding); any other ratio is a new speed. No grid is finer than 3.4 frames. Each speed must hold ≥ 24 onsets, the map must put ≥ 88%
+of the onsets on a 16th or triplet slot, else null and the capture is what it
+was. Knots `[{frame, beat, bpm}]` start at frame 0 beat 0, each later beat on a
+grid slot, each bpm from its knot-to-knot span, so the MIDI tempo map plays
+every knot at its exact frame. `makeMidi({tempoMap})` writes a tempo event per
+knot and reads every frame through it (`beatsAtFrame`); the loop anchor and
+target do too. The capture returns `tempoMap` (the bpms) and the import row
+reads "120→257bpm". Metal Storm's final boss now: 120, 150, 180, 200, 225,
+257.15 bpm at bars 1, 5, 9, 17, 21, 25; 8 bass notes in every bar; bars 2.0 s
+long at the start, 0.93 s at the end. A 2× change is never a tempo change (it
+reads as finer notes at the same speed), so a driver that doubles its speed
+keeps one tempo; a 4:3 step reads as triplets.
+
+Sweep (2026-12-05, every playlist track of the 132 NES rips in
+music-downloads, 75 s like an import): 2,437 tracks, 818 kept raw timing
+before; 3 get a map — Metal Storm's final boss, Metal Gear's Game Over
+(225 → 180) and Ironsword's "Falling..." (204 → 180). None is in a published
+album, so nothing was re-captured. Looser first cuts mapped 46 tracks, mostly
+2× "speed-ups" that are 16ths after 8ths and 1–2% wobbles; hence the rules above.
+
+The own beat (`findOwnBeat`) is a straight line in ticks, and the ticks now
+follow the speed, so a capture with a map either sits on its file grid (no own
+beat: the ruler is the file's bars, which follow the map) or gets an own beat
+that the tempo map carries the same way. Stored captures change only when
+imported again; a re-capture of a published song whose map appears is a
+changed timeline (tools/capture-diff.mjs MOVED → `-recapture` copy).
+Tests: tests/tempo-map.test.mjs (fixture tests/fixtures/metal-storm-final-boss.json,
+the rip's reconstructed events — derived data, no ROM bytes — and a register
+script through `captureChipTrack`).
+
 ## Re-capture (tools/recapture.mjs + tools/capture-diff.mjs) — 2026-10-06
 
 The safe re-capture plan of docs/plans/2026-10-06-capture-fidelity-audit.md
@@ -12780,3 +12828,20 @@ docs/plans/2026-11-29-demo-albums.md (PS1 and N64 left out). The files are ours,
 - tests/demo-albums.test.mjs: every arranged note comes back from the console's own CPU + reconstructor on two passes,
   the renderers are not silent, and the app's import (importTagged / importAlbums / nsfeExpand / expandZips +
   captureChipTrack) names one album per system with the scene titles and captures ≥ 97% of the notes.
+
+## Heard time vs render time (Retro #1921, 2026-12-05)
+
+`AudioContext.currentTime` is where the graph renders; the ear hears it the output's latency later (16 ms on a
+Mac's speakers in Brave, 150–300 ms over Bluetooth/AirPods). `playSec()` stays the render clock for everything that
+schedules, wraps or resumes (chip-stream pumps, seams, metronome, pause/resume, record). Marks a person reads use
+`heardSec()` = `playSecAt(currentTime - outputLatencySec())`: the roll/tracks/score playhead and strip
+(`curTick`, `stripPlayheadX`), the follow scroll, the keyboard lights and Fall, the Retro dock's clock and scrubber,
+the lock-screen position. `outputLatencySec()` reads, every frame, the larger of `AudioContext.outputLatency`
+(else `baseLatency`) and `S.outLatencyNative` — the Retro shell's AVAudioSession `outputLatency + ioBufferDuration`,
+asked at boot (`NowPlaying.latency`) and re-sent on every route change (`nr-output-latency` {sec};
+src/player/nowplaying.js `nowPlayingLatencyWatch`). WKWebView reports no `outputLatency`, so on iOS only the shell
+knows it. Every edition (2026-12-05): the Retro Player, Night Roll web, and the iPad app's web build, whose shell
+(night-roll-app `NowPlayingPlugin`, `latency` only) answers the same call and event; `initPlayer1` starts the watch
+before its `PLAYER` gate. Record (`recNoteOn`/`recNoteOff`) places keys on `playSec()` with no latency handling of its
+own, so nothing is taken off twice. The native iPad app does the same in Swift: NightRollCore `HeardPosition`, used by
+`Player.framePosition` / `peekPosition`; the metronome reads `renderFramePosition`.

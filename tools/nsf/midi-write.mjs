@@ -348,13 +348,17 @@ makeMidi.yielding = async (events, opts, budgetMs = 12) => {
   while (!(r = g.next()).done) if (now() - last >= budgetMs) { await microYield(); last = now(); }
   return r.value;
 };
-function* makeMidiSteps(events, {bpm, tsNum = 4, tsDen = 4, frameSec, snap = true, chans = NES_CHANS, drum = noiseDrum, volMax = 15, shape = undefined, warnings = null}) {
+function* makeMidiSteps(events, {bpm, tempoMap = null, tsNum = 4, tsDen = 4, frameSec, snap = true, chans = NES_CHANS, drum = noiseDrum, volMax = 15, shape = undefined, warnings = null}) {
   chans = {...chans, drums: 9};
-  const usq = Math.round(6e7 / bpm);
+  // tempoMap (tools/nsf/notes.mjs fitTempoMap: a driver that changes its own speed): [{frame, beat, bpm}] knots,
+  // each a tempo event at its beat, frames read through it; without one, one tempo from frame 0
+  const knots = tempoMap && tempoMap.length ? tempoMap : [{frame: 0, beat: 0, bpm}];
+  const knotAt = f => { let k = knots[0]; for (const m of knots) if (m.frame <= f) k = m; else break; return k; };
   // snap:false keeps raw hardware timing — for through-composed pieces with
   // tempo changes/fermatas (epilogue) that no single grid can follow
   const toTick = frames => {
-    const b = frames * frameSec / (60 / bpm);
+    const k = knotAt(frames);
+    const b = k.beat + (frames - k.frame) * frameSec / (60 / k.bpm);
     return Math.round((snap ? snapBeat(b) : b) * PPQ);
   };
   const byCh = {};
@@ -383,7 +387,7 @@ function* makeMidiSteps(events, {bpm, tsNum = 4, tsDen = 4, frameSec, snap = tru
     const ve = e.volEnd != null && e.vol != null && e.volEnd < e.vol
       ? Math.max(8, Math.round(e.volEnd / volMax * 127)) : undefined;
     const key = e.kit ? e.channel : e.drum != null ? "drums" : e.channel;
-    const tpf = frameSec / (60 / bpm) * PPQ;
+    const tpf = frameSec / (60 / knotAt(e.startFrame).bpm) * PPQ;
     const env = e.volSeries ? shapeFromSeries(e, v, d, tpf, volMax, shape) : undefined;
     const bend = e.bendSeries ? bendFromSeries(e, d, tpf) : undefined;
     const duties = e.dutySeries ? dutiesFromSeries(e, d, tpf) : undefined;
@@ -452,7 +456,7 @@ function* makeMidiSteps(events, {bpm, tsNum = 4, tsDen = 4, frameSec, snap = tru
   }
   const metas = [
     {t: 0, d: [0xFF, 0x58, 4, tsNum, Math.round(Math.log2(tsDen)), 24, 8]},
-    {t: 0, d: [0xFF, 0x51, 3, (usq >> 16) & 255, (usq >> 8) & 255, usq & 255]},
+    ...knots.map(k => { const usq = Math.round(6e7 / k.bpm); return {t: Math.round(k.beat * PPQ), d: [0xFF, 0x51, 3, (usq >> 16) & 255, (usq >> 8) & 255, usq & 255]}; }),
   ];
   const tracks = [trackBytes("conductor", [], 0, metas)];
   const used = new Set(Object.entries(byCh).filter(([n, l]) => l.length && chans[n] != null).map(([n]) => chans[n]));

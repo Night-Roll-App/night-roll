@@ -45,6 +45,20 @@ export function nowPlayingHandlers(h) { // h: {play, pause, toggle, next, prev, 
   if (typeof window !== "undefined" && window.addEventListener)
     window.addEventListener("nr-remote-command", e => { const name = nowPlayingCommandName(e); if (REMOTE_COMMANDS.includes(name) && h[name]) h[name](); });
 }
+// The output's latency as the shell measures it (AVAudioSession outputLatency + ioBufferDuration: 150–300 ms on
+// Bluetooth, Josh #1921). WKWebView's AudioContext has no outputLatency, so the playhead ran that far ahead of the
+// ear. Asked once at boot (NowPlaying.latency → {sec}) and told again on every route change as the window event
+// `nr-output-latency` {sec}; set(sec) stores it (transport.js outputLatencySec reads it every frame). A shell without
+// the method or the event leaves it at 0.
+export function nowPlayingLatencyValue(e) {
+  const v = e && (typeof e.sec === "number" ? e.sec : e.detail && e.detail.sec);
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 2 ? v : null;
+}
+export function nowPlayingLatencyWatch(set) {
+  if (typeof window === "undefined" || !window.addEventListener) return;
+  window.addEventListener("nr-output-latency", e => { const v = nowPlayingLatencyValue(e); if (v !== null) set(v); });
+  if (nowPlayingNative()) nativeCall("NowPlaying", "latency", {}).then(r => { const v = nowPlayingLatencyValue(r); if (v !== null) set(v); }).catch(() => { /* an older shell (Retro 1.1 build 8 and before) */ });
+}
 // CarPlay (app-player CarPlaySceneDelegate.swift, off until Apple grants the entitlement): the car's list asks the
 // page for the library and starts a track the way a tap in the Library does. h: {games: () => playerGames(),
 // play: (id, index) => bool}
