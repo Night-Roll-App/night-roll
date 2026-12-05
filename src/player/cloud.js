@@ -21,7 +21,7 @@ import { CONSOLE_OF, idbNsfGet, draftStoreKey } from "../platform/storage.js";
 import { b64, sha256Hex } from "../platform/export-core.js";
 import { songLS } from "../platform/songstore.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
-import { chipExt } from "../audio/chip.js";
+import { chipExt, CHIPS } from "../audio/chip.js";
 import { playerGames } from "./player.js";
 
 export const CLOUD_PIECE = 4 * 1024 * 1024;
@@ -120,7 +120,7 @@ function libraryGame(folder) { try { return playerGames().find(g => g.local && g
 export function cloudAfterImport(sess, a) {
   if (!cloudPlugin() || !sess || !Array.isArray(sess.cloudFiles) || !sess.cloudFiles.length || !a) return false;
   const folder = sess.slug ? (CONSOLE_OF[sess.chip || "nsf"] || "imports") + "/" + sess.slug : ""; // capture.js impDirFor, past "albums/"
-  if (folder) S.cloud.gone.delete(folder); // imported again after a remove: it is his again
+  if (folder) { S.cloud.gone.delete(folder); triesForget(folder); } // imported again (after a remove, or set aside): his again, tried afresh
   S.cloud.queue.push({files: sess.cloudFiles, title: String(a.label || ""), system: CONSOLE_OF[sess.chip] || "other", songs: a.ok || 0, folder});
   cloudDrain();
   return true;
@@ -144,14 +144,20 @@ export async function cloudDrain() {
         try {
           const files = await cloudGameFiles(g.files);
           if (!files.length) continue;
+          // the folder is named only with its songs: a folder without a sig would read as "sent" to no plan, and the
+          // backfill would send the same game again as a second set
           const lib = g.folder ? libraryGame(g.folder) : null, sig = lib ? await cloudGameSig(gameKeys(lib)) : "";
           const token = cloudToken();
-          const done = await cloudStageGame(fs, token, {...g, files, id: await cloudSetId(files), sig}, () => !(g.folder && c.gone.has(g.folder)) && cloudUsable(c.status));
-          if (done) await p.put({token});
+          const keep = () => !(g.folder && c.gone.has(g.folder)) && cloudUsable(c.status);
+          const done = await cloudStageGame(fs, token, {...g, folder: sig ? g.folder : "", files, id: await cloudSetId(files), sig}, keep);
+          if (done && keep()) await p.put({token});
+          else if (done) await cloudUnstageOwn(fs, token); // removed while stage.json was written
         } catch (err) { c.pageError = "a game could not be handed to iCloud: " + (err && err.message || err); }
       }
       if (!c.want) break;
-      const more = await cloudBackfillStep(p, fs);
+      let more = false;
+      try { more = await cloudBackfillStep(p, fs); }
+      catch (err) { c.pageError = "the Library backup could not look at the Library: " + (err && err.message || err); c.want = false; c.backfill = null; }
       cloudPaint();
       if (!more) break;
     }
@@ -163,6 +169,11 @@ export async function cloudDrain() {
 export const CLOUD_TRY_KEY = "nr-cloud-try"; // localStorage {folder: tries}: device-local bookkeeping, never song state
 export const CLOUD_TRIES = 3;
 function triesLoad() { try { const t = JSON.parse(localStorage.getItem(CLOUD_TRY_KEY) || "{}"); return t && typeof t === "object" ? t : {}; } catch (err) { return {}; } }
+function triesForget(folder) { const t = triesLoad(); if (folder in t) { delete t[folder]; triesSave(t); } }
+async function cloudUnstageOwn(fs, token) { try { await fs.rmdir({path: CLOUD_STAGE + "/" + token, directory: "CACHE", recursive: true}); } catch (err) { /* the shell clears what is left */ } }
+// look again later (an import running, iCloud behind, the song store not read yet); one timer at a time
+function cloudLater(ms) { const c = S.cloud; if (!c.retry) c.retry = setTimeout(() => { c.retry = 0; cloudDrain(); }, ms); }
+export const CLOUD_AHEAD = 3; // games staged or uploading before the backfill waits for iCloud: Caches never holds a second Library
 function triesSave(t) { try { if (Object.keys(t).length) localStorage.setItem(CLOUD_TRY_KEY, JSON.stringify(t)); else localStorage.removeItem(CLOUD_TRY_KEY); } catch (err) { /* full or private: counted this launch only */ } }
 
 // The music files a Library game came from, rebuilt from this device's record of it ({bytes, tracks, chip, libs} under
@@ -170,13 +181,34 @@ function triesSave(t) { try { if (Object.keys(t).length) localStorage.setItem(CL
 // "<slug>.<ext>"), each song's own file (a per-file set, or a set's second file), the set's library files, and a
 // playlist written from the songs' titles in the game's order (NSF/GBS: the Zophar line shape parseM3u reads, with no
 // length so the other device measures each song as any import does; a per-file set: its file names in order). Nothing
-// kept (a MIDI import, a Genesis set, whose files are not stored): []. stubOf(key): the song's draft stub, parsed.
+// kept (a MIDI import, a Genesis set, whose files are not stored): []. A music file that is not this kind's (the record
+// is keyed by slug alone: another console's game of the same slug wrote it): null — nothing is sent, it is counted.
+// Names are final here (cloudName; another file of one name gets " (2)"), so the playlist names what is staged.
+// stubOf(key): the song's draft stub, parsed.
+export const CLOUD_REBUILT = "# Night Roll Retro Player: rebuilt from the Library (titles and order); not the rip's own playlist";
+const sameBytes = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
 export function cloudLibraryFiles(game, rec, stubOf) {
   if (!game || !rec || typeof rec !== "object") return [];
   const kind = rec.chip || "nsf", ext = chipExt(kind), slug = String(game.folder || "").split("/").pop() || "game";
   const tracks = rec.tracks && typeof rec.tracks === "object" ? rec.tracks : {};
-  const out = [], names = new Set(), lines = [];
-  const add = (name, bytes) => { if (!bytes || names.has(name.toLowerCase())) return; names.add(name.toLowerCase()); out.push({name, bytes}); };
+  const out = [], byName = new Map(), lines = [];
+  let bad = false;
+  const music = (name, b) => { const chip = CHIPS[kind]; if (chip && chip.magic && !chip.magic(b, name)) bad = true; };
+  const add = (name0, bytes, isMusic) => { // → the name it is staged under
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let name = cloudName(name0);
+    const key = n => n.toLowerCase();
+    if (byName.has(key(name))) {
+      if (sameBytes(byName.get(key(name)), b)) return name;
+      const dot = name.lastIndexOf("."), stem = dot > 0 ? name.slice(0, dot) : name, x = dot > 0 ? name.slice(dot) : "";
+      let i = 2;
+      while (byName.has(key(stem + " (" + i + ")" + x))) i++;
+      name = stem + " (" + i + ")" + x;
+    }
+    if (isMusic) music(name, b);
+    byName.set(key(name), b); out.push({name, bytes: b});
+    return name;
+  };
   let wholeName = null, wholeUsed = false;
   for (const [title0, key] of game.songs.concat(game.effects || [])) {
     const base = String(key).split("/").pop().replace(/\.mid$/i, "");
@@ -187,19 +219,24 @@ export function cloudLibraryFiles(game, rec, stubOf) {
     const src = typeof st.src === "string" ? st.src : "", hash = src.lastIndexOf("#");
     const file = hash > 0 && /^\d+$/.test(src.slice(hash + 1)) ? src.slice(0, hash) : src;
     const title = String(st.title || title0 || base);
-    if (tr.bytes) { const name = file || base + ext; add(name, tr.bytes); lines.push({file: name, n: tr.n || 1, title, own: !tr.vault}); }
+    if (tr.bytes) { const name = add(file || base + ext, tr.bytes, true); lines.push({file: name, n: tr.n || 1, title, own: !tr.vault}); }
     else if (rec.bytes) { wholeUsed = true; if (!wholeName && file) wholeName = file; lines.push({file: null, n: tr.n || 1, title}); }
   }
-  if (wholeUsed) { wholeName = wholeName || slug + ext; add(wholeName, rec.bytes); }
-  for (const [name, bytes] of Object.entries(rec.libs && typeof rec.libs === "object" ? rec.libs : {})) add(name, bytes);
+  if (wholeUsed) wholeName = add(wholeName || slug + ext, rec.bytes, true);
+  for (const [name, bytes] of Object.entries(rec.libs && typeof rec.libs === "object" ? rec.libs : {})) if (bytes) add(name, bytes, false);
+  if (bad) return null;
   if (!out.length || !lines.length) return [];
   const slotted = kind === "nsf" || kind === "gbs";
-  const clean = s => String(s).replace(/[\r\n]+/g, " ").replace(/ - /g, " – ").replace(/,/g, "\\,");
-  const text = slotted
+  // parseM3u splits "Game - Artist - Title" on " - " outside brackets: NSF re-joins what follows the artist, so only the
+  // game's own " - " must go; a GBS title comes first, so its " - " outside brackets must go. His title is kept otherwise.
+  const flat = s => String(s).replace(/[\r\n]+/g, " ").replace(/,/g, "\\,");
+  const outside = s => { let d = 0, o = ""; for (let i = 0; i < s.length; i++) { const ch = s[i]; if ("([{".includes(ch)) d++; else if (")]}".includes(ch)) d = Math.max(0, d - 1); if (!d && s.startsWith(" - ", i)) { o += " – "; i += 2; continue; } o += ch; } return o; };
+  const gameT = flat(game.title).replace(/ - /g, " – ");
+  const text = CLOUD_REBUILT + "\n" + (slotted
     ? lines.map(l => (l.file || wholeName) + "::" + kind.toUpperCase() + "," + (kind === "gbs" ? l.n - 1 : l.n) + "," +
-        (kind === "gbs" ? clean(l.title) + " -  - " + clean(game.title) : clean(game.title) + " -  - " + clean(l.title)) + ",0:00:00,,").join("\n") + "\n"
-    : lines.filter(l => l.own).map(l => l.file).join("\n") + "\n";
-  add(slug + ".m3u", new TextEncoder().encode(text));
+        (kind === "gbs" ? outside(flat(l.title)) + " -  - " + gameT : gameT + " -  - " + flat(l.title)) + ",0:00:00,,").join("\n")
+    : lines.filter(l => l.own).map(l => l.file).join("\n")) + "\n";
+  add(slug + ".m3u", new TextEncoder().encode(text), false);
   return out;
 }
 
@@ -209,25 +246,33 @@ export function cloudLibraryFiles(game, rec, stubOf) {
 export async function cloudBackfillPlan(p) {
   const k = await p.known({clean: true});
   const sent = (k && k.sent && typeof k.sent === "object") ? k.sent : {}, staged = new Set((k && k.staged) || []);
+  const refused = (k && k.refused && typeof k.refused === "object") ? k.refused : {};
   const tries = triesLoad(), todo = [];
-  let setAside = 0;
+  let setAside = 0, refusedN = 0;
   for (const g of playerGames()) {
     if (!g.local || !g.folder || S.cloud.gone.has(g.folder) || !cloudImportFolder(g.folder)) continue; // a MIDI folder keeps no files
     const sig = await cloudGameSig(gameKeys(g));
     if (sent[g.folder] === sig || staged.has(g.folder)) continue;
+    if (refused[g.folder] === sig) { refusedN++; continue; } // the shell could not take these songs as written: not again
     if ((+tries[g.folder] || 0) >= CLOUD_TRIES) { setAside++; continue; }
     todo.push({folder: g.folder, sig});
   }
   todo.sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0));
-  return {total: todo.length, done: 0, sent: 0, noFiles: 0, setAside, failed: 0, todo};
+  return {total: todo.length, done: 0, sent: 0, noFiles: 0, notTheirs: 0, setAside, refused: refusedN, failed: 0, todo};
 }
 // One game of the backfill. true: look again (more to do); false: finished, stopped, or waiting for a later wake.
 export async function cloudBackfillStep(p, fs) {
   const c = S.cloud;
   if (typeof p.known !== "function") { c.want = false; return false; } // a shell from before slice 4
   if (!cloudUsable(c.status)) { c.want = false; c.backfill = null; return false; }
-  if (S.impQueue && !S.impQueue.done) return false; // an import is running: its own albums go up through 1; this waits for the next wake
-  if (!songLS.ready()) { if (!c.retry) c.retry = setTimeout(() => { c.retry = 0; cloudDrain(); }, 5000); return false; } // the Library is not read yet: "absent" would mean "not known"
+  if (S.impQueue && !S.impQueue.done) { cloudLater(10000); return false; } // an import is running: its own albums go up through 1
+  if (!songLS.ready()) { cloudLater(5000); return false; } // the Library is not read yet: "absent" would mean "not known"
+  // iCloud as it is now, before each game: signed out mid-run stops; iCloud behind (games staged or not confirmed yet)
+  // waits, so the Library is never copied into Caches faster than it goes up
+  const st = await p.status().catch(() => null);
+  if (st) c.status = st;
+  if (!cloudUsable(c.status)) { c.want = false; c.backfill = null; return false; }
+  if ((c.status.waiting || 0) + (c.status.uploading || 0) >= CLOUD_AHEAD) { cloudLater(15000); return false; }
   if (!c.backfill || !c.backfill.todo) c.backfill = await cloudBackfillPlan(p);
   const b = c.backfill, item = b.todo.shift();
   if (!item) { b.todo = null; c.want = false; return false; }
@@ -235,24 +280,27 @@ export async function cloudBackfillStep(p, fs) {
   if (!g || c.gone.has(item.folder) || (await cloudGameSig(gameKeys(g))) !== item.sig) { b.done++; return true; } // removed or changed since the plan: the next plan sees it as it is
   const tries = triesLoad();
   tries[item.folder] = (+tries[item.folder] || 0) + 1; triesSave(tries); // before the record is read: a kill while it is written counts
+  let token = "";
   try {
     let rec = await idbNsfGet(g.folder.split("/").pop());
     // the record is keyed by the slug alone: one whose chip files under another console is that game's, not this one's
     if (rec && g.folder.split("/")[0] !== "imports" && (CONSOLE_OF[rec.chip || "nsf"] || "") !== g.folder.split("/")[0]) rec = null;
     const raw = cloudLibraryFiles(g, rec, key => { try { return JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { return null; } });
-    const files = raw.length ? await cloudGameFiles(raw) : [];
-    if (!files.length) b.noFiles++;
+    const files = raw && raw.length ? await cloudGameFiles(raw) : [];
+    if (raw === null) b.notTheirs++;
+    else if (!files.length) b.noFiles++;
     else {
-      const token = cloudToken();
+      token = cloudToken();
       const keep = () => !c.gone.has(item.folder) && cloudUsable(c.status);
       const songs = g.songs.length + (g.effects || []).length;
       const done = await cloudStageGame(fs, token, {files, id: await cloudSetId(files), title: g.title, system: cloudSystemOf(g.folder), songs, folder: item.folder, sig: item.sig}, keep);
       if (done && keep()) { await p.put({token}); b.sent++; }
-      else if (done) { try { await fs.rmdir({path: CLOUD_STAGE + "/" + token, directory: "CACHE", recursive: true}); } catch (err) { /* cleared by the shell */ } }
+      else if (done) await cloudUnstageOwn(fs, token);
     }
-    const t = triesLoad(); delete t[item.folder]; triesSave(t);
+    triesForget(item.folder);
   } catch (err) {
     b.failed++;
+    if (token) await cloudUnstageOwn(fs, token); // half written: not left in Caches until the next plan
     c.pageError = "a game already in the Library could not be handed to iCloud: " + (err && err.message || err);
   }
   b.done++;
@@ -269,6 +317,7 @@ export function cloudForget(folder) {
   if (!folder) return;
   const c = S.cloud;
   c.gone.add(folder);
+  triesForget(folder);
   c.queue = c.queue.filter(g => g.folder !== folder);
   const p = cloudPlugin();
   if (p && typeof p.unstage === "function") p.unstage({folder}).catch(() => { /* the shell answers next time */ });
@@ -293,6 +342,8 @@ function cloudLineNow() { const c = S.cloud; return cloudStatusLine(c.status, c.
 export function cloudBackfillReport(b) {
   if (!b) return "Library backup: not started on this launch";
   return "Library backup: " + b.done + " of " + b.total + " handled this launch, " + b.sent + " sent, " + b.noFiles + " with no files kept on this device (MIDI or Genesis), " + b.failed + " failed" +
+    (b.notTheirs ? "\nkept files not that game's (another game of the same name wrote them; not sent): " + b.notTheirs : "") +
+    (b.refused ? "\nrefused by iCloud as written (not sent again until the game changes): " + b.refused : "") +
     (b.setAside ? "\nset aside after " + CLOUD_TRIES + " tries (they go up when imported again): " + b.setAside : "");
 }
 function cloudPaint() {

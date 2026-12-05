@@ -3164,7 +3164,7 @@ const bfApp = async (extra) => {
   const idb = makeFakeIdb();
   const app = await createApp({edition: "player", idb, storage: {...bfLibrary(), ...((extra && extra.storage) || {})}});
   const bytes = n => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (i * 7 + n) % 256; return b; };
-  app.context.__alpha = (extra && extra.alpha) || bytes(1000); app.context.__s1 = bytes(300); app.context.__s2 = bytes(301); app.context.__delta = bytes(50);
+  app.context.__alpha = (extra && extra.alpha) || new Uint8Array(makeTestNSF()); app.context.__s1 = spcTagged("Beta", "Theme"); app.context.__s2 = spcTagged("Beta", "Boss"); app.context.__delta = new Uint8Array(makeTestNSF()).map((b, i) => i === 200 ? 1 : b);
   await app.run(`(async () => {
     await idbNsfPutNow("alpha", __alpha, {opening: {n: 1, secs: 30}, "field-night": {n: 3, secs: 40}}, "nsf");
     await idbNsfPutNow("beta", null, {theme: {n: 1, secs: 20, bytes: __s1}, boss: {n: 1, secs: 25, bytes: __s2}}, "spc");
@@ -3179,27 +3179,41 @@ const bfDone = "S.cloud.backfill && !S.cloud.backfill.todo && !S.cloud.busy";
 test("iCloud backfill: a Library game is rebuilt from what the device keeps — the soundtrack file by its own name, each song's own file, the library files, a playlist of his titles in the game's order", async () => {
   const app = await createApp({edition: "player"});
   const enc = s => new TextEncoder().encode(s);
-  app.context.__nsf = {rec: {bytes: enc("NSF"), chip: "nsf", tracks: {opening: {n: 1, secs: 30}, "field-night": {n: 3, secs: 40}, gone: {n: 4}}},
+  const nsfB = new Uint8Array(makeTestNSF()), gbsB = new Uint8Array([0x47, 0x42, 0x53, 1, 2, 3]), psf = t => new Uint8Array([0x50, 0x53, 0x46, 1, ...enc(t)]);
+  app.context.__nsfB = nsfB;
+  app.context.__nsf = {rec: {bytes: nsfB, chip: "nsf", tracks: {opening: {n: 1, secs: 30}, "field-night": {n: 3, secs: 40}, gone: {n: 4}}},
     game: {folder: "nes/alpha", title: "Alpha - Quest", songs: [["Opening", "albums/nes/alpha/opening.mid"], ["Field", "albums/nes/alpha/field-night.mid"]], effects: []},
     stubs: {"albums/nes/alpha/opening.mid": {title: "Opening", src: "Alpha Quest.nsf#1"}, "albums/nes/alpha/field-night.mid": {title: "Field, Night - Two", src: "Alpha Quest.nsf#3"}}};
-  const files = j(app.run(`cloudLibraryFiles(__nsf.game, __nsf.rec, k => __nsf.stubs[k]).map(f => ({name: f.name, text: new TextDecoder().decode(f.bytes)}))`));
+  const files = j(app.run(`cloudLibraryFiles(__nsf.game, __nsf.rec, k => __nsf.stubs[k]).map(f => ({name: f.name, text: new TextDecoder().decode(f.bytes), same: f.bytes.length === __nsfB.length && f.bytes.every((b, i) => b === __nsfB[i])}))`));
   assert.deepEqual(files.map(f => f.name), ["Alpha Quest.nsf", "alpha.m3u"], "the file by the name the import saw; a song no longer in the game is not listed");
-  assert.equal(files[0].text, "NSF");
+  assert.equal(files[0].same, true, "the bytes the device kept");
   app.context.__m3u = files[1].text;
-  assert.deepEqual(j(app.run("parseM3u(__m3u)")), [{file: "Alpha Quest.nsf", n: 1, title: "Opening", len: 0}, {file: "Alpha Quest.nsf", n: 3, title: "Field, Night – Two", len: 0}],
-    "his titles, slots and order read back by the import's own reader; no length, so the other device measures each song as any import does");
+  assert.match(files[1].text, /^# Night Roll Retro Player: rebuilt from the Library/, "marked as rebuilt (a later reader can tell it from a rip's playlist)");
+  assert.deepEqual(j(app.run("parseM3u(__m3u)")), [{file: "Alpha Quest.nsf", n: 1, title: "Opening", len: 0}, {file: "Alpha Quest.nsf", n: 3, title: "Field, Night - Two", len: 0}],
+    "his titles exactly, slots and order, read back by the import's own reader; no length, so the other device measures each song as any import does");
+  // another console's game of the same slug wrote the record: its file is not an NSF — nothing is sent
+  app.context.__wrong = {...app.context.__nsf, rec: {...app.context.__nsf.rec, bytes: gbsB}};
+  assert.equal(app.run(`cloudLibraryFiles(__wrong.game, __wrong.rec, k => __wrong.stubs[k])`), null);
   // GBS: 0-based slots and title first, as Game Boy rips write them
-  app.context.__gbs = {rec: {bytes: enc("GBS"), chip: "gbs", tracks: {a: {n: 1}, b: {n: 2}}}, game: {folder: "game-boy/g", title: "G", songs: [["B", "albums/game-boy/g/b.mid"], ["A", "albums/game-boy/g/a.mid"]]}};
+  app.context.__gbsB = gbsB;
+  app.context.__gbs = {rec: {bytes: gbsB, chip: "gbs", tracks: {a: {n: 1}, b: {n: 2}}}, game: {folder: "game-boy/g", title: "G", songs: [["B - Boss (Day - Night)", "albums/game-boy/g/b.mid"], ["A", "albums/game-boy/g/a.mid"]]}};
   const g = j(app.run(`cloudLibraryFiles(__gbs.game, __gbs.rec, k => null).map(f => ({name: f.name, text: new TextDecoder().decode(f.bytes)}))`));
   assert.deepEqual(g.map(f => f.name), ["g.gbs", "g.m3u"], "no draft.src (a capture from before it): <slug>.<ext>");
   app.context.__m3u = g[1].text;
-  assert.deepEqual(j(app.run("parseM3u(__m3u)")).map(e => [e.n, e.title]), [[2, "B"], [1, "A"]], "the game's order, slots as the app counts them");
+  assert.deepEqual(j(app.run("parseM3u(__m3u)")).map(e => [e.n, e.title]), [[2, "B – Boss (Day - Night)"], [1, "A"]], "the game's order, slots as the app counts them; a GBS title loses only the dash the reader would split on");
   // a per-file set with its library: each song's own file, the library, a plain playlist in the game's order
-  app.context.__psf = {rec: {chip: "psf", tracks: {two: {n: 1, bytes: enc("P2")}, one: {n: 1, bytes: enc("P1")}}, libs: {"game.psflib": enc("LIB")}},
+  app.context.__psf = {rec: {chip: "psf", tracks: {two: {n: 1, bytes: psf("P2")}, one: {n: 1, bytes: psf("P1")}}, libs: {"game.psflib": enc("LIB")}},
     game: {folder: "ps1/p", title: "P", songs: [["One", "albums/ps1/p/one.mid"], ["Two", "albums/ps1/p/two.mid"]]},
     stubs: {"albums/ps1/p/one.mid": {src: "01 One.minipsf"}, "albums/ps1/p/two.mid": {src: "02 Two.minipsf"}}};
   const p = j(app.run(`cloudLibraryFiles(__psf.game, __psf.rec, k => __psf.stubs[k]).map(f => ({name: f.name, text: new TextDecoder().decode(f.bytes)}))`));
-  assert.deepEqual(p.map(f => [f.name, f.text]), [["01 One.minipsf", "P1"], ["02 Two.minipsf", "P2"], ["game.psflib", "LIB"], ["p.m3u", "01 One.minipsf\n02 Two.minipsf\n"]]);
+  assert.deepEqual(p.map(f => [f.name, f.text.slice(-2)]), [["01 One.minipsf", "P1"], ["02 Two.minipsf", "P2"], ["game.psflib", "IB"], ["p.m3u", "f\n"]]);
+  assert.match(p[3].text, /\n01 One\.minipsf\n02 Two\.minipsf\n$/);
+  // two different files of one name (a slash made safe, case): the playlist names them as they are staged
+  app.context.__dup = {rec: {chip: "psf", tracks: {x: {n: 1, bytes: psf("X")}, y: {n: 1, bytes: psf("Y")}}}, game: {folder: "ps1/d", title: "D", songs: [["X", "albums/ps1/d/x.mid"], ["Y", "albums/ps1/d/y.mid"]]},
+    stubs: {"albums/ps1/d/x.mid": {src: "a/b.minipsf"}, "albums/ps1/d/y.mid": {src: "A_b.minipsf"}}};
+  const dup = j(app.run(`cloudLibraryFiles(__dup.game, __dup.rec, k => __dup.stubs[k]).map(f => ({name: f.name, text: new TextDecoder().decode(f.bytes)}))`));
+  assert.deepEqual(dup.map(f => f.name), ["a_b.minipsf", "A_b (2).minipsf", "d.m3u"]);
+  assert.match(dup[2].text, /\na_b\.minipsf\nA_b \(2\)\.minipsf\n$/);
   app.context.__m3u = p[3].text;
   assert.deepEqual(j(app.run("parsePlaylist(__m3u)")), ["01 One.minipsf", "02 Two.minipsf"]);
   // nothing kept (a Genesis set keeps no files; a MIDI import has no record): nothing to send
@@ -3243,7 +3257,7 @@ test("iCloud backfill: switched on, every game already in the Library goes up on
   assert.equal(sh.calls.filter(c => c[0] === "put").length, 2, "nothing sent twice");
   // a song more in a game (a later import into it): that game goes up again, as a new set
   app.run(`songLS.setItem("ff1roll-draft-albums/snes/beta/ending.mid", ${JSON.stringify(stub("Ending", "03 Ending.spc", 3))})`);
-  app.context.__s3 = new Uint8Array([1, 2, 3]);
+  app.context.__s3 = spcTagged("Beta", "Ending");
   await app.run(`idbNsfPutNow("beta", null, {ending: {n: 1, secs: 5, bytes: __s3}}, "spc")`);
   await app.run("cloudWake()");
   await until(app, bfDone, "the third look");
@@ -3252,7 +3266,7 @@ test("iCloud backfill: switched on, every game already in the Library goes up on
 });
 
 test("iCloud backfill: a game removed while it is being written stops, its half-written copy goes, and it is never handed over; a staged copy the shell has not put up yet is taken back", async () => {
-  const big = new Uint8Array(9 * 1024 * 1024); for (let i = 0; i < big.length; i += 4093) big[i] = 7;
+  const big = new Uint8Array(9 * 1024 * 1024); for (let i = 0; i < big.length; i += 4093) big[i] = 7; big.set(makeTestNSF());
   const app = await bfApp({alpha: big});
   const sh = bfShell();
   let removed = false;
@@ -3319,4 +3333,35 @@ test("iCloud backfill: the status line counts the Library going up; a queued imp
   app.run(`S.cloud.queue.push({files: [1], folder: "nes/x"}, {files: [2], folder: "nes/y"}); cloudForget("nes/x")`);
   assert.deepEqual(j(app.run("S.cloud.queue.map(g => g.folder)")), ["nes/y"]);
   assert.equal(app.run(`S.cloud.gone.has("nes/x")`), true);
+});
+
+test("iCloud backfill: a game iCloud refused as written is not sent again until it changes; iCloud behind makes it wait; a game set aside is tried again once imported again", async () => {
+  // refused (the shell's known.refused): skipped and counted, never written again
+  let app = await bfApp();
+  let sh = bfShell();
+  const sigA = await app.run(`cloudGameSig(["albums/nes/alpha/field-night.mid", "albums/nes/alpha/opening.mid"])`);
+  const known = sh.Capacitor.Plugins.Cloud.known;
+  sh.Capacitor.Plugins.Cloud.known = async a => ({...(await known(a)), refused: {"nes/alpha": sigA}});
+  app.context.window.Capacitor = sh.Capacitor;
+  await app.run("cloudWake()");
+  await until(app, bfDone, "the backfill");
+  assert.deepEqual(sh.stages().map(s => s.folder), ["nes/delta", "snes/beta"]);
+  assert.match(await app.run("cloudReport()"), /refused by iCloud as written \(not sent again until the game changes\): 1/);
+  // iCloud behind (3 games staged or not confirmed): nothing more is written until it catches up
+  app = await bfApp();
+  sh = bfShell(); sh.st.waiting = 3;
+  app.context.window.Capacitor = sh.Capacitor;
+  await app.run("cloudWake()");
+  for (let i = 0; i < 60; i++) await new Promise(r => setImmediate(r));
+  assert.equal(sh.fsCalls.length, 0, "nothing staged while iCloud is behind");
+  sh.st.waiting = 0;
+  app.tick(15100);
+  await until(app, bfDone, "the backfill once iCloud caught up");
+  assert.equal(sh.stages().length, 3);
+  // set aside, then imported again: the count goes, so the backfill tries it again
+  app = await bfApp({storage: {"nr-cloud-try": JSON.stringify({"nes/alpha": 3})}});
+  sh = bfShell();
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`cloudAfterImport({slug: "alpha", chip: "nsf", cloudFiles: [{name: "x.nsf", bytes: new Uint8Array(0)}]}, {label: "Alpha", ok: 2})`);
+  assert.equal(app.run(`localStorage.getItem("nr-cloud-try")`), null);
 });
