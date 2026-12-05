@@ -128,12 +128,13 @@ export function playSec() { return playSecAt(S.audio.currentTime); } // current 
 // What the ear hears lags the context clock: currentTime is where the graph renders, the speaker plays it
 // outputLatency later — 16 ms on a Mac's own output (Brave), 150–300 ms over Bluetooth (Josh #1921: "Retro play
 // header seems ahead of the music", AirPods/Bluetooth on the iPhone). Marks a person reads (playhead, clock, scrubber)
-// use heardSec(); the scheduler, loop seams, the metronome and pause/resume keep playSec(). The figure is read live
+// use heardSec(), and so do the spot ■ / pause park on and Record's keys (follow-ups: a stop no longer steps the cursor
+// forward, a key in time with the music no longer lands late); the scheduler, loop seams, the metronome and seamless
+// restarts (a mute change, a fill hold) keep playSec(). The figure is read live
 // every frame, never a constant: AudioContext.outputLatency where the browser has it, else the Retro shell's
 // AVAudioSession outputLatency + ioBufferDuration (S.outLatencyNative, re-sent on every route change), else
 // baseLatency; the larger when both are there (they measure the same path, so never added). Every edition: the
 // Retro Player, Night Roll on the web and the iPad app's web build (its shell answers the same NowPlaying.latency).
-// Record keeps playSec(): a key is placed on the render clock, nothing here is taken off it.
 export const OUT_LATENCY_MAX_SEC = 1; // a figure past this is a bad report, not a device
 export function outputLatencySec() {
   if (!S.audio) return 0;
@@ -538,7 +539,10 @@ export function stop(opts) {
   if (S.recording) recFinish();
   clearInterval(S.schedTimer); // even when not "playing": a scheduler must never outlive a stop
   if (!S.playing) { draw(); return; }
-  S.playCursor = secToTick(S.song, playSec());
+  // ■ parks on the heard line, the one the playhead showed (#1921 follow-up): the render clock is up to the output's
+  // latency ahead, so parking there stepped the cursor forward on every stop over Bluetooth. What was already rendered
+  // still plays out, so ▶ repeats at most that delay. A fill hold resumes on the render clock (play(at) right after).
+  S.playCursor = secToTick(S.song, hold ? playSec() : heardSec());
   S.playing = false;
   if (S.loopSeg && S.loopSeg.spans) S.loopSeg = null; // a seam's spans live only while it plays
   // back to mixing — except mid-album (the next song's play() follows at once)

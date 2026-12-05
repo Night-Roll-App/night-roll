@@ -13,7 +13,7 @@ import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
-import { stop, play, playSec, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
+import { stop, play, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
 import { clampViewImpl as clampView } from "../ui/chrome.js";
 import { canvas, pxPerTick } from "../render/roll.js";
@@ -391,7 +391,7 @@ export function playerPrev() {
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
   if (!S.currentPath && S.song) return; // a song still loaded but nothing open: its album was removed, so ▶ has nothing to play
   if (play.waiting && !S.playing) { playCancel(); playerBar(); return; } // a play still waiting on the console's voice: this tap is the stop
-  if (S.playing) { S.player.pausedAt = playSec(); stop(); }
+  if (S.playing) { S.player.pausedAt = heardSec(); stop(); } // where the ear is, as ■ parks (#1921 follow-up)
   else { const at = S.player.pausedAt || 0; S.player.pausedAt = 0; play(at, {noCountIn: true}).catch(playerPlayFailed); } // the player has no other ▶ to say why. (pausedAt was zeroed on the pause too, so a resume restarted the song.)
   playerBar();
 }

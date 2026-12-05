@@ -12794,6 +12794,18 @@ asked at boot (`NowPlaying.latency`) and re-sent on every route change (`nr-outp
 src/player/nowplaying.js `nowPlayingLatencyWatch`). WKWebView reports no `outputLatency`, so on iOS only the shell
 knows it. Every edition (2026-12-05): the Retro Player, Night Roll web, and the iPad app's web build, whose shell
 (night-roll-app `NowPlayingPlugin`, `latency` only) answers the same call and event; `initPlayer1` starts the watch
-before its `PLAYER` gate. Record (`recNoteOn`/`recNoteOff`) places keys on `playSec()` with no latency handling of its
-own, so nothing is taken off twice. The native iPad app does the same in Swift: NightRollCore `HeardPosition`, used by
+before its `PLAYER` gate. The native iPad app does the same in Swift: NightRollCore `HeardPosition`, used by
 `Player.framePosition` / `peekPosition`; the metronome reads `renderFramePosition`.
+
+Stop and Record (follow-ups, 2026-12-05). ■ / pause park on the heard line: `stop()` sets `S.playCursor` from `heardSec()`
+(a fill hold, `stop({hold})`, keeps `playSec()` — its `play(at)` resumes on the render clock), and the Retro Player's pause
+keeps `S.player.pausedAt = heardSec()`. The already-rendered tail still plays out after ■, so ▶ repeats at most the
+delay, never skips; picked over parking on the render clock, which made the playhead jump forward on every stop.
+Seamless restarts (a mute or map change: `const at = playSec(); stop(); play(at)`) keep the render clock. Record:
+`recNoteOn`/`recNoteOff` place a key at `heardSec()` — the output latency comes off once; Web MIDI and the on-screen keys
+have no reported input latency, so nothing else. Keys only reach Record while the transport rolls (stopped keys go to
+Capture), so "no backing" never takes anything off. Native: `Player.stop` parks via `HeardPosition.park` →
+`AudioHost.stop(parkAt:)` (a console song only once its render is whole), and the take's end is that spot;
+`Player.recordSec` = `TakeBuilder.heardSongSec`: the MIDI key's own timestamp age, then the route's output latency,
+each once, both scaled by the speed; a key just after a loop wrap was heard at the loop's end. AVAudioSession
+`inputLatency` is the microphone's path, which no key travels, so it is not taken off.

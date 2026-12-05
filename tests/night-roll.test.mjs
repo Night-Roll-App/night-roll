@@ -20547,16 +20547,42 @@ test("Night Roll (web + iPad app): the playhead shows what is HEARD — the rend
     a.winDispatch({type: "nr-output-latency", sec: 0.2});
     assert.ok(Math.abs(arun("tickToSec(S.song, curTick())") - 9.8) < 1e-6, edition + ": the shell's figure is used: " + arun("tickToSec(S.song, curTick())"));
   }
-  // Record places a key at the render clock (no latency compensation of its own, so nothing is taken off twice)
-  const r = await createApp(); const rrun = c => r.run(c);
-  rrun(`createComposition(120, 4, 4); ensureAudio(); selTrack = 0; playOffset = 0; loopSeg = null; playing = true;
-    playT0 = audio.currentTime; recording = true; recTake = []; recPending = new Map(); localStorage.removeItem("ff1roll-recsnap");
-    S.outLatencyNative = 0.25`);
-  r.tick(100);
-  rrun(`recNoteOn("k1", 64, 90)`); r.tick(200); rrun(`recNoteOff("k1")`);
-  assert.equal(rrun("song.tracks[0].notes[0].t"), 96, "Record: 0.1 s on the render clock = tick 96, untouched by the 250 ms");
   // the iPad app's shell answers the boot query
   const app2 = await createApp({edition: "app", window: {Capacitor: {isNativePlatform: () => true, nativePromise: (p, m) => Promise.resolve(p === "NowPlaying" && m === "latency" ? {sec: 0.18} : {})}}});
   for (let i = 0; i < 5; i++) await new Promise(res => setImmediate(res));
   assert.ok(Math.abs(app2.run("S.outLatencyNative") - 0.18) < 1e-9, "boot asks the iPad app's shell: " + app2.run("S.outLatencyNative"));
+});
+
+test("■ / pause park the cursor where the ear is, and Record places a key where it was heard (follow-ups to #1921)", async () => {
+  // ■ in the DAW: with 250 ms of output latency the cursor stays on the heard line, never steps forward on stop
+  const a = await createApp(); const run = c => a.run(c);
+  run(`createComposition(120, 4, 4); ensureAudio(); playOffset = 0; loopSeg = null; playing = true; playT0 = audio.currentTime; S.outLatencyNative = 0.25`);
+  a.tick(2000);
+  const shown = run("curTick()");
+  run("stop()");
+  assert.equal(run("S.playCursor"), shown, "the stopped cursor is the playhead he saw (heard), not the render clock");
+  assert.ok(Math.abs(run("tickToSec(S.song, S.playCursor)") - 1.75) < 0.002, "1.75 s = 2.0 s render - 0.25 s: " + run("tickToSec(S.song, S.playCursor)"));
+  assert.equal(run("curTick()"), shown, "no jump at the stop (▶ starts from S.playCursor)");
+
+  // the Retro Player's pause: the same heard spot is where ▶ resumes
+  const p = await createApp({edition: "player"}); const prun = c => p.run(c);
+  prun(`createComposition(120, 4, 4); S.currentPath = "x"; ensureAudio(); S.playOffset = 0; S.loopSeg = null; S.playing = true; S.playT0 = S.audio.currentTime; S.outLatencyNative = 0.25`);
+  p.tick(3000);
+  prun("playerToggle()");
+  assert.ok(Math.abs(prun("S.player.pausedAt") - 2.75) < 1e-6, "pause keeps the heard 2.75 s, not the render's 3.0: " + prun("S.player.pausedAt"));
+
+  // Record: a key played in time with what he hears lands where he heard it — the output latency comes off once
+  const r = await createApp(); const rrun = c => r.run(c);
+  rrun(`createComposition(120, 4, 4); ensureAudio(); selTrack = 0; playOffset = 0; loopSeg = null; playing = true;
+    playT0 = audio.currentTime; recording = true; recTake = []; recPending = new Map(); localStorage.removeItem("ff1roll-recsnap");
+    S.outLatencyNative = 0.25`);
+  r.tick(400);
+  rrun(`recNoteOn("k1", 64, 90)`); r.tick(200); rrun(`recNoteOff("k1")`);
+  assert.equal(rrun("song.tracks[0].notes[0].t"), 144, "0.4 s render - 0.25 s = 0.15 s heard = tick 144 (120 bpm, 480 ppq)");
+  assert.equal(rrun("song.tracks[0].notes[0].d"), 192, "the release comes off by the same amount: the length is what he played");
+  // no latency reported: nothing comes off
+  rrun("S.outLatencyNative = 0; S.audio.outputLatency = 0; S.audio.baseLatency = 0");
+  r.tick(400);
+  rrun(`recNoteOn("k2", 65, 90)`); r.tick(100); rrun(`recNoteOff("k2")`);
+  assert.equal(rrun("song.tracks[0].notes[1].t"), 960, "1.0 s on the render clock = tick 960 when the output reports no delay");
 });
