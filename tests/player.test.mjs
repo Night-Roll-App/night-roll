@@ -3824,3 +3824,23 @@ test("iCloud slice 3: an answer the shell never got (a reload, a refused call) i
   assert.deepEqual(sh.answers, [{id: "c".repeat(32), ok: false}], "sent again at the wake");
   assert.equal(app.run(`localStorage.getItem(CLOUD_ANSWER_KEY)`), null, "and let go once the shell has it");
 });
+
+test("a dropped folder (import-folder plan step 5): its files are read from the drop's entry tree with their place under the folder, as a folder pick gives them; hidden files skipped; files alone stay the drop's own list", async () => {
+  const app = await incomingApp();
+  app.run(`
+    const fileE = (name) => ({isFile: true, isDirectory: false, name, file(ok) { ok(Object.assign(new Blob([name]), {name})); }});
+    // a directory whose reader hands its children in two batches, then none (readEntries is called until it is empty)
+    const dirE = (name, kids) => ({isFile: false, isDirectory: true, name, createReader() {
+      let calls = 0; return {readEntries(ok) { const c = calls++; ok(c === 0 ? kids.slice(0, 1) : c === 1 ? kids.slice(1) : []); }}; }});
+    const item = e => ({kind: "file", webkitGetAsEntry: () => e});
+    globalThis.__dtFolder = {files: [Object.assign(new Blob([]), {name: "Sets"})], items: [
+      item(dirE("Sets", [dirE("Set 10", [fileE("b.nsf")]), dirE("Set 2", [fileE("a.nsf"), fileE(".DS_Store")])])),
+      item(fileE("loose.spc"))]};
+    globalThis.__dtFiles = {files: [Object.assign(new Blob(["x"]), {name: "x.mid"})], items: [item(fileE("x.mid"))]};
+  `);
+  const got = await app.run(`droppedFiles(__dtFolder).then(fs => fs.map(f => [f.name, f.nrPath || ""]))`);
+  assert.deepEqual(j(got), [["a.nsf", "Sets/Set 2/a.nsf"], ["b.nsf", "Sets/Set 10/b.nsf"], ["loose.spc", ""]],
+    "folder files with their paths (Set 2 before Set 10), the hidden file left out, the loose file as it is");
+  assert.deepEqual(j(await app.run(`droppedFiles(__dtFolder).then(fs => pickedFolderOf(fs[0]))`)), {zip: "Sets", dir: "Set 2"}, "grouped as a folder pick is");
+  assert.deepEqual(j(await app.run(`droppedFiles(__dtFiles).then(fs => fs.map(f => f.name))`)), ["x.mid"], "no folder: the drop's own files");
+});

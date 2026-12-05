@@ -3298,6 +3298,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // one recognizable keyword per shipped feature; a missing one means the
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
+    "a dragged folder",
     "Square's later smds driver",
     "Bars on the music's own beat",
     "counts the same bars: what it reads",

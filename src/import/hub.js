@@ -461,6 +461,35 @@ export function pickedFolderOf(f) {
   const parts = String((f && (f.nrPath || f.webkitRelativePath)) || "").split("/").filter(Boolean);
   return parts.length > 1 ? {zip: parts[0], dir: parts.slice(1, -1).join("/")} : {};
 }
+// A drop (import-folder plan step 5): a dropped folder is one unreadable entry in dataTransfer.files, so a drop holding a
+// folder is read from its entry tree instead, each file carrying its place under the folder (nrPath, as a folder input's
+// webkitRelativePath), and then goes where a folder pick goes. Hidden files are the system's; 8 folders deep is the
+// last level read, as the native walk's. The entries are taken before the first await: a drop's items die after it.
+export async function droppedFiles(dt) {
+  const entries = [...((dt && dt.items) || [])].map(i => (i && i.kind === "file" && i.webkitGetAsEntry) ? i.webkitGetAsEntry() : null);
+  if (!entries.some(e => e && e.isDirectory)) return [...((dt && dt.files) || [])];
+  const out = [];
+  const fileOf = e => new Promise((ok, no) => e.file(ok, no));
+  const kidsOf = async d => {
+    const r = d.createReader(), all = [];
+    for (;;) { const got = await new Promise((ok, no) => r.readEntries(ok, no)); if (!got.length) return all; all.push(...got); }
+  };
+  const walk = async (e, at, depth) => {
+    if (!e || /^\./.test(e.name)) return;
+    if (e.isFile) {
+      try { const f = await fileOf(e); if (at.includes("/")) try { f.nrPath = at; } catch (err) { /* a frozen File keeps its name */ } out.push(f); }
+      catch (err) { /* a file the browser cannot hand over is left out */ }
+      return;
+    }
+    if (!e.isDirectory || depth >= 8) return;
+    let kids = [];
+    try { kids = await kidsOf(e); } catch (err) { return; }
+    kids.sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+    for (const k of kids) await walk(k, at + "/" + k.name, depth + 1);
+  };
+  for (const e of entries) await walk(e, e ? e.name : "", 0);
+  return out;
+}
 // Archive kinds the reader does not open yet (src/import/zip.js reads .zip only): one plain line naming the way round.
 export const ARCHIVE_LATER = /\.(7z|rar|rsn)$/i;
 export function archiveLaterLine(name) {
@@ -1471,7 +1500,9 @@ export function initHub1() {
   document.getElementById("importhub").addEventListener("drop", async e => {
     e.preventDefault();
     document.getElementById("importhub").classList.remove("dragover");
-    const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+    // a folder: its files, as Import a folder… gives them. Not in Retro's shell: its own drop (app-player FolderDrop) takes a
+    // folder already, and both would import it
+    const files = nativeImport() ? [...((e.dataTransfer && e.dataTransfer.files) || [])] : await droppedFiles(e.dataTransfer);
     if (!files.length) return;
     stop();
     try { await openPickedFileList(files); } catch (err) { setInfo("could not import: " + err.message); }
