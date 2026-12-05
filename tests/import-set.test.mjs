@@ -50,7 +50,8 @@ test("import-set: a synthetic NSF with its playlist becomes albums/nes/<slug>/ a
 test("import-set: a genuinely sustained pad (real vibrato, no loop) keeps its full length and the app's pad annotation", async () => {
   const src = mkdtempSync(path.join(tmpdir(), "nr-set-")), out = mkdtempSync(path.join(tmpdir(), "nr-out-"));
   writeFileSync(path.join(src, "test.nsf"), makeTestNSFVibratoPad());
-  writeFileSync(path.join(src, "test.m3u"), "test.nsf::NSF,1,Night Roll test tune - Nobody - Pad Tune,0:08\n");
+  // 0:20: the playlist length is also the song's ceiling (capture.js statedSecs, #1923), so it states more than the 15 s asked for below
+  writeFileSync(path.join(src, "test.m3u"), "test.nsf::NSF,1,Night Roll test tune - Nobody - Pad Tune,0:20\n");
   const res = await importSet({src, slug: "pad-tune", out, publish: false}, () => {});
   const dir = path.join(out, "albums", "nes", "pad-tune");
   assert.deepEqual(readdirSync(dir).sort(), ["album.json", "pad-tune.mid", "pad-tune.rollnotes.json"], "the vibrato pad is real, sustained music — the tail trim leaves it alone, and the app's pad rule still fires");

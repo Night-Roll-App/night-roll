@@ -367,6 +367,33 @@ function makeLoopScan(events, frames, hint) { // shared core: sync + async twins
     : [120, frames * 0.6, 0.15];
 
   const firstAt = P => { let lo = 0, hi = evs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (evs[m].startFrame < P) lo = m + 1; else hi = m; } return lo; };
+  // The earliest cut after which every later pass is clean up to jitter: at most 1% of that pass's events (at least
+  // one) bad per period-long window. The all-at-once TOL alone fails a song whose driver splits or stretches a few short
+  // notes differently each pass (Capcom's NES driver: MM6 triangle notes 6 vs 12 frames, ~4 per 49 s pass) — those
+  // few per pass, summed over five passes, pushed the cut to the capture's end: no loop and 300 s of the stage theme
+  // (Blizzard/Plant/Wind Man), or a "loop" kept 285 s in (Ending (Knight Man)), Josh #1923/#1925. Intro and first
+  // pass are bad nearly everywhere (no twin a period earlier), so the cut cannot land inside them.
+  // A noise hit's "pitch" is the noise period, which some drivers vary pass to pass (MM6 Plant Man: a one-frame hit
+  // at 7 or 12, ~20 a pass): a hit with any noise hit a period earlier counts as repeated here.
+  const noiseAt = new Set();
+  for (const e of evs) if (e.channel === "noise") noiseAt.add(e.startFrame);
+  const noiseTwin = (e, P) => { for (let d = -3; d <= 3; d++) if (noiseAt.has(e.startFrame - P + d)) return true; return false; };
+  const jitterCut = (all, P) => {
+    const bad = all.filter(e => !(e.channel === "noise" && noiseTwin(e, P)));
+    const ok = R => {
+      let i = 0;
+      while (i < bad.length && bad[i].startFrame < R) i++;
+      for (let w = R; w < frames; w += P) {
+        let n = 0;
+        while (i < bad.length && bad[i].startFrame < w + P) { n++; i++; }
+        if (n > Math.max(1, Math.ceil(0.01 * (firstAt(w + P) - firstAt(w))))) return false; // 1%: a short wrong period passes a flat 3 a window
+      }
+      return true;
+    };
+    if (ok(0)) return 0;
+    for (const b of bad) if (ok(b.startFrame + 1)) return b.startFrame + 1;
+    return Infinity;
+  };
   const evaluate = (P) => { // full trim metrics at one candidate period
     // the events at or after P are known before the walk (evs is sorted), so the bad limit is too: a candidate
     // is dropped at its first bad event over the limit instead of after every event — same answer, a fraction of the work
@@ -378,14 +405,7 @@ function makeLoopScan(events, frames, hint) { // shared core: sync + async twins
       if (!partnerOk(e, P)) { bad.push(e); if (bad.length > limit) return null; }
     }
     bad.sort((a, b) => a.startFrame - b.startFrame);
-    let cut = bad.length <= TOL ? 0 : bad[bad.length - TOL - 1].startFrame + 1; // allow TOL stragglers
-    // a tight trailing cluster of "stragglers" is a loop-seam overlap (ship's
-    // pickup replayed under sustained accompaniment, battle's turnaround run)
-    // — real once-only material, so keep through it INCLUDING note tails
-    if (cut && bad[bad.length - 1].startFrame - cut < 100) {
-      cut = Math.max(...bad.filter(e => e.startFrame >= cut - 100)
-                        .map(e => e.endFrame));
-    }
+    const legacyCut = bad.length <= TOL ? 0 : bad[bad.length - TOL - 1].startFrame + 1; // allow TOL stragglers
     // the backward check is blind to a non-repeating intro SHORTER than P
     // (gameover's 2-beat pickup) — forward prefix walk finds it
     const badF = [];
@@ -397,13 +417,57 @@ function makeLoopScan(events, frames, hint) { // shared core: sync + async twins
     const introEnd = badF.length
       ? Math.max(...badF.map(e => Math.min(e.endFrame, e.startFrame + P)))
       : 0;
-    const onsets = Math.max(P + introEnd, cut); // no repetition before one full period
-    // let notes straddling the boundary ring out — tails only, no new onsets
-    const keep = Math.max(onsets, ...evs.filter(e =>
-      e.startFrame < onsets && e.startFrame >= onsets - 100 && e.endFrame > onsets)
-      .map(e => Math.min(e.endFrame, frames)));
-    if (frames - keep < P) return null; // demand a full clean period after the cut
-    return {keep, onsets, period: P, bad: bad.length};
+    const keepAt = cut0 => {
+      let cut = cut0;
+      // a tight trailing cluster of "stragglers" is a loop-seam overlap (ship's
+      // pickup replayed under sustained accompaniment, battle's turnaround run)
+      // — real once-only material, so keep through it INCLUDING note tails
+      if (cut && cut === legacyCut && bad[bad.length - 1].startFrame - cut < 100) {
+        cut = Math.max(...bad.filter(e => e.startFrame >= cut - 100)
+                          .map(e => e.endFrame));
+      }
+      const onsets = Math.max(P + introEnd, cut); // no repetition before one full period
+      // let notes straddling the boundary ring out — tails only, no new onsets
+      const keep = Math.max(onsets, ...evs.filter(e =>
+        e.startFrame < onsets && e.startFrame >= onsets - 100 && e.endFrame > onsets)
+        .map(e => Math.min(e.endFrame, frames)));
+      return {keep, onsets};
+    };
+    // the body the player repeats, [keep - P, keep), must itself come round again: a through-composed piece whose
+    // driver drums on after the tune ends matches backward on the drums alone, and looping that body replays the
+    // tune's last bars (MM6 Ending (Knight Man): 20 s of tune, then only the noise channel for good, Josh #1923)
+    // Pitched channels only: a first pass's drum fill that never comes back (Bucky O'Hare "Air Marshal Showdown")
+    // is not worth a pass of intro, and the drums alone are what a vamp-out repeats.
+    const comesRound = k => {
+      let fwdBad = 0, n = 0;
+      for (let i = firstAt(k - P), b1 = firstAt(k); i < b1; i++) {
+        const e = evs[i];
+        if (e.channel === "noise") continue;
+        n++;
+        if (!findAt(e, e.startFrame + P)) fwdBad++;
+      }
+      return fwdBad <= Math.max(TOL, Math.ceil(0.02 * n));
+    };
+    // cuts tried earliest first: the jitter-tolerant one, each bad onset after it, the all-at-once TOL one; then
+    // one pass later — a first pass carrying once-only extras (Gradius "Challenger 1985": a pulse line only
+    // the first time round) is intro
+    const jc = jitterCut(bad, P);
+    const cuts = jc < legacyCut ? [jc, ...bad.filter(e => e.startFrame + 1 > jc && e.startFrame + 1 < legacyCut).map(e => e.startFrame + 1), legacyCut] : [legacyCut];
+    // a cut the all-at-once rule would not make needs room behind it: two passes and a third of the capture, or a
+    // wrong short period finds some late stretch that repeats (Battletoads track 11 at 2 s instead of its 4 s)
+    const roomy = k => frames - k >= Math.max(2 * P, frames / 3);
+    let seen = -1;
+    for (const c of cuts) {
+      const {keep, onsets} = keepAt(c);
+      if (keep === seen) continue;
+      seen = keep;
+      if (c !== legacyCut && !roomy(keep)) continue;
+      if (frames - keep < P) return null; // demand a full clean period after the cut
+      if (comesRound(keep)) return {keep, onsets, period: P, bad: bad.length};
+    }
+    const {keep, onsets} = keepAt(legacyCut); // one pass later at most: walking on would accept any late stretch
+    if (roomy(keep + P) && comesRound(keep + P)) return {keep: keep + P, onsets: onsets + P, period: P, bad: bad.length};
+    return null;
   };
   // fuzzy matching lets the minimal-P scan land up to 3 frames short of the
   // true period — the true one has the most EXACT-frame twins; pick it

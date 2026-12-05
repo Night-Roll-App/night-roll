@@ -37,8 +37,9 @@ test("replace end to end on real captures (re-review F2): the free Spring OST ca
   const cave = new Uint8Array(readFileSync(path.join(FREE, "nsf", "Cave.nsf")));
   const names = ["Dawn", "Meadow", "Rain", "River", "Festival", "Dusk", "Night"];
   // both versions name their songs with a playlist whose lengths are short (each capture sized to them, no 300 s
-  // no-loop retry — the suite stays well inside the runner's 300 s); v1's names are placeholders, v2 corrects them
-  const playlist = list => new TextEncoder().encode(list.map((t, i) => `another new soundtrack.nsf::NSF,${i + 1},Spring - Aeitia - ${t},0:20,,`).join("\n") + "\n");
+  // no-loop retry — the suite stays well inside the runner's 300 s), long enough to hold a loop now that the stated
+  // length is also the ceiling (capture.js statedSecs, #1923); v1's names are placeholders, v2 corrects them
+  const playlist = list => new TextEncoder().encode(list.map((t, i) => `another new soundtrack.nsf::NSF,${i + 1},Spring - Aeitia - ${t},0:40,,`).join("\n") + "\n");
   const m3u = playlist(names), m3u1 = playlist(names.map((t, i) => "Track " + (i + 1)));
   const zipFile = (name, entries) => Object.assign(new Blob([storedZip(entries)]), {name});
   const importZip = async f => {

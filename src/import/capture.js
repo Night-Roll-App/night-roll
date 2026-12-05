@@ -367,7 +367,8 @@ export function impStage(name, fn) {
 export function impPerfLine(label, rec, totalMs) {
   logDebug("[imp-perf] " + label + ": " + Object.entries(rec).map(([k, ms]) => k + " " + Math.round(ms)).join(" · ") + " · total " + Math.round(totalMs) + " ms");
 }
-export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress) { // dump-all.mjs recipe, minus the FF1 reference data
+export const NO_LOOP_CAP_SEC = 150; // a capture that found no loop and whose file states no length ends here (game-music-emu's default play length)
+export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress, statedSecs = 0) { // dump-all.mjs recipe, minus the FF1 reference data; statedSecs: the file's own length for this song (its playlist / NSFE time), 0 = none
   // async runner yields to the event loop — a 300s emulation as one sync
   // block froze the tab long enough for iOS Safari's watchdog to force a
   // reload, killing the whole import mid-run (Josh, 2026-08-16)
@@ -385,7 +386,12 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
   for (const ev of events) if (ev.startFrame < t0) t0 = ev.startFrame;
   events = events.map(ev => ({...ev, startFrame: ev.startFrame - t0, endFrame: ev.endFrame - t0}));
   if (onProgress && !CHIPS[kind || "nsf"].tagged) onProgress("scan"); // emulation done — the loop scan is its own beacon phase
-  const loop = CHIPS[kind || "nsf"].tagged ? null : await impStage("loop", () => M.detectLoopAsync(events, frames - t0, null)); // yielding twin: the sync scan froze the tab post-100%; a tagged set's length is the tag's
+  let loop = CHIPS[kind || "nsf"].tagged ? null : await impStage("loop", () => M.detectLoopAsync(events, frames - t0, null)); // yielding twin: the sync scan froze the tab post-100%; a tagged set's length is the tag's
+  // The file's own length is the longest the song may be (Josh #1923: MM6 Ending (Knight Man), stated 23.5 s, came out
+  // 285 s — the driver drums on after the tune for as long as it is called). A loop whose intro + one pass runs past it
+  // is not the song's loop; a song with no loop ends there. A second of slack for the stated time's rounding.
+  const statedFrames = statedSecs > 0 && !CHIPS[kind || "nsf"].tagged ? Math.round((statedSecs + 1) / frameSec) : 0;
+  if (loop && statedFrames && loop.keep > statedFrames) loop = null;
   let keptFrames = frames - t0;
   if (loop) { // trim to intro + one pass, timing backported from later passes
     events = M.backportTiming(events, loop.period);
@@ -406,6 +412,13 @@ export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress)
     const trimmed = M.trimSustainedTail(events, keptFrames, changedAt, Math.round(1 / frameSec));
     events = trimmed.events;
     keptFrames = trimmed.frames;
+  }
+  // no loop, no stated length, no stated loop point: the capture's 300 s window is not the song's length (Josh #1927,
+  // "many songs run 4-5 minutes"). A chip player's usual default stands in: NO_LOOP_CAP_SEC, then the player's fade.
+  const capFrames = statedFrames || (!loop && !CHIPS[kind || "nsf"].tagged && res.loopFrame == null ? Math.round(NO_LOOP_CAP_SEC / frameSec) : 0);
+  if (!loop && capFrames && keptFrames > capFrames) {
+    keptFrames = capFrames;
+    events = events.filter(ev => ev.startFrame < keptFrames).map(ev => ev.endFrame > keptFrames ? {...ev, endFrame: keptFrames} : ev);
   }
   // the sample channel's hits (NES DPCM): read from the same log, then given
   // the timing the notes above settled — shifted by their t0, backported and
@@ -783,13 +796,14 @@ export async function impCaptureRun(sess, n, api, i) {
   const pct = tick("");
   {
     const own = CHIPS[sess.chip || "nsf"].capture; // a sequence reader (PSF) writes its MIDI itself
-    let cap = own ? await own(sess.M, row.parsed, secs, pct, sess) : await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, pct);
+    const stated = meta && meta.len || 0; // the playlist's length for this song: the capture's ceiling (captureChipTrack)
+    let cap = own ? await own(sess.M, row.parsed, secs, pct, sess) : await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, pct, stated);
     // the detector needs intro + TWO full passes in frame — a 35s loop with an
     // intro already busts 75s. No loop found? ONE retry straight at the 300s
     // ceiling (a doubling ladder just re-emulates the same song extra times)
     if (cap && !cap.looped && secs < 300 && !isJingle && !tagged && !own) {
       secs = 300;
-      cap = await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, tick("no loop — 300s: "));
+      cap = await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, tick("no loop — 300s: "), stated);
     }
     if (!cap) { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); item({st: "silent", msg: "silent"}); return null; }
     await yieldTask();

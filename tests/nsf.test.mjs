@@ -1226,3 +1226,30 @@ test("loop seam: an old capture reads its notes once on open — notes added, ol
   const d2 = JSON.parse(await app.run(`(async () => { const d = await draftRead("${key2}"); return JSON.stringify({n: d.tracks.reduce((a, t) => a + t.notes.length, 0), rev: d.notesRev, v: readVersionsRaw("${key2}").length}); })()`));
   assert.deepEqual(d2, {n: counts.old, rev: 1, v: 0}, "kept exactly as it was");
 });
+// Josh #1923/#1925/#1926: MM6's Ending (Knight Man) played its tune, then hundreds of bars of the noise channel alone
+// (285 s kept; the file says 23.5 s); Plant Man Stage played 300 s with no loop (its loop is ~43 s, the file says 86.7).
+// Real rip, read from music-downloads when it is on this machine (never committed).
+test("real rip MM6 (music-downloads when present): an ending stops at the file's length, a stage theme with per-pass jitter finds its loop", async t => {
+  const rips = process.env.NR_RIPS || path.join(process.env.HOME || "", "work/night-roll/music-downloads");
+  const dir = path.join(rips, "nes/mega-man-6/x");
+  const file = existsSync(dir) && readdirSync(dir).find(n => /\.nsf$/i.test(n));
+  if (!file) { t.skip("no MM6 rip on this machine"); return; }
+  const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+  const mods = await Promise.all(["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"].map(f => import(pathToFileURL(path.join(ROOT, "tools", f + ".mjs")).href)));
+  const app = await createApp();
+  const C = app.context;
+  C.setTimeout = setTimeout; C.clearTimeout = clearTimeout;
+  C.__M = Object.assign({}, ...mods);
+  const buf = readFileSync(path.join(dir, file));
+  C.__nsf = parseNSF(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+  // the import's own sizing (impCaptureRun): its first window, then the 300 s retry when no loop was found
+  const capture = async (slot, len) => {
+    let cap = await app.run(`captureChipTrack("nsf", __M, __nsf, ${slot}, ${Math.ceil(len * 2.5 + 4)}, null, ${len})`);
+    if (!cap.looped) cap = await app.run(`captureChipTrack("nsf", __M, __nsf, ${slot}, 300, null, ${len})`);
+    return cap;
+  };
+  const ending = await capture(31, 23.478);
+  assert.ok(!ending.looped && ending.secs <= 25, "Ending (Knight Man): " + ending.secs.toFixed(1) + " s, looped " + ending.looped);
+  const plant = await capture(5, 86.674);
+  assert.ok(plant.looped && plant.secs > 38 && plant.secs < 48, "Plant Man Stage: " + plant.secs.toFixed(1) + " s, looped " + plant.looped);
+});
