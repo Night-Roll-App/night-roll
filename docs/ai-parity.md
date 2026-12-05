@@ -92,6 +92,12 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | Grid… | — | no — a finger aid for dragging; Ask's tools take exact beats | — | — |
 | VoiceOver labels | — | not applicable | — | — |
 
+#### Retro Player › Settings › iCloud (2026-12-05, nr icloud-sync plan slice 2)
+
+| feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
+|---|---|---|---|---|
+| Keep my library in iCloud (switch, status line, Copy sync report) | `icloud {op: on\|off\|status\|report}` | yes (a device setting; errors outside the Retro app) | shipped | S |
+
 #### Playback
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |

@@ -82,6 +82,7 @@ import * as playerNowplaying from "./player/nowplaying.js";
 import * as playerHelpCorpus from "./player/help-corpus.js";
 import * as playerHelpPrompt from "./player/help-prompt.js";
 import * as playerHelpModel from "./player/help-model.js";
+import * as playerCloud from "./player/cloud.js";
 import * as importCapture from "./import/capture.js";
 import * as importStems from "./import/stems.js";
 import * as askPartWriter from "./ask/part-writer.js";
@@ -160,7 +161,7 @@ export function exposeGlobals() {
                      audioEngine, audioVoices, audioTransport, audioSeam,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
-                     importHub, importZip, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, syncPublish,
+                     importHub, importZip, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputKeyboard,

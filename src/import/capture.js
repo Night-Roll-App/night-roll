@@ -74,6 +74,7 @@ import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { jobCancel } from "../ui/sheets.js";
 import { setControl } from "../ui/controls.js";
 import { songLS, kvState, kvOpen } from "../platform/songstore.js";
+import { cloudAfterImport } from "../player/cloud.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -1744,6 +1745,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     }
     if (replace) impPlanDrop(q.id, i); // finished, stopped or failed: a stopped or failed album moves nothing
     impIndexStale(Object.values((S.nsfSess && S.nsfSess.rows) || {}).map(r => r && r.key).filter(Boolean)); // the next album's plan reads what this one wrote
+    if (a.st === "done") cloudAfterImport(S.nsfSess, a); // Settings › iCloud on: the files that made this game go up (player/cloud.js)
     if (a.st === "done" && !a.bad.length && !a.keptOld && a.src && a.src.zipKey) impZipRemember(a.src.zipKey, impDirFor(job.chip) + (job.slug || ""), a.src.part != null ? a.src.part : a.label, q.albums.filter(b => b.src && b.src.zipKey === a.src.zipKey).length);
     if (q.id) { impSrcEnd(q.id, i, a); impProgFinish(q.id, i, a); }
     impQueuePaint();

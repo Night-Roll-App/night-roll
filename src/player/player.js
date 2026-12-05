@@ -41,6 +41,7 @@ import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
 import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
+import { cloudSettingsBlock, cloudPlugin, initCloud1 } from "./cloud.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -987,7 +988,7 @@ export function playerMenuA11y() {
 export function playerMenuRemove(g) { // asked in an in-app sheet; nothing goes until Remove is tapped
   const n = g.songs.length, fx = (g.effects || []).length, dev = playerDeviceWord(); // it removes both: the confirm counts both (review S2)
   const what = n + (n === 1 ? " song" : " songs") + (fx ? " and " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
-  return appConfirm("Remove this game?", g.title + " and its " + what + " leave this " + dev + ". Your files are not touched — import them again to bring it back.", "Remove", "Keep").then(ok => {
+  return appConfirm("Remove this game?", g.title + " and its " + what + " leave this " + dev + ". Your files are not touched — import them again to bring it back." + (S.cloud.status && S.cloud.status.on ? " Its copy in your iCloud stays." : ""), "Remove", "Keep").then(ok => {
     if (!ok) return false;
     playerRemoveGame(g);
     if (S.player.libGame === g.id) S.player.libGame = null;
@@ -1359,6 +1360,7 @@ function renderSettings(body) {
   const fxHow = document.createElement("p"); fxHow.className = "meta pstatus";
   fxHow.textContent = S.player.fx === "play" ? "Sound effects sit among the songs, tagged EFFECT, and Play, Next and Shuffle play them." : "Sound effects wait at the bottom of each game; Play, Next and Shuffle skip them, and a tap still plays one. A game's own choice is in its … list.";
   body.appendChild(fxHow);
+  cloudSettingsBlock(body, playerSheetRender); // Settings › iCloud: only in a Retro build whose shell has it (./cloud.js)
   const old = impTrashList(); // a changed zip's replaced songs, kept 14 days (capture.js impTrash*): Undo after the import screen
   if (old.length) {
     body.appendChild(head("OLD VERSIONS · songs a changed zip replaced, kept for 14 days"));
@@ -1486,7 +1488,7 @@ function renderHelp(body) {
   renderList();
   body.appendChild(head("ABOUT · NIGHT ROLL RETRO PLAYER"));
   body.appendChild(p("Plays the music files you import — sound-chip formats and MIDI — through its own emulation of the original sound chips, and shows every note on a piano roll while it plays."));
-  body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded. Import your own files from Files or any app's share sheet."));
+  body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded" + (cloudPlugin() ? ", unless you turn on Settings › iCloud: then the files you import are also kept in your own private iCloud" : "") + ". Import your own files from Files or any app's share sheet."));
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
   body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep, Pocket Tides and Glass Meridian are Night Roll's own albums, not games: original songs written in Night Roll, played here with the same instruments they were written on."));
@@ -1541,6 +1543,7 @@ export function initPlayer1() {
   $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget && !$("playermenu").classList.contains("on")) playerSheetClose(); });
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
+  initCloud1(); // Settings › iCloud: wakes the shell 3 s after boot and on each return to the app, never on the launch path
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
   // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way. A song
   // still loading counts as playing: a remote pause cancels it, as the bar's own ▶ does

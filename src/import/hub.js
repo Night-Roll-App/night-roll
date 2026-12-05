@@ -404,7 +404,9 @@ export async function openChipAlbum(a) {
     if (!a) throw new Error("its files could not be read");
   }
   const names = a.m3us.length ? [].concat(...a.m3us.map(x => parseM3u(decodeM3u(x.bytes)))) : null;
-  return !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files, playlistOfM3us(a.m3us), a.m3us.map(x => decodeM3u(x.bytes)))); // the texts: their "# Music by" comment is the album's credit (capture.js impCredit)
+  const ok = !!(await openChipImport(a.kind, a.files[0].bytes, a.files[0].name, names, a.files, playlistOfM3us(a.m3us), a.m3us.map(x => decodeM3u(x.bytes)))); // the texts: their "# Music by" comment is the album's credit (capture.js impCredit)
+  if (ok && S.nsfSess) S.nsfSess.cloudFiles = a.files.concat(a.m3us); // the files that made this game (its libraries and playlists too): what player/cloud.js puts in iCloud once it is in
+  return ok;
 }
 // NSFe in a pick: each becomes the plain NSF the import takes plus a
 // playlist beside it, written in the Zophar line shape parseM3u reads, so

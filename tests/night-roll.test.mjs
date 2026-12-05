@@ -3368,6 +3368,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Chip stream", "console songs start right away", // fast start (docs/plans/2026-11-29-stream-all-chips.md)
     "Game order", "more than one chip file", "one file name per line", "already in, skipped", // #1408, #1415: a plain playlist orders a one-song-file set
     "Sound effects · 18", // #1629: a game's effects fold at its end; Play, Shuffle and Next skip them
+    "Keep my library in iCloud", // nr icloud-sync plan slice 2: Settings › iCloud in the Retro Player (switch, status line, Copy sync report)
     "Play with the songs", // #1630: the choice — Settings, a game's …, the finished import; Song / Move to sound effects / Mark sound effects…
     "without touching your cycle",
     "drag the tag to scrub",
@@ -8048,7 +8049,7 @@ test("act: one tool, one index line per registered action in name order, byte-id
   assert.ok(expected.includes("go_to") && expected.includes("play") && expected.includes("stop") && expected.includes("select") && expected.includes("undo") && expected.includes("drummer") && expected.includes("help"));
   // the general chat: only what needs no song (help); the song-only tools are gone as before
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["export", "help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: export (an album by name, phase 2), help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open)
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["export", "help", "icloud", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: export (an album by name, phase 2), help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open)
   assert.ok(val(`askToolsNow().some(t => t.function.name === "act")`) && !val(`askActOffered("write_notes")`));
   run(`askGeneral = false;`);
   // the cost, measured the way the bridge pastes it (toolInstructions: "- name: description\n  schema: {…}"), printed so every batch shows its number, capped so a long-winded entry fails here
@@ -8715,7 +8716,7 @@ test("batch 3: the menu is act alone (ASK_TOOLS empty, every former tool one ind
   const index = val(`askActTool(false).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]);
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "list_songs", "read_song", "read_notes", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars", "drummer", "open_song", "help"]) assert.ok(index.includes(n), n + " is in the song chat's index");
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["export", "help", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: exporting an album by name, reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["export", "help", "icloud", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: exporting an album by name, reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars"]) assert.ok(!val(`askActOffered(${JSON.stringify(n)})`), n + " hidden in the general chat");
   run(`askGeneral = false;`);
   const menuOf = tools => tools.map(t => `- ${t.function.name}: ${t.function.description}\n  schema: ${JSON.stringify(t.function.parameters || {})}`).join("\n");

@@ -2972,3 +2972,170 @@ test("header brand (#1849): one look in every app — mascot 32px, NIGHT // ROLL
   assert.match(paint, /word\.append\("NIGHT ", slash, " ROLL", appName\)/);
   assert.match(paint, /img\.width = 32; img\.height = 32/);
 });
+
+// ---- Settings › iCloud (nr docs/plans/2026-12-04-icloud-sync.md slice 2): the page's half. The shell's half (the set
+// id again, the shelf, the journal, the switch) is tested in app-player tools/cloud-test.sh.
+const cloudShell = () => {
+  const calls = [], fsCalls = [], files = {};
+  const st = {on: false, state: "off", gamesInCloud: 0, onDevice: 0, uploading: 0, waiting: 0};
+  const Cloud = {
+    start: async () => { calls.push(["start"]); return {...st}; },
+    status: async () => { calls.push(["status"]); return {...st}; },
+    setOn: async a => { calls.push(["setOn", a.on]); st.on = !!a.on; st.state = a.on ? "ready" : "off"; return {...st}; },
+    put: async a => { calls.push(["put", a.token]); st.waiting++; return {}; },
+    report: async () => { calls.push(["report"]); return {text: "Sync report\nthis device: abcd1234"}; },
+  };
+  const unb64 = d => Uint8Array.from(Buffer.from(d, "base64"));
+  const Filesystem = {
+    writeFile: async a => { fsCalls.push(["write", a.path, a.directory, a.encoding ? a.data.length : unb64(a.data).length]); files[a.path] = a.encoding ? new TextEncoder().encode(a.data) : unb64(a.data); return {}; },
+    appendFile: async a => { fsCalls.push(["append", a.path, a.directory, unb64(a.data).length]); const add = unb64(a.data), old = files[a.path] || new Uint8Array(0); const n = new Uint8Array(old.length + add.length); n.set(old); n.set(add, old.length); files[a.path] = n; return {}; },
+  };
+  return {calls, fsCalls, files, st, Capacitor: {isNativePlatform: () => true, Plugins: {Cloud, Filesystem}}};
+};
+const turns = async () => { for (let i = 0; i < 80; i++) await new Promise(r => setImmediate(r)); };
+
+test("iCloud: the set id is the shell's (night-roll-ear SetID's pinned vector); names are made safe, NFC, and two files of one name become two names", async () => {
+  const app = await createApp({edition: "player"});
+  const sha = s => app.run(`sha256Hex(new TextEncoder().encode(${JSON.stringify(s)}))`);
+  app.context.__f = [{name: "sub/b.spc", sha: await sha("BB")}, {name: "a.nsf", sha: await sha("AAA")}];
+  assert.equal(await app.run("cloudSetId(__f)"), "b85eaaa5d87a87f967b98f0b0bd8a03d", "the same id the Swift test pins");
+  app.context.__f = app.context.__f.slice().reverse();
+  assert.equal(await app.run("cloudSetId(__f)"), "b85eaaa5d87a87f967b98f0b0bd8a03d", "order-free");
+  assert.equal(app.run(`cloudName("a/b\\tc")`), "a_b_c");
+  assert.equal(app.run(`cloudName("..")`), "_..");
+  const enc = s => new TextEncoder().encode(s);
+  app.context.__g = [{name: "café.nsf", bytes: enc("x")}, {name: "01.spc", bytes: enc("one")}, {name: "01.spc", bytes: enc("one")}, {name: "01.spc", bytes: enc("two")}];
+  const g = j(await app.run("cloudGameFiles(__g).then(fs => fs.map(f => f.name))"));
+  assert.deepEqual(g, ["café.nsf", "01.spc", "01 (2).spc"], "NFC; the same bytes twice are one file; other bytes get (2)");
+  app.context.__k = [{name: "A.spc", bytes: enc("a")}, {name: "a.spc", bytes: enc("b")}];
+  assert.deepEqual(j(await app.run("cloudGameFiles(__k).then(fs => fs.map(f => f.name))")), ["A.spc", "a (2).spc"], "names differing only by case are two names");
+  app.context.__h = [{name: "café.nsf", bytes: enc("x")}];
+  app.context.__i = [{name: "café.nsf", bytes: enc("x")}];
+  assert.equal(await app.run("cloudGameFiles(__h).then(cloudSetId)"), await app.run("cloudGameFiles(__i).then(cloudSetId)"), "NFD and NFC names: one game");
+});
+
+test("iCloud: a game is staged in 4 MB pieces, stage.json last, in the shell's Caches/cloud-out; the bytes arrive whole", async () => {
+  const app = await createApp({edition: "player"});
+  const sh = cloudShell();
+  const big = new Uint8Array(9 * 1024 * 1024 + 5); for (let i = 0; i < big.length; i += 997) big[i] = i % 251;
+  app.context.__fs = sh.Capacitor.Plugins.Filesystem;
+  app.context.__game = {id: "x".repeat(32), title: "T", system: "nes", songs: 3, files: [{name: "big.nsf", bytes: big}, {name: "a.m3u", bytes: new Uint8Array(0)}]};
+  const stage = j(await app.run(`cloudStageGame(__fs, "gtest-1", __game)`));
+  assert.deepEqual(sh.fsCalls.map(c => [c[0], c[1], c[2]]), [
+    ["write", "cloud-out/gtest-1/f0", "CACHE"], ["append", "cloud-out/gtest-1/f0", "CACHE"], ["append", "cloud-out/gtest-1/f0", "CACHE"],
+    ["write", "cloud-out/gtest-1/f1", "CACHE"], ["write", "cloud-out/gtest-1/stage.json", "CACHE"]], "pieces, then the manifest last");
+  assert.ok(sh.fsCalls.filter(c => c[0] !== "write" || !c[1].endsWith(".json")).every(c => c[3] <= 4 * 1024 * 1024), "no piece over 4 MB");
+  assert.deepEqual(Buffer.from(sh.files["cloud-out/gtest-1/f0"]), Buffer.from(big), "reassembled exactly");
+  assert.deepEqual(stage.files, [{name: "big.nsf", path: "f0", size: big.length}, {name: "a.m3u", path: "f1", size: 0}]);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(sh.files["cloud-out/gtest-1/stage.json"])), {v: 1, id: "x".repeat(32), title: "T", system: "nes", songs: 3, files: stage.files});
+  assert.match(app.run("cloudToken()"), /^g[0-9a-z-]{1,64}$/, "a token the shell accepts");
+});
+
+test("iCloud: the album an import brought in goes up with the files openChipAlbum opened — only with the switch on, never without the shell, and the import never waits for it", async () => {
+  const app = await importApp();
+  // openChipAlbum keeps the files that made the game (music, libraries, playlists) on the session
+  const files = [["01 Opening.spc", "Opening"], ["02 Field.spc", "Field"]].map(([name, t]) => ({name, bytes: spcTagged("Alpha Quest", t)}));
+  app.context.__b = files.concat([{name: "alpha.m3u", bytes: new TextEncoder().encode("02 Field.spc\n")}]);
+  assert.equal(await app.run("importTagged(__b).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
+  assert.deepEqual(j(app.run("S.nsfSess.cloudFiles.map(f => f.name)")), ["01 Opening.spc", "02 Field.spc", "alpha.m3u"]);
+  // no shell: nothing queued
+  assert.equal(app.run(`cloudAfterImport(S.nsfSess, {label: "Alpha Quest", ok: 2})`), false);
+  // the shell, switch off: asked once, nothing staged, the queue let go
+  const sh = cloudShell();
+  app.context.window.Capacitor = sh.Capacitor;
+  assert.equal(app.run(`cloudAfterImport(S.nsfSess, {label: "Alpha Quest", ok: 2})`), true);
+  await turns();
+  assert.deepEqual(sh.calls, [["status"]]);
+  assert.equal(sh.fsCalls.length, 0, "off: nothing written");
+  assert.equal(app.run("S.cloud.queue.length"), 0);
+  // on but signed out of iCloud: nothing staged (no second copy waiting in Caches with no end)
+  sh.st.on = true; sh.st.state = "signedOut"; app.run("S.cloud.status = null");
+  app.run(`cloudAfterImport(S.nsfSess, {label: "Alpha Quest", ok: 2})`);
+  await turns();
+  assert.equal(sh.fsCalls.length, 0, "signed out: nothing written");
+  // on: staged and handed over, under the files' set id, the game's title, system and song count
+  await app.run("cloudSetOn(true)");
+  app.run(`cloudAfterImport(S.nsfSess, {label: "Alpha Quest", ok: 2})`);
+  await turns();
+  const put = sh.calls.find(c => c[0] === "put");
+  assert.ok(put, "Cloud.put: " + JSON.stringify(sh.calls));
+  const stage = JSON.parse(new TextDecoder().decode(sh.files["cloud-out/" + put[1] + "/stage.json"]));
+  assert.equal(stage.title, "Alpha Quest");
+  assert.equal(stage.system, "snes");
+  assert.equal(stage.songs, 2);
+  assert.deepEqual(stage.files.map(f => f.name), ["01 Opening.spc", "02 Field.spc", "alpha.m3u"]);
+  app.context.__c = app.run("S.nsfSess.cloudFiles");
+  assert.equal(stage.id, await app.run("cloudGameFiles(__c).then(cloudSetId)"));
+  // impQueueRun hands every album that came in (and only those) to it
+  const src = readFileSync(path.join(root, "src/import/capture.js"), "utf8");
+  assert.match(src, /if \(a\.st === "done"\) cloudAfterImport\(S\.nsfSess, a\);/);
+});
+
+test("iCloud: impQueueRun hands each album that came in to the cloud, after its songs — a failed album is not sent", async () => {
+  const app = await resumeApp();
+  const sh = cloudShell(); sh.st.on = true; sh.st.state = "ready";
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`__sent = []; cloudAfterImport = (sess, a) => { __sent.push([a.label, a.ok, (sess.cloudFiles || []).length]); return true; };
+    __open2 = async a => { const ok = await __openAlbum(a); S.nsfSess.cloudFiles = a.files; return a.label === "Broken" ? false : ok; };`);
+  await app.run(`impQueueRun([__album("Alpha", 2), __album("Broken", 1), __album("Beta", 3)], __open2)`);
+  assert.deepEqual(j(app.run("__sent")), [["Alpha", 2, 2], ["Beta", 3, 3]]);
+});
+
+test("iCloud: Settings shows the switch, the status line and Copy sync report only when the shell has iCloud; nothing asks iCloud at launch", async () => {
+  // the harness makes a stub for any id asked for: the Settings body's own nodes are walked instead
+  const find = (a, id) => a.run(`(function f(n) { if (n.id === ${JSON.stringify(id)}) return n; for (const c of n.children || []) { const r = f(c); if (r) return r; } return null; })(document.getElementById("playerbody"))`);
+  const plain = await createApp({edition: "player"});
+  plain.run(`playerSheetOpen("settings")`);
+  assert.equal(find(plain, "pcloudline"), null, "no shell, no iCloud section");
+  const sh = cloudShell();
+  const app = await createApp({edition: "player", window: {Capacitor: sh.Capacitor}});
+  await turns();
+  assert.deepEqual(sh.calls, [], "the launch path asks the shell nothing (it is woken 3 s later)");
+  app.tick(3100); await turns();
+  assert.deepEqual(sh.calls, [["start"]], "woken after the Library is up");
+  app.run(`playerSheetOpen("settings")`);
+  await turns();
+  assert.match(find(app, "pcloudline").textContent, /^Off — your library stays on this device only\.$/);
+  assert.equal(find(app, "pcloudoff").getAttribute("aria-pressed"), "true");
+  find(app, "pcloudon").dispatchEvent({type: "click"});
+  await turns();
+  assert.deepEqual(sh.calls.filter(c => c[0] === "setOn"), [["setOn", true]]);
+  assert.equal(app.run("S.cloud.status.on"), true);
+  assert.equal(find(app, "pcloudon").getAttribute("aria-pressed"), "true", "redrawn on");
+  assert.match(find(app, "pcloudline").textContent, /^On — games you import from now on are kept in iCloud\.$/);
+  find(app, "pcloudreport").dispatchEvent({type: "click"});
+  await turns();
+  assert.match(find(app, "pcloudreporttext").textContent, /this device: abcd1234/, "the report is shown for a screenshot");
+});
+
+test("iCloud: the status line says what is happening, in plain words", async () => {
+  const app = await createApp({edition: "player"});
+  const line = (st, pending) => app.run(`cloudStatusLine(${JSON.stringify(st)}, ${pending || 0})`);
+  assert.equal(line(null), "Checking iCloud…");
+  assert.equal(line({on: false}), "Off — your library stays on this device only.");
+  assert.equal(line({on: true, state: "ready", waiting: 2, uploading: 1}), "Sending 3 games to iCloud…");
+  assert.equal(line({on: true, state: "ready"}, 1), "Sending 1 game to iCloud…", "a game still being written counts");
+  assert.equal(line({on: true, state: "ready", gamesInCloud: 212}), "Everything is in iCloud · 212 games");
+  assert.equal(line({on: true, state: "ready", gamesInCloud: 0}), "On — games you import from now on are kept in iCloud.");
+  assert.match(line({on: true, state: "signedOut"}), /Not signed in to iCloud/);
+  assert.match(line({on: true, state: "unavailable"}), /isn't available/);
+});
+
+test("iCloud: the Ask action — on, off, status, report; refused outside the Retro app; a bad op says the choices", async () => {
+  const app = await createApp({edition: "player"});
+  let r = j(await app.run(`runActions([{action: "icloud", args: {op: "on"}}], true)`));
+  assert.ok(r.failed, "no shell: refused");
+  assert.match(r.failed.message, /only in the Retro Player app/);
+  const sh = cloudShell();
+  app.context.window.Capacitor = sh.Capacitor;
+  r = j(await app.run(`runActions([{action: "icloud", args: {op: "on"}}], true)`));
+  assert.ok(!r.failed, JSON.stringify(r));
+  assert.deepEqual(sh.calls, [["setOn", true]]);
+  assert.match(r.lines.join(" "), /iCloud: On — games you import/);
+  r = j(await app.run(`runActions([{action: "icloud", args: {op: "report"}}], true)`));
+  assert.match(r.lines.join(" "), /this device: abcd1234/);
+  r = j(await app.run(`runActions([{action: "icloud", args: {op: "off"}}], true)`));
+  assert.deepEqual(sh.calls.at(-1), ["setOn", false]);
+  r = j(await app.run(`runActions([{action: "icloud", args: {op: "maybe"}}], true)`));
+  assert.match(r.failed.message, /on, off, status or report/);
+});
