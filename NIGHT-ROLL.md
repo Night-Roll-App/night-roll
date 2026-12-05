@@ -1755,7 +1755,21 @@ sum to the chip and noise under a sounding triangle sits ~1.3 dB lower.
 A triangle that has stopped holds its last step's level, which still
 compresses the noise (as on the console). Pinned in tests/nsf.test.mjs
 ("frame counter: …", "mixer: …"); gme is the timing reference only (its
-mix is linear).
+mix is linear). A triangle "note" the counters silence at the first quarter
+clock after it starts is dropped: that is a mute ($4008 reload 0 + a $400B
+that also moves the period) landing while the old count has a tick left —
+the chip holds the new period under 5 ms and gme is silent there
+(Castlevania II Monster Dance: 1-frame A0 notes, more of them at 5-step).
+
+**Loop scan: jitter is what every pass does** (2026-12-05). The scan's
+jitter cut (`makeLoopScan` → `jitterCut`, #1923) lets each period-long
+window after the cut differ by 1% of its events, for drivers that vary a
+few notes or noise periods pass to pass (MM6). A cut is a jitter cut only
+when the pass right after it differs no more than the worst full pass
+after that: a first pass that differs at the turnaround and never again
+(Castlevania Wicked Child's pulse run, 5 onsets) is intro, so the cut
+lands after it. tests/nsf.test.mjs "loop scan: a first pass that differs
+once …".
 
 **Several albums in one pick** (2026-11-28, Josh on the iPhone: two SNES
 zips + an NSF became one 174-track album named after the first zip's game,

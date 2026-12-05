@@ -1313,3 +1313,42 @@ test("real rip MM6 (music-downloads when present): an ending stops at the file's
   const plant = await capture(5, 86.674);
   assert.ok(plant.looped && plant.secs > 38 && plant.secs < 48, "Plant Man Stage: " + plant.secs.toFixed(1) + " s, looped " + plant.looped);
 });
+// Castlevania "Wicked Child": the first pass plays a different bar at the turnaround (a pulse run, triangle and noise
+// fills) and every later pass the same held note. Five changed onsets fit the jitter cut's 1% of a pass, so it cut
+// before them and the loop body replayed the first pass's run (66.3 s kept instead of 68.2). Jitter is what every
+// pass does: a cut whose first pass after it differs and whose later passes never do is not a jitter cut.
+test("loop scan: a first pass that differs once at the turnaround is intro, not jitter (Castlevania Wicked Child)", () => {
+  const P = 600, A = 100, frames = A + 6 * P;
+  const events = [];
+  for (let f = 0; f < A; f += 6) events.push({channel: "pulse1", midi: 80, startFrame: f, endFrame: f + 5, vol: 10});
+  for (let k = 0; A + k * P < frames; k++) {
+    const b = A + k * P;
+    for (let f = 0; f < P; f += 6) {
+      const alt = k === 0 && f >= 300 && f < 312; // the first pass's turnaround: two pulse lines, then never again
+      events.push({channel: "pulse1", midi: 60 + (f / 6) % 12 + (alt ? 1 : 0), startFrame: b + f, endFrame: b + f + 5, vol: 10});
+      events.push({channel: "pulse2", midi: 64 + (f / 6) % 7 + (alt ? 2 : 0), startFrame: b + f + 3, endFrame: b + f + 8, vol: 10});
+    }
+    for (let f = 0; f < P; f += 10) events.push({channel: "triangle", midi: 45 + (f / 10) % 5, startFrame: b + f, endFrame: b + f + 6, vol: 15});
+    for (let f = 0; f < P; f += 5) events.push({channel: "noise", midi: 1 + (f / 5) % 3, startFrame: b + f, endFrame: b + f + 2, vol: 10});
+  }
+  const evs = events.filter(e => e.startFrame < frames).map(e => ({...e, endFrame: Math.min(e.endFrame, frames)}));
+  const loop = detectLoop(evs, frames, null);
+  assert.ok(loop, "the song loops");
+  assert.equal(loop.period, P);
+  assert.ok(loop.onsets >= A + P + 312, "the cut comes after the second pass's turnaround, onsets " + loop.onsets);
+});
+// Castlevania II "Monster Dance": the driver mutes the triangle with $4008 = 0 and a $400B write that also moves its
+// period to $7FE. Under the 5-step frame counter the old note's linear counter has a count or two left there, so the
+// chip holds the new period until the next quarter clock reloads 0 — under 5 ms, never heard (gme: silent from that
+// write). The reconstruct made each a 1-frame A0 note (4 gained notes). A note the counters silence at the first quarter
+// clock after it starts is the mute landing, not a note.
+test("triangle: a mute whose $400B lands while the old count runs out is no note (5-step, Castlevania II Monster Dance)", () => {
+  const log = [];
+  const w = (frame, addr, value) => log.push({frame, addr, value});
+  w(0, 0x4015, 0x0F); w(0, 0x4017, 0xC0);
+  w(1, 0x4008, 0x1B); w(1, 0x400A, 0xFE); w(1, 0x400B, 0x09); // reload 27 quarter clocks: ~8.4 frames at 4/5 speed
+  w(9, 0x4008, 0x00); w(9, 0x400B, 0xFF);                     // the mute, with the period's high bits at 7
+  const tri = reconstruct(log, 30, 1 / 60).filter(e => e.channel === "triangle");
+  assert.equal(tri.length, 1, "one note: " + JSON.stringify(tri.map(e => [e.startFrame, e.endFrame, e.midi])));
+  assert.equal(tri[0].endFrame, 9, "it sounds until the mute");
+});
