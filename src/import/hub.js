@@ -7,7 +7,7 @@ import { chipVaultFileSlug } from "../audio/chip.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { albumMetaFor } from "../model/provenance.js";
 import { isCaptureKey } from "../model/provenance.js";
-import { idbNsfGet } from "../platform/storage.js";
+import { idbNsfGet, impSrcGet } from "../platform/storage.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { catalogHas } from "../model/catalog.js";
 import { appConfirmImpl as appConfirm } from "../ui/chrome.js";
@@ -834,7 +834,9 @@ export async function openFolderPick(files, info, copy, keepIn) {
       const got = await copy.arrived;
       if (q.copy === copy) q.copy = null;
       files = got.files; info = got.info;
-      if (got.inbox) { q.inbox = got.inbox; got.inbox.ran = true; } // an Import-folder batch the shell copied a folder of
+      // an Import-folder batch the shell copied a folder of: its batch too, so a pick with no game in it still answers
+      // the shell (Retro inbox review must-fix 1: else the shell stays busy until a relaunch)
+      if (got.inbox) { q.inbox = got.inbox; got.inbox.ran = true; if (!q.batch) q.batch = got.inbox.batch; }
       fg = folderGroups(files);
       notes = folderNotes(fg, info);
     }
@@ -853,7 +855,10 @@ export async function folderRelist(rec) {
   const r = (rec && rec.relist) || {};
   const files = (r.files || []).map(x => { const f = x && x.f; if (f && x.p && !f.nrPath) try { f.nrPath = x.p; } catch (err) { /* a frozen object keeps its own path */ } return f; }).filter(Boolean);
   if (!files.length) return false;
-  await openFolderPick(files, r.info || null, null, {batch: rec.batch || null});
+  // an Import-folder batch keeps its items: the relisted queue still answers them (review must-fix 2: else they all
+  // went to Couldn't import though the songs came in)
+  S.impInboxIn = rec.inbox || null;
+  try { await openFolderPick(files, r.info || null, null, {batch: rec.batch || null}); } finally { S.impInboxIn = null; }
   return true;
 }
 async function folderEnd(fg, notes) { // no game in the pick: its MIDI files the old way, else the line that says why
@@ -1052,6 +1057,7 @@ export function nativeOpenHook() { // boot, after the first song: the cold-start
       window.addEventListener("nr-inbox-waiting", e => { inboxWaitingSet(e && e.n, e && e.line); });
       window.addEventListener("nr-inbox-note", e => { inboxNoteSet(e && e.line); });
       window.retroInboxMayStart = inboxMayStart;
+      window.retroInboxKept = inboxKept;
       inboxNoteSet(null);
       // ready: the shell sends what it holds (again, after a page reload: code review 3) and says where its copies are
       S.impReadyP = imp.ready().then(r => {
@@ -1133,6 +1139,19 @@ export function inboxMayStart() {
   const c = S.impCopy;
   return !S.playing && !impRunning() && !S.impResumeCheck && !S.impHeld && !S.impCloudIn && !(c && !c.over);
 }
+// After the app was killed, the shell recovers the claims of its journal; the ones this page's kept import holds are
+// adopted (its resume reads them where they are and answers them), never put back into Import from under it (Retro inbox
+// review must-fix 3). {batch, items: [claim id]} or null.
+export async function inboxKept() {
+  try {
+    if (!songLS.ready()) await kvOpen();
+    const rec = await impSrcGet();
+    const x = rec && rec.inbox;
+    if (!x || !Array.isArray(x.items)) return null;
+    const batch = rec.batch || x.batch;
+    return batch ? {batch: String(batch), items: x.items.map(i => String(i.item))} : null;
+  } catch (err) { return null; }
+}
 export function inboxWaitingSet(n, line) {
   n = Math.max(0, +n || 0);
   S.inboxWaiting = n ? {n, line: String(line || "")} : null;
@@ -1171,9 +1190,11 @@ export async function nativeInboxIncoming(batch, list) {
   const id = batch.batch, c0 = S.impCopy, copying = !!(c0 && c0.batch === id && !c0.over);
   const inbox = {batch: id, items: (Array.isArray(batch.items) ? batch.items : []).map(x => ({item: String(x.item), name: String(x.name || "")})), pre: {}};
   // a kept import goes first (it was there before these): the items wait for it, they are claimed already
-  if (!copying) while (impRunning() || S.impResumeCheck || S.impHeld) await new Promise(r => setTimeout(r, 500));
+  if (!copying) while ((impRunning() || S.impResumeCheck) && !S.impHeld) await new Promise(r => setTimeout(r, 500));
   const refs = list.map(folderRef);
   for (const r of refs) if (!inbox.items.some(x => x.item === r.nrItem) && r.nrItem) inbox.items.push({item: r.nrItem, name: r.name});
+  // a held game waits for his Retry or OK, which may never come: the items go back to Import now (review should-fix 6)
+  if (!copying && S.impHeld) { inbox.said = true; impBatchDone(id, impInboxResults(inbox, [], [], true)); return false; }
   // a loose file is a game of its own (a folder of one), named by its file: two loose files never become one game
   const used = new Set(refs.filter(r => r.nrPath.includes("/")).map(r => r.nrPath.split("/")[0].toLowerCase()));
   for (const r of refs) {

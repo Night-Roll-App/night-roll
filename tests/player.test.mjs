@@ -4247,3 +4247,39 @@ test("Import folder: the real queue takes the batch (S.impInboxIn), keeps it wit
   assert.deepEqual(j(app.run("__calls")), [["inboxDone", "b8-IN", [{item: "i1", ok: false, songs: 0, already: 0, reason: ""}]], ["done", "b8-IN"]], "nothing in it: answered (the shell files it as not a kind it takes)");
   app.run("S.impInboxIn = null; S.impBatchIn = null; delete window.Capacitor");
 });
+
+test("Import folder (Retro inbox review must-fix 1, should-fix 4): a copied inbox folder with no game in it (no S.impBatchIn, no keep) still answers the shell by the inbox's batch; one stopped while listing puts its items back", async () => {
+  const app = await resumeApp();
+  app.run(`__calls = [];
+    window.Capacitor = {Plugins: {Import: {done: async a => { __calls.push(["done", a.batch]); }, inboxDone: async a => { __calls.push(["inboxDone", a.batch, a.results]); }}}}`);
+  app.run(`S.impInboxIn = {batch: "b9-IN", items: [{item: "i1", name: "Only MIDI"}], pre: {}}; S.impBatchIn = null`);
+  await app.run(`impQueueRun([], __openAlbum, null, async () => {})`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(j(app.run("__calls")), [["inboxDone", "b9-IN", [{item: "i1", ok: false, songs: 0, already: 0, reason: ""}]], ["done", "b9-IN"]], "answered: the shell is not left busy");
+  app.run(`__calls = []; S.impInboxIn = {batch: "b10-IN", items: [{item: "i2", name: "Big"}], pre: {}}`);
+  await app.run(`impQueueRun([], __openAlbum, null, async () => { S.impQueue.stop = true; })`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(j(app.run("__calls")), [["inboxDone", "b10-IN", [{item: "i2", ok: false, songs: 0, already: 0, reason: "", notNow: true}]], ["done", "b10-IN"]], "stopped: back to Import, not Couldn't import");
+  app.run("S.impInboxIn = null; delete window.Capacitor");
+});
+
+test("Import folder (Retro inbox review must-fix 2): a kept inbox pick listed again after a reload (folderRelist) keeps its items, so the queue still answers them", async () => {
+  const app = await resumeApp();
+  app.run(`__seen = []; __realRun = impQueueRun; impQueueRun = async () => { __seen.push(S.impInboxIn && S.impInboxIn.batch); }`);
+  const rec = {id: "imp-x", batch: "b11-IN", albums: [], inbox: {batch: "b11-IN", items: [{item: "i1", name: "Cave"}], pre: {}},
+    relist: {files: [{f: {name: "Cave.nsf", size: 128, nrPath: "Cave/Cave.nsf"}, p: "Cave/Cave.nsf"}], info: null}};
+  app.context.__rec = rec;
+  assert.equal(await app.run("folderRelist(__rec)"), true);
+  assert.deepEqual(j(app.run("__seen")), ["b11-IN"], "the relisted queue sees the inbox");
+  assert.equal(app.run("S.impInboxIn"), null, "and it is let go after");
+  app.run("impQueueRun = __realRun");
+});
+
+test("Import folder (Retro inbox review must-fix 3): the page tells the shell which claims its kept import holds (window.retroInboxKept), so a relaunch adopts them instead of moving them from under the resume", async () => {
+  const app = await resumeApp();
+  assert.equal(await app.run("inboxKept()"), null, "nothing kept");
+  await app.run(`impSrcPut({id: "imp-k", started: 1, albums: [], batch: "b12-AB12CD", inbox: {batch: "b12-AB12CD", items: [{item: "i1", name: "A"}, {item: "i2", name: "B"}], pre: {}}})`);
+  assert.deepEqual(j(await app.run("inboxKept()")), {batch: "b12-AB12CD", items: ["i1", "i2"]});
+  await app.run(`impSrcPut({id: "imp-p", started: 1, albums: [], batch: "b13-AB12CD"})`);
+  assert.equal(await app.run("inboxKept()"), null, "a pick of his holds no claims");
+});

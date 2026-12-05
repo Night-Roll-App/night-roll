@@ -1697,7 +1697,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     if (S.impQueue !== q) return;
     if (!q.albums.length) { // no music in any of the zips: no screen to stay on (the hub says why)
       if (q.kept) impSrcDelete(q.id);
-      impBatchDone(q.batch, impInboxSay(q));
+      impBatchDone(q.batch || (q.inbox && q.inbox.batch), impInboxSay(q));
       S.impQueue = null;
       document.getElementById("importsheet").classList.remove("on");
       impModal(false);
@@ -1796,7 +1796,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   impWake(false);
   if (q.quiet) S.nsfSess = null; // a game from iCloud: no screen shows its session, and its bytes would stay held into the next game (code review 4)
   if (q.id) { impSrcDelete(q.id); impSrcEnd(null); if (S.impProg && S.impProg.id === q.id) S.impProg = null; } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
-  impBatchDone(q.batch, impInboxSay(q)); // and the shell's copy (a resumed import has no nativeIncoming left to say so: code review 4)
+  impBatchDone(q.batch || (q.inbox && q.inbox.batch), impInboxSay(q)); // and the shell's copy (a resumed import has no nativeIncoming left to say so: code review 4)
   impInboxNudge();
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
   const lost = q.albums.filter(a => a.st !== "done" && a.st !== "already").length, already = q.albums.filter(a => a.st === "already").length;
@@ -1977,7 +1977,7 @@ export async function impHeldRetry() {
   let ran = false;
   if (rec && rec.id === h.id) {
     if (h.listing) { S.impListTries = (rec.listTries || 0) + 1; try { ran = !!(h.relist && await h.relist(rec)); } finally { S.impListTries = 0; } }
-    else { S.impProg = {id: rec.id, albums: await impProgGet(rec.id)}; await impQueueRun(rec.albums, h.open, {id: rec.id, batch: rec.batch || null, note: rec.note || ""}); ran = true; }
+    else { S.impProg = {id: rec.id, albums: await impProgGet(rec.id)}; await impQueueRun(rec.albums, h.open, {id: rec.id, batch: rec.batch || null, note: rec.note || "", inbox: rec.inbox || null}); ran = true; }
   }
   if (!ran) { impSrcDelete(h.id); impSrcEnd(null); impBatchDrop(h.batch); impBatchDone(h.batch); setInfo("⚠ " + h.label + ": its files can no longer be read — import them again"); }
   return ran;
@@ -2081,7 +2081,7 @@ export function impInboxResults(inbox, albums, unread, ran) {
 export function impInboxSay(q) {
   if (!q || !q.inbox || q.inbox.said) return null;
   q.inbox.said = true;
-  return impInboxResults(q.inbox, q.albums, q.unread);
+  return impInboxResults(q.inbox, q.albums, q.unread, !!q.stop); // stopped while listing: items never reached go back (review 4)
 }
 const impInboxKept = x => ({batch: x.batch, items: x.items, pre: x.pre}); // what the kept record holds of it
 // an import of his ended (or a resume found nothing): items that waited in the Import folder may start now
