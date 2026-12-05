@@ -1642,7 +1642,14 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   const claim = !feed && S.impCloudIn ? S.impCloudIn : null;
   if (claim) S.impCloudIn = null;
   const cloud = (claim && claim.id) || (resume && resume.cloud) || null;
-  if (cloud) while (impRunning()) await new Promise(r => setTimeout(r, 500));
+  // ...and for a held pick (Retry / OK) and, while boot has not looked yet (30 s at most: a read-only old copy never
+  // looks), for a kept pick of his: its own kept record would replace theirs (impSrcPut keeps one), wiping his choice
+  // and the reads mark (Fable review of the crash-safe resume, must-fix 1). The sync checks come last, after any await.
+  if (cloud) for (let looks = 0; ; looks++) {
+    const kept = S.impResumeCheck && looks < 60 ? await impSrcGet() : null;
+    if (impRunning() || S.impHeld || (kept && !kept.cloud)) { await new Promise(r => setTimeout(r, 500)); continue; }
+    break;
+  }
   else while (S.impQueue && !S.impQueue.done && S.impQueue.quiet) await new Promise(r => setTimeout(r, 500));
   const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
@@ -1651,7 +1658,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     cloud, quiet: !!cloud, cloudSaid: false};
   if (resume && resume.note) q.folderNote = resume.note; // a folder pick's lines (stopped, left alone…), kept with it
   S.impQueue = q;
-  if (q.cloud && resume) cloudHolding(q.cloud, () => S.impQueue === q && !q.done); // a resumed game from iCloud: the page still holds it (hub.js cloudGameImport holds a new one)
+  if (q.cloud && resume) cloudHolding(q.cloud, () => S.impQueue === q && !q.done, q.batch); // a resumed game from iCloud: the page still holds it (hub.js cloudGameImport holds a new one)
   S.impIdx = null; // read the library once for this import (impIndex)
   impKeepDrop();
   if (!q.quiet) {
@@ -1680,7 +1687,8 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
       if (S.impQueue !== q || !q.id) return;
       if (extra && extra.batch) q.batch = extra.batch;
       impSrcEnd(null);
-      q.kept = await impSrcPut({id: q.id, started: Date.now(), albums: [], ...(extra || {}), batch: q.batch});
+      impHeldGone(q.id);
+      q.kept = await impSrcPut({id: q.id, started: Date.now(), albums: [], ...(extra || {}), batch: q.batch, ...(S.impListTries ? {listTries: S.impListTries} : {})}); // listTries: impResumeBoot's count of listings that died
     });
     q.reading = null;
     if (S.impQueue !== q) return;
@@ -1696,11 +1704,15 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   }
   // the Player keeps a copy of the picked files until the import is over (impSrcPut): closed or killed mid-way, the
   // next launch carries on from the next song by itself. Kept before the first song, so no song comes in uncovered.
-  if (q.id && !resume) { impSrcEnd(null); S.impProg = {id: q.id, albums: {}}; await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src)), batch: q.batch, note: q.folderNote || "", ...(q.cloud ? {cloud: q.cloud} : {})}); }
+  S.impListTries = 0; // listed: a kill from here on resumes by its games, not by listing again
+  if (q.id && !resume) { impHeldGone(q.id); impSrcEnd(null); S.impProg = {id: q.id, albums: {}}; await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src)), batch: q.batch, note: q.folderNote || "", ...(q.cloud ? {cloud: q.cloud} : {})}); }
   else if (q.id && !(S.impProg && S.impProg.id === q.id)) S.impProg = {id: q.id, albums: await impProgGet(q.id)};
   const ended = resume ? impSrcEnded(q.id) : {};
+  // a game from iCloud cut off by a newer queue: its kept record goes too, or the next launch resumes it from a hand-over
+  // folder the shell has already let go (nativeCloudOne answers it as failed; code review 9)
+  const cutOff = () => { if (q.cloud && q.id && !(S.impQueue && S.impQueue.id === q.id)) impSrcDelete(q.id); };
   for (let i = 0; i < q.albums.length; i++) {
-    if (S.impQueue !== q) return; // a newer pick took the sheet over
+    if (S.impQueue !== q) { cutOff(); return; } // a newer pick took the sheet over
     const a = q.albums[i];
     if (q.stop) { for (const b of q.albums.slice(i)) if (b.st !== "already") b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
     if (a.st === "already") continue; // a zip imported before, unchanged (impZipKnown): nothing to do
@@ -1710,7 +1722,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
       if (before) a.job = before;
       a.ok = e.ok || 0; a.bad = e.bad || []; a.st = a.ok ? "done" : "failed";
       if (!a.ok) a.msg = "no songs captured";
-      if (q.cloud && a.ok && !q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, true, impCloudFolder(before)); } // came in before the reload: answered as in
+      if (q.cloud && a.ok && !q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, true, impCloudFolder(before), q.batch); } // came in before the reload: answered as in
       impQueuePaint();
       continue;
     }
@@ -1719,9 +1731,15 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     let opened = false;
     const shown = document.getElementById("importsheet").classList.contains("on");
     if (i && !PLAYER && impBrowsing()) impKeep(q.albums[i - 1].label); // he is in the finished album: it stays in view
+    // a game the page dies in while its files are read (too big for this device) must never be read again by itself at
+    // every launch (iCloud code review 5): the attempt is counted in the kept progress before the read and marked read
+    // after it; impResumeBoot holds a game whose last read never ended (impResumeHold)
+    const rd = q.id ? impProgOf(q.id, i, true) : null;
+    if (rd) { rd.reads = (rd.reads || 0) + 1; await impProgPut(q.id, i, rd); }
     try { opened = await openAlbum(a.src); } catch (err) { a.msg = err.message; }
+    if (rd && S.impQueue === q) { rd.readOk = rd.reads; await impProgPut(q.id, i, rd); }
     if (!shown) document.getElementById("importsheet").classList.remove("on"); // closed stays closed: opening the next album must not bring the sheet back
-    if (S.impQueue !== q) return;
+    if (S.impQueue !== q) { cutOff(); return; }
     if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; }
     if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; a.gone = a.resumed; impQueuePaint(); continue; } // gone: the kept files of a game cut off mid-way no longer read (the Library's ⚠ note asks for them again)
     a.label = (document.getElementById("impslug").value || "").trim() || a.label;
@@ -1730,7 +1748,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     if (q.id) S.nsfSess.impSrc = {src: q.id, album: i};
     impQueuePaint();
     await impNotesRefresh(); // which songs already here have their notes (impHaveSkip, impResumePlan)
-    if (S.impQueue !== q) return;
+    if (S.impQueue !== q) { cutOff(); return; }
     S.nsfSess.zipName = a.src && a.src.zipKey ? String(a.src.zipKey).split("|")[0] : ""; // each song records its zip (draft.zip): what a changed zip finds its album by
     // Replace stays off until Fable re-reviews the fixes (docs/plans/2026-12-02-easy-legal-import-review-0-3.md in
     // app-player). A resumed album finishes the plan it made before the app closed (impPlanKeep).
@@ -1762,16 +1780,16 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     impIndexStale(Object.values((S.nsfSess && S.nsfSess.rows) || {}).map(r => r && r.key).filter(Boolean)); // the next album's plan reads what this one wrote
     if (a.st === "done" && q.cloud) { // a game from iCloud: the shell makes it this device's (it is in iCloud already: never staged again)
       const key = Object.values((S.nsfSess && S.nsfSess.rows) || {}).map(r => r && r.key).find(Boolean);
-      if (!q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, true, key ? folderOf(key) : ""); }
+      if (!q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, true, key ? folderOf(key) : "", q.batch); }
     } else if (a.st === "done") cloudAfterImport(S.nsfSess, a); // Settings › iCloud on: the files that made this game go up (player/cloud.js)
     if (a.st === "done" && !a.bad.length && !a.keptOld && a.src && a.src.zipKey) impZipRemember(a.src.zipKey, impDirFor(job.chip) + (job.slug || ""), a.src.part != null ? a.src.part : a.label, q.albums.filter(b => b.src && b.src.zipKey === a.src.zipKey).length);
     if (q.id) { impSrcEnd(q.id, i, a); impProgFinish(q.id, i, a); }
     impQueuePaint();
   }
-  if (S.impQueue !== q) return;
+  if (S.impQueue !== q) { cutOff(); return; }
   S.impIdx = null;
   q.done = true; q.cur = -1;
-  if (q.cloud && !q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, false); } // nothing came in: the shell lets it wait for a tap
+  if (q.cloud && !q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, false, "", q.batch); } // nothing came in: the shell lets it wait for a tap
   impWake(false);
   if (q.quiet) S.nsfSess = null; // a game from iCloud: no screen shows its session, and its bytes would stay held into the next game (code review 4)
   if (q.id) { impSrcDelete(q.id); impSrcEnd(null); if (S.impProg && S.impProg.id === q.id) S.impProg = null; } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
@@ -1895,15 +1913,25 @@ export async function impResumeBoot(openAlbum, relist) {
     const rec = await impSrcGet();
     if (!rec || !Array.isArray(rec.albums) || impRunning()) return false;
     if (!rec.albums.length) {
-      if (rec.relist && relist) { S.impResumeCheck = false; if (await relist(rec)) return true; }
+      if (rec.relist && relist) {
+        // a listing the page died in is listed again once by itself (iOS often ends a long listing in the background);
+        // a second death while listing holds it (listTries rides in the record keep() writes again)
+        if ((rec.listTries || 0) >= 1) { impResumeHold(rec, -1, null, relist); return false; }
+        S.impListTries = 1;
+        S.impResumeCheck = false;
+        try { if (await relist(rec)) return true; } finally { S.impListTries = 0; }
+      }
       impSrcDelete(rec.id); impBatchDone(rec.batch); return false;
     }
     const ended = impSrcEnded(rec.id);
     S.impProg = {id: rec.id, albums: await impProgGet(rec.id)};
+    // a game whose files the page died in while reading them: not read again by itself (iCloud code review 5)
+    const died = rec.albums.findIndex((a, i) => { const p = impProgOf(rec.id, i); return !ended[i] && !!p && !p.end && (p.reads || 0) > (p.readOk || 0); });
+    if (died >= 0) { impResumeHold(rec, died, openAlbum, relist); return false; }
     if (rec.albums.every((a, i) => { const j = impResumeJob(rec.id, i), p = impProgOf(rec.id, i); return ended[i] || (p && p.end) || (j && j.state === "done"); })) { // it had finished as the app closed
       if (rec.cloud) { // a game from iCloud: the shell is told how it ended (its answer may not have gone out)
         const i = rec.albums.findIndex((a, k) => { const p = impProgOf(rec.id, k), j = impResumeJob(rec.id, k); return ((ended[k] || (p && p.end) || {}).ok) || (j && j.state === "done" && j.items.some(x => x.st === "done")); });
-        cloudImported(rec.cloud, i >= 0, i >= 0 ? impCloudFolder(impResumeJob(rec.id, i)) : "");
+        cloudImported(rec.cloud, i >= 0, i >= 0 ? impCloudFolder(impResumeJob(rec.id, i)) : "", rec.batch);
       }
       impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; impBatchDone(rec.batch); return false;
     }
@@ -1913,6 +1941,64 @@ export async function impResumeBoot(openAlbum, relist) {
   } finally {
     if (S.impResumeCheck) { S.impResumeCheck = false; jobsNotify(); } // nothing to carry on: the Library may show its ⚠ note now
   }
+}
+// ---- Crash-safe resume (iCloud code review 5): a game that kills the page while its files are read would resume, and
+// die, at every launch — on a quiet import from iCloud he cannot even see or stop. One death while reading is enough:
+// the app launches normally and the game waits. A game from iCloud is answered as not in (its cloud row says it
+// couldn't come in; a tap tries again), its kept record and the shell's copy go. A pick of his keeps its files and the
+// Library says the game couldn't import, with Retry (one more try, on screen) and OK (lets the kept files go).
+// impResumeBoot finds the same death at every launch until he chooses, so the line is back after a relaunch.
+function impResumeHold(rec, i, openAlbum, relist) {
+  if (rec.cloud) {
+    cloudImported(rec.cloud, false, "", rec.batch);
+    impBatchDrop(rec.batch);
+    impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; impBatchDone(rec.batch);
+    return;
+  }
+  // only what names it: Retry reads the record again (the record's albums can hold a pick's bytes, never pinned here)
+  S.impHeld = {id: rec.id, label: i >= 0 ? String(rec.albums[i].label || "A game") : "Your folder import", batch: rec.batch || null,
+    open: openAlbum, relist, listing: i < 0};
+}
+export function impHeldLine(h) { return "⚠ " + h.label + " couldn't import — the app closed while reading its files."; }
+export async function impHeldRetry() {
+  const h = S.impHeld;
+  if (!h) return false;
+  if (impRunning()) { setInfo("another import is running — Retry once it is over"); return false; }
+  S.impHeld = null;
+  jobsNotify();
+  const rec = await impSrcGet();
+  let ran = false;
+  if (rec && rec.id === h.id) {
+    if (h.listing) { S.impListTries = (rec.listTries || 0) + 1; try { ran = !!(h.relist && await h.relist(rec)); } finally { S.impListTries = 0; } }
+    else { S.impProg = {id: rec.id, albums: await impProgGet(rec.id)}; await impQueueRun(rec.albums, h.open, {id: rec.id, batch: rec.batch || null, note: rec.note || ""}); ran = true; }
+  }
+  if (!ran) { impSrcDelete(h.id); impSrcEnd(null); impBatchDrop(h.batch); impBatchDone(h.batch); setInfo("⚠ " + h.label + ": its files can no longer be read — import them again"); }
+  return ran;
+}
+export function impHeldDismiss() {
+  const h = S.impHeld;
+  if (!h) return;
+  S.impHeld = null;
+  impSrcDelete(h.id); impSrcEnd(null); impBatchDrop(h.batch); impBatchDone(h.batch);
+  jobsNotify();
+}
+// a new pick replaces the kept one (impSrcPut keeps one): the held batch is let go for good too, or the shell's re-send
+// after the next reload would import the game that killed the page by itself (must-fix 2)
+function impHeldGone(id) {
+  const h = S.impHeld;
+  if (!h || h.id === id) return;
+  S.impHeld = null;
+  impBatchDrop(h.batch); impBatchDone(h.batch);
+}
+// A batch let go while the shell may still send it again after a reload (its ledger hears done a moment later): never
+// imported again from that send. localStorage, the last few batch ids: device-local bookkeeping, never song state.
+export const IMP_DROPPED_KEY = "nr-imp-dropped";
+function impBatchDrop(id) {
+  if (!id) return;
+  try { const l = JSON.parse(localStorage.getItem(IMP_DROPPED_KEY) || "[]"); localStorage.setItem(IMP_DROPPED_KEY, JSON.stringify((Array.isArray(l) ? l : []).filter(x => x !== id).concat(id).slice(-10))); } catch (err) { /* private mode: this launch's queue is gone anyway */ }
+}
+function impBatchDropped(id) {
+  try { const l = JSON.parse(localStorage.getItem(IMP_DROPPED_KEY) || "[]"); return Array.isArray(l) && l.includes(id); } catch (err) { return false; }
 }
 // The app is going to the background mid-import: the jobs mirror is written NOW, not 250 ms later (jobsSave), so a
 // kill in the background leaves every finished song marked done and the one in hand marked running — the resume
@@ -1950,6 +2036,7 @@ export function impBatchDone(id) {
 export async function impBatchHeld(id) {
   const q = S.impQueue;
   if (q && !q.done && q.batch === id) return true;
+  if (id && impBatchDropped(id)) return true;
   const rec = await impSrcGet();
   return !!(rec && rec.batch === id);
 }

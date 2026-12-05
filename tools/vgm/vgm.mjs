@@ -82,6 +82,21 @@ function readGd3(d, off) {
   return {track, trackJp, game, gameJp, system, systemJp, author, authorJp, date, ripper, notes};
 }
 
+// The header and GD3 tags only, no command walk: what the import's listing needs (its game tag and track name) before
+// the game is opened. parseVGM builds a register log of one object per write — for a big file many times its size —
+// and the listing used to build it once more just to read the tags (iCloud code review 6). Same refusals as parseVGM's.
+export function vgmTags(input) {
+  const d = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (isGzip(d)) throw new Error("gzipped VGM (.vgz): inflate first (inflateVGM)");
+  if (String.fromCharCode(d[0], d[1], d[2], d[3]) !== "Vgm ") throw new Error("not a VGM file");
+  const u32 = o => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
+  const version = u32(0x08);
+  const dataOff = version >= 0x150 && u32(0x34) ? 0x34 + u32(0x34) : 0x40;
+  const field = o => (o + 4 <= dataOff ? u32(o) : 0);
+  const gd3 = readGd3(d, field(0x14) ? 0x14 + field(0x14) : 0);
+  return {version, gd3, credit: cleanCredit(gd3 && gd3.author), totalSamples: field(0x18)};
+}
+
 export function parseVGM(input) {
   const d = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (isGzip(d)) throw new Error("gzipped VGM (.vgz): inflate first (inflateVGM)");

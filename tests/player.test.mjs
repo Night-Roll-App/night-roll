@@ -1310,8 +1310,8 @@ test("player import resume, song by song (#1402): the kept progress resumes at t
   app.run(`__cut = ["Chrono Trigger", 4]; __run1 = impQueueRun([__album("Chrono Trigger", 6)], __openAlbum)`);
   await flush();
   assert.deepEqual(j(app.run("__captured")), ["Chrono Trigger 1", "Chrono Trigger 2", "Chrono Trigger 3"]);
-  assert.equal(app.run("__progWrites"), 4, "one write per song started (songs 1-4), none per tick");
-  assert.deepEqual(j(app.run("Object.values(__prog)[0]")), {songs: {1: {st: "done", key: "albums/snes/chrono-trigger/song-1.mid"}, 2: {st: "done", key: "albums/snes/chrono-trigger/song-2.mid"}, 3: {st: "done", key: "albums/snes/chrono-trigger/song-3.mid"}}, run: {n: 4, hits: 1}, end: null});
+  assert.equal(app.run("__progWrites"), 6, "one write per song started (songs 1-4), none per tick; one before and one after the game's files are read (code review 5)");
+  assert.deepEqual(j(app.run("Object.values(__prog)[0]")), {songs: {1: {st: "done", key: "albums/snes/chrono-trigger/song-1.mid"}, 2: {st: "done", key: "albums/snes/chrono-trigger/song-2.mid"}, 3: {st: "done", key: "albums/snes/chrono-trigger/song-3.mid"}}, run: {n: 4, hits: 1}, end: null, reads: 1, readOk: 1});
   app.run(`songLS.removeItem("ff1roll-jobs"); __relaunch()`); // the mirror is gone (a full localStorage, a kill inside its 250 ms)
   assert.equal(app.run("S.jobs.length"), 0);
   app.run(`__cut = null; __run2 = impResumeBoot(__openAlbum)`);
@@ -1341,6 +1341,175 @@ test("player import resume, crash-loop guard (#1402): a song the app died in is 
   assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.st, a.ok, a.bad])")), [["done", 3, ["Beta Saga 2: " + IMP]]]);
   assert.equal(app.run("impPlainSong(IMP_CRASH_MSG)"), "Skipped — the app closed twice while importing this song");
   assert.equal(app.run("playerStoppedImports().length"), 0);
+});
+
+// a game whose read never ends: the page dies while its files are read (a game too big for the device)
+const readDies = `__readHang = null; __open0 = __openAlbum; __openAlbum = async a => { if (__readHang === a.label) { __opened.push([a.label, []]); await new Promise(() => {}); } return __open0(a); }`;
+const findIn = (app, id) => app.run(`(function f(n) { if (n.id === ${JSON.stringify(id)}) return n; for (const c of n.children || []) { const r = f(c); if (r) return r; } return null; })(document.getElementById("playerbody"))`);
+test("player import resume, crash-safe read (iCloud code review 5): a game the page died in while reading its files is never read again by itself — the app launches normally, the Library says it couldn't import with Retry and OK, at every launch until he chooses; Retry carries on; a second death holds it again", async () => {
+  const app = await resumeApp();
+  app.run(readDies);
+  app.run(`__readHang = "Chrono Trigger"; __run1 = impQueueRun([__album("Alpha Quest", 2), __album("Chrono Trigger", 3)], __openAlbum)`);
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Alpha Quest 1", "Alpha Quest 2"], "the first game came in; the second is being read");
+  for (let launch = 1; launch <= 2; launch++) { // the page dies; then the app is closed and opened again: the same both times
+    app.run("impCheckpoint(); __relaunch(); __opened = []");
+    assert.equal(await app.run("impResumeBoot(__openAlbum)"), false, "launch " + launch + ": not carried on by itself");
+    assert.deepEqual(j(app.run("__opened")), [], "its files are not read again");
+    assert.equal(app.run("S.impQueue"), null, "no import screen: the Library");
+    assert.equal(app.run("S.impResumeCheck"), false);
+    assert.equal(app.run("S.impHeld && S.impHeld.label"), "Chrono Trigger");
+    assert.equal(app.run("Object.keys(__kept).length"), 1, "the kept files stay for Retry");
+    app.run(`playerSheetOpen("library")`);
+    assert.equal(findIn(app, "pheld").children[0].textContent, "⚠ Chrono Trigger couldn't import — the app closed while reading its files.");
+    assert.equal(findIn(app, "pheldretry").textContent, "Retry");
+    assert.equal(findIn(app, "pheldok").textContent, "OK");
+    assert.equal(app.run("playerStoppedImports().length"), 0, "one line for it, not the 'import the same files again' note too");
+  }
+  // Retry, and it dies while reading again: held again at the next launch, never a loop
+  findIn(app, "pheldretry").dispatchEvent({type: "click"});
+  await flush();
+  assert.deepEqual(j(app.run("__opened.map(o => o[0])")), ["Chrono Trigger"], "Retry reads it once, on screen; the game already in is not read again");
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true, "Retry shows the import screen");
+  app.run("impCheckpoint(); __relaunch(); __opened = []");
+  assert.equal(await app.run("impResumeBoot(__openAlbum)"), false);
+  assert.deepEqual(j(app.run("__opened")), []);
+  assert.equal(app.run("S.impHeld && S.impHeld.label"), "Chrono Trigger");
+  // Retry when it reads: it comes in, the line and the kept files go
+  app.run(`__readHang = null; playerSheetOpen("library")`);
+  findIn(app, "pheldretry").dispatchEvent({type: "click"});
+  await flush();
+  assert.deepEqual(j(app.run("__captured")), ["Alpha Quest 1", "Alpha Quest 2", "Chrono Trigger 1", "Chrono Trigger 2", "Chrono Trigger 3"]);
+  assert.equal(app.run("S.impHeld"), null);
+  assert.equal(app.run("Object.keys(__kept).length"), 0);
+  // OK lets the kept files go (the songs already in stay)
+  app.run(`__readHang = "Beta Saga"; __run3 = impQueueRun([__album("Beta Saga", 2)], __openAlbum)`);
+  await flush();
+  app.run("impCheckpoint(); __relaunch()");
+  await app.run("impResumeBoot(__openAlbum)");
+  app.run(`playerSheetOpen("library")`);
+  findIn(app, "pheldok").dispatchEvent({type: "click"});
+  await flush();
+  assert.equal(app.run("S.impHeld"), null);
+  assert.equal(app.run("Object.keys(__kept).length"), 0);
+  assert.equal(findIn(app, "pheld"), null);
+  assert.notEqual(app.run(`songLS.getItem(draftStoreKey("albums/snes/chrono-trigger/song-1.mid"))`), null);
+});
+
+test("player import resume, crash-safe read (iCloud code review 5): a game from iCloud the page died in while reading it is answered as not in, for the hand-over it was — its cloud row says it couldn't come in and a tap tries again; the kept record and the shell's copy go; the shell's send after the reload is not imported again", async () => {
+  const app = await resumeApp();
+  const id = "7".repeat(32);
+  const sh = dlShell([]); sh.st.on = true; sh.st.state = "ready";
+  const done = [];
+  sh.Capacitor.Plugins.Import = {done: async a => { done.push(a.batch); }};
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(readDies);
+  app.run(`__readHang = "Huge Cloud"; S.impCloudIn = {id: "${id}", batch: "b9-AA"}; __run1 = impQueueRun([__album("Huge Cloud", 2)], __openAlbum)`);
+  await flush();
+  assert.equal(app.run("Object.values(__kept)[0].cloud"), id);
+  app.run("impCheckpoint(); __relaunch(); __opened = []");
+  assert.equal(await app.run("impResumeBoot(__openAlbum)"), false, "not resumed");
+  await flush();
+  assert.deepEqual(j(app.run("__opened")), [], "not read again");
+  assert.equal(app.run("S.impQueue"), null, "the app launches normally");
+  assert.deepEqual(sh.answers, [{id, ok: false, batch: "b9-AA"}], "answered as not in: the shell marks it failed (a tap tries again)");
+  assert.equal(app.run("Object.keys(__kept).length"), 0, "its kept record goes");
+  assert.deepEqual(done, ["b9-AA"], "and the shell's copy");
+  assert.equal(app.run("S.impHeld"), null, "its line is its cloud row, not the Library's note");
+  assert.equal(await app.run(`impBatchHeld("b9-AA")`), true, "the shell's send after the reload is not imported again");
+  assert.equal(await app.run(`impBatchHeld("b9-BB")`), false);
+  assert.equal(app.run(`cloudRowLine({system: "snes", songs: 2, size: 1, state: "failed"}).doing`), "Couldn't bring it in — tap to try again");
+});
+
+test("player import resume, crash-safe listing: a folder pick the page died in while listing its games is listed again once by itself; dying there again holds it with Retry", async () => {
+  const app = await resumeApp();
+  app.run(`__relists = 0; __relist = async rec => { __relists++; S.impListTries && (__kept[rec.id].listTries = S.impListTries); return true; }`);
+  app.run(`__kept = {"imp-f1": {id: "imp-f1", started: 1, albums: [], relist: {files: []}, batch: "b5-CC"}}`);
+  assert.equal(await app.run("impResumeBoot(__openAlbum, __relist)"), true, "the first death while listing: listed again");
+  assert.equal(app.run("__relists"), 1);
+  app.run("__relaunch()");
+  assert.equal(await app.run("impResumeBoot(__openAlbum, __relist)"), false, "listing died again: held");
+  assert.equal(app.run("__relists"), 1);
+  assert.equal(app.run("S.impHeld && S.impHeld.label"), "Your folder import");
+  await app.run("impHeldRetry()");
+  assert.equal(app.run("__relists"), 2, "Retry lists it again");
+});
+
+test("crash-safe resume, Fable review must-fixes 1-2: a game from iCloud waits while a pick is held (or boot is still looking), never replacing it; a new pick of his lets the held batch go for good", async () => {
+  const app = await resumeApp();
+  const sh = dlShell([]); sh.st.on = true; sh.st.state = "ready";
+  const done = [];
+  sh.Capacitor.Plugins.Import = {done: async a => { done.push(a.batch); }};
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(readDies);
+  app.run(`__readHang = "Killer"; S.impBatchIn = "b3-KK"; __run1 = impQueueRun([__album("Killer", 1)], __openAlbum); S.impBatchIn = null`);
+  await flush();
+  app.run("impCheckpoint(); __relaunch(); __opened = []");
+  await app.run("impResumeBoot(__openAlbum)");
+  assert.equal(app.run("S.impHeld && S.impHeld.batch"), "b3-KK");
+  app.run(`__readHang = null; S.impCloudIn = {id: "${"5".repeat(32)}", batch: "b3-CL"}; __runC = impQueueRun([__album("Cloud Later", 1)], __openAlbum)`);
+  for (let i = 0; i < 10; i++) { app.tick(600); await flush(); }
+  assert.deepEqual(j(app.run("__opened")), [], "the game from iCloud waits");
+  assert.equal(app.run("S.impHeld && S.impHeld.label"), "Killer", "his choice is still there");
+  assert.equal(app.run("Object.values(__kept)[0].albums[0].label"), "Killer", "and its kept files");
+  app.run("impHeldDismiss()");
+  for (let i = 0; i < 10; i++) { app.tick(600); await flush(); }
+  await app.run("__runC");
+  assert.deepEqual(j(app.run("__opened.map(o => o[0])")), ["Cloud Later"], "then it goes");
+  assert.ok(done.includes("b3-KK"), "OK let the held batch go");
+  assert.equal(await app.run(`impBatchHeld("b3-KK")`), true, "and a re-send of it is never imported");
+  // a new pick replacing a held one: the held batch goes for good too
+  app.run(`__readHang = "Killer2"; S.impBatchIn = "b3-K2"; __run2 = impQueueRun([__album("Killer2", 1)], __openAlbum); S.impBatchIn = null`);
+  await flush();
+  app.run("impCheckpoint(); __relaunch()");
+  await app.run("impResumeBoot(__openAlbum)");
+  assert.equal(app.run("S.impHeld && S.impHeld.batch"), "b3-K2");
+  app.run(`__readHang = null; __run3 = impQueueRun([__album("Mine", 1)], __openAlbum)`);
+  await app.run("__run3");
+  assert.equal(app.run("S.impHeld"), null);
+  assert.ok(done.includes("b3-K2"), "the replaced held batch is let go");
+  assert.equal(await app.run(`impBatchHeld("b3-K2")`), true, "a re-send after a reload is not imported again");
+});
+
+test("crash-safe resume, Fable review must-fix 3: a shared batch that reaches the page a second time with nothing kept (the page died reading it before the import kept it) is let go and said, never read again", async () => {
+  const app = await incomingApp();
+  const done = [];
+  app.context.__fetched = 0;
+  app.context.fetch = async u => { if (/\/incoming\//.test(u)) app.context.__fetched++; return {ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1, 2, 3])])}; };
+  app.context.window.Capacitor = {isNativePlatform: () => true, Plugins: {Import: {ready: async () => {}, done: async a => { done.push(a.batch); }}, App: {addListener() {}, getLaunchUrl: async () => null}}};
+  app.run(`localStorage.setItem(IMP_ARRIVED_KEY, JSON.stringify({"b2-XY": 1}))`); // its first arrival never ended: the page died
+  app.context.__b = {batch: "b2-XY", files: [{name: "x.zip", path: "x.zip", url: "capacitor://localhost/_capacitor_file_/c/incoming/b2-XY/0/x.zip", size: 3}]};
+  assert.equal(await drive(app, "nativeIncoming(__b)"), false);
+  assert.equal(app.context.__fetched, 0, "not read again");
+  assert.deepEqual(done, ["b2-XY"], "the shell lets it go");
+  assert.equal(app.run(`localStorage.getItem(IMP_ARRIVED_KEY)`), null, "its count goes with it");
+});
+
+test("iCloud code review 6: the import's listing reads a VGM's tags only — its full parse (a register log many times the file's size) is made once, when the game opens", async () => {
+  const app = await createApp({edition: "player"});
+  const {makeTestVGM} = await import("../tools/vgm/make-test-vgm.mjs");
+  app.context.__v = makeTestVGM();
+  app.context.__VGM = {...(await import("../tools/vgm/vgm.mjs"))};
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {vgm: __VGM})"); // the vm has no dynamic import()
+  app.run(`__full = 0; __parse0 = CHIPS.vgm.parseAsync; CHIPS.vgm.parseAsync = M => async (b, n) => { __full++; return __parse0(M)(b, n); }`);
+  const got = j(await drive(app, `importTagged([{name: "01 Test.vgm", bytes: __v}]).then(r => r.map(x => [x.kind, x.game, x.parsed && x.parsed.name]))`));
+  assert.deepEqual(got, [["vgm", "Night Roll", "Night Roll test tune"]], "grouped by its game tag, listed by its track name");
+  assert.equal(app.run("__full"), 0, "no full parse for the listing");
+  app.run("CHIPS.vgm.parseAsync = __parse0");
+});
+
+test("iCloud code review 9: a game from iCloud cut off by a newer queue lets its kept record go (a resume would read a hand-over folder already let go)", async () => {
+  const app = await resumeApp();
+  const sh = dlShell([]); sh.st.on = true; sh.st.state = "ready";
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`__go = null; __slowOpen = async a => { await new Promise(r => { __go = r; }); return __openAlbum(a); }`);
+  app.run(`S.impCloudIn = {id: "${"6".repeat(32)}", batch: "b4-DD"}; __run1 = impQueueRun([__album("Cut Cloud", 1)], __slowOpen)`);
+  await flush();
+  const kid = app.run("S.impQueue.id");
+  assert.ok(app.context.__kept[kid], "kept while it runs");
+  app.run(`S.impQueue = {id: "imp-other", albums: [], done: false}; __go()`);
+  await app.run("__run1");
+  assert.equal(app.context.__kept[kid], undefined, "its kept record is gone");
 });
 
 test("player import resume (#1402): 'import the same files again' only when the kept files no longer read — not after a resumed game's job has cleared", async () => {
@@ -3509,7 +3678,7 @@ test("iCloud slice 3: a cloud batch from the shell goes in without stopping the 
   assert.equal(app.context.__stops, 0, "the music plays on");
   assert.deepEqual(j(app.context.__done), ["b1-AB"], "the shell's copy goes");
   for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
-  assert.deepEqual(sh.answers, [{id, ok: false}], "the pick never reached the import queue: answered as failed, so the next game can come");
+  assert.deepEqual(sh.answers, [{id, ok: false, batch: "b1-AB"}], "the pick never reached the import queue: answered as failed (for this hand-over), so the next game can come");
   // the window event carries cloud through
   const hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
   assert.match(hub, /cloud: e\.cloud/);

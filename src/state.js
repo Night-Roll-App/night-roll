@@ -360,6 +360,8 @@ export const S = {
   impSwap: null, // capture.js impSwapDue: {from, to} a replaced song still playing, opened as its successor once paused or done
   seamRead: null, // capture.js seamRereadSoon: {key, p} — an old capture's notes being read once more (the loop seam), one at a time
   impResumeCheck: false, // capture.js impResumeBoot: true from boot until it has looked for a kept import to carry on (the Library's ⚠ note waits)
+  impHeld: null, // capture.js impResumeHold: a kept pick whose game the page died in while reading it — {id, label, batch, retry}; the Library offers Retry / OK
+  impListTries: 0, // capture.js impResumeBoot: listings of a kept folder pick that ended in a death (rides in the record keep() writes)
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
   drTakes: [], // the Drummer's take history (16, the audition list; ui/audition.js)

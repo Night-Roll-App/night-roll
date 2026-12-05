@@ -3310,7 +3310,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "the same number ✦ Ask says",
     "Pictures from Claude",
     "restarts the song once it has played more than 3 seconds",
-    "the game's own order", "the import stopped at 44 of 92", "tap <b>By system</b>", "it then reads <b>Unfold all</b>", "last under <b>Night Roll Originals</b>", "row of <b>system chips</b>", "the import carries on by itself from the next song", "shows <b>Music by</b> and the composer under the song count",
+    "the game's own order", "the import stopped at 44 of 92", "tap <b>By system</b>", "it then reads <b>Unfold all</b>", "last under <b>Night Roll Originals</b>", "row of <b>system chips</b>", "the import carries on by itself from the next song", "couldn't import — the app closed while reading its files", "shows <b>Music by</b> and the composer under the song count",
     "Hide drum tracks",
     "Instrument groups",
     "Drummer audition",

@@ -36,7 +36,7 @@ import { trackColor } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
-import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impPlayerPaint } from "../import/capture.js";
+import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -181,8 +181,8 @@ export function playerLaunchMeasure() {
 // a game whose kept files no longer read — the one case where picking the same files again is the answer (#1402).
 export function playerStoppedImports() {
   if (S.impResumeCheck) return [];
-  const q = S.impQueue, live = q && !q.done ? q.id : null;
-  return S.jobs.filter(j => j.kind === "capture" && j.state === "interrupted" && !(live && j.src === live) && !S.jobs.some(o => o !== j && o.kind === "capture" && o.slug === j.slug && o.started > j.started));
+  const q = S.impQueue, live = q && !q.done ? q.id : null, held = S.impHeld ? S.impHeld.id : null; // a held pick has its own line (impHeldLine)
+  return S.jobs.filter(j => j.kind === "capture" && j.state === "interrupted" && !(live && j.src === live) && !(held && j.src === held) && !S.jobs.some(o => o !== j && o.kind === "capture" && o.slug === j.slug && o.started > j.started));
 }
 export function playerStoppedDismiss(id) { // = sheets.js jobsDismiss; a kept copy of its files goes too (OK = he is done with that import)
   const j = S.jobs.find(x => x.id === id);
@@ -1072,6 +1072,15 @@ function renderLibrary(body) {
     const t = document.createElement("div"); t.className = "meta pstatus"; t.style.flex = "1"; t.textContent = playerStoppedLine(j);
     const ok = document.createElement("button"); ok.textContent = "OK"; ok.setAttribute("aria-label", "Dismiss this note"); ok.addEventListener("click", () => { playerStoppedDismiss(j.id); playerSheetRender(); });
     p.append(t, ok); body.appendChild(p);
+  }
+  if (S.impHeld && !S.impResumeCheck) { // a game the app closed in while reading its files: never read again by itself (capture.js impResumeHold)
+    const p = document.createElement("div"); p.className = "row pstopped"; p.id = "pheld";
+    const t = document.createElement("div"); t.className = "meta pstatus"; t.style.flex = "1"; t.textContent = impHeldLine(S.impHeld);
+    const retry = document.createElement("button"); retry.id = "pheldretry"; retry.textContent = "Retry"; retry.setAttribute("aria-label", "Try importing " + S.impHeld.label + " again");
+    retry.addEventListener("click", () => { impHeldRetry().catch(err => setInfo("⚠ the import could not start: " + err.message)); playerSheetRender(); });
+    const ok = document.createElement("button"); ok.id = "pheldok"; ok.textContent = "OK"; ok.setAttribute("aria-label", "Dismiss this note");
+    ok.addEventListener("click", () => { impHeldDismiss(); playerSheetRender(); });
+    p.append(t, retry, ok); body.appendChild(p);
   }
   const list = document.createElement("div"); list.id = "playerlist"; body.appendChild(list);
   const cloudBox = document.createElement("div"); cloudBox.id = "playercloud"; body.appendChild(cloudBox); // games only in iCloud (Settings › iCloud): playerCloudPaint

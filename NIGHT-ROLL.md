@@ -1893,6 +1893,26 @@ whose kept files no longer read (`a.gone`, `impPlainGame`); while the kept
 pick is importing, `playerStoppedImports` lists none of its jobs. Night Roll
 (no `PLAYER`) has no `q.id`: every `impProg*` is a no-op.
 
+**Crash-safe read** (iCloud code review 5). A game that kills the page while
+its files are read (`openAlbum`: the read, the grouping, `openChipImport`)
+would resume and die at every launch — and within one launch too, since
+Capacitor reloads a page whose process died. The album's progress record
+counts `reads` (written before `openAlbum`) and `readOk` (after it). At boot
+`impResumeBoot` finds an unended album with `reads > readOk` and calls
+`impResumeHold` instead of resuming: a game from iCloud is answered
+`Cloud.imported {ok: false, batch}` (its row turns "Couldn't bring it in — tap
+to try again"; the shell never auto-downloads a failed game), its kept record
+and the shell's copy go, and the batch is remembered in localStorage
+`nr-imp-dropped` so the shell's re-send after the reload is not imported
+(`impBatchHeld`). A pick of his keeps its files and sets `S.impHeld`; the
+Library shows `impHeldLine` with Retry (`impHeldRetry`: the same resume, on
+screen) and OK (`impHeldDismiss`: the kept copy goes). A folder pick that died
+while listing its games is listed again once (`listTries` in the record that
+`keep()` rewrites, via `S.impListTries`); a second death holds it the same
+way. Proof: CloudSyncUITests `testPageKilledMidReadReachesLibrary` (the Retro
+shell's Debug `-nrStallRead` holds the read open; a watcher on the Mac kills
+the simulator's WebContent process).
+
 **An import must not freeze the app** (2026-11-29, #1236; the slice of
 docs/plans/2026-11-29-capture-worker.md that needs no worker — the worker is
 queued). Everything still runs on the main thread, in blocks with the thread

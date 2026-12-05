@@ -467,7 +467,7 @@ export async function cloudWake() {
   const p = cloudPlugin();
   if (!p) return null;
   const held = cloudHeldId();
-  if (held) cloudHoldSay(held); // back from the background: before the shell's timeout can look (timers sleep there)
+  if (held) cloudHoldSay(held.id, held.batch); // back from the background: before the shell's timeout can look (timers sleep there)
   try { S.cloud.status = await p.start(); } catch (err) { return null; }
   cloudPaint();
   cloudAnswersReplay();
@@ -539,38 +539,41 @@ function answersSave(t) { try { if (Object.keys(t).length) localStorage.setItem(
 // timeout, for a page that lost a game before keeping it, never hands that game over a second time, nor clears its
 // hand-over folder, under a long wait or import. live(): still the page's; the reminders stop when it says no.
 export const CLOUD_HOLD_MS = 5 * 60 * 1000;
-function cloudHoldSay(id) {
+// batch: the hand-over this page holds — the shell ignores a word about an earlier hand-over of the same game (code review 8)
+function cloudHoldSay(id, batch) {
   const p = cloudPlugin();
   if (!p || typeof p.holding !== "function") return;
-  try { p.holding({id: String(id)}).catch(() => { /* an older shell: its timeout stands */ }); } catch (err) { /* same */ }
+  try { p.holding({id: String(id), ...(batch ? {batch: String(batch)} : {})}).catch(() => { /* an older shell: its timeout stands */ }); } catch (err) { /* same */ }
 }
-export function cloudHolding(id, live) {
+export function cloudHolding(id, live, batch) {
   if (!id || !cloudPlugin()) return;
-  const next = () => setTimeout(() => { if (!live()) return; cloudHoldSay(id); next(); }, CLOUD_HOLD_MS);
-  cloudHoldSay(id);
+  const next = () => setTimeout(() => { if (!live()) return; cloudHoldSay(id, batch); next(); }, CLOUD_HOLD_MS);
+  cloudHoldSay(id, batch);
   next();
 }
 // the game from iCloud the page holds now: its queue (resumed too), or one waiting to take the queue
 function cloudHeldId() {
   const q = S.impQueue;
-  if (q && !q.done && q.cloud) return q.cloud;
-  return (S.impCloudIn && S.impCloudIn.id) || null;
+  if (q && !q.done && q.cloud) return {id: q.cloud, batch: q.batch || null};
+  return S.impCloudIn && S.impCloudIn.id ? {id: S.impCloudIn.id, batch: S.impCloudIn.batch || null} : null;
 }
-export function cloudImported(id, ok, folder) {
+// batch: the hand-over this answer is for (the shell drops an answer for an earlier hand-over of the same game: a late or
+// replayed one would otherwise clear the current one's hold — code review 8)
+export function cloudImported(id, ok, folder, batch) {
   const p = cloudPlugin();
   if (!id) return;
   id = String(id);
   S.cloud.said.add(id);
   if (!p || typeof p.imported !== "function") return;
-  const t = answersLoad(); t[id] = {ok: !!ok, folder: folder || ""}; answersSave(t);
-  cloudAnswerSend(p, id, !!ok, folder || "");
+  const t = answersLoad(); t[id] = {ok: !!ok, folder: folder || "", ...(batch ? {batch: String(batch)} : {})}; answersSave(t);
+  cloudAnswerSend(p, id, !!ok, folder || "", batch ? String(batch) : "");
 }
-function cloudAnswerSend(p, id, ok, folder) {
+function cloudAnswerSend(p, id, ok, folder, batch) {
   const lib = ok && folder ? libraryGame(folder) : null;
   return (lib ? cloudGameSig(gameKeys(lib)) : Promise.resolve(""))
-    .then(sig => p.imported({id, ok, ...(lib && sig ? {folder, sig} : {})}))
+    .then(sig => p.imported({id, ok, ...(lib && sig ? {folder, sig} : {}), ...(batch ? {batch} : {})}))
     .then(st => {
-      const t = answersLoad(); delete t[id]; answersSave(t);
+      const t = answersLoad(); if (t[id] && (t[id].batch || "") === batch) { delete t[id]; answersSave(t); } // a newer answer for a later hand-over stays
       if (st && st.on != null) S.cloud.status = st;
       cloudPaint();
       return cloudRowsRefresh();
@@ -580,7 +583,7 @@ function cloudAnswerSend(p, id, ok, folder) {
 function cloudAnswersReplay() {
   const p = cloudPlugin();
   if (!p || typeof p.imported !== "function") return;
-  for (const [id, a] of Object.entries(answersLoad())) cloudAnswerSend(p, id, !!(a && a.ok), (a && a.folder) || "");
+  for (const [id, a] of Object.entries(answersLoad())) cloudAnswerSend(p, id, !!(a && a.ok), (a && a.folder) || "", (a && a.batch) || "");
 }
 // a cloud row's grey line: what it is, then what a tap does or what is happening
 export function cloudRowLine(r, dev, st) {

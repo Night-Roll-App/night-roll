@@ -383,7 +383,7 @@ export async function importTagged(loaded) {
     if (it.lib) continue;
     try {
       const M = await chipModules(it.kind);
-      const p = c.parseAsync ? await c.parseAsync(M)(f.bytes, f.name) : c.parse(M)(f.bytes);
+      const p = c.tagsAsync ? await c.tagsAsync(M)(f.bytes, f.name) : c.parseAsync ? await c.parseAsync(M)(f.bytes, f.name) : c.parse(M)(f.bytes); // tagsAsync: a kind whose full parse is big reads only what grouping needs (openChipImport parses it in full)
       const g = String((c.perFile ? p.game : p.name) || "").trim();
       it.game = g === "<?>" ? "" : g;
       it.libRefs = (p.libs || []).map(x => String(x).toLowerCase());
@@ -673,6 +673,9 @@ export async function pickedBytes(f) {
     if (u.length !== b - a) throw new Error("the file is not the size it was handed over at");
     if (!out) out = new Uint8Array(size);
     out.set(u, a);
+    // the Retro shell's Debug simulator flag -nrStallRead: the read never ends here, so CloudSyncUITests can kill the
+    // web view's process in the middle of a read (the crash-safe resume, iCloud code review 5). Never set in a real app.
+    if (typeof window !== "undefined" && window.__NR_STALL_READ) await new Promise(() => {});
   }
   return out;
 }
@@ -1087,6 +1090,15 @@ export async function nativeIncoming(batch) {
       if (imp && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
     }
   }
+  // files shared or opened in the app are read before the import keeps anything: a page that dies there is sent the same
+  // batch again after Capacitor's reload, and would die again, until he force-quits (Fable review of the crash-safe
+  // resume, must-fix 3). A second arrival of a batch nothing holds is let go and said, never read again by itself.
+  if (batch && batch.batch && impArrived(batch.batch) > 1) {
+    impArrivedClear(batch.batch);
+    setInfo("⚠ couldn't import what was shared — the app closed while reading it. Share it again to try once more.");
+    if (imp) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
+    return false;
+  }
   try {
     for (const e of list) {
       try {
@@ -1108,8 +1120,18 @@ export async function nativeIncoming(batch) {
     if (badLine) setInfo(badLine);
     return true;
   } catch (err) { setInfo("could not import: " + err.message); return false; }
-  finally { if (imp && batch && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ } }
+  finally {
+    if (batch && batch.batch) impArrivedClear(batch.batch);
+    if (imp && batch && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
+  }
 }
+// how many times a shared batch reached this page (localStorage nr-imp-arrived {batch: n}, device-local bookkeeping):
+// counted on arrival, cleared when its import ends
+export const IMP_ARRIVED_KEY = "nr-imp-arrived";
+function impArrivedLoad() { try { const t = JSON.parse(localStorage.getItem(IMP_ARRIVED_KEY) || "{}"); return t && typeof t === "object" ? t : {}; } catch (err) { return {}; } }
+function impArrivedSave(t) { try { if (Object.keys(t).length) localStorage.setItem(IMP_ARRIVED_KEY, JSON.stringify(t)); else localStorage.removeItem(IMP_ARRIVED_KEY); } catch (err) { /* private mode: this launch only */ } }
+function impArrived(id) { const t = impArrivedLoad(); t[id] = (t[id] || 0) + 1; const keys = Object.keys(t); for (const k of keys.slice(0, Math.max(0, keys.length - 10))) delete t[k]; impArrivedSave(t); return t[id]; }
+function impArrivedClear(id) { const t = impArrivedLoad(); if (t[id] != null) { delete t[id]; impArrivedSave(t); } }
 // A game coming down from iCloud (the Retro shell's Cloud plugin: a batch with cloud: <set id>, its files copied whole
 // and checked against game.json). It waits for an import of his to end, then goes in quietly (capture.js impQueueRun,
 // S.impCloudIn): the music is not stopped, no menu is closed, no screen opens. impQueueRun answers the shell
@@ -1132,7 +1154,7 @@ async function nativeCloudOne(batch, list) {
     return true;
   } catch (err) { return false; }
   finally {
-    if (!S.cloud.said.has(id)) cloudImported(id, false);
+    if (!S.cloud.said.has(id)) cloudImported(id, false, "", batch.batch || null);
     if (imp && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
   }
 }
@@ -1144,7 +1166,7 @@ async function nativeCloudOne(batch, list) {
 export async function cloudGameImport(refs, cloud) {
   const id = String(cloud.id);
   let over = false;
-  cloudHolding(id, () => !over);
+  cloudHolding(id, () => !over, cloud.batch || null);
   try {
     if (!songLS.ready()) await kvOpen();
     while (S.impCloudIn) await new Promise(r => setTimeout(r, 300));

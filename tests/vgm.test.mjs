@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { makeTestVGM, wrapVGM, TEST_NOTES, TEST_TIMING, TEST_PSG_PERIOD, TEST_TL, TEST_DAC_PEAK } from "../tools/vgm/make-test-vgm.mjs";
-import { parseVGM, inflateVGM, isGzip, YM2612_NTSC, SN76489_NTSC } from "../tools/vgm/vgm.mjs";
+import { parseVGM, vgmTags, inflateVGM, isGzip, YM2612_NTSC, SN76489_NTSC } from "../tools/vgm/vgm.mjs";
 import { reconstruct, toNotesTxt, pitchName, fmVelocity, psgVelocity, mulFactor, FRAME_SEC } from "../tools/vgm/notes.mjs";
 import { makeMidi, MIDI_CHANNELS } from "../tools/vgm/midi-write.mjs";
 
@@ -58,6 +58,18 @@ test("VGM container: .vgz inflates to the same log; the sync parser refuses gzip
   assert.equal(b.log.length, a.log.length);
   assert.equal(b.loopSample, a.loopSample);
   assert.deepEqual(b.gd3, a.gd3);
+});
+
+test("VGM tags (iCloud code review 6): the import's listing reads the header and GD3 only — the same tags, credit and length as the full parse, and the same refusals, with no register log", async () => {
+  const v = makeTestVGM(), full = parseVGM(v), t = vgmTags(v);
+  assert.deepEqual(t.gd3, full.gd3);
+  assert.equal(t.credit, full.credit);
+  assert.equal(t.version, full.version);
+  assert.equal(t.totalSamples, full.totalSamples);
+  assert.equal(t.log, undefined, "no register log");
+  assert.deepEqual(vgmTags(await inflateVGM(gzipSync(v))).gd3, full.gd3, "a .vgz once inflated");
+  assert.throws(() => vgmTags(gzipSync(v)), /gzipped/);
+  assert.throws(() => vgmTags(new Uint8Array(64)), /not a VGM/);
 });
 
 test("VGM pipeline: synthetic tune comes back note-perfect with channel identity", () => {

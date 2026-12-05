@@ -700,6 +700,8 @@ export const CHIPS = {
         ext: ".vgm", label: "VGM", channels: [], perFile: true, tagged: true,
         files: ["vgm/vgm", "vgm/notes"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"],
         parseAsync: M => async bytes => { const v = M.parseVGM(await M.inflateVGM(bytes)); const g = v.gd3 || {}; v.name = g.track || ""; v.game = g.game || ""; v.artist = g.author || ""; v.tags = {seconds: Math.max(1, Math.round((v.endSample || v.totalSamples || 0) / 44100))}; return v; },
+        // the listing's read (hub.js importTagged): the tags without the register log, which only the opened game needs
+        tagsAsync: M => async bytes => { const v = M.vgmTags(await M.inflateVGM(bytes)); const g = v.gd3 || {}; return {name: g.track || "", game: g.game || "", artist: g.author || "", libs: []}; },
         parse: M => () => { throw new Error("VGM parses asynchronously"); },
         run: M => async (vgm, n, seconds, onProgress) => {
           const raw = M.reconstruct(vgm, {});
