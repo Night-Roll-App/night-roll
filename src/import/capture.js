@@ -2087,7 +2087,7 @@ const impInboxKept = x => ({batch: x.batch, items: x.items, pre: x.pre}); // wha
 // an import of his ended (or a resume found nothing): items that waited in the Import folder may start now
 export function impInboxNudge() {
   const C = typeof window !== "undefined" && window.Capacitor, imp = C && C.Plugins && C.Plugins.Import;
-  if (S.inboxWaiting && S.inboxWaiting.n && imp && imp.inboxScan) imp.inboxScan({}).catch(() => {});
+  if (S.inboxWaiting && S.inboxWaiting.n && imp && imp.inboxScan) imp.inboxScan({auto: true}).catch(() => {}); // auto: a watcher-level look (a Stop's hold stays)
 }
 // a batch the shell sent again after a page reload: true when this page's import or the kept one already holds it
 export async function impBatchHeld(id) {
