@@ -3491,19 +3491,21 @@ test("iCloud slice 3: a game from iCloud is imported quietly — no music stoppe
   assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true, "and his own pick shows its screen");
 });
 
-test("iCloud slice 3: a cloud batch from the shell goes in without stopping the music; the shell's copy is let go; a batch that brings in nothing is answered as failed", async () => {
+test("iCloud slice 3: a cloud batch from the shell goes in without stopping the music, held by address — nothing read up front (a 300 MB file read whole took the web view past 2 GB); the shell's copy is let go; a batch that brings in nothing is answered as failed", async () => {
   const app = await incomingApp();
   const id = "a".repeat(32);
-  app.context.__done = []; app.context.__stops = 0;
-  app.context.fetch = async () => ({ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1, 2, 3])])});
+  app.context.__done = []; app.context.__stops = 0; app.context.__fetched = 0;
+  app.context.fetch = async u => { if (/\/incoming\//.test(u)) app.context.__fetched++; return {ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1, 2, 3])])}; };
   const sh = dlShell([]);
   sh.Capacitor.Plugins.Import = {ready: async () => {}, done: async a => { app.context.__done.push(a.batch); }};
   sh.Capacitor.Plugins.App = {addListener() {}, getLaunchUrl: async () => null};
   app.context.window.Capacitor = sh.Capacitor;
-  app.run(`__seen = null; __realStop = stop; stop = () => { __stops++; }; openPickedFileList = async (files, cloud) => { __seen = {names: files.map(f => f.name), cloud: cloud && cloud.id, batch: cloud && cloud.batch}; }`);
-  app.context.__b = {batch: "b1-AB", cloud: id, files: [{name: "x.nsf", path: "x.nsf", url: "capacitor://localhost/_capacitor_file_/c/incoming/b1-AB/0/x.nsf", size: 3}]};
+  app.run(`__seen = null; __realStop = stop; stop = () => { __stops++; }; cloudGameImport = async (refs, cloud) => { __seen = {refs: refs.map(r => ({...r})), cloud: cloud.id, batch: cloud.batch}; }`);
+  const url = "capacitor://localhost/_capacitor_file_/c/incoming/b1-AB/0/x.vgm";
+  app.context.__b = {batch: "b1-AB", cloud: id, files: [{name: "x.vgm", path: "x.vgm", url, size: 300000000}]};
   assert.equal(await drive(app, "nativeIncoming(__b)"), true);
-  assert.deepEqual(j(app.run("__seen")), {names: ["x.nsf"], cloud: id, batch: "b1-AB"}, "imported as a game from iCloud");
+  assert.deepEqual(j(app.run("__seen")), {refs: [{name: "x.vgm", nrPath: "x.vgm", size: 300000000, nrUrl: url, nrRel: "b1-AB/0/x.vgm"}], cloud: id, batch: "b1-AB"}, "imported as a game from iCloud, its file by address");
+  assert.equal(app.context.__fetched, 0, "nothing read before the import's turn");
   assert.equal(app.context.__stops, 0, "the music plays on");
   assert.deepEqual(j(app.context.__done), ["b1-AB"], "the shell's copy goes");
   for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
@@ -3511,6 +3513,86 @@ test("iCloud slice 3: a cloud batch from the shell goes in without stopping the 
   // the window event carries cloud through
   const hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
   assert.match(hub, /cloud: e\.cloud/);
+});
+
+test("iCloud chunked fetch: a file of the shell's copy is read in 4 MB Range requests into one buffer, never whole (the shell's file handler reads a whole-file request whole too); a server that ignores Range is read once", async () => {
+  const app = await incomingApp();
+  const size = 9 * 1024 * 1024 + 123, big = new Uint8Array(size);
+  for (let i = 0; i < size; i += 997) big[i] = (i >> 3) & 0xff;
+  const sum = u => { let h = 0; for (let i = 0; i < u.length; i += 997) h = (h * 31 + u[i]) % 1000003; return h; };
+  let honour = true;
+  const rs = app.context.__ranges = [];
+  app.context.fetch = async (url, o) => {
+    const r = o && o.headers && o.headers.Range; rs.push(r || "whole");
+    if (!r || !honour) return {ok: true, status: 200, arrayBuffer: async () => big.buffer.slice(0)};
+    const [a, b] = r.slice(6).split("-").map(Number), u = big.slice(a, b + 1);
+    return {ok: true, status: 206, arrayBuffer: async () => u.buffer};
+  };
+  app.context.__sum = sum;
+  app.run(`S.__ref = {name: "big.vgm", nrPath: "big.vgm", size: ${size}, nrUrl: "capacitor://localhost/_capacitor_file_/x/incoming/b1-A/0/big.vgm"}`);
+  assert.deepEqual(j(await drive(app, "pickedBytes(S.__ref).then(u => [u.length, __sum(u)])")), [size, sum(big)]);
+  assert.equal(rs.length, 3, JSON.stringify(rs));
+  assert.ok(rs.every(r => /^bytes=\d+-\d+$/.test(r)), "every read a range: " + JSON.stringify(rs));
+  assert.ok(rs.every(r => { const [a, b] = r.slice(6).split("-").map(Number); return b - a + 1 <= 4 * 1024 * 1024; }), "4 MB at most");
+  honour = false; rs.length = 0;
+  assert.deepEqual(j(await drive(app, "pickedBytes(S.__ref).then(u => [u.length, __sum(u)])")), [size, sum(big)]);
+  assert.equal(rs.length, 1, "a server that sends it whole is read once, not once per piece");
+});
+
+test("iCloud chunked fetch: a game from iCloud is kept for a resume by address, never as bytes; its files are read in ranges at its turn; the page tells the shell it still holds the game while the import runs, and stops when it is over", async () => {
+  const app = await resumeApp();
+  const id = "b".repeat(32), spc = spcTagged("Cloud Quest", "Opening");
+  const sh = dlShell([]); sh.st.on = true; sh.st.state = "ready"; sh.holds = [];
+  sh.Capacitor.Plugins.Cloud.holding = async a => { sh.holds.push(a.id); return {}; };
+  app.context.window.Capacitor = sh.Capacitor;
+  const rs = app.context.__ranges = [];
+  app.context.fetch = async (url, o) => {
+    if (!/\/incoming\//.test(url)) return {ok: false, status: 404}; // the chip modules: not this test's
+    const r = o && o.headers && o.headers.Range; rs.push(r || "whole");
+    if (!r) return {ok: true, status: 200, arrayBuffer: async () => spc.buffer.slice(0)};
+    const [a, b] = r.slice(6).split("-").map(Number), u = spc.slice(a, b + 1);
+    return {ok: true, status: 206, arrayBuffer: async () => u.buffer};
+  };
+  app.run(`__keptLog = []; __put = impSrcPut; impSrcPut = async rec => { __keptLog.push(JSON.parse(JSON.stringify(rec, (k, v) => v instanceof Uint8Array ? {bytes: v.length} : v))); return __put(rec); };
+    openChipImport = async (kind, bytes, name, names, files) => { S.__openedFiles = files.map(f => [f.name, f.bytes.length]); S.nsfSess = {chip: "spc", trackList: [{n: 1, title: "Opening"}], rows: [null, __row("Opening")]}; document.getElementById("impslug").value = "Cloud Quest"; return true; };`);
+  app.context.__refs = [{name: "Opening.spc", nrPath: "Opening.spc", size: spc.length, nrUrl: "capacitor://localhost/_capacitor_file_/c/incoming/b7-CD/0/Opening.spc", nrRel: "b7-CD/0/Opening.spc"}];
+  await drive(app, `cloudGameImport(__refs, {id: "${id}", batch: "b7-CD"})`);
+  for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+  const kept = j(app.run("__keptLog"));
+  assert.ok(kept.length >= 1, "kept before its first song");
+  const rec = kept.find(r => r.albums && r.albums.length);
+  assert.equal(rec.cloud, id);
+  assert.equal(rec.batch, "b7-CD");
+  assert.deepEqual(rec.albums[0].files, [], "no bytes in the kept album");
+  assert.deepEqual(rec.albums[0].folderFiles.map(f => f.nrRel), ["b7-CD/0/Opening.spc"], "its file by address: a resume reads the shell's copy again");
+  assert.ok(!JSON.stringify(kept).includes('"bytes"'), "nothing kept as bytes: " + JSON.stringify(kept).slice(0, 300));
+  assert.ok(rs.length && rs.every(r => /^bytes=\d+-\d+$/.test(r)), "read by ranges: " + JSON.stringify(rs));
+  assert.deepEqual(j(app.run("S.__openedFiles")), [["Opening.spc", spc.length]], "the whole file at its turn");
+  assert.equal(sh.answers.length, 1, JSON.stringify(sh.answers));
+  assert.equal(sh.answers[0].id, id);
+  assert.equal(sh.answers[0].ok, true);
+  assert.equal(sh.answers[0].folder, "snes/cloud-quest");
+  assert.deepEqual(sh.holds.slice(0, 1), [id], "held from the start of its import");
+  const n = sh.holds.length;
+  app.tick(11 * 60 * 1000);
+  for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+  assert.equal(sh.holds.length, n, "over: the shell is not told any more");
+});
+
+test("iCloud chunked fetch: a long import of a game from iCloud tells the shell every few minutes that it still holds it (the shell hands a game over again after 30 minutes with no word)", async () => {
+  const app = await resumeApp();
+  const sh = dlShell([]); sh.st.on = true; sh.st.state = "ready"; sh.holds = [];
+  sh.Capacitor.Plugins.Cloud.holding = async a => { sh.holds.push(a.id); return {}; };
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`S.impCloudIn = {id: "${"c".repeat(32)}", batch: null}; __cut = ["Long Cloud", 2]`);
+  const run = app.run(`impQueueRun([__album("Long Cloud", 3)], __openAlbum)`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.equal(sh.holds.length, 1);
+  for (let m = 0; m < 4; m++) { app.tick(5 * 60 * 1000); for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); }
+  assert.ok(sh.holds.length >= 4, "every 5 minutes while it runs: " + sh.holds.length);
+  assert.ok(sh.holds.every(x => x === "c".repeat(32)));
+  app.run("__gate()");
+  await run;
 });
 
 test("iCloud slice 3: removing a game tells the shell (a \"removed\" line: it never comes back by itself; its iCloud copy stays)", async () => {

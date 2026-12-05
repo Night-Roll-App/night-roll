@@ -532,6 +532,18 @@ export function cloudDownloadAll() { return cloudDownload(cloudDownloadAllIds())
 export const CLOUD_ANSWER_KEY = "nr-cloud-answers"; // localStorage {id: {ok, folder}}: device-local bookkeeping, never song state
 function answersLoad() { try { const t = JSON.parse(localStorage.getItem(CLOUD_ANSWER_KEY) || "{}"); return t && typeof t === "object" ? t : {}; } catch (err) { return {}; } }
 function answersSave(t) { try { if (Object.keys(t).length) localStorage.setItem(CLOUD_ANSWER_KEY, JSON.stringify(t)); else localStorage.removeItem(CLOUD_ANSWER_KEY); } catch (err) { /* full or private: this launch only */ } }
+// While the import of a game from iCloud runs (resumed too), the shell is told every 5 minutes that the page still holds
+// it (Cloud.holding): its 30-minute timeout, for a page that lost a game before keeping it, never hands that game over a
+// second time, nor clears its hand-over folder, under a long import. Stops by itself once that import is over.
+export const CLOUD_HOLD_MS = 5 * 60 * 1000;
+export function cloudHolding(q) {
+  const p = cloudPlugin();
+  if (!p || typeof p.holding !== "function" || !q || !q.cloud) return;
+  const say = () => { try { p.holding({id: String(q.cloud)}).catch(() => { /* an older shell: its timeout stands */ }); } catch (err) { /* same */ } };
+  const next = () => setTimeout(() => { if (S.impQueue !== q || q.done) return; say(); next(); }, CLOUD_HOLD_MS);
+  say();
+  next();
+}
 export function cloudImported(id, ok, folder) {
   const p = cloudPlugin();
   if (!id) return;

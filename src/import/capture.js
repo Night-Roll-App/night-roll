@@ -74,7 +74,7 @@ import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { jobCancel } from "../ui/sheets.js";
 import { setControl } from "../ui/controls.js";
 import { songLS, kvState, kvOpen } from "../platform/songstore.js";
-import { cloudAfterImport, cloudImported } from "../player/cloud.js";
+import { cloudAfterImport, cloudImported, cloudHolding } from "../player/cloud.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -1651,6 +1651,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     cloud, quiet: !!cloud, cloudSaid: false};
   if (resume && resume.note) q.folderNote = resume.note; // a folder pick's lines (stopped, left alone…), kept with it
   S.impQueue = q;
+  if (q.cloud) cloudHolding(q); // the shell hands a game over again after 30 minutes with no word: a long import keeps it
   S.impIdx = null; // read the library once for this import (impIndex)
   impKeepDrop();
   if (!q.quiet) {

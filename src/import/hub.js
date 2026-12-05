@@ -473,13 +473,12 @@ export function archiveLaterLine(name) {
 // their songs (the same reading as a single pick's, so the screen names them the same), its bytes let go before
 // the next; and once more when its game's turn comes. The queue holds each game as its zip's File and its place
 // among that zip's games, never the bytes. Anything else (one file, or loose files) is read as it always was.
-export async function openPickedFileList(files, cloud) { // File objects from the picker, a drop, a folder or a hand-over
+export async function openPickedFileList(files) { // File objects from the picker, a drop, a folder or a hand-over
   // an import picked while the song store is still opening would see no stubs and no zip record and write over them
   if (!songLS.ready()) await kvOpen();
-  // cloud: {id, batch} of a game from iCloud (nativeCloudIncoming). Its claim (S.impCloudIn) is held from here until its
-  // queue takes it (capture.js impQueueRun); any other pick waits here meanwhile, so it is never taken for that game.
+  // a game from iCloud holds its claim (S.impCloudIn, cloudGameImport) until its queue takes it (capture.js impQueueRun):
+  // his pick waits here meanwhile, so it is never taken for that game
   while (S.impCloudIn) await new Promise(r => setTimeout(r, 300));
-  if (cloud && typeof cloud === "object" && cloud.id) S.impCloudIn = {id: String(cloud.id), batch: cloud.batch || null};
   // a folder: a game at a time (folderFeed). The Player only: the editor's folder pick still takes SoundFonts,
   // recordings and MIDI by their header (code review 13)
   if (PLAYER && files.some(f => pickedFolderOf(f).zip)) return openFolderPick(files);
@@ -648,14 +647,33 @@ export async function pickedUrl(f) {
   return f.nrRel && S.impIncomingBase ? S.impIncomingBase.replace(/\/+$/, "") + "/" + f.nrRel : f.nrUrl;
 }
 const isRef = f => !!(f && (f.nrUrl || f.nrRel) && typeof f.arrayBuffer !== "function");
+// A file of the shell's copy is read in 4 MB Range requests into one buffer of its size. Fetched whole, the shell's file
+// handler reads all of it into the app's memory first and the page holds the response and its copy (iCloud step 0: a
+// 300 MB file took the web view past 2 GB); in pieces the app stays flat and the page holds the file once.
+export const PICKED_PIECE = 4 * 1024 * 1024;
 // a picked file's bytes: a File/Blob, or the Retro shell's copy by its address
 export async function pickedBytes(f) {
-  if (isRef(f)) {
-    const r = await fetch(await pickedUrl(f));
+  if (!isRef(f)) return new Uint8Array(await f.arrayBuffer());
+  const url = await pickedUrl(f), size = +f.size || 0;
+  if (!size) { // size unknown (an older batch): whole, as before
+    const r = await fetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status);
     return new Uint8Array(await r.arrayBuffer());
   }
-  return new Uint8Array(await f.arrayBuffer());
+  const out = new Uint8Array(size);
+  for (let a = 0; a < size; a += PICKED_PIECE) {
+    const b = Math.min(size, a + PICKED_PIECE);
+    const r = await fetch(url, {headers: {Range: "bytes=" + a + "-" + (b - 1)}});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const u = new Uint8Array(await r.arrayBuffer());
+    if (r.status !== 206) { // a handler that ignores Range sent it whole: that is the file, read once
+      if (u.length !== size) throw new Error("the file is not the size it was handed over at");
+      return u;
+    }
+    if (u.length !== b - a) throw new Error("the file is not the size it was handed over at");
+    out.set(u, a);
+  }
+  return out;
 }
 // bytes a to b of a picked file, without reading the rest (the shell's copy: a Range request, which Capacitor's file
 // handler answers with 206; one that sends the whole file is cut here)
@@ -1095,6 +1113,9 @@ export async function nativeIncoming(batch) {
 // and checked against game.json). It waits for an import of his to end, then goes in quietly (capture.js impQueueRun,
 // S.impCloudIn): the music is not stopped, no menu is closed, no screen opens. impQueueRun answers the shell
 // (Cloud.imported); a batch that never reaches it (no music in it, a file that would not read) is answered here as failed.
+// Its files stay in the shell's copy, held by address as a folder's are (folderRef): nothing is read up front, its turn
+// reads them in 4 MB ranges (pickedBytes), and the kept record a resume reads holds the addresses, never the bytes (the
+// slice 3 review: a 300 MB game read whole as Blobs, then copied into the kept record, took the web view past 2 GB).
 function nativeCloudIncoming(batch, list) { // one at a time, in the order they came
   const run = (S.cloud.inChain || Promise.resolve()).then(() => nativeCloudOne(batch, list));
   S.cloud.inChain = run.catch(() => false);
@@ -1104,21 +1125,28 @@ async function nativeCloudOne(batch, list) {
   const imp = nativeImport(), id = String(batch.cloud);
   S.cloud.said.delete(id); // a game tried again this launch (a tap after it failed) is answered again
   try {
-    const files = [];
-    for (const e of list) {
-      const r = await fetch(e.url);
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      files.push(incomingFile(await r.blob(), {...e, path: e.name})); // loose files, never a folder pick
-    }
-    if (!files.length) throw new Error("no files");
-    try { await openPickedFileList(files, {id, batch: batch.batch || null}); }
-    finally { if (S.impCloudIn && S.impCloudIn.id === id) S.impCloudIn = null; }
+    const refs = list.map(e => folderRef({...e, path: e.name})); // loose files, never a folder pick
+    if (!refs.length) throw new Error("no files");
+    await cloudGameImport(refs, {id, batch: batch.batch || null});
     return true;
   } catch (err) { return false; }
   finally {
     if (!S.cloud.said.has(id)) cloudImported(id, false);
     if (imp && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
   }
+}
+// One game from iCloud through the queue as one album of loose files (a folder game with no folder: folderGameAlbums reads
+// its files at its turn, the way openPickedFiles would have read them whole). The claim (S.impCloudIn) waits for any
+// other claim and is taken by impQueueRun; its own label comes from the files' tags at its turn.
+export async function cloudGameImport(refs, cloud) {
+  if (!songLS.ready()) await kvOpen();
+  const id = String(cloud.id);
+  while (S.impCloudIn) await new Promise(r => setTimeout(r, 300));
+  S.impCloudIn = {id, batch: cloud.batch || null};
+  try {
+    const label = String(refs[0].name || "").replace(/\.[^.]*$/, "") || "iCloud game";
+    await impQueueRun([{kind: null, label, count: 0, titles: null, note: "", files: [], m3us: [], folderFiles: refs, folder: {key: ""}, part: 0}], openChipAlbum);
+  } finally { if (S.impCloudIn && S.impCloudIn.id === id) S.impCloudIn = null; }
 }
 export async function importAudioFiles(items) { // items: {name, bytes: Uint8Array, type}
   if (!S.song) return;
