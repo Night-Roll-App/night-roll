@@ -260,6 +260,7 @@ Then Settings → AI → <b>Test</b>: it lists the models it can reach, or says 
       <dt>Ask: the action list, or one action's full text</dt><dd><b>“What can you do?”</b> That lists them; "help with drummer" gives one action's details. <i>(act: help name?)</i></dd>
       <dt>Ask: hide (or show) every drum track for this session</dt><dd><b>“Hide the drum tracks.”</b> Say hide or show the drum tracks (or leave it and I flip it). <i>(act: hide_drum_tracks on?)</i></dd>
       <dt>Ask: Retro Player: keep the library in iCloud — on, off, status or report</dt><dd><b>“Turn on iCloud.”</b> Say on, off, status, or report (the sync report to send when iCloud seems stuck). <i>(act: icloud op)</i></dd>
+      <dt>Ask: open Import a folder… — the user picks the folder</dt><dd><b>“Import a folder.”</b> Just that; the folder picker opens and you pick the folder (or several). <i>(act: import_folder)</i></dd>
       <dt>Ask: insert empty bars; everything later slides right (one undo)</dt><dd><b>“Insert two empty bars at bar 9.”</b> Say where, and how many. <i>(act: insert_bars at_bar count)</i></dd>
       <dt>Ask: write the last ~60s you noodled on the keys, at the cursor (one undo)</dt><dd><b>“Keep that on pulse 1.”</b> Say which track if it isn't the one already selected. <i>(act: keep_that track?)</i></dd>
       <dt>Ask: the songs here: albums, titles, paths</dt><dd><b>“What songs are there?”</b> It lists albums, titles and paths — the ones on this device too. <i>(act: list_songs)</i></dd>

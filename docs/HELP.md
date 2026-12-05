@@ -638,6 +638,9 @@ Everything you can tell Ask, one row each — a phrase that works, then how to p
 **Ask: Retro Player: keep the library in iCloud — on, off, status or report**
 **“Turn on iCloud.”** Say on, off, status, or report (the sync report to send when iCloud seems stuck). (act: icloud op)
 
+**Ask: open Import a folder… — the user picks the folder**
+**“Import a folder.”** Just that; the folder picker opens and you pick the folder (or several). (act: import_folder)
+
 **Ask: insert empty bars; everything later slides right (one undo)**
 **“Insert two empty bars at bar 9.”** Say where, and how many. (act: insert_bars at_bar count)
 

@@ -394,6 +394,17 @@ export const ASK_ACTIONS = [
      if (!out) throw new Error(S.statusHistory.length ? S.statusHistory[S.statusHistory.length - 1].text : "nothing exported"); // the refusal the run put on the status line
      return out.line;
    }},
+  // ---- import a folder (nr plans/2026-12-04-import-folder.md 4.3): the iPad app's Import › Choose a folder… — the system's
+  // folder picker needs his tap, so this only opens it. The web has no folder import in the editor yet: it opens Import….
+  {name: "import_folder", args: "", gloss: "open Import a folder… — the user picks the folder", song: false,
+   example: "Import a folder.", say: "Just that; the folder picker opens and you pick the folder (or several).",
+   spec: "import_folder {}: opens Import a folder… — the system's folder picker (Files on the iPad). The user picks one folder or several; every music file Night Roll imports in them comes in, each folder that holds music its own album (Disc 1 / Disc 2 folders stay one album, each .zip its own), pictures, notes, recordings and other files left alone and counted; console rips capture in turn in ⏳ Jobs, MIDI folders open one albums sheet with each folder's name filled in. You cannot pick the folder yourself: say that the picker is open. Nothing in the folder is changed and no song is touched. On the web app, which has no folder import in the editor yet, it opens Import… instead, where a folder's files can be picked together. Only when the user asks to import a folder.",
+   run() {
+     const hub = typeof document !== "undefined" && document.getElementById("fileimporthub");
+     if (!hub) throw new Error("the Import window isn't available here");
+     hub.click();
+     return "Import… is open — the web app has no folder import yet: pick the folder's files together with Choose files… (Import a folder… is in the iPad app)";
+   }},
   {name: "help", args: "name?", gloss: "the action list, or one action's full text", song: false,
    example: "What can you do?", say: "That lists them; \"help with drummer\" gives one action's details.",
    spec: "help {name?}: without name, the index of every action available in this chat; with one, that action's full text (args, rules, what it answers).",
