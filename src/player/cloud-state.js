@@ -21,14 +21,17 @@
 //
 // Loop points: a capture writes the song's own loop ("loop: B.Q" at the jump), and each device's capture is its own
 // reading of the file — another app version can read a song a little differently, and bars are that reading's. So the
-// capture's loop never travels. A loop changed after the sync first saw the song (by hand, or by a later reading) goes
-// up as {loop, base}: base is the capture's reading it was changed from. It is applied on another device only when that
+// capture's loop never travels: the first time the sync sees a song its loop is recorded as that song's base (never
+// sent). A loop changed after that (by hand, or by a later reading) goes up as {loop, base}: base is the capture's
+// reading it was changed from. It is applied on another device only when that
 // device's song is the same reading (its loop is base, or it took a line of the same base before), never while that song
 // is open, and never from a line with no date. Retro has no loop editor today: these lines come from a later version
 // that has one.
 //
-// Bookkeeping (localStorage CLOUD_STATE_KEY, device-local, never song state): per key the value last known here, its
-// time, whether it was this device's own, and a loop's base. Small: prefs, his marks and choices, touched loops.
+// Bookkeeping (CLOUD_STATE_KEY through songLS: IndexedDB "nr-kv" in the Player, never localStorage, which has been full
+// on his phone; device-local, never song state): per key the value last known here, its time, whether it was this
+// device's own, and a loop's base (one entry per song with a loop); sets: the set ids a sync has already seen, so a value
+// first seen with its game (a game that just went up) is undated, not "now".
 import { S } from "../state.js";
 import { songLS } from "../platform/songstore.js";
 import { draftStoreKey } from "../platform/storage.js";
@@ -62,7 +65,8 @@ export function cloudSongSrc(src) {
   const file = (slot ? s.slice(0, h) : s).split(/[\\/]/).pop();
   return file ? cloudName(file).toLowerCase() + slot : "";
 }
-// A notes record's loop point as one text: "b1.q1>B.Q" (the jump, then where it returns), "" none, null when there is
+// A notes record's loop point as one text: "b1:q1>B.Q" (the jump's bar and quarter, then where it returns; a colon, as a
+// quarter can be fractional), "" none, null when there is
 // more than one (not one value: never synced).
 export function cloudLoopOf(raw) {
   let list;
@@ -72,13 +76,13 @@ export function cloudLoopOf(raw) {
   if (loops.length > 1) return null;
   if (!loops.length) return "";
   const n = loops[0];
-  return (+n.b1 || 0) + "." + (+n.q1 || 0) + ">" + String(n.text).replace(/^loop:\s*/, "").trim();
+  return (+n.b1 || 0) + ":" + (+n.q1 || 0) + ">" + String(n.text).replace(/^loop:\s*/, "").trim();
 }
 function loopWrite(key, loop) { // his notes stay; only the one loop note changes
   let list;
   try { list = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { return false; }
   if (!Array.isArray(list)) return false;
-  const m = /^(\d+(?:\.\d+)?)\.(\d+(?:\.\d+)?)>(\S.*)$/.exec(loop);
+  const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)>(\S.*)$/.exec(loop);
   if (loop && !m) return false;
   const old = list.find(n => n && /^loop:/.test(String(n.text || "")));
   const out = list.filter(n => !(n && /^loop:/.test(String(n.text || ""))));
@@ -125,30 +129,41 @@ export function cloudStateLocal(ids) {
 const kindOf = k => k.slice(0, k.indexOf("|"));
 const loopValue = (loop, base) => JSON.stringify({loop, base});
 function bookLoad() {
-  try { const b = JSON.parse(localStorage.getItem(CLOUD_STATE_KEY) || "null"); if (b && b.v === 1 && b.keys && typeof b.keys === "object") return b; } catch (err) { /* damaged: start again */ }
+  try {
+    const b = JSON.parse(songLS.getItem(CLOUD_STATE_KEY) || "null");
+    if (b && b.v === 1 && b.keys && typeof b.keys === "object") { if (!b.sets || typeof b.sets !== "object") b.sets = {}; return b; }
+  } catch (err) { /* damaged: start again */ }
   return null;
 }
-function bookSave(b) { try { localStorage.setItem(CLOUD_STATE_KEY, JSON.stringify(b)); } catch (err) { /* full or private: worked out again next time */ } }
+function bookSave(b) { try { songLS.setItem(CLOUD_STATE_KEY, JSON.stringify(b)); } catch (err) { /* full or private: worked out again next time */ } }
+const setOf = k => k.split("|")[1];
 
 // What to send (pure): every value of this device's own with a date — changes since the last sync stamped now, his values
 // from before this device joined stamped CLOUD_STATE_UNDATED. Sent again each time (the shell writes a line once), so
 // iCloud data deleted in Settings is written again. book: the bookkeeping (changed in place); joined: an earlier sync ran.
 export function cloudStatePlan(local, book, now, joined) {
-  const send = [];
+  const send = [], sets = book.sets || (book.sets = {});
   for (const k of Object.keys(book.keys)) if (!local.has(k) && kindOf(k) !== "pref") delete book.keys[k]; // its game left: a return starts afresh
+  const here = new Set([...local.keys()].filter(k => kindOf(k) !== "pref").map(setOf));
+  for (const sid of Object.keys(sets)) if (!here.has(sid)) delete sets[sid];
   for (const [k, {v: cur}] of local) {
     const kind = kindOf(k), b = book.keys[k];
+    // dated only when this device had already synced and (for a game's value) had already seen the game: a value first
+    // seen as its game went up is from before, and must not beat a dated change on the other device
+    const dated = joined && (kind === "pref" || !!sets[setOf(k)]);
     if (!b) {
-      if (cur == null || kind === "loop") continue; // nothing here, or the capture's own reading: not his
+      if (kind === "loop") { if (cur != null) book.keys[k] = {v: cur, at: 0, own: false, base: cur}; continue; } // the capture's own reading: its base, never sent
+      if (cur == null) continue;
       if (kind === "pref" && cur === CLOUD_STATE_PREFS[k.slice(5)].def) { book.keys[k] = {v: cur, at: 0, own: true}; continue; }
-      book.keys[k] = {v: cur, at: joined ? now : CLOUD_STATE_UNDATED, own: true};
+      book.keys[k] = {v: cur, at: dated ? now : CLOUD_STATE_UNDATED, own: true};
     } else if (b.v !== cur) {
       if (cur == null && kind === "mark") continue; // a mark is never taken off by hand: its song went (a replace) — nothing to say
-      book.keys[k] = {v: cur, at: Math.max(now, (b.at || 0) + 1), own: true, ...(kind === "loop" ? {base: b.base} : {})};
+      book.keys[k] = {v: cur, at: dated ? Math.max(now, (b.at || 0) + 1) : Math.max(CLOUD_STATE_UNDATED, b.at || 0), own: true, ...(kind === "loop" ? {base: b.base} : {})};
     }
     const e = book.keys[k];
     if (e.own && e.at >= CLOUD_STATE_UNDATED) send.push({key: k, value: kind === "loop" ? loopValue(e.v, e.base) : e.v, at: e.at});
   }
+  for (const sid of here) sets[sid] = 1;
   return send;
 }
 
@@ -162,6 +177,7 @@ export function cloudStateDecide(local, book, ans, openKey) {
     const l = local.get(k);
     if (!l || !w) continue;
     const kind = kindOf(k), b = book.keys[k], cur = l.v;
+    if (b && w.at < b.at && !(b.own && b.v === cur && b.at >= CLOUD_STATE_UNDATED)) continue; // older than what this device already has (a journal file not down yet): never back
     let v = w.value == null ? null : String(w.value);
     let base;
     if (kind === "loop") {
@@ -179,8 +195,14 @@ export function cloudStateDecide(local, book, ans, openKey) {
       if (kind === "pref" && (v == null || !CLOUD_STATE_PREFS[k.slice(5)])) continue;
     }
     if (b && b.own && b.v === cur && b.at >= CLOUD_STATE_UNDATED) {
-      const o = own[k], mine = o && o.at === b.at && (kind === "loop" ? o.value === loopValue(b.v, b.base) : (o.value == null ? null : o.value) === b.v);
-      if (!mine) { waiting++; continue; } // his, and not in his journal yet: never replaced
+      const o = own[k], ov = o ? (o.value == null ? null : o.value) : undefined;
+      const same = o && (kind === "loop" ? ov === loopValue(b.v, b.base) : ov === b.v);
+      if (same && o.at !== b.at) b.at = o.at; // his value is in the journal under another time (bookkeeping lost): that line is the one
+      if (!same) {
+        if (o && o.at >= b.at) b.at = o.at + 1; // his own older line holds another value: the next send must be his newest
+        waiting++; continue; // his, and not in his journal yet: never replaced
+      }
+      if (w.at < b.at) continue;
     }
     if (kind === "loop" && openKey && l.to.includes(openKey)) { waiting++; continue; }
     apply.push({key: k, v, to: l.to, at: w.at, mine: !!w.mine, base});
@@ -218,6 +240,10 @@ export async function cloudStateSync() {
     const ans = await p.state({lines: send});
     if (!ans || !ans.on) return null; // off or iCloud away: nothing recorded, the next sync starts from the same place
     const d = cloudStateDecide(local, book, ans, S.songKey || null);
+    // a change of his made while the shell answered is not in his journal yet: nothing replaces it; the next sync sends it
+    const now2 = cloudStateLocal(ids);
+    const moved = a => { const x = now2.get(a.key), y = local.get(a.key); return !x || !y || x.v !== y.v; };
+    if (d.apply.some(moved)) { d.apply = d.apply.filter(a => !moved(a)); c.stateAgain = true; }
     let applied = 0;
     c.stateApplying = true;
     try {
