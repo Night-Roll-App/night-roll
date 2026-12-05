@@ -26,7 +26,7 @@ App Store states read 2026-11-29 from App Store Connect; no Apple replies yet as
 - [ ] **Claude:** put the video on the website and add its link to the review notes
 - [x] Apple approved: Claude told Josh
 
-## Night Roll Retro Player: 1.0 (build 6) waiting for Apple's review; 1.1 (build 7) prepared
+## Night Roll Retro Player: 1.1 (build 8) LIVE on the App Store 2026-12-05 (Ready for Sale)
 
 Testing on Retro Dev:
 - [x] Import screen: a card per album, a bar per song, titles up front
