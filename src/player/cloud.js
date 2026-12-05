@@ -14,6 +14,13 @@
 //     went up with which songs (Cloud.known), so a relaunch carries on at the next game, and an album that came in just
 //     before the app closed (1's queue is memory only) goes up here. Only games in the Library now are read: a removed
 //     game's record outlives it, and it is never sent (nor is one removed while it is being written: cloudForget).
+//  5. brings games only in iCloud down (slice 3): the shell lists them (Cloud.list, given the Library's folders so a game
+//     removed here is recorded as removed first), the Library shows each as a cloud row (title, system, songs, size; a
+//     tap downloads), small ones are asked for by themselves (the shell's plan "auto": under 50 MB, 5 GB left free; never
+//     one removed here, one that failed, one whose title is already in the Library, nor while the Library is going up),
+//     Settings has Download all. The shell copies one game at a time into an import batch (cloud: <set id>); hub.js
+//     nativeIncoming imports it quietly and capture.js impQueueRun answers the shell (cloudImported). Removing a game
+//     tells the shell (Cloud.remove: a "removed" line, so it never comes back by itself; its iCloud copy stays).
 // No Cloud plugin (the web, the DAW, a Retro build without sync): nothing here shows or runs. The switch itself lives in
 // the shell (Application Support), so it is a device setting, never song state.
 import { S } from "../state.js";
@@ -22,7 +29,7 @@ import { b64, sha256Hex } from "../platform/export-core.js";
 import { songLS } from "../platform/songstore.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { chipExt, CHIPS } from "../audio/chip.js";
-import { playerGames } from "./player.js";
+import { playerGames, playerSystemOf, playerCloudPaint } from "./player.js";
 
 export const CLOUD_PIECE = 4 * 1024 * 1024;
 export const CLOUD_STAGE = "cloud-out"; // under the app's Caches (Filesystem directory CACHE): the shell's CloudLibrary.Paths.stage
@@ -163,6 +170,7 @@ export async function cloudDrain() {
     }
   } finally { c.busy = false; }
   cloudPaint();
+  if (!c.want) cloudAutoDownload(); // the Library is up (or there was nothing to send): small games may come down now
 }
 
 // ---- 4. the games already in the Library (the backfill)
@@ -320,7 +328,8 @@ export function cloudForget(folder) {
   triesForget(folder);
   c.queue = c.queue.filter(g => g.folder !== folder);
   const p = cloudPlugin();
-  if (p && typeof p.unstage === "function") p.unstage({folder}).catch(() => { /* the shell answers next time */ });
+  if (p && typeof p.remove === "function") p.remove({folder}).then(() => cloudRowsRefresh()).catch(() => { /* the shell answers next time */ });
+  else if (p && typeof p.unstage === "function") p.unstage({folder}).catch(() => { /* the shell answers next time */ });
 }
 
 // ---- 2. Settings › iCloud
@@ -331,12 +340,19 @@ export function cloudStatusLine(st, pending, bf) {
   if (st.state === "starting") return "Starting…";
   if (st.state === "signedOut") return "Not signed in to iCloud — sign in under Settings › your name, then come back.";
   if (st.state === "unavailable") return "iCloud isn't available for Retro Player here — check Settings › your name › iCloud › iCloud Drive.";
+  if (st.importing) return "Bringing a game in from iCloud…" + cloudMore((st.downloads || 1) - 1);
+  if (st.downloads && st.dlOf) return "Downloading from iCloud · " + cloudMB(st.dlDone || 0, st.dlOf) + " of " + cloudMB(st.dlOf) + " MB…" + cloudMore(st.downloads - 1);
+  if (st.downloads) return "Waiting for iCloud to send " + st.downloads + " game" + (st.downloads === 1 ? "" : "s") + "…";
   if (bf && bf.todo && bf.total && bf.done < bf.total) return "Putting your Library in iCloud · " + bf.done + " of " + bf.total + " game" + (bf.total === 1 ? "" : "s") + "…";
   const sending = (st.waiting || 0) + (st.uploading || 0) + (pending || 0);
   if (sending) return "Sending " + sending + " game" + (sending === 1 ? "" : "s") + " to iCloud…";
   const n = st.gamesInCloud || 0;
   return n ? "Everything is in iCloud · " + n + " game" + (n === 1 ? "" : "s") : "On — your games go to iCloud as they come in.";
 }
+// megabytes as the rows and the line say them: one decimal under 100 MB ("1.5", "12.4"), whole above ("180"). of: the
+// number the pair is read against (3.0 of 12.4)
+export function cloudMB(bytes, of) { const mb = (+bytes || 0) / 1e6, ref = of == null ? mb : (+of || 0) / 1e6; return ref < 100 ? mb.toFixed(1) : String(Math.round(mb)); }
+function cloudMore(n) { return n > 0 ? " (" + n + " more waiting)" : ""; }
 function cloudLineNow() { const c = S.cloud; return cloudStatusLine(c.status, c.queue.length + (c.busy && !(c.backfill && c.backfill.todo) ? 1 : 0), c.backfill); }
 // the page's own lines under the shell's report: the backfill's counts, never a game's name
 export function cloudBackfillReport(b) {
@@ -409,8 +425,18 @@ export function cloudSettingsBlock(body, rerender) {
   err.textContent = e ? "Last problem: " + e : ""; err.style.display = e ? "" : "none";
   body.appendChild(err);
   const how = document.createElement("p"); how.className = "meta pstatus";
-  how.textContent = "Your games are also kept in your own private iCloud, so they are not lost with this device: each game you import, and the games already in your Library, one at a time while the app is open. It counts against your iCloud storage. Nothing is shared and only you can see it. Removing a game here never removes it from iCloud, and switching this off keeps what is already there. Bringing games onto your other iPhone or iPad comes in a later update.";
+  how.textContent = "Your games are also kept in your own private iCloud, so they are not lost with this device: each game you import, and the games already in your Library, one at a time while the app is open. It counts against your iCloud storage. Nothing is shared and only you can see it. Removing a game here never removes it from iCloud, and switching this off keeps what is already there. Games from your other iPhone or iPad show in the Library with a cloud mark: small ones come in by themselves, a tap brings in any other.";
   body.appendChild(how);
+  const all = cloudDownloadAllIds();
+  if (all.length) {
+    const dl = document.createElement("button"); dl.type = "button"; dl.id = "pclouddlall";
+    dl.textContent = "Download all · " + all.length + " game" + (all.length === 1 ? "" : "s");
+    dl.addEventListener("click", () => {
+      cloudDownloadAll().then(n => { setInfo(n ? "asked iCloud for " + n + " game" + (n === 1 ? "" : "s") + " — they come in one at a time" : "nothing to download"); rerender(); })
+        .catch(err => setInfo("couldn't ask iCloud: " + (err && err.message || err)));
+    });
+    body.appendChild(dl);
+  }
   const rep = document.createElement("button"); rep.type = "button"; rep.id = "pcloudreport"; rep.textContent = "Copy sync report";
   const pre = document.createElement("pre"); pre.className = "pscloudreport"; pre.id = "pcloudreporttext"; pre.style.display = "none";
   rep.addEventListener("click", () => {
@@ -444,10 +470,99 @@ export async function cloudWake() {
   cloudPaint();
   if (S.cloud.queue.length) cloudDrain();
   cloudBackfillWant();
+  await cloudRowsRefresh();
   return S.cloud.status;
 }
 export function initCloud1() { // player.js initPlayer1, player edition only
   if (!cloudPlugin()) return;
   setTimeout(cloudWake, 3000);
   if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cloudWake(); });
+  const p = cloudPlugin();
+  if (p && typeof p.addListener === "function") try { p.addListener("change", () => { cloudRowsRefresh(); }); } catch (err) { /* an older shell */ }
+  // the folder stand-in (and a quiet iCloud) sends no "change": look again every minute while the app is on screen
+  setInterval(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") cloudRowsRefresh(); }, 60000);
+}
+
+// ---- 5. games only in iCloud (slice 3)
+// The shell's rows, again: with the Library's folders once the song store is read (the shell records a folder that went
+// up from here and is gone now as removed — slice 2's leftover — before anything is planned), never before.
+export async function cloudRowsRefresh() {
+  const p = cloudPlugin(), c = S.cloud;
+  if (!p || typeof p.list !== "function") return null;
+  if (!cloudUsable(c.status) || c.status.state !== "ready") { if (c.rows) { c.rows = null; cloudRowsPaint(); } return null; }
+  const args = songLS.ready() ? {folders: playerGames().filter(g => g.local && g.folder).map(g => g.folder)} : {};
+  let r;
+  try { r = await p.list(args); } catch (err) { return c.rows; }
+  c.rows = Array.isArray(r && r.rows) ? r.rows : [];
+  cloudAutoDownload();
+  cloudRowsPaint();
+  // a game on its way: the status (bytes) and the rows follow it every 3 s until it is in
+  if (c.rows.some(x => x.state && x.state !== "failed") && !c.libPoll) c.libPoll = setTimeout(() => { c.libPoll = 0; cloudRefresh().then(cloudRowsRefresh); }, 3000);
+  return c.rows;
+}
+const titleKey = (system, title) => system + "|" + String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+export function cloudSystemLabel(system) { return playerSystemOf("albums/" + String(system || "") + "/x/x.mid") || "Other"; }
+// the shell's "auto" rows, asked for — not while the old Library is still going up (a game of his not sent yet would come
+// down again as a second copy), and never one whose title is already in his Library on that system (the same game
+// imported on two devices before sync: a tap, his choice)
+function cloudAutoDownload() {
+  const c = S.cloud, p = cloudPlugin();
+  if (!p || !c.rows || c.want || (c.backfill && c.backfill.todo) || !songLS.ready()) return;
+  const mine = new Set(playerGames().filter(g => g.local).map(g => titleKey(g.system, g.title)));
+  const ids = c.rows.filter(r => r.plan === "auto" && !r.state && !mine.has(titleKey(cloudSystemLabel(r.system), r.title))).map(r => r.id);
+  if (ids.length) cloudDownload(ids);
+}
+export async function cloudDownload(ids) {
+  const p = cloudPlugin();
+  if (!p || typeof p.download !== "function") throw new Error("this Retro Player cannot bring games in from iCloud yet");
+  if (!ids.length) return 0;
+  try { const st = await p.download({ids}); if (st && st.on != null) S.cloud.status = st; } finally { cloudPaint(); }
+  await cloudRowsRefresh();
+  return ids.length;
+}
+// Settings › Download all: every game only in iCloud, except the ones removed here (each of those comes back by its own
+// tap) and the ones already on their way
+export function cloudDownloadAllIds() { return (S.cloud.rows || []).filter(r => r.plan !== "removed" && (!r.state || r.state === "failed")).map(r => r.id); }
+export function cloudDownloadAll() { return cloudDownload(cloudDownloadAllIds()); }
+// The page's answer for a game the shell handed over (capture.js impQueueRun; hub.js when it never got that far):
+// ok, with the Library folder it made and that folder's songs (cloudGameSig, as the backfill knows a game sent).
+export function cloudImported(id, ok, folder) {
+  const p = cloudPlugin();
+  if (!id) return;
+  S.cloud.said.add(String(id));
+  if (!p || typeof p.imported !== "function") return;
+  const lib = ok && folder ? libraryGame(folder) : null;
+  (lib ? cloudGameSig(gameKeys(lib)) : Promise.resolve(""))
+    .then(sig => p.imported({id: String(id), ok: !!ok, ...(lib && sig ? {folder, sig} : {})}))
+    .then(st => { if (st && st.on != null) S.cloud.status = st; cloudPaint(); return cloudRowsRefresh(); })
+    .catch(() => { /* the shell asks for it again at the next launch */ });
+}
+// a cloud row's grey line: what it is, then what a tap does or what is happening
+export function cloudRowLine(r, dev, st) {
+  const what = cloudSystemLabel(r.system) + " · " + r.songs + " song" + (r.songs === 1 ? "" : "s") + " · " + cloudMB(r.size) + " MB";
+  let doing;
+  if (r.state === "importing") doing = "Bringing it in…";
+  else if (r.state === "downloading" && st && st.dlOf) doing = "Downloading · " + cloudMB(st.dlDone || 0, st.dlOf) + " of " + cloudMB(st.dlOf) + " MB";
+  else if (r.state === "queued" || r.state === "downloading") doing = "Waiting for iCloud…";
+  else if (r.state === "failed") doing = "Couldn't bring it in — tap to try again";
+  else if (r.plan === "removed") doing = "Removed from this " + (dev || "device") + " — tap to bring it back";
+  else doing = "Download · " + cloudMB(r.size) + " MB";
+  return {what, doing};
+}
+// the rows the Library shows now: a search keeps those whose title has it
+export function cloudRowsShown(search) {
+  const q = String(search || "").trim().toLowerCase();
+  return (S.cloud.rows || []).filter(r => !q || String(r.title).toLowerCase().includes(q)).slice().sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, {numeric: true, sensitivity: "base"}));
+}
+export function cloudRowTap(r) {
+  if (r.state && r.state !== "failed") { setInfo("it's on its way from iCloud"); return; }
+  cloudDownload([r.id]).then(() => setInfo("asked iCloud for it — it comes in by itself, nothing opens"), err => setInfo("couldn't ask iCloud: " + (err && err.message || err)));
+}
+// only the cloud section is redrawn when the rows change (the Library list under his finger stays as it is)
+function cloudRowsPaint() {
+  const c = S.cloud, st = c.status || {};
+  const sig = JSON.stringify([c.rows, st.dlDone, st.dlOf, st.importing]);
+  if (sig === c.rowsSig) return;
+  c.rowsSig = sig;
+  try { playerCloudPaint(); } catch (err) { /* no Library on screen */ }
 }

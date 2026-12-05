@@ -236,6 +236,7 @@ export const S = {
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
+    cloudBox: null, // the Library's "IN ICLOUD" section on screen (player.js playerCloudPaint redraws only it)
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
     folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other", "originals"); device pref nr-player-folded
     jumpSync: null, // the Library list's own function that lights the jump bar's chip for the system in view (#playerbody's scroll calls it); null on other pages
@@ -341,8 +342,9 @@ export const S = {
   instNavToken: 0,
   nsfSess: null,
   impQueue: null, // import/capture.js impQueueRun: several picked albums imported one after another
-  cloud: {status: null, queue: [], busy: false, poll: 0, pageError: "", backfill: null, want: false, gone: new Set(), retry: 0}, // player/cloud.js: the shell's last iCloud status, games waiting to be staged; backfill: the old Library going up ({total, done, sent, noFiles, setAside, failed, todo}); gone: folders removed this launch
+  cloud: {status: null, queue: [], busy: false, poll: 0, pageError: "", backfill: null, want: false, gone: new Set(), retry: 0, rows: null, said: new Set(), libPoll: 0, rowsSig: ""}, // player/cloud.js: the shell's last iCloud status, games waiting to be staged; backfill: the old Library going up ({total, done, sent, noFiles, setAside, failed, todo}); gone: folders removed this launch; rows: the games only in iCloud (Cloud.list); said: games from iCloud answered this launch (Cloud.imported); rowsSig: what the cloud section last drew
   impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
+  impCloudIn: null, // import/hub.js nativeCloudIncoming: the set id of the game from iCloud being opened now (impQueueRun imports it quietly and answers the shell)
   impBatchIn: null, // import/hub.js nativeIncoming: the shell batch being opened now (impQueueRun keeps its id with the pick, so a resume lets the shell's copy go)
   impIncomingBase: "", impReadyP: null, // import/hub.js nativeOpenHook: the shell's incoming folder as this page addresses it (Import.ready), and that call
   impPartBytes: 0, // import/hub.js importPartBytes: a test's smaller cap on what one game reads at once; 0 = IMPORT_PART_BYTES

@@ -57,7 +57,7 @@ import { COACH_ENABLED } from "../model/coach-comments.js";
 import { coachLine } from "../model/coach-comments.js";
 import { coachImportText } from "../ui/coach-sheet.js";
 import { countUsage } from "../platform/usage.js";
-import { cloudPlugin, cloudSetOn, cloudRefresh, cloudReport, cloudStatusLine } from "../player/cloud.js";
+import { cloudPlugin, cloudSetOn, cloudRefresh, cloudReport, cloudStatusLine, cloudRowsRefresh, cloudDownloadAll } from "../player/cloud.js";
 
 // ---- act: the one Ask tool every app action lives behind (docs/ai-parity.md
 // §2; batch 1 of §5). Josh, #435: the menu sent with every message must not
@@ -351,17 +351,23 @@ export const ASK_ACTIONS = [
    example: "Turn the debug log on.", say: "Say the name and the value: album_order (game or az), octave_numbers (on/off), debug_log (on/off), chip_stream (auto = console songs start right away, the rest loads while you listen; on = always in pieces, for testing; off = load the whole console song first), keep_pitch (on/off — off = tape-style: slower is lower), sound (chip or midi — what you hear), beat_subdivisions (true/false — the counter's e/&/a and +NN%), text_jump (true/false — whether the app may put the cursor in a text box by itself, which raises the iPad keyboard), volume_slider (true/false — the top bar's 🔊 master volume), publish_button (true/false — the footer Publish button), auto_groups (true/false — View › Display \"Instrument groups\": a game capture's automatic instrument groups), or text_size (small/default/large/larger).",
    spec: "set_pref {name, value}: changes one device-local preference, same as the matching Settings-sheet control — never song state. name is album_order (game or az — the album strip's own order switch), octave_numbers (true/false — the 8va ‹›  readout), debug_log (true/false), chip_stream (on/off/auto — Settings › Other › Chip stream: auto, the default, starts a console song after its first couple of seconds and loads the rest while it plays; on always plays console songs in pieces, for testing; off loads the whole console song before it plays), keep_pitch (true/false — Settings › Other 'Keep pitch when the speed changes': a game song's console audio and recordings are time-stretched at any speed but 100%; false = tape-style, slower is lower), sound (chip or midi — what you hear), beat_subdivisions (true/false — the counter's e/&/a and +NN%), volume_slider (true/false — the top bar's 🔊 master volume), publish_button (true/false — the footer Publish button), text_jump (true/false — the app may put the cursor in a text box by itself; off by default on touch, where that raises the on-screen keyboard), auto_groups (true/false — View › Display \"Instrument groups\", on by default: a SNES or N64 capture opens with tracks grouped by the program number the file holds, Sample N / Instrument N, the game's own number and not General MIDI; the automatic Drums group is not affected), or text_size (small/default/large/larger, or 0.9/1/1.15/1.3). Learning mode is NOT on this list and never will be — it is a setting only the user flips himself, never through Ask. An unknown name errors listing the choices.",
    run(a) { return askSetPref(a).note; }},
-  // ---- icloud (nr docs/plans/2026-12-04-icloud-sync.md slice 2): the Retro Player's Settings › iCloud switch
-  {name: "icloud", args: "op", gloss: "Retro Player: keep the library in iCloud — on, off, status or report", quiet: true, song: false,
-   example: "Turn on iCloud.", say: "Say on, off, status, or report (the sync report to send when iCloud seems stuck).",
-   spec: "icloud {op}: the Retro Player's Settings › iCloud, \"Keep my library in iCloud\". on: each game imported is also kept in the user's own private iCloud, and the games already in the Library go up one at a time while the app is open (resumable; a game removed from the Library is never sent); off: nothing more goes up — what is already in iCloud stays, nothing is deleted anywhere; status: the status line (off, putting your Library in iCloud · N of M games, sending N games, everything is in iCloud · N games, or why iCloud is not available); report: the sync report's text (counts, device ids and dates, the Library backup's counts, never a game's name). Only in the Retro Player app on iPhone and iPad; anywhere else it errors.",
+  // ---- icloud (nr docs/plans/2026-12-04-icloud-sync.md slices 2-4, 3): the Retro Player's Settings › iCloud
+  {name: "icloud", args: "op", gloss: "Retro Player: keep the library in iCloud — on, off, status, report or download", quiet: true, song: false,
+   example: "Turn on iCloud.", say: "Say on, off, status, report (the sync report to send when iCloud seems stuck), or download (Download all: every game only in iCloud comes onto this device).",
+   spec: "icloud {op}: the Retro Player's Settings › iCloud, \"Keep my library in iCloud\". on: each game imported is also kept in the user's own private iCloud, and the games already in the Library go up one at a time while the app is open (resumable; a game removed from the Library is never sent); off: nothing more goes up — what is already in iCloud stays, nothing is deleted anywhere; status: the status line (off, putting your Library in iCloud · N of M games, sending N games, everything is in iCloud · N games, or why iCloud is not available); report: the sync report's text (counts, device ids and dates, the Library backup's counts, never a game's name); download: Settings › iCloud › Download all — every game only in iCloud (put there from his other iPhone or iPad) is asked for and comes in one at a time by itself, quietly, except games he removed from this device (each comes back by its own tap on its cloud row in the Library). Status also says how many games are only in iCloud. Small games (under 50 MB, with 5 GB left free) come down by themselves once the Library is up; removing a game here never removes it from iCloud. Only in the Retro Player app on iPhone and iPad; anywhere else it errors.",
    async run(a) {
      const op = String(a.op == null ? "" : a.op).trim().toLowerCase();
-     if (!["on", "off", "status", "report"].includes(op)) throw new Error("op must be on, off, status or report");
+     if (!["on", "off", "status", "report", "download"].includes(op)) throw new Error("op must be on, off, status, report or download");
      if (!cloudPlugin()) throw new Error("iCloud is only in the Retro Player app on iPhone and iPad (Settings › iCloud)");
      if (op === "report") return await cloudReport();
+     if (op === "download") {
+       await cloudRowsRefresh();
+       const n = await cloudDownloadAll();
+       return "iCloud: " + (n ? n + " game" + (n === 1 ? "" : "s") + " asked for — they come in one at a time" : "nothing only in iCloud to download");
+     }
      const st = op === "status" ? await cloudRefresh() : await cloudSetOn(op === "on");
-     return "iCloud: " + cloudStatusLine(st);
+     const rows = op === "status" ? await cloudRowsRefresh() : null;
+     return "iCloud: " + cloudStatusLine(st) + (rows && rows.length ? " · " + rows.length + " game" + (rows.length === 1 ? "" : "s") + " only in iCloud, not on this device" : "");
    }},
   // ---- split_stems (docs/plans/stem-splitter.md §5.3): the open song's
   // recording → a stems + notes job on the Mac bridge; no song edit (no gate,

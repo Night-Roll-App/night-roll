@@ -41,7 +41,7 @@ import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
 import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
-import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget } from "./cloud.js";
+import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -650,7 +650,7 @@ export function playerSheetRender() {
   S.player.tab = playerTabOf(S.player.tab);
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
-  body.innerHTML = ""; S.player.jumpSync = null; // the Library's list sets it again
+  body.innerHTML = ""; S.player.jumpSync = null; S.player.cloudBox = null; // the Library's list sets them again
   const tab = S.player.tab;
   if (tab === "library" && !songLS.ready()) body.appendChild(head("Loading your library…")); // drawn again once the song store answers (initPlayer1)
   else if (tab === "library") renderLibrary(body);
@@ -1074,6 +1074,8 @@ function renderLibrary(body) {
     p.append(t, ok); body.appendChild(p);
   }
   const list = document.createElement("div"); list.id = "playerlist"; body.appendChild(list);
+  const cloudBox = document.createElement("div"); cloudBox.id = "playercloud"; body.appendChild(cloudBox); // games only in iCloud (Settings › iCloud): playerCloudPaint
+  S.player.cloudBox = cloudBox;
   const cur = S.currentPath ? gameOfPath(games, S.currentPath) : null;
   const byId = new Map(games.map(g => [g.id, g]));
   const gameRow = shown => {
@@ -1106,7 +1108,7 @@ function renderLibrary(body) {
     jump.innerHTML = ""; chips.clear(); jump.style.display = "none"; jumpAt.lit = null;
     const q = (S.player.search || "").trim();
     list.classList.toggle("psgrid", playerLibView() === "grid" && !(q && !playerSystemQuery(q.toLowerCase().replace(/\s+/g, " ")))); // a text search lists rows: its song hits sit under their game
-    try { renderRows(); } finally { jumpSync(); }
+    try { renderRows(); } finally { jumpSync(); playerCloudPaint(); }
   };
   const renderRows = () => {
     const shown = playerFilter(games, S.player.search);
@@ -1161,6 +1163,33 @@ function renderLibrary(body) {
       row.classList.add("psflash");
       setTimeout(() => row.classList.remove("psflash"), 1200);
     }));
+  }
+}
+// Games only in iCloud (player/cloud.js, icloud-sync slice 3): under the Library's own games, a section of cloud rows —
+// the drawn cover, the title, a grey line (system · songs · size) and what a tap does or what is happening ("Download ·
+// 1.5 MB", "Waiting for iCloud…", "Removed from this iPhone — tap to bring it back"). A tap asks the shell for that game;
+// it comes in by itself and lists above as any import. Only this section is redrawn as a download moves (cloud.js).
+export function playerCloudPaint() {
+  const box = S.player.cloudBox;
+  if (!box) return;
+  box.innerHTML = "";
+  const rows = cloudRowsShown(S.player.search);
+  if (!rows.length) return;
+  box.appendChild(head("IN ICLOUD · not on this " + playerDeviceWord() + " yet"));
+  const dev = playerDeviceWord(), st = S.cloud.status || {};
+  for (const r of rows) {
+    const row = document.createElement("div"); row.className = "psrow pscloudrow"; row.dataset.st = r.state || r.plan;
+    const main = document.createElement("button"); main.className = "psrowmain";
+    const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = r.title;
+    const line = cloudRowLine(r, dev, st);
+    const m = document.createElement("span"); m.className = "psrowmeta"; m.textContent = "☁ " + line.what;
+    const d = document.createElement("span"); d.className = "psrowmeta pscloudact"; d.textContent = line.doing;
+    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, m, d);
+    main.append(coverEl({title: r.title, system: cloudSystemLabel(r.system)}), tx);
+    main.setAttribute("aria-label", r.title + ", in iCloud. " + line.doing);
+    main.addEventListener("click", () => cloudRowTap(r));
+    row.appendChild(main);
+    box.appendChild(row);
   }
 }
 // the game's own page, in place of the list: ‹ Library · "…", the full title, Play and Shuffle in words, its songs —
@@ -1489,7 +1518,7 @@ function renderHelp(body) {
   renderList();
   body.appendChild(head("ABOUT · NIGHT ROLL RETRO PLAYER"));
   body.appendChild(p("Plays the music files you import — sound-chip formats and MIDI — through its own emulation of the original sound chips, and shows every note on a piano roll while it plays."));
-  body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded" + (cloudPlugin() ? ", unless you turn on Settings › iCloud: then the files you import are also kept in your own private iCloud" : "") + ". Import your own files from Files or any app's share sheet."));
+  body.appendChild(p("Formats: " + FORMATS + ". Files stay on this device; nothing is uploaded and nothing is downloaded" + (cloudPlugin() ? ", unless you turn on Settings › iCloud: then the files you import are also kept in your own private iCloud, and games from your other iPhone or iPad can come onto this one" : "") + ". Import your own files from Files or any app's share sheet."));
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
   body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep, Pocket Tides and Glass Meridian are Night Roll's own albums, not games: original songs written in Night Roll, played here with the same instruments they were written on."));

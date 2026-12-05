@@ -2,7 +2,7 @@ import { CONSOLE_OF } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { S } from "../state.js";
-import { titleCaseSlug } from "../model/catalog.js";
+import { titleCaseSlug, folderOf } from "../model/catalog.js";
 import { sf2Module } from "../audio/voices.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { slugify } from "../model/provenance.js";
@@ -74,7 +74,7 @@ import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { jobCancel } from "../ui/sheets.js";
 import { setControl } from "../ui/controls.js";
 import { songLS, kvState, kvOpen } from "../platform/songstore.js";
-import { cloudAfterImport } from "../player/cloud.js";
+import { cloudAfterImport, cloudImported } from "../player/cloud.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -1634,17 +1634,25 @@ export function impLabelCmp(a, b) { // game names A–Z, "The " ignored, numbers
 }
 export async function impQueueRun(albums, openAlbum, resume, feed) {
   if (!songLS.ready()) await kvOpen(); // every import path ends here: none starts before the song store answers
+  // A game coming down from iCloud (hub.js nativeIncoming, a batch with cloud: <set id>; player/cloud.js) imports quietly:
+  // no screen, nothing made inert, no wake lock, the music plays on. His own pick never takes its place mid-way (the
+  // capture it started would refuse the next): it waits for that game to finish, then shows its screen as always.
+  const cloud = S.impCloudIn || (resume && resume.cloud) || null;
+  if (!cloud) while (S.impQueue && !S.impQueue.done && S.impQueue.quiet) await new Promise(r => setTimeout(r, 500));
   const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume,
-    batch: (resume && resume.batch) || S.impBatchIn || null}; // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
+    batch: (resume && resume.batch) || S.impBatchIn || null, // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
+    cloud, quiet: !!cloud, cloudSaid: false};
   if (resume && resume.note) q.folderNote = resume.note; // a folder pick's lines (stopped, left alone…), kept with it
   S.impQueue = q;
   S.impIdx = null; // read the library once for this import (impIndex)
   impKeepDrop();
-  document.getElementById("importsheet").classList.add("on");
-  impModal(true);
-  impWake(true);
+  if (!q.quiet) {
+    document.getElementById("importsheet").classList.add("on");
+    impModal(true);
+    impWake(true);
+  }
   impQueuePaint();
   if (feed) {
     q.reading = {at: 0, of: 0};
@@ -1682,7 +1690,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   }
   // the Player keeps a copy of the picked files until the import is over (impSrcPut): closed or killed mid-way, the
   // next launch carries on from the next song by itself. Kept before the first song, so no song comes in uncovered.
-  if (q.id && !resume) { impSrcEnd(null); S.impProg = {id: q.id, albums: {}}; await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src)), batch: q.batch, note: q.folderNote || ""}); }
+  if (q.id && !resume) { impSrcEnd(null); S.impProg = {id: q.id, albums: {}}; await impSrcPut({id: q.id, started: Date.now(), albums: q.albums.map(a => impSrcAlbum(a.src)), batch: q.batch, note: q.folderNote || "", ...(q.cloud ? {cloud: q.cloud} : {})}); }
   else if (q.id && !(S.impProg && S.impProg.id === q.id)) S.impProg = {id: q.id, albums: await impProgGet(q.id)};
   const ended = resume ? impSrcEnded(q.id) : {};
   for (let i = 0; i < q.albums.length; i++) {
@@ -1745,7 +1753,10 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     }
     if (replace) impPlanDrop(q.id, i); // finished, stopped or failed: a stopped or failed album moves nothing
     impIndexStale(Object.values((S.nsfSess && S.nsfSess.rows) || {}).map(r => r && r.key).filter(Boolean)); // the next album's plan reads what this one wrote
-    if (a.st === "done") cloudAfterImport(S.nsfSess, a); // Settings › iCloud on: the files that made this game go up (player/cloud.js)
+    if (a.st === "done" && q.cloud) { // a game from iCloud: the shell makes it this device's (it is in iCloud already: never staged again)
+      const key = Object.values((S.nsfSess && S.nsfSess.rows) || {}).map(r => r && r.key).find(Boolean);
+      if (!q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, true, key ? folderOf(key) : ""); }
+    } else if (a.st === "done") cloudAfterImport(S.nsfSess, a); // Settings › iCloud on: the files that made this game go up (player/cloud.js)
     if (a.st === "done" && !a.bad.length && !a.keptOld && a.src && a.src.zipKey) impZipRemember(a.src.zipKey, impDirFor(job.chip) + (job.slug || ""), a.src.part != null ? a.src.part : a.label, q.albums.filter(b => b.src && b.src.zipKey === a.src.zipKey).length);
     if (q.id) { impSrcEnd(q.id, i, a); impProgFinish(q.id, i, a); }
     impQueuePaint();
@@ -1753,6 +1764,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   if (S.impQueue !== q) return;
   S.impIdx = null;
   q.done = true; q.cur = -1;
+  if (q.cloud && !q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, false); } // nothing came in: the shell lets it wait for a tap
   impWake(false);
   if (q.id) { impSrcDelete(q.id); impSrcEnd(null); if (S.impProg && S.impProg.id === q.id) S.impProg = null; } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
   impBatchDone(q.batch); // and the shell's copy (a resumed import has no nativeIncoming left to say so: code review 4)
@@ -1882,7 +1894,7 @@ export async function impResumeBoot(openAlbum, relist) {
     S.impProg = {id: rec.id, albums: await impProgGet(rec.id)};
     if (rec.albums.every((a, i) => { const j = impResumeJob(rec.id, i), p = impProgOf(rec.id, i); return ended[i] || (p && p.end) || (j && j.state === "done"); })) { impSrcDelete(rec.id); impSrcEnd(null); S.impProg = null; impBatchDone(rec.batch); return false; } // it had finished as the app closed
     S.impResumeCheck = false;
-    await impQueueRun(rec.albums, openAlbum, {id: rec.id, batch: rec.batch || null, note: rec.note || ""});
+    await impQueueRun(rec.albums, openAlbum, {id: rec.id, batch: rec.batch || null, note: rec.note || "", cloud: rec.cloud || null});
     return true;
   } finally {
     if (S.impResumeCheck) { S.impResumeCheck = false; jobsNotify(); } // nothing to carry on: the Library may show its ⚠ note now

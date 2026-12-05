@@ -3137,7 +3137,7 @@ test("iCloud: the Ask action — on, off, status, report; refused outside the Re
   r = j(await app.run(`runActions([{action: "icloud", args: {op: "off"}}], true)`));
   assert.deepEqual(sh.calls.at(-1), ["setOn", false]);
   r = j(await app.run(`runActions([{action: "icloud", args: {op: "maybe"}}], true)`));
-  assert.match(r.failed.message, /on, off, status or report/);
+  assert.match(r.failed.message, /on, off, status, report or download/);
 });
 
 // ---- Settings › iCloud slice 4 (nr docs/plans/2026-12-04-icloud-sync.md): the games already in the Library go up too
@@ -3364,4 +3364,173 @@ test("iCloud backfill: a game iCloud refused as written is not sent again until 
   app.context.window.Capacitor = sh.Capacitor;
   app.run(`cloudAfterImport({slug: "alpha", chip: "nsf", cloudFiles: [{name: "x.nsf", bytes: new Uint8Array(0)}]}, {label: "Alpha", ok: 2})`);
   assert.equal(app.run(`localStorage.getItem("nr-cloud-try")`), null);
+});
+
+// ---- Settings › iCloud slice 3 (nr docs/plans/2026-12-04-icloud-sync.md): games only in iCloud come down. The shell's half
+// (cloud rows, the download one game at a time, the "removed" lines) is tested in app-player tools/cloud-test.sh.
+const dlShell = rows => { // bfShell + what slice 3 asks: list, download, imported, remove
+  const sh = bfShell(), C = sh.Capacitor.Plugins.Cloud;
+  sh.rows = rows || []; sh.lists = []; sh.downloads = []; sh.answers = []; sh.removed = [];
+  C.list = async a => { sh.lists.push(a && a.folders ? a.folders.slice().sort() : null); return {rows: sh.rows.map(r => ({...r}))}; };
+  C.download = async a => { sh.downloads.push(a.ids.slice()); for (const r of sh.rows) if (a.ids.includes(r.id)) r.state = "queued"; return {...sh.st, downloads: a.ids.length}; };
+  C.imported = async a => { sh.answers.push(j(a)); return {...sh.st}; };
+  C.remove = async a => { sh.removed.push(a.folder); return {recorded: true}; };
+  return sh;
+};
+const crow = (id, title, extra) => ({id: id.padEnd(32, "0"), title, system: "nes", size: 1_500_000, songs: 3, plan: "auto", ...(extra || {})});
+
+test("iCloud slice 3: the status line says a game is coming down — waiting for iCloud, downloading with its megabytes, then being brought in", async () => {
+  const app = await createApp({edition: "player"});
+  const line = st => app.run(`cloudStatusLine(${JSON.stringify(st)}, 0, null)`);
+  assert.equal(line({on: true, state: "ready", downloads: 2}), "Waiting for iCloud to send 2 games…");
+  assert.equal(line({on: true, state: "ready", downloads: 1, dlDone: 3_000_000, dlOf: 12_400_000}), "Downloading from iCloud · 3.0 of 12.4 MB…");
+  assert.equal(line({on: true, state: "ready", downloads: 3, dlDone: 0, dlOf: 180_000_000}), "Downloading from iCloud · 0 of 180 MB… (2 more waiting)");
+  assert.equal(line({on: true, state: "ready", downloads: 1, importing: true}), "Bringing a game in from iCloud…");
+  assert.equal(line({on: true, state: "ready", downloads: 0, gamesInCloud: 4}), "Everything is in iCloud · 4 games", "nothing coming: the plain line");
+  assert.equal(line({on: true, state: "signedOut", downloads: 2}).startsWith("Not signed in"), true, "why iCloud is not there comes first");
+});
+
+test("iCloud slice 3: the Library lists games only in iCloud as cloud rows — title, system, songs, size; a tap downloads; a removed one says so; one that failed says so; a search finds them", async () => {
+  const sh = dlShell([crow("a1", "Zeta Saga"), crow("b2", "Removed Game", {plan: "removed"}), crow("c3", "Broken Game", {plan: "tap", state: "failed"}), crow("d4", "Huge Game", {plan: "tap", size: 180_000_000})]);
+  const app = await bfApp();
+  app.context.window.Capacitor = sh.Capacitor;
+  await app.run("cloudWake()");
+  await until(app, "S.cloud.rows && S.cloud.rows.length === 4", "the rows");
+  app.run(`playerSheetOpen("library")`);
+  const find = id => app.run(`(function f(n) { if (n.id === ${JSON.stringify(id)}) return n; for (const c of n.children || []) { const r = f(c); if (r) return r; } return null; })(document.getElementById("playerbody"))`);
+  const box = find("playercloud");
+  assert.ok(box, "a cloud section under the Library");
+  const text = n => (n.textContent || "") + (n.children || []).map(text).join(" ");
+  const all = text(box);
+  assert.match(all, /IN ICLOUD/);
+  assert.match(all, /Zeta Saga/);
+  assert.match(all, /NES · 3 songs · 1\.5 MB/);
+  assert.match(all, /Download · 1\.5 MB/);
+  assert.match(all, /Removed from this (iPhone|iPad|device) — tap to bring it back/);
+  assert.match(all, /Couldn't bring it in — tap to try again/);
+  assert.match(all, /Download · 180 MB/);
+  const rowsOf = n => (n.className || "").includes("pscloudrow") ? [n] : (n.children || []).flatMap(rowsOf);
+  const rows = rowsOf(box);
+  assert.equal(rows.length, 4);
+  rows.find(r => text(r).includes("Huge Game")).children[0].dispatchEvent({type: "click"});
+  await turns();
+  assert.ok(sh.downloads.some(d => d.length === 1 && d[0] === crow("d4", "").id), "a tap asks for that game: " + JSON.stringify(sh.downloads));
+  assert.ok(find("playercloud") && /Waiting for iCloud…/.test(text(find("playercloud"))), "its row says it is on its way");
+  app.run(`S.player.search = "zeta"; playerSheetRender()`);
+  assert.deepEqual(rowsOf(find("playercloud")).map(r => /Zeta/.test(text(r))), [true], "a search finds cloud rows by title");
+});
+
+test("iCloud slice 3: small games come down by themselves — never one removed here, one that failed, one whose title is already in the Library, nor while the Library is still going up; the Library's folders are sent with each list", async () => {
+  const sh = dlShell([crow("a1", "Zeta Saga"), crow("b2", "Removed Game", {plan: "removed"}), crow("c3", "Big Game", {plan: "tap"}), crow("d4", "Alpha", {plan: "auto"}), crow("e5", "Failed Game", {plan: "tap", state: "failed"})]);
+  const app = await bfApp();
+  app.context.window.Capacitor = sh.Capacitor;
+  await app.run("cloudWake()");
+  await until(app, bfDone + " && S.cloud.rows", "the backfill and the rows");
+  await until(app, "true", "settle");
+  for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(sh.downloads, [[crow("a1", "").id]], "only the small new game: Alpha (nes) is already in the Library under that title");
+  assert.deepEqual(j(sh.lists.filter(Boolean).at(-1)), ["genesis/gamma", "nes/alpha", "nes/delta", "snes/beta"], "the Library's folders, so the shell records removed ones");
+  // while the old Library is still going up, nothing comes down by itself
+  const sh2 = dlShell([crow("a1", "Zeta Saga")]);
+  const app2 = await bfApp();
+  app2.context.window.Capacitor = sh2.Capacitor;
+  app2.run(`S.cloud.status = {on: true, state: "ready"}; S.cloud.want = true; S.cloud.rows = null`);
+  await app2.run("cloudRowsRefresh()");
+  assert.deepEqual(sh2.downloads, [], "the backfill first");
+  // Settings › Download all: every game only in iCloud except the ones removed here
+  app.run(`playerSheetOpen("settings")`);
+  const find = id => app.run(`(function f(n) { if (n.id === ${JSON.stringify(id)}) return n; for (const c of n.children || []) { const r = f(c); if (r) return r; } return null; })(document.getElementById("playerbody"))`);
+  const btn = find("pclouddlall");
+  assert.ok(btn, "Download all");
+  assert.match(btn.textContent, /^Download all · 3 games$/, "Big, Alpha, Failed (Zeta already asked for, Removed not)");
+  btn.dispatchEvent({type: "click"});
+  await turns();
+  assert.deepEqual(sh.downloads.at(-1).sort(), [crow("c3", "").id, crow("d4", "").id, crow("e5", "").id].sort());
+});
+
+test("iCloud slice 3: a game from iCloud is imported quietly — no music stopped, no import screen, the Library stays usable — and the shell is told how it ended, with its folder and songs; it is not sent back up", async () => {
+  const app = await resumeApp();
+  const sh = dlShell([]); sh.st.on = true; sh.st.state = "ready";
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`__staged = []; cloudAfterImport = (sess, a) => { __staged.push(a.label); return true; }`);
+  app.run(`S.impCloudIn = "${"f".repeat(32)}"`);
+  const run = app.run(`impQueueRun([__album("Cloud Quest", 2)], __openAlbum)`);
+  app.run(`S.impCloudIn = null`);
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), false, "no import screen");
+  assert.equal(app.run(`document.getElementById("playersheet").hasAttribute("inert")`), false, "the Library takes taps");
+  await run;
+  await until(app, "true", "");
+  for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(app.context.__staged.length, 0, "a game that came from iCloud is not staged to go up again");
+  assert.equal(sh.answers.length, 1, JSON.stringify(sh.answers));
+  assert.equal(sh.answers[0].id, "f".repeat(32));
+  assert.equal(sh.answers[0].ok, true);
+  assert.equal(sh.answers[0].folder, "snes/cloud-quest");
+  assert.equal(sh.answers[0].sig, await app.run(`cloudGameSig(["albums/snes/cloud-quest/song-1.mid", "albums/snes/cloud-quest/song-2.mid"])`));
+  // one that failed: told so (the row then waits for a tap)
+  app.run(`S.impCloudIn = "${"e".repeat(32)}"; __open3 = async a => false`);
+  const r2 = app.run(`impQueueRun([__album("Broken", 1)], __open3)`);
+  app.run(`S.impCloudIn = null`);
+  await r2;
+  for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(sh.answers.at(-1), {id: "e".repeat(32), ok: false});
+  // his own pick waits for a game from iCloud to finish, never takes its place
+  app.run(`S.impCloudIn = "${"d".repeat(32)}"; __cut = ["Slow Cloud", 2]`);
+  const slow = app.run(`impQueueRun([__album("Slow Cloud", 2)], __openAlbum)`);
+  app.run(`S.impCloudIn = null`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  const mine = app.run(`impQueueRun([__album("My Pick", 1)], __openAlbum)`);
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.equal(app.run(`S.impQueue.cloud`), "d".repeat(32), "the game from iCloud keeps the queue");
+  app.run("__gate()"); app.tick(1000);
+  await slow; app.tick(1000);
+  for (let i = 0; i < 200 && !app.run(`S.impQueue && S.impQueue.done && S.impQueue.albums[0].label === "My Pick"`); i++) { await new Promise(r => setImmediate(r)); app.tick(600); }
+  await mine;
+  assert.deepEqual(j(app.run(`__captured`)).filter(x => /Slow|My Pick/.test(x)), ["Slow Cloud 1", "Slow Cloud 2", "My Pick 1"], "his pick ran after it");
+  assert.equal(app.run(`document.getElementById("importsheet").classList.contains("on")`), true, "and his own pick shows its screen");
+});
+
+test("iCloud slice 3: a cloud batch from the shell goes in without stopping the music; the shell's copy is let go; a batch that brings in nothing is answered as failed", async () => {
+  const app = await incomingApp();
+  const id = "a".repeat(32);
+  app.context.__done = []; app.context.__stops = 0;
+  app.context.fetch = async () => ({ok: true, status: 200, blob: async () => new Blob([new Uint8Array([1, 2, 3])])});
+  const sh = dlShell([]);
+  sh.Capacitor.Plugins.Import = {ready: async () => {}, done: async a => { app.context.__done.push(a.batch); }};
+  sh.Capacitor.Plugins.App = {addListener() {}, getLaunchUrl: async () => null};
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`__seen = null; __realStop = stop; stop = () => { __stops++; }; openPickedFileList = async files => { __seen = {names: files.map(f => f.name), cloud: S.impCloudIn, batch: S.impBatchIn}; }`);
+  app.context.__b = {batch: "b1-AB", cloud: id, files: [{name: "x.nsf", path: "x.nsf", url: "capacitor://localhost/_capacitor_file_/c/incoming/b1-AB/0/x.nsf", size: 3}]};
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  assert.deepEqual(j(app.run("__seen")), {names: ["x.nsf"], cloud: id, batch: "b1-AB"}, "imported as a game from iCloud");
+  assert.equal(app.context.__stops, 0, "the music plays on");
+  assert.deepEqual(j(app.context.__done), ["b1-AB"], "the shell's copy goes");
+  for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(sh.answers, [{id, ok: false}], "the pick never reached the import queue: answered as failed, so the next game can come");
+  // the window event carries cloud through
+  const hub = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
+  assert.match(hub, /cloud: e\.cloud/);
+});
+
+test("iCloud slice 3: removing a game tells the shell (a \"removed\" line: it never comes back by itself; its iCloud copy stays)", async () => {
+  const app = await bfApp();
+  const sh = dlShell([]);
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`playerRemoveGame(playerGames().find(g => g.folder === "nes/delta"))`);
+  await turns();
+  assert.deepEqual(sh.removed, ["nes/delta"]);
+  assert.deepEqual(sh.unstaged, [], "remove does the unstage too: not asked twice");
+});
+
+test("iCloud slice 3: the Ask action downloads everything only in iCloud on request, and status counts the games only in iCloud", async () => {
+  const app = await bfApp();
+  const sh = dlShell([crow("a1", "Zeta Saga", {plan: "tap"}), crow("b2", "Removed Game", {plan: "removed"})]);
+  app.context.window.Capacitor = sh.Capacitor;
+  app.run(`S.cloud.status = {on: true, state: "ready", gamesInCloud: 5}`);
+  let r = j(await app.run(`runActions([{action: "icloud", args: {op: "status"}}], true)`));
+  assert.match(r.lines.join(" "), /2 games only in iCloud, not on this device/);
+  r = j(await app.run(`runActions([{action: "icloud", args: {op: "download"}}], true)`));
+  assert.ok(!r.failed, JSON.stringify(r));
+  assert.deepEqual(sh.downloads.at(-1), [crow("a1", "").id], "Download all: not the one removed here");
+  assert.match(r.lines.join(" "), /1 game asked for/);
 });

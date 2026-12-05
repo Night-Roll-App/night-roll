@@ -26,7 +26,8 @@ import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
 import { impQueuePaint } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld, impRunning } from "./capture.js";
+import { cloudImported } from "../player/cloud.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
 import { parseMidi } from "../midi/parse.js";
@@ -975,7 +976,7 @@ export function nativeOpenHook() { // boot, after the first song: the cold-start
     const imp = nativeImport();
     if (imp) { // the Retro Player shell's own path (1.1): files come as nr-incoming batches, file: URLs on appUrlOpen are the same files again
       // Capacitor's triggerEvent copies the batch's fields onto the event itself (e.batch, e.files), not e.detail
-      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files, folder: e.folder, other: e.other, archives: e.archives, cut: e.cut, stopped: e.stopped, failed: e.failed, space: e.space, tooBig: e.tooBig, offline: e.offline}); });
+      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files, cloud: e.cloud, folder: e.folder, other: e.other, archives: e.archives, cut: e.cut, stopped: e.stopped, failed: e.failed, space: e.space, tooBig: e.tooBig, offline: e.offline}); });
       window.addEventListener("nr-incoming-progress", e => { nativeProgress(e); });
       // ready: the shell sends what it holds (again, after a page reload: code review 3) and says where its copies are
       S.impReadyP = imp.ready().then(r => { if (r && r.incoming) S.impIncomingBase = String(r.incoming); }).catch(() => {});
@@ -1048,6 +1049,7 @@ export async function nativeIncoming(batch) {
   // the shell sends a batch again after a page reload until the page says done (code review 3): one the kept import
   // already holds is carried on by impResumeBoot, never imported twice — and its copy stays until that is over
   if (batch && batch.batch && await impBatchHeld(batch.batch)) return true;
+  if (batch && batch.cloud) return nativeCloudIncoming(batch, list);
   if (batch && batch.folder) {
     const info = {other: batch.other || 0, archives: batch.archives || [], cut: !!batch.cut, stopped: !!batch.stopped, failed: batch.failed || [], space: batch.space || 0, tooBig: batch.tooBig || [], offline: !!batch.offline};
     const refs = list.map(folderRef);
@@ -1084,6 +1086,31 @@ export async function nativeIncoming(batch) {
     return true;
   } catch (err) { setInfo("could not import: " + err.message); return false; }
   finally { if (imp && batch && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ } }
+}
+// A game coming down from iCloud (the Retro shell's Cloud plugin: a batch with cloud: <set id>, its files copied whole
+// and checked against game.json). It waits for an import of his to end, then goes in quietly (capture.js impQueueRun,
+// S.impCloudIn): the music is not stopped, no menu is closed, no screen opens. impQueueRun answers the shell
+// (Cloud.imported); a batch that never reaches it (no music in it, a file that would not read) is answered here as failed.
+async function nativeCloudIncoming(batch, list) {
+  const imp = nativeImport(), id = String(batch.cloud);
+  S.cloud.said.delete(id); // a game tried again this launch (a tap after it failed) is answered again
+  try {
+    while (impRunning()) await new Promise(r => setTimeout(r, 3000));
+    const files = [];
+    for (const e of list) {
+      const r = await fetch(e.url);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      files.push(incomingFile(await r.blob(), {...e, path: e.name})); // loose files, never a folder pick
+    }
+    if (!files.length) throw new Error("no files");
+    S.impBatchIn = batch.batch; S.impCloudIn = id;
+    try { await openPickedFileList(files); } finally { S.impBatchIn = null; S.impCloudIn = null; }
+    return true;
+  } catch (err) { return false; }
+  finally {
+    if (!S.cloud.said.has(id)) cloudImported(id, false);
+    if (imp && batch.batch) try { await imp.done({batch: batch.batch}); } catch (err) { /* the 7-day sweep takes it */ }
+  }
 }
 export async function importAudioFiles(items) { // items: {name, bytes: Uint8Array, type}
   if (!S.song) return;
