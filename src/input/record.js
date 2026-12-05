@@ -1,7 +1,7 @@
 import { moveSnapTicks } from "../model/grid.js";
 import { S } from "../state.js";
 import { secToTick } from "../midi/parse.js";
-import { playSec } from "../audio/transport.js";
+import { heardSec } from "../audio/transport.js";
 import { isComposition } from "../model/provenance.js";
 import { drawImpl as draw } from "../ui/chrome.js";
 import { pushUndo } from "../model/edits.js";
@@ -54,15 +54,19 @@ export function midiStatusLine() {
 // undoably). On restores the old always-snapped recording input.
 export function recSnapOn() { try { return localStorage.getItem("ff1roll-recsnap") === "1"; } catch (err) { return false; } }
 
+// A key goes in where he HEARD the song when he pressed it (#1921 follow-up): the render clock is the output's latency
+// ahead of the ear (150–300 ms over Bluetooth), so a key in time with the music landed that late. heardSec() takes the
+// output latency off once; Web MIDI and the on-screen keys report no input latency of their own, so nothing else comes
+// off. Record always rolls the transport (no keys go in without it; stopped keys go to Capture, wall-clock only).
 export function recNoteOn(pid, p, vel) {
   recNoteOff(pid); // sliding to a new key closes the old one
-  S.recPending.set(pid, {p, vel, tick: recSnap(secToTick(S.song, playSec()))});
+  S.recPending.set(pid, {p, vel, tick: recSnap(secToTick(S.song, heardSec()))});
 }
 export function recNoteOff(pid) {
   const pend = S.recPending.get(pid);
   if (!pend) return;
   S.recPending.delete(pid);
-  const end = recSnap(secToTick(S.song, playSec()));
+  const end = recSnap(secToTick(S.song, heardSec()));
   // a snapped take's minimum is one grid step (unchanged); a raw take's
   // minimum is the app's usual shortest-editable-note floor (resizeSelection
   // uses the same number) — a very fast tap must not leave a zero/negative
