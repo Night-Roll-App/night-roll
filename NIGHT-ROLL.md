@@ -12792,4 +12792,8 @@ the lock-screen position. `outputLatencySec()` reads, every frame, the larger of
 (else `baseLatency`) and `S.outLatencyNative` — the Retro shell's AVAudioSession `outputLatency + ioBufferDuration`,
 asked at boot (`NowPlaying.latency`) and re-sent on every route change (`nr-output-latency` {sec};
 src/player/nowplaying.js `nowPlayingLatencyWatch`). WKWebView reports no `outputLatency`, so on iOS only the shell
-knows it. Gated on `PLAYER` for now; the DAW twin is in open-items.md.
+knows it. Every edition (2026-12-05): the Retro Player, Night Roll web, and the iPad app's web build, whose shell
+(night-roll-app `NowPlayingPlugin`, `latency` only) answers the same call and event; `initPlayer1` starts the watch
+before its `PLAYER` gate. Record (`recNoteOn`/`recNoteOff`) places keys on `playSec()` with no latency handling of its
+own, so nothing is taken off twice. The native iPad app does the same in Swift: NightRollCore `HeardPosition`, used by
+`Player.framePosition` / `peekPosition`; the metronome reads `renderFramePosition`.

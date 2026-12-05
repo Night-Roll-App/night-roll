@@ -456,6 +456,7 @@ S.wmOpeners.drummersheet = openDrummer;
 const sheet = document.getElementById("drummersheet");
 if (sheet && typeof MutationObserver !== "undefined") new MutationObserver(() => audUi()).observe(sheet, {attributes: true, attributeFilter: ["class"]});
 audUi();
+nowPlayingLatencyWatch(sec => { S.outLatencyNative = sec; });
 if (!PLAYER) return;
 playerPrefsLoad();
 const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null;
@@ -485,7 +486,6 @@ for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.
 initPlayerHelpModel();
 nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
 nowPlayingCarPlayHooks({games: playerGames, play: (id, i) => { const g = playerGames().find(x => x.id === id); if (!g || !g.songs[i]) return false; playerQueueStart(g.songs, i); return true; }});
-nowPlayingLatencyWatch(sec => { S.outLatencyNative = sec; });
 jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
 let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, infoAt = 0;
 setInterval(() => {

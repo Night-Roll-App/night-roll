@@ -1511,6 +1511,7 @@ export function playerBrandPaint(brand) {
 
 // ---- wiring
 export function initPlayer1() {
+  nowPlayingLatencyWatch(sec => { S.outLatencyNative = sec; }); // every edition: the playhead follows the ear (Josh #1921; the DAW shell answers too)
   if (!PLAYER) return;
   playerPrefsLoad();
   const brand = typeof document.querySelector === "function" ? document.querySelector(".brand") : null; // the vm harness has no querySelector
@@ -1545,7 +1546,6 @@ export function initPlayer1() {
   // still loading counts as playing: a remote pause cancels it, as the bar's own ▶ does
   nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
   nowPlayingCarPlayHooks({games: playerGames, play: (id, i) => { const g = playerGames().find(x => x.id === id); if (!g || !g.songs[i]) return false; playerQueueStart(g.songs, i); return true; }});
-  nowPlayingLatencyWatch(sec => { S.outLatencyNative = sec; }); // the playhead follows the ear (Josh #1921)
   // Not while the import screen covers the Library: a job changes a hundred times a song, and each render rebuilt
   // every game and song button of a sheet nobody could see — the thread was busy and WebKit dropped taps on the
   // import screen as hovers over changing content (Josh, iPad, 2026-11-29: "every fifth or tenth click"). Done

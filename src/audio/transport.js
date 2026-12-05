@@ -1,6 +1,5 @@
 import { tickToSec } from "../midi/parse.js";
 import { S } from "../state.js";
-import { PLAYER } from "../edition.js";
 import { clipLen } from "../model/song.js";
 import { chip } from "./chip.js";
 import { gameVoicesInSong } from "./voices.js";
@@ -132,11 +131,12 @@ export function playSec() { return playSecAt(S.audio.currentTime); } // current 
 // use heardSec(); the scheduler, loop seams, the metronome and pause/resume keep playSec(). The figure is read live
 // every frame, never a constant: AudioContext.outputLatency where the browser has it, else the Retro shell's
 // AVAudioSession outputLatency + ioBufferDuration (S.outLatencyNative, re-sent on every route change), else
-// baseLatency; the larger when both are there (they measure the same path, so never added). Only the Retro Player
-// for now — the DAW/iPad twin is in open-items.
+// baseLatency; the larger when both are there (they measure the same path, so never added). Every edition: the
+// Retro Player, Night Roll on the web and the iPad app's web build (its shell answers the same NowPlaying.latency).
+// Record keeps playSec(): a key is placed on the render clock, nothing here is taken off it.
 export const OUT_LATENCY_MAX_SEC = 1; // a figure past this is a bad report, not a device
 export function outputLatencySec() {
-  if (!PLAYER || !S.audio) return 0;
+  if (!S.audio) return 0;
   const ok = v => Number.isFinite(v) && v > 0 ? v : 0;
   const web = ok(S.audio.outputLatency) || ok(S.audio.baseLatency);
   return Math.min(OUT_LATENCY_MAX_SEC, Math.max(web, ok(S.outLatencyNative)));

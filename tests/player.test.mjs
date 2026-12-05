@@ -2928,10 +2928,10 @@ test("player: the playhead, clock and scrubber show what is HEARD — the contex
   const app2 = await createApp({edition: "player", window: {Capacitor: {isNativePlatform: () => true, nativePromise: (p, m) => Promise.resolve(p === "NowPlaying" && m === "latency" ? {sec: 0.18} : {})}}});
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
   assert.ok(Math.abs(app2.run("S.outLatencyNative") - 0.18) < 1e-9, "boot asks the shell: " + app2.run("S.outLatencyNative"));
-  // the DAW (web and app) is not changed here: its twin is queued
+  // the DAW (web and app) takes it off too (night-roll.test.mjs "Night Roll (web + iPad app): the playhead shows what is HEARD")
   const daw = await createApp({edition: "web"});
   daw.run(`S.audio = {currentTime: 110, outputLatency: 0.25}; S.playT0 = 100; S.playOffset = 0; S.loopSeg = null`);
-  assert.equal(daw.run("outputLatencySec()"), 0);
+  assert.equal(daw.run("outputLatencySec()"), 0.25);
 });
 
 test("player: ▶ after a return to the app plays out loud — an engine rebuilt inside the tap keeps the music's audio session (#1676: playhead moving, no sound, until ⏮)", async () => {
