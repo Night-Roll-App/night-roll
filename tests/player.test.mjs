@@ -4159,6 +4159,42 @@ test("Import folder: an inbox batch goes the folder pick's way with the music on
   app.run("delete window.Capacitor");
 });
 
+test("Import folder: the same game dropped in twice (a zip, a folder) is answered already in the second time — never an answer with nothing in it, which the shell files under Couldn't import", async () => {
+  const app = await incomingApp();
+  const F = "capacitor://localhost/_capacitor_file_/c/incoming/";
+  const files = new Map([
+    [W + "i1/a.zip", storedZip([["Alpha/01.spc", spcTagged("Alpha Quest", "Opening")]])],
+    [F + "b1-IN/0/Game/01.spc", spcTagged("Gamma Tune", "Theme")],
+    [F + "b2-IN/0/Game/01.spc", spcTagged("Gamma Tune", "Theme")],
+  ]);
+  inboxShell(app, files);
+  app.run("nativeOpenHook()");
+  await drive(app, "S.impReadyP");
+  const e = (item, path, url) => ({name: path.split("/").pop(), path, url, size: files.get(url).length, item});
+  const send = async (batch, zipItem, gameItem) => {
+    app.context.__calls.length = 0;
+    app.context.__b = {type: "nr-incoming", batch, inbox: true, items: [{item: zipItem, name: "a.zip"}, {item: gameItem, name: "Game"}],
+      files: [e(zipItem, "a.zip", W + "i1/a.zip"), e(gameItem, "Game/01.spc", F + batch + "/0/Game/01.spc")]};
+    app.run(`window.dispatchEvent(__b)`);
+    for (let i = 0; i < 5000 && !app.context.__calls.some(c => c[0] === "done"); i++) { await new Promise(r => setImmediate(r)); app.tick(1); }
+    const calls = j(app.context.__calls);
+    assert.deepEqual(calls.map(c => c[0]), ["inboxDone", "done"]);
+    return Object.fromEntries(calls[0][2].map(r => [r.item, r]));
+  };
+  const first = await send("b1-IN", "i1", "i3");
+  assert.deepEqual([first.i1.songs, first.i3.songs], [1, 1], "the first time both import");
+  // what the real queue does with a game that came in (impQueueRun: impZipRemember), its songs here
+  app.run(`S.impQueue.albums.forEach((a, n) => { const d = "albums/snes/game-" + n; impZipRemember(a.src.zipKey, d); songLS.setItem(draftStoreKey(d + "/song.mid"), JSON.stringify({capture: true, title: "Song"})); })`);
+  const again = await send("b2-IN", "i11", "i13");
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => a.st)")), ["already", "already"], "both listed already in, never read");
+  assert.deepEqual(again.i11, {item: "i11", ok: true, songs: 0, already: 1, reason: ""}, "the zip again: already in");
+  assert.deepEqual(again.i13, {item: "i13", ok: true, songs: 0, already: 1, reason: ""}, "the folder again: already in");
+  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => impSrcAlbum(a.src).inboxItems)")), [["i11"], ["i13"]], "kept with the pick: a resume answers them too");
+  // a re-pick through "Choose a folder…" / "Import a folder…": its files carry no item, so its already-in games carry none
+  assert.deepEqual(j(app.run(`[inboxItemsOf({key: "Game", files: [{name: "01.spc", size: 3}]}), inboxItemsOf({key: "a", zipFile: {name: "a.zip"}})]`)), [{}, {}]);
+  app.run("delete window.Capacitor");
+});
+
 test("Import folder (Retro review item 7): loose files that belong together are one game — a PSF set with its library, a playlist with the files it names; any other loose file stays a game of its own", async () => {
   const app = await createApp({edition: "player"});
   app.context.__names = ["Battle.nsf", "FF7 01.minipsf", "FF7 02.minipsf", "ff7.psflib", "Spring.m3u", "another new soundtrack.nsf", "Zelda 01.miniusf", "zelda.usflib", "Lone.psf", "Lone 2.psf"];

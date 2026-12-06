@@ -27,7 +27,7 @@ import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
 import { impQueuePaint } from "./capture.js";
 import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld } from "./capture.js";
-import { impRunning, impBatchDone, impInboxResults } from "./capture.js";
+import { impRunning, impBatchDone, impInboxResults, impInboxItemsOf } from "./capture.js";
 import { cloudImported, cloudHolding } from "../player/cloud.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
@@ -778,6 +778,13 @@ function inboxUnread(g, line) {
   const q = S.impQueue, f = g.zipFile || (g.files && g.files[0]);
   if (q && q.inbox && f && f.nrItem) (q.unread = q.unread || []).push({item: f.nrItem, line});
 }
+// an "already in" game is listed without its files (nothing to keep or read), so it names the Import-folder items it came
+// in: with none, impInboxResults could not answer it and the shell filed the item under Couldn't import. A picked game
+// (no items) gets nothing.
+function inboxItemsOf(g) {
+  const its = impInboxItemsOf({zipFile: g.zipFile, folderFiles: g.files});
+  return its.length ? {inboxItems: its} : {};
+}
 // the queue's feed for a folder pick: every game listed (read once, let go), "already in" ones not read at all
 export async function folderFeed(fg, add, at) {
   await impNotesRefresh(); // impZipKnown: a game whose songs lost their notes imports again
@@ -791,7 +798,7 @@ export async function folderFeed(fg, add, at) {
     if (g.zipFile) {
       let zipKey = null; try { zipKey = await impZipKey(g.zipFile.name, pickedBlob(g.zipFile)); } catch (err) { zipKey = null; }
       const known = zipKey && impZipKnown(zipKey);
-      if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return found; found++; continue; }
+      if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey, ...inboxItemsOf(g)})) return found; found++; continue; }
       let r;
       try { r = await zipPickAlbums(g.zipFile, g.zipFile.name); } catch (err) { skipped.push(g.zipFile.name + " (" + err.message + ")"); inboxUnread(g, g.zipFile.name + ": couldn't read it (" + err.message + ")"); continue; }
       if (!r.albums.length) inboxUnread(g, g.zipFile.name + ": no music files in it");
@@ -805,7 +812,7 @@ export async function folderFeed(fg, add, at) {
       continue;
     }
     const zipKey = folderKey(g), known = impZipKnown(zipKey);
-    if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return found; found++; continue; }
+    if (known) { for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey, ...inboxItemsOf(g)})) return found; found++; continue; }
     const multi = (tops.get(g.key.split("/")[0]) || 0) > 1;
     let albums;
     try { albums = await folderGameAlbums(g.files, g.key, multi, g.suffix); } catch (err) { skipped.push(g.key.split("/").pop() + " (" + err.message + ")"); inboxUnread(g, g.key.split("/").pop() + ": couldn't read it (" + err.message + ")"); continue; }

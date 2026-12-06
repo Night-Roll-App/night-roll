@@ -1823,7 +1823,7 @@ export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes
   // a game of a folder pick: its files as picked (Files), or the Retro shell's copy by address — that copy stays until
   // the import is over (hub.js nativeIncoming), so a launch that carries on reads it again
   const folder = a.folderFiles ? {folderFiles: a.folderFiles, folder: a.folder, part: a.part || 0} : {};
-  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...folder, ...(a.already ? {already: true} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
+  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...folder, ...(a.already ? {already: true} : {}), ...(a.inboxItems ? {inboxItems: a.inboxItems} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
 }
 // The albums of a kept pick that are over, as they ended: {id, albums: {i: {ok, bad}}} in localStorage. A finished
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
@@ -2047,6 +2047,7 @@ export function impBatchDone(id, inbox) {
 // ---- the Import folder's answers (hub.js nativeInboxIncoming; the shell's RetroInbox.result reads them)
 // The items of an album: the file(s) it was made from, each carrying the item it was claimed in (hub.js folderRef nrItem)
 export function impInboxItemsOf(src) {
+  if (src && src.inboxItems) return src.inboxItems; // an "already in" game, listed without its files (hub.js inboxItemsOf)
   const files = src ? (src.zipFile ? [src.zipFile] : src.folderFiles || []) : [];
   return [...new Set(files.map(f => f && f.nrItem).filter(Boolean))];
 }
@@ -2069,7 +2070,7 @@ export function impInboxResults(inbox, albums, unread, ran) {
     seen.add(r.item);
     if (a.st === "done" || a.st === "already") for (const it of its.slice(1)) { const o = by.get(it); if (o) { o.ok = true; seen.add(it); } }
     if (a.st === "done") { r.ok = true; r.songs += a.ok || 0; for (const b of a.bad || []) r.reason.push(a.label + " — " + b); }
-    else if (a.st === "already") r.already++;
+    else if (a.st === "already") { r.ok = true; r.already++; }
     // a game made of several items (a set and its library, a playlist and its files: hub.js inboxLooseTops) goes the same
     // way for all of them: each says why it failed, or all go back to Import together, never split
     else if (a.st === "failed") for (const it of its) { const o = by.get(it); if (o) { o.reason.push(a.label + ": " + (a.msg || "couldn't import it")); seen.add(it); } }
