@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: web board tapbacks on Claude's notes (#2002).
 - AI bridge: review fixes for MR filters, agent links and to-do detail (hidden counts, 24 h restore, owner-qualified ids, poll back-off, cards over iPhone sheets).
 - AI bridge: MR filters (ignored repos, max age), agent rows link their MR/branch/commits, to-dos open into a detail view with where they came from.
 - AI bridge: PRs/MRs to review and watched repos in the Changes panel, a terminal board, and web board fixes.

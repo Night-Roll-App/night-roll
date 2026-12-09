@@ -247,3 +247,20 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .about { font-size: 12px; margin-bottom: 4px; display: flex; gap: 6px; align-items: baseline; }
 .about-clear { padding: 0 8px; font-size: 11px; }
 @media (prefers-reduced-motion: reduce) { .row.flash { animation: none; border-color: var(--gold); } .card.question { animation: none; } }
+
+/* #2002: his tapbacks on a note (NR Chat's bar): the ⋯ shows on hover with a mouse and always on a touch screen */
+.bubble.theirs .meta { align-items: center; min-height: 18px; white-space: normal; }
+.react-btn { background: none; border: 0; padding: 0 4px; border-radius: 8px; cursor: pointer; color: var(--dim); font-size: 14px; line-height: 1; opacity: 0; }
+.bubble.theirs:hover .react-btn, .bubble.theirs:focus-within .react-btn, .bubble.theirs.reacting .react-btn, .react-btn:focus-visible { opacity: 1; }
+.react-btn:hover, .bubble.theirs.reacting .react-btn { color: var(--text); background: var(--grid); }
+.reaction-badge { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 0 6px; cursor: pointer; line-height: 18px; }
+.react-bar { display: flex; gap: 4px; margin-top: 6px; padding: 4px; background: var(--panel); border: 1px solid var(--grid); border-radius: 18px; width: max-content; max-width: 100%; white-space: normal; }
+.react-opt { background: none; border: 1px solid transparent; border-radius: 14px; padding: 2px 7px; font-size: 18px; line-height: 1.2; cursor: pointer; }
+.react-opt:hover { background: var(--panel2); }
+.react-opt.on { background: var(--accent); border-color: var(--accent); }
+.react-opt:disabled { opacity: .5; cursor: default; }
+@media (hover: none) {
+  .react-btn { opacity: .8; font-size: 16px; padding: 2px 8px; }
+  .bubble.theirs { -webkit-touch-callout: none; }
+  .react-opt { padding: 4px 9px; font-size: 20px; }
+}

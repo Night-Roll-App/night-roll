@@ -67,10 +67,11 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 
 // The board list (review R4a): method + exact pathname, string equality against a fixed table. Never a prefix, never a
 // pattern. Batch 1: the panels' reads, the thread, and the one write (a chat message, narrowed by boardMessage).
-// Batch 2 adds BOARD_ID_ROUTES below.
+// Batch 2 adds BOARD_ID_ROUTES below. #2002 adds his tapback on a note (narrowed by boardReact; only a note in the
+// board's own thread).
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/status", "GET /v1/board/thread",
-  "POST /v1/terminal",
+  "POST /v1/terminal", "POST /v1/inbox/react",
 ]);
 // Batch 2 (plan steps 13-15): the three routes with an id in the path. Still method + the WHOLE pathname: each pattern is
 // anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
@@ -105,7 +106,7 @@ export function boardAppOf(raw) {
 export const BOARD_BODY_MAX = 64 * 1024, BOARD_TEXT_MAX = 20000, BOARD_SENDS_PER_MIN = 30;
 // Batch 2's writes have their own caps (code review of batch 2): a page stuck in a loop cannot rewrite todos.json or
 // flood the AI with answers. A refused write is not counted.
-export const BOARD_TICKS_PER_MIN = 60, BOARD_ANSWERS_PER_MIN = 30;
+export const BOARD_TICKS_PER_MIN = 60, BOARD_ANSWERS_PER_MIN = 30, BOARD_REACTS_PER_MIN = 60;
 // The send: only text and replyTo are read from the body; everything else (app, fwd, src, label, shot, oneoff, device)
 // is dropped. [status, message] on a refusal, else {text, replyTo}.
 export function boardMessage(contentType, raw) {
@@ -135,6 +136,18 @@ export function boardAnswer(contentType, raw) {
   let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
   return {...(b.answers !== undefined ? {answers: b.answers} : {}), ...(b.byIndex !== undefined ? {byIndex: b.byIndex} : {})};
+}
+
+// His tapback from the board (#2002): {note, emoji} and nothing else is read (no app: the route keeps it to the board's
+// own thread). The emoji itself is checked by the route's own rule (reactionOf), the same one NR Chat's taps meet.
+export function boardReact(contentType, raw) {
+  if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
+  let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
+  const note = typeof b.note === "number" ? b.note : typeof b.note === "string" && /^[1-9][0-9]{0,8}$/.test(b.note) ? +b.note : NaN;
+  if (!Number.isInteger(note) || note < 1) return {error: [400, "a reaction needs a note id"]};
+  if (typeof b.emoji !== "string") return {error: [400, "a reaction needs an emoji (\"\" takes it off)"]};
+  return {note, emoji: b.emoji};
 }
 
 // At most n sends a minute; a refused send is not counted.

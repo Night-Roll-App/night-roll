@@ -335,7 +335,7 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
-import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN} from "./board.mjs";
+import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN} from "./board.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
@@ -849,7 +849,7 @@ const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "
 const BOARD_APP_OF = boardAppOf(profile.boardApp);
 const BOARD_ON = (opts.BOARD == null || opts.BOARD === "on") && !BOARD_APP_OF.error, BOARD_APP = BOARD_APP_OF.app || "chat";
 const BOARD_NOTE = BOARD_APP_OF.error || (opts.BOARD_NOTE ? "did not understand --board-page/BRIDGE_BOARD " + String(opts.BOARD_NOTE).slice(0, 40) : "");
-const BOARD_KEY = BOARD_ON ? makeBoardKey() : "", BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN);
+const BOARD_KEY = BOARD_ON ? makeBoardKey() : "", BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN);
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
@@ -2224,11 +2224,21 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (url.pathname === "/v1/inbox/react" && req.method === "POST") { // {note, emoji} (#1814): his tapback on a note; emoji "" takes it off. Stored on the note, and a kind:"reaction" row wakes the AI (printed as REACTION, acked with --read, never owed)
-    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let b;
+    if (req.board) { // the web board (#2002): {note, emoji} only, JSON only; the note must be in the board's own thread (NR Chat's rule: a note of its app)
+      let raw; try { raw = await readBodyCapped(req, 4 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+      const r = boardReact(req.headers["content-type"], raw);
+      if (r.error) { refusedLog(`board reaction refused (${r.error[0]}): ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
+      b = r;
+    } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     const emoji = reactionOf(b && b.emoji);
     if (emoji == null) return json(res, 400, {error: {message: "reactions are " + REACTIONS.join(" ")}});
     const box = inboxAll(), note = box.notes.find(n => n.id === +(b && b.note));
     if (!note) return json(res, 404, {error: {message: "no note #" + (b && b.note) + " (older than the last 200?)"}});
+    if (req.board) {
+      if (!forApp(note, BOARD_APP)) { refusedLog(`board reaction refused (403): note #${note.id} is not in the board's thread`); return json(res, 403, {error: {message: "the board reacts only to notes in its own conversation"}}); }
+      if (!boardReactOk()) { refusedLog(`board reaction refused (429): more than ${BOARD_REACTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_REACTS_PER_MIN} reactions a minute from the board`}}); }
+    }
     const was = note.reaction || "";
     if (was === emoji) return json(res, 200, {ok: true, note: note.id, reaction: emoji || null, row: null}); // a repeat (a retry) queues nothing
     if (emoji) note.reaction = emoji; else delete note.reaction;

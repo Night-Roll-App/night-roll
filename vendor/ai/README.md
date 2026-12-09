@@ -851,7 +851,8 @@ bridge needs no build step and no npm at run time.
   bridge makes at every start (memory only: never logged, stored or put in a URL), writes into the page it serves
   to a document load from this Mac, and checks on every request in `x-board-key`, together with
   `Sec-Fetch-Site: same-origin`, the Origin, the Host, and an exact list of routes: `GET /v1/agents`, `/v1/todos`,
-  `/v1/todos/graph`, `/v1/changes`, `/v1/status`, `/v1/board/thread`, `POST /v1/terminal`, and (batch 2) three
+  `/v1/todos/graph`, `/v1/changes`, `/v1/status`, `/v1/board/thread`, `POST /v1/terminal`, `POST /v1/inbox/react`
+  (#2002), and (batch 2) three
   routes with an id, each matched on the whole path: `POST /v1/todos/<n>/action`, `POST /v1/asks/<id>`,
   `GET /v1/images/<img_id>`. The key never replaces
   `--token`: a bridge with a token asks the page for it once. A restarted bridge has a new key; the page reloads
@@ -873,6 +874,13 @@ bridge needs no build step and no npm at run time.
   click meant for what was there before it cannot answer it. At most 60 ticks and 30
   answers a minute from the board (429 past it). Never from the board:
   deleting a to-do, permission or plan cards, messages to `all` or the Front Desk.
+- **Tapbacks (#2002):** the ⋯ under one of Claude's notes (shown on hover with a mouse, always on a touch screen), a
+  long press on the note, or a click on the reaction already there opens NR Chat's bar: ❤️ 👍 👎 ‼️ ❓. A click sets
+  one (replacing any other); the same one again takes it off (`""`). It is drawn at once and put back, with the reason,
+  if the bridge refuses it. The bridge reads only `{note, emoji}` (JSON, 4 KB) from the board and takes it only for a
+  note in the board's own conversation (`profile.boardApp`, the same notes NR Chat shows and may react to); another
+  app's note is 403. It is stored and queued exactly like NR Chat's tapback: a `kind: "reaction"` row the watcher
+  prints as REACTION, never owed. At most 60 a minute from the board (429 past it; a refused one is not counted).
 - **Reading more:** a click (or Enter) opens an agent row to its brief, the main/agent thread, the report and its
   pictures. The AI's notes and reports are drawn as a safe Markdown subset (text nodes only, no HTML; links only for
   http(s), new tab, `rel="noopener noreferrer"`). Pictures come through `fetch` with the key and are drawn from an
