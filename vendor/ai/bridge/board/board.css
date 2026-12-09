@@ -36,8 +36,7 @@ a { color: var(--accent); }
 .dot.ai-busy { background: var(--gold); }
 .dot.ai-deaf { background: var(--warn); }
 .dot.bad, .dot.ai-offline { background: var(--bad); }
-.chat-btn, .help-btn { background: var(--panel2); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
-.chat-btn.on { border-color: var(--accent); color: #fff; background: var(--accent); }
+.help-btn { background: var(--panel2); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
 .badge { margin-left: 6px; background: var(--gold); color: var(--bg); border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
 
 /* the lane bar: a chip per lane (.on = on screen), then the Graph */
