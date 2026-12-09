@@ -136,6 +136,20 @@ whatever `profile.repo` supplies.
 login and restarts it if it crashes (`--uninstall` removes it). See
 `bridge/launchd/README.md`.
 
+Browser lock (`--web none`, or `BRIDGE_WEB=none`, or `web: "none"` in the
+profile): the bridge refuses every request a web page could make (an
+`Origin` header, a `Sec-Fetch-Site` other than `none`, any `OPTIONS`
+preflight, a `Host` that is not `localhost`, an IP address or a name listed
+in `BRIDGE_HOSTS`) and sends no CORS header, so a page open in a browser on
+that Mac can neither read the chat nor post a message the session would take
+as yours. The apps, the hook, the CLI and the watcher send none of those
+headers and work as before. The default stays `--web open` (any origin, the
+bridge as it always was), because the Night Roll web app is a cross-origin
+page; any value other than `open` or `none` means `none`. On a Mac other
+people log in to, add `--token <secret>` as well (NR Chat's Settings sends
+it as a bearer token); the lock stops web pages, the token stops other
+local users.
+
 The keeper (#1854): `sh tools/keeper-install.sh` installs launch agent
 `com.nightroll.claude-keeper`, which runs `tools/keeper.mjs` every 120 s. When
 no AI has been live for 5 min and no interactive `claude` runs in
@@ -291,6 +305,64 @@ terminal session writes code.
   front-desk; cursor `term-seen-ai`, starting at the bridge's last row when missing). `--app` keeps the old
   single-app form and cursor files. Registers `$CLAUDE_CODE_SESSION_ID` (not with `--app`: that form never
   registers); `WATCH REFUSED` (exit 3) on a 409.
+
+## Run NR Chat on another Mac (e.g. work)
+
+The full steps (clone, build, first launch) are in night-roll-chat's README, "Run NR Chat on another Mac". What this
+library gives that Mac, each checked on the home Mac against a throwaway bridge and state folder on 2026-12-08:
+
+- **A bridge that stays up and starts no Claude:** `node night-roll-chat/tools/bridge-agent.mjs --print`, then
+  `--install`: a launch agent (`com.nrchat.bridge`, at login, restarted if it stops) running the chat launcher with
+  `--no-claude --web none --host 127.0.0.1`. It refuses to install while anything listens on the port, so it never
+  fights another bridge; a session's start-up check runs `--status || --install`. (`--install` itself UNVERIFIED on
+  another Mac.)
+- **Browser lock:** the chat launcher sets `web: "none"` (see "bridge/" above). Banner: `web pages: refused`.
+- **Helper off means off:** `--no-claude`, `--claude off` and `BRIDGE_CLAUDE=off` (also `no`, `none`, `0`, `false`,
+  or a value the bridge does not understand) start no `claude` at all; a `claude-code` request is 503. Banner:
+  `claude code: off`. `tests/bridge.test.mjs` proves it with a logging fake `claude`.
+- **No card nobody can press:** with no `BRIDGE_DECIDE_ADDR` a permission prompt stays at the terminal and is
+  instant (`/v1/status` says `decisions: "off"`).
+- **The hook without home rules:** `node tools/hook-install.mjs --profile generic --root ~/work --cli
+  ~/work/night-roll/night-roll-chat/tools/bridge.mjs` (next section). The hook in a real session on another Mac is
+  UNVERIFIED.
+
+What can start a Claude session there, and what it costs:
+
+| What | Starts Claude? | Cost |
+|---|---|---|
+| The helper (offline quick answers, question router, Front Desk one-offs, song chats, Compact, part writers) | only with `--claude read` or `full` | one `claude -p` per use |
+| The keeper (`tools/keeper-install.sh`) | not installed by anything here; it refuses outside the home layout. Leave it off at work: it restarts a full session by itself | a full session per restart |
+| The hook | never (node only) | none |
+| Your own Claude Code session | you start it | your usage |
+
+## The hook's profile: `hook.json` (work-ready plan B3a)
+
+`tools/bridge-hook.mjs` reads `<state>/hook.json` once per run (state: `NR_HOOK_STATE`, default
+`~/.night-roll-bridge`). **No file is the `home` profile: exactly the behaviour described above.** A second Mac
+uses `{"profile": "generic", "roots": ["~/work"]}`:
+
+| | home (no file) | generic |
+|---|---|---|
+| sessions served | under `~/work/night-roll` | under `roots` |
+| brief at session start | `docs/one-ai-brief.md` | `docs/ai-brief-generic.md` (watcher and CLI paths filled in) |
+| daytime full/quick test guard, `--release` guard | on | off (`guards: {daytimeTests, releaseInstall}`) |
+| AskUserQuestion | refused ("decide a default") | left to the terminal (`askUserQuestion: deny / terminal`; `card` arrives with question cards) |
+| Stop guard when the watcher is off | refuses once | a reminder line, never a refusal (`stopGuard: block / remind / off`) |
+| words in its messages | Josh, the iPad | "the user", NR Chat (`owner`, `device`) |
+| watcher command | `zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh` | `term-watch.sh` beside the hook |
+| app of a card | folder map (guitar, tuner, …) | `apps` (folder → app, `"*"` for the rest), else `chat` |
+
+Other fields: `cli` (the launcher named in messages and used for status lines), `brief` (`home`, `generic`, a path,
+or `none`). `NR_HOOK_ROOT`, `NR_HOOK_CLI` and `NR_HOOK_BRIEF` still win over the file. A `hook.json` that cannot be
+read as a profile makes the hook do nothing at all, never the home rules by accident. In any profile,
+`<state>/ear.off` means "I am at the terminal": the Stop guard is silent and the session-start note does not ask for a
+watcher.
+
+`node tools/hook-install.mjs --profile generic --root ~/work [--cli PATH] [--state DIR]` writes `hook.json` (an
+existing one is kept unless `--force`) and **prints** the hook block to merge into `~/.claude/settings.json` by hand;
+it never reads or edits a settings file. On a Mac with the home bridge's launch agent
+(`com.nightroll.bridge`) it refuses the default state folder, `--force` or not: a generic profile there would switch the
+home rules off.
 
 ## Agents panel (#1503)
 
@@ -505,22 +577,29 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
 
 - Kinds: `for-you` (the main list; `for-josh` is taken as another name), `result` (a finding; same list, small
   "Result" tag), `for-claude` (what the assistant owes; its own tab) and `open` (undecided or future questions; its own
-  tab). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?, blockedBy?, readyAt?}`. Title 300 characters, detail
+  tab). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?, blockedBy?, readyAt?, order?}`. Title 300 characters, detail
   8 KB (lines starting `$ `, or inside a ``` fence, are commands: the apps give each a copy button). 200 open at most (a
   201st is refused with 409, never dropped); 200 done (the oldest tick goes).
 - CLI (from this Mac only, like `--agent-*`):
   `--todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]`,
   `--todo-done <id>`, `--todo-undo <id>`, `--todo-delete <id>`, `--todo-list [--all] [--ready] [--kind <kind>]`.
+- **Soft order (build 2).** `--todo-add "..." --order <n>` or `--todo-order <id> <n>` (0 clears; action `{action: order,
+  order: n}`, this Mac only) gives a row a step number, 1 to 9999. Ready rows with one come first, ascending (then the
+  rest newest first); blocked rows use it after `depth`. Served as stored, so a row without it is unchanged; the apps
+  number a tab's ordered ready rows 1, 2, 3, and `--todo-list` prints ` · step <n>`.
 - Routes: `GET /v1/todos[?since=last]` → `{last, todos}` (ready open ones newest first, then blocked ones, then done ones
   newest tick first), or `{last, unchanged: true}`; `POST /v1/todos {title, ..., blockedBy?}` (local callers only,
   `localCallerError`); `POST /v1/todos/<id>/action {action: done|undo|delete|foryou}` (the apps' tick, un-tick, swipe and
-  Move to For you; 404 unknown id) and `{action: block, waitsOn: [...]}` / `{action: unblock, waitsOn?: [...]}` (this
-  Mac only).
+  Move to For you; 404 unknown id), `{action: block, waitsOn: [...]}` and `{action: order, order}` (this Mac only), and
+  `{action: unblock, waitsOn?: [...]}` (this Mac; also the apps' "Move to ready" from a tailnet caller, but only on a bridge
+  with a decision listener, `BRIDGE_DECIDE_ADDR`, and never from a web page: `todoActionError`. A loopback bridge keeps it
+  to this Mac, 403).
 - **Waits (#1953, plan `docs/plans/2026-12-08-todo-dependencies.md`).** A row may wait on other to-dos and on agents:
   `--todo-add "..." --waits-on 52,#53,agent:<id>`, `--todo-block <id> --waits-on <list>`, `--todo-unblock <id>
   [--waits-on <list>]` (no list: every wait goes). A to-do wait is over while its target is done or gone (un-ticking it
   blocks again). An agent wait (stored by the Agents row's own id, never the `aka`) ends for good when the agent is
-  `done` or no longer in `agents.json`; `failed`, `stopped` or quiet keeps it blocked with a `problem` (an orange chip);
+  `done` or no longer in `agents.json` (unless it was last seen `failed`, `stopped` or quiet: an archived dead builder
+  keeps the row blocked); `failed`, `stopped` or quiet keeps it blocked with a `problem` (an orange chip);
   a finished builder sent back to work does not re-block. Refused (400): a wait on itself, an unknown or done to-do, an
   agent with no row ("start it first"), `block` on a done row, a loop (walks done rows too), an 11th wait, a bad entry.
   `todosSettle` (in `bridge/todos.mjs`, the one place agents are read, and only when some open row waits on an agent)
@@ -528,7 +607,12 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   it moves `last` when a row turns ready (`readyAt`, the apps' "Now ready" tag for 24 h) or blocked. Served on open rows,
   each absent when empty (a row with no waits is served exactly as before): `waits [{todo, title} | {agent, label,
   problem?}]`, `blocks [ids]`, `depth` (blocked rows: place in the chain), `readyAt`. `--todo-list` prints ready rows
-  first and ` · waits on #52, agent "<label>"`; `--ready` leaves blocked rows out.
+  first and ` · waits on #52, agent "<label>"`; `--ready` leaves blocked rows out. `agents.json` is cached for the settle
+  by its inode, mtime and size; one that is there but does not parse ends no wait (treated as not loaded).
+- **TODO READY (build 2).** When a `for-claude` row's last wait ends (ticked blocker, finished agent, or "Move to
+  ready"), the settle queues one terminal row `{kind: "todoready", todo: {id, kind}, text: title}` in the default app;
+  `tools/term-watch.sh` (and `tools/ear-core.mjs` for the hooks) print it at column 0 as `TODO READY #<id> [for-claude]
+  <title>`. It needs no `--done`; it is never owed and never opens an outage.
 - How the coordinator uses it: a builder whose result he must test → add his For-you row at spawn with `--waits-on
   agent:<id>`; when he can test only after an install, chain his row behind a for-claude "Install <x>" row that waits on
   the agent. Several hand steps in a row → each waits on the one before. The queue check reads `--todo-list --ready
@@ -540,7 +624,11 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   (the header alone stays under Agents), and either panel may be shown alone. Tabs For you (the default), For Claude, Open
   and Done; each shows its ready rows, then a plain "Blocked n" header and the blocked rows greyed, each with a "waits on"
   line of chips (a to-do chip opens that row; an agent chip opens the Agents panel on it, `TodosStore.onShowAgent`); a
-  ready row others wait on reads "unblocks #n". A tap
+  ready row others wait on reads "unblocks" with a chip per waiting row (a tap opens it). The Blocked header is a button:
+  it folds the blocked rows away on every tab (`TodosStore.blockedCollapsed`, kept, `BridgeChat.todosBlockedCollapsed`;
+  revealing a blocked row opens it again). A blocked row's long-press has "Move to ready" (`TodoAction.unblock`, shown
+  at once, put back with a plain message when the bridge refuses). Ordered ready rows show their step (1, 2, 3) before
+  the title (`TodosStore.step`). A tap
   opens a row's detail, the round tick moves it to Done (and back), a swipe deletes it, a long-press offers Ask about
   this (the row quoted above the box) and Delete. Header button (checklist, open count: `TodosStore.forYouCount`, every READY row on the For you tab, results included, blocked ones not; the
   header's "n for you" and the For you chip read the same number) on wide windows; ⋯ menu item

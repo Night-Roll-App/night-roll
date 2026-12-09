@@ -22,7 +22,8 @@
 // Flags (env in brackets): --port N [BRIDGE_PORT, 8787] · --host H
 // [BRIDGE_HOST, 127.0.0.1] · --token T [BRIDGE_TOKEN] · --upstream name=url
 // (repeatable) [BRIDGE_UPSTREAMS, comma-separated name=url] · --no-claude ·
-// --claude read|full [BRIDGE_CLAUDE, read] · --model M [BRIDGE_MODEL, opus:
+// --claude read|full|off [BRIDGE_CLAUDE, read; off/no/none/0/false and any
+// value it does not understand mean off, with a banner line] · --model M [BRIDGE_MODEL, opus:
 // what "claude-code" runs; "claude-code-opus/-sonnet/-haiku/-fable" are
 // listed too, so a client's model menu switches per chat without touching
 // this machine] · --repo DIR (REQUIRED — cwd for Claude Code; the library
@@ -31,7 +32,14 @@
 // ~/<profile.stateDirName>/ by default] · --keep-hours H [24] ·
 // --state-dir DIR [beside the default jobs dir; inside a custom one] ·
 // --compact-at N [BRIDGE_COMPACT_AT, 90000; 0 disables — see "warm
-// auto-Compact" below].
+// auto-Compact" below] · --web open|none [BRIDGE_WEB, else profile.web,
+// else open; any other value is none]: the browser lock. `none` refuses
+// every request a web page can make (an Origin header, a Sec-Fetch-Site
+// other than none, any OPTIONS preflight, a Host that is not localhost, an
+// IP address or a name in BRIDGE_HOSTS (comma-separated)), sends no CORS
+// header and turns off the profile.shapes mount. The apps' URLSession, the
+// hook's and the CLI's fetch and the watcher's curl send none of those
+// headers. `open` (the default) is the bridge as it always was.
 // POST /v1/shot takes a PNG/JPEG and answers {path} under
 // <state-dir>/shots; Claude Code gets that directory via --add-dir.
 // GET /v1/shots/<file name> serves one back (#1542: a sent message's
@@ -385,14 +393,16 @@ export function agentArgs(argv, cmd) {
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]
 //              [--waits-on <list>]               it waits on those (#1953): "52,#53,agent:<id>" (a to-do number or an agent)
+//              [--order <n>]                     a soft step number (1 to 9999): ready rows with one come first, ascending
 //   --todo-done <id> / --todo-undo <id> / --todo-delete <id>
 //   --todo-block <id> --waits-on <list>           add waits to a row (this Mac only)
 //   --todo-unblock <id> [--waits-on <list>]       drop those waits, or all of them
+//   --todo-order <id> <n>                         set its step number (0 clears it; this Mac only)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
 // todoArgs answers {method, path, body?} for the request (exported for the tests).
 export function todoArgs(argv, cmd) {
-  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--waits-on", "--port", "--host", "--token"]);
+  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--waits-on", "--order", "--port", "--host", "--token"]);
   const i = argv.indexOf(cmd), arg = argv[i + 1];
   const waitsOn = () => { const l = String(flag(argv, "--waits-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--waits-on takes a list: --waits-on 52,agent:<id>"); return l; };
   if (cmd === "--todo-list") return {method: "GET", path: "/v1/todos"};
@@ -405,11 +415,17 @@ export function todoArgs(argv, cmd) {
     if (has(argv, "--app")) body.app = flag(argv, "--app", "");
     if (has(argv, "--note")) { const n = String(flag(argv, "--note", "")).replace(/^#/, ""); if (!/^\d+$/.test(n)) throw new Error("--note takes a note number: --note 3190"); body.note = +n; }
     if (has(argv, "--waits-on")) body.blockedBy = waitsOn();
+    if (has(argv, "--order")) { const n = String(flag(argv, "--order", "")).replace(/^#/, ""); if (!/^\d+$/.test(n) || +n < 1) throw new Error("--order takes a step number: --order 2"); body.order = +n; }
     return {method: "POST", path: "/v1/todos", body};
   }
   const id = String(arg || "").replace(/^#/, "");
   if (!/^\d+$/.test(id)) throw new Error(cmd + " needs the to-do's number: " + cmd + " 3");
   const action = cmd.slice("--todo-".length);
+  if (action === "order") {
+    const n = String(argv[i + 2] == null ? "" : argv[i + 2]).replace(/^#/, "");
+    if (!/^\d+$/.test(n)) throw new Error("--todo-order needs the step number: --todo-order " + id + " 2 (0 clears it)");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, order: +n}};
+  }
   if (action === "block" && !has(argv, "--waits-on")) throw new Error("--todo-block needs --waits-on: --todo-block " + id + " --waits-on 52,agent:<id>");
   return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...((action === "block" || action === "unblock") && has(argv, "--waits-on") ? {waitsOn: waitsOn()} : {})}};
 }
@@ -464,7 +480,7 @@ export function main(argv, profile) {
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
   const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress", "--agent-image"].find(c => has(argv, c));
-  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-block", "--todo-unblock", "--todo-list"].find(c => has(argv, c));
+  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-block", "--todo-unblock", "--todo-order", "--todo-list"].find(c => has(argv, c));
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
@@ -474,6 +490,7 @@ export function main(argv, profile) {
         const waitsText = t => t && t.waits && t.waits.length ? " · waits on " + t.waits.map(w => w.todo != null ? "#" + w.todo : `agent "${w.label}"`).join(", ") : "";
         if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has(argv, "--all"), ready: has(argv, "--ready"), kind: has(argv, "--kind") ? flag(argv, "--kind", "") : ""}));
         else if (todoCmd === "--todo-add") console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo));
+        else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (waitsText(j.todo).slice(3) || "ready"));
         else console.log("to-do #" + r.path.split("/")[3] + ": " + (todoCmd === "--todo-delete" ? "deleted" : j.todo && j.todo.done ? "done" : "open"));
         process.exit(0);
@@ -609,7 +626,16 @@ function parseOpts(argv, profile) {
   // default jobs/ dir; a custom --jobs-dir (a test's temp dir) keeps its
   // state INSIDE it, so two bridges never share state by accident.
   const STATE_DIR = flag(argv, "--state-dir", path.resolve(JOBS_DIR) === DEFAULT_JOBS_DIR ? path.dirname(JOBS_DIR) : path.join(JOBS_DIR, "state"));
-  const CLAUDE_MODE = has(argv, "--no-claude") ? "off" : (flag(argv, "--claude", process.env.BRIDGE_CLAUDE || "read") === "full" ? "full" : "read");
+  const webRaw = String(flag(argv, "--web", process.env.BRIDGE_WEB || profile.web || "open")).trim().toLowerCase();
+  const WEB = webRaw === "open" ? "open" : "none"; // anything but exactly open locks: a typo must never leave the door open
+  const WEB_NOTE = webRaw === "open" || webRaw === "none" ? "" : webRaw;
+  const HOSTS = String(process.env.BRIDGE_HOSTS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  // The helper: read (the default when nothing is set), full, or off. off/no/none/0/false mean off, and so does any value
+  // it does not understand (with a banner line, never an error at start: under launchd KeepAlive that is a crash loop).
+  const claudeFlag = argv.indexOf("--claude") >= 0 && argv[argv.indexOf("--claude") + 1] !== undefined;
+  const claudeRaw = has(argv, "--no-claude") ? "off" : String(flag(argv, "--claude", process.env.BRIDGE_CLAUDE || "read")).trim().toLowerCase();
+  const CLAUDE_MODE = claudeRaw === "full" ? "full" : claudeRaw === "read" ? "read" : "off";
+  const CLAUDE_NOTE = ["full", "read", "off", "no", "none", "0", "false"].includes(claudeRaw) ? "" : (claudeFlag ? "--claude " : "BRIDGE_CLAUDE=") + claudeRaw.slice(0, 40);
   const CLAUDE_BIN = process.env.CLAUDE_BIN || "claude";
   const CLAUDE_DEFAULT_MODEL = flag(argv, "--model", process.env.BRIDGE_MODEL || "opus");
   const compactAtRaw = +flag(argv, "--compact-at", process.env.BRIDGE_COMPACT_AT || 90000);
@@ -617,7 +643,7 @@ function parseOpts(argv, profile) {
   const upstreams = [];
   for (let i = 0; i < argv.length; i++) if (argv[i] === "--upstream" && argv[i + 1]) upstreams.push(parseUpstream(argv[++i], upstreams.length));
   for (const u of (process.env.BRIDGE_UPSTREAMS || "").split(",").map(s => s.trim()).filter(Boolean)) upstreams.push(parseUpstream(u, upstreams.length));
-  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams};
+  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -626,6 +652,8 @@ function parseOpts(argv, profile) {
 // console banner the way the CLI's callers always have).
 export function startBridge(opts, profile) {
 const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
+const CLAUDE_NOTE = opts.CLAUDE_NOTE || "";
+const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "", HOSTS = opts.HOSTS || []; // a caller that builds its own opts keeps today's open bridge
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
@@ -1068,7 +1096,7 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20)}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
@@ -1235,7 +1263,7 @@ function alarmText(kind, id) {
 function earSweep() {
   const now = Date.now(), state = aiStateOf();
   let kind = null, rows = [];
-  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi"); if (rows.length) kind = state; }
+  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi" && m.kind !== "todoready"); if (rows.length) kind = state; } // a TODO READY row is the bridge's, never his: no outage
   if (!kind) { const s = stalledRow(now); if (s) { kind = "stalled"; rows = [s]; } } // handed over and then nothing: the watcher exits on delivery, so this is checked in every state
   if (!kind) { if (outage) outageEnd(now); return; }
   if (!outage) outage = {start: now, kind, ids: new Set(), app: appIdOf(rows[0].app), alarmedAt: 0};
@@ -1359,18 +1387,55 @@ function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { 
 setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
 setInterval(() => {
   let rows = null;
-  try { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); rows = [...box.agents, ...box.young]; } catch (err) { console.error("agents sweep: " + err.message); }
+  try { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); if (agentsLoaded(box)) rows = [...box.agents, ...box.young]; } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
   try { todosSettled(rows); } catch (err) { console.error("to-do settle: " + err.message); } // rows turn ready on time with no app open (#1953)
-}, 60000).unref(); // quiet rows and young rows change with time alone (#1610)
+}, envMs("BRIDGE_AGENTS_SWEEP_MS", 60000)).unref(); // quiet rows and young rows change with time alone (#1610); the env is for tests only
 // Loads todos.json, settles its waits (agents.json read only when some open row waits on an agent; `rows` reuses rows the
 // caller already holds) and saves when that changed. Synchronous from load to save: nothing else can write in between.
 // Answers the box. A caller that changes the box further settles it again before its own save (todosSettle below).
 function todosSettled(rows) {
   const box = todosLoad(TODOS_FILE);
-  if (todosSettle(box, todoAgents(box, rows)).changed) todosSave(TODOS_FILE, box);
+  const s = todosSettle(box, todoAgents(box, rows));
+  if (s.changed) { todosSave(TODOS_FILE, box); todosReadyRows(box, s.ready); }
   return box;
 }
-const todoAgents = (box, rows) => { if (!todosNeedAgents(box)) return null; if (rows) return rows; const a = agentsLoad(AGENTS_FILE); return [...a.agents, ...a.young]; };
+const todoAgents = (box, rows) => !todosNeedAgents(box) ? null : rows || todoAgentRows();
+// agents.json's agents and young rows for a settle, cached by the file's identity (the apps poll the to-dos every 3 s; the
+// file changes far less often). An agents.json that is there but did not parse (agentsLoad's empty box, last 0) is "not
+// loaded": null, so the settle leaves every agent wait alone instead of ending them all.
+let todoAgentsCache = null;
+const agentsLoaded = a => !!(a.last || a.agents.length || a.young.length); // false for agentsLoad's empty box (no file, or one that did not parse)
+function todoAgentRows() {
+  let st; try { st = fs.statSync(AGENTS_FILE); } catch (err) { return null; }
+  const key = st.ino + ":" + st.mtimeMs + ":" + st.size;
+  if (todoAgentsCache && todoAgentsCache.key === key) return todoAgentsCache.rows;
+  const a = agentsLoad(AGENTS_FILE);
+  if (!agentsLoaded(a)) return null;
+  todoAgentsCache = {key, rows: [...a.agents, ...a.young]};
+  return todoAgentsCache.rows;
+}
+// TODO READY (build 2): a for-claude row whose last wait just ended wakes the main session through the watcher
+// (tools/term-watch.sh prints "TODO READY #<id> [for-claude] <title>"). The bridge's own row: never owed, never an outage.
+function todosReadyRows(box, ids) {
+  let added = 0;
+  for (const id of ids || []) {
+    const t = box.todos.find(x => x.id === id);
+    if (!t || t.done || t.kind !== "for-claude") continue;
+    terminalAdd(t.title, null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}});
+    console.log(`to-do #${t.id} [${t.kind}] ready`);
+    added++;
+  }
+  if (added) terminalNotify();
+}
+// Who may send a to-do action: done / undo / delete / foryou anyone who reaches the bridge; block and order only this Mac;
+// unblock (the apps' "Move to ready") also a tailnet caller, but only on a bridge with a decision listener (it is reached
+// over the tailnet, not only from this Mac), and never from a web page. [status, message], or null.
+function todoActionError(req, action) {
+  if (!TODO_LOCAL_ACTIONS.includes(action)) return null;
+  const local = localCallerError(req);
+  if (!local || action !== "unblock" || !DECIDE_ADDR || fromThisMac(req)) return local;
+  return decideBrowserError(req);
+}
 let todoAgentBox = null; // one agents.json read per request for findAgent
 const todoFindAgent = id => agentsFind(todoAgentBox || (todoAgentBox = agentsLoad(AGENTS_FILE)), id);
 const normIp = v => { let x = String(v).trim().replace(/^\[|\]$/g, "").replace(/^::ffff:/i, ""); if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(x)) x = x.slice(0, x.lastIndexOf(":")); return x; };
@@ -1662,6 +1727,7 @@ async function runUpstream(job, body, target) { // forward to an OpenAI server, 
 
 // ---------------------------------------------------------------- http
 function cors(res) {
+  if (WEB === "none") return; // the browser lock: no page may read an answer
   res.setHeader("access-control-allow-origin", "*");
   res.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("access-control-allow-headers", "*");
@@ -1675,13 +1741,27 @@ function epochHeader(songKey) { // changes the instant a compact (manual or auto
 const readBody = req => new Promise((res, rej) => { let b = ""; req.on("data", d => { b += d; }); req.on("end", () => res(b)); req.on("error", rej); });
 function authorized(req) { if (!TOKEN) return true; const h = String(req.headers.authorization || ""); return h === "Bearer " + TOKEN; }
 
+// The browser lock (--web none): [status, message] for a request a web page could have made, or null. A page cannot
+// leave out Origin on a cross-site POST or Sec-Fetch-Site on any fetch, and cannot send its own Host: a page that
+// re-points its own name at 127.0.0.1 (DNS rebinding) arrives with that name, so only localhost, an IP address or a
+// name listed in BRIDGE_HOSTS passes.
+function webPageError(req) {
+  if (req.method === "OPTIONS") return [403, "this bridge takes no requests from web pages (--web none)"];
+  const site = req.headers["sec-fetch-site"];
+  if (req.headers.origin != null || (site != null && site !== "none")) return [403, "this bridge takes no requests from web pages (--web none)"];
+  const host = String(req.headers.host || "").trim().toLowerCase(), name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.replace(/:\d+$/, "");
+  if (!(name === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(name) || /^\[[0-9a-f:.]+\]$/.test(name) || HOSTS.includes(name))) return [403, "this bridge answers only to localhost, an IP address or a name in BRIDGE_HOSTS (got Host: " + (host || "none").slice(0, 80) + ")"];
+  return null;
+}
+
 const server = http.createServer(async (req, res) => {
+  if (WEB === "none") { const why = webPageError(req); if (why) { console.log(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
   if (url.pathname === "/health") return json(res, 200, {ok: true});
   // an optional extra static-file mount for an app-specific tool, entirely
   // configured via profile.shapes — omit it to disable this route.
-  if (profile.shapes && req.method === "GET" && (url.pathname === profile.shapes.route || url.pathname.startsWith(profile.shapes.route + "/"))) {
+  if (profile.shapes && WEB === "open" && req.method === "GET" && (url.pathname === profile.shapes.route || url.pathname.startsWith(profile.shapes.route + "/"))) {
     if (url.pathname === profile.shapes.route) { res.writeHead(301, {location: profile.shapes.route.slice(1) + "/"}); return res.end(); }
     const root = path.resolve(process.env[profile.shapes.dirEnv] || profile.shapes.defaultDir);
     let rel = decodeURIComponent(url.pathname.slice(profile.shapes.route.length + 1)) || "index.html";
@@ -1755,15 +1835,15 @@ const server = http.createServer(async (req, res) => {
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
     let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
-    if (b && TODO_LOCAL_ACTIONS.includes(b.action)) { // block / unblock (#1953): only this Mac (the coordinator), never the apps
-      const why = localCallerError(req);
+    { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
+      const why = todoActionError(req, b && b.action);
       if (why) { console.log(`to-do ${b.action} refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
     }
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
     let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-    const settled = todosSettle(box, todoAgents(box, null)).changed;
-    if (r.changed || settled) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); }
+    const settled = todosSettle(box, todoAgents(box, null));
+    if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready); }
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?} only from a process on this Mac (--todo-add)
@@ -1775,8 +1855,9 @@ const server = http.createServer(async (req, res) => {
       const box = todosLoad(TODOS_FILE);
       todoAgentBox = null;
       let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-      todosSettle(box, todoAgents(box, null));
+      const settled = todosSettle(box, todoAgents(box, null));
       todosSave(TODOS_FILE, box);
+      todosReadyRows(box, settled.ready);
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
       return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
     }
@@ -1891,9 +1972,12 @@ const server = http.createServer(async (req, res) => {
       const aid = String(b && b.id || "");
       if (!/^[\w-]{8,64}$/.test(aid)) return json(res, 400, {error: {message: "an ask needs an id of 8-64 letters, digits, - or _"}});
       if (!b || (b.kind !== "permission" && b.kind !== "blocked")) return json(res, 400, {error: {message: "kind must be permission or blocked"}});
+      // A card nobody can decide is never posted (work-ready plan A1): with no decision path every decision is 403, so the
+      // hook would wait out its 10 minutes and deny. It answers decidable:false and the hook leaves the prompt to the Mac.
+      if (!DECIDE_ADDR) { asksLog({ev: "undecidable", id: aid, kind: b.kind, tool: String(b.tool == null ? "" : b.tool).slice(0, 80)}); return json(res, 200, {id: aid, decidable: false}); }
       asksSweep();
       const had = asks.get(aid);
-      if (had) return json(res, 200, askReply(had)); // the same hook re-POSTing (a restart, a retry): not a second card
+      if (had) return json(res, 200, {...askReply(had), decidable: true}); // the same hook re-POSTing (a restart, a retry): not a second card
       const now = Date.now(), str = (v, n) => String(v == null ? "" : v).slice(0, n);
       const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary: str(b.summary, 1000), detail: str(b.detail, 1000), what: str(b.what, 300), reason: str(b.reason != null ? b.reason : b.kind === "blocked" ? b.detail : "", 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: str(b.hash, 80), createdAt: now, polledAt: now,
         expiresAt: Math.min(now + ASK_MAX_MS, Math.max(now + 100, +b.expiresAt || now + 600000)), status: "open", decision: null};
@@ -1902,7 +1986,7 @@ const server = http.createServer(async (req, res) => {
       apns.notifyAsk(a, !!b.app).catch(err => console.error("APNs: " + err.message)); // fire and forget; a push failure never blocks the card
       asksLog({ev: "ask", id: aid, kind: a.kind, tool: a.tool, summary: a.summary.slice(0, 200), detail: a.detail.slice(0, 200), repo: a.repo, agent_type: a.agent_type});
       console.log(`ask ${aid} [${a.kind}] ${a.tool}: ${a.summary.slice(0, 80)}`);
-      return json(res, 200, askReply(a));
+      return json(res, 200, {...askReply(a), decidable: true});
     }
     if (id && !id.includes("/") && req.method === "GET") { // long-poll one card: answers at once when decided or expired, else after ?wait=N (≤25 s) with status "open"
       asksSweep();
@@ -2088,7 +2172,7 @@ const server = http.createServer(async (req, res) => {
       const app = appIdOf(url.searchParams.get("app")), box = statusAll(app);
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
@@ -2244,6 +2328,8 @@ const server = http.createServer(async (req, res) => {
     let job = loadJob(id);
     if (!job) {
       const {route} = await listModels();
+      // a request that names Claude while the helper is off is refused, not quietly sent to the first local model
+      if (CLAUDE_MODE === "off" && /^claude-code(-|$)/.test(String(body.model || "")) && !route.get(body.model)) return json(res, 503, {error: {message: "the Claude helper is off on this bridge"}});
       const target = route.get(body.model) || route.get(MODEL_CLAUDE) || [...route.values()][0];
       if (!target) return json(res, 503, {error: {message: "no model reachable: start LM Studio / Ollama, or install Claude Code"}});
       job = newJob(id, body.model || (target.claude ? MODEL_CLAUDE : target.id));
@@ -2320,7 +2406,8 @@ if (DECIDE_ADDR) {
 server.listen(PORT, HOST, async () => {
   const {models} = await listModels();
   console.log(`${profile.label || "claude-bridge"}: http://${HOST}:${PORT}` + (TOKEN ? " (token required)" : "") +
-    `\n  claude code: ${claudeOk ? "yes (read-only, repo " + REPO + ")" : CLAUDE_MODE === "off" ? "off" : "not installed"}` +
+    `\n  web pages:   ${WEB === "open" ? "allowed (any origin)" : "refused" + (WEB_NOTE ? " (did not understand --web/BRIDGE_WEB " + WEB_NOTE.slice(0, 40) + ")" : "")}` +
+    `\n  claude code: ${claudeOk ? "yes (read-only, repo " + REPO + ")" : CLAUDE_MODE === "off" ? "off" + (CLAUDE_NOTE ? " (did not understand " + CLAUDE_NOTE + ")" : "") : "not installed"}` +
     `\n  upstreams:   ${(upstreams.length ? upstreams : AUTO_UPSTREAMS).map(u => u.name + "=" + u.url).join(", ")}${upstreams.length ? "" : " (auto: listed only while running)"}` +
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +
     `\n  jobs:        ${JOBS_DIR}, kept ${KEEP_MS / 3600000}h after fetch` +
