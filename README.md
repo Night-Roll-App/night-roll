@@ -7,6 +7,8 @@ there is no account, no server and no build step — `index.html`,
 
 **Live:** https://night-roll-app.github.io/night-roll/
 
+**Suite architecture:** https://github.com/Night-Roll-App/nr/blob/main/ARCHITECTURE.md
+
 ## What it does
 
 - **Two views, one timeline.** A canvas piano roll and a VexFlow-engraved
