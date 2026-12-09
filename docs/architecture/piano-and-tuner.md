@@ -61,8 +61,8 @@ flowchart LR
 
 - No microphone: input is MIDI or touch.
 - Reuses `NightRollCore` from `night-roll-ipad` (MIDI and zip), `PulseCore`
-  and `NightRollUI` from `night-roll-ear`, and the console engines through
-  `tools/chip-sync.sh`.
+  and `FolderImportUI` from `night-roll-ear`, `NightRollUI` from
+  `night-roll-ui`, and the console engines through `tools/chip-sync.sh`.
 - The other voices of the song keep playing from their own stems while the
   learner plays one hand.
 - Size when read: about 7,300 lines of Swift, 98 test functions.

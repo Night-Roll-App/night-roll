@@ -28,7 +28,7 @@ flowchart TB
   end
   subgraph shared["From other repos"]
     bc["vendor/BridgeChat<br/>pinned copy of claude-bridge/swift"]
-    earui["NightRollUI<br/>product of ../night-roll-ear"]
+    earui["NightRollUI<br/>product of ../night-roll-ui"]
     chipweb["Resources/ChipWeb<br/>the web app's console engines, copied by tools/sync-chip-web.sh"]
   end
   ui --> player --> editor

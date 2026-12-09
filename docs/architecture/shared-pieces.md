@@ -13,7 +13,8 @@ flowchart TB
   subgraph sources["Shared sources"]
     engines["Console engines<br/>night-roll-daw/tools: chip-worker + nsf, gbs, spc, psx, ps2, n64"]
     core["NightRollCore<br/>night-roll-ipad/Packages: MIDI, annotations, zip, theory"]
-    ear["night-roll-ear<br/>GuitarEarCore, GuitarEarAudio, PulseCore, PulseAudio, AmpCore, NightRollUI"]
+    ear["night-roll-ear<br/>GuitarEarCore, GuitarEarAudio, PulseCore, PulseAudio, AmpCore, FolderImport, FolderImportUI"]
+    nrui["night-roll-ui<br/>NightRollUI: theme, BrandBar, chip menus, side panel"]
     tl["TunerLogic<br/>night-roll-tuner/Sources"]
     bcs["BridgeChat (Swift)<br/>claude-bridge/swift"]
     bcw["AI web library<br/>claude-bridge/web + bridge"]
@@ -38,6 +39,11 @@ flowchart TB
   ear -- "local path" --> guitar
   ear -- "local path" --> piano
   ear -- "local path" --> tuner
+  nrui -- "local path" --> ear
+  nrui -- "local path" --> ipad
+  nrui -- "local path" --> guitar
+  nrui -- "local path" --> piano
+  nrui -- "local path" --> tuner
   tl -- "local path" --> guitar
   bcs -- "tools/bridgechat-sync.sh --ref sha" --> ipad
   bcs -- "bridgechat-sync" --> guitar
@@ -52,7 +58,7 @@ flowchart TB
 |---|---|---|
 | Hash-pinned copy | `claude-bridge/web` into this repo's `vendor/ai/` | `tools/ai-sync.mjs --check` in `npm test`: every file's sha256 must match `vendor/ai/files.json`, and `vendor/ai/VERSION` must not say "dirty". The sync also rewrites `AI_LIB` in `sw.js` so the service-worker cache turns over |
 | Commit-pinned copy | `claude-bridge/swift` into each Swift app's `vendor/BridgeChat`; the console engines into `night-roll-ipad/Resources/ChipWeb`, and from there into Guitar and Piano | `tools/bridgechat-sync.sh --check` re-exports the pinned commit and diffs; `VERSION` and `SOURCE-REV` files record the commit |
-| Local path package | `night-roll-ear`, `NightRollCore`, `TunerLogic` | none needed: the apps build against the sibling checkout. The ear forces optimisation in Debug, which SwiftPM only allows for local packages |
+| Local path package | `night-roll-ear`, `night-roll-ui`, `NightRollCore`, `TunerLogic` | none needed: the apps build against the sibling checkout. The ear forces optimisation in Debug, which SwiftPM only allows for local packages |
 
 Each app upgrades its pin on purpose, so the pins differ. When read:
 NR Chat and this repo's `vendor/ai` were on the bridge's head commit, and

@@ -31,8 +31,9 @@ flowchart TB
     eaudio["GuitarEarAudio<br/>AudioInput, AudioSession, TakeRecorder"]
     pulse["PulseCore / PulseAudio<br/>metronome maths, click, backing renderer"]
     amp["CAmpKernel (C) + AmpCore<br/>amp AudioUnit with cabinet responses"]
-    nrui["NightRollUI<br/>shared SwiftUI theme and controls"]
+    fiui["FolderImportUI<br/>import-a-folder sheet, settings, folder drops"]
   end
+  nrui["NightRollUI<br/>night-roll-ui: shared SwiftUI theme and controls"]
   tuner["TunerLogic<br/>from night-roll-tuner"]
   bc["vendor/BridgeChat<br/>pinned from claude-bridge"]
   chip["vendor/Chip<br/>console engines via night-roll-ipad"]
@@ -45,6 +46,8 @@ flowchart TB
   app --> pulse
   app --> amp
   app --> nrui
+  app --> fiui
+  fiui --> nrui
   app --> tuner
   gai --> bc
   app --> chip
