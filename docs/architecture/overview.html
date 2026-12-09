@@ -189,7 +189,7 @@ a { color: var(--accent); }
   end
   subgraph shared["From other repos"]
     bc["vendor/BridgeChat&lt;br/&gt;pinned copy of claude-bridge/swift"]
-    earui["NightRollUI&lt;br/&gt;product of ../night-roll-ear"]
+    earui["NightRollUI&lt;br/&gt;product of ../night-roll-ui"]
     chipweb["Resources/ChipWeb&lt;br/&gt;the web app's console engines, copied by tools/sync-chip-web.sh"]
   end
   ui --&gt; player --&gt; editor
@@ -281,8 +281,9 @@ a { color: var(--accent); }
     eaudio["GuitarEarAudio&lt;br/&gt;AudioInput, AudioSession, TakeRecorder"]
     pulse["PulseCore / PulseAudio&lt;br/&gt;metronome maths, click, backing renderer"]
     amp["CAmpKernel (C) + AmpCore&lt;br/&gt;amp AudioUnit with cabinet responses"]
-    nrui["NightRollUI&lt;br/&gt;shared SwiftUI theme and controls"]
+    fiui["FolderImportUI&lt;br/&gt;import-a-folder sheet, settings, folder drops"]
   end
+  nrui["NightRollUI&lt;br/&gt;night-roll-ui: shared SwiftUI theme and controls"]
   tuner["TunerLogic&lt;br/&gt;from night-roll-tuner"]
   bc["vendor/BridgeChat&lt;br/&gt;pinned from claude-bridge"]
   chip["vendor/Chip&lt;br/&gt;console engines via night-roll-ipad"]
@@ -295,6 +296,8 @@ a { color: var(--accent); }
   app --&gt; pulse
   app --&gt; amp
   app --&gt; nrui
+  app --&gt; fiui
+  fiui --&gt; nrui
   app --&gt; tuner
   gai --&gt; bc
   app --&gt; chip</pre></div></figure>
@@ -418,7 +421,8 @@ a { color: var(--accent); }
   subgraph sources["Shared sources"]
     engines["Console engines&lt;br/&gt;night-roll-daw/tools: chip-worker + nsf, gbs, spc, psx, ps2, n64"]
     core["NightRollCore&lt;br/&gt;night-roll-ipad/Packages: MIDI, annotations, zip, theory"]
-    ear["night-roll-ear&lt;br/&gt;GuitarEarCore, GuitarEarAudio, PulseCore, PulseAudio, AmpCore, NightRollUI"]
+    ear["night-roll-ear&lt;br/&gt;GuitarEarCore, GuitarEarAudio, PulseCore, PulseAudio, AmpCore, FolderImport, FolderImportUI"]
+    nrui["night-roll-ui&lt;br/&gt;NightRollUI: theme, BrandBar, chip menus, side panel"]
     tl["TunerLogic&lt;br/&gt;night-roll-tuner/Sources"]
     bcs["BridgeChat (Swift)&lt;br/&gt;claude-bridge/swift"]
     bcw["AI web library&lt;br/&gt;claude-bridge/web + bridge"]
@@ -443,6 +447,11 @@ a { color: var(--accent); }
   ear -- "local path" --&gt; guitar
   ear -- "local path" --&gt; piano
   ear -- "local path" --&gt; tuner
+  nrui -- "local path" --&gt; ear
+  nrui -- "local path" --&gt; ipad
+  nrui -- "local path" --&gt; guitar
+  nrui -- "local path" --&gt; piano
+  nrui -- "local path" --&gt; tuner
   tl -- "local path" --&gt; guitar
   bcs -- "tools/bridgechat-sync.sh --ref sha" --&gt; ipad
   bcs -- "bridgechat-sync" --&gt; guitar
