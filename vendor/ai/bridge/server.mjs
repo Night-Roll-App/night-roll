@@ -1519,7 +1519,7 @@ const asks = new Map(); // id → card {id, kind: "permission"|"blocked", sessio
 const grants = []; // {session, tool, hash, expires}: Josh's one-time OK for a blocked call. Never in a file the AI could write; consumed by GET /v1/grants
 const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: {id, res, timer}
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
-const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge()}); // push for new cards; key in <state>/apns/ (docs/apns.md)
+const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
 // Stem separation + notes on the Mac (bridge/stems.mjs, docs/stems.md). The engine is a python venv the install
 // script makes under <state>/stems/; BRIDGE_STEMS_PY/BRIDGE_STEMS_SCRIPT point elsewhere (tests: node + a fake).
@@ -1630,12 +1630,14 @@ function askGone(a, why) { // the asker stopped: the card closes as "gone" (a de
 }
 function asksSweep() {
   const now = Date.now();
+  let expired = false;
   for (const a of asks.values()) {
-    if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); askJoin(a.agent_id); }
+    if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); askJoin(a.agent_id); expired = true; }
     if (a.status === "open" && a.kind === "permission" && now - (a.polledAt || a.createdAt) > ASK_STALE_MS && ![...asksWaiters].some(w => w.id === a.id)) askGone(a, "its hook stopped waiting");
     if (a.status !== "open" && now - a.expiresAt > 3600000) asks.delete(a.id);
   }
   for (let i = grants.length - 1; i >= 0; i--) if (grants[i].expires <= now) grants.splice(i, 1);
+  if (expired) badgeChanged();
 }
 const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind !== "question").map(askCard); }; // what every app build draws as Allow/Deny
@@ -1643,13 +1645,33 @@ const openCards = () => { asksSweep(); return [...asks.values()].filter(a => a.s
 // The app icon's badge (O5): what waits on the person now — open cards of every kind plus ready for-you to-dos. Every push
 // carries it and GET /v1/status answers it, so the apps set the same number on each poll. A count only; no side effects
 // (no sweep: an expired card is counted out by its time).
+// The to-do half is cached by the file's identity (should-fix 3): the apps poll the status every few seconds.
+let badgeTodosCache = null; // {key: "ino:mtime:size", n}
+function badgeTodos() {
+  let st; try { st = fs.statSync(TODOS_FILE); } catch (err) { return 0; }
+  const key = st.ino + ":" + st.mtimeMs + ":" + st.size;
+  if (badgeTodosCache && badgeTodosCache.key === key) return badgeTodosCache.n;
+  const box = todosLoad(TODOS_FILE), byId = new Map(box.todos.map(x => [x.id, x]));
+  let n = 0;
+  for (const t of box.todos) if (!t.done && t.kind === "for-you" && !todoWaits(box, t, byId).length) n++;
+  badgeTodosCache = {key, n};
+  return n;
+}
 function pushBadge(now = Date.now()) {
   let n = 0;
   for (const a of asks.values()) if (a.status === "open" && now < a.expiresAt) n++;
-  const box = todosLoad(TODOS_FILE), byId = new Map(box.todos.map(x => [x.id, x]));
-  for (const t of box.todos) if (!t.done && t.kind === "for-you" && !todoWaits(box, t, byId).length) n++;
-  return n;
+  return n + badgeTodos();
 }
+// A badge-only push (should-fix 1) after the count went down without an alert push: a card decided, answered, gone or
+// expired, a for-you to-do ticked or deleted. apns coalesces it (one per device per 30 s) and skips an unchanged number.
+// Asked at the end of the turn, once: several cards closed together (a session ended, one sweep) are one push with the
+// count after the last of them, not a push with the count after the first and the right number 30 s later.
+let badgeQueued = false;
+const badgeChanged = () => {
+  if (badgeQueued) return;
+  badgeQueued = true;
+  setImmediate(() => { badgeQueued = false; apns.notifyBadge().catch(err => console.error("APNs: " + err.message)); });
+};
 // Keep the Mac awake (bridge/awake.mjs, #2006): reasons = live Agents rows (running/waiting, not gone quiet, a sign of life in the last 6 h) + open cards
 // of any kind, checked every 15 s. Only parseOpts turns it on: a caller that builds its own opts keeps today's bridge.
 const awake = createAwake({on: opts.AWAKE === "on", bin: process.env.BRIDGE_AWAKE_BIN || undefined, log: s => console.log(s)}); // BRIDGE_AWAKE_BIN, BRIDGE_AWAKE_TICK_MS: tests only
@@ -1702,7 +1724,7 @@ function questionLate(a) { // nobody is waiting for this answer any more: an ANS
   console.log(`ask ${a.id} answered after its hook left: terminal #${row.id}`);
   terminalNotify();
 }
-function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } }
+function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } if (a.status !== "open") badgeChanged(); } // every caller just closed the card (decided, answered, gone)
 setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
 setInterval(() => {
   let rows = null;
@@ -1803,13 +1825,14 @@ function todoAgentRows() {
 // TODO READY (build 2): a for-claude row whose last wait just ended wakes the main session through the watcher
 // (tools/term-watch.sh prints "TODO READY #<id> [for-claude] <title>"). The bridge's own row: never owed, never an outage.
 // "Your turn" (O3): a for-you row whose last wait just ended pushes once to the note-push apps' devices (pushedAt on the
-// row, so never twice). `byHand`: the row a person just unblocked or added in this request (no push: they are looking at it).
-function todosReadyRows(box, ids, byHand = null) {
+// row, so never twice). `byHand`: the rows a person's own tap in this request made ready — the row they unblocked, or the
+// rows that waited on the one they ticked or deleted (no push: they are looking at it).
+function todosReadyRows(box, ids, byHand = []) {
   let added = 0;
   const turn = [];
   for (const id of ids || []) {
     const t = box.todos.find(x => x.id === id);
-    if (t && !t.done && t.kind === "for-you" && !t.pushedAt && id !== byHand) turn.push(t);
+    if (t && !t.done && t.kind === "for-you" && !t.pushedAt && !(byHand || []).includes(id)) turn.push(t);
     if (!t || t.done || t.kind !== "for-claude") continue;
     terminalAdd(t.title, null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}});
     console.log(`to-do #${t.id} [${t.kind}] ready`);
@@ -2387,10 +2410,16 @@ const server = http.createServer(async (req, res) => {
     if (b && b.action === "block") changesRestoreFor(waitChangeIds(b.waitsOn)); // a swept change it waits on again comes back (should-fix 2)
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
+    const actId = +todoAct[1], before = box.todos.find(x => x.id === actId), wasMine = !!before && !before.done && before.kind === "for-you";
+    // His own tap (the apps send x-nr-app, the board its key; the CLI neither): a row that waited on the one he just ticked
+    // or deleted is in front of him already, so no "Your turn" for it (should-fix 2), like the row he unblocks by hand.
+    const tapped = !!(req.board || String(req.headers["x-nr-app"] || "").trim()) && !!b && (b.action === "done" || b.action === "delete");
+    const waitedOnIt = tapped ? box.todos.filter(x => (x.blockedBy || []).some(w => w.todo === actId)).map(x => x.id) : [];
     let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent, todoFindChange); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (b.action === "undo" && r.changed && r.todo) changesRestoreFor((r.todo.blockedBy || []).filter(w => w.change != null).map(w => w.change)); // un-ticked: its swept change comes back, not "gone" (should-fix 2)
     const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
-    if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready, b.action === "unblock" ? +todoAct[1] : null); }
+    if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready, b.action === "unblock" ? [actId] : waitedOnIt); }
+    if (r.changed && wasMine && (b.action === "done" || b.action === "delete")) badgeChanged(); // one less waiting on him (should-fix 1)
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
@@ -2405,7 +2434,7 @@ const server = http.createServer(async (req, res) => {
       let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange, {posted: true}); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
       todosSave(TODOS_FILE, box);
-      todosReadyRows(box, settled.ready, t.id);
+      todosReadyRows(box, settled.ready, [t.id]);
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
       return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
     }

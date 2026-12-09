@@ -236,7 +236,11 @@ parity with Night Roll's window (minus song features) is tracked row by row in `
   "speaking, silent") but no synthesizer is ever made (`NoteSpeaker.silentLaunch` asks the process on every platform, so
   `swift test` on the Mac counts). Read-aloud reads only a note sent in the last `NoteSpeaker.freshFor` (2 minutes): never
   the backlog of a launch or a reconnect. `NoteSpeaker.background(_:)` (the window's scene phase) stops the voice and
-  reads nothing until the app is back.
+  reads nothing until the app is back. Read-aloud speaks only on the device in front of him (should-fix 6): the scene
+  `active` and a use within `NoteSpeaker.idleAfter` (10 minutes) — `UseWatch` (in AIWindow's background) sees every touch
+  (a never-recognizing window gesture recognizer on iOS, a local `NSEvent` monitor on the Mac), typing in the box and the
+  app coming to the front count. `NoteSpeaker.dictation(listening:)` (the window's dictation state) stops the voice when
+  the microphone starts, and nothing (not even a 🔊 tap) speaks while it listens.
 - Usage line (#2006): Settings shows `GET /v1/usage` (bridge/usage.mjs) as one line of tokens per model, newest recorded
   day and last 7 days; hidden on `available: false` or a 404 (older bridge). `BRIDGE_USAGE_FILE` overrides the source
   (default `~/.claude/improve/history.jsonl`, written by the improve miner; the bridge only reads it). Who may read it:
@@ -869,7 +873,9 @@ what it saw on the forge.
 - **Fix it** (#2006): on his own live rows with `pipeline: failed` or `comments.open > 0`, NR Chat and the web board show
   "Fix it". A tap asks in the row; Send posts one ordinary chat message through the client's own send (`POST
   /v1/terminal`): `Fix change <id>: pipeline failed, 3 new comments`, the id and the reason only, never forge text. The
-  bridge adds nothing: no route, nothing started by itself.
+  bridge adds nothing: no route, nothing started by itself. A failed send stays in that row: "Not sent: <why>" with a
+  Retry (`ChangesStore.fixError`, `ChangesID.fixError/fixRetry`; the board's `fixError` names its row); the composer's
+  draft, reply and pictures are never touched and nothing is queued to resend (`AIWindowModel.sendFix`).
 
 ## Web board (#1981 to #1985)
 

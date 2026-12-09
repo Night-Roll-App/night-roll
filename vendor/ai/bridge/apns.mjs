@@ -1,5 +1,6 @@
 // bridge/apns.mjs — Apple Push for new permission cards (Josh #1093: an Allow card expired unseen), notes, the outage alarm and
-// "Your turn" to-dos (O3). Cards carry Allow/Deny (category NR_ASK, O1) and break through a Focus; every push carries the badge (O5).
+// "Your turn" to-dos (O3). Cards carry Allow/Deny (category NR_ASK, O1) and break through a Focus; every push carries the badge (O5),
+// and a badge-only push (notifyBadge, at most one per device per 30 s) follows a decided or expired card and a ticked for-you to-do.
 // Token auth: an ES256 JWT signed with the .p8 key, over HTTP/2 (node:http2 + node:crypto, no deps).
 // Files, all under <state dir>/apns/: AuthKey_<KEYID>.p8, config.json {keyId, teamId}, devices.json
 // (written by POST /v1/apns/register; the 20 most recent registrations; `muted: true` = registered but never pushed to). No key or config = push is off: one log line, nothing else.
@@ -64,10 +65,15 @@ export function askAps(a, alert, badge) {
 }
 const withBadge = (aps, badge) => { if (Number.isInteger(badge) && badge >= 0) aps.badge = badge; return aps; };
 
+// A badge-only push (#2006 should-fix 1): {aps: {badge}} and nothing else, so a device nobody opens still shows the right
+// number after a card is decided or expires or a for-you to-do is ticked. At most one per BADGE_GAP_MS per device; a change
+// inside the gap is sent once at its end, with the count at that moment.
+export const BADGE_GAP_MS = 30000;
+
 // opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests), badge (() => the count of
-// open cards + open question cards + ready for-you to-dos; a throw or a non-number leaves the badge out). Returns
-// {register, notifyAsk, notifyNote, notifyAll, notifyTodo, configured, devices}.
-export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now, badge = null}) {
+// open cards + open question cards + ready for-you to-dos; a throw or a non-number leaves the badge out), badgeGapMs (tests).
+// Returns {register, notifyAsk, notifyNote, notifyAll, notifyTodo, notifyBadge, configured, devices}.
+export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now, badge = null, badgeGapMs = BADGE_GAP_MS}) {
   const badgeNow = () => { if (!badge) return null; try { const n = badge(); return Number.isInteger(n) && n >= 0 ? n : null; } catch (err) { return null; } };
   const DEV_FILE = path.join(dir, "devices.json");
   let cfg, warned = false, jwt = null, jwtAt = 0, jwtSig = "", rejected = null; // rejected: {at, sig} after Apple refused the token
@@ -168,13 +174,39 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     return pushAll(targets, payload, "todo-" + row.id, Math.floor(t / 1000) + 86400, t);
   }
 
-  async function pushAll(targets, payload, collapseId, expiresSec, t) {
+  // Badge-only (should-fix 1): every unmuted device, each at most once per badgeGapMs; a device whose last known number
+  // (from any push) is already this one is skipped. Inside the gap one timer sends the then-current count at the gap's end.
+  const badgeLast = new Map(); // token → {at: last badge-only push, n: the last number any push gave it}
+  let badgeTimer = null;
+  async function notifyBadge() {
+    if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
+    const n = badgeNow();
+    if (n == null) return {sent: 0, tried: 0};
+    const t = now(), due = [], waits = [];
+    for (const d of devices().filter(x => !x.muted)) {
+      const L = badgeLast.get(d.token);
+      if (L && L.n === n) continue;
+      if (L && L.at && t - L.at < badgeGapMs) waits.push(L.at + badgeGapMs - t); else due.push(d);
+    }
+    if (waits.length && !badgeTimer) {
+      badgeTimer = setTimeout(() => { badgeTimer = null; notifyBadge().catch(err => log("APNs: " + err.message)); }, Math.max(...waits));
+      if (badgeTimer.unref) badgeTimer.unref();
+    }
+    if (!due.length) return {sent: 0, tried: 0, ...(waits.length ? {later: waits.length} : {})};
+    if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: due.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
+    if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
+    for (const d of due) badgeLast.set(d.token, {at: t, n: (badgeLast.get(d.token) || {}).n});
+    return pushAll(due, JSON.stringify({aps: {badge: n}}), "badge", Math.floor(t / 1000) + 3600, t, "5");
+  }
+
+  async function pushAll(targets, payload, collapseId, expiresSec, t, priority = "10") {
     let sent = 0; const dead = new Set();
+    let n = null; try { const b = JSON.parse(payload).aps.badge; if (Number.isInteger(b)) n = b; } catch (e) { /* no badge */ }
     for (const d of targets) {
       const r = await send(hosts[d.env] || hosts.development, d, payload, {
-        authorization: "bearer " + jwt, "apns-topic": d.bundleId, "apns-push-type": "alert", "apns-priority": "10",
+        authorization: "bearer " + jwt, "apns-topic": d.bundleId, "apns-push-type": "alert", "apns-priority": priority,
         "apns-collapse-id": collapseId, "apns-expiration": String(expiresSec), "content-type": "application/json"});
-      if (r.status === 200) sent++;
+      if (r.status === 200) { sent++; if (n != null) badgeLast.set(d.token, {at: (badgeLast.get(d.token) || {}).at || 0, n}); }
       else {
         log(`APNs: ${d.app} ${d.token.slice(0, 8)}… ${r.status} ${r.reason}`);
         if (r.status === 410 || r.reason === "BadDeviceToken" || r.reason === "Unregistered" || r.reason === "DeviceTokenNotForTopic") dead.add(d.token);
@@ -188,5 +220,5 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (dead.size) save(devices().filter(d => !dead.has(d.token)));
     return {sent, tried: targets.length};
   }
-  return {register, notifyAsk, notifyNote, notifyAll, notifyTodo, configured, devices};
+  return {register, notifyAsk, notifyNote, notifyAll, notifyTodo, notifyBadge, configured, devices};
 }
