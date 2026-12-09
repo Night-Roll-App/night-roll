@@ -16,6 +16,8 @@ vocabulary out of the library.
 
 Plan: Night Roll's `docs/ai-library-plan.md`.
 
+Suite architecture: [nr/ARCHITECTURE.md](https://github.com/Night-Roll-App/nr/blob/main/ARCHITECTURE.md).
+
 Status: v0.5 — `aiSSE` (the streaming parser, v0.1), `bridge/server.mjs`
 (the Mac/Node bridge server and its CLI, v0.2), `web/backends.js` (the
 remote and in-browser backends, the connection probe, per-host consent,
@@ -457,7 +459,12 @@ characters, the thread at its newest 30.
   `--agent-done <id> --state done|failed|stopped (--report-file <path> | --report "<text>")`,
   `--agent-label <id> "<text>"` (a hand label, never overwritten), `--agent-link <row id> <claude agent id>` (a hand-made
   row takes that agent's automatic events, keeping its label and thread; an automatic row already made for it is folded
-  in). On an automatic row `--agent-start` merges instead of starting over.
+  in). On an automatic row `--agent-start` merges instead of starting over. A worker spawned with the Agent tool needs
+  no `--agent-start` (#2009): the hook's row takes the description as its label and the brief's `Worktree: <abs path>
+  Branch: <name>` line as its place. `--agent-start <id>` with an id no row has, sent from a Claude session
+  (`CLAUDE_CODE_SESSION_ID`) whose automatic row started in the last 60 s and is not linked, prints a warning on stderr
+  naming that row and `--agent-link <id> <row>` (agentsDupHint), and still starts the row (exit 0). The session id is
+  read for that check only, never stored.
 - Links (#2001), where an agent's work is: `--agent-start`, `--agent-queued` and `--agent-update <id>` take
   `--repo <name> --branch <name> --worktree <abs path> --change <changes id> --commits <sha>[,<sha>] --from-msg <n>`
   (`none` clears one; commits are added, the newest 20 kept). `--agent-update` changes a row that exists (404 for a
@@ -469,6 +476,12 @@ characters, the thread at its newest 30.
   a Changes row that names no agent takes the agent whose row names it. The hook adds `{repo, branch, worktree}` to a
   SubagentStop whose cwd is a linked git worktree (`git rev-parse` argv, killed at 400 ms), and the unsaved-files check
   records the same when the one checkout an agent edited is a linked worktree; neither replaces a hand-set place.
+  The spawn (#2009) adds the brief's place: one `Worktree: <abs path>` line with `Branch: <name>` on it or the line
+  before or after, in the first 8 KB of the prompt (a regex; the repo from `<worktree>/.git` when it is a linked
+  worktree's file, a stat and one small read of a plain file, no git call). Each field is checked like the links and a bad one dropped alone;
+  only those fields join the note. A place filled automatically gains the fields it lacks from a later place naming
+  the same worktree (the stop's repo for a worktree the worker made after its spawn); one touched by hand never does,
+  and `--worktree none` (placeOff) keeps it empty.
   agents.json holds the change's id only: the apps join its ref, title and url from GET /v1/changes, and the to-dos
   waiting on the row (by id or aka) from GET /v1/todos.
 - `GET /v1/agents[?since=rev]`: `{last, agents, finished}` changed after `rev`, live first (newest start), then finished
@@ -496,7 +509,7 @@ or a link. Any process running as Josh can still post here and fake a row: rows 
 
 | Event (hook) | Row |
 |---|---|
-| `spawn` (PreToolUse Agent/Task) | a note (20, 10 min): description, model, type, prompt |
+| `spawn` (PreToolUse Agent/Task) | a note (20, 10 min): description, model, type, prompt, and the brief's worktree, branch and repo (#2009) |
 | `start` (SubagentStart) | makes the row (id = Claude agent id, label from the oldest unclaimed note of that session and type, else the type), or sets it running again |
 | `launched` (PostToolUse Agent) | the certain link: label, brief, model (`claude-` cut); `completed` (foreground) = done with its content as the report |
 | `failed` (PostToolUseFailure Agent) | failed, the error's first line |
@@ -880,7 +893,8 @@ what it saw on the forge.
 ## Web board (#1981 to #1985)
 
 A page the bridge serves at `http://127.0.0.1:<port>/board/` for a browser on the Mac that runs it: Agents, To do,
-MRs and the to-do Graph side by side, with a chat pane that is hidden until you press Chat (or `c`). Plan
+MRs and the to-do Graph side by side in lanes you can hide, widen and move (#2008), with a chat lane that is hidden
+until you press Chat (or `c`) in a browser that never opened the board. Plan
 `docs/plans/2026-12-09-web-board-purescript.md` (its Review section wins). Source in `board/` (PureScript, Halogen;
 dev tools only), built files committed in `bridge/board/` (`index.html`, `board.js`, `board.css`, `SOURCE`), so the
 bridge needs no build step and no npm at run time.
@@ -945,10 +959,32 @@ bridge needs no build step and no npm at run time.
   seeded rows) to open the board against. CI's `board` job rebuilds and fails on any difference; it runs only when
   `board/`, `bridge/board/`, the board's server rules or the routes behind its fixtures change (otherwise it reports
   a skip that counts as a pass, so it can be a required check).
-- **Layout:** under 900 px one pane (the tab bar picks it); from 900 px two columns; from 1400 px Chat (when shown),
-  Agents, To do and MRs side by side, the Graph in their place on its tab. Keys: `1`-`4` panels, `c` Chat, `m` write,
-  `j`/`k` rows, Enter jumps to what a row waits on, `/` filter, `f` next To do tab, `r` refresh, `?` the list.
-  Batch 1 is read-only apart from the message: no Pause, no to-do edits.
+- **Lanes (#2008, plan `docs/plans/2026-12-09-lanes-layout.md`):** one row of up to four lanes in his order (Chat,
+  Agents, To do, MRs by default). How many fit is decided from the window's width only, with a 20 px hysteresis so a
+  window resting on a threshold never flips: 4 from 1240 px (back to 3 below 1220), 3 from 940 (below 920), 2 from
+  640 (below 620), else 1. When not all shown lanes fit, the first ones in order stay and the lane picked last takes
+  the last place. Widths: Chat 400, the others share the rest (at 1500 px: 400 | 366 | 366 | 365, as before); minimums
+  Chat 320, the others 280; the last lane takes what is left. A lane's × hides it; its chip in the lane bar (under the
+  header; dim = not on screen) brings it back, and a chip only ever shows a lane, never hides one. `c` and the header's
+  Chat button show or hide Chat; `1` `2` `3` show Agents, To do, MRs; `4` / `g` the Graph, which takes the place of
+  Agents, To do and MRs (Chat stays when shown). Drag the line between two lanes to set the width of the one on its
+  left (pointer capture, so the drag holds off the 9 px line); a focused line takes ← → (24 px); a double-click gives the
+  default back. Chat's Wide sets it to 45% of the window (at most 720; again: back to normal). The ⋯ on a lane's title
+  line moves it left or right or gives it its default width; Reset layout is at the foot of the `?` sheet. A width that
+  does not fit a smaller window is drawn narrower and never rewritten, so it comes back on the big one. Saved per
+  browser in localStorage `board.lanes` (`{v: 1, order, hidden, widths, last}`; blocked storage gives the defaults; a
+  browser with none yet starts from the old `board.chat`: Chat hidden unless it was shown). The four lanes are
+  always in the same DOM order (CSS `order` places them), so the chat's scroll place and the message box's focus
+  survive a move; widths are CSS custom properties set through the CSSOM (`style.setProperty`), which the board's
+  CSP (`style-src 'self'`, no style attributes) allows. The rules live in `board/src/Component/Lanes.purs` and are
+  checked, with the app's `Lanes.swift`, against one table, `tests/fixtures/lanes-layout.json`, plus sweeps of every
+  width 320 to 2200 px. `node board/tools/shots.mjs <dev port> <dir>` takes real-pixel pictures from a headless Brave
+  with its own throwaway profile at ten widths and four layouts (`--csp` proves the CSSOM write passes the CSP; `--check` runs the routes, the
+  Graph and a one-lane window on the real page and exits 1 on a failure). However it ends, it kills its browser and
+  deletes that profile.
+- **Keys:** `1`-`3` lanes, `4`/`g` Graph, `c` Chat, `m` write, `j`/`k` rows, Enter jumps to what a row waits on, `/`
+  filter, `f` next To do tab, `r` refresh, `?` the list. Batch 1 is read-only apart from the message: no Pause, no
+  to-do edits.
 
 ## Terminal board (web board plan, batch 3)
 

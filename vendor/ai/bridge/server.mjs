@@ -349,13 +349,15 @@ import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSet
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
 import {usageRead} from "./usage.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsSettleChanges, agentsChangeOwners, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsChangeOwners, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
 
 // The --agent-* commands' POST /v1/agents body (exported for the tests):
 //   --agent-start <id> --label "<short>" --model <m> [--app <id>] (--brief-file <path> | --brief "<text>")
+//                                                 an unknown id while this Claude session (CLAUDE_CODE_SESSION_ID) has an
+//                                                 unlinked automatic row from the last 60 s warns on stderr (#2009, agentsDupHint)
 //   --agent-msg <id> --from main|agent "<text>"
 //   --agent-status <id> "<step>"
 //   --agent-done <id> [--state done|failed|stopped] (--report-file <path> | --report "<text>")
@@ -436,6 +438,11 @@ export function agentArgs(argv, cmd) {
   const report = fileOr("--report-file", "--report"), state = flag(argv, "--state", "done");
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
+}
+// --agent-start's warning (#2009): the hook already made a row for the worker this session just spawned.
+export function agentDupWarning(id, dup) {
+  return `warning: this session started agent ${dup.id}${dup.label ? ` ("${String(dup.label).slice(0, 80)}")` : ""} ${dup.ago || 0}s ago and the hook already shows it as a row; ` +
+    `"${id}" is now a second row. Merge them with --agent-link ${id} ${dup.id}, or use ${dup.id} as the id next time.`;
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]
@@ -708,8 +715,10 @@ export function main(argv, profile) {
       })().catch(err => { console.error("could not add the picture to agent " + body.id + ": " + err.message); process.exit(1); });
       return;
     }
+    const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
+    if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : "")); process.exit(0); })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : "")); process.exit(0); })
       .catch(err => { console.error("could not report agent " + body.id + ": " + err.message); process.exit(1); });
     return;
   }
@@ -2502,11 +2511,12 @@ const server = http.createServer(async (req, res) => {
       const box = agentsLoad(AGENTS_FILE);
       agentsSweep(box);
       const bid = b && b.id != null ? String(b.id).trim() : "", prev = bid ? [...box.agents, ...box.young].find(x => x.id === bid) : null, prevChange = prev && prev.change;
+      const dup = b && b.event === "start" ? agentsDupHint(box, bid, b.session) : null; // a second row for a worker the hook already listed (#2009); the session id is read, never stored
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (prevChange && !a.change && a.changeOff) changeAgentClear(prevChange, [a.id, a.aka]); // cleared by hand: the Changes row stops naming it (should-fix 12)
       if (["start", "upsert", "update", "link", "link-change"].includes(b && b.event == null ? "upsert" : String(b && b.event))) agentsLinkSettle(box); // only events that can move a link read changes.json (should-fix 13)
       agentsSave(AGENTS_FILE, box);
-      return json(res, 200, {last: box.last, agent: agentsView({last: box.last, agents: [a]}).agents[0]});
+      return json(res, 200, {last: box.last, agent: agentsView({last: box.last, agents: [a]}).agents[0], ...(dup ? {dup} : {})});
     }
   }
   if (url.pathname === "/v1/terminal-prefs") { // a terminal tab's model pickers: which model the terminal session gives its advisors and builders

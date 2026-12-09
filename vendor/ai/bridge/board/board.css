@@ -1,6 +1,7 @@
 /* The web board (bridge/board/): the suite's dark look (the night-roll-ui tokens). Hand-written, no inline styles (the CSP
-   forbids them). Which panes show is decided here by width: .vn narrow, .vm from 900 px, .vw from 1400 px
-   (BoardHelpers.visiblePanes sets the classes). */
+   forbids them). Which lanes show and how wide is decided by the script (Component.Lanes, #2008): .on puts a pane on
+   screen, .o1-.o4 its place (CSS order; the DOM order never changes), .last takes the rest, and the other widths
+   come as --w-<lane> custom properties set through the CSSOM. */
 :root {
   --bg: #0D1120; --panel: #161C30; --panel2: #1C2340; --grid: #242C48; --grid-soft: #1A2138;
   --text: #C7D0E8; --dim: #6B77A0; --accent: #5B78E8; --gold: #E4C36A;
@@ -38,35 +39,45 @@ a { color: var(--accent); }
 .chat-btn.on { border-color: var(--accent); color: #fff; background: var(--accent); }
 .badge { margin-left: 6px; background: var(--gold); color: var(--bg); border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
 
-/* tab bar */
+/* the lane bar: a chip per lane (.on = on screen), then the Graph */
 .tabs { display: flex; gap: 4px; padding: 6px 16px; border-bottom: 1px solid var(--grid); background: var(--bg); align-items: center; overflow-x: auto; }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--dim); white-space: nowrap; }
 .tab.on { color: var(--text); border-bottom-color: var(--gold); }
+.tab.tab-graph { margin-left: 8px; }
 .filter { margin-left: auto; background: var(--panel); border: 1px solid var(--grid); border-radius: 6px; padding: 4px 8px; min-width: 0; width: 200px; }
 .skipped { padding: 4px 16px; font-size: 12px; color: var(--warn); }
 
-/* panes */
-.panes { flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--grid); }
-.pane { display: none; flex: 1 1 0; min-width: 0; background: var(--bg); overflow-y: auto; padding: 0 16px 16px; }
-.pane.vn { display: block; }
-.pane-title { display: none; }
+/* lanes */
+.panes { flex: 1; min-height: 0; display: flex; background: var(--grid); }
+.pane { display: none; min-width: 0; background: var(--bg); overflow-y: auto; padding: 0 16px 16px; }
+.pane.on { display: block; flex: 0 0 auto; }
 .pane.p-chat { padding: 0; }
-.pane.p-chat.vn, .pane.p-chat.vm, .pane.p-chat.vw { display: flex; flex-direction: column; overflow: hidden; }
-@media (min-width: 900px) {
-  .pane.vn { display: none; }
-  .pane.vm { display: block; }
-  .pane.p-chat.vn { display: none; }
-  .pane.p-chat.vm { display: flex; flex: 0 0 380px; }
-  .pane-title { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 12px 0 6px; }
-  .p-chat .pane-title { margin: 12px 16px 6px; }
-  .board:not(.chat-on) .tab-chat { display: none; }
-}
-@media (min-width: 1400px) {
-  .pane.vm, .pane.p-chat.vm { display: none; }
-  .pane.vw { display: block; }
-  .pane.p-chat.vw { display: flex; flex: 0 0 400px; }
-  .board:not(.tab-graph) .tabs .tab-agents, .board:not(.tab-graph) .tabs .tab-todos, .board:not(.tab-graph) .tabs .tab-mrs { color: var(--text); }
-}
+.pane.p-chat.on { display: flex; flex-direction: column; overflow: hidden; min-width: 320px; }
+.pane.p-agents.on, .pane.p-todos.on, .pane.p-mrs.on { min-width: 280px; }
+.pane.p-chat.on { flex-basis: var(--w-chat, 400px); }
+.pane.p-agents.on { flex-basis: var(--w-agents, 280px); }
+.pane.p-todos.on { flex-basis: var(--w-todos, 280px); }
+.pane.p-mrs.on { flex-basis: var(--w-mrs, 280px); }
+.pane.on.last { flex: 1 1 0; }
+.pane.o1 { order: 2; } .grip.o1 { order: 3; }
+.pane.o2 { order: 4; } .grip.o2 { order: 5; }
+.pane.o3 { order: 6; } .grip.o3 { order: 7; }
+.pane.o4 { order: 8; }
+/* the line between two lanes: 1 px drawn, 9 px to grab */
+.grip { display: none; position: relative; flex: 0 0 1px; background: var(--grid); cursor: col-resize; touch-action: none; z-index: 2; }
+.grip.on { display: block; }
+.grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; }
+.grip:hover, .grip.drag, .grip:focus-visible { background: var(--gold); outline: none; }
+.board.dragging { cursor: col-resize; user-select: none; }
+.lane-head { position: sticky; top: 0; z-index: 1; background: var(--bg); padding-top: 6px; }
+.p-chat .lane-head { padding: 6px 16px 0; }
+.lane-line { display: flex; align-items: center; gap: 4px; min-height: 30px; }
+.pane-title { flex: 1; min-width: 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 0; font-weight: 600; }
+.lane-btn { background: none; border: 1px solid transparent; border-radius: 6px; padding: 1px 7px; color: var(--dim); cursor: pointer; font-size: 12px; line-height: 18px; }
+.lane-btn:hover, .lane-btn.on { color: var(--text); border-color: var(--grid); }
+.lane-x { font-size: 15px; }
+.lane-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 8px; }
+.cap1 .lane-head { display: none; }
 
 /* rows */
 .subtabs { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
@@ -216,16 +227,17 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .linkish { background: none; border: 0; padding: 2px 0; color: var(--accent); cursor: pointer; text-align: left; }
 .top .linkish.cards { color: var(--gold); font-size: 12px; }
 .card-send { display: flex; justify-content: flex-end; }
-.toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 14px; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); }
+.toast { position: fixed; z-index: 9; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; padding: 8px 14px; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); }
 .toast.bad { border-color: var(--warn); color: var(--warn); }
 
 /* notices, the keys sheet */
 .notice { max-width: 560px; margin: 48px auto; padding: 0 16px; }
 .notice h2 { font-size: 18px; }
-.sheet { position: fixed; inset: 0; background: rgba(5, 8, 16, .7); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.sheet-body { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 16px 20px; max-width: 420px; width: 100%; }
+.sheet { position: fixed; inset: 0; z-index: 10; background: rgba(5, 8, 16, .7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.sheet-body { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 16px 20px; max-width: 420px; width: 100%; max-height: 100%; overflow-y: auto; }
 .key-row { display: flex; gap: 12px; padding: 3px 0; }
 .key-row .key { flex: 0 0 90px; color: var(--gold); }
+.sheet-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
 
 @media (max-width: 600px) {
   .top { gap: 8px; }
@@ -267,3 +279,6 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
   .bubble.theirs { -webkit-touch-callout: none; }
   .react-opt { padding: 4px 9px; font-size: 20px; }
 }
+
+/* #2008: the chat under its lane title line */
+.pane.p-chat > .chat { flex: 1 1 auto; min-height: 0; height: auto; }

@@ -267,13 +267,19 @@ export function agentsChangeOwners(box, changes) {
   }
   return out;
 }
-// A git place the hook or the unsaved-files check saw ({repo?, branch?, worktree?}), only on a row that has none of them:
-// a place set by hand (--branch, --worktree) is never replaced. Answers whether the row changed.
+// A git place the hook, the brief's "Worktree: … Branch: …" line (#2009) or the unsaved-files check saw ({repo?, branch?,
+// worktree?}), only on a row that has none of them: a place set by hand (--branch, --worktree) is never replaced. A place
+// filled automatically (placeAuto) may gain the fields it lacks from a later place naming the same worktree (the brief
+// names a worktree the worker has not made yet; the stop's git adds its repo). Answers whether the row changed.
 function setPlace(a, place) {
-  if (!place || a.placeOff || a.worktree || a.branch || a.repo) return false; // placeOff: cleared by hand (should-fix 11)
+  if (!place || a.placeOff) return false; // placeOff: cleared by hand (should-fix 11)
+  const had = !!(a.worktree || a.branch || a.repo);
+  if (had && !(a.placeAuto && a.worktree && place.worktree === a.worktree)) return false;
   let l; try { l = agentLinks({repo: place.repo, branch: place.branch, worktree: place.worktree}); } catch (err) { return false; }
-  for (const k of Object.keys(l)) if (l[k] == null) delete l[k];
-  return setLinks(a, l);
+  for (const k of Object.keys(l)) if (l[k] == null || (had && a[k] != null)) delete l[k];
+  const changed = setLinks(a, l);
+  if (changed && !had) a.placeAuto = true;
+  return changed;
 }
 
 // Bounds the live rows after a hand-made change (more than 50 live: the oldest starts go, as before). Finished rows are
@@ -369,6 +375,7 @@ export function agentsApply(box, body, now = Date.now()) {
   const set = (k, v, n) => { if (v != null) a[k] = cleanText(v, n, true); }; // the hand route cleans too (F8): the coordinator may paste agent text
   setLinks(a, links);
   if ("change" in links) { if (links.change == null) a.changeOff = true; else delete a.changeOff; } // a hand "none" outlasts the automatic fill
+  if ("branch" in links || "worktree" in links || "repo" in links) delete a.placeAuto; // a place given by hand is never topped up
   if ("branch" in links || "worktree" in links) { // --branch none / --worktree none stay cleared like changeOff (should-fix 11); naming one lifts it
     if (links.branch != null || links.worktree != null) delete a.placeOff; else a.placeOff = true;
   }
@@ -427,6 +434,7 @@ function link(box, a, aka) {
       if (x.aka === aka) delete x.aka; // one row per agent
       if (!(x.id === aka && x.auto)) continue;
       a.messages = [...x.messages, ...a.messages].sort((p, q) => p.at - q.at).slice(-AGENT_MSGS_MAX);
+      if (x.placeAuto && !a.worktree && !a.branch && !a.repo) a.placeAuto = true;
       if (x.report && !a.report) a.report = x.report;
       for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k];
       if (!live(x) && a.state === "running") {
@@ -459,6 +467,18 @@ export function agentsFind(box, id) {
     if (a) return a;
   }
   return null;
+}
+// --agent-start with an id no row has (#2009): the automatic row the same session started in the last AGENT_DUP_MS that
+// no hand-made row has linked is most likely this very worker, and a second row would show it twice. Answers {id, label,
+// ago} of the newest such row, or null. Reads only; the CLI prints it as a warning and the start goes ahead.
+export const AGENT_DUP_MS = 60000;
+export function agentsDupHint(box, rawId, session, now = Date.now()) {
+  ensure(box);
+  const id = cleanId(rawId), s = String(session == null ? "" : session);
+  if (!id || !ID_RE.test(s) || agentsFind(box, id)) return null;
+  const rows = [...box.agents, ...box.young], linked = new Set(rows.map(x => x.aka).filter(Boolean));
+  const hit = rows.filter(x => x.auto && x.session === s && !linked.has(x.id) && now - (+x.startedAt || 0) <= AGENT_DUP_MS && now >= (+x.startedAt || 0)).sort((p, q) => q.startedAt - p.startedAt)[0];
+  return hit ? {id: hit.id, label: hit.label, ago: Math.round((now - hit.startedAt) / 1000)} : null;
 }
 const handTaken = (box, agentId) => [...box.agents, ...box.young].some(x => x.id === agentId);
 const shortModel = m => cleanText(m, 40, true).replace(/^claude-/, "");
@@ -495,6 +515,10 @@ export function agentsAuto(box, ev, now = Date.now()) {
   if (event === "spawn") {
     const session = idOf("session", true), toolUseId = idOf("toolUseId", true);
     const note = {session, toolUseId, label: cleanText(ev.description, 80, true), model: cleanText(ev.model, 40, true), agentType: cleanText(ev.agentType, 40, true) || "general-purpose", brief: cleanText(ev.prompt, {bytes: AGENT_TEXT_MAX}), parent: idOf("parent", false), at: now};
+    // the brief's "Worktree: … Branch: …" (#2009, the hook parses it): only well-formed fields are kept, nothing else of the prompt
+    const place = {};
+    for (const k of ["repo", "branch", "worktree"]) { try { const v = agentLinks({[k]: ev[k]})[k]; if (v != null) place[k] = v; } catch (err) {} } // a bad field is dropped alone
+    if (place.worktree) note.place = place;
     box.spawns = box.spawns.filter(s => s.toolUseId !== toolUseId && now - s.at < AGENT_SPAWN_MS);
     box.spawns.push(note);
     box.spawns = box.spawns.slice(-AGENT_SPAWNS_MAX);
@@ -536,6 +560,7 @@ export function agentsAuto(box, ev, now = Date.now()) {
     if (s.brief && (own || !row.brief)) row.brief = s.brief;
     if (s.parent) row.parent = s.parent;
     if (!row.session) row.session = s.session;
+    if (s.place) setPlace(row, s.place); // never over a place set by hand, nor after --worktree none (placeOff)
   };
 
   if (event === "start") {
@@ -674,7 +699,7 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
 const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
 const shown = (a, now = Date.now()) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff"]) delete v[k]; // session ids stay on the Mac (F9)
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff", "placeOff", "placeAuto"]) delete v[k]; // session ids stay on the Mac (F9)
   if (!handStatus(a) && a.act && a.act.text) v.status = a.act.text;
   if (a.ask) v.ask = {id: a.ask.id, kind: a.ask.kind, what: a.ask.what};
   v.show = agentShow(a, now);

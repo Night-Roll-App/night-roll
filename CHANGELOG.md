@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: web board lanes (hide, widen, move), Agents rows labelled and placed from the brief, duplicate-row warning.
 - AI bridge: silent badge updates, no 'Your turn' for his own tick, per-row Fix it errors on the board.
 - AI bridge: Allow/Deny on card pushes, badge count, 'Your turn' push, Fix it on MRs, usage route (#2006).
 - AI bridge: keeps the Mac awake while helpers run or a card waits (10 min linger).
