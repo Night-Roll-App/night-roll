@@ -92,7 +92,7 @@
 // like every other route. A note may be images alone (no caption).
 //
 // Replies (#1448): POST /v1/terminal, /v1/inbox and /v1/terminal/done take
-// replyTo {kind: "msg"|"note", id, snippet?}: the row/note it answers, quoted
+// replyTo {kind: "msg"|"note"|"todo", id, snippet?} or {kind: "agent", agent, snippet?} (replyRef): the row, note, to-do or agent it answers or asks about, quoted
 // as a strip in the chat. `--say`/`--done n "text" --reply-to 12` quotes his
 // row #12; `--reply-to note:3190` quotes a note. A missing snippet is filled
 // from the stored text. The watcher prints "(reply to #n: …)". `--done n` without --reply-to
@@ -336,10 +336,10 @@ import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN} from "./board.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG} from "./todos.mjs";
-import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, CHANGE_FILTER_DEFAULTS} from "./changes.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits} from "./todos.mjs";
+import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsSettleChanges, agentsChangeOwners, AGENT_SHIP_STATES} from "./agents.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsSettleChanges, agentsChangeOwners, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -471,6 +471,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
       if (v == null || valued.has(v) || !String(v).trim()) throw new Error(f + " needs a value");
       from[k] = String(v).trim();
     }
+    if (from.worktree != null && (!/^\/[A-Za-z0-9._\/-]{1,299}$/.test(from.worktree) || from.worktree.split("/").includes("..") || /\.\.|\/\//.test(from.worktree))) throw new Error("--worktree takes an absolute path of letters, digits, . _ - and / (no \"..\"): it is git's folder"); // checked before git runs in it (should-fix 15)
     const at = from.worktree ? place(from.worktree, false) : place(cwd, true); // the creating agent's worktree: facts from git, never guessed
     if (at) for (const k of ["repo", "branch", "worktree"]) if (from[k] == null && at[k]) from[k] = at[k];
     if (Object.keys(from).length) body.from = from;
@@ -491,7 +492,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
 // worktree counts (an agent's own; the main checkout's branch says nothing about the to-do). Runs git with an argument list
 // (no shell); a detached HEAD has no branch; values that fail todoFrom's shapes are left out, never sent.
 export function todoGitPlace(dir, linkedOnly) {
-  let r; try { r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--abbrev-ref", "HEAD"], {cwd: dir, encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"]}); } catch (err) { return null; }
+  let r; try { r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--abbrev-ref", "HEAD"], {cwd: dir, encoding: "utf8", timeout: 2000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"]}); } catch (err) { return null; }
   if (!r || r.status !== 0) return null;
   const [top, gitDir, common, head] = String(r.stdout).split("\n").map(x => x.trim());
   if (!top || !common) return null;
@@ -641,7 +642,9 @@ export function main(argv, profile) {
     runTermBoard(argv).then(code => process.exit(code), err => { console.error("board: " + err.message); process.exit(1); });
     return;
   }
-  const changeCmd = ["--change-upsert", "--change-sync-file", "--change-remove", "--change-list", "--changes-names", "--change-filters"].find(c => has(argv, c));
+  // --change-filters first (should-fix 3): the poll asks `--change-filters --json --change-list`, so a bridge from before the
+  // filters answers its --change-list (a JSON array the poll reads as "no filters") instead of starting a server
+  const changeCmd = ["--change-filters", "--change-upsert", "--change-sync-file", "--change-remove", "--change-list", "--changes-names"].find(c => has(argv, c));
   if (changeCmd) { // the Changes panel (#1977): see changeArgs
     let r; try { r = changeArgs(argv, changeCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
@@ -782,6 +785,10 @@ export function main(argv, profile) {
     })();
     return;
   }
+  // a client command this build does not know (should-fix 3: a newer poll or skill on an older CLI) never starts a
+  // second server on the real port: it is refused here, before parseOpts
+  const stray = argv.find(a => /^--(change|changes|todo|todos|agent|agents)-/.test(String(a)));
+  if (stray) { console.error("unknown command " + String(stray).slice(0, 60) + ": this bridge does not know it (update claude-bridge); no server was started"); process.exit(2); }
   const opts = parseOpts(argv, profile);
   startBridge(opts, profile);
 }
@@ -854,8 +861,8 @@ const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
 // the filters hide some and a poll reported within 7 days (#1998 review R4 and should-fix 4: the panel must not vanish with
 // the way to see why; a bridge whose poll stopped goes back to today's screens). The bridge is the only writer; read once
 // here, updated on every write, prune and sweep.
-const changesHint = {last: 0, rows: 0, hidden: 0, checkedAt: 0};
-const changesHintSet = b => { changesHint.last = b.last; changesHint.rows = b.changes.length; changesHint.hidden = changesHiddenCount(b); changesHint.checkedAt = b.checkedAt || 0; };
+const changesHint = {last: 0, rows: 0, hidden: 0, checkedAt: 0, swept: 0};
+const changesHintSet = b => { changesHint.last = b.last; changesHint.rows = b.changes.length; changesHint.hidden = changesHiddenCount(b); changesHint.checkedAt = b.checkedAt || 0; changesHint.swept = (b.swept || []).length; };
 { const b = changesLoad(CHANGES_FILE); if (b) changesHintSet(b); }
 const CHANGES_HIDDEN_HINT_MS = 7 * 24 * 3600 * 1000;
 const changesHintOn = () => changesHint.rows > 0 || (changesHint.hidden > 0 && Date.now() - changesHint.checkedAt < CHANGES_HIDDEN_HINT_MS);
@@ -1572,15 +1579,29 @@ function agentDirt(ev) {
 // caller already holds. Answers whether the agents box changed (the caller saves it); a changes write is saved here.
 function agentsLinkSettle(box, cbox = null) {
   if (!cbox && !changesHint.rows) return false;
-  const cb = cbox || changesLoad(CHANGES_FILE);
-  if (!cb || !cb.changes.length) return false;
-  const changed = agentsSettleChanges(box, cb.changes);
-  const owners = agentsChangeOwners(box, cb.changes);
+  const read = cbox || changesCached(); // cached by the file's identity (should-fix 13); cloned before a write
+  if (!read || !read.changes.length) return false;
+  const changed = agentsSettleChanges(box, read.changes);
+  const owners = agentsChangeOwners(box, read.changes);
   if (owners.length) {
+    const cb = cbox || structuredClone(read);
     try { changesUpsertMany(cb, owners, Date.now(), id => agentsFind(box, id)); changesSave(CHANGES_FILE, cb); changesHintSet(cb); for (const o of owners) console.log(`change ${o.id}: agent ${o.agent}`); }
     catch (err) { console.error("agent links: " + err.message); }
   }
   return changed;
+}
+// An agent row's change cleared by hand (should-fix 12): the Changes row that names that agent (its id or its Claude
+// agent id) names no agent any more, so neither side links them again and the agent pin goes with it.
+function changeAgentClear(changeId, agentIds) {
+  try {
+    const cb = changesLoad(CHANGES_FILE);
+    const c = cb && cb.changes.find(x => x.id === changeId);
+    if (!c || !c.agent || !agentIds.filter(Boolean).includes(c.agent)) return false;
+    changesUpsertMany(cb, [{id: changeId, agent: null}]);
+    changesSave(CHANGES_FILE, cb); changesHintSet(cb);
+    console.log(`change ${changeId}: agent cleared`);
+    return true;
+  } catch (err) { console.error("agent links: " + err.message); return false; }
 }
 function askGone(a, why) { // the asker stopped: the card closes as "gone" (a deny in effect: nothing is granted)
   if (a.status !== "open") return false;
@@ -1664,15 +1685,56 @@ function todosSettled(rows, changeRows) {
 const todoAgents = (box, rows) => !todosNeedAgents(box) ? null : rows || todoAgentRows();
 // changes.json's rows for a settle, only when some open to-do waits on a change; `rows` reuses rows the caller holds. A file
 // that is there but does not parse is "not loaded" (null): change waits stay as they are rather than all turning "gone".
-const todoChanges = (box, rows) => { if (!todosNeedChanges(box)) return null; if (rows) return rows; const c = changesLoad(CHANGES_FILE); return c ? c.changes : null; };
+// Read through changesCached (should-fix 19): the apps poll the to-dos every 3 s. With no change rows a to-do that only
+// names a branch has nothing to link, so nothing is read for it.
+const todoChanges = (box, rows) => {
+  if (!todosNeedChanges(box)) return null;
+  if (rows) return rows;
+  const c = changesCached();
+  if (!c) return null;
+  if (!c.changes.length && !todosWaitedChanges({todos: box.todos.filter(t => !t.done)}).size) return null;
+  return c.changes;
+};
+// changes.json by the file's identity (should-fix 13, 19): read again only when the file changed. Answers the loaded box,
+// READ ONLY (a caller that changes it clones it first), an empty box when there is no file, or null when it does not parse.
+let changesCache = null;
+function changesCached() {
+  let st; try { st = fs.statSync(CHANGES_FILE); } catch (err) { return {last: 0, changes: []}; }
+  const key = st.ino + ":" + st.mtimeMs + ":" + st.size;
+  if (changesCache && changesCache.key === key) return changesCache.box;
+  const box = changesLoad(CHANGES_FILE);
+  changesCache = {key, box};
+  return box;
+}
+// Whether an agent still pins its change against the filters (should-fix 4): its row is live, or finished less than
+// CHANGE_AGENT_PIN_MS ago. Gone from agents.json: no pin. agents.json missing or broken: null (every agent pins).
+function changeAgentHolds(now = Date.now()) {
+  const rows = todoAgentRows();
+  if (!rows) return null;
+  return id => { const a = rows.find(x => x.id === id) || rows.find(x => x.aka === id); return !!a && (!AGENT_FINISHED_STATES.includes(a.state) || now - finishTime(a) <= CHANGE_AGENT_PIN_MS); };
+}
+// A swept change a to-do waits on again comes back (should-fix 2; changes.mjs changesRestore). Answers how many came back.
+function changesRestoreFor(ids) {
+  const want = [...new Set((ids || []).filter(Boolean))];
+  if (!want.length) return 0;
+  const box = changesLoad(CHANGES_FILE);
+  if (!box || !box.swept) return 0;
+  const n = changesRestore(box, want);
+  if (!n) return 0;
+  changesSave(CHANGES_FILE, box); changesHintSet(box);
+  console.log(`changes: ${n} brought back (a to-do waits on ${n === 1 ? "it" : "them"} again)`); // a count only
+  return n;
+}
+const waitChangeIds = list => { try { return parseWaits(list).filter(w => w.change != null).map(w => w.change); } catch (err) { return []; } };
 // The timer's prune (#1977): merged and closed rows past 30 days or past 100 go; then the filters' sweep (#1998: a row grows
-// old with no poll running), skipped while the to-dos cannot be read (review R2). The hint follows.
+// old with no poll running), skipped while the to-dos cannot be read (review R2); then the swept rows' tombstones past
+// 24 h (a filtered row's text never stays in the file longer). The hint follows.
 function changesPruned() {
-  if (!changesHint.rows) return;
+  if (!changesHint.rows && !changesHint.swept) return; // swept: tombstones outlive the last row, and go after 24 h
   const box = changesLoad(CHANGES_FILE);
   if (!box) return;
-  const n = changesPrune(box), gone = changesSwept(box);
-  if (!n && !gone) return;
+  const n = changesPrune(box), gone = changesSwept(box), expired = changesSweptExpire(box);
+  if (!n && !gone && !expired) return;
   changesSave(CHANGES_FILE, box); changesHintSet(box);
   if (n) console.log(`changes: ${n} old merged or closed pruned`);
 }
@@ -1683,11 +1745,11 @@ const changesAnyFiltered = (box, now = Date.now()) => { const f = changesFilters
 // some row matches. Answers how many went.
 function changesSwept(box, waited) {
   if (!changesAnyFiltered(box)) return 0;
-  const g = changesSweep(box, waited === undefined ? changesWaited() : waited), n = g.repo + g.age;
+  const g = changesSweep(box, waited === undefined ? changesWaited() : waited, Date.now(), changeAgentHolds()), n = g.repo + g.age;
   if (n) console.log(`changes: ${n} removed by filters`);
   return n;
 }
-const todoFindChange = id => { const c = changesLoad(CHANGES_FILE); return c ? c.changes.find(x => x.id === id) || null : null; };
+const todoFindChange = id => { const c = changesCached(); return c ? c.changes.find(x => x.id === id) || null : null; };
 // agents.json's agents and young rows for a settle, cached by the file's identity (the apps poll the to-dos every 3 s; the
 // file changes far less often). An agents.json that is there but did not parse (agentsLoad's empty box, last 0) is "not
 // loaded": null, so the settle leaves every agent wait alone instead of ending them all.
@@ -2204,10 +2266,10 @@ const server = http.createServer(async (req, res) => {
     const waited = todosWaitedChanges(todosLoad(TODOS_FILE)), gone = changesSwept(box, waited);
     if (changed || gone) { changesSave(CHANGES_FILE, box); changesHintSet(box); }
     if (changed) { const f = changesFilters(box); console.log(`change filters: ${f.ignoreRepos.length} repo${f.ignoreRepos.length === 1 ? "" : "s"} ignored, ${f.maxAgeDays ? "older than " + f.maxAgeDays + " days" : "no age limit"}`); } // counts; never a repo name
-    return json(res, 200, changesView(box, null, {waited}));
+    return json(res, 200, changesView(box, null, {waited, agentHolds: changeAgentHolds()}));
   }
   if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
-    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {waited: box && changesAnyFiltered(box) ? changesWaited() : null})); } // the to-dos are read only when some row matches a filter
+    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"), {...(box && changesAnyFiltered(box) ? {waited: changesWaited(), agentHolds: changeAgentHolds()} : {})})); } // the to-dos are read only when some row matches a filter
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -2237,7 +2299,7 @@ const server = http.createServer(async (req, res) => {
       changesSave(CHANGES_FILE, box); changesHintSet(box);
       for (const o of out) if (o.changed && box.changes.some(c => c.id === o.row.id)) console.log(`change ${o.row.id}: ${before.has(o.row.id) ? before.get(o.row.id) + " → " : ""}${o.row.state}`); // the id and the state only: never forge text
       if (out.some(o => o.changed)) { try { const ab = agentsLoad(AGENTS_FILE); if (agentsLinkSettle(ab, box)) agentsSave(AGENTS_FILE, ab); } catch (err) { console.error("agent links: " + err.message); } } // an agent's MR shows on its row (#2001)
-      const v = changesView(box, null, {waited}), byId = new Map(v.changes.map(c => [c.id, c]));
+      const v = changesView(box, null, {waited, agentHolds: changeAgentHolds()}), byId = new Map(v.changes.map(c => [c.id, c]));
       const nSkipped = (skipped.repo || 0) + (skipped.age || 0);
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
@@ -2260,9 +2322,11 @@ const server = http.createServer(async (req, res) => {
       const why = todoActionError(req, b && b.action);
       if (why) { console.log(`to-do ${b.action} refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
     }
+    if (b && b.action === "block") changesRestoreFor(waitChangeIds(b.waitsOn)); // a swept change it waits on again comes back (should-fix 2)
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
     let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent, todoFindChange); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (b.action === "undo" && r.changed && r.todo) changesRestoreFor((r.todo.blockedBy || []).filter(w => w.change != null).map(w => w.change)); // un-ticked: its swept change comes back, not "gone" (should-fix 2)
     const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
     if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready); }
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
@@ -2273,6 +2337,7 @@ const server = http.createServer(async (req, res) => {
       const why = localCallerError(req);
       if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+      if (b && b.blockedBy != null) changesRestoreFor(waitChangeIds(b.blockedBy)); // should-fix 2
       const box = todosLoad(TODOS_FILE);
       todoAgentBox = null;
       let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange, {posted: true}); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
@@ -2345,8 +2410,10 @@ const server = http.createServer(async (req, res) => {
       }
       const box = agentsLoad(AGENTS_FILE);
       agentsSweep(box);
+      const bid = b && b.id != null ? String(b.id).trim() : "", prev = bid ? [...box.agents, ...box.young].find(x => x.id === bid) : null, prevChange = prev && prev.change;
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-      agentsLinkSettle(box);
+      if (prevChange && !a.change && a.changeOff) changeAgentClear(prevChange, [a.id, a.aka]); // cleared by hand: the Changes row stops naming it (should-fix 12)
+      if (["start", "upsert", "update", "link", "link-change"].includes(b && b.event == null ? "upsert" : String(b && b.event))) agentsLinkSettle(box); // only events that can move a link read changes.json (should-fix 13)
       agentsSave(AGENTS_FILE, box);
       return json(res, 200, {last: box.last, agent: agentsView({last: box.last, agents: [a]}).agents[0]});
     }

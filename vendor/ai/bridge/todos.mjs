@@ -62,6 +62,9 @@ const FROM_RX = {
   file: /^[A-Za-z0-9._\/-]{1,300}$/,
 };
 const dotted = s => s.split("/").some(x => x === "..") || /\.\.|\/\/|^-/.test(s);
+// A link with a user name or password before the host ("https://x@evil.example/"): shown as a link, it reads as another
+// site (should-fix 17). One that does not parse is refused too.
+const hasUserinfo = s => { try { const u = new URL(s); return !!(u.username || u.password) || /^https?:\/\/[^/?#]*@/i.test(s); } catch (err) { return true; } };
 
 const fail = (code, message) => Object.assign(new Error(message), {code});
 // UTF-8 bytes at most, never splitting a character; an ellipsis marks the cut.
@@ -127,7 +130,8 @@ export function todoFrom(f, {app = "", now = Date.now(), findAgent = () => null}
   const one = (k, rx = FROM_RX[k]) => {
     if (o[k] == null || o[k] === "") return "";
     const v = String(o[k]).trim();
-    if (!rx.test(v) || (k !== "url" && k !== "change" && dotted(v))) throw fail(400, "from." + k + " is not a " + k + ": " + JSON.stringify(v.slice(0, 80)));
+    const bad = k === "url" ? hasUserinfo(v) : k === "change" ? /^-/.test(v) || v.includes("..") : dotted(v); // should-fix 16, 17
+    if (!rx.test(v) || bad) throw fail(400, "from." + k + " is not a " + k + ": " + JSON.stringify(v.slice(0, 80)));
     return v;
   };
   const out = {app: one("app") || app || "night-roll", at: now};
@@ -157,7 +161,8 @@ export function todoBranchChange(from, changes) {
   if (!from || !from.branch || from.change || !Array.isArray(changes)) return null;
   const repoOk = c => !from.repo || !c.repo || c.repo === from.repo || c.repo.endsWith("/" + from.repo) || from.repo.endsWith("/" + c.repo);
   const hits = changes.filter(c => c && c.source === from.branch && repoOk(c));
-  return hits.length === 1 ? hits[0] : null;
+  const open = hits.filter(c => c.state === "draft" || c.state === "open"), pick = open.length ? open : hits; // an open one first (as agents.mjs agentChangeFor)
+  return pick.length === 1 ? pick[0] : null;
 }
 
 // done / undo / delete / foryou / block / unblock / order on an id. block takes body.waitsOn (the list), unblock body.waitsOn

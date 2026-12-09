@@ -19,7 +19,8 @@
 // retarget and look (see changesView). Forge text (titles, branches, comments) lives here and in GET /v1/changes only:
 // a to-do wait keeps the id and the ref, the log the id and the state.
 // Filters (#1998, the plan's "Filters" and "Review (Filters)"): changes.json may hold filters: {ignoreRepos, maxAgeDays}
-// (absent = CHANGE_FILTER_DEFAULTS) and hidden: {repo?, age?} (counts only). A change a filter matches is not stored: a
+// (absent = CHANGE_FILTER_DEFAULTS) and hidden: {repo?, age?} (counts only), and swept: [{row, at, why}] (a swept row's
+// tombstone for 24 h, never served: changesRestore brings it back when a to-do waits on it again). A change a filter matches is not stored: a
 // write skips a new one (changesUpsertMany) and changesSweep removes a stored one, unless it is pinned (changePins: a to-do
 // waits on it, an agent is on it, the coordinator kept it, a hand-set stack, or a kept live change is drawn under it).
 import fs from "node:fs";
@@ -39,6 +40,9 @@ const LIVE = s => s === "draft" || s === "open";
 export const CHANGE_FILTER_DEFAULTS = Object.freeze({ignoreRepos: Object.freeze([]), maxAgeDays: 365});
 export const CHANGE_IGNORE_MAX = 50;
 export const CHANGE_AGE_DAYS_MAX = 3650;
+export const CHANGE_SWEPT_KEEP_MS = 24 * 3600 * 1000; // a swept row's tombstone (should-fix 2): a to-do that waits on it again in this time gets it back
+export const CHANGE_SWEPT_MAX = 100;
+export const CHANGE_AGENT_PIN_MS = 7 * 24 * 3600 * 1000; // an agent pin holds while its agent row is live, or finished less than this long ago
 const IGNORE_ENTRY = /^[A-Za-z0-9._\/-]{1,100}$/;
 const DAY_MS = 24 * 3600 * 1000;
 
@@ -71,6 +75,8 @@ export function changesLoad(file) {
     const j = JSON.parse(raw);
     if (j && Array.isArray(j.changes)) {
       const box = {last: +j.last || 0, changes: j.changes.filter(c => c && typeof c.id === "string")};
+      for (const c of box.changes) if (c.role != null && (c.role === "mine" || !CHANGE_ROLES.includes(c.role))) delete c.role; // an unknown role reads as mine (should-fix 8)
+      const swept = sweptFrom(j.swept); if (swept) box.swept = swept;
       if (j.checkedAt) box.checkedAt = +j.checkedAt;
       if (j.names && j.names.one && j.names.many) box.names = {one: String(j.names.one), many: String(j.names.many), ...(j.names.review ? {review: String(j.names.review)} : {})};
       const f = filtersFrom(j.filters); if (f) box.filters = f; // kept by every writer (review R6): a bad entry is dropped, not the key
@@ -195,7 +201,9 @@ export function changesUpsertMany(box, rows, now = Date.now(), findAgent = () =>
     try { out.push(changesUpsert(work, b, now, findAgent)); }
     catch (err) { throw fail(err.code || 400, "change " + (k + 1) + (b && b.id ? " (" + String(b.id).slice(0, 80) + ")" : "") + ": " + err.message); }
   });
+  if (work.swept) { const w = new Set(out.map(o => o.row.id)); work.swept = work.swept.filter(t => !w.has(t.row.id)); if (!work.swept.length) delete work.swept; } // written again: the tombstone is stale
   Object.assign(box, work);
+  if (!work.swept) delete box.swept;
   out.skipped = skipped;
   return out;
 }
@@ -299,18 +307,26 @@ export function changesFiltersPatch(box, patch, {allowReset = false} = {}) {
   const f = {ignoreRepos: next, maxAgeDays: age};
   if (box.filters && same(box.filters, f)) return false;
   if (!box.filters && same(changesFilters(box), f) && patch.maxAgeDays === undefined && !add.length) return false; // nothing to store: still the defaults
+  // a loosened filter's count is stale (should-fix 1): the age limit off or raised drops hidden.age; a repo un-ignored (or
+  // none left) drops hidden.repo. The counts are per reason, not per repo, so the next poll round counts them again.
+  const h = {...(box.hidden || {})};
+  if (age === 0 || (cur.maxAgeDays && age > cur.maxAgeDays)) h.age = 0;
+  if (!next.length || cur.ignoreRepos.some(e => remove.has(e.toLowerCase()))) h.repo = 0;
+  changesHiddenSet(box, h, false);
   box.filters = f; box.last++;
   return true;
 }
 // For each stored row a filter matches: {filtered: "repo"|"age", pin: reason|null}. waited: a Set of change ids an open to-do
 // waits on. The first pin that holds: wait (any state), then, while draft or open, agent, keep, stack (a hand-set parent or
 // base: the forge cannot give those back), kids (a draft or open row drawn under it stays: it is not matched, or kept).
-export function changePins(box, waited, now = Date.now()) {
+// agentHolds(agent id) (optional): whether an agent still pins its change (should-fix 4: false once its row is finished
+// more than CHANGE_AGENT_PIN_MS or gone). Left out, every agent pins. The row's agent field is never erased here.
+export function changePins(box, waited, now = Date.now(), agentHolds = null) {
   const f = changesFilters(box), out = new Map(), match = new Map();
   for (const c of box.changes) { const m = changeFilterMatch(c, f, now); if (m) match.set(c.id, m); }
   if (!match.size) return out;
   const {kids} = changesParents(box.changes), memo = new Map();
-  const own = c => waited && waited.has(c.id) ? "wait" : !LIVE(c.state) ? null : c.agent ? "agent" : c.keep ? "keep" : c.parent || c.base ? "stack" : null;
+  const own = c => waited && waited.has(c.id) ? "wait" : !LIVE(c.state) ? null : c.agent && (!agentHolds || agentHolds(c.agent)) ? "agent" : c.keep ? "keep" : c.parent || c.base ? "stack" : null;
   const pinOf = c => {
     if (memo.has(c.id)) return memo.get(c.id);
     memo.set(c.id, null); // the tree has no loops (changesParents cuts them); this guards a hand-edited file anyway
@@ -324,16 +340,56 @@ export function changePins(box, waited, now = Date.now()) {
 // Removes every stored row a filter matches that has no pin, and adds the counts to hidden (review R4). waited null (the
 // to-dos could not be read) sweeps nothing (review R2). A swept draft or open row holds nothing the forge cannot give back:
 // agent, keep, parent and base are pins. Answers {repo, age} removed (both 0 when nothing went); last moves once.
-export function changesSweep(box, waited, now = Date.now()) {
+// Each swept row leaves a tombstone ({row, at, why}) for CHANGE_SWEPT_KEEP_MS (should-fix 2): a to-do that waits on it
+// again (an undone tick) gets it back through changesRestore instead of a "gone" wait.
+export function changesSweep(box, waited, now = Date.now(), agentHolds = null) {
   const gone = {repo: 0, age: 0};
   if (!waited) return gone;
-  const pins = changePins(box, waited, now), drop = new Set();
+  const pins = changePins(box, waited, now, agentHolds), drop = new Set();
   for (const [id, p] of pins) if (!p.pin) { drop.add(id); gone[p.filtered]++; }
   if (!drop.size) return gone;
+  const tomb = box.changes.filter(c => drop.has(c.id)).map(row => ({row, at: now, why: pins.get(row.id).filtered}));
+  box.swept = [...(box.swept || []).filter(t => !drop.has(t.row.id) && now - t.at < CHANGE_SWEPT_KEEP_MS), ...tomb].slice(-CHANGE_SWEPT_MAX);
   box.changes = box.changes.filter(c => !drop.has(c.id));
   changesHiddenSet(box, {repo: ((box.hidden || {}).repo || 0) + gone.repo, age: ((box.hidden || {}).age || 0) + gone.age}, false);
   box.last++;
   return gone;
+}
+// Brings back swept rows (should-fix 2) whose ids are in `ids` (the changes a to-do waits on again), when the tombstone is
+// younger than CHANGE_SWEPT_KEEP_MS and the row is not stored. A draft or open row past the open cap stays a tombstone.
+// Each one taken back comes off hidden. Old tombstones go. Answers how many came back; last moves when anything changed.
+export function changesRestore(box, ids, now = Date.now()) {
+  const want = new Set(ids || []);
+  const before = (box.swept || []).length;
+  let swept = (box.swept || []).filter(t => now - t.at < CHANGE_SWEPT_KEEP_MS), n = 0;
+  const h = {...(box.hidden || {})};
+  for (const t of [...swept]) {
+    if (!want.has(t.row.id) || box.changes.some(c => c.id === t.row.id)) continue;
+    if (LIVE(t.row.state) && box.changes.filter(c => LIVE(c.state)).length >= CHANGES_OPEN_MAX) continue;
+    swept = swept.filter(x => x !== t);
+    box.changes.push({...t.row, rev: box.last + 1});
+    box.last++;
+    if (h[t.why]) h[t.why]--;
+    n++;
+  }
+  if (swept.length !== before) { if (swept.length) box.swept = swept; else delete box.swept; }
+  if (n) changesHiddenSet(box, h, false);
+  return n;
+}
+// Drops the tombstones past CHANGE_SWEPT_KEEP_MS (they can no longer come back): the timer's call, so a swept row's text
+// leaves the file on time even when nothing else is swept or restored. Answers how many went; last does not move (a
+// tombstone is never served).
+export function changesSweptExpire(box, now = Date.now()) {
+  const had = (box.swept || []).length;
+  if (!had) return 0;
+  const keep = box.swept.filter(t => now - t.at < CHANGE_SWEPT_KEEP_MS);
+  if (keep.length) box.swept = keep; else delete box.swept;
+  return had - keep.length;
+}
+function sweptFrom(j) {
+  if (!Array.isArray(j)) return null;
+  const out = j.filter(t => t && t.row && typeof t.row.id === "string" && Number.isFinite(+t.at) && (t.why === "repo" || t.why === "age")).slice(-CHANGE_SWEPT_MAX).map(t => ({row: t.row, at: +t.at, why: t.why}));
+  return out.length ? out : null;
 }
 // Sets hidden ({repo, age}; zeros drop out, all zero drops the key). Answers whether it changed; last moves when it did.
 export function changesHiddenSet(box, h, bump = true) {
@@ -388,10 +444,10 @@ function changesParents(rows) {
 // (updated, else created); roots with nothing draft or open in their subtree last, newest endedAt first. Kids the same way.
 // Live roots come grouped by role first (mine, then review, then watch), so a client draws one header per group: a row
 // belongs to its root's group (a kid of another role stays in its tree).
-export function changesView(box, since, {waited = null, now = Date.now()} = {}) {
+export function changesView(box, since, {waited = null, now = Date.now(), agentHolds = null} = {}) {
   const head = {last: box.last, ...(box.checkedAt ? {checkedAt: box.checkedAt} : {})};
   if (since != null && since !== "" && +since === box.last) return {...head, unchanged: true};
-  const rows = box.changes, {byId, parentOf, kids} = changesParents(rows), pins = changePins(box, waited, now);
+  const rows = box.changes, {byId, parentOf, kids} = changesParents(rows), pins = changePins(box, waited, now, agentHolds);
   const lookOf = new Map();
   const landing = (c, seen = new Set()) => { // where c's work ends up once its tracked parents are in
     if (seen.has(c.id)) return c.target;

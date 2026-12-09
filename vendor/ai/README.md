@@ -771,12 +771,17 @@ what it saw on the forge.
   the `url` path's start. At most 50 entries of `A-Z a-z 0-9 . _ - /`, 1 to 100 each. `maxAgeDays` 0 = off, else 1
   to 3650: a row whose `updated` (the forge's last-updated time) is older is old; no `updated` is never old. Every
   role and state alike. **Pins** keep a matching row stored and served with `pin` + `filtered: repo|age`: `wait` (an
-  open to-do waits on it, any state), and while draft or open `agent`, `keep` (`--keep yes`, the coordinator's),
+  open to-do waits on it, any state), and while draft or open `agent` (while that agent's row is live or finished less
+  than 7 days ago; gone from `agents.json` = no pin; the field is never erased), `keep` (`--keep yes`, the coordinator's),
   `stack` (a hand-set `parent` or `base`), `kids` (a live kept row is drawn under it). **The sweep**
   (`changesSweep`) removes each unpinned match and adds the count to `hidden`: in the filters write, at the end of
   every `POST /v1/changes`, and on the 60 s timer; never while `todos.json` does not parse. A swept live row holds
   nothing the forge cannot give back (agent, keep, parent, base are pins); a hand-written row the poll does not list
-  does not come back by itself. No backup is kept. The write side skips a **new** matching row before validating it
+  does not come back by itself. Each swept row leaves a tombstone in `changes.json` (`swept: [{row, at, why}]`, never
+  served) for 24 h: a to-do that waits on it again (un-ticked, `--todo-block`, `--todo-add --waits-on`) brings it
+  back (`changesRestore`, off the hidden count) instead of an orange "gone" wait; the 60 s timer takes a tombstone out of
+  the file once it is 24 h old (`changesSweptExpire`), also when no row is left. Loosening a filter (the age limit off
+  or raised, a repo un-ignored) zeroes that reason's hidden count until the next poll round counts again. The write side skips a **new** matching row before validating it
   (never named in a refusal or the log) unless its body sets agent, keep, parent or base, and answers `skipped:
   {repo, age}`; a stored row is always updated. A `{changes: [...]}` batch sets `hidden` to the poll's `skipped`
   plus what it skipped (the sweep adds its own). `POST /v1/changes` runs: upsert, prune, settle the to-dos, read the
@@ -795,7 +800,10 @@ what it saw on the forge.
   = `{ignoreRepos, maxAgeDays, held}` for the poll, built from `GET /v1/changes`), `--change-filters [--ignore-add
   <repo>]… [--ignore-remove <repo>]… [--max-age-days <n>] | --reset`, `--change-remove <id>`, `--change-list [--all] [--json]` (an indented tree), `--changes-names --one MR
   --many MRs [--review "To review"]` (the words on screen; default Change / Changes; `review`, up to 24 characters,
-  heads the rows to review). Quote ids in the shell (`'shop-api!41'`).
+  heads the rows to review). Quote ids in the shell (`'shop-api!41'`). `--change-filters` wins over `--change-list` on
+  one line (the poll asks `--change-filters --json --change-list`, so a bridge older than the filters answers its list
+  instead), and any `--change-*`, `--todo-*` or `--agent-*` command this build does not know exits 2 without starting a
+  server.
 - **Privacy** (tests: `tests/changes.test.mjs` lint, `tests/bridge.test.mjs` sentinel): forge text (titles, branches,
   comments, urls) is only in `changes.json` and `GET /v1/changes`: never in APNs, `/v1/status`, a terminal row, an AI
   context, `todos.json` (a wait keeps the id and the ref) or the log (`change <id>: open → merged`, id and state only).
