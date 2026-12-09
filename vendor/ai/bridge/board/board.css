@@ -6,6 +6,7 @@
   --bg: #0D1120; --panel: #161C30; --panel2: #1C2340; --grid: #242C48; --grid-soft: #1A2138;
   --text: #C7D0E8; --dim: #6B77A0; --accent: #5B78E8; --gold: #E4C36A;
   --mine: #1F2A55; --mine-edge: #2C3A70; --tick: #A3AED0; --tick-read: #4FB3FF;
+  --kind-you: #5BC48A; --kind-claude: #5B78E8; --kind-open: #8A93B3; /* #2033: For you green (= --ok), For Claude blue (= --accent), Open grey */
   --ok: #5BC48A; --warn: #E89A4B; --bad: #E0606A;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -89,6 +90,8 @@ a { color: var(--accent); }
 .subtabs { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
 .subtab { background: var(--panel); border: 1px solid var(--grid); border-radius: 14px; padding: 3px 12px; cursor: pointer; color: var(--dim); font-size: 13px; }
 .subtab.on { color: var(--text); border-color: var(--accent); }
+.subtab.kind-you { border-color: color-mix(in srgb, var(--kind-you) 45%, var(--grid)); } .subtab.kind-claude { border-color: color-mix(in srgb, var(--kind-claude) 45%, var(--grid)); } .subtab.kind-open { border-color: color-mix(in srgb, var(--kind-open) 40%, var(--grid)); }
+.subtab.on.kind-you { border-color: var(--kind-you); } .subtab.on.kind-claude { border-color: var(--kind-claude); } .subtab.on.kind-open { border-color: var(--kind-open); }
 .rows { display: flex; flex-direction: column; gap: 6px; }
 .group { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 10px 0 2px; font-weight: 600; background: none; border: 0; padding: 0; text-align: left; cursor: default; }
 .group.look { color: var(--warn); }
@@ -144,14 +147,18 @@ svg.graph { display: block; }
 .graph .node:focus { outline: none; }
 .graph .node:focus rect, .graph .node:hover rect { stroke: var(--accent); }
 .graph .node.ready rect { stroke: var(--ok); }
+.graph .node.kind-you rect { stroke: var(--kind-you); } .graph .node.kind-claude rect { stroke: var(--kind-claude); } .graph .node.kind-open rect { stroke: var(--kind-open); }
+.graph .node.dim { opacity: .35; }
 .graph .node.blocked { opacity: .6; }
 .graph .node.done { opacity: .4; }
 .graph .node.agent rect { fill: var(--panel2); }
-.graph .node.problem rect { stroke: var(--warn); }
+.graph .node.problem rect, .graph .node.problem.kind-you rect, .graph .node.problem.kind-claude rect, .graph .node.problem.kind-open rect { stroke: var(--warn); }
 .graph .node.flash rect { stroke: var(--gold); stroke-width: 3; }
 .graph text { fill: var(--text); font: 13px var(--sans); }
 .graph text.s { fill: var(--dim); font: 11px var(--mono); }
 .graph text.lone-head { fill: var(--dim); font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.graph text.lone-sub { font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+.graph text.lone-sub.kind-you { fill: var(--kind-you); } .graph text.lone-sub.kind-claude { fill: var(--kind-claude); } .graph text.lone-sub.kind-open { fill: var(--kind-open); }
 .graph .edge { fill: none; stroke: var(--dim); stroke-width: 1.5; }
 .graph .edge.done { stroke: var(--grid); }
 .graph .edge.problem { stroke: var(--warn); }
