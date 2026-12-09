@@ -229,6 +229,18 @@ parity with Night Roll's window (minus song features) is tracked row by row in `
   `.confirmationDialog(`, `UIAlertController`, or `UIPasteboard`. The one exemption is `CopyButton.swift`, which
   may name `UIPasteboard` because it only writes (Copy); Paste is the system `PasteButton`.
 - The bridge has ONE inbox: a note sent from the terminal with `--say` shows in Night Roll and in both native apps.
+- Claude speaks (#2006): `NoteSpeaker` reads a message aloud with the device's own `AVSpeechSynthesizer` (🔊 beside each of
+  Claude's messages, "Speak" in the message menu; tap again stops); `SpeechText.plain` strips Markdown and drops fenced code.
+  Settings "Read new notes aloud" (UserDefaults `BridgeChat.readAloud`, default off) reads each new note as it arrives. A
+  `-uitest` / hosted-test launch, `-mute` or `NR_MUTE=1` is silent: the button still shows "speaking" (value
+  "speaking, silent") but no synthesizer is ever made (`NoteSpeaker.silentLaunch` asks the process on every platform, so
+  `swift test` on the Mac counts). Read-aloud reads only a note sent in the last `NoteSpeaker.freshFor` (2 minutes): never
+  the backlog of a launch or a reconnect. `NoteSpeaker.background(_:)` (the window's scene phase) stops the voice and
+  reads nothing until the app is back.
+- Usage line (#2006): Settings shows `GET /v1/usage` (bridge/usage.mjs) as one line of tokens per model, newest recorded
+  day and last 7 days; hidden on `available: false` or a 404 (older bridge). `BRIDGE_USAGE_FILE` overrides the source
+  (default `~/.claude/improve/history.jsonl`, written by the improve miner; the bridge only reads it). Who may read it:
+  the other read routes' rules (the token when set; pages refused under `--web none`; not on the web board's route list).
 
 ## Front Desk and Worker (bridge side)
 
@@ -651,9 +663,12 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
 
 - Kinds: `for-you` (the main list; `for-josh` is taken as another name), `result` (a finding; same list, small
   "Result" tag), `for-claude` (what the assistant owes; its own tab) and `open` (undecided or future questions; its own
-  tab). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?, blockedBy?, readyAt?, order?, from?, noDetail?}`. Title 300 characters, detail
+  tab). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?, blockedBy?, readyAt?, order?, from?, noDetail?, pushedAt?}`. Title 300 characters, detail
   8 KB (lines starting `$ `, or inside a ``` fence, are commands: the apps give each a copy button). 200 open at most (a
   201st is refused with 409, never dropped); 200 done (the oldest tick goes).
+- **Your turn (O3).** A `for-you` row the bridge itself moves from blocked to ready pushes "Your turn" + its title to
+  NR Chat once (`pushedAt`, never served); a tap opens this panel on the row. Ready `for-you` rows also count in the app
+  icon's badge (docs/apns.md).
 - CLI (from this Mac only, like `--agent-*`):
   `--todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]`,
   `--todo-done <id>`, `--todo-undo <id>`, `--todo-delete <id>`, `--todo-list [--all] [--ready] [--kind <kind>]`.
@@ -850,6 +865,11 @@ what it saw on the forge.
   closed" (`BridgeChat.changesEndedCollapsed`). A to-do's change chip reads "<one> <ref> <title>" with the title from the
   app's own rows (`TodosStore.changeChipText`). `StubBridge.setChanges(_:names:checkedAt:)`, `.markChangeMerged(_:)`,
   `ChangesFixture` (neutral stub data) for tests.
+
+- **Fix it** (#2006): on his own live rows with `pipeline: failed` or `comments.open > 0`, NR Chat and the web board show
+  "Fix it". A tap asks in the row; Send posts one ordinary chat message through the client's own send (`POST
+  /v1/terminal`): `Fix change <id>: pipeline failed, 3 new comments`, the id and the reason only, never forge text. The
+  bridge adds nothing: no route, nothing started by itself.
 
 ## Web board (#1981 to #1985)
 

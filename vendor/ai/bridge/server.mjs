@@ -293,6 +293,11 @@
 // on GET /v1/status as `quota` (this account's own bridge-wide usage, not
 // per-session).
 //
+// GET /v1/usage (#2006, bridge/usage.mjs): tokens per model, newest recorded
+// day and last 7 days, from the improve miner's ~/.claude/improve/history.jsonl
+// (BRIDGE_USAGE_FILE overrides). Counts only, read-only; no file =
+// {available: false}. The apps' Settings line; no share of any plan.
+//
 // Warm auto-Compact: a turn's ring row already has `ctxTokens` (the last
 // assistant stream event's usage, i.e. what's actually sitting in context
 // right now). The instant a turn's JOB ENDS SUCCESSFULLY (never on error)
@@ -340,9 +345,10 @@ import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN} from "./board.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoWaits} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
+import {usageRead} from "./usage.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsSettleChanges, agentsChangeOwners, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -1436,6 +1442,7 @@ function terminalNotify() { // a row was just added: answer every parked long-po
 // default watcher's cursor (term-seen-ai: the watcher moves it when it prints, the hook when it hands rows over), or, for an
 // app's own message, deliveredAt. Only rows after the ship-time watermark count, so history is never owed.
 const AI_APPS = ["night-roll", "guitar", "tuner", "chat", "piano", "front-desk"]; // term-watch.sh's default set
+const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(os.homedir(), ".claude", "improve", "history.jsonl"); // GET /v1/usage (bridge/usage.mjs): only ever read
 const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-seen-ai");
 const earCursor = () => { try { const n = parseInt(fs.readFileSync(TERM_SEEN_AI, "utf8").trim(), 10); return Number.isFinite(n) ? n : null; } catch (err) { return null; } };
 const EAR_WATERMARK_FILE = path.join(STATE_DIR, "ear-watermark");
@@ -1512,7 +1519,7 @@ const asks = new Map(); // id → card {id, kind: "permission"|"blocked", sessio
 const grants = []; // {session, tool, hash, expires}: Josh's one-time OK for a blocked call. Never in a file the AI could write; consumed by GET /v1/grants
 const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: {id, res, timer}
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
-const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined}); // push for new cards; key in <state>/apns/ (docs/apns.md)
+const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge()}); // push for new cards; key in <state>/apns/ (docs/apns.md)
 const ASKS_LOG = path.join(STATE_DIR, "asks.jsonl"); // a log only, never read back
 // Stem separation + notes on the Mac (bridge/stems.mjs, docs/stems.md). The engine is a python venv the install
 // script makes under <state>/stems/; BRIDGE_STEMS_PY/BRIDGE_STEMS_SCRIPT point elsewhere (tests: node + a fake).
@@ -1633,6 +1640,16 @@ function asksSweep() {
 const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind !== "question").map(askCard); }; // what every app build draws as Allow/Deny
 const openCards = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind === "question").map(askCard); }; // the new kinds: only new builds read this field
+// The app icon's badge (O5): what waits on the person now — open cards of every kind plus ready for-you to-dos. Every push
+// carries it and GET /v1/status answers it, so the apps set the same number on each poll. A count only; no side effects
+// (no sweep: an expired card is counted out by its time).
+function pushBadge(now = Date.now()) {
+  let n = 0;
+  for (const a of asks.values()) if (a.status === "open" && now < a.expiresAt) n++;
+  const box = todosLoad(TODOS_FILE), byId = new Map(box.todos.map(x => [x.id, x]));
+  for (const t of box.todos) if (!t.done && t.kind === "for-you" && !todoWaits(box, t, byId).length) n++;
+  return n;
+}
 // Keep the Mac awake (bridge/awake.mjs, #2006): reasons = live Agents rows (running/waiting, not gone quiet, a sign of life in the last 6 h) + open cards
 // of any kind, checked every 15 s. Only parseOpts turns it on: a caller that builds its own opts keeps today's bridge.
 const awake = createAwake({on: opts.AWAKE === "on", bin: process.env.BRIDGE_AWAKE_BIN || undefined, log: s => console.log(s)}); // BRIDGE_AWAKE_BIN, BRIDGE_AWAKE_TICK_MS: tests only
@@ -1785,16 +1802,31 @@ function todoAgentRows() {
 }
 // TODO READY (build 2): a for-claude row whose last wait just ended wakes the main session through the watcher
 // (tools/term-watch.sh prints "TODO READY #<id> [for-claude] <title>"). The bridge's own row: never owed, never an outage.
-function todosReadyRows(box, ids) {
+// "Your turn" (O3): a for-you row whose last wait just ended pushes once to the note-push apps' devices (pushedAt on the
+// row, so never twice). `byHand`: the row a person just unblocked or added in this request (no push: they are looking at it).
+function todosReadyRows(box, ids, byHand = null) {
   let added = 0;
+  const turn = [];
   for (const id of ids || []) {
     const t = box.todos.find(x => x.id === id);
+    if (t && !t.done && t.kind === "for-you" && !t.pushedAt && id !== byHand) turn.push(t);
     if (!t || t.done || t.kind !== "for-claude") continue;
     terminalAdd(t.title, null, DEFAULT_APP, null, {kind: "todoready", todo: {id: t.id, kind: t.kind}});
     console.log(`to-do #${t.id} [${t.kind}] ready`);
     added++;
   }
   if (added) terminalNotify();
+  if (turn.length) todosTurnPush(box, turn);
+}
+function todosTurnPush(box, rows) {
+  if (!apns.configured()) return; // push off: nothing marked, nothing sent
+  const at = Date.now();
+  for (const t of rows) t.pushedAt = at;
+  todosSave(TODOS_FILE, box);
+  for (const t of rows) {
+    console.log(`to-do #${t.id} [for-you] ready: Your turn pushed`);
+    apns.notifyTodo({id: t.id, title: t.title}, NOTE_PUSH_APPS).catch(err => console.error("APNs: " + err.message));
+  }
 }
 // Who may send a to-do action: done / undo / delete / foryou anyone who reaches the bridge; block and order only this Mac;
 // unblock (the apps' "Move to ready") also a tailnet caller, but only on a bridge with a decision listener (it is reached
@@ -2358,7 +2390,7 @@ const server = http.createServer(async (req, res) => {
     let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent, todoFindChange); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (b.action === "undo" && r.changed && r.todo) changesRestoreFor((r.todo.blockedBy || []).filter(w => w.change != null).map(w => w.change)); // un-ticked: its swept change comes back, not "gone" (should-fix 2)
     const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
-    if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready); }
+    if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready, b.action === "unblock" ? +todoAct[1] : null); }
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
@@ -2373,7 +2405,7 @@ const server = http.createServer(async (req, res) => {
       let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange, {posted: true}); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
       todosSave(TODOS_FILE, box);
-      todosReadyRows(box, settled.ready);
+      todosReadyRows(box, settled.ready, t.id);
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
       return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
     }
@@ -2762,6 +2794,10 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, appState);
     }
   }
+  if (url.pathname === "/v1/usage") { // the apps' Settings usage line (#2006, plan item 11): token counts per model from the improve miner's history; read-only
+    if (req.method !== "GET") return json(res, 405, {error: {message: "GET only"}});
+    return json(res, 200, usageRead(USAGE_FILE));
+  }
   if (url.pathname === "/v1/doctor" && req.method === "GET") { // tools/bridge-doctor.mjs (work-ready plan B5): how this bridge was started; nothing secret
     return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON, ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
   }
@@ -2770,7 +2806,7 @@ const server = http.createServer(async (req, res) => {
       const app = req.board ? BOARD_APP : appIdOf(url.searchParams.get("app")), box = statusAll(app); // the board's app is the server's choice (review S8)
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }

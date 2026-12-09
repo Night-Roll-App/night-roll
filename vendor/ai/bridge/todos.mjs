@@ -7,7 +7,8 @@
 //   - ticked, un-ticked or deleted from the apps (or --todo-done): POST /v1/todos/<id>/action {action: done|undo|delete}
 //   - read: GET /v1/todos[?since=last] → {last, todos} (all of them), or {last, unchanged: true} when nothing moved
 // todos.json: {last, next, todos: [row]}. A row is {id, title, detail?, kind, app?, note?, created, done, doneAt?, rev,
-// blockedBy?, blk?, readyAt?, order?, from?, noDetail?}.
+// blockedBy?, blk?, readyAt?, order?, from?, noDetail?, pushedAt?}. pushedAt (never served): when the bridge sent this for-you
+// row's one "Your turn" push (server.mjs todosReadyRows, O3).
 // Where it came from (#1999, #2000): every new row stores `from` {app, at, msg?, agent?, label?, repo?, branch?, worktree?,
 // change?, url?, commits?, files?} so a person who forgot the context can still act on it (the apps' detail view shows it,
 // each link tappable). Every value is checked by charset and length (todoFrom) and is only ever shown or matched, never run.
@@ -246,7 +247,7 @@ export function todosView(box, since) {
     return d;
   };
   const serve = t => {
-    const {blockedBy, blk, readyAt, ...r} = t;
+    const {blockedBy, blk, readyAt, pushedAt, ...r} = t;
     if (t.done) return r;
     const w = waits.get(t.id);
     if (w) {

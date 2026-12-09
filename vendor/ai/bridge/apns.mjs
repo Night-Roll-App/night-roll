@@ -1,4 +1,5 @@
-// bridge/apns.mjs — Apple Push for new permission cards (Josh #1093: an Allow card expired unseen).
+// bridge/apns.mjs — Apple Push for new permission cards (Josh #1093: an Allow card expired unseen), notes, the outage alarm and
+// "Your turn" to-dos (O3). Cards carry Allow/Deny (category NR_ASK, O1) and break through a Focus; every push carries the badge (O5).
 // Token auth: an ES256 JWT signed with the .p8 key, over HTTP/2 (node:http2 + node:crypto, no deps).
 // Files, all under <state dir>/apns/: AuthKey_<KEYID>.p8, config.json {keyId, teamId}, devices.json
 // (written by POST /v1/apns/register; the 20 most recent registrations; `muted: true` = registered but never pushed to). No key or config = push is off: one log line, nothing else.
@@ -45,8 +46,29 @@ export function noteAlert(n) { // a note's notification: the first non-empty lin
   return {title: "Claude", body: line.length > 180 ? line.slice(0, 179) + "\u2026" : line};
 }
 
-// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests). Returns {register, notifyAsk, notifyNote, notifyAll, configured, devices}.
-export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now}) {
+// A for-you to-do that just turned ready (O3, "Your turn"): its title, cut to 110.
+export function todoAlert(t) {
+  const title = one(t && t.title);
+  return {title: "Your turn", body: title.length > 110 ? title.slice(0, 109) + "\u2026" : title || "A to-do is ready"};
+}
+
+// Allow / Deny on the notification itself (O1): the apps register category NR_ASK with an Allow that needs the device
+// unlocked and a Deny. A question card needs the app (it has options to pick), so it gets no category.
+export const ASK_CATEGORY = "NR_ASK";
+// How a push ranks itself (O5): a card breaks through a Focus (time-sensitive; it expires unseen otherwise), a note and a
+// to-do do not. The badge (`badge` below) is the number of things waiting on the person, the same number the apps set.
+export function askAps(a, alert, badge) {
+  const aps = {alert, sound: "default", "thread-id": "asks", "interruption-level": "time-sensitive", "relevance-score": 1};
+  if (a.kind === "permission" || a.kind === "blocked") aps.category = ASK_CATEGORY;
+  return withBadge(aps, badge);
+}
+const withBadge = (aps, badge) => { if (Number.isInteger(badge) && badge >= 0) aps.badge = badge; return aps; };
+
+// opts: dir (the apns/ folder), hosts (override, tests), log (console.log), now (clock, tests), badge (() => the count of
+// open cards + open question cards + ready for-you to-dos; a throw or a non-number leaves the badge out). Returns
+// {register, notifyAsk, notifyNote, notifyAll, notifyTodo, configured, devices}.
+export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Date.now, badge = null}) {
+  const badgeNow = () => { if (!badge) return null; try { const n = badge(); return Number.isInteger(n) && n >= 0 ? n : null; } catch (err) { return null; } };
   const DEV_FILE = path.join(dir, "devices.json");
   let cfg, warned = false, jwt = null, jwtAt = 0, jwtSig = "", rejected = null; // rejected: {at, sig} after Apple refused the token
   const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (err) { return d; } };
@@ -102,7 +124,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     }
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; } // a changed key/config takes effect on the next push
     const alert = askAlert(a, t);
-    const payload = JSON.stringify({aps: {alert, sound: "default", "thread-id": "asks"}, ask: a.id, app: a.app});
+    const payload = JSON.stringify({aps: askAps(a, alert, badgeNow()), ask: a.id, app: a.app});
     return pushAll(targets, payload, String(a.id).slice(0, 64), Math.floor(a.expiresAt / 1000), t);
   }
 
@@ -115,7 +137,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (!targets.length) return {sent: 0, tried: 0};
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
-    const payload = JSON.stringify({aps: {alert: noteAlert(n), sound: "default", "thread-id": "notes"}, note: n.id, app: n.app});
+    const payload = JSON.stringify({aps: withBadge({alert: noteAlert(n), sound: "default", "thread-id": "notes", "interruption-level": "active", "relevance-score": 0.5}, badgeNow()), note: n.id, app: n.app});
     return pushAll(targets, payload, "note-" + n.id, Math.floor(t / 1000) + 86400, t);
   }
 
@@ -129,8 +151,21 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
     if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
     const body = String(alert && alert.body || "").slice(0, 180);
-    const payload = JSON.stringify({aps: {alert: {title: String(alert && alert.title || "Claude").slice(0, 60), body}, sound: "default", "thread-id": "notes"}});
+    const payload = JSON.stringify({aps: withBadge({alert: {title: String(alert && alert.title || "Claude").slice(0, 60), body}, sound: "default", "thread-id": "notes"}, badgeNow())});
     return pushAll(targets, payload, String(collapseId || "alarm").slice(0, 64), Math.floor(t / 1000) + 3600, t);
+  }
+
+  // "Your turn" (O3): a for-you to-do the bridge itself moved from blocked to ready, to the devices of `apps` (the note-push
+  // apps: NR Chat). The payload carries the row's id and its title only; a tap opens the To-do panel on that row.
+  async function notifyTodo(row, apps) {
+    if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
+    const t = now();
+    const targets = devices().filter(d => !d.muted && (apps || []).includes(d.app));
+    if (!targets.length) return {sent: 0, tried: 0};
+    if (rejected && rejected.sig === cfg.sig && t - rejected.at < JWT_RETRY_FLOOR_MS) return {sent: 0, tried: targets.length, waiting: JWT_RETRY_FLOOR_MS - (t - rejected.at)};
+    if (!jwt || rejected || jwtSig !== cfg.sig || t - jwtAt > JWT_TTL_MS) { jwt = makeJwt(cfg.pem, cfg.keyId, cfg.teamId, Math.floor(t / 1000)); jwtAt = t; jwtSig = cfg.sig; rejected = null; }
+    const payload = JSON.stringify({aps: withBadge({alert: todoAlert(row), sound: "default", "thread-id": "todos", "interruption-level": "active"}, badgeNow()), todo: row.id});
+    return pushAll(targets, payload, "todo-" + row.id, Math.floor(t / 1000) + 86400, t);
   }
 
   async function pushAll(targets, payload, collapseId, expiresSec, t) {
@@ -153,5 +188,5 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     if (dead.size) save(devices().filter(d => !dead.has(d.token)));
     return {sent, tried: targets.length};
   }
-  return {register, notifyAsk, notifyNote, notifyAll, configured, devices};
+  return {register, notifyAsk, notifyNote, notifyAll, notifyTodo, configured, devices};
 }
