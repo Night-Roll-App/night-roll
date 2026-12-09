@@ -335,7 +335,7 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
-import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread} from "./board.mjs";
+import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText} from "./board.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText} from "./changes.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, AGENT_SHIP_STATES} from "./agents.mjs";
@@ -1196,7 +1196,7 @@ const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "ch
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
 function terminalRead(id) { const box = terminalAll(), m = box.msgs.find(x => x.id === id); if (!m || m.readAt) return; const now = Date.now(); m.readAt = now; if (!m.deliveredAt) m.deliveredAt = now; writeJSON(TERMINAL_FILE, box); }
-const tickRows = app => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}), text: m.text, ...(m.device ? {device: m.device} : {}), ...(m.replyTo ? {replyTo: m.replyTo} : {})})); // text/device/replyTo (web board review R3): a client draws a message another device (or the board) sent; old builds ignore them // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
+const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}), ...tickText(m, device), ...(m.device ? {device: m.device} : {}), ...(m.replyTo ? {replyTo: m.replyTo} : {})})); // text/device/replyTo (web board review R3): a client draws a message another device (or the board) sent; old builds ignore them; text left out for the caller's own rows and capped (tickText) // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
@@ -1929,6 +1929,7 @@ function boardGate(req, res) {
   const h = req.headers, refuse = (code, message, extra) => { res.boardKeyed = true; refusedLog(`board request refused (${code}): ${req.method} ${String(req.url).slice(0, 80)}: ${message}`); json(res, code, {error: {message, ...(extra || {})}}); return true; };
   if (h["x-board-key"] != null) {
     const hw = hostError(req); if (hw) return refuse(403, hw[1]);
+    if (!isIpHost(h.host)) return refuse(403, "the board works only at its IP address (http://127.0.0.1:" + PORT + "/board/), never by a name such as localhost");
     if (!keyEquals(String(h["x-board-key"]), BOARD_KEY)) return refuse(403, "this board's key is old: reload the page", {code: "board-key"});
     if (!fromThisMac(req)) return refuse(403, "the board works only in a browser on the Mac that runs the bridge");
     const hd = keyedHeaderError(h); if (hd) return refuse(403, hd);
@@ -1945,11 +1946,13 @@ function boardGate(req, res) {
   const entry = BOARD_FILES[url.pathname];
   if (!entry) return text(404, "not found");
   const isDoc = entry[0] === "index.html";
+  const to = isDoc ? boardLocalRedirect(h, url.pathname, HOST) : null; // localhost may be ::1, where another account could bind: the page lives at its IP
+  if (to) { res.writeHead(302, {location: to, "cache-control": "no-store"}); res.end(); return true; }
   if (isDoc && isForeignNavigation(h)) return text(403, OPEN_PAGE, boardFileHeaders("text/html; charset=utf-8", true));
   const se = staticError(h); if (se) { refusedLog(`board page refused (${se[0]}): ${url.pathname}: ${se[1]}`); return text(se[0], se[1]); }
   let body;
   try { body = fs.readFileSync(path.join(BOARD_DIR, entry[0])); } catch { return text(404, "the board's built files are missing (bridge/board/)"); }
-  if (isDoc) body = fillKey(body.toString("utf8"), fromThisMac(req) && isDocumentLoad(h) ? BOARD_KEY : ""); // rule 3: the key only to a browser on this Mac, only in the page itself
+  if (isDoc) body = fillKey(body.toString("utf8"), fromThisMac(req) && isDocumentLoad(h) && isIpHost(h.host) ? BOARD_KEY : ""); // rule 3: the key only to a browser on this Mac, only in the page itself
   return text(200, body, boardFileHeaders(entry[1], isDoc));
 }
 
@@ -2005,7 +2008,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (url.pathname === "/v1/inbox") { // notes from the terminal: the client polls with ?since=<last id it showed>
-    if (req.method === "GET") { const since = +(url.searchParams.get("since") || 0) || 0; const app = appIdOf(url.searchParams.get("app")); const box = inboxAll(), ticks = tickRows(app); return json(res, 200, {last: box.last, notes: box.notes.filter(n => n.id > since && forApp(n, app)), ...(ticks.length ? {ticks} : {})}); }
+    if (req.method === "GET") { const since = +(url.searchParams.get("since") || 0) || 0; const app = appIdOf(url.searchParams.get("app")); const box = inboxAll(), ticks = tickRows(app, req.headers["x-nr-device"]); return json(res, 200, {last: box.last, notes: box.notes.filter(n => n.id > since && forApp(n, app)), ...(ticks.length ? {ticks} : {})}); }
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       let images; try { images = imageRefs(b && b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
@@ -2468,7 +2471,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (url.pathname === "/v1/doctor" && req.method === "GET") { // tools/bridge-doctor.mjs (work-ready plan B5): how this bridge was started; nothing secret
-    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON});
+    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON, ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
   }
   if (url.pathname === "/v1/status") { // "what Claude Code is doing" — GET for a client's poll, POST from --status or a session announcing a step
     if (req.method === "GET") {
@@ -2703,13 +2706,14 @@ if (DECIDE_ADDR) {
   const bindDecide = () => decideServer.listen(+dPort, dHost, () => console.log(`decisions: http://${dHost}:${dPort} (approver ${APPROVER || "UNSET"} from ${APPROVER_IPS.join(", ") || "NO DEVICE"}${WHOIS ? ", whois via " + WHOIS : ", no whois"})`));
   decideServer.on("error", err => { console.error(`decision listener ${dHost}:${dPort}: ${err.message}; retrying in 15 s`); setTimeout(bindDecide, 15000).unref(); });
   bindDecide();
-  if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}: the decision peer comes from a header. Tests only.`);
 } else console.log("decisions: OFF (set BRIDGE_DECIDE_ADDR=<tailnet ip>:<port>); every POST /v1/asks/:id is 403");
 
+if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}: every caller's address (decisions, "this Mac", the board) comes from a header any client can send. Tests only: unset it.`);
 server.listen(PORT, HOST, async () => {
   const {models} = await listModels();
   console.log(`${profile.label || "claude-bridge"}: http://${HOST}:${PORT}` + (TOKEN ? " (token required)" : "") +
     `\n  web pages:   ${WEB === "open" ? "allowed (any origin)" : "refused" + (WEB_NOTE ? " (did not understand --web/BRIDGE_WEB " + WEB_NOTE.slice(0, 40) + ")" : "")}` +
+    (PEER_HEADER ? `\n  WARNING:     BRIDGE_TESTS_PEER_HEADER is set (${PEER_HEADER}): callers can claim any address. Tests only.` : "") +
     `\n  board:       ${BOARD_ON ? `http://${HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST}:${PORT}/board/ (this Mac only; chat app ${BOARD_APP})` : "off" + (BOARD_NOTE ? " (" + BOARD_NOTE + ")" : "")}` +
     `\n  claude code: ${claudeOk ? "yes (read-only, repo " + REPO + ")" : CLAUDE_MODE === "off" ? "off" + (CLAUDE_NOTE ? " (did not understand " + CLAUDE_NOTE + ")" : "") : "not installed"}` +
     `\n  upstreams:   ${(upstreams.length ? upstreams : AUTO_UPSTREAMS).map(u => u.name + "=" + u.url).join(", ")}${upstreams.length ? "" : " (auto: listed only while running)"}` +

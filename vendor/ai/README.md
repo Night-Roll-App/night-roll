@@ -761,7 +761,10 @@ MRs and the to-do Graph side by side, with a chat pane that is hidden until you 
 dev tools only), built files committed in `bridge/board/` (`index.html`, `board.js`, `board.css`, `SOURCE`), so the
 bridge needs no build step and no npm at run time.
 
-- **Open it** by typing the address (or a bookmark). A link to it from another page shows a small page with an "Open
+- **Open it** by typing the address (or a bookmark) with the IP, `127.0.0.1`: the key is written only into a page
+  loaded by an IP address, and a keyed request is taken only with an IP in its Host. A document load of
+  `http://localhost:<port>/board/` is sent (302) to `http://127.0.0.1:<port>/board/`, because `localhost` may resolve
+  to `::1`, where another account on this Mac could listen on the same port. A link to it from another page shows a small page with an "Open
   the board" link instead; the bridge's banner and `tools/bridge-doctor.mjs` print the address. `--board-page off`
   (or `BRIDGE_BOARD=off`, or `profile.board: "off"`) turns it off.
 - **Under the browser lock** (`--web none`) a page may not call the bridge; the board gets through with a key the
@@ -774,16 +777,25 @@ bridge needs no build step and no npm at run time.
 - **Sending:** the chat pane's message goes to `POST /v1/terminal` as `{text}` only (JSON, at most 20000 characters,
   30 a minute); the bridge sets the app (`profile.boardApp`, default `chat`, the NR Chat conversation) and the device
   (`board`). It is answered like any NR Chat message, including a push to your phone, and NR Chat shows it in the
-  conversation (the ticks carry its words; review R3).
+  conversation (the ticks carry its words; review R3). The inbox ticks leave the words out of the caller's own rows (its
+  `x-nr-device`) and cut the rest at 4000 characters with `textCut: true`. Typing `restart claude` in the board asks
+  the keeper to replace a Claude that stopped listening, exactly as it does from NR Chat (the bridge writes
+  `keeper.restart`; with no keeper installed it says so in a note).
 - **The conversation** comes from `GET /v1/board/thread` (your messages and the AI's notes for that app, with a `rev`
   so a poll that changed nothing answers `{unchanged}`); reading it marks nothing delivered or read.
+- **`/shapes` and any other static mount** (`profile.shapes`, `--web open` only) is the board's origin too: a page
+  there could read the board's key out of the board's page. Keep untrusted HTML out of that folder.
+- **`BRIDGE_TESTS_PEER_HEADER`** (tests only) lets any caller claim any address, the board's "this Mac" check included:
+  the banner and `tools/bridge-doctor.mjs` warn when it is set.
 - **Browser extensions** with access to all sites can read the page's key or drive the page; such an extension can
   already call the bridge today, so this is not a new hole.
 - **Build:** `cd board && npm ci && npm run build` (spago bundle, then `tools/stamp.mjs` copies `static/` and writes
   `SOURCE`, a hash of the sources). `npm test` runs the PureScript specs; `tests/board-build.test.mjs` fails when the
   committed build does not match its sources or the routes' shapes moved from `board/test/fixtures/`
   (`node board/tools/fixtures.mjs` rewrites them). `npm run dev` starts a throwaway bridge (its own port and state,
-  seeded rows) to open the board against. CI's `board` job rebuilds and fails on any difference.
+  seeded rows) to open the board against. CI's `board` job rebuilds and fails on any difference; it runs only when
+  `board/`, `bridge/board/`, the board's server rules or the routes behind its fixtures change (otherwise it reports
+  a skip that counts as a pass, so it can be a required check).
 - **Layout:** under 900 px one pane (the tab bar picks it); from 900 px two columns; from 1400 px Chat (when shown),
   Agents, To do and MRs side by side, the Graph in their place on its tab. Keys: `1`-`4` panels, `c` Chat, `m` write,
   `j`/`k` rows, Enter jumps to what a row waits on, `/` filter, `f` next To do tab, `r` refresh, `?` the list.

@@ -50,6 +50,18 @@ export const OPEN_PAGE = "<!doctype html><meta charset=\"utf-8\"><title>Board</t
 // Review S2: the key goes only into a document load (not a fetch of the HTML by a script, which a same-origin page could
 // do anyway, but this keeps the key out of everything that is not the page itself).
 export const isDocumentLoad = h => ["", "document"].includes(String(h["sec-fetch-dest"] || "")) && ["", "navigate"].includes(String(h["sec-fetch-mode"] || ""));
+// The Host header's name, without the port (an IPv6 literal keeps its brackets), lower case.
+export const hostName = host => { const h = String(host || "").trim().toLowerCase(); return h.startsWith("[") ? h.slice(0, h.indexOf("]") + 1) : h.replace(/:\d+$/, ""); };
+// The key is filled in, and a keyed request accepted, only when the page was loaded by an IP literal: "localhost" can
+// resolve to ::1, where another account on this Mac could bind the same port and be handed the board's origin (code
+// review should-fix 1). A document load by localhost is sent to 127.0.0.1 instead (boardLocalRedirect).
+export const isIpHost = host => { const n = hostName(host); return /^\d{1,3}(\.\d{1,3}){3}$/.test(n) || /^\[[0-9a-f:.]+\]$/.test(n); };
+// The address a document load of http://localhost:<port>/board/... goes to (302), or null.
+export function boardLocalRedirect(h, pathname, listenHost) {
+  if (hostName(h.host) !== "localhost" || !isDocumentLoad(h)) return null;
+  const port = (/:(\d+)$/.exec(String(h.host || "").trim()) || [])[1];
+  return "http://" + (listenHost === "::1" ? "[::1]" : "127.0.0.1") + (port ? ":" + port : "") + pathname;
+}
 // Rule 3: the key, filled into the page's meta tag. The key is base64url, so it never needs escaping.
 export const fillKey = (html, key) => html.replace('<meta name="board-key" content="">', `<meta name="board-key" content="${key}">`);
 
@@ -118,4 +130,16 @@ export function boardThread(terminalBox, inboxBox, app, opts) {
   rows = rows.slice(-limit);
   const rev = crypto.createHash("sha256").update(JSON.stringify(rows)).digest("base64url").slice(0, 22);
   return {rev, rows, more};
+}
+
+// GET /v1/inbox ticks (web board review R3, code review should-fix 3): a row's words go only to a client that did not
+// send it (its x-nr-device differs; a row with no device, or a caller with none, keeps them as before), and at most
+// TICK_TEXT_MAX characters with textCut: true, so a 30-row poll every few seconds stays small.
+export const TICK_TEXT_MAX = 4000;
+export const deviceIdOf = v => String(v == null ? "" : v).replace(/[^\w.-]/g, "").slice(0, 64);
+export function tickText(m, callerDevice) {
+  const me = deviceIdOf(callerDevice);
+  if (me && m.device && m.device === me) return {};
+  const t = String(m.text == null ? "" : m.text);
+  return t.length > TICK_TEXT_MAX ? {text: t.slice(0, TICK_TEXT_MAX), textCut: true} : {text: t};
 }

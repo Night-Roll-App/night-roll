@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: web board hardening (opens on 127.0.0.1 only, smaller message checks).
 - AI bridge: a web board at /board/ (agents, to-dos, MRs, graph, chat) for the Mac running the bridge; nothing else changes at home.
 - AI bridge: a read-only to-do graph route (/v1/todos/graph) for the chat app's Graph view.
 - AI bridge: question cards for the work setup, an MRs/Changes list for apps that use one, and a one-screen setup check (bridge-doctor); nothing changes at home until used.
