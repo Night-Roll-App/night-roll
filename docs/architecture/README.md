@@ -1,5 +1,8 @@
 # Architecture
 
+> The suite-wide diagram (devices, tailnet, bridge, NR Chat, boards, apps, shipping) now lives in
+> [nr/ARCHITECTURE.md](https://github.com/Night-Roll-App/nr/blob/main/ARCHITECTURE.md); the pages below stay as per-system detail.
+
 Diagrams and short write-ups for everything in the Night Roll suite,
 written from the code on 2026-12-02. Diagrams are Mermaid; GitHub renders
 them in place. A one-page overview of the same diagrams is also published

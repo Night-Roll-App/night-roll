@@ -41,7 +41,7 @@ a { color: var(--accent); }
 <nav aria-label="Sections"><ul><li><a href="#suite">The suite on one page</a></li><li><a href="#night-roll-web">Night Roll web (this repo)</a></li><li><a href="#night-roll-ipad">Night Roll for iPad (native)</a></li><li><a href="#retro-player">Retro Player</a></li><li><a href="#guitar-and-ear">Guitar (Night Roll Fretworks) and night-roll-ear</a></li><li><a href="#piano-and-tuner">Piano and Tuner</a></li><li><a href="#bridge-and-chat">claude-bridge and NR Chat</a></li><li><a href="#shared-pieces">How the shared pieces connect</a></li><li><a href="#agent-workflow">The agent workflow</a></li></ul></nav>
 </header>
 <section id="suite"><h2>The suite on one page</h2>
-<p class="lede">Diagrams and short write-ups for everything in the Night Roll suite, written from the code on 2026-12-02. Diagrams are Mermaid; GitHub renders them in place. A one-page overview of the same diagrams is also published as a private web page; this directory is its source, so it cannot be lost. <code>overview.html</code> is that page, generated from these files by <code>node docs/architecture/build-overview.mjs docs/architecture</code> (never edit it by hand).</p>
+<p class="lede">&gt; The suite-wide diagram (devices, tailnet, bridge, NR Chat, boards, apps, shipping) now lives in &gt; <a href="#https://github.com/Night-Roll-App/nr/blob/main/ARCHITECTURE">nr/ARCHITECTURE.md</a>; the pages below stay as per-system detail.</p>
 <figure><figcaption>The suite on one page</figcaption><div class="scroll"><pre class="mermaid">flowchart TB
   subgraph people["People"]
     user["Musician"]
