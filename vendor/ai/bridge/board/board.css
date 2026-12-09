@@ -96,6 +96,8 @@ button.chip { cursor: pointer; }
 button.chip:hover { border-color: var(--accent); }
 .chip.problem { color: var(--warn); border-color: var(--warn); }
 .chip.role { font-size: 11px; padding: 0 8px; color: var(--dim); background: none; }
+.chip.kept { font-size: 11px; padding: 0 8px; color: var(--dim); background: none; } /* #1998: a row the filters would hide but a pin keeps */
+.hidden-count { padding: 6px 10px; font-size: 12px; }
 .chip.unblocks { color: var(--accent); }
 .empty { color: var(--dim); padding: 16px 0; }
 .more { align-self: flex-start; background: none; border: 1px solid var(--grid); border-radius: 8px; padding: 4px 12px; color: var(--dim); cursor: pointer; margin: 8px 0; }
@@ -162,6 +164,11 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .row-btn .chev { flex: none; font-size: 11px; }
 .row.agent.open { border-color: var(--grid); }
 .details { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grid-soft); display: flex; flex-direction: column; gap: 6px; }
+.links { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.links .fact { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.links .fact .k { min-width: 64px; font-weight: 600; }
+.links .fact .v { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.links .openmr { font-weight: 600; color: var(--accent); }
 .details .section { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); font-weight: 600; margin-top: 4px; }
 .brief { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .thread { display: flex; flex-direction: column; gap: 6px; }
@@ -223,4 +230,20 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
   .brand .word { display: none; }
   .bubble { max-width: 92%; }
 }
+
+/* #1999: a to-do opened to its detail (the title is the button), and the composer's "About to-do #n" line */
+.row-head button.title.opener { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
+.row-head button.title.opener:hover { color: #fff; }
+.todo-detail { margin: 8px 0 2px 28px; padding: 8px 10px; border-left: 2px solid var(--grid); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.todo-detail .md p { margin: 0 0 4px; }
+.todo-detail pre.cmd { margin: 0; padding: 4px 8px; background: var(--panel2); border-radius: 6px; overflow-x: auto; }
+.todo-detail code { overflow-wrap: anywhere; }
+.detail-none p { margin: 0 0 6px; color: var(--dim); }
+.detail-none .ask, .about-clear { background: var(--panel2); border: 1px solid var(--grid); border-radius: 12px; padding: 3px 12px; cursor: pointer; }
+.detail-none .ask:hover { border-color: var(--accent); }
+.fact { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.fact-k { flex: none; width: 72px; font-size: 12px; }
+.fact-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.about { font-size: 12px; margin-bottom: 4px; display: flex; gap: 6px; align-items: baseline; }
+.about-clear { padding: 0 8px; font-size: 11px; }
 @media (prefers-reduced-motion: reduce) { .row.flash { animation: none; border-color: var(--gold); } .card.question { animation: none; } }

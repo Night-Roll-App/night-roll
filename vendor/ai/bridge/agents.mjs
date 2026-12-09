@@ -77,7 +77,7 @@ export const AGENT_DIRTY_MAX = 200;       // changed paths kept per folder at an
 export const AGENT_DIRTY_REPOS = 4;       // folders watched per agent
 const SESSION_ENDED = "Its session ended";
 export const AGENT_ACTIONS = ["pause", "resume"];
-export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "link", "progress", "image"];
+export const AGENT_EVENTS = ["start", "msg", "status", "done", "upsert", "update", "link", "link-change", "progress", "image"];
 export const AGENT_IMAGES_MAX = 12;        // pictures kept per row (the newest)
 export const AGENT_PROGRESS_MAX = 10_000_000; // done and total: whole numbers up to this
 export const AGENT_AUTO_EVENTS = ["spawn", "start", "launched", "failed", "activity", "message", "handback", "bg", "stop", "session-end"];
@@ -174,6 +174,105 @@ const autoUntouched = a => a.auto && !a.touched;
 
 class AgentError extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 
+// ---- where an agent's work is (#2001): repo, branch, worktree, change (a Changes row id), commits, fromMsg. A person who
+// opens the row can go straight to the branch, the folder and the MR. Every value is checked by charset and length (the
+// same shapes as a to-do's `from`, todos.mjs) and is only ever shown or matched, never run. Forge text never lands here:
+// `change` is the Changes row's id; the clients join its ref, title and url from GET /v1/changes.
+export const AGENT_COMMITS_MAX = 20;
+export const AGENT_LINK_KEYS = ["repo", "branch", "worktree", "change", "commits", "fromMsg"];
+const LINK_RX = {
+  repo: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/,
+  branch: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,199}$/,
+  worktree: /^\/[A-Za-z0-9._\/-]{1,299}$/,
+  change: /^[A-Za-z0-9._!#\/-]{1,80}$/,
+  commit: /^[0-9a-f]{7,40}$/,
+};
+const dotted = s => s.split("/").some(x => x === "..") || /\.\.|\/\/|^-/.test(s);
+// The link fields a body gives: {key: value} for each given one (null = clear it; commits: a list, added to the row's).
+// Throws 400 naming the first bad field, never echoing more than 80 characters of it.
+export function agentLinks(b) {
+  const out = {};
+  const given = k => Object.prototype.hasOwnProperty.call(b, k) && b[k] !== undefined;
+  for (const k of ["repo", "branch", "worktree", "change"]) {
+    if (!given(k)) continue;
+    if (b[k] === null || b[k] === "" || b[k] === "none") { out[k] = null; continue; }
+    const v = String(b[k]).trim();
+    if (!LINK_RX[k].test(v) || (k !== "change" && dotted(v))) throw new AgentError(k + " is not a " + k + ": " + JSON.stringify(v.slice(0, 80)));
+    out[k] = v;
+  }
+  if (given("commits")) {
+    if (b.commits === null || b.commits === "") out.commits = null;
+    else {
+      const items = (Array.isArray(b.commits) ? b.commits : String(b.commits).split(",")).map(x => String(x).trim().toLowerCase()).filter(Boolean);
+      if (items.length > AGENT_COMMITS_MAX) throw new AgentError("at most " + AGENT_COMMITS_MAX + " commits");
+      for (const v of items) if (!LINK_RX.commit.test(v)) throw new AgentError("commits has a bad entry: " + JSON.stringify(v.slice(0, 80)) + " (a commit hash, 7 to 40 hex)");
+      out.commits = items;
+    }
+  }
+  if (given("fromMsg")) {
+    if (b.fromMsg === null || b.fromMsg === "") out.fromMsg = null;
+    else { const n = String(b.fromMsg).trim().replace(/^#/, ""); if (!/^\d{1,9}$/.test(n) || +n < 1) throw new AgentError("fromMsg is a message number"); out.fromMsg = +n; }
+  }
+  return out;
+}
+// Puts agentLinks' answer on a row: commits are added (the newest AGENT_COMMITS_MAX kept, no repeats); null clears.
+// Answers whether anything changed.
+function setLinks(a, l) {
+  let changed = false;
+  for (const [k, v] of Object.entries(l)) {
+    if (v == null) { if (a[k] != null) { delete a[k]; changed = true; } continue; }
+    const next = k === "commits" ? [...(a.commits || []).filter(x => !v.includes(x)), ...v].slice(-AGENT_COMMITS_MAX) : v;
+    if (JSON.stringify(a[k]) !== JSON.stringify(next)) { a[k] = next; changed = true; }
+  }
+  return changed;
+}
+// The one change for a row, or null (#2001, never a guess): the Changes row whose `agent` is this row (its own id or the
+// Claude agent id it took), else the one whose source branch is the row's branch in the same repo (a forge path
+// "Org/claude-bridge" matches the folder "claude-bridge"). Two or more candidates at either step: none.
+export function agentChangeFor(a, changes) {
+  if (!a || !Array.isArray(changes)) return null;
+  const ids = [a.id, a.aka].filter(Boolean);
+  const own = changes.filter(c => c && c.agent && ids.includes(c.agent));
+  if (own.length) return own.length === 1 ? own[0] : null;
+  if (!a.branch) return null;
+  const repoOk = c => !a.repo || !c.repo || c.repo === a.repo || c.repo.endsWith("/" + a.repo) || a.repo.endsWith("/" + c.repo);
+  const hits = changes.filter(c => c && c.source === a.branch && c.source !== c.target && repoOk(c));
+  return hits.length === 1 ? hits[0] : null;
+}
+// Fills `change` on every listed row that has none and has exactly one candidate (agentChangeFor); never on a row whose
+// change was cleared by hand (changeOff, set by agentsApply; naming a change again lifts it). Answers whether any
+// row changed (then save; rev bumped so ?since clients see it).
+export function agentsSettleChanges(box, changes) {
+  if (!Array.isArray(changes) || !changes.length) return false;
+  let changed = false;
+  for (const a of box.agents || []) {
+    if (a.change || a.changeOff) continue; // changeOff: cleared by hand ("none"), so no candidate fills it again
+    const c = agentChangeFor(a, changes);
+    if (c) { a.change = c.id; a.rev = ++box.last; changed = true; }
+  }
+  return changed;
+}
+// The other direction: rows that name a change whose Changes row names no agent. Answers [{id: change id, agent: row id}]
+// for the caller to upsert (the Changes row then says which agent made it). A change another agent holds is left alone.
+export function agentsChangeOwners(box, changes) {
+  if (!Array.isArray(changes)) return [];
+  const byId = new Map(changes.filter(Boolean).map(c => [c.id, c])), out = [], taken = new Set();
+  for (const a of agentsOrder(box.agents || [])) {
+    const c = a.change && byId.get(a.change);
+    if (!c || c.agent || taken.has(c.id)) continue;
+    taken.add(c.id); out.push({id: c.id, agent: a.id});
+  }
+  return out;
+}
+// A git place the hook or the unsaved-files check saw ({repo?, branch?, worktree?}), only on a row that has none of them:
+// a place set by hand (--branch, --worktree) is never replaced. Answers whether the row changed.
+function setPlace(a, place) {
+  if (!place || a.worktree || a.branch || a.repo) return false;
+  let l; try { l = agentLinks({repo: place.repo, branch: place.branch, worktree: place.worktree}); } catch (err) { return false; }
+  for (const k of Object.keys(l)) if (l[k] == null) delete l[k];
+  return setLinks(a, l);
+}
+
 // Bounds the live rows after a hand-made change (more than 50 live: the oldest starts go, as before). Finished rows are
 // never dropped (#1644); old ones move to the archive.
 function trimHand(box) {
@@ -211,6 +310,11 @@ function handFind(box, id) {
 //   {id, event:"done", state?:"done"|"failed"|"stopped", report?}
 //   {id, event:"link", aka}                                this row takes the automatic events of Claude agent `aka`
 //   {id, event?:"upsert", label?, model?, app?, brief?, status?, state?, report?}   set whichever fields are given
+//   {id, event:"update", ...the upsert fields}            the same as upsert, on a row that exists only (404 for a typo)
+//   start, upsert and update also take the links (#2001): repo?, branch?, worktree?, change?, commits?: [hash] (added to
+//                                                          the row's), fromMsg? (each null clears it; see agentLinks)
+//   {id, event:"link-change", change}                      the row's MR / PR: a Changes row id (server.mjs checks it exists;
+//                                                          "none" clears). 404 for an unknown row.
 //   {id, event:"image", image: {id, w, h}}                 a picture it made (#1653): server.mjs checks the id is a stored
 //                                                          image first. Never makes a row (a typo must not), 404 instead.
 //   {id, event:"progress", done, total?, item?, unit?}     a batch job's count after each item (#1786): done of total
@@ -238,10 +342,14 @@ export function agentsApply(box, body, now = Date.now()) {
   const aka = event === "link" ? String(body.aka == null ? "" : body.aka).trim() : "";
   if (event === "link" && !ID_RE.test(aka)) throw new AgentError("link needs the Claude agent id (aka)");
 
+  const links = ["start", "upsert", "update", "link-change"].includes(event) ? agentLinks(body) : {};
+  if (event === "link-change" && !("change" in links)) throw new AgentError("link-change needs the change's id (or none)");
+  const up = event === "upsert" || event === "update";
   const img = event === "image" ? body.image : null;
   if (event === "image" && !(img && typeof img === "object" && /^[\w.-]{1,80}$/.test(String(img.id || "")))) throw new AgentError("image needs {id, w, h}");
   let a = handFind(box, id) || (event === "progress" || event === "image" ? autoFind(box, id) : null);   // a builder may report under its Claude agent id
   if (!a && event === "image") throw new AgentError("no row " + id + " for the picture (a typo must not make a new row)", 404);
+  if (!a && (event === "update" || event === "link-change")) throw new AgentError("no row " + id + " (a typo must not make a new row)", 404);
   if (!a && event === "link") throw new AgentError("no row " + id + " to link (code review F4: a typo must not make a new row)", 404);
   if (!a && body.ship != null) throw new AgentError("no row " + id + " to mark (a typo must not make a new row)", 404);
   const merges = a && (a.auto || a.aka);
@@ -249,20 +357,22 @@ export function agentsApply(box, body, now = Date.now()) {
     const held = a && a.state === "queued" ? a : null; // a row that waited its turn keeps what it was given
     if (a) box.agents.splice(box.agents.indexOf(a), 1);
     a = {id, label: id, model: "", state: "running", startedAt: now, brief: "", messages: []};
-    if (held) { a.label = held.label; a.model = held.model; a.brief = held.brief; if (held.app) a.app = held.app; if (held.handLabel) a.handLabel = true; }
+    if (held) { a.label = held.label; a.model = held.model; a.brief = held.brief; if (held.app) a.app = held.app; if (held.handLabel) a.handLabel = true; for (const k of [...AGENT_LINK_KEYS, "changeOff"]) if (held[k] != null) a[k] = held[k]; }
     box.agents.push(a);
     if (held && body.label === id) body = {...body, label: null};   // the CLI's default label (the id) does not replace a real one
     if (held && body.model === "") body = {...body, model: null};
   }
   a.touched = true;
   const set = (k, v, n) => { if (v != null) a[k] = cleanText(v, n, true); }; // the hand route cleans too (F8): the coordinator may paste agent text
-  if (event === "start" || event === "upsert") {
+  setLinks(a, links);
+  if ("change" in links) { if (links.change == null) a.changeOff = true; else delete a.changeOff; } // a hand "none" outlasts the automatic fill
+  if (event === "start" || up) {
     if (body.label != null) { set("label", body.label, 80); a.handLabel = true; }
     set("model", body.model, 40);
     if (body.app != null) { const app = cleanId(body.app); if (app) a.app = app; else delete a.app; }
     if (body.brief != null) a.brief = clipBytes(String(body.brief).trim(), AGENT_TEXT_MAX);
   }
-  if ((event === "status" || event === "upsert") && (body.text != null || body.status != null)) {
+  if ((event === "status" || up) && (body.text != null || body.status != null)) {
     const s = cleanText(body.status != null ? body.status : body.text, 500, true);
     if (s) { a.status = s; a.statusAt = now; } else { delete a.status; delete a.statusAt; }
   }
@@ -270,7 +380,7 @@ export function agentsApply(box, body, now = Date.now()) {
     a.messages.push({at: now, from: String(body.from), text: cleanText(body.text, AGENT_MSG_MAX)});
     a.messages = a.messages.slice(-AGENT_MSGS_MAX);
   }
-  if (event === "done" || event === "upsert") {
+  if (event === "done" || up) {
     if (body.report != null) { a.report = clipBytes(String(body.report).trim(), AGENT_TEXT_MAX); a.handReport = true; } // an automatic hand-back never replaces it (F2)
     const state = event === "done" ? String(body.state || "done") : body.state != null ? String(body.state) : null;
     if (state) {
@@ -282,7 +392,7 @@ export function agentsApply(box, body, now = Date.now()) {
       stampFinish(a, now);
     }
   }
-  if (event === "upsert" && body.ship != null) {
+  if (up && body.ship != null) {
     const ship = String(body.ship);
     if (ship === "none") delete a.ship; else a.ship = {state: ship, text: cleanText(body.shipText, 80, true), at: now};
   }
@@ -312,7 +422,7 @@ function link(box, a, aka) {
       if (!(x.id === aka && x.auto)) continue;
       a.messages = [...x.messages, ...a.messages].sort((p, q) => p.at - q.at).slice(-AGENT_MSGS_MAX);
       if (x.report && !a.report) a.report = x.report;
-      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg"]) if (x[k] != null && a[k] == null) a[k] = x[k];
+      for (const k of ["session", "agentType", "parent", "toolUseId", "turns", "lastAt", "act", "hb", "bg", ...AGENT_LINK_KEYS]) if (x[k] != null && a[k] == null) a[k] = x[k];
       if (!live(x) && a.state === "running") {
         a.state = x.state; a.stateBy = "auto"; a.stateAt = x.stateAt; a.endedAt = x.endedAt; a.finishedAt = x.finishedAt || x.endedAt;
         if (x.stopBy) a.stopBy = x.stopBy;
@@ -482,8 +592,10 @@ export function agentsAuto(box, ev, now = Date.now()) {
     a.bg = [...(a.bg || []).filter(x => x !== taskId), taskId].slice(-AGENT_BG_MAX);
     return {changed: true, quiet: true, agent: a};
   }
-  // stop
-  if (!sameRun(a)) return {changed: false}; // never touches paused, done, failed or stopped
+  // stop. The hook may add {repo, branch, worktree}: the agent's cwd when it is a linked git worktree (#2001); kept only
+  // on a row with no place yet, and recorded whatever the row's state.
+  const placed = setPlace(a, {repo: ev.repo, branch: ev.branch, worktree: ev.worktree});
+  if (!sameRun(a)) { if (!placed) return {changed: false}; a.rev = ++box.last; return {changed: true, agent: a}; } // never touches paused, done, failed or stopped
   if (a.hb === "post") { autoState(a, "done", "Finished: report delivered", now); return touch(a); }
   if (a.hb === "pre") { autoState(a, "stopped", "Stopped; hand-back not delivered", now); a.stopBy = "auto"; return touch(a); }
   const inFlight = (Array.isArray(ev.inFlight) ? ev.inFlight : []).slice(0, AGENT_BG_MAX).map(String).filter(x => ID_RE.test(x));
@@ -552,11 +664,11 @@ export function agentsRequest(box, rawId, action, now = Date.now()) {
 // GET /v1/agents[?since=N]: every listed agent changed after rev N (all of them for 0), live first (newest start), then
 // the finished ones in agents.json (newest finish). Young automatic rows are not listed. `status` is the hand-set line
 // while it is newer than the row's last automatic state change, else the automatic step (act.text); the store's working
-// fields (hb, bg, resolved, stopBy, dirty) are not served. Served on purpose: lastAt, stateAt, quietAt and `show`. `finished` counts every finished row, archived ones included.
+// fields (hb, bg, resolved, stopBy, dirty, changeOff) are not served. Served on purpose: lastAt, stateAt, quietAt and `show`. `finished` counts every finished row, archived ones included.
 const handStatus = a => !!a.status && (+a.statusAt || 0) >= (+a.stateAt || 0);
 const shown = (a, now = Date.now()) => {
   const v = {...a};
-  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk"]) delete v[k]; // session ids stay on the Mac (F9)
+  for (const k of ["hb", "bg", "resolved", "stopBy", "act", "statusAt", "toolUseId", "session", "handReport", "stateBy", "unlisted", "dirty", "grp", "rk", "changeOff"]) delete v[k]; // session ids stay on the Mac (F9)
   if (!handStatus(a) && a.act && a.act.text) v.status = a.act.text;
   if (a.ask) v.ask = {id: a.ask.id, kind: a.ask.kind, what: a.ask.what};
   v.show = agentShow(a, now);
@@ -666,7 +778,17 @@ export function agentsDirty(dir, root) {
         if (out == null) return resolve(null);
         const parts = out.split("\0").filter(Boolean), paths = [];
         for (let i = 0; i < parts.length; i++) { const p = parts[i]; paths.push(p.slice(3)); if (/^[RC]/.test(p)) i++; } // a rename's old name follows it
-        resolve({repo, name: path.basename(repo), paths: paths.slice(0, AGENT_DIRTY_MAX), more: paths.length > AGENT_DIRTY_MAX});
+        const info = {repo, name: path.basename(repo), paths: paths.slice(0, AGENT_DIRTY_MAX), more: paths.length > AGENT_DIRTY_MAX};
+        // a linked worktree (an agent's own, #2001): its branch and the main checkout's folder name, for the row's links
+        git(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--abbrev-ref", "HEAD"], o => {
+          const [gitDir, common, head] = String(o || "").split("\n").map(x => x.trim());
+          if (gitDir && common && path.resolve(gitDir) !== path.resolve(common)) {
+            info.linked = true;
+            info.main = path.basename(path.basename(common) === ".git" ? path.dirname(common) : common.replace(/\.git$/, ""));
+            if (head && head !== "HEAD") info.branch = head;
+          }
+          resolve(info);
+        });
       });
     });
   });
@@ -697,7 +819,11 @@ export function agentsDirtyStop(box, agentId, infos) {
     if (k) { n += k; names.push(info.name); }
   }
   const next = n ? {n, repo: names.join(", ")} : null;
-  if (JSON.stringify(a.unsaved || null) === JSON.stringify(next)) return false;
+  // the one checkout it edited in is a linked worktree: that is where its work is (#2001), unless the row already says
+  const only = Object.keys(a.dirty).length === 1 && infos.find(x => x && x.linked && x.repo in a.dirty);
+  const placed = only ? setPlace(a, {repo: only.main, branch: only.branch, worktree: only.repo}) : false;
+  if (placed) a.rev = ++box.last;
+  if (JSON.stringify(a.unsaved || null) === JSON.stringify(next)) return placed;
   if (next) a.unsaved = next; else delete a.unsaved;
   a.rev = ++box.last;
   return true;

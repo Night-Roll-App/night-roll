@@ -59,10 +59,10 @@ export function boardLines(d, o = {}) {
     const rows = byGroup(g);
     if (!rows.length) continue;
     L.push("  " + c.dim(name));
-    for (const a of rows) L.push("    " + dot(a, c) + " " + a.label + (a.model ? c.dim(" (" + a.model + ")") : "") + c.dim("  ") + agentLine(a, now));
+    for (const a of rows) L.push("    " + dot(a, c) + " " + a.label + (a.model ? c.dim(" (" + a.model + ")") : "") + c.dim("  ") + agentLine(a, now) + agentWhere(a, changes, c));
   }
   if (!live.length) L.push("  " + c.dim("no agents running"));
-  if (fin.length) L.push("  " + c.dim("last finished: ") + fin[0].label + c.dim(" · " + agentLine(fin[0], now)));
+  if (fin.length) L.push("  " + c.dim("last finished: ") + fin[0].label + c.dim(" · " + agentLine(fin[0], now)) + agentWhere(fin[0], changes, c));
   L.push("");
 
   // to-dos: open ones by kind, ready first; blocked ones as a count per kind and the first few
@@ -106,6 +106,14 @@ export function boardLines(d, o = {}) {
   }
   if (!live2.length) L.push("  " + c.dim("none open"));
   return L;
+}
+
+// Where an agent's work is (#2001), for the end of its line: " · <branch> · !41" (the MR's ref from GET /v1/changes; a
+// change the list does not hold yet shows its id). Empty when the row names neither.
+export function agentWhere(a, changes, c = paint(false)) {
+  const ch = a.change ? (changes || []).find(x => x.id === a.change) : null;
+  const bits = [a.branch || null, a.change ? (ch ? ch.ref || ch.id : a.change) + (ch && (ch.state === "merged" || ch.state === "closed") ? " " + ch.state : "") : null].filter(Boolean);
+  return bits.length ? c.dim(" · " + bits.join(" · ")) : "";
 }
 
 // One screen of text: each line cut to `width` visible characters (colours kept), at most `height` lines.

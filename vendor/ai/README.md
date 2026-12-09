@@ -424,6 +424,19 @@ characters, the thread at its newest 30.
   `--agent-label <id> "<text>"` (a hand label, never overwritten), `--agent-link <row id> <claude agent id>` (a hand-made
   row takes that agent's automatic events, keeping its label and thread; an automatic row already made for it is folded
   in). On an automatic row `--agent-start` merges instead of starting over.
+- Links (#2001), where an agent's work is: `--agent-start`, `--agent-queued` and `--agent-update <id>` take
+  `--repo <name> --branch <name> --worktree <abs path> --change <changes id> --commits <sha>[,<sha>] --from-msg <n>`
+  (`none` clears one; commits are added, the newest 20 kept). `--agent-update` changes a row that exists (404 for a
+  typo); `--agent-link-change <id> <change id>|none` sets its MR and is refused (404) for a change the Changes list does
+  not hold. Each value is checked by charset and length (bridge/agents.mjs agentLinks) and never run. The bridge fills
+  `change` itself (agentsSettleChanges, on every change upsert and agent write): the one Changes row whose `agent` is the
+  row (its id or aka), else the one whose `source` is its branch in the same repo; two candidates = none; a change
+  cleared by hand (`none`) is not filled again until one is named. The other way,
+  a Changes row that names no agent takes the agent whose row names it. The hook adds `{repo, branch, worktree}` to a
+  SubagentStop whose cwd is a linked git worktree (`git rev-parse` argv, killed at 400 ms), and the unsaved-files check
+  records the same when the one checkout an agent edited is a linked worktree; neither replaces a hand-set place.
+  agents.json holds the change's id only: the apps join its ref, title and url from GET /v1/changes, and the to-dos
+  waiting on the row (by id or aka) from GET /v1/todos.
 - `GET /v1/agents[?since=rev]`: `{last, agents, finished}` changed after `rev`, live first (newest start), then finished
   (newest finish). `finished` = every finished row, archived ones included. `status` is a hand-set line while it is newer
   than the row's last automatic state change, else the automatic step.
@@ -620,12 +633,28 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
 
 - Kinds: `for-you` (the main list; `for-josh` is taken as another name), `result` (a finding; same list, small
   "Result" tag), `for-claude` (what the assistant owes; its own tab) and `open` (undecided or future questions; its own
-  tab). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?, blockedBy?, readyAt?, order?}`. Title 300 characters, detail
+  tab). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?, blockedBy?, readyAt?, order?, from?, noDetail?}`. Title 300 characters, detail
   8 KB (lines starting `$ `, or inside a ``` fence, are commands: the apps give each a copy button). 200 open at most (a
   201st is refused with 409, never dropped); 200 done (the oldest tick goes).
 - CLI (from this Mac only, like `--agent-*`):
   `--todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]`,
   `--todo-done <id>`, `--todo-undo <id>`, `--todo-delete <id>`, `--todo-list [--all] [--ready] [--kind <kind>]`.
+- **Never a bare title (#1999, #2000).** A `for-you` or `for-claude` row needs a detail: why it exists and the exact steps,
+  so whoever opens it later can act without the context. Without `--detail` the CLI exits 2 ("add --detail with why it
+  exists and the exact steps") and `POST /v1/todos` answers 400; `--no-detail` adds it anyway on purpose (stored as
+  `noDetail: true`, a warning printed). `result` and `open` rows need none.
+- **Where it came from (#1999, #2000).** Every new row stores `from: {app, at, msg?, agent?, label?, repo?, branch?,
+  worktree?, change?, url?, commits?, files?}`: `--from-msg <n>` (the chat message it answers), `--from-agent <Agents row
+  id>` (the bridge adds its label; an unknown id is refused), `--repo`, `--branch`, `--worktree <abs path>`, `--change
+  <changes id>`, `--url <http(s) link>`, `--commit <sha>[,<sha>]` (10 at most), `--files <path>[,<path>]` (20 at most).
+  Run inside a linked git worktree (an agent's), the CLI fills in that worktree's repo, branch and path (git with an
+  argument list, no shell; the main checkout's branch is never written); `--worktree <path>` fills the repo and branch from
+  that path. Claude Code's environment does not name the running agent, so `--from-agent` is never guessed. Each value is
+  checked by charset and length (`todoFrom`: no spaces, quotes, `$`, `..` or leading `-`) and is only shown, copied or
+  matched, never run. A row with a branch and no change gets the change whose source is that branch (one match only, same
+  repo) at the next settle, once the coordinator upserts it. The apps' detail view (a tap on any row; a sheet on a phone)
+  and the web board's (a click on the title, or Enter) show it all with links; a row with no detail says "No details
+  were saved for this one." with an Ask Claude about this button.
 - **Soft order (build 2).** `--todo-add "..." --order <n>` or `--todo-order <id> <n>` (0 clears; action `{action: order,
   order: n}`, this Mac only) gives a row a step number, 1 to 9999. Ready rows with one come first, ascending (then the
   rest newest first); blocked rows use it after `depth`. Served as stored, so a row without it is unchanged; the apps
@@ -732,12 +761,39 @@ what it saw on the forge.
   trees of those roles and a review row inside one of his stacks stays in it. A loop (hand-edited, or branches that name each
   other) is cut, never hangs.
 - **The hint**: `GET /v1/todos` carries `changes: <the changes store's last>` (on the full and the unchanged answer)
-  only while `changes.json` holds a row, kept in memory. No rows → the to-do answer is byte-for-byte as before, and the
-  apps show no Changes panel.
+  while `changes.json` holds a row, or while the filters hide some (`hidden` not zero) and a poll wrote within 7 days,
+  kept in memory. No rows and nothing hidden → the to-do answer is byte-for-byte as before, and the apps show no
+  Changes panel.
+- **Filters** (#1998, plan section "Filters" and its review): `changes.json` may hold `filters: {ignoreRepos,
+  maxAgeDays}` (absent = `{[], 365}`, `CHANGE_FILTER_DEFAULTS`) and `hidden: {repo?, age?}` (counts only). A rule
+  about what is *tracked*: a change a filter matches is **not stored**. An entry with no `/` matches a row's `repo`
+  without case (or, with no repo, the id's part before its last `!` / `#`); `owner/name` or `group/sub/name` matches
+  the `url` path's start. At most 50 entries of `A-Z a-z 0-9 . _ - /`, 1 to 100 each. `maxAgeDays` 0 = off, else 1
+  to 3650: a row whose `updated` (the forge's last-updated time) is older is old; no `updated` is never old. Every
+  role and state alike. **Pins** keep a matching row stored and served with `pin` + `filtered: repo|age`: `wait` (an
+  open to-do waits on it, any state), and while draft or open `agent`, `keep` (`--keep yes`, the coordinator's),
+  `stack` (a hand-set `parent` or `base`), `kids` (a live kept row is drawn under it). **The sweep**
+  (`changesSweep`) removes each unpinned match and adds the count to `hidden`: in the filters write, at the end of
+  every `POST /v1/changes`, and on the 60 s timer; never while `todos.json` does not parse. A swept live row holds
+  nothing the forge cannot give back (agent, keep, parent, base are pins); a hand-written row the poll does not list
+  does not come back by itself. No backup is kept. The write side skips a **new** matching row before validating it
+  (never named in a refusal or the log) unless its body sets agent, keep, parent or base, and answers `skipped:
+  {repo, age}`; a stored row is always updated. A `{changes: [...]}` batch sets `hidden` to the poll's `skipped`
+  plus what it skipped (the sweep adds its own). `POST /v1/changes` runs: upsert, prune, settle the to-dos, read the
+  waits, sweep, save once (a merge that ends a wait removes a filtered row in the same request).
+  `POST /v1/changes/filters` = a patch `{ignoreAdd?, ignoreRemove?, maxAgeDays?}` (combined: remove, add, age) or
+  `{reset: true}` alone (this Mac only); gate = the to-do unblock gate (a local program, or on a bridge with a
+  decision listener an app over the tailnet: no `Origin`, JSON), never a web page, never the keyed board; 30 a
+  minute (429), 8 KB; answers what `GET /v1/changes` answers. `GET /v1/changes` adds `filters` and `hidden` only
+  while the store holds a row, stored filters or a hidden count. Log: `change filters: 2 repos ignored, older than
+  365 days`, `changes: 3 removed by filters` (counts, never a name). A bridge older than this drops `filters` on its
+  first write, so rolling back resets them to the defaults.
 - CLI (from this Mac only): `--change-upsert <id> [--title] [--state] [--url] [--repo] [--ref] [--source] [--target]
   [--parent <id>|none] [--base] [--pipeline] [--conflicts yes|no] [--approvals 1/2] [--comments 3/7] [--comments-file
-  <json>] [--agent <id>|none] [--author] [--updated <ISO or ms>] [--role mine|review|watch]`, `--change-sync-file <rows.json>` (one request for a
-  whole poll), `--change-remove <id>`, `--change-list [--all] [--json]` (an indented tree), `--changes-names --one MR
+  <json>] [--agent <id>|none] [--author] [--updated <ISO or ms>] [--role mine|review|watch] [--keep yes|no]`, `--change-sync-file <rows.json>` (one request for a
+  whole poll; an array, or `{changes, skipped}`), `--change-filters [--json]` (the filters and what they hide; `--json`
+  = `{ignoreRepos, maxAgeDays, held}` for the poll, built from `GET /v1/changes`), `--change-filters [--ignore-add
+  <repo>]… [--ignore-remove <repo>]… [--max-age-days <n>] | --reset`, `--change-remove <id>`, `--change-list [--all] [--json]` (an indented tree), `--changes-names --one MR
   --many MRs [--review "To review"]` (the words on screen; default Change / Changes; `review`, up to 24 characters,
   heads the rows to review). Quote ids in the shell (`'shop-api!41'`).
 - **Privacy** (tests: `tests/changes.test.mjs` lint, `tests/bridge.test.mjs` sentinel): forge text (titles, branches,
@@ -746,6 +802,15 @@ what it saw on the forge.
   `bridge/changes.mjs` imports `node:fs` and `node:path` only. The sentinel test also writes `role: "review"` and a role
   holding the sentinel (refused, not echoed, not stored).
 - How the coordinator fills it: `claude-skills` coordinator skill, section "4b. Changes".
+- BridgeChat filters (#1998): `ChangesStore.filters` / `.hidden` (from a full page; nil filters = an older bridge: no
+  funnel), `setFilters(ChangeFiltersPatch)` (shown at once, put back with `filtersError` when the write fails),
+  `hiddenText` ("3 not shown: 2 ignored, 1 old"), `keptText(row)`. `ChangesFiltersSection` (ChangesFilters.swift: the
+  age choices Off / 6 months / 1 year / 2 years, the ignored list with ✕, "Ignore a repo" menu of the repos present plus
+  "Other…") is drawn in the panel's funnel sheet and in `BridgeSettingsView(…, changes:)` (only with the hint). The panel
+  ends with the "not shown · Filters" line (its empty text when nothing is left), a pinned row carries a grey "kept: …"
+  tag, and an opened row has "Ignore <repo>" with a confirmation. The hint stays while rows are hidden. StubBridge:
+  `setChangeFilters(ignoreRepos:maxAgeDays:hiddenAge:)`, `failChangeFilters()`, `changeFilterPatches`;
+  `ChangesFixture.oldToolRows(now:)`.
 - BridgeChat (batch 1): `ChangesStore` / `ChangesPanel` (`ChangesID`). Nothing exists until a to-do poll carries the
   `changes` hint (`TodosPage.changes` → `TodosStore.onChangesHint` → `ChangesStore.setHint`; kept in UserDefaults
   `BridgeChat.changesHint` so the switch is there at the next launch). With the hint: the right-hand column's lower slot

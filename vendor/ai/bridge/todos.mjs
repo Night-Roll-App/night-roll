@@ -7,7 +7,13 @@
 //   - ticked, un-ticked or deleted from the apps (or --todo-done): POST /v1/todos/<id>/action {action: done|undo|delete}
 //   - read: GET /v1/todos[?since=last] → {last, todos} (all of them), or {last, unchanged: true} when nothing moved
 // todos.json: {last, next, todos: [row]}. A row is {id, title, detail?, kind, app?, note?, created, done, doneAt?, rev,
-// blockedBy?, blk?, readyAt?, order?}.
+// blockedBy?, blk?, readyAt?, order?, from?, noDetail?}.
+// Where it came from (#1999, #2000): every new row stores `from` {app, at, msg?, agent?, label?, repo?, branch?, worktree?,
+// change?, url?, commits?, files?} so a person who forgot the context can still act on it (the apps' detail view shows it,
+// each link tappable). Every value is checked by charset and length (todoFrom) and is only ever shown or matched, never run.
+// A for-you or for-claude row needs a detail (why it exists and the exact steps); `noDetail: true` (the CLI's --no-detail)
+// is the explicit way past that and is stored, so the apps can say so. A row with a branch and no change gets the change
+// whose source is that branch, by settle, once such a change is upserted.
 // `last` goes up on every change (a delete too), so ?since=last is the clients' cheap "anything new?". Bounded: 200 open
 // (a 201st is refused, never dropped: they are the person's), 200 done (the oldest tick goes), title 300 characters, detail 8 KB.
 // Waits (#1953, docs/plans/2026-12-08-todo-dependencies.md): a row may wait on other to-dos and on agents.
@@ -40,6 +46,22 @@ export const TODO_LOCAL_ACTIONS = ["block", "unblock", "order"]; // this Mac onl
 // open to the apps' "Move to ready" on a bridge with a tailnet decision listener (server.mjs todoActionError)
 export const TODO_ORDER_MAX = 9999;
 export const TODO_WAITS_MAX = 10;
+export const TODO_NEEDS_DETAIL = ["for-you", "for-claude"];
+export const TODO_NO_DETAIL_MSG = "add --detail with why it exists and the exact steps (or --no-detail to skip it on purpose)";
+export const TODO_COMMITS_MAX = 10, TODO_FILES_MAX = 20;
+// The `from` fields' shapes: names a shell would read as anything but a word are refused ("-x", "..", spaces, quotes, $).
+const FROM_RX = {
+  agent: /^[\w.:-]{1,64}$/,
+  app: /^[\w.-]{1,40}$/,
+  repo: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/,
+  branch: /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,199}$/,
+  worktree: /^\/[A-Za-z0-9._\/-]{1,299}$/,
+  change: /^[A-Za-z0-9._!#\/-]{1,80}$/,
+  url: /^https?:\/\/[A-Za-z0-9._~:\/?#\[\]@!&'()*+,;=%-]{1,490}$/,
+  commit: /^[0-9a-f]{7,40}$/,
+  file: /^[A-Za-z0-9._\/-]{1,300}$/,
+};
+const dotted = s => s.split("/").some(x => x === "..") || /\.\.|\/\/|^-/.test(s);
 
 const fail = (code, message) => Object.assign(new Error(message), {code});
 // UTF-8 bytes at most, never splitting a character; an ellipsis marks the cut.
@@ -66,7 +88,9 @@ export function todosSave(file, box) {
 
 // A new to-do from {title, detail?, kind?, app?, note?, order?, blockedBy?: ["52" | "#52" | "agent:<id>" | "change:<id>"]}. findAgent(id)
 // answers the agents row (own id or aka) or null; findChange(id) the changes row or null. Throws {code: 400} on a bad body or wait, {code: 409} past 200 open.
-export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findChange = () => null) {
+// opts.posted (the POST route, so every real row): `from` is always stored and a for-you / for-claude row needs a detail
+// (or noDetail: true). Without it (the store's own tests) `from` is stored only when the body has one.
+export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findChange = () => null, opts = {}) {
   if (!b || typeof b !== "object") throw fail(400, "a to-do needs a title");
   const title = String(b.title == null ? "" : b.title).replace(/\s+/g, " ").trim();
   if (!title) throw fail(400, "a to-do needs a title");
@@ -80,14 +104,60 @@ export function todosAdd(box, b, now = Date.now(), findAgent = () => null, findC
   const order = b.order == null || b.order === "" ? 0 : parseOrder(b.order, false);
   if (box.todos.filter(t => !t.done).length >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; tick some done first");
   const waits = b.blockedBy == null ? [] : checkWaits(box, null, parseWaits(b.blockedBy), findAgent, findChange);
+  const noDetail = !detail && TODO_NEEDS_DETAIL.includes(kind) && (opts.posted || b.noDetail === true);
+  if (noDetail && b.noDetail !== true) throw fail(400, "a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
+  const from = opts.posted || b.from != null ? todoFrom(b.from, {app, now, findAgent}) : null;
   const t = {id: ++box.next, title: title.length > TODO_TITLE_MAX ? title.slice(0, TODO_TITLE_MAX - 1).trimEnd() + "…" : title, kind, created: now, done: false, rev: ++box.last};
   if (detail) t.detail = clip(detail, TODO_DETAIL_MAX);
   if (app) t.app = app;
   if (note) t.note = note;
   if (order) t.order = order;
   if (waits.length) { t.blockedBy = waits; t.blk = true; }
+  if (from) t.from = from;
+  if (noDetail) t.noDetail = true;
   box.todos.push(t);
   return t;
+}
+
+// A checked `from` (#1999, #2000) from the body's `from` (an object; anything else is no fields): app (the row's app, else
+// the body's, else "night-roll"), at (now) always; agent's label from agents.json when it is known (an unknown agent id is
+// refused: never a made-up source). Throws {code: 400} naming the first bad field.
+export function todoFrom(f, {app = "", now = Date.now(), findAgent = () => null} = {}) {
+  const o = f && typeof f === "object" && !Array.isArray(f) ? f : {};
+  const one = (k, rx = FROM_RX[k]) => {
+    if (o[k] == null || o[k] === "") return "";
+    const v = String(o[k]).trim();
+    if (!rx.test(v) || (k !== "url" && k !== "change" && dotted(v))) throw fail(400, "from." + k + " is not a " + k + ": " + JSON.stringify(v.slice(0, 80)));
+    return v;
+  };
+  const out = {app: one("app") || app || "night-roll", at: now};
+  if (o.msg != null && o.msg !== "") { const n = String(o.msg).replace(/^#/, ""); if (!/^\d{1,9}$/.test(n) || +n < 1) throw fail(400, "from.msg is a message number"); out.msg = +n; }
+  const agent = one("agent");
+  if (agent) {
+    const a = findAgent(agent);
+    if (!a) throw fail(400, "no agent " + agent + ": --from-agent takes an Agents row id");
+    out.agent = a.id;
+    if (a.label) out.label = String(a.label).replace(/\s+/g, " ").trim().slice(0, 80);
+  }
+  for (const k of ["repo", "branch", "worktree", "change", "url"]) { const v = one(k); if (v) out[k] = v; }
+  const list = (k, rx, max) => {
+    if (o[k] == null) return;
+    const items = (Array.isArray(o[k]) ? o[k] : String(o[k]).split(",")).map(x => String(x).trim()).filter(Boolean);
+    if (items.length > max) throw fail(400, "at most " + max + " " + k);
+    for (const v of items) if (!rx.test(v) || dotted(v)) throw fail(400, "from." + k + " has a bad entry: " + JSON.stringify(v.slice(0, 80)));
+    if (items.length) out[k] = [...new Set(items)];
+  };
+  list("commits", FROM_RX.commit, TODO_COMMITS_MAX);
+  list("files", FROM_RX.file, TODO_FILES_MAX);
+  return out;
+}
+// The change for a branch (#2000): the one changes row whose source is that branch, in the same repo when both say one
+// (a forge path "Org/claude-bridge" matches the folder "claude-bridge"). Two or more candidates: none (never a guess).
+export function todoBranchChange(from, changes) {
+  if (!from || !from.branch || from.change || !Array.isArray(changes)) return null;
+  const repoOk = c => !from.repo || !c.repo || c.repo === from.repo || c.repo.endsWith("/" + from.repo) || from.repo.endsWith("/" + c.repo);
+  const hits = changes.filter(c => c && c.source === from.branch && repoOk(c));
+  return hits.length === 1 ? hits[0] : null;
 }
 
 // done / undo / delete / foryou / block / unblock / order on an id. block takes body.waitsOn (the list), unblock body.waitsOn
@@ -261,6 +331,10 @@ export function todosSettle(box, agents, now = Date.now(), changes = null) {
   const ready = [];
   const byId = new Map(box.todos.map(x => [x.id, x]));
   for (const t of box.todos) {
+    if (!t.done && changes && t.from && t.from.branch && !t.from.change) { // a branch's change, once it exists (#2000)
+      const c = todoBranchChange(t.from, changes);
+      if (c) { t.from.change = c.id; t.rev = ++box.last; changed = true; }
+    }
     if (t.done || (!t.blockedBy && !t.blk)) continue;
     let moved = false;
     if (t.blockedBy) {
@@ -300,7 +374,8 @@ export function todosSettle(box, agents, now = Date.now(), changes = null) {
 // Some open row waits on an agent: only then do the callers read agents.json for a settle.
 export const todosNeedAgents = box => box.todos.some(t => !t.done && t.blockedBy && t.blockedBy.some(w => w.agent != null));
 // Some open row waits on a change: only then do the callers read changes.json for a settle.
-export const todosNeedChanges = box => box.todos.some(t => !t.done && t.blockedBy && t.blockedBy.some(w => w.change != null));
+// Some open row waits on a change, or names a branch whose change is not linked yet: only then do the callers read changes.json for a settle.
+export const todosNeedChanges = box => box.todos.some(t => !t.done && ((t.blockedBy && t.blockedBy.some(w => w.change != null)) || (t.from && t.from.branch && !t.from.change)));
 // A change's short name (bridge/changes.mjs changeRef; repeated here so this file reads no other store's module).
 const changeRefOf = c => c.ref || ((/[!#]\d+$/.exec(c.id) || [])[0]) || c.id;
 
@@ -386,3 +461,12 @@ export function todosText(rows, {all = false, ready = false, kind = ""} = {}) {
 }
 // One wait in the CLI's words (--todo-list and the --todo-* answers).
 export const waitText = w => w.todo != null ? "#" + w.todo : (w.change != null ? "change " + w.change : `agent "${w.label}"`) + (w.problem ? " (" + w.problem + ")" : "");
+
+// The change ids open to-dos wait on (the Changes filters' `wait` pin, #1998): open rows only; a done row's kept waits do not count.
+export const todosWaitedChanges = box => new Set(box.todos.filter(t => !t.done).flatMap(t => (t.blockedBy || []).filter(w => w.change != null).map(w => w.change)));
+// todos.json can be read: absent (no to-dos, so no waits) or it parses. todosLoad answers an empty box for a file that
+// does not parse; the filters' sweep must not take that for "nothing waits" (review R2).
+export function todosReadable(file) {
+  let raw; try { raw = fs.readFileSync(file, "utf8"); } catch (err) { return err.code === "ENOENT"; }
+  try { const j = JSON.parse(raw); return !!(j && Array.isArray(j.todos)); } catch (err) { return false; }
+}
