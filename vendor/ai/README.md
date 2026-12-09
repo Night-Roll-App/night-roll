@@ -445,6 +445,15 @@ that already went out as an ANSWER row is not given to a hook that comes back to
 
 ## Agents panel (#1503)
 
+In NR Chat on a Mac or iPad window (regular width; a host with `offersHideChat`) the Agents, To-do and Changes panels are
+**lanes** beside the Chat lane (#2008, `Lanes.swift`, `LanesStore.swift`, `LanesView.swift`): one row in a saved order,
+hidden with each lane's ×, shown again with its header button, resized by the line after a lane, moved with ⋯. The
+rules (capacity with hysteresis, which lanes are on screen, widths) are pure and checked against the shared
+`tests/fixtures/lanes-layout.json` that the web board's `Lanes.purs` runs too. The layout is UserDefaults
+`BridgeChat.lanes.<sessionKey>` and never writes `AgentsStore.mode`, `TodosStore.isOpen` or `ChangesStore.isOpen`
+(those stay the phone's sheets and the app AI panels' column, described below). A hidden lane polls every 30 s (its
+badge); one on screen every 3 s (`laneVisible`).
+
 Rows come from two writers: Claude Code's own hook events (automatic rows, #1610) and the main session's CLI (hand-made
 rows and overrides). `~/<stateDir>/agents.json` (bridge/agents.mjs) keeps up to 50 live rows and the newest 100 finished
 ones: `{id, label, model, app?, state: running|waiting|queued|paused|done|failed|stopped, startedAt, endedAt?, finishedAt?, brief,
@@ -675,6 +684,10 @@ A working row has **Pause**, a paused row **Resume**; there is no Stop (Josh ask
 
 ## To-do panel (#1856, #1857, #1953)
 
+In NR Chat on a wide window (Mac, iPad) the To-do panel is its own lane beside Agents and MRs (#2008, see "Agents
+panel" above): no divider, no collapse, no lower slot; × hides the lane. The column and sheet below are the app AI
+panels' and the phone's.
+
 A list that the chat cannot scroll away: things only the person can do by hand (sign in, plug in, tap Allow, test on a
 device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todos.json`.
 
@@ -803,6 +816,10 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
 
 ## Changes panel (#1977, bridge and CLI)
 
+In NR Chat on a wide window (Mac, iPad) the Changes panel is the MRs lane (#2008): never behind a To do | MRs switch;
+the lane and its header button exist only while the bridge holds changes (Q11). The lower slot below is the app AI
+panels'.
+
 Merge requests / pull requests the coordinator tracks, their comments, the stack they form (this one targets that one)
 and which agent works on which. Plan `docs/plans/2026-12-09-changes-panel.md`. Store `bridge/changes.mjs`, file
 `<state>/changes.json` (absent until the first write). The bridge only stores and serves: it holds no forge login,
@@ -920,8 +937,8 @@ what it saw on the forge.
 
 ## Web board (#1981 to #1985)
 
-A page the bridge serves at `http://127.0.0.1:<port>/board/` for a browser on the Mac that runs it: Agents, To do,
-MRs and the to-do Graph side by side in lanes you can hide, widen and move (#2008), with a chat lane that is hidden
+A page the bridge serves at `http://127.0.0.1:<port>/board/` for a browser on the Mac that runs it: Agents, To do
+and MRs side by side in lanes you can hide, widen and move (#2008), To do and MRs each a list or a graph (#2026), with a chat lane that is hidden
 until you press Chat (or `c`) in a browser that never opened the board. Plan
 `docs/plans/2026-12-09-web-board-purescript.md` (its Review section wins). Source in `board/` (PureScript, Halogen;
 dev tools only), built files committed in `bridge/board/` (`index.html`, `board.js`, `board.css`, `SOURCE`), so the
@@ -1016,23 +1033,36 @@ bridge needs no build step and no npm at run time.
   the last place. Widths: Chat 400, the others share the rest (at 1500 px: 400 | 366 | 366 | 365, as before); minimums
   Chat 320, the others 280; the last lane takes what is left. A lane's × hides it; its chip in the lane bar (under the
   header; dim = not on screen) brings it back, and a chip only ever shows a lane, never hides one. `c` and the header's
-  Chat button show or hide Chat; `1` `2` `3` show Agents, To do, MRs; `4` / `g` the Graph, which takes the place of
-  Agents, To do and MRs (Chat stays when shown). Drag the line between two lanes to set the width of the one on its
+  Chat button show or hide Chat; `1` `2` `3` show Agents, To do, MRs. Drag the line between two lanes to set the width of the one on its
   left (pointer capture, so the drag holds off the 9 px line); a focused line takes ← → (24 px); a double-click gives the
   default back. The ⋯ on a lane's title
   line moves it left or right or gives it its default width; Reset layout is at the foot of the `?` sheet. A width that
   does not fit a smaller window is drawn narrower and never rewritten, so it comes back on the big one. Saved per
-  browser in localStorage `board.lanes` (`{v: 1, order, hidden, widths, last}`; blocked storage gives the defaults; a
+  browser in localStorage `board.lanes` (`{v: 1, order, hidden, widths, last}`, plus `graph` when a lane is in graph
+  mode; blocked storage gives the defaults; a
   browser with none yet starts from the old `board.chat`: Chat hidden unless it was shown). The four lanes are
   always in the same DOM order (CSS `order` places them), so the chat's scroll place and the message box's focus
   survive a move; widths are CSS custom properties set through the CSSOM (`style.setProperty`), which the board's
   CSP (`style-src 'self'`, no style attributes) allows. The rules live in `board/src/Component/Lanes.purs` and are
   checked, with the app's `Lanes.swift`, against one table, `tests/fixtures/lanes-layout.json`, plus sweeps of every
   width 320 to 2200 px. `node board/tools/shots.mjs <dev port> <dir>` takes real-pixel pictures from a headless Brave
-  with its own throwaway profile at ten widths and four layouts (`--csp` proves the CSSOM write passes the CSP; `--check` runs the routes, the
-  Graph and a one-lane window on the real page and exits 1 on a failure). However it ends, it kills its browser and
-  deletes that profile.
-- **Keys:** `1`-`3` lanes, `4`/`g` Graph, `c` Chat, `m` write, `j`/`k` rows, Enter jumps to what a row waits on, `/`
+  with its own throwaway profile at ten widths and four layouts (`graphs` as a fifth state: To do and MRs as graphs;
+  `--csp` proves the CSSOM write passes the CSP; `--check` runs the routes, the lanes' List | Graph switch, `g`, and a
+  one-lane window on the real page and exits 1 on a failure). However it ends, it kills its browser and deletes that
+  profile.
+- **Graphs in the lanes (#2026):** To do and MRs have a List | Graph switch on their title line, beside ⋯ and ×
+  (Agents has none: it is flat). To do's graph is the to-do graph (`GET /v1/todos/graph`, polled only while that lane
+  is on screen in graph mode); MRs' graph is drawn from what the board already polls, by `board/src/Component/MrGraph.purs`:
+  a box per open or draft change, an arrow from the change it is based on (the served `kids`, the same stack the list
+  indents), the agent on it on the box's second line, its look reasons making it orange, and each open to-do that
+  waits on or closes on one of them under it; the rest under "Not stacked". Both use the to-do graph's layout
+  (`board/src/Graph/Layout.purs`) and boxes; `tests/fixtures/mr-graph.json` pins the MR graph for both clients. A
+  graph wider than its lane shows **Wide**, which draws it over the board at the window's width (Esc or Close). A
+  click on a box opens its row (that lane goes back to its list). The mode per lane is saved in `board.lanes` (`graph:
+  ["todos", "mrs"]`); a layout saved before #2026 loads as lists. The old `#/graph` address opens To do in graph mode
+  (the address then reads `#/todos`). With room for one lane the switch is still on the lane's head.
+- **Keys:** `1`-`3` lanes, `g` graph or list on the lane under the row cursor (else the selected lane if it is MRs,
+  else To do), `c` Chat, `m` write, `j`/`k` rows, Enter jumps to what a row waits on, `/`
   filter, `f` next To do tab, `q` reply (#2013), `r` refresh, `?` the list. Batch 1 is read-only apart from the message: no Pause, no
   to-do edits.
 

@@ -39,11 +39,10 @@ a { color: var(--accent); }
 .help-btn { background: var(--panel2); border: 1px solid var(--grid); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
 .badge { margin-left: 6px; background: var(--gold); color: var(--bg); border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
 
-/* the lane bar: a chip per lane (.on = on screen), then the Graph */
+/* the lane bar: a chip per lane (.on = on screen) */
 .tabs { display: flex; gap: 4px; padding: 6px 16px; border-bottom: 1px solid var(--grid); background: var(--bg); align-items: center; overflow-x: auto; }
 .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--dim); white-space: nowrap; }
 .tab.on { color: var(--text); border-bottom-color: var(--gold); }
-.tab.tab-graph { margin-left: 8px; }
 .filter { margin-left: auto; background: var(--panel); border: 1px solid var(--grid); border-radius: 6px; padding: 4px 8px; min-width: 0; width: 200px; }
 .skipped { padding: 4px 16px; font-size: 12px; color: var(--warn); }
 
@@ -78,6 +77,13 @@ a { color: var(--accent); }
 .lane-x { font-size: 15px; }
 .lane-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 8px; }
 .cap1 .lane-head { display: none; }
+/* #2026: List | Graph on To do and MRs; with room for one lane only the switch stays in the lane's head */
+.mode-switch { display: inline-flex; border: 1px solid var(--grid); border-radius: 6px; overflow: hidden; }
+.mode-switch .lane-btn.mode { border: 0; border-radius: 0; padding: 1px 8px; }
+.mode-switch .lane-btn.mode.on { background: var(--panel2); color: var(--text); }
+.cap1 .lane-head.has-mode { display: block; }
+.cap1 .lane-head.has-mode .pane-title, .cap1 .lane-head.has-mode .lane-btn:not(.mode), .cap1 .lane-head.has-mode .lane-menu { display: none; }
+.cap1 .lane-head.has-mode .lane-line { justify-content: flex-end; }
 
 /* rows */
 .subtabs { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
@@ -128,6 +134,10 @@ button.chip:hover { border-color: var(--accent); }
 
 /* graph */
 .graph-wrap { overflow: auto; padding: 12px 0; }
+.graph-wide { margin-bottom: 8px; }
+.graph-sheet .sheet-body { max-width: none; width: auto; min-width: min(420px, 100%); }
+.graph-sheet .sheet-actions { margin: 0 0 4px; gap: 12px; }
+.graph-sheet h2 { font-size: 14px; margin: 0; }
 svg.graph { display: block; }
 .graph .node rect { fill: var(--panel); stroke: var(--grid); stroke-width: 1.5; }
 .graph .node { cursor: pointer; }
