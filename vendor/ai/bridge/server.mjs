@@ -345,7 +345,7 @@ import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN} from "./board.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoWaits} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoWaits, todosClosingChanges, closeText} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
 import {usageRead} from "./usage.mjs";
@@ -459,13 +459,18 @@ export function agentDupWarning(id, dup) {
 //   --todo-block <id> --waits-on <list>           add waits to a row (this Mac only)
 //   --todo-unblock <id> [--waits-on <list>]       drop those waits, or all of them
 //   --todo-order <id> <n>                         set its step number (0 clears it; this Mac only)
+//   --closes-on <list> (on --todo-add and --todo-block; #2012)  what finishes the row: change:<id>:merged,
+//                                                 change:<id>:closed (merged or closed), agent:<id>:done. Any one holding
+//                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
+//   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
 // todoArgs answers {method, path, body?} for the request (exported for the tests).
 export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
-  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--waits-on", "--order", "--port", "--host", "--token", "--from-msg", "--from-agent", "--repo", "--branch", "--worktree", "--change", "--url", "--commit", "--files"]);
+  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--waits-on", "--closes-on", "--order", "--port", "--host", "--token", "--from-msg", "--from-agent", "--repo", "--branch", "--worktree", "--change", "--url", "--commit", "--files"]);
   const i = argv.indexOf(cmd), arg = argv[i + 1];
   const waitsOn = () => { const l = String(flag(argv, "--waits-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--waits-on takes a list: --waits-on 52,agent:<id>"); return l; };
+  const closesOn = () => { const l = String(flag(argv, "--closes-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--closes-on takes a list: --closes-on change:<id>:merged,agent:<id>:done"); return l; };
   if (cmd === "--todo-list") return {method: "GET", path: "/v1/todos"};
   if (cmd === "--todo-add") {
     if (arg == null || valued.has(arg) || !String(arg).trim()) throw new Error("--todo-add needs the title: --todo-add \"Sign in to Xcode\" [--detail \"...\"] [--kind for-you|result|for-claude|open]");
@@ -476,6 +481,7 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (has(argv, "--app")) body.app = flag(argv, "--app", "");
     if (has(argv, "--note")) { const n = String(flag(argv, "--note", "")).replace(/^#/, ""); if (!/^\d+$/.test(n)) throw new Error("--note takes a note number: --note 3190"); body.note = +n; }
     if (has(argv, "--waits-on")) body.blockedBy = waitsOn();
+    if (has(argv, "--closes-on")) body.closesOn = closesOn();
     if (has(argv, "--order")) { const n = String(flag(argv, "--order", "")).replace(/^#/, ""); if (!/^\d+$/.test(n) || +n < 1) throw new Error("--order takes a step number: --order 2"); body.order = +n; }
     const kind = String(body.kind || "for-you");
     if (!String(detail || "").trim() && ["for-you", "for-josh", "for-me", "for-claude", "for-ai"].includes(kind)) {
@@ -502,8 +508,13 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
     if (!/^\d+$/.test(n)) throw new Error("--todo-order needs the step number: --todo-order " + id + " 2 (0 clears it)");
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, order: +n}};
   }
-  if (action === "block" && !has(argv, "--waits-on")) throw new Error("--todo-block needs --waits-on: --todo-block " + id + " --waits-on 52,agent:<id>");
-  return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...((action === "block" || action === "unblock") && has(argv, "--waits-on") ? {waitsOn: waitsOn()} : {})}};
+  if (action === "closes-on") {
+    const v = String(argv[i + 2] == null ? "" : argv[i + 2]).trim();
+    if (!v || v.startsWith("--")) throw new Error("--todo-closes-on needs the list or none: --todo-closes-on " + id + " change:<id>:merged,agent:<id>:done");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "closes", closesOn: v.toLowerCase() === "none" ? "none" : v.split(",").map(x => x.trim()).filter(Boolean)}};
+  }
+  if (action === "block" && !has(argv, "--waits-on") && !has(argv, "--closes-on")) throw new Error("--todo-block needs --waits-on or --closes-on: --todo-block " + id + " --waits-on 52,agent:<id>");
+  return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...((action === "block" || action === "unblock") && has(argv, "--waits-on") ? {waitsOn: waitsOn()} : {}), ...(action === "block" && has(argv, "--closes-on") ? {closesOn: closesOn()} : {})}};
 }
 // Where a to-do was made (#2000): {repo, branch, worktree} of the git checkout at `dir`, or null. linkedOnly: only a linked
 // worktree counts (an agent's own; the main checkout's branch says nothing about the to-do). Runs git with an argument list
@@ -679,7 +690,7 @@ export function main(argv, profile) {
       .catch(err => { console.error("could not reach the bridge's changes: " + err.message); process.exit(1); });
     return;
   }
-  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-block", "--todo-unblock", "--todo-order", "--todo-list"].find(c => has(argv, c));
+  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-block", "--todo-unblock", "--todo-order", "--todo-closes-on", "--todo-list"].find(c => has(argv, c));
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
@@ -687,10 +698,12 @@ export function main(argv, profile) {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
         const waitsText = t => t && t.waits && t.waits.length ? " · waits on " + t.waits.map(w => w.todo != null ? "#" + w.todo : w.change != null ? "change " + w.change + (w.problem ? " (" + w.problem + ")" : "") : `agent "${w.label}"`).join(", ") : "";
+        const closesText = t => t && !t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "";
         if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has(argv, "--all"), ready: has(argv, "--ready"), kind: has(argv, "--kind") ? flag(argv, "--kind", "") : ""}));
-        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo)); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); }
+        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); }
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
-        else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (waitsText(j.todo).slice(3) || "ready"));
+        else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
+        else if (todoCmd === "--todo-closes-on") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (closesText(j.todo).slice(3) || "closes on nothing")));
         else console.log("to-do #" + r.path.split("/")[3] + ": " + (todoCmd === "--todo-delete" ? "deleted" : j.todo && j.todo.done ? "done" : "open"));
         process.exit(0);
       })
@@ -1257,8 +1270,10 @@ function keeperSeen() { try { return Date.now() - fs.statSync(path.join(STATE_DI
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
 // Reply-to (#1448): a message or note may quote an earlier one. replyTo {kind: "note"|"msg", id, snippet}: "note" = an inbox note (the AI's),
 // "msg" = a terminal row (the person's). {kind: "agent", agent: "<agent id>", snippet} (#1842): a message about an Agents-panel
-// row; the watcher prints "[about agent <id>: <snippet>]" so the AI can look the agent up. {kind: "todo", id, snippet} (#1856):
-// a To-do row; the watcher prints "[about to-do #<id>: <snippet>]". A missing snippet is filled from the stored row/note; an unknown id keeps the caller's snippet or is dropped.
+// row; the watcher prints "[about agent <id>: <snippet>]" so the AI can look the agent up. {kind: "todo", id} (#1856, #2013):
+// a To-do row (Reply on it); the id must name a stored row and the snippet is always its stored title (a client's is ignored),
+// else the quote is dropped; the watcher prints "TERMINAL MSG #n [app]: [re to-do #<id> "<title>"] text". A missing
+// msg/note snippet is filled from the stored row/note.
 function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").replace(/^\s*\[[^\]\n]{1,40}\]\s*/, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim(); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
 function replyRef(r) {
   if (!r || typeof r !== "object") return undefined;
@@ -1266,11 +1281,14 @@ function replyRef(r) {
     const agent = String(r.agent || "").replace(/\s+/g, " ").trim().slice(0, 120), snippet = replySnippet(r.snippet).slice(0, 200);
     return agent ? {kind: "agent", id: 0, agent, snippet} : snippet ? {kind: "note", id: 0, snippet} : undefined;
   }
-  if (r.kind === "todo") { // a To-do row asked about (#1856): its number for the AI, its title as the quote
-    const id = Math.floor(+r.id);
-    let snippet = replySnippet(r.snippet).slice(0, 200);
-    if (!snippet && id > 0) { const t = todosLoad(TODOS_FILE).todos.find(x => x.id === id); snippet = t ? replySnippet(t.title) : ""; }
-    return id > 0 ? {kind: "todo", id, snippet} : snippet ? {kind: "note", id: 0, snippet} : undefined;
+  if (r.kind === "todo") { // a To-do row replied to (#1856, #2013): its number for the AI, its title as the quote
+    // The id must be a whole number naming a row in the store, and the title is always the store's: a client's snippet is
+    // never used, so the watcher's "[re to-do #n "title"]" says what the list holds. Anything else is dropped (the message
+    // still goes, as a plain one).
+    const id = typeof r.id === "number" || (typeof r.id === "string" && /^\d+$/.test(r.id)) ? +r.id : NaN;
+    if (!Number.isInteger(id) || id <= 0) return undefined;
+    const t = todosLoad(TODOS_FILE).todos.find(x => x.id === id);
+    return t ? {kind: "todo", id, snippet: replySnippet(t.title).slice(0, 200)} : undefined;
   }
   const kind = r.kind === "msg" || r.kind === "row" ? "msg" : "note", id = Math.floor(+r.id);
   if (!(id > 0)) { const sn = replySnippet(r.snippet).slice(0, 200); return sn ? {kind, id: 0, snippet: sn} : undefined; } // a message saved before ids were kept: the quote alone
@@ -1743,11 +1761,26 @@ setInterval(() => {
 // Loads todos.json, settles its waits (agents.json read only when some open row waits on an agent; `rows` reuses rows the
 // caller already holds) and saves when that changed. Synchronous from load to save: nothing else can write in between.
 // Answers the box. A caller that changes the box further settles it again before its own save (todosSettle below).
-function todosSettled(rows, changeRows) {
+function todosSettled(rows, changeRows, sweptRows) {
   const box = todosLoad(TODOS_FILE);
-  const s = todosSettle(box, todoAgents(box, rows), Date.now(), todoChanges(box, changeRows));
-  if (s.changed) { todosSave(TODOS_FILE, box); todosReadyRows(box, s.ready); }
+  const s = todosSettle(box, todoAgents(box, rows), Date.now(), todoChanges(box, changeRows), changeRows ? sweptRows || null : todoSwept(box));
+  if (s.changed) { todosSave(TODOS_FILE, box); todosClosedRows(box, s.closed); todosReadyRows(box, s.ready); }
   return box;
+}
+// The swept changes' tombstones (#2012): a change a to-do closes on still counts for 24 h after the filters swept it. Read
+// only when some open row closes on a change.
+const todoSwept = box => { if (!todosClosingChanges(box).size) return null; const c = changesCached(); return c && c.swept || null; };
+// Rows the settle ticked by their closes-on (#2012): one log line each; a for-you one lowers the badge. The tick itself
+// pushes nothing (rows it unblocks push as usual, through todosReadyRows).
+function todosClosedRows(box, ids) {
+  let mine = false;
+  for (const id of ids || []) {
+    const t = box.todos.find(x => x.id === id);
+    if (!t) continue;
+    console.log(`to-do #${t.id} [${t.kind}] done: ${t.doneNote || "closed"}`);
+    if (t.kind === "for-you") mine = true;
+  }
+  if (mine) badgeChanged();
 }
 const todoAgents = (box, rows) => !todosNeedAgents(box) ? null : rows || todoAgentRows();
 // changes.json's rows for a settle, only when some open to-do waits on a change; `rows` reuses rows the caller holds. A file
@@ -1759,7 +1792,7 @@ const todoChanges = (box, rows) => {
   if (rows) return rows;
   const c = changesCached();
   if (!c) return null;
-  if (!c.changes.length && !todosWaitedChanges({todos: box.todos.filter(t => !t.done)}).size) return null;
+  if (!c.changes.length && !todosWaitedChanges({todos: box.todos.filter(t => !t.done)}).size && !(c.swept && todosClosingChanges(box).size)) return null;
   return c.changes;
 };
 // changes.json by the file's identity (should-fix 13, 19): read again only when the file changed. Answers the loaded box,
@@ -2344,7 +2377,7 @@ const server = http.createServer(async (req, res) => {
     try { changesRemove(box, id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     changesSave(CHANGES_FILE, box); changesHintSet(box);
     console.log(`change ${id}: removed`);
-    todosSettled(null, box.changes); // a to-do waiting on it is marked gone in the same request
+    todosSettled(null, box.changes, box.swept); // a to-do waiting on it is marked gone in the same request
     return json(res, 200, {last: box.last});
   }
   if (url.pathname === "/v1/changes/filters" && req.method === "POST") { // the filters (#1998): a patch from his apps or this Mac; answers what GET /v1/changes answers
@@ -2388,7 +2421,7 @@ const server = http.createServer(async (req, res) => {
       box.checkedAt = Date.now();
       // one order for every write (review R3): upsert, prune, settle the to-dos with the rows in hand (a merge ends a wait),
       // read the waits from the settled box, sweep, then save once: a merge that ends a wait removes a filtered row here
-      const tbox = todosSettled(null, box.changes), waited = todosReadable(TODOS_FILE) ? todosWaitedChanges(tbox) : null;
+      const tbox = todosSettled(null, box.changes, box.swept), waited = todosReadable(TODOS_FILE) ? todosWaitedChanges(tbox) : null;
       changesSwept(box, waited);
       changesSave(CHANGES_FILE, box); changesHintSet(box);
       for (const o of out) if (o.changed && box.changes.some(c => c.id === o.row.id)) console.log(`change ${o.row.id}: ${before.has(o.row.id) ? before.get(o.row.id) + " → " : ""}${o.row.state}`); // the id and the state only: never forge text
@@ -2426,8 +2459,8 @@ const server = http.createServer(async (req, res) => {
     const waitedOnIt = tapped ? box.todos.filter(x => (x.blockedBy || []).some(w => w.todo === actId)).map(x => x.id) : [];
     let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent, todoFindChange); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (b.action === "undo" && r.changed && r.todo) changesRestoreFor((r.todo.blockedBy || []).filter(w => w.change != null).map(w => w.change)); // un-ticked: its swept change comes back, not "gone" (should-fix 2)
-    const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
-    if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready, b.action === "unblock" ? [actId] : waitedOnIt); }
+    const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null), todoSwept(box));
+    if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosClosedRows(box, settled.closed); todosReadyRows(box, settled.ready, b.action === "unblock" ? [actId] : waitedOnIt); }
     if (r.changed && wasMine && (b.action === "done" || b.action === "delete")) badgeChanged(); // one less waiting on him (should-fix 1)
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
@@ -2441,8 +2474,9 @@ const server = http.createServer(async (req, res) => {
       const box = todosLoad(TODOS_FILE);
       todoAgentBox = null;
       let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange, {posted: true}); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-      const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
+      const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null), todoSwept(box));
       todosSave(TODOS_FILE, box);
+      todosClosedRows(box, settled.closed);
       todosReadyRows(box, settled.ready, [t.id]);
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
       return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});

@@ -704,7 +704,7 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   matched, never run. A row with a branch and no change gets the change whose source is that branch (one match only, same
   repo) at the next settle, once the coordinator upserts it. The apps' detail view (a tap on any row; a sheet on a phone)
   and the web board's (a click on the title, or Enter) show it all with links; a row with no detail says "No details
-  were saved for this one." with an Ask Claude about this button.
+  were saved for this one."; every detail has a Reply button (#2013).
 - **Soft order (build 2).** `--todo-add "..." --order <n>` or `--todo-order <id> <n>` (0 clears; action `{action: order,
   order: n}`, this Mac only) gives a row a step number, 1 to 9999. Ready rows with one come first, ascending (then the
   rest newest first); blocked rows use it after `depth`. Served as stored, so a row without it is unchanged; the apps
@@ -736,6 +736,27 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   row blocked with `problem: "closed" | "gone"` (orange); reopened clears it. Unknown change: 400 ("upsert it first"); a
   merged one is left out. `changes.json` is read for a settle only when some open row waits on a change; one that does
   not parse ends and marks no wait. `--todo-list` prints ` · waits on change <id>`.
+- **Closes-on (#2012).** A row may name what finishes it, so it never goes stale after the work landed elsewhere:
+  `--todo-add "..." --closes-on change:<id>:merged,agent:<id>:done`, `--todo-block <id> --closes-on <list>` (adds;
+  `--waits-on` optional there), `--todo-closes-on <id> <list>|none` (replaces or clears; action `{action: closes,
+  closesOn}`, this Mac only). Entries: `change:<id>:merged` (owner-qualified ids like `org/repo#3` are fine; the ids go
+  through the waits-on parser), `change:<id>:closed` (the change ended: merged, or closed without merging), and
+  `agent:<id>:done` (`:done` may be left out). Unknown change or agent: 400, as for waits; at most 10. Evaluated by the same
+  `todosSettle` as waits (every GET, add, action, change write, and the 60 s timer), before the waits, so a row it ticks
+  frees its waiters in the same settle. Any one condition holding ticks the row exactly like a hand tick (`done`,
+  `doneAt`, `rev`, the 200-done cap) plus `doneBy: "auto"` and `doneNote` ("closed by change org/repo#3 merged"). A change
+  the filters swept counts from its tombstone while that is under 24 h old; an agent trimmed out of `agents.json` counts
+  only if its last state seen by the bridge was `done` (stored on the condition as `last`, never served); anything else
+  does nothing. A row he ticked or deleted is never touched; an un-tick clears `doneBy`/`doneNote` and drops the
+  conditions that already hold, so it stays un-ticked; an un-tick of a row the bridge ticked (`doneBy: "auto"`) drops
+  every condition, so no other one ticks it later (set them again with `--todo-closes-on`). An agent is `done` when its
+  report was delivered, whatever the report says: after a failed or blocked report, un-tick the row. A for-you row ticked this way lowers the badge (the badge-only
+  push) and sends no alert; rows it frees get their "Your turn" as usual. Served on open rows as `closesOn [{change, label,
+  when} | {agent, label}]` (absent when empty; old clients ignore it); done rows serve `doneBy`, `doneNote`.
+  `--todo-list` prints ` · closes when change <id> merged or agent "<label>" done`. The web board and BridgeChat show it
+  as a small "closes when …" line (the done note once ticked).
+  **Deliberately absent: `check:<shell command>`.** A stored command the bridge ran by itself would let anything that can
+  write a to-do (the board, the apps, agents) run code on this Mac. One sent anyway is refused with a 400 that says so.
 - **TODO READY (build 2).** When a `for-claude` row's last wait ends (ticked blocker, finished agent, or "Move to
   ready"), the settle queues one terminal row `{kind: "todoready", todo: {id, kind}, text: title}` in the default app;
   `tools/term-watch.sh` (and `tools/ear-core.mjs` for the hooks) print it at column 0 as `TODO READY #<id> [for-claude]
@@ -756,7 +777,14 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   the agent. Several hand steps in a row → each waits on the one before. The queue check reads `--todo-list --ready
   --kind for-claude` and never starts a blocked row. A builder failed or went quiet (orange chip) → `--todo-block <id>
   --waits-on agent:<new>`, then `--todo-unblock <id> --waits-on agent:<old>`.
-- Asking about a row: `replyTo {kind: "todo", id, snippet}`; `tools/term-watch.sh` prints `[about to-do #<id>: <title>]`.
+  A to-do made for a worker's outcome also gets `--closes-on agent:<id>:done`, one that ends with a merge `--closes-on
+  change:<id>:merged`; after each worker report the coordinator sweeps `--todo-list` and ticks what that work closed.
+- Replying on a row (#1856, #2013): Reply on a to-do (the apps: long-press menu, a swipe right, its detail; the web board:
+  ↩ Reply on the row and in its detail, or `q` on the cursor's row) opens the chat's box under "Re: to-do #<n> <title>";
+  the send carries `replyTo {kind: "todo", id}`. The bridge keeps it only when `id` is a whole number naming a stored row
+  and always quotes the store's title (a client's snippet is ignored); otherwise the message goes as a plain one. The
+  watcher (and the hook's ear-core) prints `TERMINAL MSG #n [app]: [re to-do #<n> "<title>"] text` (a `"` inside the title prints as `'`, so only the watcher closes the quote), and the coordinator
+  acts on that row: a question is answered about it, "start this" starts its work.
 - BridgeChat: `TodosStore` / `TodosPanel` (`TodosID`). On a wide window it sits under the Agents panel in the right-hand
   column, a draggable divider between them (`TodosStore.split`, 20 to 80 percent); it has its own close and collapse
   (the header alone stays under Agents), and either panel may be shown alone. Tabs For you (the default), For Claude, Open
@@ -926,6 +954,11 @@ bridge needs no build step and no npm at run time.
   `readAt`: grey ✓ sent, grey ✓✓ delivered, blue ✓✓ read (`ChatHelpers.tickLook`), on a tinted bubble (as in the app)
   so the blue shows. A ••• bubble (`ai.chat.typing`) follows NR Chat's `TypingRule` (`ChatHelpers.typing`): the last
   row (routine acks aside) is his message, read, with no reply and no tapback from the AI, sent under an hour ago.
+- **Reply (#2013):** ↩ Reply on a to-do row (shown on hover or under the cursor) and in its detail, `q` on the cursor's
+  row, and ↩ Reply under any chat bubble (hover; always shown on a touch screen; `q` with no to-do under the cursor
+  answers Claude's last note) put a chip over the box: "Re: to-do #3 Sign in to Xcode", "Re: you: …" or "Re: Claude:
+  …", with ✕. The send carries `replyTo {kind: "todo" | "msg" | "note", id}` and nothing else; the bridge fills the
+  quote from what it stored. A bubble that answers something shows NR Chat's quote strip ("To-do #3", "You", "Claude").
 - **Batch 2 writes:** the To do box (or `x` on the cursor's row) ticks and un-ticks a to-do: the bridge reads only
   `{action: "done" | "undo"}` from the board; delete, block, unblock and order are 403. A question card in the chat
   pane is answered with NR Chat's body (`{answers, byIndex}`; any `app` in it is ignored, and the "Answered:" note goes
@@ -987,7 +1020,7 @@ bridge needs no build step and no npm at run time.
   Graph and a one-lane window on the real page and exits 1 on a failure). However it ends, it kills its browser and
   deletes that profile.
 - **Keys:** `1`-`3` lanes, `4`/`g` Graph, `c` Chat, `m` write, `j`/`k` rows, Enter jumps to what a row waits on, `/`
-  filter, `f` next To do tab, `r` refresh, `?` the list. Batch 1 is read-only apart from the message: no Pause, no
+  filter, `f` next To do tab, `q` reply (#2013), `r` refresh, `?` the list. Batch 1 is read-only apart from the message: no Pause, no
   to-do edits.
 
 ## Terminal board (web board plan, batch 3)
