@@ -753,6 +753,42 @@ what it saw on the forge.
   app's own rows (`TodosStore.changeChipText`). `StubBridge.setChanges(_:names:checkedAt:)`, `.markChangeMerged(_:)`,
   `ChangesFixture` (neutral stub data) for tests.
 
+## Web board (#1981 to #1985)
+
+A page the bridge serves at `http://127.0.0.1:<port>/board/` for a browser on the Mac that runs it: Agents, To do,
+MRs and the to-do Graph side by side, with a chat pane that is hidden until you press Chat (or `c`). Plan
+`docs/plans/2026-12-09-web-board-purescript.md` (its Review section wins). Source in `board/` (PureScript, Halogen;
+dev tools only), built files committed in `bridge/board/` (`index.html`, `board.js`, `board.css`, `SOURCE`), so the
+bridge needs no build step and no npm at run time.
+
+- **Open it** by typing the address (or a bookmark). A link to it from another page shows a small page with an "Open
+  the board" link instead; the bridge's banner and `tools/bridge-doctor.mjs` print the address. `--board-page off`
+  (or `BRIDGE_BOARD=off`, or `profile.board: "off"`) turns it off.
+- **Under the browser lock** (`--web none`) a page may not call the bridge; the board gets through with a key the
+  bridge makes at every start (memory only: never logged, stored or put in a URL), writes into the page it serves
+  to a document load from this Mac, and checks on every request in `x-board-key`, together with
+  `Sec-Fetch-Site: same-origin`, the Origin, the Host, and an exact list of routes: `GET /v1/agents`, `/v1/todos`,
+  `/v1/todos/graph`, `/v1/changes`, `/v1/status`, `/v1/board/thread` and `POST /v1/terminal`. The key never replaces
+  `--token`: a bridge with a token asks the page for it once. A restarted bridge has a new key; the page reloads
+  itself once to pick it up.
+- **Sending:** the chat pane's message goes to `POST /v1/terminal` as `{text}` only (JSON, at most 20000 characters,
+  30 a minute); the bridge sets the app (`profile.boardApp`, default `chat`, the NR Chat conversation) and the device
+  (`board`). It is answered like any NR Chat message, including a push to your phone, and NR Chat shows it in the
+  conversation (the ticks carry its words; review R3).
+- **The conversation** comes from `GET /v1/board/thread` (your messages and the AI's notes for that app, with a `rev`
+  so a poll that changed nothing answers `{unchanged}`); reading it marks nothing delivered or read.
+- **Browser extensions** with access to all sites can read the page's key or drive the page; such an extension can
+  already call the bridge today, so this is not a new hole.
+- **Build:** `cd board && npm ci && npm run build` (spago bundle, then `tools/stamp.mjs` copies `static/` and writes
+  `SOURCE`, a hash of the sources). `npm test` runs the PureScript specs; `tests/board-build.test.mjs` fails when the
+  committed build does not match its sources or the routes' shapes moved from `board/test/fixtures/`
+  (`node board/tools/fixtures.mjs` rewrites them). `npm run dev` starts a throwaway bridge (its own port and state,
+  seeded rows) to open the board against. CI's `board` job rebuilds and fails on any difference.
+- **Layout:** under 900 px one pane (the tab bar picks it); from 900 px two columns; from 1400 px Chat (when shown),
+  Agents, To do and MRs side by side, the Graph in their place on its tab. Keys: `1`-`4` panels, `c` Chat, `m` write,
+  `j`/`k` rows, Enter jumps to what a row waits on, `/` filter, `f` next To do tab, `r` refresh, `?` the list.
+  Batch 1 is read-only apart from the message: no Pause, no to-do edits.
+
 ## A Worker message handed to a song's chat (#1189, library side)
 
 `web/forward.js` and `swift/Sources/BridgeChat/ChatForwards.swift` keep the books for the bridge's `kind:"chat"` notes:

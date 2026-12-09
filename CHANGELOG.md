@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: a web board at /board/ (agents, to-dos, MRs, graph, chat) for the Mac running the bridge; nothing else changes at home.
 - AI bridge: a read-only to-do graph route (/v1/todos/graph) for the chat app's Graph view.
 - AI bridge: question cards for the work setup, an MRs/Changes list for apps that use one, and a one-screen setup check (bridge-doctor); nothing changes at home until used.
 - AI bridge: to-dos can carry step numbers, the Blocked group folds, "Move to ready" from a to-do's menu, and tapping "unblocks #n" jumps to that to-do (shows in NR Chat with its next build).

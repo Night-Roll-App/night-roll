@@ -335,6 +335,7 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
+import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread} from "./board.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText} from "./changes.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, AGENT_SHIP_STATES} from "./agents.mjs";
@@ -704,6 +705,10 @@ function parseOpts(argv, profile) {
   const WEB = webRaw === "open" ? "open" : "none"; // anything but exactly open locks: a typo must never leave the door open
   const WEB_NOTE = webRaw === "open" || webRaw === "none" ? "" : webRaw;
   const HOSTS = String(process.env.BRIDGE_HOSTS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  // The web board (bridge/board.mjs): on unless --board-page off / BRIDGE_BOARD=off / profile.board "off"; any value it
+  // does not understand also means off (the lock's rule: a typo never opens anything).
+  const boardRaw = String(flag(argv, "--board-page", process.env.BRIDGE_BOARD || profile.board || "on")).trim().toLowerCase();
+  const BOARD = boardRaw === "on" ? "on" : "off", BOARD_NOTE = boardRaw === "on" || boardRaw === "off" ? "" : boardRaw;
   // The helper: read (the default when nothing is set), full, or off. off/no/none/0/false mean off, and so does any value
   // it does not understand (with a banner line, never an error at start: under launchd KeepAlive that is a crash loop).
   const claudeFlag = argv.indexOf("--claude") >= 0 && argv[argv.indexOf("--claude") + 1] !== undefined;
@@ -717,7 +722,7 @@ function parseOpts(argv, profile) {
   const upstreams = [];
   for (let i = 0; i < argv.length; i++) if (argv[i] === "--upstream" && argv[i + 1]) upstreams.push(parseUpstream(argv[++i], upstreams.length));
   for (const u of (process.env.BRIDGE_UPSTREAMS || "").split(",").map(s => s.trim()).filter(Boolean)) upstreams.push(parseUpstream(u, upstreams.length));
-  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE};
+  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -728,6 +733,12 @@ export function startBridge(opts, profile) {
 const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
 const CLAUDE_NOTE = opts.CLAUDE_NOTE || "";
 const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "", HOSTS = opts.HOSTS || []; // a caller that builds its own opts keeps today's open bridge
+// The web board: the key lives in memory only (review S1): a new one at every start; the page reloads itself once on a
+// stale key. profile.boardApp names the conversation (default chat, NR Chat's); a bad one turns the board off.
+const BOARD_APP_OF = boardAppOf(profile.boardApp);
+const BOARD_ON = (opts.BOARD == null || opts.BOARD === "on") && !BOARD_APP_OF.error, BOARD_APP = BOARD_APP_OF.app || "chat";
+const BOARD_NOTE = BOARD_APP_OF.error || (opts.BOARD_NOTE ? "did not understand --board-page/BRIDGE_BOARD " + String(opts.BOARD_NOTE).slice(0, 40) : "");
+const BOARD_KEY = BOARD_ON ? makeBoardKey() : "", BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardSendOk = rateGate();
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
@@ -1185,7 +1196,7 @@ const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "ch
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
 function terminalRead(id) { const box = terminalAll(), m = box.msgs.find(x => x.id === id); if (!m || m.readAt) return; const now = Date.now(); m.readAt = now; if (!m.deliveredAt) m.deliveredAt = now; writeJSON(TERMINAL_FILE, box); }
-const tickRows = app => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {})})); // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
+const tickRows = app => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}), text: m.text, ...(m.device ? {device: m.device} : {}), ...(m.replyTo ? {replyTo: m.replyTo} : {})})); // text/device/replyTo (web board review R3): a client draws a message another device (or the board) sent; old builds ignore them // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
@@ -1868,6 +1879,7 @@ async function runUpstream(job, body, target) { // forward to an OpenAI server, 
 // ---------------------------------------------------------------- http
 function cors(res) {
   if (WEB === "none") return; // the browser lock: no page may read an answer
+  if (res.boardKeyed) return; // the board's own requests: same-origin, never readable by another page (review S3)
   res.setHeader("access-control-allow-origin", "*");
   res.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("access-control-allow-headers", "*");
@@ -1893,17 +1905,57 @@ function authorized(req) { if (!TOKEN) return true; const h = String(req.headers
 // leave out Origin on a cross-site POST or Sec-Fetch-Site on any fetch, and cannot send its own Host: a page that
 // re-points its own name at 127.0.0.1 (DNS rebinding) arrives with that name, so only localhost, an IP address or a
 // name listed in BRIDGE_HOSTS passes.
-function webPageError(req) {
+// Split in two (the web board plan, rule 1) without changing what it refuses: pageError (OPTIONS, Origin, Sec-Fetch-Site)
+// and hostError (the Host rule), which also guards the board in both modes.
+function pageError(req) {
   if (req.method === "OPTIONS") return [403, "this bridge takes no requests from web pages (--web none)"];
   const site = req.headers["sec-fetch-site"];
   if (req.headers.origin != null || (site != null && site !== "none")) return [403, "this bridge takes no requests from web pages (--web none)"];
+  return null;
+}
+function hostError(req) {
   const host = String(req.headers.host || "").trim().toLowerCase(), name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.replace(/:\d+$/, "");
   if (!(name === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(name) || /^\[[0-9a-f:.]+\]$/.test(name) || HOSTS.includes(name))) return [403, "this bridge answers only to localhost, an IP address or a name in BRIDGE_HOSTS (got Host: " + (host || "none").slice(0, 80) + ")"];
   return null;
 }
+const webPageError = req => pageError(req) || hostError(req);
+
+// The web board (bridge/board.mjs, rules 2 to 4 of the plan). Runs before the lock and the token check. Answers the
+// request itself (true) for a board file or a refused keyed request; a keyed request that passes is marked req.board and
+// goes on (past the lock's page half only: the token, when set, is still checked, review R1). A request without
+// x-board-key that is not a board file is left exactly as it was before the board.
+function boardGate(req, res) {
+  let url; try { url = new URL(req.url, "http://x"); } catch { return false; }
+  const h = req.headers, refuse = (code, message, extra) => { res.boardKeyed = true; refusedLog(`board request refused (${code}): ${req.method} ${String(req.url).slice(0, 80)}: ${message}`); json(res, code, {error: {message, ...(extra || {})}}); return true; };
+  if (h["x-board-key"] != null) {
+    const hw = hostError(req); if (hw) return refuse(403, hw[1]);
+    if (!keyEquals(String(h["x-board-key"]), BOARD_KEY)) return refuse(403, "this board's key is old: reload the page", {code: "board-key"});
+    if (!fromThisMac(req)) return refuse(403, "the board works only in a browser on the Mac that runs the bridge");
+    const hd = keyedHeaderError(h); if (hd) return refuse(403, hd);
+    if (!boardRouteOk(req.method, url.pathname)) return refuse(403, "the board may not do this");
+    if (!authorized(req)) return refuse(401, "this bridge wants its token", {code: "token"});
+    req.board = true; res.boardKeyed = true;
+    res.setHeader("cache-control", "no-store"); res.setHeader("cross-origin-resource-policy", "same-origin");
+    return false;
+  }
+  if (req.method !== "GET" || !(url.pathname === "/board" || url.pathname.startsWith("/board/"))) return false;
+  const text = (code, body, headers) => { res.writeHead(code, headers || {"content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff"}); res.end(body); return true; };
+  const hw = hostError(req); if (hw) { refusedLog(`board page refused (403): ${hw[1]}`); return text(403, hw[1]); }
+  if (url.pathname === "/board") { res.writeHead(301, {location: "/board/", "cache-control": "no-store"}); res.end(); return true; }
+  const entry = BOARD_FILES[url.pathname];
+  if (!entry) return text(404, "not found");
+  const isDoc = entry[0] === "index.html";
+  if (isDoc && isForeignNavigation(h)) return text(403, OPEN_PAGE, boardFileHeaders("text/html; charset=utf-8", true));
+  const se = staticError(h); if (se) { refusedLog(`board page refused (${se[0]}): ${url.pathname}: ${se[1]}`); return text(se[0], se[1]); }
+  let body;
+  try { body = fs.readFileSync(path.join(BOARD_DIR, entry[0])); } catch { return text(404, "the board's built files are missing (bridge/board/)"); }
+  if (isDoc) body = fillKey(body.toString("utf8"), fromThisMac(req) && isDocumentLoad(h) ? BOARD_KEY : ""); // rule 3: the key only to a browser on this Mac, only in the page itself
+  return text(200, body, boardFileHeaders(entry[1], isDoc));
+}
 
 const server = http.createServer(async (req, res) => {
-  if (WEB === "none") { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
+  if (BOARD_ON && boardGate(req, res)) return;
+  if (WEB === "none" && !req.board) { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
   if (url.pathname === "/health") return json(res, 200, {ok: true});
@@ -2356,9 +2408,17 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === "POST") {
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b;
+      if (req.board) { // the web board's one write (plan D3 "Sending a message"): only text and replyTo are read; the app is the board's, the device "board"
+        if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
+        let raw; try { raw = await readBodyCapped(req, BOARD_BODY_MAX); } catch (err) { return json(res, 413, {error: {message: "a board message is at most 64 KB"}}); }
+        const r = boardMessage(req.headers["content-type"], raw);
+        if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
+        if (!boardSendOk()) { refusedLog("board send refused (429): more than 30 a minute"); return json(res, 429, {error: {message: "slow down: at most 30 messages a minute from the board"}}); }
+        b = {text: r.text, replyTo: r.replyTo, app: BOARD_APP};
+      } else { try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); } }
       if (!b || (!String(b.text || "").trim() && !b.shot)) return json(res, 400, {error: {message: "a message needs text"}});
-      const to = appIdOf(b.app || url.searchParams.get("app") || req.headers["x-nr-app"]), fromDesk = b.fwd != null && appIdOf(b.fwd) === FRONT_DESK;
+      const to = req.board ? BOARD_APP : appIdOf(b.app || url.searchParams.get("app") || req.headers["x-nr-app"]), fromDesk = b.fwd != null && appIdOf(b.fwd) === FRONT_DESK;
       if (to === "all") { // a broadcast: one row per Worker (never the Front Desk itself, never a row for "all" that nothing would read)
         const rows = WORKERS.map(w => terminalAdd(b.text, b.shot, w, b.fwd));
         if (fromDesk) inboxAdd("\u2192 handed to every Worker: " + String(b.text || "").slice(0, 120), FRONT_DESK, FRONT_DESK);
@@ -2371,7 +2431,7 @@ const server = http.createServer(async (req, res) => {
       const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
-      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: fromApp ? req.headers["x-nr-device"] || b.device : undefined, replyTo: replyRef(b.replyTo)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, replyTo: replyRef(b.replyTo)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
@@ -2379,10 +2439,17 @@ const server = http.createServer(async (req, res) => {
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);
       if (fromDesk && to !== FRONT_DESK) inboxAdd("\u2192 handed to the " + workerName(to) + " Worker: " + m.text.slice(0, 120), FRONT_DESK, FRONT_DESK);
-      console.log(`terminal #${m.id} [${m.app}]${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
+      console.log(`terminal #${m.id} [${m.app}]${req.board ? " (board)" : ""}${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
       terminalNotify();
       return json(res, 200, {...m, now: statusAll(m.app).now, ...(live === undefined ? {} : {live, aiState: state}), ...(ack ? {ack} : {})});
     }
+  }
+  if (url.pathname === "/v1/board/thread") { // the web board's view of its conversation (bridge/board.mjs boardThread); its own page only, in both modes. Reads two files, writes nothing
+    if (!req.board) return json(res, 403, {error: {message: "the conversation is read only by the board's own page"}});
+    const before = +(url.searchParams.get("before") || 0) || 0;
+    const r = boardThread(terminalAll(), inboxAll(), BOARD_APP, {before, limit: url.searchParams.get("limit")});
+    if (!before && url.searchParams.get("since") === r.rev) return json(res, 200, {unchanged: true, rev: r.rev});
+    return json(res, 200, {app: BOARD_APP, ...r});
   }
   if (url.pathname === "/v1/desk" && req.method === "GET") { // the Front Desk thread's live window: its queue rows and its notes, by time. Read-only: never marks the Front Desk live. since is a timestamp (t >= since); clients de-duplicate by kind + id
     const since = +(url.searchParams.get("since") || 0) || 0;
@@ -2401,11 +2468,11 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (url.pathname === "/v1/doctor" && req.method === "GET") { // tools/bridge-doctor.mjs (work-ready plan B5): how this bridge was started; nothing secret
-    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", token: !!TOKEN, push: !!apns.configured()});
+    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON});
   }
   if (url.pathname === "/v1/status") { // "what Claude Code is doing" — GET for a client's poll, POST from --status or a session announcing a step
     if (req.method === "GET") {
-      const app = appIdOf(url.searchParams.get("app")), box = statusAll(app);
+      const app = req.board ? BOARD_APP : appIdOf(url.searchParams.get("app")), box = statusAll(app); // the board's app is the server's choice (review S8)
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
       return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
@@ -2643,6 +2710,7 @@ server.listen(PORT, HOST, async () => {
   const {models} = await listModels();
   console.log(`${profile.label || "claude-bridge"}: http://${HOST}:${PORT}` + (TOKEN ? " (token required)" : "") +
     `\n  web pages:   ${WEB === "open" ? "allowed (any origin)" : "refused" + (WEB_NOTE ? " (did not understand --web/BRIDGE_WEB " + WEB_NOTE.slice(0, 40) + ")" : "")}` +
+    `\n  board:       ${BOARD_ON ? `http://${HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST}:${PORT}/board/ (this Mac only; chat app ${BOARD_APP})` : "off" + (BOARD_NOTE ? " (" + BOARD_NOTE + ")" : "")}` +
     `\n  claude code: ${claudeOk ? "yes (read-only, repo " + REPO + ")" : CLAUDE_MODE === "off" ? "off" + (CLAUDE_NOTE ? " (did not understand " + CLAUDE_NOTE + ")" : "") : "not installed"}` +
     `\n  upstreams:   ${(upstreams.length ? upstreams : AUTO_UPSTREAMS).map(u => u.name + "=" + u.url).join(", ")}${upstreams.length ? "" : " (auto: listed only while running)"}` +
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +
