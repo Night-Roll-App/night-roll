@@ -983,6 +983,19 @@ bridge needs no build step and no npm at run time.
   the page (Chat hidden, an agent row folded, a note scrolled out of the newest window), and at most 48 are held.
 - **The conversation** comes from `GET /v1/board/thread` (your messages and the AI's notes for that app, with a `rev`
   so a poll that changed nothing answers `{unchanged}`); reading it marks nothing delivered or read.
+- **New version (#2019):** an open board notices when the bridge is serving a different build of it. The build stamps
+  `bridge/board/board.js` with its own `SOURCE` hash (`board/src/Utils/Build.js` holds a placeholder;
+  `tools/stamp.mjs` writes the hash in, and `--check` fails when the two differ). Every `GET /v1/board/thread`
+  answer (`{unchanged}` included, so no extra request) carries `build`: the `SOURCE` the bridge serves now, read at
+  serve time and read again only when the file's stat changes, so rebuilding the board under a running bridge
+  (`cd board && npm run build`, no restart: the work-MacBook case) is seen at the next poll. The page compares the two
+  on every poll and when it is shown again. Different: a bar under the header, "New version of the board · Reload";
+  everything else keeps working. It reloads by itself only when the tab is hidden and nothing of his is in it (empty
+  message box, no reply chip, no sheet, lane row, tapback bar, Fix-it question or half-answered card, no write on its
+  way), and at most once in 10 minutes (sessionStorage `board.buildReloadAt`): a reload that still finds another
+  build shows the bar and waits for the tap. A release works the same way: it compares with whatever the bridge
+  serves, and a bridge restart still reloads the page once through its new key. Every board file is served
+  `cache-control: no-store`, so a reload always fetches the new build. Rules: `board/src/Component/BuildHelpers.purs`.
 - **`/shapes` and any other static mount** (`profile.shapes`, `--web open` only) is the board's origin too: a page
   there could read the board's key out of the board's page. Keep untrusted HTML out of that folder.
 - **`BRIDGE_TESTS_PEER_HEADER`** (tests only) lets any caller claim any address, the board's "this Mac" check included:

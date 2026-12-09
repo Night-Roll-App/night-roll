@@ -193,3 +193,22 @@ export function tickText(m, callerDevice) {
   const t = String(m.text == null ? "" : m.text);
   return t.length > TICK_TEXT_MAX ? {text: t.slice(0, TICK_TEXT_MAX), textCut: true} : {text: t};
 }
+
+// #2019: the build of the board this bridge serves NOW, so an open page can see it is older and offer a reload. Read
+// from bridge/board/SOURCE (the stamp board/tools/stamp.mjs writes, and embeds in board.js) at serve time, and read
+// again only when the file's stat changes: a board rebuilt under a running bridge (the work-MacBook case) is seen at
+// the next poll, with no restart. A release is the same: whatever the bridge serves is the build. "" when there is none.
+export const BUILD_RE = /^[0-9a-f]{16}$/;
+export function buildReader(file, fsm) {
+  let seen = "", stamp = "";
+  return () => {
+    let st; try { st = fsm.statSync(file); } catch { seen = ""; return stamp = ""; }
+    const sig = st.mtimeMs + ":" + st.ctimeMs + ":" + st.size + ":" + st.ino;
+    if (sig !== seen) {
+      let raw = ""; try { raw = fsm.readFileSync(file, "utf8").trim(); } catch {}
+      stamp = BUILD_RE.test(raw) ? raw : "";
+      seen = sig;
+    }
+    return stamp;
+  };
+}

@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: web board notices a newer build and offers Reload.
 - AI bridge: to-dos close themselves (--closes-on change/agent), Reply on to-dos and chat messages on the web board.
 - AI bridge: web board chat ticks readable and blue when read, typing bubble while Claude works.
 - AI bridge: web board lanes (hide, widen, move), Agents rows labelled and placed from the brief, duplicate-row warning.
