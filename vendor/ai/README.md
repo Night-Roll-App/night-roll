@@ -771,7 +771,9 @@ bridge needs no build step and no npm at run time.
   bridge makes at every start (memory only: never logged, stored or put in a URL), writes into the page it serves
   to a document load from this Mac, and checks on every request in `x-board-key`, together with
   `Sec-Fetch-Site: same-origin`, the Origin, the Host, and an exact list of routes: `GET /v1/agents`, `/v1/todos`,
-  `/v1/todos/graph`, `/v1/changes`, `/v1/status`, `/v1/board/thread` and `POST /v1/terminal`. The key never replaces
+  `/v1/todos/graph`, `/v1/changes`, `/v1/status`, `/v1/board/thread`, `POST /v1/terminal`, and (batch 2) three
+  routes with an id, each matched on the whole path: `POST /v1/todos/<n>/action`, `POST /v1/asks/<id>`,
+  `GET /v1/images/<img_id>`. The key never replaces
   `--token`: a bridge with a token asks the page for it once. A restarted bridge has a new key; the page reloads
   itself once to pick it up.
 - **Sending:** the chat pane's message goes to `POST /v1/terminal` as `{text}` only (JSON, at most 20000 characters,
@@ -781,6 +783,16 @@ bridge needs no build step and no npm at run time.
   `x-nr-device`) and cut the rest at 4000 characters with `textCut: true`. Typing `restart claude` in the board asks
   the keeper to replace a Claude that stopped listening, exactly as it does from NR Chat (the bridge writes
   `keeper.restart`; with no keeper installed it says so in a note).
+- **Batch 2 writes:** the To do box (or `x` on the cursor's row) ticks and un-ticks a to-do: the bridge reads only
+  `{action: "done" | "undo"}` from the board; delete, block, unblock and order are 403. A question card in the chat
+  pane is answered with NR Chat's body (`{answers, byIndex}`; the bridge sets the app to the board's); a permission or
+  plan card shows as "waiting in the app" and a keyed POST to one is 403 and decides nothing. At most 60 ticks and 30
+  answers a minute from the board (429 past it). Never from the board:
+  deleting a to-do, permission or plan cards, messages to `all` or the Front Desk.
+- **Reading more:** a click (or Enter) opens an agent row to its brief, the main/agent thread, the report and its
+  pictures. The AI's notes and reports are drawn as a safe Markdown subset (text nodes only, no HTML; links only for
+  http(s), new tab, `rel="noopener noreferrer"`). Pictures come through `fetch` with the key and are drawn from an
+  object URL (the page's CSP allows `blob:` for images only).
 - **The conversation** comes from `GET /v1/board/thread` (your messages and the AI's notes for that app, with a `rev`
   so a poll that changed nothing answers `{unchanged}`); reading it marks nothing delivered or read.
 - **`/shapes` and any other static mount** (`profile.shapes`, `--web open` only) is the board's origin too: a page

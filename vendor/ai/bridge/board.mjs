@@ -25,7 +25,7 @@ export const BOARD_FILES = {
   "/board/board.css": ["board.css", "text/css; charset=utf-8"],
 };
 
-export const BOARD_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const BOARD_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const FILE_HEADERS = {"cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "referrer-policy": "no-referrer"};
 // Every board file; the document also gets the CSP, COOP and x-frame-options (review S3).
 export function boardFileHeaders(contentType, isDocument) {
@@ -67,11 +67,22 @@ export const fillKey = (html, key) => html.replace('<meta name="board-key" conte
 
 // The board list (review R4a): method + exact pathname, string equality against a fixed table. Never a prefix, never a
 // pattern. Batch 1: the panels' reads, the thread, and the one write (a chat message, narrowed by boardMessage).
+// Batch 2 adds BOARD_ID_ROUTES below.
 export const BOARD_ROUTES = new Set([
   "GET /v1/agents", "GET /v1/todos", "GET /v1/todos/graph", "GET /v1/changes", "GET /v1/status", "GET /v1/board/thread",
   "POST /v1/terminal",
 ]);
-export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname));
+// Batch 2 (plan steps 13-15): the three routes with an id in the path. Still method + the WHOLE pathname: each pattern is
+// anchored at both ends and its id part is the route's own id syntax (a to-do number, an ask id, an image id), so no
+// prefix, no extra segment, no dot-segment and no escape can match. What each may do is narrowed again in its route
+// (boardTodoAction: done / undo only; boardAnswer: a question card only).
+export const BOARD_ID_ROUTES = [
+  ["POST", /^\/v1\/todos\/[1-9][0-9]{0,8}\/action$/], // tick / un-tick
+  ["POST", /^\/v1\/asks\/[A-Za-z0-9_-]{8,64}$/],       // answer a question card
+  ["GET", /^\/v1\/images\/img_[a-z0-9]{6,40}$/],        // a picture in a note or an agent row
+];
+export const boardRouteOk = (method, pathname) => BOARD_ROUTES.has(String(method) + " " + String(pathname)) ||
+  BOARD_ID_ROUTES.some(([m, re]) => m === String(method) && re.test(String(pathname)));
 
 // Rule 4, the header half of a keyed request (the caller adds fromThisMac, the Host rule and the token).
 // Sec-Fetch-Site exactly same-origin (another port on 127.0.0.1 is same-site: refused); Origin absent or exactly this
@@ -92,6 +103,9 @@ export function boardAppOf(raw) {
 }
 
 export const BOARD_BODY_MAX = 64 * 1024, BOARD_TEXT_MAX = 20000, BOARD_SENDS_PER_MIN = 30;
+// Batch 2's writes have their own caps (code review of batch 2): a page stuck in a loop cannot rewrite todos.json or
+// flood the AI with answers. A refused write is not counted.
+export const BOARD_TICKS_PER_MIN = 60, BOARD_ANSWERS_PER_MIN = 30;
 // The send: only text and replyTo are read from the body; everything else (app, fwd, src, label, shot, oneoff, device)
 // is dropped. [status, message] on a refusal, else {text, replyTo}.
 export function boardMessage(contentType, raw) {
@@ -103,6 +117,26 @@ export function boardMessage(contentType, raw) {
   if (text.length > BOARD_TEXT_MAX) return {error: [400, `a message is at most ${BOARD_TEXT_MAX} characters (this one is ${text.length})`]};
   return {text, replyTo: b.replyTo};
 }
+// The board's to-do write (batch 2, plan step 13): {action: "done" | "undo"} and nothing else is read. Delete, block,
+// unblock, order (and anything new) are 403: the board never removes a row or changes what waits on what.
+export const BOARD_TODO_ACTIONS = ["done", "undo"];
+export function boardTodoAction(contentType, raw) {
+  if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
+  let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
+  if (!BOARD_TODO_ACTIONS.includes(b.action)) return {error: [403, "the board only ticks and un-ticks a to-do"]};
+  return {action: b.action};
+}
+// The board's answer to a question card (batch 2, plan step 14): the shape NR Chat sends (BridgeClient.answer: the
+// text-keyed `answers` and the by-index `byIndex`); nothing else is read (no app: the server sets the board's; no
+// decision: a question is answered, never allowed). The caller has already refused every card that is not a question.
+export function boardAnswer(contentType, raw) {
+  if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
+  let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }
+  if (!b || typeof b !== "object" || Array.isArray(b)) return {error: [400, "bad JSON"]};
+  return {...(b.answers !== undefined ? {answers: b.answers} : {}), ...(b.byIndex !== undefined ? {byIndex: b.byIndex} : {})};
+}
+
 // At most n sends a minute; a refused send is not counted.
 export function rateGate(n = BOARD_SENDS_PER_MIN, windowMs = 60000) {
   const at = [];

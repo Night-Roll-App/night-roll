@@ -335,7 +335,7 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
-import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText} from "./board.mjs";
+import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN} from "./board.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText} from "./changes.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, AGENT_SHIP_STATES} from "./agents.mjs";
@@ -738,7 +738,7 @@ const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "
 const BOARD_APP_OF = boardAppOf(profile.boardApp);
 const BOARD_ON = (opts.BOARD == null || opts.BOARD === "on") && !BOARD_APP_OF.error, BOARD_APP = BOARD_APP_OF.app || "chat";
 const BOARD_NOTE = BOARD_APP_OF.error || (opts.BOARD_NOTE ? "did not understand --board-page/BRIDGE_BOARD " + String(opts.BOARD_NOTE).slice(0, 40) : "");
-const BOARD_KEY = BOARD_ON ? makeBoardKey() : "", BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardSendOk = rateGate();
+const BOARD_KEY = BOARD_ON ? makeBoardKey() : "", BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN);
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
@@ -2080,7 +2080,14 @@ const server = http.createServer(async (req, res) => {
   }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
-    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    let b;
+    if (req.board) { // the web board (batch 2): {action: done|undo} only, JSON only; delete / block / unblock / order are 403 and change nothing
+      let raw; try { raw = await readBodyCapped(req, 4 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+      const r = boardTodoAction(req.headers["content-type"], raw);
+      if (r.error) { refusedLog(`board to-do refused (${r.error[0]}): #${todoAct[1]}: ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
+      if (!boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
+      b = {action: r.action};
+    } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
       const why = todoActionError(req, b && b.action);
       if (why) { console.log(`to-do ${b.action} refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -2270,11 +2277,22 @@ const server = http.createServer(async (req, res) => {
       });
       return;
     }
+    if (req.board && req.method === "POST" && !(asks.has(id) && asks.get(id).kind === "question")) { // the web board answers question cards only: a permission or plan card (or an unknown id) is 403 and decides nothing
+      refusedLog(`board answer refused (403): ${String(id).slice(0, 64)}: not a question card`);
+      return json(res, 403, {error: {message: "the board answers only question cards: permission and plan cards are decided in the app"}});
+    }
     if (id && !id.includes("/") && req.method === "POST" && asks.has(id) && asks.get(id).kind === "question") { // {answers}: a question grants nothing, so any client that got this far may answer it. First answer wins
       asksSweep();
       const a = asks.get(id);
       if (!a) return json(res, 404, {error: {message: "no such ask (already finished, or the bridge restarted)"}, status: "gone"}); // the sweep above just dropped it (closed for over an hour)
-      let b; try { b = JSON.parse(await readBodyCapped(req, 16 * 1024)); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+      let b;
+      if (req.board) { // the web board (batch 2): NR Chat's shape ({answers, byIndex}) and nothing else; the app is the board's
+        let raw; try { raw = await readBodyCapped(req, 16 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+        const r = boardAnswer(req.headers["content-type"], raw);
+        if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
+        if (!boardAnswerOk()) { refusedLog(`board answer refused (429): more than ${BOARD_ANSWERS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_ANSWERS_PER_MIN} answers a minute from the board`}}); }
+        b = {...r, app: BOARD_APP};
+      } else { try { b = JSON.parse(await readBodyCapped(req, 16 * 1024)); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
       if (a.status !== "open") { asksLog({ev: "late", id, status: a.status}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); }
       if (b && b.decision !== undefined && b.answers === undefined) return json(res, 400, {error: {message: "a question is answered with {answers}, not a decision"}});
       const answers = cleanAnswers(a, b);
@@ -2595,7 +2613,7 @@ const server = http.createServer(async (req, res) => {
     const f = imageFile(decodeURIComponent(imgm[1]));
     if (!f) return json(res, 404, {error: {message: "no such image"}});
     cors(res);
-    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": "private, max-age=31536000, immutable"});
+    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": req.board ? "no-store" : "private, max-age=31536000, immutable", ...(req.board ? {"x-content-type-options": "nosniff"} : {})}); // the board's keyed answers are never cached
     return fs.createReadStream(f).pipe(res);
   }
   const shotm = req.method === "GET" && url.pathname.match(/^\/v1\/shots\/([^/]+)$/);

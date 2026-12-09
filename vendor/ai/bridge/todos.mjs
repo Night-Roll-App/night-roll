@@ -200,9 +200,10 @@ export const todosRow = (box, id) => (todosView(box).todos || []).find(t => t.id
 // only colours agent nodes with their state. Pure: reads nothing, writes nothing.
 export const TODO_GRAPH_DAYS = 7, TODO_GRAPH_DAYS_MAX = 90;
 export function todosGraph(box, agents = null, now = Date.now(), days = TODO_GRAPH_DAYS) {
-  const d = Number.isFinite(+days) && days !== "" && days != null ? Math.min(TODO_GRAPH_DAYS_MAX, Math.max(0, Math.floor(+days))) : TODO_GRAPH_DAYS;
+  const ds = days == null ? "" : String(days).trim(); // "?days=%20" or "?days=" is no number: the default, not 0
+  const d = ds !== "" && Number.isFinite(+ds) ? Math.min(TODO_GRAPH_DAYS_MAX, Math.max(0, Math.floor(+ds))) : TODO_GRAPH_DAYS;
   const byId = new Map(box.todos.map(x => [x.id, x]));
-  const nodes = new Map(), edges = [];
+  const nodes = new Map(), edges = [], edgeKeys = new Set(); // edgeKeys: one arrow per (from, to), checked in O(1)
   const tid = n => "t" + n;
   const todoNode = t => {
     const n = {id: tid(t.id), type: "todo", todo: t.id, kind: t.kind, title: t.title, status: t.done ? "done" : todoWaits(box, t, byId).length ? "blocked" : "ready"};
@@ -240,7 +241,8 @@ export function todosGraph(box, agents = null, now = Date.now(), days = TODO_GRA
     }
     if (node && !nodes.has(from)) nodes.set(from, node);
     if (w.st) extra.problem = w.st;
-    if (!edges.some(e => e.from === from && e.to === tid(t.id))) edges.push({from, to: tid(t.id), ...extra});
+    const key = from + "\u0001" + tid(t.id);
+    if (!edgeKeys.has(key)) { edgeKeys.add(key); edges.push({from, to: tid(t.id), ...extra}); }
   }
   return {last: box.last, days: d, nodes: [...nodes.values()], edges};
 }
