@@ -167,6 +167,24 @@ keychain (`nightroll-claude-oauth`); the keeper's session and the bridge's
 Claude children use it as `CLAUDE_CODE_OAUTH_TOKEN`. Plan:
 `docs/plans/2026-12-04-claude-keeper.md`.
 
+Keep the Mac awake (#2006, `bridge/awake.mjs`): while any Agents row is
+running or waiting (not gone quiet), or any card is open, the bridge holds
+one child `/usr/bin/caffeinate -i -s -w <bridge pid>` (an argv list, no
+shell), so the Mac does not idle-sleep with a worker mid-build or a card
+waiting on you. It checks every 15 s and lets go 10 minutes after the last
+reason ends. `-w` ends the child with the bridge even after a crash or
+`kill -9`; a normal exit kills it at once. `--awake off` (or
+`BRIDGE_AWAKE=off`, or `awake: "off"` in the profile) turns it off; the
+default is on at home and off on a second Mac (a `hook.json` with profile
+`generic` in the state folder) and off on anything that is not a Mac. A value
+it does not know means off. `GET /v1/status` carries `awake: {on, enabled,
+since, reasons}` (a count, never a title) and `tools/bridge-doctor.mjs`
+prints a "keep awake" line. It cannot keep a closed laptop on battery awake.
+A hand-made row nobody marks done (`--agent-done`) keeps it awake too, but
+only for 6 hours after its last update (the bridge never marks those quiet).
+A `hook.json` that cannot be read means off.
+Check: `pmset -g assertions` lists `caffeinate command-line tool` while it holds.
+
 ## swift/ (BridgeChat)
 
 The Swift package the native apps (Night Roll Tuner, Night Roll Guitar) use for their AI window. It talks only to

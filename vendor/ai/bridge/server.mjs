@@ -40,6 +40,9 @@
 // header and turns off the profile.shapes mount. The apps' URLSession, the
 // hook's and the CLI's fetch and the watcher's curl send none of those
 // headers. `open` (the default) is the bridge as it always was.
+// --awake on|off [BRIDGE_AWAKE, else profile.awake, else off when
+// <state-dir>/hook.json says profile "generic", else on (a Mac)]: keeps the
+// Mac awake while work runs or a card is open (bridge/awake.mjs).
 // POST /v1/shot takes a PNG/JPEG and answers {path} under
 // <state-dir>/shots; Claude Code gets that directory via --add-dir.
 // GET /v1/shots/<file name> serves one back (#1542: a sent message's
@@ -335,6 +338,7 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
+import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
 import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN} from "./board.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
@@ -833,7 +837,12 @@ function parseOpts(argv, profile) {
   const upstreams = [];
   for (let i = 0; i < argv.length; i++) if (argv[i] === "--upstream" && argv[i + 1]) upstreams.push(parseUpstream(argv[++i], upstreams.length));
   for (const u of (process.env.BRIDGE_UPSTREAMS || "").split(",").map(s => s.trim()).filter(Boolean)) upstreams.push(parseUpstream(u, upstreams.length));
-  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE};
+  // Keep the Mac awake while work runs (bridge/awake.mjs): --awake on|off, else BRIDGE_AWAKE, else profile.awake, else
+  // off on a second Mac (hook.json says profile "generic": the work Mac) and on at home. A value it does not know: off.
+  const awakeRaw = [flag(argv, "--awake", ""), process.env.BRIDGE_AWAKE, profile.awake].map(awakeSetting).find(v => v != null);
+  let hookProfile = "home"; try { hookProfile = JSON.parse(fs.readFileSync(path.join(STATE_DIR, "hook.json"), "utf8")).profile || "home"; } catch (err) { if (err.code !== "ENOENT") hookProfile = "unreadable"; }
+  const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : hookProfile === "home" && process.platform === "darwin" ? "on" : "off";
+  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -1624,6 +1633,16 @@ function asksSweep() {
 const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind !== "question").map(askCard); }; // what every app build draws as Allow/Deny
 const openCards = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind === "question").map(askCard); }; // the new kinds: only new builds read this field
+// Keep the Mac awake (bridge/awake.mjs, #2006): reasons = live Agents rows (running/waiting, not gone quiet, a sign of life in the last 6 h) + open cards
+// of any kind, checked every 15 s. Only parseOpts turns it on: a caller that builds its own opts keeps today's bridge.
+const awake = createAwake({on: opts.AWAKE === "on", bin: process.env.BRIDGE_AWAKE_BIN || undefined, log: s => console.log(s)}); // BRIDGE_AWAKE_BIN, BRIDGE_AWAKE_TICK_MS: tests only
+const awakeReasons = () => {
+  asksSweep();
+  let n = [...asks.values()].filter(a => a.status === "open").length;
+  try { const b = agentsLoad(AGENTS_FILE); const now = Date.now(); for (const a of [...b.agents, ...b.young]) if (awakeRowCounts(a, now)) n++; } catch (err) { /* no rows */ }
+  return n;
+};
+if (opts.AWAKE === "on") { const t = setInterval(() => awake.update(awakeReasons()), +process.env.BRIDGE_AWAKE_TICK_MS || 15000); t.unref(); setImmediate(() => awake.update(awakeReasons())); process.once("exit", () => awake.stop()); queueMicrotask(() => server.once("close", () => { clearInterval(t); awake.stop(); })); }
 const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null, ...(a.answers ? {answers: a.answers} : {})});
 // what the waiting hook gets: once the answer went out as an ANSWER row, the poll carries the row's number instead of the
 // answers, so the session never gets the same answer twice (a deny reason and a row; code review of batch 2)
@@ -2751,7 +2770,7 @@ const server = http.createServer(async (req, res) => {
       const app = req.board ? BOARD_APP : appIdOf(url.searchParams.get("app")), box = statusAll(app); // the board's app is the server's choice (review S8)
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
