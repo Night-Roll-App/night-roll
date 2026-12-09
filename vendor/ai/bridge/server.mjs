@@ -318,8 +318,8 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText} from "./todos.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, AGENT_SHIP_STATES} from "./agents.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosNeedAgents, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, AGENT_SHIP_STATES} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -384,12 +384,17 @@ export function agentArgs(argv, cmd) {
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]
+//              [--waits-on <list>]               it waits on those (#1953): "52,#53,agent:<id>" (a to-do number or an agent)
 //   --todo-done <id> / --todo-undo <id> / --todo-delete <id>
-//   --todo-list [--all]                           open ones (--all: done ones too)
+//   --todo-block <id> --waits-on <list>           add waits to a row (this Mac only)
+//   --todo-unblock <id> [--waits-on <list>]       drop those waits, or all of them
+//   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
+//                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
 // todoArgs answers {method, path, body?} for the request (exported for the tests).
 export function todoArgs(argv, cmd) {
-  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--port", "--host", "--token"]);
+  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--waits-on", "--port", "--host", "--token"]);
   const i = argv.indexOf(cmd), arg = argv[i + 1];
+  const waitsOn = () => { const l = String(flag(argv, "--waits-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--waits-on takes a list: --waits-on 52,agent:<id>"); return l; };
   if (cmd === "--todo-list") return {method: "GET", path: "/v1/todos"};
   if (cmd === "--todo-add") {
     if (arg == null || valued.has(arg) || !String(arg).trim()) throw new Error("--todo-add needs the title: --todo-add \"Sign in to Xcode\" [--detail \"...\"] [--kind for-you|result|for-claude|open]");
@@ -399,11 +404,14 @@ export function todoArgs(argv, cmd) {
     if (has(argv, "--kind")) body.kind = flag(argv, "--kind", "");
     if (has(argv, "--app")) body.app = flag(argv, "--app", "");
     if (has(argv, "--note")) { const n = String(flag(argv, "--note", "")).replace(/^#/, ""); if (!/^\d+$/.test(n)) throw new Error("--note takes a note number: --note 3190"); body.note = +n; }
+    if (has(argv, "--waits-on")) body.blockedBy = waitsOn();
     return {method: "POST", path: "/v1/todos", body};
   }
   const id = String(arg || "").replace(/^#/, "");
   if (!/^\d+$/.test(id)) throw new Error(cmd + " needs the to-do's number: " + cmd + " 3");
-  return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: cmd.slice("--todo-".length)}};
+  const action = cmd.slice("--todo-".length);
+  if (action === "block" && !has(argv, "--waits-on")) throw new Error("--todo-block needs --waits-on: --todo-block " + id + " --waits-on 52,agent:<id>");
+  return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...((action === "block" || action === "unblock") && has(argv, "--waits-on") ? {waitsOn: waitsOn()} : {})}};
 }
 function replyFlag(v) { const m = String(v || "").trim().match(/^(note|n|msg|row|#)?[:#]?(\d+)$/i); return m ? {kind: m[1] && /^n/i.test(m[1]) ? "note" : "msg", id: +m[2]} : null; } // --reply-to 12 = his row #12; note:3190 = a note
 
@@ -456,15 +464,17 @@ export function main(argv, profile) {
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
   const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress", "--agent-image"].find(c => has(argv, c));
-  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-list"].find(c => has(argv, c));
+  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-block", "--todo-unblock", "--todo-list"].find(c => has(argv, c));
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
       .then(async res => {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
-        if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has(argv, "--all")}));
-        else if (todoCmd === "--todo-add") console.log("to-do #" + j.todo.id + " added: " + j.todo.title);
+        const waitsText = t => t && t.waits && t.waits.length ? " · waits on " + t.waits.map(w => w.todo != null ? "#" + w.todo : `agent "${w.label}"`).join(", ") : "";
+        if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has(argv, "--all"), ready: has(argv, "--ready"), kind: has(argv, "--kind") ? flag(argv, "--kind", "") : ""}));
+        else if (todoCmd === "--todo-add") console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo));
+        else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (waitsText(j.todo).slice(3) || "ready"));
         else console.log("to-do #" + r.path.split("/")[3] + ": " + (todoCmd === "--todo-delete" ? "deleted" : j.todo && j.todo.done ? "done" : "open"));
         process.exit(0);
       })
@@ -1347,7 +1357,22 @@ const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.st
 const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null});
 function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } }
 setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
-setInterval(() => { try { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); } catch (err) { console.error("agents sweep: " + err.message); } }, 60000).unref(); // quiet rows and young rows change with time alone (#1610)
+setInterval(() => {
+  let rows = null;
+  try { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); rows = [...box.agents, ...box.young]; } catch (err) { console.error("agents sweep: " + err.message); }
+  try { todosSettled(rows); } catch (err) { console.error("to-do settle: " + err.message); } // rows turn ready on time with no app open (#1953)
+}, 60000).unref(); // quiet rows and young rows change with time alone (#1610)
+// Loads todos.json, settles its waits (agents.json read only when some open row waits on an agent; `rows` reuses rows the
+// caller already holds) and saves when that changed. Synchronous from load to save: nothing else can write in between.
+// Answers the box. A caller that changes the box further settles it again before its own save (todosSettle below).
+function todosSettled(rows) {
+  const box = todosLoad(TODOS_FILE);
+  if (todosSettle(box, todoAgents(box, rows)).changed) todosSave(TODOS_FILE, box);
+  return box;
+}
+const todoAgents = (box, rows) => { if (!todosNeedAgents(box)) return null; if (rows) return rows; const a = agentsLoad(AGENTS_FILE); return [...a.agents, ...a.young]; };
+let todoAgentBox = null; // one agents.json read per request for findAgent
+const todoFindAgent = id => agentsFind(todoAgentBox || (todoAgentBox = agentsLoad(AGENTS_FILE)), id);
 const normIp = v => { let x = String(v).trim().replace(/^\[|\]$/g, "").replace(/^::ffff:/i, ""); if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(x)) x = x.slice(0, x.lastIndexOf(":")); return x; };
 // Who may decide. Headers prove nothing: the AI runs on this Mac, which reaches 127.0.0.1 directly (any header it
 // likes) and the ts.net proxy with a GENUINE Tailscale-User-Login (the Mac is one of Josh's devices). So decisions are
@@ -1730,22 +1755,30 @@ const server = http.createServer(async (req, res) => {
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
     let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    if (b && TODO_LOCAL_ACTIONS.includes(b.action)) { // block / unblock (#1953): only this Mac (the coordinator), never the apps
+      const why = localCallerError(req);
+      if (why) { console.log(`to-do ${b.action} refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    }
     const box = todosLoad(TODOS_FILE);
-    let r; try { r = todosAct(box, todoAct[1], b && b.action); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-    if (r.changed) { todosSave(TODOS_FILE, box); console.log(`to-do #${todoAct[1]}: ${b.action}`); }
-    return json(res, 200, {last: box.last, todo: r.todo});
+    todoAgentBox = null;
+    let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const settled = todosSettle(box, todoAgents(box, null)).changed;
+    if (r.changed || settled) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); }
+    return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?} only from a process on this Mac (--todo-add)
-    if (req.method === "GET") return json(res, 200, todosView(todosLoad(TODOS_FILE), url.searchParams.get("since")));
+    if (req.method === "GET") return json(res, 200, todosView(todosSettled(null), url.searchParams.get("since")));
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
       const box = todosLoad(TODOS_FILE);
-      let t; try { t = todosAdd(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      todoAgentBox = null;
+      let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      todosSettle(box, todoAgents(box, null));
       todosSave(TODOS_FILE, box);
-      console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}`);
-      return json(res, 200, {last: box.last, todo: t});
+      console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
+      return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
     }
   }
   const agentAct = /^\/v1\/agents\/([^/]+)\/action$/.exec(url.pathname);

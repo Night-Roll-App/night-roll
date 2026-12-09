@@ -333,6 +333,17 @@ const autoFind = (box, agentId) => {
   }
   return null;
 };
+// The row a to-do wait names (#1953): by `aka` (the Claude agent id a hand-made row took) or its own id, listed or young.
+// Reads only: nothing moves, nothing is listed.
+export function agentsFind(box, id) {
+  const k = String(id == null ? "" : id);
+  if (!k) return null;
+  for (const list of [box.agents || [], box.young || []]) {
+    const a = list.find(x => x.aka === k) || list.find(x => x.id === k);
+    if (a) return a;
+  }
+  return null;
+}
 const handTaken = (box, agentId) => [...box.agents, ...box.young].some(x => x.id === agentId);
 const shortModel = m => cleanText(m, 40, true).replace(/^claude-/, "");
 const reportOf = v => cleanText(Array.isArray(v) ? v.map(p => p && typeof p === "object" ? p.text || "" : String(p)).join("\n") : v, {bytes: AGENT_TEXT_MAX});

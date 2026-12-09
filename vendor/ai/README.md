@@ -498,27 +498,52 @@ A working row has **Pause**, a paused row **Resume**; there is no Stop (Josh ask
 - BridgeChat: `AgentsStore.request(_:for:)` posts to `decideUrl` (the monitor's, else read from `/v1/status`);
   identifiers `AgentsID.pause/resume/pending(id)`; `StubBridge.setDecides()` / `setAgentActionStatus(_:)` for tests.
 
-## To-do panel (#1856, #1857)
+## To-do panel (#1856, #1857, #1953)
 
 A list that the chat cannot scroll away: things only the person can do by hand (sign in, plug in, tap Allow, test on a
 device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todos.json`.
 
-- Kinds: `for-you` (the main list; `for-josh` is taken as another name) and `result` (a finding; same list, small
-  "Result" tag). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?}`. Title 300 characters, detail
+- Kinds: `for-you` (the main list; `for-josh` is taken as another name), `result` (a finding; same list, small
+  "Result" tag), `for-claude` (what the assistant owes; its own tab) and `open` (undecided or future questions; its own
+  tab). A row: `{id, title, detail?, kind, app?, note?, created, done, doneAt?, blockedBy?, readyAt?}`. Title 300 characters, detail
   8 KB (lines starting `$ `, or inside a ``` fence, are commands: the apps give each a copy button). 200 open at most (a
   201st is refused with 409, never dropped); 200 done (the oldest tick goes).
 - CLI (from this Mac only, like `--agent-*`):
   `--todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]`,
-  `--todo-done <id>`, `--todo-undo <id>`, `--todo-delete <id>`, `--todo-list [--all]`.
-- Routes: `GET /v1/todos[?since=last]` → `{last, todos}` (open ones newest first, then done ones newest tick first), or
-  `{last, unchanged: true}`; `POST /v1/todos {title, ...}` (local callers only, `localCallerError`);
-  `POST /v1/todos/<id>/action {action: done|undo|delete}` (the apps' tick, un-tick and swipe; 404 unknown id).
+  `--todo-done <id>`, `--todo-undo <id>`, `--todo-delete <id>`, `--todo-list [--all] [--ready] [--kind <kind>]`.
+- Routes: `GET /v1/todos[?since=last]` → `{last, todos}` (ready open ones newest first, then blocked ones, then done ones
+  newest tick first), or `{last, unchanged: true}`; `POST /v1/todos {title, ..., blockedBy?}` (local callers only,
+  `localCallerError`); `POST /v1/todos/<id>/action {action: done|undo|delete|foryou}` (the apps' tick, un-tick, swipe and
+  Move to For you; 404 unknown id) and `{action: block, waitsOn: [...]}` / `{action: unblock, waitsOn?: [...]}` (this
+  Mac only).
+- **Waits (#1953, plan `docs/plans/2026-12-08-todo-dependencies.md`).** A row may wait on other to-dos and on agents:
+  `--todo-add "..." --waits-on 52,#53,agent:<id>`, `--todo-block <id> --waits-on <list>`, `--todo-unblock <id>
+  [--waits-on <list>]` (no list: every wait goes). A to-do wait is over while its target is done or gone (un-ticking it
+  blocks again). An agent wait (stored by the Agents row's own id, never the `aka`) ends for good when the agent is
+  `done` or no longer in `agents.json`; `failed`, `stopped` or quiet keeps it blocked with a `problem` (an orange chip);
+  a finished builder sent back to work does not re-block. Refused (400): a wait on itself, an unknown or done to-do, an
+  agent with no row ("start it first"), `block` on a done row, a loop (walks done rows too), an 11th wait, a bad entry.
+  `todosSettle` (in `bridge/todos.mjs`, the one place agents are read, and only when some open row waits on an agent)
+  runs before every GET, after every add and action, and in the 60 s timer, all in one synchronous load→save stretch;
+  it moves `last` when a row turns ready (`readyAt`, the apps' "Now ready" tag for 24 h) or blocked. Served on open rows,
+  each absent when empty (a row with no waits is served exactly as before): `waits [{todo, title} | {agent, label,
+  problem?}]`, `blocks [ids]`, `depth` (blocked rows: place in the chain), `readyAt`. `--todo-list` prints ready rows
+  first and ` · waits on #52, agent "<label>"`; `--ready` leaves blocked rows out.
+- How the coordinator uses it: a builder whose result he must test → add his For-you row at spawn with `--waits-on
+  agent:<id>`; when he can test only after an install, chain his row behind a for-claude "Install <x>" row that waits on
+  the agent. Several hand steps in a row → each waits on the one before. The queue check reads `--todo-list --ready
+  --kind for-claude` and never starts a blocked row. A builder failed or went quiet (orange chip) → `--todo-block <id>
+  --waits-on agent:<new>`, then `--todo-unblock <id> --waits-on agent:<old>`.
 - Asking about a row: `replyTo {kind: "todo", id, snippet}`; `tools/term-watch.sh` prints `[about to-do #<id>: <title>]`.
 - BridgeChat: `TodosStore` / `TodosPanel` (`TodosID`). On a wide window it sits under the Agents panel in the right-hand
   column, a draggable divider between them (`TodosStore.split`, 20 to 80 percent); it has its own close and collapse
-  (the header alone stays under Agents), and either panel may be shown alone. Tabs For you (the default) and Done. A tap
+  (the header alone stays under Agents), and either panel may be shown alone. Tabs For you (the default), For Claude, Open
+  and Done; each shows its ready rows, then a plain "Blocked n" header and the blocked rows greyed, each with a "waits on"
+  line of chips (a to-do chip opens that row; an agent chip opens the Agents panel on it, `TodosStore.onShowAgent`); a
+  ready row others wait on reads "unblocks #n". A tap
   opens a row's detail, the round tick moves it to Done (and back), a swipe deletes it, a long-press offers Ask about
-  this (the row quoted above the box) and Delete. Header button (checklist, open count) on wide windows; ⋯ menu item
+  this (the row quoted above the box) and Delete. Header button (checklist, open count: `TodosStore.forYouCount`, every READY row on the For you tab, results included, blocked ones not; the
+  header's "n for you" and the For you chip read the same number) on wide windows; ⋯ menu item
   everywhere; a sheet on a phone. Open, collapsed, tab, open rows and the divider are kept (UserDefaults
   `BridgeChat.todos*`). `StubBridge.setTodos(_:)` / `.todos` for tests. Not in `web/` yet.
 

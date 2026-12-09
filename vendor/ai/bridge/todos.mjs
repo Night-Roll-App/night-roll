@@ -6,9 +6,20 @@
 //   - added only from a process on this Mac: the CLI's --todo-add → POST /v1/todos (server.mjs localCallerError)
 //   - ticked, un-ticked or deleted from the apps (or --todo-done): POST /v1/todos/<id>/action {action: done|undo|delete}
 //   - read: GET /v1/todos[?since=last] → {last, todos} (all of them), or {last, unchanged: true} when nothing moved
-// todos.json: {last, next, todos: [row]}. A row is {id, title, detail?, kind, app?, note?, created, done, doneAt?, rev}.
+// todos.json: {last, next, todos: [row]}. A row is {id, title, detail?, kind, app?, note?, created, done, doneAt?, rev,
+// blockedBy?, blk?, readyAt?}.
 // `last` goes up on every change (a delete too), so ?since=last is the clients' cheap "anything new?". Bounded: 200 open
 // (a 201st is refused, never dropped: they are the person's), 200 done (the oldest tick goes), title 300 characters, detail 8 KB.
+// Waits (#1953, docs/plans/2026-12-08-todo-dependencies.md): a row may wait on other to-dos and on agents.
+//   blockedBy: [{todo: n} | {agent: "<agents row id>", label, st?: "failed"|"stopped"|"quiet"}], at most 10. Set by
+//     --todo-add --waits-on and the this-Mac-only actions block / unblock. A to-do wait is over while its target is done or
+//     gone (worked out each time, so an un-tick blocks again); an agent wait is removed for good when the agent is done or
+//     no longer in agents.json (todosSettle, the one place agents are read).
+//   blk: the row was blocked at the last settle (change detection only, never served). readyAt: when it last went from
+//     blocked to ready (the apps' "Now ready" tag).
+// Served (todosView) on open rows, each key absent when empty, so a row with no waits is served exactly as before:
+// waits [{todo, title} | {agent, label, problem?}], blocks [ids waiting on it], depth (blocked rows: place in the chain),
+// readyAt. Order: ready open rows newest first, blocked rows by depth then newest, done rows by newest tick.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -18,7 +29,9 @@ export const TODO_TITLE_MAX = 300;
 export const TODO_DETAIL_MAX = 8 * 1024;
 export const TODO_KINDS = ["for-you", "result", "for-claude", "open"];
 const KIND_ALIASES = {"for-josh": "for-you", "for-me": "for-you", "for-ai": "for-claude", "undecided": "open"};
-export const TODO_ACTIONS = ["done", "undo", "delete", "foryou"];
+export const TODO_ACTIONS = ["done", "undo", "delete", "foryou", "block", "unblock"];
+export const TODO_LOCAL_ACTIONS = ["block", "unblock"]; // this Mac only (server.mjs localCallerError)
+export const TODO_WAITS_MAX = 10;
 
 const fail = (code, message) => Object.assign(new Error(message), {code});
 // UTF-8 bytes at most, never splitting a character; an ellipsis marks the cut.
@@ -43,8 +56,9 @@ export function todosSave(file, box) {
   fs.renameSync(tmp, file);
 }
 
-// A new to-do from {title, detail?, kind?, app?, note?}. Throws {code: 400} on a bad body, {code: 409} past 200 open.
-export function todosAdd(box, b, now = Date.now()) {
+// A new to-do from {title, detail?, kind?, app?, note?, blockedBy?: ["52" | "#52" | "agent:<id>"]}. findAgent(id) answers
+// the agents row (own id or aka) or null. Throws {code: 400} on a bad body or wait, {code: 409} past 200 open.
+export function todosAdd(box, b, now = Date.now(), findAgent = () => null) {
   if (!b || typeof b !== "object") throw fail(400, "a to-do needs a title");
   const title = String(b.title == null ? "" : b.title).replace(/\s+/g, " ").trim();
   if (!title) throw fail(400, "a to-do needs a title");
@@ -56,21 +70,44 @@ export function todosAdd(box, b, now = Date.now()) {
   const note = b.note == null || b.note === "" ? 0 : Math.floor(+b.note);
   if (!(note >= 0)) throw fail(400, "note is a note number");
   if (box.todos.filter(t => !t.done).length >= TODOS_OPEN_MAX) throw fail(409, "already " + TODOS_OPEN_MAX + " open to-dos; tick some done first");
+  const waits = b.blockedBy == null ? [] : checkWaits(box, null, parseWaits(b.blockedBy), findAgent);
   const t = {id: ++box.next, title: title.length > TODO_TITLE_MAX ? title.slice(0, TODO_TITLE_MAX - 1).trimEnd() + "…" : title, kind, created: now, done: false, rev: ++box.last};
   if (detail) t.detail = clip(detail, TODO_DETAIL_MAX);
   if (app) t.app = app;
   if (note) t.note = note;
+  if (waits.length) { t.blockedBy = waits; t.blk = true; }
   box.todos.push(t);
   return t;
 }
 
-// done / undo / delete on an id. Answers {todo (null after delete), changed}. Throws {code: 404} for an unknown id.
-export function todosAct(box, id, action, now = Date.now()) {
+// done / undo / delete / foryou / block / unblock on an id. block takes body.waitsOn (the list), unblock body.waitsOn or
+// nothing (every wait goes). Answers {todo (null after delete), changed}. Throws {code: 404} for an unknown id.
+export function todosAct(box, id, action, now = Date.now(), body = {}, findAgent = () => null) {
   if (!TODO_ACTIONS.includes(action)) throw fail(400, "action is " + TODO_ACTIONS.join(", "));
   const n = Math.floor(+id), i = box.todos.findIndex(t => t.id === n);
   if (i < 0) throw fail(404, "no to-do #" + id);
   const t = box.todos[i];
   if (action === "delete") { box.todos.splice(i, 1); box.last++; return {todo: null, changed: true}; }
+  if (action === "block") {
+    if (t.done) throw fail(400, "#" + t.id + " is done; un-tick it first");
+    const add = checkWaits(box, t, parseWaits(body && body.waitsOn), findAgent);
+    if (!add.length) return {todo: t, changed: false};
+    t.blockedBy = [...(t.blockedBy || []), ...add];
+    t.blk = true; delete t.readyAt;
+    t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
+  if (action === "unblock") {
+    const had = t.blockedBy || [];
+    if (!had.length) return {todo: t, changed: false};
+    const list = body && body.waitsOn != null && !(Array.isArray(body.waitsOn) && !body.waitsOn.length) ? parseWaits(body.waitsOn) : null;
+    const gone = w => !list || list.some(x => x.todo != null ? w.todo === x.todo : w.agent != null && (w.agent === x.agent || w.agent === (findAgent(x.agent) || {}).id));
+    const keep = had.filter(w => !gone(w));
+    if (keep.length === had.length) return {todo: t, changed: false};
+    if (keep.length) t.blockedBy = keep; else delete t.blockedBy;
+    t.rev = ++box.last;
+    return {todo: t, changed: true};
+  }
   if (action === "foryou") { // an open question turned urgent: it joins the For you list
     if (t.kind === "for-you") return {todo: t, changed: false};
     t.kind = "for-you"; t.rev = ++box.last; return {todo: t, changed: true};
@@ -88,19 +125,156 @@ export function todosAct(box, id, action, now = Date.now()) {
   return {todo: t, changed: true};
 }
 
-// GET /v1/todos[?since=n]: every row (open ones newest first, then done ones by newest tick), or {unchanged} when n is the
-// current `last`.
-export function todosView(box, since) {
-  if (since != null && since !== "" && +since === box.last) return {last: box.last, unchanged: true};
-  const open = box.todos.filter(t => !t.done).sort((a, b) => b.created - a.created || b.id - a.id);
-  const done = box.todos.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0) || b.id - a.id);
-  return {last: box.last, todos: [...open, ...done]};
+// A row's unfinished waits, from stored fields only (settle and the view both ask this, so they never disagree): each
+// {todo} whose target exists and is not done, and every {agent} still stored. byId: a Map of the rows (built when absent).
+export function todoWaits(box, t, byId = null) {
+  if (!t.blockedBy || !t.blockedBy.length) return [];
+  const m = byId || new Map(box.todos.map(x => [x.id, x]));
+  return t.blockedBy.filter(w => w.agent != null || (m.has(w.todo) && !m.get(w.todo).done));
 }
 
-// The CLI's --todo-list lines: "#3 [for you] Sign in to Xcode (chat)" with the detail indented under it.
-export function todosText(rows, {all = false} = {}) {
-  const shown = rows.filter(t => all || !t.done);
-  if (!shown.length) return all ? "no to-dos" : "no open to-dos";
+// GET /v1/todos[?since=n]: every row (ready open ones newest first, then blocked ones by depth, then done ones by newest
+// tick), or {unchanged} when n is the current `last`.
+export function todosView(box, since) {
+  if (since != null && since !== "" && +since === box.last) return {last: box.last, unchanged: true};
+  const byId = new Map(box.todos.map(x => [x.id, x]));
+  const waits = new Map(), blocks = new Map(), depths = new Map();
+  for (const t of box.todos) if (!t.done) {
+    const w = todoWaits(box, t, byId);
+    if (w.length) waits.set(t.id, w);
+    for (const x of w) if (x.todo != null) { if (!blocks.has(x.todo)) blocks.set(x.todo, []); blocks.get(x.todo).push(t.id); }
+  }
+  const depth = (id, seen = new Set()) => { // 1 + the deepest unfinished to-do wait; a hand-edited cycle cannot hang it
+    if (depths.has(id)) return depths.get(id);
+    if (seen.has(id)) return 1;
+    seen.add(id);
+    let d = 1;
+    for (const x of waits.get(id) || []) if (x.todo != null && waits.has(x.todo)) d = Math.max(d, 1 + depth(x.todo, seen));
+    depths.set(id, d);
+    return d;
+  };
+  const serve = t => {
+    const {blockedBy, blk, readyAt, ...r} = t;
+    if (t.done) return r;
+    const w = waits.get(t.id);
+    if (w) {
+      r.waits = w.map(x => x.todo != null ? {todo: x.todo, title: byId.get(x.todo).title} : {agent: x.agent, label: x.label || x.agent, ...(x.st ? {problem: x.st} : {})});
+      r.depth = depth(t.id);
+    }
+    if (blocks.has(t.id)) r.blocks = blocks.get(t.id).sort((a, b) => a - b);
+    if (readyAt && !w) r.readyAt = readyAt;
+    return r;
+  };
+  const newest = (a, b) => b.created - a.created || b.id - a.id;
+  const open = box.todos.filter(t => !t.done);
+  const ready = open.filter(t => !waits.has(t.id)).sort(newest);
+  const blocked = open.filter(t => waits.has(t.id)).sort((a, b) => depth(a.id) - depth(b.id) || newest(a, b));
+  const done = box.todos.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0) || b.id - a.id);
+  return {last: box.last, todos: [...ready, ...blocked, ...done].map(serve)};
+}
+// One served row (the add and action routes answer it), or null.
+export const todosRow = (box, id) => (todosView(box).todos || []).find(t => t.id === id) || null;
+
+// Settles every open row's waits (#1953): drops to-do waits whose target is gone, and, when `agents` (the agents.json
+// `agents` and `young` rows) is given, drops agent waits whose agent is done or gone and refreshes the others' label and
+// problem; then marks the blocked → ready change (readyAt) and back. A changed row gets a new rev (so ?since sees it).
+// Pure: no reads, no writes. Answers {changed}. Done rows are skipped (their waits are kept for an un-tick).
+export function todosSettle(box, agents, now = Date.now()) {
+  let changed = false;
+  const byId = new Map(box.todos.map(x => [x.id, x]));
+  for (const t of box.todos) {
+    if (t.done || (!t.blockedBy && !t.blk)) continue;
+    let moved = false;
+    if (t.blockedBy) {
+      const keep = [];
+      for (const w of t.blockedBy) {
+        if (w.todo != null) { if (byId.has(w.todo)) keep.push(w); else moved = true; continue; }
+        if (!agents) { keep.push(w); continue; }
+        const a = agents.find(x => x.id === w.agent) || agents.find(x => x.aka === w.agent);
+        if (!a || a.state === "done") { moved = true; continue; }
+        const st = agentProblem(a), label = a.label || a.id;
+        if (w.agent !== a.id || w.label !== label || (w.st || "") !== (st || "")) {
+          moved = true;
+          w.agent = a.id; w.label = label;
+          if (st) w.st = st; else delete w.st;
+        }
+        keep.push(w);
+      }
+      if (keep.length !== t.blockedBy.length) { if (keep.length) t.blockedBy = keep; else delete t.blockedBy; }
+    }
+    const blocked = todoWaits(box, t, byId).length > 0;
+    if (t.blk && !blocked) { delete t.blk; t.readyAt = now; moved = true; }
+    else if (blocked && !t.blk) { t.blk = true; delete t.readyAt; moved = true; }
+    if (moved) { t.rev = ++box.last; changed = true; }
+  }
+  return {changed};
+}
+// Some open row waits on an agent: only then do the callers read agents.json for a settle.
+export const todosNeedAgents = box => box.todos.some(t => !t.done && t.blockedBy && t.blockedBy.some(w => w.agent != null));
+
+// An agent row that will not end the wait by itself: failed, stopped, or live but gone quiet (probably dead).
+const agentProblem = a => a.state === "failed" || a.state === "stopped" ? a.state : (a.state === "running" || a.state === "waiting") && a.quietAt ? "quiet" : "";
+
+// A waits list ("52", "#52", 52, "agent:<id>", as an array or one comma-separated string) → [{todo} | {agent}].
+export function parseWaits(list) {
+  const items = Array.isArray(list) ? list : list == null ? [] : String(list).split(",");
+  const out = [];
+  for (const raw of items) {
+    const s = String(raw == null ? "" : raw).trim();
+    if (/^#?\d+$/.test(s) && +s.replace("#", "") > 0) out.push({todo: +s.replace("#", "")});
+    else if (/^agent:[\w.:-]{1,64}$/.test(s)) out.push({agent: s.slice(6)});
+    else throw fail(400, "a wait is a to-do number (52) or agent:<id>, not " + JSON.stringify(s));
+  }
+  if (!out.length) throw fail(400, "waits on what? a to-do number (52) or agent:<id>");
+  return out;
+}
+// The new waits for row t (null: a row being added) after every refusal, duplicates (of each other and of t's own) left
+// out. A done agent is left out too: its wait is already over.
+function checkWaits(box, t, list, findAgent) {
+  const byId = new Map(box.todos.map(x => [x.id, x]));
+  const have = [...((t && t.blockedBy) || [])], out = [];
+  const dup = w => [...have, ...out].some(x => w.todo != null ? x.todo === w.todo : x.agent === w.agent);
+  for (const w of list) {
+    if (w.todo != null) {
+      if (t && w.todo === t.id) throw fail(400, "a to-do cannot wait on itself");
+      const target = byId.get(w.todo);
+      if (!target) throw fail(400, "no to-do #" + w.todo);
+      if (target.done) throw fail(400, "#" + w.todo + " is already done");
+      if (t && reaches(box, w.todo, t.id)) throw fail(400, "#" + t.id + " waiting on #" + w.todo + " would be a loop: #" + w.todo + " already waits on #" + t.id);
+      if (!dup(w)) out.push({todo: w.todo});
+    } else {
+      const a = findAgent(w.agent);
+      if (!a) throw fail(400, "no agent " + w.agent + ": start it first");
+      const e = {agent: a.id, label: a.label || a.id};
+      if (a.state === "done" || dup(e)) continue;
+      const st = agentProblem(a); if (st) e.st = st;
+      out.push(e);
+    }
+  }
+  if (have.length + out.length > TODO_WAITS_MAX) throw fail(400, "at most " + TODO_WAITS_MAX + " waits on one to-do");
+  return out;
+}
+// Does `from` wait (through stored to-do waits of any row, done ones too) on `to`?
+function reaches(box, from, to) {
+  const byId = new Map(box.todos.map(x => [x.id, x]));
+  const seen = new Set(), stack = [from];
+  while (stack.length) {
+    const id = stack.pop();
+    if (id === to) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const w of (byId.get(id) || {}).blockedBy || []) if (w.todo != null) stack.push(w.todo);
+  }
+  return false;
+}
+
+// The CLI's --todo-list lines: "#3 [for you] Sign in to Xcode (chat) · waits on #2, agent "Scroll fix"" with the detail
+// indented under it. Rows come in the view's order (ready ones first). ready: blocked rows left out; kind: one kind only.
+export function todosText(rows, {all = false, ready = false, kind = ""} = {}) {
+  const k = kind ? KIND_ALIASES[kind] || kind : "";
+  const shown = rows.filter(t => (all || !t.done) && !(ready && t.waits && t.waits.length) && (!k || t.kind === k));
+  if (!shown.length) return ready ? "no ready to-dos" : all ? "no to-dos" : "no open to-dos";
   return shown.map(t => `#${t.id} ${t.done ? "[done] " : ""}[${t.kind === "result" ? "result" : t.kind === "for-claude" ? "for Claude" : t.kind === "open" ? "open" : "for you"}] ${t.title}${t.app ? " (" + t.app + ")" : ""}${t.note ? " · note #" + t.note : ""}` +
+    (t.waits && t.waits.length ? " · waits on " + t.waits.map(w => w.todo != null ? "#" + w.todo : `agent "${w.label}"` + (w.problem ? " (" + w.problem + ")" : "")).join(", ") : "") +
     (t.detail ? "\n" + t.detail.split("\n").map(l => "    " + l).join("\n") : "")).join("\n");
 }
