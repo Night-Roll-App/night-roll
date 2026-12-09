@@ -1019,7 +1019,7 @@ bridge needs no build step and no npm at run time.
   Chat button show or hide Chat; `1` `2` `3` show Agents, To do, MRs; `4` / `g` the Graph, which takes the place of
   Agents, To do and MRs (Chat stays when shown). Drag the line between two lanes to set the width of the one on its
   left (pointer capture, so the drag holds off the 9 px line); a focused line takes ← → (24 px); a double-click gives the
-  default back. Chat's Wide sets it to 45% of the window (at most 720; again: back to normal). The ⋯ on a lane's title
+  default back. The ⋯ on a lane's title
   line moves it left or right or gives it its default width; Reset layout is at the foot of the `?` sheet. A width that
   does not fit a smaller window is drawn narrower and never rewritten, so it comes back on the big one. Saved per
   browser in localStorage `board.lanes` (`{v: 1, order, hidden, widths, last}`; blocked storage gives the defaults; a
