@@ -106,7 +106,10 @@ export function boardAppOf(raw) {
 export const BOARD_BODY_MAX = 64 * 1024, BOARD_TEXT_MAX = 20000, BOARD_SENDS_PER_MIN = 30;
 // Batch 2's writes have their own caps (code review of batch 2): a page stuck in a loop cannot rewrite todos.json or
 // flood the AI with answers. A refused write is not counted.
-export const BOARD_TICKS_PER_MIN = 60, BOARD_ANSWERS_PER_MIN = 30, BOARD_REACTS_PER_MIN = 60;
+export const BOARD_TICKS_PER_MIN = 60, BOARD_ANSWERS_PER_MIN = 30, BOARD_REACTS_PER_MIN = 20;
+// Unkeyed POST /v1/inbox/react (NR Chat's call) has its own count of the same size: each real tapback wakes the AI.
+// Only a real change is counted; a repeat (a retry) or a refusal is not.
+export const INBOX_REACTS_PER_MIN = 20;
 // The send: only text and replyTo are read from the body; everything else (app, fwd, src, label, shot, oneoff, device)
 // is dropped. [status, message] on a refusal, else {text, replyTo}.
 export function boardMessage(contentType, raw) {

@@ -876,11 +876,11 @@ bridge needs no build step and no npm at run time.
   deleting a to-do, permission or plan cards, messages to `all` or the Front Desk.
 - **Tapbacks (#2002):** the ⋯ under one of Claude's notes (shown on hover with a mouse, always on a touch screen), a
   long press on the note, or a click on the reaction already there opens NR Chat's bar: ❤️ 👍 👎 ‼️ ❓. A click sets
-  one (replacing any other); the same one again takes it off (`""`). It is drawn at once and put back, with the reason,
-  if the bridge refuses it. The bridge reads only `{note, emoji}` (JSON, 4 KB) from the board and takes it only for a
+  one (replacing any other); the same one again takes it off (`""`). It is drawn at once (a poll meanwhile keeps it); if the bridge refuses it, the reason shows
+  and a fresh poll draws what the bridge holds. The bridge reads only `{note, emoji}` (JSON, 4 KB) from the board and takes it only for a
   note in the board's own conversation (`profile.boardApp`, the same notes NR Chat shows and may react to); another
   app's note is 403. It is stored and queued exactly like NR Chat's tapback: a `kind: "reaction"` row the watcher
-  prints as REACTION, never owed. At most 60 a minute from the board (429 past it; a refused one is not counted).
+  prints as REACTION, never owed. At most 20 a minute from the board, and a separate 20 a minute for unkeyed calls (NR Chat); 429 past it. Only a real change counts: a refused one or a repeat (a retry) is not counted.
 - **Reading more:** a click (or Enter) opens an agent row to its brief, the main/agent thread, the report and its
   pictures. The AI's notes and reports are drawn as a safe Markdown subset (text nodes only, no HTML; links only for
   http(s), new tab, `rel="noopener noreferrer"`). Pictures come through `fetch` with the key and are drawn from an
