@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: a read-only to-do graph route (/v1/todos/graph) for the chat app's Graph view.
 - AI bridge: question cards for the work setup, an MRs/Changes list for apps that use one, and a one-screen setup check (bridge-doctor); nothing changes at home until used.
 - AI bridge: to-dos can carry step numbers, the Blocked group folds, "Move to ready" from a to-do's menu, and tapping "unblocks #n" jumps to that to-do (shows in NR Chat with its next build).
 - AI bridge: to-dos can wait on another to-do or on a running helper; waiting ones sit greyed under "Blocked" and come back as "Now ready" when their blocker is done (bridge side; shows in NR Chat with its next build).

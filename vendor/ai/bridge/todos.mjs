@@ -193,6 +193,58 @@ export function todosView(box, since) {
 // One served row (the add and action routes answer it), or null.
 export const todosRow = (box, id) => (todosView(box).todos || []).find(t => t.id === id) || null;
 
+// GET /v1/todos/graph (#1980, docs/plans/2026-12-08-todo-dependencies.md "Graph view"): the whole picture of what waits on
+// what, for the apps' Graph button. Nodes: every open row; a done row ticked within `days` that an open row's stored waits
+// still name (its edge `done`); every agent and change an open row waits on (and any wait kind a later bridge adds, as a
+// plain node). Edges run from the thing waited on to the row that waits. `agents` (agents.json rows, or null = not loaded)
+// only colours agent nodes with their state. Pure: reads nothing, writes nothing.
+export const TODO_GRAPH_DAYS = 7, TODO_GRAPH_DAYS_MAX = 90;
+export function todosGraph(box, agents = null, now = Date.now(), days = TODO_GRAPH_DAYS) {
+  const d = Number.isFinite(+days) && days !== "" && days != null ? Math.min(TODO_GRAPH_DAYS_MAX, Math.max(0, Math.floor(+days))) : TODO_GRAPH_DAYS;
+  const byId = new Map(box.todos.map(x => [x.id, x]));
+  const nodes = new Map(), edges = [];
+  const tid = n => "t" + n;
+  const todoNode = t => {
+    const n = {id: tid(t.id), type: "todo", todo: t.id, kind: t.kind, title: t.title, status: t.done ? "done" : todoWaits(box, t, byId).length ? "blocked" : "ready"};
+    if (t.app) n.app = t.app;
+    if (t.order) n.order = t.order;
+    if (!t.done && t.readyAt && n.status === "ready") n.readyAt = t.readyAt;
+    if (t.done && t.doneAt) n.doneAt = t.doneAt;
+    return n;
+  };
+  const open = box.todos.filter(t => !t.done).sort((a, b) => a.id - b.id);
+  for (const t of open) nodes.set(tid(t.id), todoNode(t));
+  for (const t of open) for (const w of t.blockedBy || []) {
+    let from, node = null, extra = {};
+    if (w.todo != null) {
+      const x = byId.get(w.todo);
+      if (!x) continue; // gone: the wait is over and there is nothing to draw
+      if (x.done) {
+        if (!(now - (x.doneAt || 0) <= d * 86400000)) continue;
+        extra.done = true;
+      }
+      from = tid(x.id);
+      if (!nodes.has(from)) node = todoNode(x);
+    } else if (w.agent != null) {
+      from = "a:" + w.agent;
+      const a = agents ? agents.find(x => x.id === w.agent) || agents.find(x => x.aka === w.agent) : null;
+      node = {id: from, type: "agent", agent: w.agent, label: (a && a.label) || w.label || w.agent, ...(agents ? {status: a ? a.state : "gone"} : {}), ...(w.st ? {problem: w.st} : {})};
+    } else if (w.change != null) {
+      from = "c:" + w.change;
+      node = {id: from, type: "change", change: w.change, label: w.label || w.change, ...(w.st ? {problem: w.st} : {})};
+    } else { // a wait kind this build does not know: still a node, so the picture is never missing a box
+      const k = Object.keys(w).find(x => x !== "label" && x !== "st");
+      if (!k) continue;
+      from = k + ":" + w[k];
+      node = {id: from, type: k, label: String(w.label || w[k]), ...(w.st ? {problem: w.st} : {})};
+    }
+    if (node && !nodes.has(from)) nodes.set(from, node);
+    if (w.st) extra.problem = w.st;
+    if (!edges.some(e => e.from === from && e.to === tid(t.id))) edges.push({from, to: tid(t.id), ...extra});
+  }
+  return {last: box.last, days: d, nodes: [...nodes.values()], edges};
+}
+
 // Settles every open row's waits (#1953): drops to-do waits whose target is gone, and, when `agents` (the agents.json
 // `agents` and `young` rows) is given, drops agent waits whose agent is done or gone and refreshes the others' label and
 // problem; then marks the blocked → ready change (readyAt) and back. A changed row gets a new rev (so ?since sees it).

@@ -661,6 +661,17 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   ready"), the settle queues one terminal row `{kind: "todoready", todo: {id, kind}, text: title}` in the default app;
   `tools/term-watch.sh` (and `tools/ear-core.mjs` for the hooks) print it at column 0 as `TODO READY #<id> [for-claude]
   <title>`. It needs no `--done`; it is never owed and never opens an outage.
+- **Graph (#1980).** `GET /v1/todos/graph[?days=7]` (open to the apps, read only; settles first like `GET /v1/todos`)
+  → `{last, days, nodes, edges}` from `todosGraph` in `bridge/todos.mjs`: every open row (`{id: "t52", type: "todo", todo,
+  kind, title, status: ready|blocked|done, app?, order?, readyAt?}`), a done row ticked within `days` (0 to 90) that an
+  open row's stored waits still name (`doneAt`; its edge `done: true`), every agent (`{id: "a:<id>", type: "agent",
+  label, status?, problem?}`, status from `agents.json` when loaded) and change (`{id: "c:<id>", type: "change", label:
+  <ref only>, problem?}`) an open row waits on, and any later wait kind as `{id: "<kind>:<id>", type: <kind>, label}`.
+  Edges `{from, to, done?, problem?}` run from what is waited on to the row that waits. In the apps the To-do panel's
+  **Graph** button opens it full screen (TodoGraphView.swift): a layered drawing, ready on top, blocked greyed, done
+  faded, orange for a problem; boxes with no arrow under "No waits"; pinch or − / + to zoom; filters For you / For Claude /
+  Open / Show done, kept per device; tap a box → that row (To-do panel, Agents row or Changes row). The graph's open
+  state comes back after a relaunch. `/v1/todos` is unchanged.
 - How the coordinator uses it: a builder whose result he must test → add his For-you row at spawn with `--waits-on
   agent:<id>`; when he can test only after an install, chain his row behind a for-claude "Install <x>" row that waits on
   the agent. Several hand steps in a row → each waits on the one before. The queue check reads `--todo-list --ready

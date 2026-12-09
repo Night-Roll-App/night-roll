@@ -335,7 +335,7 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText} from "./changes.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, AGENT_SHIP_STATES} from "./agents.mjs";
 
@@ -2018,6 +2018,10 @@ const server = http.createServer(async (req, res) => {
       const v = changesView(box), byId = new Map(v.changes.map(c => [c.id, c]));
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(box.names ? {names: box.names} : {})});
     }
+  }
+  if (url.pathname === "/v1/todos/graph" && req.method === "GET") { // the apps' Graph button (#1980): what waits on what, settled first like GET /v1/todos; read only
+    const box = todosSettled(null);
+    return json(res, 200, todosGraph(box, todoAgents(box, null), Date.now(), url.searchParams.get("days")));
   }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
