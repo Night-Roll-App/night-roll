@@ -704,7 +704,10 @@ what it saw on the forge.
 
 - A row: `{id, ref?, repo?, title, url?, source?, target?, parent?, base?, state: draft|open|merged|closed,
   pipeline?: running|passed|failed|canceled|none, conflicts?, approvals?: {have, need?}, comments?: {open, total,
-  latest: [{author, text, at?, where?, resolved?}]}, agent?, agentLabel?, author?, updated?, created, endedAt?, rev}`.
+  latest: [{author, text, at?, where?, resolved?}]}, agent?, agentLabel?, author?, updated?, created, endedAt?, role?,
+  rev}`. `role` (#1997): `mine` (his or his agents'), `review` (he is asked to review it) or `watch` (open in a repo he
+  watches); stored only when not `mine`, served on every row, so a poll that sends none (an older one) writes `mine`.
+  A bad role is 400 and the refusal does not repeat the value.
   Id `[A-Za-z0-9._!#/-]`, 1 to 80 (convention `<repo>!<n>` for a merge request, `<repo>#<n>` for a pull request); `ref`
   defaults to the id's trailing `!n` / `#n`. Title 300, branches 200, repo / author 60; at most 10 comments, 500
   characters each. `url` must be `https:` or `http:` (400 otherwise); only the app opens it, on a tap.
@@ -724,20 +727,24 @@ what it saw on the forge.
   (its parent merged and it is still open: "Ready to retarget to main"), and `look` (why it needs a look, open rows
   only: `comments` open > 0, `pipeline` failed, `conflicts`, `retarget`, `parent-closed`). With no `parent` stored, the
   parent is the tracked row in the same `repo` whose `source` is this row's `target`. Roots with a look first, then
-  newest; merged or closed roots with nothing open under them last. A loop (hand-edited, or branches that name each
+  newest; merged or closed roots with nothing open under them last. Open roots are grouped by `role` first (mine,
+  review, watch); a row belongs to its root's group, so the apps draw "To review" and "Watching" headers over the
+  trees of those roles and a review row inside one of his stacks stays in it. A loop (hand-edited, or branches that name each
   other) is cut, never hangs.
 - **The hint**: `GET /v1/todos` carries `changes: <the changes store's last>` (on the full and the unchanged answer)
   only while `changes.json` holds a row, kept in memory. No rows → the to-do answer is byte-for-byte as before, and the
   apps show no Changes panel.
 - CLI (from this Mac only): `--change-upsert <id> [--title] [--state] [--url] [--repo] [--ref] [--source] [--target]
   [--parent <id>|none] [--base] [--pipeline] [--conflicts yes|no] [--approvals 1/2] [--comments 3/7] [--comments-file
-  <json>] [--agent <id>|none] [--author] [--updated <ISO or ms>]`, `--change-sync-file <rows.json>` (one request for a
+  <json>] [--agent <id>|none] [--author] [--updated <ISO or ms>] [--role mine|review|watch]`, `--change-sync-file <rows.json>` (one request for a
   whole poll), `--change-remove <id>`, `--change-list [--all] [--json]` (an indented tree), `--changes-names --one MR
-  --many MRs` (the words on screen; default Change / Changes). Quote ids in the shell (`'shop-api!41'`).
+  --many MRs [--review "To review"]` (the words on screen; default Change / Changes; `review`, up to 24 characters,
+  heads the rows to review). Quote ids in the shell (`'shop-api!41'`).
 - **Privacy** (tests: `tests/changes.test.mjs` lint, `tests/bridge.test.mjs` sentinel): forge text (titles, branches,
   comments, urls) is only in `changes.json` and `GET /v1/changes`: never in APNs, `/v1/status`, a terminal row, an AI
   context, `todos.json` (a wait keeps the id and the ref) or the log (`change <id>: open → merged`, id and state only).
-  `bridge/changes.mjs` imports `node:fs` and `node:path` only.
+  `bridge/changes.mjs` imports `node:fs` and `node:path` only. The sentinel test also writes `role: "review"` and a role
+  holding the sentinel (refused, not echoed, not stored).
 - How the coordinator fills it: `claude-skills` coordinator skill, section "4b. Changes".
 - BridgeChat (batch 1): `ChangesStore` / `ChangesPanel` (`ChangesID`). Nothing exists until a to-do poll carries the
   `changes` hint (`TodosPage.changes` → `TodosStore.onChangesHint` → `ChangesStore.setHint`; kept in UserDefaults
@@ -785,14 +792,19 @@ bridge needs no build step and no npm at run time.
   `keeper.restart`; with no keeper installed it says so in a note).
 - **Batch 2 writes:** the To do box (or `x` on the cursor's row) ticks and un-ticks a to-do: the bridge reads only
   `{action: "done" | "undo"}` from the board; delete, block, unblock and order are 403. A question card in the chat
-  pane is answered with NR Chat's body (`{answers, byIndex}`; the bridge sets the app to the board's); a permission or
-  plan card shows as "waiting in the app" and a keyed POST to one is 403 and decides nothing. At most 60 ticks and 30
+  pane is answered with NR Chat's body (`{answers, byIndex}`; any `app` in it is ignored, and the "Answered:" note goes
+  to the card's own app thread, where the session that asked reads it, never the board's conversation); a permission or
+  plan card shows as "waiting in the app" and a keyed POST to one is 403 and decides nothing. An "Other…" answer is
+  free text (up to 1,000 characters per question) that goes to the asking session as its answer, so it carries the
+  same power as a message sent from the chat pane. A one-tap card ignores clicks for its first 400 ms on screen, so a
+  click meant for what was there before it cannot answer it. At most 60 ticks and 30
   answers a minute from the board (429 past it). Never from the board:
   deleting a to-do, permission or plan cards, messages to `all` or the Front Desk.
 - **Reading more:** a click (or Enter) opens an agent row to its brief, the main/agent thread, the report and its
   pictures. The AI's notes and reports are drawn as a safe Markdown subset (text nodes only, no HTML; links only for
   http(s), new tab, `rel="noopener noreferrer"`). Pictures come through `fetch` with the key and are drawn from an
-  object URL (the page's CSP allows `blob:` for images only).
+  object URL (the page's CSP allows `blob:` for images only). An object URL is revoked when its row closes or leaves
+  the page (Chat hidden, an agent row folded, a note scrolled out of the newest window), and at most 48 are held.
 - **The conversation** comes from `GET /v1/board/thread` (your messages and the AI's notes for that app, with a `rev`
   so a poll that changed nothing answers `{unchanged}`); reading it marks nothing delivered or read.
 - **`/shapes` and any other static mount** (`profile.shapes`, `--web open` only) is the board's origin too: a page
@@ -812,6 +824,31 @@ bridge needs no build step and no npm at run time.
   Agents, To do and MRs side by side, the Graph in their place on its tab. Keys: `1`-`4` panels, `c` Chat, `m` write,
   `j`/`k` rows, Enter jumps to what a row waits on, `/` filter, `f` next To do tab, `r` refresh, `?` the list.
   Batch 1 is read-only apart from the message: no Pause, no to-do edits.
+
+## Terminal board (web board plan, batch 3)
+
+A compact, read-only live view of the bridge in a terminal, for a Mac where a browser tab is too much: what Claude is
+doing, the agents by group (Needs a look, Working, Not started / paused, the last finished), the to-dos (ready ones by
+kind, blocked counts and what the first few wait on), the MRs that need a look first, and how many question cards wait.
+Plain node with no dependencies, so it runs wherever `bridge/` is checked out.
+
+```
+node bridge/termboard.mjs [--once] [--port 8787] [--host 127.0.0.1] [--token <t>]
+<an app's bridge shim> --board [--once] [--port …]      # the shim's main() hands --board to termboard.mjs
+```
+
+- **Live** (the default): redraws in place every 3 s on the terminal's alternate screen; `q`, Esc or Ctrl-C quits and
+  puts the old screen back. Lines are cut to the window's width. **`--once`** prints one plain snapshot (no colour, no
+  escape codes) and exits: 0, or 1 with the reason on stderr when the bridge does not answer or refuses.
+- **What it reads:** `GET /v1/status`, `/v1/agents`, `/v1/todos`, `/v1/changes`, as a program on this Mac, the same
+  way `--todo-list` does. It writes nothing, and it does not read `/v1/terminal` or `/v1/inbox`, so it never marks a
+  watcher live or a row delivered or read. The chat is not shown for that reason (the only side-effect-free read of the
+  conversation, `/v1/board/thread`, is for the web page's key).
+- **The lock:** under `--web none` it gets in exactly as the CLI always has: it sends no browser headers (no Origin, no
+  `Sec-Fetch-Site`), and unkeyed local reads are allowed as before; nothing was added to the lock for it. It does not
+  need or send the board key (that is for the web page). A bridge started with `--token` wants the bearer: set
+  `BRIDGE_TOKEN` (or pass `--token`); without it `--once` says so and exits 1.
+- Tests: `tests/termboard.test.mjs` (a throwaway bridge, seeded with `board/tools/seed.mjs`).
 
 ## A Worker message handed to a song's chat (#1189, library side)
 

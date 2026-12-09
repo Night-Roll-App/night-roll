@@ -338,6 +338,7 @@ import {createParts} from "./parts.mjs";
 import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN} from "./board.mjs";
 import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
 import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText} from "./changes.mjs";
+import {runTermBoard} from "./termboard.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, AGENT_SHIP_STATES} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -447,14 +448,16 @@ export function todoArgs(argv, cmd) {
 //                  [--source <branch>] [--target <branch>] [--parent <id>|none] [--base <branch>]
 //                  [--pipeline running|passed|failed|canceled|none] [--conflicts yes|no] [--approvals 1/2]
 //                  [--comments <open>/<total>] [--comments-file <json: [{author, text, at?, where?, resolved?}]>]
-//                  [--agent <id>|none] [--author <a>] [--updated <ISO time or ms>]
+//                  [--agent <id>|none] [--author <a>] [--updated <ISO time or ms>] [--role mine|review|watch]
+//                  (role, #1997: his own, one he is asked to review, one in a repo he watches; none given on a new row = mine)
 //   --change-sync-file <path>      a JSON array of rows (the route's keys): one request for a whole poll
 //   --change-remove <id>
 //   --change-list [--all] [--json] open ones as an indented tree (--all: merged and closed too; --json: the served rows)
-//   --changes-names --one <word> --many <words>   the words on screen (default Change / Changes)
+//   --changes-names --one <word> --many <words> [--review <words>]   the words on screen (default Change / Changes; review:
+//                                  the header over the rows to review, default "To review")
 // changeArgs answers {method, path, body?} for the request (exported for the tests). Quote ids in the shell ('shop-api!41').
 export function changeArgs(argv, cmd) {
-  const valued = new Set(["--title", "--state", "--url", "--repo", "--ref", "--source", "--target", "--parent", "--base", "--pipeline", "--conflicts", "--approvals", "--comments", "--comments-file", "--agent", "--author", "--updated", "--one", "--many", "--port", "--host", "--token"]);
+  const valued = new Set(["--title", "--state", "--url", "--repo", "--ref", "--source", "--target", "--parent", "--base", "--pipeline", "--conflicts", "--approvals", "--comments", "--comments-file", "--agent", "--author", "--updated", "--role", "--review", "--one", "--many", "--port", "--host", "--token"]);
   const i = argv.indexOf(cmd), arg = argv[i + 1];
   const readJson = (f, what) => {
     let raw; try { raw = fs.readFileSync(f, "utf8"); } catch (err) { throw new Error("cannot read " + f + ": " + err.message); }
@@ -465,7 +468,7 @@ export function changeArgs(argv, cmd) {
   if (cmd === "--change-list") return {method: "GET", path: "/v1/changes"};
   if (cmd === "--changes-names") {
     if (!has(argv, "--one") || !has(argv, "--many")) throw new Error("--changes-names needs --one and --many: --changes-names --one <word> --many <words>");
-    return {method: "POST", path: "/v1/changes", body: {names: {one: flag(argv, "--one", ""), many: flag(argv, "--many", "")}}};
+    return {method: "POST", path: "/v1/changes", body: {names: {one: flag(argv, "--one", ""), many: flag(argv, "--many", ""), ...(has(argv, "--review") ? {review: flag(argv, "--review", "")} : {})}}};
   }
   if (cmd === "--change-sync-file") {
     if (arg == null || valued.has(arg)) throw new Error("--change-sync-file needs a file: --change-sync-file rows.json");
@@ -475,7 +478,7 @@ export function changeArgs(argv, cmd) {
   const id = String(arg).trim();
   if (cmd === "--change-remove") return {method: "POST", path: "/v1/changes/" + encodeURIComponent(id) + "/action", body: {action: "remove"}};
   const body = {id};
-  for (const k of ["title", "state", "url", "repo", "ref", "source", "target", "base", "pipeline", "author", "updated"]) if (has(argv, "--" + k)) body[k] = flag(argv, "--" + k, "");
+  for (const k of ["title", "state", "url", "repo", "ref", "source", "target", "base", "pipeline", "author", "updated", "role"]) if (has(argv, "--" + k)) body[k] = flag(argv, "--" + k, "");
   for (const k of ["parent", "agent"]) if (has(argv, "--" + k)) { const v = flag(argv, "--" + k, ""); body[k] = v === "none" || v === "" ? null : v; }
   if (has(argv, "--conflicts")) { const v = flag(argv, "--conflicts", ""); if (!["yes", "no"].includes(v)) throw new Error("--conflicts takes yes or no"); body.conflicts = v === "yes"; }
   if (has(argv, "--approvals")) { const m = /^(\d+)(?:\/(\d+))?$/.exec(flag(argv, "--approvals", "")); if (!m) throw new Error("--approvals takes have/need: --approvals 1/2"); body.approvals = {have: +m[1], ...(m[2] != null ? {need: +m[2]} : {})}; }
@@ -513,6 +516,7 @@ export function chatTargetOf(rowText) {
 }
 
 // ---------------------------------------------------------------- CLI entry
+// --board [--once]: the terminal board (bridge/termboard.mjs), read-only GETs, never the server.
 // main(argv, profile): the whole CLI — the quick client commands (--say,
 // --status[-clear], --deploy-in, --deploy-wait) that just talk to an
 // already-running bridge and exit, or else parses the server flags and
@@ -539,6 +543,10 @@ export function main(argv, profile) {
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
   const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress", "--agent-image"].find(c => has(argv, c));
+  if (has(argv, "--board")) { // the terminal board (web board plan batch 3): read-only, GETs only, no board key; see termboard.mjs
+    runTermBoard(argv).then(code => process.exit(code), err => { console.error("board: " + err.message); process.exit(1); });
+    return;
+  }
   const changeCmd = ["--change-upsert", "--change-sync-file", "--change-remove", "--change-list", "--changes-names"].find(c => has(argv, c));
   if (changeCmd) { // the Changes panel (#1977): see changeArgs
     let r; try { r = changeArgs(argv, changeCmd); } catch (err) { console.error(err.message); process.exit(2); }
@@ -548,7 +556,7 @@ export function main(argv, profile) {
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
         if (changeCmd === "--change-list") console.log(has(argv, "--json") ? JSON.stringify(has(argv, "--all") ? j.changes || [] : (j.changes || []).filter(c => c.state === "draft" || c.state === "open"), null, 1) : changesText(j.changes || [], {all: has(argv, "--all")}));
         else if (changeCmd === "--change-remove") console.log("change " + decodeURIComponent(r.path.split("/")[3]) + ": removed");
-        else if (changeCmd === "--changes-names") console.log("names: " + (j.names ? j.names.one + " / " + j.names.many : "Change / Changes"));
+        else if (changeCmd === "--changes-names") console.log("names: " + (j.names ? j.names.one + " / " + j.names.many + (j.names.review ? " / " + j.names.review : "") : "Change / Changes"));
         else console.log((j.changes || []).length === 1 && changeCmd === "--change-upsert" ? "change " + j.changes[0].id + ": " + j.changes[0].state + (j.written ? "" : " (no change)") : (j.written || 0) + " of " + (r.body.changes || []).length + " changes written");
         process.exit(0);
       })
@@ -2291,14 +2299,17 @@ const server = http.createServer(async (req, res) => {
         const r = boardAnswer(req.headers["content-type"], raw);
         if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
         if (!boardAnswerOk()) { refusedLog(`board answer refused (429): more than ${BOARD_ANSWERS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_ANSWERS_PER_MIN} answers a minute from the board`}}); }
-        b = {...r, app: BOARD_APP};
+        b = r; // no app: the Answered note goes to the card's own thread (below)
       } else { try { b = JSON.parse(await readBodyCapped(req, 16 * 1024)); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
       if (a.status !== "open") { asksLog({ev: "late", id, status: a.status}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); }
       if (b && b.decision !== undefined && b.answers === undefined) return json(res, 400, {error: {message: "a question is answered with {answers}, not a decision"}});
       const answers = cleanAnswers(a, b);
       if (!answers) return json(res, 400, {error: {message: "answers must name at least one of the card's questions: {answers: {<question>: <label>}}"}});
       a.status = "answered"; a.answers = answers;
-      const tapped = appIdOf(b && b.app || a.app);
+      // The board shows every app's cards, so its answer's note goes to the card's own app (where the asking session and
+      // its app read it), never the board's conversation. Safe: the note is bridge-written display text (auto, routine),
+      // never a row an AI acts on, and a.app came from the hook that made the card. Other clients keep their app.
+      const tapped = appIdOf(req.board ? a.app : (b && b.app || a.app));
       inboxAdd(`Answered: ${answerText(a).slice(0, 400)}`, "terminal", tapped, {auto: true, routine: true});
       asksLog({ev: "answer", id, kind: a.kind, app: tapped, answers: answerText(a).slice(0, 300)});
       console.log(`ask ${id} answered`);

@@ -128,8 +128,8 @@ export function boardTodoAction(contentType, raw) {
   return {action: b.action};
 }
 // The board's answer to a question card (batch 2, plan step 14): the shape NR Chat sends (BridgeClient.answer: the
-// text-keyed `answers` and the by-index `byIndex`); nothing else is read (no app: the server sets the board's; no
-// decision: a question is answered, never allowed). The caller has already refused every card that is not a question.
+// text-keyed `answers` and the by-index `byIndex`); nothing else is read (no app: the Answered note goes to the card's
+// own app; no decision: a question is answered, never allowed). The caller has already refused every card that is not a question.
 export function boardAnswer(contentType, raw) {
   if (!/^application\/json\s*(;|$)/i.test(String(contentType || "").trim())) return {error: [415, "the board sends application/json"]};
   let b; try { b = JSON.parse(raw); } catch { return {error: [400, "bad JSON"]}; }

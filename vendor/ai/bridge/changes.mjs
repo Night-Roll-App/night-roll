@@ -6,9 +6,11 @@
 //   - written only from a process on this Mac: --change-upsert / --change-sync-file / --changes-names → POST /v1/changes,
 //     --change-remove → POST /v1/changes/<id>/action {action: "remove"} (server.mjs localCallerError)
 //   - read: GET /v1/changes[?since=last] → {last, changes, checkedAt?, names?} or {last, unchanged: true, checkedAt?}
-// changes.json: {last, checkedAt?, names?: {one, many}, changes: [row]}. Absent until the first write. A row is
-// {id, ref?, repo?, title, url?, source?, target?, parent?, base?, state, pipeline?, conflicts?, approvals?, comments?,
-// agent?, agentLabel?, author?, updated?, created, endedAt?, rev}.
+// changes.json: {last, checkedAt?, names?: {one, many, review?}, changes: [row]}. Absent until the first write. A row is
+// {id, ref?, repo?, title, url?, source?, target?, parent?, base?, state, role?, pipeline?, conflicts?, approvals?,
+// comments?, agent?, agentLabel?, author?, updated?, created, endedAt?, rev}.
+// role (#1997): whose change it is to him. mine (his or his agents'; stored as no role, so an old poll's rows and an old
+// file read the same), review (someone asked him to review it), watch (open in a repo he watches). Served on every row.
 // `last` goes up only on a real change (a write that changes nothing leaves it alone; checkedAt still moves), so
 // ?since=last is the apps' cheap "anything new?". Upsert is a merge: a field left out keeps its value; `comments` given
 // replaces the whole object; parent: null and agent: null clear. Bounded: 100 draft or open rows (a 101st is 409),
@@ -21,6 +23,8 @@ import path from "node:path";
 
 export const CHANGE_STATES = ["draft", "open", "merged", "closed"];
 export const CHANGE_PIPELINES = ["running", "passed", "failed", "canceled", "none"];
+export const CHANGE_ROLES = ["mine", "review", "watch"];
+const ROLE_RANK = {mine: 0, review: 1, watch: 2};
 export const CHANGES_OPEN_MAX = 100;
 export const CHANGES_ENDED_MAX = 100;
 export const CHANGES_ENDED_KEEP_MS = 30 * 24 * 3600 * 1000;
@@ -59,7 +63,7 @@ export function changesLoad(file) {
     if (j && Array.isArray(j.changes)) {
       const box = {last: +j.last || 0, changes: j.changes.filter(c => c && typeof c.id === "string")};
       if (j.checkedAt) box.checkedAt = +j.checkedAt;
-      if (j.names && j.names.one && j.names.many) box.names = {one: String(j.names.one), many: String(j.names.many)};
+      if (j.names && j.names.one && j.names.many) box.names = {one: String(j.names.one), many: String(j.names.many), ...(j.names.review ? {review: String(j.names.review)} : {})};
       return box;
     }
   } catch (err) { /* not loaded */ }
@@ -112,6 +116,10 @@ export function changesUpsert(box, b, now = Date.now(), findAgent = () => null) 
   if (has("pipeline")) {
     if (b.pipeline === null || b.pipeline === "") delete r.pipeline;
     else { if (!CHANGE_PIPELINES.includes(b.pipeline)) throw fail(400, "pipeline is " + CHANGE_PIPELINES.join(", ")); r.pipeline = b.pipeline; }
+  }
+  if (has("role")) { // the value is never echoed: a refusal must not carry forge text
+    if (b.role === null || b.role === "" || b.role === "mine") delete r.role;
+    else { if (!CHANGE_ROLES.includes(b.role)) throw fail(400, "role is " + CHANGE_ROLES.join(", ")); r.role = b.role; }
   }
   if (has("conflicts")) { if (b.conflicts === true || b.conflicts === "yes") r.conflicts = true; else delete r.conflicts; }
   if (has("approvals")) {
@@ -176,14 +184,21 @@ export function changesRemove(box, id) {
   box.last++;
   return row;
 }
-// The words on screen: {one: "MR", many: "MRs"} (12 characters each), or null to go back to Change / Changes.
+// The words on screen: {one: "MR", many: "MRs"} (12 characters each), and optionally review: the header over the rows he
+// is asked to review (24 characters; default "To review"). null goes back to Change / Changes.
 export function changesNames(box, names) {
   if (names === null) { if (!box.names) return false; delete box.names; box.last++; return true; }
-  if (!names || typeof names !== "object") throw fail(400, "names is {one, many}");
+  if (!names || typeof names !== "object") throw fail(400, "names is {one, many, review?}");
   const one = text(names.one, 12), many = text(names.many, 12);
   if (!one || !many || [...String(names.one).trim()].length > 12 || [...String(names.many).trim()].length > 12) throw fail(400, "names are {one, many}, 1 to 12 characters each");
-  if (box.names && box.names.one === one && box.names.many === many) return false;
-  box.names = {one, many}; box.last++;
+  const n = {one, many};
+  if (names.review != null && names.review !== "") {
+    const rv = text(names.review, 24);
+    if (!rv || [...String(names.review).trim()].length > 24) throw fail(400, "names.review is 1 to 24 characters");
+    n.review = rv;
+  }
+  if (same(box.names, n)) return false;
+  box.names = n; box.last++;
   return true;
 }
 // Merged and closed rows past 30 days after endedAt go, then the oldest past 100. Answers how many went.
@@ -203,10 +218,14 @@ export function changesPrune(box, now = Date.now()) {
 //   then    where it lands once its tracked parents are in: base, else the parent's own landing, else its target
 //   retarget {to?}  its tracked parent is merged and it is still draft or open
 //   look    why it needs a look (draft and open rows only): comments, pipeline, conflicts, retarget, parent-closed
+//   role    mine, review or watch (#1997; a row stored with none is mine)
 // The parent: the stored one when tracked; with none stored, the tracked row in the same repo whose source is this row's
-// target (an open one first, else the newest merged one). A loop (a hand-edited file, two rows whose branches name each
+// target (an open one first, else the newest merged one; never a row whose own source is its target, which is a fork's
+// change: with watched repos (#1997) a fork's main into main would take every change into main as its kid). A loop (a hand-edited file, two rows whose branches name each
 // other) is cut: the row reached again is drawn as a root. Order: roots with a look in their subtree first, then newest
 // (updated, else created); roots with nothing draft or open in their subtree last, newest endedAt first. Kids the same way.
+// Live roots come grouped by role first (mine, then review, then watch), so a client draws one header per group: a row
+// belongs to its root's group (a kid of another role stays in its tree).
 export function changesView(box, since) {
   const head = {last: box.last, ...(box.checkedAt ? {checkedAt: box.checkedAt} : {})};
   if (since != null && since !== "" && +since === box.last) return {...head, unchanged: true};
@@ -215,7 +234,7 @@ export function changesView(box, since) {
   for (const c of rows) {
     if (c.parent) { if (byId.has(c.parent) && c.parent !== c.id) parentOf.set(c.id, c.parent); continue; }
     if (!c.target) continue;
-    const cand = rows.filter(x => x.id !== c.id && x.source === c.target && (x.repo || "") === (c.repo || ""));
+    const cand = rows.filter(x => x.id !== c.id && x.source === c.target && x.source !== x.target && (x.repo || "") === (c.repo || "")); // source = target: a fork's change (its main into main), never a branch to stack on
     const pick = cand.filter(x => LIVE(x.state)).sort(newestFirst)[0] || cand.filter(x => x.state === "merged").sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0))[0];
     if (pick) parentOf.set(c.id, pick.id);
   }
@@ -260,6 +279,8 @@ export function changesView(box, since) {
     const sa = subOf(a), sb = subOf(b);
     if (sa.live !== sb.live) return sa.live ? -1 : 1;
     if (!sa.live) return (b.endedAt || 0) - (a.endedAt || 0) || newestFirst(a, b);
+    const ra = ROLE_RANK[a.role] || 0, rb = ROLE_RANK[b.role] || 0;
+    if (ra !== rb) return ra - rb;
     if (sa.look !== sb.look) return sa.look ? -1 : 1;
     return newestFirst(a, b);
   };
@@ -269,6 +290,7 @@ export function changesView(box, since) {
     placed.add(c.id);
     const {...r} = c;
     r.ref = changeRef(c);
+    r.role = c.role || "mine";
     r.depth = depth;
     const ks = (kids.get(c.id) || []).slice().sort(order);
     if (ks.length) r.kids = ks.map(k => k.id);
@@ -297,7 +319,7 @@ export function changesText(rows, {all = false} = {}) {
   if (!shown.length) return all ? "no changes" : "no open changes";
   return shown.map(c => {
     const parent = byId.get((rows.find(x => (x.kids || []).includes(c.id)) || {}).id);
-    const parts = [`${"  ".repeat(Math.min(c.depth || 0, 8))}${c.id} [${c.state}] ${c.title}`];
+    const parts = [`${"  ".repeat(Math.min(c.depth || 0, 8))}${c.id} [${c.state}${c.role && c.role !== "mine" ? ", " + c.role : ""}] ${c.title}`];
     if (parent) parts.push(`→ ${parent.ref || changeRef(parent)}${c.then ? ", then " + c.then : ""}`);
     else if (c.orphan) parts.push(`→ ${c.orphan}${c.target ? " (" + c.target + ")" : ""}`);
     else if (c.source || c.target) parts.push(`${c.source || "?"} → ${c.target || "?"}`);
