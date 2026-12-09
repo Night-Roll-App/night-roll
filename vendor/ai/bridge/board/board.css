@@ -299,6 +299,17 @@ button.tick.busy, button.tick:disabled { opacity: .5; cursor: default; }
 .row-reply { background: none; border: 1px solid transparent; border-radius: 10px; padding: 0 6px; color: var(--dim); cursor: pointer; font-size: 12px; opacity: 0; }
 .row.todo:hover .row-reply, .row.todo.cur .row-reply, .row-reply:focus-visible { opacity: 1; }
 .row-reply:hover { color: var(--text); border-color: var(--grid); }
+/* #2021: with a mouse the hidden Reply takes no room (it widened short bubbles and squeezed row titles by ~55 px):
+   a bubble's sits just outside it on the open side, a row's over the end of its first line */
+@media (hover: hover) {
+  .chatlog { overflow-x: hidden; }
+  .bubble { position: relative; }
+  .bubble .reply-btn { position: absolute; bottom: 4px; white-space: nowrap; color: var(--dim); }
+  .bubble.mine .reply-btn { right: 100%; }
+  .bubble.theirs .reply-btn { left: 100%; }
+  .row-head { position: relative; }
+  .row-reply { position: absolute; right: 0; top: 0; white-space: nowrap; background: var(--panel); border-color: var(--grid); }
+}
 @media (hover: none) {
   .reply-btn, .row-reply { opacity: .8; }
   .react-btn { opacity: .8; font-size: 16px; padding: 2px 8px; }

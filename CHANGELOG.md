@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: web board lane fixes (c on narrow windows, hidden-lane cursor, Wide only when useful, grip clicks, Reply button takes no room).
 - AI bridge: web board header Chat button removed (the lane bar's Chat chip does it).
 - AI bridge: web board notices a newer build and offers Reload.
 - AI bridge: to-dos close themselves (--closes-on change/agent), Reply on to-dos and chat messages on the web board.
