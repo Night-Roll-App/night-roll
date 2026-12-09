@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI bridge: question cards for the work setup, an MRs/Changes list for apps that use one, and a one-screen setup check (bridge-doctor); nothing changes at home until used.
 - AI bridge: to-dos can carry step numbers, the Blocked group folds, "Move to ready" from a to-do's menu, and tapping "unblocks #n" jumps to that to-do (shows in NR Chat with its next build).
 - AI bridge: to-dos can wait on another to-do or on a running helper; waiting ones sit greyed under "Blocked" and come back as "Now ready" when their blocker is done (bridge side; shows in NR Chat with its next build).
 - Retro Player: a game dropped in the Import folder that is already in your Library now goes to Import › Imported and the note says "already in"; before, it went to Couldn't import with "not a kind of file Retro Player imports". Picking the same folder again (Import a folder…) is unchanged. Ask: not applicable (the Import folder runs by itself).

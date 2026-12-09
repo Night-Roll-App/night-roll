@@ -35,7 +35,7 @@ export function askBlurb(a) {
 export function askAlert(a, now = Date.now()) { // the notification text for one card
   const left = Math.max(0, Math.round((a.expiresAt - now) / 60000));
   const what = askBlurb(a).slice(0, 110);
-  return {title: "Claude needs your OK", body: what + (left > 0 ? " · " + left + " min left" : " · expiring now")};
+  return {title: a.kind === "question" ? "Claude has a question" : "Claude needs your OK", body: what + (left > 0 ? " · " + left + " min left" : " · expiring now")};
 }
 
 export function noteAlert(n) { // a note's notification: the first non-empty line, short; a note with pictures says so first (#1442)

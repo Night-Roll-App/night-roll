@@ -313,8 +313,10 @@ library gives that Mac, each checked on the home Mac against a throwaway bridge 
 
 - **A bridge that stays up and starts no Claude:** `node night-roll-chat/tools/bridge-agent.mjs --print`, then
   `--install`: a launch agent (`com.nrchat.bridge`, at login, restarted if it stops) running the chat launcher with
-  `--no-claude --web none --host 127.0.0.1`. It refuses to install while anything listens on the port, so it never
-  fights another bridge; a session's start-up check runs `--status || --install`. (`--install` itself UNVERIFIED on
+  `--no-claude --web none --host 127.0.0.1` with Homebrew's node, and a `--token` in its environment
+  (`BRIDGE_TOKEN`), never its command line. `--install` replaces its own agent, refuses while some other process
+  listens on the port, and refuses outright on a Mac that has the home bridge's launch agent (`com.nightroll.bridge`),
+  port free or not; a session's start-up check runs `--status || --install`. (`--install` itself UNVERIFIED on
   another Mac.)
 - **Browser lock:** the chat launcher sets `web: "none"` (see "bridge/" above). Banner: `web pages: refused`.
 - **Helper off means off:** `--no-claude`, `--claude off` and `BRIDGE_CLAUDE=off` (also `no`, `none`, `0`, `false`,
@@ -323,8 +325,24 @@ library gives that Mac, each checked on the home Mac against a throwaway bridge 
 - **No card nobody can press:** with no `BRIDGE_DECIDE_ADDR` a permission prompt stays at the terminal and is
   instant (`/v1/status` says `decisions: "off"`).
 - **The hook without home rules:** `node tools/hook-install.mjs --profile generic --root ~/work --cli
-  ~/work/night-roll/night-roll-chat/tools/bridge.mjs` (next section). The hook in a real session on another Mac is
-  UNVERIFIED.
+  ~/work/night-roll/night-roll-chat/tools/bridge.mjs --write` (next section). The hook in a real session on another Mac
+  is UNVERIFIED.
+- **Dictation stays on the device:** NR Chat's Settings has "Dictation never leaves this Mac/iPad/iPhone". Never set, it
+  is on where the device's recognizer works on-device and off where it cannot (so Speak keeps working there until it is
+  turned on). On, every recognition segment must stay on the device (support lost mid-dictation stops it rather than
+  falling back to Apple's servers); where the device cannot, dictation does not start and the panel says
+  "On-device dictation isn't available on this Mac. Turn on Whisper on the bridge, or allow Apple's servers in
+  Settings." (Off: Apple's servers hear it there, as before.) The bridge's Whisper (`bridge/transcribe/install.sh`)
+  is fully local once installed: the install downloads the model once, from Hugging Face. Checked with a stub
+  recognizer (`DictationPrivacyTests`); on a device without on-device recognition UNVERIFIED.
+- **Check it all:** `node tools/bridge-doctor.mjs` prints one screen, read-only: address, helper, browser lock,
+  decisions, token, push, Whisper, keeper, the hook (and every other hook on the same events, from user, project and
+  plugin settings), question cards, `tailscale serve`. Each line ends `ok` or says what to change. It judges a Mac
+  with a generic `hook.json` by the work rules; at home it only reports.
+- **Auto-restart is off there:** the keeper is the home Mac's (it refuses outside the home layout unless
+  `--i-want-auto-restart` with `KEEPER_REPO` set). Without it, "restart claude" from the chat still records the ask,
+  and when no keeper has run in the last 10 min the bridge answers "No auto-restart on this Mac: start Claude in the
+  terminal" instead of leaving the ask unanswered.
 
 What can start a Claude session there, and what it costs:
 
@@ -334,6 +352,19 @@ What can start a Claude session there, and what it costs:
 | The keeper (`tools/keeper-install.sh`) | not installed by anything here; it refuses outside the home layout. Leave it off at work: it restarts a full session by itself | a full session per restart |
 | The hook | never (node only) | none |
 | Your own Claude Code session | you start it | your usage |
+
+## Driving skills from chat (work-ready plan A4)
+
+A chat message that starts with `/name` (`/dev-skills:mr`, `/review-loop 42`) asks the session to run that skill. The
+watcher prints the row as usual and then one line, `SLASH: #n starts with /name. Run that skill now with the Skill tool
+(skill "name", arguments: the rest). …`; the generic brief says the same for rows that arrive through the hook. Only a
+row the person typed in an app gets the line: never a grant, an answer, an agent action, a forwarded row or a note the
+bridge wrote. A `/` mid-sentence, a path like `/usr/bin/env`, or a slash on the second line gets none.
+
+- Works: any skill or custom command the Skill tool can run.
+- Does not work: Claude Code's built-in commands (`/clear`, `/compact`, `/model`, `/plan`), skills marked "user
+  only", and other plugins' UserPromptSubmit hooks (keyword triggers such as OMC's): a chat message reaches the session
+  as tool output, not as a prompt. Type the skill's slash name instead of its magic word.
 
 ## The hook's profile: `hook.json` (work-ready plan B3a)
 
@@ -346,7 +377,7 @@ uses `{"profile": "generic", "roots": ["~/work"]}`:
 | sessions served | under `~/work/night-roll` | under `roots` |
 | brief at session start | `docs/one-ai-brief.md` | `docs/ai-brief-generic.md` (watcher and CLI paths filled in) |
 | daytime full/quick test guard, `--release` guard | on | off (`guards: {daytimeTests, releaseInstall}`) |
-| AskUserQuestion | refused ("decide a default") | left to the terminal (`askUserQuestion: deny / terminal`; `card` arrives with question cards) |
+| AskUserQuestion | refused ("decide a default") | a question card in the chat (`askUserQuestion: card`, the default; needs the `--wait` entry that `hook-install --write` adds; `terminal` leaves it there, `deny` refuses) |
 | Stop guard when the watcher is off | refuses once | a reminder line, never a refusal (`stopGuard: block / remind / off`) |
 | words in its messages | Josh, the iPad | "the user", NR Chat (`owner`, `device`) |
 | watcher command | `zsh ~/work/night-roll/claude-bridge/tools/term-watch.sh` | `term-watch.sh` beside the hook |
@@ -359,10 +390,22 @@ read as a profile makes the hook do nothing at all, never the home rules by acci
 watcher.
 
 `node tools/hook-install.mjs --profile generic --root ~/work [--cli PATH] [--state DIR]` writes `hook.json` (an
-existing one is kept unless `--force`) and **prints** the hook block to merge into `~/.claude/settings.json` by hand;
-it never reads or edits a settings file. On a Mac with the home bridge's launch agent
+existing one is kept unless `--force`) and **prints** the hook block. Add `--write [SETTINGS]` to merge it into
+`~/.claude/settings.json` (or SETTINGS): the file is first copied to `settings.json.bak-<time>.hook-install`, then the
+entries are added beside every other hook (rtk, plugins), never replacing one; a second `--write` adds nothing. Any
+older `bridge-hook.mjs` entry (another path: the checkout moved) is taken out first, so one set runs. A `hooks` value
+that is not an object, or an event whose value is not a list, is refused with a message, never replaced.
+`--uninstall [SETTINGS]` removes only entries whose command names `bridge-hook.mjs` (after its own backup) and, when
+nothing else changed since the `--write`, puts back the backup's exact bytes. The generic block has one more entry
+than home's: `PreToolUse` matcher `AskUserQuestion` running `bridge-hook.mjs --wait` (timeout 1860 s), which posts the
+question card and waits up to 30 min for the answer. Checked on temp settings files only (`tests/hook-install.test.mjs`);
+`--write` on a real work Mac is UNVERIFIED. On a Mac with the home bridge's launch agent
 (`com.nightroll.bridge`) it refuses the default state folder, `--force` or not: a generic profile there would switch the
-home rules off.
+home rules off. There `--uninstall`, and a `--write` that would replace entries already present, are refused unless
+`--force`: those entries are the home Mac's live hook. Question cards: at most 20 open at once (429: the question shows at
+the terminal), a card body is 64 KB at most (413); the card's corner counts down Claude's 30-min wait ("Claude waits 28
+min"), and answers go by question index (`byIndex`), so two questions with the same words can each be answered. An answer
+that already went out as an ANSWER row is not given to a hook that comes back to poll: it hears the row's number.
 
 ## Agents panel (#1503)
 
@@ -595,7 +638,7 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   with a decision listener, `BRIDGE_DECIDE_ADDR`, and never from a web page: `todoActionError`. A loopback bridge keeps it
   to this Mac, 403).
 - **Waits (#1953, plan `docs/plans/2026-12-08-todo-dependencies.md`).** A row may wait on other to-dos and on agents:
-  `--todo-add "..." --waits-on 52,#53,agent:<id>`, `--todo-block <id> --waits-on <list>`, `--todo-unblock <id>
+  `--todo-add "..." --waits-on 52,#53,agent:<id>,change:<id>`, `--todo-block <id> --waits-on <list>`, `--todo-unblock <id>
   [--waits-on <list>]` (no list: every wait goes). A to-do wait is over while its target is done or gone (un-ticking it
   blocks again). An agent wait (stored by the Agents row's own id, never the `aka`) ends for good when the agent is
   `done` or no longer in `agents.json` (unless it was last seen `failed`, `stopped` or quiet: an archived dead builder
@@ -609,6 +652,11 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   problem?}]`, `blocks [ids]`, `depth` (blocked rows: place in the chain), `readyAt`. `--todo-list` prints ready rows
   first and ` · waits on #52, agent "<label>"`; `--ready` leaves blocked rows out. `agents.json` is cached for the settle
   by its inode, mtime and size; one that is there but does not parse ends no wait (treated as not loaded).
+  A **change wait** (`change:<id>`, #1977, see "Changes panel") stores `{change, label: <ref only>, st?}`, never the
+  change's title; it ends for good only when the change is `merged`. `closed` or no longer in `changes.json` keeps the
+  row blocked with `problem: "closed" | "gone"` (orange); reopened clears it. Unknown change: 400 ("upsert it first"); a
+  merged one is left out. `changes.json` is read for a settle only when some open row waits on a change; one that does
+  not parse ends and marks no wait. `--todo-list` prints ` · waits on change <id>`.
 - **TODO READY (build 2).** When a `for-claude` row's last wait ends (ticked blocker, finished agent, or "Move to
   ready"), the settle queues one terminal row `{kind: "todoready", todo: {id, kind}, text: title}` in the default app;
   `tools/term-watch.sh` (and `tools/ear-core.mjs` for the hooks) print it at column 0 as `TODO READY #<id> [for-claude]
@@ -634,6 +682,65 @@ device), and investigation results. Store `bridge/todos.mjs`, file `<state>/todo
   header's "n for you" and the For you chip read the same number) on wide windows; ⋯ menu item
   everywhere; a sheet on a phone. Open, collapsed, tab, open rows and the divider are kept (UserDefaults
   `BridgeChat.todos*`). `StubBridge.setTodos(_:)` / `.todos` for tests. Not in `web/` yet.
+
+## Changes panel (#1977, bridge and CLI)
+
+Merge requests / pull requests the coordinator tracks, their comments, the stack they form (this one targets that one)
+and which agent works on which. Plan `docs/plans/2026-12-09-changes-panel.md`. Store `bridge/changes.mjs`, file
+`<state>/changes.json` (absent until the first write). The bridge only stores and serves: it holds no forge login,
+makes no outgoing call and never runs the poll. The coordinator (or a local poll script it starts, no AI in it) writes
+what it saw on the forge.
+
+- A row: `{id, ref?, repo?, title, url?, source?, target?, parent?, base?, state: draft|open|merged|closed,
+  pipeline?: running|passed|failed|canceled|none, conflicts?, approvals?: {have, need?}, comments?: {open, total,
+  latest: [{author, text, at?, where?, resolved?}]}, agent?, agentLabel?, author?, updated?, created, endedAt?, rev}`.
+  Id `[A-Za-z0-9._!#/-]`, 1 to 80 (convention `<repo>!<n>` for a merge request, `<repo>#<n>` for a pull request); `ref`
+  defaults to the id's trailing `!n` / `#n`. Title 300, branches 200, repo / author 60; at most 10 comments, 500
+  characters each. `url` must be `https:` or `http:` (400 otherwise); only the app opens it, on a tap.
+- **Upsert is a merge**: a field left out keeps its value; `comments` replaces the whole object; `parent: null` and
+  `agent: null` clear. A new row needs `title` and `state`. Refused (400): bad id, state, pipeline or url; a parent that
+  is the row itself or closes a loop. `agent` is resolved through the Agents store (own id or `aka`) and its label kept
+  as `agentLabel`; an unknown id is kept as given. `last` moves only on a real change; every write stamps `checkedAt`.
+- Bounds: 100 draft or open rows (a 101st is 409); merged and closed rows kept 30 days after `endedAt`, at most 100
+  (pruned on every write and in the 60 s timer).
+- Routes: `GET /v1/changes[?since=last]` → `{last, changes, checkedAt?, names?}` or `{last, unchanged: true,
+  checkedAt?}` (the same readers as `/v1/todos`). `POST /v1/changes` (this Mac only, `localCallerError`; body at most
+  1 MB) = one row, `{changes: [rows]}` (at most 100, all or none) or `{names: {one, many}}`; answers `{last, changes:
+  [served rows], written}`. `POST /v1/changes/<id>/action {action: "remove"}` (this Mac only; 404 unknown). A
+  `changes.json` that does not parse refuses writes (500) rather than overwrite it.
+- Served rows (`changesView`, decided once for every client) come in tree order, each with `ref`, `depth` (0 = a
+  root), `kids`, `orphan` (its parent is not tracked), `then` (where it lands once its parents are in), `retarget {to}`
+  (its parent merged and it is still open: "Ready to retarget to main"), and `look` (why it needs a look, open rows
+  only: `comments` open > 0, `pipeline` failed, `conflicts`, `retarget`, `parent-closed`). With no `parent` stored, the
+  parent is the tracked row in the same `repo` whose `source` is this row's `target`. Roots with a look first, then
+  newest; merged or closed roots with nothing open under them last. A loop (hand-edited, or branches that name each
+  other) is cut, never hangs.
+- **The hint**: `GET /v1/todos` carries `changes: <the changes store's last>` (on the full and the unchanged answer)
+  only while `changes.json` holds a row, kept in memory. No rows → the to-do answer is byte-for-byte as before, and the
+  apps show no Changes panel.
+- CLI (from this Mac only): `--change-upsert <id> [--title] [--state] [--url] [--repo] [--ref] [--source] [--target]
+  [--parent <id>|none] [--base] [--pipeline] [--conflicts yes|no] [--approvals 1/2] [--comments 3/7] [--comments-file
+  <json>] [--agent <id>|none] [--author] [--updated <ISO or ms>]`, `--change-sync-file <rows.json>` (one request for a
+  whole poll), `--change-remove <id>`, `--change-list [--all] [--json]` (an indented tree), `--changes-names --one MR
+  --many MRs` (the words on screen; default Change / Changes). Quote ids in the shell (`'shop-api!41'`).
+- **Privacy** (tests: `tests/changes.test.mjs` lint, `tests/bridge.test.mjs` sentinel): forge text (titles, branches,
+  comments, urls) is only in `changes.json` and `GET /v1/changes`: never in APNs, `/v1/status`, a terminal row, an AI
+  context, `todos.json` (a wait keeps the id and the ref) or the log (`change <id>: open → merged`, id and state only).
+  `bridge/changes.mjs` imports `node:fs` and `node:path` only.
+- How the coordinator fills it: `claude-skills` coordinator skill, section "4b. Changes".
+- BridgeChat (batch 1): `ChangesStore` / `ChangesPanel` (`ChangesID`). Nothing exists until a to-do poll carries the
+  `changes` hint (`TodosPage.changes` → `TodosStore.onChangesHint` → `ChangesStore.setHint`; kept in UserDefaults
+  `BridgeChat.changesHint` so the switch is there at the next launch). With the hint: the right-hand column's lower slot
+  gets a "To do | <many>" switch in its header (`LowerSlotSwitch`, the need-a-look count in orange; `BridgeChat.lowerSlot`)
+  and draws `TodosPanel` or `ChangesPanel` with the To-do store's open, collapsed and divider state (no new layout
+  state); with none, `AgentsSlot` draws exactly the two-panel column. A phone gets a sheet from the ⋯ item (shown only
+  with the hint). `ChangesStore` polls `GET /v1/changes?since=` every 3 s while on screen, 30 s otherwise, and stops when
+  the list comes back empty. Rows in served order, 14 pt indent a level (4 at most), dot, ref, title, orange tags
+  ("Ready to retarget to main", "Parent closed"), branches ("→ !40, then main"), pipeline, comment counts, approvals, the
+  agent's label as text; a tap opens the newest comments and "Open in browser"; all-merged trees fold into "Merged and
+  closed" (`BridgeChat.changesEndedCollapsed`). A to-do's change chip reads "<one> <ref> <title>" with the title from the
+  app's own rows (`TodosStore.changeChipText`). `StubBridge.setChanges(_:names:checkedAt:)`, `.markChangeMerged(_:)`,
+  `ChangesFixture` (neutral stub data) for tests.
 
 ## A Worker message handed to a song's chat (#1189, library side)
 

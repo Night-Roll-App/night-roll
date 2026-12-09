@@ -221,6 +221,15 @@
 // the AI; GET /v1/grants?session=&tool=&hash=[&peek=1] consumes it. asks.jsonl is
 // a log only.
 //
+// Question cards (work-ready plan A2): POST /v1/asks {id, kind: "question", questions: [{question, header,
+// multiSelect, options: [{label, description}]}] (up to 4 questions of up to 6 options), session, app, expiresAt}. A
+// question grants nothing, so it is decidable on every bridge and answered on the main listener by any client that
+// passes the token and the browser lock: POST /v1/asks/:id {answers: {<question>: "label" | ["a", "b"]}}; first answer
+// wins, a late one is 409. Old app builds draw anything in `asks` as an Allow card, so questions travel ONLY in
+// `cards` (GET /v1/status, GET /v1/asks), never in `asks`. The hook long-polls the card as it does a permission card
+// and reads `answers`; an answer that comes after the hook stopped waiting (it waits 30 min, the card lives 2 h)
+// becomes a terminal row of kind "answer" that the watcher prints as ANSWER #n (question <id>).
+//
 // Endpoints: GET /v1/models · POST /v1/chat/completions (stream or not) ·
 // GET /v1/jobs (probe: {ok, running}) · GET|DELETE /v1/jobs/:id ·
 // GET /v1/inbox?since=ID · POST /v1/inbox · POST /v1/inbox/react · POST /v1/terminal/react · GET|POST /v1/status ·
@@ -326,7 +335,8 @@ import {createApns, askBlurb} from "./apns.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosNeedAgents, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS} from "./todos.mjs";
+import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText} from "./changes.mjs";
 import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, AGENT_SHIP_STATES} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
@@ -392,7 +402,8 @@ export function agentArgs(argv, cmd) {
 }
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]
-//              [--waits-on <list>]               it waits on those (#1953): "52,#53,agent:<id>" (a to-do number or an agent)
+//              [--waits-on <list>]               it waits on those (#1953): "52,#53,agent:<id>,change:<id>" (a to-do number, an agent
+//                                                or a change: that wait ends when the change is merged, #1977)
 //              [--order <n>]                     a soft step number (1 to 9999): ready rows with one come first, ascending
 //   --todo-done <id> / --todo-undo <id> / --todo-delete <id>
 //   --todo-block <id> --waits-on <list>           add waits to a row (this Mac only)
@@ -428,6 +439,53 @@ export function todoArgs(argv, cmd) {
   }
   if (action === "block" && !has(argv, "--waits-on")) throw new Error("--todo-block needs --waits-on: --todo-block " + id + " --waits-on 52,agent:<id>");
   return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...((action === "block" || action === "unblock") && has(argv, "--waits-on") ? {waitsOn: waitsOn()} : {})}};
+}
+// The --change-* commands (#1977, bridge/changes.mjs): the Changes panel's rows (merge requests / pull requests), written
+// only by the coordinator or the poll script it starts. The bridge never talks to a forge: these carry what they saw.
+//   --change-upsert <id> [--title "<t>"] [--state draft|open|merged|closed] [--url <u>] [--repo <r>] [--ref <r>]
+//                  [--source <branch>] [--target <branch>] [--parent <id>|none] [--base <branch>]
+//                  [--pipeline running|passed|failed|canceled|none] [--conflicts yes|no] [--approvals 1/2]
+//                  [--comments <open>/<total>] [--comments-file <json: [{author, text, at?, where?, resolved?}]>]
+//                  [--agent <id>|none] [--author <a>] [--updated <ISO time or ms>]
+//   --change-sync-file <path>      a JSON array of rows (the route's keys): one request for a whole poll
+//   --change-remove <id>
+//   --change-list [--all] [--json] open ones as an indented tree (--all: merged and closed too; --json: the served rows)
+//   --changes-names --one <word> --many <words>   the words on screen (default Change / Changes)
+// changeArgs answers {method, path, body?} for the request (exported for the tests). Quote ids in the shell ('shop-api!41').
+export function changeArgs(argv, cmd) {
+  const valued = new Set(["--title", "--state", "--url", "--repo", "--ref", "--source", "--target", "--parent", "--base", "--pipeline", "--conflicts", "--approvals", "--comments", "--comments-file", "--agent", "--author", "--updated", "--one", "--many", "--port", "--host", "--token"]);
+  const i = argv.indexOf(cmd), arg = argv[i + 1];
+  const readJson = (f, what) => {
+    let raw; try { raw = fs.readFileSync(f, "utf8"); } catch (err) { throw new Error("cannot read " + f + ": " + err.message); }
+    let j; try { j = JSON.parse(raw); } catch (err) { throw new Error(f + " is not JSON: " + err.message); }
+    if (!Array.isArray(j)) throw new Error(f + " must hold a JSON array of " + what);
+    return j;
+  };
+  if (cmd === "--change-list") return {method: "GET", path: "/v1/changes"};
+  if (cmd === "--changes-names") {
+    if (!has(argv, "--one") || !has(argv, "--many")) throw new Error("--changes-names needs --one and --many: --changes-names --one <word> --many <words>");
+    return {method: "POST", path: "/v1/changes", body: {names: {one: flag(argv, "--one", ""), many: flag(argv, "--many", "")}}};
+  }
+  if (cmd === "--change-sync-file") {
+    if (arg == null || valued.has(arg)) throw new Error("--change-sync-file needs a file: --change-sync-file rows.json");
+    return {method: "POST", path: "/v1/changes", body: {changes: readJson(arg, "change rows")}};
+  }
+  if (arg == null || String(arg).startsWith("--") || !String(arg).trim()) throw new Error(cmd + " needs the change's id: " + cmd + " 'repo!41'");
+  const id = String(arg).trim();
+  if (cmd === "--change-remove") return {method: "POST", path: "/v1/changes/" + encodeURIComponent(id) + "/action", body: {action: "remove"}};
+  const body = {id};
+  for (const k of ["title", "state", "url", "repo", "ref", "source", "target", "base", "pipeline", "author", "updated"]) if (has(argv, "--" + k)) body[k] = flag(argv, "--" + k, "");
+  for (const k of ["parent", "agent"]) if (has(argv, "--" + k)) { const v = flag(argv, "--" + k, ""); body[k] = v === "none" || v === "" ? null : v; }
+  if (has(argv, "--conflicts")) { const v = flag(argv, "--conflicts", ""); if (!["yes", "no"].includes(v)) throw new Error("--conflicts takes yes or no"); body.conflicts = v === "yes"; }
+  if (has(argv, "--approvals")) { const m = /^(\d+)(?:\/(\d+))?$/.exec(flag(argv, "--approvals", "")); if (!m) throw new Error("--approvals takes have/need: --approvals 1/2"); body.approvals = {have: +m[1], ...(m[2] != null ? {need: +m[2]} : {})}; }
+  let latest;
+  if (has(argv, "--comments-file")) latest = readJson(flag(argv, "--comments-file", ""), "comments");
+  if (has(argv, "--comments")) {
+    const m = /^(\d+)\/(\d+)$/.exec(flag(argv, "--comments", ""));
+    if (!m) throw new Error("--comments takes open/total: --comments 3/7");
+    body.comments = {open: +m[1], total: +m[2], ...(latest ? {latest} : {})};
+  } else if (latest) body.comments = {open: latest.filter(c => c && !c.resolved).length, total: latest.length, latest};
+  return {method: "POST", path: "/v1/changes", body};
 }
 function replyFlag(v) { const m = String(v || "").trim().match(/^(note|n|msg|row|#)?[:#]?(\d+)$/i); return m ? {kind: m[1] && /^n/i.test(m[1]) ? "note" : "msg", id: +m[2]} : null; } // --reply-to 12 = his row #12; note:3190 = a note
 
@@ -480,6 +538,22 @@ export function main(argv, profile) {
   const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
   if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
   const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress", "--agent-image"].find(c => has(argv, c));
+  const changeCmd = ["--change-upsert", "--change-sync-file", "--change-remove", "--change-list", "--changes-names"].find(c => has(argv, c));
+  if (changeCmd) { // the Changes panel (#1977): see changeArgs
+    let r; try { r = changeArgs(argv, changeCmd); } catch (err) { console.error(err.message); process.exit(2); }
+    fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
+      .then(async res => {
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
+        if (changeCmd === "--change-list") console.log(has(argv, "--json") ? JSON.stringify(has(argv, "--all") ? j.changes || [] : (j.changes || []).filter(c => c.state === "draft" || c.state === "open"), null, 1) : changesText(j.changes || [], {all: has(argv, "--all")}));
+        else if (changeCmd === "--change-remove") console.log("change " + decodeURIComponent(r.path.split("/")[3]) + ": removed");
+        else if (changeCmd === "--changes-names") console.log("names: " + (j.names ? j.names.one + " / " + j.names.many : "Change / Changes"));
+        else console.log((j.changes || []).length === 1 && changeCmd === "--change-upsert" ? "change " + j.changes[0].id + ": " + j.changes[0].state + (j.written ? "" : " (no change)") : (j.written || 0) + " of " + (r.body.changes || []).length + " changes written");
+        process.exit(0);
+      })
+      .catch(err => { console.error("could not reach the bridge's changes: " + err.message); process.exit(1); });
+    return;
+  }
   const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-block", "--todo-unblock", "--todo-order", "--todo-list"].find(c => has(argv, c));
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
@@ -487,7 +561,7 @@ export function main(argv, profile) {
       .then(async res => {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
-        const waitsText = t => t && t.waits && t.waits.length ? " · waits on " + t.waits.map(w => w.todo != null ? "#" + w.todo : `agent "${w.label}"`).join(", ") : "";
+        const waitsText = t => t && t.waits && t.waits.length ? " · waits on " + t.waits.map(w => w.todo != null ? "#" + w.todo : w.change != null ? "change " + w.change + (w.problem ? " (" + w.problem + ")" : "") : `agent "${w.label}"`).join(", ") : "";
         if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has(argv, "--all"), ready: has(argv, "--ready"), kind: has(argv, "--kind") ? flag(argv, "--kind", "") : ""}));
         else if (todoCmd === "--todo-add") console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo));
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
@@ -659,6 +733,13 @@ const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
 const AGENTS_FILE = path.join(STATE_DIR, "agents.json");
 const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
+const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
+const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
+// The `changes` hint on GET /v1/todos (only while rows exist): kept in memory so a to-do poll reads no extra file. The bridge
+// is the only writer; read once here, updated on every write and prune.
+const changesHint = {last: 0, rows: 0};
+{ const b = changesLoad(CHANGES_FILE); if (b) { changesHint.last = b.last; changesHint.rows = b.changes.length; } }
+const changesHintSet = b => { changesHint.last = b.last; changesHint.rows = b.changes.length; };
 const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
 const agentAutos = [], AGENT_AUTO_MAX = +process.env.BRIDGE_AGENT_AUTO_MAX || 300; // automatic agent events in the last minute, one global bucket (review R3; BRIDGE_AGENT_AUTO_MAX: tests only)
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
@@ -1019,6 +1100,9 @@ function imageStore(buf) { // raw PNG/JPEG bytes → <images>/<id>.<ext>, scaled
   }
   return {id, w: d ? d.w : 0, h: d ? d.h : 0, bytes: fs.statSync(file).size};
 }
+// the keeper (tools/keeper.mjs) rewrites <state>/keeper.json every pass (120 s): a file younger than 10 min means one runs here
+const NO_KEEPER_NOTE = "No auto-restart on this Mac: start Claude in the terminal";
+function keeperSeen() { try { return Date.now() - fs.statSync(path.join(STATE_DIR, "keeper.json")).mtimeMs < 10 * 60000; } catch { return false; } }
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
 // Reply-to (#1448): a message or note may quote an earlier one. replyTo {kind: "note"|"msg", id, snippet}: "note" = an inbox note (the AI's),
 // "msg" = a terminal row (the person's). {kind: "agent", agent: "<agent id>", snippet} (#1842): a message about an Agents-panel
@@ -1235,7 +1319,7 @@ function owedRows(now = Date.now()) { // what the Stop guard and the compaction 
   return terminalAll().msgs.filter(m => {
     if (!earListable(m, now)) return false;
     const age = now - m.t;
-    if (m.kind === "grant") return past(m) && age > OWED_NEW_MS && age < 30 * 60000;
+    if (m.kind === "grant" || m.kind === "answer") return past(m) && age > OWED_NEW_MS && age < 30 * 60000;
     if (m.kind === "agent") return past(m) && age > OWED_NEW_MS && age < 10 * 60000;
     if (m.kind || !m.acked || m.readAt || m.done) return false;
     return m.deliveredAt ? now - m.deliveredAt > OWED_PRINTED_MS : age > OWED_NEW_MS;
@@ -1331,7 +1415,7 @@ const ASK_STALE_MS = +process.env.BRIDGE_ASK_STALE_MS || 90 * 1000;
 function askJoin(agentId) {
   if (!agentId) return;
   try {
-    const open = [...asks.values()].filter(a => a.status === "open" && a.agent_id === agentId).sort((p, q) => (p.kind === "permission" ? 0 : 1) - (q.kind === "permission" ? 0 : 1) || q.createdAt - p.createdAt)[0];
+    const open = [...asks.values()].filter(a => a.status === "open" && a.agent_id === agentId && a.kind !== "question").sort((p, q) => (p.kind === "permission" ? 0 : 1) - (q.kind === "permission" ? 0 : 1) || q.createdAt - p.createdAt)[0]; // a question is not "Waiting for your OK"
     const box = agentsLoad(AGENTS_FILE);
     if (agentsAsk(box, agentId, open || null)) agentsSave(AGENTS_FILE, box);
   } catch (err) { console.error("ask join: " + err.message); }
@@ -1380,26 +1464,82 @@ function asksSweep() {
   }
   for (let i = grants.length - 1; i >= 0; i--) if (grants[i].expires <= now) grants.splice(i, 1);
 }
-const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt});
-const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open").map(askCard); };
-const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null});
+const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
+const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind !== "question").map(askCard); }; // what every app build draws as Allow/Deny
+const openCards = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind === "question").map(askCard); }; // the new kinds: only new builds read this field
+const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null, ...(a.answers ? {answers: a.answers} : {})});
+// what the waiting hook gets: once the answer went out as an ANSWER row, the poll carries the row's number instead of the
+// answers, so the session never gets the same answer twice (a deny reason and a row; code review of batch 2)
+const hookReply = a => a.kind === "question" && a.lateRow ? {id: a.id, status: a.status, decision: null, row: a.lateRow} : askReply(a);
+// ---- question cards (work-ready plan A2)
+const QUESTION_LIFE_MS = 2 * 3600000, QUESTION_MAX_MS = 4 * 3600000;
+const QUESTION_GRACE_MS = +process.env.BRIDGE_QUESTION_GRACE_MS || 35000; // longer than the hook's gap between two polls (BRIDGE_QUESTION_GRACE_MS: tests only)
+const QUESTION_WAIT_MS = 30 * 60000; // how long the hook waits for a tap (its own deadline); a card says this, not its 2 h life
+const QUESTION_OPEN_MAX = 20, ASK_BODY_MAX = 64 * 1024; // a runaway asker cannot fill every app with cards or the bridge's memory
+function cleanQuestions(v) { // the hook's AskUserQuestion input, cut to safe sizes; null when it is not one
+  if (!Array.isArray(v) || !v.length) return null;
+  const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
+  const qs = v.slice(0, 4).map(q => ({question: str(q && q.question, 500), header: str(q && q.header, 40), multiSelect: !!(q && q.multiSelect),
+    options: (Array.isArray(q && q.options) ? q.options : []).slice(0, 6).map(o => ({label: str(o && o.label, 120), description: str(o && o.description, 300)})).filter(o => o.label)}));
+  return qs.every(q => q.question && q.options.length) ? qs : null;
+}
+// {byIndex: ["label" | ["a", "b"] | null, …]} (one entry per question, in order) or the older {answers: {<question>: …}} →
+// {question: "text"}; null when none. byIndex wins: two questions with the same words can each be answered (code review of
+// batch 2). The second of two same-worded questions is keyed "<question> (2)" in what the hook prints.
+function cleanAnswers(a, b) {
+  const byIndex = b && Array.isArray(b.byIndex) ? b.byIndex : null, src = b && b.answers;
+  if (!byIndex && (!src || typeof src !== "object" || Array.isArray(src))) return null;
+  const out = {};
+  a.questions.forEach((q, i) => {
+    let v = byIndex ? byIndex[i] : Object.prototype.hasOwnProperty.call(src, q.question) ? src[q.question] : undefined;
+    if (Array.isArray(v)) v = v.map(x => String(x == null ? "" : x).trim()).filter(Boolean).join(", ");
+    v = String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, 1000);
+    let key = q.question;
+    for (let n = 2; Object.prototype.hasOwnProperty.call(out, key); n++) key = `${q.question} (${n})`;
+    if (v) out[key] = v;
+  });
+  return Object.keys(out).length ? out : null;
+}
+const answerText = a => Object.entries(a.answers || {}).map(([q, v]) => `${q} \u2192 ${v}`).join("; ");
+function questionLate(a) { // nobody is waiting for this answer any more: an ANSWER row wakes the session through the watcher
+  if (a.delivered || a.lateRow) return;
+  const row = terminalAdd(answerText(a), null, a.app, null, {kind: "answer", ask: a.id}); // only this path writes kind answer (POST /v1/terminal never takes a kind)
+  a.lateRow = row.id;
+  asksLog({ev: "late-answer", id: a.id, row: row.id});
+  console.log(`ask ${a.id} answered after its hook left: terminal #${row.id}`);
+  terminalNotify();
+}
 function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } }
 setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
 setInterval(() => {
   let rows = null;
   try { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); if (agentsLoaded(box)) rows = [...box.agents, ...box.young]; } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
-  try { todosSettled(rows); } catch (err) { console.error("to-do settle: " + err.message); } // rows turn ready on time with no app open (#1953)
+  try { changesPruned(); todosSettled(rows); } catch (err) { console.error("to-do settle: " + err.message); } // rows turn ready on time with no app open (#1953); old merged changes go (#1977)
 }, envMs("BRIDGE_AGENTS_SWEEP_MS", 60000)).unref(); // quiet rows and young rows change with time alone (#1610); the env is for tests only
 // Loads todos.json, settles its waits (agents.json read only when some open row waits on an agent; `rows` reuses rows the
 // caller already holds) and saves when that changed. Synchronous from load to save: nothing else can write in between.
 // Answers the box. A caller that changes the box further settles it again before its own save (todosSettle below).
-function todosSettled(rows) {
+function todosSettled(rows, changeRows) {
   const box = todosLoad(TODOS_FILE);
-  const s = todosSettle(box, todoAgents(box, rows));
+  const s = todosSettle(box, todoAgents(box, rows), Date.now(), todoChanges(box, changeRows));
   if (s.changed) { todosSave(TODOS_FILE, box); todosReadyRows(box, s.ready); }
   return box;
 }
 const todoAgents = (box, rows) => !todosNeedAgents(box) ? null : rows || todoAgentRows();
+// changes.json's rows for a settle, only when some open to-do waits on a change; `rows` reuses rows the caller holds. A file
+// that is there but does not parse is "not loaded" (null): change waits stay as they are rather than all turning "gone".
+const todoChanges = (box, rows) => { if (!todosNeedChanges(box)) return null; if (rows) return rows; const c = changesLoad(CHANGES_FILE); return c ? c.changes : null; };
+// The timer's prune (#1977): merged and closed rows past 30 days or past 100 go; the hint follows.
+function changesPruned() {
+  if (!changesHint.rows) return;
+  const box = changesLoad(CHANGES_FILE);
+  if (!box) return;
+  const n = changesPrune(box);
+  if (!n) return;
+  changesSave(CHANGES_FILE, box); changesHintSet(box);
+  console.log(`changes: ${n} old merged or closed pruned`);
+}
+const todoFindChange = id => { const c = changesLoad(CHANGES_FILE); return c ? c.changes.find(x => x.id === id) || null : null; };
 // agents.json's agents and young rows for a settle, cached by the file's identity (the apps poll the to-dos every 3 s; the
 // file changes far less often). An agents.json that is there but did not parse (agentsLoad's empty box, last 0) is "not
 // loaded": null, so the settle leaves every agent wait alone instead of ending them all.
@@ -1739,6 +1879,14 @@ function epochHeader(songKey) { // changes the instant a compact (manual or auto
   return sess ? {"x-nr-session-epoch": sess.id + ":" + ((sess.lastCompact && sess.lastCompact.at) || 0)} : null;
 }
 const readBody = req => new Promise((res, rej) => { let b = ""; req.on("data", d => { b += d; }); req.on("end", () => res(b)); req.on("error", rej); });
+// a page polling every second would fill the log: the first refusal of each kind is logged, then one count a minute
+const refusedSeen = new Map();
+function refusedLog(text) {
+  const key = text.replace(/\?.*?:/, ":"), now = Date.now(), r = refusedSeen.get(key);
+  if (!r) { refusedSeen.set(key, {at: now, more: 0}); if (refusedSeen.size > 200) refusedSeen.delete(refusedSeen.keys().next().value); return console.log(text); }
+  if (now - r.at < 60000) { r.more++; return; }
+  console.log(text + (r.more ? ` (and ${r.more} more like it in the last minute)` : "")); r.at = now; r.more = 0;
+}
 function authorized(req) { if (!TOKEN) return true; const h = String(req.headers.authorization || ""); return h === "Bearer " + TOKEN; }
 
 // The browser lock (--web none): [status, message] for a request a web page could have made, or null. A page cannot
@@ -1755,7 +1903,7 @@ function webPageError(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (WEB === "none") { const why = webPageError(req); if (why) { console.log(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
+  if (WEB === "none") { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
   if (url.pathname === "/health") return json(res, 200, {ok: true});
@@ -1832,6 +1980,45 @@ const server = http.createServer(async (req, res) => {
     console.log(`reaction #${row.id} [${appIdOf(note.app)}] ${emoji ? emoji : "un-reacted " + was} on note #${note.id}`);
     return json(res, 200, {ok: true, note: note.id, reaction: emoji || null, row: row.id});
   }
+  const changeAct = /^\/v1\/changes\/([^/]+)\/action$/.exec(url.pathname);
+  if (changeAct && req.method === "POST") { // --change-remove (#1977): {action: "remove"}, this Mac only
+    const why = localCallerError(req);
+    if (why) { console.log(`change action refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    if (!b || b.action !== "remove") return json(res, 400, {error: {message: "action is remove"}});
+    let id; try { id = decodeURIComponent(changeAct[1]); } catch (err) { return json(res, 400, {error: {message: "bad id"}}); }
+    const box = changesLoad(CHANGES_FILE);
+    if (!box) return json(res, 500, {error: {message: "changes.json does not parse; fix or delete it"}});
+    try { changesRemove(box, id); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    changesSave(CHANGES_FILE, box); changesHintSet(box);
+    console.log(`change ${id}: removed`);
+    todosSettled(null, box.changes); // a to-do waiting on it is marked gone in the same request
+    return json(res, 200, {last: box.last});
+  }
+  if (url.pathname === "/v1/changes") { // the Changes panel (#1977): GET ?since=last from the apps; POST (one row, {changes: [rows]} or {names}) only from this Mac
+    if (req.method === "GET") { const box = changesLoad(CHANGES_FILE); return json(res, 200, changesView(box || {last: changesHint.last, changes: []}, url.searchParams.get("since"))); }
+    if (req.method === "POST") {
+      const why = localCallerError(req);
+      if (why) { console.log(`change refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+      let b; try { b = JSON.parse(await readBodyCapped(req, CHANGES_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (1 MB at most)" : "bad JSON"}}); }
+      if (!b || typeof b !== "object" || Array.isArray(b)) return json(res, 400, {error: {message: "a change row, {changes: [rows]} or {names}"}});
+      const box = changesLoad(CHANGES_FILE);
+      if (!box) return json(res, 500, {error: {message: "changes.json does not parse; fix or delete it"}});
+      const before = new Map(box.changes.map(c => [c.id, c.state]));
+      let out = [];
+      try {
+        if (b.names !== undefined) changesNames(box, b.names);
+        else { todoAgentBox = null; out = changesUpsertMany(box, Array.isArray(b.changes) ? b.changes : [b], Date.now(), todoFindAgent); todoAgentBox = null; } // one agents.json read per request
+      } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      changesPrune(box);
+      box.checkedAt = Date.now();
+      changesSave(CHANGES_FILE, box); changesHintSet(box);
+      for (const o of out) if (o.changed) console.log(`change ${o.row.id}: ${before.has(o.row.id) ? before.get(o.row.id) + " → " : ""}${o.row.state}`); // the id and the state only: never forge text
+      todosSettled(null, box.changes); // a to-do waiting on a merge turns ready in the same request
+      const v = changesView(box), byId = new Map(v.changes.map(c => [c.id, c]));
+      return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(box.names ? {names: box.names} : {})});
+    }
+  }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
     let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
@@ -1841,21 +2028,21 @@ const server = http.createServer(async (req, res) => {
     }
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
-    let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-    const settled = todosSettle(box, todoAgents(box, null));
+    let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent, todoFindChange); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
     if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosReadyRows(box, settled.ready); }
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?} only from a process on this Mac (--todo-add)
-    if (req.method === "GET") return json(res, 200, todosView(todosSettled(null), url.searchParams.get("since")));
+    if (req.method === "GET") { const v = todosView(todosSettled(null), url.searchParams.get("since")); if (changesHint.rows) v.changes = changesHint.last; return json(res, 200, v); } // the Changes hint (#1977): only while rows exist
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
       const box = todosLoad(TODOS_FILE);
       todoAgentBox = null;
-      let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-      const settled = todosSettle(box, todoAgents(box, null));
+      let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null));
       todosSave(TODOS_FILE, box);
       todosReadyRows(box, settled.ready);
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
@@ -1966,12 +2153,29 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/v1/asks" || url.pathname.startsWith("/v1/asks/")) { // permission cards: the hook POSTs one, long-polls it; the approver's device decides
     const id = url.pathname.slice("/v1/asks/".length);
-    if (url.pathname === "/v1/asks" && req.method === "GET") return json(res, 200, {asks: openAsks()});
+    if (url.pathname === "/v1/asks" && req.method === "GET") return json(res, 200, {asks: openAsks(), cards: openCards()});
     if (url.pathname === "/v1/asks" && req.method === "POST") {
-      let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+      let b; try { b = JSON.parse(await readBodyCapped(req, ASK_BODY_MAX)); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "card too large (64 KB at most)" : "bad JSON"}}); }
       const aid = String(b && b.id || "");
       if (!/^[\w-]{8,64}$/.test(aid)) return json(res, 400, {error: {message: "an ask needs an id of 8-64 letters, digits, - or _"}});
-      if (!b || (b.kind !== "permission" && b.kind !== "blocked")) return json(res, 400, {error: {message: "kind must be permission or blocked"}});
+      if (!b || !["permission", "blocked", "question"].includes(b.kind)) return json(res, 400, {error: {message: "kind must be permission, blocked or question"}});
+      if (b.kind === "question") { // grants nothing, so every bridge takes it (no decision path needed)
+        const questions = cleanQuestions(b.questions);
+        if (!questions) return json(res, 400, {error: {message: "a question card needs questions: [{question, options: [{label}]}]"}});
+        asksSweep();
+        const had = asks.get(aid);
+        if (had) return json(res, 200, {...askReply(had), decidable: true});
+        if ([...asks.values()].filter(x => x.status === "open" && x.kind === "question").length >= QUESTION_OPEN_MAX) { asksLog({ev: "too-many", id: aid, kind: "question"}); return json(res, 429, {error: {message: `${QUESTION_OPEN_MAX} question cards are open already; answer or let some expire`}}); } // the hook steps aside: the question shows at the terminal
+        const now = Date.now(), str = (v, n) => String(v == null ? "" : v).slice(0, n);
+        const a = {id: aid, kind: "question", questions, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: "AskUserQuestion", summary: questions[0].question, detail: "", what: questions[0].question.slice(0, 300), reason: "", repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: "", createdAt: now, polledAt: now,
+          expiresAt: Math.min(now + QUESTION_MAX_MS, Math.max(now + 100, +b.expiresAt || now + QUESTION_LIFE_MS)), status: "open", decision: null};
+        a.waitUntil = Math.min(a.expiresAt, Math.max(now, +b.waitUntil || now + QUESTION_WAIT_MS)); // the hook's own deadline (an older hook sends none: its 30 min)
+        asks.set(aid, a);
+        apns.notifyAsk(a, !!b.app).catch(err => console.error("APNs: " + err.message));
+        asksLog({ev: "ask", id: aid, kind: a.kind, tool: a.tool, summary: a.summary.slice(0, 200), questions: questions.length, repo: a.repo});
+        console.log(`ask ${aid} [question] ${a.summary.slice(0, 80)}`);
+        return json(res, 200, {...askReply(a), decidable: true});
+      }
       // A card nobody can decide is never posted (work-ready plan A1): with no decision path every decision is 403, so the
       // hook would wait out its 10 minutes and deny. It answers decidable:false and the hook leaves the prompt to the Mac.
       if (!DECIDE_ADDR) { asksLog({ev: "undecidable", id: aid, kind: b.kind, tool: String(b.tool == null ? "" : b.tool).slice(0, 80)}); return json(res, 200, {id: aid, decidable: false}); }
@@ -1994,15 +2198,39 @@ const server = http.createServer(async (req, res) => {
       if (!a) return json(res, 404, {error: {message: "no such ask (the bridge may have restarted)"}});
       const wait = Math.min(25, Math.max(0, +(url.searchParams.get("wait") || 0) || 0));
       if (wait) a.polledAt = Date.now(); // only the hook long-polls (an app's plain GET is not the asker being alive)
-      if (a.status !== "open" || !wait) return json(res, 200, askReply(a));
+      const hookPoll = a.kind === "question" && url.searchParams.has("wait");
+      if (hookPoll) { a.polledAt = Date.now(); a.hookLeft = false; if (a.status === "answered" && !a.lateRow) a.delivered = a.delivered || Date.now(); } // the hook is back (a hang-up is not leaving for good); it has the answer: no ANSWER row
+      if (a.status !== "open" || !wait) return json(res, 200, hookPoll ? hookReply(a) : askReply(a));
       const w = {id, res, timer: null};
-      w.timer = setTimeout(() => { asksWaiters.delete(w); a.polledAt = Date.now(); asksSweep(); json(res, 200, askReply(a)); }, Math.min(wait * 1000, Math.max(0, a.expiresAt - Date.now()) + 50));
+      w.timer = setTimeout(() => { asksWaiters.delete(w); a.polledAt = Date.now(); asksSweep(); if (a.kind === "question" && a.status === "answered" && !a.lateRow) a.delivered = a.delivered || Date.now(); json(res, 200, hookReply(a)); }, Math.min(wait * 1000, Math.max(0, a.expiresAt - Date.now()) + 50));
       asksWaiters.add(w);
       res.on("close", () => {
         clearTimeout(w.timer); asksWaiters.delete(w);
         if (!res.writableFinished && a.kind === "permission") askGone(a, "its hook hung up"); // the waiting hook died mid-poll (the call was cancelled, the session ended)
+        if (!res.writableFinished && a.kind === "question") a.hookLeft = true; // the card stays open: a later answer becomes an ANSWER row
       });
       return;
+    }
+    if (id && !id.includes("/") && req.method === "POST" && asks.has(id) && asks.get(id).kind === "question") { // {answers}: a question grants nothing, so any client that got this far may answer it. First answer wins
+      asksSweep();
+      const a = asks.get(id);
+      if (!a) return json(res, 404, {error: {message: "no such ask (already finished, or the bridge restarted)"}, status: "gone"}); // the sweep above just dropped it (closed for over an hour)
+      let b; try { b = JSON.parse(await readBodyCapped(req, 16 * 1024)); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+      if (a.status !== "open") { asksLog({ev: "late", id, status: a.status}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); }
+      if (b && b.decision !== undefined && b.answers === undefined) return json(res, 400, {error: {message: "a question is answered with {answers}, not a decision"}});
+      const answers = cleanAnswers(a, b);
+      if (!answers) return json(res, 400, {error: {message: "answers must name at least one of the card's questions: {answers: {<question>: <label>}}"}});
+      a.status = "answered"; a.answers = answers;
+      const tapped = appIdOf(b && b.app || a.app);
+      inboxAdd(`Answered: ${answerText(a).slice(0, 400)}`, "terminal", tapped, {auto: true, routine: true});
+      asksLog({ev: "answer", id, kind: a.kind, app: tapped, answers: answerText(a).slice(0, 300)});
+      console.log(`ask ${id} answered`);
+      const waiting = [...asksWaiters].some(w => w.id === id);
+      asksNotify(a);
+      if (waiting) a.delivered = Date.now();
+      else if (!a.hookLeft && Date.now() - a.polledAt < QUESTION_GRACE_MS) setTimeout(() => questionLate(a), QUESTION_GRACE_MS).unref(); // between two polls: its next poll takes it, else a row
+      else questionLate(a);
+      return json(res, 200, askReply(a));
     }
     if (id && !id.includes("/") && req.method === "POST") { // {decision: "allow"|"deny", app?}: only the approver's device. First decision wins, a late one gets 409 and creates nothing
       const why = approverError(req);
@@ -2143,6 +2371,7 @@ const server = http.createServer(async (req, res) => {
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
+      if (fromApp && /^restart claude$/i.test(String(b.text || "").trim()) && !keeperSeen()) inboxAdd(NO_KEEPER_NOTE, "bridge", m.app, {auto: true}); // work-ready plan B4: no keeper here to read keeper.restart
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);
       if (fromDesk && to !== FRONT_DESK) inboxAdd("\u2192 handed to the " + workerName(to) + " Worker: " + m.text.slice(0, 120), FRONT_DESK, FRONT_DESK);
@@ -2167,12 +2396,15 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, appState);
     }
   }
+  if (url.pathname === "/v1/doctor" && req.method === "GET") { // tools/bridge-doctor.mjs (work-ready plan B5): how this bridge was started; nothing secret
+    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", token: !!TOKEN, push: !!apns.configured()});
+  }
   if (url.pathname === "/v1/status") { // "what Claude Code is doing" — GET for a client's poll, POST from --status or a session announcing a step
     if (req.method === "GET") {
       const app = appIdOf(url.searchParams.get("app")), box = statusAll(app);
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
