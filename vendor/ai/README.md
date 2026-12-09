@@ -922,6 +922,10 @@ bridge needs no build step and no npm at run time.
   `x-nr-device`) and cut the rest at 4000 characters with `textCut: true`. Typing `restart claude` in the board asks
   the keeper to replace a Claude that stopped listening, exactly as it does from NR Chat (the bridge writes
   `keeper.restart`; with no keeper installed it says so in a note).
+- **Ticks and typing (#2011):** his messages carry NR Chat's ticks from the thread's `receivedAt` / `deliveredAt` /
+  `readAt`: grey ✓ sent, grey ✓✓ delivered, blue ✓✓ read (`ChatHelpers.tickLook`), on a tinted bubble (as in the app)
+  so the blue shows. A ••• bubble (`ai.chat.typing`) follows NR Chat's `TypingRule` (`ChatHelpers.typing`): the last
+  row (routine acks aside) is his message, read, with no reply and no tapback from the AI, sent under an hour ago.
 - **Batch 2 writes:** the To do box (or `x` on the cursor's row) ticks and un-ticks a to-do: the bridge reads only
   `{action: "done" | "undo"}` from the board; delete, block, unblock and order are 403. A question card in the chat
   pane is answered with NR Chat's body (`{answers, byIndex}`; any `app` in it is ignored, and the "Answered:" note goes
