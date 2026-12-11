@@ -51,37 +51,37 @@ test("bug 2 (plan §2 test 3): a chopped composition's view survives reopen, edi
 
 // one v2 published song + a stale draft of it on this device
 const KEY = "albums/t/ds-newer.mid";
-async function newerSaveApp({dirty}) {
+async function newerSaveApp({dirty, savedStamp = 1000000000000, pubSig = null, keep = false, draftPs = [60], header = {}, v1 = false, midHeaders = null} = {}) {
   const app = await createApp();
   const run = c => app.run(c), val = c => JSON.parse(app.run(`JSON.stringify(${c})`));
   // the published copy (another device): two notes, stamp S2
   run(`globalThis.__pubMid = writeMidi({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}],
          tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 60, v: 80}, {t: 480, d: 480, p: 64, v: 80}]}]});
-       globalThis.__pubNotes = JSON.stringify({format: "night-roll-annotations", version: 2, stamp: 2000000000000,
+       globalThis.__pubNotes = JSON.stringify({format: "night-roll-annotations", version: ${v1 ? 1 : 2}, ${v1 ? '"saved"' : '"stamp"'}: 2000000000000, ...${JSON.stringify(header)},
          notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "section: A"}]});
-       globalThis.__asked = [];
-       appConfirm = async (title) => { __asked.push(title); return false; }; /* Keep */
+       globalThis.__asked = []; globalThis.__info = []; setInfo = (s) => { __info.push(String(s)); };
+       appConfirm = async (title, body, ok, cancel) => { __asked.push(title + " | " + body + " | " + ok + " | " + cancel); return ${keep}; }; /* true = the gold Keep */
        fetch = async (url) => {
          const u = String(url);
          if (/\\.rollnotes\\.json/.test(u)) return {ok: true, status: 200, text: async () => __pubNotes};
-         if (/\\.mid(\\?|$)/.test(u)) { const b = __pubMid; const ab = b.buffer ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b; return {ok: true, status: 200, arrayBuffer: async () => ab}; }
+         if (/\\.mid(\\?|$)/.test(u)) { const b = __pubMid; const ab = b.buffer ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b; return {ok: true, status: 200, ${midHeaders ? `headers: {get: n => (${JSON.stringify(midHeaders)})[n] || null}, ` : ""}arrayBuffer: async () => ab}; }
          return {ok: false, status: 404, text: async () => ""};
        };
-       localStorage.setItem("ff1roll-draft-${KEY}", JSON.stringify({savedStamp: 1000000000000, dirty: ${dirty}, ppq: 480, timesig: [4, 4],
-         tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 60, v: 80}]}]}));
+       localStorage.setItem("ff1roll-draft-${KEY}", JSON.stringify({savedStamp: ${savedStamp}, dirty: ${dirty}, ${pubSig ? `pubSig: ${JSON.stringify(pubSig)}, ` : ""}whole: 1, ppq: 480, timesig: [4, 4],
+         tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: ${JSON.stringify(draftPs.map((p, i) => ({t: i * 480, d: 480, p, v: 80})))}}]}));
        localStorage.setItem("ff1roll-notes-${KEY}", JSON.stringify([{b1: 2, q1: 1, b2: null, q2: null, text: "his unpublished note"}]));`);
   return {app, run, val};
 }
 
-test("bug 1: a dirty draft older than a v2 publish asks NEWER SAVE instead of opening silently", {todo: "bug 1 not fixed yet: loadSongInner reads v1 `saved`, a v2 file's stamp reads as 0"}, async () => {
+test("bug 1: a dirty draft older than a v2 publish asks NEWER SAVE instead of opening silently", async () => {
   const {app, run, val} = await newerSaveApp({dirty: true});
   await app.run(`loadSongInner("${KEY}")`);
   assert.equal(val(`__asked.length`), 1, "the newer-save sheet is shown once");
   assert.match(val(`__asked[0]`), /NEWER SAVE/);
 });
 
-test("bug 1: a clean draft older than a v2 publish with different music opens the newer music and keeps his unpublished annotations", {todo: "bug 1 not fixed yet: the stale draft opens over the newer publish"}, async () => {
-  const {app, run, val} = await newerSaveApp({dirty: false});
+test("bug 1: a clean draft older than a v2 publish with different music opens the newer music and keeps his unpublished annotations", async () => {
+  const {app, run, val} = await newerSaveApp({dirty: false, pubSig: "published-as-is"});
   const notesBefore = app.store.get(`ff1roll-notes-${KEY}`);
   await app.run(`loadSongInner("${KEY}")`);
   await app.run(`song.notesReady`);
@@ -558,7 +558,7 @@ test("Q8: no push evicts a safety Version — 25 AI 'Before update' pushes later
 });
 
 // ---- code review (docs/plans/2026-12-01-data-safety-code-review.md)
-const LEGACY_VIEW = {savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: VIEW37}]};
+const LEGACY_VIEW = {savedStamp: 5, pubSig: "older-build", dirty: true, /* as new as the publish (stamp 5) and fingerprinted: the repair alone is under test, not the newer-save check or draftFingerprint */ ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: VIEW37}]};
 async function legacyViewApp(K) {
   const ctx = await folderApp();
   await putPublished(ctx.app, K, EIGHT, [{at: [3, 1], text: "chop: start"}, {at: [7, 1], text: "chop: end"}]);
@@ -811,7 +811,7 @@ test("review M6 (golden): an unchopped publish writes main's bytes — except th
     const rn = await folderTxt(app, K.replace(/\.mid$/, ".rollnotes.json"));
     const at = name + (open ? " (open)" : " (not open)");
     assert.deepEqual(tempos, c.tempo === null ? [0] : [0, c.tempo], at + ": tempo ticks" + (c.main ? " (main: " + c.main + ")" : ""));
-    const got = {mid: h(mid), rn: h(rn.replace(/"stamp":\s*\d+/, "")), txt: h(txt)};
+    const got = {mid: h(mid), rn: h(rn.replace(/"stamp":\s*\d+/, "").replace(/, "midHash": "[^"]*"/, "")), txt: h(txt)};
     if (UPDATING) { assert.deepEqual(recorded[name] || got, got, at + ": open and not-open publish the same bytes"); recorded[name] = got; continue; }
     const want = golden[name] || {};
     assert.equal(got.mid, want.mid, at + ": .mid bytes — " + hint);
@@ -875,4 +875,167 @@ test("#1371: small edits keep no safety Version; deleting 4 bars and rewriting a
   await settle();
   run(`for (let i = 0; i < 25; i++) pushVersion(songKey, "Saved");`);
   assert.equal(safetyOf(val).length, 1, "25 later pushes never evict it");
+});
+
+// ---- bug 1, Step B (docs/plans/2026-12-12-newer-save-step-b.md)
+const draftKeys1 = app => [...app.store.keys()].filter(k => k.endsWith(KEY) && !/^nr\.|recent|lastsong/i.test(k)).sort();
+const snap1 = app => Object.fromEntries(draftKeys1(app).map(k => [k, app.store.get(k)]));
+const tick = () => new Promise(r => setTimeout(r, 30));
+
+test("Step B: take-newer keeps this device's copy as a safety Version (stamped, unpublished) before anything is removed", async () => {
+  const {app, run, val} = await newerSaveApp({dirty: false, pubSig: "published-as-is"});
+  app.store.set(`ff1roll-edits-${KEY}`, "[1]");
+  await app.run(`loadSongInner("${KEY}")`);
+  const vs = val(`readVersionsRaw("${KEY}")`);
+  assert.equal(vs.length, 1);
+  assert.equal(vs[0].label, "Before the newer save");
+  assert.equal(vs[0].safety, 1, "never evicted");
+  assert.deepEqual(vs[0].draft.tracks[0].notes.map(n => n.p), [60], "the old music");
+  assert.equal(vs[0].draft.savedStamp, 2000000000000, "stamped: Go back is not undone by the next open");
+  assert.deepEqual([vs[0].draft.dirty, vs[0].draft.pubSig], [true, null], "unpublished: ● shows and Publish writes it");
+  assert.equal(app.store.get(`ff1roll-edits-${KEY}`), undefined);
+  assert.ok([...app.store.keys()].some(k => k.startsWith(`ff1roll-retired-edits-${KEY}@`)), "the edits overlay is retired, not deleted");
+  assert.equal(val(`song.savedStamp`), 2000000000000);
+  assert.match(val(`__info.join("\\n")`), /using the newer save from another device/);
+});
+
+test("Step B: dirty + Keep → asked once with gold Keep; the second open asks nothing; the kept draft is unpublished", async () => {
+  const {app, val} = await newerSaveApp({dirty: true, keep: true});
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 1);
+  assert.match(val(`__asked[0]`), /^NEWER SAVE EXISTS \| .* \| Keep this device's copy \| Use the newer save$/);
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60], "his copy opens");
+  const d = JSON.parse(app.store.get(`ff1roll-draft-${KEY}`));
+  assert.deepEqual([d.savedStamp, d.dirty, d.pubSig || null], [2000000000000, true, null]);
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 1, "not asked again");
+});
+
+test("Step B: dirty + Use the newer save → the newer music, his copy in Versions, his notes untouched", async () => {
+  const {app, val} = await newerSaveApp({dirty: true, keep: false});
+  const notesBefore = app.store.get(`ff1roll-notes-${KEY}`);
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60, 64]);
+  assert.equal(val(`readVersionsRaw("${KEY}")[0].label`), "Before the newer save");
+  assert.equal(app.store.get(`ff1roll-notes-${KEY}`), notesBefore);
+});
+
+test("Step B: an unstamped dirty draft asks TWO COPIES DIFFER (it isn't known which is newer)", async () => {
+  const {app, val} = await newerSaveApp({dirty: true, savedStamp: 0, keep: true});
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.match(val(`__asked[0]`), /^TWO COPIES DIFFER \|.*\| Keep this device's copy \| Use the published copy$/);
+});
+
+test("Step B: a clean draft with no pubSig (a restored or migrated Version) asks instead of going silently", async () => {
+  const {app, val} = await newerSaveApp({dirty: false, keep: true});
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 1);
+});
+
+test("Step B: same music → no question, the stamp is adopted, not edited", async () => {
+  const {app, val} = await newerSaveApp({dirty: true, draftPs: [60, 64]});
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 0);
+  const d = JSON.parse(app.store.get(`ff1roll-draft-${KEY}`));
+  assert.deepEqual([d.savedStamp, d.dirty], [2000000000000, false]);
+  assert.equal(d.midSig, undefined, "the next Publish writes its own .mid");
+});
+
+for (const [name, opts] of [["the header's midHash names another .mid (deploy lag)", {header: {midHash: "1:deadbeef"}}],
+                            ["the service worker answered from its cache", {midHeaders: {"X-NR-Fallback": "1"}}]]) {
+  test("Step B (B1): " + name + " → the draft opens, nothing adopted, nothing removed", async () => {
+    const {app, val} = await newerSaveApp({dirty: true, keep: false, ...opts});
+    const before = snap1(app);
+    await app.run(`loadSongInner("${KEY}")`);
+    assert.equal(val(`__asked.length`), 0);
+    assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60]);
+    assert.deepEqual(snap1(app), before, "store unchanged");
+  });
+}
+
+test("Step B: the set-aside fails → nothing removed, the draft opens, a line says why", async () => {
+  const {app, run, val} = await newerSaveApp({dirty: false, pubSig: "x"});
+  run(`pushVersionDoc = async () => false;`);
+  const before = snap1(app);
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60]);
+  assert.deepEqual(snap1(app), before);
+  assert.match(val(`__info.join("\\n")`), /could not be set aside/);
+});
+
+test("Step B (H2): an album run keeps the draft, asks nothing, adopts nothing", async () => {
+  const {app, run, val} = await newerSaveApp({dirty: true});
+  run(`albumRun = {album: "T", list: [], idx: 0, passes: 1, gen: 0};`);
+  await app.run(`loadSongInner("${KEY}")`);
+  run(`albumRun = null;`);
+  assert.equal(val(`__asked.length`), 0);
+  assert.equal(JSON.parse(app.store.get(`ff1roll-draft-${KEY}`)).savedStamp, 1000000000000);
+});
+
+test("Step B: a v1 file ({saved}) drives the same check", async () => {
+  const {app, val} = await newerSaveApp({dirty: true, v1: true});
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 1);
+});
+
+test("Step B (B5/H5): loadNotes adopts the stamp only for a song opened from the repo whose .mid is the published one", async () => {
+  // repo open, header names the .mid it opened → adopted
+  let {app, run, val} = await newerSaveApp({dirty: true});
+  run(`localStorage.removeItem("ff1roll-draft-${KEY}"); __pubNotes = JSON.stringify({...JSON.parse(__pubNotes), midHash: midHashOf(__pubMid)});`);
+  await app.run(`loadSongInner("${KEY}")`); await app.run(`song.notesReady`); await tick();
+  assert.equal(val(`song.savedStamp`), 2000000000000, "matching midHash");
+  // header names another .mid → not adopted
+  ({app, run, val} = await newerSaveApp({dirty: true, header: {midHash: "1:deadbeef"}}));
+  run(`localStorage.removeItem("ff1roll-draft-${KEY}");`);
+  await app.run(`loadSongInner("${KEY}")`); await app.run(`song.notesReady`); await tick();
+  assert.equal(val(`song.savedStamp || 0`), 0, "mismatching midHash");
+  // no midHash: a busted read of the same bytes → adopted
+  ({app, run, val} = await newerSaveApp({dirty: true}));
+  run(`localStorage.removeItem("ff1roll-draft-${KEY}");`);
+  await app.run(`loadSongInner("${KEY}")`); await app.run(`song.notesReady`); await tick();
+  assert.equal(val(`song.savedStamp`), 2000000000000, "no midHash, verified read");
+  // a draft open adopts nothing in loadNotes (the open-time check owns the stamp)
+  ({app, run, val} = await newerSaveApp({dirty: true, savedStamp: 3000000000000}));
+  await app.run(`loadSongInner("${KEY}")`); await app.run(`song.notesReady`); await tick();
+  assert.equal(val(`song.savedStamp`), 3000000000000);
+  run(`song.savedStamp = 1; loadNotes();`); await app.run(`song.notesReady`); await tick();
+  assert.equal(val(`song.savedStamp`), 1, "draft open: loadNotes leaves the base alone");
+});
+
+test("Step B (B2): Publish writes the .mid's hash into the header, and refuses over another device's newer, different publish", async () => {
+  const {app, run} = await folderApp();
+  const K = "albums/t/ds-guard.mid";
+  app.run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), "{}");
+           setSong({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 60, v: 80}]}]}, ${JSON.stringify(K)});`);
+  await app.run(`song.notesReady`);
+  run(`song.tracks[0].notes[0].v = 90; saveDraft();`);
+  await app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`);
+  const head = JSON.parse(await folderTxt(app, K.replace(/\.mid$/, ".rollnotes.json")));
+  const midHash = await app.run(`folderRead(${JSON.stringify(K)}).then(f => f.arrayBuffer()).then(b => midHashOf(b))`);
+  assert.equal(head.midHash, midHash, "header names the .mid it wrote");
+  // another device publishes different music, newer
+  await putPublished(app, K, [{t: 0, d: 480, p: 72, v: 80}], []);
+  await app.run(`folderWrite(${JSON.stringify(K.replace(/\.mid$/, ".rollnotes.json"))}, __v2([], 9000000000000))`);
+  run(`song.tracks[0].notes[0].v = 100; saveDraft();`);
+  await assert.rejects(app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`), /another device published a newer save/);
+  assert.deepEqual((await folderMid(app, K)).tracks[0].notes.map(n => n.p), [72], "the newer publish stands");
+  // the same music published newer → allowed
+  await putPublished(app, K, [{t: 0, d: 480, p: 60, v: 100}], []);
+  await app.run(`folderWrite(${JSON.stringify(K.replace(/\.mid$/, ".rollnotes.json"))}, __v2([], 9000000000001))`);
+  await app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`);
+});
+
+test("Step B: Go back to 'Before the newer save', reopen → his copy stays (stamped, unpublished), no question", async () => {
+  const {app, run, val} = await newerSaveApp({dirty: false, pubSig: "published-as-is"});
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60, 64], "setup: the newer save opened");
+  run(`appConfirm = async () => true;`);
+  await app.run(`goBackToVersion("${KEY}", readVersions("${KEY}").findIndex(v => v.label === "Before the newer save"))`);
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60], "his copy is back");
+  run(`__asked = []; appConfirm = async (t) => { __asked.push(t); return false; };`);
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 0);
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60], "the next open does not undo the go-back");
+  const d = JSON.parse(app.store.get(`ff1roll-draft-${KEY}`));
+  assert.deepEqual([d.savedStamp, d.dirty], [2000000000000, true]);
 });

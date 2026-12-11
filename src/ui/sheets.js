@@ -13,7 +13,8 @@ import { readVersions } from "../model/versions.js";
 import { appConfirmImpl as appConfirm } from "./chrome.js";
 import { pushVersion } from "../model/versions.js";
 import { versionDraft } from "../model/versions.js";
-import { legacyChopRepairSafe } from "../session/save-audit.js";
+import { legacyChopRepairSafe, readPublishedMid } from "../session/save-audit.js";
+import { rollnotesStamp } from "../model/rollnotes.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { askUnsavedCount } from "../ask/bridge.js";
@@ -78,7 +79,6 @@ import { jobListeners } from "../model/jobs.js";
 import { updateJobsBtnImpl as updateJobsBtn } from "./chrome.js";
 import { JOBS_AUTOCLEAR_MS } from "../model/jobs.js";
 import { readData } from "../platform/folder.js";
-import { parseMidi } from "../midi/parse.js";
 import { cmpDiff } from "../render/compare.js";
 import { musicSig } from "../model/versions.js";
 import { askLogPath } from "../ask/bridge.js";
@@ -402,14 +402,11 @@ export const syncsheet = document.getElementById("syncsheet");
 // guessing why cost three rounds; the sheet now shows the facts.
 export const pubCheck = new Map();
 export async function pubCompareDraft(key, d) { // -> {same, text}
-  let repoStamp = 0;
-  try { const r = await readData("analysis", key.replace(/\.mid$/, "") + ".rollnotes.json", true); if (r.ok) repoStamp = JSON.parse(await r.text()).saved || 0; } catch (err) { /* no annotations file: fine */ }
-  let pub;
-  try {
-    const r = await readData("songs", key, true);
-    if (!r.ok) return {same: false, text: "not in the repo yet (HTTP " + r.status + ")"};
-    pub = parseMidi(await r.arrayBuffer());
-  } catch (err) { return {same: false, text: "couldn't read the published copy: " + err.message}; }
+  let repoStamp = 0, rollText = null;
+  try { const r = await readData("analysis", key.replace(/\.mid$/, "") + ".rollnotes.json", true); if (r.ok) { rollText = await r.text(); repoStamp = rollnotesStamp(rollText); } } catch (err) { /* no annotations file: fine */ }
+  const got = await readPublishedMid(key, rollText); // busted, never a cache stand-in or a .mid older than its stamp (B1)
+  if (!got.ok) return {same: false, text: got.why === "no published .mid" ? "not in the repo yet" : "couldn't read the published copy: " + got.why};
+  const pub = got.pub;
   const scale = d.ppq / pub.ppq;
   const repoTracks = pub.tracks.map(t => ({name: t.name, notes: t.notes.map(n => scale === 1 ? n : {...n, t: Math.round(n.t * scale), d: Math.round(n.d * scale)})}));
   const diff = cmpDiff(repoTracks, d.tracks);
@@ -1348,6 +1345,8 @@ export async function goBackToVersion(key, idx) {
   if (!ok) return;
   const held = await versionDraft(v); // a safety copy's notes live in IndexedDB (code review H3): read them before anything changes
   if (!held) { setInfo("couldn't read that version's notes on this device — nothing changed"); return; }
+  let curStamp = key === S.songKey && S.song ? S.song.savedStamp || 0 : 0; // the base the song has now: a restored copy derives from it
+  try { curStamp = Math.max(curStamp, (JSON.parse(songLS.getItem(draftStoreKey(key)) || "null") || {}).savedStamp || 0); } catch (err) { /* unreadable draft: the song's own */ }
   pushVersion(key, "Before going back"); // list[idx] is still valid after this: pushVersion only appends
   document.getElementById("versionssheet").classList.remove("on");
   // From here the song on screen is being replaced: saveDraft holds for it
@@ -1360,9 +1359,13 @@ export async function goBackToVersion(key, idx) {
     if (v.notes) songLS.setItem("ff1roll-notes-" + key, JSON.stringify(v.notes)); else songLS.removeItem("ff1roll-notes-" + key);
     if (v.ts) songLS.setItem("ff1roll-ts-" + key, v.ts); else songLS.removeItem("ff1roll-ts-" + key);
     const d = JSON.parse(JSON.stringify(held));
+    // restored = unpublished, on today's base: the newer-save check must not
+    // undo it on the next open, and Publish must write its .mid (code review H4, B3)
+    d.savedStamp = Math.max(d.savedStamp || 0, curStamp); d.dirty = true; d.pubSig = null; delete d.midSig;
     said = await legacyChopRepairSafe(key, d); // a Version from before `whole: 1` (bug 2, B3) — checked before it is written
     // repaired (or held in IndexedDB): through draftWrite, so the marker waits for the notes (H2); else verbatim, as before
-    if (v.draft.safetyRec || JSON.stringify(d) !== JSON.stringify(held)) draftWrite(key, d); else songLS.setItem(draftStoreKey(key), JSON.stringify(v.draft));
+    // a stub with no notes in hand (an old Version of an IndexedDB draft) is written as a stub: draftWrite would put "no notes" over the record
+    if (Array.isArray(d.tracks)) draftWrite(key, d); else { const {midSig, ...stub} = v.draft; songLS.setItem(draftStoreKey(key), JSON.stringify({...stub, savedStamp: d.savedStamp, dirty: true, pubSig: null})); }
     S.editUndo = []; S.editRedo = []; undoClear(key); // going back voids the saved undo history too (model/undo-persist.js)
   } finally { S.restoringVersion = null; }
   if (key === S.songKey) await openDraft(key);

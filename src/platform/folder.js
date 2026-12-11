@@ -154,7 +154,11 @@ export async function readData(which, path, bust, ms) { // ms: a shorter give-up
     return fetch(url, i);
   };
   if (BUNDLED) return repoCopy(which + ":" + path, net, bust);
-  return net(); // the web: sw.js keeps its copies
+  const r = await net(); // the web: sw.js keeps its copies
+  // sw.js marks an answer from its cache (the network failed): a stale read
+  // for the newer-save check (data-safety B1)
+  if (r && r.headers && typeof r.headers.get === "function" && r.headers.get("X-NR-Fallback") === "1") r.stale = true;
+  return r;
 }
 // The app has no service worker (capacitor://), so every open went to GitHub
 // — slow, and past readData's 12 s a song failed with "Fetch is aborted"
@@ -164,14 +168,16 @@ export async function readData(which, path, bust, ms) { // ms: a shorter give-up
 // GitHub first — 4 s when a copy can stand in — then falls back to the copy.
 export async function repoCopy(key, net, bust) {
   const hit = await idbRepoGet(key);
-  const answer = bytes => ({ok: true, status: 200, fromCopy: true, arrayBuffer: async () => bytes.slice(0),
+  // stale: the copy answered because GitHub did not — the newer-save check
+  // must not take it for the published file (data-safety B1)
+  const answer = (bytes, stale) => ({ok: true, status: 200, fromCopy: true, ...(stale ? {stale: true} : {}), arrayBuffer: async () => bytes.slice(0),
     text: async () => new TextDecoder().decode(bytes), json: async () => JSON.parse(new TextDecoder().decode(bytes))});
-  if (hit && !bust) { repoRefresh(key, net, hit.bytes); return answer(hit.bytes); }
+  if (hit && !bust) { repoRefresh(key, net, hit.bytes); return answer(hit.bytes, true); }
   let r = null, err0 = null;
   try { r = await net(hit ? 4000 : 0); } catch (err) { err0 = err; }
   if (r && r.ok) { if (typeof r.arrayBuffer !== "function") return r; const bytes = await r.arrayBuffer(); idbRepoPut(key, bytes); return answer(bytes); }
   if (r && r.status === 404) { if (hit) idbRepoPut(key, null); return r; } // gone from the repo: so is the copy
-  if (hit) return answer(hit.bytes);
+  if (hit) return answer(hit.bytes, true);
   if (err0) throw err0;
   return r;
 }

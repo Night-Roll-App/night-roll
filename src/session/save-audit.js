@@ -14,7 +14,7 @@
 import { readData } from "../platform/folder.js";
 import { idbDraftGet, draftStoreKey, draftInIdb } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
-import { rollnotesStamp, parseRollnotes, subtractTombstones } from "../model/rollnotes.js";
+import { rollnotesStamp, parseRollnotes, subtractTombstones, midHashOf, rollnotesMidHash } from "../model/rollnotes.js";
 import { carveNotes, listFrame } from "../model/rollnotes.js";
 import { isCompositionKey } from "../model/provenance.js";
 import { draftWriteMarked, pushVersionDoc, readVersionsRaw, tracksSig } from "../model/versions.js";
@@ -51,6 +51,24 @@ export function auditMusicDiff(draftTracks, draftPpq, pub) {
   const scale = draftPpq / pub.ppq;
   const repo = pub.tracks.map(t => ({name: t.name, notes: t.notes.map(n => scale === 1 ? n : {...n, t: Math.round(n.t * scale), d: Math.round(n.d * scale)})}));
   return cmpDiff(repo, draftTracks);
+}
+// The published .mid that a rollnotes stamp belongs to (newer-save check,
+// docs/plans/2026-12-12-newer-save-step-b.md): a busted read, refused when it
+// is a cache answer in place of the network's, or when the header names a
+// different .mid (Publish writes the rollnotes after the .mid, and a CDN can
+// serve the new rollnotes beside the old .mid). {ok, bytes, pub} or {ok:
+// false, why}; a failed read decides nothing.
+export async function readPublishedMid(key, rollText) {
+  let r;
+  try { r = await readData("songs", key, true); } catch (err) { return {ok: false, why: "offline"}; }
+  if (!r || !r.ok) return {ok: false, why: r && r.status === 404 ? "no published .mid" : "HTTP " + (r && r.status)};
+  if (r.stale) return {ok: false, why: "a cached copy answered"};
+  let bytes, pub;
+  try { bytes = new Uint8Array(await r.arrayBuffer()); pub = parseMidi(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); }
+  catch (err) { return {ok: false, why: "unreadable .mid"}; }
+  const want = rollText ? rollnotesMidHash(rollText) : null;
+  if (want && want !== midHashOf(bytes)) return {ok: false, why: "the .mid is older than its annotations (deploy lag)"};
+  return {ok: true, bytes, pub};
 }
 // B3's evidence test for a legacy (no `whole` marker) draft under an active chop
 export function auditChopEvidence(d, chop, pub, key) {

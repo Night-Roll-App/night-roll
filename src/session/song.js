@@ -19,6 +19,7 @@ import { barStartTick } from "../model/grid.js";
 import { hasEnd } from "../model/grid.js";
 import { declaredPickupOf } from "../model/rollnotes.js";
 import { listFrame } from "../model/rollnotes.js";
+import { rollnotesStamp, rollnotesMidHash, midHashOf } from "../model/rollnotes.js";
 import { guessKit } from "../model/kit-guess.js";
 import { uniqueGmKeys } from "../model/kit-guess.js";
 import { applyChop } from "../model/rollnotes.js";
@@ -57,7 +58,7 @@ import { parseRollnotes } from "../model/rollnotes.js";
 import { subtractTombstones } from "../model/rollnotes.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
-import { legacyChopRepairSafe } from "./save-audit.js";
+import { legacyChopRepairSafe, readPublishedMid, auditMusicDiff } from "./save-audit.js";
 import { seamRereadSoon } from "../import/capture.js";
 import { cfg } from "../platform/storage.js";
 import { mergeLocalAdditions } from "../model/rollnotes.js";
@@ -74,9 +75,8 @@ import { stop } from "../audio/transport.js";
 import { play } from "../audio/transport.js";
 import { localDraftTracks } from "../model/versions.js";
 import { idbDraftGet } from "../platform/storage.js";
-import { draftFingerprint } from "../model/versions.js";
+import { draftFingerprint, draftWrite, pushVersionDoc, musicSig } from "../model/versions.js";
 import { appConfirmImpl as appConfirm } from "../ui/chrome.js";
-import { idbDraftDelete } from "../platform/storage.js";
 import { isComposition } from "../model/provenance.js";
 import { isLocalDraft } from "../model/edits.js";
 import { saveDraft } from "../model/versions.js";
@@ -340,7 +340,11 @@ export async function loadNotes() {
         // It was only ever set by THIS device's own Publish, so any other
         // device tripped "newer save exists" on its first edit (Josh, the
         // fresh Xcode shell, Threnody II, 2026-09-27)
-        try { const j = JSON.parse(text); if (j && typeof j.saved === "number" && S.song && j.saved > (S.song.savedStamp || 0)) S.song.savedStamp = j.saved; } catch (err) { /* legacy text format carries no stamp */ }
+        // Only a song opened FROM the repo adopts it, and only for the .mid it
+        // opened: a draft's base belongs to the open-time newer-save check
+        // (adopting here masked a newer save, 2026-12-12), and an older .mid
+        // from a device copy under a newer stamp would mask it the same way
+        adoptRepoStamp(S.song, S.songKey, text, gen).catch(() => { /* unadopted: the next open's check decides */ });
         S.rollnotes = subtractTombstones(S.rollnotes, S.songKey); // (they only die for real on Sync)
         // version guard (docs/annotations-v2.md P3): a file written by a
         // newer Night Roll opens read-only — never silently, so he isn't
@@ -364,6 +368,25 @@ export async function loadNotes() {
   buildScoreModel(); // key regions may have changed spelling/signatures
   updateSubtitle();
   draw();
+}
+// the file's stamp becomes a repo-opened song's base when the .mid on screen
+// is the published one: the header's midHash names it, or (older files, no
+// midHash) a busted, non-cached read of the .mid hashes the same (review H5)
+export async function adoptRepoStamp(song, key, text, gen) {
+  const stamp = rollnotesStamp(text);
+  if (!song || !song.repoMidHash || !stamp || stamp <= (song.savedStamp || 0)) return false;
+  let ok = false;
+  const want = rollnotesMidHash(text);
+  if (want) ok = want === song.repoMidHash;
+  else {
+    try {
+      const r = await readData("songs", key, true);
+      ok = !!(r && r.ok && !r.stale) && midHashOf(await r.arrayBuffer()) === song.repoMidHash;
+    } catch (err) { ok = false; } // offline: unadopted — the next open's check asks or adopts
+  }
+  if (!ok || gen !== S.loadGen || S.song !== song) return false;
+  song.savedStamp = stamp;
+  return true;
 }
 export function reflectSongURL(path) { // the address bar always holds a shareable link: the song's path, no extension
   try {
@@ -419,39 +442,23 @@ export async function loadSongInner(path) {
     let repoStamp = 0, rollText; // rollText: handed to the chop check so it isn't read twice (undefined = unread)
     try {
       const r = await readData("analysis", path.replace(/\.mid$/, "") + ".rollnotes.json", true);
-      if (r.ok) { rollText = await r.text(); repoStamp = (JSON.parse(rollText).saved || 0); }
+      if (r.ok) { rollText = await r.text(); repoStamp = rollnotesStamp(rollText); } // v2 "stamp", v1 "saved" (reading only "saved" let every stale draft win, 2026-12-12)
       else if (r.status === 404) rollText = "";
     } catch (err) { /* offline / not yet saved: draft wins */ }
-    if (d && !d.savedStamp && repoStamp) await draftFingerprint(path, d, repoStamp); // unstamped but identical to the repo: adopt its stamp, no question
     if (d && repoStamp > (d.savedStamp || 0)) {
-      // an album run (or an album export) never asks: it keeps the draft and says so (nothing is lost)
-      const takeNewer = !d.dirty || (!S.albumRun && !S.exportRun && await appConfirm("NEWER SAVE EXISTS",
-        "This song was saved from another device more recently than this draft.",
-        "Use the newer save (discard this device's changes)",
-        "Keep this device's draft"));
-      if (takeNewer) {
-        for (const pre of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-"])
-          songLS.removeItem(pre + path);
-        idbDraftDelete(path);
-        // fall through to the normal repo load below
-      } else {
-        if (S.albumRun || S.exportRun) setInfo("draft kept — a newer save of this song exists on the repo");
-        // the user (or an album run) keeps the draft knowingly: it now derives
-        // from this repo save, so the question is not asked again on every
-        // launch — a draft stamped 0 before the loadNotes fix asked forever
-        // (Josh, the iPad shell, 2026-09-27)
-        d.savedStamp = repoStamp;
-        const said = await legacyChopRepairSafe(path, d, rollText); // bug 2 (B3): an older build's chopped draft, on evidence only
-        openDraftDoc(d, path);
-        if (said) { setInfo(said); logDebug(said); }
-        if (isComposition() || isLocalDraft()) saveDraft(); // persist the new base with the draft's own dirty state
-        return;
-      }
-    } else if (d) { // draft is the newest known state
+      // another device published after this draft's base (or the base is
+      // unknown). The stamp only says "look"; the music decides, and only
+      // music verified to be the published file's (docs/plans/
+      // 2026-12-12-newer-save-step-b.md). Nothing here deletes: the copy not
+      // taken stays in File → Versions…
+      await newerSaveOpen(path, d, repoStamp, rollText);
+      return;
+    }
+    if (d) { // draft is the newest known state
       // a draft from before the fingerprint: read the published .mid once so an
       // edit undone back to it stops counting as "edited since last save"
+      const said = await legacyChopRepairSafe(path, d, rollText); // first: the fingerprint compares music, never an older build's carve
       await draftFingerprint(path, d, repoStamp);
-      const said = await legacyChopRepairSafe(path, d, rollText);
       openDraftDoc(d, path);
       if (said) { setInfo(said); logDebug(said); }
       return;
@@ -462,8 +469,81 @@ export async function loadSongInner(path) {
   if (!res.ok) throw new Error("fetch failed: " + path);
   const buf = await res.arrayBuffer();
   if (gen !== S.loadGen) return; // a newer song load superseded this one
-  setSong(parseMidi(buf, {trust: path.startsWith("albums/imports/")}), path); // an import album's file is our own writing: no corrupt-file guards
+  const parsed = parseMidi(buf, {trust: path.startsWith("albums/imports/")}); // an import album's file is our own writing: no corrupt-file guards
+  parsed.repoMidHash = midHashOf(buf); // opened from the repo: loadNotes may adopt the file's stamp (only for this .mid)
+  setSong(parsed, path);
 }
+// The newer-save decision, when the published stamp is newer than the
+// draft's base. Read failed → the draft opens, nothing adopted (asked at a
+// later open). Same music → the stamp is adopted, no question. Different
+// music: a clean draft takes the newer save; a dirty one asks (gold = keep).
+// Taking the newer save first keeps this device's copy as a safety Version
+// (read back, never evicted); if that fails, nothing is removed.
+export async function newerSaveOpen(path, d, repoStamp, rollText) {
+  const title = songTitleOf(path);
+  // bug 2 (B3) first: an older build's chopped VIEW draft becomes the whole
+  // song on evidence, so the compare below sees music, not a carve (review minor)
+  const said = await legacyChopRepairSafe(path, d, rollText);
+  const storedRaw = songLS.getItem("ff1roll-draft-" + path); // the draft as it stands after the repair (H7 compares against it)
+  const keepDraft = async (line, persist) => {
+    if (persist) { try { draftWrite(path, d); } catch (err) { /* full: asked again next open */ } }
+    openDraftDoc(d, path);
+    const msg = [line, said].filter(Boolean).join(" · ");
+    if (msg) { setInfo(msg); logDebug(msg); }
+  };
+  // an album run (or an album export) never asks and adopts nothing: the next deliberate open asks
+  if (S.albumRun || S.exportRun) return keepDraft("draft kept — a newer save of " + title + " exists on the repo");
+  if (d.tracksRef && !(d.tracks && d.tracks.length)) { logDebug("newer-save check for " + title + ": this device's notes didn't read back — the draft opens; asked at a later open"); return keepDraft(null); } // an empty IndexedDB read is a failed read, not different music (review M8)
+  const got = await readPublishedMid(path, rollText);
+  if (!got.ok) { logDebug("newer-save check for " + title + ": " + got.why + " — the draft opens; asked at a later open"); return keepDraft(null); }
+  const same = !auditMusicDiff(d.tracks, d.ppq, got.pub).tracks.length;
+  if (same) { // identical music: nothing to choose; the draft now derives from that save
+    d.savedStamp = repoStamp; d.dirty = false; d.pubSig = musicSig(d);
+    delete d.midSig; // the repo's .mid is another writer's bytes: the next Publish writes its own (code review B3)
+    return keepDraft(null, true);
+  }
+  // silent only for a draft known to be published as it stands; a restored
+  // or migrated Version (no dirty/pubSig) asks instead (code review H4)
+  let useNewer = d.dirty === false && !!d.pubSig;
+  if (!useNewer) {
+    const known = (d.savedStamp || 0) > 0;
+    useNewer = !(await appConfirm(known ? "NEWER SAVE EXISTS" : "TWO COPIES DIFFER",
+      known ? "Another device published " + title + " after this device's copy was made. If you use the newer save, this device's copy stays in File → Versions…"
+            : "This device's copy of " + title + " differs from the published one; it isn't known which is newer. If you use the published copy, this device's copy stays in File → Versions…",
+      "Keep this device's copy",
+      known ? "Use the newer save" : "Use the published copy"));
+  }
+  if (!useNewer) { // kept knowingly: asked once, not on every launch; unpublished against the newer save, so the next Publish writes the .mid
+    d.savedStamp = repoStamp; d.dirty = true; d.pubSig = null; delete d.midSig;
+    return keepDraft(null, true);
+  }
+  // the draft changed while the check read or asked (a save under the same
+  // key): decide again on what is stored now (code review H7)
+  if (songLS.getItem("ff1roll-draft-" + path) !== storedRaw) { logDebug("newer-save check for " + title + ": the draft changed meanwhile — checking again"); return loadSongInner(path); }
+  // stamped with the save it was set aside against, so going back to it is not undone by the next open's check
+  const {midSig, ...rest} = d; // the set-aside copy is unpublished: no pubSig, no midSig, so Go back shows ● and Publish writes its .mid (code review B3)
+  const kept = await pushVersionDoc(path, NEWER_SAVE_LABEL, {...rest, savedStamp: repoStamp, dirty: true, pubSig: null}, true);
+  if (!kept) return keepDraft("a newer save of " + title + " exists — this device's copy was kept because it could not be set aside (storage full)");
+  const edits = songLS.getItem("ff1roll-edits-" + path);
+  if (edits !== null) { // retired (read back) before anything is removed; a full store keeps everything and the draft opens
+    const rk = "ff1roll-retired-edits-" + path + "@" + Date.now();
+    try { songLS.setItem(rk, edits); } catch (err) { /* checked below */ }
+    if (songLS.getItem(rk) !== edits) return keepDraft("a newer save of " + title + " exists — this device's copy was kept because it could not be set aside (storage full)");
+    songLS.removeItem("ff1roll-edits-" + path);
+  }
+  // his unpublished annotations and tombstones stay: loadNotes merges them onto the newer file.
+  // The IndexedDB record is left for the next saveDraft to overwrite (never idbDraftDelete).
+  songLS.removeItem("ff1roll-draft-" + path);
+  songLS.removeItem("ff1roll-ts-" + path);
+  ++S.loadGen;
+  const parsed = parseMidi(got.bytes.buffer.slice(got.bytes.byteOffset, got.bytes.byteOffset + got.bytes.byteLength), {trust: path.startsWith("albums/imports/")}); // the bytes compared, never a second fetch
+  parsed.repoMidHash = midHashOf(got.bytes);
+  setSong(parsed, path);
+  S.song.savedStamp = repoStamp;
+  const msg = [title + ": using the newer save from another device — this device's copy is in File → Versions… (" + NEWER_SAVE_LABEL + ")", said].filter(Boolean).join(" · ");
+  setInfo(msg); logDebug(msg);
+}
+export const NEWER_SAVE_LABEL = "Before the newer save";
 export function setSong(parsed, key) {
   undoFlush(); // the outgoing song's history reaches disk before its stacks are cleared below
   studyBeforeSongChange(); // FIRST, while S.songKey/S.rollnotes are still the outgoing song's: an open Analysis-sheet answer box is committed to the song it was written on, never the next one

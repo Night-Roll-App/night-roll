@@ -141,8 +141,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - To-dos for Josh, James and Claude: `~/work/night-roll/business/2026-12-02-james-marketing-todo.md` (private: costs, contacts). Summary in checklist.md "Marketing".
 
 ### Data safety (open bugs that can lose his work)
-- A device's old draft always wins over a newer publish from another device: the "newer save" check reads `saved`, v2 files carry `stamp` (src/session/song.js, src/ui/sheets.js). Needs a plan + review.
-- A chopped composition's draft and Publish write the chopped view, not the whole song (src/model/versions.js `draftTracks(S.song.tracks)`). Save As is fixed; draft/publish is not.
+- Newer-save follow-ups (accepted risks, docs/plans/2026-12-12-newer-save-step-b.md): a second newer-save sheet while one is up orphans the first; controller/instrument-only differences count as "same music"; an "assumed" legacy chopped draft (evidence unknown) is compared as its view, so it asks once; annotation-only publishes have no guard.
 - Pickup follow-up (review C2): a meter change or chop can drop re-expressed published anchors on a reload before Publish (docs/plans/2026-11-27-pickup-bar.md).
 
 ### Waiting on Josh
@@ -236,7 +235,7 @@ Written 2026-12-02 (Josh #1379, before his vacation) from git in all repos, chec
 - **Cross-platform audit (Android / Windows / web Tuner).** docs/plans/2026-12-01-cross-platform-audit.md. Nothing built. Next: Josh opens a Google Play account ($25, 12 testers for 14 days); then Retro Player on Android via Capacitor; Mac via the "available on Mac" checkbox; a one-day web Tuner microphone test.
 - **Fretworks on Windows / Steam (windows-m0 to m3) and Tuner windows-m1.** night-roll-guitar branches `windows-m0`..`m3` (m3 worktree guitar-m1, local only until pushed; m0..m2 on origin) and night-roll-tuner `windows-m1`. Plan night-roll-guitar docs/plans/2026-10-21-steam-windows.md. Paused. Waits on: Actions minutes, Q26 ear token, Q27 ASIO agreement, Steam account ($100), a test on his Windows PC. M3 has never built on Windows.
 - **How-to videos.** Branch `howto-video` (daw, worktree howto-video, tools/video/, 7 commits); plan docs/plans/2026-12-01-how-to-videos.md. Retro videos done (iCloud › Game Music › Night Roll Demo Albums). Recorders for Night Roll, Fretworks, Tuner not started. Next: Josh's yes to the acceptance lists, then a Night Roll recorder (XCUITest driver).
-- **Data safety, bug 1 Step B ("newer save" check).** Branch `data-safety` (worktree data-safety) is merged into main by git; plan docs/plans/2026-12-01-data-safety.md (+ review, code review). Step B waits on Josh: on each device Settings › Other › Check saved copies, paste the result to Claude.
+- **Data safety, bug 1 Step B ("newer save" check).** DONE 2026-12-12 (branch newer-save-wins): the check reads v2 `stamp`, the music decides, nothing is deleted (plan docs/plans/2026-12-12-newer-save-step-b.md, Fable-reviewed). Bug 2 (chopped draft/publish wrote the view) was already fixed on main by 7b4bdf23 (merged be185156); its Publish refusal under a chop stays until the native chop task below.
 - **Native chop task.** The iPad must honour `chop:` as a view before web publishes a chopped composition whole (web refuses for now). Plan note night-roll-ipad docs/plans/2026-12-01-chop-as-view.md. Next: build it on night-roll-ipad, then drop "or wait for the iPad update" from the Chop help.
 - **audio-dictation.** Old branch `audio-dictation` (daw, 1 commit not in main), never reviewed. Dictation phase 1 shipped separately. Next: review and either port or retire; Josh's call.
 - **archive-to-joshcough.** Branch `archive-to-joshcough` (daw, 1 commit): archive songs to his own GitHub. Waits on: Josh's archive token and go.

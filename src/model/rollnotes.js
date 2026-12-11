@@ -680,14 +680,14 @@ export function visibleNotes() { return appMode() === "normal" ? S.rollnotes : S
 // time (round-trip tests, docs/annotations-v2.md "byte stability") — no
 // comparison against any previously-published file happens here or in any
 // caller, same as v1's "saved" stamp always was.
-export function serializeNotesList(list, beatsPerBar, base, stamp, origin) {
+export function serializeNotesList(list, beatsPerBar, base, stamp, origin, midHash) { // midHash: the published .mid's (midHashOf), when Publish has one
   // one note per line: valid JSON that git-diffs like the old text format.
   // stamp (epoch ms) marks WHEN this state was saved — the cross-device
   // freshness beacon (Josh, 2026-08-16); omitted for pure serialization.
   const rows = dedupedNotesWithIndex(list).map(({n}) => "  " + JSON.stringify(noteToJSON(n)));
   return '{ "format": ' + JSON.stringify(ROLLNOTES_FORMAT) + ', "version": ' + rollnotesVersionFor(list) + ', "song": ' + JSON.stringify(base) +
          (origin ? ', "origin": ' + JSON.stringify(origin) : "") +
-         (stamp ? ', "stamp": ' + stamp : "") + ', "notes": [\n' +
+         (stamp ? ', "stamp": ' + stamp : "") + (midHash ? ', "midHash": ' + JSON.stringify(midHash) : "") + ', "notes": [\n' +
          rows.join(",\n") + "\n] }\n";
 }
 export function serializeRollnotes() { return serializeNotesList(S.rollnotes, beatsPerBarDisp(), baseName(), undefined, S.rollnotesOrigin); }
@@ -1034,6 +1034,18 @@ export function mergeLocalAdditions(notes, key, fileFrame, ppq = 480) {
 // 2026-10-13: five sections lost two minutes after they were published)
 export function rollnotesStamp(text) { // when a rollnotes file was saved: v2 "stamp", v1 "saved"; 0 = unstamped or not JSON
   try { const j = JSON.parse(text); return (j && (+j.stamp || +j.saved)) || 0; } catch (err) { return 0; }
+}
+// the published .mid's bytes, hashed: Publish writes it into the rollnotes
+// header ("midHash") so a reader can tell the .mid it fetched is the one that
+// stamp belongs to, not an older copy from a cache (data-safety B1)
+export function midHashOf(bytes) {
+  const a = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < a.length; i++) { h ^= a[i]; h = Math.imul(h, 0x01000193); }
+  return a.length + ":" + (h >>> 0).toString(16);
+}
+export function rollnotesMidHash(text) { // the header's midHash, or null (older files, native publishes, annotation-only songs)
+  try { const j = JSON.parse(text); return j && typeof j.midHash === "string" ? j.midHash : null; } catch (err) { return null; }
 }
 export function lastSyncPrefer(key, text) {
   if (LINK_SONGS) return text;

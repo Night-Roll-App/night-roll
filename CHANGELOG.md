@@ -12,6 +12,8 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Saving across devices: a song published from another device is no longer hidden by an older copy on this one. Opening it now checks the music: the same music opens quietly; different music opens the newer save (this device's copy stays in File → Versions… as "Before the newer save"), or asks first when this device has unpublished changes. Publish refuses to overwrite a newer, different save from another device.
+- Some songs edited on two devices may ask once which copy to keep after this update.
 - Offline: the AI panel's question cards now really are saved for offline use (they were left out of the offline list); the app refreshes its offline copy by itself whenever a part of the app is added or removed.
 - AI panel: question cards module (vendor/ai/web/cards.js) is precached for offline; tools/ai-sync.mjs now names any vendored module the app does not wire.
 - AI bridge: web To do graph follows its tab, groups loose rows by kind, kind colours.

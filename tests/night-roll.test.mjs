@@ -2195,9 +2195,10 @@ test("audio tracks: the audio: annotation round-trips and derives kind/clip onto
 });
 
 test("loadNotes: the repo file's saved stamp becomes the song's base, so another device's first draft is not 'older than a newer save'", async () => {
-  run(`globalThis.__prevFetchS = fetch; fetch = async () => ({ok: true, status: 200, text: async () => JSON.stringify({saved: 1790440274161, notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "section: A"}]})});`);
+  // opened from the repo (repoMidHash) and the header names that .mid: adopted (data-safety Step B, B5)
+  run(`globalThis.__prevFetchS = fetch; fetch = async () => ({ok: true, status: 200, text: async () => JSON.stringify({saved: 1790440274161, midHash: "1:ab", notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "section: A"}]})});`);
   run(`
-    song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 72, v: 80}]}]};
+    song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 72, v: 80}]}], repoMidHash: "1:ab"};
     song.baseTempos = null; song.rawNotes = song.tracks.map(tr => tr.notes.map(n => ({...n})));
     songKey = "albums/compositions/nightroll/stamp-test.mid"; localStorage.setItem("ff1roll-draft-" + songKey, "{}"); /* the local copy: editable (2026-09-27) */
     trackState = song.tracks.map(() => ({muted: false, solo: false}));
@@ -3332,6 +3333,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Drummer window", "Remove a take",
     "Around my part",
     "Check saved copies",
+    "Before the newer save",
     "A chop is a view",
     "↓ latest",
     "Roman numeral and no 5",
@@ -19517,8 +19519,8 @@ test("Export score / tab phase 2: an album — the source by name (exact, then c
 
 test("Export score / tab phase 2: the live loader never asks and keeps the draft under exportRun (as an album run), and the flip through an album stays out of Open Recent", () => {
   const src = readFileSync(new URL("../src/session/song.js", import.meta.url), "utf8");
-  assert.match(src, /!S\.albumRun && !S\.exportRun && await appConfirm\("NEWER SAVE EXISTS"/, "the newer-save question is skipped");
-  assert.match(src, /if \(S\.albumRun \|\| S\.exportRun\) setInfo\("draft kept/, "…and the draft kept, said once");
+  assert.match(src, /if \(S\.albumRun \|\| S\.exportRun\) return keepDraft\("draft kept/, "the newer-save question is skipped and the draft kept, said once (before any appConfirm in newerSaveOpen)");
+  assert.ok(src.indexOf('return keepDraft("draft kept') < src.indexOf("await appConfirm(known"), "the run check comes before the question");
   assert.match(src, /if \(!S\.exportRun\) rememberRecentSong\(key\)/);
 });
 

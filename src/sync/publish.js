@@ -12,7 +12,7 @@ import { audioBufCache } from "../audio/clips.js";
 import { audioCacheKey } from "../audio/clips.js";
 import { readData } from "../platform/folder.js";
 import { parseMidi } from "../midi/parse.js";
-import { auditChop, auditChopEvidence } from "../session/save-audit.js";
+import { auditChop, auditChopEvidence, readPublishedMid, auditMusicDiff } from "../session/save-audit.js";
 import { writeMidi } from "../midi/write.js";
 import { midiBase64 } from "../audio/bounce.js";
 import { folderDelete } from "../platform/folder.js";
@@ -44,7 +44,7 @@ import { bakeMeter } from "../model/rollnotes.js";
 import { musicSig } from "../model/versions.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { declaredTsForKey } from "../model/rollnotes.js";
-import { serializeNotesList } from "../model/rollnotes.js";
+import { serializeNotesList, midHashOf, rollnotesStamp } from "../model/rollnotes.js";
 import { originFor } from "../model/provenance.js";
 import { notesTxtFor, declaredPickupOf } from "../model/rollnotes.js";
 import { askCommitLog } from "../ask/bridge.js";
@@ -436,6 +436,29 @@ export async function chopPublishCheck(key, d, notes, isOpen) {
   if (!nativeHonoursChop()) throw new Error(title + " is chopped: " + CHOP_REFUSAL);
   return {start: chop.start, end: chop.end};
 }
+// Before a .mid goes up: another device's newer publish with different music
+// must not be overwritten by this device's older draft (data-safety B2). The
+// open song was asked when it opened; a not-open draft (Publish all) never
+// was. A read that can't be trusted refuses too (review H6).
+export async function newerSaveGuard(key, d) {
+  const title = songTitleOf(key);
+  // an unreachable or missing file decides nothing (a folder publish works
+  // offline; a GitHub one fails on its own write); a cache stand-in might be
+  // hiding a newer stamp, so it refuses (review H6)
+  let r = null, text = null;
+  try { r = await readData("analysis", key.replace(/\.midi?$/i, "") + ".rollnotes.json", true); } catch (err) { return; }
+  if (!r || !r.ok) return;
+  if (r.stale) throw new Error(title + ": couldn't check for a newer save from another device — try again");
+  try { text = await r.text(); } catch (err) { return; }
+  if (rollnotesStamp(text) <= (d.savedStamp || 0)) return;
+  const got = await readPublishedMid(key, text);
+  if (!got.ok) {
+    if (got.why === "no published .mid") return;
+    throw new Error(title + ": couldn't check for a newer save from another device — try again");
+  }
+  if (auditMusicDiff(d.tracks, d.ppq, got.pub).tracks.length)
+    throw new Error(title + ": another device published a newer save — reopen the song to choose which copy to keep");
+}
 export async function publishSong(key, h, report) {
   report = report || (() => {});
   // a retired path (base.js MOVED_SONGS) is never written again: a draft left
@@ -456,6 +479,7 @@ export async function publishSong(key, h, report) {
   if (hisMusic && stored) {
     const d = await draftRead(key); // whole draft, notes included (tracksRef drafts read through to IndexedDB)
     if (d && d.tracks) chop = await chopPublishCheck(key, d, notes, isOpen);
+    if (d && d.tracks) await newerSaveGuard(key, d);
     if (d && d.tracks) {
       const ts = d.timesig || [4, 4];
       const resolved = resolveForBake(notes, d); // the list's OWN meter and pickup — never the globally open song's
@@ -481,13 +505,14 @@ export async function publishSong(key, h, report) {
     }
   }
 
-  let wroteMid = false, midSig = null;
+  let wroteMid = false, midSig = null, midBytes = null;
   const stamp = Date.now();
   if (doc) {
     midSig = musicSig(doc); // now includes the baked tempo map: a tempo-only change republishes (Bugs found)
     if (!stored.midSig || stored.midSig !== midSig) { // never published, or music/baked-tempo changed since
       report("writing the .mid…");
-      const r1 = await putMidAt(key, h, writeMidi(doc));
+      midBytes = writeMidi(doc); // hashed into the rollnotes header: only bytes this publish wrote are vouched for (an unchanged .mid may be another writer's bytes)
+      const r1 = await putMidAt(key, h, midBytes);
       if (!r1.ok) throw new Error(".mid HTTP " + r1.status);
       wroteMid = true;
     }
@@ -498,7 +523,7 @@ export async function publishSong(key, h, report) {
   // P4 (docs/annotations-v2.md): the v2 header's origin — whatever's already
   // on disk for this song (never re-derived once set), else what this
   // device stashed at creation (fork/move/composition never yet published)
-  const content = serializeNotesList(notes, beats, title, stamp, originFor(key, notes));
+  const content = serializeNotesList(notes, beats, title, stamp, originFor(key, notes), wroteMid ? midHashOf(midBytes) : null); // midHash: the .mid this stamp belongs to (newer-save check, B1)
   report("publishing annotations…");
   const r2 = await putRollnotes(base + ".rollnotes.json", content, h);
   if (!r2.ok) throw new Error(".rollnotes.json HTTP " + r2.status);

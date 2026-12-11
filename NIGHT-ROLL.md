@@ -510,10 +510,27 @@ own, no app warnings — ruled) — a `"forked from <path>"` note through
 file's `origin.from` header instead (see "Stored origin" above); old files
 still carry (and this app still reads) the note. Cross-device freshness (2026-08-16): every repo write stamps the
 rollnotes with 'saved' (epoch ms; v2 calls the same field `stamp`); drafts remember the stamp they're
-based on plus a dirty flag. Load compares — newer repo + clean draft
-switches to the repo silently; newer repo + dirty draft asks (keep
-draft / take newer save); otherwise the draft wins as before. Offline
-or unstamped repo = draft wins. Unsaved work auto-drafts to localStorage
+based on plus a dirty flag. Newer-save check (2026-12-12,
+docs/plans/2026-12-12-newer-save-step-b.md; before it every reader took
+v1 `saved` only, so a v2 stamp read as 0 and a stale draft always won):
+the stamp (`rollnotesStamp`, v2 `stamp` / v1 `saved`) only says "look";
+the music decides (`newerSaveOpen` in session/song.js). The published .mid
+is read busted through `readPublishedMid` (save-audit.js), refused when a
+cache answered (sw.js marks `X-NR-Fallback: 1`, repoCopy's fallback
+`stale`) or when the header's `midHash` (fnv of the .mid bytes Publish
+wrote; absent when Publish did not write the .mid) names another .mid — a
+refused read opens the draft and adopts nothing. Same music: stamp
+adopted, no question. Different: a draft published as it stands (dirty
+false + pubSig) takes the newer save; any other asks (NEWER SAVE EXISTS,
+or TWO COPIES DIFFER when unstamped; gold = keep). Taking the newer save
+first keeps the draft as safety Version "Before the newer save" (stamped
+with the repo stamp, unpublished; read back, never evicted); unpublished
+annotations and tombstones stay, the edits overlay is retired, nothing is
+deleted. Album runs keep the draft and adopt nothing. loadNotes adopts a
+stamp only on a repo open (`repoMidHash`) for a verified .mid. Publish
+refuses over a newer, different publish (`newerSaveGuard`). Go back to a
+Version stamps it unpublished on today's base. Offline or unstamped repo =
+draft wins. Unsaved work auto-drafts to localStorage
 (ff1roll-draft-<path>, full song JSON) on every edit; drafts win over
 repo fetches on load and are listed under "Night Roll drafts" in the
 picker. Pencil upgrades: dotted durations (8·, 4·, whole), p/mf/f
