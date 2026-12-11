@@ -95,6 +95,31 @@ function rewriteServiceWorkerAiLib(sha7) {
   }
 }
 
+// A vendored web/ module that index.html's modulepreload or sw.js's AI_MODULES
+// does not list is served but never precached, and fails the "AI library
+// wiring" test in CI (web/cards.js went red for every sync from 2026-12-09
+// to 12-11). Say so at sync time, naming the lines to add, and exit 1.
+function unwiredWebModules() {
+  const html = readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const sw = readFileSync(SW_PATH, "utf8");
+  const pre = new Set([...html.matchAll(/<link rel="modulepreload" href="(vendor\/ai\/web\/[^"]+)">/g)].map((m) => m[1]));
+  const mods = new Set(JSON.parse((sw.match(/const AI_MODULES = (\[[\s\S]*?\]);/) || [, "[]"])[1]));
+  const web = walkFiles(path.join(VENDOR_DIR, "web")).filter((r) => r.endsWith(".js")).map((r) => "vendor/ai/web/" + r);
+  const out = [];
+  for (const f of web) {
+    if (!pre.has(f)) out.push(`index.html: <link rel="modulepreload" href="${f}">`);
+    if (!mods.has(f)) out.push(`sw.js AI_MODULES: "${f}" (and bump SW_VERSION)`);
+  }
+  for (const f of [...pre, ...mods]) if (!web.includes(f)) out.push(`${f} is listed but no longer vendored: remove it from index.html / sw.js`);
+  return out;
+}
+function warnUnwired() {
+  const u = unwiredWebModules();
+  if (!u.length) return;
+  console.error("ai-sync: the vendored web/ modules and the app's wiring differ — fix before committing (tests/modules.test.mjs \"AI library wiring\"):\n  " + [...new Set(u)].join("\n  "));
+  process.exitCode = 1;
+}
+
 function doCheck() {
   const versionFile = path.join(VENDOR_DIR, "VERSION");
   const filesJsonPath = path.join(VENDOR_DIR, "files.json");
@@ -137,6 +162,7 @@ if (CHECK) {
   writeManifests(VENDOR_DIR, "dirty", sha);
   rewriteServiceWorkerAiLib(sha.slice(0, 7));
   console.log(`ai-sync: vendored from ${srcRoot} (dirty, ${sha.slice(0, 7)}) — do not commit/push until a real --ref sync replaces this`);
+  warnUnwired();
 } else if (REF) {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "ai-sync-"));
   try {
@@ -155,6 +181,7 @@ if (CHECK) {
     writeManifests(VENDOR_DIR, REF, sha);
     rewriteServiceWorkerAiLib(sha.slice(0, 7));
     console.log(`ai-sync: vendored ${REPO}@${REF} (${sha.slice(0, 7)}) → vendor/ai/`);
+    warnUnwired();
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

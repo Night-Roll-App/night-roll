@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- AI panel: question cards module (vendor/ai/web/cards.js) is precached for offline; tools/ai-sync.mjs now names any vendored module the app does not wire.
 - AI bridge: web To do graph follows its tab, groups loose rows by kind, kind colours.
 - AI bridge: web board graphs live in their lanes (To do, MRs); new MR stack graph.
 - AI bridge: web board Chat lane loses its Wide button (drag the edge instead).
