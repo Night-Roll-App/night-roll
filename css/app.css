@@ -1714,6 +1714,23 @@
   .pscover { flex: none; display: block; width: 56px; height: 56px; border-radius: 9px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--grid); background: #1C2340; }
   .pscover svg, .pscover img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .pscover text { font-family: var(--mono); }
+  /* a real cover (player/covers.js, cover-art plan §3.4): no square behind it — the picture in its own shape, standing on
+     the frame's bottom edge (titles in a grid row still line up), its own rounded corners and line. Its width is inline
+     (a percent of the frame), its height follows; no object-fit: contain, which would round and outline the empty square */
+  .pscover.hasart { background: none; box-shadow: none; border-radius: 0; overflow: visible; display: flex; align-items: flex-end; justify-content: center; }
+  .pscover.hasart img { height: auto; object-fit: fill; border-radius: 6px; box-shadow: 0 0 0 1px var(--grid); }
+  .psgrid .pscover.hasart img { border-radius: 8px; }
+  #playerstripmain .pscover.hasart img, .psmenuid .pscover.hasart img { border-radius: 4px; }
+  /* the game page: a real cover is 168 pt tall (iPad 200), its width follows its shape */
+  .psgamecover.hasart { width: auto; max-width: 100%; height: 168px; aspect-ratio: auto; justify-content: flex-start; }
+  .psgamecover.hasart img { width: auto !important; height: 100%; max-width: 100%; object-fit: contain; border-radius: 10px; }
+  /* Choose a cover…: the closest names as pictures */
+  .pscoverpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px 10px; margin-top: 10px; }
+  #playerbody .pscoverpickitem { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; min-height: 0; background: none; border: 1px solid var(--grid); border-radius: 10px; text-align: left; font-family: var(--sans); color: var(--text); }
+  .pscoverpickimg { display: flex; align-items: flex-end; justify-content: center; aspect-ratio: 1; }
+  .pscoverpickimg img { max-width: 100%; max-height: 100%; border-radius: 4px; }
+  .pscoverpickname { font-size: 0.8125rem; color: var(--dim); overflow-wrap: anywhere; }
+  #pcoverpickfile { margin: 6px 0; }
   .psgamecover { width: 168px; height: 168px; border-radius: 14px; margin-bottom: 8px; }
   .psmenuid { display: flex; align-items: center; gap: 12px; }
   .psmenuid .pscover { width: 48px; height: 48px; border-radius: 8px; }
@@ -1815,6 +1832,7 @@
        as the songs scrolled (review M1) */
     .psgameside { position: sticky; top: calc(var(--psbar, 44px) + 6px); align-items: flex-start; text-align: left; }
     .psgamecover { width: 100%; max-width: min(280px, 30dvh); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
+    .psgamecover.hasart { width: auto; max-width: 100%; height: 200px; aspect-ratio: auto; }
     body[data-edition="player"] #playerbody { min-height: 40vh; } /* a floating sheet keeps its height while a search empties the list (review S8); a phone is full screen */
   }
   #playerclose .xl { display: none; }

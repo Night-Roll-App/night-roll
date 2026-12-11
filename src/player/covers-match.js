@@ -1,0 +1,121 @@
+// src/player/covers-match.js (layer 4) — the Retro Player's box-art matcher (docs/plans 2026-12-12-cover-art.md in
+// retro-player, §3.2): pure functions over a public box-art database's file lists. A chip rip carries no ROM hash, so a
+// game is matched by its title and system alone; a wrong cover is worse than the drawn one, so every tier past the exact
+// one refuses a guess. No game or maker name may appear in src/ (the store's bundle scan): the system → list rule reads
+// only the part of a list's name after its maker, and the names the tests use live in tests/.
+
+// Title → key: lower case, no accents, no (…)/[…] tags, no "the" and no "and" (a file name writes "&" as "_"), no
+// punctuation, Roman numerals as digits.
+const COVER_ROMAN = {i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10, xi: 11, xii: 12, xiii: 13, xiv: 14, xv: 15, xvi: 16};
+export function coverTitleKey(s) {
+  return String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/&/g, " and ").replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim().split(" ")
+    .filter(w => w && w !== "the" && w !== "and").map(w => COVER_ROMAN[w] !== undefined ? String(COVER_ROMAN[w]) : w.replace(/^0+(?=\d)/, "")).join(" ");
+}
+const coverNums = key => key.split(" ").filter(w => /^\d+$/.test(w)).sort().join(",");
+const coverSorted = key => key.split(" ").sort().join(" ");
+// a file's name before its first " - " (the subtitle), ours before " - " or ":"
+const coverCutFile = base => base.replace(/\s*[([].*$/, "").split(" - ")[0];
+const coverCutOurs = title => String(title || "").split(/ - |:/)[0];
+
+// Region and release flags, from the file's own tags: "(USA, Europe)", "(Rev 1)", "(Beta)", "(Proto)"
+const COVER_REGIONS = ["usa", "world", "europe", "japan"], COVER_REGION_CODES = {us: "usa", eu: "europe", jp: "japan"}; // the codes: older catalogue names
+export function coverRegionRank(base) {
+  const tags = (String(base).match(/\(([^)]*)\)/g) || []).map(t => t.slice(1, -1).toLowerCase());
+  let best = COVER_REGIONS.length;
+  for (const t of tags) for (const r of t.split(/\s*,\s*/)) { const i = COVER_REGIONS.indexOf(COVER_REGION_CODES[r] || r); if (i >= 0 && i < best) best = i; }
+  return best;
+}
+export function coverIsAlt(base) { return /\((rev|beta|proto|demo|sample|alt|pirate|unl)[^)]*\)|\[(h|b|t|tr|a|o|f|p)\b[^\]]*\]/i.test(base); } // and an old catalogue's [h]ack, [b]ad dump, [tr]anslation
+
+// A list's entries → its picture file names: blobs (mode 100644) ending .png. Git symlinks (mode 120000) are left out:
+// the raw host answers those with a line of text, not a picture.
+export function coverTreeNames(tree) {
+  const t = tree && Array.isArray(tree.tree) ? tree.tree : [];
+  return t.filter(e => e && e.type === "blob" && e.mode === "100644" && /\.png$/i.test(e.path || "")).map(e => e.path);
+}
+
+// System → the database's list(s) for it, by the part of the list's name after its last "_-_" (that part holds no
+// maker name). A rule that finds no list, or more than it expects, finds none: no guess.
+export const COVER_SYSTEM_RULES = {
+  "NES": {n: 1, test: (sys) => /Entertainment_System$/.test(sys) && !/Super/.test(sys)},
+  "SNES": {n: 1, test: (sys) => /Entertainment_System$/.test(sys) && /Super/.test(sys)},
+  "Game Boy": {n: 2, test: (sys) => sys === "Game_Boy" || sys === "Game_Boy_Color", order: sys => sys === "Game_Boy" ? 0 : 1}, // a Color game's box is only in the Color list; on a tie the plain one wins
+  "N64": {n: 1, test: (sys) => /._64$/.test(sys)}, // never a bare "64" (a home computer's list)
+  "Genesis": {n: 1, test: (sys, name) => /Mega_Drive_-_Genesis$/.test(name)},
+  "PS1": {n: 1, test: (sys) => sys === "PlayStation"},
+  "PS2": {n: 1, test: (sys) => sys === "PlayStation_2"},
+};
+export function coverReposFor(system, repos) { // → [{name, branch}] or [] (no rule, none found, or more than expected)
+  const rule = COVER_SYSTEM_RULES[system];
+  if (!rule || !Array.isArray(repos)) return [];
+  const sysOf = name => String(name).split("_-_").pop();
+  const hit = repos.filter(r => r && r.name && rule.test(sysOf(r.name), r.name)).map(r => ({name: r.name, branch: r.default_branch || r.branch || ""}));
+  if (hit.length !== rule.n || hit.some(r => !r.branch)) return [];
+  if (rule.order) hit.sort((a, b) => rule.order(sysOf(a.name)) - rule.order(sysOf(b.name)));
+  return hit;
+}
+
+// Prepared file list: [[names of list 0], [names of list 1]] → entries with their keys, made once per pick
+export function coverIndex(lists) {
+  const out = [];
+  (lists || []).forEach((names, list) => {
+    for (const name of names || []) {
+      const base = String(name).replace(/\.png$/i, "");
+      const key = coverTitleKey(base);
+      if (!key) continue;
+      out.push({name, base, list, key, sorted: coverSorted(key), nums: coverNums(key), cut: coverTitleKey(coverCutFile(base)), words: new Set(key.split(" ")),
+        region: coverRegionRank(base), alt: coverIsAlt(base) ? 1 : 0, tags: (base.match(/[([]/g) || []).length});
+    }
+  });
+  return out;
+}
+export const COVER_JACCARD = 0.8;
+const coverJaccard = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / (a.size + b.size - n); };
+const coverPrefer = (a, b) => a.region - b.region || a.alt - b.alt || a.tags - b.tags || a.list - b.list || a.name.localeCompare(b.name); // fewest tags: the plain release before a re-release or a collection
+
+// The files that are this game, best first (US box, then World, Europe, Japan; a plain release before a revision, a
+// beta or a re-release; the first list before the second), or [] when nothing clears the bar. Tiers: the same key; the same words in
+// any order; the short-title rule (the tag has no subtitle, or the file's whole name is ours cut at its subtitle) when
+// exactly one game fits; the best word overlap ≥ 0.8. Past the first tier the numbers must be the same set: a "2"
+// never becomes a "3" or no number at all.
+export function coverCandidates(title, index) {
+  const k = coverTitleKey(title);
+  if (!k || !index || !index.length) return [];
+  const nums = coverNums(k), sorted = coverSorted(k), cutOurs = coverTitleKey(coverCutOurs(title));
+  const group = list => list.slice().sort(coverPrefer);
+  let hit = index.filter(e => e.key === k);
+  if (hit.length) return group(hit);
+  const same = e => e.nums === nums;
+  hit = index.filter(e => same(e) && e.sorted === sorted);
+  if (hit.length) return group(hit.filter(e => e.key === group(hit)[0].key));
+  hit = index.filter(e => same(e) && (e.cut === k || (cutOurs !== k && e.key === cutOurs)));
+  if (hit.length && new Set(hit.map(e => e.key)).size === 1) return group(hit);
+  if (hit.length) return []; // two games fit the short title: no guess
+  const mine = new Set(k.split(" "));
+  let best = 0, keys = new Set();
+  for (const e of index) {
+    if (!same(e)) continue;
+    const j = coverJaccard(mine, e.words);
+    if (j > best + 1e-9) { best = j; keys = new Set([e.key]); } else if (Math.abs(j - best) <= 1e-9) keys.add(e.key);
+  }
+  if (best < COVER_JACCARD || keys.size !== 1) return [];
+  const key = [...keys][0];
+  return group(index.filter(e => e.key === key));
+}
+export function coverPick(title, index) { const c = coverCandidates(title, index); return c.length ? c[0] : null; }
+
+// Choose a cover…: the n closest names for a typed or known title, by word overlap (any number), one per file
+export function coverNearest(query, index, n = 12) {
+  const k = coverTitleKey(query);
+  if (!k || !index) return [];
+  const mine = new Set(k.split(" "));
+  const scored = [];
+  for (const e of index) {
+    let s = coverJaccard(mine, e.words);
+    if (e.key === k) s += 2; else if (e.key.startsWith(k) || e.cut === k) s += 1;
+    if (s > 0) scored.push([s, e]);
+  }
+  return scored.sort((a, b) => b[0] - a[0] || coverPrefer(a[1], b[1])).slice(0, n).map(x => x[1]);
+}

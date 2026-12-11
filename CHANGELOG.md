@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Retro Player: every game gets its real box art. After an import (and once for the games already in the Library) the player looks each game up by name and system in a free public box-art database, on the device, and keeps a small copy; SNES boxes show wide and NES / Game Boy boxes tall, standing on the bottom of their square. A game's … list has Choose a cover… (the closest matches as pictures, a search, or your own picture), Use the drawn cover and Find again; your pick is never replaced. Settings › Covers: on/off, Find covers, Look again for all and a count line. Works without internet later: games wait and fill in when it comes back.
 - Saving across devices: a song published from another device is no longer hidden by an older copy on this one. Opening it now checks the music: the same music opens quietly; different music opens the newer save (this device's copy stays in File → Versions… as "Before the newer save"), or asks first when this device has unpublished changes. Publish refuses to overwrite a newer, different save from another device.
 - Some songs edited on two devices may ask once which copy to keep after this update.
 - Offline: the AI panel's question cards now really are saved for offline use (they were left out of the offline list); the app refreshes its offline copy by itself whenever a part of the app is added or removed.

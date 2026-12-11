@@ -58,6 +58,8 @@ import { coachLine } from "../model/coach-comments.js";
 import { coachImportText } from "../ui/coach-sheet.js";
 import { countUsage } from "../platform/usage.js";
 import { cloudPlugin, cloudSetOn, cloudRefresh, cloudReport, cloudStatusLine, cloudRowsRefresh, cloudDownloadAll } from "../player/cloud.js";
+import { coversOn, coversSetOn, coversScan, coversLine } from "../player/covers.js";
+import { PLAYER } from "../edition.js";
 
 // ---- act: the one Ask tool every app action lives behind (docs/ai-parity.md
 // §2; batch 1 of §5). Josh, #435: the menu sent with every message must not
@@ -368,6 +370,20 @@ export const ASK_ACTIONS = [
      const st = op === "status" ? await cloudRefresh() : await cloudSetOn(op === "on");
      const rows = op === "status" ? await cloudRowsRefresh() : null;
      return "iCloud: " + cloudStatusLine(st) + (rows && rows.length ? " · " + rows.length + " game" + (rows.length === 1 ? "" : "s") + " only in iCloud, not on this device" : "");
+   }},
+  // ---- covers (retro-player docs/plans/2026-12-12-cover-art.md step 6): the Retro Player's Settings › COVERS
+  {name: "covers", args: "op", gloss: "Retro Player box art", quiet: true, song: false,
+   example: "Find covers for my games.", say: "Say find (look up games with no cover yet), again (look again for every game), status, on or off.",
+   spec: "covers {op}: the Retro Player's Settings › COVERS. Each game's box art is looked up on this device by its name and system in a free public box-art database (about 0.5 MB of data per game, once; a small copy stays on the device; nothing about the user is sent), and shown in its real shape (SNES boxes wide, NES and Game Boy tall). find: games with no cover yet, and those that found none more than 30 days ago; again: every game again, keeping each picture until a new one is found; status: the count line (games, covers, none found, waiting for internet, or the pass in progress); on / off: the switch — off makes no request at all and keeps the pictures already found. A cover the user picked himself (a game's … › Choose a cover…) or the drawn cover he chose is never replaced by any of these. Only in the Retro Player; anywhere else it errors.",
+   run(a) {
+     const op = String(a.op == null ? "" : a.op).trim().toLowerCase();
+     if (!["find", "again", "status", "on", "off"].includes(op)) throw new Error("op must be find, again, status, on or off");
+     if (!PLAYER) throw new Error("covers are only in the Retro Player (Settings › Covers)");
+     if (op === "on" || op === "off") { coversSetOn(op === "on"); return "Covers: " + (op === "on" ? "on — " + coversLine() : "off, nothing is asked of the internet; pictures already found stay"); }
+     if (op === "status") return "Covers: " + (coversOn() ? "" : "off · ") + coversLine();
+     if (!coversOn()) throw new Error("covers are off in Settings › Covers (covers {op: on} turns them on)");
+     const n = coversScan(op);
+     return "Covers: " + (n ? "looking up " + n + " game" + (n === 1 ? "" : "s") : "nothing to look up") + " · " + coversLine();
    }},
   // ---- split_stems (docs/plans/stem-splitter.md §5.3): the open song's
   // recording → a stems + notes job on the Mac bridge; no song edit (no gate,

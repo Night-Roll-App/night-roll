@@ -44,6 +44,7 @@ import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-mod
 import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
 import { cloudStateSoon } from "./cloud-state.js";
+import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1 } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -165,7 +166,8 @@ export function playerGames() {
   const mine = out.filter(g => g.local);
   const same = (a, b) => a.folder === b.dir || (a.system === b.system && a.title.toLowerCase() === b.title.toLowerCase());
   return out.filter(g => !(g.bundled && g.system && mine.some(m => same(m, g))))
-    .sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}));
+    .sort((a, b) => a.title.localeCompare(b.title, undefined, {numeric: true, sensitivity: "base"}))
+    .map(coverArtSet); // its box art (./covers.js): from memory, the object URL made once per picture, never here
 }
 // the launch's "library listed" mark (session/boot.js launchLine): one full Library build, timed
 export function playerLaunchMeasure() {
@@ -450,6 +452,7 @@ export function playerRemoveGame(game) {
     idbDraftDelete(k);
   }
   cloudForget(game.folder); // Settings › iCloud: nothing of it starts going up now (what is already in iCloud stays)
+  coverForget(game.id); // its picture and its object URL go with it
   setInfo("removed " + game.title + " from this device");
 }
 
@@ -490,7 +493,8 @@ export function playerBar() {
 }
 // the Library's now-playing strip (plan §3.1, step 6): small cover, song, game, play/pause — the sheet covers the
 // whole phone, bar and all, so this is the only pause in reach while he browses. Hidden when no song is open. The
-// cover is redrawn only when the game changes (playerBar runs on every state change).
+// cover is redrawn only when the game or its picture changes (playerBar runs on every state change); a picture that
+// lands while it shows is swapped in place (covers.js coverSwap, by data-cover).
 export function playerStrip(game, waiting) {
   const strip = $("playerstrip"); if (!strip) return;
   if (!S.currentPath) { strip.hidden = true; return; }
@@ -498,8 +502,8 @@ export function playerStrip(game, waiting) {
   const song = songTitleOf(S.currentPath), run = S.albumRun;
   $("playerstripsong").textContent = song;
   $("playerstripgame").textContent = [game ? game.title : "", run ? (run.idx + 1) + " of " + run.list.length : ""].filter(Boolean).join(" · ");
-  const cov = $("playerstripcover"), key = game ? game.id + "|" + game.title + "|" + game.system : "";
-  if (cov && cov.dataset && cov.dataset.game !== key) { cov.dataset.game = key; cov.innerHTML = game ? playerCover(game) : ""; }
+  const cov = $("playerstripcover"), key = game ? game.id + "|" + game.title + "|" + game.system + "|" + (game.art || "") : "";
+  if (cov && cov.dataset && cov.dataset.game !== key) { cov.dataset.game = key; coverFill(cov, game); }
   const on = !!S.playing || !!waiting;
   $("playerstripglyph").setAttribute("d", on ? PAUSE_D : PLAY_D);
   setControl("playerstripplay", {aria: S.playing ? "Pause" : waiting ? "Loading — tap to cancel" : "Play"});
@@ -689,7 +693,9 @@ export function playerGameMeta(g, playing, full) { // the grey line under a titl
 // ---- covers the app draws (plan §3.4): chip files carry no art, so every game gets a square of its own — the system's
 // name, the title's initials, the system's colour along the bottom and one of three faint patterns picked by a hash of
 // the title (two NES games differ). Same title → same cover on every device; nothing is stored. A real picture
-// (g.art, from a later import step, plan Q4) takes the square when there is one.
+// (g.art, ./covers.js) takes the frame when there is one, in its own shape: its width a percent of the square frame
+// (100 % when wider than tall, else 100 × w / h), standing on the frame's bottom edge (css .pscover.hasart), with its
+// width and height so the shape is right before it decodes.
 export const PLAYER_COVER_TINT = {"NES": "#5B78E8", "Game Boy": "#A6D82B", "SNES": "#9B7BEA", "Genesis": "#4DE3F0", "PS1": "#E4C36A", "PS2": "#E0607E", "N64": "#5FD38D", "Other": "#6B77A0"};
 const COVER_SMALL = new Set(["of", "the", "and", "a", "an", "to", "in", "on", "for"]);
 export function playerCoverInitials(title) { // first letters of up to three words (small words skipped); a number stays whole; at most four characters
@@ -698,7 +704,10 @@ export function playerCoverInitials(title) { // first letters of up to three wor
 }
 export function playerCoverHash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; } // FNV-1a
 export function playerCover(g) {
-  if (g && g.art) return '<img class="pscoverimg" alt="" src="' + String(g.art).replace(/[&"<>]/g, c => "&#" + c.charCodeAt(0) + ";") + '">';
+  if (g && g.art) {
+    const w = Math.round(+g.artW || 0), h = Math.round(+g.artH || 0), pct = w > 0 && h > w ? Math.round(10000 * w / h) / 100 : 100;
+    return '<img class="pscoverimg" alt="" src="' + String(g.art).replace(/[&"<>]/g, c => "&#" + c.charCodeAt(0) + ";") + '"' + (w > 0 && h > 0 ? ' width="' + w + '" height="' + h + '"' : "") + ' style="width:' + pct + '%">';
+  }
   const sys = g && PLAYER_COVER_TINT[g.system] ? g.system : PLAYER_OTHER_SYSTEM, c = PLAYER_COVER_TINT[sys];
   const h = playerCoverHash(g && g.title || ""), ini = playerCoverInitials(g && g.title), kind = h % 3;
   let pat = ""; // faint: the initials read first
@@ -711,7 +720,7 @@ export function playerCover(g) {
     `<text class="pscoversys" x="8" y="17" font-size="9" font-weight="700" letter-spacing="1" fill="${c}">${label}</text>` +
     `<text class="pscoverini" x="50" y="${ini.length > 2 ? 62 : 64}" text-anchor="middle" font-size="${size}" font-weight="700" fill="#E6EBFA">${ini}</text></svg>`;
 }
-function coverEl(g, cls) { const s = document.createElement("span"); s.className = "pscover" + (cls ? " " + cls : ""); s.setAttribute("aria-hidden", "true"); s.innerHTML = playerCover(g); return s; } // initials and system label are letters/digits and our own words: no title text in the markup
+function coverEl(g, cls) { const s = document.createElement("span"); s.className = "pscover" + (cls ? " " + cls : ""); s.setAttribute("aria-hidden", "true"); return coverFill(s, g); } // initials and system label are letters/digits and our own words: no title text in the markup
 function metaLine(g, playing, cls, full) {
   const m = document.createElement("span"); m.className = cls;
   if (playing) { const p = document.createElement("span"); p.className = "psplaying"; p.textContent = "Playing"; m.append(p, document.createTextNode(" · " + playerGameMeta(g, false, full))); }
@@ -922,6 +931,7 @@ export function playerMenuItems(g) {
     items.push({heading: "Sound effects · " + g.fx});
     for (const [mode, label] of [["skip", "Skip"], ["play", "Play with the songs"]]) items.push({label, checked: g.fxMode === mode, run: () => { if (g.fxMode !== mode) playerSetFxGame(g.id, mode); }});
   }
+  items.push(...coverMenuItems(g)); // Cover: Choose a cover…, Use the drawn cover, Find again (./covers.js)
   if (g.local) items.push({label: "Mark sound effects…", icon: PICO.mark, run: () => playerMarkOpen(g.id)});
   if (g.local) items.push({label: "Remove from this " + playerDeviceWord() + "…", icon: PICO.trash, cls: "danger", run: () => playerMenuRemove(g)});
   return items;
@@ -1013,6 +1023,8 @@ function renderLibrary(body) {
   const games = playerGames();
   const page = S.player.libGame ? games.find(g => g.id === S.player.libGame) : null;
   if (page && S.player.mark === page.id) { renderMarkPage(body, page); return; }
+  if (page && S.covers.pick && S.covers.pick.id === page.id) { coverPickRender(body, page); return; } // Choose a cover… (./covers.js)
+  if (S.covers.pick) S.covers.pick = null;
   if (S.player.mark) S.player.mark = null; // its game went, or another page opened
   if (page) { renderGamePage(body, page); return; }
   if (S.player.libGame) { S.player.libGame = null; playerPrefsSave(); } // a game that went (removed, replaced) leaves the list; saved only on a change (a list re-renders on every job change)
@@ -1426,6 +1438,7 @@ function renderSettings(body) {
   const fxHow = document.createElement("p"); fxHow.className = "meta pstatus";
   fxHow.textContent = S.player.fx === "play" ? "Sound effects sit among the songs, tagged EFFECT, and Play, Next and Shuffle play them." : "Sound effects wait at the bottom of each game; Play, Next and Shuffle skip them, and a tap still plays one. A game's own choice is in its … list.";
   body.appendChild(fxHow);
+  coversSettingsBlock(body, playerSheetRender); // Settings › COVERS (./covers.js)
   cloudSettingsBlock(body, playerSheetRender); // Settings › iCloud: only in a Retro build whose shell has it (./cloud.js)
   const imp = nativeImport();
   if (imp && imp.inboxScan) { // the Import folder: only a shell that has one
@@ -1471,6 +1484,8 @@ export const PLAYER_HELP_ACTIONS = {
   show_import_folder: {gloss: "Show the Import folder", run: () => { playerHelpShowEntry("import-folder"); inboxScan(false); }}, // the help entry; in the app, a look in the folder too
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
   library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); S.player.libGame = null; playerSheetOpen("library"); }}, // the list, not a game's page
+  find_covers: {gloss: "Find covers", run: () => { coversScan("find"); playerSheetOpen("settings"); }},
+  show_cover_settings: {gloss: "Open Settings › Covers", run: () => playerSheetOpen("settings")},
 };
 // Help opened on one entry (its title as the search, so its text shows): the Import folder's action
 export function playerHelpShowEntry(id) {
@@ -1670,6 +1685,7 @@ export function initPlayer1() {
   // and when another tab of the web player changed the list
   const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
   kvOpen().then(libRedraw);
+  initCovers1(kvOpen()); // box art: the rows load once the song store answers, then one scan (./covers.js)
   songLSOnRemote(libRedraw);
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }

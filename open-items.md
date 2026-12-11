@@ -60,6 +60,11 @@ The other apps' chats (Night Roll, Piano, Fretworks) should get NR Chat's improv
 - Idea (#1812, not scheduled): release NR Chat + bridge as a standalone app (not Night Roll): one iPad/iPhone app to steer Claude Code on several projects at once, with the Agents panel (states, progress bars, pause/resume), approval cards, the listening watcher. Josh doesn't need raw tool output. Before it could ship: per-project setup instead of hard-wired Night Roll paths, an install for other people's Macs (bridge + hooks), sign-in/pairing instead of Tailscale-only, App Store review of a "remote control a coding agent" app, and how it sits next to Anthropic's own Remote Control.
 Idea (#1781/#1782, not ready to execute): song work done by FREE local models (LM Studio), not coding. While he writes music in Night Roll, he fires off several song tasks (drum takes, parts, tagging…) to local models and sees each one in a right-hand Agents panel ("working on this song"). The panel is already generic (any program can post rows to the bridge); the missing piece is a small runner that takes a song task, calls the local model and posts its row. Goal: make the whole thing work for free.
 
+## Retro Player box art (msgs 186–188, 2026-12-12; branch cover-art, plan retro-player docs/plans/2026-12-12-cover-art.md) — left open
+- Step 8 TheGamesDB fallback: waits on Josh's key + the forum's yes (plan §3.7). Q6 lock-screen / CarPlay artwork from the cover: a follow-up.
+- Not proved on a device (no simulators this session): the app's "From Files…" picker (accept=application/octet-stream, chosen so iOS never offers Take Photo — the player has no camera string), the real downscale (createImageBitmap → canvas → JPEG) in WKWebView, a real import → cover within seconds, airplane mode → waiting → cover. Check those on the iPhone + iPad before the store build.
+- Defaults picked: libretro now; on by default; drawn covers stay square; USA first; manual picks this device only; any connection (Settings says ~0.5 MB per game).
+
 ## Queue: playhead vs the ear — built everywhere, not proved over Bluetooth (checked 2026-12-12)
 Built in every edition 2026-12-05 (see History). Still open: prove it over Bluetooth on a device; native app-level tests could not run (simulator test host deadlocks at launch, Q58) — core tests + build only.
 

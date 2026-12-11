@@ -245,7 +245,7 @@ test("covers (retro-ui plan step 4, §3.4): drawn from the title and system — 
   const other = cover({title: "Starters", system: ""});
   assert.match(other, />OTHER<\/text>/); assert.match(other, /fill="#6B77A0"/, "unknown system → Other grey");
   assert.match(cover({title: "x", system: "Dreamcast"}), />OTHER<\/text>/);
-  assert.match(cover({title: "x", system: "SNES", art: "covers/a\"b.jpg"}), /^<img class="pscoverimg" alt="" src="covers\/a&#34;b\.jpg">$/, "a picture takes the square when there is one");
+  assert.match(cover({title: "x", system: "SNES", art: "covers/a\"b.jpg"}), /^<img class="pscoverimg" alt="" src="covers\/a&#34;b\.jpg" style="width:100%">$/, "a picture takes the frame when there is one (its shape: tests/covers.test.mjs)");
   // the three places it is drawn
   app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}; S.player.search = ""; S.player.bySystem = false; playerSheetOpen("library")');
   const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
@@ -368,7 +368,7 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   const row = n => `(() => { ${walk} return find(document.getElementById("playerbody"), "psrow")[${n}]; })()`;
   app.run(`${row(0)}.children[1].click()`); // the … of Sky Quest
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true);
-  assert.deepEqual(menu(), ["Play", "Shuffle", "# Song order", "Game order✓ [true]", "A–Z [false]", "Mark sound effects…", "Remove from this iPhone…"]);
+  assert.deepEqual(menu(), ["Play", "Shuffle", "# Song order", "Game order✓ [true]", "A–Z [false]", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this iPhone…"]);
   assert.equal(app.run('document.getElementById("playermenulabel").textContent'), "More for Sky Quest");
   app.run('playerMenuClose()');
   // the starters (not imported, no game order): Play and Shuffle only

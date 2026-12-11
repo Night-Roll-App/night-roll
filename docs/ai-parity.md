@@ -107,6 +107,13 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | Games only in iCloud come down (slice 3: cloud rows in the Library, a tap downloads, Download all, removed-here rows) | `icloud {op: download}` (Download all); `status` counts them | yes (a tap on one row stays the user's: a removed game comes back only by its own tap) | shipped | S |
 | Loop count, fade, sound effects, By system and his Song / Effect marks follow him (slice 8: each device's state journal, newest wins) | the existing actions change those prefs and marks; `icloud {op: report}` counts what came over | yes (automatic once on; nothing to ask) | shipped (spec text) | S |
 
+#### Retro Player › covers (2026-12-12, retro-player cover-art plan step 6)
+
+| feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
+|---|---|---|---|---|
+| Settings › Covers (switch, Find covers, Look again for all, the count line) | `covers {op: find\|again\|status\|on\|off}` | yes (a device setting; errors outside the Retro Player) | shipped | S |
+| A game's … › Choose a cover… / Use the drawn cover / Find again | — | not applicable: picking a picture is a visual choice made on the screen; `covers` never replaces his pick | — | — |
+
 #### Playback
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |

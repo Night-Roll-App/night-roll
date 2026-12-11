@@ -75,6 +75,7 @@ import { jobCancel } from "../ui/sheets.js";
 import { setControl } from "../ui/controls.js";
 import { songLS, kvState, kvOpen } from "../platform/songstore.js";
 import { cloudAfterImport, cloudImported, cloudHolding } from "../player/cloud.js";
+import { coversScan } from "../player/covers.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -1796,6 +1797,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   impWake(false);
   if (q.quiet) S.nsfSess = null; // a game from iCloud: no screen shows its session, and its bytes would stay held into the next game (code review 4)
   if (q.id) { impSrcDelete(q.id); impSrcEnd(null); if (S.impProg && S.impProg.id === q.id) S.impProg = null; } // finished or stopped: the kept copy of the picked files goes (the songs it made stay)
+  coversScan(); // box art for what came in (player/covers.js): never during an import, so it starts here
   impBatchDone(q.batch || (q.inbox && q.inbox.batch), impInboxSay(q)); // and the shell's copy (a resumed import has no nativeIncoming left to say so: code review 4)
   impInboxNudge();
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);

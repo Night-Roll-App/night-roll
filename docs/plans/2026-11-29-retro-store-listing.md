@@ -72,7 +72,11 @@ First release: import your chip-music files and watch every channel play on a pi
 Support: https://nightrollapp.com/support/   Marketing: https://nightrollapp.com/retro-player/
 
 ## Privacy
-Data Not Collected. The player makes no network requests of its own (the packaged bundle has no site and no repo).
+Data Not Collected. The player's only network requests are for box art (retro-player cover-art plan, 2026-12-12): after
+the user imports a game it asks a public box-art database (libretro-thumbnails on GitHub) for that game's picture by the
+game's name and system; nothing about the user is sent (no account, token, cookie or identifier) and the picture is kept
+on the device; Settings › Covers turns it off. No game title is personal data, and nothing is stored by us: the label
+stays Data Not Collected. Screenshots, the description and the review notes show no box art and no game names.
 Its Help tab can answer questions with the AI built into the device; the question and the answer stay on the device
 and are not stored.
 
