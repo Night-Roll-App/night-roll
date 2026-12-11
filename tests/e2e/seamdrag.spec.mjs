@@ -1,6 +1,6 @@
 // Loop seam: dragging the amber spans' edges on the ruler (Josh, 2026-10-28).
 import { test, expect } from "@playwright/test";
-import { openApp, newComposition, seedChord, drag, cleanup, settleLayout } from "./helpers.mjs";
+import { openApp, newComposition, seedChord, cleanup, settleLayout } from "./helpers.mjs";
 
 test.beforeEach(async ({ page }) => { await openApp(page); await newComposition(page); await seedChord(page); });
 test.afterEach(async ({ page }) => cleanup(page));
@@ -27,14 +27,24 @@ test("a seam clears the ruler selection and its span edges drag longer", async (
     const r = canvas.getBoundingClientRect(); res([r.left, r.top, r.width, view.x, view.pxq].join(","));
   })));
   await expect.poll(async () => (await geo()) === (await geo())).toBe(true);
-  const pt = await page.evaluate(() => { // the first span's right edge on the ruler
-    const r = canvas.getBoundingClientRect(), bt = barTicks();
-    return {x: r.left + RULER_W + (2 * bt / song.ppq) * view.pxq - view.x, y: r.top + 10, bx: (bt / song.ppq) * view.pxq};
-  });
-  await drag(page, {x: pt.x, y: pt.y}, {x: pt.x + pt.bx, y: pt.y});
+  // where a tick sits on screen, read live: the target is taken AFTER the grab,
+  // from the app's own mapping at that moment, so a zoom/scroll the press
+  // itself causes (clampView) cannot send the finger to the wrong bar
+  const xOf = mult => page.evaluate(m => {
+    const r = canvas.getBoundingClientRect();
+    return {x: r.left + RULER_W + (m * barTicks() / song.ppq) * view.pxq - view.x, y: r.top + 10, pxq: view.pxq, vx: view.x};
+  }, mult);
+  const from = await xOf(2); // the first span's right edge on the ruler
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  expect(await page.evaluate(() => !!(drag && drag.seamEdge)), "the press grabbed a seam edge").toBe(true);
+  const to = await xOf(3);
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  const after = await xOf(3);
+  expect({pxq: after.pxq, vx: after.vx}, `the view held still through the drag (grab: ${JSON.stringify(from)}, target: ${JSON.stringify(to)})`).toEqual({pxq: to.pxq, vx: to.vx});
   const spans = await page.evaluate(() => seam.spans);
   const bt = await page.evaluate(() => barTicks());
-  expect(await page.evaluate(() => view.x), "the view never scrolled under the drag").toBe(0);
   expect(spans[0]).toEqual({a: bt, b: 3 * bt});
   expect(spans[1]).toEqual({a: 4 * bt, b: 5 * bt});
 });
