@@ -8,7 +8,12 @@ test.afterEach(async ({ page }) => cleanup(page));
 test("a seam clears the ruler selection and its span edges drag longer", async ({ page }) => {
   await page.evaluate(() => {
     const bt = barTicks();
-    songEndTick = Math.max(songEndTick, 12 * bt);
+    // the song really is 12 bars long (a note in bar 12), not just told so: a
+    // songEndTick set by hand was undone by the next computeSongEnd (1 bar from
+    // the seeded chord), and dragSeamEdge clamps an edge to the song's end —
+    // span 0 came back {a: bar 1 - a 16th, b: bar 1} (CI webkit, 2026-12-02 and 2026-12-11)
+    song.tracks[0].notes.push({t: 11 * bt, d: bt, p: 48, v: 80});
+    computeSongEnd();
     // a bar = 160 px: every edge on screen (an off-screen edge is not grabbable), and the
     // last one (800 px) short of playback's follow-scroll line (85% of the roll: ~976 px on
     // the webkit iPad viewport) — at 200 px/bar the seam's playhead crossed it and jumped
@@ -43,6 +48,7 @@ test("a seam clears the ruler selection and its span edges drag longer", async (
   await page.mouse.up();
   const after = await xOf(3);
   expect({pxq: after.pxq, vx: after.vx}, `the view held still through the drag (grab: ${JSON.stringify(from)}, target: ${JSON.stringify(to)})`).toEqual({pxq: to.pxq, vx: to.vx});
+  expect(await page.evaluate(() => songEndTick / barTicks()), "the song is still 12 bars").toBe(12);
   const spans = await page.evaluate(() => seam.spans);
   const bt = await page.evaluate(() => barTicks());
   expect(spans[0]).toEqual({a: bt, b: 3 * bt});
