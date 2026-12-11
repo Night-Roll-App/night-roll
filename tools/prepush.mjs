@@ -38,6 +38,35 @@ export function gatedRefs(stdin) {
 // pushes that touch only these never run the suite in CI either (tests.yml paths-ignore)
 const NO_SUITE = [/^albums\//, /^handoffs\//, /\.md$/];
 
+const REPO = "Night-Roll-App/night-roll";
+/** real gh: argv only, 5 s timeout; returns stdout, throws on any failure (missing, offline, slow, non-zero) */
+export function ghRun(args) {
+  const r = spawnSync("gh", args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`gh exited ${r.status}: ${(r.stderr || "").trim().slice(0, 200)}`);
+  return r.stdout;
+}
+/** Is main's latest completed `tests` run red? -> { allow, message, warn }. Never blocks on our own tooling failing;
+ *  a run still in progress is not "completed", so it counts as not red. Nothing is cached. */
+export function redMainCheck(gh = ghRun, envVars = process.env) {
+  let run;
+  try {
+    const out = gh(["run", "list", "-R", REPO, "--branch", "main", "--workflow", "tests", "--status", "completed", "--limit", "1", "--json", "conclusion,url,headSha,databaseId"]);
+    run = JSON.parse(out)[0];
+  } catch (e) {
+    return { allow: true, warn: `could not read main's CI status (${String(e.message || e).split("\n")[0]}) — not checking whether main is red` };
+  }
+  if (!run || run.conclusion === "success" || run.conclusion === "skipped" || run.conclusion === "cancelled") return { allow: true };
+  let failed = "";
+  try {
+    const jobs = JSON.parse(gh(["run", "view", String(run.databaseId), "-R", REPO, "--json", "jobs"])).jobs || [];
+    failed = jobs.filter(j => j.conclusion === "failure").map(j => j.name).join(", ");
+  } catch { /* the job names are a nicety */ }
+  const detail = `main's latest completed tests run is ${run.conclusion} (${String(run.headSha).slice(0, 8)}): ${run.url}${failed ? `\n  failed jobs: ${failed}` : ""}`;
+  if (envVars.NR_FIX_RED_MAIN === "1") return { allow: true, warn: `NR_FIX_RED_MAIN=1 — pushing on a red main as the fix. ${detail}` };
+  return { allow: false, message: `${detail}\n  Do not push on top of a red main: fix it first. If THIS push is the fix, rerun it as:\n    NR_FIX_RED_MAIN=1 git push` };
+}
+
 function refuse(msg) { console.error(`\n✖ pre-push: ${msg}\n  (git push --no-verify skips this check)`); process.exit(1); }
 
 const isMain = () => { try { return path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1]); } catch { return false; } };
@@ -52,6 +81,12 @@ if (process.argv.includes("--install")) {
 const stdin = process.stdin.isTTY ? "" : readFileSync(0, "utf8");
 const refs = gatedRefs(stdin);
 if (!refs.length) process.exit(0);
+
+if (refs.some(r => r.remoteRef === "refs/heads/main")) {
+  const red = redMainCheck();
+  if (red.warn) console.error(`pre-push: warning: ${red.warn}`);
+  if (!red.allow) refuse(red.message);
+}
 
 const head = git("rev-parse", "HEAD");
 for (const r of refs) {

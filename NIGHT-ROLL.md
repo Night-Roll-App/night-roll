@@ -4026,6 +4026,13 @@ line (24) — plus regressions pushed without running the suite. The fixes:
   not fetched. Songs/docs-only pushes skip the suite, as CI does. `git push --no-verify`
   skips it. The app's Save never meets it: Save writes through GitHub's REST API
   from the browser, not git. The Playwright suite stays CI-only.
+  **Red-main gate:** a push to main is also refused while main's latest completed
+  `tests` run on GitHub is red (`gh run list -R Night-Roll-App/night-roll --branch main
+  --workflow tests --status completed --limit 1`, argv, 5 s timeout, nothing cached; a
+  run in progress counts as not red). Sessions pushing on a red main made 30-40-run red
+  streaks, mostly real breakages only Playwright on CI caught. The refusal names the red
+  run's URL and failed jobs; if the push is the fix, `NR_FIX_RED_MAIN=1 git push`. gh
+  missing, offline or slow only warns and allows. Tests: tests/prepush.test.mjs.
 - **Flaky-test lint** (tests/lint-tests.test.mjs, tests/ and tests/e2e/): no fixed
   sleep over 50 ms used as a wait (poll for the condition, or app.tick), no fixed or
   random port to listen on (`listen(0)`, tests/free-port.mjs). Existing cases are

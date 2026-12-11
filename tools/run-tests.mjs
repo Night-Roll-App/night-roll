@@ -16,7 +16,7 @@ const FILES = [
   "n64-rare", "n64-capture-v2", "sounding", "chip-worker", "instruments", "instruments-export",
   "instruments-sf2", "gestures", "bridge", "ai", "annotate", "ask-storage", "pwa", "package", "m3u-real",
   "migrate-rollnotes", "modules", "controls", "boot-order", "quiz", "theory", "ask-forward", "ask-history",
-  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push", "player", "effects", "replace-real", "capture-golden", "import-freeze", "player-help", "player-view", "player-render", "player-starters", "player-demo-albums", "demo-albums", "changelog-check", "data-safety", "libname", "credit", "fake-idb", "songstore", "starter-import", "part-writer", "own-beat", "tempo-map", "psx-stream", "lint-tests",
+  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push", "player", "effects", "replace-real", "capture-golden", "import-freeze", "player-help", "player-view", "player-render", "player-starters", "player-demo-albums", "demo-albums", "changelog-check", "prepush", "data-safety", "libname", "credit", "fake-idb", "songstore", "starter-import", "part-writer", "own-beat", "tempo-map", "psx-stream", "lint-tests",
 ];
 // No --test-force-exit: its process.exit() in the test child drops results
 // still buffered for the parent's pipe (async on macOS) — night-roll reported
@@ -33,7 +33,7 @@ const SHARDED = new Map([["night-roll", 150]]);
 // The pre-push hook's subset (tools/prepush.mjs, `--fast`): the files that guard
 // what turned CI red most (module wiring, snapshots, the vendored AI library,
 // the changelog, the test lint) and stay cheap. CI runs everything.
-const FAST = ["modules", "boot-order", "pwa", "changelog-check", "lint-tests", "ai", "controls", "loudness", "player-help",
+const FAST = ["modules", "boot-order", "pwa", "changelog-check", "prepush", "lint-tests", "ai", "controls", "loudness", "player-help",
   "ask-history", "capture-golden", "package"];
 for (const f of FAST) if (!FILES.includes(f)) throw new Error("run-tests: FAST names " + f + ", not in FILES");
 
