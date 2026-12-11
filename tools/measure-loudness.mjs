@@ -32,14 +32,18 @@ const SELF = fileURLToPath(import.meta.url);
 export const OLD_MASTER_DB = 20 * Math.log10(0.22); // the fixed MASTER_VOL every source went through before this change
 
 // The app's CHIPS[kind] module lists (src/audio/chip.js) — a test keeps them equal.
-export const LOUD_CHIP_FILES = {
-  nsf: {files: ["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"], shared: [], own: []},
-  gbs: {files: ["gbs/gbs", "gbs/notes", "gbs/apu-render"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"]},
-  spc: {files: ["spc/spc", "spc/notes", "?spc/apu-render", "?spc/preview"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"]},
-  psf: {files: ["psx/psf", "psx/akao", "psx/seq", "psx/vab", "psx/notes", "psx/spu-render", "psx/capture", "psx/smds", "psx/wds"], shared: ["sounding", "note-preview"], own: []},
-  psf2: {files: ["ps2/psf2", "ps2/sq", "ps2/hd", "ps2/bgm", "ps2/wd", "ps2/capture", "psx/vab", "psx/notes", "psx/spu-render"], shared: ["sounding", "note-preview"], own: []},
-  usf: {files: ["n64/usf", "n64/ead-usf", "n64/seq-libultra", "n64/notes", "n64/capture", "n64/vadpcm", "n64/bank", "n64/render", "n64/rare"], shared: ["sounding", "note-preview"], own: []},
-};
+// read from src/audio/chip.js's CHIPS (the pipeline the app's worker loads), never a hand copy: a copy here
+// went stale whenever a chip gained a module and failed tests/loudness.test.mjs in CI
+export function chipFilesFrom(src, kinds) {
+  const out = {};
+  for (const kind of kinds) {
+    const m = src.match(new RegExp("\\n  " + kind + ": \\{(?:(?!\\n  [a-z0-9]+: \\{)[\\s\\S])*?\\n        files: (\\[[^\\]]*\\]), shared: (\\[[^\\]]*\\]), own: (\\[[^\\]]*\\])"));
+    if (!m) throw new Error("measure-loudness: CHIPS." + kind + " not found in src/audio/chip.js");
+    out[kind] = {files: JSON.parse(m[1]), shared: JSON.parse(m[2]), own: JSON.parse(m[3])};
+  }
+  return out;
+}
+export const LOUD_CHIP_FILES = chipFilesFrom(readFileSync(path.join(ROOT, "src/audio/chip.js"), "utf8"), ["nsf", "gbs", "spc", "psf", "psf2", "usf"]);
 const RENDER_RATE = {spc: 32000}; // CHIPS[kind].renderRate; everything else renders at the device rate (44.1k here)
 const EXT = {nsf: ".nsf", gbs: ".gbs", spc: ".spc", psf: ".psf", psf2: ".psf2", usf: ".usf"};
 const PERFILE = new Set(["spc", "psf", "psf2", "usf"]);

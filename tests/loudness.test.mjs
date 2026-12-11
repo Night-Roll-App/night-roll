@@ -83,13 +83,13 @@ test("loudFileHash: same bytes same key, one byte different a different key", ()
 });
 
 test("measure-loudness: the tool's module lists are the app's CHIPS lists (the same pipeline the worker loads)", async () => {
-  const { LOUD_CHIP_FILES } = await import("../tools/measure-loudness.mjs");
-  const src = readFileSync(new URL("../src/audio/chip.js", import.meta.url), "utf8");
-  for (const [kind, c] of Object.entries(LOUD_CHIP_FILES)) {
-    const m = src.match(new RegExp("\\n  " + kind + ": \\{[\\s\\S]*?\\n        files: (\\[[^\\]]*\\]), shared: (\\[[^\\]]*\\]), own: (\\[[^\\]]*\\])"));
-    assert.ok(m, "CHIPS." + kind + " found");
-    assert.deepEqual([c.files, c.shared, c.own], [JSON.parse(m[1]), JSON.parse(m[2]), JSON.parse(m[3])], kind);
-  }
+  const { LOUD_CHIP_FILES, chipFilesFrom } = await import("../tools/measure-loudness.mjs");
+  const { createApp } = await import("./harness.mjs");
+  const app = await createApp();
+  for (const [kind, c] of Object.entries(LOUD_CHIP_FILES))
+    assert.deepEqual(c, JSON.parse(app.run(`JSON.stringify({files: CHIPS.${kind}.files, shared: CHIPS.${kind}.shared, own: CHIPS.${kind}.own})`)), kind + ": the live CHIPS object");
+  // a chip with no files line must not borrow the next chip's
+  assert.throws(() => chipFilesFrom("\n  a: {x: 1,\n        parse: 1},\n  b: {y: 2,\n        files: [\"q\"], shared: [], own: []},\n", ["a"]), /CHIPS\.a not found/);
 });
 
 test("measure-loudness --apply's write: only loud, only into a capture album's album.json (never compositions/ or starters/)", async () => {

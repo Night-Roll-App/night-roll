@@ -1,0 +1,4 @@
+#!/bin/sh
+# night-roll's local gate before a push to main — see tools/prepush.mjs.
+# Enable once per clone: git config core.hooksPath .githooks
+exec node "$(git rev-parse --show-toplevel)/tools/prepush.mjs" "$@"

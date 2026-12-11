@@ -14,7 +14,8 @@
 // Exempt: tests, docs/*.md, CI config, tools/, song saves (albums/, .mid,
 // .rollnotes*, .notes.txt, .ask.md), any commit whose message has a line
 // `Changelog: none — <reason>`, and a claude-bridge vendor sync (subject
-// "AI: vendor claude-bridge …", touching only vendor/ and sw.js's cache bump):
+// "AI: vendor claude-bridge …" or "AI library sync: claude-bridge …", touching only vendor/, sw.js and
+// index.html's modulepreload lines):
 // the change is the bridge's, recorded in claude-bridge's own commits (#1878).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -42,8 +43,12 @@ export const needsChangelog = (profile, path) =>
 
 export const hasOptOut = msg => /^Changelog:\s*none\b/im.test(msg);
 
-export const isVendorSync = (subject, files) =>
-  /^AI: vendor claude-bridge\b/.test(subject) && files.length > 0 && files.every(f => /^vendor\//.test(f) || f === "sw.js");
+// index.html: a sync that vendors a new web/ module also gets its modulepreload line (tools/gen-manifests.mjs).
+// Both subjects are real: "AI: vendor claude-bridge …" (#1878) and "AI library sync: claude-bridge …" (since 2026-11).
+// htmlDiff: the commit's `git diff -U0 -- index.html` — every changed line must be a vendor/ai modulepreload line.
+export const isVendorSync = (subject, files, htmlDiff = "") =>
+  /^(AI: vendor claude-bridge|AI library sync: claude-bridge)\b/.test(subject) && files.length > 0 && files.every(f => /^vendor\//.test(f) || f === "sw.js" || f === "index.html") &&
+  (!files.includes("index.html") || htmlDiff.split("\n").filter(l => /^[+-](?![+-])/.test(l)).every(l => /^[+-]<link rel="modulepreload" href="vendor\/ai\/web\/[^"]+">$/.test(l)));
 
 export function detectProfile(root) {
   const has = p => existsSync(join(root, p));
@@ -88,7 +93,7 @@ export function check({ cwd = process.cwd(), range, profile } = {}) {
     if (hasOptOut(git("log", "-1", "--format=%B", sha))) continue;
     const all = git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha).split("\n").filter(Boolean);
     const subject = git("log", "-1", "--format=%s", sha);
-    if (isVendorSync(subject, all)) continue;
+    if (isVendorSync(subject, all, all.includes("index.html") ? (ok("diff", "-U0", `${sha}~1`, sha, "--", "index.html") || "") : "")) continue;
     const files = all.filter(f => needsChangelog(profile, f));
     if (files.length) offenders.push({ sha: sha.slice(0, 8), subject, files });
   }
@@ -111,7 +116,7 @@ export function checkStaged({ cwd = process.cwd(), msgFile, profile } = {}) {
   try { git("rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { merging = false; }
   if (merging || /^TestFlight build\b/i.test(subject) || hasOptOut(msg)) return result(true);
   const staged = git("diff", "--cached", "--name-only", "--no-renames").split("\n").filter(Boolean);
-  if (isVendorSync(subject, staged)) return result(true);
+  if (isVendorSync(subject, staged, staged.includes("index.html") ? git("diff", "--cached", "-U0", "--", "index.html") : "")) return result(true);
   if (staged.includes("CHANGELOG.md")) return { ...result(true), changelogTouched: true };
   const files = staged.filter(f => needsChangelog(profile, f));
   return result(files.length === 0, files);

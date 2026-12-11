@@ -8,15 +8,18 @@
 // now lives in.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { bootOrder, SNAPSHOT } from "../tools/split/boot-order.mjs";
+import { UPDATING, updateHint } from "./snapshot.mjs";
+
+const HINT = updateHint("boot-order");
 
 test("boot order: main.js's expanded top-level statement sequence equals the pre-step-12 snapshot, statement for statement", () => {
-  const expected = readFileSync(SNAPSHOT, "utf8").split("\n").filter(Boolean);
   const actual = bootOrder();
-  assert.equal(actual.length, expected.length, "statement count changed");
-  for (let i = 0; i < expected.length; i++) {
-    assert.equal(actual[i], expected[i], `boot statement #${i + 1} differs (previous: ${expected[i - 1] || "(start)"})`);
+  if (UPDATING) { writeFileSync(SNAPSHOT, actual.join("\n") + "\n"); return; }
+  const expected = readFileSync(SNAPSHOT, "utf8").split("\n").filter(Boolean);
+  for (let i = 0; i < Math.max(actual.length, expected.length); i++) {
+    assert.equal(actual[i], expected[i], `boot statement #${i + 1} differs (previous: ${expected[i - 1] || "(start)"}; ${actual.length} statements now, ${expected.length} recorded) — ${HINT}`);
   }
 });
 

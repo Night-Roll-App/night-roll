@@ -9,6 +9,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./harness.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { UPDATING, updateHint } from "./snapshot.mjs";
 
 const viewOf = `song.tracks.map(tr => tr.notes.filter(n => !n.gone).map(n => [n.t, n.d, n.p, n.v]).sort((a, b) => a[0] - b[0] || a[2] - b[2]))`;
 
@@ -771,23 +773,27 @@ test("review M5: the open reads the published rollnotes once (the check reuses i
 
 // review M6: an UNCHOPPED publish, pinned. Hashes recorded from main
 // (night-roll-daw a42b9fb7, app code = origin/main 690e70c4) with the
-// reviewer's method; three cases are MEANT to differ from main, with
-// main's tick named beside the new one.
+// reviewer's method, kept in tests/fixtures/publish-golden.json
+// (re-record: node tools/run-tests.mjs --update data-safety); three cases
+// are MEANT to differ from main in their tempo tick, with main's tick named
+// beside the new one — those stay here, never re-recorded.
 test("review M6 (golden): an unchopped publish writes main's bytes — except the three intended tempo-tick fixes", async () => {
   const {createHash} = await import("node:crypto");
   const h = x => createHash("sha256").update(x).digest("hex").slice(0, 12);
+  const FIXTURE = new URL("./fixtures/publish-golden.json", import.meta.url), hint = updateHint("data-safety");
+  const golden = UPDATING ? {} : JSON.parse(readFileSync(FIXTURE, "utf8")), recorded = {};
   const NOTES = Array.from({length: 16}, (_, i) => ({t: i * 960, d: 480, p: 48 + (i * 5) % 12, v: 70 + i}));
   const A = (b1, text, x = {}) => ({b1, q1: 1, b2: null, q2: null, text, ...x});
   const CASES = {
-    plain: {list: [], mid: "3290ed6d3739", rn: "5438b4ccfe60", txt: "5b91ecfa014b", tempo: null},
-    tempo_chord: {list: [A(3, "tempo: 90"), {b1: 2, q1: 1, b2: 2, q2: 4, text: "C", chord: true}, A(5, "a note")], mid: "c5149e7ea623", rn: "1cdc084d98fe", txt: "5b91ecfa014b", tempo: 3840},
-    declared44_tempo: {list: [A(1, "timesig: 4/4"), A(3, "tempo: 120")], mid: "16cfcee744de", rn: "fd5a7b34ab32", txt: "00b67a8acf6e", tempo: 3840},
+    plain: {list: [], tempo: null},
+    tempo_chord: {list: [A(3, "tempo: 90"), {b1: 2, q1: 1, b2: 2, q2: 4, text: "C", chord: true}, A(5, "a note")], tempo: 3840},
+    declared44_tempo: {list: [A(1, "timesig: 4/4"), A(3, "tempo: 120")], tempo: 3840},
     // intended: main baked by the 4/4 label (3840); playback counts the declared 3/4 (H5)
-    declared34_tempo: {list: [A(1, "timesig: 3/4"), A(3, "tempo: 90")], mid: "f8d795c8c5e9", rn: "341cd1415018", txt: "46148c0059c1", tempo: 2880, main: 3840},
+    declared34_tempo: {list: [A(1, "timesig: 3/4"), A(3, "tempo: 90")], tempo: 2880, main: 3840},
     // intended: main ignored the pickup (1920); bar 2 starts a beat later (pickup fix)
-    pickup_tempo: {list: [A(1, "pickup: 1", {pickup: 1}), A(2, "tempo: 90")], mid: "18d0957a9e24", rn: "ae4111ad1640", txt: "5b91ecfa014b", tempo: 2400, main: 1920},
+    pickup_tempo: {list: [A(1, "pickup: 1", {pickup: 1}), A(2, "tempo: 90")], tempo: 2400, main: 1920},
     // intended: undeclared meter over a 3/4 label — main baked by the label (2880); playback counts 4/4 (M1)
-    label34_undeclared_tempo: {label: [3, 4], list: [A(3, "tempo: 90")], mid: "8570099f2000", rn: "4a935379cd14", txt: "5b91ecfa014b", tempo: 3840, main: 2880},
+    label34_undeclared_tempo: {label: [3, 4], list: [A(3, "tempo: 90")], tempo: 3840, main: 2880},
   };
   for (const [name, c] of Object.entries(CASES)) for (const open of [true, false]) {
     const {app, run} = await folderApp();
@@ -805,10 +811,14 @@ test("review M6 (golden): an unchopped publish writes main's bytes — except th
     const rn = await folderTxt(app, K.replace(/\.mid$/, ".rollnotes.json"));
     const at = name + (open ? " (open)" : " (not open)");
     assert.deepEqual(tempos, c.tempo === null ? [0] : [0, c.tempo], at + ": tempo ticks" + (c.main ? " (main: " + c.main + ")" : ""));
-    assert.equal(h(mid), c.mid, at + ": .mid bytes");
-    assert.equal(h(rn.replace(/"stamp":\s*\d+/, "")), c.rn, at + ": .rollnotes.json (stamp removed)");
-    assert.equal(h(txt), c.txt, at + ": .notes.txt");
+    const got = {mid: h(mid), rn: h(rn.replace(/"stamp":\s*\d+/, "")), txt: h(txt)};
+    if (UPDATING) { assert.deepEqual(recorded[name] || got, got, at + ": open and not-open publish the same bytes"); recorded[name] = got; continue; }
+    const want = golden[name] || {};
+    assert.equal(got.mid, want.mid, at + ": .mid bytes — " + hint);
+    assert.equal(got.rn, want.rn, at + ": .rollnotes.json (stamp removed) — " + hint);
+    assert.equal(got.txt, want.txt, at + ": .notes.txt — " + hint);
   }
+  if (UPDATING) writeFileSync(FIXTURE, JSON.stringify(recorded, null, 1) + "\n");
 });
 
 // ---- #1371: Graveyard 2 grew from 22 to 42 bars in one step ("Save last 60s" wrote a minute of stray key presses at bar 1) and

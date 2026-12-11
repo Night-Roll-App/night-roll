@@ -17,6 +17,7 @@ export default defineConfig({
   },
   use: {
     baseURL: "http://localhost:8735",
+    timezoneId: "UTC", // the same local time as the vm suite (tools/run-tests.mjs) and the runner
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"],

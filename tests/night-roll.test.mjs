@@ -3146,11 +3146,11 @@ test("PSF import: a minipsf + psflib set captures through the sequence reader; a
   assert.equal(val(`__parsed.name`), "Test Tune"); assert.deepEqual(val(`__parsed.libs`), [T.TEST_LIB_NAME]);
   // without the lib: a named error, no crash
   run(`__e1 = null; CHIPS.psf.capture(__M, __parsed, 0, () => {}, {libs: {}}).catch(e => { __e1 = String(e.message); });`);
-  await new Promise(r => setTimeout(r, 200));
+  for (let i = 0; i < 1000 && !run(`__e1 !== null`); i++) await new Promise(r => setTimeout(r, 10)); // the capture settles on its own time
   assert.match(val(`__e1`), /needs its library file Test Game\.psflib/);
   // with the lib: a MIDI with the melody
   run(`__cap = null; __e2 = null; CHIPS.psf.capture(__M, __parsed, 0, () => {}, {libs: {[__libName.toLowerCase()]: {bytes: __lib}}}).then(c => { const parsed = parseMidi(new Uint8Array(c.bytes).buffer, {trust: true}); __cap = {bpm: c.bpm, secs: c.secs, looped: c.looped, notes: parsed.tracks.reduce((a, t) => a + t.notes.length, 0), tracks: parsed.tracks.length}; }).catch(e => { __e2 = String(e.stack || e); });`);
-  await new Promise(r => setTimeout(r, 1500));
+  for (let i = 0; i < 1000 && !run(`__cap !== null || __e2 !== null`); i++) await new Promise(r => setTimeout(r, 10)); // the capture settles on its own time
   assert.equal(val(`__e2`), null, "capture threw: " + val(`__e2`));
   const got = val(`__cap`);
   assert.ok(got && got.notes > 0, "notes from the AKAO sequence: " + JSON.stringify(got));
@@ -3192,12 +3192,12 @@ test("PS2 import: a minipsf2 + psf2lib set (Sony's stock SQ/HD/BD driver) captur
   assert.deepEqual(val(`__parsed.libs`), [LIB_NAME]);
   // without the lib: a named error, no crash
   run(`__e1 = null; CHIPS.psf2.capture(__M, __parsed, 0, () => {}, {libs: {}}).catch(e => { __e1 = String(e.message); });`);
-  await new Promise(r => setTimeout(r, 200));
+  for (let i = 0; i < 1000 && !run(`__e1 !== null`); i++) await new Promise(r => setTimeout(r, 10)); // the capture settles on its own time
   assert.match(val(`__e1`), new RegExp(`needs its library file ${LIB_NAME.replace(".", "\\.")}`));
   // with the lib: a MIDI with the melody, through the SQ/HD/BD path exactly as a real Dark Cloud song
   app.context.__libName = LIB_NAME;
   run(`__cap = null; __e2 = null; CHIPS.psf2.capture(__M, __parsed, 0, () => {}, {libs: {[__libName.toLowerCase()]: {bytes: __lib}}}).then(c => { const parsed = parseMidi(new Uint8Array(c.bytes).buffer); __cap = {bpm: c.bpm, secs: c.secs, looped: c.looped, notes: parsed.tracks.reduce((a, t) => a + t.notes.length, 0), tracks: parsed.tracks.length}; }).catch(e => { __e2 = String(e.stack || e); });`);
-  await new Promise(r => setTimeout(r, 1500));
+  for (let i = 0; i < 1000 && !run(`__cap !== null || __e2 !== null`); i++) await new Promise(r => setTimeout(r, 10)); // the capture settles on its own time
   assert.equal(val(`__e2`), null, "capture threw: " + val(`__e2`));
   const got = val(`__cap`);
   assert.ok(got && got.notes === T.TEST_SQ_NOTES.length, "notes from the SQ sequence: " + JSON.stringify(got));
@@ -3214,7 +3214,7 @@ test("PS2 import: a minipsf2 + psf2lib set (Sony's stock SQ/HD/BD driver) captur
   run(`__pP2 = CHIPS.psf2.parseAsync(__M)(__bgmMini, "ffx.psf2").then(p => { __bgmParsed = p; });`);
   await app.context.__pP2;
   run(`__cap2 = null; __e3 = null; CHIPS.psf2.capture(__M, __bgmParsed, 0, () => {}, {libs: {}}).then(c => { const parsed = parseMidi(new Uint8Array(c.bytes).buffer); __cap2 = {bpm: c.bpm, looped: c.looped, notes: parsed.tracks.reduce((a, t) => a + t.notes.length, 0)}; }).catch(e => { __e3 = String(e.stack || e); });`);
-  await new Promise(r => setTimeout(r, 200));
+  for (let i = 0; i < 1000 && !run(`__cap2 !== null || __e3 !== null`); i++) await new Promise(r => setTimeout(r, 10)); // the capture settles on its own time
   assert.equal(val(`__e3`), null, "capture threw: " + val(`__e3`));
   const got2 = val(`__cap2`);
   // +1: the fixture's pitch bend lands inside its third note, and

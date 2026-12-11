@@ -4,8 +4,7 @@
 // sequence chips' CHIPS[kind].capture) and its MIDI's SHA-256 plus the capture's facts are compared with
 // tests/fixtures/capture-golden.json. One whole import (openPickedFiles → Capture all) pins the stored draft, its
 // stub and the capture's annotations the same way.
-// A missing fixture is recorded and the run fails once, saying so; a deliberate capture change deletes the fixture
-// and re-records it in the same commit.
+// A deliberate capture change re-records it with `node tools/run-tests.mjs --update capture-golden`, in the same commit.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -13,6 +12,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createApp } from "./harness.mjs";
+import { UPDATING, updateHint } from "./snapshot.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const GOLDEN = path.join(ROOT, "tests", "fixtures", "capture-golden.json");
@@ -86,11 +86,10 @@ async function recorded() {
 
 test("capture output is byte-identical to the recorded goldens, for every kind's synthetic input and one whole import", async () => {
   const got = await recorded();
-  if (!existsSync(GOLDEN)) {
-    writeFileSync(GOLDEN, JSON.stringify(got, null, 1) + "\n");
-    assert.fail("tests/fixtures/capture-golden.json was missing: recorded it from this run — run again, and commit it");
-  }
+  const hint = updateHint("capture-golden");
+  if (UPDATING) { writeFileSync(GOLDEN, JSON.stringify(got, null, 1) + "\n"); return; }
+  if (!existsSync(GOLDEN)) assert.fail("tests/fixtures/capture-golden.json is missing — " + hint);
   const want = JSON.parse(readFileSync(GOLDEN, "utf8"));
-  assert.deepEqual(Object.keys(got).sort(), Object.keys(want).sort(), "the same inputs as the fixture");
-  for (const name of Object.keys(want)) assert.deepEqual(got[name], want[name], name + ": the capture changed");
+  assert.deepEqual(Object.keys(got).sort(), Object.keys(want).sort(), "the same inputs as the fixture — " + hint);
+  for (const name of Object.keys(want)) assert.deepEqual(got[name], want[name], name + ": the capture changed — " + hint);
 });

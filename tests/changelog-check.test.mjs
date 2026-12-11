@@ -132,3 +132,20 @@ test("claude-bridge vendor syncs (vendor/ + sw.js only) need no line; anything e
     assert.equal(res.pass, false, "only the sync subject is exempt");
   } finally { r.done(); }
 });
+
+test("the current sync subject (\"AI library sync: claude-bridge …\") is exempt too, and may carry index.html's modulepreload lines (tools/gen-manifests.mjs)", () => {
+  const r = mk();
+  try {
+    r.commit({ "README.md": "a" });
+    r.commit({ "index.html": "<p>app</p>\n" });
+    const b2 = r.commit({ "README.md": "a2" });
+    r.commit({ "vendor/ai/VERSION": "1", "vendor/ai/web/cards.js": "x", "sw.js": "v1", "index.html": "<p>app</p>\n<link rel=\"modulepreload\" href=\"vendor/ai/web/cards.js\">\n" }, "AI library sync: claude-bridge fdc7b7b (cards)");
+    assert.equal(check({ cwd: r.d, range: `${b2}..HEAD`, profile: "daw" }).pass, true, "a modulepreload line only");
+    const b3 = r.commit({ "README.md": "a3" });
+    r.commit({ "vendor/ai/VERSION": "1b", "index.html": "<p>app, changed</p>\n<link rel=\"modulepreload\" href=\"vendor/ai/web/cards.js\">\n" }, "AI library sync: claude-bridge 123 (and markup)");
+    assert.equal(check({ cwd: r.d, range: `${b3}..HEAD`, profile: "daw" }).pass, false, "other index.html markup still needs a line");
+    const m = r.commit({ "README.md": "b" });
+    r.commit({ "vendor/ai/VERSION": "2", "src/ui/x.js": "1" }, "AI library sync: claude-bridge abc (and an app change)");
+    assert.equal(check({ cwd: r.d, range: `${m}..HEAD`, profile: "daw" }).pass, false, "src/ still needs a line");
+  } finally { r.done(); }
+});

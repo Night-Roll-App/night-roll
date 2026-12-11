@@ -14,6 +14,7 @@ import {mkdtempSync, rmSync, writeFileSync, chmodSync, existsSync, readFileSync}
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {freePort} from "./free-port.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SHIM = fileURLToPath(new URL("../tools/claude-bridge.mjs", import.meta.url));
@@ -32,7 +33,7 @@ function startShim(args, env) {
 
 test("bridge-shim: /health, /v1/models with Claude off, and the startup banner carries Night Roll's profile.label", async t => {
   const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-shim-"));
-  const port = 22000 + Math.floor(Math.random() * 1000);
+  const port = await freePort();
   const {child, out} = await startShim(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir]);
   t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true}); });
   assert.match(out, /night-roll bridge:/, "profile.label preserved through the shim (the exact text the old hardcoded banner printed)");
@@ -46,7 +47,7 @@ test("bridge-shim: /health, /v1/models with Claude off, and the startup banner c
 
 test("bridge-shim: the vendored stems routes are mounted — /v1/jobs says stems: false without the engine, /v1/stems wants x-nr-app, a bad id is 400, an unknown id 404 (docs/plans/stem-splitter.md §5.4)", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "nr-shim-stems-"));
-  const port = 25000 + Math.floor(Math.random() * 500);
+  const port = await freePort();
   // its own stems dir + an interpreter that is not there: never the Mac's real ~/.night-roll-bridge/stems (startupCleanup/sweep run at boot)
   const {child} = await startShim(["--no-claude", "--port", String(port), "--jobs-dir", path.join(dir, "jobs")], {BRIDGE_STEMS_DIR: path.join(dir, "stems"), BRIDGE_STEMS_PY: path.join(dir, "no-such-python"), BRIDGE_STEMS_NO_TASKPOLICY: "1"});
   t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true}); });
@@ -68,7 +69,7 @@ test("bridge-shim: --repo defaults to the repo root (tools/ai-profile.mjs's prof
   const bin = path.join(dir, "fake-claude");
   writeFileSync(bin, `#!/bin/sh\n[ "$1" = "--version" ] && exit 0\ncat >/dev/null\necho '{"type":"result","subtype":"success","result":"ok","is_error":false,"total_cost_usd":0}'\n`);
   chmodSync(bin, 0o755);
-  const port = 22500 + Math.floor(Math.random() * 500);
+  const port = await freePort();
   const {child, out} = await startShim(["--port", String(port), "--jobs-dir", path.join(dir, "jobs")], {CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"});
   t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true}); });
   assert.match(out, /claude code: yes \(read-only, repo /, "claude code picked up via CLAUDE_BIN (vendored server prints read-only)");
@@ -79,7 +80,7 @@ test("bridge-shim: /shapes mounts profile.shapes (CHORD_SHAPES_WEB), read-only, 
   const shapesDir = mkdtempSync(path.join(tmpdir(), "nr-shapes-"));
   writeFileSync(path.join(shapesDir, "index.html"), "<html>shapes fixture</html>");
   const jobsDir = mkdtempSync(path.join(tmpdir(), "nr-shim-"));
-  const port = 23000 + Math.floor(Math.random() * 500);
+  const port = await freePort();
   const {child} = await startShim(["--no-claude", "--port", String(port), "--jobs-dir", jobsDir], {CHORD_SHAPES_WEB: shapesDir});
   t.after(() => { child.kill("SIGKILL"); rmSync(jobsDir, {recursive: true, force: true}); rmSync(shapesDir, {recursive: true, force: true}); });
   const B = "http://127.0.0.1:" + port;
@@ -101,7 +102,7 @@ cat >/dev/null
 echo '{"type":"result","subtype":"success","result":"ok","is_error":false,"total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}'
 `);
   chmodSync(bin, 0o755);
-  const port = 24000 + Math.floor(Math.random() * 500);
+  const port = await freePort();
   const {child} = await startShim(["--port", String(port), "--jobs-dir", path.join(dir, "jobs")], {CLAUDE_BIN: bin, BRIDGE_UPSTREAMS: "none=http://127.0.0.1:9"});
   t.after(() => { child.kill("SIGKILL"); rmSync(dir, {recursive: true, force: true}); });
   await fetch("http://127.0.0.1:" + port + "/v1/chat/completions", {

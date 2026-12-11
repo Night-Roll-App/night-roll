@@ -1,0 +1,32 @@
+{
+ "plain": {
+  "mid": "3290ed6d3739",
+  "rn": "5438b4ccfe60",
+  "txt": "5b91ecfa014b"
+ },
+ "tempo_chord": {
+  "mid": "c5149e7ea623",
+  "rn": "1cdc084d98fe",
+  "txt": "5b91ecfa014b"
+ },
+ "declared44_tempo": {
+  "mid": "16cfcee744de",
+  "rn": "fd5a7b34ab32",
+  "txt": "00b67a8acf6e"
+ },
+ "declared34_tempo": {
+  "mid": "f8d795c8c5e9",
+  "rn": "341cd1415018",
+  "txt": "46148c0059c1"
+ },
+ "pickup_tempo": {
+  "mid": "18d0957a9e24",
+  "rn": "ae4111ad1640",
+  "txt": "5b91ecfa014b"
+ },
+ "label34_undeclared_tempo": {
+  "mid": "8570099f2000",
+  "rn": "4a935379cd14",
+  "txt": "5b91ecfa014b"
+ }
+}

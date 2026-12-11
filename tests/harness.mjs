@@ -21,6 +21,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseModule } from "../tools/split/scope.mjs";
 import { makeFakeIdb as makeFakeIdbLocal } from "./fake-idb.mjs";
+
+// local time reads the same on every machine (tools/run-tests.mjs pins it for the
+// child too; this covers a direct `node --test` of a file that loads the app)
+process.env.TZ = "UTC";
 export { makeFakeIdb } from "./fake-idb.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));

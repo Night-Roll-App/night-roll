@@ -5,7 +5,7 @@
 // rip (ps2-real) silently skipped gestures, bridge, modules… (2026-10-03).
 // Exit code: 1 if any file failed, after printing which ones.
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,7 +16,7 @@ const FILES = [
   "n64-rare", "n64-capture-v2", "sounding", "chip-worker", "instruments", "instruments-export",
   "instruments-sf2", "gestures", "bridge", "ai", "annotate", "ask-storage", "pwa", "package", "m3u-real",
   "migrate-rollnotes", "modules", "controls", "boot-order", "quiz", "theory", "ask-forward", "ask-history",
-  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push", "player", "effects", "replace-real", "capture-golden", "import-freeze", "player-help", "player-view", "player-render", "player-starters", "player-demo-albums", "demo-albums", "changelog-check", "data-safety", "libname", "credit", "fake-idb", "songstore", "starter-import", "part-writer", "own-beat", "tempo-map",
+  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push", "player", "effects", "replace-real", "capture-golden", "import-freeze", "player-help", "player-view", "player-render", "player-starters", "player-demo-albums", "demo-albums", "changelog-check", "data-safety", "libname", "credit", "fake-idb", "songstore", "starter-import", "part-writer", "own-beat", "tempo-map", "psx-stream", "lint-tests",
 ];
 // No --test-force-exit: its process.exit() in the test child drops results
 // still buffered for the parent's pipe (async on macOS) — night-roll reported
@@ -30,14 +30,41 @@ const COUNTED = new Set(["night-roll"]);
 // 4 GB heap (2026-12-05). The busiest 150-test slice peaks under 2 GB.
 const SHARDED = new Map([["night-roll", 150]]);
 
-// a name or a path ("tests/night-roll.test.mjs"); an unknown one is an error —
-// a path once filtered to zero files and still printed "all test files passed"
-const only = process.argv.slice(2).map(a => a.replace(/^.*\//, "").replace(/\.test\.mjs$/, ""));
+// The pre-push hook's subset (tools/prepush.mjs, `--fast`): the files that guard
+// what turned CI red most (module wiring, snapshots, the vendored AI library,
+// the changelog, the test lint) and stay cheap. CI runs everything.
+const FAST = ["modules", "boot-order", "pwa", "changelog-check", "lint-tests", "ai", "controls", "loudness", "player-help",
+  "ask-history", "capture-golden", "package"];
+for (const f of FAST) if (!FILES.includes(f)) throw new Error("run-tests: FAST names " + f + ", not in FILES");
+
+// A test file on disk that is not in FILES never runs anywhere (psx-stream sat
+// unrun until 2026-12-11): refuse to start until it is listed.
+const onDisk = readdirSync(new URL("../tests/", import.meta.url)).filter(f => f.endsWith(".test.mjs")).map(f => f.replace(/\.test\.mjs$/, ""));
+const unlisted = onDisk.filter(f => !FILES.includes(f));
+if (unlisted.length) {
+  console.error(`✖ tests/${unlisted.join(".test.mjs, tests/")}.test.mjs: not in tools/run-tests.mjs FILES — add it there`);
+  process.exit(1);
+}
+
+// args: test names or paths ("tests/night-roll.test.mjs"); an unknown one is an
+// error — a path once filtered to zero files and still printed "all test files passed".
+//   --fast              only FAST (the pre-push hook)
+//   --update <names>    re-record the named files' snapshots (tests/snapshot.mjs)
+const args = process.argv.slice(2);
+const FAST_RUN = args.includes("--fast"), UPDATE = args.includes("--update");
+const badFlag = args.filter(a => a.startsWith("--") && a !== "--fast" && a !== "--update");
+if (badFlag.length) { console.error(`✖ unknown option(s): ${badFlag.join(", ")} (--fast, --update <names>)`); process.exit(1); }
+const only = args.filter(a => !a.startsWith("--")).map(a => a.replace(/^.*\//, "").replace(/\.test\.mjs$/, ""));
 const unknown = only.filter(x => !FILES.includes(x));
 if (unknown.length) {
   console.error(`✖ unknown test file(s): ${unknown.join(", ")}`);
   process.exit(1);
 }
+// the files that own a snapshot (tests/snapshot.mjs) — --update means nothing to any other
+const SNAPSHOT_OWNERS = ["boot-order", "capture-golden", "data-safety"];
+if (UPDATE && only.some(x => !SNAPSHOT_OWNERS.includes(x))) { console.error(`✖ --update: ${only.filter(x => !SNAPSHOT_OWNERS.includes(x)).join(", ")} has no snapshot (snapshot owners: ${SNAPSHOT_OWNERS.join(", ")})`); process.exit(1); }
+if (UPDATE && (!only.length || FAST_RUN)) { console.error("✖ --update needs the test names whose snapshots to re-record, e.g. --update boot-order"); process.exit(1); }
+if (UPDATE && process.env.CI) { console.error("✖ --update never runs in CI: snapshots are re-recorded locally and committed with the change"); process.exit(1); }
 const failed = [];
 const tmp = mkdtempSync(join(tmpdir(), "nr-tests-"));
 // Every file runs in its own process group, and anything that ends this
@@ -64,7 +91,9 @@ const runOne = async (f, shard) => {
   const tap = join(tmp, `${tag}.tap`), countFile = join(tmp, `${tag}.count`);
   const args = ["--experimental-vm-modules", "--test", "--test-reporter=spec", "--test-reporter-destination=stdout",
     "--test-reporter=tap", `--test-reporter-destination=${tap}`, `tests/${f}.test.mjs`];
-  const env = {...process.env, NR_TEST_COUNT_FILE: countFile};
+  // TZ pinned: local time in tests reads the same on the Mac and on the CI runner
+  const env = {...process.env, NR_TEST_COUNT_FILE: countFile, TZ: "UTC"};
+  if (UPDATE) env.NR_UPDATE_SNAPSHOTS = "1"; else delete env.NR_UPDATE_SNAPSHOTS; // never inherited: a plain run compares
   if (shard) env.NR_SHARD = `${shard.k}/${shard.size}`;
   const r = await runFile(args, env);
   const [registered, total] = existsSync(countFile) ? readFileSync(countFile, "utf8").trim().split(/\s+/).map(Number) : [NaN, NaN];
@@ -77,7 +106,11 @@ const runOne = async (f, shard) => {
   }
   return {ok: true, total};
 };
-for (const f of only.length ? FILES.filter(x => only.includes(x)) : FILES) {
+// --fast with names: FAST plus those names; names alone: just them; nothing: every file
+// (a sharded file named with --fast is left to CI: night-roll alone is minutes)
+const pick = FAST_RUN ? new Set([...FAST, ...only.filter(x => !SHARDED.has(x))]) : only.length ? new Set(only) : null;
+if (FAST_RUN && only.some(x => SHARDED.has(x))) console.log(`--fast: ${only.filter(x => SHARDED.has(x)).join(", ")} left to CI (sharded, minutes long)`);
+for (const f of pick ? FILES.filter(x => pick.has(x)) : FILES) {
   const size = SHARDED.get(f);
   if (!size) { if (!(await runOne(f)).ok) failed.push(f); continue; }
   // the first slice reports the file's total; a slice that dies before writing
@@ -96,4 +129,5 @@ if (failed.length) {
   console.error(`\n✖ ${failed.length} test file(s) failed: ${failed.join(", ")}`);
   process.exit(1);
 }
+if (UPDATE) console.log(`\n✔ re-recorded snapshots for ${only.join(", ")} — review \`git diff tests/\` and commit them with the change`);
 console.log("\n✔ all test files passed");

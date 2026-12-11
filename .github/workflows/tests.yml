@@ -15,6 +15,11 @@ on:
     - cron: "0 9 * * *" # nightly
   workflow_dispatch:
 
+# Local time is pinned: a test that formats a date reads the same here as on the
+# Mac (tools/run-tests.mjs and playwright.config.mjs pin it too).
+env:
+  TZ: UTC
+
 jobs:
   vm:
     runs-on: ubuntu-latest

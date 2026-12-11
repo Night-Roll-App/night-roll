@@ -2506,7 +2506,7 @@ the one-file app's original top-level order, `boot()` (src/session/boot.js),
 the gated devtools mirror — and tests/boot-order.test.mjs holds that order
 statement by statement. check.mjs rule 8 keeps index.html's modulepreload
 list, sw.js's APP_MODULES, and src/devtools.js's mirrored imports all equal
-to the real src/ listing. The entries below were written step by step as
+to the real src/ listing — `node tools/gen-manifests.mjs` writes all three. The entries below were written step by step as
 code left app.js; **every "stays in app.js" / "did NOT move" / "blocked"
 clause in them is history** — the step that finally moved each name is in
 docs/split-phase2-plan.md's write-ups, and the file a name lives in today
@@ -3994,6 +3994,45 @@ that commit's files (refactors, test-only fixes in app dirs, invisible
 plumbing). The script is copied verbatim into every app repo's `tools/`
 (profile picked by marker files, `--profile` overrides) — change it here, then
 re-copy.
+
+## Keeping CI green: generated lists, one update command, a pre-push gate (2026-12-11)
+
+327 red CI runs (2026-08..12) came mostly from a few repeat causes: the boot-order
+snapshot and capture goldens not re-recorded (102), a module missing from one of
+the hand-kept lists (57), vendor/ai syncs not wired (55), a missing CHANGELOG
+line (24) — plus regressions pushed without running the suite. The fixes:
+
+- **Module lists are generated.** `node tools/gen-manifests.mjs` writes index.html's
+  modulepreload block, sw.js's `APP_MODULES` / `AI_MODULES` / PRECACHE's vendor/ai
+  line / `MODULES_HASH`, and src/devtools.js's `import * as` lines + `MODULES`, from
+  src/**/*.js and vendor/ai/files.json. Add or delete a module, run it, commit what it
+  wrote. Existing order is kept; a new module goes after the listed module it imports
+  that sits latest. `MODULES_HASH` is part of the SW cache name, so a module joining
+  or leaving turns the cache over with no SW_VERSION bump (SW_VERSION is now only
+  for changes the lists don't show). tools/ai-sync.mjs runs it after every sync;
+  tests/modules.test.mjs fails with the command when a list is stale.
+  tools/measure-loudness.mjs reads the CHIPS file lists from src/audio/chip.js.
+- **Snapshots re-record with one command:** `node tools/run-tests.mjs --update <names>`
+  (boot-order, capture-golden, data-safety's publish golden in
+  tests/fixtures/publish-golden.json). Every snapshot failure names it. Review
+  `git diff tests/` and commit the fixture with the change; refused under `CI`.
+- **Pre-push gate** (`.githooks/pre-push` → tools/prepush.mjs). Enable once per clone:
+  `git config core.hooksPath .githooks` (or `node tools/prepush.mjs --install`).
+  For a push to main (or audio-tracks) it checks the changelog over exactly the
+  pushed range, `gen-manifests --check`, `ai-sync --check`, tools/split/check.mjs,
+  then `run-tests --fast` (FAST in tools/run-tests.mjs) plus every test file the push
+  changes; ~45 s. It refuses when the checkout is not the pushed commit, when
+  src/tests/tools/… hold uncommitted or untracked files, or when the remote tip is
+  not fetched. Songs/docs-only pushes skip the suite, as CI does. `git push --no-verify`
+  skips it. The app's Save never meets it: Save writes through GitHub's REST API
+  from the browser, not git. The Playwright suite stays CI-only.
+- **Flaky-test lint** (tests/lint-tests.test.mjs, tests/ and tests/e2e/): no fixed
+  sleep over 50 ms used as a wait (poll for the condition, or app.tick), no fixed or
+  random port to listen on (`listen(0)`, tests/free-port.mjs). Existing cases are
+  counted per file in tests/fixtures/lint-allow.json; a count may only go down.
+  TZ is UTC in tools/run-tests.mjs, tests/harness.mjs, tests.yml and playwright.config.mjs.
+- tools/run-tests.mjs refuses to start when a tests/*.test.mjs is not in its FILES
+  (psx-stream had never run).
 
 ## Shareable links and the document title (2026-09-07, path form 2026-09-14)
 
