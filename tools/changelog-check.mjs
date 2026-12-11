@@ -28,6 +28,7 @@ export const PROFILES = {
   ipad: [/^(Sources|Packages|Resources|Assets\.xcassets|vendor)\//, /^Info\.plist$/, /\.entitlements$/],
   guitar: [/^(App|Import|Notation|Practice|Theory|vendor)\//],
   tuner: [/^(App|Sources|vendor)\//, /^Package\.swift$/],
+  piano: [/^(App|vendor)\//],
   "app-player": [/^ios\/App\/(App|CapApp-SPM)\//, /^capacitor\.config\.json$/],
 };
 
@@ -56,6 +57,7 @@ export function detectProfile(root) {
   if (has("capacitor.config.json")) return "app-player";
   if (has("project.yml") && has("Sources")) return "ipad";
   if (has("Practice") && has("App")) return "guitar";
+  if (has("App/project.yml") && has("vendor/Chip")) return "piano";
   if (has("Package.swift") && has("Sources")) return "tuner";
   return null;
 }

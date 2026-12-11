@@ -16,6 +16,12 @@ const helpHtml = read("help/help.html");
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)); };
 const MODULES = ["src/player/help-corpus.js", "src/player/help-prompt.js", "src/player/help-model.js"];
 const VENDORS = /claude|anthropic|openai|chatgpt|gemini|\bgpt\b|\bsiri\b/i;
+// The tagged entries, read straight off help/help.html's opening tags (a looser
+// read than playerHelpParse's dt+dd pairing, so an entry the parser drops still
+// shows up here and fails the match). Derived, not hard-coded: adding a help
+// entry used to turn CI red on a stale list and a count of 17 (8 runs, 2026-12).
+const TAGGED = [...helpHtml.matchAll(/<[a-z][a-z0-9]*\b([^>]*\bdata-player-help="([^"]*)"[^>]*)>/g)]
+  .map(m => ({id: m[2], action: (/\bdata-action="([^"]*)"/.exec(m[1]) || [])[1] || ""}));
 
 // a player app whose shell answers: calls are recorded, an ask stays open until the test settles it
 async function shellApp(status = {available: true, reason: "ok"}) {
@@ -36,11 +42,15 @@ async function shellApp(status = {available: true, reason: "ok"}) {
   return {app, calls, asks, snapshot, of: m => calls.filter(c => c.plugin === "HelpModel" && c.method === m)};
 }
 
-test("help corpus: seventeen tagged entries, parsed from help/help.html; import names every format; no link, no vendor name; chips are real", async () => {
+test("help corpus: every tagged entry, parsed from help/help.html; import names every format; no link, no vendor name; chips are real", async () => {
   const app = await createApp({edition: "player"});
   app.context.__html = helpHtml;
   const entries = j(app.run("playerHelpParse(__html)"));
-  assert.deepEqual(entries.map(e => e.id), ["overview", "library-view", "import", "folder", "import-folder", "playlists", "order", "composer", "systems", "ours", "effects", "up-next", "scrubber", "loop-fade", "icloud", "more-apps", "lock-screen"]);
+  assert.deepEqual(entries.map(e => e.id), TAGGED.map(t => t.id), "every data-player-help tag in help/help.html becomes one entry, in page order");
+  assert.equal(new Set(entries.map(e => e.id)).size, entries.length, "ids are unique");
+  for (const id of ["overview", "import", "playlists", "order", "up-next", "scrubber", "loop-fade", "icloud", "more-apps", "lock-screen"]) assert.ok(entries.some(e => e.id === id), "the ranker and Help tab tests ask about " + id);
+  assert.equal(entries[0].id, "overview", "the overview is first: an unmatched question falls back to it");
+  assert.ok(entries.length >= 17, "entries are added, not lost: " + entries.length + " (17 on 2026-12-11; raise this floor, never lower it, without a reason)");
   const by = Object.fromEntries(entries.map(e => [e.id, e]));
   for (const f of app.run("FORMATS").split(" · ")) assert.ok(by.import.body.includes(f), "the import entry names " + f);
   const actions = j(app.run("Object.keys(PLAYER_HELP_ACTIONS)"));
@@ -54,7 +64,10 @@ test("help corpus: seventeen tagged entries, parsed from help/help.html; import 
     assert.doesNotMatch(e.title + e.body, /zophar|torrent|\broms?\b|download (it|them) from/i, e.id + ": no source for files");
     assert.ok(e.action === "" || actions.includes(e.action), e.id + " action " + e.action);
   }
-  assert.deepEqual(entries.map(e => e.action), ["", "", "open_import", "open_folder_import", "show_import_folder", "open_import", "open_import", "", "library_by_system", "", "", "show_up_next", "", "show_settings", "show_settings", "", ""]);
+  assert.deepEqual(entries.map(e => e.action), TAGGED.map(t => t.action), "each entry's chip is its tag's data-action");
+  // the chips that matter: the entry about a screen opens that screen
+  const chips = {"import": "open_import", "folder": "open_folder_import", "import-folder": "show_import_folder", "systems": "library_by_system", "up-next": "show_up_next", "loop-fade": "show_settings", "icloud": "show_settings"};
+  for (const [id, action] of Object.entries(chips)) assert.equal(by[id] && by[id].action, action, id + "'s chip");
   // facts the entries state, pinned to the code that makes them true
   const src = read("src/player/player.js");
   assert.match(src, /for \(const n of \[1, 2, 3, Infinity\]\)/, "loop count 1, 2, 3 or ∞");
@@ -96,11 +109,11 @@ test("help ranker: the entry a question is about comes first; nothing matches �
   assert.ok(tight.text.length <= 900, "inside the budget: " + tight.text.length);
   assert.ok(tight.picked.length >= 1);
   const all = j(app.run('playerHelpPick(S.player.help.entries, "import files up next loop fade lock screen playlist", 3000)'));
-  const order = ["overview", "library-view", "import", "folder", "import-folder", "playlists", "order", "composer", "systems", "ours", "effects", "up-next", "scrubber", "loop-fade", "icloud", "more-apps", "lock-screen"];
+  const order = TAGGED.map(t => t.id);
   assert.deepEqual(all.picked.map(e => e.id), order.filter(id => all.picked.some(e => e.id === id)), "page order");
   assert.ok(all.text.length <= 3000);
   assert.deepEqual(j(app.run('playerHelpSearch(S.player.help.entries, "fade loop").map(e => e.id)')), ["loop-fade", "icloud"], "iCloud names the loop count and fade that follow him (slice 8)");
-  assert.equal(app.run('playerHelpSearch(S.player.help.entries, "").length'), 17);
+  assert.equal(app.run('playerHelpSearch(S.player.help.entries, "").length'), TAGGED.length);
   assert.equal(top("What other Night Roll apps are there?"), "more-apps");
   assert.equal(top("Can I keep my games in iCloud?"), "icloud");
 });

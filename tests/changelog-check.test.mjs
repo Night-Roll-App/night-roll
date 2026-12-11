@@ -34,6 +34,8 @@ test("path classification (swift apps)", () => {
   assert.ok(!needsChangelog("guitar", "App/UITests/Baselines/a.png"));
   assert.ok(needsChangelog("tuner", "Sources/TunerLogic/Pitch.swift"));
   assert.ok(!needsChangelog("tuner", "App/project.yml")); // build-number bumps
+  assert.ok(needsChangelog("piano", "App/Sources/Keys.swift")); // the profile night-roll-piano had added to its own copy
+  assert.ok(!needsChangelog("piano", "App/project.yml"));
   assert.ok(needsChangelog("app-player", "ios/App/App/AppDelegate.swift"));
   assert.ok(!needsChangelog("app-player", "tools/testflight.sh"));
   assert.ok(!needsChangelog("app-player", "ios/App/App.xcodeproj/project.pbxproj")); // build bumps
@@ -48,6 +50,8 @@ test("opt-out line", () => {
 test("profile detection by marker files", () => {
   const r = mk();
   try { r.commit({ "src/main.js": "", "index.html": "" }); assert.equal(detectProfile(r.d), "daw"); } finally { r.done(); }
+  const p = mk();
+  try { p.commit({ "App/project.yml": "", "vendor/Chip/a.c": "" }); assert.equal(detectProfile(p.d), "piano"); } finally { p.done(); }
 });
 
 test("code without changelog fails; with changelog passes; opt-out passes", () => {

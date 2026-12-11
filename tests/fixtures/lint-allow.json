@@ -3,6 +3,5 @@
  "tests/ai.test.mjs": {"sleeps": 2, "why": "offline-banner test: proves a reconnect sends once and NEVER twice — an absence needs a window to wait through"},
  "tests/e2e/audio.spec.mjs": {"sleeps": 1, "why": "inside a multi-line settle loop (the line holds no for/while of its own)"},
  "tests/e2e/helpers.mjs": {"sleeps": 1, "why": "inside a multi-line settle loop: waits until the canvas box stops moving"},
- "tests/e2e/docking.spec.mjs": {"sleeps": 17, "why": "pre-2026-12-11 waits for the window manager's animations; convert to expect.poll when the file is next touched"},
  "tests/e2e/editor.spec.mjs": {"sleeps": 5, "why": "gesture timing: dwell/double-tap windows are themselves durations (past the double-tap window, the pen dwell)"}
 }
