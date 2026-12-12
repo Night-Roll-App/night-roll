@@ -235,7 +235,7 @@ export const S = {
   // the Retro Player's box art (src/player/covers.js): rows by game id from IndexedDB "nr-covers", the lookup queue, the
   // Choose a cover page. Memory only; the store is the truth
   covers: {rows: new Map(), loaded: false, loadP: null, off: false, dbp: null, queue: [], busy: false, sleeping: false, passDone: 0, passOf: 0,
-    until: 0, untilTimer: null, repos: null, index: new Map(), gapMs: 0, shrink: null, pick: null},
+    until: 0, untilTimer: null, retryMs: 0, retryAt: 0, repos: null, index: new Map(), gapMs: 0, shrink: null, pick: null},
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)

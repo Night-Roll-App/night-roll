@@ -27,6 +27,7 @@ export const COVER_LIST_MS = 30 * 86400e3; // the database's list of lists and e
 export const COVER_NONE_AGAIN_MS = 30 * 86400e3; // Find covers: a game found nothing more than 30 days ago is looked up again
 export const COVER_FETCH_MS = 20000, COVER_GAP_MS = 200, COVER_LAUNCH_MS = 4000, COVER_LIMIT_WAIT_MS = 15 * 60e3;
 export const COVER_MAX_PX = 512, COVER_JPEG_Q = 0.85, COVER_TRIES = 4;
+export const COVER_RETRY_MS = 2 * 60e3, COVER_RETRY_MAX_MS = 15 * 60e3; // a failed request with the device still online: try again by itself
 
 // ---- the store
 export function coverDbOpen() {
@@ -74,8 +75,11 @@ export function coversOn() {
 }
 export function coversSetOn(on) {
   try { if (on) localStorage.removeItem(COVER_PREF); else localStorage.setItem(COVER_PREF, "off"); } catch (err) { /* private mode */ }
-  if (!on) { S.covers.queue = []; S.covers.passDone = S.covers.passOf = 0; } // off: no request is ever made
-  else coversScan();
+  const c = S.covers;
+  if (!on) { // off: no request is ever made (coverFetch refuses too, so a lookup in flight stops at its next request)
+    c.queue = []; c.passDone = c.passOf = 0;
+    if (c.pick) { c.pick.list = []; c.pick.msg = "Covers are off in Settings, so the match list is not asked for. Your own picture still works."; coverPickRedraw(c.pick.id); }
+  } else { c.sleeping = false; coversScan(); }
   coversStatusPaint();
 }
 
@@ -124,7 +128,11 @@ export function coverFill(span, g) {
   if (span.classList) span.classList.toggle("hasart", !!(g && g.art));
   span.innerHTML = g ? playerCover(g) : "";
   const img = g && g.art && id && typeof span.querySelector === "function" ? span.querySelector("img") : null;
-  if (img && img.addEventListener) img.addEventListener("error", () => coverImgFailed(id), {once: true});
+  if (img && img.addEventListener) {
+    const url = g.art;
+    img.addEventListener("error", () => coverImgFailed(id, url), {once: true});
+    img.addEventListener("load", () => { const r = S.covers.rows.get(id); if (r && r.url === url) r.retried = false; }, {once: true}); // a later long background may recover again
+  }
   return span;
 }
 function coverCssId(id) { return typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : String(id).replace(/["\\]/g, "\\$&"); }
@@ -137,9 +145,9 @@ export function coverSwap(id) {
   for (const el of els) coverFill(el, g);
 }
 // WKWebView can drop a blob URL after a long time in the background: read the row again once, then the drawn cover
-export function coverImgFailed(id) {
+export function coverImgFailed(id, url) {
   const r = S.covers.rows.get(id);
-  if (!r) return;
+  if (!r || (url !== undefined && r.url !== url)) return; // a second frame of the same dead URL, or a frame from before the row changed
   coverRevoke(r);
   if (r.retried) { r.broken = true; coverSwap(id); return; }
   r.retried = true;
@@ -189,8 +197,10 @@ export async function coverPump() {
       if (c.queue[0] === item) c.queue.shift();
       c.passDone++;
       await coverSettle(item.id, res);
+      if (res.state !== "waiting") c.retryMs = 0;
       if (res.state === "waiting" && !res.limited) { // offline: every game still queued waits for the internet too
         c.sleeping = true;
+        coverRetryArm(); // a timeout or a server error with the device online: no online event would ever come
         const rest = c.queue; c.queue = [];
         for (const q of rest) await coverSettle(q.id, {state: "waiting"});
         break;
@@ -205,6 +215,7 @@ export async function coverPump() {
 }
 async function coverSettle(id, res) {
   const c = S.covers, old = c.rows.get(id);
+  if (!coversOn()) return; // switched off while it was looked up: nothing found after that is kept
   if (old && (old.state === "manual" || old.state === "cleared")) return; // his choice: no scan replaces it
   if (!playerGames().some(g => g.id === id)) return; // removed while it was looked up
   if (res.state === "found") return coverSet(id, {state: "found", blob: res.blob, w: res.w, h: res.h, source: res.source, file: res.file, at: Date.now()});
@@ -212,8 +223,18 @@ async function coverSettle(id, res) {
   if (old && old.state === res.state && res.state === "waiting") return;
   return coverSet(id, {state: res.state === "none" ? "none" : "waiting", at: Date.now()});
 }
+// No timer of its own for this: the player's 500 ms tick asks coversRetryDue (a timer of minutes would also hold a
+// test process open). Backs off 2, 4, 8, 15 min, then waits for the internet event or the app's return.
+function coverRetryArm() {
+  const c = S.covers;
+  if (c.retryMs >= COVER_RETRY_MAX_MS) { c.retryAt = 0; return; }
+  c.retryMs = Math.min(COVER_RETRY_MAX_MS, c.retryMs ? c.retryMs * 2 : COVER_RETRY_MS);
+  c.retryAt = Date.now() + c.retryMs;
+}
+export function coversRetryDue() { const c = S.covers; if (c.sleeping && c.retryAt && Date.now() >= c.retryAt) { c.retryAt = 0; coversWake(); } }
 export function coversWake() { // online again, or back in the app
   const c = S.covers;
+  c.retryAt = 0;
   if (c.until && c.until <= Date.now()) c.until = 0;
   c.sleeping = false;
   coversScan();
@@ -224,6 +245,7 @@ export function coversWake() { // online again, or back in the app
 function coverWaitErr(limited) { return {coverWait: true, limited: !!limited}; }
 async function coverFetch(url, as) {
   const c = S.covers, api = as === "json";
+  if (!coversOn()) throw coverWaitErr(false); // switched off: nothing more is asked, even mid-lookup
   if (api && c.until > Date.now()) throw coverWaitErr(true); // the API said wait: pictures still come
   const ac = typeof AbortController === "function" ? new AbortController() : null;
   const t = setTimeout(() => { if (ac) ac.abort(); }, COVER_FETCH_MS);
@@ -407,14 +429,14 @@ export function coverMenuItems(g) {
   const st = coverState(g.id), items = [{heading: "Cover"}];
   items.push({label: "Choose a cover…", icon: COVER_ICON, run: () => coverPickOpen(g.id)});
   if (g.art) items.push({label: "Use the drawn cover", run: () => coverUseDrawn(g.id)});
-  if (st === "none" || st === "cleared" || st === "manual") items.push({label: "Find again", run: () => coverFindAgain(g.id)});
+  if (coversOn() && (st === "none" || st === "cleared" || st === "manual")) items.push({label: "Find again", run: () => coverFindAgain(g.id)}); // off: it could only forget his choice
   return items;
 }
 const COVER_ICON = '<path d="M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="8.5" r="1.5"/>';
 export function coverUseDrawn(id) { setInfo("the drawn cover it is — Find again brings the picture back"); return coverSet(id, {state: "cleared", at: Date.now()}); }
 export function coverFindAgain(id) {
+  if (!coversOn()) { setInfo("covers are off in Settings"); return Promise.resolve(); } // before the forget: his pick stays
   return coverForget(id).then(() => {
-    if (!coversOn()) { setInfo("covers are off in Settings"); return; }
     S.covers.sleeping = false;
     coversScan();
     setInfo("looking for its cover");
@@ -472,11 +494,15 @@ export async function coverPickChoose(g, e) {
 export function coverPickNative() { try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (err) { return false; } }
 export function coverPickFileLabel() { return coverPickNative() ? "From Files…" : "From Photos or Files…"; }
 export function coverPickFile(g) {
-  const inp = document.createElement("input");
-  inp.type = "file";
+  const old = document.getElementById("pcoverfileinput");
+  if (old && old.parentNode && old.remove) old.remove();
+  const inp = document.createElement("input"); // in the document: iOS's web view may not send change to a detached input
+  inp.type = "file"; inp.id = "pcoverfileinput"; inp.hidden = true;
+  if (document.body && document.body.appendChild) document.body.appendChild(inp);
   inp.accept = coverPickNative() ? "application/octet-stream" : "image/*";
   inp.addEventListener("change", () => {
     const f = inp.files && inp.files[0];
+    if (inp.remove) inp.remove();
     if (!f) return;
     coverPickSave(g.id, f, "file", f.name).then(ok => { if (ok) { setInfo("cover chosen for " + g.title); coverPickClose(); } });
   });

@@ -44,7 +44,7 @@ import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-mod
 import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
 import { cloudStateSoon } from "./cloud-state.js";
-import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1 } from "./covers.js";
+import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -1672,6 +1672,7 @@ export function initPlayer1() {
     if (moved) { S.player.np = null; S.player.pausedAt = 0; } // before the bar reads it: the last song's spot is not this one's
     playerProgress();
     if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
+    coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
     if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
     lastWaiting = !!play.waiting;

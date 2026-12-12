@@ -292,3 +292,56 @@ test("covers: no whole raw address in src/ (the store's bundle scan refuses one)
   const app = await lib();
   assert.equal(app.run(`coverRawUrl("Maker_-_Sys", "master", "A & B (USA).png")`), "https://raw.githubusercontent.com/libretro-thumbnails/Maker_-_Sys/master/Named_Boxarts/A%20%26%20B%20(USA).png");
 });
+
+test("covers (code review): Find again with covers off never forgets his pick, and the … list leaves it out", async () => {
+  const app = await lib();
+  await app.run(`coverPickSave("${SOM}", ${pic(300, 300)}, "file", "mine.png")`);
+  app.run("coversSetOn(false)");
+  assert.doesNotMatch(app.run(`coverMenuItems(playerGames().find(g => g.id === "${SOM}")).map(i => i.label).join("|")`), /Find again/);
+  await app.run(`coverFindAgain("${SOM}")`);
+  await flush(10);
+  assert.equal(st(app, SOM), "manual");
+  assert.equal((await app.run(`coverDbGet("covers", "${SOM}")`)).state, "manual");
+});
+
+test("covers (code review): a timeout with the device online retries by itself (2 min, then longer); no online event needed", async () => {
+  const app = await lib();
+  app.run("__net.hang = true");
+  app.run("coversScan()");
+  await flush(10);
+  app.tick(20000);
+  await idle(app);
+  assert.equal(st(app, SOM), "waiting");
+  assert.equal(app.run("S.covers.sleeping"), true);
+  assert.ok(app.run("S.covers.retryAt") > Date.now() + 100e3, "due in about 2 minutes");
+  app.run("__net.hang = false; coversRetryDue()");
+  assert.equal(st(app, SOM), "waiting", "not before it is due");
+  app.run("S.covers.retryAt = Date.now() - 1; coversRetryDue()"); // the player's 500 ms tick, 2 minutes on
+  await idle(app);
+  assert.equal(st(app, SOM), "found");
+  assert.equal(app.run("S.covers.retryMs"), 0, "a good answer resets the back-off");
+});
+
+test("covers (code review): a dead blob URL shown in two frames recovers once; a stale frame's error is ignored", async () => {
+  const app = await lib();
+  await app.run(`coverSet("${SOM}", {state: "found", blob: ${pic(512, 364)}, w: 512, h: 364})`);
+  await flush(10);
+  const url = app.run(`coverUrl("${SOM}")`);
+  app.run(`coverImgFailed("${SOM}", "blob:some-older-url")`);
+  assert.equal(app.run(`coverUrl("${SOM}")`), url, "an old frame's error changes nothing");
+  app.run(`coverImgFailed("${SOM}", ${JSON.stringify(url)}); coverImgFailed("${SOM}", ${JSON.stringify(url)})`);
+  await flush(10);
+  assert.equal(app.run(`!!S.covers.rows.get("${SOM}").broken`), false, "the second frame's error is the same failure, not a second one");
+  assert.ok(app.run(`coverUrl("${SOM}")`), "read again: shown with a new URL");
+});
+
+test("covers (code review): switched off mid-lookup, no further request and nothing kept", async () => {
+  const app = await lib();
+  app.run("coversSetOn(false)");
+  app.run("__net.calls = []");
+  await assert.rejects(app.run("coverRepoList()"));
+  assert.equal(app.run("__net.calls.length"), 0);
+  app.run("coversSetOn(true)");
+  await idle(app);
+  assert.equal(st(app, SOM), "found", "on again: the pass runs");
+});
