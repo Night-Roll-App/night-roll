@@ -99,7 +99,7 @@ test("region order: USA, World, Europe, Japan; a plain release before Rev/Beta/c
   const ix = coverIndex([["Game (Japan).png", "Game (USA) (Rev 1).png", "Game (Europe).png", "Game (USA).png", "Game (USA) (Beta).png"]]);
   const order = coverCandidates("Game", ix).map(e => e.name);
   assert.equal(order[0], "Game (USA).png");
-  assert.deepEqual(order.slice(3), ["Game (Europe).png", "Game (Japan).png"], "every US file (a revision or beta after the plain one) before another region");
+  assert.deepEqual(order.slice(2), ["Game (Europe).png", "Game (Japan).png", "Game (USA) (Beta).png"], "a revision stays in its region; a beta comes after every release");
   assert.equal(pick(SNES, "Seiken Densetsu 2"), "Seiken Densetsu 2 (Japan).png", "a Japan-only game still gets its box");
 });
 
@@ -117,4 +117,26 @@ test("no game or maker name in src/player/covers*.js (the store's bundle scan)",
     const m = BANNED.exec(readFileSync(new URL(f, dir), "utf8"));
     assert.equal(m, null, f + " names " + (m && m[0]));
   }
+});
+
+test("an accent, a '1', an initialism and a 'Version' in the file still find the one file", () => {
+  assert.equal(pick(GB, "Pokémon Red"), "Pokemon - Red Version (USA, Europe) (SGB Enhanced).png");
+  assert.equal(coverPick("Pokémon Red", GB).list, 0, "not the Color list's Red DX");
+  const nes = coverIndex([["Final Fantasy (USA).png", "Final Fantasy (Japan).png", "Final Fantasy II (Japan).png", "Final Fantasy I & II (Japan).png",
+    "Teenage Mutant Ninja Turtles (USA).png", "Teenage Mutant Ninja Turtles II - The Arcade Game (USA).png", "Teenage Mutant Ninja Turtles III - The Manhattan Project (USA).png"]]);
+  assert.equal(pick(nes, "Final Fantasy I"), "Final Fantasy (USA).png");
+  assert.equal(pick(nes, "TMNT 2"), "Teenage Mutant Ninja Turtles II - The Arcade Game (USA).png");
+  assert.equal(pick(nes, "TMNT 3"), "Teenage Mutant Ninja Turtles III - The Manhattan Project (USA).png");
+  assert.equal(pick(nes, "TMNT"), "Teenage Mutant Ninja Turtles (USA).png");
+  assert.equal(pick(NES, "TMNT 2"), null, "the saved list has no such file: no guess");
+  assert.equal(pick(nes, "TMN 2"), null);
+});
+
+test("a beta/proto/demo/sample never beats a release, even in a better region", () => {
+  assert.equal(pick(NES, "Final Fantasy II"), "Final Fantasy II (Japan).png");
+  assert.equal(pick(NES, "Final Fantasy III"), "Final Fantasy III (Japan).png");
+  assert.equal(pick(NES, "Final Fantasy"), "Final Fantasy (USA).png");
+  const ix = coverIndex([["Game (USA) (Beta).png", "Game (USA) (Proto).png", "Game (USA) (Demo).png", "Game (USA) (Sample).png", "Game (Europe).png", "Game (Japan).png"]]);
+  assert.equal(pick(ix, "Game"), "Game (Europe).png");
+  assert.equal(pick(coverIndex([["Game (USA) (Proto).png"]]), "Game"), "Game (USA) (Proto).png", "only a proto exists: still a box");
 });

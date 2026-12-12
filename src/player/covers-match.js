@@ -11,7 +11,7 @@ export function coverTitleKey(s) {
   return String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/&/g, " and ").replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/g, " ").trim().split(" ")
-    .filter(w => w && w !== "the" && w !== "and").map(w => COVER_ROMAN[w] !== undefined ? String(COVER_ROMAN[w]) : w.replace(/^0+(?=\d)/, "")).join(" ");
+    .filter(w => w && w !== "the" && w !== "and" && w !== "version").map(w => COVER_ROMAN[w] !== undefined ? String(COVER_ROMAN[w]) : w.replace(/^0+(?=\d)/, "")).join(" ");
 }
 const coverNums = key => key.split(" ").filter(w => /^\d+$/.test(w)).sort().join(",");
 const coverSorted = key => key.split(" ").sort().join(" ");
@@ -27,6 +27,7 @@ export function coverRegionRank(base) {
   for (const t of tags) for (const r of t.split(/\s*,\s*/)) { const i = COVER_REGIONS.indexOf(COVER_REGION_CODES[r] || r); if (i >= 0 && i < best) best = i; }
   return best;
 }
+export function coverIsPre(base) { return /\((?:[^)]*[ ,])?(beta|proto|demo|sample)\b[^)]*\)|\[p\]/i.test(base); } // never before a real release, whatever its region
 export function coverIsAlt(base) { return /\((rev|beta|proto|demo|sample|alt|pirate|unl)[^)]*\)|\[(h|b|t|tr|a|o|f|p)\b[^\]]*\]/i.test(base); } // and an old catalogue's [h]ack, [b]ad dump, [tr]anslation
 
 // A list's entries → its picture file names: blobs (mode 100644) ending .png. Git symlinks (mode 120000) are left out:
@@ -66,14 +67,14 @@ export function coverIndex(lists) {
       const key = coverTitleKey(base);
       if (!key) continue;
       out.push({name, base, list, key, sorted: coverSorted(key), nums: coverNums(key), cut: coverTitleKey(coverCutFile(base)), words: new Set(key.split(" ")),
-        region: coverRegionRank(base), alt: coverIsAlt(base) ? 1 : 0, tags: (base.match(/[([]/g) || []).length});
+        region: coverRegionRank(base), pre: coverIsPre(base) ? 1 : 0, alt: coverIsAlt(base) ? 1 : 0, tags: (base.match(/[([]/g) || []).length});
     }
   });
   return out;
 }
 export const COVER_JACCARD = 0.8;
 const coverJaccard = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / (a.size + b.size - n); };
-const coverPrefer = (a, b) => a.region - b.region || a.alt - b.alt || a.tags - b.tags || a.list - b.list || a.name.localeCompare(b.name); // fewest tags: the plain release before a re-release or a collection
+const coverPrefer = (a, b) => a.pre - b.pre || a.region - b.region || a.alt - b.alt || a.tags - b.tags || a.list - b.list || a.name.localeCompare(b.name); // fewest tags: the plain release before a re-release or a collection
 
 // The files that are this game, best first (US box, then World, Europe, Japan; a plain release before a revision, a
 // beta or a re-release; the first list before the second), or [] when nothing clears the bar. Tiers: the same key; the same words in
@@ -81,6 +82,21 @@ const coverPrefer = (a, b) => a.region - b.region || a.alt - b.alt || a.tags - b
 // exactly one game fits; the best word overlap ≥ 0.8. Past the first tier the numbers must be the same set: a "2"
 // never becomes a "3" or no number at all.
 export function coverCandidates(title, index) {
+  const c = coverCandidatesExact(title, index);
+  if (c.length) return c;
+  const k = coverTitleKey(title), words = k.split(" ");
+  if (!k || !index || !index.length) return [];
+  // an initialism ("ABCD 2") → the one name whose first words start with those letters; a first game's "1" or none ("X 1" ↔ "X")
+  if (/^[a-z]{3,6}$/.test(words[0])) {
+    const names = new Set();
+    for (const e of index) { const w = e.key.split(" "); if (w.length >= words[0].length && w.slice(0, words[0].length).map(x => x[0]).join("") === words[0]) names.add(w.slice(0, words[0].length).join(" ")); }
+    if (names.size === 1) { const r = coverCandidatesExact([...names][0] + " " + words.slice(1).join(" "), index); if (r.length) return r; }
+  }
+  if (words.length > 1 && words[words.length - 1] === "1") return coverCandidatesExact(words.slice(0, -1).join(" "), index);
+  if (!/\d/.test(k)) return coverCandidatesExact(k + " 1", index);
+  return [];
+}
+function coverCandidatesExact(title, index) {
   const k = coverTitleKey(title);
   if (!k || !index || !index.length) return [];
   const nums = coverNums(k), sorted = coverSorted(k), cutOurs = coverTitleKey(coverCutOurs(title));
