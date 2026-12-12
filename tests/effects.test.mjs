@@ -296,7 +296,7 @@ test("sound effects import (#1630 §3.5, §5.8): no effects, no line; some, the 
 test("sound effects menus (#1630 §5.9): the group shows for an imported game with effects; Mark sound effects… for every imported game; the Mark page has a worded button per track", async () => {
   const app = await fxApp({...fxGame(2, 1), "ff1roll-draft-albums/nes/plain/a.mid": JSON.stringify({capture: true, title: "A", order: 1, effect: {isEffect: false, reason: "loops", v: 1}})});
   const labels = g => j(app.run(`playerMenuItems(${g}).map(i => i.heading ? "# " + i.heading : i.label + (i.checked ? " ✓" : ""))`));
-  assert.deepEqual(labels(G).slice(-5), ["# Sound effects · 1", "Skip ✓", "Play with the songs", "Mark sound effects…", "Remove from this device…"]);
+  assert.deepEqual(labels(G).slice(-7), ["# Sound effects · 1", "Skip ✓", "Play with the songs", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this device…"]); // the Cover lines (./covers.js) sit before Mark
   assert.deepEqual(labels(`playerGames().find(g => g.id === "loc:nes/plain")`).slice(-2), ["Mark sound effects…", "Remove from this device…"]);
   app.run(`playerMarkOpen("loc:snes/fx-quest")`);
   const btns = j(app.run(`(() => { const out = []; const w = n => { if (!n) return; if (n.className === "psfxmove") out.push(n.getAttribute("aria-label")); for (const c of n.children || []) w(c); }; w(document.getElementById("playerbody")); return out; })()`));
