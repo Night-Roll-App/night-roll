@@ -345,3 +345,22 @@ test("covers (code review): switched off mid-lookup, no further request and noth
   await idle(app);
   assert.equal(st(app, SOM), "found", "on again: the pass runs");
 });
+
+test("covers: a page drawn before his pick (its game object holds the old URL) shows and lists the picture as it is now", async () => {
+  const app = await lib();
+  await app.run(`coverSet("${SOM}", {state: "found", blob: ${pic(512, 364)}, w: 512, h: 364})`);
+  await flush(10);
+  app.run(`globalThis.__oldG = playerGames().find(g => g.id === "${SOM}")`);
+  const oldUrl = app.run("__oldG.art");
+  assert.ok(oldUrl);
+  await app.run(`coverPickSave("${SOM}", ${pic(400, 560)}, "file", "my-scan.png")`);
+  await flush(10);
+  const now = app.run(`coverUrl("${SOM}")`);
+  assert.notEqual(now, oldUrl, "his pick has its own URL; the old one is revoked");
+  app.run(`coverMenuItems(__oldG)`);
+  assert.equal(app.run("__oldG.art"), now, "the … list reads the picture as it is now");
+  assert.match(app.run(`coverFill({innerHTML: ""}, __oldG).innerHTML`), new RegExp(now.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  await app.run(`coverUseDrawn("${SOM}")`);
+  await flush(10);
+  assert.equal(app.run(`coverFill({innerHTML: ""}, __oldG).innerHTML`).includes("<img"), false, "the drawn cover: no dead picture");
+});

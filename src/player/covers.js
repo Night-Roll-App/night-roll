@@ -96,6 +96,7 @@ export function coverArtSet(g) {
   if (!g || !g.system || g.house) return g;
   const u = coverUrl(g.id);
   if (u) { const r = S.covers.rows.get(g.id); g.art = u; g.artW = r.w || 0; g.artH = r.h || 0; }
+  else if (g.art) { delete g.art; delete g.artW; delete g.artH; } // a game object from before the picture changed (an open page's … list)
   return g;
 }
 export function coverState(id) { const r = S.covers.rows.get(id); return r ? r.state : ""; }
@@ -124,6 +125,7 @@ export function coverForget(id) { // the game left this device (playerRemoveGame
 export function coverFill(span, g) {
   if (!span) return span;
   const id = g && g.id;
+  if (g) coverArtSet(g); // the picture as it is now: g may come from a page drawn before his pick (its old URL is revoked)
   if (span.setAttribute) { if (id) span.setAttribute("data-cover", id); else if (span.removeAttribute) span.removeAttribute("data-cover"); }
   if (span.classList) span.classList.toggle("hasart", !!(g && g.art));
   span.innerHTML = g ? playerCover(g) : "";
@@ -426,6 +428,7 @@ export function coversSettingsBlock(body, rerender) {
 // ---- a game's "…" › Cover: Choose a cover…, Use the drawn cover, Find again
 export function coverMenuItems(g) {
   if (!g || !g.system || g.house || !COVER_SYSTEM_RULES[g.system]) return [];
+  coverArtSet(g); // as it is now, not as the page that opened this list saw it
   const st = coverState(g.id), items = [{heading: "Cover"}];
   items.push({label: "Choose a cover…", icon: COVER_ICON, run: () => coverPickOpen(g.id)});
   if (g.art) items.push({label: "Use the drawn cover", run: () => coverUseDrawn(g.id)});
