@@ -334,7 +334,13 @@ export function chipStreamScheduleChunk(idx, entry, when, offset, dur, anchor, b
 // same identity chipStart's own single looping source relies on (tickToSec
 // already divides by playRate; this multiplies it back out). The slice runs
 // from the note's own start to its end + a short release tail — up to the
-// NEXT note on this track, or +250ms, whichever comes first.
+// NEXT note on this track (less CHIP_SLICE_NEXT_GUARD), or +250ms, whichever comes first.
+// The guard (Josh #433, FF2 on NR Native: a tap blipped the next note too): a capture's ticks
+// are snapped to the beat grid while the render keeps the chip's raw timing, so the next
+// note's real onset sits up to ~50 ms BEFORE its tick (FF2's 23 songs measured: 7% of
+// boundaries past the 5 ms fade, worst 50 ms). Capped at half the gap: a short note keeps
+// half its sound. NR Native's ChipAudition.window is the same rule.
+export const CHIP_SLICE_NEXT_GUARD = 0.05;
 // Stream mode (chip.stream): only answers from a chunk chipStreamPump has
 // ALREADY cached — this never requests one from the worker. "else synth" is
 // simpler, and the chunks around the playhead are usually already there.
@@ -346,7 +352,8 @@ export function chipNoteSlice(tr, pitch, tick) {
   const noteEndTape = chip.lead + tickToSec(S.song, n.t + n.d) * S.playRate;
   let next = null;
   for (const o of tr.notes) if (!o.gone && o !== n && o.t > n.t && (next === null || o.t < next.t)) next = o;
-  const endTape = Math.min(noteEndTape + 0.25, next ? chip.lead + tickToSec(S.song, next.t) * S.playRate : Infinity);
+  const nextTape = next ? chip.lead + tickToSec(S.song, next.t) * S.playRate : Infinity;
+  const endTape = Math.min(noteEndTape + 0.25, nextTape - Math.min(CHIP_SLICE_NEXT_GUARD, (nextTape - startTape) / 2));
   if (chip.stream) {
     const idx = chipStreamIdxForTapeSec(startTape);
     const entry = chip.stream.cache.get(idx);

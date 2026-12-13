@@ -9399,7 +9399,14 @@ test("tap a note on a REGISTER chip song (nsf/gbs/spc): no per-note renderer, so
   await settle(run(`previewNote(0, 60, 0)`));
   starts = val(`globalThis.__srcStarts`);
   assert.equal(starts.length, 1);
-  assert.ok(Math.abs(starts[0].dur - 0.3) < 1e-9, "duration stops at the NEXT note's start (0.3s), shorter than the 250ms cap would allow: " + starts[0].dur);
+  assert.ok(Math.abs(starts[0].dur - (0.3 - val(`CHIP_SLICE_NEXT_GUARD`))) < 1e-9, "duration stops CHIP_SLICE_NEXT_GUARD before the NEXT note's tick (0.3s), shorter than the 250ms cap would allow: " + starts[0].dur);
+  // Josh #433 (FF2): the next note's real onset in the render sits up to ~50 ms before its snapped tick, so a slice to the tick
+  // blipped it. The guard is 50 ms, capped at half the gap: a 16th-long run keeps half of each note.
+  assert.equal(val(`CHIP_SLICE_NEXT_GUARD`), 0.05);
+  run(`globalThis.__srcStarts = []; song.tracks[0].notes = [{t: 0, d: 48, p: 60, v: 100}, {t: 48, d: 48, p: 64, v: 100}];`); // next note 0.05s later
+  await settle(run(`previewNote(0, 60, 0)`));
+  starts = val(`globalThis.__srcStarts`);
+  assert.ok(Math.abs(starts[0].dur - 0.025) < 1e-9, "a 50 ms gap: half of it (25 ms), not cut to nothing: " + starts[0].dur);
 
   // no buffers for this track yet (render not done, or dropped silent): synth
   run(`globalThis.__srcStarts = []; globalThis.__sched = 0; chip.buffers = {};`);
