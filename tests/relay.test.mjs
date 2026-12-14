@@ -100,10 +100,20 @@ test("auto: a chat turn with the address down is probed first, then streamed fro
 test("relay: every bridge call takes the relay; a call the relay may not carry is refused here", async () => {
   const { log, go } = await mk({ road: "relay" });
   assert.equal(JSON.parse((await go("/v1/status")).text).via, "relay");
-  const no = await go("/v1/sessions/song", {});
-  assert.equal(no.status, 403); assert.match(no.text, /through the relay/);
+  for (const [path, init] of [["/v1/stems/s1", { method: "POST", body: "{}" }], ["/v1/parts/p1", {}], ["/v1/sessions/song", { method: "DELETE" }]]) {
+    const no = await go(path, init);
+    assert.equal(no.status, 403, path); assert.match(no.text, /through the relay/);
+  }
   assert.equal(log.direct.length, 0);
   assert.equal(log.relay.length, 1);
+});
+
+test("relay (to-do #369): Stop reaches the Mac's job, and the chat's usage line is read through the relay", async () => {
+  const { log, go } = await mk({ road: "relay" });
+  assert.equal((await go("/v1/jobs/nr-9-abc", { method: "DELETE" })).status, 200);
+  assert.equal(JSON.parse((await go("/v1/sessions/" + encodeURIComponent("albums/x/y.mid"), { cache: "no-store" })).text).via, "relay");
+  assert.deepEqual(log.relay.map(r => r.method + " " + r.path), ["DELETE /v1/jobs/nr-9-abc", "GET /v1/sessions/albums%2Fx%2Fy.mid"]);
+  assert.equal(log.direct.length, 0);
 });
 
 test("direct: the relay is never used, even with the address down", async () => {
