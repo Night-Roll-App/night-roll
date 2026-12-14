@@ -80,7 +80,7 @@ export function aiRunTest() {
 export function aiBackendRows() { // the AI section shows the rows the chosen backend uses
   const browser = document.getElementById("cfgaibackend").value === "browser";
   for (const id of ["cfgaibrowserrow", "cfgaihelpbrowser"]) document.getElementById(id).style.display = browser ? "" : "none";
-  for (const id of ["cfgaiurlrow", "cfgaimodelrow", "cfgaikeyrow", "cfgaihelpremote"]) document.getElementById(id).style.display = browser ? "none" : "";
+  for (const id of ["cfgaiurlrow", "cfgaimodelrow", "cfgaikeyrow", "cfgaihelpremote", "cfgairelayrow", "cfgairoadrow", "cfgairelayout"]) document.getElementById(id).style.display = browser ? "none" : "";
 }
 // ---- in-browser backend: WebLLM (MLC), loaded only when chosen. First
 // third-party-hosted runtime dependency (code from jsdelivr, weights from

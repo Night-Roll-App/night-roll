@@ -1,0 +1,136 @@
+// tests/relay.test.mjs — the Mac away from home (src/ask/relay.js, docs/plans/2026-12-14-web-relay.md): which road a
+// bridge call takes (the address, or the relay over a pairing) and the fall-back between them. The relay is a fake link
+// under the real vendored AppRelay.js: no relay traffic, no real pairing, no IndexedDB of this machine.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createApp } from "./harness.mjs";
+import * as AppRelay from "../vendor/link/AppRelay.js";
+
+const URL0 = "http://mac.test:8787";
+const enc = new TextEncoder();
+const INFO = JSON.stringify({ id: "p1", name: "Night Roll on Mac", kind: "relay", host: "relay.example", code: "ABCD-1234", pairedAt: 1 });
+
+// direct: "up" answers 200, "down" throws TypeError, "hang" never answers (until its signal aborts)
+async function mk({ road = "auto", paired = true, direct = "up" } = {}) {
+  const storage = { "ff1roll-ai-hosts": "[]" };
+  if (paired) storage["ff1roll-ai-relay"] = INFO;
+  if (road !== "auto") storage["ff1roll-ai-road"] = road;
+  const app = await createApp({ storage });
+  const log = { direct: [], relay: [], other: [] };
+  const answer = (status, o) => ({ status, type: "application/json", body: enc.encode(JSON.stringify(o)) });
+  const link = {
+    async rpc(method, path, appId, body, fields) {
+      log.relay.push({ method, path, appId, fields });
+      if (path === "/v1/chat/completions") return answer(202, { job: fields.job, status: "running" });
+      if (path.startsWith("/v1/jobs/")) return answer(200, { status: "done", text: "hi", result: { content: "hi from the relay" } });
+      return answer(200, { via: "relay" });
+    },
+    async rpcBytes() { throw new Error("not used"); },
+    stop() {},
+  };
+  const store = { all: async () => [{ id: "p1" }], put: async () => {}, del: async () => {} };
+  app.context.__mods = Promise.resolve([{ createLink: () => link, idbStore: () => store }, AppRelay]);
+  app.context.__state = { direct };
+  app.context.fetch = async (url, init = {}) => {
+    if (!String(url).startsWith(URL0)) { log.other.push(String(url)); return new Response("{}", { status: 200 }); }
+    log.direct.push({ url: String(url), method: init.method || "GET" });
+    const how = app.context.__state.direct;
+    if (how === "down") throw new TypeError("Load failed");
+    if (how === "hang") return new Promise((_, reject) => init.signal && init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    return new Response(JSON.stringify({ via: "direct" }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  app.run(`
+    S.relayMods = __mods; S.relayFetchOrig = null; S.relayLink = null; S.relayDirect = {up: null, at: 0};
+    saveCfg({aiUrl: "${URL0}", aiBackend: "remote"});
+    if (relayInfo()) relayInstall(); // as initRelay1 does at boot
+  `);
+  return { app, log, go: (path, init) => app.run(`fetch(${JSON.stringify(URL0 + path)}, ${JSON.stringify(init || {})}).then(async r => ({status: r.status, text: await r.text()}))`) };
+}
+
+test("no pairing: nothing is wrapped, every call goes where it always went", async () => {
+  const { app, log, go } = await mk({ paired: false });
+  assert.equal(app.run(`S.relayFetchOrig`), null, "fetch is not wrapped until a pairing exists");
+  const r = await go("/v1/status");
+  assert.equal(JSON.parse(r.text).via, "direct");
+  assert.equal(log.relay.length, 0);
+});
+
+test("auto: the address while it answers; other sites are never touched", async () => {
+  const { app, log, go } = await mk();
+  assert.equal(JSON.parse((await go("/v1/status?app=night-roll")).text).via, "direct");
+  await app.run(`fetch("https://api.github.com/x")`);
+  assert.deepEqual(log.other.filter(u => !u.startsWith("albums/")), ["https://api.github.com/x"]);
+  assert.equal(log.relay.length, 0);
+  assert.equal(app.run(`S.relayRoad`), "direct");
+});
+
+test("auto: the address down → a read goes through the relay at once, and the next calls skip the address for a while", async () => {
+  const { app, log, go } = await mk({ direct: "down" });
+  const r = await go("/v1/status?app=night-roll");
+  assert.equal(JSON.parse(r.text).via, "relay");
+  assert.equal(log.direct.length, 1); assert.equal(log.relay[0].path, "/v1/status?app=night-roll"); assert.equal(log.relay[0].appId, "night-roll");
+  await go("/v1/inbox?since=0&app=night-roll");
+  assert.equal(log.direct.length, 1, "the address is not tried again within the minute");
+  assert.equal(app.run(`S.relayRoad`), "relay");
+  app.run(`S.relayDirect.at = Date.now() - 61000`); app.context.__state.direct = "up";
+  assert.equal(JSON.parse((await go("/v1/status")).text).via, "direct", "after a minute the address is tried again, and wins");
+});
+
+test("auto: an address that hangs is given up after 4 s, not a minute", async () => {
+  const { app, log, go } = await mk({ direct: "hang" });
+  const p = go("/v1/status");
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  app.tick(app.run(`RELAY_PROBE_MS`)); // the harness's clock: 4 s pass, and the address is given up
+  const r = await p;
+  assert.equal(JSON.parse(r.text).via, "relay");
+  assert.equal(log.direct.length, 1);
+});
+
+test("auto: a chat turn with the address down is probed first, then streamed from the relay's job reads", async () => {
+  const { app, log, go } = await mk({ direct: "down" });
+  const r = await go("/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json", "x-nr-job": "nr-9-abc", "x-nr-song": "albums/x/y.mid" }, body: JSON.stringify({ stream: true, messages: [] }) });
+  assert.equal(r.status, 200);
+  assert.match(r.text, /hi from the relay/); assert.match(r.text, /\[DONE\]/);
+  assert.deepEqual(log.direct.map(d => d.url), [URL0 + "/v1/status?app=night-roll"], "one probe, no chat sent to a dead address");
+  assert.deepEqual(log.relay[0].fields, { song: "albums/x/y.mid", job: "nr-9-abc" });
+  assert.equal(log.relay[1].path, "/v1/jobs/nr-9-abc");
+});
+
+test("relay: every bridge call takes the relay; a call the relay may not carry is refused here", async () => {
+  const { log, go } = await mk({ road: "relay" });
+  assert.equal(JSON.parse((await go("/v1/status")).text).via, "relay");
+  const no = await go("/v1/sessions/song", {});
+  assert.equal(no.status, 403); assert.match(no.text, /through the relay/);
+  assert.equal(log.direct.length, 0);
+  assert.equal(log.relay.length, 1);
+});
+
+test("direct: the relay is never used, even with the address down", async () => {
+  const { log, go } = await mk({ road: "direct", direct: "down" });
+  await assert.rejects(go("/v1/status"), /Load failed/);
+  assert.equal(log.relay.length, 0);
+});
+
+test("a send other than a chat turn that fails on the address is not sent again (its caller checks delivery), but the next call takes the relay", async () => {
+  const { app, log, go } = await mk();
+  app.run(`S.relayDirect = {up: true, at: Date.now()}`); app.context.__state.direct = "down";
+  await assert.rejects(go("/v1/terminal", { method: "POST", body: "{}" }), /Load failed/);
+  assert.equal(log.relay.length, 0);
+  await go("/v1/terminal", { method: "POST", body: "{}" });
+  assert.equal(log.relay.length, 1);
+});
+
+test("the link's own road (a pairing by address posts to <server>/relay/) never passes through the wrapper", async () => {
+  const { app, log } = await mk({ road: "relay" });
+  assert.equal(app.run(`relayIsBridgeCall("${URL0}/relay/rh-abc/json?poll=1")`), false);
+  assert.equal(app.run(`relayIsBridgeCall("${URL0}/v1/status")`), true);
+  app.run(`saveCfg({aiBackend: "browser"})`);
+  assert.equal(app.run(`relayIsBridgeCall("${URL0}/v1/status")`), false, "the in-browser model: no bridge at all");
+  assert.equal(log.relay.length, 0);
+});
+
+test("vendor/link is Roundhouse's, unchanged: link-sync --check", () => {
+  const r = spawnSync(process.execPath, ["tools/link-sync.mjs", "--check"], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+});

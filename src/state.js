@@ -394,6 +394,9 @@ export const S = {
   askClearArm: null, // Clear chat's first tap armed it: {t: disarm timer, key: the chat it would clear} (src/ask/sheet.js askClearArmSet)
   askPartial: {}, // job id → the words streamed so far (the AI library keeps it; sheet.js aliases it)
   aiHost: null, // the AI library's host adapter, built once by askHost() (src/ask/host.js)
+  // the relay road (src/ask/relay.js, docs/plans/2026-12-14-web-relay.md): the page's own fetch once wrapped, the
+  // vendored Link.js/AppRelay.js modules (a Promise), the live link, the address's last answer, and the road used last
+  relayFetchOrig: null, relayMods: null, relayLink: null, relayDirect: {up: null, at: 0}, relayRoad: "direct", relayProbing: null, relayPairing: false,
   annotateBusy: false, // ✦ Annotate this song: one run at a time (src/ask/annotate.js)
   annotateLast: null, // the last run's {written, skipped, merged, windows, items} / {error} / {cancelled}
   askModelCache: null,

@@ -330,6 +330,14 @@ document.getElementById("cfgaitest").addEventListener("click", aiRunTest);
 document.getElementById("cfgaitestb").addEventListener("click", aiRunTest);
 document.getElementById("cfgaiurl").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); aiRunTest(); } });
 document.getElementById("cfgaibackend").addEventListener("change", aiBackendRows);
+if (relayInfo()) relayInstall();
+const el = id => document.getElementById(id);
+if (!el("cfgairelaypair")) return;
+el("cfgairelaypair").addEventListener("click", () => relayFormShow(el("cfgairelayform").style.display === "none"));
+el("cfgairelaycancel").addEventListener("click", () => { relayFormShow(false); relaySay("", ""); });
+el("cfgairelaygo").addEventListener("click", async () => {
+el("cfgairelayforget").addEventListener("click", () => { relayForget(); });
+el("cfgairoad").addEventListener("change", () => {
 try { const m = localStorage.getItem("ff1roll-ask-mode"); S.askTerminal = m === "terminal" || m === "general"; S.askGeneral = S.askTerminal; } catch (err) { S.askGeneral = S.askTerminal = false; }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { flushBackupNow(); undoFlush(); } });
 if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("pagehide", () => undoFlush());
