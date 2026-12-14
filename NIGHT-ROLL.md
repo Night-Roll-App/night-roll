@@ -3106,8 +3106,9 @@ precache). The keys are non-extractable CryptoKeys in IndexedDB (`night-roll-lin
 summary (`ff1roll-ai-relay`) and the road (`ff1roll-ai-road`: auto / relay / direct). A chat turn through the relay
 is a job the bridge starts at once and AppRelay reads every 1.5 s, replayed as SSE, so the library's chat loop is
 unchanged. Stop on a chat (a job's DELETE) and the chat's usage line (GET /v1/sessions/<key>) go through the relay
-too (to-do #369). Calls the bridge does not take through the relay (Clear and Compact of a session, terminal-prefs,
-stems, parts) are answered 403 in the page: the relay bridge (Roundhouse) has no stems or parts routes at all.
+too (to-do #369), and so does Write part (`/v1/parts`: start, reads, cancel, kept; to-do #443, Roundhouse
+bridge/parts.mjs; a start's JSON up to 256 KB). Calls the bridge does not take through the relay (Clear and Compact of
+a session, terminal-prefs, stems) are answered 403 in the page: stems stay off the relay (a recording is too big).
 
 **Never hand-edit anything under `vendor/ai/`** — `ai-sync --check` fails
 ("edit in claude-bridge, then sync") the moment a file's hash stops matching
