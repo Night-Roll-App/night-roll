@@ -3099,7 +3099,9 @@ node tools/ai-sync.mjs --check                  # npm test: hashes match vendor/
 **The relay road (`vendor/link/`, to-do #368, docs/plans/2026-12-14-web-relay.md).** Away from home the bridge's
 address does not answer, so `src/ask/relay.js` wraps `fetch` once a relay pairing exists (`initRelay1`): every call
 under `aiUrl()` goes to the address while it answers (kept 60 s; a read that fails, or hangs 4 s, is sent again through
-the relay at once), else through the relay as a signed rpc. The relay code is Roundhouse's `board/src/Bridge/Link.js`
+the relay at once), else through the relay as a signed rpc. That choice is Roundhouse's shared one (`createRoads` in
+`AppRelay.js`, to-do #477; its native apps make the same one in BridgeChat's BridgeRoad): `relayRoads()` hands it this
+page's fetch, link, road setting and clock. The relay code is Roundhouse's `board/src/Bridge/Link.js`
 and `AppRelay.js`, vendored unchanged by `node tools/link-sync.mjs --ref <sha>` (`--check` in tests/relay.test.mjs;
 never hand-edit `vendor/link/`) and loaded with a dynamic `import()` only when a pairing exists (no modulepreload, no
 precache). The keys are non-extractable CryptoKeys in IndexedDB (`night-roll-link`); localStorage keeps only the

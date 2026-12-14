@@ -4,7 +4,8 @@ import { aiHeaders } from "./backend.js";
 import { cfg } from "../platform/storage.js";
 // The Mac away from home (docs/plans/2026-12-14-web-relay.md, to-do #368): every bridge call is a fetch under
 // aiUrl(), so ONE wrapper around fetch picks the road for all of them, the AI library's included: straight to the
-// bridge's address as always, or through the relay over a pairing this device made once. The relay code is
+// bridge's address as always, or through the relay over a pairing this device made once. Which road is Roundhouse's
+// shared choice (createRoads, to-do #477), the same one its native apps make. The relay code is
 // Roundhouse's, vendored unchanged into vendor/link/ (tools/link-sync.mjs) and imported only once a pairing exists.
 // Keys stay in IndexedDB as non-extractable CryptoKeys (Link.js idbStore); localStorage holds only RELAY_INFO_KEY's
 // summary (name, kind, code: nothing secret) and the road.
@@ -35,14 +36,6 @@ export function relayIsBridgeCall(url) {
 // the link's own posts and polls never pass through the wrapper (a link by address would otherwise relay itself)
 function relayTransportOpts() { const f = S.relayFetchOrig || globalThis.fetch; return {fetchImpl: (...a) => f.call(globalThis, ...a)}; }
 function relayUrlOf(input) { return typeof input === "string" ? input : input && typeof input.url === "string" ? input.url : String(input); }
-function relayMethodOf(input, init) { return String((init && init.method) || (input && typeof input === "object" && input.method) || "GET").toUpperCase(); }
-function relayHeader(init, name) { // a Headers or a plain object, either case
-  const h = init && init.headers;
-  if (!h) return null;
-  if (typeof h.get === "function") return h.get(name);
-  const k = Object.keys(h).find(x => x.toLowerCase() === name);
-  return k ? String(h[k]) : null;
-}
 
 async function relayLinkFetch() {
   if (!S.relayLink) {
@@ -60,56 +53,33 @@ export async function relayVia(input, init) {
   S.relayRoad = "relay";
   return f(input, init);
 }
-function relayMark(up) { S.relayDirect = {up, at: Date.now()}; if (!up) S.relayRoad = "relay"; else S.relayRoad = "direct"; }
-function relayFresh() { return S.relayDirect.at && Date.now() - S.relayDirect.at < RELAY_DIRECT_TTL_MS; }
-// the page's own fetch with a time limit; a time-out is a network failure, the caller's own abort stays an abort
-async function relayDirectFetch(input, init, ms) {
-  const own = init && init.signal;
-  if (!ms) return S.relayFetchOrig.call(globalThis, input, init);
-  const ctl = new AbortController();
-  let timedOut = false;
-  const t = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
-  const onAbort = () => ctl.abort();
-  if (own) { if (own.aborted) ctl.abort(); else own.addEventListener("abort", onAbort, {once: true}); }
-  try { return await S.relayFetchOrig.call(globalThis, input, {...(init || {}), signal: ctl.signal}); }
-  catch (err) { if (timedOut) throw new TypeError("no answer from the bridge's address in " + ms / 1000 + " s"); throw err; }
-  finally { clearTimeout(t); if (own) own.removeEventListener("abort", onAbort); }
+// The road (to-do #477): Roundhouse's createRoads (vendor/link/AppRelay.js), the one choice every app makes, with this
+// page's fetch, its relay link, its Settings → AI road and the page's own clock. "direct": the address, always; "relay":
+// the relay, always; "auto": the address while it answers (kept 60 s; a read that fails or hangs 4 s goes again through
+// the relay at once; any other call with no fresh answer is probed first), else the relay.
+export async function relayRoads() {
+  if (!S.relayChooser) {
+    const [, A] = await relayModules();
+    S.relayChooser = S.relayChooser || A.createRoads({
+      direct: (input, init) => S.relayFetchOrig.call(globalThis, input, init),
+      relay: relayLinkFetch,
+      mode: relayRoadPref,
+      probeUrl: () => aiUrl() + "/v1/status?app=" + RELAY_APP,
+      probeInit: () => ({headers: aiHeaders()}),
+      ttlMs: RELAY_DIRECT_TTL_MS, probeMs: RELAY_PROBE_MS,
+      onRoad: road => { S.relayRoad = road; relayRender(); },
+      clock: {now: () => Date.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t)},
+    });
+  }
+  return S.relayChooser;
 }
-// one GET /v1/status to the address: any HTTP answer means it is there
-export function relayProbe() {
-  if (S.relayProbing) return S.relayProbing;
-  S.relayProbing = (async () => {
-    try { await relayDirectFetch(aiUrl() + "/v1/status?app=" + RELAY_APP, {headers: aiHeaders(), cache: "no-store"}, RELAY_PROBE_MS); relayMark(true); }
-    catch (err) { relayMark(false); }
-    finally { S.relayProbing = null; }
-    return S.relayDirect.up;
-  })();
-  return S.relayProbing;
-}
-// The wrapper around fetch, installed only while a pairing exists. "direct": the address, always; "relay": the relay,
-// always; "auto": the address while it answers (kept 60 s), else the relay. A GET, or a chat turn (the bridge keys it by
-// its x-nr-job, so a second send is the same turn), that fails on the network is sent again through the relay at once;
-// any other send is not (its caller asks the bridge whether it arrived), but the next call takes the relay.
+// The wrapper around fetch, installed only while a pairing exists: every bridge call takes the road createRoads picks.
+// "direct" needs no relay code at all, so it never loads vendor/link.
 export async function relayFetchWrap(input, init) {
   const url = relayUrlOf(input);
   if (!relayInfo() || !relayIsBridgeCall(url)) return S.relayFetchOrig.call(globalThis, input, init);
-  const road = relayRoadPref();
-  if (road === "direct") return S.relayFetchOrig.call(globalThis, input, init);
-  if (road === "relay") return relayVia(input, init);
-  const method = relayMethodOf(input, init);
-  const retry = method === "GET" || (method === "POST" && /\/v1\/chat\/completions$/.test(url.split("?")[0]) && !!relayHeader(init, "x-nr-job"));
-  if (!relayFresh() && method !== "GET") await relayProbe();
-  if (relayFresh() && S.relayDirect.up === false) return relayVia(input, init);
-  try {
-    const r = await relayDirectFetch(input, init, relayFresh() ? 0 : RELAY_PROBE_MS);
-    relayMark(true);
-    return r;
-  } catch (err) {
-    if (init && init.signal && init.signal.aborted) throw err; // the caller's own Stop
-    relayMark(false);
-    if (retry) return relayVia(input, init);
-    throw err;
-  }
+  if (relayRoadPref() === "direct") { S.relayRoad = "direct"; return S.relayFetchOrig.call(globalThis, input, init); }
+  return (await relayRoads()).fetch(input, init);
 }
 export function relayInstall() {
   if (S.relayFetchOrig || typeof globalThis.fetch !== "function") return;
@@ -137,7 +107,7 @@ export async function relayPair(text, via, say) {
     const host = (() => { try { return new URL(p.kind === "direct" ? p.address : p.relay).host; } catch (err) { return ""; } })();
     localStorage.setItem(RELAY_INFO_KEY, JSON.stringify({id: p.id, name: p.name, kind: p.kind, host, code: p.code, pairedAt: p.pairedAt}));
     if (S.relayLink) { S.relayLink.stop(); S.relayLink = null; }
-    S.relayDirect = {up: null, at: 0};
+    if (S.relayChooser) S.relayChooser.reset();
     relayInstall();
     say("✓ Paired (code " + p.code + "). Away from home the AI goes through the relay.", "ok");
   } catch (err) { say("⚠ " + String(err && err.message || err), "err"); }
@@ -190,7 +160,7 @@ export function initRelay1() {
   el("cfgairelayforget").addEventListener("click", () => { relayForget(); });
   el("cfgairoad").addEventListener("change", () => {
     try { localStorage.setItem(RELAY_ROAD_KEY, el("cfgairoad").value); } catch (err) { /* private mode: auto */ }
-    S.relayDirect = {up: null, at: 0};
+    if (S.relayChooser) S.relayChooser.reset();
     relayRender();
   });
 }
