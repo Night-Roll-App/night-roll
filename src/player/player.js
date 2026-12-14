@@ -28,6 +28,7 @@ import { appConfirmImpl as appConfirm } from "../ui/chrome.js"; // same layer: t
 import { segTitle, titleCaseSlug, folderOf, slugTitle } from "../model/catalog.js";
 import { isCaptureKey, albumMetaCache, albumMetaFor } from "../model/provenance.js";
 import { bundledPath } from "../platform/folder.js";
+import { coverBoxName } from "./covers.js";
 import { recentSongs } from "../platform/base.js";
 import { idbDraftDelete, impSrcDelete, idbNsfGet } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
@@ -44,7 +45,7 @@ import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-mod
 import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
 import { cloudStateSoon } from "./cloud-state.js";
-import { coverArtSet, coverBoxName, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue } from "./covers.js";
+import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
