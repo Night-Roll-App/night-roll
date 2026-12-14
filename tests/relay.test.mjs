@@ -41,7 +41,7 @@ async function mk({ road = "auto", paired = true, direct = "up" } = {}) {
     return new Response(JSON.stringify({ via: "direct" }), { status: 200, headers: { "content-type": "application/json" } });
   };
   app.run(`
-    S.relayMods = __mods; S.relayFetchOrig = null; S.relayLink = null; S.relayDirect = {up: null, at: 0};
+    S.relayMods = __mods; S.relayFetchOrig = null; S.relayLink = null; S.relayChooser = null;
     saveCfg({aiUrl: "${URL0}", aiBackend: "remote"});
     if (relayInfo()) relayInstall(); // as initRelay1 does at boot
   `);
@@ -73,7 +73,7 @@ test("auto: the address down → a read goes through the relay at once, and the 
   await go("/v1/inbox?since=0&app=night-roll");
   assert.equal(log.direct.length, 1, "the address is not tried again within the minute");
   assert.equal(app.run(`S.relayRoad`), "relay");
-  app.run(`S.relayDirect.at = Date.now() - 61000`); app.context.__state.direct = "up";
+  app.run(`S.relayChooser.mark(false, Date.now() - 61000)`); app.context.__state.direct = "up";
   assert.equal(JSON.parse((await go("/v1/status")).text).via, "direct", "after a minute the address is tried again, and wins");
 });
 
@@ -137,7 +137,7 @@ test("direct: the relay is never used, even with the address down", async () => 
 
 test("a send other than a chat turn that fails on the address is not sent again (its caller checks delivery), but the next call takes the relay", async () => {
   const { app, log, go } = await mk();
-  app.run(`S.relayDirect = {up: true, at: Date.now()}`); app.context.__state.direct = "down";
+  await app.run(`relayRoads().then(r => r.mark(true))`); app.context.__state.direct = "down";
   await assert.rejects(go("/v1/terminal", { method: "POST", body: "{}" }), /Load failed/);
   assert.equal(log.relay.length, 0);
   await go("/v1/terminal", { method: "POST", body: "{}" });
@@ -151,6 +151,17 @@ test("the link's own road (a pairing by address posts to <server>/relay/) never 
   app.run(`saveCfg({aiBackend: "browser"})`);
   assert.equal(app.run(`relayIsBridgeCall("${URL0}/v1/status")`), false, "the in-browser model: no bridge at all");
   assert.equal(log.relay.length, 0);
+});
+
+test("the road is Roundhouse's shared choice (createRoads, to-do #477): the road in use is the page's to show", async () => {
+  const { app, go } = await mk({ direct: "down" });
+  await go("/v1/status");
+  assert.equal(app.run(`S.relayRoad`), "relay");
+  assert.equal(app.run(`S.relayChooser.state().up`), false);
+  app.context.__state.direct = "up";
+  app.run(`localStorage.setItem("ff1roll-ai-road", "direct")`);
+  assert.equal(JSON.parse((await go("/v1/status")).text).via, "direct", "his setting wins over the remembered answer");
+  assert.equal(app.run(`S.relayRoad`), "direct");
 });
 
 test("vendor/link is Roundhouse's, unchanged: link-sync --check", () => {

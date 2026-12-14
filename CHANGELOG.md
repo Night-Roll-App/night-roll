@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- The AI's road to the Mac (the address at home, the relay away) is now chosen by the same shared code as the Roundhouse apps (to-do #477). Settings → AI's Road works as before (auto, relay, direct); nothing to change on your side.
 - Write part works with the Mac bridge again, at home and away (through the relay): the note model and the Claude writers write takes as before. Stems still need the Mac's address.
 - Away from home, through the relay: Stop on an AI reply now stops it on the Mac too, and the chat's usage line shows again. Write part and stems still need the Mac's address.
 - The ✦ AI panel reaches your Mac away from home. Settings › AI model › relay › Pair…: paste the pairing text from Pair a device on the Mac's board and type the code this device shows into the Mac's dialog, once. After that, when the Mac's address does not answer (no Tailscale, another network) the chat, the Worker tab and status go through the relay instead, and back to the address when it answers again. The road row can force always or never the relay.
