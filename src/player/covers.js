@@ -151,9 +151,10 @@ export function coverSet(id, row) { // replace a game's row: memory at once (and
   if (old && old.blob !== row.blob) coverRevoke(old);
   const keep = {};
   for (const k of COVER_KEEP) if (row[k] !== undefined) keep[k] = row[k];
-  if (keep.box === undefined && old && old.box) keep.box = old.box; // the usual box's name outlives a swipe
+  if (keep.box === undefined && old) { const b = old.box || (old.state === "found" ? old.file : undefined); if (b) keep.box = b; } // the usual box's name outlives a swipe (a row found before this build has none: its file is it)
   c.rows.set(id, {...keep, url: old && old.blob === row.blob ? old.url : null, data: old && old.blob === row.blob ? old.data : undefined});
   coverSwap(id);
+  coverStripPaint(id); // an open page's strip moves to the cover it has now (never under his finger)
   coversStatusPaint();
   return coverDbPut("covers", id, keep).catch(err => console.log("[covers] not saved: " + (err && err.message))); // kept for this launch
 }
@@ -454,12 +455,12 @@ async function coverLookup(item) { // → {state: found, blob, w, h, source, fil
   const sys = await coverSystemIndex(item.system);
   if (!sys) return {state: item.force && item.have ? "keep" : "none", q};
   const order = coverLookupOrder(names, sys.index, want), fileOf = e => sys.repos[e.list].name + "/" + e.name;
-  if (item.force && want && !order.fits) return {state: "keep"};
+  if (item.force && want && !order.fits && item.have) return {state: "keep"}; // a game with no picture yet gets the usual box
   // his correction of a wrong match (Choose a cover…, a file that is not this game's by any of its names) stays
   if (item.force && item.manual && item.have && !coverCandidatesAll(names, sys.index).some(e => fileOf(e) === item.have)) return {state: "keep"};
   const first = order.list[0], usual = coverCandidatesAny(names, sys.index)[0], box = usual ? fileOf(usual) : undefined;
   if (item.force && first && item.have === fileOf(first)) return {state: "keep"};
-  const tries = item.force && want ? order.list.filter(e => coverRegionFit(coverRegionLabel(e.base), want) > 0) : order.list; // a 404 on that region's box never falls back to another region's
+  const tries = item.force && want && order.fits && item.have ? order.list.filter(e => coverRegionFit(coverRegionLabel(e.base), want) > 0) : order.list; // a 404 on that region's box never falls back to another region's
   for (const e of tries.slice(0, COVER_TRIES)) {
     const repo = sys.repos[e.list], file = repo.name + "/" + e.name;
     const kept = await coverAltBlob(item.id, file); // the album's page already downloaded it
@@ -792,6 +793,11 @@ export async function coverSlideChoose(id, sl) {
   }
   const it = sl.item;
   if (!it.blob) return false; // still on its way
+  // his correction (a pick from Choose a cover… that is none of this game's region boxes): kept as the first slide, so
+  // it is still there after a relaunch
+  if (r && r.state === "manual" && r.source === COVER_SOURCE && r.blob && !a.own && !a.items.some(x => x.file === r.file)) {
+    a.own = {state: r.state, blob: r.blob, w: r.w, h: r.h, source: r.source, file: r.file, at: r.at}; a.orig = null; coverAltsSave(a);
+  }
   if (r && r.blob && r.file === it.file && r.state !== "cleared" && r.source === COVER_SOURCE) return false;
   const pic = await coverShrink(it.blob);
   if (!pic || a.seq !== seq || c.alts !== a) return false;
@@ -826,13 +832,15 @@ const coverSlidesKey = slides => slides.map(sl => sl.kind + ":" + (sl.item ? sl.
 function coverSnapWatch(row, st, onMove, onSettle) {
   let t = null, last = -1;
   const at = () => Math.round(row.scrollLeft / Math.max(1, row.clientWidth));
-  const settle = () => { clearTimeout(t); t = setTimeout(() => { if (st.touching || !st.user) return; st.user = false; onSettle(at()); }, 180); };
-  row.addEventListener("touchstart", () => { st.touching = true; st.user = true; }, {passive: true});
+  // a tap (to open the viewer) moves nothing: only a slide other than the one his touch began on is chosen
+  const settle = () => { clearTimeout(t); t = setTimeout(() => { if (st.touching || !st.user) return; st.user = false; const i = at(); if (i !== st.from) onSettle(i); }, 180); };
+  const begin = () => { if (!st.user) st.from = at(); st.user = true; };
+  row.addEventListener("touchstart", () => { st.touching = true; begin(); }, {passive: true});
   const up = e => { if (e.touches && e.touches.length) return; st.touching = false; settle(); if (st.after) { const f = st.after; st.after = null; f(); } };
   row.addEventListener("touchend", up, {passive: true});
   row.addEventListener("touchcancel", up, {passive: true});
-  row.addEventListener("wheel", () => { st.user = true; }, {passive: true});
-  row.addEventListener("keydown", () => { st.user = true; });
+  row.addEventListener("wheel", begin, {passive: true});
+  row.addEventListener("keydown", begin);
   row.addEventListener("scroll", () => { const i = at(); if (i !== last) { last = i; onMove(i); } settle(); }, {passive: true});
 }
 function coverPlace(row, at) { // put the row on slide at once it is in the document (on a detached node scrollLeft stays 0)
@@ -873,13 +881,20 @@ function coverStripBuild(wrap, g) {
 }
 export function coverStripPaint(id) {
   if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
-  const wrap = document.querySelector('[data-coverstrip="' + coverCssId(id) + '"]');
+  const wrap = document.querySelector('[data-coverstrip="' + coverCssId(id) + '"]'), view = S.covers.view && S.covers.view.id === id;
+  if (!wrap && !view) return; // most rows changed have no page open (a scan pass)
   const g = playerGames().find(x => x.id === id);
   if (wrap && g) {
     const {slides} = coverSlides(g), st = wrap._st;
-    if (wrap.dataset.key === coverSlidesKey(slides) && slides.length > 1) { // the same slides: fill the frames that waited
+    if (wrap.dataset.key === coverSlidesKey(slides) && slides.length > 1) { // the same slides: fill the frames that waited, and stand on the cover
       const row = wrap.querySelector(".pscoverstrip");
       if (row) slides.forEach((sl, i) => { if (row.children[i]) coverSlideFill(row.children[i], g, sl); });
+      const {at} = coverSlides(g);
+      if (row && st && !st.touching && !st.user && String(at) !== wrap.dataset.at) {
+        wrap.dataset.at = String(at); coverPlace(row, at);
+        coverDotsSet(wrap.querySelector(".pscoverdots"), at);
+        const line = wrap.querySelector(".pscoverline"); if (line) line.textContent = coverSlideLine(slides[at], at, slides.length);
+      }
     } else if (st && st.touching) st.after = () => coverStripPaint(id); // never under his finger
     else coverStripBuild(wrap, g);
   }

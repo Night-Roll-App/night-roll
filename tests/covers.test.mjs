@@ -533,3 +533,30 @@ test("covers #408: the lock screen gets the game's cover (a data: URL, its size 
   assert.equal(app.run("S.__done"), 1);
   assert.equal(app.run(`coverArtData("${SOM}").src`), "data:image/png;base64,QQ==");
 });
+
+test("covers #408 (code review): a row found before this build keeps its box's name through a swipe; a region pass gives a game with no cover the usual box; a corrected match left by a swipe stays a slide after a relaunch", async () => {
+  const app = await lib({storage: {[D("snes/final-fantasy-iv/track-01.mid")]: draft("Prelude")}});
+  app.run("coversScan()");
+  await idle(app);
+  // an older build's row: no box
+  await app.run(`(() => { const r = S.covers.rows.get("${SOM}"); delete r.box; })()`);
+  await openAlbum(app, SOM);
+  await app.run(`coverSlideChoose("${SOM}", ${alt(app, SOM, "Germany")})`);
+  assert.match(app.run(`S.covers.rows.get("${SOM}").box`), /Secret of Mana \(USA\)\.png$/);
+  assert.match(app.run(`coverBoxName("${SOM}")`), /Secret of Mana/);
+  // no cover yet + a region it has no box of: the usual box, not nothing
+  await app.run(`coverForget("${CV3}")`);
+  app.run(`coverRegionSet("japan")`);
+  await idle(app);
+  assert.equal(st(app, CV3), "found");
+  assert.match(app.run(`S.covers.rows.get("${CV3}").file`), /\(USA\)/);
+  // his correction (another game's box from Choose a cover…), then a swipe, then a relaunch: still the first slide
+  const FF4 = "loc:snes/final-fantasy-iv";
+  await app.run(`coverSet("${FF4}", {state: "manual", blob: ${pic(512, 364)}, w: 512, h: 364, source: "libretro", file: "Nintendo_-_Super_Nintendo_Entertainment_System/Some Other Game (USA).png", at: 1})`);
+  await openAlbum(app, FF4);
+  await app.run(`coverSlideChoose("${FF4}", ${alt(app, FF4, "Japan")})`);
+  app.run("S.covers.alts = null");
+  await openAlbum(app, FF4);
+  assert.deepEqual(slides(app, FF4), ["own:USA", "alt:USA", "alt:Japan"]);
+  assert.match(app.run(`JSON.stringify(coverSlides(${gameOf(FF4)}).slides[0].row.file)`), /Some Other Game/);
+});
