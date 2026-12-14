@@ -1731,6 +1731,33 @@
   .pscoverpickimg img { max-width: 100%; max-height: 100%; border-radius: 4px; }
   .pscoverpickname { font-size: 0.8125rem; color: var(--dim); overflow-wrap: anywhere; }
   #pcoverpickfile { margin: 6px 0; }
+  /* the game page's covers (to-do #408): every region's box, one per slide, swiped; dots and "Japan · 2 of 4" under */
+  .pscoverwrap { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 8px; max-width: 100%; }
+  .pscoverwrap .psgamecover { margin-bottom: 0; }
+  .pscoverwrap.multi { width: min(100%, 280px); }
+  .pscoverstrip { display: flex; width: 100%; height: 168px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; cursor: zoom-in; outline: none; }
+  .pscoverstrip::-webkit-scrollbar { display: none; }
+  .pscoverslide { flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: flex-end; justify-content: center; }
+  .pscoverslide img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 10px; box-shadow: 0 0 0 1px var(--grid); }
+  .pscoverslide svg { display: block; height: 100%; width: auto; aspect-ratio: 1; border-radius: 14px; }
+  .pscoverwait { align-self: center; color: var(--dim); font-size: 1.25rem; }
+  .pscoverdots { display: flex; gap: 6px; justify-content: center; padding-top: 4px; }
+  .pscoverdots span { width: 6px; height: 6px; border-radius: 50%; background: var(--grid); }
+  .pscoverdots span.on { background: var(--accent); }
+  .pscoverline { font-size: 0.8125rem; color: var(--dim); text-align: center; }
+  .pscoverregionhd { margin: 10px 0 4px; }
+  .pscoverregion button { min-height: 36px; }
+  /* the full-screen viewer: over everything, the slides edge to edge; pinch zooms the one shown */
+  .pscoverview { position: fixed; inset: 0; z-index: 10000; background: rgba(13, 17, 32, 0.97); display: flex; flex-direction: column; }
+  .pscoverviewrow { flex: 1 1 auto; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
+  .pscoverviewrow::-webkit-scrollbar { display: none; }
+  .pscoverviewrow.zoomed { overflow-x: hidden; touch-action: none; }
+  .pscoverviewrow.zoomed .pscoverviewslide { touch-action: none; }
+  .pscoverviewslide { flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: calc(env(safe-area-inset-top, 0px) + 56px) 12px 12px; box-sizing: border-box; }
+  .pscoverviewslide img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 6px; transform-origin: center; will-change: transform; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .pscoverviewslide svg { width: min(80vw, 60vh); height: auto; border-radius: 14px; }
+  .pscoverviewx { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 8px); right: 12px; width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--grid); background: var(--panel, #161C30); color: var(--text); font-size: 1.125rem; }
+  .pscoverviewfoot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 14px); }
   .psgamecover { width: 168px; height: 168px; border-radius: 14px; margin-bottom: 8px; }
   .psmenuid { display: flex; align-items: center; gap: 12px; }
   .psmenuid .pscover { width: 48px; height: 48px; border-radius: 8px; }
@@ -1840,6 +1867,10 @@
     .psgameside { position: sticky; top: calc(var(--psbar, 44px) + 6px); align-items: flex-start; text-align: left; }
     .psgamecover { width: 100%; max-width: min(280px, 30dvh); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
     .psgamecover.hasart { width: auto; max-width: 100%; height: 200px; aspect-ratio: auto; }
+    .pscoverwrap { align-items: flex-start; }
+    .pscoverstrip { height: min(200px, 22dvh); } /* Play and Shuffle stay in the stuck column's reach under the dots and the region line */
+    .pscoverslide { justify-content: flex-start; }
+    .pscoverwrap.multi .pscoverdots, .pscoverwrap.multi .pscoverline { align-self: flex-start; padding-left: 2px; }
     body[data-edition="player"] #playerbody { min-height: 40vh; } /* a floating sheet keeps its height while a search empties the list (review S8); a phone is full screen */
   }
   #playerclose .xl { display: none; }

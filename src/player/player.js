@@ -46,7 +46,7 @@ import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
 import { cloudStateSoon } from "./cloud-state.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
-import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue } from "./covers.js";
+import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
@@ -482,7 +482,8 @@ export function playerBar() {
   playerStrip(game, waiting);
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
-  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: (game && game.artist) || "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(times || {})});
+  const art = game ? coverArtData(game.id, playerBar) : null; // the game's cover on the lock screen, the app's icon until it is ready
+  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: (game && game.artist) || "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(art ? {art} : {}), ...(times || {})});
 }
 // the Library's now-playing strip (plan §3.1, step 6): small cover, song, game, play/pause — the sheet covers the
 // whole phone, bar and all, so this is the only pause in reach while he browses. Hidden when no song is open. The
@@ -1245,7 +1246,8 @@ function renderGamePage(body, g) {
   const heard = listenOf(g.all.map(([, p]) => p));
   const listen = document.createElement("span"); listen.className = "psgamelisten"; listen.id = "playergamelisten"; // ./listen.js: absent until something was heard
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
-  side.append(coverEl(g, "psgamecover"), t, metaLine(g, playing, "psgamemeta", true), credit, listen, acts);
+  side.append(coverStripEl(g), t, metaLine(g, playing, "psgamemeta", true), credit, listen, acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
+  coverAltsOpen(g);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
   const tagged = new Set(g.tagged || []);

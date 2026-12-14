@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { coverTitleKey, coverReposFor, coverTreeNames, coverIndex, coverPick, coverCandidates, coverCandidatesAny, coverNearest, coverRegionRank } from "../src/player/covers-match.js";
+import { coverTitleKey, coverReposFor, coverTreeNames, coverIndex, coverPick, coverCandidates, coverCandidatesAny, coverNearest, coverRegionRank, coverRegionLabel, coverRegionFit, coverCandidatesAll, coverRegionFirst, coverAltPick } from "../src/player/covers-match.js";
 
 const FIX = new URL("./fixtures/covers/", import.meta.url);
 const json = f => JSON.parse(readFileSync(new URL(f, FIX), "utf8"));
@@ -181,4 +181,36 @@ test("ours is a file's whole subtitle, one game only: found; two games with that
   assert.equal(pick(n64, "ocarina-of-time"), "Legend of Zelda, The - Ocarina of Time (USA).png");
   const two = coverIndex([["Series A - The Island (USA).png", "Series B - The Island (USA).png"]]);
   assert.equal(pick(two, "The Island"), null, "two games: no guess");
+});
+
+// ---- regions (to-do #408, Josh #582/#583): one slide per region on the album's page; Covers for all games
+test("regions: a file's region label from its first tag with one; old catalogue codes; none → ''", () => {
+  assert.equal(coverRegionLabel("Secret of Mana (USA) (Virtual Console)"), "USA");
+  assert.equal(coverRegionLabel("Game (USA, Europe) (Rev 1)"), "USA, Europe");
+  assert.equal(coverRegionLabel("Castlevania (1988-12-19)(Konami)(EU)"), "Europe");
+  assert.equal(coverRegionLabel("Game (Proto)"), "");
+  assert.equal(coverRegionFit("Japan", "japan"), 3);
+  assert.equal(coverRegionFit("USA, Europe", "europe"), 2);
+  assert.equal(coverRegionFit("France", "europe"), 1, "a European country's box for Europe");
+  assert.equal(coverRegionFit("France", "usa"), 0);
+});
+
+test("regions: the album's slides — one per region, the best file of each, by every name of the game; no proto, no dump without a region, no shared label beside its own", () => {
+  const alts = (ix, names) => coverAltPick(coverCandidatesAll(names, ix)).map(e => e.name);
+  assert.deepEqual(alts(SNES, ["Secret of Mana"]), ["Secret of Mana (USA).png", "Secret of Mana (France).png", "Secret of Mana (Germany).png", "Secret of Mana (United Kingdom).png"]);
+  assert.ok(alts(SNES, ["Secret of Mana", "Seiken Densetsu 2"]).includes("Seiken Densetsu 2 (Japan).png"), "the zip's Japanese name brings the Japan box");
+  assert.deepEqual(alts(NES, ["Castlevania III"]), ["Castlevania III - Dracula's Curse (USA).png", "Castlevania III - Dracula's Curse (World) (Castlevania Anniversary Collection).png", "Castlevania III - Dracula's Curse (Europe).png"], "USA, Europe (a re-release) left out beside both");
+  assert.deepEqual(alts(SNES, ["Final Fantasy IV"]), ["Final Fantasy IV (USA).png", "Final Fantasy IV (Japan).png"]);
+  assert.ok(!alts(NES, ["Castlevania"]).some(n => /PlayChoice/.test(n)), "an old dump with no region is left out");
+  const ix = coverIndex([["Game (Japan) (Proto).png", "Game (USA) (Beta).png"]]);
+  assert.equal(alts(ix, ["Game"]).length, 2, "only pre-releases: they are what there is");
+  assert.ok(coverAltPick(coverCandidatesAll(["Secret of Mana"], SNES), 2).length === 2, "at most the cap");
+});
+
+test("regions: the wanted region first, its own box before a shared one; the usual order inside", () => {
+  const first = (ix, names, want) => coverRegionFirst(coverCandidatesAll(names, ix), want)[0].name;
+  assert.equal(first(SNES, ["Final Fantasy IV"], "japan"), "Final Fantasy IV (Japan).png");
+  assert.equal(first(NES, ["Castlevania III"], "europe"), "Castlevania III - Dracula's Curse (Europe).png");
+  assert.equal(first(SNES, ["Secret of Mana"], "japan"), "Secret of Mana (USA).png", "no Japan box: the usual first (the caller keeps what it has)");
+  assert.equal(first(SNES, ["Secret of Mana"], ""), "Secret of Mana (USA).png");
 });

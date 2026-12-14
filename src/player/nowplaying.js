@@ -19,16 +19,23 @@ export function nowPlayingNative() { // the shell, not a browser
 // and the plugin's own artwork never shows — Josh, iPhone), so the picture rides here: the packaged player
 // ships its own icon as icons/icon-512.png
 export const NOW_PLAYING_ART = [{src: "icons/icon-512.png", sizes: "512x512", type: "image/png"}];
-export function nowPlayingUpdate(info) { // {title, artist, album, playing, position, duration} — any field may be missing
+// The game's own cover when it has one (art: {src (a data: URL), w, h, type}, to-do #408), the app's icon otherwise
+export function nowPlayingArtwork(art) {
+  return art && art.src ? [{src: art.src, sizes: (art.w || 512) + "x" + (art.h || 512), type: art.type || "image/jpeg"}] : NOW_PLAYING_ART;
+}
+export function nowPlayingUpdate(info) { // {title, artist, album, art, playing, position, duration} — any field may be missing
   if (typeof navigator !== "undefined" && navigator.mediaSession) {
     try {
-      if (typeof MediaMetadata !== "undefined") navigator.mediaSession.metadata = new MediaMetadata({title: info.title || "", artist: info.artist || "", album: info.album || "", artwork: NOW_PLAYING_ART});
+      const artwork = nowPlayingArtwork(info.art), m = navigator.mediaSession.metadata;
+      const same = m && m.title === (info.title || "") && m.artist === (info.artist || "") && m.album === (info.album || "") && m.artwork && m.artwork[0] && String(m.artwork[0].src).endsWith(artwork[0].src); // the browser keeps the icon's path made whole
+      // set only when something on it changed: a new one makes the lock screen load the picture again (it flickers)
+      if (!same && typeof MediaMetadata !== "undefined") navigator.mediaSession.metadata = new MediaMetadata({title: info.title || "", artist: info.artist || "", album: info.album || "", artwork});
       navigator.mediaSession.playbackState = info.playing ? "playing" : "paused";
       if (navigator.mediaSession.setPositionState && Number.isFinite(info.duration) && info.duration > 0)
         navigator.mediaSession.setPositionState({duration: info.duration, position: Math.max(0, Math.min(info.duration, info.position || 0)), playbackRate: 1});
     } catch (err) { /* a browser without the API's optional parts */ }
   }
-  if (nowPlayingNative()) nativeCall("NowPlaying", "update", info).catch(() => { /* an older shell without the plugin */ });
+  if (nowPlayingNative()) nativeCall("NowPlaying", "update", (({art, ...rest}) => rest)(info)).catch(() => { /* an older shell without the plugin */ });
 }
 // Capacitor's triggerJSEvent copies the payload onto the event itself (e.name), as nr-incoming and
 // nr-help-snapshot read it; reading e.detail.name left every lock-screen, Control Center, car and
