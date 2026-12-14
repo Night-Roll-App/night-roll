@@ -25,9 +25,10 @@ import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album
 import { localFolders } from "../session/files.js";
 import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf, draftIsEffect, draftEffectUserOf, draftSetEffectUser } from "../model/album-order.js";
 import { appConfirmImpl as appConfirm } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
-import { segTitle, titleCaseSlug, folderOf } from "../model/catalog.js";
+import { segTitle, titleCaseSlug, folderOf, slugTitle } from "../model/catalog.js";
 import { isCaptureKey, albumMetaCache, albumMetaFor } from "../model/provenance.js";
 import { bundledPath } from "../platform/folder.js";
+import { coverBoxName } from "./covers.js";
 import { recentSongs } from "../platform/base.js";
 import { idbDraftDelete, impSrcDelete, idbNsfGet } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
@@ -132,18 +133,9 @@ export function playerFxSplit(all, isFx, mode) { // → {all, songs, effects, ma
   if (mode === "play") return {all, songs: all, effects: [], marked, tagged: marked, fx: marked.length};
   return {all, songs, effects, marked, tagged: [], fx: marked.length};
 }
-// a game named only by its folder (an import keeps a slug): Roman numerals upper-case, small words lower-case after
-// the first (plan §3.6, Q2: "Fighter Ii" → "Fighter II"). The Player's display only — titleCaseSlug and what is stored
-// stay as they are; a real name (an album's folder name, FOLDER_NAMES) is shown as given.
-const TITLE_SMALL = new Set(["a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs"]);
-export function playerDisplayTitle(slug) {
-  return String(slug || "").split("-").filter(Boolean).map((w, i) => {
-    const lo = w.toLowerCase();
-    if (/^x{0,3}(ix|iv|v?i{0,3})$/.test(lo) && lo !== "") return lo.toUpperCase(); // I…XXXIX: a sequel's number, never "Mix" or "Did"
-    if (i > 0 && TITLE_SMALL.has(lo)) return lo;
-    return w[0].toUpperCase() + w.slice(1);
-  }).join(" ");
-}
+// a game named only by its folder: catalog.js slugTitle (Roman numerals, small words, the marks a slug lost); a real
+// name (an album's folder name, FOLDER_NAMES) is shown as given
+export function playerDisplayTitle(slug) { return slugTitle(slug); }
 export function playerGames() {
   const out = [];
   for (const [album, list] of Object.entries(S.CATALOG)) {
@@ -207,7 +199,7 @@ export function playerSystemQuery(q) { // the system a search names outright ("s
   q = (q || "").trim().toLowerCase().replace(/\s+/g, " ");
   return PLAYER_SYSTEMS.find(x => x.words.includes(q) || x.label.toLowerCase() === q) || null;
 }
-export function playerFilter(games, q) { // a search hits the game, its system, or a track title; a hit on the game keeps every track
+export function playerFilter(games, q) { // a search hits the game, its system, its box's name, or a track title; a hit on the game keeps every track
   q = (q || "").trim().toLowerCase().replace(/\s+/g, " ");
   if (!q) return games;
   const sys = playerSystemQuery(q);
@@ -216,7 +208,7 @@ export function playerFilter(games, q) { // a search hits the game, its system, 
   for (const g of games) {
     const words = (PLAYER_SYSTEMS.find(x => x.label === g.system) || {words: []}).words;
     const house = g.house ? " " + PLAYER_HOUSE.label + " " + playerHouseLine(g) : "";
-    if ((g.title + " " + g.system + " " + words.join(" ") + house).toLowerCase().includes(q)) { out.push(g); continue; }
+    if ((g.title + " " + g.system + " " + words.join(" ") + house + " " + coverBoxName(g.id)).toLowerCase().includes(q)) { out.push(g); continue; } // the box: a rip that calls itself by its Japanese name is found by its US one (Josh #577)
     const songs = g.songs.filter(([t]) => t.toLowerCase().includes(q)), effects = (g.effects || []).filter(([t]) => t.toLowerCase().includes(q));
     if (songs.length || effects.length) out.push({...g, songs, effects});
   }

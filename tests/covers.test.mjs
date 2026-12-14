@@ -364,3 +364,32 @@ test("covers: a page drawn before his pick (its game object holds the old URL) s
   await flush(10);
   assert.equal(app.run(`coverFill({innerHTML: ""}, __oldG).innerHTML`).includes("<img"), false, "the drawn cover: no dead picture");
 });
+
+test("covers (Josh #577): a 'none' from before the names changed is looked up once more, by its title, its zip's name and its one chip file; his picks stay; then it is not asked again", async () => {
+  const drafts = (dir, src) => ({[D(dir + "/track-01.mid")]: JSON.stringify({capture: true, title: "A", src: src + "#1", ppq: 96, timesig: [4, 4], tempos: [], tracks: []}),
+    [D(dir + "/track-02.mid")]: JSON.stringify({capture: true, title: "B", src: src + "#2", ppq: 96, timesig: [4, 4], tempos: [], tracks: []})});
+  const app = await lib({storage: {
+    ...drafts("nes/akumajou-densetsu", "cv3.nsf"), // the rip's own (Japanese) name; the zip says what it is
+    ...drafts("nes/dracula-densetsu", "castlevania-iii.nsf"), // no zip known; every song from one file
+    ...drafts("nes/mine-picked", "castlevania-iii.nsf"),
+  }});
+  await app.run(`songLS.setItem(IMP_ZIPS, JSON.stringify({"castlevania-iii.zip|12053|80ee8b7b": {dirs: ["albums/nes/akumajou-densetsu"], at: 1}}))`);
+  app.run("coversScan()"); // the launch: every game gets a row
+  await idle(app);
+  for (const id of ["loc:nes/akumajou-densetsu", "loc:nes/dracula-densetsu"]) assert.equal(st(app, id), "found", id);
+  assert.match(app.run(`S.covers.rows.get("loc:nes/akumajou-densetsu").file`), /Castlevania III - Dracula's Curse \(USA\)\.png$/);
+  // an older build's verdicts: none, with no names kept; his own choice for the third
+  await app.run(`coverSet("loc:nes/akumajou-densetsu", {state: "none", at: Date.now()})`);
+  await app.run(`coverSet("loc:nes/dracula-densetsu", {state: "none", at: Date.now()})`);
+  await app.run(`coverSet("loc:nes/mine-picked", {state: "cleared", at: Date.now()})`);
+  assert.deepEqual(JSON.parse(app.run(`JSON.stringify(coverNamesOf(playerGames().find(g => g.id === "loc:nes/akumajou-densetsu")))`)), ["Akumajou Densetsu", "castlevania-iii", "cv3"]);
+  assert.equal(app.run("coversScan()"), 2, "the two old nones, not his pick");
+  await idle(app);
+  assert.equal(st(app, "loc:nes/akumajou-densetsu"), "found");
+  assert.equal(st(app, "loc:nes/dracula-densetsu"), "found");
+  assert.equal(st(app, "loc:nes/mine-picked"), "cleared");
+  assert.equal(st(app, UNK), "none");
+  assert.equal(app.run("coversScan()"), 0, "a none looked up by today's names is not asked again at launch");
+  assert.equal(app.run(`S.covers.rows.get("${UNK}").q`), "Unknown Homebrew Thing");
+  assert.equal(app.run(`playerFilter(playerGames(), "castlevania").map(g => g.id).sort().join()`), "loc:nes/akumajou-densetsu,loc:nes/castlevania-iii,loc:nes/dracula-densetsu", "the Library search finds a game by its box's name too");
+});

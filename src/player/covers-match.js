@@ -5,12 +5,26 @@
 // only the part of a list's name after its maker, and the names the tests use live in tests/.
 
 // Title → key: lower case, no accents, no (…)/[…] tags, no "the" and no "and" (a file name writes "&" as "_"), no
-// punctuation, Roman numerals as digits.
+// punctuation, Roman numerals as digits. A title an import made from its folder slug lost its marks ("Name S Quest",
+// "A B C D", "Mr O Name" — Josh #577), so the words are joined back by rule, the same on both sides: a run of single
+// letters is one word, a lone "s" (or "t" after an "n", "ll", "re", "ve") ends the word before it, a lone "o" starts
+// the next.
 const COVER_ROMAN = {i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10, xi: 11, xii: 12, xiii: 13, xiv: 14, xv: 15, xvi: 16};
+export function coverJoinWords(words) {
+  const out = [], single = i => i >= 0 && i < words.length && /^[a-z]$/.test(words[i]);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i], prev = out.length ? out[out.length - 1] : "";
+    if (single(i) && (single(i - 1) || single(i + 1))) { let j = i; while (single(j)) j++; out.push(words.slice(i, j).join("")); i = j - 1; continue; }
+    if (/[a-z]$/.test(prev) && (w === "s" || w === "ll" || w === "re" || w === "ve" || (w === "t" && /n$/.test(prev)))) { out[out.length - 1] = prev + w; continue; }
+    if (w === "o" && /^[a-z]{2,}$/.test(words[i + 1] || "")) { out.push("o" + words[i + 1]); i++; continue; }
+    out.push(w);
+  }
+  return out;
+}
 export function coverTitleKey(s) {
-  return String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  return coverJoinWords(String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/&/g, " and ").replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, " ").trim().split(" ")
+    .replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean))
     .filter(w => w && w !== "the" && w !== "and" && w !== "version").map(w => COVER_ROMAN[w] !== undefined ? String(COVER_ROMAN[w]) : w.replace(/^0+(?=\d)/, "")).join(" ");
 }
 const coverNums = key => key.split(" ").filter(w => /^\d+$/.test(w)).sort().join(",");
@@ -18,6 +32,8 @@ const coverSorted = key => key.split(" ").sort().join(" ");
 // a file's name before its first " - " (the subtitle), ours before " - " or ":"
 const coverCutFile = base => base.replace(/\s*[([].*$/, "").split(" - ")[0];
 const coverCutOurs = title => String(title || "").split(/ - |:/)[0];
+// a file's name after its first " - " (its subtitle): "Series 2 - Hero's Island" is known by "Hero's Island"
+const coverSubFile = base => { const t = base.replace(/\s*[([].*$/, ""), i = t.indexOf(" - "); return i < 0 ? "" : t.slice(i + 3); };
 
 // Region and release flags, from the file's own tags: "(USA, Europe)", "(Rev 1)", "(Beta)", "(Proto)"
 const COVER_REGIONS = ["usa", "world", "europe", "japan"], COVER_REGION_CODES = {us: "usa", eu: "europe", jp: "japan"}; // the codes: older catalogue names
@@ -66,7 +82,7 @@ export function coverIndex(lists) {
       const base = String(name).replace(/\.png$/i, "");
       const key = coverTitleKey(base);
       if (!key) continue;
-      out.push({name, base, list, key, sorted: coverSorted(key), nums: coverNums(key), cut: coverTitleKey(coverCutFile(base)), words: new Set(key.split(" ")),
+      out.push({name, base, list, key, sorted: coverSorted(key), nums: coverNums(key), cut: coverTitleKey(coverCutFile(base)), sub: coverTitleKey(coverSubFile(base)), words: new Set(key.split(" ")),
         region: coverRegionRank(base), pre: coverIsPre(base) ? 1 : 0, alt: coverIsAlt(base) ? 1 : 0, tags: (base.match(/[([]/g) || []).length});
     }
   });
@@ -79,7 +95,7 @@ const coverPrefer = (a, b) => a.pre - b.pre || a.region - b.region || a.alt - b.
 // The files that are this game, best first (US box, then World, Europe, Japan; a plain release before a revision, a
 // beta or a re-release; the first list before the second), or [] when nothing clears the bar. Tiers: the same key; the same words in
 // any order; the short-title rule (the tag has no subtitle, or the file's whole name is ours cut at its subtitle) when
-// exactly one game fits; the best word overlap ≥ 0.8. Past the first tier the numbers must be the same set: a "2"
+// exactly one game fits; ours is the file's whole subtitle ("Hero's Island"), one game only; the best word overlap ≥ 0.8. Past the first tier the numbers must be the same set: a "2"
 // never becomes a "3" or no number at all.
 export function coverCandidates(title, index) {
   const c = coverCandidatesExact(title, index);
@@ -109,6 +125,9 @@ function coverCandidatesExact(title, index) {
   hit = index.filter(e => same(e) && (e.cut === k || (cutOurs !== k && e.key === cutOurs)));
   if (hit.length && new Set(hit.map(e => e.key)).size === 1) return group(hit);
   if (hit.length) return []; // two games fit the short title: no guess
+  hit = index.filter(e => e.sub === k && coverNums(e.sub) === nums); // ours is the file's whole subtitle, one game only
+  if (hit.length && new Set(hit.map(e => e.key)).size === 1) return group(hit);
+  if (hit.length) return [];
   const mine = new Set(k.split(" "));
   let best = 0, keys = new Set();
   for (const e of index) {
@@ -119,6 +138,20 @@ function coverCandidatesExact(title, index) {
   if (best < COVER_JACCARD || keys.size !== 1) return [];
   const key = [...keys][0];
   return group(index.filter(e => e.key === key));
+}
+// A game known by more than one name — its title, then the names of the files he imported it from (a zip's initialism,
+// a one-file rip's "names-quest"): the first name that finds a game wins. Each
+// name gets every tier, so a file name refuses a guess exactly as a title does.
+export function coverCandidatesAny(names, index) {
+  const seen = new Set();
+  for (const n of names || []) {
+    const k = coverTitleKey(n);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    const c = coverCandidates(n, index);
+    if (c.length) return c;
+  }
+  return [];
 }
 export function coverPick(title, index) { const c = coverCandidates(title, index); return c.length ? c[0] : null; }
 

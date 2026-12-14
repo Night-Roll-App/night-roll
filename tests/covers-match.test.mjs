@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { coverTitleKey, coverReposFor, coverTreeNames, coverIndex, coverPick, coverCandidates, coverNearest, coverRegionRank } from "../src/player/covers-match.js";
+import { coverTitleKey, coverReposFor, coverTreeNames, coverIndex, coverPick, coverCandidates, coverCandidatesAny, coverNearest, coverRegionRank } from "../src/player/covers-match.js";
 
 const FIX = new URL("./fixtures/covers/", import.meta.url);
 const json = f => JSON.parse(readFileSync(new URL(f, FIX), "utf8"));
@@ -139,4 +139,46 @@ test("a beta/proto/demo/sample never beats a release, even in a better region", 
   const ix = coverIndex([["Game (USA) (Beta).png", "Game (USA) (Proto).png", "Game (USA) (Demo).png", "Game (USA) (Sample).png", "Game (Europe).png", "Game (Japan).png"]]);
   assert.equal(pick(ix, "Game"), "Game (Europe).png");
   assert.equal(pick(coverIndex([["Game (USA) (Proto).png"]]), "Game"), "Game (USA) (Proto).png", "only a proto exists: still a box");
+});
+
+// Josh #577: titles his iPhone showed with no box, as the import's folder slug spelled them, and the files he imported
+// them from. The file names below are the database's own.
+test("a slug's lost marks: 'S' is a possessive, single letters are an initialism, 'O' starts the next word", () => {
+  assert.equal(coverTitleKey("Yoshi S Cookie"), coverTitleKey("Yoshi's Cookie (USA)"));
+  assert.equal(coverTitleKey("Mega Man Dr Wily S Revenge"), coverTitleKey("Mega Man - Dr. Wily's Revenge (USA)"));
+  assert.equal(coverTitleKey("T M N T Tournament Fighters"), "tmnt tournament fighters");
+  assert.equal(coverTitleKey("T.M.N.T."), "tmnt");
+  assert.equal(coverTitleKey("Bucky O Hare"), coverTitleKey("Bucky O'Hare (USA)"));
+  assert.equal(coverTitleKey("Mega Man X"), "mega man 10", "one letter alone stays a word (and a numeral)");
+  assert.equal(coverTitleKey("V Ball"), "5 ball");
+});
+
+test("his no-box games: the slug's title, then the zip or the one chip file, find the right box; a name that fits nothing stays none", () => {
+  const nes = coverIndex([["Teenage Mutant Ninja Turtles (USA).png", "Teenage Mutant Ninja Turtles II - The Arcade Game (USA).png",
+    "Teenage Mutant Ninja Turtles III - The Manhattan Project (USA).png", "Teenage Mutant Ninja Turtles - Tournament Fighters (USA).png",
+    "Kirby's Adventure (USA).png", "Yoshi (USA).png", "Yoshi no Tamago (Japan).png", "Battletoads-Double Dragon (USA).png", "Kickle Cubicle (USA).png",
+    "Mike Tyson's Punch-Out!! (Japan, USA).png", "Bucky O'Hare (USA).png", "Wario's Woods (USA).png"]]);
+  const any = (names) => { const c = coverCandidatesAny(names, nes); return c.length ? c[0].name : null; };
+  assert.equal(any(["Kirby S Adventure"]), "Kirby's Adventure (USA).png");
+  assert.equal(any(["Mike Tyson S Punch Out"]), "Mike Tyson's Punch-Out!! (Japan, USA).png");
+  assert.equal(any(["Wario S Woods"]), "Wario's Woods (USA).png");
+  assert.equal(any(["T M N T Tournament Fighters", "tmnt-tournament-fighters"]), "Teenage Mutant Ninja Turtles - Tournament Fighters (USA).png");
+  assert.equal(any(["T M N T Gekikame Ninja Den"]), null, "the rip's Japanese name alone fits nothing");
+  assert.equal(any(["T M N T Gekikame Ninja Den", "tmnt"]), "Teenage Mutant Ninja Turtles (USA).png", "its zip's name does");
+  assert.equal(any(["T M N T the Arcade Game", "tmnt-ii-arcade-game"]), "Teenage Mutant Ninja Turtles II - The Arcade Game (USA).png");
+  assert.equal(any(["T M N T the Manhatan Project", "tmnt-iii"]), "Teenage Mutant Ninja Turtles III - The Manhattan Project (USA).png");
+  assert.equal(any(["Yoshi S Egg", "yoshi"]), "Yoshi (USA).png");
+  assert.equal(any(["Battle Toads Double Dragon", "battletoads-and-double-dragon"]), "Battletoads-Double Dragon (USA).png");
+  assert.equal(any(["Meikyuu Shima", "kickle-cubicle"]), "Kickle Cubicle (USA).png");
+  assert.equal(any(["Recca", "recca"]), null);
+  assert.equal(any([]), null);
+});
+
+test("ours is a file's whole subtitle, one game only: found; two games with that subtitle: none", () => {
+  const snes = coverIndex([["Super Mario World 2 - Yoshi's Island (USA).png", "Super Mario World 2 - Yoshi's Island (Europe).png", "Yoshi's Safari (USA).png"]]);
+  assert.equal(pick(snes, "Yoshi S Island"), "Super Mario World 2 - Yoshi's Island (USA).png");
+  const n64 = coverIndex([["Legend of Zelda, The - Ocarina of Time (USA).png", "Legend of Zelda, The - Ocarina of Time - Master Quest (USA) (GameCube).png", "Legend of Zelda, The - Majora's Mask (USA).png"]]);
+  assert.equal(pick(n64, "ocarina-of-time"), "Legend of Zelda, The - Ocarina of Time (USA).png");
+  const two = coverIndex([["Series A - The Island (USA).png", "Series B - The Island (USA).png"]]);
+  assert.equal(pick(two, "The Island"), null, "two games: no guess");
 });

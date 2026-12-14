@@ -322,6 +322,17 @@ test("display titles (retro-ui plan step 7, Q2): a game named by its folder gets
   assert.equal(t("return-of-the-king-and-a-dog"), "Return of the King and a Dog");
   assert.equal(t("mega-man-x"), "Mega Man X");
   assert.equal(t("mix-did-civ-dim"), "Mix Did Civ Dim", "only I…XXXIX: words that happen to be numerals in C/D/M stay words");
+  // Josh #577: the marks a slug lost, put back by rule (his iPhone's titles); slugify() of each gives the same folder back
+  assert.equal(t("yoshi-s-egg"), "Yoshi's Egg");
+  assert.equal(t("mega-man-dr-wily-s-revenge"), "Mega Man Dr Wily's Revenge");
+  assert.equal(t("the-legend-of-zelda-majora-s-mask"), "The Legend of Zelda Majora's Mask");
+  assert.equal(t("t-m-n-t-the-arcade-game"), "T.M.N.T. the Arcade Game");
+  assert.equal(t("t-m-n-t-gekikame-ninja-den"), "T.M.N.T. Gekikame Ninja Den");
+  assert.equal(t("bucky-o-hare"), "Bucky O'Hare");
+  assert.equal(t("don-t-pull"), "Don't Pull");
+  assert.equal(t("v-ball"), "V Ball", "one letter alone is a word");
+  assert.equal(t("final-fantasy-i"), "Final Fantasy I");
+  for (const s of ["yoshi-s-egg", "t-m-n-t-the-arcade-game", "bucky-o-hare", "don-t-pull", "mega-man-dr-wily-s-revenge"]) assert.equal(app.run(`slugify(${JSON.stringify(t(s))})`), s, s + ": the folder never moves");
   app.run("S.CATALOG = {}");
   assert.deepEqual(j(app.run("playerGames().map(g => g.title)")), ["Super Turbo Fighter II", "The Legend of the Zodiac XII"]);
   assert.equal(app.run('titleCaseSlug("fighter-ii")'), "Fighter Ii", "the DAW's own titles are not touched");
