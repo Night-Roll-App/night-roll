@@ -14,10 +14,11 @@
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { songLS } from "../platform/songstore.js";
-import { impRunning } from "../import/capture.js";
+import { impRunning, IMP_ZIPS } from "../import/capture.js";
+import { draftStoreKey } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { playerGames, playerCover, playerSheetRender, playerBar, playerSheetOpen } from "./player.js";
-import { coverTreeNames, coverReposFor, coverIndex, coverCandidates, coverNearest, COVER_SYSTEM_RULES } from "./covers-match.js";
+import { coverTreeNames, coverReposFor, coverIndex, coverCandidatesAny, coverNearest, COVER_SYSTEM_RULES } from "./covers-match.js";
 
 export const COVER_DB = "nr-covers", COVER_DB_V = 1;
 export const COVER_PREF = "nr-player-covers"; // "off" = no request at all; absent = on (plan Q2: on by default)
@@ -99,9 +100,13 @@ export function coverArtSet(g) {
   else if (g.art) { delete g.art; delete g.artW; delete g.artH; } // a game object from before the picture changed (an open page's … list)
   return g;
 }
+export function coverBoxName(id) { // the found box's own name, for the Library search: "Some Game (USA).png" → "Some Game"
+  const r = S.covers.rows.get(id);
+  return r && r.state === "found" && r.file ? String(r.file).split("/").pop().replace(/\.png$/i, "").replace(/\s*[([].*$/, "").replace(/_/g, "&") : "";
+}
 export function coverState(id) { const r = S.covers.rows.get(id); return r ? r.state : ""; }
 function coverRevoke(r) { if (r && r.url) { try { URL.revokeObjectURL(r.url); } catch (err) { /* already gone */ } r.url = null; } }
-const COVER_KEEP = ["state", "blob", "w", "h", "source", "file", "at"];
+const COVER_KEEP = ["state", "blob", "w", "h", "source", "file", "at", "q"];
 export function coverSet(id, row) { // replace a game's row: memory at once (and every frame showing it), then the store
   const c = S.covers, old = c.rows.get(id);
   if (old && old.blob !== row.blob) coverRevoke(old);
@@ -164,6 +169,29 @@ function coversRedraw() { // once, when the rows land: only if there is a pictur
   playerBar(); // the strip
 }
 
+// ---- the names a game is looked up by (Josh #577): its title, then the names of the files he imported it from — the
+// zip (IMP_ZIPS: an initialism's "abcd.zip" for a rip that calls itself by its Japanese name) and, when every song came
+// from one chip file, that file ("names-quest.nsf"). A set's per-song files ("05 Boss.spc") name songs, not the
+// game, so they are never used. "Archive" (what Files names a zip it makes) and bare numbers say nothing either.
+export function coverZips() { try { return JSON.parse(songLS.getItem(IMP_ZIPS) || "{}") || {}; } catch (err) { return {}; } }
+export function coverNamesOf(g, zips = coverZips()) {
+  const out = [g.title];
+  if (!g || !g.local || !g.folder) return out;
+  const stem = n => String(n || "").split(/[\\/]/).pop().replace(/#.*$/, "").replace(/\.[a-z0-9]+$/i, "");
+  const useful = n => n.length > 2 && !/^\d+$/.test(n) && !/^archive( \d+)?$/i.test(n);
+  for (const [key, e] of Object.entries(zips)) if (e && Array.isArray(e.dirs) && e.dirs.includes("albums/" + g.folder)) { const n = stem(key.split("|")[0]); if (useful(n) && !out.includes(n)) out.push(n); }
+  const files = new Set();
+  for (const [, k] of g.all || []) {
+    let d = null; try { d = JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { d = null; }
+    files.add(d && d.src ? stem(d.src) : "");
+    if (files.size > 1) break;
+  }
+  const one = files.size === 1 ? [...files][0] : "";
+  if (one && useful(one) && !out.includes(one)) out.push(one);
+  return out;
+}
+const coverQueryOf = names => names.join("\n"); // kept on a "none" row: a game whose names changed (a better title rule, a new zip) is looked up again
+
 // ---- the scan and its queue (one request at a time)
 // mode: "" (launch, import end, back online): games with no row, and those waiting for the internet; "find" (Settings
 // Find covers): also those that found nothing more than 30 days ago; "again" (Look again for all): also every found one
@@ -171,13 +199,16 @@ export function coversScan(mode = "") {
   const c = S.covers;
   if (!PLAYER || !c.loaded || c.off || !coversOn() || !songLS.ready()) return 0;
   const now = Date.now(), queued = new Set(c.queue.map(q => q.id));
+  let zips = null; const namesOf = g => coverNamesOf(g, zips || (zips = coverZips()));
   let n = 0;
   for (const g of playerGames()) {
     if (!g.system || g.house || !COVER_SYSTEM_RULES[g.system] || queued.has(g.id)) continue;
     const r = c.rows.get(g.id), st = r ? r.state : "";
-    const want = !r || st === "waiting" || (mode === "find" && st === "none" && now - (r.at || 0) > COVER_NONE_AGAIN_MS) || (mode === "again" && (st === "none" || st === "found"));
+    let names = null;
+    const renamed = () => coverQueryOf(names || (names = namesOf(g))) !== (r.q || ""); // a "none" from older names (Josh #577: "Name S Quest")
+    const want = !r || st === "waiting" || (mode === "find" && st === "none" && now - (r.at || 0) > COVER_NONE_AGAIN_MS) || (mode === "again" && (st === "none" || st === "found")) || (st === "none" && renamed());
     if (!want) continue; // manual and cleared: never
-    c.queue.push({id: g.id, title: g.title, system: g.system});
+    c.queue.push({id: g.id, title: g.title, names: names || namesOf(g), system: g.system});
     n++;
   }
   if (n) { c.passOf += n; if (c.sleeping && mode) c.sleeping = false; } // a tap tries the internet again
@@ -223,7 +254,7 @@ async function coverSettle(id, res) {
   if (res.state === "found") return coverSet(id, {state: "found", blob: res.blob, w: res.w, h: res.h, source: res.source, file: res.file, at: Date.now()});
   if (old && old.state === "found") return; // Look again keeps the picture until a new one is found
   if (old && old.state === res.state && res.state === "waiting") return;
-  return coverSet(id, {state: res.state === "none" ? "none" : "waiting", at: Date.now()});
+  return coverSet(id, {state: res.state === "none" ? "none" : "waiting", at: Date.now(), ...(res.state === "none" && res.q != null ? {q: res.q} : {})});
 }
 // No timer of its own for this: the player's 500 ms tick asks coversRetryDue (a timer of minutes would also hold a
 // test process open). Backs off 2, 4, 8, 15 min, then waits for the internet event or the app's return.
@@ -348,15 +379,16 @@ export async function coverShrink(blob) {
   finally { if (url) URL.revokeObjectURL(url); if (src && typeof src.close === "function") src.close(); }
 }
 async function coverLookup(item) { // → {state: found, blob, w, h, source, file} | {state: none}; throws {coverWait} to try later
+  const names = item.names || [item.title], q = coverQueryOf(names);
   const sys = await coverSystemIndex(item.system);
-  if (!sys) return {state: "none"};
-  for (const e of coverCandidates(item.title, sys.index).slice(0, COVER_TRIES)) {
+  if (!sys) return {state: "none", q};
+  for (const e of coverCandidatesAny(names, sys.index).slice(0, COVER_TRIES)) {
     const repo = sys.repos[e.list];
     const blob = await coverFetch(coverRawUrl(repo.name, repo.branch, e.name), "blob");
     const pic = blob ? await coverShrink(blob) : null; // a 404, or bytes that are not a picture: the next file
     if (pic) return {state: "found", ...pic, source: COVER_SOURCE, file: repo.name + "/" + e.name};
   }
-  return {state: "none"};
+  return {state: "none", q};
 }
 
 // ---- the numbers Settings shows

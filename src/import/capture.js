@@ -2,7 +2,7 @@ import { CONSOLE_OF } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { S } from "../state.js";
-import { titleCaseSlug, folderOf } from "../model/catalog.js";
+import { titleCaseSlug, folderOf, slugTitle } from "../model/catalog.js";
 import { sf2Module } from "../audio/voices.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { slugify } from "../model/provenance.js";
@@ -567,7 +567,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files, playlist
   S.nsfSess = {chip: kind, M, nsf, bytes: perFile ? null : bytes, set, files: fileSet, libs: perFile ? libFiles : null, musicBy, rows: []};
   document.getElementById("imptitle").textContent =
     ((nsf.name || name) + (nsf.artist && nsf.artist !== "<?>" ? " — " + nsf.artist : "")).toUpperCase();
-  document.getElementById("impslug").value = titleCaseSlug(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows; slugify() of it gives the folder slug back
+  document.getElementById("impslug").value = slugTitle(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows ("Name's Quest", "A.B.C.D.", not "Name S Quest", "A B C D"); slugify() of it gives the folder slug back
   impSummary("");
   if (!S.impQueue || S.impQueue.done) impKeepDrop(); // a fresh import outside a queue: nothing is held
   const list = document.getElementById("implist");
@@ -933,7 +933,7 @@ export function captureJobStart(ns, statusFn, skip) { // ns: track numbers to ca
     else if (e.st === "silent") { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); }
     else { row.st.textContent = "failed: " + (e.msg || "failed"); impRowState(row, "failed", "✗"); }
   }
-  return jobStart("capture", titleCaseSlug(slug), items, async api => {
+  return jobStart("capture", slugTitle(slug), items, async api => {
     let saved = 0;
     for (let i = 0; i < ns.length; i++) {
       if (skip && skip.has(ns[i])) { if (ended(ns[i]).st === "done") saved++; continue; }
@@ -945,7 +945,7 @@ export function captureJobStart(ns, statusFn, skip) { // ns: track numbers to ca
       if (api.aborted && api.job.items[i].st !== "done") { for (let j = i + 1; j < ns.length; j++) api.update(j, {st: "cancelled"}); api.cancel(); return; }
     }
     api.note(saved + " saved");
-    statusFn && statusFn(saved + " track" + (saved === 1 ? "" : "s") + " saved as local drafts — folder \"" + titleCaseSlug(slug) + "\" in Open. Re-capturing overwrites them.");
+    statusFn && statusFn(saved + " track" + (saved === 1 ? "" : "s") + " saved as local drafts — folder \"" + slugTitle(slug) + "\" in Open. Re-capturing overwrites them.");
   }, {slug, ns, chip: sess.chip || "nsf", ...(sess.impSrc || {})}); // impSrc: {src, album} — which kept pick and which of its albums (impQueueRun)
 }
 // One commit for many files: blobs -> tree -> commit -> ref (Git Data API).
@@ -1778,7 +1778,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
       const r = impReplaceFinish(replace, written);
       if (r.full) a.keptOld = true; // the safety copy could not be written: nothing moved, and the zip is not remembered (F8)
       else a.replaced = r.removed.length || true; // a changed zip of an album here: "updated" in the tally, whatever it moved
-      if (r.trash) { (q.trash = q.trash || []).push(r.trash); (q.replacedNames = q.replacedNames || []).push(a.label + " replaced " + titleCaseSlug(replace.dir.replace(/\/$/, "").split("/").pop())); } // Undo on the finished screen, and what it would undo
+      if (r.trash) { (q.trash = q.trash || []).push(r.trash); (q.replacedNames = q.replacedNames || []).push(a.label + " replaced " + slugTitle(replace.dir.replace(/\/$/, "").split("/").pop())); } // Undo on the finished screen, and what it would undo
     }
     if (replace) impPlanDrop(q.id, i); // finished, stopped or failed: a stopped or failed album moves nothing
     impIndexStale(Object.values((S.nsfSess && S.nsfSess.rows) || {}).map(r => r && r.key).filter(Boolean)); // the next album's plan reads what this one wrote

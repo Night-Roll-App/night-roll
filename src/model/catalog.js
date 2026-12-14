@@ -14,6 +14,31 @@ import { cfg } from "../platform/storage.js";
 export function titleCaseSlug(base) {
   return base.split("-").map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
 }
+// A game named only by its folder (an import keeps a slug; slugify turns every mark into "-"): Roman numerals
+// upper-case, small words lower-case after the first (retro-ui plan §3.6, Q2: "Fighter Ii" → "Fighter II"), and the
+// marks the slug lost put back by rule (Josh #577, "Name S Quest", "A B C D"): a run of single letters is an
+// initialism ("a-b-c-d" → "A.B.C.D.", dotted so slugify gives "a-b-c-d" back), a lone "s" or "t" ends the word before it ("name-s" → "Name's", "don-t" →
+// "Don't"), "ll"/"re"/"ve" likewise, and a lone "o" starts the next ("o-hare" → "O'Hare"). slugify() of the result
+// gives the same slug back, so the folder never moves. Display only: titleCaseSlug and what is stored stay as they are.
+const TITLE_SMALL = new Set(["a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs"]);
+const TITLE_ROMAN = /^x{0,3}(ix|iv|v?i{0,3})$/; // I…XXXIX: a sequel's number, never "Mix" or "Did"
+export function slugTitle(slug) {
+  const w = String(slug || "").split("-").filter(Boolean), out = [];
+  const single = i => i >= 0 && i < w.length && /^[a-z]$/i.test(w[i]);
+  for (let i = 0; i < w.length; i++) {
+    const lo = w[i].toLowerCase(), prev = out.length ? out[out.length - 1] : "";
+    if (single(i) && (single(i - 1) || single(i + 1))) { // an initialism: every letter of the run, upper-case, dotted
+      let j = i; while (single(j)) j++;
+      out.push(w.slice(i, j).map(x => x.toUpperCase() + ".").join("")); i = j - 1; continue;
+    }
+    if (prev && /[a-z]$/i.test(prev) && (lo === "s" || lo === "ll" || lo === "re" || lo === "ve" || (lo === "t" && /n$/i.test(prev)))) { out[out.length - 1] = prev + "'" + lo; continue; }
+    if (lo === "o" && i + 1 < w.length && /^[a-z]{2,}$/i.test(w[i + 1])) { out.push("O'" + w[i + 1][0].toUpperCase() + w[i + 1].slice(1)); i++; continue; }
+    if (TITLE_ROMAN.test(lo) && lo !== "") out.push(lo.toUpperCase());
+    else if (out.length && TITLE_SMALL.has(lo)) out.push(lo);
+    else out.push(w[i][0].toUpperCase() + w[i].slice(1));
+  }
+  return out.join(" ");
+}
 // ---- folders: where a song IS is a section (LOCAL · this device / PUBLISHED ·
 // the repo); what it is called is its folder path (docs/song-organization-
 // proposal.md, Josh 2026-09-27: "just folders … nothing special about drafts
