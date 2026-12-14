@@ -114,6 +114,13 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | Settings › Covers (switch, Find covers, Look again for all, the count line) | `covers {op: find\|again\|status\|on\|off}` | yes (a device setting; errors outside the Retro Player) | shipped | S |
 | A game's … › Choose a cover… / Use the drawn cover / Find again | — | not applicable: picking a picture is a visual choice made on the screen; `covers` never replaces his pick | — | — |
 
+#### Retro Player › listening time and plays (2026-12-14, docs/plans/2026-12-14-retro-listening.md)
+
+| feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
+|---|---|---|---|---|
+| Library › Most played (listening time, plays, last played; a game page's line and Most played order) | — | not applicable: the Ask panel is not in the Retro Player (no ✦ button there), and the numbers are device-private by design, so no action returns them (plan review R3). The player's own Help has a "Show Most played" chip | — | — |
+| A game's … › Reset listening time… / Settings › Listening › Reset all… | — | not applicable: it deletes his numbers; the screen asks first and the tap is his | — | — |
+
 #### Playback
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |

@@ -236,6 +236,10 @@ export const S = {
   // Choose a cover page. Memory only; the store is the truth
   covers: {rows: new Map(), loaded: false, loadP: null, off: false, dbp: null, queue: [], busy: false, sleeping: false, passDone: 0, passOf: 0,
     until: 0, untilTimer: null, retryMs: 0, retryAt: 0, repos: null, index: new Map(), gapMs: 0, shrink: null, pick: null},
+  // the Retro Player's listening time and plays (src/player/listen.js): rows = path → [seconds, plays, lastMs] once the
+  // stored copy ("nr-listen" through songLS) is read, null before; early = time heard before that, added in on load;
+  // cur = the listen in progress {path, t0, clock, heard, counted, rolling}
+  listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)
@@ -252,6 +256,9 @@ export const S = {
     fx: "skip", // sound effects (#1630): "skip" (the default) or "play" with the songs; device pref nr-player-fx
     fxGame: {}, // a game's own sound-effects choice, game id → "skip" | "play" (only where it differs); device pref nr-player-fxgame
     mark: null, // the game id whose "Mark sound effects…" page is open (memory only)
+    songSort: "game", // a game page's songs: "game" order or "most" played first (memory only)
+    mostView: "games", // Library › Most played: "games" or "songs" (memory only)
+    libFrom: null, // "most" while a game page was opened from Most played: its ‹ goes back there (memory only)
     libAtFocus: false, // one shot: the next list render scrolls libAt's row into view and lights it
     libFocus: false, // set by the bar's Library button: the next render scrolls the playing song into view
     libToList: false, // one shot, set by the import screen's Done: the bar's Library opens the list, not the open song's game
