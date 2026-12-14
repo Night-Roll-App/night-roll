@@ -116,6 +116,19 @@ test("relay (to-do #369): Stop reaches the Mac's job, and the chat's usage line 
   assert.equal(log.direct.length, 0);
 });
 
+test("relay (to-do #443): Write part — start, reads, cancel and the kept take go through the relay", async () => {
+  const { log, go } = await mk({ road: "relay" });
+  const id = "20261214-101010-ab12", body = JSON.stringify({ writer: "amt", pad: "x".repeat(80 * 1024) }); // longer than a board message
+  assert.equal((await go("/v1/parts/" + id, { method: "POST", headers: { "content-type": "application/json", "x-nr-app": "night-roll" }, body })).status, 200);
+  assert.equal(JSON.parse((await go("/v1/parts/" + id, { cache: "no-store" })).text).via, "relay");
+  assert.equal((await go("/v1/parts/" + id + "/kept", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"take\":1}" })).status, 200);
+  assert.equal((await go("/v1/parts/" + id, { method: "DELETE" })).status, 200);
+  assert.equal((await go("/v1/parts")).status, 200);
+  assert.deepEqual(log.relay.map(r => r.method + " " + r.path), ["POST /v1/parts/" + id, "GET /v1/parts/" + id, "POST /v1/parts/" + id + "/kept", "DELETE /v1/parts/" + id, "GET /v1/parts"]);
+  assert.equal(log.relay[0].appId, "night-roll");
+  assert.equal(log.direct.length, 0);
+});
+
 test("direct: the relay is never used, even with the address down", async () => {
   const { log, go } = await mk({ road: "direct", direct: "down" });
   await assert.rejects(go("/v1/status"), /Load failed/);
