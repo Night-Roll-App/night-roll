@@ -150,3 +150,7 @@ Where this section and the body differ, this section wins.
 - Game ids are `pub:` / `loc:`, so "most" cannot collide. appConfirm for both resets; module registration list is
   complete; the done-test's suite names exist.
 - Two web tabs overwrite each other's key (last write wins): web only, not worth code.
+
+## Build note (2026-12-14)
+
+The `show_most_played` act action was dropped: the act menu is capped at half the old twelve-tool menu (tests/night-roll.test.mjs "batch 3") and one more index line broke it; the Ask panel is not in the Retro Player anyway. The Help chip `show_most_played` stays.

@@ -704,9 +704,6 @@ Everything you can tell Ask, one row each — a phrase that works, then how to p
 **Ask: show only one group (a view, never saved), hide it, hear it alone, or show every track again**
 **“Show me just the counter-melody group.”** Say the group, and only (the default), hide, or hear it alone; or say show everything. (act: show_group group? only? hide? solo?)
 
-**Ask: open the Retro Player's Most played**
-**“Show me what I've listened to most.”** Say it. (act: show_most_played)
-
 **Ask: new, save_version, versions, save_as, rename, or share_link**
 **“Save a version called before drums.”** Say the op: new (a title, and a folder if you want one besides the default), save_version (a label, else "Version N"), versions (lists them), save_as (a title, and a folder), rename (the new name), or share_link. (act: song_file op title? folder? label?)
 

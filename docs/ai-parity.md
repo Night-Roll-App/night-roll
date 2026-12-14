@@ -118,7 +118,7 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
 |---|---|---|---|---|
-| Library › Most played (listening time, plays, last played; a game page's line and Most played order) | `show_most_played {}` (opens the page; never returns the numbers, which stay on the device) | yes, open only (errors outside the Retro Player) | shipped | S |
+| Library › Most played (listening time, plays, last played; a game page's line and Most played order) | — | not applicable: the Ask panel is not in the Retro Player (no ✦ button there), and the numbers are device-private by design, so no action returns them (plan review R3). The player's own Help has a "Show Most played" chip | — | — |
 | A game's … › Reset listening time… / Settings › Listening › Reset all… | — | not applicable: it deletes his numbers; the screen asks first and the tap is his | — | — |
 
 #### Playback

@@ -13031,5 +13031,5 @@ Plan and review: docs/plans/2026-12-14-retro-listening.md. Module `src/player/li
   top 50 / 100; a game opened there goes back to it via `S.player.libFrom`); a game's … › Reset listening time… and
   Settings › LISTENING › Reset all… (appConfirm; absent until the store is loaded, so a load never adds numbers back).
   A reset keeps the listen's clock (no re-credit of the play in progress).
-- **Ask**: `show_most_played {}` opens the page and answers "opened" only — the numbers are never given to the model.
+- **Ask**: not applicable — the Ask panel is not in the Retro Player and the numbers are device-private (no action returns them; the act menu's size cap is also full). The player's Help has a `show_most_played` chip.
 - **Tests**: tests/listen.test.mjs.
