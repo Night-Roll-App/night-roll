@@ -1831,6 +1831,28 @@
     <div class="row" id="cfgaikeyrow"><span class="lbl" style="width:70px">key</span>
       <input type="password" id="cfgaikey" placeholder="API key — only if the server needs one" autocomplete="off" style="flex:1;min-height:36px" aria-label="AI API key">
       <input type="number" id="cfgaiwindow" placeholder="context" min="1024" step="1024" style="width:100px;min-height:36px" aria-label="Context window in tokens — match what the server loaded the model with"></div>
+    <div class="row" id="cfgairelayrow"><span class="lbl" style="width:70px">relay</span>
+      <span id="cfgairelayname" style="flex:1;font-size:0.8125rem">not paired</span>
+      <button id="cfgairelaypair" style="min-height:36px">Pair…</button>
+      <button id="cfgairelayforget" style="min-height:36px;display:none">Forget</button></div>
+    <div id="cfgairelayform" style="display:none">
+      <div class="row"><span class="lbl" style="width:70px">pairing</span>
+        <input type="text" id="cfgairelaytext" placeholder="rhpair1:… from Pair a device on the Mac's board" style="flex:1;min-height:36px" aria-label="Pairing text" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></div>
+      <div class="row"><span class="lbl" style="width:70px">via</span>
+        <select id="cfgairelayvia" aria-label="How to pair" style="flex:1;min-height:36px">
+          <option value="relay">the relay (works anywhere)</option>
+          <option value="direct">the server address above (its own relay)</option>
+        </select>
+        <button id="cfgairelaygo" style="min-height:36px">Pair</button>
+        <button id="cfgairelaycancel" style="min-height:36px">Cancel</button></div>
+    </div>
+    <div class="row" id="cfgairoadrow"><span class="lbl" style="width:70px">road</span>
+      <select id="cfgairoad" aria-label="When to use the relay" style="flex:1;min-height:36px">
+        <option value="auto">this network first, else the relay</option>
+        <option value="relay">always the relay</option>
+        <option value="direct">never the relay</option>
+      </select></div>
+    <div class="status cfgind" id="cfgairelayout"></div>
     <div class="status cfgind" id="cfgaihelpremote">Any OpenAI-compatible server: LM Studio (turn on <b>Enable CORS</b> + <b>Serve on local network</b>) or Ollama. Test lists its models and picks one. Context = the token window the server loaded the model with (LM Studio shows it; 8192 is its default). On an iPad the server must be https (Tailscale Serve) — Help → ✦ AI.</div>
     <div class="status cfgind" id="cfgaihelpbrowser" style="display:none">Downloads a small model once (0.4–4 GB, kept on this device; needs WebGPU — Test checks) and runs it here. Nothing leaves the device.</div>
     </div>
@@ -2099,6 +2121,7 @@
 <link rel="modulepreload" href="vendor/ai/web/cards.js">
 <link rel="modulepreload" href="vendor/ai/web/index.js">
 <link rel="modulepreload" href="src/ask/backend.js">
+<link rel="modulepreload" href="src/ask/relay.js">
 <link rel="modulepreload" href="src/ask/tools.js">
 <link rel="modulepreload" href="src/ask/actions.js">
 <link rel="modulepreload" href="src/ask/context.js">

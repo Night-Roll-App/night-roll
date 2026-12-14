@@ -47,6 +47,7 @@ import { setKeepPitch } from "../audio/chip-pitch.js";
 import { recSnapOn } from "../input/record.js";
 import { aiBrowserMenu } from "../ask/backend.js";
 import { aiBackendRows } from "../ask/backend.js";
+import { relayRender } from "../ask/relay.js";
 import { aiModelMenu } from "../ask/backend.js";
 import { shareLinkFor } from "../sync/publish.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
@@ -348,6 +349,7 @@ export function openSettingsSheet() {
   aiBrowserMenu(c.aiBrowserModel);
   aiBackendRows();
   document.getElementById("cfgaiurl").value = c.aiUrl;
+  relayRender();
   aiModelMenu(S.askModelCache && S.askModelCache.url === c.aiUrl.replace(/\/+$/, "") ? S.askModelCache.ids : [], c.aiModel);
   document.getElementById("cfgaikey").value = localStorage.getItem("ff1roll-aikey") || "";
   document.getElementById("cfgaiwindow").value = c.aiWindow;

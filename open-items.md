@@ -8,6 +8,12 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## The web DAW over the relay (to-do #368, 2026-12-14; branch web-relay, plan docs/plans/2026-12-14-web-relay.md)
+- Built: pairing in Settings → AI, auto road with fall-back. vendor/link is pinned to a roundhouse branch commit
+  (PR "A web app over the relay"); re-run `node tools/link-sync.mjs --ref <merged sha>` once it is merged.
+- Open: session usage, stems and Write part do not go through the relay (not on the bridge's relay list); Stop on a
+  relayed chat cannot kill the Mac's job. Not proved on the iPad over a real relay (needs Josh's pairing).
+
 ## Bars on the music's own beat — web DAW (#1797, #1823, 2026-12-04; shipped, theory/own-beat.js; checked 2026-12-12: still open as listed)
 Captures off their file's grid draw roll/ruler/strip/fall lines on the found beat (FF2 Waltz: 16/16 bar lines on the bass). Left open:
 - Readouts done (to-do #44, docs/plans/2026-12-04-own-beat-readout.md): the LCD, Go to bar, a note's tap line and the canvas label count the ruler's bars.

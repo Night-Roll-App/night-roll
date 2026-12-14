@@ -3096,6 +3096,18 @@ node tools/ai-sync.mjs --from ../claude-bridge  # local dev loop — marks VERSI
 node tools/ai-sync.mjs --check                  # npm test: hashes match vendor/ai/files.json, not dirty
 ```
 
+**The relay road (`vendor/link/`, to-do #368, docs/plans/2026-12-14-web-relay.md).** Away from home the bridge's
+address does not answer, so `src/ask/relay.js` wraps `fetch` once a relay pairing exists (`initRelay1`): every call
+under `aiUrl()` goes to the address while it answers (kept 60 s; a read that fails, or hangs 4 s, is sent again through
+the relay at once), else through the relay as a signed rpc. The relay code is Roundhouse's `board/src/Bridge/Link.js`
+and `AppRelay.js`, vendored unchanged by `node tools/link-sync.mjs --ref <sha>` (`--check` in tests/relay.test.mjs;
+never hand-edit `vendor/link/`) and loaded with a dynamic `import()` only when a pairing exists (no modulepreload, no
+precache). The keys are non-extractable CryptoKeys in IndexedDB (`night-roll-link`); localStorage keeps only the
+summary (`ff1roll-ai-relay`) and the road (`ff1roll-ai-road`: auto / relay / direct). A chat turn through the relay
+is a job the bridge starts at once and AppRelay reads every 1.5 s, replayed as SSE, so the library's chat loop is
+unchanged. Calls the bridge does not take through the relay (sessions, terminal-prefs, stems, parts, a job's DELETE)
+are answered 403 in the page.
+
 **Never hand-edit anything under `vendor/ai/`** — `ai-sync --check` fails
 ("edit in claude-bridge, then sync") the moment a file's hash stops matching
 `vendor/ai/files.json`, or `vendor/ai/VERSION` says "dirty" (a `--from` sync,

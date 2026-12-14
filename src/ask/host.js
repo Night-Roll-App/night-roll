@@ -70,6 +70,7 @@ import { askRenderEarlier } from "./sheet.js";
 import { ASK_FORWARD_KEY } from "./forward.js";
 import { askForwardChat } from "./forward.js";
 import { askForwardChanged } from "./forward.js";
+import { relayInfo } from "./relay.js";
 
 // The host adapter (docs/ai-library-plan.md §2): the ONE object the AI
 // library (vendor/ai/web) sees of this app. Every app-specific thing — the
@@ -130,7 +131,7 @@ export function askHost() {
     render: () => askRender(),
     poll: () => { askInboxPoll(); askStatusPoll(); },
     landed: (key, failed) => askLanded(key, failed),
-    text: key => ASK_TEXT[key], // this app's wording where it differs from the library's neutral default (it says "the Mac")
+    text: key => key === "offline" && relayInfo() ? ASK_TEXT.offlineRelay : ASK_TEXT[key], // paired with the relay: Tailscale is not the fix // this app's wording where it differs from the library's neutral default (it says "the Mac")
     // ---- the window (step 6, adopt mode: the library binds index.html's own
     // #ask* ids). spanRow points nowhere: the library re-shows that row on
     // the song tab, and Josh wants it gone (Terminal #122, #128)
@@ -165,6 +166,7 @@ export const ASK_TEXT = {
   errorHint: "check File → Settings… → AI model, and Test",
   jobGone: "the Mac no longer has this reply (its bridge restarted, or the question never reached it) — ask again",
   offline: "Mac offline — turn on Tailscale. Your message will wait.",
+  offlineRelay: "Can't reach the Mac here or through the relay — your message will wait.",
   waiting: "waiting for the Mac — your message sends when it is back",
   waitSent: "the Mac is back — sent your waiting message",
   waitElsewhere: "the Mac is back — your waiting message is in its chat, tap Send",
