@@ -21,6 +21,7 @@ test("listen: counted on the audio clock while rolling — 40 s is 40 s and one 
   const t = ticker(app);
   for (let c = 100; c <= 140; c += 0.5) t(c);
   assert.deepEqual([row(app, A).sec, row(app, A).plays], [40, 1]);
+  assert.equal(row(app, A).last, Date.UTC(2026, 11, 14, 12), "last played: the time of the latest listening second");
   t(160, {playing: false}); // paused 20 s: nothing
   t(170, {playing: false});
   assert.equal(row(app, A).sec, 40);

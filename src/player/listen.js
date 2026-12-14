@@ -23,7 +23,7 @@ export function listenRows() { if (!S.listen.rows) listenLoad(); return S.listen
 export function listenRow(path) { const r = listenRows()[path]; return r ? {sec: r[0], plays: r[1], last: r[2]} : null; }
 function listenAdd(rows, path, sec, plays, at) {
   const r = rows[path] || (rows[path] = [0, 0, 0]);
-  r[0] = Math.round((r[0] + sec) * 10) / 10; r[1] += plays; if (at > r[2]) r[2] = at;
+  r[0] += sec; r[1] += plays; if (at > r[2]) r[2] = at; // seconds unrounded in memory: each tick's remainder is kept (rounded where written, listenSave)
 }
 export function listenParse(text) { // → {path: [sec, plays, last]} of the well-formed rows only
   const out = {};
@@ -56,7 +56,8 @@ export function listenSave(force) {
   const now = Date.now();
   if (!force && now - L.lastSave < LISTEN_SAVE_MS) return false;
   L.lastSave = now; L.dirty = false;
-  try { songLS.setItem(LISTEN_KEY, JSON.stringify({v: 1, songs: L.rows})); } catch (err) { L.dirty = true; return false; }
+  const songs = {}; for (const [p, r] of Object.entries(L.rows)) songs[p] = [Math.round(r[0] * 10) / 10, r[1], r[2]];
+  try { songLS.setItem(LISTEN_KEY, JSON.stringify({v: 1, songs})); } catch (err) { L.dirty = true; return false; }
   return true;
 }
 
