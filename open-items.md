@@ -8550,3 +8550,8 @@ DONE: `repoCopy`'s device copy (iPad app) is refreshed at publish time with the 
 - DONE 2026-12-03 (app-player NowPlayingUITests; retro-player 1616723a): **Retro lock-screen event bug (#1632)** — remote buttons fixed; the car's "Not Playing" reading is still unmeasured (NOW › Known bugs).
 - DONE 2026-12-04 (night-roll-ipad d486c15b): **Write part native parity (#1050)** — sheet + `write_part` on night-roll-ipad.
 - DONE 2026-12-05 (Retro Player 1.1 live; checklist.md): **Retro Player 1.1 on the App Store** — the "build 4 in review" waits and the `retro-zip-share-1.0` fallback are obsolete.
+
+## Retro Player listening time (to-do #395, 2026-12-14) — follow-ups, not built
+- iCloud sync of listening numbers between his iPhone and iPad (v1 is device-only).
+- Exact time up to a stop (`S.playStopT` in transport.js `stop()`; plan review R4) — today up to 0.5 s per stop is lost, more with the screen locked.
+- Per-day history / charts.

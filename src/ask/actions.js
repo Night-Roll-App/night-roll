@@ -59,6 +59,7 @@ import { coachImportText } from "../ui/coach-sheet.js";
 import { countUsage } from "../platform/usage.js";
 import { cloudPlugin, cloudSetOn, cloudRefresh, cloudReport, cloudStatusLine, cloudRowsRefresh, cloudDownloadAll } from "../player/cloud.js";
 import { coversOn, coversSetOn, coversScan, coversLine } from "../player/covers.js";
+import { playerMostOpen } from "../player/player.js";
 import { PLAYER } from "../edition.js";
 
 // ---- act: the one Ask tool every app action lives behind (docs/ai-parity.md
@@ -384,6 +385,16 @@ export const ASK_ACTIONS = [
      if (!coversOn()) throw new Error("covers are off in Settings › Covers (covers {op: on} turns them on)");
      const n = coversScan(op);
      return "Covers: " + (n ? "looking up " + n + " game" + (n === 1 ? "" : "s") : "nothing to look up") + " · " + coversLine();
+   }},
+  // ---- show_most_played (docs/plans/2026-12-14-retro-listening.md, review R3): opens Library › Most played. The
+  // numbers themselves are never returned: they stay on the device, and an act result goes to the model
+  {name: "show_most_played", args: "", gloss: "open the Retro Player's Most played", quiet: true, song: false,
+   example: "Show me what I've listened to most.", say: "Say it.",
+   spec: "show_most_played {}: opens the Retro Player's Library › Most played page (games and songs by listening time, counted on this device only while a song plays). Answers only \"opened\": the listening numbers are private to the device and are never given to you; the user reads them on screen. Only in the Retro Player; anywhere else it errors.",
+   run() {
+     if (!PLAYER) throw new Error("Most played is only in the Retro Player");
+     playerMostOpen();
+     return "opened";
    }},
   // ---- split_stems (docs/plans/stem-splitter.md §5.3): the open song's
   // recording → a stems + notes job on the Mac bridge; no song edit (no gate,
