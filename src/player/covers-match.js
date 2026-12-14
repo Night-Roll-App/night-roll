@@ -153,6 +153,60 @@ export function coverCandidatesAny(names, index) {
   }
   return [];
 }
+// ---- regions (to-do #408, Josh #582/#583): the album's slides are one box per region, and Settings › Covers for all
+// games picks a region for every game. A file's region is the region words of its first tag that has any.
+const COVER_REGION_WORDS = {usa: "USA", us: "USA", japan: "Japan", jp: "Japan", europe: "Europe", eu: "Europe", world: "World",
+  asia: "Asia", korea: "Korea", china: "China", taiwan: "Taiwan", "hong kong": "Hong Kong", australia: "Australia", brazil: "Brazil",
+  canada: "Canada", france: "France", germany: "Germany", spain: "Spain", italy: "Italy", "united kingdom": "United Kingdom", uk: "United Kingdom",
+  netherlands: "Netherlands", sweden: "Sweden", scandinavia: "Scandinavia", russia: "Russia", portugal: "Portugal", denmark: "Denmark", finland: "Finland", norway: "Norway"};
+const COVER_EUROPE_LANDS = new Set(["France", "Germany", "Spain", "Italy", "United Kingdom", "Netherlands", "Sweden", "Scandinavia", "Australia", "Portugal", "Denmark", "Finland", "Norway"]); // PAL boxes
+export const COVER_REGION_PICKS = {usa: "USA", japan: "Japan", europe: "Europe"};
+export function coverRegionLabel(base) {
+  for (const t of String(base).match(/\(([^)]*)\)/g) || []) {
+    const words = t.slice(1, -1).split(/\s*,\s*/).map(w => COVER_REGION_WORDS[w.toLowerCase()]).filter(Boolean);
+    if (words.length) return [...new Set(words)].join(", ");
+  }
+  return "";
+}
+// how well a label fits a wanted region (usa | japan | europe): 3 only that region, 2 among others, 1 a European
+// country for europe, 0 no
+export function coverRegionFit(label, want) {
+  const name = COVER_REGION_PICKS[want];
+  if (!name || !label) return 0;
+  const parts = label.split(", ");
+  if (label === name) return 3; // its own box before a shared one ("USA, Europe")
+  if (parts.includes(name)) return 2;
+  return want === "europe" && parts.some(p => COVER_EUROPE_LANDS.has(p)) ? 1 : 0;
+}
+// the files of this game, by every name it is known by (one name may find the Japanese release, another the US one),
+// best first; then the wanted region's (if any) ahead of the rest, keeping that order inside each group
+export function coverCandidatesAll(names, index) {
+  const seen = new Set(), keys = new Set(), out = [];
+  for (const n of names || []) {
+    const k = coverTitleKey(n);
+    if (!k || keys.has(k)) continue;
+    keys.add(k);
+    for (const e of coverCandidates(n, index)) if (!seen.has(e.name + "|" + e.list)) { seen.add(e.name + "|" + e.list); out.push(e); }
+  }
+  return out.sort(coverPrefer);
+}
+export function coverRegionFirst(cands, want) {
+  if (!COVER_REGION_PICKS[want]) return cands;
+  const fit = e => coverRegionFit(coverRegionLabel(e.base), want);
+  return cands.map((e, i) => [e, i]).sort((a, b) => fit(b[0]) - fit(a[0]) || a[1] - b[1]).map(x => x[0]);
+}
+// The album's slides: one file per region label, the best of each. Left out while anything else is there: a
+// pre-release, a file with no region (an old catalogue's dump), a shared label whose regions each have their own box
+// ("USA, Europe" beside "USA" and "Europe": a re-release of one of them).
+export const COVER_ALT_MAX = 10;
+export function coverAltPick(cands, max = COVER_ALT_MAX) {
+  const rel = (cands || []).filter(e => !e.pre), list = rel.length ? rel : (cands || []);
+  const byLabel = new Map();
+  for (const e of list) { const l = coverRegionLabel(e.base); if (!byLabel.has(l)) byLabel.set(l, e); }
+  if (byLabel.size > 1) byLabel.delete("");
+  for (const l of [...byLabel.keys()]) { const parts = l.split(", "); if (parts.length > 1 && parts.every(p => byLabel.has(p))) byLabel.delete(l); }
+  return [...byLabel.values()].slice(0, max);
+}
 export function coverPick(title, index) { const c = coverCandidates(title, index); return c.length ? c[0] : null; }
 
 // Choose a cover…: the n closest names for a typed or known title, by word overlap (any number), one per file

@@ -393,3 +393,143 @@ test("covers (Josh #577): a 'none' from before the names changed is looked up on
   assert.equal(app.run(`S.covers.rows.get("${UNK}").q`), "Unknown Homebrew Thing");
   assert.equal(app.run(`playerFilter(playerGames(), "castlevania").map(g => g.id).sort().join()`), "loc:nes/akumajou-densetsu,loc:nes/castlevania-iii,loc:nes/dracula-densetsu", "the Library search finds a game by its box's name too");
 });
+
+// ---- an album's region boxes and Covers for all games (to-do #408, Josh #582/#583)
+const gameOf = id => `playerGames().find(g => g.id === ${JSON.stringify(id)})`;
+async function openAlbum(app, id) { await app.run(`coverAltsOpen(${gameOf(id)})`); await idle(app); for (let i = 0; i < 200 && app.run("!!(S.covers.alts && S.covers.alts.busy)"); i++) await flush(2); await flush(10); }
+const slides = (app, id) => JSON.parse(app.run(`JSON.stringify(coverSlides(${gameOf(id)}).slides.map(s => s.kind + ":" + s.label))`));
+const alt = (app, id, label) => `coverSlides(${gameOf(id)}).slides.find(s => s.label === ${JSON.stringify(label)})`;
+
+test("covers #408: an album's region boxes are downloaded only when its page opens, kept for the next visit (offline too), and gone with the game", async () => {
+  const app = await lib();
+  app.run("coversScan()");
+  await idle(app);
+  assert.equal(await app.run(`coverDbGet("lists", "alts:${SOM}")`), undefined, "nothing before the page opens");
+  app.run("__net.calls = []");
+  await openAlbum(app, SOM);
+  assert.deepEqual(slides(app, SOM), ["alt:USA", "alt:France", "alt:Germany", "alt:United Kingdom"]);
+  assert.equal(app.run(`coverSlides(${gameOf(SOM)}).at`), 0, "the cover it has (USA) is the one shown");
+  assert.equal(app.run("__net.calls.filter(u => /raw\\.githubusercontent/.test(u)).length"), 4, "one download per region box (the API lists were kept)");
+  assert.equal(app.run("__net.calls.filter(u => /api\\.github/.test(u)).length"), 0);
+  const kept = await app.run(`coverDbGet("lists", "alts:${SOM}").then(v => v.items.map(i => i.label + ":" + (i.blob ? i.w : "-")).join())`);
+  assert.equal(kept, "USA:512,France:512,Germany:512,United Kingdom:512");
+  // another page, then back, offline: what is kept shows, nothing asked
+  await openAlbum(app, CV3);
+  app.run("__net.online = false; __net.calls = []");
+  await openAlbum(app, SOM);
+  assert.equal(slides(app, SOM).length, 4);
+  assert.equal(app.run("__net.calls.length"), 0);
+  // Find again keeps them; the game leaving takes them
+  await app.run(`coverForget("${SOM}", true)`);
+  assert.ok(await app.run(`coverDbGet("lists", "alts:${SOM}")`));
+  await app.run(`coverForget("${SOM}")`);
+  await flush(10);
+  assert.equal(await app.run(`coverDbGet("lists", "alts:${SOM}")`), undefined);
+});
+
+test("covers #408: the box left showing is the game's cover (manual, from the database); the latest swipe wins; a scan never replaces it", async () => {
+  const app = await lib();
+  app.run("coversScan()");
+  await idle(app);
+  await openAlbum(app, SOM);
+  assert.equal(await app.run(`coverSlideChoose("${SOM}", ${alt(app, SOM, "Germany")})`), true);
+  assert.equal(st(app, SOM), "manual");
+  assert.match(app.run(`S.covers.rows.get("${SOM}").file`), /Secret of Mana \(Germany\)\.png$/);
+  assert.match(app.run(`S.covers.rows.get("${SOM}").box`), /Secret of Mana \(USA\)\.png$/, "the usual box's name stays for the search");
+  assert.equal(app.run(`coverSlides(${gameOf(SOM)}).at`), 2);
+  assert.ok(app.run(`playerFilter(playerGames(), "secret of mana").some(g => g.id === "${SOM}")`));
+  // two quick swipes, the first shrink slower: the second wins
+  app.run(`(() => { const fast = S.covers.shrink; S.__gate = new Promise(r => { S.__open = r; }); S.covers.shrink = async (b, px) => { if (S.__slow) { S.__slow = false; await S.__gate; } return fast(b, px); }; })()`);
+  app.run(`S.__slow = true; S.__all = Promise.all([coverSlideChoose("${SOM}", ${alt(app, SOM, "France")}), coverSlideChoose("${SOM}", ${alt(app, SOM, "United Kingdom")})])`);
+  await flush(20);
+  app.run("S.__open()");
+  await app.run("S.__all");
+  await flush(10);
+  assert.match(app.run(`S.covers.rows.get("${SOM}").file`), /United Kingdom/, "the later swipe");
+  for (const mode of ["", "find", "again"]) { app.run(`coversScan(${JSON.stringify(mode)})`); await idle(app); }
+  assert.match(app.run(`S.covers.rows.get("${SOM}").file`), /United Kingdom/, "no scan replaces his swipe");
+});
+
+test("covers #408: his own picture is the album's first slide, kept in the store, so a swipe away and back never loses it", async () => {
+  const app = await lib();
+  app.run("coversScan()");
+  await idle(app);
+  await app.run(`coverPickSave("${SOM}", ${pic(300, 300)}, "file", "mine.png")`);
+  await openAlbum(app, SOM);
+  assert.deepEqual(slides(app, SOM)[0], "own:Your picture");
+  await app.run(`coverSlideChoose("${SOM}", ${alt(app, SOM, "France")})`);
+  assert.match(app.run(`S.covers.rows.get("${SOM}").file`), /France/);
+  // a relaunch-like reopen: memory gone, the store still has it
+  app.run("S.covers.alts = null");
+  await openAlbum(app, SOM);
+  assert.deepEqual(slides(app, SOM)[0], "own:Your picture");
+  await app.run(`coverSlideChoose("${SOM}", coverSlides(${gameOf(SOM)}).slides[0])`);
+  assert.equal(st(app, SOM), "manual");
+  assert.equal(app.run(`S.covers.rows.get("${SOM}").file`), "mine.png");
+  assert.equal(app.run(`S.covers.rows.get("${SOM}").w`), 300);
+});
+
+test("covers #408: Covers for all games — a region where there is one, the rest kept; his own files, the drawn cover and a corrected match stay; Default puts the usual box back", async () => {
+  const app = await lib({storage: {[D("snes/final-fantasy-iv/track-01.mid")]: draft("Prelude")}});
+  const FF4 = "loc:snes/final-fantasy-iv";
+  app.run("coversScan()");
+  await idle(app);
+  assert.match(app.run(`S.covers.rows.get("${FF4}").file`), /Final Fantasy IV \(USA\)/);
+  await app.run(`coverPickSave("${CV3}", ${pic(300, 300)}, "file", "mine.png")`);
+  await app.run(`coverUseDrawn("${PKC}")`);
+  app.run("__net.calls = []");
+  assert.ok(app.run(`coverRegionSet("japan")`) >= 2);
+  await idle(app);
+  assert.match(app.run(`S.covers.rows.get("${FF4}").file`), /Final Fantasy IV \(Japan\)/, "the Japan box");
+  assert.match(app.run(`S.covers.rows.get("${SOM}").file`), /Secret of Mana \(USA\)\.png$/, "no Japan box under its names: kept");
+  assert.equal(app.run(`S.covers.rows.get("${CV3}").file`), "mine.png");
+  assert.equal(st(app, PKC), "cleared");
+  assert.equal(app.run("__net.calls.filter(u => /raw\\.githubusercontent/.test(u)).length"), 1, "one download: only the box that changed");
+  assert.equal(app.run(`localStorage.getItem("${"nr-player-cover-region-done"}")`), "japan", "the pass finished");
+  // a list pick of another game's box (his correction) stays under Default; a swipe does not
+  await app.run(`coverSet("${SOM}", {state: "manual", blob: ${pic(512, 364)}, w: 512, h: 364, source: "libretro", file: "Nintendo_-_Super_Nintendo_Entertainment_System/Some Other Game (USA).png", at: 1})`);
+  await openAlbum(app, FF4);
+  await app.run(`coverSlideChoose("${FF4}", ${alt(app, FF4, "USA")})`);
+  app.run(`coverRegionSet("japan")`); await idle(app);
+  assert.match(app.run(`S.covers.rows.get("${FF4}").file`), /\(Japan\)/, "a swipe is replaced by the region he chose for all");
+  app.run(`coverRegionSet("")`);
+  await idle(app);
+  assert.match(app.run(`S.covers.rows.get("${FF4}").file`), /Final Fantasy IV \(USA\)/, "Default: the usual box");
+  assert.match(app.run(`S.covers.rows.get("${SOM}").file`), /Some Other Game/, "his correction stays");
+  assert.equal(app.run(`coverRegionPref()`), "");
+});
+
+test("covers #408: a Covers for all games pass cut short by no internet runs again when it comes back", async () => {
+  const app = await lib({storage: {[D("snes/final-fantasy-iv/track-01.mid")]: draft("Prelude")}});
+  const FF4 = "loc:snes/final-fantasy-iv";
+  app.run("coversScan()");
+  await idle(app);
+  app.run("__net.online = false");
+  app.run(`coverRegionSet("japan")`);
+  await idle(app);
+  assert.match(app.run(`S.covers.rows.get("${FF4}").file`), /\(USA\)/, "offline: unchanged");
+  assert.notEqual(app.run(`localStorage.getItem("nr-player-cover-region-done")`), "japan");
+  app.run("__net.online = true; coversWake()");
+  await idle(app);
+  assert.match(app.run(`S.covers.rows.get("${FF4}").file`), /\(Japan\)/, "back online: the pass ran again");
+  assert.equal(app.run(`localStorage.getItem("nr-player-cover-region-done")`), "japan");
+});
+
+test("covers #408: the lock screen gets the game's cover (a data: URL, its size and type) and is not re-sent while nothing changed", async () => {
+  const app = await lib();
+  app.run(`S.__md = 0; globalThis.MediaMetadata = class { constructor(o) { Object.assign(this, o); S.__md++; } }; navigator.mediaSession = {setActionHandler() {}, setPositionState() {}}`);
+  app.run(`nowPlayingUpdate({title: "A", album: "G", playing: true})`);
+  app.run(`nowPlayingUpdate({title: "A", album: "G", playing: false})`);
+  assert.equal(app.run("S.__md"), 1, "the same title, game and picture: not set again");
+  assert.match(app.run("navigator.mediaSession.metadata.artwork[0].src"), /icon-512/);
+  app.run(`nowPlayingUpdate({title: "A", album: "G", art: {src: "data:image/jpeg;base64,AAAA", w: 512, h: 364, type: "image/jpeg"}})`);
+  assert.equal(app.run("S.__md"), 2);
+  assert.equal(app.run("JSON.stringify(navigator.mediaSession.metadata.artwork)"), JSON.stringify([{src: "data:image/jpeg;base64,AAAA", sizes: "512x364", type: "image/jpeg"}]));
+  // the row's picture → a data: URL once, then playerBar sends it
+  await app.run(`coverSet("${SOM}", {state: "found", blob: ${pic(512, 364)}, w: 512, h: 364})`);
+  app.run(`globalThis.FileReader = class { readAsDataURL(b) { this.result = "data:image/png;base64,QQ=="; Promise.resolve().then(() => this.onload()); } }`);
+  app.run(`S.__done = 0; coverArtData("${SOM}", () => S.__done++)`);
+  await flush(10);
+  assert.equal(app.run("S.__done"), 1);
+  assert.equal(app.run(`coverArtData("${SOM}").src`), "data:image/png;base64,QQ==");
+});

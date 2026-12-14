@@ -120,7 +120,13 @@ Replace on a changed zip is ON (IMP_REPLACE_ON = true, 2026-12-03). Small fixes,
 4. Finished screen (~1517): "updated" still shows when a plan existed but every old song was annotated or already gone (nothing moved, storage not full).
 Carried over (re-review F9): Up next index when the playing song has no successor; the wider record list if replace ever leaves the Player; time the index reads on his library.
 
-## Queue: Retro Player Library redesign — review leftovers and real covers (checked 2026-12-12)
+## Retro Player: every region's box, full-screen zoom, Covers for all games (to-do #408, Josh #582/#583, 2026-12-14; plan docs/plans/2026-12-14-cover-regions.md) — left open
+- Not built: title screens as extra slides (another list per system against GitHub's 60-calls-an-hour API; say if wanted).
+- A Japanese release under another name (Akumajou Densetsu) shows only when one of the game's names (title, zip, chip file) finds it; Choose a cover… still searches any name.
+- Not proved on a device in this session's proof shots (headless Chromium): the real finger swipe and pinch in WKWebView, and the lock screen's picture (MediaSession artwork as a data: URL). Check both on the iPhone.
+- Defaults picked: Default/USA/Japan/Europe only (Europe also takes a European country's box); Default replaces swiped and list picks that are this game's own boxes, keeps Files pictures, corrected matches and drawn covers.
+
+ — review leftovers and real covers (checked 2026-12-12)
 Steps 1-8 SHIPPED (History). Open: plan Q4 real cover pictures — a new plan landed 2026-12-12 (retro-player 21e0eaae: libretro-thumbnails, true box shape, on-device cache) and is not built; a cover.jpg/folder.jpg in the zip/folder, then "Choose a picture…" in the "…" list.
 Review of 1-3 (retro-player docs/plans/2026-12-03-retro-ui-review-1-3.md): M1, S1-S5, S7, S8, N1, N3, N9, N10 fixed 2026-12-03. Open: S6 checked only by CSS (Close vs ＋ Import at 150 % text on a phone — padding in rem + the title shrinks; needs one look at large text), N2 (stubs parsed four times per playerGames), N4, N6, N7 (the "▶" in labels — ReplaceAlbumUITests matches "▶ Opening"), N8, N11, N12. XCUITest sees an empty web view after the "…" list is closed by a backdrop tap and a game opened (not aria-modal, not focus; may be a VoiceOver problem too), and the "…" list's items are flaky in the accessibility tree; 7b92ef72 (2026-12-03) put the "…" list in one modal with the sheet — a VoiceOver check on a device is still owed.
 Picked (say if you want otherwise): a Grid title shows whole; a Grid cell keeps its "…"; a text search always lists rows; the strip is a rounded row inside the sheet's safe-area padding; ▶ Play on a game page keeps today's rule (shuffle on = starts at song 1 and shuffles the rest); ＋ Import sits in the header on every tab.

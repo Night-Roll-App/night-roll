@@ -18,7 +18,7 @@ import { impRunning, IMP_ZIPS } from "../import/capture.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { playerGames, playerCover, playerSheetRender, playerBar, playerSheetOpen } from "./player.js";
-import { coverTreeNames, coverReposFor, coverIndex, coverCandidatesAny, coverNearest, COVER_SYSTEM_RULES } from "./covers-match.js";
+import { coverTreeNames, coverReposFor, coverIndex, coverCandidatesAny, coverCandidatesAll, coverRegionFirst, coverRegionFit, coverRegionLabel, coverAltPick, coverNearest, COVER_SYSTEM_RULES, COVER_REGION_PICKS } from "./covers-match.js";
 
 export const COVER_DB = "nr-covers", COVER_DB_V = 1;
 export const COVER_PREF = "nr-player-covers"; // "off" = no request at all; absent = on (plan Q2: on by default)
@@ -29,6 +29,10 @@ export const COVER_NONE_AGAIN_MS = 30 * 86400e3; // Find covers: a game found no
 export const COVER_FETCH_MS = 20000, COVER_GAP_MS = 200, COVER_LAUNCH_MS = 4000, COVER_LIMIT_WAIT_MS = 15 * 60e3;
 export const COVER_MAX_PX = 512, COVER_JPEG_Q = 0.85, COVER_TRIES = 4;
 export const COVER_RETRY_MS = 2 * 60e3, COVER_RETRY_MAX_MS = 15 * 60e3; // a failed request with the device still online: try again by itself
+export const COVER_REGION_PREF = "nr-player-cover-region"; // Covers for all games: "" (Default: USA, World, Europe, Japan) | usa | japan | europe
+export const COVER_REGION_DONE = "nr-player-cover-region-done"; // the region the last whole pass finished with: a pass cut short (offline, closed) runs again
+export const COVER_ALT_PX = 1024; // an album's region boxes: big enough to zoom into, small enough to keep
+export const COVER_ALT_AGAIN_MS = 60e3;
 
 // ---- the store
 export function coverDbOpen() {
@@ -84,6 +88,22 @@ export function coversSetOn(on) {
   coversStatusPaint();
 }
 
+// ---- Covers for all games (to-do #408, Josh #583): a region every lookup tries first, for this device
+export function coverRegionPref() {
+  let v = ""; try { v = localStorage.getItem(COVER_REGION_PREF) || ""; } catch (err) { v = ""; }
+  return COVER_REGION_PICKS[v] ? v : "";
+}
+// → how many games are looked up again. Every game whose box came from the database (found, or picked from it: a
+// swipe on its page, Choose a cover's list) gets that region's box where the database has one and keeps what it has
+// where it has none; Default puts the usual box back. A picture from his own files and the drawn cover he chose stay.
+export function coverRegionSet(want) {
+  const v = COVER_REGION_PICKS[want] ? want : "";
+  try { if (v) localStorage.setItem(COVER_REGION_PREF, v); else localStorage.removeItem(COVER_REGION_PREF); localStorage.setItem(COVER_REGION_DONE, "?"); } catch (err) { /* private mode */ }
+  return coversScan("region");
+}
+function coverRegionPending() { try { const d = localStorage.getItem(COVER_REGION_DONE); return d !== null && d !== coverRegionPref(); } catch (err) { return false; } }
+function coverRegionFinished() { try { localStorage.setItem(COVER_REGION_DONE, coverRegionPref()); } catch (err) { /* private mode */ } }
+
 // ---- memory: rows, one object URL per row
 const COVER_SHOWN = new Set(["found", "manual"]);
 export function coverUrl(id) {
@@ -100,28 +120,50 @@ export function coverArtSet(g) {
   else if (g.art) { delete g.art; delete g.artW; delete g.artH; } // a game object from before the picture changed (an open page's … list)
   return g;
 }
-export function coverBoxName(id) { // the found box's own name, for the Library search: "Some Game (USA).png" → "Some Game"
+// the box's own name, for the Library search: "Some Game (USA).png" → "Some Game". Both the usual box's (box: kept
+// through a swipe or a region, so a rip found by its US name still is) and the one shown when it came from the database
+export function coverBoxName(id) {
   const r = S.covers.rows.get(id);
-  return r && r.state === "found" && r.file ? String(r.file).split("/").pop().replace(/\.png$/i, "").replace(/\s*[([].*$/, "").replace(/_/g, "&") : "";
+  if (!r || !COVER_SHOWN.has(r.state)) return ""; // the drawn cover he chose: by its title alone
+  const nm = f => f ? String(f).split("/").pop().replace(/\.png$/i, "").replace(/\s*[([].*$/, "").replace(/_/g, "&") : "";
+  const shown = (r.state === "found" || (r.state === "manual" && r.source === COVER_SOURCE)) ? nm(r.file) : "";
+  const box = nm(r.box);
+  return box && box !== shown ? (shown ? shown + " " + box : box) : shown;
+}
+// The lock screen's picture: a data: URL made once per row (WebKit fetches the artwork itself, and a blob URL the web
+// view dropped after a long background would show nothing there, not even the icon). "" until it is ready; then
+// done() (player.js playerBar) sends it.
+export function coverArtData(id, done) {
+  const r = S.covers.rows.get(id);
+  if (!r || !r.blob || r.broken || !COVER_SHOWN.has(r.state)) return null;
+  if (r.data) return {src: r.data, w: r.w || 0, h: r.h || 0, type: r.blob.type || "image/jpeg"};
+  if (!r.dataP && typeof FileReader === "function") {
+    r.dataP = new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || "")); fr.onerror = () => res(""); fr.readAsDataURL(r.blob); })
+      .then(u => { if (S.covers.rows.get(id) === r && u) { r.data = u; if (done) done(); } });
+  }
+  return null;
 }
 export function coverState(id) { const r = S.covers.rows.get(id); return r ? r.state : ""; }
 function coverRevoke(r) { if (r && r.url) { try { URL.revokeObjectURL(r.url); } catch (err) { /* already gone */ } r.url = null; } }
-const COVER_KEEP = ["state", "blob", "w", "h", "source", "file", "at", "q"];
+const COVER_KEEP = ["state", "blob", "w", "h", "source", "file", "at", "q", "box"];
 export function coverSet(id, row) { // replace a game's row: memory at once (and every frame showing it), then the store
   const c = S.covers, old = c.rows.get(id);
   if (old && old.blob !== row.blob) coverRevoke(old);
   const keep = {};
   for (const k of COVER_KEEP) if (row[k] !== undefined) keep[k] = row[k];
-  c.rows.set(id, {...keep, url: old && old.blob === row.blob ? old.url : null});
+  if (keep.box === undefined && old && old.box) keep.box = old.box; // the usual box's name outlives a swipe
+  c.rows.set(id, {...keep, url: old && old.blob === row.blob ? old.url : null, data: old && old.blob === row.blob ? old.data : undefined});
   coverSwap(id);
   coversStatusPaint();
   return coverDbPut("covers", id, keep).catch(err => console.log("[covers] not saved: " + (err && err.message))); // kept for this launch
 }
-export function coverForget(id) { // the game left this device (playerRemoveGame), or Find again
+export function coverForget(id, again) { // the game left this device (playerRemoveGame), or Find again (again: its region boxes stay)
   const c = S.covers, r = c.rows.get(id);
   coverRevoke(r);
   c.rows.delete(id);
   c.queue = c.queue.filter(q => q.id !== id);
+  if (again) coverAltsOwn(id, null);
+  else { if (c.alts && c.alts.id === id) coverAltsDrop(); coverDbDel("lists", "alts:" + id).catch(() => {}); }
   return coverDbDel("covers", id).catch(() => {});
 }
 
@@ -194,16 +236,28 @@ const coverQueryOf = names => names.join("\n"); // kept on a "none" row: a game 
 
 // ---- the scan and its queue (one request at a time)
 // mode: "" (launch, import end, back online): games with no row, and those waiting for the internet; "find" (Settings
-// Find covers): also those that found nothing more than 30 days ago; "again" (Look again for all): also every found one
+// Find covers): also those that found nothing more than 30 days ago; "again" (Look again for all): also every found one;
+// "region" (Covers for all games): every game, forced past a pick from the database (never his own file or the drawn
+// cover he chose), and one already queued is queued again with the force
 export function coversScan(mode = "") {
   const c = S.covers;
   if (!PLAYER || !c.loaded || c.off || !coversOn() || !songLS.ready()) return 0;
+  if (!mode && coverRegionPending()) mode = "region"; // Covers for all games did not finish: the whole pass again (an unchanged box is not downloaded)
+  if (mode === "region") c.regionPass = {waiting: false};
   const now = Date.now(), queued = new Set(c.queue.map(q => q.id));
   let zips = null; const namesOf = g => coverNamesOf(g, zips || (zips = coverZips()));
   let n = 0;
   for (const g of playerGames()) {
-    if (!g.system || g.house || !COVER_SYSTEM_RULES[g.system] || queued.has(g.id)) continue;
+    if (!g.system || g.house || !COVER_SYSTEM_RULES[g.system]) continue;
     const r = c.rows.get(g.id), st = r ? r.state : "";
+    if (mode === "region") {
+      if (st === "cleared" || (st === "manual" && r.source !== COVER_SOURCE)) continue;
+      c.queue = c.queue.filter(q => q.id !== g.id || q === c.queue[0]); // the one being looked up now finishes first
+      c.queue.push({id: g.id, title: g.title, names: namesOf(g), system: g.system, force: true, have: r && r.blob ? r.file || "" : "", manual: st === "manual"});
+      n++;
+      continue;
+    }
+    if (queued.has(g.id)) continue;
     let names = null;
     const renamed = () => coverQueryOf(names || (names = namesOf(g))) !== (r.q || ""); // a "none" from older names (Josh #577: "Name S Quest")
     const want = !r || st === "waiting" || (mode === "find" && st === "none" && now - (r.at || 0) > COVER_NONE_AGAIN_MS) || (mode === "again" && (st === "none" || st === "found")) || (st === "none" && renamed());
@@ -229,8 +283,9 @@ export async function coverPump() {
       try { res = await coverLookup(item); } catch (err) { res = {state: "waiting", limited: !!(err && err.limited)}; if (!(err && err.coverWait)) console.log("[covers] " + (err && err.message)); }
       if (c.queue[0] === item) c.queue.shift();
       c.passDone++;
-      await coverSettle(item.id, res);
+      await coverSettle(item.id, res, item);
       if (res.state !== "waiting") c.retryMs = 0;
+      if (res.state === "waiting" && c.regionPass) c.regionPass.waiting = true;
       if (res.state === "waiting" && !res.limited) { // offline: every game still queued waits for the internet too
         c.sleeping = true;
         coverRetryArm(); // a timeout or a server error with the device online: no online event would ever come
@@ -242,17 +297,23 @@ export async function coverPump() {
     }
   } finally {
     c.busy = false;
-    if (!c.queue.length) c.passDone = c.passOf = 0;
+    if (!c.queue.length) {
+      c.passDone = c.passOf = 0;
+      if (c.regionPass && !c.regionPass.waiting && coversOn()) coverRegionFinished();
+      c.regionPass = null;
+    }
     coversStatusPaint();
   }
 }
-async function coverSettle(id, res) {
-  const c = S.covers, old = c.rows.get(id);
+async function coverSettle(id, res, item) {
+  const c = S.covers, old = c.rows.get(id), force = !!(item && item.force);
   if (!coversOn()) return; // switched off while it was looked up: nothing found after that is kept
-  if (old && (old.state === "manual" || old.state === "cleared")) return; // his choice: no scan replaces it
+  if (res.state === "keep") return; // Covers for all games: no box of that region, or the box it already has
+  if (old && old.state === "cleared") return; // his choice: no scan replaces it
+  if (old && old.state === "manual" && !(force && old.source === COVER_SOURCE)) return; // nor his own picture; a pick from the database only by Covers for all games
   if (!playerGames().some(g => g.id === id)) return; // removed while it was looked up
-  if (res.state === "found") return coverSet(id, {state: "found", blob: res.blob, w: res.w, h: res.h, source: res.source, file: res.file, at: Date.now()});
-  if (old && old.state === "found") return; // Look again keeps the picture until a new one is found
+  if (res.state === "found") return coverSet(id, {state: "found", blob: res.blob, w: res.w, h: res.h, source: res.source, file: res.file, at: Date.now(), ...(res.box ? {box: res.box} : {})});
+  if (old && old.blob && (old.state === "found" || old.state === "manual")) return; // Look again keeps the picture until a new one is found
   if (old && old.state === res.state && res.state === "waiting") return;
   return coverSet(id, {state: res.state === "none" ? "none" : "waiting", at: Date.now(), ...(res.state === "none" && res.q != null ? {q: res.q} : {})});
 }
@@ -355,9 +416,9 @@ async function coverBytes(blob) {
 }
 // a picture → at most 512 px on its long side, JPEG (PNG when a corner is see-through: JPEG paints it black); null when
 // the bytes do not decode. S.covers.shrink replaces the decode in the vm tests (no canvas there).
-export async function coverShrink(blob) {
+export async function coverShrink(blob, maxPx = COVER_MAX_PX) {
   if (!blob || !coverLooksLikePicture(await coverBytes(blob))) return null;
-  if (S.covers.shrink) return S.covers.shrink(blob);
+  if (S.covers.shrink) return S.covers.shrink(blob, maxPx);
   let src = null, url = null;
   try {
     if (typeof createImageBitmap === "function") { try { src = await createImageBitmap(blob); } catch (err) { src = null; } }
@@ -367,7 +428,7 @@ export async function coverShrink(blob) {
     }
     const w0 = src ? src.naturalWidth || src.width : 0, h0 = src ? src.naturalHeight || src.height : 0;
     if (!w0 || !h0) return null;
-    const k = Math.min(1, COVER_MAX_PX / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    const k = Math.min(1, maxPx / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
     const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
     const ctx = cv.getContext("2d");
     ctx.drawImage(src, 0, 0, w, h);
@@ -378,17 +439,36 @@ export async function coverShrink(blob) {
   } catch (err) { return null; }
   finally { if (url) URL.revokeObjectURL(url); if (src && typeof src.close === "function") src.close(); }
 }
-async function coverLookup(item) { // → {state: found, blob, w, h, source, file} | {state: none}; throws {coverWait} to try later
-  const names = item.names || [item.title], q = coverQueryOf(names);
+// The region he chose (Covers for all games) goes first, from every name the game is known by; without one of that
+// region, the usual order. A forced lookup (Covers for all games) whose game has no box of that region, or whose first
+// file is the one it already shows, keeps it: {state: keep}, nothing downloaded.
+export function coverLookupOrder(names, index, want) {
+  const usual = coverCandidatesAny(names, index);
+  if (!want) return {list: usual, fits: false};
+  const mine = coverRegionFirst(coverCandidatesAll(names, index), want);
+  const fits = !!mine.length && coverRegionFit(coverRegionLabel(mine[0].base), want) > 0;
+  return fits ? {list: mine, fits} : {list: usual, fits};
+}
+async function coverLookup(item) { // → {state: found, blob, w, h, source, file} | {state: none} | {state: keep}; throws {coverWait} to try later
+  const names = item.names || [item.title], q = coverQueryOf(names), want = coverRegionPref();
   const sys = await coverSystemIndex(item.system);
-  if (!sys) return {state: "none", q};
-  for (const e of coverCandidatesAny(names, sys.index).slice(0, COVER_TRIES)) {
-    const repo = sys.repos[e.list];
+  if (!sys) return {state: item.force && item.have ? "keep" : "none", q};
+  const order = coverLookupOrder(names, sys.index, want), fileOf = e => sys.repos[e.list].name + "/" + e.name;
+  if (item.force && want && !order.fits) return {state: "keep"};
+  // his correction of a wrong match (Choose a cover…, a file that is not this game's by any of its names) stays
+  if (item.force && item.manual && item.have && !coverCandidatesAll(names, sys.index).some(e => fileOf(e) === item.have)) return {state: "keep"};
+  const first = order.list[0], usual = coverCandidatesAny(names, sys.index)[0], box = usual ? fileOf(usual) : undefined;
+  if (item.force && first && item.have === fileOf(first)) return {state: "keep"};
+  const tries = item.force && want ? order.list.filter(e => coverRegionFit(coverRegionLabel(e.base), want) > 0) : order.list; // a 404 on that region's box never falls back to another region's
+  for (const e of tries.slice(0, COVER_TRIES)) {
+    const repo = sys.repos[e.list], file = repo.name + "/" + e.name;
+    const kept = await coverAltBlob(item.id, file); // the album's page already downloaded it
+    if (kept) { const pic = await coverShrink(kept); if (pic) return {state: "found", ...pic, source: COVER_SOURCE, file, box}; }
     const blob = await coverFetch(coverRawUrl(repo.name, repo.branch, e.name), "blob");
     const pic = blob ? await coverShrink(blob) : null; // a 404, or bytes that are not a picture: the next file
-    if (pic) return {state: "found", ...pic, source: COVER_SOURCE, file: repo.name + "/" + e.name};
+    if (pic) return {state: "found", ...pic, source: COVER_SOURCE, file, box};
   }
-  return {state: "none", q};
+  return {state: item.force && item.have ? "keep" : "none", q};
 }
 
 // ---- the numbers Settings shows
@@ -443,10 +523,25 @@ export function coversSettingsBlock(body, rerender) {
   find.disabled = again.disabled = !on;
   row.append(find, again);
   body.appendChild(row);
+  // Covers for all games (to-do #408, Josh #583): one region for every game's box
+  const rl = document.createElement("div"); rl.className = "meta pstatus pscoverregionhd"; rl.textContent = "Covers for all games";
+  const rg = document.createElement("div"); rg.className = "seg2 pscoverregion"; rg.setAttribute("role", "group"); rg.setAttribute("aria-label", "Covers for all games");
+  const pref = coverRegionPref();
+  for (const [val, label] of [["", "Default"], ["usa", "USA"], ["japan", "Japan"], ["europe", "Europe"]]) {
+    const b = document.createElement("button"); b.type = "button"; b.id = "pcoverregion-" + (val || "default"); b.textContent = label;
+    b.classList.toggle("on", pref === val); b.setAttribute("aria-pressed", String(pref === val)); b.disabled = !on;
+    b.addEventListener("click", () => {
+      const n = coverRegionSet(val);
+      setInfo((val ? label + " boxes where there is one" : "the usual box for every game") + (n ? " — looking at " + n + (n === 1 ? " game" : " games") : "") + "; your own pictures stay");
+      rerender();
+    });
+    rg.appendChild(b);
+  }
+  body.append(rl, rg);
   const line = document.createElement("p"); line.className = "meta pstatus"; line.id = "pcoverline"; line.setAttribute("aria-live", "polite"); line.textContent = coversLine();
   body.appendChild(line);
   const how = document.createElement("p"); how.className = "meta pstatus";
-  how.textContent = on ? "Each game you import is looked up by its name and system in a free public box-art database, about 0.5 MB of data per game, once; a small copy stays on this device. Nothing about you is sent. Your own picks (a game's … › Choose a cover) are never replaced."
+  how.textContent = on ? "Each game you import is looked up by its name and system in a free public box-art database, about 0.5 MB of data per game, once; a small copy stays on this device. Nothing about you is sent. Your own picks (a game's … › Choose a cover) are never replaced. Covers for all games puts that country's box on every game that has one (Default: the usual box); pictures from your own files and drawn covers stay."
     : "Covers are off: nothing is asked of the internet. Pictures already found stay.";
   body.appendChild(how);
   const credit = document.createElement("p"); credit.className = "meta pstatus pscovercredit";
@@ -468,10 +563,10 @@ export function coverMenuItems(g) {
   return items;
 }
 const COVER_ICON = '<path d="M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="8.5" r="1.5"/>';
-export function coverUseDrawn(id) { setInfo("the drawn cover it is — Find again brings the picture back"); return coverSet(id, {state: "cleared", at: Date.now()}); }
+export function coverUseDrawn(id) { setInfo("the drawn cover it is — Find again brings the picture back"); const row = {state: "cleared", at: Date.now()}; coverAltsOwn(id, row); return coverSet(id, row); }
 export function coverFindAgain(id) {
   if (!coversOn()) { setInfo("covers are off in Settings"); return Promise.resolve(); } // before the forget: his pick stays
-  return coverForget(id).then(() => {
+  return coverForget(id, true).then(() => {
     S.covers.sleeping = false;
     coversScan();
     setInfo("looking for its cover");
@@ -481,7 +576,10 @@ export function coverFindAgain(id) {
 export async function coverPickSave(id, blob, source, file) {
   const pic = await coverShrink(blob);
   if (!pic) { setInfo("that file is not a picture this device can read"); return false; }
-  await coverSet(id, {state: "manual", blob: pic.blob, w: pic.w, h: pic.h, source, file, at: Date.now()});
+  const row = {state: "manual", blob: pic.blob, w: pic.w, h: pic.h, source, file, at: Date.now()};
+  await coverSet(id, row);
+  if (source !== COVER_SOURCE) coverAltsOwn(id, row); // his own file: the album's first slide from now on
+  else if (S.covers.alts && S.covers.alts.id === id) coverStripPaint(id);
   return true;
 }
 
@@ -574,6 +672,333 @@ export function coverPickRender(body, g) {
   }
   const msg = document.createElement("p"); msg.className = "meta pstatus"; msg.id = "pcoverpickmsg"; msg.setAttribute("aria-live", "polite"); msg.textContent = p.msg || "";
   body.append(bar, how, form, own, msg, grid);
+}
+
+// ---- an album's region boxes (to-do #408, Josh #582): on its page, every region's box of the game, one per region,
+// swiped through; the one left showing is the game's cover everywhere (Library, strip, … list, lock screen).
+// Downloaded only when the page opens (one game at a time, never during an import, stopped by Off or the first "try
+// later"), 1024 px each (the viewer zooms), kept in "lists" as alts:<id> → {at, q, items: [{file, label, blob, w, h}],
+// own} (no new store: the database stays at version 1). own = his own picture or the drawn cover he chose: always the
+// first slide, so a swipe never loses it. One game's set is in memory at a time (S.covers.alts) with one object URL per
+// picture, shared by the strip and the viewer and revoked only when another game's page opens or the game goes.
+function coverAltsDrop() {
+  const a = S.covers.alts, drop = u => { try { URL.revokeObjectURL(u); } catch (err) { /* gone */ } };
+  if (a) for (const it of a.items.concat(a.own ? [a.own] : [], a.orig ? [a.orig] : [])) if (it.url) { drop(it.url); it.url = null; }
+  S.covers.alts = null;
+}
+async function coverAltBlob(id, file) { // a kept region box of that file, for a lookup that would download it again
+  const a = S.covers.alts;
+  const mine = a && a.id === id ? a.items : ((await coverDbGet("lists", "alts:" + id).catch(() => null)) || {}).items;
+  const it = (mine || []).find(x => x && x.file === file && x.blob);
+  return it ? it.blob : null;
+}
+const coverOwnOf = r => r && (r.state === "cleared" || (r.state === "manual" && r.source !== COVER_SOURCE && r.blob)) ? {state: r.state, ...(r.blob ? {blob: r.blob, w: r.w, h: r.h} : {}), source: r.source, file: r.file, at: r.at} : null;
+function coverAltsSave(a) {
+  const items = a.items.map(({file, label, blob, w, h}) => ({file, label, ...(blob ? {blob, w, h} : {})}));
+  const own = a.own ? (({url, ...o}) => o)(a.own) : null;
+  return coverDbPut("lists", "alts:" + a.id, {at: a.at, q: a.q, items, ...(own ? {own} : {})}).catch(() => {});
+}
+// his own picture or the drawn cover, chosen (Choose a cover…'s file, Use the drawn cover): the album's first slide
+// from now on; null (Find again) forgets it
+export function coverAltsOwn(id, row) {
+  const a = S.covers.alts, own = coverOwnOf(row);
+  if (a && a.id === id) { if (a.own && a.own.url && (!own || a.own.blob !== own.blob)) { try { URL.revokeObjectURL(a.own.url); } catch (err) { /* gone */ } } a.own = own; a.orig = null; coverAltsSave(a); coverStripPaint(id); return; }
+  coverDbGet("lists", "alts:" + id).then(v => { if (v && (v.own || own)) { if (own) v.own = own; else delete v.own; return coverDbPut("lists", "alts:" + id, v); } }).catch(() => {});
+}
+function coverAltFile(file) { const i = String(file).indexOf("/"); return {repo: file.slice(0, i), name: file.slice(i + 1)}; }
+// The page of game g opened (player.js renderGamePage, which runs on every redraw): what is kept, then (online, covers
+// on) the list again when it is missing, 30 days old or the game's names changed, then each missing picture
+export async function coverAltsOpen(g) {
+  const c = S.covers;
+  if (!PLAYER || !g || !g.system || g.house || !COVER_SYSTEM_RULES[g.system] || c.off || !c.loaded) return;
+  if (c.alts && c.alts.id === g.id) { if (!c.alts.busy && !c.alts.done && Date.now() - c.alts.failAt > COVER_ALT_AGAIN_MS) coverAltsFill(g); return; } // a failure waits a minute
+  coverAltsDrop();
+  const r = c.rows.get(g.id);
+  const a = c.alts = {id: g.id, at: 0, q: "", items: [], own: null, orig: null, seq: 0, busy: true, done: false, failAt: 0};
+  const saved = await coverDbGet("lists", "alts:" + g.id).catch(() => null);
+  if (c.alts !== a) return;
+  if (saved && Array.isArray(saved.items)) { a.at = saved.at || 0; a.q = saved.q || ""; a.items = saved.items.filter(x => x && typeof x.file === "string").map(x => ({...x})); }
+  a.own = coverOwnOf(r) || (saved && saved.own && typeof saved.own.state === "string" ? {...saved.own} : null);
+  if (coverOwnOf(r) && !(saved && saved.own && saved.own.blob === r.blob && saved.own.state === r.state)) coverAltsSave(a);
+  // the cover it opened with, when it is neither his own nor one of the region boxes (a box found by another name): a
+  // first slide for this visit, so a swipe can go back to it
+  if (r && r.blob && COVER_SHOWN.has(r.state) && !coverOwnOf(r)) a.orig = {state: r.state, blob: r.blob, w: r.w, h: r.h, source: r.source, file: r.file, at: r.at, box: r.box};
+  else if (r && !coverOwnOf(r) && !r.blob) a.orig = {state: r.state, at: r.at, q: r.q}; // none / waiting: the drawn cover
+  a.busy = false;
+  coverStripPaint(g.id);
+  coverAltsFill(g);
+}
+async function coverAltsFill(g) {
+  const c = S.covers, a = c.alts;
+  if (!a || a.id !== g.id || a.busy || !coversOn() || impRunning()) return;
+  a.busy = true;
+  try {
+    const names = coverNamesOf(g), q = coverQueryOf(names);
+    if (!a.at || Date.now() - a.at > COVER_LIST_MS || a.q !== q) {
+      const sys = await coverSystemIndex(g.system);
+      if (c.alts !== a) return;
+      const have = new Map(a.items.map(x => [x.file, x]));
+      a.items = sys ? coverAltPick(coverCandidatesAll(names, sys.index)).map(e => { const file = sys.repos[e.list].name + "/" + e.name; return have.get(file) || {file, label: coverRegionLabel(e.base)}; }) : [];
+      a.at = Date.now(); a.q = q;
+      coverAltsSave(a);
+      coverStripPaint(g.id);
+    }
+    for (const it of a.items) {
+      if (it.blob || it.failed) continue;
+      if (c.alts !== a || !coversOn() || impRunning()) return;
+      const {repo, name} = coverAltFile(it.file), branch = await coverRepoBranch(repo);
+      const blob = branch ? await coverFetch(coverRawUrl(repo, branch, name), "blob") : null;
+      const pic = blob ? await coverShrink(blob, COVER_ALT_PX) : null;
+      if (c.alts !== a) return;
+      if (!pic) { it.failed = true; coverStripPaint(g.id); continue; } // a 404 or not a picture: left out this visit
+      it.blob = pic.blob; it.w = pic.w; it.h = pic.h;
+      coverAltsSave(a);
+      coverStripPaint(g.id);
+    }
+    a.done = true;
+  } catch (err) { a.failAt = Date.now(); } // offline or the database said wait: what is kept shows; a later redraw tries again
+  finally { if (c.alts === a) a.busy = false; }
+}
+async function coverRepoBranch(repo) { const list = await coverRepoList(); const r = list.find(x => x.name === repo); return r ? r.default_branch : ""; }
+function coverAltUrl(it) { if (!it.url && it.blob) { try { it.url = URL.createObjectURL(it.blob); } catch (err) { return ""; } } return it.url || ""; }
+// The open game's slides: his own picture or the drawn cover he chose (own), else the cover it opened with when that
+// is not a region box (orig), then every region box (an empty frame until its picture lands; one that failed is left
+// out). at = the one that is the cover now. → {slides, at}
+export function coverSlides(g) {
+  const c = S.covers, a = c.alts && c.alts.id === g.id ? c.alts : null, r = c.rows.get(g.id);
+  if (!a) return {slides: [{kind: "row", label: "Cover", row: r || null}], at: 0};
+  const slides = [];
+  const items = a.items.filter(x => !x.failed);
+  const first = a.own || (a.orig && !(a.orig.blob && items.some(x => x.file === a.orig.file)) ? a.orig : null);
+  if (first) slides.push({kind: "own", label: first.blob ? (first.source === COVER_SOURCE ? coverRegionLabel(first.file) || "Cover" : "Your picture") : "Drawn", row: first});
+  for (const it of items) slides.push({kind: "alt", label: it.label || "Cover", item: it});
+  let at = r && r.blob && COVER_SHOWN.has(r.state) ? slides.findIndex(sl => sl.kind === "alt" && sl.item.file === r.file && r.source === COVER_SOURCE) : -1;
+  if (at < 0) at = 0;
+  return {slides, at};
+}
+// a slide left showing by his finger: that box is the game's cover (a pick from the database: no scan replaces it;
+// Covers for all games may); the first slide puts back his own picture, the drawn cover or the box it opened with.
+// Latest wins: a slower shrink of an earlier swipe is dropped.
+export async function coverSlideChoose(id, sl) {
+  const c = S.covers, a = c.alts, r = c.rows.get(id);
+  if (!a || a.id !== id || !sl) return false;
+  const seq = ++a.seq;
+  if (sl.kind === "own") {
+    const o = sl.row;
+    if (r && r.state === o.state && r.blob === o.blob && r.file === o.file) return false;
+    await coverSet(id, o);
+    playerBar();
+    return true;
+  }
+  const it = sl.item;
+  if (!it.blob) return false; // still on its way
+  if (r && r.blob && r.file === it.file && r.state !== "cleared" && r.source === COVER_SOURCE) return false;
+  const pic = await coverShrink(it.blob);
+  if (!pic || a.seq !== seq || c.alts !== a) return false;
+  await coverSet(id, {state: "manual", blob: pic.blob, w: pic.w, h: pic.h, source: COVER_SOURCE, file: it.file, at: Date.now()});
+  playerBar(); // the strip and the lock screen
+  setInfo((it.label ? it.label + " box" : "this box") + " is the cover now");
+  return true;
+}
+function coverSlideFill(box, g, sl) { // a slide's picture, or the drawn cover, or an empty frame while it downloads
+  if (box.dataset.filled === "1") return;
+  const row = sl.kind === "alt" ? sl.item : sl.row;
+  const url = sl.kind === "alt" ? coverAltUrl(sl.item) : sl.kind === "row" ? coverUrl(g.id) : row && row.blob ? coverAltUrl(row) : "";
+  box.innerHTML = "";
+  if (url) {
+    const img = document.createElement("img"); img.alt = ""; img.draggable = false; img.src = url;
+    if (row && row.w && row.h) { img.width = row.w; img.height = row.h; }
+    box.appendChild(img); box.dataset.filled = "1";
+  } else if (sl.kind !== "alt") { box.innerHTML = playerCover({title: g.title, system: g.system}); box.dataset.filled = "1"; }
+  else { const w = document.createElement("span"); w.className = "pscoverwait"; w.textContent = "…"; box.appendChild(w); }
+}
+function coverDots(n, at) {
+  const d = document.createElement("div"); d.className = "pscoverdots"; d.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < n; i++) { const s = document.createElement("span"); if (i === at) s.className = "on"; d.appendChild(s); }
+  return d;
+}
+function coverDotsSet(d, at) { if (d) [...d.children].forEach((s, i) => s.classList.toggle("on", i === at)); }
+const coverSlideLine = (sl, i, n) => sl.label + " · " + (i + 1) + " of " + n;
+const coverSlidesKey = slides => slides.map(sl => sl.kind + ":" + (sl.item ? sl.item.file : sl.row ? (sl.row.file || sl.row.state) : "")).join("|");
+// A row of slides that snaps one at a time: live dots while it moves; onSettle(i) only for a move his finger (or a
+// wheel or a key) made, once it has stopped and no finger is down. A scroll the code made (placing the row on the
+// cover, a rebuild, a rotation) never chooses. st.touching tells a rebuild to wait.
+function coverSnapWatch(row, st, onMove, onSettle) {
+  let t = null, last = -1;
+  const at = () => Math.round(row.scrollLeft / Math.max(1, row.clientWidth));
+  const settle = () => { clearTimeout(t); t = setTimeout(() => { if (st.touching || !st.user) return; st.user = false; onSettle(at()); }, 180); };
+  row.addEventListener("touchstart", () => { st.touching = true; st.user = true; }, {passive: true});
+  const up = e => { if (e.touches && e.touches.length) return; st.touching = false; settle(); if (st.after) { const f = st.after; st.after = null; f(); } };
+  row.addEventListener("touchend", up, {passive: true});
+  row.addEventListener("touchcancel", up, {passive: true});
+  row.addEventListener("wheel", () => { st.user = true; }, {passive: true});
+  row.addEventListener("keydown", () => { st.user = true; });
+  row.addEventListener("scroll", () => { const i = at(); if (i !== last) { last = i; onMove(i); } settle(); }, {passive: true});
+}
+function coverPlace(row, at) { // put the row on slide at once it is in the document (on a detached node scrollLeft stays 0)
+  const go = () => { if (row.isConnected === false) return; row.scrollLeft = at * row.clientWidth; };
+  go();
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(go);
+}
+// The page's cover (player.js renderGamePage): one picture as before; two or more: the swipe strip, its dots and the
+// region line ("Japan · 2 of 4"). A tap opens the viewer. Pictures that arrive fill their frames in place.
+export function coverStripEl(g) {
+  const wrap = document.createElement("div"); wrap.className = "pscoverwrap"; wrap.id = "pcoverwrap"; wrap.setAttribute("data-coverstrip", g.id);
+  coverStripBuild(wrap, g);
+  return wrap;
+}
+function coverStripBuild(wrap, g) {
+  const {slides, at} = coverSlides(g);
+  wrap.innerHTML = ""; wrap.dataset.key = coverSlidesKey(slides);
+  wrap.classList.toggle("multi", slides.length > 1);
+  if (slides.length < 2) {
+    const s = document.createElement("span"); s.className = "pscover psgamecover"; s.setAttribute("aria-hidden", "true");
+    coverFill(s, g); // the one frame keeps data-cover: a picture found later swaps in
+    wrap.appendChild(s);
+    s.addEventListener("click", () => { if (S.covers.rows.get(g.id) && coverUrl(g.id)) coverViewOpen(g, 0); });
+    return;
+  }
+  const st = {touching: false, user: false, after: null};
+  wrap._st = st;
+  const row = document.createElement("div"); row.className = "pscoverstrip"; row.tabIndex = 0; row.setAttribute("role", "group"); row.setAttribute("aria-label", "Covers of " + g.title + ": swipe for another region, tap to open full screen");
+  slides.forEach(sl => { const b = document.createElement("div"); b.className = "pscoverslide"; coverSlideFill(b, g, sl); row.appendChild(b); });
+  const dots = coverDots(slides.length, at);
+  const line = document.createElement("div"); line.className = "pscoverline"; line.id = "pcoverregion"; line.textContent = coverSlideLine(slides[at], at, slides.length);
+  wrap.append(row, dots, line);
+  wrap.dataset.at = String(at);
+  coverSnapWatch(row, st, i => { const sl = slides[i]; if (!sl) return; coverDotsSet(dots, i); line.textContent = coverSlideLine(sl, i, slides.length); wrap.dataset.at = String(i); },
+    i => { if (slides[i]) coverSlideChoose(g.id, slides[i]); });
+  row.addEventListener("click", () => coverViewOpen(g, +wrap.dataset.at || 0));
+  coverPlace(row, at);
+}
+export function coverStripPaint(id) {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+  const wrap = document.querySelector('[data-coverstrip="' + coverCssId(id) + '"]');
+  const g = playerGames().find(x => x.id === id);
+  if (wrap && g) {
+    const {slides} = coverSlides(g), st = wrap._st;
+    if (wrap.dataset.key === coverSlidesKey(slides) && slides.length > 1) { // the same slides: fill the frames that waited
+      const row = wrap.querySelector(".pscoverstrip");
+      if (row) slides.forEach((sl, i) => { if (row.children[i]) coverSlideFill(row.children[i], g, sl); });
+    } else if (st && st.touching) st.after = () => coverStripPaint(id); // never under his finger
+    else coverStripBuild(wrap, g);
+  }
+  if (S.covers.view && S.covers.view.id === id && g) coverViewPaint(g);
+}
+
+// ---- the full-screen viewer (in document.body, outside the Library's redraws): the same slides, swiped; pinch (or
+// ctrl/⌘ + wheel on a Mac) zooms 1–5×, one finger pans while zoomed, a double tap goes 1× ↔ 2.5×; ✕ or Escape
+// closes. Online, the slide shown swaps its kept copy for the full-size original. A swipe here chooses as on the page.
+export function coverViewOpen(g, at) {
+  coverViewClose();
+  if (typeof document === "undefined" || !document.body) return;
+  const el = document.createElement("div"); el.className = "pscoverview"; el.id = "pcoverview"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Cover of " + g.title);
+  document.body.appendChild(el);
+  const key = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); coverViewClose(); } };
+  document.addEventListener("keydown", key, true);
+  S.covers.view = {id: g.id, el, key, at: at || 0, st: null};
+  coverViewBuild(g);
+}
+export function coverViewClose() {
+  const v = S.covers.view;
+  if (!v) return;
+  document.removeEventListener("keydown", v.key, true);
+  if (v.el && v.el.remove) v.el.remove();
+  S.covers.view = null;
+  coverStripPaint(v.id); // the page's strip on the slide that is the cover now
+}
+function coverViewPaint(g) {
+  const v = S.covers.view;
+  const {slides} = coverSlides(g);
+  if (v.el.dataset.key === coverSlidesKey(slides)) { const row = v.el.querySelector(".pscoverviewrow"); if (row) slides.forEach((sl, i) => { if (row.children[i]) coverSlideFill(row.children[i], g, sl); }); return; }
+  if (v.st && (v.st.touching || v.st.zoomed)) { v.st.after = () => coverViewPaint(g); return; }
+  coverViewBuild(g);
+}
+function coverViewBuild(g) {
+  const v = S.covers.view;
+  if (!v || !g) return;
+  const {slides} = coverSlides(g);
+  const el = v.el; el.innerHTML = ""; el.dataset.key = coverSlidesKey(slides);
+  const at = Math.max(0, Math.min(v.at, slides.length - 1));
+  const row = document.createElement("div"); row.className = "pscoverviewrow";
+  slides.forEach(sl => { const b = document.createElement("div"); b.className = "pscoverviewslide"; coverSlideFill(b, g, sl); row.appendChild(b); });
+  const close = document.createElement("button"); close.type = "button"; close.className = "pscoverviewx"; close.id = "pcoverviewclose"; close.setAttribute("aria-label", "Close"); close.textContent = "✕";
+  close.addEventListener("click", coverViewClose);
+  const foot = document.createElement("div"); foot.className = "pscoverviewfoot";
+  const line = document.createElement("div"); line.className = "pscoverline"; line.id = "pcoverviewline"; line.textContent = slides.length > 1 ? coverSlideLine(slides[at], at, slides.length) : g.title;
+  const dots = slides.length > 1 ? coverDots(slides.length, at) : null;
+  if (dots) foot.append(dots);
+  foot.append(line);
+  el.append(row, close, foot);
+  const st = v.st = {touching: false, user: false, after: null, zoomed: false};
+  const zoom = coverZoom(row, st);
+  coverSnapWatch(row, st, i => { if (!slides[i]) return; coverDotsSet(dots, i); line.textContent = coverSlideLine(slides[i], i, slides.length); },
+    i => { if (!slides[i]) return; if (i !== v.at) zoom.reset(); v.at = i; coverSlideChoose(g.id, slides[i]); coverViewFull(row.children[i], slides[i]); });
+  coverPlace(row, at);
+  coverViewFull(row.children[at], slides[at]);
+}
+function coverViewFull(box, sl) { // the original, full size, when the internet is there; the kept copy otherwise
+  const img = box && box.querySelector ? box.querySelector("img") : null;
+  if (!img || !sl || img.dataset.full || !coversOn() || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+  const row = sl.kind === "alt" ? sl.item : sl.row, file = row && (sl.kind === "alt" || row.source === COVER_SOURCE) ? row.file : "";
+  if (!file || String(file).indexOf("/") < 0) return;
+  img.dataset.full = "1";
+  const {repo, name} = coverAltFile(file);
+  coverRepoBranch(repo).then(branch => {
+    if (!branch || typeof Image !== "function") return;
+    const hi = new Image(); hi.onload = () => { if (img.isConnected) img.src = hi.src; }; hi.src = coverRawUrl(repo, branch, name);
+  }, () => {});
+}
+// Pinch and pan on the slide shown, as a transform on its picture, from the touch points (the app's gestures.js stops
+// the web view's own zoom). While two fingers are down or it is zoomed in, the row is locked (.zoomed: no swipe).
+function coverZoom(row, st) {
+  const z = {s: 1, x: 0, y: 0, img: null, p: null, tap: 0};
+  const cur = () => { const b = row.children[Math.round(row.scrollLeft / Math.max(1, row.clientWidth))]; return b && b.querySelector ? b.querySelector("img") : null; };
+  const lock = on => { st.zoomed = on; row.classList.toggle("zoomed", on); if (!on && st.after && !st.touching) { const f = st.after; st.after = null; f(); } };
+  const apply = () => { if (z.img) z.img.style.transform = z.s > 1 ? "translate(" + z.x + "px," + z.y + "px) scale(" + z.s + ")" : ""; };
+  const reset = () => { if (z.img) z.img.style.transform = ""; z.s = 1; z.x = z.y = 0; z.img = null; lock(false); };
+  const to = (s, px, py) => { // zoom to s keeping the point under (px, py) where it is
+    const r = z.img.parentNode.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const qx = (px - cx - z.x) / z.s, qy = (py - cy - z.y) / z.s;
+    z.s = Math.max(1, Math.min(5, s));
+    if (z.s === 1) z.x = z.y = 0; else { z.x = px - cx - z.s * qx; z.y = py - cy - z.s * qy; }
+    apply();
+  };
+  const take = () => { const img = cur(); if (!img) return false; if (z.img !== img) { reset(); z.img = img; } return true; };
+  const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  row.addEventListener("touchstart", e => {
+    if (!take()) return;
+    const t = e.touches;
+    if (t.length === 2) { lock(true); z.p = {pinch: true, d: dist(t[0], t[1]), s: z.s, x: z.x, y: z.y, mx: (t[0].clientX + t[1].clientX) / 2, my: (t[0].clientY + t[1].clientY) / 2}; }
+    else if (t.length === 1) z.p = {pinch: false, sx: t[0].clientX, sy: t[0].clientY, x: z.x, y: z.y, moved: false};
+  }, {passive: true});
+  row.addEventListener("touchmove", e => {
+    const t = e.touches, p = z.p;
+    if (!p || !z.img) return;
+    if (p.pinch && t.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      const mx = (t[0].clientX + t[1].clientX) / 2, my = (t[0].clientY + t[1].clientY) / 2;
+      z.s = p.s; z.x = p.x; z.y = p.y;
+      to(p.s * dist(t[0], t[1]) / Math.max(1, p.d), p.mx, p.my);
+      z.x += mx - p.mx; z.y += my - p.my; apply();
+    } else if (!p.pinch && t.length === 1) {
+      const dx = t[0].clientX - p.sx, dy = t[0].clientY - p.sy;
+      if (Math.abs(dx) + Math.abs(dy) > 8) p.moved = true;
+      if (z.s > 1) { if (e.cancelable) e.preventDefault(); z.x = p.x + dx; z.y = p.y + dy; apply(); }
+    }
+  }, {passive: false});
+  row.addEventListener("touchend", e => {
+    const p = z.p;
+    if (e.touches.length) { if (e.touches.length === 1) z.p = {pinch: false, sx: e.touches[0].clientX, sy: e.touches[0].clientY, x: z.x, y: z.y, moved: true}; return; }
+    z.p = null;
+    if (z.s <= 1.01) { z.s = 1; z.x = z.y = 0; apply(); lock(false); }
+    if (!p || p.pinch || p.moved || !z.img) return;
+    const now = Date.now(); // a double tap, from touch times: the app cancels the second tap's click
+    if (now - z.tap < 320) { z.tap = 0; const t = e.changedTouches[0]; to(z.s > 1 ? 1 : 2.5, t.clientX, t.clientY); lock(z.s > 1); } else z.tap = now;
+  });
+  row.addEventListener("dblclick", e => { if (!take()) return; to(z.s > 1 ? 1 : 2.5, e.clientX, e.clientY); lock(z.s > 1); });
+  row.addEventListener("wheel", e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); if (!take()) return; to(z.s * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); lock(z.s > 1); }, {passive: false});
+  return {reset};
 }
 
 // ---- wiring: the rows load once the song store has answered (before that the Library is empty), then one scan — the
