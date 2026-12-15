@@ -602,7 +602,8 @@ export function markPublished(key, stamp, content, opts) {
   opts = opts || {};
   clearTombstonesFor(key); // the pushed file IS the post-deletion state
   if (key === S.songKey && S.song) {
-    S.rollnotes.forEach(n => n.added = false); // now canonical in the repo
+    S.rollnotes.forEach(n => { n.added = false; delete n.fid; }); // now canonical in the repo — as the pushed file has them, in memory's frame: the old file's identities are void
+    S.fileTok = null;
     S.fileFrame = annoFrame(); // the pushed file is in memory's frame now: later tombstones are written in it (data-safety B6)
     saveLocalNotes();
     // Pages deploys lag the commit by ~1 min; a reload in that window fetches

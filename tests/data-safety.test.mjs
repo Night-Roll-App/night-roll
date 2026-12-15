@@ -1151,3 +1151,44 @@ test("follow-up 3: an 'assumed' legacy chopped draft that IS the newer publish's
   assert.equal(vs.length, 1, "his copy is in Versions");
   assert.match(val(`__info.join("|")`), /using the newer save/);
 });
+
+// ---- Pickup follow-up (review C2, to-do #829): under a start chop an anchor
+// before the cut is held at the view's start, so its place in the FILE cannot
+// be worked back from memory — a delete or an edit of such a published entry
+// wrote a tombstone that matched nothing, and the entry came back on reload
+// (and went out again with the next Publish).
+test("C2 follow-up: a PUBLISHED meter deleted under his start chop stays deleted on reload; Publish builds the same list", async () => {
+  const {app, run, val} = await c2App([{at: [1, 1], type: "timesig", timesig: "3/4"}, ...CHORDS]);
+  run(chopAt(2));
+  run(del(`n => n.tsdir`));
+  const mem = val(c2Layer);
+  assert.deepEqual(mem.ts, [4, 4], "setup: the meter is removed");
+  assert.deepEqual(JSON.parse(await app.run(c2NotOpen)), mem.list, "annotationsFor (what Publish writes) equals memory");
+  await c2Reload(app);
+  assert.deepEqual(val(c2Layer), mem, "reloaded: still removed, anchors equal");
+});
+
+test("C2 follow-up: a published chord hidden by his start chop, deleted → stays gone on reload; undo brings it back once", async () => {
+  const {app, run, val} = await c2App(CHORDS);
+  run(chopAt(3)); // C (bar 2) is before the cut
+  const chopped = val(c2Layer);
+  run(del(`n => n.text === "C"`));
+  const mem = val(c2Layer);
+  assert.equal(mem.list.filter(j => j.includes('"chord":"C"')).length, 0, "setup: deleted");
+  await c2Reload(app);
+  assert.deepEqual(val(c2Layer), mem, "the deleted chord stays gone");
+  run(del(`n => n.text === "G"`)); run(`editUndoPop();`);
+  await c2Reload(app);
+  assert.deepEqual(val(c2Layer), mem, "an undone delete after the reload: G is back once, C still gone");
+  assert.equal(chopped.list.length, mem.list.length + 1);
+});
+
+test("C2 follow-up: a published note hidden by his start chop, re-typed → one note after reload, not the old one beside it", async () => {
+  const {app, run, val} = await c2App([...CHORDS, {at: [1, 3], text: "intro idea"}]);
+  run(chopAt(3));
+  run(`openEditor(rollnotes.find(n => n.text === "intro idea")); document.getElementById("ntext").value = "intro idea, kept"; ${tap("nsave")}`);
+  const mem = val(c2Layer);
+  assert.equal(mem.list.filter(j => j.includes("intro idea")).length, 1, "setup: one note, re-typed");
+  await c2Reload(app);
+  assert.deepEqual(val(c2Layer), mem);
+});

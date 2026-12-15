@@ -61,7 +61,7 @@ import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { legacyChopRepairSafe, readPublishedMid, auditSameMusic, auditIsPublishedView } from "./save-audit.js";
 import { seamRereadSoon } from "../import/capture.js";
 import { cfg } from "../platform/storage.js";
-import { mergeLocalAdditions } from "../model/rollnotes.js";
+import { mergeLocalAdditions, markFileIds } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
 import { tsStashWrite } from "../model/rollnotes.js";
 import { finalizeNotes } from "../hooks.js";
@@ -319,7 +319,7 @@ export async function loadNotes() {
   const gen = S.loadGen; // abandon if another song starts loading mid-fetch
   S.rollnotes = [];
   S.rollnotesReadOnly = false; S.rollnotesLockReason = null; S.rollnotesOrigin = null;
-  S.fileFrame = null;
+  S.fileFrame = null; S.fileTok = null;
   if (S.songKey) {
     try {
       // ?t= busts the Pages CDN (it caches ~10 min; a reload right after
@@ -336,6 +336,7 @@ export async function loadNotes() {
         S.rollnotesOrigin = parsed.origin || null;
         S.fileFrame = listFrame(parsed, S.song.ppq); // the FILE's frame, before tombstones and the local store (#1192 C2): the merge re-expresses the file from it, and every tombstone is written in it (data-safety B6)
         S.rollnotes = parsed.map(resolveNote);
+        markFileIds(S.rollnotes, text); // each entry's identity as the file has it, before any reframe: what its tombstone names
         // the file's save stamp is the base this device's draft derives from.
         // It was only ever set by THIS device's own Publish, so any other
         // device tripped "newer save exists" on its first edit (Josh, the
