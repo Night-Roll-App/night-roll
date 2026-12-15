@@ -111,7 +111,8 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
 |---|---|---|---|---|
-| Settings › Covers (switch, Find covers, Look again for all, Covers for all games, the count line) | `covers {op: find\|again\|status\|on\|off\|usa\|japan\|europe\|default}` | yes (a device setting; errors outside the Retro Player) | shipped | S |
+| Settings › Covers (switch, Find covers, Look again for all, Covers for all games, the count line) — Retro Player Settings and Night Roll's Settings › Other | `covers {op: find\|again\|status\|on\|off\|usa\|japan\|europe\|default}` | yes (a device setting; both editions since 2026-12-15) | shipped | S |
+| Night Roll's File → Open: a game's folder opens on its covers (swipe through every region's box, tap for full screen), small covers on a system folder's games (2026-12-15) | — | not applicable: looking at the pictures is the feature; `covers` finds and sets them | — | — |
 | A game's page: swipe its cover through every region's box; tap for full screen and pinch-zoom (to-do #408) | — | not applicable: looking at the pictures and choosing one by eye is the feature; Covers for all games (`covers {op: japan}`) is the spoken form | — | — |
 | A game's … › Choose a cover… / Use the drawn cover / Find again | — | not applicable: picking a picture is a visual choice made on the screen; `covers` never replaces his pick | — | — |
 

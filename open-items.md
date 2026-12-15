@@ -127,6 +127,10 @@ Replace on a changed zip is ON (IMP_REPLACE_ON = true, 2026-12-03). Small fixes,
 4. Finished screen (~1517): "updated" still shows when a plan existed but every old song was annotated or already gone (nothing moved, storage not full).
 Carried over (re-review F9): Up next index when the playing song has no successor; the wider record list if replace ever leaves the Player; time the index reads on his library.
 
+## Night Roll: game covers in File → Open (Josh #783/#785, 2026-12-15; plan docs/plans/2026-12-15-covers-in-night-roll.md)
+- Picked: lazy lookup (a game File → Open shows; Settings' Find covers takes all); no "…" Choose a cover… menu in the DAW; covers only in File → Open, not on the main screen. Say if you want any of them.
+- Piano and guitar (#785): not built — both are native and their CLAUDE.md bars game titles and other apps' art from the app and its store screenshots. Needs Josh's call (proposed: dev builds only, a Swift port of covers-match.js with the same fixtures).
+
 ## Retro Player: every region's box, full-screen zoom, Covers for all games (to-do #408, Josh #582/#583, 2026-12-14; plan docs/plans/2026-12-14-cover-regions.md) — left open
 - Not built: title screens as extra slides (another list per system against GitHub's 60-calls-an-hour API; say if wanted).
 - A Japanese release under another name (Akumajou Densetsu) shows only when one of the game's names (title, zip, chip file) finds it; Choose a cover… still searches any name.

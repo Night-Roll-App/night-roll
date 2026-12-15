@@ -1748,6 +1748,20 @@
   .pscoverregionhd { margin: 10px 0 4px; }
   .pscoverregion button { min-height: 36px; }
   /* the full-screen viewer: over everything, the slides edge to edge; pinch zooms the one shown */
+  /* the DAW's File → Open (docs/plans/2026-12-15-covers-in-night-roll.md): a game's covers over its songs, a small one on a game's row */
+  #cfgcovers { border-top: 1px solid var(--grid); margin-top: 10px; padding-top: 4px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  #cfgcovers .pshead { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; color: var(--dim); padding: 8px 0 2px; }
+  #cfgcovers .pstatus { margin: 0; white-space: normal; font-size: 0.75rem; color: var(--dim); }
+  #cfgcovers .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  #cfgcovers a { color: var(--accent); }
+  #filesub .nrsongcovers { margin: 4px auto 6px; }
+  #filesub .fitem.hascover { display: flex; align-items: center; gap: 10px; }
+  /* centred in the sheet at every width (the Retro's wide layout puts them at the left of its side column) */
+  #filesub .pscoverwrap { align-items: center; }
+  #filesub .pscoverslide { justify-content: center; }
+  #filesub .pscoverwrap.multi .pscoverdots, #filesub .pscoverwrap.multi .pscoverline { align-self: center; padding-left: 0; }
+  .fitem .pscover.nrsongcover { width: 36px; height: 36px; border-radius: 6px; }
+  .fitem .pscover.nrsongcover.hasart img { border-radius: 3px; }
   .pscoverview { position: fixed; inset: 0; z-index: 10000; background: rgba(13, 17, 32, 0.97); display: flex; flex-direction: column; }
   .pscoverviewrow { flex: 1 1 auto; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
   .pscoverviewrow::-webkit-scrollbar { display: none; }

@@ -208,6 +208,7 @@ import { publishSong } from "../sync/publish.js";
 import { renderNoteList } from "./notes.js";
 import { notelistSheet } from "./notes.js";
 import { songLS } from "../platform/songstore.js";
+import { coversStart, coversSettingsBlock, coversStatusPaint } from "../player/covers.js";
 
 export function jobCancel(id) { const c = jobControls[id]; if (c) c.aborted = true; const j = S.jobs.find(x => x.id === id); if (j && j.state === "queued") jobApi(j).cancel(); }
 export function renderJobs() {
@@ -342,6 +343,7 @@ export function openSettingsSheet() {
   document.getElementById("cfgnotetapcursor").checked = noteTapMovesCursor();
   document.getElementById("cfgrecsnap").checked = recSnapOn();
   document.getElementById("cfgtextsize").value = textSizePref();
+  cfgCoversRender();
   ghCheckOut("");
   if (localStorage.getItem("ff1roll-ghtoken")) ghCheck(); // one small GET: "connected" shows without a tap
   document.getElementById("cfgnsfrepo").value = c.nsfRepo;
@@ -356,6 +358,15 @@ export function openSettingsSheet() {
   const out = document.getElementById("cfgaitestout");
   out.textContent = ""; out.classList.remove("ok", "err");
   document.getElementById("settingssheet").classList.add("on");
+}
+// Settings › Other › COVERS: the Retro Player's own block (box art for the games in the Open sheet)
+export function cfgCoversRender() {
+  const box = document.getElementById("cfgcovers");
+  if (!box) return;
+  const ready = coversStart();
+  box.innerHTML = "";
+  coversSettingsBlock(box, cfgCoversRender);
+  if (ready) ready.then(coversStatusPaint, () => {});
 }
 // the store build has no public web player to point a link at (SITE_URL is blank there)
 const NO_PUBLIC_PLAYER = "Share links open in the public web player, and this edition has none.";

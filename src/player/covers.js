@@ -13,7 +13,7 @@
 // row is replaced or deleted.
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
-import { songLS } from "../platform/songstore.js";
+import { songLS, kvOpen } from "../platform/songstore.js";
 import { impRunning, IMP_ZIPS } from "../import/capture.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
@@ -205,7 +205,7 @@ export function coverImgFailed(id, url) {
     .then(() => coverSwap(id));
 }
 function coversRedraw() { // once, when the rows land: only if there is a picture to show, and never under a running import (its screen covers the Library)
-  if (typeof document === "undefined" || (S.impQueue && !S.impQueue.done)) return;
+  if (!PLAYER || typeof document === "undefined" || (S.impQueue && !S.impQueue.done)) return; // the DAW: initCovers1 redraws File → Open its Open sheet
   if (![...S.covers.rows.keys()].some(id => coverUrl(id))) return;
   const sheet = document.getElementById("playersheet");
   if (sheet && sheet.classList && sheet.classList.contains("on")) playerSheetRender();
@@ -242,14 +242,14 @@ const coverQueryOf = names => names.join("\n"); // kept on a "none" row: a game 
 // cover he chose), and one already queued is queued again with the force
 export function coversScan(mode = "") {
   const c = S.covers;
-  if (!PLAYER || !c.loaded || c.off || !coversOn() || !songLS.ready()) return 0;
+  if (!c.loaded || c.off || !coversOn() || !songLS.ready()) return 0;
   if (!mode && coverRegionPending()) mode = "region"; // Covers for all games did not finish: the whole pass again (an unchanged box is not downloaded)
   if (mode === "region") c.regionPass = {waiting: false};
   const now = Date.now(), queued = new Set(c.queue.map(q => q.id));
   let zips = null; const namesOf = g => coverNamesOf(g, zips || (zips = coverZips()));
   let n = 0;
-  for (const g of playerGames()) {
-    if (!g.system || g.house || !COVER_SYSTEM_RULES[g.system]) continue;
+  for (const g of coverGames()) {
+    if (!PLAYER && !mode && !c.seen.has(g.id)) continue; // the DAW: only games File → Open has shown (coversSeen)
     const r = c.rows.get(g.id), st = r ? r.state : "";
     if (mode === "region") {
       if (st === "cleared" || (st === "manual" && r.source !== COVER_SOURCE)) continue;
@@ -475,8 +475,7 @@ async function coverLookup(item) { // → {state: found, blob, w, h, source, fil
 // ---- the numbers Settings shows
 export function coversCounts() {
   const c = S.covers, out = {games: 0, covers: 0, none: 0, waiting: 0, drawn: 0};
-  for (const g of playerGames()) {
-    if (!g.system || g.house || !COVER_SYSTEM_RULES[g.system]) continue;
+  for (const g of coverGames()) {
     out.games++;
     const st = coverState(g.id);
     if (coverUrl(g.id)) out.covers++; else if (st === "none") out.none++; else if (st === "waiting" || c.queue.some(q => q.id === g.id)) out.waiting++; else if (st === "cleared") out.drawn++;
@@ -542,7 +541,7 @@ export function coversSettingsBlock(body, rerender) {
   const line = document.createElement("p"); line.className = "meta pstatus"; line.id = "pcoverline"; line.setAttribute("aria-live", "polite"); line.textContent = coversLine();
   body.appendChild(line);
   const how = document.createElement("p"); how.className = "meta pstatus";
-  how.textContent = on ? "Each game you import is looked up by its name and system in a free public box-art database, about 0.5 MB of data per game, once; a small copy stays on this device. Nothing about you is sent. Your own picks (a game's … › Choose a cover) are never replaced. Covers for all games puts that country's box on every game that has one (Default: the usual box); pictures from your own files and drawn covers stay."
+  how.textContent = on ? (PLAYER ? "Each game you import is looked up" : "Each game is looked up when File → Open first shows it,") + " by its name and system in a free public box-art database, about 0.5 MB of data per game, once; a small copy stays on this device. Nothing about you is sent. " + (PLAYER ? "Your own picks (a game's … › Choose a cover) are never replaced. " : "A box you swiped to stays until Covers for all games changes it. ") + "Covers for all games puts that country's box on every game that has one (Default: the usual box); pictures from your own files and drawn covers stay."
     : "Covers are off: nothing is asked of the internet. Pictures already found stay.";
   body.appendChild(how);
   const credit = document.createElement("p"); credit.className = "meta pstatus pscovercredit";
@@ -711,7 +710,7 @@ function coverAltFile(file) { const i = String(file).indexOf("/"); return {repo:
 // on) the list again when it is missing, 30 days old or the game's names changed, then each missing picture
 export async function coverAltsOpen(g) {
   const c = S.covers;
-  if (!PLAYER || !g || !g.system || g.house || !COVER_SYSTEM_RULES[g.system] || c.off || !c.loaded) return;
+  if (!g || !g.system || g.house || !COVER_SYSTEM_RULES[g.system] || c.off || !c.loaded) return;
   if (c.alts && c.alts.id === g.id) { if (!c.alts.busy && !c.alts.done && Date.now() - c.alts.failAt > COVER_ALT_AGAIN_MS) coverAltsFill(g); return; } // a failure waits a minute
   coverAltsDrop();
   const r = c.rows.get(g.id);
@@ -788,7 +787,7 @@ export async function coverSlideChoose(id, sl) {
     const o = sl.row;
     if (r && r.state === o.state && r.blob === o.blob && r.file === o.file) return false;
     await coverSet(id, o);
-    playerBar();
+    if (PLAYER) playerBar(); // the Retro's strip and lock screen; the DAW's frames follow coverSet (its now-playing is not the Retro's)
     return true;
   }
   const it = sl.item;
@@ -802,7 +801,7 @@ export async function coverSlideChoose(id, sl) {
   const pic = await coverShrink(it.blob);
   if (!pic || a.seq !== seq || c.alts !== a) return false;
   await coverSet(id, {state: "manual", blob: pic.blob, w: pic.w, h: pic.h, source: COVER_SOURCE, file: it.file, at: Date.now()});
-  playerBar(); // the strip and the lock screen
+  if (PLAYER) playerBar(); // the strip and the lock screen
   setInfo((it.label ? it.label + " box" : "this box") + " is the cover now");
   return true;
 }
@@ -1016,6 +1015,37 @@ function coverZoom(row, st) {
   return {reset};
 }
 
+// ---- the DAW's File → Open (docs/plans/2026-12-15-covers-in-night-roll.md): a game's folder shows the strip, a system
+// folder's rows a small cover. The DAW has no init of its own for covers (its boot runs no player code): the first
+// sheet that shows a game starts them, then each sheet queues the games it shows.
+export function coversStart() {
+  if (!S.covers.started) initCovers1(kvOpen());
+  return S.covers.startP; // the rows read (or the store refused)
+}
+// the games that can have box art; a published album he also has copies of (in the DAW a draft's key is the published
+// path, so playerGames lists it as pub: and loc: alike) is one game, the published one
+export function coverGames(games = playerGames()) {
+  const dirs = new Set(games.filter(g => !g.local && g.dir).map(g => g.dir));
+  return games.filter(g => g.system && !g.house && COVER_SYSTEM_RULES[g.system] && !(g.local && dirs.has(g.folder)));
+}
+export function coverGameOfFolder(folder, games = playerGames()) { // the game this folder is (an import: its folder; a published album: its dir)
+  return coverGames(games).find(g => (g.local ? g.folder : g.dir) === folder) || null;
+}
+function coversSheetRedraw() { // the rows landed: File → Open's list again, with its pictures and its strip's region boxes
+  if (typeof document === "undefined") return;
+  const sub = document.getElementById("filesub");
+  if (sub && sub.classList && sub.classList.contains("on") && S.covers.redraw) S.covers.redraw();
+}
+export function coversSeen(list) {
+  const c = S.covers;
+  if (!list.length) return;
+  coversStart();
+  let fresh = 0;
+  for (const g of list) if (!c.seen.has(g.id)) { c.seen.add(g.id); fresh++; }
+  coversRetryDue(); // the Retro's 500 ms tick does this there
+  if (fresh && c.loaded) coversScan();
+}
+
 // ---- wiring: the rows load once the song store has answered (before that the Library is empty), then one scan — the
 // first launch of this build is the one pass over the whole Library, and a pass the app closed in carries on
 export function coversLoad() {
@@ -1026,11 +1056,14 @@ export function coversLoad() {
   }, () => { c.off = true; }).then(() => { c.loaded = true; coversRedraw(); });
   return c.loadP;
 }
+// The DAW (docs/plans/2026-12-15-covers-in-night-roll.md) shares all of this; its launch asks nothing: a game is looked
+// up once File → Open shows it (coversSeen), and Settings › Covers / Ask act on every game.
 export function initCovers1(whenStore) {
-  if (!PLAYER) return;
   const c = S.covers;
+  c.started = true;
   c.gapMs = COVER_GAP_MS;
-  Promise.resolve(whenStore).then(() => coversLoad()).then(() => { setTimeout(() => coversScan(), COVER_LAUNCH_MS); }); // off the launch path
+  c.startP = Promise.resolve(whenStore).then(() => coversLoad());
+  c.startP.then(() => { if (PLAYER) setTimeout(() => coversScan(), COVER_LAUNCH_MS); else { coversSheetRedraw(); if (c.seen.size) coversScan(); } }); // off the launch path
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("online", () => coversWake());
   if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && c.loaded) coversWake(); });
 }
