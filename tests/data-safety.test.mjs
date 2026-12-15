@@ -51,7 +51,7 @@ test("bug 2 (plan §2 test 3): a chopped composition's view survives reopen, edi
 
 // one v2 published song + a stale draft of it on this device
 const KEY = "albums/t/ds-newer.mid";
-async function newerSaveApp({dirty, savedStamp = 1000000000000, pubSig = null, keep = false, draftPs = [60], header = {}, v1 = false, midHeaders = null} = {}) {
+async function newerSaveApp({dirty, savedStamp = 1000000000000, pubSig = null, keep = false, draftPs = [60], header = {}, v1 = false, midHeaders = null, realConfirm = false} = {}) {
   const app = await createApp();
   const run = c => app.run(c), val = c => JSON.parse(app.run(`JSON.stringify(${c})`));
   // the published copy (another device): two notes, stamp S2
@@ -60,7 +60,7 @@ async function newerSaveApp({dirty, savedStamp = 1000000000000, pubSig = null, k
        globalThis.__pubNotes = JSON.stringify({format: "night-roll-annotations", version: ${v1 ? 1 : 2}, ${v1 ? '"saved"' : '"stamp"'}: 2000000000000, ...${JSON.stringify(header)},
          notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "section: A"}]});
        globalThis.__asked = []; globalThis.__info = []; setInfo = (s) => { __info.push(String(s)); };
-       appConfirm = async (title, body, ok, cancel) => { __asked.push(title + " | " + body + " | " + ok + " | " + cancel); return ${keep}; }; /* true = the gold Keep */
+       ${realConfirm ? "" : `appConfirm = async (title, body, ok, cancel) => { __asked.push(title + " | " + body + " | " + ok + " | " + cancel); return ${keep}; }; /* true = the gold Keep */`}
        fetch = async (url) => {
          const u = String(url);
          if (/\\.rollnotes\\.json/.test(u)) return {ok: true, status: 200, text: async () => __pubNotes};
@@ -1038,4 +1038,116 @@ test("Step B: Go back to 'Before the newer save', reopen → his copy stays (sta
   assert.deepEqual(val(`song.tracks[0].notes.map(n => n.p)`), [60], "the next open does not undo the go-back");
   const d = JSON.parse(app.store.get(`ff1roll-draft-${KEY}`));
   assert.deepEqual([d.savedStamp, d.dirty], [2000000000000, true]);
+});
+
+// ---- Newer-save follow-ups (to-do #829; the accepted risks of
+// docs/plans/2026-12-12-newer-save-step-b.md) ----
+const wait = (app, ms = 20) => new Promise(r => setTimeout(r, ms)); // real time: the app's own clock is the harness's fake one
+const KEY2 = "albums/t/ds-newer2.mid";
+
+test("follow-up 1: a second newer-save sheet waits for the first — both opens are asked and both finish (the first promise was orphaned)", async () => {
+  const {app, run, val} = await newerSaveApp({dirty: true, realConfirm: true}); // the real sheet (chrome.js)
+  run(`localStorage.setItem("ff1roll-draft-${KEY2}", localStorage.getItem("ff1roll-draft-${KEY}"));
+       globalThis.__done = [];
+       globalThis.__sheet = () => document.getElementById("confirmsheet").classList.contains("on") ? document.getElementById("cfBody").textContent : null;
+       loadSongInner("${KEY}").then(() => __done.push("first"));`);
+  for (let i = 0; i < 50 && !val(`__sheet()`); i++) await wait(app);
+  assert.match(val(`__sheet()`), /Ds Newer after/, "setup: the first song's sheet is up");
+  run(`loadSongInner("${KEY2}").then(() => __done.push("second"));`);
+  await wait(app, 100);
+  assert.match(val(`__sheet()`), /Ds Newer after/, "the sheet still asks about the first song");
+  run(`document.getElementById("cfOk").onclick();`); // Keep, for the first song
+  for (let i = 0; i < 50 && !/Ds Newer2 after/.test(val(`__sheet()`) || ""); i++) await wait(app);
+  assert.deepEqual(val(`__done`), ["first"], "the first open finished on its own answer");
+  assert.match(val(`__sheet()`), /Ds Newer2 after/, "then the second song is asked");
+  run(`document.getElementById("cfOk").onclick();`);
+  for (let i = 0; i < 50 && val(`__done.length`) < 2; i++) await wait(app);
+  assert.deepEqual(val(`__done`), ["first", "second"]);
+  assert.equal(val(`__sheet()`), null, "the sheet is down");
+  for (const k of [KEY, KEY2]) assert.equal(JSON.parse(app.store.get("ff1roll-draft-" + k)).savedStamp, 2000000000000, k + ": kept knowingly, asked once");
+});
+
+// the same notes, but the published copy carries a pitch bend the draft does not
+const BEND = `[{t: 0, ch: 0, c: "pb", v: 2048}, {t: 240, ch: 0, c: "pb", v: 0}]`;
+async function soundApp(opts, pubCtl = BEND, draftCtl = null) {
+  const ctx = await newerSaveApp({draftPs: [60, 64], ...opts});
+  ctx.run(`__pubMid = writeMidi({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}],
+             tracks: [{name: "lead", ${pubCtl ? `ctl: ${pubCtl}, ` : ""}notes: [{t: 0, d: 480, p: 60, v: 80}, {t: 480, d: 480, p: 64, v: 80}]}]});
+           ${draftCtl ? `{ const d = JSON.parse(localStorage.getItem("ff1roll-draft-${KEY}")); d.tracks[0].ctl = ${draftCtl}; localStorage.setItem("ff1roll-draft-${KEY}", JSON.stringify(d)); }` : ""}`);
+  return ctx;
+}
+
+test("follow-up 2: a newer publish that changed only a controller is not 'same music' — a clean draft takes the newer save, its copy kept", async () => {
+  const {app, val} = await soundApp({dirty: false, pubSig: "published-as-is"});
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 0);
+  assert.deepEqual(val(`(song.tracks[0].ctl || []).map(e => [e.t, e.c, e.v])`), [[0, "pb", 2048], [240, "pb", 0]], "the newer save's bend is what opens");
+  const vs = val(`readVersionsRaw("${KEY}")`);
+  assert.equal(vs.length, 1); assert.equal(vs[0].label, "Before the newer save");
+  assert.equal(vs[0].draft.tracks[0].ctl, undefined, "this device's copy, as it was");
+});
+
+test("follow-up 2: a dirty draft that differs only in a controller is asked, never marked 'not edited'", async () => {
+  const {app, val} = await soundApp({dirty: true, keep: true}, null, BEND); // his unpublished bend; the newer publish has none
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 1, "asked");
+  const d = JSON.parse(app.store.get(`ff1roll-draft-${KEY}`));
+  assert.equal(d.dirty, true, "his bend still counts as unpublished");
+  assert.equal(d.tracks[0].ctl.length, 2);
+});
+
+test("follow-up 2: the same notes AND the same controllers → no question, the stamp is adopted (no false alarm)", async () => {
+  const {app, val} = await soundApp({dirty: true}, BEND, BEND);
+  await app.run(`loadSongInner("${KEY}")`);
+  assert.equal(val(`__asked.length`), 0);
+  const d = JSON.parse(app.store.get(`ff1roll-draft-${KEY}`));
+  assert.deepEqual([d.savedStamp, d.dirty], [2000000000000, false]);
+  assert.equal(val(`readVersionsRaw("${KEY}").length`), 0);
+});
+
+test("follow-up 2: a draft made from a real capture's published .mid (controllers, envelopes, duties) is the same music as that .mid", async () => {
+  const app = await createApp();
+  for (const f of ["albums/nes/final-fantasy-i/songs/shop.mid", "albums/nes/super-mario-bros-3/track-01.mid"]) {
+    app.context.__bytes = new Uint8Array(readFileSync(new URL("../" + f, import.meta.url)));
+    const r = JSON.parse(app.run(`(() => { const ab = __bytes.buffer.slice(__bytes.byteOffset, __bytes.byteOffset + __bytes.byteLength);
+      const pub = parseMidi(ab), d = {ppq: pub.ppq, tracks: JSON.parse(JSON.stringify(draftTracks(parseMidi(ab).tracks)))};
+      const same = auditSameMusic(d, pub);
+      const t = d.tracks.find(tr => tr.notes.some(n => n.duty !== undefined || n.env)) || d.tracks[0];
+      const n = t.notes.find(n => n.duty !== undefined) || t.notes[0];
+      n.duty = n.duty === 2 ? 1 : 2; // one note's pulse duty: not a note the notes compare sees
+      const after = auditSameMusic(d, pub);
+      return JSON.stringify({same: same.same, sound: same.sound, after: after.same, notesDiff: after.diff.tracks.length}); })()`));
+    assert.deepEqual([r.same, r.sound], [true, []], f + ": no false alarm");
+    assert.deepEqual([r.after, r.notesDiff], [false, 0], f + ": a changed duty is a difference the notes compare alone does not see");
+  }
+});
+
+test("follow-up 2: Publish refuses over another device's newer publish that differs only in a controller; the Publish sheet's compare names it", async () => {
+  const {app, val} = await soundApp({dirty: true});
+  const d = app.store.get(`ff1roll-draft-${KEY}`);
+  await assert.rejects(app.run(`newerSaveGuard("${KEY}", ${d})`), /another device published a newer save/);
+  const cmp = JSON.parse(await app.run(`pubCompareDraft("${KEY}", ${d}).then(r => JSON.stringify(r))`));
+  assert.equal(cmp.same, false);
+  assert.match(cmp.text, /controllers/);
+  assert.equal(app.store.get(`ff1roll-draft-${KEY}`), d, "the compare marked nothing");
+});
+
+test("follow-up 3: an 'assumed' legacy chopped draft that IS the newer publish's view is not asked about — the whole published song opens, his copy kept", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-assumed.mid", chop = [{at: [3, 1], text: "chop: start"}, {at: [7, 1], text: "chop: end"}];
+  await putPublished(app, K, VIEW37, chop); // an older build published the view itself (review M3)
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(K)}), ${JSON.stringify(JSON.stringify(LEGACY_VIEW))});`);
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.equal((await draftOf(app, K)).whole, "assumed", "setup: evidence unknown");
+  // another device publishes the WHOLE song, same music, same chop
+  await app.run(`folderWrite(${JSON.stringify(K)}, __mid(${JSON.stringify(EIGHT)}))`);
+  await app.run(`folderWrite(${JSON.stringify(K.replace(/\.mid$/, ".rollnotes.json"))}, __v2(${JSON.stringify(chop)}, 9))`);
+  run(`globalThis.__asked = 0; appConfirm = async () => { __asked++; return true; }; __info.length = 0;`); // true = the gold "Keep this device's copy"
+  await app.run(`loadSongInner(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.equal(val(`__asked`), 0, "nothing to choose: his copy is exactly the published song's view");
+  assert.deepEqual(val(`song.rawNotes[0].filter(n => !n.gone).map(n => [n.t, n.p])`), EIGHT.map(n => [n.t, n.p]), "the whole song is open");
+  assert.deepEqual(val(`song.tracks[0].notes.filter(n => !n.gone).map(n => [n.t, n.p])`), VIEW37.map(n => [n.t, n.p]), "and he sees the same view");
+  const vs = val(`readVersionsRaw(${JSON.stringify(K)})`).filter(v => v.label === "Before the newer save");
+  assert.equal(vs.length, 1, "his copy is in Versions");
+  assert.match(val(`__info.join("|")`), /using the newer save/);
 });

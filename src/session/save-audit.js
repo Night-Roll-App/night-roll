@@ -18,8 +18,9 @@ import { rollnotesStamp, parseRollnotes, subtractTombstones, midHashOf, rollnote
 import { carveNotes, listFrame } from "../model/rollnotes.js";
 import { isCompositionKey } from "../model/provenance.js";
 import { draftWriteMarked, pushVersionDoc, readVersionsRaw, tracksSig } from "../model/versions.js";
-import { parseMidi } from "../midi/parse.js";
-import { cmpDiff } from "../render/compare.js";
+import { parseMidi, ctlCopy } from "../midi/parse.js";
+import { writeMidi } from "../midi/write.js";
+import { cmpDiff, cmpTrackKey } from "../render/compare.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
@@ -51,6 +52,53 @@ export function auditMusicDiff(draftTracks, draftPpq, pub) {
   const scale = draftPpq / pub.ppq;
   const repo = pub.tracks.map(t => ({name: t.name, notes: t.notes.map(n => scale === 1 ? n : {...n, t: Math.round(n.t * scale), d: Math.round(n.d * scale)})}));
   return cmpDiff(repo, draftTracks);
+}
+// What a track carries beside its notes' place, length and loudness (those are
+// auditMusicDiff's): its controllers (bend, pan, volume, pedal, program), its
+// pan, its drum flag, and each note's channel and shape (duty, envelope,
+// glide). A newer publish that changed only these was "same music" to the
+// notes compare: the older draft stayed, marked published, and its next
+// Publish put the old sound back over the other device's. Both sides go
+// through the one writer and reader first, so only what a Publish of this
+// draft would write differently counts. → the names of the tracks that differ.
+const SOUND_NOTE_FIELDS = ["ch", "duty", "ve", "env", "duties", "lg"];
+function soundTracks(tracks, ppq) {
+  const plain = tracks.map(t => ({name: t.name, ...(t.midiPan !== undefined ? {midiPan: t.midiPan} : {}), ...(t.kit ? {kit: true} : {}), ...ctlCopy(t),
+    notes: t.notes.filter(n => !n.gone).map(n => ({...n}))}));
+  let out = plain;
+  try {
+    const b = writeMidi({ppq, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: plain.map(t => ({...t, notes: t.notes.map(n => ({...n}))}))});
+    const back = parseMidi(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)).tracks;
+    if (back.length === plain.length) out = back; // the writer keeps every track; if it ever did not, compare as stored
+  } catch (err) { out = plain; }
+  return new Map(out.map((t, i) => [cmpTrackKey(plain[i], i), JSON.stringify([t.midiPan === undefined ? null : t.midiPan, !!t.kit,
+    (t.ctl || []).map(e => [e.t, e.ch, e.c, e.v]),
+    t.notes.filter(n => !n.gone).map(n => [n.t, n.p, ...SOUND_NOTE_FIELDS.map(k => n[k] === undefined ? null : n[k])]).sort((a, b) => a[0] - b[0] || a[1] - b[1])])]));
+}
+export function auditSoundDiff(draftTracks, draftPpq, pub) {
+  const scale = draftPpq / pub.ppq, sc = t => Math.round(t * scale);
+  const repo = scale === 1 ? pub.tracks : pub.tracks.map(t => ({...t, ...(t.ctl ? {ctl: t.ctl.map(e => ({...e, t: sc(e.t)}))} : {}), notes: t.notes.map(n => ({...n, t: sc(n.t), d: sc(n.d)}))}));
+  const a = soundTracks(repo, draftPpq), b = soundTracks(draftTracks, draftPpq);
+  return [...new Set([...a.keys(), ...b.keys()])].filter(k => a.get(k) !== b.get(k));
+}
+// The one "is this draft the published music?" of the newer-save check, the
+// Publish guard, the Publish sheet's compare and the audit: the notes, then
+// the sound. → {same, diff (auditMusicDiff's), sound (track names)}
+export function auditSameMusic(d, pub) {
+  const diff = auditMusicDiff(d.tracks, d.ppq, pub);
+  const sound = diff.tracks.length ? [] : auditSoundDiff(d.tracks, d.ppq, pub);
+  return {same: !diff.tracks.length && !sound.length, diff, sound};
+}
+// An "assumed" draft (an older build's chopped copy the repair could not
+// place) that equals the PUBLISHED song's view under the song's chop holds
+// nothing the published copy lacks. Asked about, its gold "Keep" kept a
+// cut-down copy as the song; the newer save is the whole of the same music.
+export function auditIsPublishedView(key, d, rollText, pub) {
+  let fileNotes = [], local = [];
+  try { fileNotes = rollText ? parseRollnotes(rollText) : []; } catch (err) { return false; }
+  try { local = JSON.parse(songLS.getItem("ff1roll-notes-" + key) || "[]"); } catch (err) { local = []; }
+  const chop = auditChop(subtractTombstones(fileNotes, key), Array.isArray(local) ? local : [], d.ppq || 480);
+  return chop.active && /^VIEW/.test(auditChopEvidence({...d, whole: 0}, chop, pub, key));
 }
 // The published .mid that a rollnotes stamp belongs to (newer-save check,
 // docs/plans/2026-12-12-newer-save-step-b.md): a busted read, refused when it
@@ -134,8 +182,8 @@ export async function auditOne(key) {
       else {
         row.from = r.fromFolder ? "folder" : r.fromCopy ? "app copy" : "network";
         pub = parseMidi(await r.arrayBuffer());
-        const diff = auditMusicDiff(d.tracks, d.ppq, pub);
-        row.music = diff.tracks.length ? "differs +" + diff.added + " −" + diff.removed + " ~" + diff.changed : "same";
+        const {diff, sound} = auditSameMusic(d, pub);
+        row.music = diff.tracks.length ? "differs +" + diff.added + " −" + diff.removed + " ~" + diff.changed : sound.length ? "differs (same notes; controllers or note shapes: " + sound.join(", ") + ")" : "same";
       }
     } catch (err) { row.music = "read failed"; }
   }

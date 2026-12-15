@@ -108,6 +108,7 @@ export const S = {
   keyRegions: [],
   declaredTs: null,
   declaredPickup: null, // the song's `pickup: N` directive (beats before bar 1), set in finalizeNotes beside declaredTs; null = none (#1192)
+  confirmUp: null, // the confirm sheet that is up (or waiting): settles when it is answered; appConfirm chains the next ask on it
   fileFrame: null, // the open song's PUBLISHED list's frame {ts, chopS, P} (listFrame): set by loadNotes and markPublished; tombstones are written in it (data-safety B6)
   previewSf: null,
   RULER_W: null,
