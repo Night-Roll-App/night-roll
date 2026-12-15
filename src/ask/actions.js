@@ -179,7 +179,7 @@ export const ASK_ACTIONS = [
      S.rangeSel = {a: askLandTick(from), b: Math.round(askAt(to + 1)), cycle}; // the ruler's lines, as a drag on it lands; bar 0 starts before the song: the span begins at tick 0
      editorFollowSelection(); // a docked annotation window follows it, as it follows a ruler drag
      draw(); // drawImpl persists the selection per song (rangeSelPersist), as a ruler drag does
-     return "selected bar" + (from === to ? " " + from : "s " + from + "–" + to) + (cycle ? " — ▶ loops them" : "");
+     return "selected bar" + (from === to ? " " + from : "s " + from + " through " + to) + (cycle ? " — ▶ loops them" : "");
    }},
   {name: "undo", args: "steps? redo?", gloss: "undo the last edit(s); redo: true redoes", quiet: false,
    example: "Undo that.", say: "\"Undo the last three\" for several; \"redo\" to redo.",

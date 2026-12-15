@@ -385,7 +385,7 @@ test("Ask: add_annotation kind pickup by bar+beat and by length, the refusals, g
     assert.equal(val(`askActPosText(0)`), "0.4");
     assert.equal(val(`askActPosText(480)`), "1.1");
     assert.throws(() => run(`askBarsValidate({at_bar: 0})`), /at_bar must be between 1 and/, "bar 0 is partial — never an insert target (Q6)");
-    assert.equal(run(`askActFind("select").run({from_bar: 0, to_bar: 1})`), "selected bars 0–1 — ▶ loops them", "select reaches the pickup (§4)");
+    assert.equal(run(`askActFind("select").run({from_bar: 0, to_bar: 1})`), "selected bars 0 through 1 — ▶ loops them", "select reaches the pickup (§4)");
     assert.deepEqual(val(`[S.rangeSel.a, S.rangeSel.b]`), [0, 480 + 1920], "the span starts at tick 0, not before the song");
     run(`S.rangeSel = null;`);
     assert.equal(val(`askBarsCount()`), 4, "full bars after the pickup");
