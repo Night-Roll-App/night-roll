@@ -19,7 +19,7 @@ import { countUsage } from "../platform/usage.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "./chrome.js";
 import { audKeep } from "./audition.js";
 import {
-  PW_CHOICES, PW_WRITERS, pwLabel, pwUsageId, pwPrefs, pwPrefsSave, pwStart, pwRunning, pwCancel, pwDelete, pwPostKept,
+  PW_CHOICES, PW_WRITERS, pwLabel, pwUsageId, pwPrefs, pwPrefsSave, pwStart, pwRunning, pwCancel, pwInstall, pwDelete, pwPostKept,
   pwState, pwTrackName,
 } from "../ask/part-writer.js";
 
@@ -289,6 +289,13 @@ export function pwUi() {
         x.setAttribute("aria-label", "Stop " + pwLabel(j.writer));
         x.addEventListener("click", () => pwCancel(j.id));
         row.appendChild(x);
+      }
+      if (j.canInstall && j.status === "error") { // the note model is not on the Mac: start its install from here
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "pwinst"; b.textContent = "Install";
+        b.setAttribute("aria-label", "Install the note model on the Mac");
+        b.addEventListener("click", () => pwInstall(j.id));
+        row.appendChild(b);
       }
       jobsEl.appendChild(row);
     }

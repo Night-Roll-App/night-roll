@@ -6351,6 +6351,17 @@ after the other — and nothing existing replaced. The Bassist, the Drummer,
   no `/v1/parts` (404 → "the Mac bridge needs an update for Write part");
   503/409/errors shown as the bridge words them (409 retried every 5 s for
   3 min); 15 failed polls give up.
+- **Installing the note model from the sheet** (Josh #862, Roundhouse to-do
+  #733): on 503 `{install: true}` the row asks the bridge's `GET /v1/addons`
+  for the `write-part` add-on. When it offers this device `install` (the
+  bridge does so only for a caller with its token, never through the relay)
+  the row reads "note model not installed (3 GB)" with an **Install** button
+  (`pwInstall`): one `POST /v1/addons/write-part/install` with `pwHeaders()`,
+  then the same GET every 2 s for the step and percent, ending "note model
+  installed — press Write again" or "install failed: <the bridge's reason>"
+  (Install again). 409 = already installing on the Mac: its progress is
+  shown. An older bridge (no `/v1/addons`) keeps the bridge's own sentence
+  and no button. This screen never cancels, updates or removes an install.
 - **Terminal**: `tools/part-request.mjs <song.mid> --track <name> --bars a-b
   --writer both [--dry]` — the request from `pwRequest`, POSTed to the live
   bridge, each take through `pwTakeOf`; refuses albums/compositions/.

@@ -44,6 +44,8 @@ export const PW_NO_BRIDGE = "connect the Mac bridge in ✦ AI settings first —
 export const PW_UNREACHABLE = "can't reach the Mac bridge — is it running, and is this device on the tailnet?";
 export const PW_OLD_BRIDGE = "the Mac bridge needs an update to write parts";
 export const PW_SNAP_S = 0.035;
+export const PW_ADDON = "write-part"; // the Mac bridge's add-on that holds the note model (its Settings > Add-ons)
+export const PW_INSTALLED = "note model installed — press Write again";
 
 export function pwLabel(w) { const x = PW_CHOICES.find(c => c.id === w); return x ? x.label : String(w || ""); }
 export function pwUsageId(w) { return String(w || "").replace(/-/g, "_"); } // usage ids allow no hyphen (R1)
@@ -336,7 +338,7 @@ export function pwStart(o) {
   pw.decided = false; // the new round's first take plays at once // a new target: the list starts over (an open take is put back by the next take, as the Drummer's Next does)
   Object.assign(pw, {ti: win.ti, t0: win.t0, t1: win.t1, fromBar: win.fromBar, toBar: win.toBar, songKey: S.songKey, win, writers, takesEach: takes, hint: o.hint || "", why: ""});
   pw.round++;
-  pw.jobs = pw.jobs.filter(j => j.status === "done" && j.landed); // finished rows with takes stay; failed ones give way
+  pw.jobs = pw.jobs.filter(j => (j.status === "done" && j.landed) || j.status === "installing"); // finished rows with takes stay (and a running install's row); failed ones give way
   for (const w of writers) {
     const job = {id: stemsNewId(), writer: w, status: "starting", line: "starting…", round: pw.round, seen: [], landed: 0, cancelled: false};
     pw.jobs.push(job);
@@ -365,6 +367,13 @@ async function pwRunJob(job, body, pw) {
     const j = await pwJson(r);
     if (r.status === 404) return pwEnd(job, "error", PW_OLD_BRIDGE);
     const msg = (j && j.error && j.error.message) || "the bridge answered " + r.status;
+    if (r.status === 503 && j && j.install) { // the note model is not on the Mac: offer to install it from here when the bridge lets this device
+      const a = await pwAddon();
+      if (!alive()) return;
+      if (a && Array.isArray(a.actions) && a.actions.includes("install")) { job.canInstall = true; return pwEnd(job, "error", pwNotInstalled(a)); }
+      if (a && a.job) { job.canInstall = false; pwEnd(job, "installing", pwInstallLine(a)); return pwInstallWatch(job, pw); } // someone already started it: show its progress
+      return pwEnd(job, "error", msg);
+    }
     if (r.status === 409 && tries < PW_BUSY_TRIES) {
       job.status = "waiting"; job.line = msg + " — waiting…"; pwUi();
       await pwSleep(5000);
@@ -400,6 +409,57 @@ async function pwRunJob(job, body, pw) {
     if (st.status === "cancelled") return pwEnd(job, "cancelled", "cancelled");
     if (st.status === "done") return pwEnd(job, "done", job.landed ? (job.landed === 1 ? "take ready" : job.landed + " takes ready") : (job.empty || pwLabel(job.writer) + ": nothing came back").replace(/^[^:]+: /, ""));
     job.line = pwProgress(job, st); pwUi();
+  }
+}
+// ---- installing the note model from this screen (Josh #862): the bridge's add-on install job.
+// The bridge takes the start only from a device that carries its token, and runs one install at
+// a time; this screen can start it and watch it, never cancel, update or remove it.
+async function pwAddon() { // the add-on's row from GET /v1/addons, or null (an older bridge, no network)
+  try {
+    const r = await fetch(pwUrl("/v1/addons"), {headers: pwHeaders(), cache: "no-store"});
+    if (!r.ok) return null;
+    const j = await pwJson(r);
+    return (j && Array.isArray(j.addons) && j.addons.find(a => a && a.id === PW_ADDON)) || null;
+  } catch (err) { return null; }
+}
+function pwNotInstalled(a) { const w = a && a.download && a.download.words; return "note model not installed" + (w ? " (" + w + ")" : ""); }
+function pwInstallLine(a) {
+  const j = (a && a.job) || {};
+  const step = String(j.step || "").replace(/^./, c => c.toLowerCase());
+  return "installing" + (step ? ": " + step : "…") + (typeof j.pct === "number" ? ", " + Math.round(j.pct * 100) + "%" : "");
+}
+export async function pwInstall(id) {
+  const pw = S.pw, job = pw && pw.jobs.find(j => j.id === id);
+  if (!job || !job.canInstall || job.status === "installing") return false;
+  job.canInstall = false;
+  pwEnd(job, "installing", "starting the install…");
+  let r;
+  try { r = await fetch(pwUrl("/v1/addons/" + PW_ADDON + "/install"), {method: "POST", headers: pwHeaders({"content-type": "application/json"}), body: "{}"}); }
+  catch (err) { job.canInstall = true; pwEnd(job, "error", stemsNetErr(err).message); return false; }
+  if (!r.ok && r.status !== 409) { // 409: an install is already running on the Mac — watch that one
+    const j = await pwJson(r);
+    job.canInstall = r.status !== 404;
+    pwEnd(job, "error", r.status === 404 ? PW_OLD_BRIDGE : (j && j.error && j.error.message) || "the bridge answered " + r.status);
+    return false;
+  }
+  countUsage("part.install");
+  job.promise = pwInstallWatch(job, pw);
+  return true;
+}
+async function pwInstallWatch(job, pw) {
+  let errs = 0;
+  for (;;) {
+    await pwSleep(S.pwPollMs);
+    if (S.pw !== pw || !pw.jobs.includes(job)) return; // the Mac goes on installing; this row is gone
+    const a = await pwAddon();
+    if (S.pw !== pw) return;
+    if (!a) { if (++errs >= PW_POLL_GIVE_UP) return pwEnd(job, "error", PW_UNREACHABLE + " — the Mac may still be installing"); continue; }
+    errs = 0;
+    if (a.job) { job.line = pwInstallLine(a); pwUi(); continue; }
+    if (a.state === "ready" || a.state === "update") return pwEnd(job, "installed", PW_INSTALLED);
+    const last = a.last || {};
+    job.canInstall = Array.isArray(a.actions) && a.actions.includes("install");
+    return pwEnd(job, "error", last.status === "cancelled" ? "the install was cancelled on the Mac" : "install failed: " + String(last.error || "no reason was given"));
   }
 }
 export function pwCancel(id) {
