@@ -56,7 +56,7 @@ the bridge — an Ask session; see the hard rule below.)
 ## Shipping checklist — EVERY user-facing feature, no exceptions
 
 1. **Code** + tests green: `npm test` (vm suite) locally. The FULL
-   Playwright suite runs ONLY in GitHub Actions (push + nightly) —
+   Playwright suite runs ONLY in GitHub Actions (nightly, pull requests, manual; not on push since 2026-12-15) —
    NEVER locally (Josh, 2026-08-23: headless browsers pinned his CPU
    and blocked his writing; this is a hard rule). After pushing, check
    the run with `gh run list/watch` instead. `test:e2e:smoke` (~5s)

@@ -1,16 +1,13 @@
 name: tests
 # Full test suite runs HERE, on GitHub's machines — never on Josh's.
 # (2026-08-23: local Playwright runs pinned his CPU and blocked his writing.)
+# NOT on push (Josh, 2026-12-15, to-do #718): push runs cost 219 runs / 6,659
+# billed minutes since Dec 1. The local gate (tools/prepush.mjs, via the
+# .githooks/pre-push hook) runs before every push to main; this suite runs
+# nightly on main, on pull requests into main, and on demand.
 on:
-  push:
-    branches: [main, audio-tracks] # feature branch gets the full suite too (Josh, 2026-09-15: audio stays off main until proven)
-    # App saves push albums/** (three commits per Save) and docs pushes touch
-    # only .md — neither can change what the suite tests, and each run that
-    # fails mails Josh. Code pushes still run everything; nightly covers the rest.
-    paths-ignore:
-      - "albums/**"
-      - "handoffs/**"
-      - "**.md"
+  pull_request:
+    branches: [main]
   schedule:
     - cron: "0 9 * * *" # nightly
   workflow_dispatch:
