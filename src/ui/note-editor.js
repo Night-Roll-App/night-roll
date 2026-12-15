@@ -86,7 +86,7 @@ import { keyNameFor } from "../theory/key.js";
 import { tonicLabel } from "./notes.js";
 import { effTs } from "../model/grid.js";
 import { convertAnchors } from "../model/rollnotes.js";
-import { shiftAnchors } from "../model/rollnotes.js";
+import { shiftAnchors, keepHeld } from "../model/rollnotes.js";
 import { annoFrame, fileIdentity } from "../model/rollnotes.js";
 import { clampViewImpl as clampView } from "./chrome.js";
 import { updateSubtitleImpl as updateSubtitle } from "./chrome.js";
@@ -1777,7 +1777,7 @@ export function initNoteEditor4() {
         S.rebarArmed = true;
         document.getElementById("nstatus").textContent =
           "⚠ Chop the song start here? Bars renumber and " + others +
-          " annotation(s) shift to keep their musical positions" + (pickupGone ? ", and the pickup is removed: bar 1 would start before the chop" : "") + ". Tap Save again to confirm.";
+          " annotation(s) shift to keep their musical positions; any before the new start wait at the start of the view and return to their own bars when the chop is removed" + (pickupGone ? ", and the pickup is removed: bar 1 would start before the chop" : "") + ". Tap Save again to confirm.";
         return;
       }
       S.rebarArmed = false;
@@ -1836,6 +1836,7 @@ export function initNoteEditor4() {
     }
     if (withEnd && hasEndRaw && endKept && untilKept) fresh.until = untilKept.slice(); // an end he left alone keeps its exact form
     if (editorTopic() && ["note", "chord", "section", "key"].includes(type)) fresh.topic = editorTopic();
+    keepHeld(fresh, S.editingNote); // re-worded while it waits before the start chop: still waiting, its true place kept
     dropSupersededBy(fresh);
     const made = resolveNote(fresh);
     S.rollnotes.push(made);

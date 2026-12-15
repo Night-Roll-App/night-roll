@@ -101,7 +101,7 @@ export function saveLocalNotes() {
     ({b1: n.b1, q1: n.q1, b2: n.b2, q2: n.q2, until: n.until || undefined, text: n.text,
       section: n.section || undefined, chord: n.chord || undefined,
       cnote: n.cnote || undefined, roman: n.roman || undefined, no5: n.no5 || undefined, layer: n.layer || undefined, pedal: n.pedal || undefined, keydir: n.keydir, ai: n.ai || undefined, topic: n.topic || undefined, // ai: the ✦ AI-estimate tag survives a reload like the rest of the note
-      extra: n.extra || undefined})); // extra: a newer build's fields ride the unsynced store too (model/rollnotes.js ROLLNOTES_FIELDS)
+      extra: n.held ? {...(n.extra || {}), held: n.held} : n.extra || undefined})); // held (to-do #848) rides in extra: a cached older tab keeps only that field of the store; extra: a newer build's fields ride the unsynced store too (model/rollnotes.js ROLLNOTES_FIELDS)
   if (local.length) songLS.setItem(notesStoreKey(), JSON.stringify(local));
   else songLS.removeItem(notesStoreKey());
   scheduleUndoSave(); // an annotation edit saves no draft, but its undo step still follows it to disk

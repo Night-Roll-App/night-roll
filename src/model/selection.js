@@ -27,7 +27,7 @@ import { drumStep } from "../hooks.js";
 import { lassoedAnnos } from "../hooks.js";
 import { annoInLasso } from "../hooks.js";
 import { isCopyableAnno } from "./rollnotes.js";
-import { isSongLevelAnno } from "./rollnotes.js";
+import { isSongLevelAnno, isWaiting } from "./rollnotes.js";
 import { noteToJSON } from "./rollnotes.js";
 import { visibleNotes } from "./rollnotes.js";
 import { ROLLNOTES_LOCK_MSG } from "./rollnotes.js";
@@ -113,7 +113,7 @@ export function ridealongChordBands(pre, post) { // Phase 1 (open-items plan): a
   if (total > 0 && movedKeys.size >= total) {
     const bt = barTicks(), qt = beatTicks();
     for (const n of S.rollnotes) {
-      const pinned = isSongLevelAnno(n) || n.start === 0 && (n.tsdir || n.trackdir || n.audiodir || n.tempodir !== undefined ||
+      const pinned = isSongLevelAnno(n) || isWaiting(n) || n.start === 0 && (n.tsdir || n.trackdir || n.audiodir || n.tempodir !== undefined ||
         n.keydir !== undefined || n.keypartial || /^lane:/.test(n.text));
       if (!pinned && dT !== 0) {
         setAnchorBQ(n, n.start + dT);
@@ -250,7 +250,8 @@ export function pasteAnnotations(t0, dP) { // re-anchored copies; chord labels t
   if (S.rollnotesReadOnly) { setInfo(S.rollnotesLockReason || ROLLNOTES_LOCK_MSG); return; } // P4 (docs/annotations-v2.md): closes P3's gap — lasso'd annotations never land locally on a locked song
   for (const a of S.annoClipboard) {
     if (t0 + a.dt < 0) continue; // a band that began before the first copied note, pasted at the very start
-    const arr = [jsonToRawNote(a.json, !!S.declaredPickup)]; // the open song's frame decides whether a copied bar-0 anchor is one (it is re-anchored below anyway)
+    const arr = [jsonToRawNote(a.json, !!S.declaredPickup)];
+    delete arr[0].held; // a copy is a new entry at the paste point, never one waiting before the start chop // the open song's frame decides whether a copied bar-0 anchor is one (it is re-anchored below anyway)
     deriveNoteTypes(arr);
     const n = arr[0];
     setAnchorBQ(n, t0 + a.dt);
@@ -470,6 +471,7 @@ export function openGapShift(T, delta, opts) {
   let touched = 0;
   for (const n of S.rollnotes) {
     if (isSongLevelAnno(n)) continue; // sheet answers and song notes sit at 1.1 by convention, not by music — bar edits leave them
+    if (isWaiting(n)) continue; // it sits at the view's start but belongs to the bars before the start chop: a bar edit in the view leaves it
     if (n.start >= A - (exact ? 0.5 : 0)) { // at/after the point: the whole annotation slides (half a tick: an anchor typed ON the line is stored at 4 decimals, a hair either side — step 5 review 7)
       if (!n.added) tombstone(n); // a published entry moved in place must be retired, or Publish/reload rebuilds it at the old bar (saveLocalNotes keeps only added ones)
       gapSetStart(n, n.start + delta, exact);
@@ -528,6 +530,7 @@ export function closeGap(T, len, opts) {
   }));
   let touched = 0, movedToT = 0;
   for (const n of S.rollnotes) {
+    if (isWaiting(n)) continue; // waiting before the start chop: not in the view (openGapShift's rule)
     if (isSongLevelAnno(n)) continue; // as in openGapShift: song-level entries are not in the music
     const wasInSpan = n.start >= A - (exact ? 0.5 : 0) && n.start < A + len; // half a tick: openGapShift's rule
     const newStart = clamp(n.start);

@@ -14,7 +14,7 @@ import { noteIdentity } from "./edits.js";
 import { retireEdited } from "./edits.js";
 import { saveLocalNotes } from "./edits.js";
 import { LINK_SONGS } from "../platform/base.js";
-import { readData } from "../platform/folder.js";
+import { readData, folderActive } from "../platform/folder.js";
 import { setAnchorBQ } from "../hooks.js";
 import { appMode } from "../platform/mode.js";
 import { songLS } from "../platform/songstore.js";
@@ -314,8 +314,10 @@ export function jsonToRawNote(j, bar0 = false) { // schema entry -> the raw shap
   }
   if (j.ai && typeof j.ai === "object") n.ai = {model: String(j.ai.model || ""), at: String(j.ai.at || "")}; // ✦ Annotate this song: the AI-estimate tag rides the file, the local store and the undo snapshot (src/ask/annotate.js)
   if (typeof j.topic === "string" && j.topic) n.topic = j.topic; // "File under": the Analysis-sheet prompt this note is listed under (an unknown id rides along, listed nowhere)
+  const held = heldFrom(j.held); // to-do #848: the true place of an entry waiting before a start chop; anything else under that name rides along below
+  if (held) n.held = held;
   for (const k of Object.keys(j)) {
-    if (ROLLNOTES_FIELDS.has(k)) continue;
+    if (ROLLNOTES_FIELDS.has(k) || (k === "held" && held)) continue;
     (n.extra || (n.extra = {}))[k] = JSON.parse(JSON.stringify(j[k])); // a newer build's field (e.g. a future filing tag): carried, written back, never interpreted
   }
   return n;
@@ -554,6 +556,7 @@ export function audioDirText(d) {
 }
 export function noteToJSON(n) { // enriched-or-stashed note -> schema entry (text prefixes are truth)
   const j = noteToJSONBase(n);
+  if (n.held && !n.opaque) j.held = {place: [n.held.place[0], n.held.place[1]], as: [n.held.as[0], n.held.as[1]]}; // written back as carried, never judged here (heldFrom); after the entry's own fields, before a newer build's
   if (n.extra) for (const k of Object.keys(n.extra)) if (!(k in j)) j[k] = n.extra[k]; // a newer build's fields, back where they were (jsonToRawNote)
   if (n.ai) j.ai = {model: String(n.ai.model || ""), at: String(n.ai.at || "")}; // the ✦ AI tag on every type alike (jsonToRawNote reads it back)
   if (n.topic) j.topic = n.topic; // the "File under" tag, same reasoning (docs/plans/2026-10-05-analysis-sheet.md §3b)
@@ -777,10 +780,11 @@ export function dropSupersededBy(fresh) {
   const sameSpan = n => sameChordSpan(n, fresh) && chordLayer(n) === chordLayer(fresh) && isPedal(n) === isPedal(fresh);
   if (fresh.study) { for (const n of S.rollnotes.filter(x => x.study && x.study.item === fresh.study.item)) retireEdited(n); return; }
   if (fresh.songnote) { for (const n of S.rollnotes.filter(x => x.songnote && songNoteKey(x.songnote.title) === songNoteKey(fresh.songnote.title))) retireEdited(n); return; } // one per title; putSongNote refuses a clash before it gets here
-  if (fresh.chord) { for (const n of S.rollnotes.filter(x => x.chord && sameSpan(x))) retireEdited(n); } // retire, not just filter: a published chord with no tombstone comes back stacked under the new one on reload
+  // an entry waiting at the view's start for the chop to go (isWaiting) is not on this span or at this anchor: never replaced
+  if (fresh.chord) { for (const n of S.rollnotes.filter(x => x.chord && sameSpan(x) && !isWaiting(x))) retireEdited(n); } // retire, not just filter: a published chord with no tombstone comes back stacked under the new one on reload
   else if (!isDirective(fresh)) {
     const t = (fresh.text || "").trim();
-    S.rollnotes = S.rollnotes.filter(n => !(!isDirective(n) && sameAnchor(n) && (n.text || "").trim() === t));
+    S.rollnotes = S.rollnotes.filter(n => !(!isDirective(n) && sameAnchor(n) && (n.text || "").trim() === t && !isWaiting(n)));
   }
 }
 
@@ -988,6 +992,7 @@ export function mergeLocalAdditions(notes, key, fileFrame, ppq = 480) {
   if (local.some(n => /^chop:\s*end\s*$/i.test(n.text || ""))) dropKind(/^chop:\s*end\s*$/i);
   if (lf.hasP) for (let i = notes.length - 1; i >= 0; i--) if (notes[i].pickup !== undefined) notes.splice(i, 1);
   for (const n of local) {
+    liftHeld(n);
     const st = studyFromText(n.text);
     if (st) {
       // an Analysis-sheet entry: its text is the SAME for every answer to one
@@ -1010,7 +1015,7 @@ export function mergeLocalAdditions(notes, key, fileFrame, ppq = 480) {
       notes.push(deriveNoteTypes([{...n, added: true}])[0] || {...n, added: true});
       continue;
     }
-    if (notes.some(r => r.b1 === n.b1 && r.q1 === n.q1 && r.text === n.text)) continue;
+    if (notes.some(r => r.b1 === n.b1 && r.q1 === n.q1 && r.text === n.text && sameHeld(r, n))) continue; // two chords of one name waiting at the view's start are two chords
     const km = (n.text || "").match(/^key:\s*(\S+(?:\s+[a-z]+)?)/i); // re-derive flag (older saves lack it)
     if (km && n.keydir === undefined) {
       const sf = keyNameToSf(km[1].trim());
@@ -1059,19 +1064,39 @@ export function lastSyncPrefer(key, text) {
       if (text !== null && rollnotesStamp(text) >= rollnotesStamp(ls.text)) { localStorage.removeItem("ff1roll-lastsync-" + key); return text; }
       return typeof ls.text === "string" && ls.text ? ls.text : text;
     }
+    // another device published AFTER this device's last publish: the repo copy is the newer save, never hidden behind the bridge (night-roll#19 AC4)
+    if (text !== null && rollnotesStamp(text) > rollnotesStamp(ls.text)) { localStorage.removeItem("ff1roll-lastsync-" + key); return text; }
     if (text === ls.text || Date.now() - ls.t > 10 * 60e3) { localStorage.removeItem("ff1roll-lastsync-" + key); return text; } // CDN caught up (or bridge expired)
     return ls.text;
   } catch (err) { return text; } // corrupt bridge: ignore
 }
-export async function annotationsFor(key) {
+// opts.strict (Publish, night-roll#19 AC4): the list about to be merged and
+// written back must be the published one. A cache stand-in may hide another
+// device's newer save, and a read that failed for any reason but "not found"
+// is not "no annotations yet" (it was read as that, and Publish wrote his
+// additions alone over the published list): both refuse, in the music guard's
+// words. A folder with no network decides nothing, as there (a folder publish
+// works offline). → notes.baseStamp: the stamp of the text that was merged.
+export async function annotationsFor(key, opts = {}) {
   const base = key.replace(/\.midi?$/i, "");
-  let notes = [];
+  const refuse = () => Object.assign(new Error(base.split("/").pop() + ": couldn't check for a newer save from another device — try again"), {nrRefuse: true});
+  let notes = [], baseStamp = 0;
   try {
     let res = await readData("analysis", base + ".rollnotes.json", true);
-    if (!res.ok) res = await readData("analysis", base + ".rollnotes", true); // legacy
+    if (!res.ok) {
+      if (opts.strict && res.status !== 404) throw refuse();
+      res = await readData("analysis", base + ".rollnotes", true); // legacy
+      if (opts.strict && !res.ok && res.status !== 404) throw refuse();
+    }
+    if (opts.strict && res.stale) throw refuse();
     const text = lastSyncPrefer(key, res.ok ? await res.text() : null);
-    if (text !== null) notes = parseRollnotes(text);
-  } catch (err) { /* no sidecar yet */ }
+    if (opts.strict && text !== null && /^\s*\{/.test(text)) { try { JSON.parse(text); } catch (err) { throw refuse(); } } // a cut-off body parses to no notes at all
+    if (text !== null) { notes = parseRollnotes(text); baseStamp = rollnotesStamp(text); }
+  } catch (err) {
+    if (err && err.nrRefuse) throw err;
+    if (opts.strict && !folderActive()) throw refuse(); // the network failed: not "no sidecar yet"
+    /* no sidecar yet */
+  }
   // version guard (docs/annotations-v2.md P3): this is the ONE place every
   // publish/move reads a not-necessarily-open song's existing annotations
   // before writing — refusing here, before any merge or write, is what
@@ -1081,6 +1106,7 @@ export async function annotationsFor(key) {
   notes = subtractTombstones(notes, key); // tombstones name notes as the FILE has them (B6), so they are subtracted before the reframe
   notes = mergeLocalAdditions(notes, key, fileFrame, 480);
   notes.sort((a, b) => (a.b1 - b.b1) || (a.q1 - b.q1));
+  notes.baseStamp = baseStamp;
   return notes; // NOT resolved: resolveNote reads the OPEN song's meter (barTicks/beatTicks), which may not be key's own — a caller that needs .start (bakeTempos) resolves against key's own ppq/timesig itself (resolveNoteWith)
 }
 // resolveNote, but against an explicit ppq/timesig instead of the globally
@@ -1100,9 +1126,14 @@ export function resolveForBake(list, d) {
   const f = listFrame(list, d.ppq);
   const ts = f.ts;
   const cs = f.hasChop ? f.chopS : 0;
+  const hf = {ts, chopS: cs, P: f.P, ppq: d.ppq};
   return list.map(n => {
     const r = resolveNoteWith({...n}, d.ppq, ts, f.P);
     if (cs && !/^chop:/i.test(n.text || "")) { r.start += cs; if (r.end !== null) r.end += cs; }
+    if (cs && n.held && isHeld(n, hf)) { // waiting before the cut: it bakes at its true tick, not at the cut (the published .mid lost the tempo of the hidden bars)
+      r.start = n.held.place[0] * d.ppq;
+      if (r.end !== null && n.held.place[1] !== null) r.end = n.held.place[1] * d.ppq;
+    }
     return r;
   });
 }
@@ -1196,15 +1227,16 @@ export function reframeAnchors(list, oldT, newT, bt, qt) {
 // the one anchor rewrite: each entry's ticks in the OLD frame → f(tick) in
 // absolute time → [bar, beat] in the NEW frame (reframeAnchors: f = identity;
 // shiftAnchors: f = a clamped shift)
-export function remapAnchors(list, oldT, newT, bt, qt, f) {
+export function remapAnchors(list, oldT, newT, bt, qt, f, src) { // src: Map(entry → {start, end}) — its place in the old frame when that is not its anchors (an entry waiting before a start chop)
   const beats = bt / qt;
   const tickOf = (b, q) => oldT + (b - 1) * bt + (q - 1) * qt;
   const conv = (b, q) => frameBQ(f(tickOf(b, q)), newT, bt, qt);
   const fmtQ = q => +q.toFixed(4);
   for (const n of list) {
     if (isChopAnno(n) || isSongLevelAnno(n)) continue;
-    const endTick = hasEnd(n) ? (n.until ? tickOf(n.until[0], n.until[1]) : tickOf(n.b2, (n.q2 || beats) + 1)) : null; // the EXCLUSIVE end
-    const [b1, q1] = conv(n.b1, n.q1 || 1);
+    const o = src && src.get(n);
+    const endTick = !hasEnd(n) ? null : o && o.end !== null ? o.end : (n.until ? tickOf(n.until[0], n.until[1]) : tickOf(n.b2, (n.q2 || beats) + 1)); // the EXCLUSIVE end
+    const [b1, q1] = o ? frameBQ(f(o.start), newT, bt, qt) : conv(n.b1, n.q1 || 1);
     n.b1 = b1; n.q1 = fmtQ(q1);
     if (hasEnd(n) && n.chord) setEndUnits(n, f(endTick), bt, qt, newT); // #1179: a chord's end slides exactly and is re-expressed as to/until by the one rule
     else if (hasEnd(n)) { const [b2, q2] = frameBQ(Math.max(minEndTick(newT, bt, qt), f(endTick)) - qt, newT, bt, qt); n.b2 = b2; n.q2 = fmtQ(q2); } // inclusive last beat, as `to` stores it
@@ -1237,19 +1269,101 @@ function pickupAfterShiftIn(T, deltaTicks, qt, beats) {
 // removed: the CALLER tombstones them (review B6.3), in the frame it read
 // before the shift — the pure shiftAnchorsIn below also runs inside a load.
 export function shiftAnchors(deltaTicks) {
-  const r = shiftAnchorsIn(S.rollnotes, deltaTicks, effTs(), S.song.ppq, S.declaredPickup || 0);
+  const r = shiftAnchorsIn(S.rollnotes, deltaTicks, effTs(), S.song.ppq, S.declaredPickup || 0, S.chopS || 0);
   S.declaredPickup = r.P || null; // resolveNote reads it; finalizeNotes re-derives it from the list the same way
   return r.dropped;
 }
+// ---- Annotations waiting before a start chop (to-do #848,
+// docs/plans/2026-12-16-start-chop-held-annotations.md). The clamp below is
+// not reversible, so an entry it catches keeps the clamped at/to/until (what
+// every older build reads) and carries its TRUE place beside them:
+//   held: {place: [start, end], as: [start, end]}
+// quarter notes from tick 0 of the WHOLE song (raw, like the chop directive):
+// independent of the chop, the meter, the pickup and the ppq. place's end is
+// exclusive, null = no end. `as` is where the clamp put the entry (heldSpan).
+// held COUNTS only while the entry still resolves to `as` in its list's own
+// frame (isHeld): an entry an older build moved or resized after the clamp
+// keeps the place that build gave it. Native: Held.swift, the same numbers.
+const HELD_TOL = 0.01; // a 16th is 0.25; the 4-decimal beats every build writes are within 0.0002
+const heldR6 = x => x === null ? null : +(+x).toFixed(6);
+export function heldFrom(v) { // a file's or the local store's value, or null for anything else
+  const pair = p => Array.isArray(p) && p.length === 2 && typeof p[0] === "number" && Number.isFinite(p[0]) && (p[1] === null || (typeof p[1] === "number" && Number.isFinite(p[1])));
+  return v && typeof v === "object" && pair(v.place) && pair(v.as) ? {place: [v.place[0], v.place[1]], as: [v.as[0], v.as[1]]} : null;
+}
+// a local-store entry: an older tab keeps only `extra`, so the store holds held there (saveLocalNotes)
+export function liftHeld(n) {
+  if (n.held || !n.extra || !n.extra.held) return n;
+  const h = heldFrom(n.extra.held);
+  if (!h) return n;
+  n.held = h;
+  n.extra = {...n.extra}; delete n.extra.held;
+  if (!Object.keys(n.extra).length) delete n.extra;
+  return n;
+}
+export function sameHeld(a, b) {
+  if (!a.held || !b.held) return !a.held === !b.held;
+  const eq = (x, y) => x === null ? y === null : y !== null && Math.abs(x - y) <= HELD_TOL;
+  return eq(a.held.place[0], b.held.place[0]) && eq(a.held.place[1], b.held.place[1]);
+}
+// fr = {ts, chopS (raw ticks), P, ppq}: the frame the entry's anchors are in.
+// → [start, end] where the anchors put it, in quarter notes from the whole
+// song's start. The end is what every build's re-bar, chop shift and pickup
+// change keep on its tick: a chord's exclusive end; for any other entry the
+// START of its inclusive last beat (the `to` anchor itself — a beat-long end
+// changes length when a re-bar changes the beat). From the bars and beats,
+// never from rounded ticks: any ppq gives the same numbers.
+export function heldSpan(n, fr) {
+  const unit = 4 / fr.ts[1], beats = fr.ts[0], cutQ = (fr.chopS || 0) / fr.ppq, P = fr.P || 0;
+  const q = (b, k) => cutQ + (P + (b - 1) * beats + (k - 1)) * unit;
+  const end = !hasEnd(n) ? null : n.chord ? (n.until ? q(n.until[0], n.until[1]) : q(n.b2, (n.q2 || beats) + 1)) : q(n.b2, n.q2 || beats);
+  return [q(n.b1, n.q1 || 1), end];
+}
+export function isHeld(n, fr) { // the guard: the entry still sits where the clamp put it
+  if (!n.held || n.opaque) return false;
+  const [s, e] = heldSpan(n, fr), [as, ae] = n.held.as;
+  return Math.abs(s - as) <= HELD_TOL && (e === null ? ae === null : ae !== null && Math.abs(e - ae) <= HELD_TOL);
+}
+// the open song's: an entry that only waits at the view's start for the chop to go
+export function isWaiting(n) { return !!(n && n.held && S.song && S.song.ppq && isHeld(n, {...annoFrame(), ppq: S.song.ppq})); }
+// an edit that left the place alone (a re-worded chord) goes on waiting
+export function keepHeld(fresh, orig) {
+  if (!orig || !orig.held || fresh.held) return fresh;
+  const u = n => Array.isArray(n.until) ? n.until.join() : "";
+  if (fresh.b1 === orig.b1 && (fresh.q1 || 1) === (orig.q1 || 1) && (hasEnd(fresh) ? fresh.b2 : null) === (hasEnd(orig) ? orig.b2 : null) &&
+      (fresh.q2 || null) === (orig.q2 || null) && u(fresh) === u(orig)) fresh.held = {place: [...orig.held.place], as: [...orig.held.as]};
+  return fresh;
+}
 // Pure over `list` (data-safety plan §3): every non-chop anchor shifts by
-// deltaTicks in DISPLAYED space under meter ts, clamped at the new start (an
-// anchor shifted before the song's start lands on it, as before); a pickup P
-// is re-derived so bar 1 stays on its music, and its entries are spliced out
-// when the shift leaves none. → {P: the pickup after, dropped: entries removed}
-export function shiftAnchorsIn(list, deltaTicks, ts, ppq, P) {
+// deltaTicks in DISPLAYED space under meter ts; a pickup P is re-derived so
+// bar 1 stays on its music, and its entries are spliced out when the shift
+// leaves none. An anchor that lands before the view is still WRITTEN at the
+// view's start, as every build reads it, and gets `held` (above), so the
+// shift is reversible: the source of each entry is held.place while its guard
+// holds, else its own anchors. cutOld = the start chop's raw tick the list is
+// in before the shift. → {P: the pickup after, dropped: entries removed}
+export function shiftAnchorsIn(list, deltaTicks, ts, ppq, P, cutOld = 0) {
   const unit = ppq * 4 / ts[1], bt = ts[0] * unit, oldT = (P || 0) * unit;
   const P2 = P ? pickupAfterShiftIn(oldT, deltaTicks, unit, ts[0]) : 0;
-  remapAnchors(list, oldT, P2 * unit, bt, unit, t => Math.max(0, t + deltaTicks));
+  const frOld = {ts, chopS: cutOld || 0, P: P || 0, ppq}, frNew = {ts, chopS: (cutOld || 0) - deltaTicks, P: P2, ppq};
+  const src = new Map(), was = new Map(), from = new Map();
+  for (const n of list) {
+    if (isChopAnno(n) || isSongLevelAnno(n)) continue;
+    if (n.held && isHeld(n, frOld)) {
+      was.set(n, n.held);
+      src.set(n, {start: n.held.place[0] * ppq - frOld.chopS, end: n.held.place[1] === null ? null : n.held.place[1] * ppq - frOld.chopS});
+    }
+    delete n.held; // a stale one ends here: the entry's own anchors are its place
+    if (n.opaque) continue; // an unknown type moves by its anchors alone, as before
+    if (src.has(n)) from.set(n, src.get(n));
+    else { const r = resolveNoteWith({...n}, ppq, ts, P || 0); from.set(n, {start: r.start, end: hasEnd(n) ? r.end : null}); }
+  }
+  remapAnchors(list, oldT, P2 * unit, bt, unit, t => Math.max(0, t + deltaTicks), src);
+  if (frNew.chopS > 0) for (const [n, o] of from) {
+    if (o.start + deltaTicks >= -1e-6) continue;
+    const w = was.get(n);
+    n.held = {place: w ? [...w.place] : [heldR6((o.start + frOld.chopS) / ppq), o.end === null ? null : heldR6((o.end + frOld.chopS) / ppq)],
+              as: heldSpan(n, frNew).map(heldR6)};
+  }
   const dropped = [];
   for (let i = list.length - 1; i >= 0; i--) {
     if (!P || list[i].pickup === undefined) continue;
@@ -1281,6 +1395,10 @@ export function convertAnchorsIn(list, oldTs, newTs, ppq, P) {
   const oldBt = oldTs[0] * oldUnit, newBt = newTs[0] * newUnit;
   const T = (P || 0) * oldUnit; // bar 1's tick, kept
   const conv = (b, q) => { const [b2, q2] = frameBQ(T + (b - 1) * oldBt + (q - 1) * oldUnit, T, newBt, newUnit); return [b2, +q2.toFixed(4)]; };
+  // an entry waiting before a start chop stays where the clamp put it; its `as` follows the re-bar (held.place is absolute and does not move)
+  const cut = listFrame(list, ppq, oldTs).chopS;
+  const waiting = list.filter(n => n.held && isHeld(n, {ts: oldTs, chopS: cut, P: P || 0, ppq}));
+  const reHold = P2 => { for (const n of waiting) n.held = {place: [...n.held.place], as: heldSpan(n, {ts: newTs, chopS: cut, P: P2, ppq}).map(heldR6)}; };
   for (const n of list) {
     if (isSongLevelAnno(n)) continue;
     const endTick = hasEnd(n) ? (n.until ? T + (n.until[0] - 1) * oldBt + (n.until[1] - 1) * oldUnit : T + (n.b2 - 1) * oldBt + (n.q2 || oldTs[0]) * oldUnit) : null;
@@ -1293,8 +1411,9 @@ export function convertAnchorsIn(list, oldTs, newTs, ppq, P) {
       n.text = "loop: " + lb + "." + (+lq.toFixed(2)); // the explicit B.Q form (the editor's), stable across conversions
     }
   }
-  if (!P) return 0;
+  if (!P) { reHold(0); return 0; }
   const P2 = +(T / newUnit).toFixed(4); // the length in the NEW counted beat; T itself did not move
+  reHold(P2);
   for (const n of list) if (n.pickup !== undefined) { n.pickup = P2; n.text = pickupDirText(P2); }
   return P2;
 }
@@ -1338,7 +1457,7 @@ export function reframeList(list, from, to, ppq) {
   let P = from.P || 0;
   const dropped = [];
   if (from.ts[0] !== to.ts[0] || from.ts[1] !== to.ts[1]) P = convertAnchorsIn(list, from.ts, to.ts, ppq, P);
-  if ((from.chopS || 0) !== (to.chopS || 0)) { const r = shiftAnchorsIn(list, (from.chopS || 0) - (to.chopS || 0), to.ts, ppq, P); P = r.P; dropped.push(...r.dropped); }
+  if ((from.chopS || 0) !== (to.chopS || 0)) { const r = shiftAnchorsIn(list, (from.chopS || 0) - (to.chopS || 0), to.ts, ppq, P, from.chopS || 0); P = r.P; dropped.push(...r.dropped); }
   if (to.P !== undefined && to.P !== null && Math.abs(P - to.P) > 1e-9) {
     const unit = ppq * 4 / to.ts[1];
     reframeAnchors(list, P * unit, to.P * unit, to.ts[0] * unit, unit);

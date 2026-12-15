@@ -28,7 +28,7 @@ import { editableSong } from "../model/song.js";
 import { lockedAnnoSong } from "../model/song.js";
 import { ROLLNOTES_LOCK_MSG } from "../model/rollnotes.js";
 import { parseRollnotes } from "../model/rollnotes.js";
-import { dropSupersededBy } from "../model/rollnotes.js";
+import { dropSupersededBy, keepHeld } from "../model/rollnotes.js";
 import { nextChordLayer } from "../model/rollnotes.js";
 import { resolveNote } from "../model/rollnotes.js";
 import { finalizeNotesImpl as finalizeNotes } from "../session/song.js";
@@ -677,6 +677,7 @@ export function askEditAnnotation(a) {
   retireEdited(n); // tombstones a synced original (so it can't come back on reload) and drops it — same path the note editor's own Save uses on an edit
   const isLoop = nn => nn.loopTo !== undefined || /^loop:/i.test(nn.text || "");
   if (isLoop(fresh)) S.rollnotes = S.rollnotes.filter(nn => !(nn.added && isLoop(nn))); // one loop point per song
+  keepHeld(fresh, n); // edited while it waits before the start chop, place untouched: still waiting
   dropSupersededBy(fresh);
   S.rollnotes.push(resolveNote(fresh));
   finalizeNotes();
