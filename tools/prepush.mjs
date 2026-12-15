@@ -20,7 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-// the branches tests.yml runs the suite for on push
+// the branches the gate protects (tests.yml no longer runs on push; nightly covers main)
 const GATED = new Set(["refs/heads/main", "refs/heads/audio-tracks"]);
 const ZERO = /^0+$/;
 // git exports these to hooks; a test that builds its own throwaway repo must not inherit them
@@ -35,7 +35,7 @@ export function gatedRefs(stdin) {
     .map(([localRef, localSha, remoteRef, remoteSha]) => ({ localRef, localSha, remoteRef, remoteSha }))
     .filter(r => !ZERO.test(r.localSha) && GATED.has(r.remoteRef)); // a delete, a tag, another branch: not gated
 }
-// pushes that touch only these never run the suite in CI either (tests.yml paths-ignore)
+// pushes that touch only these skip the local suite too
 const NO_SUITE = [/^albums\//, /^handoffs\//, /\.md$/];
 
 const REPO = "Night-Roll-App/night-roll";
