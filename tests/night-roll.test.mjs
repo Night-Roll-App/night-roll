@@ -3409,7 +3409,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Analysis sheet", "Check coverage", "What to look for", "Double-tap the span to delete it", // #150 "Choosing the type", "it stops guessing", // #153 "ends at bar/beat", // #154 "more than two bars opens as a Section", // #160 "Hear the MIDI", // #163 "Double-tap a flag to open it", // #487 // S2 (same plan §2): the per-song window — ☰ Notes ▴ → Analysis sheet, its on-demand coverage line, the folded guide under each group
     "go to bar 13 and play", "AI commands", "(act: go_to", "Open Graveyard", // the act tool (docs/ai-parity.md §2, batch 1) and the Help rows generated from its registry (tools/build_ask_help.mjs)
     "busy 2, follow the drums", // act: bassist (docs/ai-parity.md §5 batch 4)
-    "Write part", "(act: write_part", "one list labelled with who wrote it", // #1805/#1806: takes from the note model on the Mac, Claude, or both (docs/plans/2026-12-04-write-part-writers.md)
+    "Write part", "(act: write_part", "one list labelled with who wrote it", "note model not installed (3 GB)", // #1805/#1806: takes from the note model on the Mac, Claude, or both (docs/plans/2026-12-04-write-part-writers.md)
     "on pulse 1 in bars 5 and 6", // act: edit_notes (docs/ai-parity.md §5 batch 5)
     "to pulse 2, an octave down", // act: edit_notes transpose/move/copy/to_track (docs/ai-parity.md §5 batch 6)
     "Mute the noise channel", // act: set_track/add_track/delete_track/keep_that/album (docs/ai-parity.md §5 batch 7)
