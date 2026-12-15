@@ -27,6 +27,7 @@ function fakeBridge(opts = {}) {
     const u = String(url), method = o.method || "GET";
     calls.push({method, url: u, headers: o.headers || {}, body: o.body});
     if (opts.down) return Promise.reject(new TypeError("Failed to fetch"));
+    if (opts.addons && /\/v1\/addons/.test(u)) { await new Promise(r => setTimeout(r, 1)); const a = opts.addons(method, u); return res(a.status || 200, a.body); }
     const m = u.match(/\/v1\/parts\/([^/?]+)(\/kept)?/);
     if (!m) return Promise.reject(new Error("no network in tests: " + u));
     const id = m[1];
@@ -472,4 +473,75 @@ test("the request carries the song's display title (≤ 80 chars) beside the tra
   run(`globalThis.__pwKey = songKey; songKey = "local/" + "x".repeat(200) + ".mid"`);
   try { assert.ok(val(`pwRequest({ti: ${tri()}, fromBar: 5, toBar: 8}).req.song`).length <= 80); }
   finally { run(`songKey = __pwKey`); }
+});
+
+test("the note model is not on the Mac: the row offers Install when the bridge lets this device; Install posts once with the bridge headers, shows the progress, and ends 'installed'; a failed install says why and offers it again; an older bridge keeps its own sentence", async () => {
+  openScratch();
+  const ti = tri();
+  const notInstalled = {status: 503, body: {error: {message: "note model not installed — run bridge/parts/install.sh on the Mac"}, install: true}};
+  const addon = o => ({body: {addons: [{id: "dictation", state: "ready"}, Object.assign({id: "write-part", state: "not-installed", download: {bytes: 3e9, words: "3 GB"}, actions: ["install"]}, o)]}});
+  // 1. installs: not-installed → running (two steps) → ready
+  let phase = "none", polls = 0, posts = 0; const seen = [];
+  let fake = fakeBridge({post: {amt: notInstalled}, addons: (method, u) => {
+    if (method === "POST") { assert.match(u, /\/v1\/addons\/write-part\/install$/); posts++; phase = "run"; return {status: 200, body: {job: {action: "install", status: "running"}}}; }
+    if (phase === "none") return addon({});
+    polls++; seen.push(val(`pw.jobs[0].line`));
+    if (polls === 1) return addon({state: "installing", actions: [], job: {action: "install", step: "Downloading the note model", pct: 0.42}});
+    if (polls === 2) return addon({state: "installing", actions: [], job: {action: "install", step: "Checking the model"}});
+    return addon({state: "ready", actions: []});
+  }});
+  bridgeOn(fake);
+  try {
+    run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "both"})`);
+    assert.ok(await settle(() => val(`pw.takes.length`) === 1 && val(`pw.jobs[0].status`) === "error"));
+    assert.equal(val(`pw.jobs[0].line`), "note model not installed (3 GB)");
+    assert.equal(val(`pw.jobs[0].canInstall`), true);
+    assert.equal(val(`pw.takes[0].writer`), "claude-sonnet", "the Claude take still lands");
+    run(`openWritePart()`);
+    assert.match(sheetText("pwjobs"), /Note model: note model not installed \(3 GB\)\s*Install/);
+    run(`pwInstall(pw.jobs[0].id)`);
+    assert.ok(await settle(() => val(`pw.jobs[0].status`) === "installed"));
+    assert.equal(val(`pw.jobs[0].line`), "note model installed — press Write again");
+    assert.equal(posts, 1);
+    assert.deepEqual(seen, ["starting the install…", "installing: downloading the note model, 42%", "installing: checking the model"], "the row's line at each poll");
+    const post = fake.calls.find(c => c.method === "POST" && /\/v1\/addons\//.test(c.url));
+    assert.equal(post.headers["x-nr-app"], "night-roll", "the app's bridge headers go with it");
+    assert.doesNotMatch(sheetText("pwjobs"), /Install$/, "no button once installed");
+    assert.equal(val(`pwInstall(pw.jobs[0].id) instanceof Promise`), true);
+    assert.equal(posts, 1, "a second tap on a finished row starts nothing");
+  } finally { bridgeOff(); }
+  // 2. the install fails: its reason, and Install again
+  phase = "none";
+  fake = fakeBridge({post: {amt: notInstalled}, addons: method => {
+    if (method === "POST") { phase = "run"; return {status: 200, body: {}}; }
+    if (phase === "none") return addon({});
+    return addon({last: {action: "install", status: "error", error: "needs 3 GB free; this Mac has 1.2 GB"}});
+  }});
+  bridgeOn(fake);
+  try {
+    run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "amt"})`);
+    assert.ok(await settle(() => val(`pw.jobs[0].status`) === "error"));
+    run(`pwInstall(pw.jobs[0].id)`);
+    assert.ok(await settle(() => /^install failed/.test(val(`pw.jobs[0].line`))));
+    assert.equal(val(`pw.jobs[0].line`), "install failed: needs 3 GB free; this Mac has 1.2 GB");
+    assert.equal(val(`pw.jobs[0].canInstall`), true);
+  } finally { bridgeOff(); }
+  // 3. the bridge refuses this device (no token): its sentence, as it came
+  fake = fakeBridge({post: {amt: notInstalled}, addons: method => method === "POST" ? {status: 403, body: {error: {message: "installing an add-on is for the Mac's own board"}}} : addon({})});
+  bridgeOn(fake);
+  try {
+    run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "amt"})`);
+    assert.ok(await settle(() => val(`pw.jobs[0].status`) === "error"));
+    run(`pwInstall(pw.jobs[0].id)`);
+    assert.ok(await settle(() => /own board/.test(val(`pw.jobs[0].line`))));
+  } finally { bridgeOff(); }
+  // 4. the bridge does not offer install to this device: its own sentence, no button
+  fake = fakeBridge({post: {amt: notInstalled}, addons: () => addon({actions: []})});
+  bridgeOn(fake);
+  try {
+    run(`pwStart({ti: ${ti}, fromBar: 5, toBar: 8, writer: "amt"})`);
+    assert.ok(await settle(() => val(`pw.jobs[0].status`) === "error"));
+    assert.equal(val(`pw.jobs[0].line`), "note model not installed — run bridge/parts/install.sh on the Mac");
+    assert.equal(val(`!!pw.jobs[0].canInstall`), false);
+  } finally { bridgeOff(); }
 });
