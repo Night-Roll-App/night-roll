@@ -10,6 +10,12 @@
 // on, len, then gm (General MIDI key) + label. beatTicks/barBeats describe
 // the meter the ticks are read against. Returns the same list.
 //
+// `pool` (optional) names the keys a guess may use: the app passes the kit
+// lane's rows (render/roll.js DRUM_SLOTS), where GM 50, the fifth tom, has no
+// row and would draw on the lane's first one. Up to four toms keep the keys
+// below; a fifth brings in the pool's other tom (43) and the five run low to
+// high. The pipelines pass no pool and keep 50.
+//
 // `dur` (ticks) is optional and decides first when every note of a voice has
 // one: a hit held for most of a beat or longer is let ring — a cymbal — while
 // the drums that mark the beat are gated to a fraction of it. Rhythm alone
@@ -18,7 +24,9 @@
 // pipelines pass no `dur`: a sequence chip's drum length is its channel's
 // gate until the next note, not the sound's, so their pinned guesses stand.
 export const RING_BEATS = 0.75;
-export function guessKit(voices, {beatTicks, barBeats = 4}) {
+export const KIT_TOMS = [41, 45, 47, 48, 50];
+export const KIT_TOM_NAMES = {41: "low tom", 43: "floor tom", 45: "tom", 47: "mid tom", 48: "high-mid tom", 50: "high tom"};
+export function guessKit(voices, {beatTicks, barBeats = 4, pool = null}) {
   for (const v of voices) {
     let down = 0, back = 0, one = 0, on = 0;
     for (const n of v.notes) {
@@ -48,11 +56,16 @@ export function guessKit(voices, {beatTicks, barBeats = 4}) {
   pick(v => v.count >= 8 ? v.count : 0, 46, "open hat");
   pick(v => v.count >= 8 ? v.count : 0, 51, "ride");
   const rest = voices.filter(v => !v.gm).sort((a, b) => a.key - b.key);
-  const toms = [41, 45, 47, 48, 50], tomNames = ["low tom", "tom", "mid tom", "high-mid tom", "high tom"];
+  const crash = v => v.count < 8 && v.one >= 0.5;
+  let toms = KIT_TOMS;
+  if (pool) {
+    const rows = KIT_TOMS.filter(k => pool.includes(k));
+    toms = rest.filter(v => !crash(v)).length > rows.length ? Object.keys(KIT_TOM_NAMES).map(Number).filter(k => pool.includes(k)) : rows;
+  }
   let ti = 0;
   for (const v of rest) {
-    if (v.count < 8 && v.one >= 0.5) { v.gm = 49; v.label = "crash"; continue; }
-    v.gm = toms[Math.min(ti, toms.length - 1)]; v.label = tomNames[Math.min(ti, toms.length - 1)]; ti++;
+    if (crash(v)) { v.gm = 49; v.label = "crash"; continue; }
+    v.gm = toms[Math.min(ti, toms.length - 1)]; v.label = KIT_TOM_NAMES[v.gm]; ti++;
   }
   return voices;
 }

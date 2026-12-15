@@ -264,7 +264,7 @@ export function askBarFingerprint(k, bt, qt, est) { // k = the bar number
 // askContext's notes window. A bar whose fingerprint hash matches what THIS
 // chat already confirmed sending (askSentGet(key).bars, keyed by 1-based bar
 // number) collapses, with its run of likewise-unchanged neighbors, into one
-// "bars A–B: as sent earlier" line (singular "bar A: as sent earlier" for a
+// "bars A through B: as sent earlier" line (singular "bar A: as sent earlier" for a
 // run of one) instead of repeating content the resumed Claude Code session
 // already holds verbatim; a new or edited bar still renders in full, grouped
 // by track exactly as askSpanNotesCompact does, for just that run of bars.
@@ -300,7 +300,7 @@ export function askSpanNotesCompactCached(t0, t1, maxChars, key) {
     const run = bars.slice(i, j);
     if (cachedRun) {
       if (run.some(x => x.hash !== null)) { // an all-empty run has nothing to announce either way
-        const label = run.length > 1 ? "bars " + run[0].bar + "–" + run[run.length - 1].bar + ": as sent earlier" : "bar " + run[0].bar + ": as sent earlier";
+        const label = run.length > 1 ? "bars " + run[0].bar + " through " + run[run.length - 1].bar + ": as sent earlier" : "bar " + run[0].bar + ": as sent earlier";
         if (maxChars && size + label.length + 1 > maxChars) { cut = run[0].bar; break; }
         L.push(label); size += label.length + 1;
       }
@@ -325,7 +325,7 @@ export function askSpanNotesCompactCached(t0, t1, maxChars, key) {
   if (cut !== null) L.push("# (cut at bar " + cut + " to fit the model's window — ask about a narrower range for the rest)");
   return {text: L.join("\n"), allCached};
 }
-// askSpanCachedBlock: askContext's own "notes in bars a–b" field. Non-bridge
+// askSpanCachedBlock: askContext's own "notes in bars a through b" field. Non-bridge
 // (no session to lean on): unchanged, full askSpanNotes every turn, exactly
 // as before this step. Bridge: askSpanNotesCompactCached's per-bar collapsing,
 // falling back to the plain "unchanged since your last message" stand-in
@@ -346,7 +346,7 @@ export function askLegendText() {
     "# notes: \"T<n> name\" starts a track (\"[drums]\"/\"[muted]\" tag if either applies); each row is \"<bar>|<beat><Pitch><oct>/<dur> …\" — beat is the counted beat of the declared meter, 1 = the downbeat; duration is GATE TIME (how long the note was held), NOT a notated value — rhythm comes from onset spacing, not duration. Octave and duration repeat from the previous note IN THAT ROW when omitted (the first note of a row always states both). A drum track gives the raw note number after \"#\" instead of a pitch letter (e.g. \"2.5#38\").\n" +
     "# annotations: \"<id> [bar.beat-bar.beat] kind: value — comment\" (the second bar.beat is the last beat the band covers; \"[bar.beat until bar.beat]\" = a chord that ends exactly there, off a whole beat); id is this turn's handle for edit_annotation/delete_annotation; structural track/lane/audio directives (song-structure, not analysis) are left out here — they're unchanged in the app; \"songnote: Title — body\" is one of the user's titled song notes (about the whole song, not a bar; song_note changes it); \"songnote (question): Title — body\" is one he marked as an open question he still has to solve — list them when asked, never answer one unasked; on a chord, \"[roman: bVII]\" and \"[no5]\" are the user's own Roman numeral and no-fifth mark; \"[layer N]\" on a chord = the user wrote it over the same span as another chord, as a second layer (N counts from 1; a chord without it is the base layer) — which reading the stack is (pedal, polychord, one bigger chord) is the user's to say, never yours; \"[pedal]\" on a chord = the user marked a bass pedal point (its value reads \"A ped.\": the held note's root, drawn under the chord rows, not a chord of its own).\n" +
     "# bar 0, when present, is the pickup (the notes before the first full bar; the user set it with a pickup annotation — bar 1 is the first full bar).\n" +
-    "# a bar already sent unchanged in an earlier turn of THIS chat may be shown as \"bar N: as sent earlier\" or \"bars A–B: as sent earlier\" instead of its rows (you still have it from before); use read_bars(from_bar, to_bar) for any bar you need restated or haven't seen yet, rather than guessing or asking the user to repeat it.";
+    "# a bar already sent unchanged in an earlier turn of THIS chat may be shown as \"bar N: as sent earlier\" or \"bars A through B: as sent earlier\" instead of its rows (you still have it from before); use read_bars(from_bar, to_bar) for any bar you need restated or haven't seen yet, rather than guessing or asking the user to repeat it.";
 }
 export function askAppState() { // what is running: build, install, audio engine, the last ⚠ lines — a bug report should need no relay (Josh, 2026-09-27: "you should have access to the current running build and any errors")
   const installed = (typeof navigator !== "undefined" && navigator.standalone) || (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches);
@@ -457,7 +457,7 @@ export function askEpochGet(key) { return aiEpochGet(askHost(), key); }
 export function askEpochSet(key, epoch) { aiEpochSet(askHost(), key, epoch); }
 export function askEpochNote(key, epoch) { aiEpochNote(askHost(), key, epoch); } // called wherever a chat completion's response headers are read
 // One large, slow-changing section: `label` names the one-line stand-in
-// ("annotations" / "notes in bars a–b"); `count`, if given, is its own
+// ("annotations" / "notes in bars a through b"); `count`, if given, is its own
 // "(N entries)". The library's hash is the same FNV-1a 32 as fnv1a32, so
 // every record a device already holds still matches.
 export function askCachedBlock(key, field, label, header, text, count) { return aiCachedBlock(askHost(), key, field, label, header, text, count); }
@@ -524,8 +524,8 @@ export function askTerminalContext() {
 // Normal states declared-vs-estimated plainly instead, since an estimate
 // may be named under RULE_NORMAL.
 export function askKeyStateLine() {
-  if (appMode() !== "normal") return "key state: " + keyLabelState(askGrid()).text + " — 'not set' means the user has NOT discovered the key; do not reveal it";
-  if (S.keyRegions.length) return "key state: declared " + S.keyRegions.map(r => { const b = shownBars(r, askGrid()); return r.name + (r.b2 ? "(" + b.b1 + "–" + b.b2 + ")" : ""); }).join(", ");
+  if (appMode() !== "normal") return "key state: " + keyLabelState(askGrid()).text.replace(/\((\d+)–(\d+)\)/g, " (bars $1 through $2)") + " — 'not set' means the user has NOT discovered the key; do not reveal it";
+  if (S.keyRegions.length) return "key state: declared " + S.keyRegions.map(r => { const b = shownBars(r, askGrid()); return r.name + (r.b2 ? " (bars " + b.b1 + " through " + b.b2 + ")" : ""); }).join(", "); // never a dash (Josh #1137)
   const est = estimateKey();
   return est ? "key state: estimated " + est.name + " (Krumhansl, confidence " + (Math.round(est.conf * 100) / 100) + ")"
              : "key state: undetermined — not enough notes yet to estimate";
@@ -587,7 +587,7 @@ export function askContext(sp, budget) { // the ONE block per request; never sto
   const annoFull = anno.length > annoCap ? anno.slice(0, annoCap) + "\n# (annotations cut here to fit the window)" : anno;
   const annoCount = S.askCaps.bridge ? dedupedNotesWithIndex(S.rollnotes).filter(({n}) => annoShown(n) && !askAnnotationStructural(n)).length : dedupedNotesWithIndex(S.rollnotes).filter(({n}) => annoShown(n)).length; // annoShown: the same set askAnnotationsText*/read_notes list
   L.push(askCachedBlock(cacheKey, "anno", "annotations", "the user's annotations (.rollnotes) — each entry's \"id\" is this turn's handle for edit_annotation/delete_annotation", annoFull, annoCount));
-  const spanLabel = "notes in bars " + sp.from + "–" + sp.to;
+  const spanLabel = "notes in bars " + sp.from + " through " + sp.to; // never a dash: it reads as three bars (Josh #1137)
   L.push(askSpanCachedBlock(cacheKey, spanLabel, sp.t0, sp.t1, budget.span * ASK_CPT)); // step 6: per-bar collapsing on the bridge (askSpanNotesCompactCached), full askSpanNotes otherwise — see both above
   const ns = askNewSinceLines(askStoreKey());
   if (ns) L.push(ns);

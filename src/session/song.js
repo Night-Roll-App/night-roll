@@ -221,7 +221,7 @@ export function finalizeNotesImpl() {
         const by = new Map();
         for (const n of tr.notes) { if (n.gone) continue; if (!by.has(n.p)) by.set(n.p, {key: n.p, notes: []}); by.get(n.p).notes.push({tick: n.t, dur: n.d}); }
         if (by.size) {
-          const gm = uniqueGmKeys(guessKit([...by.values()], {beatTicks: beatTicks(), barBeats: effTs()[0] * 4 / effTs()[1]}), taken, DRUM_SLOTS); // taken grows: a second marked track avoids this one's keys too
+          const gm = uniqueGmKeys(guessKit([...by.values()], {beatTicks: beatTicks(), barBeats: effTs()[0] * 4 / effTs()[1], pool: DRUM_SLOTS}), taken, DRUM_SLOTS); // taken grows: a second marked track avoids this one's keys too
           tr.kitPlay = gm;
         }
       }
