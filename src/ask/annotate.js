@@ -4,7 +4,7 @@ import { LINK_SONGS } from "../platform/base.js";
 import { cfg } from "../platform/storage.js";
 import { parseRollnotes } from "../model/rollnotes.js";
 import { resolveNote } from "../model/rollnotes.js";
-import { dropSupersededBy } from "../model/rollnotes.js";
+import { dropSupersededBy, isWaiting } from "../model/rollnotes.js";
 import { ROLLNOTES_LOCK_MSG } from "../model/rollnotes.js";
 import { askBeatsPerBar, askBarLen, askBeatLen, askEdge, askBarsCount, askWithGrid, askGrid, askAt, askPos, askAnchorSpan, annoTicks, shownBars } from "../model/grid.js";
 import { trackIsDrums } from "../model/grid.js";
@@ -231,7 +231,7 @@ export function annotateWrite(items, meta) {
   const same = g
     ? (n, it, f) => { if (!n.ai || annotateKind(n) !== it.kind) return false; const [s, e] = annoTicks(n), [fs, fe] = annoTicks(f); return near(s, fs) && near(e, fe); }
     : (n, it) => n.ai && annotateKind(n) === it.kind && n.b1 === it.bar && (n.q1 || 1) === it.beat && (n.b2 || null) === (it.endBar || null) && (n.q2 || null) === (it.endBeat || null);
-  for (const {it, n: f} of fresh) S.rollnotes = S.rollnotes.filter(n => !same(n, it, f));
+  for (const {it, n: f} of fresh) S.rollnotes = S.rollnotes.filter(n => !same(n, it, f) || isWaiting(n)); // one waiting before the start chop is not on this span
   for (const {n} of fresh) {
     n.added = true;
     n.ai = {model: meta.model, at: meta.at};

@@ -37,7 +37,7 @@ import { annotationsFor } from "../model/rollnotes.js";
 import { draftRead } from "../model/versions.js";
 import { resolveForBake } from "../model/rollnotes.js";
 import { nativeHonoursChop } from "../model/versions.js";
-import { annoFrame } from "../model/rollnotes.js";
+import { annoFrame, liftHeld, sameHeld } from "../model/rollnotes.js";
 import { bakeTempos } from "../model/rollnotes.js";
 import { bakesMeter } from "../model/provenance.js";
 import { bakeMeter } from "../model/rollnotes.js";
@@ -261,12 +261,27 @@ export async function writeSongsReadme(h) { // after the manifest is current; ne
   if (r.status === 409) r = await putOnce();
   if (!r.ok) throw new Error("README HTTP " + r.status);
 }
-export async function putRollnotes(path, content, headers) { // PUT with one stale-sha retry
+// baseStamp (Publish, night-roll#19 AC4): the stamp of the published text this
+// content was merged from. The read behind it is the site's copy, minutes
+// behind another device's publish; the copy this PUT replaces is the repo's
+// own. If that one is newer than what was merged (another device's, or this
+// device's own publish of a song that was not open), writing would drop its
+// annotations: refuse — on the retry after a 409 too, never a blind
+// overwrite. The site catches up in a few minutes and the next Publish merges it.
+export async function putRollnotes(path, content, headers, baseStamp) { // PUT with one stale-sha retry
   if (folderActive()) { await folderWrite(path, content); return {ok: true, status: 200}; }
   const putOnce = async () => {
     let sha = null;
     const g = await fetch(repoApi("analysis") + path + "?ref=main", {headers, cache: "no-store"});
-    if (g.ok) sha = (await g.json()).sha;
+    if (g.ok) {
+      const j = await g.json();
+      sha = j.sha;
+      if (baseStamp !== undefined && typeof j.content === "string") {
+        let there = "";
+        try { there = decodeURIComponent(escape(atob(j.content.replace(/\s/g, "")))); } catch (err) { there = ""; }
+        if (rollnotesStamp(there) > baseStamp) throw new Error(path.split("/").pop().replace(/\.rollnotes\.json$/, "") + ": a newer save was published a moment ago — try Publish again in a few minutes");
+      }
+    }
     const body = {
       message: "Update " + path + " from Night Roll",
       content: btoa(unescape(encodeURIComponent(content))),
@@ -471,7 +486,7 @@ export async function publishSong(key, h, report) {
     saveDraft(false); // the open song's edits land in its draft, same as any other song's, before it's read back below
   }
   const hisMusic = isOpen ? isComposition() : isCompositionKey(key); // never local/ — it has no repo path to publish a .mid to (bakesTempo, playback-only, is the wider one)
-  const notes = await annotationsFor(key); // repo file + local additions, tombstones subtracted (Bugs found: a tombstoned note republished)
+  const notes = await annotationsFor(key, {strict: true}); // repo file + local additions, tombstones subtracted (Bugs found: a tombstoned note republished); strict: never a stand-in or a failed read (AC4)
   let stored = null;
   try { stored = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); } catch (err) { stored = null; }
 
@@ -525,7 +540,7 @@ export async function publishSong(key, h, report) {
   // device stashed at creation (fork/move/composition never yet published)
   const content = serializeNotesList(notes, beats, title, stamp, originFor(key, notes), wroteMid ? midHashOf(midBytes) : null); // midHash: the .mid this stamp belongs to (newer-save check, B1)
   report("publishing annotations…");
-  const r2 = await putRollnotes(base + ".rollnotes.json", content, h);
+  const r2 = await putRollnotes(base + ".rollnotes.json", content, h, notes.baseStamp || 0);
   if (!r2.ok) throw new Error(".rollnotes.json HTTP " + r2.status);
 
   const coach = coachRead(key); // hers, in her own sidecar beside the song (Q30-36): published only when a device holds some, never touching the .rollnotes
@@ -583,8 +598,9 @@ export function discardPending(key, idx) { // drop one never-synced note from th
   if (notes.length) songLS.setItem("ff1roll-notes-" + key, JSON.stringify(notes));
   else songLS.removeItem("ff1roll-notes-" + key);
   if (gone && key === S.songKey) { // it may be live in the open song — drop there too
+    liftHeld(gone);
     const k = S.rollnotes.findIndex(n => n.added && n.b1 === gone.b1 &&
-      n.q1 === gone.q1 && n.text === gone.text);
+      n.q1 === gone.q1 && n.text === gone.text && sameHeld(n, gone)); // two of one name waiting before the start chop share an anchor
     if (k >= 0) { S.rollnotes.splice(k, 1); finalizeNotes(); draw(); }
   }
   updateSyncBtn();

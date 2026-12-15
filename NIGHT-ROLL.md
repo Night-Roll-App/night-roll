@@ -2265,6 +2265,27 @@ true}` / `edit_annotation {pedal}` via `askChordExtrasArgs` + `askPedalize`
 (root from the text, label normalized, roman/no5 dropped); context lines
 carry ` [pedal]` and the legend explains it.
 
+**Waiting before a start chop — `held` (2026-12-16, to-do #848, plan
+docs/plans/2026-12-16-start-chop-held-annotations.md; native `Held.swift`
+writes the same bytes, fixture tests/fixtures/held.rollnotes.json):** a
+start chop writes every anchor in the view's frame, and one that lands
+before the view is clamped to the view's start — not reversible. Such an
+entry keeps the clamped `at` / `to` / `until` (what older builds read) and
+carries `"held": {"place": [start, end], "as": [start, end]}`: quarter notes
+from tick 0 of the WHOLE song, `place` = its true place (end exclusive, null
+= none), `as` = where the clamp put it (its start; a chord's exclusive end,
+any other entry's `to` anchor). No version bump. `held` counts only while the
+entry still resolves to `as` in its list's own frame (`isHeld`; `isWaiting`
+for the open song): moved or resized after the clamp, its anchors are its
+place. `shiftAnchorsIn` reads `place` back, so chop, Publish, unchop returns
+every bar, beat and length; `convertAnchorsIn` refreshes `as`; the writer
+writes `held` as carried and never judges it; the local store keeps it in
+`extra.held` (a cached older tab keeps only `extra`). In memory the entry
+stays at the view's start, so a key or tempo from before the cut still governs
+the view; `dropSupersededBy`, the bar edits, paste and the AI annotate
+replace leave a waiting entry alone, and `resolveForBake` bakes it at its
+true tick. Native hides a chord, section or note wholly before the cut.
+
 **Exact chord ends — `until` (2026-11-27, Josh #1179; native builds the
 same):** a chord entry's optional `"until": [bar, beat]`, its EXCLUSIVE end,
 written ONLY when the end is off a whole beat (`to` is inclusive and adds

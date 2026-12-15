@@ -1192,3 +1192,139 @@ test("C2 follow-up: a published note hidden by his start chop, re-typed → one 
   await c2Reload(app);
   assert.deepEqual(val(c2Layer), mem);
 });
+
+// ---- Annotations before a start chop keep their place (to-do #848,
+// night-roll#19, docs/plans/2026-12-16-start-chop-held-annotations.md). The
+// clamp to the view's start lost the place and the length; the entry now
+// carries its true place (`held`) beside the clamped anchors older builds read.
+// Publish here = what publishSong does with the annotations: the strict merge,
+// the writer, markPublished; the stubbed fetch then serves the pushed bytes.
+const c2Publish = stamp => `annotationsFor("${C2KEY}", {strict: true}).then(ns => { const c = serializeNotesList(ns, 4, "ds-c2", ${stamp}); __pubNotes = c; markPublished("${C2KEY}", ${stamp}, c, {keepDraft: true}); return c; })`;
+const placeOf = text => `(n => n && [n.b1, n.q1 || 1, n.b2, n.q2, n.until || null])(rollnotes.find(n => n.text === ${JSON.stringify(text)}))`;
+const unchop = del(`n => n.chopdir === "start"`);
+
+test("#19 AC1: chord at 2.1 to 2.4, chop start at bar 3, Publish, remove the chop → the chord is at 2.1 to 2.4", async () => {
+  const {app, run, val} = await c2App(CHORDS);
+  run(chopAt(3));
+  assert.equal(val(`chopS`), 3840, "setup: chopped at bar 3");
+  const file = await app.run(c2Publish(9));
+  const c = JSON.parse(file).notes.find(e => e.chord === "C");
+  assert.deepEqual([c.at, c.to], [[1, 1], [1, 1]], "older builds still read it at the view's start, as today");
+  assert.deepEqual(c.held, {place: [4, 8], as: [8, 9]}, "and the file carries its true place: quarter notes 4 to 8 = bar 2");
+  assert.equal(JSON.parse(file).version, 2, "no version bump: an older build is not locked out");
+  await c2Reload(app);
+  run(unchop);
+  assert.equal(val(`chopS`), 0, "setup: chop removed");
+  assert.deepEqual(val(placeOf("C")), [2, 1, 2, 4, null], "C is back at 2.1 to 2.4 (was 3.1 to 3.1)");
+  assert.deepEqual(val(placeOf("G")), [4, 3, 5, 2, null], "a chord in the view shifts as always");
+  assert.deepEqual(val(placeOf("a synced note")), [6, 1, null, null, null]);
+  const after = await app.run(c2Publish(10));
+  assert.ok(!after.includes('"held"'), "nothing waits once the chop is gone");
+  assert.deepEqual(JSON.parse(after).notes.find(e => e.chord === "C").at, [2, 1]);
+});
+
+test("#19 AC2: an unpublished note made before the cut keeps its place through a reload", async () => {
+  const {app, run, val} = await c2App([]);
+  run(`rollnotes.push(resolveNote({b1: 2, q1: 3, b2: null, q2: null, text: "mine", added: true}));
+       rollnotes.push(resolveNote({b1: 1, q1: 1, b2: 2, q2: 2, text: "Intro", section: true, added: true})); finalizeNotes(); saveLocalNotes();`);
+  run(chopAt(3));
+  const stored = val(`JSON.parse(songLS.getItem("ff1roll-notes-${C2KEY}"))`).find(n => n.text === "mine");
+  assert.deepEqual([stored.b1, stored.q1], [1, 1], "stored at the view's start, as an older tab reads it");
+  assert.deepEqual(stored.extra.held, {place: [6, null], as: [8, null]}, "with its true place, in the one field an older tab's store keeps");
+  await c2Reload(app);
+  assert.equal(val(`chopS`), 3840, "setup: still chopped after the reload");
+  await c2Reload(app);
+  run(unchop);
+  assert.deepEqual(val(placeOf("mine")), [2, 3, null, null, null], "back at 2.3 (was 3.1)");
+  assert.deepEqual(val(placeOf("Intro")), [1, 1, 2, 2, null], "a section wholly before the cut: its bars and its length");
+  await c2Reload(app);
+  assert.deepEqual(val(placeOf("mine")), [2, 3, null, null, null], "and it stays there");
+});
+
+test("#19: published chords under an UNPUBLISHED start chop: reload, then Publish, then remove the chop → every place and length", async () => {
+  const list = [...CHORDS, {at: [1, 1], to: [3, 2], type: "section", label: "Intro"}, {at: [2, 2.5], to: [2, 3], until: [2, 3.5], type: "chord", chord: "Am"}, {at: [1, 1], type: "tempo", bpm: 90}];
+  const {app, run, val} = await c2App(list);
+  const before = val(c2Layer).list;
+  run(chopAt(3));
+  const mem = val(c2Layer);
+  await c2Reload(app);
+  assert.deepEqual(val(c2Layer), mem, "the reload re-expresses the file into the same list, true places included");
+  assert.deepEqual(JSON.parse(await app.run(c2NotOpen)), mem.list, "annotationsFor (what Publish writes) equals memory");
+  await app.run(c2Publish(9));
+  await c2Reload(app);
+  assert.deepEqual(val(c2Layer), mem, "after Publish and a reload: the same list");
+  run(reBar(3, 4)); run(reBar(4, 4));
+  run(unchop);
+  const back = val(c2Layer).list.map(j => JSON.parse(j));
+  const want = before.map(j => JSON.parse(j));
+  for (const w of want) {
+    const g = back.find(e => (e.chord || e.label || e.text || e.bpm) === (w.chord || w.label || w.text || w.bpm) && e.type === w.type);
+    assert.deepEqual([g.at, g.to && (g.to.length === 1 ? [g.to[0], 4] : g.to), g.until, g.held], [w.at, w.to && (w.to.length === 1 ? [w.to[0], 4] : w.to), w.until, undefined], JSON.stringify(w));
+  }
+});
+
+test("#19: a held place counts only while the entry sits where the clamp put it; a stamp at the view's start deletes nothing", async () => {
+  const {app, run, val} = await c2App([{at: [3, 1], type: "chop", chop: "start"},
+    {at: [1, 1], to: [1, 1], type: "chord", chord: "C", held: {place: [4, 8], as: [8, 9]}},
+    {at: [1, 3], to: [1, 3], type: "chord", chord: "F", held: {place: [4, 8], as: [8, 9]}}, // an older build moved it after the clamp: its own anchors are its place
+    {at: [1, 1], text: "odd", held: "soon"}]); // not ours: an unknown field, carried
+  assert.equal(val(`rollnotes.filter(n => isWaiting(n)).map(n => n.text).join()`), "C");
+  run(`(() => { const f = {b1: 1, q1: 1, b2: 1, q2: 1, text: "E", chord: true, added: true}; dropSupersededBy(f); rollnotes.push(resolveNote(f)); finalizeNotes(); saveLocalNotes(); })()`);
+  assert.ok(val(`rollnotes.some(n => n.text === "C")`), "a chord stamped on the view's first beat does not replace the one waiting there");
+  run(`openGapShift(0, barTicks()); rollnotes.forEach(resolveNote); finalizeNotes();`); // insert a bar at the view's start
+  assert.deepEqual(val(placeOf("C")), [1, 1, 1, 1, null], "a bar edit in the view leaves the waiting chord alone");
+  run(`closeGap(0, barTicks()); rollnotes.forEach(resolveNote); finalizeNotes();`);
+  assert.ok(val(`JSON.stringify(noteToJSON(rollnotes.find(n => n.text === "odd")))`).includes('"held":"soon"'));
+  run(unchop);
+  assert.deepEqual(val(placeOf("C")), [2, 1, 2, 4, null], "C returns to bar 2");
+  assert.deepEqual(val(placeOf("F")), [3, 3, 3, 3, null], "the stale place is not applied");
+  assert.deepEqual(val(placeOf("E")), [3, 1, 3, 1, null]);
+});
+
+test("#19 AC5: the shared fixture (native reads and writes the same bytes) round-trips, and a file without held is unchanged", async () => {
+  const app = await createApp();
+  const text = readFileSync(new URL("./fixtures/held.rollnotes.json", import.meta.url), "utf8");
+  assert.equal(await app.run(`serializeNotesList(parseRollnotes(${JSON.stringify(text)}), 4, "held")`), text);
+  const plain = JSON.stringify({format: "night-roll-annotations", version: 2, notes: CHORDS});
+  assert.ok(!app.run(`serializeNotesList(parseRollnotes(${JSON.stringify(plain)}), 4, "t")`).includes("held"));
+});
+
+test("#19 AC3: the two-tap warning says what happens to annotations before the new start", async () => {
+  const {run, val} = await c2App(CHORDS);
+  run(`openEditor(null, "chop"); document.getElementById("nchopmode").value = "start"; document.getElementById("nb1").value = "3"; setBeatPair("nq1", "ns1", 1); document.getElementById("nsave").click();`);
+  assert.equal(val(`document.getElementById("nstatus").textContent`),
+    "⚠ Chop the song start here? Bars renumber and 3 annotation(s) shift to keep their musical positions; any before the new start wait at the start of the view and return to their own bars when the chop is removed. Tap Save again to confirm.");
+});
+
+test("#19 AC4: an annotation-only Publish merges another device's newer save, and refuses a read it cannot trust", async () => {
+  const {app, run} = await c2App(CHORDS);
+  const v2 = (stamp, notes) => JSON.stringify({format: "night-roll-annotations", version: 2, stamp, notes});
+  // this device published a minute ago (the deploy-lag bridge), then another device published a newer list
+  run(`localStorage.setItem("ff1roll-lastsync-${C2KEY}", JSON.stringify({t: Date.now(), text: ${JSON.stringify(v2(5, CHORDS))}}));
+       __pubNotes = ${JSON.stringify(v2(9, [...CHORDS, {at: [7, 1], text: "theirs"}]))};
+       rollnotes.push(resolveNote({b1: 8, q1: 1, b2: null, q2: null, text: "mine", added: true})); finalizeNotes(); saveLocalNotes();`);
+  const merged = JSON.parse(await app.run(`annotationsFor("${C2KEY}", {strict: true}).then(ns => JSON.stringify({b: ns.baseStamp, t: ns.map(n => n.text)}))`));
+  assert.ok(merged.t.includes("theirs") && merged.t.includes("mine"), "the newer save is the base of the merge (the bridge hid it: 'theirs' was overwritten)");
+  assert.equal(merged.b, 9, "and its stamp is what the write is checked against");
+  // a cache stand-in (sw.js marks it) may hide a newer save: refused, in the music guard's words
+  run(`globalThis.__f0 = fetch; fetch = async (u) => { const r = await __f0(u); return String(u).includes("rollnotes") ? {...r, headers: {get: k => k === "X-NR-Fallback" ? "1" : null}} : r; };`);
+  await assert.rejects(app.run(`annotationsFor("${C2KEY}", {strict: true})`), /couldn't check for a newer save from another device — try again/);
+  // a failed read is not "no annotations yet" (Publish wrote his additions alone over the published list)
+  run(`fetch = async (u) => String(u).includes("rollnotes") ? {ok: false, status: 503, text: async () => ""} : __f0(u);`);
+  await assert.rejects(app.run(`annotationsFor("${C2KEY}", {strict: true})`), /couldn't check for a newer save/);
+  run(`fetch = async (u) => { if (String(u).includes("rollnotes")) throw new TypeError("Load failed"); return __f0(u); };`);
+  await assert.rejects(app.run(`annotationsFor("${C2KEY}", {strict: true})`), /couldn't check for a newer save/);
+  assert.equal(await app.run(`annotationsFor("${C2KEY}").then(ns => ns.length)`), 1, "other readers are as before: a failed read is his local notes alone");
+  // a song never published is still publishable
+  run(`fetch = async (u) => String(u).includes("rollnotes") ? {ok: false, status: 404, text: async () => ""} : __f0(u);`);
+  assert.equal(await app.run(`annotationsFor("${C2KEY}", {strict: true}).then(ns => ns.baseStamp)`), 0);
+  // the write: the repo's own copy is newer than what was merged (the site lags it) → refuse, on the 409 retry too
+  run(`globalThis.__puts = 0; fetch = async (u, o) => {
+         if (o && o.method === "PUT") { __puts++; return {ok: true, status: 200}; }
+         return {ok: true, status: 200, json: async () => ({sha: "abc", content: btoa(${JSON.stringify(v2(12, []))})})};
+       };`);
+  await assert.rejects(app.run(`putRollnotes("albums/t/ds-c2.rollnotes.json", "{}", {}, 9)`), /a newer save was published a moment ago — try Publish again in a few minutes/);
+  assert.equal(app.run(`__puts`), 0, "nothing was written");
+  await app.run(`putRollnotes("albums/t/ds-c2.rollnotes.json", "{}", {}, 12)`);
+  assert.equal(app.run(`__puts`), 1, "the copy that was merged is the one replaced: written");
+});
