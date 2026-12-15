@@ -12,7 +12,7 @@ import { audioBufCache } from "../audio/clips.js";
 import { audioCacheKey } from "../audio/clips.js";
 import { readData } from "../platform/folder.js";
 import { parseMidi } from "../midi/parse.js";
-import { auditChop, auditChopEvidence, readPublishedMid, auditMusicDiff } from "../session/save-audit.js";
+import { auditChop, auditChopEvidence, readPublishedMid, auditSameMusic } from "../session/save-audit.js";
 import { writeMidi } from "../midi/write.js";
 import { midiBase64 } from "../audio/bounce.js";
 import { folderDelete } from "../platform/folder.js";
@@ -456,7 +456,7 @@ export async function newerSaveGuard(key, d) {
     if (got.why === "no published .mid") return;
     throw new Error(title + ": couldn't check for a newer save from another device — try again");
   }
-  if (auditMusicDiff(d.tracks, d.ppq, got.pub).tracks.length)
+  if (!auditSameMusic(d, got.pub).same) // the notes, or only what they sound through
     throw new Error(title + ": another device published a newer save — reopen the song to choose which copy to keep");
 }
 export async function publishSong(key, h, report) {
@@ -602,7 +602,8 @@ export function markPublished(key, stamp, content, opts) {
   opts = opts || {};
   clearTombstonesFor(key); // the pushed file IS the post-deletion state
   if (key === S.songKey && S.song) {
-    S.rollnotes.forEach(n => n.added = false); // now canonical in the repo
+    S.rollnotes.forEach(n => { n.added = false; delete n.fid; }); // now canonical in the repo — as the pushed file has them, in memory's frame: the old file's identities are void
+    S.fileTok = null;
     S.fileFrame = annoFrame(); // the pushed file is in memory's frame now: later tombstones are written in it (data-safety B6)
     saveLocalNotes();
     // Pages deploys lag the commit by ~1 min; a reload in that window fetches

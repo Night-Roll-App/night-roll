@@ -69,7 +69,11 @@ export function addSongNote(ti, n) {
 }
 
 export function annoSnapshot() { // full annotation-layer state, INCLUDING added flags
-  return JSON.stringify(S.rollnotes.map(n => ({j: noteToJSON(n), a: !!n.added})));
+  return JSON.stringify(S.rollnotes.map(n => {
+    const j = noteToJSON(n);
+    if (typeof n.fid !== "string" || !S.fileTok) return {j, a: !!n.added};
+    return {j, a: !!n.added, f: n.fid === JSON.stringify(j) ? 1 : n.fid, k: S.fileTok}; // the file's identity (fileIdentity): 1 = these bytes
+  }));
 }
 annoSnapshot = prof("annoSnapshot", annoSnapshot); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
 // tombstones (2026-08-19, handoff item): deletions of SYNCED annotations get

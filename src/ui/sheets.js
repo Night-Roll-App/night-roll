@@ -13,7 +13,7 @@ import { readVersions } from "../model/versions.js";
 import { appConfirmImpl as appConfirm } from "./chrome.js";
 import { pushVersion } from "../model/versions.js";
 import { versionDraft } from "../model/versions.js";
-import { legacyChopRepairSafe, readPublishedMid } from "../session/save-audit.js";
+import { legacyChopRepairSafe, readPublishedMid, auditSoundDiff } from "../session/save-audit.js";
 import { rollnotesStamp } from "../model/rollnotes.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
@@ -423,7 +423,8 @@ export async function pubCompareDraft(key, d) { // -> {same, text}
   const scale = d.ppq / pub.ppq;
   const repoTracks = pub.tracks.map(t => ({name: t.name, notes: t.notes.map(n => scale === 1 ? n : {...n, t: Math.round(n.t * scale), d: Math.round(n.d * scale)})}));
   const diff = cmpDiff(repoTracks, d.tracks);
-  const same = !diff.tracks.length; // notes only: tempo is an annotation (see musicSig)
+  const sound = diff.tracks.length ? [] : auditSoundDiff(d.tracks, d.ppq, pub); // the same notes through other controllers, pan or note shapes are not the published music
+  const same = !diff.tracks.length && !sound.length; // tempo is an annotation (see musicSig)
   if (same) {
     d.dirty = false; d.pubSig = musicSig(d);
     if (repoStamp && !d.savedStamp) d.savedStamp = repoStamp;
@@ -431,6 +432,7 @@ export async function pubCompareDraft(key, d) { // -> {same, text}
     return {same, text: ""};
   }
   const parts = [];
+  if (sound.length) return {same, text: "vs published: same notes; controllers or note shapes differ (" + sound.join(", ") + ")"};
   parts.push("+" + diff.added + " −" + diff.removed + " ~" + diff.changed + " notes (" + diff.tracks.map(t => t.name).join(", ") + ")");
   return {same, text: "vs published: " + parts.join("; ")};
 }
