@@ -201,7 +201,8 @@ test("Speak's clip takes the chat's road: through the relay when the address doe
   `);
   const mac = app.run(`micMacBegin(__box, t => t)`);
   assert.ok(mac, "an iPad with a bridge that has answered records for the Mac");
-  await new Promise(r => setTimeout(r, 600)); // a clip worth sending (MD_MIN_SECONDS)
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); // the recorder has started
+  app.run(`{ const now = Date.now; Date.now = () => now() + 2000; }`); // two seconds of speech: a clip worth sending (MD_MIN_SECONDS)
   let settled = false;
   const done = mac.finish(); done.then(() => { settled = true; });
   for (let i = 0; i < 200 && !answer; i++) await new Promise(r => setImmediate(r));
