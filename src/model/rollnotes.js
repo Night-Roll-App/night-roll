@@ -1163,7 +1163,18 @@ export function annoRestore(str) {
   const arr = JSON.parse(str);
   const bar0 = jsonListDeclaresPickup(arr.map(e => e.j));
   S.rollnotes = deriveNoteTypes(arr.map(e => jsonToRawNote(e.j, bar0))).map(resolveNote);
-  S.rollnotes.forEach((n, i) => { n.added = arr[i].a; });
+  S.rollnotes.forEach((n, i) => {
+    n.added = arr[i].a;
+    // the file identity rides the undo step (annoSnapshot), kept only for the file it was read from
+    if (arr[i].f && S.fileTok && arr[i].k === S.fileTok) n.fid = arr[i].f === 1 ? JSON.stringify(arr[i].j) : arr[i].f;
+  });
+}
+// Each entry of a list just read from the published file gets `fid`: its
+// identity as the file has it (what a tombstone must name, fileIdentity).
+// Memory only — no writer emits it. `text` names the file (S.fileTok).
+export function markFileIds(list, text) {
+  S.fileTok = rollnotesStamp(text).toString(36) + ":" + String(text || "").length.toString(36);
+  for (const n of list) n.fid = noteIdentity(n);
 }
 // Re-express every bar-anchored entry of `list` from the frame whose bar 1
 // starts at oldT to the one starting at newT, through absolute time: the
@@ -1346,7 +1357,15 @@ export function reframeList(list, from, to, ppq) {
 // matched nothing and the note came back on reload. `from` = the frame the
 // note's anchors are in now (default: the open list's); S.fileFrame is set
 // by loadNotes from the file before tombstones, and by markPublished.
+// The frame alone cannot always answer: a start chop holds every anchor
+// before the cut at the view's start, so two places in the file are one in
+// memory and the way back is lost — a deleted or re-typed entry from before
+// the cut left a tombstone that matched nothing and came back on reload
+// (to-do #829). So a synced entry carries the file's own bytes, `fid`
+// (markFileIds, at load); the frame arithmetic is the fallback for an entry
+// without one (published in this session, or restored by an older undo step).
 export function fileIdentity(n, from) {
+  if (typeof n.fid === "string") return n.fid;
   const to = S.fileFrame;
   if (!to || !S.song || !S.song.ppq) return noteIdentity(n);
   from = from || annoFrame();

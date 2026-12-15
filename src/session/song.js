@@ -58,10 +58,10 @@ import { parseRollnotes } from "../model/rollnotes.js";
 import { subtractTombstones } from "../model/rollnotes.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
-import { legacyChopRepairSafe, readPublishedMid, auditMusicDiff } from "./save-audit.js";
+import { legacyChopRepairSafe, readPublishedMid, auditSameMusic, auditIsPublishedView } from "./save-audit.js";
 import { seamRereadSoon } from "../import/capture.js";
 import { cfg } from "../platform/storage.js";
-import { mergeLocalAdditions } from "../model/rollnotes.js";
+import { mergeLocalAdditions, markFileIds } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
 import { tsStashWrite } from "../model/rollnotes.js";
 import { finalizeNotes } from "../hooks.js";
@@ -319,7 +319,7 @@ export async function loadNotes() {
   const gen = S.loadGen; // abandon if another song starts loading mid-fetch
   S.rollnotes = [];
   S.rollnotesReadOnly = false; S.rollnotesLockReason = null; S.rollnotesOrigin = null;
-  S.fileFrame = null;
+  S.fileFrame = null; S.fileTok = null;
   if (S.songKey) {
     try {
       // ?t= busts the Pages CDN (it caches ~10 min; a reload right after
@@ -336,6 +336,7 @@ export async function loadNotes() {
         S.rollnotesOrigin = parsed.origin || null;
         S.fileFrame = listFrame(parsed, S.song.ppq); // the FILE's frame, before tombstones and the local store (#1192 C2): the merge re-expresses the file from it, and every tombstone is written in it (data-safety B6)
         S.rollnotes = parsed.map(resolveNote);
+        markFileIds(S.rollnotes, text); // each entry's identity as the file has it, before any reframe: what its tombstone names
         // the file's save stamp is the base this device's draft derives from.
         // It was only ever set by THIS device's own Publish, so any other
         // device tripped "newer save exists" on its first edit (Josh, the
@@ -496,7 +497,7 @@ export async function newerSaveOpen(path, d, repoStamp, rollText) {
   if (d.tracksRef && !(d.tracks && d.tracks.length)) { logDebug("newer-save check for " + title + ": this device's notes didn't read back — the draft opens; asked at a later open"); return keepDraft(null); } // an empty IndexedDB read is a failed read, not different music (review M8)
   const got = await readPublishedMid(path, rollText);
   if (!got.ok) { logDebug("newer-save check for " + title + ": " + got.why + " — the draft opens; asked at a later open"); return keepDraft(null); }
-  const same = !auditMusicDiff(d.tracks, d.ppq, got.pub).tracks.length;
+  const same = auditSameMusic(d, got.pub).same; // the notes and what they sound through (controllers, pan, note shapes)
   if (same) { // identical music: nothing to choose; the draft now derives from that save
     d.savedStamp = repoStamp; d.dirty = false; d.pubSig = musicSig(d);
     delete d.midSig; // the repo's .mid is another writer's bytes: the next Publish writes its own (code review B3)
@@ -504,7 +505,9 @@ export async function newerSaveOpen(path, d, repoStamp, rollText) {
   }
   // silent only for a draft known to be published as it stands; a restored
   // or migrated Version (no dirty/pubSig) asks instead (code review H4)
-  let useNewer = d.dirty === false && !!d.pubSig;
+  // — and for an older build's chopped copy that is exactly the published
+  // song's view: the newer save is the same music, whole
+  let useNewer = (d.dirty === false && !!d.pubSig) || (d.whole === "assumed" && auditIsPublishedView(path, d, rollText, got.pub));
   if (!useNewer) {
     const known = (d.savedStamp || 0) > 0;
     useNewer = !(await appConfirm(known ? "NEWER SAVE EXISTS" : "TWO COPIES DIFFER",

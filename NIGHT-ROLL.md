@@ -519,10 +519,20 @@ is read busted through `readPublishedMid` (save-audit.js), refused when a
 cache answered (sw.js marks `X-NR-Fallback: 1`, repoCopy's fallback
 `stale`) or when the header's `midHash` (fnv of the .mid bytes Publish
 wrote; absent when Publish did not write the .mid) names another .mid — a
-refused read opens the draft and adopts nothing. Same music: stamp
+refused read opens the draft and adopts nothing. "Same music" is
+`auditSameMusic` (save-audit.js; the open, `newerSaveGuard`, the Publish
+sheet's `pubCompareDraft` and the audit all use it): the notes (`cmpDiff`)
+AND what they sound through (`auditSoundDiff`: each track's controllers,
+pan, drum flag, each note's channel/duty/envelope/glide, both sides passed
+through writeMidi → parseMidi first so only what a Publish would write
+differently counts). Same music: stamp
 adopted, no question. Different: a draft published as it stands (dirty
 false + pubSig) takes the newer save; any other asks (NEWER SAVE EXISTS,
-or TWO COPIES DIFFER when unstamped; gold = keep). Taking the newer save
+or TWO COPIES DIFFER when unstamped; gold = keep) — except an older
+build's chopped copy marked `whole: "assumed"` that equals the published
+song's view (`auditIsPublishedView`), which takes the newer save unasked.
+`appConfirm` has one sheet and queues: a second ask waits for the first
+answer (`S.confirmUp`), so two checks at once are both asked. Taking the newer save
 first keeps the draft as safety Version "Before the newer save" (stamped
 with the repo stamp, unpublished; read back, never evicted); unpublished
 annotations and tombstones stay, the edits overlay is retired, nothing is
@@ -2182,8 +2192,13 @@ text)` dedup, through `reframeList` — the editor's own pure functions
 pickup re-derivation) and `reframeAnchors` (pickup), so the reload equals
 memory. A local meter / chop / pickup directive replaces the published one
 of its kind. **Tombstones are in the FILE's frame:** `tombstone(n)` stores
-`fileIdentity(n)` (the note converted from `annoFrame()` — what
-finalizeNotes last derived — back to `S.fileFrame`), and `pruneTombstones`
+`fileIdentity(n)`: the entry's `fid`, the file's own bytes for it, set by
+`markFileIds` in loadNotes before any reframe (memory only, never written;
+it rides undo steps in `annoSnapshot`, kept on restore only for the same
+file, `S.fileTok`; `markPublished` clears it). The frame arithmetic (the
+note converted from `annoFrame()` back to `S.fileFrame`) is the fallback
+for an entry with no `fid` — it cannot name an anchor a start chop clamped
+to the view's start (to-do #829). `pruneTombstones`
 and undo compare in that frame too; the editor tombstones a published meter
 or chop it replaces BEFORE converting, and the pickup a chop eats
 (`shiftAnchors` returns it — the pure functions never write storage). A

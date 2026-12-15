@@ -98,6 +98,12 @@ newer-save sheet while one is up orphans the first promise (opens are
 serialised by the loader in practice); controller/instrument-only changes
 count as "same music" (rev 2 §7).
 
+**2026-12-16 (to-do #829): both closed.** `appConfirm` queues (one sheet at
+a time, every caller answered); "same music" is `auditSameMusic` — the notes
+and what they sound through (`auditSoundDiff`); an `assumed` legacy chopped
+draft equal to the published view takes the newer save unasked
+(`auditIsPublishedView`). Tests: "follow-up 1/2/3" in tests/data-safety.test.mjs.
+
 ## Tests (vm, scratch keys albums/t/ds-*, fetch stubbed)
 
 The two `todo` reproductions in tests/data-safety.test.mjs lose `todo`.

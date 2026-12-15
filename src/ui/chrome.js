@@ -257,7 +257,11 @@ export function updateSyncBtnImpl() {
 export function appConfirmImpl(title, body, okLabel, cancelLabel) { // non-blocking confirm:
   // window.confirm freezes the main thread AND every automation/CDP command
   // (the invisible-dialog page-freeze class, found by Josh 2026-08-19)
-  return new Promise(res => {
+  // One sheet: a second ask while one is up waits its turn. It used to take
+  // the sheet's buttons, so the first caller never got an answer and its
+  // work never finished (two newer-save checks at once left a song that
+  // never opened). Shown at once when nothing is up, as before.
+  const ask = () => new Promise(res => {
     const sheet = document.getElementById("confirmsheet");
     document.getElementById("cfTitle").textContent = title;
     document.getElementById("cfBody").textContent = body;
@@ -269,6 +273,10 @@ export function appConfirmImpl(title, body, okLabel, cancelLabel) { // non-block
     cancel.onclick = () => done(false);
     sheet.classList.add("on");
   });
+  const p = S.confirmUp ? S.confirmUp.then(ask) : ask();
+  const mine = p.then(() => { if (S.confirmUp === mine) S.confirmUp = null; });
+  S.confirmUp = mine;
+  return p;
 }
 export function updateJobsBtnImpl() {
   const b = document.getElementById("jobsbtn");
