@@ -12,6 +12,9 @@ on:
 
 jobs:
   record:
+    # Skipped (grey, not red) while the org's Actions minutes are used up: the minutes watcher sets the variable
+    # CI_PAUSED to true then and back to false when the minutes reset. Local gates stay the merge gate.
+    if: vars.CI_PAUSED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
