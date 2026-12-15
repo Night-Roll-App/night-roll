@@ -73,6 +73,17 @@ export async function relayRoads() {
   }
   return S.relayChooser;
 }
+// The road a send would take now, "direct" or "relay", for a caller whose patience depends on it (a dictation clip:
+// chrome.js micMacBegin). Under "auto" with no fresh answer from the address it is found out first, by createRoads' own
+// probe (at most RELAY_PROBE_MS), exactly as the send itself would; the send that follows finds the answer fresh.
+export async function relayRoadNow() {
+  if (!relayInfo() || !S.relayFetchOrig) return "direct"; // no pairing: fetch is not wrapped
+  const pref = relayRoadPref();
+  if (pref !== "auto") return pref;
+  const roads = await relayRoads(), st = roads.state();
+  const up = st.at > 0 && Date.now() - st.at < RELAY_DIRECT_TTL_MS ? st.up : await roads.probe();
+  return up === false ? "relay" : "direct";
+}
 // The wrapper around fetch, installed only while a pairing exists: every bridge call takes the road createRoads picks.
 // "direct" needs no relay code at all, so it never loads vendor/link.
 export async function relayFetchWrap(input, init) {

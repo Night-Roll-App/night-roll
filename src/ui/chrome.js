@@ -110,6 +110,7 @@ import { idbDraftGet } from "../platform/storage.js";
 import { serializeRollnotes } from "../model/rollnotes.js";
 import { aiUrl } from "../ask/backend.js";
 import { aiHeaders } from "../ask/backend.js";
+import { relayRoadNow } from "../ask/relay.js";
 import { nativeDirHandle } from "../platform/folder.js";
 import { folderWrite } from "../platform/folder.js";
 import { writeMidi } from "../midi/write.js";
@@ -539,7 +540,8 @@ export function micMacBegin(textarea, render) {
   if (!mdWanted({nav: navigator, bridgeUrl: url, player: PLAYER, off, canRecord: !!(R && (!R.isTypeSupported || R.isTypeSupported("audio/mp4")))})) return null;
   const mac = new MacDictation({box: textarea, render,
     recording: mdRecord({nav: navigator, Recorder: R, now: () => Date.now()}),
-    upload: (clip, apple) => mdTranscribe({fetchFn: (u, o) => fetch(u, o), url, headers: Object.assign({}, aiHeaders()), app: "night-roll",
+    // the page's fetch: the road every bridge call takes (relay.js wraps it while a pairing exists), with that road's wait
+    upload: (clip, apple) => mdTranscribe({fetchFn: (u, o) => fetch(u, o), road: relayRoadNow, url, headers: Object.assign({}, aiHeaders()), app: "night-roll",
       bytes: clip.bytes, seconds: clip.seconds, apple, words: ["Night Roll", "Fretworks", "TestFlight", "GitHub", "Roundhouse"]})});
   S.micMac = mac;
   return mac;

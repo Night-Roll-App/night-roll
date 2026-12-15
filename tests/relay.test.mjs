@@ -26,7 +26,11 @@ async function mk({ road = "auto", paired = true, direct = "up" } = {}) {
       if (path.startsWith("/v1/jobs/")) return answer(200, { status: "done", text: "hi", result: { content: "hi from the relay" } });
       return answer(200, { via: "relay" });
     },
-    async rpcBytes() { throw new Error("not used"); },
+    async rpcBytes(method, path, appId, bytes, type) {
+      log.relay.push({ method, path, appId, type, bytes: bytes.length });
+      if (app.context.__state.clip) return app.context.__state.clip();
+      throw new Error("not used");
+    },
     stop() {},
   };
   const store = { all: async () => [{ id: "p1" }], put: async () => {}, del: async () => {} };
@@ -162,6 +166,70 @@ test("the road is Roundhouse's shared choice (createRoads, to-do #477): the road
   app.run(`localStorage.setItem("ff1roll-ai-road", "direct")`);
   assert.equal(JSON.parse((await go("/v1/status")).text).via, "direct", "his setting wins over the remembered answer");
   assert.equal(app.run(`S.relayRoad`), "direct");
+});
+
+test("relayRoadNow: the road a send would take, found out the way the send itself would", async () => {
+  assert.equal(await (await mk({ paired: false })).app.run(`relayRoadNow()`), "direct", "no pairing: there is only the address");
+  assert.equal(await (await mk({ road: "relay" })).app.run(`relayRoadNow()`), "relay");
+  assert.equal(await (await mk({ road: "direct", direct: "down" })).app.run(`relayRoadNow()`), "direct", "his setting, even with the address down");
+  const up = await mk();
+  assert.equal(await up.app.run(`relayRoadNow()`), "direct");
+  const down = await mk({ direct: "down" }); // a bridge that takes nothing from web pages (--web none) fails here as a dead address does
+  assert.equal(await down.app.run(`relayRoadNow()`), "relay");
+  assert.equal(await down.app.run(`relayRoadNow()`), "relay");
+  assert.deepEqual(down.log.direct.map(d => d.url), [URL0 + "/v1/status?app=night-roll"], "one probe, then the answer is kept");
+  assert.equal(down.log.relay.length, 0, "asking sends nothing through the relay");
+});
+
+// Speak's Mac pass (to-do #723, src/ui/mac-dictation.js) from chrome.js's own glue, on an iPad paired with a bridge
+// whose address does not answer this page (away from home, or a bridge started --web none): the clip takes the chat's
+// road, and is given the relay's wait, not the address's.
+test("Speak's clip takes the chat's road: through the relay when the address does not answer, with the relay's wait", async () => {
+  const { app, log } = await mk({ direct: "down" });
+  let answer;
+  app.context.__state.clip = () => new Promise(r => { answer = r; });
+  app.context.MediaRecorder = class {
+    static isTypeSupported(t) { return t === "audio/mp4"; }
+    start() {}
+    stop() { this.ondataavailable({ data: new Blob([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 77, 52, 65, 32, 1, 2, 3])]) }); this.onstop(); }
+  };
+  app.context.__box = { value: "apples words", dispatchEvent() {} };
+  app.run(`
+    Object.assign(navigator, {userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15", platform: "iPad", maxTouchPoints: 5,
+      mediaDevices: {getUserMedia: async () => ({getTracks: () => []})}});
+    localStorage.setItem("ff1roll-ask-bridge-seen", aiUrl()); // the bridge has answered this device (askStatusPoll, through the relay)
+  `);
+  const mac = app.run(`micMacBegin(__box, t => t)`);
+  assert.ok(mac, "an iPad with a bridge that has answered records for the Mac");
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); // the recorder has started
+  app.run(`{ const now = Date.now; Date.now = () => now() + 2000; }`); // two seconds of speech: a clip worth sending (MD_MIN_SECONDS)
+  let settled = false;
+  const done = mac.finish(); done.then(() => { settled = true; });
+  for (let i = 0; i < 200 && !answer; i++) await new Promise(r => setImmediate(r));
+  assert.ok(answer, "the clip went to the relay");
+  const sent = log.relay.at(-1);
+  assert.deepEqual([sent.method, sent.path, sent.appId, sent.type], ["POST", "/v1/transcribe", "night-roll", "application/x-nr-dictation"]);
+  assert.ok(sent.bytes > 15, "one JSON line, then the audio");
+  assert.deepEqual(log.direct.map(d => d.url), [URL0 + "/v1/status?app=night-roll"], "the address was asked once whether it is there; the clip was never sent to it");
+  app.tick(9000); // past the address's wait for this clip (5 s + 15%), inside the relay's (10 s + 0.8 s a second)
+  for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.equal(settled, false, "the relay is given the relay's wait: a clip in pieces is not given up after 5 s");
+  answer({ status: 200, type: "application/json", body: enc.encode(JSON.stringify({ text: " The words from the Mac. " })) });
+  assert.equal(await done, "The words from the Mac.");
+  assert.equal(app.context.__box.value, "The words from the Mac.");
+});
+
+test("Speak's clip: a relay that never answers is given up after the relay's wait, and Apple's words stay", async () => {
+  const { app } = await mk({ road: "relay" });
+  app.context.__state.clip = () => new Promise(() => {});
+  let settled = null;
+  const p = app.run(`mdTranscribe({fetchFn: (u, o) => fetch(u, o), road: relayRoadNow, url: aiUrl(), headers: {}, app: "night-roll", bytes: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), seconds: 10, apple: "", words: []})`);
+  p.then(v => { settled = { v }; });
+  for (let i = 0; i < 50; i++) await new Promise(r => setImmediate(r));
+  app.tick(17000); for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.equal(settled, null, "10 s + 0.8 s a second of clip: 18 s for 10 s");
+  app.tick(1500); for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(settled, { v: null });
 });
 
 test("vendor/link is Roundhouse's, unchanged: link-sync --check", () => {
