@@ -30,6 +30,11 @@ test("the wait matches the native apps: 5 s + 15% of the clip, at most 60 s", ()
   assert.equal(mdWait(0), 5); assert.equal(mdWait(10), 6.5); assert.equal(mdWait(1000), 60);
 });
 
+test("through the relay the wait is the native apps' relay wait: 10 s + 0.8 s a second, at most 120 s", () => {
+  assert.equal(mdWait(0, true), 10); assert.equal(mdWait(30, true), 34); assert.equal(mdWait(1000, true), 120);
+  assert.equal(mdWait(30, false), 9.5);
+});
+
 test("the body is one JSON line, a newline, then the audio", () => {
   const b = mdBody({words: ["Night Roll"], apple: "nitro", app: "night-roll", seconds: 2}, new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]));
   const nl = b.indexOf(10);
@@ -58,6 +63,20 @@ test("unreachable, no Whisper (503), an error, silence or no answer in time: nul
   assert.equal(await call(async () => ({status: 200, json: async () => ({text: ""})})), null, "silence");
   const hung = (u, o) => new Promise((_, reject) => o.signal.addEventListener("abort", () => reject(new Error("aborted"))));
   assert.equal(await call(hung, {timeoutMs: 20}), null, "a hung Mac is given up on");
+});
+
+test("the road is asked before the wait starts, and decides it; a road that cannot be told is the address's", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const hung = (u, o) => new Promise((_, reject) => o.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  const run = async road => { const st = {v: undefined}; call(hung, {seconds: 0, road}).then(v => { st.v = v; }); await flush(); return st; };
+  const relay = await run(async () => "relay"), direct = await run(async () => "direct"), lost = await run(async () => { throw new Error("no road"); });
+  t.mock.timers.tick(5001); await flush();
+  assert.equal(direct.v, null, "the address: 5 s");
+  assert.equal(lost.v, null);
+  assert.equal(relay.v, undefined, "the relay is still waited for");
+  t.mock.timers.tick(5000); await flush();
+  assert.equal(relay.v, null, "the relay: 10 s");
 });
 
 const box = v => ({value: v});

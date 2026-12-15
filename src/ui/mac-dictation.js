@@ -3,7 +3,9 @@
 // while a Speak button listens, the microphone is also recorded (MediaRecorder,
 // AAC in .m4a). At Stop, or at Send, the clip goes to the bridge's
 // POST /v1/transcribe and Whisper's words replace the dictated part of the box,
-// unless he edited the box since. The rule, as in every native app:
+// unless he edited the box since. The clip takes the road every bridge call
+// takes (src/ask/relay.js: the page's fetch, so the Mac's address or the relay
+// over this device's pairing), never one of its own. The rule, as in every native app:
 //  - iPhone or iPad: use the Mac whenever it answers;
 //  - on a Mac: never (Superwhisper does that job there);
 //  - Mac asleep, unreachable, slow or failing: Apple's words stay, silently.
@@ -28,8 +30,13 @@ export function mdIsMac(nav) {
   const ua = String((nav && nav.userAgent) || ""), plat = String((nav && nav.platform) || "");
   return (/Mac/.test(plat) || /Macintosh/.test(ua)) && !mdIsIOS(nav);
 }
-// The same budget as the native apps: 5 s + 15% of the clip, at most 60 s.
-export function mdWait(seconds) { return Math.min(60, 5 + 0.15 * Math.max(0, +seconds || 0)); }
+// The same budgets as the native apps (DictationRefine.wait). To the Mac's address: 5 s + 15% of the clip, at most
+// 60 s. Through the relay the clip goes up in pieces of 1.8 kB, one relay message each, one after another (about
+// 2.2 pieces a second of speech), so the wait grows with the clip: 10 s + 0.8 s a second, at most 120 s.
+export function mdWait(seconds, relay) {
+  const s = Math.max(0, +seconds || 0);
+  return relay ? Math.min(120, 10 + 0.8 * s) : Math.min(60, 5 + 0.15 * s);
+}
 
 // Record for the Mac? Only on an iPhone or iPad, with a bridge that has
 // answered, a recorder that writes .m4a, and the device not opted out.
@@ -47,10 +54,16 @@ export function mdBody(meta, bytes) {
 
 // POST the clip. Whisper's text, or null for anything else (silence, no
 // Whisper on that Mac, an error, no answer within mdWait): Apple's words stay.
-export async function mdTranscribe({fetchFn, url, headers, app, bytes, seconds, apple, words, timeoutMs}) {
+// `road()` (optional) resolves to "relay" or "direct": the road this send will
+// take, known before the wait starts because the wait depends on it.
+export async function mdTranscribe({fetchFn, url, headers, app, bytes, seconds, apple, words, timeoutMs, road}) {
+  let relay = false;
+  try { relay = !!road && (await road()) === "relay"; } catch (err) { relay = false; }
+  // The wait is this function's own race, not only the fetch's abort: a relayed call in flight does not end at an abort.
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeoutMs != null ? timeoutMs : mdWait(seconds) * 1000);
-  try {
+  let timer = null;
+  const gaveUp = new Promise(resolve => { timer = setTimeout(() => { ctl.abort(); resolve(null); }, timeoutMs != null ? timeoutMs : mdWait(seconds, relay) * 1000); });
+  const asked = (async () => {
     const h = {};
     for (const [k, v] of Object.entries(headers || {})) if (!/^(content-type|x-nr-app)$/i.test(k)) h[k] = v; // the JSON content type would make it a 415
     h["content-type"] = MD_TYPE; h["x-nr-app"] = app || "night-roll";
@@ -60,11 +73,8 @@ export async function mdTranscribe({fetchFn, url, headers, app, bytes, seconds, 
     const j = await r.json();
     const t = String((j && j.text) || "").trim();
     return t || null;
-  } catch (err) {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  })().catch(() => null);
+  try { return await Promise.race([asked, gaveUp]); } finally { clearTimeout(timer); }
 }
 
 // The browser's recorder: resolves to {stop() → Promise<{bytes, seconds}|null>,

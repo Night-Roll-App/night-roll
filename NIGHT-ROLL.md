@@ -6737,6 +6737,18 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   records. A recognizer that fails as the recorder starts (`audio-capture`/`aborted`) turns it off for
   that device (`nr-dictation-mac-off`). Glue: chrome.js `micMacBegin`/`micMacForSend`/`micStop`.
   vm-tested in tests/mac-dictation.test.mjs.
+  **Its road is the chat's** (2026-12-15): the upload is the page's `fetch`, so `src/ask/relay.js`'s wrapper
+  picks the address or the relay for it as for every bridge call; it has no road of its own. A page always
+  sends `Origin` (`capacitor://localhost` in the NR Web shell, the site's on Pages), and a Roundhouse bridge
+  started `--web none` answers 403 to that, so against such a bridge the only road for the chat and for the
+  clip is the relay over this device's pairing (Settings › AI › relay › Pair…); unpaired, the bridge is never
+  "seen" and Speak does not record at all. The wait depends on the road, as in the native apps
+  (`mdWait(seconds, relay)`: 5 s + 15% at the address; 10 s + 0.8 s a second, at most 120 s, through the
+  relay, where a clip goes up in 1.8 kB pieces one after another); `relayRoadNow()` tells `mdTranscribe`
+  which before the wait starts, and the wait is `mdTranscribe`'s own race (a relayed call in flight does not
+  end at an abort). Measured on a real page against a `--web none` bridge with 150 ms added to each relay
+  request: a 30 s clip took 10.7 s; the old 9.5 s wait dropped the Mac's words. Tests: tests/relay.test.mjs
+  ("Speak's clip…", `relayRoadNow`).
 - **Dictation:** segments are joined by `micJoin` (2026-09-26): Safari
   returns one final segment per pause with no space or period and a
   capitalized first word; the join adds a space, and a period first when
