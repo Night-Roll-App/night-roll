@@ -6728,6 +6728,15 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   when the user insists or gives up; concepts answered directly; the
   key-state line governs; never invent notes. Same rules on his own
   compositions (his ruling: no flip).
+- **Dictation on the Mac (to-do #723):** on an iPhone or iPad, with a bridge that has answered, every
+  `micToggle` Speak also records the microphone (`src/ui/mac-dictation.js`: MediaRecorder, AAC .m4a). At
+  Stop (or Send, which waits for it within `mdWait`) the clip goes to the bridge's `POST /v1/transcribe`
+  (Roundhouse docs/transcribe.md) and Whisper's words replace the dictated part of the box, unless he
+  edited it since; Apple's late results never overwrite them. On a Mac it never records (Superwhisper
+  there); an unreachable, slow or failing Mac leaves Apple's words with no line. The Retro Player never
+  records. A recognizer that fails as the recorder starts (`audio-capture`/`aborted`) turns it off for
+  that device (`nr-dictation-mac-off`). Glue: chrome.js `micMacBegin`/`micMacForSend`/`micStop`.
+  vm-tested in tests/mac-dictation.test.mjs.
 - **Dictation:** segments are joined by `micJoin` (2026-09-26): Safari
   returns one final segment per pause with no space or period and a
   capitalized first word; the join adds a space, and a period first when

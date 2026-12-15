@@ -11,7 +11,7 @@ import { posText } from "../model/grid.js";
 import { isComposition } from "../model/provenance.js";
 import { parseChordSym } from "../theory/chords.js";
 import { chordQualParse } from "../theory/chords.js";
-import { micStop } from "./chrome.js";
+import { micStop, micMacBegin, micMacRefused } from "./chrome.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { linkRepoLabel } from "../platform/base.js";
@@ -547,18 +547,23 @@ export function micToggle(btn, textarea, statusFn) { // shared dictation: append
   const base = textarea.value ? textarea.value.replace(/\s+$/, "") + " " : "";
   let finals = "";
   const ai = btn.id === "askmic";
+  let mac = null, heard = false; // the Mac's Whisper pass for this Speak (to-do #723; chrome.js micMacBegin), and whether Apple wrote yet
   S.micRec = new SPEECH();
   S.micBtn = btn;
   S.micRec.continuous = true;
   S.micRec.interimResults = true;
   S.micRec.onresult = e => {
+    if (mac && mac.macIn) return; // the Mac's words are in: Apple's late result never overwrites them
+    heard = true;
     const fin = [], mid = [];
     for (let i = 0; i < e.results.length; i++) (e.results[i].isFinal ? fin : mid).push(e.results[i][0].transcript);
     finals = micJoin(fin);
     textarea.value = micText(base, finals, micJoin(mid), ai);
+    if (mac) mac.wrote(textarea.value);
     textarea.dispatchEvent(new Event("input")); // so the box grows/scrolls as it would when typed into
   };
   S.micRec.onerror = e => {
+    if (mac && !heard && (e.error === "audio-capture" || e.error === "aborted")) micMacRefused(); // it cannot record and recognise at once: Apple's words only from now on
     statusFn(e.error === "not-allowed" ? "Microphone permission denied — allow it in Safari settings."
                                        : "Dictation error: " + e.error);
     micStop();
@@ -566,7 +571,7 @@ export function micToggle(btn, textarea, statusFn) { // shared dictation: append
   S.micRec.onend = () => micStop(); // Safari ends recognition on silence
   btn.classList.add("active");
   btn.textContent = "■ Stop listening"; // the Ask sheet has a second ■ (stop reply): say which this is
-  try { S.micRec.start(); }
+  try { S.micRec.start(); mac = micMacBegin(textarea, t => micText(base, t, "", ai)); }
   catch (err) { statusFn("Dictation couldn't start (" + (err.message || err) + ") — tap 🎤 again"); micStop(true); } // never a listening button that isn't
 }
 export function setBeatPair(qid, sid, q) { // 2.75 → beat "2", sub ".75"
