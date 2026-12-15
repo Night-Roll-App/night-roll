@@ -1,6 +1,7 @@
 import { askStoreKey } from "./sheet.js";
 import { songTitleOfImpl as songTitleOf } from "./context.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
+import { micMacForSend } from "../ui/chrome.js";
 import { asksheet } from "./sheet.js";
 import { askRenderImpl as askRender } from "./sheet.js";
 import { askstatus } from "./sheet.js";
@@ -94,9 +95,14 @@ export function askRun({msgs, text, sp, messages, jobId, live, key}) { return ai
 export function askTerminalSend(text) { return aiTerminalSend(askHost(), text); } // the Terminal tab: queue it for the Mac's Claude Code; the reply comes back as a note
 export async function askSend(carried) { // carried: open_song's carried-over request (or its chip), sent as the user's words — the box, its draft and the pending shots are left alone
   if (typeof carried !== "string") carried = undefined; // a DOM event wired straight in sent "[object PointerEvent]" (Terminal #148)
-  const typed = carried !== undefined ? String(carried).trim() : askinput.value.trim();
+  let typed = carried !== undefined ? String(carried).trim() : askinput.value.trim();
   if ((!typed && (carried !== undefined || !S.askShotPending.length)) || S.askBusy || !S.song) return;
   if (carried === undefined) { S.askSwitch = null; S.askCarry = null; S.askHopKey = null; } // a typed message: whatever the last one queued is over
+  if (carried === undefined && S.micMac && !S.askMacWait) { // a Speak's words: the Mac's Whisper text goes out, not Apple's, when it answers in time (to-do #723)
+    S.askMacWait = true;
+    try { const v = await micMacForSend(askinput); if (v != null) typed = v.trim(); } finally { S.askMacWait = false; }
+    if (!typed || S.askBusy) return;
+  } else if (S.askMacWait) return; // a second Send while the first waits
   const text = carried !== undefined ? typed : askShotOutgoing(typed);
   if (carried === undefined && aiSendHeld(askHost())) return; // the bridge is unreachable (askStatusPoll): nothing is sent, the box keeps the words, and askReachSet sends them when it answers again
   if (S.askTerminal) return askTerminalSend(text);

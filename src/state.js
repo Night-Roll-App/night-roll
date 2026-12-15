@@ -346,6 +346,8 @@ export const S = {
   micRec: null,
   micPrev: null,
   micBtn: null,
+  askMacWait: false, // a Send waiting for the Mac's words (src/ask/client.js askSend)
+  micMac: null, // the Speak in progress's Mac pass (src/ui/mac-dictation.js MacDictation), or null
   rebarArmed: false,
   albumOrderPref: localStorage.getItem("ff1roll-albumorder") === "az" ? "az" : "game",
   pubCheckRunning: false,

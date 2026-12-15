@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Speak on an iPhone or iPad now sends your words to your Mac for a better transcription when the Mac's bridge answers, as the native apps do. Your Mac's version replaces what the iPad heard. If the Mac does not answer, nothing changes and nothing is shown. On a Mac it never does this.
 - Behind the scenes: the full test suite no longer runs on every push (GitHub minutes); it runs nightly, on pull requests and on demand.
 - Game covers in File → Open: the Retro Player's box art comes to Night Roll. In File → Open…, a system's folder shows a small cover beside each game, and a game's folder opens on its cover: swipe it for every region's box (the one you leave showing becomes its cover), tap it for full screen with pinch and double-tap zoom. A game is looked up the first time File → Open shows it; File → Settings → Other → Covers turns it off, finds covers for every game, or sets Default, USA, Japan or Europe boxes for all.
 - The AI's road to the Mac (the address at home, the relay away) is now chosen by the same shared code as the Roundhouse apps (to-do #477). Settings → AI's Road works as before (auto, relay, direct); nothing to change on your side.

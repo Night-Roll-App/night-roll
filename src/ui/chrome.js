@@ -232,6 +232,7 @@ import { deliverAudioFile } from "../audio/bounce.js";
 import { openSyncSheet } from "./sheets.js";
 import { EDITION } from "../edition.js";
 import { PLAYER } from "../edition.js";
+import { MacDictation, mdWanted, mdRecord, mdTranscribe, MD_OFF_KEY } from "./mac-dictation.js";
 import { countUsage } from "../platform/usage.js";
 import { songLS } from "../platform/songstore.js";
 
@@ -526,8 +527,47 @@ export function applyInstBar() {
 // (kept in the footer markup) only so anything still reading its
 // active/aria-pressed state for the old on/off visuals keeps working.
 export const subbtn = document.getElementById("subbtn");
+// The Mac's Whisper pass for a Speak that is starting (to-do #723): a
+// MacDictation recording alongside Safari's recognizer, or null (not an
+// iPhone/iPad, no bridge that has answered, the Retro Player, or no
+// recorder). render(text) is the whole box with the Mac's words dictated.
+export function micMacBegin(textarea, render) {
+  if (S.micMac) { S.micMac.cancel(); S.micMac = null; } // a new Speak: the last one's answer is dropped
+  let url = "", off = false;
+  try { url = aiUrl(); off = localStorage.getItem(MD_OFF_KEY) === "1" || localStorage.getItem("ff1roll-ask-bridge-seen") !== url; } catch (err) { off = true; }
+  const R = globalThis.MediaRecorder;
+  if (!mdWanted({nav: navigator, bridgeUrl: url, player: PLAYER, off, canRecord: !!(R && (!R.isTypeSupported || R.isTypeSupported("audio/mp4")))})) return null;
+  const mac = new MacDictation({box: textarea, render,
+    recording: mdRecord({nav: navigator, Recorder: R, now: () => Date.now()}),
+    upload: (clip, apple) => mdTranscribe({fetchFn: (u, o) => fetch(u, o), url, headers: Object.assign({}, aiHeaders()), app: "night-roll",
+      bytes: clip.bytes, seconds: clip.seconds, apple, words: ["Night Roll", "Fretworks", "TestFlight", "GitHub", "Roundhouse"]})});
+  S.micMac = mac;
+  return mac;
+}
+// The recognizer failed right after the recorder took the microphone: this
+// device cannot do both, so it never records for the Mac again (Apple's words only).
+export function micMacRefused() {
+  if (!S.micMac) return;
+  S.micMac.cancel(); S.micMac = null;
+  try { localStorage.setItem(MD_OFF_KEY, "1"); } catch (err) { /* private mode */ }
+}
+// Send with a Speak's words in the box: wait for the Mac's words (at most the
+// upload's own wait) so they, not Apple's, are what goes out. The box's new
+// text, or null (no Mac pass, he edited the box, or no answer).
+export async function micMacForSend(textarea) {
+  const mac = S.micMac;
+  if (!mac || mac.box !== textarea || mac.done || textarea.value !== mac.shown) return null;
+  if (S.micRec && S.micBtn && mac.box === textarea) micStop(false); // still listening: Stop first, the clip goes up
+  const v = await mac.finish();
+  return v != null && S.micMac === mac ? v : null;
+}
 // the last recognizer stopped, until its late result lands or a new one starts
 export function micStop(discard) {
+  const mac = S.micMac;
+  if (mac) {
+    if (discard) { mac.cancel(); S.micMac = null; }
+    else if (S.micRec) mac.finish().then(v => { if (v != null && S.micMac === mac) mac.box.dispatchEvent(new Event("input")); });
+  }
   if (S.micRec) {
     // Safari delivers the final transcript AFTER stop() — on iPad that is
     // where most of the words arrive, so a tapped ■ Stop (or Safari's own
