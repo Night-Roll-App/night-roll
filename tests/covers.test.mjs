@@ -560,3 +560,89 @@ test("covers #408 (code review): a row found before this build keeps its box's n
   assert.deepEqual(slides(app, FF4), ["own:USA", "alt:USA", "alt:Japan"]);
   assert.match(app.run(`JSON.stringify(coverSlides(${gameOf(FF4)}).slides[0].row.file)`), /Some Other Game/);
 });
+
+// ---- Night Roll (the DAW edition): the same covers in its File → Open (docs/plans/2026-12-15-covers-in-night-roll.md)
+async function daw() {
+  const app = await createApp({edition: "web", storage: GAMES, idb: makeFakeIdb()});
+  app.run('S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}');
+  app.run(NET(fix("repos.json"), BOXES));
+  app.run('document.getElementById("fileopen").click()'); // File → Open…, the way he opens it (the rows landing redraw its list)
+  return app;
+}
+// the harness's DOM has no selectors: walk the stub tree under an element
+const TREE = `const __walk = (el, out = []) => { for (const c of (el && el.children) || []) { if (c && typeof c === "object") { out.push(c); __walk(c, out); } } return out; };`;
+const nodes = (app, root, test) => app.run(`(() => { ${TREE} return __walk(document.getElementById(${JSON.stringify(root)})).filter(e => e.getAttribute && (${test})); })()`);
+const ids = (app, test) => JSON.parse(app.run(`(() => { ${TREE} return JSON.stringify(__walk(document.getElementById("filesub")).filter(e => e.getAttribute && (${test})).map(e => e.getAttribute("data-cover") || e.getAttribute("data-coverstrip"))); })()`));
+const ROWCOVER = `/nrsongcover/.test(e.className || "")`, STRIP = `e.getAttribute("data-coverstrip")`;
+
+test("covers in Night Roll: File → Open… is the list that shows them (no dead surface): its click draws the top list, a game folder's strip comes with fsubFolder", async () => {
+  const app = await daw();
+  assert.ok(app.run('document.getElementById("filesub").classList.contains("on")'), "File → Open… opened its list");
+  app.run(`fsubFolder("nes/castlevania-iii"); S.covers.gapMs = 0`);
+  assert.deepEqual(ids(app, STRIP), [CV3]);
+  app.run(`fsubImportAlbum("x")`); // an import-only album screen draws its header and strip the same way (no game here: none)
+  assert.deepEqual(ids(app, STRIP), []);
+});
+
+test("covers in Night Roll: nothing is asked at launch; a system folder queues only its games, each row carrying its cover", async () => {
+  const app = await daw();
+  await flush(20);
+  assert.equal(app.run("S.covers.started"), false, "the DAW's boot starts no covers");
+  assert.equal(app.run("__net.calls.filter(u => /github/.test(u)).length"), 0);
+  app.run(`fsubFolder("snes"); S.covers.gapMs = 0`); // the first sheet starts covers (initCovers1 sets the real gap)
+  await app.run("S.covers.startP");
+  await idle(app);
+  assert.deepEqual(ids(app, ROWCOVER).sort(), [SOM, UNK].sort(), "each SNES game's row has a cover frame");
+  assert.equal(st(app, SOM), "found");
+  assert.equal(st(app, CV3), "", "an NES game the sheet never showed is not looked up");
+  assert.ok(app.run(`S.covers.seen.has("${SOM}") && !S.covers.seen.has("${CV3}")`));
+  app.run(`fsubFolder("snes")`);
+  assert.match(nodes(app, "filesub", `e.getAttribute("data-cover") === "${SOM}"`)[0].innerHTML, /<img/, "the found picture on its row");
+  app.run("coversWake()"); await idle(app);
+  assert.equal(st(app, CV3), "", "a wake (online, back in the app) keeps to what the sheet showed");
+  assert.ok(app.run(`coversScan("find")`) >= 1, "Settings' Find covers takes every game");
+  await idle(app);
+  assert.equal(st(app, CV3), "found");
+});
+
+test("covers in Night Roll: a game's folder opens on its covers strip; its region boxes come and a swipe makes one the cover", async () => {
+  const app = await daw();
+  app.run(`fsubFolder("snes/secret-of-mana"); S.covers.gapMs = 0`);
+  await app.run("S.covers.startP");
+  await idle(app);
+  for (let i = 0; i < 200 && app.run("!!(S.covers.alts && (S.covers.alts.busy || !S.covers.alts.done))"); i++) await flush(2);
+  await flush(10);
+  assert.deepEqual(ids(app, STRIP), [SOM], "the strip sits in the game's folder");
+  assert.deepEqual(slides(app, SOM), ["alt:USA", "alt:France", "alt:Germany", "alt:United Kingdom"]);
+  app.run(`fsubFolder("snes/secret-of-mana")`);
+  assert.equal(nodes(app, "filesub", `e.className === "pscoverslide"`).length, 4, "a redraw shows every region's box");
+  assert.equal(await app.run(`coverSlideChoose("${SOM}", ${alt(app, SOM, "Germany")})`), true);
+  assert.match(app.run(`S.covers.rows.get("${SOM}").file`), /Germany/);
+  assert.equal(app.run("S.player.np"), null, "a swipe in the DAW sends nothing to the lock screen (the Retro's now-playing)");
+  app.run(`fsubFolder("snes")`);
+  assert.deepEqual(ids(app, STRIP), [], "a system folder has no strip");
+});
+
+test("covers in Night Roll: Settings › Other › Covers and the Ask covers action work in the DAW", async () => {
+  const app = await daw();
+  app.run("cfgCoversRender()");
+  await app.run("S.covers.startP");
+  assert.equal(nodes(app, "cfgcovers", `e.id === "pcoverfind"`).length, 1, "the Retro's COVERS block");
+  const out = await app.run(`ASK_ACTIONS.find(a => a.name === "covers").run({op: "status"})`);
+  assert.match(out, /^Covers: /);
+  assert.doesNotMatch(out, /only in the Retro Player/);
+});
+
+test("covers in Night Roll: a published game he has copies of is one game (the published one): one lookup, one count", async () => {
+  const app = await daw();
+  app.run(`S.CATALOG = {"Secret of Mana": [["Fear of the Heavens", "albums/snes/secret-of-mana/track-01.mid"]]}`);
+  assert.ok(app.run(`playerGames().some(g => g.id === "${SOM}")`), "playerGames lists the copy too");
+  assert.equal(app.run(`coverGameOfFolder("snes/secret-of-mana").id`), "pub:Secret of Mana");
+  assert.equal(app.run(`coverGames().filter(g => /secret-of-mana|Secret of Mana/.test(g.id)).length`), 1);
+  await app.run("coversStart()"); app.run("S.covers.gapMs = 0");
+  assert.equal(app.run(`coversScan("find")`), 4, "four games, not five");
+  await idle(app);
+  assert.equal(app.run(`coverState("pub:Secret of Mana")`), "found");
+  assert.equal(app.run(`S.covers.rows.has("${SOM}")`), false, "no second row under the copy's id");
+  assert.equal(app.run("coversCounts().games"), 4, "Secret of Mana once, Castlevania III, Pokemon Crystal, the homebrew");
+});

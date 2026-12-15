@@ -237,7 +237,8 @@ export const S = {
   covers: {rows: new Map(), loaded: false, loadP: null, off: false, dbp: null, queue: [], busy: false, sleeping: false, passDone: 0, passOf: 0,
     until: 0, untilTimer: null, retryMs: 0, retryAt: 0, repos: null, index: new Map(), gapMs: 0, shrink: null, pick: null,
     // the open album's region boxes (to-do #408): {id, at, q, items, orig, seq, busy} for one game at a time; view = the full-screen viewer
-    alts: null, view: null},
+    alts: null, view: null,
+    seen: new Set(), started: false, startP: null, redraw: null}, // the DAW: game ids File → Open has shown this session (redraw: that list again once the rows land) — the only ones a plain scan looks up (covers.js coversSeen)
   // the Retro Player's listening time and plays (src/player/listen.js): rows = path → [seconds, plays, lastMs] once the
   // stored copy ("nr-listen" through songLS) is read, null before; early = time heard before that, added in on load;
   // cur = the listen in progress {path, t0, clock, heard, counted, rolling}

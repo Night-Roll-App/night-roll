@@ -2351,7 +2351,7 @@ export function initChrome11() {
   });
   document.addEventListener("pointerdown", e => { // tap-away closes, like a real menu
     if (!filesheet.classList.contains("on") && !filesub.classList.contains("on")) return;
-    if (filesheet.contains(e.target) || filesub.contains(e.target) || e.target.closest("#filesheetbtn")) return;
+    if (filesheet.contains(e.target) || filesub.contains(e.target) || e.target.closest("#filesheetbtn") || e.target.closest("#pcoverview")) return; // a game's full-screen cover opened from Open… sits over the menu
     closeFileMenus();
   }, {capture: true});
   document.getElementById("fmdest").addEventListener("change", () => {

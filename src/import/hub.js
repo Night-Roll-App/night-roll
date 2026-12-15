@@ -65,6 +65,8 @@ import { draftWrite, draftKeys } from "../model/versions.js";
 import { openDraft } from "../session/song.js";
 import { iconSvg } from "../ui/icons.js";
 import { filesub } from "../ui/chrome.js";
+import { playerGames } from "../player/player.js";
+import { coverGames, coverGameOfFolder, coversSeen, coverStripEl, coverAltsOpen, coverFill } from "../player/covers.js";
 import { subfolderKeys } from "../model/catalog.js";
 import { segTitle } from "../model/catalog.js";
 import { nodeCount } from "../model/catalog.js";
@@ -1531,6 +1533,23 @@ export function fsubAlbums() { // File → Open, top: the one list's top-level f
     document.getElementById("filesheet").appendChild(d);
   }
 }
+// The Retro Player's box art in File → Open (player/covers.js; docs/plans/2026-12-15-covers-in-night-roll.md): a game's
+// folder opens on its covers (swipe for another region's box, tap for full screen), a system folder's games carry a small
+// one. games.shown = the games this menu shows, looked up once each (coversSeen).
+export function fsubCoverStrip(folder) {
+  const games = coverGames(playerGames()), me = coverGameOfFolder(folder, games);
+  games.shown = me ? [me] : [];
+  if (me) { const strip = coverStripEl(me); strip.classList.add("nrsongcovers"); filesub.appendChild(strip); coverAltsOpen(me); }
+  return games;
+}
+export function fsubRowCover(folder, games) {
+  const g = coverGameOfFolder(folder, games), b = filesub.children[filesub.children.length - 1]; // the row fsubItem just added
+  if (!g || !b) return;
+  const pic = document.createElement("span"); pic.className = "pscover nrsongcover"; pic.setAttribute("aria-hidden", "true");
+  coverFill(pic, g); b.prepend(pic); if (b.classList) b.classList.add("hascover");
+  games.shown.push(g);
+}
+export function fsubCoversShown(games, redraw) { S.covers.redraw = games.shown.length ? redraw : null; coversSeen(games.shown); }
 export function fsubFolder(folder) { // one level: subfolders, then this folder's songs, one row each
   const node = nodeAt(songListTree(), folder);
   if (!node) return fsubAlbums();
@@ -1540,7 +1559,9 @@ export function fsubFolder(folder) { // one level: subfolders, then this folder'
   const up = parentFolder(folder);
   fsubItem("‹ " + (up ? segTitle(up) : "All folders"), () => up ? fsubFolder(up) : fsubAlbums(), true);
   fsubHeader(folderTitle(folder).toUpperCase());
-  for (const seg of subfolderKeys(node)) fsubItem(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ")  ›", () => fsubFolder(node.sub[seg].path));
+  const games = fsubCoverStrip(folder);
+  for (const seg of subfolderKeys(node)) { fsubItem(segTitle(node.sub[seg].path) + "  (" + nodeCount(node.sub[seg]) + ")  ›", () => fsubFolder(node.sub[seg].path)); fsubRowCover(node.sub[seg].path, games); }
+  fsubCoversShown(games, () => fsubFolder(folder));
   const {group, album, songs} = songListRows(node);
   if (group ? albumHasTrackData(group) : localHasOrder(songs)) filesub.appendChild(albumOrderControl(group, () => fsubFolder(folder)));
   if (group) { // play follows the SAME order the list just showed (Josh: WYSIWYG); songs the album does not list yet are not in the run
@@ -1565,7 +1586,8 @@ export function fsubImportAlbum(slug) {
   filesub.innerHTML = "";
   { const f = folderOf(importDraftKeys().find(k => k.split("/")[2] === slug) || "albums/imports/" + slug + "/x.mid");
     fsubItem("‹ " + (parentFolder(f) ? segTitle(parentFolder(f)) : "All folders"), () => parentFolder(f) ? fsubFolder(parentFolder(f)) : fsubAlbums(), true);
-    fsubHeader(folderTitle(f).toUpperCase()); }
+    fsubHeader(folderTitle(f).toUpperCase());
+    const games = fsubCoverStrip(f); fsubCoversShown(games, () => fsubImportAlbum(slug)); }
   const keys = localAlbumOrder(importDraftKeys().filter(k => k.split("/")[2] === slug), S.albumOrderPref, songTitleOf, true); // the list in the pref's order (Josh #1408)
   const all = document.createElement("button"); // whole folder in one publish
   all.className = "fitem";
