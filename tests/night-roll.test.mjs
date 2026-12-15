@@ -1674,7 +1674,7 @@ test("locked-notes song (Terminal #235): lasso → Copy → Paste carries the an
   // Ask's edit_notes copy: the annotations spanning the bars, tracks optional, notes never
   run(`songEndTick = 1920 * 8;`); // a capture's length: bars 2–3 exist
   const r = run(`askEditNotes({op: "copy", from_bar: 2, to_bar: 3, at_bar: 5}).note`);
-  assert.match(r, /copied 3 annotations from bars 2–3 to 5\.1/);
+  assert.match(r, /copied 3 annotations from bars 2 through 3 to 5\.1/);
   assert.deepEqual(val(`rollnotes.filter(n => n.added).map(n => [n.b1, n.text])`), [[5, "A"], [5, "Em"], [6, "C"]]);
   assert.equal(val(`JSON.stringify(song.tracks[0].notes)`), notesBefore);
   assert.equal(val(`annoClipboard.length`), 3, "the user's clipboard survives Ask's copy");
@@ -5771,7 +5771,7 @@ test("Ask tools: SSE tool_calls accumulate per index; add_annotation writes thro
   // no key passed: nothing declared for this probe doc — the header says so,
   // never the doc's own raw timesig field (declared-vs-learner-spec.md C8)
   const txt = val(`notesTxtForDoc({ppq: 480, timesig: [4, 4], tempos: [{usq: 500000}], tracks: [{name: "pulse1", notes: [{t: 0, d: 480, p: 60, v: 100}, {t: 1920, d: 240, p: 64, v: 100}]}]}, "Probe", 2, 2)`);
-  assert.match(txt, /^# Probe — 4\/4\? \(not declared\), 120bpm, 2 bars \(bars 2–2 shown\)/);
+  assert.match(txt, /^# Probe — 4\/4\? \(not declared\), 120bpm, 2 bars \(bars 2 through 2 shown\)/);
   assert.match(txt, /bar 2: 1 E4 0\.5/); assert.ok(!txt.includes("bar 1:"));
   run(`CATALOG["Probe Album"] = [["Ambush", "albums/x/ambush.mid"]];`);
   assert.equal(val(`askSongPath("ambush")`), "albums/x/ambush.mid");
@@ -6653,7 +6653,7 @@ test("write_notes: lands on the named track as one ⟲ step; validates every not
   assert.deepEqual(r.raw, [1540, 3820]);
   assert.equal(r.undo, 1); assert.equal(r.kind, "group");
   assert.equal(r.p0, 1, "the untouched pulse1 note (selTrack) is never part of this — write_notes only touched triangle");
-  assert.match(r.note, /^wrote 2 notes on triangle, bars 2–3$/);
+  assert.match(r.note, /^wrote 2 notes on triangle, bars 2 through 3$/);
   run(`editUndoPop()`);
   assert.equal(val(`song.tracks[2].notes.filter(n => !n.gone).length`), 0, "one ⟲ restores what was there");
 
@@ -6786,7 +6786,7 @@ test("copy_bars: repeats bars 2–3 at bar 4 on every track (drums included); la
     undoLen: editUndo.length,
     undo: {kind: editUndo[0].kind, kinds: editUndo[0].entries.map(e => e.kind)},
   }; })()`);
-  assert.equal(r.note, "copied bars 2–3 to bar 4; everything after moved 2 bars later");
+  assert.equal(r.note, "copied bars 2 through 3 to bar 4; everything after moved 2 bars later");
   // pulse1: control untouched, the original SOURCE note stays where it was, the LATER note shifted bar4→bar6, and the copy landed at bar4 beat1
   assert.deepEqual(r.p1.sort((a, b) => a[0] - b[0]), [[0, 200, 59, 80], [1920, 480, 60, 80], [5760, 480, 60, 80], [9600, 480, 65, 80]]);
   // pulse2: the original SOURCE stays at bar3, the copy lands at bar5 beat1 (T + its offset into the source range)
@@ -7012,7 +7012,7 @@ test("delete_bars: deletes 2 bars — the same shift, scaled; a note at the far 
     p2: song.tracks[1].notes.filter(n => !n.gone).map(n => [n.t, n.d, n.p, n.v]),
     tri: song.tracks[2].notes.filter(n => !n.gone).map(n => [n.t, n.d, n.p, n.v]),
   }; })()`);
-  assert.equal(r.note, "bars 3–4 removed — everything after moved 2 bars earlier; 1 annotation moved to bar 3");
+  assert.equal(r.note, "bars 3 through 4 removed — everything after moved 2 bars earlier; 1 annotation moved to bar 3");
   // pulse1: the bar4 note (bar2+count span now reaches bar5) is now INSIDE the wider deleted span too — gone, not shifted
   assert.deepEqual(r.p1.sort((a, b) => a[0] - b[0]), [[0, 200, 59, 80], [1920, 1920, 60, 80]]);
   // pulse2: the bar5 note sits exactly at T+len (7680) — the far boundary shifts, it is not swallowed
@@ -7128,7 +7128,7 @@ test("drummer: runs the generator on bars 2–3 — hits land only there, out-of
   const before = askDrSnap();
   const annoBefore = val(`rollnotes.map(n => [n.start, n.text])`);
   const r = val(`askDrummer({from_bar: 2, to_bar: 3, energy: 2, seed: 777})`);
-  assert.match(r.note, /^Drummer: \d+ hits in bars 2–3 · busy 2 · hard 2 · fills 3 · following triangle · seed 777 \(one undo/);
+  assert.match(r.note, /^Drummer: \d+ hits in bars 2 through 3 · busy 2 · hard 2 · fills 3 · following triangle · seed 777 \(one undo/);
   const kit = askDrKit();
   const inRange = kit.filter(h => h.t >= 1920 && h.t < 5760), outRange = kit.filter(h => h.t < 1920 || h.t >= 5760);
   assert.ok(inRange.length > 4, "hits landed in the range");
@@ -7423,10 +7423,10 @@ test("drummer: a section label resolves to its bars (a point section is one bar)
     ]).map(resolveNote); finalizeNotes();`);
   assert.deepEqual(val(`askDrummerRange({section: "intro"})`), {fromBar: 1, toBar: 2});
   assert.deepEqual(val(`askDrummerRange({section: "B"})`), {fromBar: 7, toBar: 7});
-  assert.throws(() => run(`askDrummerRange({section: "A"})`), /"A" labels 2 spans \(bars 3–4, bars 5–6\) — say which bars/);
+  assert.throws(() => run(`askDrummerRange({section: "A"})`), /"A" labels 2 spans \(bars 3 through 4, bars 5 through 6\) — say which bars/);
   assert.throws(() => run(`askDrummerRange({section: "Z"})`), /no section labeled "Z" — this song's sections: .*Intro/);
   const r = val(`askDrummer({section: "Intro", fills: 0, seed: 3})`);
-  assert.match(r.note, /in bars 1–2 /);
+  assert.match(r.note, /in bars 1 through 2 /);
   run(`editUndoPop(); drTakes = [];`);
   const s0 = askDrSnap();
   assert.throws(() => run(`askDrummer({})`), /say the bars/);
@@ -7506,7 +7506,7 @@ test("bassist: runs the generator on bars 2–4 reading the declared Am chord �
   const before = askBsSnap();
   const annoBefore = val(`rollnotes.map(n => [n.start, n.text])`);
   const r = val(`askBassist({from_bar: 2, to_bar: 4, track: "bass", style: "chug", busy: 2, seed: 777})`);
-  assert.match(r.note, /^Bassist: replaced 1 note with \d+ on bass in bars 2–4 · style chug · busy 2 · octave 2 · following the drums · seed 777 \(one undo/);
+  assert.match(r.note, /^Bassist: replaced 1 note with \d+ on bass in bars 2 through 4 · style chug · busy 2 · octave 2 · following the drums · seed 777 \(one undo/);
   const bass = askBsTrack(2);
   const inRange = bass.filter(h => h.t >= 1920 && h.t < 7680), outRange = bass.filter(h => h.t < 1920 || h.t >= 7680);
   assert.ok(inRange.length > 0, "notes landed in the range");
@@ -7527,7 +7527,7 @@ test("bassist: a section label resolves to its bars; track omitted picks the det
   installAskBassSong();
   assert.deepEqual(val(`askDrummerRange({section: "intro"})`), {fromBar: 1, toBar: 2});
   const r = val(`askBassist({section: "Verse", seed: 3})`); // bars 3-4: the bass track's own notes (bar 1, 2, 8) are all outside — it gets reused
-  assert.match(r.note, /in bars 3–4/);
+  assert.match(r.note, /in bars 3 through 4/);
   assert.doesNotMatch(r.note, /new track/);
   assert.equal(val(`song.tracks.length`), 3, "no track added — the existing bass track was free in that range");
   run(`editUndoPop(); bsTakes = [];`);
@@ -8116,7 +8116,7 @@ test("act: a list runs in order and stops at the first failure — the error nam
 test("act: quiet actions (go_to, select, play, stop) end the exchange — the result is {final: lines}; one answered item makes it a plain string; play before sound is unlocked asks for the tap; the lines are facts", async () => {
   installActSong();
   const q = await aval(`askAct({do: [{action: "go_to", bar: 2, beat: 3}, {action: "select", from_bar: 2, to_bar: 5}]})`);
-  assert.deepEqual(q, {final: "1. cursor at 2.3\n2. selected bars 2–5 — ▶ loops them"});
+  assert.deepEqual(q, {final: "1. cursor at 2.3\n2. selected bars 2 through 5 — ▶ loops them"});
   assert.equal(val(`playCursor`), 1920 + 2 * 480);
   assert.deepEqual(val(`rangeSel`), {a: 1920, b: 5 * 1920, cycle: true});
   assert.match(val(`localStorage.getItem(rangeSelKey(songKey))`), /"cycle":true/, "persisted per song, as a ruler drag is");
@@ -8147,7 +8147,7 @@ test("act: undo reports what it undid, one step per editing action; redo; nothin
   installActSong();
   const d = await aval(`askAct({do: [{action: "drummer", from_bar: 2, to_bar: 3, energy: 2, seed: 777}]})`);
   assert.equal(typeof d, "string", "edits are answered, never quiet");
-  assert.match(d, /^Drummer: \d+ hits in bars 2–3 · busy 2 · hard 2 · fills 3 · following \w+ · seed 777 \(one undo/);
+  assert.match(d, /^Drummer: \d+ hits in bars 2 through 3 · busy 2 · hard 2 · fills 3 · following \w+ · seed 777 \(one undo/);
   assert.equal(val(`editUndo.length`), 1, "ONE undo step");
   const hits = val(`song.tracks[1].notes.filter(n => !n.gone).length`);
   assert.ok(hits > 0);
@@ -8224,7 +8224,7 @@ test("act tolerance 6: arguments that were not valid JSON at all (the library ha
 });
 test("act tolerance 7: numbers and booleans sent as strings", async () => {
   installActSong();
-  assert.deepEqual(await aval(`askAct({do: [{action: "select", from_bar: "2", to_bar: "3", cycle: "false"}]})`), {final: "selected bars 2–3"});
+  assert.deepEqual(await aval(`askAct({do: [{action: "select", from_bar: "2", to_bar: "3", cycle: "false"}]})`), {final: "selected bars 2 through 3"});
   assert.deepEqual(val(`rangeSel`), {a: 1920, b: 3 * 1920, cycle: false});
   assert.deepEqual(await aval(`askAct({do: [{action: "select", from_bar: "5", cycle: "yes"}]})`), {final: "selected bar 5 — ▶ loops them"});
   assert.deepEqual(await aval(`askAct({do: [{action: "select", clear: "true"}]})`), {final: "selection cleared"});
@@ -8811,7 +8811,7 @@ test("batch 3: notes and bars through act — write_notes (strings for numbers a
   await assert.rejects(run(`askAct({do: [{action: "write_notes", track: "pulse1", notes: [{pitch: "Q4", bar: 2, beat: 1, dur_beats: 1}]}]})`), /pitch must be like C4/);
   await assert.rejects(run(`askAct({do: [{action: "write_notes", track: "drums", notes: [{pitch: "kazoo", bar: 2, beat: 1, dur_beats: 1}]}]})`), /pitch must be a drum name/, "a drum track takes hits now (#1277); an unknown drum name still refuses");
   assert.equal(val(`editUndo.length`), 2, "nothing landed on the errors");
-  assert.equal(await aval(`askAct({do: [{action: "copy_bars", from_bar: 2, to_bar: 3, at_bar: 4}]})`), "copied bars 2–3 to bar 4; everything after moved 2 bars later");
+  assert.equal(await aval(`askAct({do: [{action: "copy_bars", from_bar: 2, to_bar: 3, at_bar: 4}]})`), "copied bars 2 through 3 to bar 4; everything after moved 2 bars later");
   assert.equal(val(`editUndo.length`), 3);
   assert.equal(await aval(`askAct({do: [{action: "insert_bars", at_bar: 1, count: 1}]})`), "inserted 1 empty bar at bar 1 — everything after moved 1 bar later");
   assert.equal(await aval(`askAct({do: [{action: "delete_bars", from_bar: 1, count: 1}]})`), "bar 1 removed — everything after moved 1 bar earlier");
@@ -16412,7 +16412,7 @@ test("volume shape Ask: edit_notes op shape — presets and exact points, one un
   installAskEditSong();
   const r = val(`askEditNotes({op: "shape", from_bar: 6, to_bar: 7, tracks: "pulse1", shape: "swell-fade"})`);
   // these notes start above 73, so Swell–fade made room (MIDI playback v2) — said in the reply, same undo step
-  assert.match(r.note, /^shaped \(Swell–fade\) 2 notes on pulse1 in bars 6–7; 2 started too loud to rise, so velocity was lowered to 73 to make room \(one undo/);
+  assert.match(r.note, /^shaped \(Swell–fade\) 2 notes on pulse1 in bars 6 through 7; 2 started too loud to rise, so velocity was lowered to 73 to make room \(one undo/);
   assert.equal(val(`editUndo.length`), 1);
   run(`editUndoPop();`);
   assert.equal(val(`song.tracks[0].notes.some(n => n.env)`), false);

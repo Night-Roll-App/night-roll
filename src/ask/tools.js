@@ -347,7 +347,7 @@ export function notesTxtForDoc(doc, name, fromBar, toBar, maxChars, key, g) { //
   const nBars = Math.ceil(end / bt - 0.05);
   const b0 = Math.max(0, (fromBar || 1) - 1), b1 = Math.min(nBars, toBar || nBars);
   const fmt = x => x.toFixed(2).replace(/\.?0+$/, "");
-  const L = ["# " + name + " — " + tsLabel + ", " + Math.round(6e7 / doc.tempos[0].usq) + "bpm, " + nBars + " bars" + (b0 || b1 < nBars ? " (bars " + (b0 + 1) + "–" + b1 + " shown)" : ""),
+  const L = ["# " + name + " — " + tsLabel + ", " + Math.round(6e7 / doc.tempos[0].usq) + "bpm, " + nBars + " bars" + (b0 || b1 < nBars ? " (bars " + (b0 + 1) + " through " + b1 + " shown)" : ""),
              "# Format: bar N: beat pitch duration-in-quarter-notes; duration is GATE TIME, rhythm comes from onset spacing; sharp spelling, no key stated"];
   let size = L.join("\n").length, cut = null;
   doc.tracks.forEach((tr, ti) => {
@@ -533,7 +533,7 @@ export function askBarsValidate(a, requireRange) { // → {fromBar, toBar, atBar
     toBar = Math.round(+a.to_bar || 0);
     if (!(fromBar >= 1)) throw new Error("from_bar must be ≥ 1");
     if (!(toBar >= fromBar)) throw new Error("to_bar must be ≥ from_bar");
-    if (toBar > nBars) throw new Error("bars " + fromBar + "–" + toBar + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
+    if (toBar > nBars) throw new Error("bars " + fromBar + " through " + toBar + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
   }
   const atBar = Math.round(+a.at_bar || 0);
   if (!(atBar >= 1 && atBar <= nBars + 1)) throw new Error("at_bar must be between 1 and " + (nBars + 1) + " (this song has " + nBars + " bar" + (nBars === 1 ? "" : "s") + ")");
@@ -861,7 +861,7 @@ export function askWriteNotes(a) {
   const hits = v.hits.sort((x, y) => x.t - y.t || x.p - y.p);
   const added = applyTake(ti, t0, t1, hits);
   const bars = a.notes.map(n => Math.round(+n.bar)), lo = Math.min(...bars), hi = Math.max(...bars);
-  const where = lo === hi ? ("bar " + lo) : ("bars " + lo + "–" + hi);
+  const where = lo === hi ? ("bar " + lo) : ("bars " + lo + " through " + hi);
   return {ok: true, note: "wrote " + added + " note" + (added === 1 ? "" : "s") + " on " + (S.song.tracks[ti].name || "track " + (ti + 1)) + ", " + where};
 }
 export function askInsertBars(a) { // {at_bar, count}: empty bars, same shift as Edit ▾ → Insert bars…
@@ -905,7 +905,7 @@ export function askCopyBars(a) { // {from_bar, to_bar, at_bar}: repeat/duplicate
   saveDraft();
   if (S.viewMode === "score") buildScoreModel();
   draw();
-  const fromLabel = fromBar === toBar ? ("bar " + fromBar) : ("bars " + fromBar + "–" + toBar);
+  const fromLabel = fromBar === toBar ? ("bar " + fromBar) : ("bars " + fromBar + " through " + toBar);
   return {ok: true, note: "copied " + fromLabel + " to bar " + atBar + "; everything after moved " + count + " bar" + (count === 1 ? "" : "s") + " later"};
 }
 // delete_bars (2026-10-02, open-items 22:20) — Josh in the terminal: "Is
@@ -924,10 +924,10 @@ export function askDeleteBars(a) { // {from_bar, count}: removes bars — same g
   const count = Math.round(+a.count || 0);
   if (!(count >= 1)) throw new Error("count must be ≥ 1");
   const toBar = fromBar + count - 1;
-  if (toBar > nBars) throw new Error("bars " + fromBar + "–" + toBar + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
+  if (toBar > nBars) throw new Error("bars " + fromBar + " through " + toBar + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
   const T = askEdge(fromBar);
   const r = deleteTime(T, askEdge(fromBar + count) - T, {exact: !!askGrid(), line: Math.round(askAt(fromBar))});
-  const where = count > 1 ? ("bars " + fromBar + "–" + toBar) : ("bar " + fromBar);
+  const where = count > 1 ? ("bars " + fromBar + " through " + toBar) : ("bar " + fromBar);
   return {ok: true, note: where + " removed — everything after moved " + count + " bar" + (count === 1 ? "" : "s") + " earlier" +
     (r.movedToT ? "; " + r.movedToT + " annotation" + (r.movedToT === 1 ? "" : "s") + " moved to bar " + fromBar : "")};
 }
@@ -963,14 +963,14 @@ export function askDrummerRange(a) {
       return {fromBar: from, toBar: Math.max(from, askLastBar(e))}; // the half-16th pull-back only on an own grid (a file-frame end a hair into a bar covers it)
     };
     if (secs.length === 1) return span(secs[0]);
-    if (secs.length > 1) throw new Error("\"" + a.section + "\" labels " + secs.length + " spans (" + secs.map(n => { const r = span(n); return "bars " + r.fromBar + "–" + r.toBar; }).join(", ") + ") — say which bars");
+    if (secs.length > 1) throw new Error("\"" + a.section + "\" labels " + secs.length + " spans (" + secs.map(n => { const r = span(n); return "bars " + r.fromBar + " through " + r.toBar; }).join(", ") + ") — say which bars");
     const labels = [...new Set(visibleNotes().filter(n => n.section).map(n => n.text))];
     throw new Error("no section labeled \"" + a.section + "\"" + (labels.length ? " — this song's sections: " + labels.join(", ") : " — this song has no section labels; say the bars"));
   }
   const fromBar = Math.round(+a.from_bar || 0), toBar = Math.round(+(a.to_bar !== undefined && a.to_bar !== null ? a.to_bar : a.from_bar) || 0);
   if (!(fromBar >= 1)) throw new Error("say the bars (from_bar, to_bar) or a section label");
   if (!(toBar >= fromBar)) throw new Error("to_bar must be ≥ from_bar");
-  if (toBar > nBars) throw new Error("bars " + fromBar + "–" + toBar + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
+  if (toBar > nBars) throw new Error("bars " + fromBar + " through " + toBar + " don't all exist — this song has " + nBars + " bar" + (nBars === 1 ? "" : "s"));
   return {fromBar, toBar};
 }
 // {bars?, from_beat?, to_beat?} (Josh #1277): a list of bars instead of a
@@ -1075,7 +1075,7 @@ export function askDrummerMarch(a) {
   const {fromBar, toBar} = win.bars ? {fromBar: win.bars[0], toBar: win.bars[win.bars.length - 1]} : askDrummerRange(a);
   const t0 = askEdge(fromBar), t1 = askEdge(toBar + 1);
   if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1))
-    throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
+    throw new Error("bars " + fromBar + " through " + toBar + " cross a meter change — generate each meter's bars separately");
   const given = k => a[k] !== undefined && a[k] !== null && a[k] !== "";
   const pick = given("busy") ? a.busy : a.energy;
   let busy = 3;
@@ -1146,7 +1146,7 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
   }
   const t0 = askEdge(fromBar), t1 = askEdge(toBar + 1);
   if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1)) // drGenerate's own refusal, raised BEFORE it erases anything
-    throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
+    throw new Error("bars " + fromBar + " through " + toBar + " cross a meter change — generate each meter's bars separately");
   const seed = a.seed !== undefined && a.seed !== null && a.seed !== "" ? (Math.round(+a.seed) >>> 0) : (Math.random() * 0xFFFFFFFF) >>> 0; // the ONLY nondeterminism, same as the sheet's Generate
   const opts = {busy, hard, fillAmt, feel, parts, follow, followTis, fromBar, toBar, ...askGenGrid(),
     ...(win.bars ? {bars: win.bars} : {}), ...(win.fromBeat !== undefined ? {fromBeat: win.fromBeat, toBeat: win.toBeat} : {})};
@@ -1154,7 +1154,7 @@ export function askDrummer(a) { // {from_bar, to_bar | section | bars, from_beat
   S.drTakes.push({seed, ...opts, from: fromBar, to: toBar + 1, q: [1, 1]}); // the sheet's take chips show and replay it (to = exclusive bar, as the sheet's own fields)
   if (S.drTakes.length > 16) S.drTakes.shift();
   S.drActive = S.drTakes.length - 1;
-  const where = (win.bars ? (win.bars.length === 1 ? "bar " : "bars ") + win.bars.join(", ") : fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar) +
+  const where = (win.bars ? (win.bars.length === 1 ? "bar " : "bars ") + win.bars.join(", ") : fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + " through " + toBar) +
     (win.fromBeat !== undefined ? " (beats " + win.fromBeat + " through " + win.toBeat + " of each bar; the rest kept)" : "");
   const recipe = "busy " + busy + " · hard " + hard + " · fills " + fillAmt + (feel !== "normal" ? " · " + feel : "") +
     (parts !== "all" ? " · " + parts.join("+") + " only" : "") + " · " + followTxt + " · seed " + seed;
@@ -1182,7 +1182,7 @@ export function askBassist(a) {
   const {fromBar, toBar} = askDrummerRange(a);
   const t0 = askEdge(fromBar), t1 = askEdge(toBar + 1);
   if (S.rollnotes.some(n => n.tsdir && n.start > t0 && n.start < t1))
-    throw new Error("bars " + fromBar + "–" + toBar + " cross a meter change — generate each meter's bars separately");
+    throw new Error("bars " + fromBar + " through " + toBar + " cross a meter change — generate each meter's bars separately");
   const trackName = ti => S.song.tracks[ti].name || "track " + (ti + 1);
   const hasDrums = S.song.tracks.some((_, ti) => trackIsDrums(ti));
   const STYLES = ["chug", "pump", "arp", "walk", "riff"];
@@ -1231,7 +1231,7 @@ export function askBassist(a) {
   const opts = {style, busy, oct, follow, targetTi, fromBar, toBar, ...askGenGrid()};
   const k = bsGenerate(seed, opts);
   if (madeTrack) undoTrackAdd(targetTi, undoLen); // a bass track the Bassist made leaves with its take, same as the Drummer's kit
-  const where = fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar;
+  const where = fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + " through " + toBar;
   const recipe = "style " + style + " · busy " + busy + " · octave " + oct + " · " + followTxt + " · seed " + seed;
   if (!k) return {ok: true, note: "Bassist: no chords, melody or key declared in " + where + " — nothing to read · " + recipe + (madeTrack ? " (one undo removes the added bass track)" : " (nothing changed)")};
   S.bsTakes.push({seed, opts, style, busy, oct, followSel: follow, targetTi, from: fromBar, to: toBar + 1, q: [1, 1]}); // the sheet's take chips show and replay it (to = exclusive bar, as its own fields)
@@ -1319,7 +1319,7 @@ function askEditNotesVel(spec) { // 80 -> every note to 80; "+10"/"-10" -> relat
 function askCopyAnnotationsLocked(a) {
   if (S.rollnotesReadOnly) throw new Error(S.rollnotesLockReason || ROLLNOTES_LOCK_MSG);
   const {fromBar, toBar} = askDrummerRange(a);
-  const where = fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + "–" + toBar;
+  const where = fromBar === toBar ? "bar " + fromBar : "bars " + fromBar + " through " + toBar;
   const toBar2 = Math.round(askActNum(a.at_bar, "at_bar") ?? 0), toBeat = askActNum(a.at_beat, "at_beat") ?? 1;
   if (!(toBar2 >= 1)) throw new Error("say at_bar (where the copy starts)");
   if (!(toBeat >= 1)) throw new Error("at_beat must be ≥ 1");
@@ -1341,7 +1341,7 @@ export function askEditNotes(a) {
   const op = String(a.op || "").trim().toLowerCase();
   if (!EDIT_NOTES_OPS.includes(op)) throw new Error("op must be one of " + EDIT_NOTES_OPS.join(", "));
   const sel = askSelectRange(a);
-  const where = sel.fromBar === sel.toBar ? "bar " + sel.fromBar : "bars " + sel.fromBar + "–" + sel.toBar;
+  const where = sel.fromBar === sel.toBar ? "bar " + sel.fromBar : "bars " + sel.fromBar + " through " + sel.toBar;
   const trackLabel = sel.tis.map(ti => S.song.tracks[ti].name || "track " + (ti + 1)).join("+");
   let k = 0, how = op, tail = "";
   if (op === "delete") { k = deleteSelection(); how = "deleted"; }

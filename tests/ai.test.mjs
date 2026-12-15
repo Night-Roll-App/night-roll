@@ -217,7 +217,7 @@ test("act: a call made only of quiet actions ends the exchange on the tool's own
     assert.deepEqual(val(app, `rangeSel`), {a: 1920, b: 3 * 1920, cycle: true});
     const last = val(app, `askLoad().slice(-1)[0]`);
     assert.equal(last.role, "assistant");
-    assert.equal(last.content, "1. cursor at 3.1\n2. selected bars 2–3 — ▶ loops them");
+    assert.equal(last.content, "1. cursor at 3.1\n2. selected bars 2 through 3 — ▶ loops them");
     assert.equal(val(app, `askLoad().some(m => m.pending)`), false, "the marker is dropped");
   } finally { await srv.close(); }
 });
