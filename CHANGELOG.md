@@ -12,6 +12,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll Retro Player: app-player
 
 ## Unreleased
+- Three small fixes. The AI is told which bars it is looking at as "bars 5 through 8", never "bars 5–8" with a dash. In a narrow docked AI panel the Clear button reads "Clear" (it read "Clear chatClear"). A track you mark as drums with five tom sounds puts each tom on its own row of the kit lane (the fifth one drew on the top row).
 - Speak's check by your Mac (iPhone and iPad) now works through the relay for long dictations too. It already took the same road as the chat; through the relay a clip goes up in small pieces, and a long dictation was given up on before the Mac's words came back, so the iPad's words stayed. It now waits as long as the native apps do. A device that is not paired, with a Mac that takes no requests from web pages, still keeps the iPad's words: pair it once in Settings › AI model › relay › Pair….
 - Speak on an iPhone or iPad now sends your words to your Mac for a better transcription when the Mac's bridge answers, as the native apps do. Your Mac's version replaces what the iPad heard. If the Mac does not answer, nothing changes and nothing is shown. On a Mac it never does this.
 - Write part: when the Mac does not have the note model yet, its row now reads "note model not installed (3 GB)" with an Install button. Tap it and the Mac downloads the model; the row shows the progress, and when it says installed, press Write again. The Claude writers keep working meanwhile.

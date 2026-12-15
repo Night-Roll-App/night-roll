@@ -2454,7 +2454,8 @@ track: pulse1 voice=sine color=#0aa2c0
                      uniqueGmKeys with `taken` = the keys the song's other
                      drum tracks play and `pool` = DRUM_SLOTS, so a guess
                      never lands on a real piece's kit-lane row (#1134, Red
-                     Wings); derived at load, stored nowhere; Josh's plan Q-B); "Not
+                     Wings); guessKit takes the same `pool`, so a fifth tom
+                     is 43, not GM 50, which the lane has no row for; derived at load, stored nowhere; Josh's plan Q-B); "Not
                      drums" on a capture-detected kit track (`tr.kitFrom`,
                      the file's `kitmap`) shows the game's captured keys in
                      memory (`n.p`, the GM key kept on `n.pKit`; drafts, Save

@@ -529,8 +529,10 @@ test("own beat review 6 / step 5: Ask's Learning key-state line gives a ranged k
     scratchAnnos([{at: [9, 1], to: [16], type: "key", key: "C"}, {at: [17, 1], type: "key", key: "G"}]);
     const r = val(`(() => { const k = S.keyRegions[0]; return {file: "(" + k.b1 + "–" + k.b2 + ")", sb: shownBars(k)}; })()`);
     assert.notEqual(r.sb.b1, 9, "the ruler's bars differ from the file's on this capture: " + JSON.stringify(r));
-    assert.ok(val(`askKeyStateLine()`).includes("C(" + r.sb.b1 + "–" + r.sb.b2 + ")"), val(`askKeyStateLine()`));
-    assert.ok(!val(`askKeyStateLine()`).includes("C" + r.file), "never the file's bars: " + val(`askKeyStateLine()`));
+    // the Ask line writes the span out, never with a dash (Josh #1137); the footer's label keeps its short form
+    assert.ok(val(`askKeyStateLine()`).includes("C (bars " + r.sb.b1 + " through " + r.sb.b2 + ")"), val(`askKeyStateLine()`));
+    assert.ok(!val(`askKeyStateLine()`).includes("C (bars " + val(`S.keyRegions[0].b1`) + " through"), "never the file's bars: " + val(`askKeyStateLine()`));
+    assert.doesNotMatch(val(`askKeyStateLine()`), /\d–\d/, "no dash between bar numbers");
     assert.ok(val(`keyLabelState().text`).includes("C(" + r.sb.b1 + "–" + r.sb.b2 + ")"), val(`keyLabelState().text`));
   } finally { run(`S.rollnotes = []; finalizeNotes();`); closeWaltz(); }
 });
@@ -612,7 +614,7 @@ test("own beat step 5: the Ask context on the Waltz counts the ruler's bars (Lea
       const ctx = val(`askContext(askSpan(), askBudget())`);
       assert.match(ctx, /cursor: bar 9 beat 1\b/, mode);
       assert.match(ctx, /ruler selection: from bar 9 beat 1 up to bar 11 beat 1/, mode);
-      assert.match(ctx, /notes in bars 9–10/, mode);
+      assert.match(ctx, /notes in bars 9 through 10/, mode);
       assert.match(ctx, /meter: 4\/4/, mode);
       assert.doesNotMatch(ctx, /3\/4|\b3 beats/, mode + ": no found meter");
       assert.match(ctx, /ruler: the music's own beat/, mode);

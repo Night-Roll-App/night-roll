@@ -1488,7 +1488,9 @@
      wrapped, the two chat tabs need to stay on one line */
   #asksheet .sheet { container-type: inline-size; }
   @container (max-width: 380px) {
-    #asksheet-h2 .wmdockbtn, #asksheet-h2 button[data-short] { font-size: 0; }
+    /* the Dock pill (.wmdock) and Clear both carry data-short; Clear is named by id because its own
+       "#asksheet-h2 #askclear" size outranks a plain button[data-short] (it read "Clear chatClear") */
+    #asksheet-h2 button[data-short], #asksheet-h2 #askclear[data-short] { font-size: 0; }
     #asksheet-h2 button[data-short]::after { content: attr(data-short); font-size: 0.75rem; }
     #askmoderow { flex-wrap: nowrap; }
     #askmoderow button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

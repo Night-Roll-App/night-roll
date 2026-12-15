@@ -3446,7 +3446,7 @@ test("Text size (DAW review item 12): no fixed-px font-size survives the CSS/JS 
   // Every font-size that names a px size directly must have been converted to
   // rem (N/16) so it scales with the --ts/--userscale root multiplier — see
   // NIGHT-ROLL.md "Text size — iOS Dynamic Type". The one allowed exception
-  // is the unitless "font-size: 0" icon-hiding trick (#asksheet-h2, .wmdockbtn)
+  // is the unitless "font-size: 0" label-swapping trick (#asksheet-h2 button[data-short])
   // where the unit is irrelevant (0px === 0rem); canvas-drawn text
   // (ctx.font/ictx.font — roll/score labels, the instrument panel, the circle
   // of fifths) uses the CSS `font` shorthand, not `font-size`, so it never
@@ -3454,6 +3454,15 @@ test("Text size (DAW review item 12): no fixed-px font-size survives the CSS/JS 
   const offenders = [...html.matchAll(/font-size:\s*[0-9.]+px/g)].map(m => m[0]);
   assert.deepEqual(offenders, [], "fixed-px font-size left unconverted: " + offenders.join(", "));
   assert.match(html, /font-size:\s*0\s*[;"]/, "the one documented allow-list exception (font-size: 0) should still be there");
+  // the narrow-dock rule once named ".wmdockbtn", a class nothing has (the Dock pill is .wmdock, makeWindow): every class a
+  // #asksheet-h2 selector names must exist in the markup or the modules, and the pill must carry the data-short the rule keys on
+  const css = readFileSync("css/app.css", "utf8"), code = readFileSync("index.html", "utf8") + readFileSync("src/ui/wm.js", "utf8") + readFileSync("src/ask/sheet.js", "utf8");
+  const named = new Set([...css.matchAll(/#asksheet-h2[^{},]*/g)].flatMap(m => [...m[0].matchAll(/\.([a-zA-Z][\w-]*)/g)].map(c => c[1])));
+  const dead = [...named].filter(c => !new RegExp("[\"\x27 .]" + c + "[\"\x27 ]").test(code));
+  assert.deepEqual(dead, [], "css/app.css #asksheet-h2 rules name classes nothing has: " + dead.join(", "));
+  assert.match(css, /#asksheet-h2 button\[data-short\], #asksheet-h2 #askclear\[data-short\] \{ font-size: 0; \}/,
+               "the narrow dock swaps a header pill's label for its data-short; Clear by id, or its own #askclear size wins and both labels show (\"Clear chatClear\")");
+  assert.match(readFileSync("src/ui/wm.js", "utf8"), /btn\.dataset\.short = wmDockShort\(id\)/, "the Dock pill carries data-short, so that rule reaches it");
 });
 
 test("Text size: the root scale is rem-based off --ts/--userscale (both default 1, so default = 16px, byte-identical to the old fixed px)", () => {
@@ -5426,7 +5435,7 @@ test("Ask: span notes use the DECLARED meter's counted beat, one speller, key li
   assert.match(ctx, /the user's own composition \(editable\)/);
   assert.match(ctx, /meter: 4\/4 \(beat = quarter\)/);
   assert.match(ctx, /cursor: bar 1 beat 2\.5/);
-  assert.match(ctx, /notes in bars 1–1:/);
+  assert.match(ctx, /notes in bars 1 through 1:/);
   assert.doesNotMatch(ctx, /ruler selection/, "no span, no line");
   // #1142: the ruler span's exact edges, not just the whole bars around it
   run(`rangeSel = {a: 60, b: 1680, cycle: true};`);
@@ -11234,6 +11243,27 @@ test("#1134 kit guess: a hand-marked voice of ringing hits is a cymbal, never th
   assert.deepEqual(rw, [[72, 49]], "the crash sits on its own row, not the snare's (#1139)");
 });
 
+test("kit guess: a hand-marked track's fifth tom lands on a kit-lane row (it was GM 50, which DRUM_SLOTS has no row for), and four toms or fewer keep their keys", async () => {
+  const app2 = await createApp(); const run = c => app2.run(c), val = c => JSON.parse(run(`JSON.stringify(${c})`));
+  // n voices of short hits off the beat: no snare or kick by rhythm, the three busiest taken as hats and ride, the rest toms
+  const voices = n => JSON.stringify(Array.from({length: n}, (_, i) => ({key: 60 + i, notes: Array.from({length: 8 + (i < 3 ? 3 - i : 0)}, (_, j) => ({tick: j * 480 + 120, dur: 60}))})));
+  const toms = (n, opts = "") => val(`guessKit(${voices(n)}, {beatTicks: 480, barBeats: 4${opts}}).filter(v => /tom$/.test(v.label)).map(v => v.gm)`);
+  assert.deepEqual(toms(8), [41, 45, 47, 48, 50], "no rows named (the capture pipelines): the keys as before, so their pinned guesses stand");
+  assert.deepEqual(toms(7, ", pool: DRUM_SLOTS"), [41, 45, 47, 48], "the app, four toms: the same keys as before");
+  assert.deepEqual(toms(8, ", pool: DRUM_SLOTS"), [41, 43, 45, 47, 48], "the app, five toms: the lane's five tom rows, low to high");
+  assert.ok(val(`guessKit(${voices(8)}, {beatTicks: 480, barBeats: 4, pool: DRUM_SLOTS}).every(v => DRUM_SLOTS.includes(v.gm))`), "every guessed key has a row");
+  // the song: one marked track with those eight pitches
+  run(`createComposition(120, 4, 4);
+       songKey = "albums/test/kit5.mid"; rollnotes = [];
+       song.tracks = [{name: "voice5", notes: ${voices(8)}.flatMap(v => v.notes.map(n => ({t: n.tick, d: n.dur, p: v.key, v: 90})))}];
+       trackState = [{muted: false, solo: false, hidden: false}]; finalizeNotes();
+       song.tracks[0].drumsMark = true; saveTrackDir(0);`);
+  const keys = val(`[...song.tracks[0].kitPlay.values()]`);
+  assert.equal(new Set(keys).size, 8, "eight pitches, eight different keys: " + keys);
+  assert.deepEqual(keys.filter(k => !val(`DRUM_SLOTS`).includes(k)), [], "none without a kit-lane row");
+  assert.deepEqual(val(`song.tracks[0].notes.map(n => kitSlots().indexOf(kitKeyOf(song.tracks[0], n.p))).filter(i => i < 0)`), [], "every hit draws on its own row, none falls to the lane's first");
+});
+
 test("Not drums on a capture-detected kit track shows the game's captured keys, stops the drumming, never changes what is written; hearing/lasso skip a marked-drums track", async () => {
   const app2 = await createApp(); const run = c => app2.run(c), val = c => JSON.parse(run(`JSON.stringify(${c})`)); // its own app: this test stubs drumHit/playSynthVoice
   run(`createComposition(120, 4, 4); ensureAudio();`);
@@ -12389,7 +12419,7 @@ the user's annotations (.rollnotes) — each entry's "id" is this turn's handle 
 
 ] }
 
-notes in bars 1–1:
+notes in bars 1 through 1:
 # Format: bar N: beat pitch duration, … — beat = the counted beat of the declared meter (4/4: 4 beats per bar, 1 = the downbeat); duration in the same unit.
 # duration is GATE TIME (how long the note was held), NOT a notated value; RHYTHM comes from ONSET SPACING (the beat column): staccato notes gating at 0.33 are still eighths, not triplets.
 # Pitches use sharp spelling; the true key is the user's to discover — this block states no key.
@@ -12421,6 +12451,10 @@ test("P4: askContext (Normal) states declared-vs-estimated plainly, carries a 'm
   a.run(`keyRegions = [{start: 0, end: null, sf: 0, name: "C", b1: 1, b2: null}];`);
   ctx = a.run(`askContext(askSpan(), askBudget())`);
   assert.match(ctx, /^key state: declared C$/m, "a real key: annotation reads as declared, not estimated");
+  a.run(`keyRegions = [{start: 0, end: 1920, sf: 0, name: "C", b1: 1, b2: 2}, {start: 1920, end: null, sf: 1, name: "G", b1: 3, b2: null}];`);
+  assert.match(a.run(`askKeyStateLine()`), /^key state: declared C \(bars \d+ through \d+\), G$/, "a key region's bars are written out, never with a dash (Josh #1137)");
+  assert.match(a.run(`setAppMode("learning"); const __k = askKeyStateLine(); setAppMode("normal"); __k`), /^key state: key: C \(bars \d+ through \d+\), G/, "Learning mode's line too (the footer's own label keeps its short form)");
+  a.run(`keyRegions = [{start: 0, end: null, sf: 0, name: "C", b1: 1, b2: null}];`);
 
   a.run(`
     keyRegions = [];
@@ -12607,19 +12641,19 @@ test("P8 bridge-session caching: unchanged annotations/visible notes send a one-
   `);
   let ctx = a.run(`askContext(askSpan(), askBudget())`);
   assert.match(ctx, /the user's annotations \(\.rollnotes\)/, "first message in the chat: full annotations");
-  assert.match(ctx, /^notes in bars 1–1:\n#/m, "first message: full visible-notes window");
+  assert.match(ctx, /^notes in bars 1 through 1:\n#/m, "first message: full visible-notes window");
 
   a.run(`askFinish(askJobId(), "ok", askStoreKey())`); // what a real reply landing does — confirms this turn's hashes
 
   ctx = a.run(`askContext(askSpan(), askBudget())`);
   assert.match(ctx, /^annotations: unchanged since your last message \(1 entries\)$/m, "nothing changed: a stand-in, not the text");
-  assert.match(ctx, /^notes in bars 1–1: unchanged since your last message$/m);
+  assert.match(ctx, /^notes in bars 1 through 1: unchanged since your last message$/m);
   assert.doesNotMatch(ctx, /the user's annotations \(\.rollnotes\)/);
 
   a.run(`rollnotes[0].text = "G";`); // an annotation edit changes its hash
   ctx = a.run(`askContext(askSpan(), askBudget())`);
   assert.match(ctx, /the user's annotations \(\.rollnotes\)/, "edited: full again");
-  assert.match(ctx, /^notes in bars 1–1: unchanged since your last message$/m, "the OTHER section is untouched and still cached separately");
+  assert.match(ctx, /^notes in bars 1 through 1: unchanged since your last message$/m, "the OTHER section is untouched and still cached separately");
 });
 
 test("P8 bridge-session caching: a failed send never confirms the hash — the next turn still sends in full", async () => {
@@ -12659,7 +12693,7 @@ test("P8 bridge-session caching: Clear chat resets the confirmed hashes (the app
   a.run(`document.getElementById("askclear").dispatchEvent({type: "click"});`);
   ctx = a.run(`askContext(askSpan(), askBudget())`);
   assert.match(ctx, /the user's annotations \(\.rollnotes\)/, "Clear chat: full again, as if a new chat");
-  assert.match(ctx, /^notes in bars 1–1:\n#/m);
+  assert.match(ctx, /^notes in bars 1 through 1:\n#/m);
 });
 
 test("Clear chat is two taps on the header button, no dialog (Josh #1009/#1010/#1090): the first arms it, the arm lapses after 3 s", async () => {
@@ -13018,22 +13052,24 @@ const spBars = (from, to) => `{t0: ${from - 1} * barTicks(), t1: ${to} * barTick
 test("P10 skip-already-sent bars: a window that re-covers earlier, unchanged bars shows them collapsed (\"as sent earlier\"), rendering only the new ones in full", async () => {
   const a = await mkAskBars();
   let ctx = a.run(`askContext(${spBars(1, 2)}, askBudget())`);
-  assert.match(ctx, /^notes in bars 1–2:\n#/m, "first message: full, like today");
+  assert.match(ctx, /^notes in bars 1 through 2:\n#/m, "first message: full, like today");
   assert.match(ctx, /\nT1 melody\n1\|1C4\/1\n2\|1D4\/1$/m);
   a.run(`askFinish(askJobId(), "ok", askStoreKey())`); // confirms bars 1 and 2's hashes
 
   ctx = a.run(`askContext(${spBars(1, 4)}, askBudget())`);
-  assert.match(ctx, /^notes in bars 1–4:\n#/m, "a wider window: the header always names the full requested span");
-  assert.match(ctx, /^bars 1–2: as sent earlier$/m, "the already-sent run collapses to ONE line, not two");
+  assert.match(ctx, /^notes in bars 1 through 4:\n#/m, "a wider window: the header always names the full requested span");
+  assert.match(ctx, /^bars 1 through 2: as sent earlier$/m, "the already-sent run collapses to ONE line, not two");
   assert.match(ctx, /\nT1 melody\n3\|1E4\/1\n4\|1F4\/1$/m, "bars 3–4 are new: rendered in full, same format as ever");
   assert.doesNotMatch(ctx, /\b1\|1C4/, "bar 1's row text itself is never repeated");
+  assert.doesNotMatch(ctx, /bars? \d+\s*[–-]\s*\d/, "no bar span with a dash anywhere in the context: a dash reads as three bars (Josh #1137)");
+  assert.match(a.run(`askLegendText()`), /"bars A through B: as sent earlier"/, "the legend names the collapse line the way it is written");
 });
 test("P10 skip-already-sent bars: scrolling forward then back — the per-bar record accumulates across DIFFERENT windows, so a window re-covering bars sent in either one collapses entirely (the existing whole-block stand-in, since every bar in it matches)", async () => {
   const a = await mkAskBars();
   a.run(`askContext(${spBars(1, 2)}, askBudget()); askFinish(askJobId(), "ok", askStoreKey());`); // view bars 1–2
   a.run(`askContext(${spBars(3, 4)}, askBudget()); askFinish(askJobId(), "ok", askStoreKey());`); // scroll forward to 3–4 (a SEPARATE prior call, never bars 1–2 together)
   const ctx = a.run(`askContext(${spBars(1, 4)}, askBudget())`); // scroll back: the view now covers both earlier windows at once
-  assert.match(ctx, /^notes in bars 1–4: unchanged since your last message$/m, "every bar in the window was already confirmed, from either earlier call: the compact whole-block stand-in, not four separate collapse lines");
+  assert.match(ctx, /^notes in bars 1 through 4: unchanged since your last message$/m, "every bar in the window was already confirmed, from either earlier call: the compact whole-block stand-in, not four separate collapse lines");
   assert.doesNotMatch(ctx, /\nT1 melody/, "nothing left to render in full");
 });
 test("P10 skip-already-sent bars: editing one note resends ONLY that bar — its unchanged neighbors stay collapsed", async () => {
@@ -13052,13 +13088,13 @@ test("P10 skip-already-sent bars: a failed send never records a bar's hash — t
   a.run(`askFail(askJobId(), "boom", askStoreKey())`);
   const ctx = a.run(`askContext(${spBars(1, 2)}, askBudget())`);
   assert.match(ctx, /\nT1 melody\n1\|1C4\/1\n2\|1D4\/1$/m, "full again: the failed send never landed");
-  assert.doesNotMatch(ctx, /^bars? [\d–]+: as sent earlier$/m, "no collapse line — only the legend's own explanation of the phrase may appear (its own hash was never confirmed either)");
+  assert.doesNotMatch(ctx, /^bars? \d+(?: through \d+)?: as sent earlier$/m, "no collapse line — only the legend's own explanation of the phrase may appear (its own hash was never confirmed either)");
 });
 test("P10 skip-already-sent bars: Clear chat / Compact / a changed session epoch reset the per-bar record along with the rest (askSentReset)", async () => {
   const a = await mkAskBars();
   a.run(`askContext(${spBars(1, 2)}, askBudget()); askFinish(askJobId(), "ok", askStoreKey());`);
   let ctx = a.run(`askContext(${spBars(1, 2)}, askBudget())`);
-  assert.match(ctx, /^notes in bars 1–2: unchanged since your last message$/m, "sanity: fully cached before the reset");
+  assert.match(ctx, /^notes in bars 1 through 2: unchanged since your last message$/m, "sanity: fully cached before the reset");
 
   a.run(`askSentReset(askStoreKey())`); // Clear chat / Compact / a changed epoch all call this
   ctx = a.run(`askContext(${spBars(1, 2)}, askBudget())`);
