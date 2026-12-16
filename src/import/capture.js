@@ -19,6 +19,8 @@ import { ghHeaders } from "../audio/chip.js";
 import { midiBase64 } from "../audio/bounce.js";
 import { chipModules } from "../audio/chip.js";
 import { CHIPS } from "../audio/chip.js";
+import { captureTrackCore } from "../audio/capcore.js";
+import { capWorkerCapture, capWorkerStop } from "./capwork.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey, storageReportLine } from "../platform/storage.js";
@@ -369,107 +371,8 @@ export function impStage(name, fn) {
 export function impPerfLine(label, rec, totalMs) {
   logDebug("[imp-perf] " + label + ": " + Object.entries(rec).map(([k, ms]) => k + " " + Math.round(ms)).join(" · ") + " · total " + Math.round(totalMs) + " ms");
 }
-export const NO_LOOP_CAP_SEC = 150; // a capture that found no loop and whose file states no length ends here (game-music-emu's default play length)
 export async function captureChipTrack(kind, M, nsf, track, seconds, onProgress, statedSecs = 0) { // dump-all.mjs recipe, minus the FF1 reference data; statedSecs: the file's own length for this song (its playlist / NSFE time), 0 = none
-  // async runner yields to the event loop — a 300s emulation as one sync
-  // block froze the tab long enough for iOS Safari's watchdog to force a
-  // reload, killing the whole import mid-run (Josh, 2026-08-16)
-  // NO sync fallback: a long sync run freezes the tab until Safari's
-  // watchdog force-reloads it — an honest error beats a dead page
-  const run = CHIPS[kind || "nsf"].run(M);
-  if (!run || !M.detectLoopAsync) throw new Error("pipeline update still deploying — close the import panel and retry in a minute");
-  const res = await impStage("emulate", () => run(nsf, track, seconds, onProgress));
-  const {apuLog, frames, frameSec} = res;
-  // a chip whose runner already reconstructed (SPC) hands its events over; NES and Game Boy reconstruct here, on
-  // the yielding twin their reconstruct carries (tools/nsf/notes.mjs) — one block per song otherwise
-  let events = res.events || await impStage("reconstruct", () => M.reconstruct.yielding ? M.reconstruct.yielding(apuLog, frames, frameSec) : M.reconstruct(apuLog, frames, frameSec));
-  if (!events.length) return null; // silent slot (SFX banks have them)
-  let t0 = Infinity; // a loop, not Math.min(...events): spreading every event as an argument overflows the stack on a long song
-  for (const ev of events) if (ev.startFrame < t0) t0 = ev.startFrame;
-  events = events.map(ev => ({...ev, startFrame: ev.startFrame - t0, endFrame: ev.endFrame - t0}));
-  if (onProgress && !CHIPS[kind || "nsf"].tagged) onProgress("scan"); // emulation done — the loop scan is its own beacon phase
-  let loop = CHIPS[kind || "nsf"].tagged ? null : await impStage("loop", () => M.detectLoopAsync(events, frames - t0, null)); // yielding twin: the sync scan froze the tab post-100%; a tagged set's length is the tag's
-  // The file's own length is the longest the song may be (Josh #1923: MM6 Ending (Knight Man), stated 23.5 s, came out
-  // 285 s — the driver drums on after the tune for as long as it is called). A loop whose intro + one pass runs past it
-  // is not the song's loop; a song with no loop ends there. A second of slack for the stated time's rounding.
-  const statedFrames = statedSecs > 0 && !CHIPS[kind || "nsf"].tagged ? Math.round((statedSecs + 1) / frameSec) : 0;
-  if (loop && statedFrames && loop.keep > statedFrames) loop = null;
-  let keptFrames = frames - t0;
-  if (loop) { // trim to intro + one pass, timing backported from later passes
-    events = M.backportTiming(events, loop.period);
-    keptFrames = loop.keep;
-    // every onset up to the cut (keep), not just up to `onsets`: when a tail rings past `onsets`, keep sits later and the
-    // loop played is [keep - period, keep) — the onsets between are the next pass's, and the chip plays them there
-    // (Bloody Tears: pulse onsets from bar 20 beat 3 on were heard every pass and never drawn, Josh 2026-12-03)
-    events = events.filter(ev => ev.startFrame < loop.keep - 3)
-      .map(ev => ({...ev, endFrame: Math.min(ev.endFrame, keptFrames)}));
-  } else if (!CHIPS[kind || "nsf"].tagged && M.trimSustainedTail) {
-    // no loop found: the capture ran to its seconds ceiling, but the driver
-    // may have stopped changing anything long before that — a jingle under a
-    // bar, held out by a re-attacked tail note (Zelda NES tracks 5-7, Josh
-    // 2026-09-29: 1 beat of music, then $4000-$4017 rewritten unchanged
-    // every frame for 37 more beats). Cut the dead tail to a ~1s ring-out;
-    // any register actually differing anywhere keeps the window live.
-    const changedAt = M.lastRegisterChangeFrame(apuLog, frames) - t0;
-    const trimmed = M.trimSustainedTail(events, keptFrames, changedAt, Math.round(1 / frameSec));
-    events = trimmed.events;
-    keptFrames = trimmed.frames;
-  }
-  // no loop, no stated length, no stated loop point: the capture's 300 s window is not the song's length (Josh #1927,
-  // "many songs run 4-5 minutes"). A chip player's usual default stands in: NO_LOOP_CAP_SEC, then the player's fade.
-  const capFrames = statedFrames || (!loop && !CHIPS[kind || "nsf"].tagged && res.loopFrame == null ? Math.round(NO_LOOP_CAP_SEC / frameSec) : 0);
-  if (!loop && capFrames && keptFrames > capFrames) {
-    keptFrames = capFrames;
-    events = events.filter(ev => ev.startFrame < keptFrames).map(ev => ev.endFrame > keptFrames ? {...ev, endFrame: keptFrames} : ev);
-  }
-  // the sample channel's hits (NES DPCM): read from the same log, then given
-  // the timing the notes above settled — shifted by their t0, backported and
-  // cut at their loop or tail — and kept out of t0, the loop scan, the tempo
-  // fit and the snap gate, so a song that gains a dpcm track keeps every bar
-  // and every other track where it was (capture v2, fidelity audit §8)
-  const hitsOf = CHIPS[kind || "nsf"].hits && CHIPS[kind || "nsf"].hits(M);
-  let hits = hitsOf ? hitsOf(apuLog, frames, frameSec).map(h => ({...h, startFrame: h.startFrame - t0, endFrame: h.endFrame - t0})).filter(h => h.startFrame >= 0) : [];
-  if (hits.length) {
-    if (loop) hits = M.backportTiming(hits, loop.period);
-    const until = loop ? loop.keep - 3 : keptFrames;
-    hits = hits.filter(h => h.startFrame < until).map(h => ({...h, endFrame: Math.min(h.endFrame, keptFrames)})).filter(h => h.endFrame > h.startFrame);
-  }
-  const bpm = await impStage("fit", () => M.fitBpmAsync ? M.fitBpmAsync(events, frameSec, 120) : M.fitBpm(events, frameSec, 120)); // the yielding twin (tools/nsf/notes.mjs)
-  const statedLoop = !loop && res.loopFrame != null && res.loopFrame > t0 ? res.loopFrame - t0 : null; // a log format (VGM) states its loop point; no scan needed
-  // snap-residual gate: a through-composed track with a mid-song tempo
-  // change fits ONE grid — snapping the off-grid section audibly warps it
-  // ("slows down at the end", MM2 title). If too many onsets sit far from
-  // the fitted grid, keep raw chip timing (the offline dumper's NO_SNAP,
-  // automated). Bar labels stay approximate; the music stays true.
-  const grid = 60 / bpm / 4 / frameSec; // frames per 16th
-  let far = 0, timed = 0;
-  for (const ev of events) {
-    if (ev.channel === "noise" || ev.drum != null) continue;
-    timed++;
-    const ph = ev.startFrame % grid;
-    if (Math.min(ph, grid - ph) > 1.6) far++;
-  }
-  let snap = far / Math.max(1, timed) < 0.12;
-  // A driver that changes its own speed (Metal Storm's final boss, Josh #1931) fits no one grid — or fits only a
-  // 16th of 4.5 frames or less, which the gate's 1.6 frames holds whatever the onsets (a "300 bpm" fit): a tempo
-  // map that follows its speed puts every section on the grid, and the bars pass faster instead of filling up
-  // (notes.mjs fitTempoMap; null when one tempo holds). A capture that snaps on a coarser grid is never touched.
-  const tempoMap = M.fitTempoMap && (!snap || grid <= 4.5) ? await impStage("fit", () => M.fitTempoMap(events, frameSec, bpm)) : null;
-  if (tempoMap) snap = true;
-  // the runner's own warnings (SPC: a root that fell back to the default) and any note the MIDI could not hold
-  const warnings = [...(res.warnings || [])];
-  const bytes = await impStage("midi", () => (M.makeMidi.yielding || M.makeMidi)(hits.length ? events.concat(hits) : events, {bpm, tempoMap, tsNum: 4, tsDen: 4, frameSec, snap, ...CHIPS[kind || "nsf"].midiOpts(M), warnings})); // the yielding twin (tools/nsf/midi-write.mjs)
-  const beatsAt = f => tempoMap ? M.beatsAtFrame(tempoMap, f, frameSec) : f * frameSec * bpm / 60; // a frame's beat, through the tempo map when there is one
-  const backBeats = loop ? beatsAt(loop.keep - loop.period) : statedLoop != null ? beatsAt(statedLoop) : 0;
-  const bq = beats => { // beats-from-zero -> [bar, beat] on the 16th grid (4/4 until re-barred)
-    const qb = Math.round(beats * 4) / 4;
-    return [Math.floor(qb / 4) + 1, qb - Math.floor(qb / 4) * 4 + 1];
-  };
-  const loops = !!loop || statedLoop != null;
-  return {bytes, bpm: tempoMap ? +tempoMap[0].bpm.toFixed(2) : bpm, secs: keptFrames * frameSec, looped: loops, snapped: snap,
-          ...(tempoMap ? {tempoMap: tempoMap.map(k => +k.bpm.toFixed(2))} : {}),
-          loopAnchor: loops && backBeats > 0.4 ? bq(beatsAt(keptFrames)) : null,
-          loopTarget: loops && backBeats > 0.4 ? bq(backBeats) : null, ...(warnings.length ? {warnings} : {})};
+  return captureTrackCore(CHIPS[kind || "nsf"], M, nsf, track, seconds, onProgress, statedSecs, impStage); // tools/capture-worker.mjs runs the same core off the page's thread (src/import/capwork.js)
 }
 // An album's songs in the order the capture runs them, with their titles: set (one file per song, ordered by
 // chipTrackOrder) or fileSet (whole-soundtrack files, each with parsed.songs and its offset) with the playlist's
@@ -806,13 +709,19 @@ export async function impCaptureRun(sess, n, api, i) {
   {
     const own = CHIPS[sess.chip || "nsf"].capture; // a sequence reader (PSF) writes its MIDI itself
     const stated = meta && meta.len || 0; // the playlist's length for this song: the capture's ceiling (captureChipTrack)
-    let cap = own ? await own(sess.M, row.parsed, secs, pct, sess) : await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, pct, stated);
+    // the worker first (src/import/capwork.js: the page's thread stays free); null = it cannot start, so inline as before
+    const capOne = async (s, prog) => {
+      const w = await capWorkerCapture(sess, {bytes: row.bytes || sess.bytes, fileName: row.parsed && row.parsed.fileName || "", slot, secs: s, stated}, prog, () => !!(api && api.aborted));
+      if (w) { if (S.impPerf && w.timing) for (const [k, ms] of Object.entries(w.timing)) S.impPerf[k === "total" ? "worker" : k] = (S.impPerf[k === "total" ? "worker" : k] || 0) + ms; return w.cap; }
+      return own ? own(sess.M, row.parsed, s, prog, sess) : captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, s, prog, stated);
+    };
+    let cap = await capOne(secs, pct);
     // the detector needs intro + TWO full passes in frame — a 35s loop with an
     // intro already busts 75s. No loop found? ONE retry straight at the 300s
     // ceiling (a doubling ladder just re-emulates the same song extra times)
     if (cap && !cap.looped && secs < 300 && !isJingle && !tagged && !own) {
       secs = 300;
-      cap = await captureChipTrack(sess.chip, sess.M, row.parsed || sess.nsf, slot, secs, tick("no loop — 300s: "), stated);
+      cap = await capOne(secs, tick("no loop — 300s: "));
     }
     if (!cap) { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); item({st: "silent", msg: "silent"}); return null; }
     await yieldTask();
@@ -933,7 +842,8 @@ export function captureJobStart(ns, statusFn, skip) { // ns: track numbers to ca
     else if (e.st === "silent") { row.st.textContent = "silent — nothing to keep"; impRowState(row, "silent", "–"); }
     else { row.st.textContent = "failed: " + (e.msg || "failed"); impRowState(row, "failed", "✗"); }
   }
-  return jobStart("capture", slugTitle(slug), items, async api => {
+  return jobStart("capture", slugTitle(slug), items, async api => { try { await captureJobRun(api); } finally { capWorkerStop(); } }, {slug, ns, chip: sess.chip || "nsf", ...(sess.impSrc || {})}); // the job's capture worker ends with it (capwork.js)
+  async function captureJobRun(api) {
     let saved = 0;
     for (let i = 0; i < ns.length; i++) {
       if (skip && skip.has(ns[i])) { if (ended(ns[i]).st === "done") saved++; continue; }
@@ -946,7 +856,7 @@ export function captureJobStart(ns, statusFn, skip) { // ns: track numbers to ca
     }
     api.note(saved + " saved");
     statusFn && statusFn(saved + " track" + (saved === 1 ? "" : "s") + " saved as local drafts — folder \"" + slugTitle(slug) + "\" in Open. Re-capturing overwrites them.");
-  }, {slug, ns, chip: sess.chip || "nsf", ...(sess.impSrc || {})}); // impSrc: {src, album} — which kept pick and which of its albums (impQueueRun)
+  } // impSrc above: {src, album} — which kept pick and which of its albums (impQueueRun)
 }
 // One commit for many files: blobs -> tree -> commit -> ref (Git Data API).
 // The per-file Contents API made a commit (and a Pages build) per song —

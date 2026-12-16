@@ -214,7 +214,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - Music from ROMs: N64 stage-1 plan → Fable review → build, then PS1, PS2 (docs/plans/2026-12-01-music-from-roms.md, Q59).
 - How-to videos for Night Roll, Fretworks, Tuner (docs/plans/2026-12-01-how-to-videos.md).
 - Mac / Android / Windows for every app: audit in docs/plans/2026-12-01-cross-platform-audit.md. Default next step (phase 1): Josh opens a Google Play account ($25, 12 testers for 14 days), then Retro Player on Android via Capacitor, measured on a cheap phone; Mac by the "available on Mac" checkbox; a one-day web Tuner microphone test.
-- Capture worker phases 1 + 3, input-delay HUD, capture-bench, a device switch for `?perf=1` (docs/plans/2026-11-29-capture-worker.md).
+- Capture worker: BUILT 2026-12-16 (story #22). Left: a device switch for `?perf=1`, the CI-only responsiveness spec (docs/plans/2026-11-29-capture-worker.md 5.1).
 - Export score/tab phase 3: fingering port, his annotations opt-in, tunings/capo (docs/plans/2026-11-27-score-tab-export.md).
 - AUv3 instruments per track (night-roll-guitar docs/research/2026-10-22-auv3-plugins.md).
 - Native: Roll edit-mode side by side, web vs native, fix every difference (#941); header = web (#957, unverified).
@@ -332,7 +332,10 @@ docs/plans/2026-12-01-track-groups.md. Hold a chip → select mode → Group…;
 - Kept, flag to Josh if he wants them gone: set_pref never flips Learning mode (CLAUDE.md: Learning is the law); transpose/octave refuse a drum track (a kit "transpose" swaps instruments — write_notes/edit_notes change drums); the Bassist refuses a drum target and the Drummer won't follow a drum track; export never writes chord or section names it wasn't told.
 - Drummer sheet UI has no beat-window control yet (Ask only); take chips replay an Ask take's window.
 
-## STILL OPEN (checked 2026-12-12: the mitigation merged with retro-player 523a6458; still no capture worker — no src/import/capwork.js): 2026-11-29 Chip import freezes the app (#1236) — MITIGATED, capture worker QUEUED (not closed)
+## BUILT 2026-12-16 (story #22, branch capture-worker; awaiting Josh's iPhone try, AC5): 2026-11-29 Chip import freezes the app (#1236) — captures run in a worker
+Built: src/audio/capcore.js (the capture with no page in it), tools/capture-worker.mjs + src/import/capwork.js (inline fallback when it cannot start), the `?perf=1` input line (tap → next frame), tools/capture-bench.mjs. Byte-identical to capture-golden (tests/capture-worker, tests/capwork). Still open: AC5 (import two SNES zips on the iPhone and tap around mid-import); the CI-only responsiveness spec (old plan 5.1); a device switch for `?perf=1` in the installed app. History below.
+
+### Before (2026-12-12): the mitigation merged with retro-player 523a6458; no capture worker then
 Plan docs/plans/2026-11-29-capture-worker.md as revised by review: the slice without a worker is built (NIGHT-ROLL.md "An import must not
 freeze the app"). Capture still runs on the main thread, in blocks with the thread handed back between them: impCapture split into
 impCaptureRun + impCaptureCommit with yields; yielding twins for NES/Game Boy reconstruct and the MIDI writer; progress painted once a frame;

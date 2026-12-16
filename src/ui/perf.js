@@ -33,6 +33,16 @@ export function initPerf2() {
     document.body.appendChild(el);
     let frames = 0, worst = 0, last = performance.now(), longs = 0, longMax = 0;
     let lagWorst = 0, lagExp = performance.now() + 50;
+    // input delay (story #22: "the app answers a tap within 100 ms"): a tap or key's own timeStamp → the first frame
+    // after its handlers ran. On window, capture phase — a handler that stops propagation still counts. WebKit has no
+    // Event Timing API; this works everywhere. Totals since load (⏺ rec starts them over).
+    const tap = {n: 0, last: 0, max: 0, over: 0};
+    const onInput = e => requestAnimationFrame(() => {
+      const ms = performance.now() - e.timeStamp;
+      if (!(ms >= 0 && ms < 60000)) return; // a timeStamp from another clock: nothing to say
+      tap.n++; tap.last = ms; tap.max = Math.max(tap.max, ms); if (ms > 100) tap.over++;
+    });
+    for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, onInput, {capture: true, passive: true});
     setInterval(() => { const n = performance.now(); // event-loop stall probe: fires
       lagWorst = Math.max(lagWorst, n - lagExp);     // even when rAF is throttled
       lagExp = n + 50; }, 50);
@@ -302,6 +312,7 @@ export function initPerf2() {
     btn.addEventListener("click", () => {
       if (S.perfRec) { const t = report(); S.perfRec = null; btn.textContent = "⏺ rec"; btn.style.color = "#e66767"; sheet(t); return; }
       hist.fill(0);
+      tap.n = tap.last = tap.max = tap.over = 0;
       for (const k in total) delete total[k];
       for (const k in nodes) nodes[k] = 0;
       livePeak = 0;
@@ -317,6 +328,7 @@ export function initPerf2() {
       const top = entries.slice(0, 3).map(([n, ms]) => n + " " + Math.round(ms)).join("  ");
       el.textContent = "fps " + frames + "  worst " + Math.round(worst) + "ms  lag " + Math.round(lagWorst) + "ms\n" +
                        "longtasks " + longs + (longMax ? " (max " + Math.round(longMax) + "ms)" : "") +
+                       "\ninput " + (tap.n ? "last " + Math.round(tap.last) + "ms  max " + Math.round(tap.max) + "ms  >100ms " + tap.over + "/" + tap.n : "— (tap to measure)") +
                        "\nhot: " + (top || "—") +
                        "\nbuild " + (document.lastModified || "?") +
                        (S.perfRec ? "\nREC " + Math.round((performance.now() - S.perfRec.t0) / 1000) + "s" : "");

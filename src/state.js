@@ -383,6 +383,9 @@ export const S = {
   impResumeCheck: false, // capture.js impResumeBoot: true from boot until it has looked for a kept import to carry on (the Library's ⚠ note waits)
   impHeld: null, // capture.js impResumeHold: a kept pick whose game the page died in while reading it — {id, label, batch, retry}; the Library offers Retry / OK
   impListTries: 0, // capture.js impResumeBoot: listings of a kept folder pick that ended in a death (rides in the record keep() writes)
+  capWorker: null, // src/import/capwork.js: the capture worker of the running capture job ({w, sess, kind, opened, pending, lastMsg})
+  capWorkerOff: false, // capwork.js: this page cannot start one (no module workers): every capture runs inline
+  capWorkerLoadFails: 0, // capwork.js: worker loads that failed in a row; two latch capWorkerOff
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
   drTakes: [], // the Drummer's take history (16, the audition list; ui/audition.js)
