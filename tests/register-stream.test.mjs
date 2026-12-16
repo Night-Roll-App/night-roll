@@ -285,3 +285,55 @@ for (const [kind, [files, shared, own, make, n, rate]] of Object.entries(WORKER_
     }
   });
 }
+
+// ---------------------------------------------------------------- snapshots (step 8)
+// A window session seeks a register stream by restoring a snapshot and rendering on: restore(snapshot at k) then
+// render must equal what the stream rendered from k the first time, bit-exact, whatever came between (here: the
+// rest of the song). dropHistory (the window session empties the logs as it goes) changes no sample.
+function renderSpan(s, from, to, sizes, sink) {
+  let at = from, k = 0;
+  while (at < to) {
+    const n = Math.min(sizes[k++ % sizes.length], to - at), r = s.render(n);
+    for (const name of s.tracks) {
+      const t = r[name]; if (!t) continue;
+      const put = (key, a) => { (sink[key] || (sink[key] = new Float32Array(s.frames))).set(a, at); };
+      if (t.l) { put(name + ".l", t.l); put(name + ".r", t.r); } else put(name, t);
+    }
+    at += n;
+  }
+}
+// no prime (reconstruct / primeLead left out): the emulator runs just ahead of the renderer, so a restore must
+// rewind it too — a primed stream has the first seconds' writes queued already
+const snapCases = [
+  ["NES melody", () => { const nsf = parseNSF(makeTestNSF().buffer); return createNsfStream(createNsfRun(nsf, 1), nsfFrames(nsf, 4), {sampleRate: 44100}); }],
+  ["NES looping arpeggio", () => { const nsf = parseNSF(makeTestNSFLoopingArpeggio().buffer); return createNsfStream(createNsfRun(nsf, 1), nsfFrames(nsf, 6), {sampleRate: 44100}); }],
+  ["NES vibrato pad", () => { const nsf = parseNSF(makeTestNSFVibratoPad().buffer); return createNsfStream(createNsfRun(nsf, 1), nsfFrames(nsf, 4), {sampleRate: 44100}); }],
+  ["NES DPCM", () => { const nsf = parseNSF(makeTestNSFDpcm().buffer); return createNsfStream(createNsfRun(nsf, 1), nsfFrames(nsf, 4), {sampleRate: 44100}); }],
+  ["NES a sample started late", () => { const nsf = parseNSF(makeScriptNSF([[1, 0x4000, 0xBF], [1, 0x4002, 0xFD], [1, 0x4003, 0x08], [100, 0x4010, 0x0F], [100, 0x4012, 0x00], [100, 0x4013, 0x04], [100, 0x4015, 0x1F], [140, 0x4011, 0x20]]).buffer); return createNsfStream(createNsfRun(nsf, 1), nsfFrames(nsf, 4), {sampleRate: 44100}); }],
+  ["GB script (power cycle, wave RAM)", () => { const gbs = parseGBS(makeScriptGBS(gbScript()).buffer); return createGbsStream(createGbsRun(gbs, 1), gbsFrames(gbs, 4), {sampleRate: 44100}); }],
+  ["GB test melody", () => { const gbs = parseGBS(makeTestGBS().buffer); return createGbsStream(createGbsRun(gbs, 1), gbsFrames(gbs, 4), {sampleRate: 44100}); }],
+  ["SNES mono 32 kHz", () => { const spc = parseSPC(makeTestSPC().buffer); return createSpcStream(createSpcRun(spc), 4, {sampleRate: 32000, stereo: false, dsp0: spc.dsp}); }],
+  ["SNES stereo 44.1 kHz", () => { const spc = parseSPC(makeTestSPC().buffer); return createSpcStream(createSpcRun(spc), 4, {sampleRate: 44100, stereo: true, dsp0: spc.dsp}); }],
+];
+for (const [label, make] of snapCases) {
+  test(`${label}: restore(snapshot at k) then render == the first render from k, bit-exact; dropHistory changes nothing`, () => {
+    const plain = {}, s0 = make(); renderSpan(s0, 0, s0.frames, [4096], plain);
+    const s = make(); s.dropHistory();
+    const N = s.frames, cuts = [Math.floor(N * 0.2) + 3, Math.floor(N * 0.55) + 11, N - 1];
+    const first = {}, snaps = [];
+    let at = 0;
+    for (const c of cuts) { renderSpan(s, at, c, RANDOM, first); snaps.push([c, s.snapshot()]); at = c; }
+    renderSpan(s, at, N, RANDOM, first);
+    assert.deepEqual(Object.keys(first).sort(), Object.keys(plain).sort(), "the same parts");
+    for (const key of Object.keys(plain)) assert.ok(sameBits(first[key], plain[key]), "dropHistory: " + key);
+    for (const [c, snap] of [...snaps].reverse().concat(snaps)) { // back from the end, then forward from an earlier rewind
+      s.restore(snap);
+      const again = {};
+      renderSpan(s, c, N, [1, 313, 4096], again);
+      for (const key of Object.keys(first)) {
+        const a = (again[key] || new Float32Array(N)).subarray(c), b = first[key].subarray(c);
+        assert.ok(sameBits(a, b), "from " + c + ": " + key);
+      }
+    }
+  });
+}

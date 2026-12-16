@@ -8,6 +8,9 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## PS1 / PS2 fast start and over-budget register songs (story #29, 2026-12-17; plan docs/plans/2026-11-29-stream-all-chips.md steps 8 and 9) — built, iPhone proof owed
+PS1/PS2 songs whose whole render fits fill (first chunk after the parse); register songs too long to hold whole stream in a window seeked by snapshots. Mac numbers in NIGHT-ROLL.md "Fast start". Open: the iPhone timing (a PS1 and a PS2 song from ▶ to sound, under 3 s) once installs are allowed; an ear check of a long SNES song's seek and loop wrap on the phone. Not done: a snapshot at each loop / seam span start (the 2 s pinned loop start covers the wrap's seek today).
+
 ## The web DAW over the relay (to-do #368, 2026-12-14; branch web-relay, plan docs/plans/2026-12-14-web-relay.md)
 - Built: pairing in Settings → AI, auto road with fall-back. The road choice is Roundhouse's shared createRoads since
   to-do #477 (branch auto-road); vendor/link is pinned to that branch's commit: re-run
