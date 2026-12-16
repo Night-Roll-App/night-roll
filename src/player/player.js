@@ -30,7 +30,7 @@ import { isCaptureKey, albumMetaCache, albumMetaFor } from "../model/provenance.
 import { bundledPath } from "../platform/folder.js";
 import { coverBoxName } from "./covers.js";
 import { recentSongs } from "../platform/base.js";
-import { idbDraftDelete, impSrcDelete, idbNsfGet } from "../platform/storage.js";
+import { idbDraftDelete, impSrcDelete, idbNsfGet, draftStoreKey } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers, nowPlayingCarPlayHooks, nowPlayingLatencyWatch } from "./nowplaying.js";
 import { trackColor } from "../render/roll.js";
@@ -38,7 +38,7 @@ import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
-import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
+import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -209,10 +209,20 @@ export function playerFilter(games, q) { // a search hits the game, its system, 
     const words = (PLAYER_SYSTEMS.find(x => x.label === g.system) || {words: []}).words;
     const house = g.house ? " " + PLAYER_HOUSE.label + " " + playerHouseLine(g) : "";
     if ((g.title + " " + g.system + " " + words.join(" ") + house + " " + coverBoxName(g.id)).toLowerCase().includes(q)) { out.push(g); continue; } // the box: a rip that calls itself by its Japanese name is found by its US one (Josh #577)
-    const songs = g.songs.filter(([t]) => t.toLowerCase().includes(q)), effects = (g.effects || []).filter(([t]) => t.toLowerCase().includes(q));
-    if (songs.length || effects.length) out.push({...g, songs, effects});
+    // a composer (plan §4.3): every credited song his → the whole game; some of them → those songs, under the game
+    const cr = playerCreditPeek(g), hit = cr ? playerCreditHits(g, cr, q) : null;
+    if (hit && hit.all) { out.push(g); continue; }
+    const creditHits = hit ? hit.paths : new Set();
+    const songs = g.songs.filter(([t, p]) => t.toLowerCase().includes(q) || creditHits.has(p)), effects = (g.effects || []).filter(([t]) => t.toLowerCase().includes(q));
+    if (songs.length || effects.length) out.push({...g, songs, effects, ...(creditHits.size ? {creditHits, creditOf: cr.songs} : {})});
   }
   return out;
+}
+// the music songs whose credit names q ({all: every credited song does, paths}), or null when none does
+function playerCreditHits(g, cr, q) {
+  const credited = playerCreditMusic(g).filter(([, p]) => String(cr.songs[p] || "").trim());
+  const paths = new Set(credited.filter(([, p]) => String(cr.songs[p]).toLowerCase().includes(q)).map(([, p]) => p));
+  return paths.size ? {all: paths.size === credited.length, paths} : null;
 }
 export function playerBySystem(games) { // [{id, label, chip, unit, games}] A–Z by name, Other then the house section last; empty ones left out (Josh #1400)
   const order = PLAYER_SYSTEMS.map(x => x.label).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).concat(PLAYER_OTHER_SYSTEM);
@@ -483,7 +493,7 @@ export function playerBar() {
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
   const art = game ? coverArtData(game.id, playerBar) : null; // the game's cover on the lock screen, the app's icon until it is ready
-  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: (game && game.artist) || "", album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(art ? {art} : {}), ...(times || {})});
+  nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: playerNowArtist(game, S.currentPath), album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(art ? {art} : {}), ...(times || {})});
 }
 // the Library's now-playing strip (plan §3.1, step 6): small cover, song, game, play/pause — the sheet covers the
 // whole phone, bar and all, so this is the only pause in reach while he browses. Hidden when no song is open. The
@@ -721,11 +731,11 @@ function metaLine(g, playing, cls, full) {
   else m.textContent = playerGameMeta(g, false, full);
   return m;
 }
-// ---- composer credits: "Music by …" on the game's page (docs/plans/2026-12-03-retro-composers.md §3, §4.1)
-// Retro 1.1's part of the plan: read at display time from what the album already holds — album.json's composer
-// (Night Roll's own albums) or the game's own chip file(s), on this device or fetched the way playback fetches them —
-// and kept in memory per game (S.player.credits). Nothing is stored: the plan's stub fields (composer, creditV) wait
-// for the IndexedDB stub store, because localStorage has no room for them (NIGHT-ROLL.md "Composer credits").
+// ---- composer credits (docs/plans/2026-12-03-retro-composers.md §3, §4): "Music by …" on the game's page, a mixed
+// album's song lines, the lock screen's artist and search. Per song is the truth: an import's stub (composer, creditV:
+// the import writes them, capture.js impCreditsBackfill fills older songs), album.json's composer / composers for a
+// bundled album, else the game's own chip file read at display time. The album's line is worked out from its songs.
+// Kept in memory per game (S.player.credits): {n: track count, text: the album's line, songs: {path: credit}}.
 // A credit's names, for comparing only (the screen shows the file's own string): split on , ; & / and the word "and",
 // outside brackets — "Nobuo Uematsu (arr. Hitoshi Sakimoto)" is one name.
 export function playerCreditNames(s) {
@@ -768,6 +778,25 @@ export function playerAlbumCredit(credits) {
   const names = [...tally.values()].sort((a, b) => b.n - a.n || a.first - b.first).map(t => t.name);
   return names.slice(0, 3).join(", ") + (names.length > 3 ? " and " + (names.length - 3) + " more" : "");
 }
+// The album's main credit: the one more than half of its credited songs carry (the same people, any order), else "".
+export function playerCreditMain(credits) {
+  const keys = credits.map(c => String(c || "").trim()).filter(Boolean).map(c => [c, playerCreditKey(c)]);
+  const n = new Map();
+  for (const [, k] of keys) n.set(k, (n.get(k) || 0) + 1);
+  const top = keys.find(([, k]) => n.get(k) * 2 > keys.length);
+  return top ? top[0] : "";
+}
+function playerCreditKey(s) { return [...new Set(playerCreditNames(s).map(playerCreditNameKey))].sort().join("|"); }
+// path → the credit a song's row shows under its title (plan §3, Q3): a song of the music whose credit is not the main
+// one; every credited song when no credit has more than half. Nothing for a one-composer album or an effect (Q8).
+export function playerSongCreditLines(g, entry) {
+  const out = {};
+  if (!entry || !entry.songs) return out;
+  const music = playerCreditMusic(g), main = playerCreditMain(music.map(([, p]) => entry.songs[p]));
+  const mk = main ? playerCreditKey(main) : null;
+  for (const [, p] of music) { const c = String(entry.songs[p] || "").trim(); if (c && playerCreditKey(c) !== mk) out[p] = c; }
+  return out;
+}
 function playerCreditMusic(g) { // the tracks the line speaks for: sound effects never count (plan Q8), unless that is all there is
   const fx = new Set(g.marked || []);
   const m = g.all.filter(([, p]) => !fx.has(p));
@@ -778,45 +807,61 @@ const playerCreditBase = p => p.split("/").pop().replace(/\.mid$/, "");
 // songs. "" = the album states none and has no chip file to read; null = read its chip file (or its album.json first)
 export function playerCreditFromMeta(g) {
   if (g.local) return null;
+  const songs = playerCreditMetaSongs(g);
+  if (songs) return playerAlbumCredit(playerCreditMusic(g).map(([, p]) => songs[p]));
   const meta = albumMetaCache["albums/" + g.dir];
+  if (!meta || typeof meta !== "object") return null;
+  return meta.nsf ? null : "";
+}
+function playerCreditMetaSongs(g) { // album.json's credit per track ({path: credit}), or null when it states none
+  const meta = g.local ? null : albumMetaCache["albums/" + g.dir];
   if (!meta || typeof meta !== "object") return null;
   const one = typeof meta.composer === "string" ? meta.composer.trim() : "";
   const per = meta.composers && typeof meta.composers === "object" ? meta.composers : null;
-  if (one || per) return playerAlbumCredit(playerCreditMusic(g).map(([, p]) => { const s = per && per[playerCreditBase(p)]; return (typeof s === "string" && s.trim()) || one; }));
-  return meta.nsf ? null : "";
+  if (!one && !per) return null;
+  const out = {};
+  for (const [, p] of g.all) { const s = per && per[playerCreditBase(p)]; out[p] = (typeof s === "string" && s.trim()) || one; }
+  return out;
 }
-// one chip file's credit, through the reader the chip already loads for playback (tools/credit.mjs is the rule)
-export function playerFileCredit(M, kind, bytes) {
-  try {
-    if (M.psfFileCredit && /^(psf|psf2|usf)$/.test(kind)) return M.psfFileCredit(bytes);
-    const c = CHIPS[kind], parse = c && c.parse ? c.parse(M) : null;
-    const p = parse ? parse(bytes) : null;
-    const s = p && typeof p.credit === "string" ? p.credit : "";
-    return M.cleanCredit ? M.cleanCredit(s) : s.trim();
-  } catch (err) { return ""; }
+// an imported game's credits from its stubs ({path: credit}), when every track's file has been read for one (creditV:
+// at import, or by the backfill); null otherwise (the file is read instead). His own text (composerUser) wins.
+function playerCreditStubSongs(g) {
+  if (!g.local) return null;
+  const out = {};
+  for (const [, p] of g.all) {
+    let d = null; try { d = JSON.parse(songLS.getItem(draftStoreKey(p)) || "null"); } catch (err) { d = null; }
+    if (!d || !(d.creditV >= 1)) return null;
+    out[p] = typeof d.composerUser === "string" ? d.composerUser.trim() : typeof d.composer === "string" ? d.composer : "";
+  }
+  return out;
 }
-// Read the game's credit from its chip file(s): the device's copy (IndexedDB "nsf", what playback reads), else the
-// archive or the album's folder (vaultFetch, as chipSource does). Nothing is written back.
+function playerCreditSync(g) { // {text, songs} from what is in hand (stubs, album.json), or null: the chip file must be read
+  const songs = g.local ? playerCreditStubSongs(g) : playerCreditMetaSongs(g);
+  if (songs) return {text: playerAlbumCredit(playerCreditMusic(g).map(([, p]) => songs[p])), songs};
+  return !g.local && playerCreditFromMeta(g) === "" ? {text: "", songs: {}} : null;
+}
+export function playerFileCredit(M, kind, bytes) { return impFileCredit(M, kind, bytes); } // one chip file's credit (capture.js)
+// Read every track's credit from the game's chip file(s) ({path: credit}): the device's copy (IndexedDB "nsf", what
+// playback reads), else the archive or the album's folder (vaultFetch, as chipSource does). Nothing is written back.
 async function playerCreditRead(g) {
-  const music = playerCreditMusic(g);
-  if (!music.length) return "";
-  const first = music[0][1];
+  if (!g.all.length) return {};
+  const first = playerCreditMusic(g)[0][1];
   const meta = await albumMetaFor(first);
-  if (!g.local) { const t = playerCreditFromMeta(g); if (t !== null) return t; }
+  if (!g.local) { const ms = playerCreditMetaSongs(g); if (ms) return ms; if (playerCreditFromMeta(g) === "") return {}; }
   const nsf = meta && meta.nsf && !(g.local && meta.nsf.local) ? meta.nsf : null;
   const im = first.match(/^albums\/imports\/([^/]+)\//);
   const slug = im ? im[1] : (nsf && nsf.vault) || first.replace(/\/[^/]+\.mid$/, "").split("/").pop();
-  if (!slug) return "";
+  if (!slug) return {};
   const rec = nsf && nsf.local ? null : await idbNsfGet(slug);
-  if (!rec && !nsf) return "";
+  if (!rec && !nsf) return {};
   const kind = (rec && rec.chip) || (nsf && nsf.chip) || (/\.gbs$/i.test((nsf && nsf.vault) || "") ? "gbs" : "nsf");
-  if (!CHIPS[kind]) return "";
+  if (!CHIPS[kind]) return {};
   const M = await chipModules(kind);
   const seen = new Map(); // one file read once: every song of a one-file album is the same file
   const fileCredit = bytes => { if (!seen.has(bytes)) seen.set(bytes, playerFileCredit(M, kind, bytes)); return seen.get(bytes); };
   let libCredit = null, whole = rec && rec.bytes;
-  const credits = [];
-  for (const [, p] of music) {
+  const credits = {};
+  for (const [, p] of g.all) {
     const base = playerCreditBase(p);
     const tr = (rec && rec.tracks && rec.tracks[base]) || (nsf && nsf.tracks && nsf.tracks[base]);
     let bytes = (tr && typeof tr === "object" && tr.bytes) || whole || null;
@@ -830,23 +875,51 @@ async function playerCreditRead(g) {
       if (libCredit === null) libCredit = Object.values(rec.libs).map(b => b ? M.psfFileCredit(b) : "").find(Boolean) || "";
       c = libCredit;
     }
-    credits.push(c);
+    credits[p] = c;
   }
-  return playerAlbumCredit(credits);
+  return credits;
 }
 export const PLAYER_CREDIT_RETRY_MS = 60_000; // a read that failed (offline) is tried again on a later draw, not on every one
-// The game's credit for its page: the text ("" = none), or null while it is being read (the read fills the open
-// page's line in place when it lands). Memory only; a game whose track count changed (an import added songs) reads again.
-export function playerCreditOf(g) {
+// The game's credits ({n, text, songs}) when known without reading a file: memory, the stubs or album.json — search
+// uses this and never starts a read for every game. A game whose stubs are not all read is remembered as such
+// (unread) until its track count changes or the backfill reaches it (it drops the entry).
+export function playerCreditPeek(g) {
   const n = g.all.length, have = S.player.credits[g.id];
-  if (have && have.n === n && (have.loading || !have.failed || Date.now() - have.failed < PLAYER_CREDIT_RETRY_MS)) return have.loading ? null : have.text;
-  const sync = playerCreditFromMeta(g);
-  if (sync !== null) { S.player.credits[g.id] = {n, text: sync}; return sync; }
+  if (have && have.n === n && !have.loading) return have.unread ? null : have;
+  if (have && have.n === n) return null;
+  const sync = playerCreditSync(g);
+  S.player.credits[g.id] = sync ? {n, ...sync} : {n, unread: true};
+  return sync ? S.player.credits[g.id] : null;
+}
+// The game's credits, reading its chip file when nothing in hand says (null while it does: the open page's lines and
+// the lock screen take it when it lands). A failed read (offline) is tried again on a later call, not on every one.
+export function playerCreditEntry(g) {
+  const n = g.all.length, have = S.player.credits[g.id];
+  if (have && have.n === n && !have.unread && (have.loading || !have.failed || Date.now() - have.failed < PLAYER_CREDIT_RETRY_MS)) return have.loading ? null : have;
+  if (!(have && have.n === n && have.unread)) { const sync = playerCreditSync(g); if (sync) { S.player.credits[g.id] = {n, ...sync}; return S.player.credits[g.id]; } }
   S.player.credits[g.id] = {n, loading: true};
-  playerCreditRead(g).then(text => { S.player.credits[g.id] = {n, text}; },
-    () => { S.player.credits[g.id] = {n, text: "", failed: Date.now()}; })
-    .then(() => { const el = S.player.creditLine; if (el && el.getAttribute("data-game") === g.id) playerCreditShow(el, S.player.credits[g.id].text); });
+  const music = playerCreditMusic(g);
+  playerCreditRead(g).then(songs => { S.player.credits[g.id] = {n, text: playerAlbumCredit(music.map(([, p]) => songs[p])), songs}; },
+    () => { S.player.credits[g.id] = {n, text: "", songs: {}, failed: Date.now()}; })
+    .then(() => playerCreditLanded(g));
   return null;
+}
+export function playerCreditOf(g) { const e = playerCreditEntry(g); return e ? e.text : null; } // the page's "Music by" text; null while read
+// a read landed: the open page's line and song lines fill in place (nothing redraws under the finger), and the lock
+// screen takes the playing song's credit
+function playerCreditLanded(g) {
+  const e = S.player.credits[g.id]; if (!e || e.loading) return;
+  const el = S.player.creditLine;
+  if (el && el.getAttribute("data-game") === g.id) playerCreditShow(el, e.text);
+  const rows = S.player.creditRows;
+  if (rows && rows.id === g.id) { const lines = playerSongCreditLines(g, e); for (const r of rows.rows) psSongSubSet(r.row, [lines[r.path], r.listen].filter(Boolean).join(" · ")); }
+  if (S.currentPath && g.all.some(([, p]) => p === S.currentPath)) playerBar();
+}
+// the lock screen's artist (plan §4.2): the playing song's own credit, else the album's artist (album.json)
+export function playerNowArtist(g, path) {
+  if (!g || !path) return "";
+  const e = playerCreditEntry(g);
+  return (e && e.songs && String(e.songs[path] || "").trim()) || g.artist || "";
 }
 function playerCreditShow(el, text) {
   el.textContent = text ? "Music by " + text : "";
@@ -885,10 +958,16 @@ function psSongRow(num, title, sub, onTap, on, fxTag) { // fxTag: a small grey E
   const t = document.createElement("span"); t.className = "pssongtitle"; t.textContent = title;
   if (fxTag) { const tg = document.createElement("span"); tg.className = "psfxtag"; tg.textContent = "Effect"; t.appendChild(tg); }
   b.append(n, t);
-  if (sub) { const s = document.createElement("span"); s.className = "pssongsub"; s.textContent = sub; b.appendChild(s); }
-  b.setAttribute("aria-label", (n.textContent ? n.textContent + " " : "") + title + (fxTag ? ", sound effect" : "") + (on ? ", playing" : "") + (sub ? ", " + sub : "")); // spans side by side read as one word to VoiceOver
+  b.psLabel = (n.textContent ? n.textContent + " " : "") + title + (fxTag ? ", sound effect" : "") + (on ? ", playing" : ""); // spans side by side read as one word to VoiceOver
+  psSongSubSet(b, sub);
   if (onTap) b.addEventListener("click", onTap);
   return b;
+}
+function psSongSubSet(b, sub) { // the row's grey line under the title ("" = none), and its spoken label
+  let s = b.psSub || null;
+  if (sub && !s) { s = document.createElement("span"); s.className = "pssongsub"; b.appendChild(s); b.psSub = s; }
+  if (s) { s.textContent = sub || ""; s.style.display = sub ? "" : "none"; }
+  b.setAttribute("aria-label", b.psLabel + (sub ? ", " + sub : ""));
 }
 // the list's place is the game row last opened (S.player.libAt), not a pixel offset: rows change height (a title
 // wraps, an import adds games), and it is a device pref so a closed sheet or a relaunch comes back to it
@@ -1028,7 +1107,7 @@ function renderLibrary(body) {
   if (page) { renderGamePage(body, page); return; }
   if (S.player.libGame) { S.player.libGame = null; playerPrefsSave(); } // a game that went (removed, replaced) leaves the list; saved only on a change (a list re-renders on every job change)
   S.player.libFocus = false;
-  const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Search games, systems, songs"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
+  const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Search games, systems, songs, composers"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
   body.appendChild(search);
   const seg = (label, opts, cur, set) => { // a two-way switch: A–Z | By system, List | Grid
@@ -1121,9 +1200,10 @@ function renderLibrary(body) {
     list.appendChild(row);
     const q = (S.player.search || "").trim().toLowerCase().replace(/\s+/g, " ");
     if (q && !playerSystemQuery(q)) for (const [title, path] of g.songs) { // a search's song hits, under their game: a tap plays
-      if (!title.toLowerCase().includes(q)) continue;
+      const byCredit = !!shown.creditHits && shown.creditHits.has(path); // found by its composer: the name under it says why
+      if (!title.toLowerCase().includes(q) && !byCredit) continue;
       const i = g.songs.findIndex(([, p]) => p === path);
-      list.appendChild(psSongRow("", title, "", () => playerQueueStart(g.songs, i), path === S.currentPath, (g.tagged || []).includes(path))).classList.add("pshit");
+      list.appendChild(psSongRow("", title, byCredit ? shown.creditOf[path] : "", () => playerQueueStart(g.songs, i), path === S.currentPath, (g.tagged || []).includes(path))).classList.add("pshit");
     }
     if (q && !playerSystemQuery(q)) for (const [title, path] of g.effects || []) { // an effect a search finds: tagged, and a tap plays it alone
       if (!title.toLowerCase().includes(q)) continue;
@@ -1242,7 +1322,10 @@ function renderGamePage(body, g) {
   if (g.songs.length) acts.append(pb, sb); // a game that is all sound effects has nothing for Play or Shuffle to play
   const credit = document.createElement("span"); credit.className = "psgamecredit"; credit.id = "playergamecredit"; credit.setAttribute("data-game", g.id);
   S.player.creditLine = credit;
-  playerCreditShow(credit, playerCreditOf(g)); // null while the file is read: hidden until it lands, so nothing jumps for a game with none
+  const creditE = playerCreditEntry(g); // null while the file is read: hidden until it lands, so nothing jumps for a game with none
+  playerCreditShow(credit, creditE ? creditE.text : null);
+  const creditLines = playerSongCreditLines(g, creditE); // a mixed album: a song not by its main credit names its own
+  S.player.creditRows = {id: g.id, rows: []};
   const heard = listenOf(g.all.map(([, p]) => p));
   const listen = document.createElement("span"); listen.className = "psgamelisten"; listen.id = "playergamelisten"; // ./listen.js: absent until something was heard
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
@@ -1264,7 +1347,9 @@ function renderGamePage(body, g) {
   }
   (ranked ? listenRanked(g.songs) : g.songs).forEach(([title, path], n) => {
     const on = path === S.currentPath, i = ranked ? g.songs.findIndex(([, p]) => p === path) : n;
-    const r = psSongRow(String(n + 1), title, listenLine(listenRow(path)), null, on, tagged.has(path));
+    const listen = listenLine(listenRow(path));
+    const r = psSongRow(String(n + 1), title, [creditLines[path], listen].filter(Boolean).join(" · "), null, on, tagged.has(path));
+    S.player.creditRows.rows.push({path, row: r, listen});
     playerHoldable(r, g, path, () => playerQueueStart(g.songs, i));
     if (on) nowRow = r;
     songs.appendChild(r);
@@ -1780,7 +1865,8 @@ export function initPlayer1() {
   initPlayerScrub();
   playerLayout();
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
-  setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000);
+  setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
+    .then(() => impCreditsBackfill()).then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000); // then the composer credits (capture.js impCreditsBackfill: only while the song store is live)
   // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
   // and when another tab of the web player changed the list
   const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
