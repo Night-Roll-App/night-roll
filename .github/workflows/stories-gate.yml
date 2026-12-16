@@ -1,0 +1,12 @@
+name: stories
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  issue_comment:
+    types: [created, edited, deleted]
+  issues:
+    types: [closed, edited]
+permissions: { contents: read, pull-requests: read, issues: write, actions: write }
+jobs:
+  stories:
+    uses: joshcough/roundhouse/.github/workflows/stories.yml@main
