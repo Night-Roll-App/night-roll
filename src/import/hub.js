@@ -525,7 +525,8 @@ export async function openPickedFileList(files) { // File objects from the picke
     if (!files.length) return;
   }
   const bigZip = PLAYER && files.length === 1 && zipName(files[0].name) && (files[0].size || 0) >= importPartBytes(); // read in pieces, below
-  if ((files.length < 2 && !bigZip) || !files.every(f => zipName(f.name))) {
+  const shellZips = PLAYER && files.length > 0 && files.every(isRef); // the Retro shell's copy by address (nativeIncoming): the queue keeps the address, never the bytes
+  if ((files.length < 2 && !bigZip && !shellZips) || !files.every(f => zipName(f.name))) {
     let loaded = [];
     for (const f of files) {
       if (pickedFolderOf(f).zip && /^\./.test(f.name)) continue; // a folder's hidden files (.DS_Store, ._x) are the system's, not his
@@ -544,7 +545,7 @@ export async function openPickedFileList(files) { // File objects from the picke
     await impNotesRefresh(); // impZipKnown: a zip whose songs lost their notes imports again
     for (let i = 0; i < files.length; i++) {
       at(i, files.length);
-      let zipKey = null; try { zipKey = await impZipKey(files[i].name, files[i]); } catch (err) { zipKey = null; }
+      let zipKey = null; try { zipKey = await impZipKey(files[i].name, pickedBlob(files[i])); } catch (err) { zipKey = null; }
       const known = zipKey && impZipKnown(zipKey);
       if (known) { // imported before and unchanged (#1415): listed, not read
         for (const d of known) if (!add({kind: null, label: titleCaseSlug(d.split("/").pop()), count: 0, titles: null, files: [], m3us: [], already: true, zipKey})) return;
@@ -1094,11 +1095,12 @@ export function pickFolder() {
 }
 // The Retro Player shell's Import plugin (app-player ImportPlugin): every file handed to the app — "Open in", the
 // share sheet, AirDrop, a folder picked with ＋ Folder… — arrives as one batch {batch, files: [{name, path, url, size}]}
-// (nr-incoming). Each file is fetched from the shell's copy as a Blob (nativeOpenUrl's base64 string through the
-// bridge made a 300 MB zip a 400 MB string plus copies) and goes the picker's own way, openPickedFileList: "already
-// in, skipped", one zip at a time, resume. The shell's copy goes (Import.done) when the import is over, failed or not —
-// the import has kept its own copy for resume (impSrcPut) before its first song. A shell without the plugin still
-// hands over through appUrlOpen → nativeOpenUrl.
+// (nr-incoming). Zips of chip music stay in the shell's copy, held by address (folderRef) and read in ranges at their
+// turn; anything else is fetched from it as a Blob (nativeOpenUrl's base64 string through the bridge made a 300 MB zip
+// a 400 MB string plus copies). Either way it goes the picker's own way, openPickedFileList: "already in, skipped", one
+// zip at a time, resume. The shell's copy goes (Import.done) when the import is over, failed or not, a resumed one too
+// (impBatchDone); for zips it is the import's one copy (#1134: the kept record holds their address, not their bytes).
+// A shell without the plugin still hands over through appUrlOpen → nativeOpenUrl.
 export function nativeImport() {
   const c = typeof window !== "undefined" && window.Capacitor;
   return (c && c.isNativePlatform && c.isNativePlatform() && c.Plugins && c.Plugins.Import) || null;
@@ -1135,6 +1137,19 @@ function handedOverMidi(bytes, name) {
 export function folderRef(e) {
   const url = String(e.url || ""), m = /\/incoming\/(b[0-9]+-[0-9A-Fa-f-]+\/.+)$/.exec(url), w = /\/Import\/\.working\/(.+)$/.exec(url);
   return {name: String(e.name || "file"), nrPath: String(e.path || e.name || ""), size: +e.size || 0, nrUrl: url, ...(m ? {nrRel: m[1]} : {}), ...(w ? {nrWork: w[1]} : {}), ...(e.item ? {nrItem: String(e.item)} : {})};
+}
+// a zip of the shell's copy that may hold chip music, from its directory alone (two Range reads): false when it holds only
+// MIDI, SoundFonts, recordings or notes (the picker's way reads those), or when its directory cannot be read (the picker's
+// way says why)
+const NOT_CHIP = /\.(midi?|smf|kar|rmi|sf2|wav|mp3|m4a|aac|flac|ogg|opus|aiff?|caf|txt|md|nfo|pdf|jpe?g|png|gif)$/i;
+export async function shellZipIsChip(ref) {
+  try {
+    const size = ref.size || 0;
+    if (!size) return false;
+    const eo = zipEocdOf(await pickedRange(ref, Math.max(0, size - ZIP_TAIL), size));
+    const entries = zipCdEntries(await pickedRange(ref, eo.cdOff, eo.cdOff + eo.cdSize), 0, eo.count);
+    return entries.some(en => !zipJunk(en) && !NOT_CHIP.test(en.name));
+  } catch (err) { return false; }
 }
 // ---- The Import folder (Retro Player; nr plans/2026-12-04-import-folder.md step 7). The shell (RetroInbox) claims what he
 // put in Files › On My iPad › Retro Player › Import (or dropped on the app's name from a Mac) and sends it as one batch:
@@ -1310,6 +1325,18 @@ export async function nativeIncoming(batch) {
     return false;
   }
   try {
+    // zips of chip music (#1134): held by address, as a folder's files are (folderRef). The queue reads each from the shell's
+    // copy at its turn and its kept record holds the address, so an import keeps ONE copy of the zips (the shell's, until
+    // done), not that copy plus the same bytes again in IndexedDB. A zip of only MIDI, SoundFonts or recordings goes the
+    // picker's way below, as before.
+    const refs = list.length && list.every(e => zipName(e.name)) ? list.map(e => folderRef({...e, path: e.name})) : null;
+    if (refs && (refs.length > 1 || await shellZipIsChip(refs[0]))) {
+      stop();
+      closeFileMenus();
+      S.impBatchIn = batch && batch.batch || null;
+      try { await openPickedFileList(refs); } finally { S.impBatchIn = null; }
+      return true;
+    }
     for (const e of list) {
       try {
         const r = await fetch(e.url);

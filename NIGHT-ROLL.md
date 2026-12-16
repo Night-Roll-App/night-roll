@@ -1995,7 +1995,13 @@ on the main thread, in blocks with the thread handed back between them:
   single pick, so the names match); the queue keeps `{zipFile, zipName,
   part}` per game, not bytes, and `openChipAlbum` reads that zip again on
   the game's turn. `impQueueRun(albums, open, resume, feed)`: feed adds
-  games while the screen is up. The kept pick (impsrc) stores the Files.
+  games while the screen is up. The kept pick (impsrc) stores the Files —
+  or, for zips the Retro shell hands over (share sheet, Open in), their
+  address in its Caches/incoming copy (`folderRef`, read in ranges by
+  `pickedBytes`), never their bytes: an import keeps ONE copy (#1134).
+  `nativeIncoming` sends a lone zip the old Blob way only when its
+  directory (`shellZipIsChip`) holds no chip music (MIDI, SoundFonts,
+  recordings).
 - Progress: a row's percent and its job item change only when the whole
   percent does; `impPaintSoon(job)` paints the summary, bar, button and
   album list once per frame (rAF with a 100 ms timer behind it).
