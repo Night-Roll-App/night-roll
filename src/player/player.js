@@ -45,6 +45,7 @@ import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-mod
 import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
 import { cloudStateSoon } from "./cloud-state.js";
+import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
@@ -1651,6 +1652,50 @@ function renderSettings(body) {
       body.appendChild(row);
     }
   }
+  playerSpaceSettings(body);
+}
+// Settings › STORAGE (night-roll#25, ./space.js): what each kind takes on this device, and Clear caches
+export const PLAYER_SPACE_ROWS = [["games", "Games", "the music files you imported"], ["songs", "Songs", "notes, names and your marks"],
+  ["covers", "Covers", "box art"], ["imports", "Import copies", "kept while an import runs, gone when it ends"], ["caches", "Caches", "shared audio and cover look-ups"]];
+function playerSpaceSettings(body) {
+  body.appendChild(head("STORAGE · what the app keeps on this " + playerDeviceWord()));
+  const sp = S.player.space;
+  const res = sp && sp.res;
+  if (!impRunning()) spaceRefresh(false, () => { if (S.player.tab === "settings" && (!res || S.player.space.res !== res)) playerSheetRender(); });
+  const list = document.createElement("div"); list.className = "psspace"; list.id = "pspace"; list.setAttribute("role", "list");
+  for (const [k, name, what] of PLAYER_SPACE_ROWS) {
+    if (k === "imports" && !(res && res.imports > 0)) continue; // only while there is one
+    const r = document.createElement("div"); r.className = "psspacerow"; r.setAttribute("role", "listitem"); r.id = "pspace-" + k;
+    const l = document.createElement("span"); l.className = "psspacename";
+    const n = document.createElement("span"); n.textContent = name;
+    const w = document.createElement("span"); w.className = "meta"; w.textContent = what;
+    l.append(n, w);
+    const v = document.createElement("span"); v.className = "psspacesize"; v.textContent = res ? spaceFmt(res[k]) : "…";
+    r.append(l, v);
+    list.appendChild(r);
+  }
+  body.appendChild(list);
+  const row = document.createElement("div"); row.className = "row";
+  const t = document.createElement("p"); t.className = "meta pstatus"; t.style.flex = "1"; t.id = "pspaceline"; t.setAttribute("aria-live", "polite");
+  t.textContent = S.player.spaceSaid || (res ? "Clear caches never removes a game, a song, a mark or a cover." : impRunning() ? "Measured when the import ends." : "Measuring…");
+  const b = document.createElement("button"); b.type = "button"; b.id = "pspaceclear"; b.textContent = "Clear caches";
+  b.disabled = !res || !(res.caches > 0);
+  b.addEventListener("click", () => playerClearCachesAsk());
+  row.append(t, b);
+  body.appendChild(row);
+}
+export function playerClearCachesAsk() { // a question first: the words say what goes and what stays
+  const res = S.player.space && S.player.space.res;
+  return appConfirm("Clear caches?", "Shared audio and cover look-ups" + (res ? " (" + spaceFmt(res.caches) + ")" : "") + " leave this " + playerDeviceWord() + ". Your games, songs, marks and covers stay. Cover look-ups come back the next time covers are found.", "Clear caches", "Cancel")
+    .then(ok => ok ? playerClearCaches() : null);
+}
+export async function playerClearCaches() {
+  const freed = await spaceClearCaches();
+  S.player.spaceSaid = "Cleared " + spaceFmt(freed) + ". Your games, songs and covers are all still here.";
+  setInfo("caches cleared: " + spaceFmt(freed));
+  await spaceRefresh(true);
+  if (S.player.tab === "settings") playerSheetRender();
+  return freed;
 }
 function proxySlider(id, evt, label, fmt) {
   const src = $(id);
