@@ -113,4 +113,5 @@ file or the save state, never from a per-game table.
 |---|---|
 | `split/` | `check.mjs` enforces the module rules of `docs/split-plan.md` §3.6 (layers, no top-level `let`, port imports); `move.mjs` and friends did the split. |
 | `vendor/` | acorn (parser) for the checker — Node-only, never shipped. |
+- tools/storage-measure.mjs — what a Retro Player library takes by kind (originals, as zips, captures, rendered audio) for a folder of rips, with the catalog's captures as the notes; facts only (night-roll#25).
 - tools/usage-report.mjs — merge the web "Copy usage" JSON and the native usage.json into a ranked table of feature use (counts only).

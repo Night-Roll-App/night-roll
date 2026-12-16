@@ -273,7 +273,8 @@ export function appConfirmImpl(title, body, okLabel, cancelLabel, opts = {}) { /
       if (opts.cancelFirst) { row.insertBefore(cancel, ok); cancel.style.marginLeft = "auto"; ok.style.marginLeft = ""; }
       else { row.insertBefore(ok, cancel); ok.style.marginLeft = ""; cancel.style.marginLeft = "auto"; } // every other confirm keeps its order
     }
-    const done = v => { sheet.classList.remove("on"); ok.onclick = cancel.onclick = null; res(v); };
+    ok.classList.toggle("cfdanger", !!opts.danger); // opts.danger: the answer deletes something — the style guide's Destructive kind
+    const done = v => { sheet.classList.remove("on"); ok.onclick = cancel.onclick = null; ok.classList.remove("cfdanger"); res(v); };
     ok.onclick = () => done(true);
     cancel.onclick = () => done(false);
     sheet.classList.add("on");
