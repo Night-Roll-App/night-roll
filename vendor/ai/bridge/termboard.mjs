@@ -2,7 +2,7 @@
 // bridge/termboard.mjs: the terminal board (web board plan, batch 3, step 16). A compact, read-only live view of the
 // bridge in a terminal: what Claude is doing, the agents by group, the to-dos (ready by kind, blocked counts), the MRs
 // that need a look and the open question count. Plain node, no dependencies, so it runs wherever bridge/ is checked out.
-//   node bridge/termboard.mjs [--once] [--port 8787] [--host 127.0.0.1] [--token <t>]     (BRIDGE_TOKEN, BRIDGE_PORT too)
+//   node bridge/termboard.mjs [--once] [--port N] [--host 127.0.0.1] [--token <t>]     (BRIDGE_TOKEN, BRIDGE_PORT too)
 //   <an app's bridge shim> --board [--once] ...                                             (server.mjs main() passes it here)
 // It reads GET /v1/status, /v1/agents, /v1/todos and /v1/changes as a program on this Mac: no browser headers, so the
 // browser lock (--web none) lets it in as it lets the CLI in, and no board key (that is for the web page). A bridge with
@@ -15,6 +15,8 @@
 import {realpathSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {resolveBridge, BridgeTargetError} from "../tools/bridge-target.mjs";
+import {agoText, spanText} from "./served.mjs";
 
 export const ROUTES = ["/v1/status", "/v1/agents", "/v1/todos", "/v1/changes"];
 const KIND_NAMES = [["for-you", "For you"], ["for-claude", "For Claude"], ["result", "Results"], ["open", "Open"]];
@@ -43,8 +45,7 @@ export function boardLines(d, o = {}) {
   const st = d.status || {}, agents = (d.agents && d.agents.agents) || [], todos = (d.todos && d.todos.todos) || [], changes = (d.changes && d.changes.changes) || [];
   const cards = (st.cards || []).length, holds = (st.asks || []).length;
   const ai = st.aiState || (st.aiLive ? "live" : "offline");
-  L.push(c.gold("NIGHT // ROLL") + " " + c.bold("board") + c.dim(" · " + (o.where || "")) + c.dim(" · ") + (ai === "live" ? c.green("Claude live") : ai === "busy" ? c.gold("Claude busy") : c.dim("Claude " + ai)) +
-    (st.now && st.now.text ? c.dim(" · ") + st.now.text : ""));
+  L.push(c.gold("NIGHT // ROLL") + " " + c.bold("board") + c.dim(" · " + (o.where || "")) + c.dim(" · ") + (ai === "live" ? c.green("Claude live") : ai === "busy" ? c.gold("Claude busy") : c.dim("Claude " + ai)));
   L.push((cards ? c.gold(plural(cards, "question") + " for you") : c.dim("no questions")) + (holds ? c.dim(" · ") + c.gold(plural(holds, "card") + " waiting in the app") : "") +
     c.dim(" · " + (o.error ? "" : "checked " + clock(o.at || now))) + (o.error ? c.red("not answering: " + o.error) : ""));
   L.push("");
@@ -125,11 +126,12 @@ export function fit(lines, width, height) {
 
 export async function runTermBoard(argv, env = process.env, io = {out: process.stdout, inp: process.stdin}) {
   const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : d; };
-  const port = +flag("--port", env.BRIDGE_PORT || 8787), host = flag("--host", env.BRIDGE_HOST || "127.0.0.1");
-  const token = flag("--token", env.BRIDGE_TOKEN || "");
-  const base = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;
+  // which bridge: tools/bridge-target.mjs (audit A1); a profile that names none is refused, never a default port
+  let t; try { t = resolveBridge({env, port: flag("--port", null), host: flag("--host", null), token: flag("--token", null)}); }
+  catch (err) { if (!(err instanceof BridgeTargetError)) throw err; process.stderr.write("board: " + err.message + "\n"); return 2; }
+  const base = t.url, token = t.token;
   const headers = token ? {authorization: "Bearer " + token} : {};
-  const where = host + ":" + port;
+  const where = t.hostport;
   if (argv.includes("--once")) {
     try {
       const d = await fetchBoard(base, headers);
@@ -171,14 +173,13 @@ const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 const kindOf = t => (KIND_NAMES.some(([k]) => k === t.kind) ? t.kind : "for-you");
 const waitText = w => w.todo != null ? "#" + w.todo : w.change != null ? "MR " + w.change : `agent "${w.label || w.agent}"`;
 const clock = t => { const d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":"); };
-function ago(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + "m ago" : s < 86400 ? Math.round(s / 3600) + "h ago" : Math.round(s / 86400) + "d ago"; }
-function span(ms) { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0"); }
-// The row's sentence with its time tokens filled (agents.mjs: {last-ago} {last} {state} {when} {ship}), then its step.
+const ago = agoText, span = spanText; // the one time spec (served.mjs; to-do #195), as the board and the app
+// The row's sentence with its time tokens filled (agents.mjs: {last-ago} {last} {state} {when} {ship} {stall}), then its step.
 function agentLine(a, now) {
   const s = a.show || {};
   const when = a.finishedAt || a.endedAt;
   let line = String(s.line || a.state || "").replace(/\{last-ago\}/g, ago(now - (a.lastAt || a.startedAt || now))).replace(/\{last\}/g, span(now - (a.lastAt || a.startedAt || now)))
-    .replace(/\{state\}/g, span(now - (a.stateAt || a.startedAt || now))).replace(/\{when\}/g, when ? clock(when) : "").replace(/\{ship\}/g, a.ship && a.ship.at ? clock(a.ship.at) : "");
+    .replace(/\{state\}/g, span(now - (a.stateAt || a.startedAt || now))).replace(/\{when\}/g, when ? clock(when) : "").replace(/\{ship\}/g, a.ship && a.ship.at ? clock(a.ship.at) : "").replace(/\{stall\}/g, a.stall && a.stall.since ? clock(a.stall.since) : "");
   if (s.bar && s.bar.total) line += " · " + s.bar.done + "/" + s.bar.total;
   if (s.step !== false && a.status) line += " · " + a.status;
   return line;

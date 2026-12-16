@@ -11,8 +11,8 @@
 //   node tools/ai-sync.mjs --from ../claude-bridge             # a local working copy (dev loop) — marks VERSION dirty
 //   node tools/ai-sync.mjs --check                             # npm test: hashes match, not dirty
 //
-// Copies only web/, bridge/ (if present), LICENSE, README.md — never the
-// library's own tests/tools. Writes vendor/ai/VERSION (`<ref> <full sha>`,
+// Copies web/, bridge/ (if present), LICENSE, README.md plus every file they
+// import (tools/ai-imports.mjs) — never the library's own tests or other tools. Writes vendor/ai/VERSION (`<ref> <full sha>`,
 // ref "dirty" for --from) and vendor/ai/files.json (path → sha256), and
 // rewrites sw.js's `const AI_LIB = "<sha7>";` line so the SW cache name
 // (CACHE = "night-roll-" + SW_VERSION + "-" + AI_LIB) turns over whenever
@@ -28,6 +28,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyImportClosure, vendoredMissing } from "./ai-imports.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const VENDOR_DIR = path.join(ROOT, "vendor", "ai");
@@ -71,6 +72,10 @@ function copyIncluded(srcRoot, destRoot) {
       }
     } else { mkdirSync(path.dirname(dest), { recursive: true }); copyFileSync(src, dest); }
   }
+  // bridge/*.mjs import ../tools/*.mjs (report-result, bridge-target, …): copy
+  // whatever the vendored code imports, transitively, so no list goes stale.
+  const extra = copyImportClosure(srcRoot, destRoot, ["web", "bridge"]);
+  if (extra.length) console.log(`ai-sync: also copied imported files: ${extra.join(", ")}`);
 }
 
 function writeManifests(destRoot, ref, sha) {
@@ -131,6 +136,7 @@ function doCheck() {
   // (e.g. a hand edit that added a file) must fail too
   const onDisk = new Set(walkFiles(VENDOR_DIR).filter((r) => r !== "VERSION" && r !== "files.json"));
   for (const rel of onDisk) if (!(rel in files)) problems.push(`not in files.json: ${rel}`);
+  for (const m of vendoredMissing(VENDOR_DIR, ["web", "bridge"])) problems.push(`unresolved import: ${m.from} -> ${m.spec}`);
   if (problems.length) {
     console.error("ai-sync --check FAILED — edit in claude-bridge, then sync\n  " + problems.join("\n  "));
     process.exit(1);
