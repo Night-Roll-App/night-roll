@@ -120,7 +120,7 @@ Plan: night-roll-guitar docs/plans/2026-12-03-rhythm-review.md (f752717f). G0a (
 - Josh's phone: Chrono Trigger / FF6 / DK64 order comes from the .m3u inside the zips we built; fixed zips are in the agent scratchpad m3u/built-fixed/ — importing them replaces those games in game order.
 
 ## Queue: Retro Player replace follow-ups (third pass, retro-player docs/plans/2026-12-02-easy-legal-import-third-pass.md)
-Items 1-4 FIXED 2026-12-16 (night-roll#21, branch retro-notes; tests/player.test.mjs "#21 AC1".."#21 AC4"): a "declared N/D" ts- stash counts as his; the purge keeps a key a newer record also holds; Undo marks an unfinished record undone before any song comes back (no mark written = nothing put back, still undoable); "updated" only when old songs moved (none moved = new; no room for the safety copy = "added beside its old version (storage is full)").
+Items 1-4 FIXED 2026-12-16 (night-roll#21, branch retro-notes; tests/player.test.mjs "#21 AC1".."#21 AC4"): a "declared N/D" ts- stash counts as his; the purge keeps a key a newer record also holds; Undo marks an unfinished record undone before any song comes back (no mark written = nothing put back, still undoable); "updated" only when old songs moved (none moved: "1 added, old version kept (it has your notes)" / "(storage full)"). Still "new": a changed zip whose old songs were ALL annotated before the import (no plan is made; older behaviour).
 Carried over (re-review F9): Up next index when the playing song has no successor; the wider record list if replace ever leaves the Player; time the index reads on his library.
 
 ## Night Roll: game covers in File → Open (Josh #783/#785, 2026-12-15; plan docs/plans/2026-12-15-covers-in-night-roll.md)

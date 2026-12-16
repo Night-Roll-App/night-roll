@@ -3008,7 +3008,7 @@ test("replace, re-review F4-F8: Undo that cannot put everything back says so and
   assert.deepEqual([f.full, f.removed], [true, []], "nothing moved");
   assert.equal(app.run(`importDraftKeys().filter(k => k.startsWith("albums/gb/town/")).length`), 3);
   app.context.__q = {albums: [{st: "done", keptOld: true}, {st: "already"}]};
-  assert.equal(app.run("impTally(__q)"), "1 added beside its old version (storage is full), 1 unchanged", "nothing moved: not \"updated\" (night-roll#21)");
+  assert.equal(app.run("impTally(__q)"), "1 added, old version kept (storage full), 1 unchanged", "nothing moved: not \"updated\" (night-roll#21)");
 });
 // night-roll#21: replacing a game never loses or hides his notes (third-pass follow-ups 1-4)
 test("#21 AC1: a song whose only mark is a declared meter (the ff1roll-ts- stash says \"declared N/D\") counts as annotated and is kept on replace: not planned, not moved by a finish, kept by the purge", async () => {
@@ -3095,11 +3095,11 @@ test("#21 AC4: the finished screen says \"updated\" only when something moved", 
   app.run(`__a = {st: "done"}; __r = impReplaceFinish(__plan, []); impReplaceNote(__a, __r)`);
   assert.deepEqual(j(app.run("__r.removed")), [], "nothing moved");
   app.context.__q = {albums: [j(app.run("__a")), {st: "already"}]};
-  assert.equal(app.run("impTally(__q)"), "1 new, 1 unchanged", "a plan that moved nothing is not \"updated\"");
+  assert.equal(app.run("impTally(__q)"), "1 added, old version kept (it has your notes), 1 unchanged", "a plan that moved nothing is not \"updated\"");
   app.run(`__a = {st: "done"}; impReplaceNote(__a, {removed: [], moved: {}, trash: null, full: true})`);
   app.context.__q = {albums: [j(app.run("__a")), {st: "already"}]};
   assert.doesNotMatch(app.run("impTally(__q)"), /updated/, "no room for the safety copy: nothing moved, not \"updated\"");
-  assert.equal(app.run("impTally(__q)"), "1 added beside its old version (storage is full), 1 unchanged");
+  assert.equal(app.run("impTally(__q)"), "1 added, old version kept (storage full), 1 unchanged");
   app.run(`__a = {st: "done"}; impReplaceNote(__a, {removed: ["x", "y"], moved: {}, trash: "nr-imp-trash-x"})`);
   app.context.__q = {albums: [j(app.run("__a")), {st: "already"}]};
   assert.equal(app.run("impTally(__q)"), "1 updated, 1 unchanged", "songs moved aside: updated");

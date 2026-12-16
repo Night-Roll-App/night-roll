@@ -1253,10 +1253,12 @@ export function impPlanDrop(id, i) { if (!id) return; const all = impPlansRead()
 // key (Undo), null when nothing moved or the safety copy could not be written (then nothing moves).
 export function impReplaceFinish(plan, written) {
   const keep = new Set(written.map(w => w.key)), moved = {}, songs = [];
+  let stayed = 0; // annotated since the plan: they stay beside the new songs (the finished screen says so)
   for (const o of plan.old) {
     if (keep.has(o.key)) continue;
     const raw = songLS.getItem(draftStoreKey(o.key));
-    if (raw == null || impHasAnnotations(o.key)) continue; // gone already; annotated since the plan: it stays
+    if (raw == null) continue; // gone already
+    if (impHasAnnotations(o.key)) { stayed++; continue; } // annotated since the plan: it stays
     const next = (o.src && written.find(w => w.src === o.src)) || (o.order && written.find(w => w.order === o.order)) || null;
     if (next) {
       moved[o.key] = next.key;
@@ -1265,7 +1267,7 @@ export function impReplaceFinish(plan, written) {
     }
     songs.push([o.key, raw]);
   }
-  if (!songs.length) return {removed: [], moved, trash: null};
+  if (!songs.length) return {removed: [], moved, trash: null, stayed};
   const at = Date.now(), zips = impZipsRead(), prev = {};
   for (const k of plan.prev || []) if (zips[k]) prev[k] = zips[k];
   const id = IMP_TRASH + new Date(at).toISOString().slice(0, 10) + "-" + at.toString(36) + Math.random().toString(36).slice(2, 5);
@@ -2429,15 +2431,20 @@ export function impPlayTarget(q) {
 }
 export function impReplaceNote(a, r) { // what a finished replace tells the tally (impTally)
   if (r.full) a.keptOld = true; // the safety copy could not be written: nothing moved, and the zip is not remembered (F8)
-  else if (r.removed.length) a.replaced = r.removed.length; // "updated" only when old songs moved aside (night-roll#21); none moved: new
+  else if (r.removed.length) a.replaced = r.removed.length; // "updated" only when old songs moved aside (night-roll#21)
+  else if (r.stayed) a.keptNoted = true; // none moved: every old song left has his notes, the new ones came in beside them
 }
 // the finished pick in games (Josh #1584, a whole library picked again): "38 updated, 359 unchanged", new games first
 export function impTally(q) {
   const n = st => q.albums.filter(st).length;
-  const fresh = n(a => a.st === "done" && !(a.replaced > 0) && !a.keptOld), upd = n(a => a.st === "done" && a.replaced > 0 && !a.keptOld), same = n(a => a.st === "already");
-  const kept = n(a => a.st === "done" && a.keptOld); // F8: the safety copy did not fit, the old songs are still beside the new (nothing moved: not "updated")
-  if (!upd && !same && !kept) return "";
-  return [fresh ? fresh + " new" : "", upd ? upd + " updated" : "", kept ? kept + (kept === 1 ? " added beside its old version" : " added beside their old versions") + " (storage is full)" : "", same ? same + " unchanged" : ""].filter(Boolean).join(", ");
+  const done = q.albums.filter(a => a.st === "done");
+  const kept = done.filter(a => a.keptOld).length; // F8: the safety copy did not fit, the old songs are still beside the new (nothing moved: not "updated")
+  const noted = done.filter(a => !a.keptOld && !(a.replaced > 0) && a.keptNoted).length; // nothing moved: the old songs left all have his notes
+  const upd = done.filter(a => !a.keptOld && a.replaced > 0).length, fresh = done.length - kept - noted - upd, same = n(a => a.st === "already");
+  if (!upd && !same && !kept && !noted) return "";
+  const beside = (k, why1, whyN) => k + " added, " + (k === 1 ? "old version kept (" + why1 + ")" : "old versions kept (" + whyN + ")");
+  return [fresh ? fresh + " new" : "", upd ? upd + " updated" : "", kept ? beside(kept, "storage full", "storage full") : "",
+    noted ? beside(noted, "it has your notes", "they have your notes") : "", same ? same + " unchanged" : ""].filter(Boolean).join(", ");
 }
 export function impUndoReplaced() { // Undo updates: the songs a replace moved aside come back beside the new ones
   const q = S.impQueue;
