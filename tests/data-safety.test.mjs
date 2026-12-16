@@ -397,13 +397,10 @@ test("bug 2 tests 1+2: the draft holds the whole song (raw ticks, whole: 1); a v
   assert.equal(d.tracks[0].notes.find(n => n.p === 44).t, BAR + 240 + 2 * BAR, "view tick + chopS");
 });
 
-test("bug 2 test 4 + Q10: a chopped composition is refused until native carves; with the gate open the .mid is whole and tempo bakes at the raw tick; notes.txt in the displayed frame with the chop header", async () => {
+test("bug 2 test 4 + Q10: a chopped composition publishes whole (story #20: native carves); the .mid is whole and tempo bakes at the raw tick; notes.txt in the displayed frame with the chop header", async () => {
   const {app, run} = await folderApp();
   const K = "albums/t/ds-pub.mid";
   await openChopped(app, K, {extra: [{b1: 2, q1: 1, b2: null, q2: null, text: "tempo: 90"}]});
-  await assert.rejects(app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`), /remove the chop to publish, or wait for the iPad update/);
-  assert.equal(await app.run(`folderRead(${JSON.stringify(K)})`), null, "refused before any write");
-  run(`nativeHonoursChop = () => true;`);
   await app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`);
   const mid = await folderMid(app, K);
   assert.deepEqual(mid.tracks.flatMap(tr => tr.notes.map(n => [n.t, n.p])), EIGHT.map(n => [n.t, n.p]), "the .mid is the whole song");
@@ -486,14 +483,11 @@ test("bug 2 test 9 (H4): an edit before the first carve survives — edit before
   assert.deepEqual(val(`[48, 45].map(p => song.tracks[2].notes.find(n => n.p === p).v)`), [55, 66]);
 });
 
-test("bug 2 test 10 + review M2: under a chop the Files mirror holds (Publish's rule); once the iPad can trim, it writes the whole .mid with tempo baked in raw ticks; notes.txt in the displayed frame with the chop header", async () => {
+test("bug 2 test 10 + review M2: under a chop the Files mirror writes the whole .mid with tempo baked in raw ticks; notes.txt in the displayed frame with the chop header", async () => {
   const {app, run} = await folderApp();
   const K = "albums/t/ds-mirror.mid";
   await openChopped(app, K, {extra: [{b1: 2, q1: 1, b2: null, q2: null, text: "tempo: 90"}]}); // view bar 2 = bar 4 of the whole song
   run(`globalThis.__w = {}; nativeFs = () => ({}); nativeDirHandle = () => null; folderWrite = async (p, d) => { __w[p] = d; };`);
-  assert.equal(await app.run(`filesMirror()`), false, "held while the iPad can't trim");
-  assert.deepEqual(app.run(`Object.keys(__w).length`), 0, "nothing written");
-  run(`nativeHonoursChop = () => true;`);
   assert.equal(await app.run(`filesMirror()`), true);
   const mid = JSON.parse(app.run(`JSON.stringify(parseMidi(__w[${JSON.stringify(K)}].buffer))`));
   assert.deepEqual(mid.tracks.flatMap(tr => tr.notes.map(n => n.p)), EIGHT.map(n => n.p), "whole");
@@ -506,8 +500,7 @@ test("bug 2 test 10 + review M2: under a chop the Files mirror holds (Publish's 
 test("bug 2 test 11: a not-open legacy chopped draft (view/unknown) is refused 'open it once first'; another song publishes", async () => {
   const {app, run} = await folderApp();
   const A = "albums/t/ds-legpub.mid", B = "albums/t/ds-plain.mid";
-  run(`nativeHonoursChop = () => true;
-       localStorage.setItem(draftStoreKey(${JSON.stringify(A)}), ${JSON.stringify(JSON.stringify({savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: VIEW37}]}))});
+  run(`localStorage.setItem(draftStoreKey(${JSON.stringify(A)}), ${JSON.stringify(JSON.stringify({savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: VIEW37}]}))});
        localStorage.setItem("ff1roll-notes-${A}", ${JSON.stringify(JSON.stringify([CHOP37[0]]))});
        localStorage.setItem(draftStoreKey(${JSON.stringify(B)}), ${JSON.stringify(JSON.stringify({savedStamp: 0, dirty: true, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: EIGHT}]}))});`);
   await assert.rejects(app.run(`publishSong(${JSON.stringify(A)}, ghHeaders("folder"), () => {})`), /saved while chopped by an older version — open it once first/);
@@ -555,6 +548,59 @@ test("Q8: no push evicts a safety Version — 25 AI 'Before update' pushes later
   const vs = val(`readVersions(${JSON.stringify(K)})`);
   assert.equal(vs.filter(v => v.safety).length, 1, "kept");
   assert.equal(vs.filter(v => !v.safety).length, 20);
+});
+
+// ---- story Night-Roll-App/night-roll#20: NR Native honours a chop as a view
+// (night-roll-ipad#18), so a chopped composition publishes whole
+test("story #20 AC1: Publish under a chop writes every note of the song plus the chop annotation — the .mid equals the same song published unchopped", async () => {
+  const {app} = await folderApp();
+  const U = "albums/t/ds-whole.mid", K = "albums/t/ds-whole-chopped.mid";
+  const tempo = [{b1: 4, q1: 1, b2: null, q2: null, text: "tempo: 90"}]; // bar 4 of the whole song, so it bakes at the same tick in both
+  await openChopped(app, U, {chop: [], extra: tempo});
+  await app.run(`publishSong(${JSON.stringify(U)}, ghHeaders("folder"), () => {})`);
+  await openChopped(app, K, {chop: CHOP37, extra: [{...tempo[0], b1: 2}]}); // view bar 2 = bar 4 of the whole song
+  await app.run(`publishSong(${JSON.stringify(K)}, ghHeaders("folder"), () => {})`);
+  const whole = await folderMid(app, U), chopped = await folderMid(app, K);
+  assert.deepEqual(chopped.tracks.flatMap(tr => tr.notes.map(n => [n.t, n.d, n.p, n.v])), EIGHT.map(n => [n.t, n.d, n.p, n.v]), "every note of the song");
+  assert.deepEqual(chopped.tracks, whole.tracks, "the chopped song's .mid is the unchopped song's, note for note");
+  assert.deepEqual(chopped.tempos.map(e => [e.tick, e.usq]), whole.tempos.map(e => [e.tick, e.usq]), "tempo at the same raw tick");
+  assert.equal(chopped.ppq, whole.ppq);
+  const list = JSON.parse(await folderTxt(app, K.replace(/\.mid$/, ".rollnotes.json"))).notes;
+  const chops = list.filter(n => n.type === "chop").map(n => [n.chop, n.at]);
+  assert.deepEqual(chops, [["start", [3, 1]], ["end", [7, 1]]], "the chop annotation is published with it, in the shape NR Native reads: " + JSON.stringify(list));
+  assert.ok(!JSON.parse(await folderTxt(app, U.replace(/\.mid$/, ".rollnotes.json"))).notes.some(n => n.type === "chop"), "setup: the unchopped song has none");
+});
+
+test("story #20 AC2: the chop refusal and 'or wait for the iPad update' are gone (code, help, manual)", async () => {
+  const {app} = await folderApp();
+  assert.equal(app.run(`typeof CHOP_REFUSAL`), "undefined", "no refusal message");
+  for (const f of ["src/sync/publish.js", "src/model/versions.js", "help/help.html", "docs/HELP.md"]) {
+    const s = readFileSync(new URL("../" + f, import.meta.url), "utf8");
+    assert.doesNotMatch(s, /wait for the iPad update/, f);
+    assert.doesNotMatch(s, /remove the chop to publish/, f);
+  }
+  const chopHelp = readFileSync(new URL("../help/help.html", import.meta.url), "utf8").match(/<dt>Chop<\/dt><dd>.*?<\/dd>/)[0];
+  assert.doesNotMatch(chopHelp, /Publish refuses/);
+});
+
+test("story #20 AC3: draft save and reload under a chop keep the notes outside the view — and the Files copy is the whole song", async () => {
+  const {app, run, val} = await folderApp();
+  const K = "albums/t/ds-ac3.mid";
+  await openChopped(app, K);
+  run(`globalThis.__w = {}; nativeFs = () => ({}); nativeDirHandle = () => null; folderWrite = async (p, d) => { __w[p] = d; };`);
+  run(`song.tracks[0].notes.find(n => n.p === 44).v = 99; saveDraft();`); // an edit inside the view (raw bar 4)
+  let d = await draftOf(app, K);
+  assert.equal(d.whole, 1);
+  assert.deepEqual(tp(d.tracks[0]), EIGHT.map(n => [n.t, n.p]), "saved: all eight bars");
+  await app.run(`openDraft(${JSON.stringify(K)})`); await app.run(`song.notesReady`);
+  assert.deepEqual(val(`song.tracks[0].notes.filter(n => !n.gone).map(n => n.p)`), [43, 44, 45, 46], "reloaded: the same view");
+  assert.equal(val(`song.tracks[0].notes.find(n => n.p === 44).v`), 99, "the edit is kept");
+  d = await draftOf(app, K);
+  assert.deepEqual(tp(d.tracks[0]), EIGHT.map(n => [n.t, n.p]), "reloaded and saved again: all eight bars");
+  assert.equal(await app.run(`filesMirror()`), true, "the Files copy follows under a chop");
+  assert.deepEqual(JSON.parse(app.run(`JSON.stringify(parseMidi(__w[${JSON.stringify(K)}].buffer).tracks[0].notes.map(n => n.p))`)), EIGHT.map(n => n.p), "Files: the whole song");
+  run(`rollnotes = rollnotes.filter(n => !/^chop:/.test(n.text)); finalizeNotes(); saveLocalNotes();`);
+  assert.deepEqual(val(`song.tracks[0].notes.filter(n => !n.gone).map(n => [n.p, n.v])`), EIGHT.map(n => [n.p, n.p === 44 ? 99 : 80]), "chop removed: every bar, the edit at its raw place");
 });
 
 // ---- code review (docs/plans/2026-12-01-data-safety-code-review.md)
