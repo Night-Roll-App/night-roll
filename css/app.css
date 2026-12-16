@@ -1897,6 +1897,19 @@
   #playerbody .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }
+  #confirmsheet #cfOk.cfdanger { background: #C23B48; border-color: #C23B48; color: #fff; } /* style guide: Destructive (bad-fill, white text 5.2:1) */
+  body[data-edition="player"] #confirmsheet button { min-height: 44px; } /* touch targets on the phone and tablet */
+  #playerbody .psspacefoot { flex-wrap: wrap; }
+  #playerbody .psspacefoot #pspaceline { flex: 1 1 14em; }
+  /* Settings › STORAGE (src/player/player.js playerSpaceSettings): one row a kind, name and what it is on the left, the
+     size on the right; at large text the size drops under the name instead of squeezing it */
+  #playerbody .psspace { display: flex; flex-direction: column; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel); }
+  #playerbody .psspacerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 44px; padding: 6px 12px; }
+  #playerbody .psspacerow + .psspacerow { border-top: 1px solid var(--grid); }
+  #playerbody .psspacename { display: flex; flex-direction: column; min-width: 0; flex: 1 1 12em; }
+  #playerbody .psspacename .meta { margin-left: 0; white-space: normal; color: var(--dim); } /* .meta pushes itself right (margin-left: auto); here it sits under the name */
+  #playerbody .psspacesize { font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+  #playerbody #pspaceclear { min-height: 44px; padding: 8px 14px; flex: none; }
   .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   .pstrack button { min-height: 40px; min-width: 40px; }
   .pstrack button.on { background: var(--accent); color: #fff; }
