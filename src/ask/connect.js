@@ -77,7 +77,7 @@ export function connectStatusLine() { // Settings › AI, under its Connect your
 export function connectConsent(host) { // the per-host consent words for a company's address, or null for any other host
   const p = CONNECT_PROVIDERS.find(q => connectHostOf(q) === host);
   if (!p) return null;
-  return appConfirm("Send to " + p.name + "?", "Each message sends your question, plus " + CONNECT_TEXT.payload + ", from this device straight to " + p.name + ", using your key. Nothing goes through us. Asked once.", "Send", "Cancel");
+  return appConfirm("Send to " + p.name + "?", "Each message sends your question, plus " + CONNECT_TEXT.payload + ", from this device straight to " + p.name + ", using your key. Nothing goes through us. Asked once.", "Send", "Cancel", {cancelFirst: true});
 }
 // Nothing set up yet: the remote backend at the default address, which has never answered as a bridge, and no company in use.
 export function connectNotSetUp() {
@@ -117,7 +117,10 @@ export function connectSettingsLine() {
   const el = document.getElementById("cfgaiconnectnow");
   if (el) aiSay(el, connectStatusLine());
 }
-function connectRefreshAll() { connectAskRow(); connectSettingsLine(); if (S.song) askRefresh(); }
+function connectRefreshAll() {
+  if (askstatus.textContent === "not sent") askstatus.textContent = ""; // a declined consent's note is about a send that is over: not shown on a chat that sent nothing since
+  connectAskRow(); connectSettingsLine(); if (S.song) askRefresh();
+}
 
 // ---- the sheet
 function connectShowPane(which) { // "choose" | "key"
@@ -185,7 +188,9 @@ export async function connectTest() {
     S.connectNudge = null;
     connectChoose(p.id);
     connectChoiceButtons();
+    document.getElementById("cnremoverow").style.display = "none"; // the pass line says it; the connected line and Remove key show when the sheet opens again
     aiSay(out, "✓ Works. Connected to " + p.name + ", using " + r.pick + ".");
+    if (typeof out.scrollIntoView === "function") out.scrollIntoView({block: "nearest"});
     connectRefreshAll();
     return true;
   } finally {

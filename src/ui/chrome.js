@@ -254,7 +254,7 @@ export function updateSyncBtnImpl() {
   const n = pendingSongs().length;
   btn.textContent = n ? "Publish (" + n + ")" : "Publish"; // one pending song is a count too (Josh: "the publish doesn't have a one"); shows even at N=0 once connected
 }
-export function appConfirmImpl(title, body, okLabel, cancelLabel) { // non-blocking confirm:
+export function appConfirmImpl(title, body, okLabel, cancelLabel, opts = {}) { // non-blocking confirm (opts.cancelFirst: Cancel, then the Primary, as the connect consent card):
   // window.confirm freezes the main thread AND every automation/CDP command
   // (the invisible-dialog page-freeze class, found by Josh 2026-08-19)
   // One sheet: a second ask while one is up waits its turn. It used to take
@@ -268,6 +268,11 @@ export function appConfirmImpl(title, body, okLabel, cancelLabel) { // non-block
     const ok = document.getElementById("cfOk"), cancel = document.getElementById("cfCancel");
     ok.textContent = okLabel || "OK";
     cancel.textContent = cancelLabel || "Cancel";
+    const row = ok.parentNode;
+    if (row && row.insertBefore) {
+      if (opts.cancelFirst) { row.insertBefore(cancel, ok); cancel.style.marginLeft = "auto"; ok.style.marginLeft = ""; }
+      else { row.insertBefore(ok, cancel); ok.style.marginLeft = ""; cancel.style.marginLeft = "auto"; } // every other confirm keeps its order
+    }
     const done = v => { sheet.classList.remove("on"); ok.onclick = cancel.onclick = null; res(v); };
     ok.onclick = () => done(true);
     cancel.onclick = () => done(false);

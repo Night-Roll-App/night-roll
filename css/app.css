@@ -1103,7 +1103,10 @@
      Settings text size "larger" (rem units follow --userscale). Test and save is the one Primary; the rest are Secondary. */
   .connectsheet { width: min(520px, 100%); font-family: var(--sans); }
   .connectsheet h2 { font-family: var(--sans); font-size: 1.125rem; letter-spacing: 0; color: var(--text); }
-  .connectsheet .sheetx { min-width: 44px; min-height: 44px; }
+  .connectsheet .sheetx { min-width: 44px; min-height: 44px; top: -6px; } /* sticky offsets start inside the sheet's 16px padding */
+  /* a header bar that stays put: the title on the panel colour, so scrolled steps pass under it, never under a bare × */
+  .connectsheet .sheetx + h2 { position: sticky; top: -16px; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--grid);
+    margin: -48px -16px 0; padding: 16px 68px 12px 16px; min-height: 0; }
   .connectsheet button { min-height: 44px; font-family: var(--sans); font-size: 0.9375rem; border-radius: 10px; padding: 8px 14px; }
   .connectsheet #cnchoose, .connectsheet #cnkeypane { display: flex; flex-direction: column; gap: 10px; }
   /* a way = a bordered card: its name and one line on the left, its Secondary button on the right (under them when narrow) */

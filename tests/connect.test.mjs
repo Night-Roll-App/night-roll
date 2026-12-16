@@ -89,7 +89,7 @@ test("AC2: Settings › AI has Connect your AI; the sheet leads with Paste a key
     ["Other server", "The address of a server you run yourself.", "cnother", "Set up"]]);
   assert.deepEqual([...sheet.matchAll(/<div class="cnstep"[^>]*>([^<]+)<\/div>/g)].map(m => m[1]), ["1. Pick the company", "2. Get a key at the company and copy it", "3. Paste it here and test it"]);
   assert.equal((sheet.match(/class="primary"/g) || []).length, 1, "Test and save is the sheet's one Primary");
-  assert.match(sheet, /<button class="primary" id="cntest">Test and save<\/button><\/div>\s*<p class="cnhint">If the key works, it is saved on this device and the chat uses it\.<\/p>/);
+  assert.match(sheet, /<button class="primary" id="cntest">Test and save<\/button><\/div>\s*<div class="status cnstatus" id="cnstatus"[^>]*><\/div>\s*<p class="cnhint">If the key works, it is saved on this device and the chat uses it\.<\/p>/);
   assert.match(sheet, /id="cnkeyin"[^>]*placeholder="Paste the key"/);
   assert.match(sheet, /<p id="cnremoveq">Remove the key from this device\?<\/p>/);
   assert.doesNotMatch(sheet, /id="cnnow"/, "no separate \"Not connected yet.\" line: the ways' buttons say what is in use");
@@ -175,7 +175,9 @@ test("AC4: Test tries the pasted key; a pass saves company + model + on, the key
   mode = "ok"; app.run(`document.getElementById("cnkeyin").value = "  ${KEY}\\n";`);
   assert.equal(await app.run(`connectTest()`), true);
   assert.equal(status(), "✓ Works. Connected to OpenAI, using gpt-5-mini.");
-  // the connected state: its line and a Secondary Remove key; the ways' button names the company
+  // the pass line (right under Test and save) is the one line saying so; opened again, the connected line and a Secondary Remove key
+  assert.equal(val(app, `document.getElementById("cnremoverow").style.display`), "none", "no second connected line under the pass line");
+  app.run(`document.getElementById("connectsheet").classList.remove("on"); openConnectSheet();`);
   assert.equal(val(app, `document.getElementById("cnremoverow").style.display`), "");
   assert.equal(val(app, `document.getElementById("cnconnected").textContent`), "✓ Connected to OpenAI");
   assert.equal(val(app, `document.getElementById("cnpaste").textContent`), "OpenAI ✓");
@@ -349,12 +351,17 @@ test("Consent: asked once per company, by the company's own name and host (not \
   const log = [];
   const ok = [{ choices: [{ delta: { content: "hi" } }] }, "[DONE]"];
   const app = await mkApp({ storage: connected("openai", "gpt-5-mini"), fetchImpl: companies(log, { openai: [ok, ok, ok], google: [ok] }) });
-  app.run(`appConfirmImpl = (title, body, ok, cancel) => { __asked.push(title); globalThis.__card = [title, body, ok, cancel]; return Promise.resolve(false); };`);
+  app.run(`appConfirmImpl = (title, body, ok, cancel, opts) => { __asked.push(title); globalThis.__card = [title, body, ok, cancel, opts]; return Promise.resolve(false); };`);
   await send(app, "first");
   assert.deepEqual(val(app, `__asked`), ["Send to OpenAI?"]);
-  assert.deepEqual(val(app, `__card`), ["Send to OpenAI?", "Each message sends your question, plus this song's notes and annotations, from this device straight to OpenAI, using your key. Nothing goes through us. Asked once.", "Send", "Cancel"], "the shared consent words");
+  assert.deepEqual(val(app, `__card`), ["Send to OpenAI?", "Each message sends your question, plus this song's notes and annotations, from this device straight to OpenAI, using your key. Nothing goes through us. Asked once.", "Send", "Cancel", {cancelFirst: true}], "the shared consent words; Cancel first, then Send");
   assert.equal(log.length, 0, "Cancel: nothing went to the company");
   assert.equal(val(app, `askinput.value`), "first", "the words stay in the box");
+  assert.equal(val(app, `askstatus.textContent`), "not sent", "a declined consent says so");
+  app.run(`connectRemove(); openAsk();`);
+  assert.equal(val(app, `askstatus.textContent`), "", "M5: not left on the empty chat after the key changes");
+  assert.equal(val(app, `document.getElementById("askconnectwords").textContent`), "No AI is connected yet.");
+  app.run(`saveCfg({aiConnect: {provider: "openai", model: "gpt-5-mini", on: true}}); localStorage.setItem("nr-ai-connect-key", ${JSON.stringify(KEY)});`);
   app.run(`appConfirmImpl = (title) => { __asked.push(title); return Promise.resolve(true); };`);
   await send(app, "second");
   await send(app, "third");
