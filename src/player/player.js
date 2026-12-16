@@ -24,7 +24,7 @@ import { CHIPS, chipModules, vaultFetch, chipVaultFile } from "../audio/chip.js"
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
 import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf, draftIsEffect, draftEffectUserOf, draftSetEffectUser, draftComposerUserOf, draftSetComposerUser } from "../model/album-order.js";
-import { appConfirmImpl as appConfirm } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
+import { appConfirmImpl as appConfirm, softFocus } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
 import { segTitle, titleCaseSlug, folderOf, slugTitle } from "../model/catalog.js";
 import { isCaptureKey, albumMetaCache, albumMetaFor } from "../model/provenance.js";
 import { bundledPath } from "../platform/folder.js";
@@ -779,7 +779,8 @@ export function playerAlbumCredit(credits) {
   }
   const names = [...tally.values()].sort((a, b) => b.n - a.n || a.first - b.first).map(t => t.name);
   const more = names.length - 3; // "and 2 other composers": "and 2 more" read as more songs (review, story #24)
-  return names.slice(0, 3).join(", ") + (more > 0 ? " and " + more + (more === 1 ? " other composer" : " other composers") : "");
+  if (more > 0) return names.slice(0, 3).join(", ") + " and " + more + (more === 1 ? " other composer" : " other composers");
+  return names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names.join(""); // "A, B and C" (review)
 }
 // The album's main credit: the one more than half of its credited songs carry (the same people, any order), else "".
 export function playerCreditMain(credits) {
@@ -806,6 +807,12 @@ export function playerSongCreditLines(g, entry) {
   return out;
 }
 export const PLAYER_NOT_CREDITED = "Not credited";
+// one song's own credit, or PLAYER_NOT_CREDITED when it has none and its game credits someone (the page's rule), else ""
+export function playerSongCreditOf(g, entry, path) {
+  const c = String((entry.songs || {})[path] || "").trim();
+  if (c) return c;
+  return playerCreditMusic(g).some(([, p]) => String(entry.songs[p] || "").trim()) ? PLAYER_NOT_CREDITED : "";
+}
 // a song's grey line and what VoiceOver says for it: the credit as "by <name>" (a bare name read as part of the title)
 export function playerSongSub(credit, listen) {
   const spoken = credit === PLAYER_NOT_CREDITED ? "not credited" : credit ? "by " + credit : "";
@@ -952,7 +959,7 @@ export function playerNowArtist(g, path) {
 export function playerCreditPageText(g, e) {
   if (!e) return null;
   const main = playerCreditMain(playerCreditMusic(g).map(([, p]) => e.songs && e.songs[p]));
-  return main && Object.values(playerSongCreditLines(g, e)).some(c => c !== PLAYER_NOT_CREDITED) ? main + ", other composers named on their songs" : e.text;
+  return main && Object.values(playerSongCreditLines(g, e)).some(c => c !== PLAYER_NOT_CREDITED) ? main + " and others, named under their songs" : e.text;
 }
 function playerCreditShow(el, text) {
   el.textContent = text ? "Music by " + text : "";
@@ -991,7 +998,7 @@ function psSongRow(num, title, sub, onTap, on, fxTag, spoken) { // fxTag: a smal
   const t = document.createElement("span"); t.className = "pssongtitle"; t.textContent = title;
   if (fxTag) { const tg = document.createElement("span"); tg.className = "psfxtag"; tg.textContent = "Effect"; t.appendChild(tg); }
   b.append(n, t);
-  b.psLabel = (n.textContent ? n.textContent + " " : "") + title + (fxTag ? ", sound effect" : "") + (on ? ", playing" : ""); // spans side by side read as one word to VoiceOver
+  b.psLabel = (num && !on ? num + " " : "") + title + (fxTag ? ", sound effect" : "") + (on ? ", playing" : ""); // spans side by side read as one word to VoiceOver
   psSongSubSet(b, sub, spoken);
   if (onTap) b.addEventListener("click", onTap);
   return b;
@@ -1033,7 +1040,7 @@ export function playerMenuItems(g) {
     {label: "Play", icon: PICO.play, run: () => playerQueueStart(g.songs, 0)},
     {label: "Shuffle", icon: PICO.shuffle, run: () => playerShuffleGame(g)},
   ];
-  if (g.local) items.push({label: "Composer…", icon: PICO.person, run: () => playerComposerOpen(g, null)}); // before the headed groups: it is none of them
+  if (g.local) items.push({label: "Composer…", icon: PICO.person, run: from => playerComposerOpen(g, null, from)}); // before the headed groups: it is none of them
   if (g.ordered) { // Game order | A–Z: one device-wide pref (Josh #1408), as the old switch inside each game was
     items.push({heading: "Song order"});
     for (const [mode, label] of [["game", "Game order"], ["az", "A–Z"]]) items.push({label, checked: S.albumOrderPref === mode, run: () => { if (S.albumOrderPref !== mode) { setAlbumOrderPref(mode); playerSheetRender(); } }});
@@ -1053,7 +1060,7 @@ export function playerTrackMenuItems(g, path) {
   if (!g || !g.local) return [];
   const isFx = (g.marked || []).includes(path);
   return [isFx ? {label: "Move to songs", icon: PICO.up, run: () => playerMoveTrack(g, path, false)} : {label: "Move to sound effects", icon: PICO.down, run: () => playerMoveTrack(g, path, true)},
-    ...(isFx ? [] : [{label: "Composer…", icon: PICO.person, run: () => playerComposerOpen(g, path)}])]; // effects carry no composer (plan Q8)
+    ...(isFx ? [] : [{label: "Composer…", icon: PICO.person, run: from => playerComposerOpen(g, path, from)}])]; // effects carry no composer (plan Q8)
 }
 export function playerTrackMenu(g, path, from) {
   const items = playerTrackMenuItems(g, path);
@@ -1084,7 +1091,7 @@ export function playerMenuShow(headEls, items, label, from) {
     b.setAttribute("role", it.checked === undefined ? "menuitem" : "menuitemradio");
     if (it.checked !== undefined) b.setAttribute("aria-checked", String(it.checked));
     b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
-    b.addEventListener("click", () => { playerMenuClose(); it.run(); });
+    b.addEventListener("click", () => { const from = S.player.menuFrom; playerMenuClose(); it.run(from); }); // from: a line that opens another sheet hands focus back to the same control
     body.appendChild(b);
     if (!first) first = b;
   }
@@ -1156,6 +1163,7 @@ export function playerComposerOpen(g, path, from) {
   const shown = e ? (path ? String(e.songs[path] || "").trim() : playerCreditMain(music.map(p => e.songs[p])) || e.text) : "";
   const fileText = !e ? null : path ? String((e.file || {})[path] || "").trim() : playerAlbumCredit(music.map(p => (e.file || {})[p]));
   const mine = playerComposerPaths(g, path).some(p => draftComposerUserOf(p) !== null);
+  const mixed = !path && e && Object.values(playerSongCreditLines(g, e)).some(c => c !== PLAYER_NOT_CREDITED);
   playerMenuShow([head, meta], [], "Composer for " + (path ? songTitleOf(path) : g.title), from);
   const body = $("playermenubody"); body.removeAttribute("role"); body.classList.add("psform");
   const lab = document.createElement("label"); lab.className = "psformlabel"; lab.htmlFor = "playercomposer"; lab.textContent = path ? "Who wrote this song" : "Who wrote these songs";
@@ -1163,20 +1171,27 @@ export function playerComposerOpen(g, path, from) {
   const dl = document.createElement("datalist"); dl.id = "playercomposernames";
   for (const n of playerComposerNames()) { const o = document.createElement("option"); o.value = n; dl.appendChild(o); }
   const hint = document.createElement("p"); hint.className = "psmenumeta psformhint"; hint.id = "playercomposerhint";
-  hint.textContent = "From the file: " + (fileText === null ? "still reading" : fileText || "no one named") + ". Leave the box empty for no composer.";
+  hint.textContent = "From the file" + (path ? "" : "s") + ": " + (fileText === null ? "still reading" : fileText || "no one named") + ". Leave the box empty for no composer." +
+    (path ? "" : mixed ? " Save puts this name on all " + music.length + " songs, in place of the names under their titles. For one song, press and hold it." : " For one song, press and hold it.");
   inp.setAttribute("aria-describedby", "playercomposerhint");
   const row = document.createElement("div"); row.className = "psformbtns";
   const save = document.createElement("button"); save.className = "primary"; save.id = "playercomposersave"; save.textContent = "Save";
-  const done = n => { playerMenuClose(); playerSheetRender(); playerBar(); return n; };
-  save.addEventListener("click", () => done(playerComposerSet(g, path, inp.value)));
+  const back = () => { // focus goes back to the control that opened the sheet, found again in the page the redraw made
+    try {
+      const to = [...$("playerbody").querySelectorAll(path ? ".pssong" : ".psmore")].find(x => path ? x.getAttribute("data-path") === path : x.getAttribute("aria-label") === "More for " + g.title);
+      if (to) to.focus({preventScroll: true});
+    } catch (err) {}
+  };
+  const done = n => { playerMenuClose(); playerSheetRender(); playerBar(); back(); return n; };
+  save.addEventListener("click", () => { if (inp.value.trim() === shown.trim()) { playerMenuClose(); return; } done(playerComposerSet(g, path, inp.value)); }); // unchanged: nothing written (a game's songs keep their own names)
   inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); save.click(); } });
   const cancel = document.createElement("button"); cancel.id = "playercomposercancel"; cancel.textContent = "Cancel";
   cancel.addEventListener("click", () => playerMenuClose());
   row.append(save);
-  if (mine) { const back = document.createElement("button"); back.id = "playercomposerfile"; back.textContent = "Use the file's"; back.addEventListener("click", () => done(playerComposerSet(g, path, null))); row.append(back); }
+  if (mine) { const fb = document.createElement("button"); fb.id = "playercomposerfile"; fb.textContent = path ? "Use the file's name" : "Use the files' names"; fb.addEventListener("click", () => done(playerComposerSet(g, path, null))); row.append(fb); }
   row.append(cancel);
   body.append(lab, inp, dl, hint, row);
-  try { inp.focus({preventScroll: true}); } catch (err) {}
+  if (!softFocus(inp, true)) try { save.focus({preventScroll: true}); } catch (err) {} // a touch screen: no keyboard jumping up (chrome.js softFocus); selected: typing replaces the name
 }
 export function playerImportTap() { // ＋ Import: files, or a folder where one can be picked (a lone choice opens the picker at once)
   if (!folderPickable()) { $("fileinput").click(); return; }
@@ -1567,7 +1582,9 @@ function playerListenSettings(body) {
 // a track row of an imported game: tap plays, press and hold opens its one-line move sheet (retro-ui §3.3's 500 ms /
 // 10 px rule, playerLongPress). A bundled game's rows only play.
 function playerHoldable(r, g, path, tap) {
+  r.setAttribute("data-path", path);
   if (!g.local) { r.addEventListener("click", tap); return; }
+  r.addEventListener("keydown", e => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); playerTrackMenu(g, path, r); } }); // the keyboard's press and hold
   const wasLong = playerLongPress(r, () => playerTrackMenu(g, path, r));
   r.addEventListener("click", e => { if (!wasLong(e)) tap(); });
 }
@@ -1646,10 +1663,10 @@ function renderQueue(body) {
 export function playerQueueLineFill(el, g) {
   const run = S.albumRun, cur = run && run.list[run.idx];
   if (!cur) return;
-  const e = playerCreditEntry(g), c = e && e.songs ? String(e.songs[cur[1]] || "").trim() : "";
+  const e = playerCreditEntry(g), c = e ? playerSongCreditOf(g, e, cur[1]) : "";
   const pos = (run.idx + 1) + " of " + run.list.length;
   el.textContent = [g.title, c, pos].filter(Boolean).join(" · ");
-  el.setAttribute("aria-label", [g.title, c ? "by " + c : "", "song " + pos].filter(Boolean).join(", "));
+  el.setAttribute("aria-label", [g.title, c === PLAYER_NOT_CREDITED ? "not credited" : c ? "by " + c : "", "song " + pos].filter(Boolean).join(", "));
 }
 function renderTracks(body) {
   if (!S.song) { body.appendChild(head("No song open")); return; }
@@ -1959,6 +1976,14 @@ export function initPlayer1() {
   $("playerimport").addEventListener("click", () => playerImportTap());
   $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
+  $("playermenu").addEventListener("keydown", e => { // Tab stays inside the open sheet (the bar's controls sit outside the inert page)
+    if (e.key !== "Tab") return;
+    const all = [...$("playermenu").querySelectorAll("button, input, [tabindex]")].filter(x => !x.disabled && x.offsetParent !== null);
+    if (!all.length) return;
+    const first = all[0], last = all[all.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus({preventScroll: true}); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus({preventScroll: true}); }
+  });
   // playerMenuA11y on every open and close: wm.js's backdrop and Escape close the list without playerMenuClose
   if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
   $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true}); // playerLongPress: a scroll ends any press

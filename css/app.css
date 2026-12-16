@@ -1888,7 +1888,8 @@
   .psformbtns button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
   .psformbtns #playercomposercancel { margin-left: auto; }
   .psrowwhy { overflow-wrap: anywhere; } /* a search that found the whole game by its composer says so under its line */
-  .psqnow { margin: 2px 0 10px; overflow-wrap: anywhere; } /* Up next: "Game · Composer · 3 of 75" under the playing song */
+  #playerbody .psqnow { margin: 2px 0 10px; overflow-wrap: anywhere; font-family: var(--sans); font-size: 0.875rem; } /* the style guide's dim only at 13 px and up */
+  #playermenu #playermenuclose { min-width: 44px; min-height: 44px; } /* Up next: "Game · Composer · 3 of 75" under the playing song */
   /* our colours on the player's sliders (Settings, Tracks), not the system's white and blue */
   body[data-edition="player"] #playersheet input[type=range] { accent-color: var(--accent); }
   /* a game's sound effects (Josh #1629): folded at the end of its page */
