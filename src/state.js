@@ -249,6 +249,7 @@ export const S = {
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
+    space: null, spaceSaid: "", // Settings › STORAGE: the last measure {res, busy} (player/space.js spaceRefresh) and what Clear caches did
     cloudBox: null, // the Library's "IN ICLOUD" section on screen (player.js playerCloudPaint redraws only it)
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
     folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other", "originals"); device pref nr-player-folded

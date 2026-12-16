@@ -154,7 +154,7 @@ Too many approval cards on the iPad (grep, ls…), most say "Classifier unavaila
 2. Try Claude Code Remote Control once (`/remote-control`), whose prompts have a real "always allow" (#1491, #1519).
 Claude's side: run commands one at a time; watcher restarts alone.
 
-Retro Dev storage (#1536): 4.69 GB mid-import (only to F) vs ~1 GB of zips. After his import, measure what takes the space (originals vs captures vs rendered audio caches) and make caches bounded or purgeable. Normal users won't have a 1 TB phone.
+~~Retro Dev storage (#1536)~~ night-roll#25 (2026-12-17): measured with tools/storage-measure.mjs on ../nsf-archive (59 games, 3,354 catalog songs): originals 919 MB (831 MB as zips), captures 287 MB, rendered audio on disk 0 (renders are memory-only; only Download audio WAVs land in Caches, now capped at 200 MB oldest-first). After an import that is ~1.2 GB; while one runs, the shell's Caches/incoming copy and the kept pick ("impsrc") add about the zips' size each (~2.9 GB peak). Settings › Storage shows each kind + Clear caches (player/space.js). Still open: (1) the device number (4.69 GB) vs ~1.2 GB + 1.7 GB of import copies is UNVERIFIED on a phone: WebKit's IndexedDB SQLite file may not shrink after impsrc is deleted; measure Library/WebKit on Retro Dev after a full import; (2) impsrc could keep a reference to the shell's incoming copy instead of a second copy of the pick.
 
 ## NOW (2026-12-01)
 Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by Josh 2026-12-01 ("the deploy hold is over"): pushes to main and iPad installs are allowed again.
