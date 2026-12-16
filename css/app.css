@@ -1704,8 +1704,9 @@
   #playersheetstatus { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid); white-space: normal; }
   #playersheetstatus:empty { display: none; }
   /* one quiet strip; at large text it scrolls sideways instead of wrapping */
-  #playertabs { display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto; padding: 3px; border-radius: 10px; background: var(--bg); scrollbar-width: none; }
-  #playertabs::-webkit-scrollbar { display: none; }
+  /* the tabs wrap onto a second row when the text is too big for one (Huge text hid Help off the end of a scroll row nobody
+     could see scroll, #1135): every tab, Help included, is always on screen and tappable */
+  #playertabs { display: flex; gap: 2px; flex-wrap: wrap; padding: 3px; border-radius: 10px; background: var(--bg); }
   #playertabs button { flex: 1 0 auto; min-height: 40px; padding: 4px 12px; background: none; border: 0; border-radius: 8px; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; white-space: nowrap; }
   #playertabs button.on { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--grid); }
   #playerbody { display: flex; flex-direction: column; gap: 6px; min-height: 40vh; }
@@ -1726,8 +1727,8 @@
   #playerbody > * { flex-shrink: 0; } /* the body scrolls: its rows keep their height (the A–Z switch was crushed at 150% text) */
   #playersheet > .sheet > .sheetx { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 3; }
   #playersheet > .sheet > .sheetx + h2 { margin-top: 0; }
-  #playersheet #playerhead { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-right: 54px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
-  #playertitle { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  #playersheet #playerhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding-right: 54px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
+  #playertitle { flex: 1 1 auto; min-width: min(100%, min-content); overflow-wrap: break-word; } /* a word stays whole; Import drops to the next line rather than squeeze it (#1135) */
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
   #playersearch { width: 100%; min-height: 44px; border-radius: 10px !important; font-size: 1rem !important; } /* 16 px: iOS zooms the page into a smaller field */
   #playerbody .pstools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1898,6 +1899,7 @@
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }
   #confirmsheet #cfOk.cfdanger { background: #C23B48; border-color: #C23B48; color: #fff; } /* style guide: Destructive (bad-fill, white text 5.2:1) */
+  #confirmsheet .sheetgrip { display: none; } /* a question has no size to drag: the corner triangle was a stray (#1135) */
   body[data-edition="player"] #confirmsheet button { min-height: 44px; } /* touch targets on the phone and tablet */
   #playerbody .psspacefoot { flex-wrap: wrap; }
   #playerbody .psspacefoot #pspaceline { flex: 1 1 14em; }

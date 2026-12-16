@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- Retro Player: at the biggest text size, Settings no longer breaks its title into single letters and no longer hides Help: the title keeps its words whole (Import drops to the next line) and the tabs wrap onto a second row so every tab can be tapped. The confirm question (such as Clear caches) no longer shows a stray triangle in its corner.
 - PlayStation and PlayStation 2 songs now start playing the console's own sound after their first couple of seconds are ready, instead of waiting for the whole song to be worked out (Chip stream Auto, the default). A very long NES, Game Boy or Super NES song that is too big for this device's memory to hold whole now plays the console's sound a couple of seconds at a time, seek and loops included, instead of falling back to synthesized voices.
 - Retro Player: a game zip shared with the app or opened in it no longer takes twice its size while it imports. The app now reads it where it arrived, with no second copy of its own, and still picks up where it left off if it closes mid-import.
 - Retro Player: Settings › Storage shows how much the games, songs, covers and caches take on this device, with Clear caches (never removes a game, a song, a mark or a cover). Audio you share is kept to 200 MB, the oldest file going first.
