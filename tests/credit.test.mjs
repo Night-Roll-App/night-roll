@@ -1,8 +1,8 @@
 // Composer credits (docs/plans/2026-12-03-retro-composers.md step 1): every
 // format's reader returns the credit its file states; the import reads it per
-// song (the stub fields `composer` + `creditV` are off until the IndexedDB
-// stub store lands); the Retro Player's game page shows "Music by …" read from
-// the chip file at display time, memory only. Fixture bytes are made
+// song and writes it into the song's stub (`composer` + `creditV`); the
+// Retro Player's game page shows "Music by …", a mixed album's song lines
+// their own credit, the lock screen the song's credit, and search matches it. Fixture bytes are made
 // here (the make-test-* generators plus a tag written in); no rip travels in
 // the repo. The real-file numbers come from tools/credit-audit.mjs.
 import test from "node:test";
@@ -164,9 +164,7 @@ test("PSF family (PSF, PSF2, USF): composer= is preferred over artist=; Latin-1 
   assert.equal(psfFileCredit(new Uint8Array([1, 2, 3])), "", "not a PSF");
 });
 
-// ---- carried through the import: impCredit reads each song's credit; the stub does not keep it yet ----
-// Retro 1.1: the stubs live in localStorage until the IndexedDB stub store lands, and a full phone had no room
-// for these fields (capture.js IMP_CREDIT_STUBS). The game page reads the file at display time instead.
+// ---- carried through the import: impCredit reads each song's credit; the stub keeps it (composer + creditV) ----
 const importApp = async () => {
   const app = await createApp();
   app.context.__NSF = {...(await import("../tools/nsf/nsf.mjs"))};
@@ -184,21 +182,23 @@ const commit = async (app, slug, rows) => {
   return n => JSON.parse(app.run(`songLS.getItem(draftStoreKey(S.nsfSess.rows[${n}].key))`));
 };
 const credits = (app, rows) => JSON.parse(app.run(`JSON.stringify(${JSON.stringify(rows)}.map(n => impCredit(S.nsfSess, n)))`));
-const noFields = (stub, label) => { assert.equal("composer" in stub, false, label + ": no composer in the stub"); assert.equal("creditV" in stub, false, label + ": no creditV in the stub"); };
+const hasCredit = (stub, composer, label) => { assert.equal(stub.composer, composer, label + ": the stub's composer"); assert.equal("composer" in stub, composer !== undefined, label + ": composer absent when the file has none"); assert.equal(stub.creditV, CREDIT_V, label + ": creditV marks the file as read"); };
 
-test("import, NES: the header's name; the playlist's '# Music by' line when it says more; nothing for '<?>' — and the stub keeps none of it yet", async () => {
+test("import, NES: the header's name; the playlist's '# Music by' line when it says more; nothing for '<?>' — and the stub keeps it", async () => {
   const app = await importApp();
-  assert.equal(app.run("IMP_CREDIT_STUBS"), false, "off until the stub store lands");
+  assert.equal(app.run("IMP_CREDIT_STUBS"), true);
   const line = "Game.nsf::NSF,1,Tune,0:08,,0\n";
   const pick = async files => { app.context.__loaded = files; await app.run("openPickedFiles(__loaded)"); const stub = await commit(app, "credit-test", [1]); return {credit: credits(app, [1])[0], stub: stub(1)}; };
   let r = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("Test Composer"))}]);
   assert.equal(r.credit, "Test Composer");
-  noFields(r.stub, "a named file");
+  hasCredit(r.stub, "Test Composer", "a named file");
   r = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("<?>"))}]);
   assert.equal(r.credit, "", "no name in the file");
+  hasCredit(r.stub, undefined, "a '<?>' file");
   r = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("<?>"))}, {name: "Game.m3u", bytes: utf8("# Game\n# Music by Kumi Yamaga\n\n" + line)}]);
   assert.equal(r.credit, "Kumi Yamaga", "the header says <?>, the playlist names her");
   assert.equal(r.stub.title, "Tune", "the playlist still names the song");
+  hasCredit(r.stub, "Kumi Yamaga", "the playlist's line");
   r = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("S.Fukutake,K.Hanzawa,H.Funauchi"))}, {name: "Game.m3u", bytes: utf8("# Music by Shinichi Fukutake, Kazuo Hanzawa, Hiroshi Funauchi\n" + line)}]);
   assert.equal(r.credit, "Shinichi Fukutake, Kazuo Hanzawa, Hiroshi Funauchi", "the playlist's line is longer than the 31-character header");
   r = await pick([{name: "Game.nsf", bytes: nsfWith(utf8("Test Composer"))}, {name: "Game.m3u", bytes: utf8("# Music by <?>\n" + line)}]);
@@ -209,7 +209,7 @@ test("import, NES: the header's name; the playlist's '# Music by' line when it s
   assert.equal(r.credit, long);
   assert.equal(r.stub.title, "Opening");
   assert.equal(r.stub.capture, true, "the rest of the stub is as it was");
-  noFields(r.stub, "an .nsfe");
+  hasCredit(r.stub, long, "an .nsfe");
 });
 test("import, one file per song (SPC): each song's credit is its own file's, not the first file's", async () => {
   const app = await importApp();
@@ -222,7 +222,7 @@ test("import, one file per song (SPC): each song's credit is its own file's, not
   assert.equal(await app.run("importTagged(__set).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
   assert.deepEqual(credits(app, [1, 2, 3, 4]), ["Yasunori Mitsuda", "Nobuo Uematsu", "", HULS]);
   const stub = await commit(app, "credit-quest", [1, 2, 3, 4]);
-  for (const n of [1, 2, 3, 4]) noFields(stub(n), "song " + n);
+  ["Yasunori Mitsuda", "Nobuo Uematsu", undefined, HULS].forEach((c, i) => hasCredit(stub(i + 1), c, "song " + (i + 1)));
 });
 test("import, PSF: composer= over artist=; a song with neither takes its library's; a reader too old to read credits marks nothing", async () => {
   const app = await importApp();
@@ -236,8 +236,9 @@ test("import, PSF: composer= over artist=; a song with neither takes its library
   assert.equal(await app.run("importTagged(__set).then(importAlbums).then(as => openChipAlbum(as[0]))"), true);
   assert.deepEqual(credits(app, [1, 2, 3]), ["Yoko Shimomura", "Hitoshi Sakimoto", "Lib Artist"]);
   const stub = await commit(app, "credit-saga", [1, 3]);
-  noFields(stub(1), "song 1"); noFields(stub(3), "song 3");
-  assert.deepEqual(JSON.parse(app.run("JSON.stringify(impCreditStub(S.nsfSess, 1))")), {}, "the stub fields are off");
+  hasCredit(stub(1), "Yoko Shimomura", "song 1"); hasCredit(stub(3), "Lib Artist", "song 3 (its library's)");
+  app.run("S.nsfSess.M = {...S.nsfSess.M, CREDIT_V: undefined}");
+  assert.deepEqual(JSON.parse(app.run("JSON.stringify(impCreditStub(S.nsfSess, 1))")), {}, "a reader too old to read credits marks nothing");
 });
 
 // ---- the Retro Player's game page: "Music by …" under "System · N songs", read at display time ----
@@ -250,6 +251,7 @@ test("album line: one credit as written; songs that disagree list the names, mos
   assert.equal(line(["A & B", "b, a", "A and B"]), "A & B", "the same people in any order or spelling of the joins: the first as written");
   assert.equal(line(["A", "A", "B", "A, B", "C"]), "A, B, C");
   assert.equal(line(["A", "A", "A", "B", "C", "D, B"]), "A, B, C and 1 more", "the plan's example: B on two songs comes before C and D");
+  assert.equal(line(["A", "B", "C", "A (arr. D, E)"]), "A, B, C", "an arranger's note in brackets is no extra composer");
   assert.equal(line(["Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)", "Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)"]), "Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)", "a comma inside brackets does not split a name");
   assert.deepEqual(JSON.parse(app.run(`JSON.stringify(playerCreditNames("A; B / C & D and E (x and y)"))`)), ["A", "B", "C", "D", "E (x and y)"]);
   assert.deepEqual(JSON.parse(app.run(`JSON.stringify(playerCreditNames("Brandon Sanderson"))`)), ["Brandon Sanderson"], "'and' inside a word is no join");
@@ -291,7 +293,8 @@ test("game page: 'Music by' from each imported game's own chip file (NES, Game B
   const keysBefore = prefsOnly();
   assert.equal(await gamePage(app, "loc:nes/credit-nes"), "Music by Test Composer");
   assert.equal(await gamePage(app, "loc:game-boy/credit-gb"), "Music by Hirokazu Tanaka");
-  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda, Nobuo Uematsu, Noriko Matsueda", "songs disagree: the names, most songs first");
+  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda, other composers named on their songs", "songs disagree, Mitsuda on most: he is named, the others under their songs");
+  assert.equal(app.run(`S.player.credits["loc:snes/credit-snes"].text`), "Yasunori Mitsuda, Nobuo Uematsu, Noriko Matsueda", "the album's line: the names, most songs first");
   assert.equal(await gamePage(app, "loc:snes/same-snes"), "Music by Koji Kondo");
   assert.equal(await gamePage(app, "loc:nes/nameless-nes"), null, "'<?>' in the file: no line at all");
   // the line sits under the game's "System · N songs" line
@@ -329,4 +332,98 @@ test("game page: Night Roll Originals say 'Music by Josh Cough' from their album
   assert.deepEqual(lsKeys(app, false), keys, "no new key");
   const prefBytes = lsBytes(app, lsKeys(app, true));
   assert.ok(lsBytes(app) - before <= prefBytes, "no growth beyond the page's own device prefs");
+});
+
+// ---- stored credits (story #24, plan steps 4 to 6): the backfill, a mixed album's song lines, the lock screen, search ----
+test("backfill: the backfill's version is the readers' (capture.js IMP_CREDIT_V = tools/credit.mjs CREDIT_V)", async () => {
+  const app = await createApp();
+  assert.equal(app.run("IMP_CREDIT_V"), CREDIT_V);
+});
+const storedDraft = (t, extra) => JSON.stringify({capture: true, title: t, ppq: 96, timesig: [4, 4], tempos: [], tracks: [], ...(extra || {})});
+const SNES_MIX = {one: "Yasunori Mitsuda", two: "Yasunori Mitsuda", three: "Nobuo Uematsu", four: "Noriko Matsueda & Nobuo Uematsu", five: "Unknown", six: "Yasunori Mitsuda"};
+async function storedApp(idb, extra) { // his phone after an update: songs imported before credits were stored, the song store live (or not)
+  const storage = {};
+  const add = (dir, bases, more) => bases.forEach((b, i) => { storage["ff1roll-draft-albums/" + dir + "/" + b + ".mid"] = storedDraft("Song " + (i + 1), {order: i + 1, ...(more ? more(b) : {})}); });
+  add("nes/credit-nes", ["track-01", "track-02"]);
+  add("snes/credit-snes", Object.keys(SNES_MIX));
+  add("snes/gone-snes", ["one"]); // its chip file is no longer on the device
+  add("snes/edited-snes", ["one"], () => ({composerUser: "His Own Name"}));
+  const app = await createApp({edition: "player", storage, ...(idb ? {idb} : {}), ...(extra || {})});
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  app.context.__NSF = {...(await import("../tools/nsf/nsf.mjs"))};
+  app.context.__SPC = {...(await import("../tools/spc/spc.mjs"))};
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {nsf: __NSF, spc: __SPC})");
+  const spc = (artist, title) => spcWith({artist: utf8(artist), title, game: "Credit Quest"});
+  app.context.__recs = {
+    "credit-nes": {chip: "nsf", bytes: nsfWith(utf8("Test Composer")), tracks: {"track-01": {n: 1}, "track-02": {n: 2}}},
+    "credit-snes": {chip: "spc", bytes: null, tracks: Object.fromEntries(Object.entries(SNES_MIX).map(([b, a]) => [b, {n: 1, bytes: spc(a, b)}]))},
+    "edited-snes": {chip: "spc", bytes: null, tracks: {one: {n: 1, bytes: spc("Koji Kondo", "One")}}},
+  };
+  app.run("S.CATALOG = {}; idbNsfGet = async slug => __recs[slug] || null; S.currentPath = null; S.player.libGame = null");
+  return app;
+}
+const stubAt = (app, k) => JSON.parse(app.run(`songLS.getItem(${JSON.stringify("ff1roll-draft-albums/" + k + ".mid")})`));
+test("backfill: older songs get composer + creditV from the kept chip file, only while the song store is live; a missing file and his own text are left alone; done once", async () => {
+  const {makeFakeIdb} = await import("./harness.mjs");
+  const off = await storedApp(null, {window: {__NR_KV_OFF: true}}); // the song store off: the stubs stay in localStorage, which has no room for the names
+  assert.notEqual(off.run("kvState().mode"), "live");
+  assert.equal(await off.run("impCreditsBackfill()"), 0, "not live: nothing written");
+  assert.equal("creditV" in stubAt(off, "nes/credit-nes/track-01"), false);
+
+  const app = await storedApp(makeFakeIdb());
+  assert.equal(app.run("kvState().mode"), "live");
+  assert.equal(await app.run("impCreditsBackfill()"), 2 + 6 + 1, "every song whose file is kept");
+  assert.equal(stubAt(app, "nes/credit-nes/track-01").composer, "Test Composer");
+  assert.equal(stubAt(app, "nes/credit-nes/track-02").creditV, CREDIT_V);
+  for (const [b, a] of Object.entries(SNES_MIX)) {
+    const d = stubAt(app, "snes/credit-snes/" + b);
+    assert.equal(d.creditV, CREDIT_V, b);
+    assert.equal(d.composer, a === "Unknown" ? undefined : a, b + ": the file's own credit; a placeholder is none");
+    assert.equal(d.title, "Song " + (Object.keys(SNES_MIX).indexOf(b) + 1), "the rest of the stub is as it was");
+  }
+  assert.equal("creditV" in stubAt(app, "snes/gone-snes/one"), false, "no file kept: left for a re-import");
+  const ed = stubAt(app, "snes/edited-snes/one");
+  assert.equal(ed.composerUser, "His Own Name", "his own text is never touched");
+  assert.equal(ed.composer, "Koji Kondo");
+  app.run("idbNsfGet = async slug => { if (slug !== 'gone-snes') throw new Error('read again: ' + slug); return null; }");
+  assert.equal(await app.run("impCreditsBackfill()"), 0, "an album done is never read again");
+});
+test("mixed album: each song not by the main credit names its own under its title; the lock screen's artist is the playing song's credit; search finds songs by composer", async () => {
+  const {makeFakeIdb} = await import("./harness.mjs");
+  const app = await storedApp(makeFakeIdb());
+  await app.run("impCreditsBackfill()");
+  app.run("idbNsfGet = async () => { throw new Error('the stubs answer now'); }"); // every line below comes from the stored credits
+  const id = "loc:snes/credit-snes";
+  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda, other composers named on their songs", "a main composer: a plain row is his");
+  const rows = () => JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pssong").map(r => { const t = find(r, "pssongtitle")[0], s = find(r, "pssongsub")[0]; return [t.textContent, s && s.style.display !== "none" ? s.textContent : "", r.getAttribute("aria-label")]; })); })()`));
+  const r = rows();
+  assert.deepEqual(r.map(x => x.slice(0, 2)), [["Song 1", ""], ["Song 2", ""], ["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"], ["Song 5", ""], ["Song 6", ""]],
+    "Mitsuda has 3 of the 5 credited songs: his rows are plain, the others name theirs; a song with none says nothing");
+  assert.match(r[2][2], /Song 3, Nobuo Uematsu/, "VoiceOver hears the name");
+  assert.equal(app.run(`JSON.stringify(playerSongCreditLines(playerGames().find(g => g.id === "loc:nes/credit-nes"), playerCreditEntry(playerGames().find(g => g.id === "loc:nes/credit-nes"))))`), "{}", "one composer: no song lines");
+  // no credit carries more than half: every credited song names its own
+  assert.equal(app.run(`playerCreditMain(["A", "B", "A, B", ""])`), "");
+  assert.equal(app.run(`playerCreditMain(["A & B", "b, a", "C"])`), "A & B");
+  // the lock screen
+  app.run(`globalThis.MediaMetadata = class { constructor(o) { Object.assign(this, o); } }; navigator.mediaSession = {setActionHandler() {}, setPositionState() {}}`);
+  app.run(`S.currentPath = "albums/snes/credit-snes/three.mid"; playerBar()`);
+  assert.equal(app.run("navigator.mediaSession.metadata.artist"), "Nobuo Uematsu", "the playing song's own credit");
+  app.run(`S.currentPath = "albums/snes/credit-snes/one.mid"; playerBar()`);
+  assert.equal(app.run("navigator.mediaSession.metadata.artist"), "Yasunori Mitsuda");
+  app.run(`S.currentPath = "albums/nes/credit-nes/track-02.mid"; playerBar()`);
+  assert.equal(app.run("navigator.mediaSession.metadata.artist"), "Test Composer");
+  app.run(`S.currentPath = "albums/snes/credit-snes/five.mid"; playerBar()`);
+  assert.equal(app.run("navigator.mediaSession.metadata.artist"), "", "a song with no credit: no artist");
+  // search
+  const search = q => JSON.parse(app.run(`JSON.stringify(playerFilter(playerGames(), ${JSON.stringify(q)}).map(g => [g.id, g.songs.map(([t]) => t)]))`));
+  assert.deepEqual(search("uematsu"), [[id, ["Song 3", "Song 4"]]], "his songs, under their game");
+  assert.deepEqual(search("matsueda"), [[id, ["Song 4"]]]);
+  assert.deepEqual(search("test composer"), [["loc:nes/credit-nes", ["Song 1", "Song 2"]]], "the whole album is his: the game, whole");
+  assert.deepEqual(search("his own"), [["loc:snes/edited-snes", ["Song 1"]]], "his own text is searched, not the file's");
+  assert.deepEqual(search("kondo"), [], "the file's name he replaced is not");
+  // the Library's search rows: the song hits listed under the game, each with the composer that matched
+  app.run(`S.player.search = "uematsu"; S.player.libGame = null; playerSheetOpen("library")`);
+  const hits = JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pshit").map(r => [find(r, "pssongtitle")[0].textContent, find(r, "pssongsub")[0].textContent])); })()`));
+  assert.deepEqual(hits, [["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"]]);
+  assert.equal(app.run(`(() => { let hit = null; const w = el => { if (!el || hit) return; if (el.id === "playersearch") hit = el; for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); return hit && hit.placeholder; })()`), "Games, songs, composers");
 });

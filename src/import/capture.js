@@ -410,11 +410,11 @@ export function impCredit(sess, n) {
   return by.length > own.length ? by : own;
 }
 // The stub's two fields: composer (absent when the file has none) and creditV — "this song's file has been read for
-// a credit", the mark a later backfill skips. A reader module too old to read credits marks nothing.
-// OFF until the IndexedDB stub store lands (Retro 1.1): the stubs still live in localStorage, which a full phone had
-// no room left in (2026-12-03), and these fields add ~35 characters a song. The game page reads the credit from the
-// chip file at display time meanwhile (src/player/player.js playerCreditOf). Turning this on is the whole change.
-export const IMP_CREDIT_STUBS = false;
+// a credit", the mark the backfill (impCreditsBackfill) skips. A reader module too old to read credits marks nothing.
+// On since the IndexedDB stub store (platform/songstore.js) holds the Player's stubs: these fields add ~35 characters
+// a song, which the old localStorage had no room for (2026-12-03). The DAW's stubs stay in localStorage; it writes
+// them too (plan Q7), and the Player's song lines, lock screen and search read them (player.js playerSongCredit).
+export const IMP_CREDIT_STUBS = true;
 export function impCreditStub(sess, n) {
   const M = sess.M || {};
   if (!IMP_CREDIT_STUBS || !M.cleanCredit || !M.CREDIT_V) return {};
@@ -2449,6 +2449,65 @@ export function initCapture1() {
   });
 }
 
+// One chip file's composer credit, through the reader the chip loads for playback (tools/credit.mjs is the rule):
+// a PSF family file by its tags alone, any other by its reader's `credit`. "" when it names no one or will not read.
+export function impFileCredit(M, kind, bytes) {
+  try {
+    if (M.psfFileCredit && /^(psf|psf2|usf)$/.test(kind)) return M.psfFileCredit(bytes);
+    const c = CHIPS[kind], parse = c && c.parse ? c.parse(M) : null;
+    const p = parse ? parse(bytes) : null;
+    const s = p && typeof p.credit === "string" ? p.credit : "";
+    return M.cleanCredit ? M.cleanCredit(s) : s.trim();
+  } catch (err) { return ""; }
+}
+// Songs imported before IMP_CREDIT_STUBS get their credit once (docs/plans/2026-12-03-retro-composers.md §6), from the
+// chip file the device kept for chip audio: a one-file album's header, or each song's own file (a PS1 set's song with
+// no tag of its own: its library's). Headers only, no emulation. Runs ONLY while the song store is live: elsewhere the
+// stubs are in localStorage, which has no room for the names (plan §3); it tries again next launch. One album per
+// turn, yielding between albums, stopping when an import starts; an album done is never read again (creditV). The
+// stub gains composer (when the file names someone) + creditV and nothing else changes; composerUser is never touched.
+// Not kept on the device (no record, a Genesis .vgm): left unmarked, for a re-import. → how many songs were marked.
+export const IMP_CREDIT_V = 1; // = tools/credit.mjs CREDIT_V (tests/credit.test.mjs holds the two equal)
+export async function impCreditsBackfill() {
+  if (kvState().mode !== "live") return 0;
+  const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
+  const due = d => !!d && !!d.capture && !(d.creditV >= IMP_CREDIT_V);
+  const dirs = {};
+  for (const k of importDraftKeys()) if (due(stubOf(k))) { const f = k.slice(0, k.lastIndexOf("/") + 1); (dirs[f] = dirs[f] || []).push(k); }
+  let done = 0;
+  for (const [dir, keys] of Object.entries(dirs)) {
+    if (impRunning() || kvState().mode !== "live") return done;
+    await new Promise(r => setTimeout(r, 0)); // one album a turn: the Library stays live while it reads
+    const slug = dir.replace(/\/$/, "").split("/").pop();
+    let rec = null; try { rec = await idbNsfGet(slug); } catch (err) { rec = null; }
+    const kind = rec && rec.chip, c = kind && CHIPS[kind];
+    if (!c) continue;
+    let M = null; try { M = await chipModules(kind); } catch (err) { M = null; }
+    if (!M || !M.cleanCredit || impRunning()) continue;
+    const seen = new Map(); // a one-file album: one header for every song
+    const fileCredit = b => { if (!seen.has(b)) seen.set(b, impFileCredit(M, kind, b)); return seen.get(b); };
+    let lib = null;
+    const libCredit = () => { if (lib === null) lib = (rec.libs && M.psfFileCredit ? Object.values(rec.libs).map(b => b ? M.psfFileCredit(b) : "").find(Boolean) : "") || ""; return lib; };
+    const marks = [];
+    for (const k of keys) {
+      const base = k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, ""), t = rec.tracks && rec.tracks[base];
+      const bytes = c.perFile ? t && typeof t === "object" && t.bytes : rec.bytes;
+      if (!bytes) continue; // its file is gone: nothing to read, the stub is left as it is
+      let composer = fileCredit(bytes);
+      if (!composer && c.perFile && rec.libs) composer = libCredit();
+      marks.push([k, composer]);
+    }
+    for (const [k, composer] of marks) {
+      const d = stubOf(k);
+      if (!due(d)) continue; // written since the read (a re-import): it keeps what it has
+      const next = {...d, creditV: IMP_CREDIT_V};
+      if (composer) next.composer = composer; else delete next.composer;
+      try { songLS.setItem(draftStoreKey(k), JSON.stringify(next)); done++; } catch (err) { return done; }
+    }
+    if (marks.length && S.player && S.player.credits) delete S.player.credits["loc:" + folderOf(keys[0])]; // the game's lines read again
+  }
+  return done;
+}
 // Songs imported before the effect verdict (Josh #1629) get it once, from what the device kept: the stub's title, its
 // loop note, and the chip file stored for chip audio (its tags: length, comment, soundtrack number; a one-file album's
 // track: the capture's length, and a playlist chose its songs when the file has more slots than the album has songs). The stub gains its effect field and nothing else changes; nothing is removed. A
