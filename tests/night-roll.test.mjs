@@ -35,6 +35,9 @@ const val = (code) => JSON.parse(run(`JSON.stringify(${code})`));
 
 // A minimal 4/4 song so functions that read `song` work. ppq 480; second
 // tempo doubles the speed at tick 960 (sec computed the way parseMidi does).
+// A new song never inherits a lasso box: a test that failed before its own
+// cleanup left lassoAnno set, and the next deleteSelection took that test's
+// leftover bands along (redo test: 5 deleted, not 1 — to-do #880).
 function installSong() {
   run(`
     song = {ppq: 480, timesig: [4, 4],
@@ -44,6 +47,7 @@ function installSong() {
     keyRegions = [];
     previewSf = null;
     playCursor = 0;
+    lassoAnno = null;
   `);
 }
 
