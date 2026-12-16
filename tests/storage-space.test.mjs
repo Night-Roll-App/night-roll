@@ -109,10 +109,11 @@ test("Settings › Storage: a line for each kind with its size, and Clear caches
   for (const k of ["games", "songs", "covers", "caches"]) assert.ok(text("pspace-" + k), "a line for " + k);
   assert.match(text("pspace-caches"), /Caches.*12\.0 MB|Caches.*12 MB/);
   assert.match(text("pspace-imports"), /Import copies.*3\.0 MB/, "an import's copies show while there are some");
-  assert.match(text("pspaceline"), /never removes a game, a song, a mark or a cover/);
+  assert.match(text("pspaceline"), /never removes your games, songs or covers/);
   app.run(`__ask = playerClearCachesAsk()`);
   assert.equal(app.run(`document.getElementById("cfTitle").textContent`), "Clear caches?");
-  assert.match(app.run(`document.getElementById("cfBody").textContent`), /\(12 MB\).*Your games, songs, marks and covers stay/);
+  assert.ok(app.run(`document.getElementById("cfOk").classList.contains("cfdanger")`), "the answer that clears is the Destructive kind");
+  assert.match(app.run(`document.getElementById("cfBody").textContent`), /\(12 MB\) are removed from this .*Your games, songs and covers stay\./);
   app.run(`document.getElementById("cfCancel").onclick()`);
   await app.run(`__ask`);
   assert.deepEqual(names(app), ["shared.wav"], "Cancel clears nothing");
@@ -120,5 +121,5 @@ test("Settings › Storage: a line for each kind with its size, and Clear caches
   app.run(`document.getElementById("cfOk").onclick()`);
   await app.run(`__ask`);
   assert.deepEqual(names(app), []);
-  assert.match(text("pspaceline"), /^Cleared 12 MB\. Your games, songs and covers are all still here\.$/);
+  assert.match(text("pspaceline"), /^Cleared 12 MB\. Your games, songs and covers stay\.$/);
 });

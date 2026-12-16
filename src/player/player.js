@@ -1655,8 +1655,9 @@ function renderSettings(body) {
   playerSpaceSettings(body);
 }
 // Settings › STORAGE (night-roll#25, ./space.js): what each kind takes on this device, and Clear caches
-export const PLAYER_SPACE_ROWS = [["games", "Games", "the music files you imported"], ["songs", "Songs", "notes, names and your marks"],
-  ["covers", "Covers", "box art"], ["imports", "Import copies", "kept while an import runs, gone when it ends"], ["caches", "Caches", "shared audio and cover look-ups"]];
+export const PLAYER_SPACE_ROWS = [["games", "Games", "The game music files you imported"], ["songs", "Songs", "Each song's notes and name, and your Song / Effect choices"],
+  ["covers", "Covers", "Box art"], ["imports", "Import copies", "Temporary: removed when the import ends, not by Clear caches"],
+  ["caches", "Caches", "Copies of audio you shared from the app, and box-art look-ups"]];
 function playerSpaceSettings(body) {
   body.appendChild(head("STORAGE · what the app keeps on this " + playerDeviceWord()));
   const sp = S.player.space;
@@ -1675,9 +1676,9 @@ function playerSpaceSettings(body) {
     list.appendChild(r);
   }
   body.appendChild(list);
-  const row = document.createElement("div"); row.className = "row";
-  const t = document.createElement("p"); t.className = "meta pstatus"; t.style.flex = "1"; t.id = "pspaceline"; t.setAttribute("aria-live", "polite");
-  t.textContent = S.player.spaceSaid || (res ? "Clear caches never removes a game, a song, a mark or a cover." : impRunning() ? "Measured when the import ends." : "Measuring…");
+  const row = document.createElement("div"); row.className = "row psspacefoot"; // the hint wraps above the button at Huge text
+  const t = document.createElement("p"); t.className = "meta pstatus"; t.id = "pspaceline"; t.setAttribute("aria-live", "polite");
+  t.textContent = S.player.spaceSaid || (res ? "Clear caches never removes your games, songs or covers." : impRunning() ? "Measured when the import ends." : "Measuring…");
   const b = document.createElement("button"); b.type = "button"; b.id = "pspaceclear"; b.textContent = "Clear caches";
   b.disabled = !res || !(res.caches > 0);
   b.addEventListener("click", () => playerClearCachesAsk());
@@ -1686,13 +1687,12 @@ function playerSpaceSettings(body) {
 }
 export function playerClearCachesAsk() { // a question first: the words say what goes and what stays
   const res = S.player.space && S.player.space.res;
-  return appConfirm("Clear caches?", "Shared audio and cover look-ups" + (res ? " (" + spaceFmt(res.caches) + ")" : "") + " leave this " + playerDeviceWord() + ". Your games, songs, marks and covers stay. Cover look-ups come back the next time covers are found.", "Clear caches", "Cancel")
+  return appConfirm("Clear caches?", "The app's copies of audio you shared and its box-art look-ups" + (res ? " (" + spaceFmt(res.caches) + ")" : "") + " are removed from this " + playerDeviceWord() + ". Audio you already shared stays where you sent it; look-ups are fetched again when needed. Your games, songs and covers stay.", "Clear caches", "Cancel", {cancelFirst: true, danger: true})
     .then(ok => ok ? playerClearCaches() : null);
 }
 export async function playerClearCaches() {
   const freed = await spaceClearCaches();
-  S.player.spaceSaid = "Cleared " + spaceFmt(freed) + ". Your games, songs and covers are all still here.";
-  setInfo("caches cleared: " + spaceFmt(freed));
+  S.player.spaceSaid = "Cleared " + spaceFmt(freed) + ". Your games, songs and covers stay.";
   await spaceRefresh(true);
   if (S.player.tab === "settings") playerSheetRender();
   return freed;
