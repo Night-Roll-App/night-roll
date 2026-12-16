@@ -119,12 +119,8 @@ Plan: night-roll-guitar docs/plans/2026-12-03-rhythm-review.md (f752717f). G0a (
 - #1631: run `node tools/order-audit.mjs <localstorage.sqlite3>` on his phone library (devicectl copy of Retro Dev's Library/WebKit) when the iPhone is back on the network.
 - Josh's phone: Chrono Trigger / FF6 / DK64 order comes from the .m3u inside the zips we built; fixed zips are in the agent scratchpad m3u/built-fixed/ — importing them replaces those games in game order.
 
-## Queue: Retro Player replace follow-ups (third pass, retro-player docs/plans/2026-12-02-easy-legal-import-third-pass.md; checked 2026-12-12: item 1 verified still open — impHasAnnotations counts no ff1roll-ts- record; 2–4 not re-read)
-Replace on a changed zip is ON (IMP_REPLACE_ON = true, 2026-12-03). Small fixes, none blocks the flag (line numbers at 044ec394):
-1. impHasAnnotations (capture.js ~1097): also count an ff1roll-ts- record as his when it holds a declared meter ("declared N/D" since 2962bd8e). Belt and braces: a declared meter also writes a timesig: note, which already keeps the song.
-2. impTrashPurge (~1281): a title that goes v1 → v2 → v1 → changed again inside 14 days leaves two records with one key; the older record's purge deletes the IndexedDB notes the newer record's Put back needs. Skip a key a newer record also holds.
-3. Undo (~1252): if rewriting the record fails on a record still `done: 0`, the next launch moves the put-back songs away again. Needs two failed writes in a row; nothing is lost.
-4. Finished screen (~1517): "updated" still shows when a plan existed but every old song was annotated or already gone (nothing moved, storage not full).
+## Queue: Retro Player replace follow-ups (third pass, retro-player docs/plans/2026-12-02-easy-legal-import-third-pass.md)
+Items 1-4 FIXED 2026-12-16 (night-roll#21, branch retro-notes; tests/player.test.mjs "#21 AC1".."#21 AC4"): a "declared N/D" ts- stash counts as his; the purge keeps a key a newer record also holds; Undo marks an unfinished record undone before any song comes back (no mark written = nothing put back, still undoable); "updated" only when old songs moved (none moved = new; no room for the safety copy = "added beside its old version (storage is full)").
 Carried over (re-review F9): Up next index when the playing song has no successor; the wider record list if replace ever leaves the Player; time the index reads on his library.
 
 ## Night Roll: game covers in File → Open (Josh #783/#785, 2026-12-15; plan docs/plans/2026-12-15-covers-in-night-roll.md)

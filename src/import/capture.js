@@ -1184,14 +1184,14 @@ const impSrcId = s => String(s || "").toLowerCase();
 const impSrcNamed = s => !IMP_NUMBERED.test(String(s).split("#")[0].split(/[\\/]/).pop().replace(/\.[^.]*$/, "").trim());
 // Annotated = something he added (review F1): an edits record, or a notes record holding anything a capture did not
 // write itself (its loop point "loop: b.q" and a pad track's "track: trN voice=sine", capture.js impStage "store").
-// Not ff1roll-ts-: the Publish-all stash (model/rollnotes.js tsStashWrite) only mirrors a timesig: note that lives in
-// the notes record or the published sidecar, and devices from before 2026-12-03 hold a plain "4/4" there for every song
-// merely opened — a song he only played would never be replaced (the simulator's ReplaceAlbumUITests caught it).
-// An unreadable record counts as his.
+// ff1roll-ts- counts only as "declared N/D" (model/rollnotes.js tsStashWrite: a meter he declared, night-roll#21): devices
+// from before 2026-12-03 hold a plain "4/4" there for every song merely opened — a song he only played would never be
+// replaced (the simulator's ReplaceAlbumUITests caught it). An unreadable record counts as his.
 const IMP_CAPTURE_NOTE = /^(?:loop: \d+(?:\.\d+)*|track: tr\d+ voice=sine)$/;
 export function impHasAnnotations(key) {
   try {
     if (localStorage.getItem("ff1roll-edits-" + key) != null) return true;
+    if (/^declared \d+\/\d+$/.test(songLS.getItem("ff1roll-ts-" + key) || "")) return true;
     const raw = songLS.getItem("ff1roll-notes-" + key);
     if (raw == null) return false;
     const list = JSON.parse(raw);
@@ -1451,6 +1451,9 @@ export function impTrashUndo(ids) {
   for (const id of ids || []) {
     let rec = null; try { rec = JSON.parse(songLS.getItem(id) || "null"); } catch (err) { rec = null; }
     if (!rec || !Array.isArray(rec.songs)) continue;
+    if (!rec.done && !rec.undone) { // a move the launch would finish (night-roll#21): marked undone BEFORE a song comes back
+      try { rec = {...rec, undone: 1}; songLS.setItem(id, JSON.stringify(rec)); } catch (err) { of += rec.songs.length; left.push(id); continue; } // no mark, no put back: the record keeps them, still undoable
+    }
     const still = [];
     for (const [k, raw] of rec.songs) {
       of++;
@@ -1480,8 +1483,13 @@ export function impTrashList() {
 export function impTrashPurge(now) {
   const t = now || Date.now(), today = new Date(t).toISOString().slice(0, 10);
   let ids = []; try { ids = songLS.keys().filter(k => k.startsWith(IMP_TRASH)); } catch (err) { return; }
+  const recs = new Map();
+  for (const id of ids) { let rec = null; try { rec = JSON.parse(songLS.getItem(id) || "null"); } catch (err) { rec = null; } recs.set(id, rec); }
+  // a key a newer record also holds (a title changed, changed back and changed again inside 14 days, night-roll#21):
+  // its notes and chip entry are what that record's Put back needs. An unreadable record may hold any key: none purges
+  const newer = (id, rec, k) => [...recs].some(([id2, r2]) => id2 !== id && (!r2 || !Array.isArray(r2.songs) || (((r2.at || 0) > (rec.at || 0) || ((r2.at || 0) === (rec.at || 0) && id2 > id)) && r2.songs.some(s => s[0] === k))));
   for (const id of ids) {
-    let rec = null; try { rec = JSON.parse(songLS.getItem(id) || "null"); } catch (err) { rec = null; }
+    const rec = recs.get(id);
     if (!rec || !Array.isArray(rec.songs)) continue; // unreadable: left as it is
     if (!rec.done && !rec.undone) { impTrashApply(id, rec); continue; }
     if (t < rec.at) continue;
@@ -1492,6 +1500,7 @@ export function impTrashPurge(now) {
     for (const [k, raw] of rec.songs) {
       if (songLS.getItem(draftStoreKey(k)) != null) continue; // back: it is a song again
       if (impHasAnnotations(k)) { kept.push([k, raw]); continue; } // his notes: the record keeps it
+      if (newer(id, rec, k)) { kept.push([k, raw]); continue; } // a newer record's song: kept until that record goes
       idbDraftDelete(k);
       try { songLS.removeItem("ff1roll-notes-" + k); songLS.removeItem("ff1roll-ts-" + k); } catch (err) { /* private mode */ } // the capture's own loop note, the meter stash of a song opened
       const dir = k.slice(0, k.lastIndexOf("/")), slug = dir.split("/").pop();
@@ -1776,8 +1785,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
       const sess = S.nsfSess, list = (sess && sess.trackList) || [];
       const written = list.map((e, k) => ({key: sess.rows[e.n] && sess.rows[e.n].key, order: k + 1, src: impSrcName(sess, e.n) || ""})).filter(w => w.key);
       const r = impReplaceFinish(replace, written);
-      if (r.full) a.keptOld = true; // the safety copy could not be written: nothing moved, and the zip is not remembered (F8)
-      else a.replaced = r.removed.length || true; // a changed zip of an album here: "updated" in the tally, whatever it moved
+      impReplaceNote(a, r);
       if (r.trash) { (q.trash = q.trash || []).push(r.trash); (q.replacedNames = q.replacedNames || []).push(a.label + " replaced " + slugTitle(replace.dir.replace(/\/$/, "").split("/").pop())); } // Undo on the finished screen, and what it would undo
     }
     if (replace) impPlanDrop(q.id, i); // finished, stopped or failed: a stopped or failed album moves nothing
@@ -2419,13 +2427,17 @@ export function impPlayTarget(q) {
   for (const a of q.albums) if (a.st === "already" && a.src && a.src.zipKey) { const d = impZipKnown(a.src.zipKey); if (d && d.length) return d[0]; }
   return null;
 }
+export function impReplaceNote(a, r) { // what a finished replace tells the tally (impTally)
+  if (r.full) a.keptOld = true; // the safety copy could not be written: nothing moved, and the zip is not remembered (F8)
+  else if (r.removed.length) a.replaced = r.removed.length; // "updated" only when old songs moved aside (night-roll#21); none moved: new
+}
 // the finished pick in games (Josh #1584, a whole library picked again): "38 updated, 359 unchanged", new games first
 export function impTally(q) {
   const n = st => q.albums.filter(st).length;
-  const fresh = n(a => a.st === "done" && !a.replaced && !a.keptOld), upd = n(a => a.st === "done" && (a.replaced || a.keptOld)), same = n(a => a.st === "already");
-  const kept = n(a => a.st === "done" && a.keptOld); // F8: the safety copy did not fit, the old songs are still beside the new
-  if (!upd && !same) return "";
-  return [fresh ? fresh + " new" : "", upd ? upd + " updated" + (kept ? " (" + kept + " with old versions kept — storage is full)" : "") : "", same ? same + " unchanged" : ""].filter(Boolean).join(", ");
+  const fresh = n(a => a.st === "done" && !(a.replaced > 0) && !a.keptOld), upd = n(a => a.st === "done" && a.replaced > 0 && !a.keptOld), same = n(a => a.st === "already");
+  const kept = n(a => a.st === "done" && a.keptOld); // F8: the safety copy did not fit, the old songs are still beside the new (nothing moved: not "updated")
+  if (!upd && !same && !kept) return "";
+  return [fresh ? fresh + " new" : "", upd ? upd + " updated" : "", kept ? kept + (kept === 1 ? " added beside its old version" : " added beside their old versions") + " (storage is full)" : "", same ? same + " unchanged" : ""].filter(Boolean).join(", ");
 }
 export function impUndoReplaced() { // Undo updates: the songs a replace moved aside come back beside the new ones
   const q = S.impQueue;

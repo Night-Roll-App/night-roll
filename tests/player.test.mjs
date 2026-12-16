@@ -3008,7 +3008,101 @@ test("replace, re-review F4-F8: Undo that cannot put everything back says so and
   assert.deepEqual([f.full, f.removed], [true, []], "nothing moved");
   assert.equal(app.run(`importDraftKeys().filter(k => k.startsWith("albums/gb/town/")).length`), 3);
   app.context.__q = {albums: [{st: "done", keptOld: true}, {st: "already"}]};
-  assert.equal(app.run("impTally(__q)"), "1 updated (1 with old versions kept — storage is full), 1 unchanged");
+  assert.equal(app.run("impTally(__q)"), "1 added beside its old version (storage is full), 1 unchanged", "nothing moved: not \"updated\" (night-roll#21)");
+});
+// night-roll#21: replacing a game never loses or hides his notes (third-pass follow-ups 1-4)
+test("#21 AC1: a song whose only mark is a declared meter (the ff1roll-ts- stash says \"declared N/D\") counts as annotated and is kept on replace: not planned, not moved by a finish, kept by the purge", async () => {
+  const day = 864e5, now = Date.now();
+  const app = await createApp({edition: "player", storage: {
+    ...drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"], ["c", "C", "s.nsf#3"]], "s.zip"),
+    "ff1roll-ts-albums/nes/old/b.mid": "declared 6/8", // no notes record at all: the meter is his only mark
+  }});
+  assert.equal(app.run(`impHasAnnotations("albums/nes/old/b.mid")`), true, "a declared meter is his");
+  assert.equal(app.run(`songLS.setItem("ff1roll-ts-x", "4/4"), impHasAnnotations("x")`), false, "the plain stash of a song only opened is still not his");
+  const plan = j(app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`));
+  assert.deepEqual(plan.old.map(o => o.key.split("/").pop()), ["a.mid", "c.mid"], "not planned");
+  app.run(`songLS.setItem("ff1roll-ts-albums/nes/old/c.mid", "declared 3/4")`); // declared after the plan was made
+  app.run(`songLS.setItem("ff1roll-draft-albums/nes/new/a.mid", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))})`);
+  const r = j(app.run(`impReplaceFinish(__plan, [{key: "albums/nes/new/a.mid", order: 1, src: "s.nsf#1"}])`));
+  assert.deepEqual(r.removed, ["albums/nes/old/a.mid"], "only the song without one moved");
+  for (const k of ["b", "c"]) assert.notEqual(app.run(`songLS.getItem("ff1roll-draft-albums/nes/old/${k}.mid")`), null, k + " stays");
+  app.run(`songLS.setItem("ff1roll-ts-albums/nes/old/a.mid", "declared 2/4")`); // declared while it waited in the trash record
+  for (const d of [14, 15, 16]) app.run(`impTrashPurge(${now + d * day})`);
+  assert.deepEqual(j(app.run(`JSON.parse(songLS.getItem(${JSON.stringify(r.trash)}))`)).songs.map(s => s[0]), ["albums/nes/old/a.mid"], "the record keeps it");
+  assert.deepEqual(["a", "b", "c"].map(k => app.run(`songLS.getItem("ff1roll-ts-albums/nes/old/${k}.mid")`)), ["declared 2/4", "declared 6/8", "declared 3/4"], "every meter untouched");
+});
+
+test("#21 AC2: a title that changes, changes back and changes again inside 14 days keeps its notes: the older record's purge skips a key a newer record also holds", async () => {
+  const day = 864e5, now = Date.now(), k = "albums/nes/old/a.mid";
+  const app = await createApp({edition: "player", storage: {}});
+  const stub = capStub("A", 1, "s.nsf#1", "s.zip");
+  const rec = (at, id) => app.run(`songLS.setItem(${JSON.stringify(id)}, ${JSON.stringify(JSON.stringify({at, zip: "s.zip|2|b", dir: "albums/nes/old/", prev: {}, songs: [[k, stub]], moved: {}, done: 1}))})`);
+  rec(now, "nr-imp-trash-2026-12-01-v1"); // v1 → v2: the song moved aside
+  rec(now + 5 * day, "nr-imp-trash-2026-12-06-v3"); // back to v1 (the same key came in again), then changed again: moved aside again
+  await app.run(`idbDraftPut(${JSON.stringify(k)}, [{name: "t", notes: [[0, 96, 60, 80]]}])`); // its notes, which the newer record's Put back needs
+  for (const d of [14, 15, 16]) app.run(`impTrashPurge(${now + d * day})`);
+  assert.notEqual(await app.run(`idbDraftGet(${JSON.stringify(k)})`), null, "the older record's purge left the notes the newer record holds");
+  const u = j(app.run(`impTrashUndo(["nr-imp-trash-2026-12-06-v3"])`));
+  assert.equal(u.back, 1, "Put back of the newer record");
+  assert.equal(app.run(`songLS.getItem("ff1roll-draft-${k}")`), stub);
+  assert.deepEqual(j(await app.run(`idbDraftGet(${JSON.stringify(k)})`)), [{name: "t", notes: [[0, 96, 60, 80]]}], "…with its notes");
+});
+
+test("#21 AC3: a failed Undo write on an unfinished record (done: 0) does not move the put-back songs away at the next launch", async () => {
+  const app = await createApp({edition: "player", idb: false, storage: {
+    ...drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"], ["c", "C", "s.nsf#3"]], "s.zip"),
+  }});
+  const here = () => ["a", "b", "c"].filter(x => app.run(`songLS.getItem("ff1roll-draft-albums/nes/old/${x}.mid")`) != null);
+  const unfinished = () => {
+    app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2", "s.nsf#3"])`);
+    const r = j(app.run(`impReplaceFinish(__plan, [])`));
+    assert.equal(r.removed.length, 3);
+    const rec = j(app.run(`JSON.parse(songLS.getItem(${JSON.stringify(r.trash)}))`));
+    app.run(`songLS.setItem(${JSON.stringify(r.trash)}, ${JSON.stringify(JSON.stringify({...rec, done: 0}))})`); // the move's last write ("done") failed: storage full
+    return r.trash;
+  };
+  app.run(`__set = localStorage.setItem.bind(localStorage)`);
+  // every write of the record fails, and b cannot come back
+  let id = unfinished();
+  app.run(`localStorage.setItem = (k, v) => { if (k === ${JSON.stringify(id)} || k.endsWith("old/b.mid")) throw new Error("QuotaExceededError"); return __set(k, v); }`);
+  const u1 = j(app.run(`impTrashUndo([${JSON.stringify(id)}])`));
+  app.run("localStorage.setItem = __set");
+  const back1 = here();
+  assert.equal(back1.length, u1.back, "Undo says what came back");
+  app.run("impTrashPurge()"); // the next launch
+  assert.deepEqual(here(), back1, "every song Undo put back is still here after the launch");
+  assert.equal(j(app.run(`impTrashUndo([${JSON.stringify(id)}])`)).back, 3, "room again: all three back");
+  assert.deepEqual(here(), ["a", "b", "c"]);
+  app.run(`songLS.setItem(IMP_ZIPS, "{}")`);
+  // the record's first write works, the last one fails
+  id = unfinished();
+  app.run(`__n = 0; localStorage.setItem = (k, v) => { if ((k === ${JSON.stringify(id)} && ++__n > 1) || k.endsWith("old/b.mid")) throw new Error("QuotaExceededError"); return __set(k, v); }`);
+  const u2 = j(app.run(`impTrashUndo([${JSON.stringify(id)}])`));
+  app.run("localStorage.setItem = __set");
+  assert.deepEqual([u2.back, here()], [2, ["a", "c"]]);
+  app.run("impTrashPurge()");
+  assert.deepEqual(here(), ["a", "c"], "the launch leaves a and c where Undo put them");
+  assert.equal(j(app.run(`impTrashUndo([${JSON.stringify(id)}])`)).back, 3);
+  assert.deepEqual(here(), ["a", "b", "c"]);
+});
+
+test("#21 AC4: the finished screen says \"updated\" only when something moved", async () => {
+  const app = await createApp({edition: "player", storage: {
+    ...drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"]], "s.zip"),
+  }});
+  app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2"])`);
+  for (const k of ["a", "b"]) app.run(`songLS.setItem("ff1roll-notes-albums/nes/old/${k}.mid", ${JSON.stringify(JSON.stringify([{b1: 1, q1: 1, text: "his note"}]))})`); // annotated since the plan
+  app.run(`__a = {st: "done"}; __r = impReplaceFinish(__plan, []); impReplaceNote(__a, __r)`);
+  assert.deepEqual(j(app.run("__r.removed")), [], "nothing moved");
+  app.context.__q = {albums: [j(app.run("__a")), {st: "already"}]};
+  assert.equal(app.run("impTally(__q)"), "1 new, 1 unchanged", "a plan that moved nothing is not \"updated\"");
+  app.run(`__a = {st: "done"}; impReplaceNote(__a, {removed: [], moved: {}, trash: null, full: true})`);
+  app.context.__q = {albums: [j(app.run("__a")), {st: "already"}]};
+  assert.doesNotMatch(app.run("impTally(__q)"), /updated/, "no room for the safety copy: nothing moved, not \"updated\"");
+  assert.equal(app.run("impTally(__q)"), "1 added beside its old version (storage is full), 1 unchanged");
+  app.run(`__a = {st: "done"}; impReplaceNote(__a, {removed: ["x", "y"], moved: {}, trash: "nr-imp-trash-x"})`);
+  app.context.__q = {albums: [j(app.run("__a")), {st: "already"}]};
+  assert.equal(app.run("impTally(__q)"), "1 updated, 1 unchanged", "songs moved aside: updated");
 });
 test("replace F4/F8, song store live: a localStorage refusing every write changes nothing — Undo puts all three back, the safety copy is made and the old songs move", async () => {
   const app = await createApp({edition: "player", storage: {
