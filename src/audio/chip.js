@@ -12,6 +12,7 @@ import { slugify } from "../model/provenance.js";
 import { idbNsfGet } from "../platform/storage.js";
 import { idbNsfPut } from "../platform/storage.js";
 import { logErr } from "../hooks.js";
+import { CAP_KINDS, psfInflater } from "./capcore.js";
 import { logDebug } from "../hooks.js";
 import { songTitleOf } from "../hooks.js";
 import { loudForRender } from "./levels.js";
@@ -501,7 +502,6 @@ export function ghHeaders(token) {
 }
 
 // storage key (filename) or null for loaded files
-export const PSX_SOUNDING_ON = false;
 // A sequence chip (psf/psf2/usf: CHIPS[kind].channels === []) doesn't know its
 // own track count until the sequence is parsed (res.result) — register chips
 // (nsf/gbs/spc) have a fixed channel list. `.ch` is the note's source channel
@@ -610,9 +610,6 @@ export function chipLoudPending(forKey, src) {
   chip.pendingLoud = {key: forKey, loud: src.loud || null, cacheKey: src.bytes ? loudFileHash(src.bytes) + ":" + src.n : null};
   return chip.pendingLoud;
 }
-// a PSF/PSF2/USF [TAG]'s track= (and disc=) in the shape SPC's extended ID666 gives chipTagTrack: the soundtrack's
-// place orders a set whose files are named by title only. "3", "03", "3/24" all read as 3; none or 0 = no number.
-export function psfTrackExt(t) { const n = parseInt(t && t.track, 10); return n > 0 ? {ext: {ostTrack: n, ostDisc: parseInt(t.disc, 10) || 0}} : {}; }
 export function chipVaultFile(meta, base) { return meta.perFile ? meta.vault + base + chipExt(meta.chip) : meta.vault; }
 // A one-file-per-album kind whose rip ships MORE than one file (Zophar's GB
 // Tetris: DMG-TRA-0.gbs v1.0 + DMG-TRA-1.gbs v1.1): the first file by name is
@@ -641,24 +638,23 @@ export function chipExt(kind) { return (CHIPS[kind] || CHIPS.nsf).ext; }
 // browser handed the GB pipeline a stale midi-write from cache on the first
 // try; `own` names what the chip's module must still win. `midiOpts` are
 // the writer options that make the shared makeMidi speak the chip.
+// USF's capture writes one diagnostic line per song; on the page it goes to the ⚠ list (the worker posts it instead)
+export function chipUsfCapture(M, parsed, secs, onProgress, sess) { return CAP_KINDS.usf.capture(M, parsed, secs, onProgress, sess, logErr); }
 export const CHIPS = {
   nsf: {magic: b => String.fromCharCode(...b.subarray(0, 5)) === "NESM\x1a", ext: ".nsf", label: "NSF",
         channels: ["pulse1", "pulse2", "triangle", "noise", "dpcm"],
         // dpcm: the sample channel renders (and counts for the memory plan) only when the song uses it (apu-render.mjs dmcUsed)
         optional: {dpcm: (M, res) => !!(M && M.dmcUsed && res && res.apuLog && M.dmcUsed(res.apuLog))},
         files: ["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"], shared: [], own: [],
-        // hits: the sample channel's notes (DPCM, notes.mjs dpcmHits) — added
-        // after the capture's timing is settled, so they never move a bar
-        hits: M => M.dpcmHits,
         // fill: the worker can emulate and render this chip a slice at a time (RUNNERS.nsf.streamRun) — a fill
         // session, first sound after one chunk (docs/plans/2026-11-29-stream-all-chips.md, chip-stream.js)
         fill: true,
-        parse: M => M.parseNSF, run: M => M.runNSFAsync, midiOpts: () => ({})},
+        ...CAP_KINDS.nsf},
   gbs: {magic: b => String.fromCharCode(...b.subarray(0, 3)) === "GBS" && b[3] === 1, ext: ".gbs", label: "GBS",
         channels: ["pulse1", "pulse2", "wave", "noise"],
         files: ["gbs/gbs", "gbs/notes", "gbs/apu-render"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"],
         fill: true, // RUNNERS.gbs.streamRun (nsf says what it means)
-        parse: M => M.parseGBS, run: M => M.runGBSAsync, midiOpts: M => ({chans: M.GB_CHANNELS, drum: M.gbNoiseDrum, shape: M.GB_SHAPE})}, // GB_SHAPE: capture v2 writes envelope falls as well as rises
+        ...CAP_KINDS.gbs},
   // Super Nintendo (2026-09-27, Josh from bed with the Chrono Trigger zip:
   // "can he just get the Super Nintendo stuff merged so I can test it").
   // ONE .spc PER TRACK (perFile): the picker takes the whole set, rows are
@@ -672,22 +668,14 @@ export const CHIPS = {
   // Chrono Trigger set the scan took 5–40 s per track, found nothing, and
   // then the 300 s retry doubled it (an iPad tab would not survive that).
   spc: {magic: b => String.fromCharCode(...b.subarray(0, 27)) === "SNES-SPC700 Sound File Data", ext: ".spc", label: "SPC", keepBytes: true,
-        channels: ["voice0", "voice1", "voice2", "voice3", "voice4", "voice5", "voice6", "voice7"], perFile: true, tagged: true,
+        channels: ["voice0", "voice1", "voice2", "voice3", "voice4", "voice5", "voice6", "voice7"], perFile: true,
         files: ["spc/spc", "spc/notes", "?spc/apu-render", "?spc/preview"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"], // "?" = optional: the S-DSP renderer lands separately; until then synth carries these songs
         render: (M, res, o) => M.renderApu(res.apuLog, {...o, stereo: !o.monoOnly}), // the SPC renderer takes the capture itself
         renderRate: 32000, // the chip's own rate: eight voices of a 3-minute song at 48 kHz were ~300 MB twice over
         stereo: true, // {l, r} per voice: VOL L/R, surround voices and the echo's own stereo (tools/spc/apu-render.mjs)
         stereoBudgetMin: 1_000_000_000, // mono under this budget (the iPad app) — tools/chip-worker.mjs RUNNERS.spc says why
         fill: true, // RUNNERS.spc.streamRun (nsf says what it means)
-        parse: M => M.parseSPC,
-        run: M => async (spc, n, seconds, onProgress) => {
-          const cap = await M.runSPCAsync(spc, seconds, onProgress);
-          const r = M.reconstructAsync ? await M.reconstructAsync(cap, {}) : M.reconstruct(cap, {}); // the yielding twin: one block of 2-3 s on a phone otherwise (tools/spc/notes.mjs)
-          const k = 5; // 2 ms ticks → 10 ms frames (SNES capture v2's series ride along — spcRebin)
-          const events = M.spcRebin(r.events, k);
-          return {apuLog: cap, frames: Math.round(r.frames / k), frameSec: r.frameSec * k, events, warnings: r.warnings};
-        },
-        midiOpts: M => ({volMax: 127, shape: M.SPC_SHAPE})},
+        ...CAP_KINDS.spc},
   // Sega Genesis / Mega Drive (2026-09-27; Josh: "is it gonna download games
   // to test it with?" — tested on the real Sonic 1 + 2 sets). A VGM is a
   // register LOG, not a program: no emulation, reconstruct reads it straight.
@@ -697,21 +685,11 @@ export const CHIPS = {
   // with vel/velEnd 0-127; the adapter rebins to 10 ms and maps to the NSF
   // event shape; noise and DAC hits carry a drum number. No renderer yet.
   vgm: {magic: (b, name) => String.fromCharCode(...b.subarray(0, 4)) === "Vgm " || (b[0] === 0x1F && b[1] === 0x8B && /\.vg[mz]$/i.test(name || "")),
-        ext: ".vgm", label: "VGM", channels: [], perFile: true, tagged: true,
+        ext: ".vgm", label: "VGM", channels: [], perFile: true,
         files: ["vgm/vgm", "vgm/notes"], shared: ["nsf/notes", "nsf/midi-write"], own: ["reconstruct", "toNotesTxt"],
-        parseAsync: M => async bytes => { const v = M.parseVGM(await M.inflateVGM(bytes)); const g = v.gd3 || {}; v.name = g.track || ""; v.game = g.game || ""; v.artist = g.author || ""; v.tags = {seconds: Math.max(1, Math.round((v.endSample || v.totalSamples || 0) / 44100))}; return v; },
         // the listing's read (hub.js importTagged): the tags without the register log, which only the opened game needs
         tagsAsync: M => async bytes => { const v = M.vgmTags(await M.inflateVGM(bytes)); const g = v.gd3 || {}; return {name: g.track || "", game: g.game || "", artist: g.author || "", libs: []}; },
-        parse: M => () => { throw new Error("VGM parses asynchronously"); },
-        run: M => async (vgm, n, seconds, onProgress) => {
-          const raw = M.reconstruct(vgm, {});
-          const k = 441; // 44100 Hz samples → 10 ms frames
-          const events = raw.filter(e => e.midi != null || e.drum != null).map(e => { const a = Math.round(e.startFrame / k); const o = {channel: e.channel, startFrame: a, endFrame: Math.max(a + 1, Math.round(e.endFrame / k)), midi: e.midi == null ? 0 : Math.round(e.midi), vol: e.vel == null ? 100 : e.vel}; if (e.velEnd != null) o.volEnd = e.velEnd; if (e.drum != null) o.drum = e.drum; return o; });
-          if (onProgress) onProgress(1);
-          const endSample = vgm.endSample || vgm.totalSamples || 0;
-          return {apuLog: null, frames: Math.round(endSample / k), frameSec: k / 44100, events, loopFrame: vgm.loopSample != null && vgm.loopSamples ? Math.round(vgm.loopSample / k) : null};
-        },
-        midiOpts: () => ({volMax: 127})},
+        ...CAP_KINDS.vgm},
   // Sony PlayStation (2026-09-27; verified on the real Final Fantasy VII set).
   // A set is many .minipsf (one per song, a few KB) plus ONE .psflib (the
   // driver + samples) that every mini names in its _lib tag — pick them
@@ -722,7 +700,7 @@ export const CHIPS = {
   // this chip has a `capture` of its own that writes the MIDI directly and
   // never goes through the frame/loop-scan/tempo-fit path. No renderer.
   psf: {magic: b => b[0] === 0x50 && b[1] === 0x53 && b[2] === 0x46 && b[3] === 0x01, ext: ".psf", label: "PSF",
-        channels: [], perFile: true, tagged: true, keepBytes: true, // the mini per track + the set's lib (below): chip audio outlives the session
+        channels: [], perFile: true, keepBytes: true, // the mini per track + the set's lib (below): chip audio outlives the session
         libFile: name => /\.psflib$/i.test(name),
         files: ["psx/psf", "psx/akao", "psx/seq", "psx/vab", "psx/notes", "psx/spu-render", "psx/capture", "psx/smds", "psx/wds"], shared: ["sounding", "note-preview"], own: [],
         // chip audio (2026-09-27): the driver's own samples, pitched per the
@@ -743,29 +721,7 @@ export const CHIPS = {
         render: (M, res, o) => M.renderSpu(res.result, {sampleRate: o.sampleRate, onProgress: o.onProgress, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}),
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf — chipRenderStreamed (the inline fallback's own copy) and stream mode (chipStreamOpen) both use this
         renderRate: 44100, stereo: true, // renderSpu always returns {l, r} per track (tools/psx/spu-render.mjs)
-        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", credit: psf.credit || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
-        capture: async (M, parsed, secs, onProgress, sess) => {
-          const inflate = psfInflater(); // no browser inflater (the vm tests): loadPSFChain falls back to node:zlib
-          const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
-          const chain = await M.loadPSFChain(parsed.bytes, readLib, {name: parsed.fileName, inflate});
-          const {ram, ranges} = M.assembleRam(chain);
-          if (onProgress) onProgress(0.4);
-          const song = M.psfSong(ram, ranges, parsed.fileName); // the same resolver the render uses
-          const result = song.result;
-          // sounding-pitch offsets (2026-09-28): some instruments' samples were
-          // recorded an octave — occasionally two — from the key the composer
-          // typed, so the console sounds a different pitch than the roll shows
-          // (tools/n64/INTEGRATION.md §9.3/§9.6; Josh: "the roll should show the
-          // sounding pitch"). One held-note render per non-kit group, through
-          // the same renderSpu the console audio uses; kit groups never shift.
-          // HELD for PlayStation (2026-09-28): the N64 offsets were checked
-          // against a real player (lazyusf2); no PS1 player runs here without a
-          // Sony BIOS, so these are measured against OUR renderer only. Until
-          // Josh's ear confirms that renderer's octave (Cry of the Planet vs a
-          // recording), PS1 captures keep the written pitch — flip
-          // PSX_SOUNDING_ON once confirmed.
-          return sonySeqCapture(M, "psf", result, 44100, (one, o) => M.renderSpu(one, {sampleRate: o.sampleRate, onProgress: o.onProgress, ram, table: song.table || null, bank: song.bank || null, keepSeconds: o.seconds}), onProgress, []);
-        }},
+        ...CAP_KINDS.psf},
   // Sony PlayStation 2 (2026-09-28; milestone 3, verified on the real Dark
   // Cloud AND Final Fantasy X sets — docs/plans/ps2.md "Findings"). PS2's
   // PSF2/minipsf2 is PSF's container reshaped as a small virtual filesystem
@@ -783,7 +739,7 @@ export const CHIPS = {
   // tools/ps2/wd.mjs's toBank(), so no PS2-specific render code exists) run
   // over either one completely unmodified.
   psf2: {magic: b => b[0] === 0x50 && b[1] === 0x53 && b[2] === 0x46 && b[3] === 0x02, ext: ".psf2", label: "PSF2",
-        channels: [], perFile: true, tagged: true, keepBytes: true, // the mini per track + the set's lib: chip audio outlives the session, exactly as PS1's psf
+        channels: [], perFile: true, keepBytes: true, // the mini per track + the set's lib: chip audio outlives the session, exactly as PS1's psf
         libFile: name => /\.psf2lib$/i.test(name),
         files: ["ps2/psf2", "ps2/sq", "ps2/hd", "ps2/bgm", "ps2/wd", "ps2/capture", "psx/vab", "psx/notes", "psx/spu-render"], shared: ["sounding", "note-preview"], own: [],
         parse: M => (bytes, src) => ({bytes, libs: (src && src.libs) || {}}),
@@ -807,19 +763,7 @@ export const CHIPS = {
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf2
         renderRate: 48000, // PSF2's own native rate (PSF1/PS1's is 44100 — docs/plans/ps2.md §3)
         stereo: true, // the same renderSpu as PS1 (FFX "Challenge" reproduced here — 30 tracks, 163 s, 1.88 GB at this rate)
-        parseAsync: M => async (bytes, name) => { const psf = M.parsePSF2(bytes); const t = psf.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {psf, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", credit: psf.credit || "", libs: psf.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
-        capture: async (M, parsed, secs, onProgress, sess) => {
-          const inflate = psfInflater(); // ps2/psf2.mjs's own default (node:zlib) covers the vm tests when this is null
-          const readLib = n => { const f = M.libLookup(sess && sess.libs, n); if (!f) throw new Error("this song needs its library file " + n + " — pick it together with the songs"); return f.bytes; };
-          const chain = await M.loadPSF2Chain(parsed.bytes, readLib, {name: parsed.fileName, inflate});
-          const files = M.mergePSF2(chain);
-          const mini = chain.find(s => s.name === parsed.fileName);
-          if (onProgress) onProgress(0.3);
-          const song = await M.ps2Song(files, mini, {inflate});
-          const result = song.result;
-          // the SAME sounding-pitch flag as PS1 (PSX_SOUNDING_ON), held off pending the same ear check
-          return sonySeqCapture(M, "psf2", result, 48000, (one, o) => M.renderSpu(one, {sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: o.seconds}), onProgress, song.warnings || []);
-        }},
+        ...CAP_KINDS.psf2},
   // Nintendo 64 (2026-09-27; verified on the real Super Mario 64 and Zelda
   // sets). A USF set is many .miniusf (a save-state word or two each) plus
   // ONE .usflib carrying the game's sparse ROM and RDRAM. The EAD sequence
@@ -830,7 +774,7 @@ export const CHIPS = {
   // game's own sound bank — VADPCM samples, key regions, envelopes — through
   // n64/render.mjs; the mini per track + the lib once persist like the PS1's.
   usf: {magic: b => b[0] === 0x50 && b[1] === 0x53 && b[2] === 0x46 && b[3] === 0x21, ext: ".usf", label: "USF",
-        channels: [], perFile: true, tagged: true, keepBytes: true,
+        channels: [], perFile: true, keepBytes: true,
         libFile: name => /\.usflib$/i.test(name),
         files: ["n64/usf", "n64/ead-usf", "n64/seq-libultra", "n64/notes", "n64/capture", "n64/vadpcm", "n64/bank", "n64/render", "n64/rare"], shared: ["sounding", "note-preview"], own: [], // rare: Rare's driver (GoldenEye) — sequenceOfSet falls back to it when no EAD tables are found
         parse: M => (bytes, src) => ({bytes, libs: (src && src.libs) || {}}),
@@ -850,83 +794,8 @@ export const CHIPS = {
         stream: (M, res, o) => M.createN64Stream(res.result, {set: res.set, banks: res.banks, sampleRate: o.sampleRate, keepSeconds: res.seconds, meter: {tsNum: 4, tsDen: 4}}),
         renderRate: 32000, // the console's own output rate
         stereo: true, // n64/render.mjs always returns {l, r} per track (the GoldenEye crash this file already documents, chipPcmToBuffers below)
-        parseAsync: M => async (bytes, name) => { const u = M.parseUSF(bytes); const t = u.tags || {}; const len = /^(\d+):(\d+)/.exec(t.length || ""); return {usf: u, fileName: name, bytes, name: t.title || "", game: t.game || "", artist: t.artist || "", credit: u.credit || "", libs: u.libs || [], tags: {seconds: len ? +len[1] * 60 + +len[2] : 0}, ...psfTrackExt(t)}; },
-        capture: async (M, parsed, secs, onProgress, sess) => {
-          const libs = Object.values(sess && sess.libs || {}); // the lib objects persist across captures, so their parse is cached on them
-          const set = M.loadUSF([{name: parsed.fileName, bytes: parsed.bytes, parsed: parsed.usf}, ...libs]);
-          if (onProgress) onProgress(0.3);
-          const {game, id, seq, res, present} = M.sequenceOfSet(set);
-          // sounding-pitch offsets (2026-09-28), same as the PS1 path: EAD's
-          // Title Theme inst 3/4 and Cave Dungeon inst 0/6/7, Rare's
-          // keyBase-shifted programs (tools/n64/INTEGRATION.md §9.3/§9.6/§10.6)
-          // — a held note per non-kit channel through the game's own bank/font
-          // (renderN64, which dispatches to renderRare for a Rare driver),
-          // before the MIDI is written. Kit groups never shift.
-          const groups = M.channelGroups(res, {tsNum: 4, tsDen: 4});
-          const offsets = await M.soundingOffsets(groups, (g, key) => M.renderOneNote(
-            M, "usf", res, g.name,
-            (one, o) => M.renderN64(one, {set, banks: seq.banks, sampleRate: o.sampleRate, onProgress: o.onProgress, keepSeconds: o.seconds, meter: {tsNum: 4, tsDen: 4}}),
-            {key, vel: 100, ticks: 100000, seconds: 1, sampleRate: 32000}
-          ), {sampleRate: 32000});
-          const shiftWarnings = M.applySoundingOffsets(groups, offsets, "midi");
-          if (onProgress) onProgress(0.6);
-          // N64 capture v2: the envelope each note is held under (the game's own bank/font ADSR, Rare's
-          // sound envelopes) becomes its volume shape; a rip whose bank cannot be read writes none
-          let envelopes = null;
-          try { envelopes = M.noteEnvelopes(res, {set, banks: seq.banks}); } catch (e) { (res.warnings || (res.warnings = [])).push("no volume shapes: " + (e && e.message || e)); }
-          const bytes = M.toMidi(res, {tsNum: 4, tsDen: 4, offsets, envelopes});
-          const tpb = res.ticksPerBeat || 48;
-          { // diagnostic (2026-09-27: the iPad scrambles Mario 64 while the Mac, running this same code, does not): the facts of this capture, into ⚠ so Copy all carries them
-            let cov = 0; for (let i = 0; i < present.length; i++) cov += present[i];
-            const nn = (res.notes || []).length, chs = [...new Set((res.notes || []).map(n => n.ch))].join(" ");
-            const line = "usf " + parsed.fileName + ": game " + (game ? game.id || game.abi : "?") + " seq " + id + " @" + (seq.rom != null ? "rom " + seq.rom.toString(16) : "ram") + " " + seq.size + "B cov " + cov +
-                         " → " + nn + " notes ch[" + chs + "] tpb " + tpb + " ticks " + (res.ticks ?? res.endTick ?? "?") + " " + (res.seconds || 0).toFixed(1) + "s tempo " + (res.tempos && res.tempos[0] ? res.tempos[0].bpm : "?") + (res.loop ? " loop@" + res.loop.tick : " noloop") + " midi " + bytes.length + "B";
-            if (typeof logErr === "function") logErr(line);
-          }
-          const bq = tick => { const b = tick / tpb; return [Math.floor(b / 4) + 1, Math.round((b - Math.floor(b / 4) * 4) * 4) / 4 + 1]; };
-          const loops = !!res.loop;
-          const warnings = [];
-          if (res.truncated) warnings.push("stopped at the length cap");
-          if (res.selfModified) warnings.push("the sequence rewrites itself while playing");
-          if (res.ioReads) warnings.push("reads the game's io ports (" + res.ioReads + "×) — the game would steer this song");
-          if (res.stubbed && res.stubbed.length) warnings.push("sound-shaping ops ignored: " + res.stubbed.join("; "));
-          for (const w of res.warnings || []) warnings.push(w); // toMidi's kit guess: which drum index became which GM drum
-          for (const w of shiftWarnings) warnings.push(w);
-          if (onProgress) onProgress(1);
-          return {bytes, bpm: res.tempos && res.tempos[0] ? res.tempos[0].bpm : 120, secs: res.seconds, looped: loops, snapped: true,
-                  loopAnchor: loops && res.loop.tick > 0 ? bq(res.loop.at) : null, loopTarget: loops && res.loop.tick > 0 ? bq(res.loop.tick) : null, warnings};
-        }},
+        ...CAP_KINDS.usf, capture: chipUsfCapture},
 };
-// The shared back half of a Sony SEQ-shaped capture (PS1 SEQ/AKAO, PS2 SQ):
-// sounding-pitch offsets rendered through the console's own renderSpu (held
-// behind PSX_SOUNDING_ON), the MIDI, and the song's length and loop bars from
-// its tempo map. renderOne(one, o) renders a one-note result for the offsets.
-export async function sonySeqCapture(M, kind, result, rate, renderOne, onProgress, extraWarnings) {
-  const groups = M.channelGroups(result);
-  const offsets = !PSX_SOUNDING_ON ? {} : await M.soundingOffsets(groups, (g, key) => M.renderOneNote(
-    M, kind, result, g.name, renderOne, {key, vel: 100, ticks: 100000, seconds: 1, sampleRate: rate}
-  ), {sampleRate: rate});
-  const shiftWarnings = M.applySoundingOffsets(groups, offsets, "pitch");
-  if (onProgress) onProgress(0.7);
-  const bytes = M.makeMidi(result, {offsets});
-  const sq = result.seq, ppq = sq.ppq;
-  const tm = sq.tempoMap && sq.tempoMap.length ? sq.tempoMap : [{tick: 0, usq: 500000}];
-  const secAt = tick => { let sec = 0; for (let i = 0; i < tm.length; i++) { const next = i + 1 < tm.length ? Math.min(tm[i + 1].tick, tick) : tick; if (next > tm[i].tick) sec += (next - tm[i].tick) / ppq * tm[i].usq / 1e6; if (tick <= (i + 1 < tm.length ? tm[i + 1].tick : Infinity)) break; } return sec; };
-  const endTick = Math.max(sq.loop ? sq.loop.end : 0, ...result.notes.map(n => n.endTick || n.tick));
-  const ts = sq.timeSigs && sq.timeSigs[0] || {num: 4, den: 4};
-  const beatTicks = ppq * 4 / ts.den, barBeats = ts.num;
-  const bq = tick => { const b = tick / beatTicks; return [Math.floor(b / barBeats) + 1, Math.round((b - Math.floor(b / barBeats) * barBeats) * 4) / 4 + 1]; };
-  const loops = !!sq.loop;
-  if (onProgress) onProgress(1);
-  return {bytes, bpm: Math.round(6e7 / tm[0].usq * 100) / 100, secs: secAt(endTick), looped: loops, snapped: true,
-          loopAnchor: loops && sq.loop.start > 0 ? bq(sq.loop.end) : null, loopTarget: loops && sq.loop.start > 0 ? bq(sq.loop.start) : null,
-          warnings: [...(sq.warnings || []), ...shiftWarnings, ...extraWarnings]};
-}
-export function psfInflater() { // a PSF program is zlib-deflated: the browser's inflater, or null (node:zlib in the vm tests)
-  return typeof DecompressionStream !== "undefined" && typeof Response !== "undefined" && typeof Blob !== "undefined"
-    ? async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer())
-    : null;
-}
 export function chipImportURL(path) { return S.APP_BASE ? new URL(path, S.APP_BASE).href : path; } // "./tools/x.mjs" from the app's root, wherever this module sits
 // One ?v stamp per page load for the pipeline modules and the worker script (docs/plans/2026-11-29-stream-all-chips.md
 // step 0): a fresh Date.now() per render made every song fetch every module again over the network before its first

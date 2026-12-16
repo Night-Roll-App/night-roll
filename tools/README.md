@@ -62,6 +62,9 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | Script | Does |
 |---|---|
 | `chip-worker.mjs` | The console render OFF the main thread: the Web Worker the app runs chip audio in (NES / Game Boy / SNES / PS1 / PS2 / N64). |
+| `capture-worker.mjs` | An import's capture OFF the main thread: the module worker src/import/capwork.js sends each song to; it runs src/audio/capcore.js, the same code the inline capture runs. |
+| `worker-load.mjs` | `loadM`: loads a chip's pipeline modules in a worker, composed exactly like the page's chipModules (chip-worker and capture-worker). |
+| `capture-bench.mjs <kind> <dir\|files> [--n K]` | Per-song capture time before (inline, on this thread) and after (in a real worker thread), each with the longest block this thread could not answer in, and whether the two MIDIs match. |
 | `chip-bench.mjs <kind> <file>` | Runs that same per-chip pipeline in plain Node for one song and prints timings and peaks; `--stream` times a register chip's fill session (ready, first 2 s, real-time factor). |
 | `note-preview.mjs` | One held note through a sequence chip's own renderer (the tap preview). |
 | `import-audit.mjs <album dir\|zip\|file...> [--all] [--below 90] [--tools dir]` | The import check, no AI in the loop: renders each song as the app plays it and through a reference emulator, scores the match (fixed thresholds; reasons: missing notes/voice, pitch/octave, tempo, offset, envelope/echo, balance, loudness, timbre), prints a short table + summary, writes a JSON report, exits 1 when a song is under the threshold; cached by file + engine hash. SNES today (`REFS`); `--tools` measures another engine tree (before/after a fix). |

@@ -82,6 +82,8 @@
 // Fill sessions (docs/plans/2026-11-29-stream-all-chips.md, 2026-11-29): a kind with R.streamRun (nsf, gbs, spc)
 // answers {stream} with a FILL session instead — the whole song emulated and rendered once into kept buffers while
 // chunks are served out of them, then {adopt} → {done}. Protocol: the "fill session" section above startFill.
+import { loadM } from "./worker-load.mjs";
+export { loadM }; // tests/chip-worker.test.mjs and register-stream import it from here
 const CHIP_RATE_STEPS = [48000, 32000, 24000, 22050]; // resampled by the renderer's own sampleRate option; 22050 is the floor
 // canStream (2026-09-30, Aeon Battle crash — open-items.md "2026-09-30 21:40"):
 // a kind with a stream hook (R.stream — today psf/psf2, tools/psx/spu-render.mjs
@@ -97,6 +99,7 @@ const CHIP_RATE_STEPS = [48000, 32000, 24000, 22050]; // resampled by the render
 // iPad). The MONO step's admission check below uses the honest (3x-aware)
 // estimate for a non-streaming kind; `bytes` itself stays the kept estimate
 // (what's reported/logged elsewhere) either way.
+
 export function planChipRender({tracks, seconds, sampleRate, channels, budget, canStream}) {
   const bytesAt = (rate, ch) => Math.ceil(tracks * ch * rate * seconds * 4);
   const monoFits = (rate, ch, keptBytes) => keptBytes + (canStream ? 0 : bytesAt(rate, ch)) <= budget; // + the stereo original a non-streaming render still holds
@@ -432,36 +435,6 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
 // check — a fake test kind has no M.renderApu/renderSpu/renderN64 at all,
 // and a stream kind doesn't need one either (R.stream is M.createSpuStream,
 // called directly by RUNNERS.psf/psf2 above).
-// Retries the WHOLE set once, with a fresh buster, before giving up (2026-09-30,
-// Aeon Battle crash — open-items.md "2026-09-30 21:40": after the crash, every
-// console song failed "couldn't load module tools/ps2/psf2.mjs: Importing a
-// module script failed" ×3 until a full app restart — the CDN/content process
-// was still recovering, so the FIRST import after a crash fails even for a
-// kind that was never involved; a transient failure shouldn't need a restart
-// to clear). Never caches a failed import either way — the caller's own
-// per-kind cache (chipModules.cache / the `live`/module-load sites below)
-// only ever stores the RESOLVED value.
-export async function loadM(files, shared, own, v, importFn) { // importFn: test-only override of real dynamic import() (tests/chip-worker.test.mjs — no real file can be made to fail once then succeed)
-  const doImport = importFn || (path => import(path));
-  const loadOnce = async vv => {
-    const loadOne = (f, opt) => { const path = "./" + (opt ? f.slice(1) : f) + ".mjs" + (vv || "");
-      return doImport(path).catch(err => { if (opt) return {}; throw Object.assign(new Error("couldn't load module tools/" + (opt ? f.slice(1) : f) + ".mjs: " + (err && err.name ? err.name + ": " : "") + (err && err.message || err)), {_path: path}); }); };
-    const parts = await Promise.all((files || []).map(f => loadOne(f, f.startsWith("?"))));
-    const sh = await Promise.all((shared || []).map(f => loadOne(f, false)));
-    return {parts, sh};
-  };
-  let got;
-  try { got = await loadOnce(v); }
-  catch (err) {
-    const heap = (typeof performance !== "undefined" && performance.memory && performance.memory.usedJSHeapSize) ? " · heap " + Math.round(performance.memory.usedJSHeapSize / 1e6) + " MB" : "";
-    console.warn("[chip-worker] module load failed (" + (err._path || "?") + "): " + err.message + heap + " — retrying once");
-    got = await loadOnce((v || "") + "-r" + Date.now()); // a fresh buster — never retry the exact same (possibly cached-as-failed) URL
-  }
-  const M = Object.assign({}, ...got.parts, ...got.sh);
-  for (const k of (own || [])) for (const p of got.parts) if (p[k]) M[k] = p[k];
-  return M;
-}
-
 // A stream session's state, keyed by id. A plain Map so tests can make their
 // own (createStreamState()) instead of sharing the module's real one.
 export function createStreamState() { return new Map(); }

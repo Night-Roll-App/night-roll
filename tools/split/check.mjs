@@ -35,7 +35,9 @@ export const LAYERS = [
   // geometry — imports nothing, and render/instrument.js (layer 3) draws
   // with it, so like icons/controls it is a layer-0 leaf that happens to
   // live under ui/.
-  ["state.js", "edition.js", "ui/icons.js", "ui/controls.js", "ui/piano.js", "midi", "theory", "hooks.js"],
+  // audio/capcore.js (the capture worker, 2026-12-16): the chip capture recipe with no page in it — imports
+  // nothing (tools/capture-worker.mjs loads it by URL), and CHIPS's initializer spreads its CAP_KINDS.
+  ["state.js", "edition.js", "ui/icons.js", "ui/controls.js", "ui/piano.js", "audio/capcore.js", "midi", "theory", "hooks.js"],
   ["platform"],
   ["model", "gen", "export"], // export/: the pure MusicXML + tab writers (docs/plans/2026-11-27-score-tab-export.md) — may import theory, platform, model
   ["audio", "render"],
