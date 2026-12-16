@@ -2334,7 +2334,16 @@ const incomingApp = async () => {
   return app;
 };
 
-test("hand-over (ImportPlugin): nr-incoming batches fetch each file as a Blob and go the picker's way — one zip, three zips as one queue, a failed fetch says so, the shell's copy is let go every time", async () => {
+// the shell's file handler as the page sees it: a Range request is a 206 of those bytes, else the whole file
+const shellFetch = (files, log) => async (url, o) => {
+  log.push(url);
+  const b = files.get(url);
+  if (!b) return {ok: false, status: 404};
+  const r = o && o.headers && o.headers.Range;
+  const u = r ? (([a, e]) => b.slice(a, e + 1))(r.slice(6).split("-").map(Number)) : b;
+  return {ok: true, status: r ? 206 : 200, arrayBuffer: async () => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength), blob: async () => new Blob([u])};
+};
+test("hand-over (ImportPlugin): nr-incoming batches go the picker's way — one zip and three zips (read from the shell's copy by address), a failed fetch says so, the shell's copy is let go every time", async () => {
   const app = await incomingApp();
   const files = new Map([
     ["capacitor://localhost/_capacitor_file_/c/incoming/b1-A/0/starter-nes.zip", freeBytes("starter-nes.zip")],
@@ -2343,7 +2352,7 @@ test("hand-over (ImportPlugin): nr-incoming batches fetch each file as a Blob an
     ["capacitor://localhost/_capacitor_file_/c/incoming/b2-B/2/Gamma.zip", storedZip([["Gamma/01.spc", spcTagged("Gamma Tune", "Theme")]])],
   ]);
   app.context.__fetched = []; app.context.__done = []; app.context.__ready = 0;
-  app.context.fetch = async url => { app.context.__fetched.push(url); const b = files.get(url); return b ? {ok: true, status: 200, blob: async () => new Blob([b])} : {ok: false, status: 404}; };
+  app.context.fetch = shellFetch(files, app.context.__fetched);
   app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener() {}, getLaunchUrl: async () => null}, Import: {ready: async () => { __ready++; }, done: async a => { __done.push(a.batch); }}}}`);
   app.run("nativeOpenHook()");
   assert.equal(app.context.__ready, 1, "the page says it listens once the hook is in");
@@ -2370,6 +2379,91 @@ test("hand-over (ImportPlugin): nr-incoming batches fetch each file as a Blob an
   assert.equal(app.run("S.infoFull"), "couldn't read Gone.zip");
   assert.deepEqual(j(app.run("S.__queued")), []);
   assert.deepEqual(j(app.context.__done), ["b1-A", "b2-B", "b3-C"], "failed or not, the batch folder goes");
+  app.run("delete window.Capacitor");
+});
+
+// #1134: an import keeps ONE copy of the zips handed over (share sheet, Open in): the shell's, until the import is over.
+// The kept record a resume reads holds each zip's address, never its bytes (it used to hold the same zips again in IndexedDB).
+const oneCopyApp = async () => {
+  const app = await importApp();
+  app.context.DecompressionStream = DecompressionStream; app.context.Response = Response;
+  const OLD = "capacitor://localhost/_capacitor_file_/var/OLD/Library/Caches/incoming", NEW = "capacitor://localhost/_capacitor_file_/var/NEW/Library/Caches/incoming";
+  const zips = {"Alpha.zip": storedZip([["Alpha/01 Opening.spc", spcTagged("Alpha Quest", "Opening")], ["Alpha/02 Field.spc", spcTagged("Alpha Quest", "Field")]]),
+    "Beta.zip": storedZip([["Beta/01 Title.spc", spcTagged("Beta Saga", "Title")]]),
+    "Tunes.zip": storedZip([["Tunes/song.mid", new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96])]])};
+  app.context.__reads = []; app.context.__done = []; app.context.__opened = [];
+  app.context.fetch = async (url, o) => {
+    const r = o && o.headers && o.headers.Range, name = String(url).split("/").pop(), b = (url.startsWith(OLD) || url.startsWith(NEW)) ? zips[name] : null;
+    app.context.__reads.push({url, range: r || null});
+    if (!b) return {ok: false, status: 404};
+    const u = r ? (([a, e]) => b.slice(a, e + 1))(r.slice(6).split("-").map(Number)) : b;
+    return {ok: true, status: r ? 206 : 200, arrayBuffer: async () => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength), blob: async () => new Blob([u])};
+  };
+  app.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener() {}, getLaunchUrl: async () => null}, Import: {ready: async () => ({incoming: "${NEW}"}), done: async a => { __done.push(a.batch); }}}}`);
+  app.run(`S.__recs = []; S.__store = null;
+    impSrcPut = async rec => { S.__recs.push(rec); S.__store = rec; return true; };
+    impSrcGet = async () => S.__store; impSrcDelete = async () => { S.__store = null; return true; }; impProgGet = async () => ({}); impProgPut = async () => true;
+    openChipImport = async (kind, bytes, name, names, files) => { __opened.push({files: files.map(f => f.name), done: __done.length}); return null; };
+    impQueuePaint = () => {}; impPlayerPaint = () => {}`);
+  const batch = (id, names) => ({batch: id, files: names.map((n, i) => ({name: n, path: n, url: OLD + "/" + id + "/" + i + "/" + n, size: zips[n].length}))});
+  return {app, zips, batch, OLD, NEW};
+};
+
+test("#1134 one copy per import: zips shared or opened in the Retro shell are kept by address, not copied into the kept record; the songs are read from the shell's copy in ranges, before it is let go; a reload resumes them from its new address", async () => {
+  const {app, zips, batch, NEW} = await oneCopyApp();
+  app.context.__b = batch("b7-AA", ["Alpha.zip", "Beta.zip"]);
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  const rec = app.run("S.__recs[S.__recs.length - 1]");
+  assert.equal(rec.batch, "b7-AA", "the kept record names the shell's batch, so a resume lets it go");
+  assert.deepEqual(j(rec.albums.map(a => [a.label, a.zipFile.name, a.zipFile.nrRel, a.zipFile.size, a.files.length])).sort(),
+    [["Alpha Quest", "Alpha.zip", "b7-AA/0/Alpha.zip", zips["Alpha.zip"].length, 0], ["Beta Saga", "Beta.zip", "b7-AA/1/Beta.zip", zips["Beta.zip"].length, 0]], "each game holds its zip's address");
+  assert.ok(rec.albums.every(a => typeof a.zipFile.arrayBuffer !== "function" && !(a.zipFile instanceof app.context.Blob)), "no File, no Blob: no bytes of the zip in the kept record");
+  const keptBytes = JSON.stringify(rec).length, zipBytes = zips["Alpha.zip"].length + zips["Beta.zip"].length;
+  assert.ok(keptBytes < 2000 && keptBytes < zipBytes, "the kept record is the addresses only: " + keptBytes + " bytes for " + zipBytes + " bytes of zips");
+  assert.deepEqual(j(app.context.__opened).map(o => o.files.sort()), [["01 Opening.spc", "02 Field.spc"], ["01 Title.spc"]], "every game's songs were read from the shell's copy");
+  assert.ok(j(app.context.__opened).every(o => o.done === 0), "the shell's copy was still there for every game");
+  assert.ok(app.context.__reads.filter(r => /\/incoming\//.test(r.url)).every(r => r.range), "the zips are read in ranges, never fetched whole as a Blob");
+  assert.deepEqual(j(app.context.__done), ["b7-AA", "b7-AA"], "the copy goes once the import is over (the queue and the hand-over both say so)");
+  // the page reloads mid-import: the shell sends the batch again; the kept record holds it, so it is not imported twice and its copy stays
+  app.run("S.__store = S.__recs[S.__recs.length - 1]; S.impQueue = null; nativeOpenHook()");
+  await drive(app, "S.impReadyP");
+  app.context.__reads.length = 0; app.context.__done.length = 0; app.context.__opened.length = 0;
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  assert.deepEqual(j(app.context.__reads.filter(r => /\/incoming\//.test(r.url))), [], "sent again: not read");
+  assert.deepEqual(j(app.context.__done), [], "and the copy stays for the resume");
+  // the resume reads both games again from the copy, at the container's new address, then lets it go
+  assert.equal(await drive(app, "impResumeBoot(openChipAlbum)"), true);
+  assert.equal(app.context.__opened.length, 2, "both games read again: nothing of the pick became unreadable");
+  assert.ok(app.context.__reads.some(r => /\/incoming\//.test(r.url)) && app.context.__reads.filter(r => /\/incoming\//.test(r.url)).every(r => r.url.startsWith(NEW)), "from the shell's incoming folder as this page now sees it");
+  assert.deepEqual(j(app.context.__done), ["b7-AA"], "the resumed import lets the shell's copy go");
+  app.run("delete window.Capacitor");
+});
+
+test("#1134 one copy per import: one zip opened in the app goes the queue's way by address too; shared again it is 'already in' from its two ends (no whole read); a zip of no chip music still goes the picker's way as a Blob", async () => {
+  const {app, zips, batch} = await oneCopyApp();
+  app.context.__b = batch("b8-AA", ["Alpha.zip"]);
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  const rec = app.run("S.__recs[S.__recs.length - 1]");
+  assert.deepEqual(j(rec.albums.map(a => [a.zipFile.nrRel, a.files.length])), [["b8-AA/0/Alpha.zip", 0]], "one zip: kept by address");
+  assert.equal(app.context.__opened.length, 1, "and its songs were read");
+  assert.deepEqual(j(app.context.__done), ["b8-AA", "b8-AA"]);
+  // re-import: the same zip again is known by the same key the picker's way gives it (its name, size and two ends)
+  app.context.__zipBytes = zips["Alpha.zip"];
+  const key = await drive(app, "impZipKey('Alpha.zip', __zipBytes)");
+  app.run(`__known = ${JSON.stringify(key)}; impZipKnown = k => k === __known ? ["snes/alpha-quest"] : null; impNotesRefresh = async () => {}`);
+  app.context.__reads.length = 0; app.context.__opened.length = 0; app.context.__done.length = 0;
+  app.context.__b = batch("b8-BB", ["Alpha.zip"]);
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  assert.equal(app.run("S.impQueue.albums[0].st"), "already", "already in, skipped");
+  assert.equal(app.context.__opened.length, 0, "nothing imported twice");
+  assert.ok(app.context.__reads.filter(r => /\/incoming\//.test(r.url)).every(r => r.range && (([a, e]) => e - a < 65558)(r.range.slice(6).split("-").map(Number))), "only its directory and two ends were read");
+  assert.deepEqual(j(app.context.__done), ["b8-BB", "b8-BB"]);
+  // a zip of only MIDI: the picker's way, fetched whole as before (its kept copy, if any, is the picker's)
+  app.run("S.__loaded = null; openPickedFiles = async loaded => { S.__loaded = loaded.map(f => f.name); }");
+  app.context.__b = batch("b8-CC", ["Tunes.zip"]);
+  assert.equal(await drive(app, "nativeIncoming(__b)"), true);
+  assert.deepEqual(j(app.run("S.__loaded")), ["Tunes.zip"]);
+  assert.ok(app.context.__reads.some(r => r.url.endsWith("/b8-CC/0/Tunes.zip") && !r.range), "fetched whole, the old way");
   app.run("delete window.Capacitor");
 });
 

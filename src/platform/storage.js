@@ -174,7 +174,7 @@ export function idbOpen() {
 }
 // A Retro Player import's picked files, kept while it runs so an import the app was closed in can carry on by itself
 // at the next launch (Josh #1258: Chrono Trigger stopped at 44 of 92). {id, started, albums: [{kind, label, count,
-// titles, files: [{name, bytes}], m3us}]} under its id. One at a time: a new import replaces whatever was kept. Only
+// titles, files: [{name, bytes}], m3us}]} under its id (a zip or folder from the Retro shell: its address, never its bytes). One at a time: a new import replaces whatever was kept. Only
 // ever a copy of what he picked — deleted when the import finishes or is stopped; his songs are never in here.
 export async function impSrcPut(rec) {
   try { const db = await idbOpen(); await new Promise((res, rej) => { const tx = db.transaction("impsrc", "readwrite"), st = tx.objectStore("impsrc"); st.clear(); st.put(rec, rec.id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); db.close(); return true; } catch (err) { return false; }

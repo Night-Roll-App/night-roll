@@ -1741,7 +1741,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
 // files again (player.js playerStoppedLine).
 export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes (a view into a whole zip would keep the whole zip)
   const own = f => ({name: f.name, bytes: f.bytes && f.bytes.buffer && f.bytes.byteLength !== f.bytes.buffer.byteLength ? f.bytes.slice() : f.bytes});
-  const zip = a.zipFile ? {zipFile: a.zipFile, zipName: a.zipName || a.zipFile.name, part: a.part || 0, ...(a.zipChunk != null ? {zipChunk: a.zipChunk, chunkPart: a.chunkPart || 0} : {})} : {}; // a game of a many-zip pick: its zip file as picked (IndexedDB keeps a File on disk, not in memory)
+  const zip = a.zipFile ? {zipFile: a.zipFile, zipName: a.zipName || a.zipFile.name, part: a.part || 0, ...(a.zipChunk != null ? {zipChunk: a.zipChunk, chunkPart: a.chunkPart || 0} : {})} : {}; // a game of a many-zip pick: its zip file as picked (IndexedDB keeps a File on disk, not in memory), or the Retro shell's copy by address (hub.js nativeIncoming, #1134: no second copy)
   // a game of a folder pick: its files as picked (Files), or the Retro shell's copy by address — that copy stays until
   // the import is over (hub.js nativeIncoming), so a launch that carries on reads it again
   const folder = a.folderFiles ? {folderFiles: a.folderFiles, folder: a.folder, part: a.part || 0} : {};
