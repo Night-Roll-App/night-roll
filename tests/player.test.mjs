@@ -639,7 +639,9 @@ test("Library sheet (retro-ui plan step 1): the header — tab name, ＋ Import,
   assert.match(css, /body\[data-edition="player"\] #playersheet > \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
   assert.match(css, /body\[data-edition="player"\] #playerbody \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/, "its body does");
   assert.match(css, /#playersheet > \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
-  assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto;/, "tabs scroll sideways at large text, never wrap");
+  assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: wrap;/, "tabs wrap onto a second row at Huge text, so Help is never off-screen (#1135)");
+  assert.doesNotMatch(css, /#playertabs \{[^}]*overflow-x/, "no hidden sideways scroll");
+  assert.match(css, /#confirmsheet \.sheetgrip \{ display: none; \}/, "the confirm question has no resize corner (#1135)");
   assert.match(css, /#playersheet input\[type=range\] \{ accent-color: var\(--accent\); \}/);
   assert.match(src, /t\.className = "meta pstatus psold"/, "Old versions: .pstatus wraps (.meta is nowrap)");
   assert.match(css, /#playersearch \{ width: 100%;[^}]*font-size: 1rem/, "the search gets the full width, 16 px (no iOS zoom)");
