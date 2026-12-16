@@ -8339,6 +8339,32 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   `getElementById` lazily creates any id, so that check reads the raw
   HTML text instead).
 
+## Connect your AI — a person's own key (2026-12-16)
+
+- `src/ask/connect.js` (the sheet `#connectsheet`, the words, the gates) and `src/ask/connect-providers.js` (the four
+  companies: address, auth headers, key/price pages, model pick, the OpenAI-chat and Anthropic Messages wires, and a
+  chat backend in the AI library's adapter shape). vendor/ai is not touched: the switch is the host adapter's
+  `backend()` / `jobsSupported()` overrides in src/ask/host.js, which vendor/ai/web/client.js honours.
+- Storage is apart from the bridge's on purpose: `cfg().aiConnect = {provider, model, on}`, the key in localStorage
+  `nr-ai-connect-key` only (outside the exported `ff1roll-` prefix). `cfg().aiUrl` and `ff1roll-aikey` stay the
+  bridge's, so status, inbox, jobs and the Claude tab never see the key (tests/connect.test.mjs checks every bridge
+  request).
+- In use = `on` + a known company + a key (`connectInUse`); `connectActive` adds "not the Claude tab". `on` is set by a
+  Test that passed, cleared (key kept) by the sheet's This device / Other server, the in-browser model in Settings, or a
+  typed server address. While active: the Ask chat's turns go to the company (no jobs, so a failed turn fails plainly
+  and nothing is looked up on the bridge), consent is asked for the company's own host ("Send to OpenAI?"), the
+  bridge-offline hold and banner are skipped, the context is the full one (no "unchanged since" stand-ins; nothing is
+  staged as sent to the bridge session) and the window is 128k.
+- Company calls use `S.relayFetchOrig || fetch` (`connectFetch`): never the relay wrapper, even when "Other server" is
+  a company's own address. Anthropic gets `x-api-key`, `anthropic-version` and
+  `anthropic-dangerous-direct-browser-access: true`; the rest `Authorization: Bearer`. Never an `x-nr-*` header.
+- No AI at all (`connectNoAiGate`, in `askSend` before anything is stored): not connected, the remote backend, an
+  address never seen as a bridge (`ff1roll-ask-bridge-seen`) and `askJobsSupported()` null (unreachable, 6 s cap) →
+  the status says how to connect, the words stay in the box, the Ask chat's `#askconnectrow` shows the way in.
+- Ask action `connect_ai {provider?}` opens the sheet; a key is never an argument.
+- Unverified without a real key: each company's live chat and tool rounds, Anthropic's thinking replay against the
+  real API, OpenRouter's `/key` check, real 402/429 bodies.
+
 ## ✦ Annotate this song… — AI estimates as annotations, Normal mode only (2026-10-04)
 
 docs/plans/2026-10-04-annotate-song.md (Fable-reviewed), closing open-items'

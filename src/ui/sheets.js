@@ -1,4 +1,6 @@
 import { undoClear } from "../model/undo-persist.js";
+import { connectOff } from "../ask/connect.js";
+import { connectSettingsLine } from "../ask/connect.js";
 import { jobControls } from "../model/jobs.js";
 import { S, prof } from "../state.js";
 import { JOB_KINDS } from "../model/jobs.js";
@@ -357,6 +359,7 @@ export function openSettingsSheet() {
   document.getElementById("cfgaiwindow").value = c.aiWindow;
   const out = document.getElementById("cfgaitestout");
   out.textContent = ""; out.classList.remove("ok", "err");
+  connectSettingsLine();
   document.getElementById("settingssheet").classList.add("on");
 }
 // Settings › Other › COVERS: the Retro Player's own block (box art for the games in the Open sheet)
@@ -1601,11 +1604,11 @@ export function settingsPersist(id) {
     case "cfgchipstream": { const sv = v("cfgchipstream") || "auto"; try { localStorage.setItem("ff1roll-chipstream", sv); } catch (err) { /* private mode: stays the default */ } break; }
     case "cfgkeeppitch": setKeepPitch(document.getElementById("cfgkeeppitch").checked); break; // takes + console audio (chip-pitch.js); a running play restarts in place
     case "cfgaikey": keep("ff1roll-aikey", v("cfgaikey")); S.askModelCache = null; break;
-    case "cfgaibackend": saveCfg({aiBackend: v("cfgaibackend") === "browser" ? "browser" : "remote"}); aiBackendRows(); break;
+    case "cfgaibackend": { const browser = v("cfgaibackend") === "browser"; saveCfg({aiBackend: browser ? "browser" : "remote"}); if (browser) connectOff(); aiBackendRows(); connectSettingsLine(); break; } // the in-browser model chosen: a connected company stops answering (its key stays)
     case "cfgaibrowsermodel": saveCfg({aiBrowserModel: v("cfgaibrowsermodel") || "Llama-3.2-1B-Instruct-q4f16_1-MLC"}); break;
     case "cfgaiurl": {
       const url = (v("cfgaiurl") || "http://localhost:1234").replace(/\/+$/, "");
-      if (url !== cfg().aiUrl) { saveCfg({aiUrl: url}); S.askModelCache = null; aiModelMenu([], cfg().aiModel); }
+      if (url !== cfg().aiUrl) { saveCfg({aiUrl: url}); connectOff(); S.askModelCache = null; aiModelMenu([], cfg().aiModel); connectSettingsLine(); } // a typed server address is the choice now: a connected company stops answering (its key stays)
       break;
     }
     case "cfgaimodel": saveCfg({aiModel: v("cfgaimodel")}); break;

@@ -8,6 +8,9 @@
     --dim: #6B77A0;
     --accent: #5B78E8;
     --gold: #E4C36A;
+    --ok: #5BC48A; /* status (nr style guide): never alone, always beside a word or a symbol */
+    --bad: #E0606A;
+    --bad-fill: #C23B48; /* the Destructive button's fill: white text on it is 5.2:1 */
     --cmp-mine: #4DE3F0; /* Compare: a note only in your version — cyan, never the lasso's gold (Josh, Terminal #389) */
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -259,6 +262,7 @@
   }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; min-width: 74px; }
   button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.destructive { background: var(--bad-fill); color: #fff; border-color: var(--bad-fill); font-weight: 600; } /* nr style guide: only the confirming answer to a question that says what is lost */
   button:disabled { opacity: 0.4; cursor: default; }
   #deploybanner { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 10000;
     display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; max-width: calc(100vw - 24px);
@@ -1094,6 +1098,44 @@
   #settingssheet .sheetx { font-size: 0; min-width: 72px; } /* reads "Done"; aria-label stays Close */
   #settingssheet .sheetx::before { content: "Done"; font-size: 0.875rem; }
   .sheet .cfgsec { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; color: var(--dim); margin-top: 6px; }
+  /* Connect your AI (src/ask/connect.js): three ways, then one company's key. Sans body text (it is prose for someone
+     new, not the DAW's dense controls); every control 44px tall; nothing fixed-width, so it reflows at 375px and at
+     Settings text size "larger" (rem units follow --userscale). Test is the one Primary; the rest are Secondary. */
+  .connectsheet { width: min(520px, 100%); font-family: var(--sans); }
+  .connectsheet h2 { font-family: var(--sans); font-size: 1.125rem; letter-spacing: 0; color: var(--text); }
+  .connectsheet .sheetx { min-width: 44px; min-height: 44px; }
+  .connectsheet button { min-height: 44px; font-family: var(--sans); font-size: 0.9375rem; border-radius: 10px; padding: 8px 14px; }
+  .connectsheet #cnchoose, .connectsheet #cnkeypane { display: flex; flex-direction: column; gap: 10px; }
+  .connectsheet .cnway { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; min-height: 64px; padding: 10px 14px; white-space: normal; }
+  .connectsheet .cnway b { font-size: 1rem; font-weight: 600; }
+  .connectsheet .cnway span { font-size: 0.875rem; line-height: 1.4; color: var(--text); font-weight: 400; }
+  .connectsheet .cnback { align-self: flex-start; }
+  .connectsheet .cnstep { font-size: 0.875rem; font-weight: 600; color: var(--text); margin-top: 4px; }
+  .connectsheet .cnproviders { display: flex; flex-wrap: wrap; gap: 8px; }
+  .connectsheet .cnproviders button { flex: 1 1 110px; }
+  .connectsheet .cnproviders button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+  .connectsheet .cnproviders button.on::before { content: "✓ "; } /* the choice is a symbol and weight too, not the colour alone */
+  .connectsheet .cnlinks { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .connectsheet .cnlinks a { color: #7D95F0; min-height: 44px; display: inline-flex; align-items: center; font-size: 0.9375rem; }
+  .connectsheet .cnkeyrow { display: flex; flex-wrap: wrap; gap: 8px; }
+  .connectsheet .cnkey { flex: 1 1 180px; min-width: 0; min-height: 44px; font-family: var(--mono); font-size: 0.9375rem; padding: 8px 10px;
+    background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; }
+  .connectsheet #cntest { flex: 0 0 auto; min-width: 96px; }
+  .connectsheet .status { font-size: 0.875rem; line-height: 1.45; font-family: var(--sans); }
+  .connectsheet .status.ok { color: var(--ok); }
+  .connectsheet .status.err { color: var(--bad); }
+  .connectsheet .cnremoveask { border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; background: var(--panel2); }
+  .connectsheet .cnremoveask p { margin: 0 0 10px; font-size: 0.9375rem; line-height: 1.45; }
+  .connectsheet .cnremovebtns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .connectsheet .cnnote { font-size: 0.875rem; line-height: 1.45; color: var(--text); margin: 4px 0 0; }
+  #cfgaiconnectrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #cfgaiconnectrow button { min-height: 44px; }
+  #cfgaiconnectrow .status { flex: 1 1 200px; }
+  #askconnectrow { flex-wrap: wrap; gap: 8px; }
+  #askconnectrow .status { flex: 1 1 200px; font-size: 0.875rem; line-height: 1.45; }
+  #askconnectrow button { min-height: 44px; }
+  #cfgaiconnectrow .status.ok, #askconnectrow .status.ok { color: var(--ok); } /* status colours are the status tokens, never the brand gold; the ✓ / ⚠ carries it too */
+  #cfgaiconnectrow .status.err, #askconnectrow .status.err { color: var(--bad); }
   .sheet select { font-family: var(--mono); font-size: 0.875rem; background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-width: 0; }
   .sheet details summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; list-style: none; }
   .sheet details summary::-webkit-details-marker { display: none; }

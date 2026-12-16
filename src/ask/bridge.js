@@ -3,6 +3,7 @@ import { askStoreKey } from "./sheet.js";
 import { appErrors } from "../model/jobs.js";
 import { appDebug } from "../model/jobs.js";
 import { S } from "../state.js";
+import { connectActive } from "./connect.js";
 import { SITE_REPO, PLAYER } from "../edition.js";
 import { cfg } from "../platform/storage.js";
 import { songTitleOfImpl as songTitleOf } from "./context.js";
@@ -220,7 +221,7 @@ export function askCompactModelName() { const m = /^claude-code-(opus|sonnet|hai
 // the bridge's compact runs the Claude CLI directly — it wants "opus", not "claude-code-opus"; plain "claude-code" omits it, so the bridge's own default model applies
 export function askSessionRender() {
   const line = document.getElementById("asksessionline"), btn = document.getElementById("askcompact");
-  const show = S.askCaps.bridge && S.askCaps.sessions && !S.askTerminal && S.song;
+  const show = S.askCaps.bridge && S.askCaps.sessions && !S.askTerminal && S.song && !connectActive(); // a company in use keeps no bridge session
   if (line) line.style.display = show ? "" : "none";
   if (btn) btn.style.display = show ? "" : "none";
   if (!show) return;
@@ -525,7 +526,7 @@ export function askNotesArrived(notes) { // the terminal's notes go to the Termi
   if (shown.length === notes.length) return;
   else { document.getElementById("askbtn").classList.add("hasnote"); setInfo("✉ a note from your Mac — tap ✦ AI to read it"); }
 }
-function askBridgeSeen(url) { // only a URL that has answered as the bridge can be "offline" — an LM Studio or in-browser backend is left alone
+export function askBridgeSeen(url) { // only a URL that has answered as the bridge can be "offline" — an LM Studio or in-browser backend is left alone
   try { return localStorage.getItem("ff1roll-ask-bridge-seen") === url; } catch (err) { return false; }
 }
 export async function askStatusPoll() {

@@ -1,4 +1,6 @@
 import { S } from "../state.js";
+import { openConnectSheet } from "./connect.js";
+import { CONNECT_PROVIDERS, connectProviderById } from "./connect-providers.js";
 import { askAt, askLandTick, askBarLen, askBeatsPerBar, askFirstBar, askFrameArgs, askPosText, askHoldGrid, askBarsCount } from "../model/grid.js";
 import { tickToSec } from "../midi/parse.js";
 import { play } from "../audio/transport.js";
@@ -352,6 +354,17 @@ export const ASK_ACTIONS = [
    example: "Turn the debug log on.", say: "Say the name and the value: album_order (game or az), octave_numbers (on/off), debug_log (on/off), chip_stream (auto = console songs start right away, the rest loads while you listen; on = always in pieces, for testing; off = load the whole console song first), keep_pitch (on/off — off = tape-style: slower is lower), sound (chip or midi — what you hear), beat_subdivisions (true/false — the counter's e/&/a and +NN%), text_jump (true/false — whether the app may put the cursor in a text box by itself, which raises the iPad keyboard), volume_slider (true/false — the top bar's 🔊 master volume), publish_button (true/false — the footer Publish button), auto_groups (true/false — View › Display \"Instrument groups\": a game capture's automatic instrument groups), or text_size (small/default/large/larger).",
    spec: "set_pref {name, value}: changes one device-local preference, same as the matching Settings-sheet control — never song state. name is album_order (game or az — the album strip's own order switch), octave_numbers (true/false — the 8va ‹›  readout), debug_log (true/false), chip_stream (on/off/auto — Settings › Other › Chip stream: auto, the default, starts a console song after its first couple of seconds and loads the rest while it plays; on always plays console songs in pieces, for testing; off loads the whole console song before it plays), keep_pitch (true/false — Settings › Other 'Keep pitch when the speed changes': a game song's console audio and recordings are time-stretched at any speed but 100%; false = tape-style, slower is lower), sound (chip or midi — what you hear), beat_subdivisions (true/false — the counter's e/&/a and +NN%), volume_slider (true/false — the top bar's 🔊 master volume), publish_button (true/false — the footer Publish button), text_jump (true/false — the app may put the cursor in a text box by itself; off by default on touch, where that raises the on-screen keyboard), auto_groups (true/false — View › Display \"Instrument groups\", on by default: a SNES or N64 capture opens with tracks grouped by the program number the file holds, Sample N / Instrument N, the game's own number and not General MIDI; the automatic Drums group is not affected), or text_size (small/default/large/larger, or 0.9/1/1.15/1.3). Learning mode is NOT on this list and never will be — it is a setting only the user flips himself, never through Ask. An unknown name errors listing the choices.",
    run(a) { return askSetPref(a).note; }},
+  // ---- connect_ai: opens Connect your AI (src/ask/connect.js) only. A key is never an argument: the person pastes it themself.
+  {name: "connect_ai", args: "provider?", gloss: "open Connect your AI (a key of their own)", quiet: true, song: false,
+   example: "Connect your AI to OpenAI.", say: "Say which company if you know it: anthropic, openai, google or openrouter.",
+   spec: "connect_ai {provider?}: opens the Connect your AI sheet: Paste a key (provider anthropic, openai, google or openrouter opens that company's key link and paste box), This device, or Other server. Never takes, reads or repeats a key: the user pastes it into the sheet and taps Test. An unknown provider errors listing the four.",
+   run(a) {
+     const id = askActGiven(a.provider) ? String(a.provider).toLowerCase().replace(/[^a-z]/g, "") : "";
+     const p = id ? connectProviderById(id) : null;
+     if (id && !p) throw new Error("provider is one of " + CONNECT_PROVIDERS.map(q => q.id).join(", "));
+     openConnectSheet(p ? p.id : undefined);
+     return "opened Connect your AI" + (p ? " on " + p.name : "") + ". Paste the key there and tap Test";
+   }},
   // ---- icloud (nr docs/plans/2026-12-04-icloud-sync.md slices 2-4, 3): the Retro Player's Settings › iCloud
   {name: "icloud", args: "op", gloss: "Retro Player: keep the library in iCloud — on, off, status, report or download", quiet: true, song: false,
    example: "Turn on iCloud.", say: "Say on, off, status, report (the sync report to send when iCloud seems stuck), or download (Download all: every game only in iCloud comes onto this device).",

@@ -33,6 +33,9 @@ import { openRecentSong } from "../ui/chrome.js";
 import { askSetMode } from "./sheet.js";
 import { askDraftText } from "./sheet.js";
 import { askStore } from "./bridge.js";
+import { connectActive } from "./connect.js";
+import { connectSaved } from "./connect.js";
+import { connectNoAiGate } from "./connect.js";
 // The exchange itself — store-first send, tool rounds, abort, the resume of
 // a cut stream, the terminal send — is the AI library's
 // (vendor/ai/web/client.js, step 5). It reaches everything app-specific
@@ -104,9 +107,15 @@ export async function askSend(carried) { // carried: open_song's carried-over re
     if (!typed || S.askBusy) return;
   } else if (S.askMacWait) return; // a second Send while the first waits
   const text = carried !== undefined ? typed : askShotOutgoing(typed);
-  if (carried === undefined && aiSendHeld(askHost())) return; // the bridge is unreachable (askStatusPoll): nothing is sent, the box keeps the words, and askReachSet sends them when it answers again
+  const connected = connectActive(); // Connect your AI: this chat's turn goes to the company (src/ask/connect.js), never to the bridge
+  if (carried === undefined && !connected && aiSendHeld(askHost())) return; // the bridge is unreachable (askStatusPoll): nothing is sent, the box keeps the words, and askReachSet sends them when it answers again
   if (S.askTerminal) return askTerminalSend(text);
-  if (cfg().aiBackend !== "browser" && !(await aiHostOk(aiUrl()))) { askstatus.textContent = "not sent"; return; }
+  if (connected) { if (!(await aiHostOk(connectSaved().url))) { askstatus.textContent = "not sent"; return; } } // consent names the company's own host, whatever the Settings backend says
+  else {
+    if (cfg().aiBackend !== "browser" && !(await aiHostOk(aiUrl()))) { askstatus.textContent = "not sent"; return; }
+    if (await connectNoAiGate()) return; // no AI anywhere: say how to connect; nothing stored, the words stay in the box
+  }
+  S.connectNudge = null;
   const sp = askSpan();
   S.askSpanFrozen = sp;
   document.getElementById("askspan").textContent = askSpanLabel(sp);
