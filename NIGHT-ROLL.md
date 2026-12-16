@@ -1995,7 +1995,13 @@ on the main thread, in blocks with the thread handed back between them:
   single pick, so the names match); the queue keeps `{zipFile, zipName,
   part}` per game, not bytes, and `openChipAlbum` reads that zip again on
   the game's turn. `impQueueRun(albums, open, resume, feed)`: feed adds
-  games while the screen is up. The kept pick (impsrc) stores the Files.
+  games while the screen is up. The kept pick (impsrc) stores the Files —
+  or, for zips the Retro shell hands over (share sheet, Open in), their
+  address in its Caches/incoming copy (`folderRef`, read in ranges by
+  `pickedBytes`), never their bytes: an import keeps ONE copy (#1134).
+  `nativeIncoming` sends a lone zip the old Blob way only when its
+  directory (`shellZipIsChip`) holds no chip music (MIDI, SoundFonts,
+  recordings).
 - Progress: a row's percent and its job item change only when the whole
   percent does; `impPaintSoon(job)` paints the summary, bar, button and
   album list once per frame (rAF with a 100 ms timer behind it).
@@ -13195,3 +13201,22 @@ Plan and review: docs/plans/2026-12-14-retro-listening.md. Module `src/player/li
   A reset keeps the listen's clock (no re-credit of the play in progress).
 - **Ask**: not applicable — the Ask panel is not in the Retro Player and the numbers are device-private (no action returns them; the act menu's size cap is also full). The player's Help has a `show_most_played` chip.
 - **Tests**: tests/listen.test.mjs.
+
+## Storage: what the Retro Player keeps, and Clear caches (night-roll#25, 2026-12-17)
+
+Module `src/player/space.js` (layer 4); the Settings block is `playerSpaceSettings` in `src/player/player.js`; the cap is
+in `src/audio/bounce.js`. Off the device, `tools/storage-measure.mjs <library>` measures the same kinds for a folder of
+rips (2026-12-17, ../nsf-archive, 59 games: originals 919 MB, 831 MB as zips, captures 287 MB, rendered audio on disk 0).
+
+- **Kinds** (`spaceMeasure`, a cursor over each store, one record in memory at a time; run when Settings shows, at most
+  once a minute, never during an import): games = "ff1roll" › "nsf"; songs = "drafts" + the nr-kv song list; covers =
+  "nr-covers" › "covers"; import copies = "impsrc" + the shell's Caches/incoming (shown only while non-zero); caches =
+  the files at the top of Caches (rendered audio and other exports handed to the share sheet) + "nr-covers" › "lists".
+- **The cap**: `deliverAudioFile` / `deliverFiles` call `exportCachePrune(names)` after writing: the oldest top-level
+  Caches files go until the rest fit `EXPORT_CACHE_LIMIT` (200 MB); the files of the share being made are never dropped
+  (`exportCachePlan`, pure). Only loose files count: the shell's own copies live in folders (incoming/, dropped/,
+  cloud-out/) and are never touched.
+- **Clear caches** (`spaceClearCaches`, asked first by `playerClearCachesAsk`; its Help entry "storage" opens Settings): the
+  exports and every "lists" row except an `alts:` row with `own` (a region box he made his game's). Never nsf, drafts,
+  nr-kv, songLS notes, "covers" or an import's copies — tests/storage-space.test.mjs snapshots them around a clear.
+- Renders are memory-only (audio/chip.js, chip-stream's chunk cache), so there is no rendered-audio store to cap.

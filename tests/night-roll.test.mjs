@@ -3440,6 +3440,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "three albums of Night Roll's own music", // 2026-12-03: Lantern Keep / Pocket Tides / Glass Meridian in the default library (tools/demo-albums/bundle.mjs, player.js playerGames)
     "Import folder", "new files in your Import folder", // nr plans/2026-12-04-import-folder.md step 7: Retro's Import folder (shell RetroInbox; hub.js nativeInboxIncoming, player.js playerInboxLines)
     "Most played", "Reset listening time…", // 2026-12-14: the Retro Player's listening time and plays (player/listen.js, player.js renderMostPage)
+    "Settings › Storage", "Clear caches", // night-roll#25: the Retro Player's storage lines and Clear caches (player/space.js, player.js playerSpaceSettings)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));
@@ -13476,7 +13477,8 @@ test("Download audio: deliverAudioFile writes the file via Filesystem then calls
   `);
   await r(`deliverAudioFile(new Blob(["abc"], {type: "audio/wav"}), "song.wav")`);
   const calls = JSON.parse(r(`JSON.stringify(globalThis.__calls)`));
-  assert.equal(calls.length, 2, "Filesystem.writeFile then Share.share");
+  assert.equal(calls.length, 3, "Filesystem.writeFile then Share.share, then the rendered-audio cache's look (night-roll#25)");
+  assert.deepEqual([calls[2][0], calls[2][1]], ["Filesystem", "readdir"]);
   assert.deepEqual([calls[0][0], calls[0][1]], ["Filesystem", "writeFile"]);
   assert.equal(calls[0][2].path, "song.wav");
   assert.equal(calls[0][2].directory, "CACHE");
@@ -13579,7 +13581,7 @@ test("Export score: exportScore lays out the score model, builds the document fr
   assert.equal(out.pages, 1, "9 bars of one staff: 3 systems, one A4 page");
   assert.equal(r(`globalThis.__layout.paper`), "a4");
   const calls = JSON.parse(r(`JSON.stringify(globalThis.__calls)`));
-  assert.deepEqual(calls.map(c => [c[0], c[1]]), [["Filesystem", "writeFile"], ["Share", "share"]], "the Download audio path: write to the cache, then the share sheet");
+  assert.deepEqual(calls.map(c => [c[0], c[1]]), [["Filesystem", "writeFile"], ["Share", "share"], ["Filesystem", "readdir"]], "the Download audio path: write to the cache, then the share sheet, then the cache's cap");
   assert.equal(calls[0][2].path, "fur-elise-score.html");
   const html = Buffer.from(calls[0][2].data, "base64").toString();
   assert.match(html, /^<!doctype html>/);
@@ -19480,7 +19482,7 @@ test("Export score / tab: buildExportFiles — the part filter (hidden track out
     assert.deepEqual(out.files, ["export-test-score.html", "export-test.musicxml", "export-test-lead-tab.txt", "export-test-bass-tab.txt", "export-test-pad-tab.txt"]);
     assert.equal(out.zip, "Export Test – export.zip");
     const calls = val(`globalThis.__calls`);
-    assert.deepEqual(calls.map(c => c[1]), ["writeFile", "share"], "one zip written, ONE share");
+    assert.deepEqual(calls.map(c => c[1]), ["writeFile", "share", "readdir"], "one zip written, ONE share, then the cache's cap");
     assert.deepEqual(calls[1][2].files, ["file:///cache/Export Test – export.zip"]);
     run(`globalThis.__zip = Uint8Array.from(atob(${JSON.stringify(calls[0][2].data)}), c => c.charCodeAt(0));`);
     const inZip = await aval(`unzip(globalThis.__zip).then(r => r.files.map(f => ({path: f.dir + "/" + f.name, text: new TextDecoder().decode(f.bytes)})))`);

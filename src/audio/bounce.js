@@ -90,6 +90,46 @@ export async function deliverAudioFile(blob, name) {
   const wrote = await nativeCall("Filesystem", "writeFile", {path: name, data, directory: "CACHE", recursive: true});
   if (!wrote || !wrote.uri) throw new Error("couldn't write the export to the app's cache (no Plugins.Filesystem, no nativePromise)");
   await nativeCall("Share", "share", {title: name, files: [wrote.uri]});
+  await exportCachePrune([name]); // after the sheet: it opens no later for the tidy-up
+}
+// ---- the rendered-audio cache (night-roll#25): every file handed to the share sheet stays in the app's Caches, and
+// iOS empties Caches only when the device runs short, so each Download audio (a WAV: about 10 MB a minute) used to
+// stay for good. The app writes no other loose file at the top of Caches (the shell's own copies live in folders:
+// incoming/, dropped/, cloud-out/), so this cache is the loose files there: after each write the oldest go first
+// until they fit EXPORT_CACHE_LIMIT; the files of the share being made are never dropped.
+export const EXPORT_CACHE_LIMIT = 200 * 1024 * 1024;
+export function nativeFsHere() {
+  const C = typeof window !== "undefined" && window.Capacitor;
+  return !!(C && C.isNativePlatform && C.isNativePlatform() && ((C.Plugins && C.Plugins.Filesystem) || C.nativePromise));
+}
+export async function exportCacheFiles() { // [{name, size, mtime}] of the exports in Caches; [] off the app or on a failed read
+  if (!nativeFsHere()) return [];
+  try {
+    const r = await nativeCall("Filesystem", "readdir", {path: "", directory: "CACHE"});
+    return ((r && r.files) || []).filter(f => f && f.type === "file" && f.name && !f.name.startsWith("."))
+      .map(f => ({name: f.name, size: +f.size || 0, mtime: +f.mtime || 0}));
+  } catch (err) { return []; }
+}
+// pure: which files go so the rest fit limit — oldest first, never one named in keep
+export function exportCachePlan(files, limit, keep = []) {
+  let total = files.reduce((n, f) => n + f.size, 0);
+  const out = [];
+  for (const f of [...files].sort((a, b) => a.mtime - b.mtime || (a.name < b.name ? -1 : 1))) {
+    if (total <= limit) break;
+    if (keep.includes(f.name)) continue;
+    out.push(f); total -= f.size;
+  }
+  return out;
+}
+export async function exportCacheDrop(list) { // → bytes dropped
+  let n = 0;
+  for (const f of list) {
+    try { await nativeCall("Filesystem", "deleteFile", {path: f.name, directory: "CACHE"}); n += f.size; } catch (err) { /* gone already */ }
+  }
+  return n;
+}
+export async function exportCachePrune(keep, limit = EXPORT_CACHE_LIMIT) {
+  try { return await exportCacheDrop(exportCachePlan(await exportCacheFiles(), limit, keep)); } catch (err) { return 0; }
 }
 // Several files at once (Export score / tab: pages + MusicXML + tab + MIDI):
 // Share.share takes a LIST of uris, so one share sheet carries them all; a
@@ -119,6 +159,7 @@ export async function deliverFiles(files) {
     uris.push(wrote.uri);
   }
   await nativeCall("Share", "share", {title: files.length === 1 ? files[0].name : files.length + " files", files: uris});
+  await exportCachePrune(files.map(f => f.name));
 }
 
 // mirrors play()'s preflight (sfWaitForSong/gameWaitForSong, the chip
