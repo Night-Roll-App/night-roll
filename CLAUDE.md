@@ -85,6 +85,8 @@ the bridge — an Ask session; see the hard rule below.)
 7. **Proof named in the note**: the note to Josh says "proved by: …"
    (screenshot of the real screen, measured sound, edit→reload→compare,
    one real file) or "not proved: …" — never the bare word "fixed".
+   Changelog: add `changelog.d/<branch>.md` (`- ` lines), not a line in CHANGELOG.md
+   (parallel PRs conflicted there); `npm run changelog:release -- <date>` folds them.
 8. Browser-verify via claude-in-chrome, commit, push with hash check
    (`git rev-parse HEAD origin/main` must match). Pushes auto-deploy
    Pages; do NOT manually kick builds (collisions email Josh failures) —

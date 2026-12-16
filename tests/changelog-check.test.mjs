@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { check, needsChangelog, hasOptOut, detectProfile, report } from "../tools/changelog-check.mjs";
+import { check, needsChangelog, hasOptOut, detectProfile, report, isFragment } from "../tools/changelog-check.mjs";
 
 const mk = () => {
   const d = mkdtempSync(join(tmpdir(), "nr-chlog-"));
@@ -151,5 +151,40 @@ test("the current sync subject (\"AI library sync: claude-bridge …\") is exemp
     const m = r.commit({ "README.md": "b" });
     r.commit({ "vendor/ai/VERSION": "2", "src/ui/x.js": "1" }, "AI library sync: claude-bridge abc (and an app change)");
     assert.equal(check({ cwd: r.d, range: `${m}..HEAD`, profile: "daw" }).pass, false, "src/ still needs a line");
+  } finally { r.done(); }
+});
+
+test("a changelog.d fragment counts as the changelog; a deleted one (the release fold) does not; a direct CHANGELOG.md edit still passes", () => {
+  const r = mk();
+  try {
+    const base = r.commit({ "README.md": "a" });
+    r.commit({ "src/a.js": "1" }, "code");
+    assert.equal(check({ cwd: r.d, range: `${base}..HEAD`, profile: "daw" }).pass, false);
+    r.commit({ "changelog.d/feat-a.md": "- a thing\n" }, "frag");
+    const res = check({ cwd: r.d, range: `${base}..HEAD`, profile: "daw" });
+    assert.equal(res.pass, true);
+    assert.equal(res.changelogTouched, true);
+    // nested / non-md files are not fragments
+    assert.ok(isFragment("changelog.d/x.md") && !isFragment("changelog.d/x/y.md") && !isFragment("changelog.d/x.txt") && !isFragment("docs/changelog.d/x.md"));
+    // release fold: the fragment is deleted; a code change beside only a deletion is not covered
+    const mid = r.commit({ "README.md": "b" });
+    r.commit({ "src/b.js": "2" }, "code2");
+    r.git("rm", "-q", "changelog.d/feat-a.md"); r.git("commit", "-q", "-m", "fold");
+    assert.equal(check({ cwd: r.d, range: `${mid}..HEAD`, profile: "daw" }).pass, false);
+    r.commit({ "CHANGELOG.md": "## Unreleased\n- direct" }, "direct edit");
+    assert.equal(check({ cwd: r.d, range: `${mid}..HEAD`, profile: "daw" }).pass, true);
+  } finally { r.done(); }
+});
+
+test("staged mode accepts a staged fragment", async () => {
+  const { checkStaged } = await import("../tools/changelog-check.mjs");
+  const r = mk();
+  try {
+    r.commit({ "README.md": "a" });
+    const msgFile = join(r.d, ".git", "MSG"); writeFileSync(msgFile, "code\n");
+    mkdirSync(join(r.d, "src"), { recursive: true }); writeFileSync(join(r.d, "src/a.js"), "1"); r.git("add", "src/a.js");
+    assert.equal(checkStaged({ cwd: r.d, msgFile, profile: "daw" }).pass, false);
+    mkdirSync(join(r.d, "changelog.d"), { recursive: true }); writeFileSync(join(r.d, "changelog.d/x.md"), "- x\n"); r.git("add", "changelog.d/x.md");
+    assert.equal(checkStaged({ cwd: r.d, msgFile, profile: "daw" }).pass, true);
   } finally { r.done(); }
 });

@@ -4117,7 +4117,12 @@ night-roll-ipad, night-roll-guitar, night-roll-tuner and app-player.
 
 **Rule:** a push or PR that touches app code (here: `src/`, `css/`, `vendor/`,
 `icons/`, `index.html`, `sw.js`, `app.webmanifest`, `help/help.html`) must also
-change `CHANGELOG.md` somewhere in the same push. `tools/changelog-check.mjs`
+add a changelog fragment `changelog.d/<branch>.md` (`- ` lines, plain words) or
+change `CHANGELOG.md` somewhere in the same push. Fragments (since 2026-12-17)
+exist because every PR adding an "Unreleased" line conflicted with the next one
+to land. At release (a batch called done) `npm run changelog:release -- <date>`
+(`tools/changelog.mjs`) folds "Unreleased" and all fragments under `## <date>`
+and deletes the fragments; `node tools/changelog.mjs` prints what is unreleased. `tools/changelog-check.mjs`
 enforces it in CI (`.github/workflows/changelog.yml`, push to main/master and
 PRs; deliberately separate from `tests`, which ignores `*.md` pushes). Locally:
 `node tools/changelog-check.mjs --range origin/main..HEAD`.

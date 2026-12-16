@@ -1,9 +1,11 @@
 # Changelog — Night Roll (web, nightrollapp.com/app)
 
-Every user-visible change to the web app gets a line under "Unreleased" in the
-same push (CI checks this — NIGHT-ROLL.md "Changelog"). Plain words, what the
-person sees. The web app updates itself from main, so entries move to a dated
-heading (`## 2026-12-01`) when a batch is called done.
+Every user-visible change to the web app gets a line in the same push (CI
+checks this — NIGHT-ROLL.md "Changelog"): add `changelog.d/<branch>.md` holding
+`- ` lines, one small file per change so parallel PRs never conflict here. Plain
+words, what the person sees. The web app updates itself from main, so when a
+batch is called done run `npm run changelog:release -- 2026-12-01`: "Unreleased"
+and every fragment become that dated heading and the fragments are deleted.
 
 The other apps keep their own CHANGELOG.md in their repos:
 - Night Roll (iPad, native): night-roll-ipad

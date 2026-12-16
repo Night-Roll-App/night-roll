@@ -1,0 +1,1 @@
+- (no change you can see) Changelog lines now go in one small file per change, so several changes landing together no longer collide on the changelog.
