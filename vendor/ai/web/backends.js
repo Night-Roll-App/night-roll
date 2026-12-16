@@ -75,7 +75,7 @@ export function aiRemoteBackend(host) { // OpenAI-compatible SSE; the bridge add
       if (job) { // the bridge keeps a job alive through a dropped connection; Stop kills it explicitly
         headers["x-nr-job"] = job;
         headers["x-nr-song"] = host.sessionName(); // one bridge session per chat key
-        if (signal) signal.addEventListener("abort", () => { fetch(url + "/v1/jobs/" + encodeURIComponent(job), {method: "DELETE", headers: aiHeadersOf(host)}).catch(() => {}); }, {once: true});
+        if (signal) signal.addEventListener("abort", () => { fetch(url + "/v1/jobs/" + encodeURIComponent(headers["x-nr-job"]), {method: "DELETE", headers: aiHeadersOf(host)}).catch(() => {}); }, {once: true}); // the job of the round now running (a tool round is its own job, below): the first one is long done by then
       }
       if (!model) {
         const st = host.state;
