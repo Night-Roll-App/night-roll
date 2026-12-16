@@ -74,22 +74,33 @@ const val = (app, code) => JSON.parse(app.run(`JSON.stringify(${code})`));
 const connected = (provider, model) => ({ "nr-ai-connect-key": KEY, "ff1roll-cfg": JSON.stringify({ aiConnect: { provider, model, on: true } }) });
 async function send(app, text) { app.run(`askinput.value = ${JSON.stringify(text)};`); await app.run(`askSend()`); }
 
-test("AC2: Settings › AI has Connect your AI; the sheet leads with Paste a key, lists the four companies, Get a key / cost links, one Primary (Test)", async () => {
+test("AC2: Settings › AI has Connect your AI; the sheet leads with Paste a key, lists the four companies, Get a key / cost buttons, one Primary (Test and save); the shared words", async () => {
   // the markup (the harness's DOM makes elements by id and does not parse index.html: the structure is read from the file)
   const src = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const sheet = src.slice(src.indexOf('<div class="overlay" id="connectsheet"'), src.indexOf('<div class="overlay" id="settingssheet"'));
   const ai = src.slice(src.indexOf('<div class="cfgpane" id="cfgpane-ai">'));
   assert.match(ai.slice(0, 400), /<button id="cfgaiconnect">Connect your AI…<\/button>/, "the first row of Settings › AI");
   assert.match(sheet, /<h2 id="cnh2">Connect your AI<\/h2>/);
-  assert.deepEqual([...sheet.matchAll(/class="cnway" id="\w+"><b>([^<]+)<\/b>/g)].map(m => m[1]), ["Paste a key", "This device", "Other server"]);
-  assert.equal((sheet.match(/class="primary"/g) || []).length, 1, "Test is the sheet's one Primary");
-  assert.match(sheet, /<button class="primary" id="cntest">Test<\/button>/);
+  // the three ways, word for word (shared with the native apps), Paste a key first, each with its Secondary button
+  const ways = [...sheet.matchAll(/<div class="cnway"><div class="cnwaytext"><b id="\w+">([^<]+)<\/b><span id="\w+">([^<]+)<\/span><\/div><button id="(\w+)"[^>]*>([^<]+)<\/button><\/div>/g)].map(m => [m[1], m[2], m[3], m[4]]);
+  assert.deepEqual(ways, [
+    ["Paste a key", "Works anywhere. You pay the AI company for what you use, usually cents.", "cnpaste", "Set up"],
+    ["This device", "Free. A small model downloads once and runs in this browser. Slower, simpler answers.", "cndevice", "Use this device"],
+    ["Other server", "The address of a server you run yourself.", "cnother", "Set up"]]);
+  assert.deepEqual([...sheet.matchAll(/<div class="cnstep"[^>]*>([^<]+)<\/div>/g)].map(m => m[1]), ["1. Pick the company", "2. Get a key at the company and copy it", "3. Paste it here and test it"]);
+  assert.equal((sheet.match(/class="primary"/g) || []).length, 1, "Test and save is the sheet's one Primary");
+  assert.match(sheet, /<button class="primary" id="cntest">Test and save<\/button><\/div>\s*<p class="cnhint">If the key works, it is saved on this device and the chat uses it\.<\/p>/);
+  assert.match(sheet, /id="cnkeyin"[^>]*placeholder="Paste the key"/);
+  assert.match(sheet, /<p id="cnremoveq">Remove the key from this device\?<\/p>/);
+  assert.doesNotMatch(sheet, /id="cnnow"/, "no separate \"Not connected yet.\" line: the ways' buttons say what is in use");
   assert.match(sheet, /<button id="cnremove">Remove key<\/button>/, "Remove key's first tap is a Secondary");
   assert.match(sheet, /<button id="cnremovecancel">Cancel<\/button><button class="destructive" id="cnremoveyes">Remove key<\/button>/, "then Cancel, then the Destructive answer");
   assert.match(sheet, /<input type="password" id="cnkeyin"/, "a secure paste box");
   assert.doesNotMatch(sheet, /\bMac\b|relay|Tailscale/i, "store wording: the sheet names no Mac, relay or Tailscale");
   const css = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
   assert.match(css, /\.connectsheet button \{ min-height: 44px;/, "44px touch targets");
+  assert.match(css, /\.connectsheet \.cnlinkbtn \{ min-height: 44px;/, "the company's pages are 44px Secondary buttons");
+  assert.match(css, /\.connectsheet \.cnproviders \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/, "the companies are a 2×2 grid at any text size");
   assert.match(css, /button\.destructive \{ background: var\(--bad-fill\)/);
   // the behaviour
   const app = await mkApp();
@@ -97,21 +108,36 @@ test("AC2: Settings › AI has Connect your AI; the sheet leads with Paste a key
   assert.equal(val(app, `document.getElementById("settingssheet").classList.contains("on")`), false, "Settings steps aside");
   assert.equal(val(app, `document.getElementById("connectsheet").classList.contains("on")`), true);
   assert.equal(val(app, `document.getElementById("cnchoose").style.display`), "", "a fresh device starts on the three ways");
-  assert.equal(val(app, `document.getElementById("cnnow").textContent`), "Not connected yet.");
+  assert.equal(val(app, `document.getElementById("cnpaste").textContent`), "Set up");
+  assert.equal(val(app, `document.getElementById("cndevice").textContent`), "Use this device");
   app.run(`document.getElementById("cnpaste").click();`);
   assert.equal(val(app, `document.getElementById("cnkeypane").style.display`), "");
   assert.deepEqual(val(app, `[...document.getElementById("cnproviders").children].map(b => b.textContent)`), ["Anthropic", "OpenAI", "Google", "OpenRouter"]);
+  // a first open preselects no company: no ✓, step 2 names none, its buttons wait, Test and save asks for a company
+  assert.equal(val(app, `S.connectProvider`), "");
+  assert.deepEqual(val(app, `["anthropic","openai","google","openrouter"].map(id => document.getElementById("cnprov-" + id).getAttribute("aria-checked"))`), ["false", "false", "false", "false"]);
+  assert.equal(val(app, `document.getElementById("cnstep2").textContent`), "2. Get a key at the company and copy it");
+  assert.equal(val(app, `document.getElementById("cnlinks").style.display`), "none");
+  assert.match(val(app, `document.getElementById("cnnote").textContent`), /straight to the company\./);
+  assert.equal(await app.run(`connectTest()`), false);
+  assert.equal(val(app, `document.getElementById("cnstatus").textContent`), "⚠ Pick the company first.");
   app.run(`connectChoose("google");`); // a company button's click (the harness's DOM finds appended children by id only through the list)
   assert.equal(val(app, `document.getElementById("cngetkey").href`), "https://aistudio.google.com/apikey");
-  assert.equal(val(app, `document.getElementById("cngetkey").textContent`), "Get a key at Google ↗");
+  assert.equal(val(app, `document.getElementById("cngetkey").textContent`), "Get a key at Google");
+  assert.equal(val(app, `document.getElementById("cnstep2").textContent`), "2. Get a key at Google and copy it");
+  assert.equal(val(app, `document.getElementById("cnlinks").style.display`), "");
+  assert.equal(val(app, `document.getElementById("cnprice").textContent`), "How much does it cost?");
   assert.equal(val(app, `document.getElementById("cnprice").href`), "https://ai.google.dev/gemini-api/docs/pricing");
   assert.equal(val(app, `document.getElementById("cnprov-google").getAttribute("aria-checked")`), "true");
   assert.equal(val(app, `document.getElementById("cnprov-openai").getAttribute("aria-checked")`), "false");
-  assert.match(val(app, `document.getElementById("cnkeyin").placeholder`), /Paste your Google key/);
+  assert.equal(val(app, `document.getElementById("cnkeyin").placeholder`), "Paste the key");
+  assert.equal(val(app, `document.getElementById("cnnote").textContent`), "The key stays on this device, in this browser. Each message sends your question, plus this song's notes and annotations, from this device straight to Google. Nothing goes through us. Set a spending limit on their site.");
+  // Settings › AI: one status line under the button
+  assert.equal(val(app, `document.getElementById("cfgaiconnectnow").textContent`), "Not connected");
   // the empty Ask chat on a fresh device offers it too
   app.run(`document.getElementById("connectsheet").classList.remove("on"); openAsk();`);
   assert.equal(val(app, `document.getElementById("askconnectrow").style.display`), "");
-  assert.match(val(app, `document.getElementById("askconnectwords").textContent`), /^No AI is connected yet\. Paste a key from Anthropic, OpenAI, Google or OpenRouter\.$/);
+  assert.equal(val(app, `document.getElementById("askconnectwords").textContent`), "No AI is connected yet.");
   app.run(`document.getElementById("askconnect").click();`);
   assert.equal(val(app, `document.getElementById("connectsheet").classList.contains("on")`), true);
   // the Claude tab is the bridge's: no Connect row there
@@ -133,8 +159,11 @@ test("AC4: Test tries the pasted key; a pass saves company + model + on, the key
   const status = () => val(app, `document.getElementById("cnstatus").textContent`);
   app.run(`openConnectSheet("openai");`);
   app.run(`document.getElementById("cnkeyin").value = "sk-wrong";`);
-  assert.equal(await app.run(`connectTest()`), false);
-  assert.match(status(), /^⚠ OpenAI refused that key\. Check it was pasted whole/);
+  const testing = app.run(`connectTest()`);
+  assert.equal(status(), "Testing…", "words while it asks");
+  assert.equal(val(app, `document.getElementById("cntest").disabled`), true);
+  assert.equal(await testing, false);
+  assert.equal(status(), "⚠ OpenAI refused that key. Check it was pasted whole, or make a new one.");
   assert.doesNotMatch(status(), /sk-te/, "the company's own 401 text (it echoes a masked key) is not shown");
   assert.equal(val(app, `localStorage.getItem("nr-ai-connect-key")`), null, "a refused key is not kept");
   app.run(`document.getElementById("cnkeyin").value = "  ${KEY}\\n";`);
@@ -145,7 +174,12 @@ test("AC4: Test tries the pasted key; a pass saves company + model + on, the key
   }
   mode = "ok"; app.run(`document.getElementById("cnkeyin").value = "  ${KEY}\\n";`);
   assert.equal(await app.run(`connectTest()`), true);
-  assert.match(status(), /^✓ Connected to OpenAI · using gpt-5-mini\./);
+  assert.equal(status(), "✓ Works. Connected to OpenAI, using gpt-5-mini.");
+  // the connected state: its line and a Secondary Remove key; the ways' button names the company
+  assert.equal(val(app, `document.getElementById("cnremoverow").style.display`), "");
+  assert.equal(val(app, `document.getElementById("cnconnected").textContent`), "✓ Connected to OpenAI");
+  assert.equal(val(app, `document.getElementById("cnpaste").textContent`), "OpenAI ✓");
+  assert.equal(val(app, `document.getElementById("cfgaiconnectnow").textContent`), "✓ Connected to OpenAI");
   assert.equal(log.at(-1).url, "https://api.openai.com/v1/models");
   assert.deepEqual(Object.keys(log.at(-1).headers).filter(k => /^x-nr/.test(k)), [], "a company gets its own auth only");
   assert.equal(val(app, `localStorage.getItem("nr-ai-connect-key")`), KEY);
@@ -157,12 +191,36 @@ test("AC4: Test tries the pasted key; a pass saves company + model + on, the key
   // Remove key: a Secondary first, then an in-app question with Cancel and the Destructive answer
   app.run(`document.getElementById("cnremove").click();`);
   assert.equal(val(app, `document.getElementById("cnremoveask").style.display`), "");
-  assert.match(val(app, `document.getElementById("cnremoveq").textContent`), /Remove the OpenAI key from this device\?/);
+  assert.equal(val(app, `document.getElementById("cnremoveq").textContent`), "Remove the key from this device?");
+  assert.equal(val(app, `document.getElementById("cnremoverow").style.display`), "none", "the question takes the Remove key row's place");
   app.run(`document.getElementById("cnremovecancel").click();`);
   assert.equal(val(app, `localStorage.getItem("nr-ai-connect-key")`), KEY, "Cancel keeps it");
   app.run(`document.getElementById("cnremove").click(); document.getElementById("cnremoveyes").click();`);
   assert.equal(val(app, `localStorage.getItem("nr-ai-connect-key")`), null);
   assert.equal(val(app, `connectInUse()`), false);
+  assert.equal(status(), "✓ Key removed from this device.");
+  assert.equal(val(app, `document.getElementById("cnremoverow").style.display`), "none");
+  assert.equal(val(app, `document.getElementById("cnpaste").textContent`), "Set up");
+  assert.equal(val(app, `document.getElementById("cfgaiconnectnow").textContent`), "Not connected");
+});
+
+test("Preselection: a saved company is preselected when the sheet opens; This device says In use while it answers; Settings names what answers", async () => {
+  const app = await mkApp({ storage: connected("google", "gemini-2.5-flash") });
+  app.run(`openConnectSheet();`);
+  assert.equal(val(app, `document.getElementById("cnkeypane").style.display`), "", "a saved key opens on its page");
+  assert.equal(val(app, `S.connectProvider`), "google");
+  assert.equal(val(app, `document.getElementById("cnprov-google").getAttribute("aria-checked")`), "true");
+  assert.equal(val(app, `document.getElementById("cnconnected").textContent`), "✓ Connected to Google");
+  app.run(`document.getElementById("cnback").click();`);
+  assert.equal(val(app, `document.getElementById("cnpaste").textContent`), "Google ✓");
+  // This device chosen: the key stays, This device says In use, Settings says Using this device
+  app.run(`document.getElementById("cndevice").click();`);
+  assert.equal(val(app, `connectInUse()`), false);
+  assert.equal(val(app, `document.getElementById("cfgaiconnectnow").textContent`), "✓ Using this device");
+  app.run(`document.getElementById("settingssheet").classList.remove("on"); openConnectSheet();`);
+  assert.equal(val(app, `document.getElementById("cndevice").textContent`), "In use");
+  assert.equal(val(app, `document.getElementById("cnpaste").textContent`), "Set up");
+  assert.equal(val(app, `document.getElementById("cnconnected").textContent`), "Key saved for Google, not in use. Test and save to use it again.");
 });
 
 test("Test per company: Anthropic needs its browser header (the stub refuses without it), Google's ids lose models/, OpenRouter's key is checked on its own route", async () => {
@@ -291,9 +349,10 @@ test("Consent: asked once per company, by the company's own name and host (not \
   const log = [];
   const ok = [{ choices: [{ delta: { content: "hi" } }] }, "[DONE]"];
   const app = await mkApp({ storage: connected("openai", "gpt-5-mini"), fetchImpl: companies(log, { openai: [ok, ok, ok], google: [ok] }) });
-  app.run(`appConfirmImpl = (title) => { __asked.push(title); return Promise.resolve(false); };`);
+  app.run(`appConfirmImpl = (title, body, ok, cancel) => { __asked.push(title); globalThis.__card = [title, body, ok, cancel]; return Promise.resolve(false); };`);
   await send(app, "first");
   assert.deepEqual(val(app, `__asked`), ["Send to OpenAI?"]);
+  assert.deepEqual(val(app, `__card`), ["Send to OpenAI?", "Each message sends your question, plus this song's notes and annotations, from this device straight to OpenAI, using your key. Nothing goes through us. Asked once.", "Send", "Cancel"], "the shared consent words");
   assert.equal(log.length, 0, "Cancel: nothing went to the company");
   assert.equal(val(app, `askinput.value`), "first", "the words stay in the box");
   app.run(`appConfirmImpl = (title) => { __asked.push(title); return Promise.resolve(true); };`);
@@ -332,7 +391,7 @@ test("F4: a once-seen bridge that is offline holds a send only when no company i
   assert.match(val(app, `askstatus.textContent`), /waiting for the Mac/);
 });
 
-test("AC5: no key and the REAL default address http://localhost:1234 unreachable → the send says how to connect, the words stay, nothing stored, nothing pending", async (t) => {
+test("AC5: no key and the REAL default address http://localhost:1234 unreachable → ONE \"Not sent. No AI is connected yet.\" beside the button, the words stay, nothing stored, nothing pending", async (t) => {
   const busy = await new Promise(res => { const s = net.connect(1234, "127.0.0.1"); s.on("connect", () => { s.destroy(); res(true); }); s.on("error", () => res(false)); });
   if (busy) { t.skip("something is listening on localhost:1234 here; AC5 needs it unreachable"); return; }
   const seen = [];
@@ -342,8 +401,10 @@ test("AC5: no key and the REAL default address http://localhost:1234 unreachable
   await send(app, "what key is this in?");
   assert.equal(val(app, `askinput.value`), "what key is this in?", "the words stay in the box");
   assert.deepEqual(val(app, `askLoad()`), [], "nothing stored");
-  assert.equal(val(app, `askstatus.textContent`), "⚠ not sent: No AI is connected yet. Open Settings › AI › Connect your AI to paste a key from Anthropic, OpenAI, Google or OpenRouter.");
   assert.equal(val(app, `document.getElementById("askconnectrow").style.display`), "", "the Connect row is there to tap");
+  assert.equal(val(app, `document.getElementById("askconnectwords").textContent`), "⚠ Not sent. No AI is connected yet.", "ONE note, beside the button");
+  assert.equal(val(app, `askstatus.textContent`), "", "not said twice: the line under the box stays empty");
+  assert.doesNotMatch(val(app, `document.getElementById("askconnectwords").textContent`), /Settings/, "no Settings path next to the button that opens it");
   assert.doesNotMatch(val(app, `document.getElementById("asklog").textContent`), /checking whether|can't reach the Mac/, "no endless delivery check");
   assert.ok(seen.filter(u => /^https?:/.test(u)).every(u => u.startsWith("http://localhost:1234/")), "only the default address was tried: " + seen.join(", "));
   assert.doesNotMatch(val(app, `document.getElementById("askconnectwords").textContent`), /\bMac\b|relay|Tailscale/i);
@@ -351,7 +412,8 @@ test("AC5: no key and the REAL default address http://localhost:1234 unreachable
   app.run(`saveCfg({aiUrl: "http://192.168.9.9:1234"}); S.askJobsCache = null;`);
   app.context.fetch = () => Promise.reject(new TypeError("Load failed"));
   await send(app, "again");
-  assert.match(val(app, `askstatus.textContent`), /Can't reach 192\.168\.9\.9:1234\. Check the address in Settings › AI, or open Connect your AI/);
+  assert.equal(val(app, `document.getElementById("askconnectwords").textContent`), "⚠ Not sent. Can't reach 192.168.9.9:1234.");
+  assert.equal(val(app, `askstatus.textContent`), "");
   assert.deepEqual(val(app, `askLoad()`), []);
 });
 

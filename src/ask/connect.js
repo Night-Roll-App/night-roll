@@ -26,12 +26,18 @@ import { CONNECT_PROVIDERS, connectProviderById, connectHostOf, connectProbe, co
 // The Claude tab is the bridge's whatever this says (connectActive).
 export const CONNECT_KEY = "nr-ai-connect-key";
 export const CONNECT_REACH_MS = 6000;
+// The words are shared with the native apps word for word (one wording across Night Roll web, iPad and
+// Fretworks): change them there too. No Settings path in the chat's lines: the button beside them opens the sheet.
 export const CONNECT_TEXT = {
-  noAi: "No AI is connected yet. Open Settings › AI › Connect your AI to paste a key from Anthropic, OpenAI, Google or OpenRouter.",
-  rowIdle: "No AI is connected yet. Paste a key from Anthropic, OpenAI, Google or OpenRouter.",
-  errorHint: "check Settings › AI › Connect your AI",
-  keyNote: "The key is kept only in this browser on this device, and is sent only to the company it belongs to. The first message to a company asks before anything is sent.",
+  noAi: "No AI is connected yet.",
+  notSent: "Not sent. No AI is connected yet.",
+  errorHint: "check the key in Connect your AI",
+  payload: "this song's notes and annotations",
 };
+export function connectKeyNote(p) { // the privacy note under the paste page
+  const co = p ? p.name : "the company";
+  return "The key stays on this device, in this browser. Each message sends your question, plus " + CONNECT_TEXT.payload + ", from this device straight to " + co + ". Nothing goes through us. Set a spending limit on their site.";
+}
 export function connectKey() { try { return localStorage.getItem(CONNECT_KEY) || ""; } catch (err) { return ""; } }
 export function connectSaved() { const p = connectProviderById(cfg().aiConnect.provider); return p && connectKey() ? p : null; } // the company whose key is on this device
 export function connectInUse() { return !!(cfg().aiConnect.on && connectSaved()); }
@@ -41,7 +47,7 @@ export function connectOff() { const a = cfg().aiConnect; if (a.on) saveCfg({aiC
 export function connectWords(p, r) {
   if (r.kind === "http") {
     const s = r.status;
-    if (s === 401 || s === 403) return p.name + " refused that key. Check it was pasted whole, or make a new one with Get a key.";
+    if (s === 401 || s === 403) return p.name + " refused that key. Check it was pasted whole, or make a new one.";
     if (s === 402) return p.name + " says the account has no credit left. Add some on their site, then try again.";
     if (s === 429) return /quota|credit|billing|balance|insufficient/i.test(r.message || "")
       ? p.name + " says the account is out of credit. Add some on their site, then try again."
@@ -57,16 +63,21 @@ export function connectChatBackend() { // the host's backend() while connectActi
   const p = connectSaved();
   return connectBackend(p, connectKey(), cfg().aiConnect.model, r => connectWords(p, r));
 }
-export function connectNowLine() { // one line: what answers the Ask chat now
+export function connectNowLine() { // the empty chat's line while a company answers
+  const p = connectSaved(), m = cfg().aiConnect.model;
+  return connectInUse() ? "✓ Connected to " + p.name + (m ? ", using " + m : "") + "." : "";
+}
+export function connectStatusLine() { // Settings › AI, under its Connect your AI… button: what answers now
   const p = connectSaved();
-  if (!p) return "";
-  const m = cfg().aiConnect.model;
-  return connectInUse() ? "✓ Connected to " + p.name + (m ? " · using " + m : "") : "Key saved for " + p.name + ", not in use. Test to use it again.";
+  if (connectInUse()) return "✓ Connected to " + p.name;
+  if (cfg().aiBackend === "browser") return "✓ Using this device";
+  if (!connectNotSetUp()) return "✓ Using your server"; // an address of the person's own, or a server that once answered
+  return "Not connected";
 }
 export function connectConsent(host) { // the per-host consent words for a company's address, or null for any other host
   const p = CONNECT_PROVIDERS.find(q => connectHostOf(q) === host);
   if (!p) return null;
-  return appConfirm("Send to " + p.name + "?", "Each message sends your question, this song's notes and your annotations from this device to " + p.name + ", using your key. You pay " + p.name + " for what it uses. Asked once.", "Send", "Cancel");
+  return appConfirm("Send to " + p.name + "?", "Each message sends your question, plus " + CONNECT_TEXT.payload + ", from this device straight to " + p.name + ", using your key. Nothing goes through us. Asked once.", "Send", "Cancel");
 }
 // Nothing set up yet: the remote backend at the default address, which has never answered as a bridge, and no company in use.
 export function connectNotSetUp() {
@@ -75,7 +86,7 @@ export function connectNotSetUp() {
 }
 // AC5: no company in use, the server address never answered as a bridge and does not answer now →
 // the send stops before anything is stored, the words stay in the box, and the chat says how to
-// connect. true = stop. (A bridge once seen and now down is aiSendHeld's case: it waits for it.)
+// connect: ONE line beside the Connect your AI… button (the status line under the box stays empty). true = stop. (A bridge once seen and now down is aiSendHeld's case: it waits for it.)
 export async function connectNoAiGate() {
   if (cfg().aiBackend === "browser" || askBridgeSeen(aiUrl())) return false;
   let timer = null;
@@ -84,9 +95,8 @@ export async function connectNoAiGate() {
   clearTimeout(timer);
   if (sup !== null) return false;
   let host = aiUrl(); try { host = new URL(aiUrl()).host; } catch (err) { /* shown raw */ }
-  const words = connectNotSetUp() ? CONNECT_TEXT.noAi : "Can't reach " + host + ". Check the address in Settings › AI, or open Connect your AI to paste a key from Anthropic, OpenAI, Google or OpenRouter.";
-  S.connectNudge = words;
-  askstatus.textContent = "⚠ not sent: " + words;
+  S.connectNudge = connectNotSetUp() ? CONNECT_TEXT.notSent : "Not sent. Can't reach " + host + ".";
+  askstatus.textContent = "";
   connectAskRow();
   return true;
 }
@@ -101,11 +111,11 @@ export function connectAskRow() {
   try { empty = !S.song || !askLoad().length; } catch (err) { empty = true; }
   const show = !S.askTerminal && (!!S.connectNudge || (empty && (connectInUse() || connectNotSetUp())));
   row.style.display = show ? "" : "none";
-  if (show && words) aiSay(words, connectInUse() ? connectNowLine() : (S.connectNudge ? "⚠ " + S.connectNudge : CONNECT_TEXT.rowIdle));
+  if (show && words) aiSay(words, connectInUse() ? connectNowLine() : (S.connectNudge ? "⚠ " + S.connectNudge : CONNECT_TEXT.noAi));
 }
 export function connectSettingsLine() {
   const el = document.getElementById("cfgaiconnectnow");
-  if (el) aiSay(el, connectNowLine() || "Paste a key from Anthropic, OpenAI, Google or OpenRouter, or set up a server below.");
+  if (el) aiSay(el, connectStatusLine());
 }
 function connectRefreshAll() { connectAskRow(); connectSettingsLine(); if (S.song) askRefresh(); }
 
@@ -116,45 +126,56 @@ function connectShowPane(which) { // "choose" | "key"
   connectRemoveAsk(false);
 }
 function connectRemoveAsk(on) {
+  const mine = connectSaved() && connectSaved().id === S.connectProvider;
+  document.getElementById("cnremoveq").textContent = "Remove the key from this device?";
   document.getElementById("cnremoveask").style.display = on ? "" : "none";
-  document.getElementById("cnremoverow").style.display = on ? "none" : "";
+  document.getElementById("cnremoverow").style.display = !on && mine ? "" : "none";
 }
-export function connectChoose(id) { // a company button: its pages, its paste box, its status
-  const p = connectProviderById(id) || CONNECT_PROVIDERS[0];
-  S.connectProvider = p.id;
+function connectChoiceButtons() { // the three ways' buttons say which one answers now
+  const p = connectSaved();
+  document.getElementById("cnpaste").textContent = connectInUse() ? p.name + " ✓" : "Set up";
+  document.getElementById("cndevice").textContent = !connectInUse() && cfg().aiBackend === "browser" ? "In use" : "Use this device";
+}
+// a company button: its pages, its paste box, its connected line. "" = none picked yet (a first open
+// preselects nothing; a saved company is preselected by openConnectSheet).
+export function connectChoose(id) {
+  const p = connectProviderById(id);
+  S.connectProvider = p ? p.id : "";
   for (const q of CONNECT_PROVIDERS) {
-    const b = document.getElementById("cnprov-" + q.id), on = q.id === p.id;
-    if (b) { b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; }
+    const b = document.getElementById("cnprov-" + q.id), on = !!p && q.id === p.id;
+    if (b) { b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); b.tabIndex = on || (!p && q === CONNECT_PROVIDERS[0]) ? 0 : -1; }
   }
   const get = document.getElementById("cngetkey"), price = document.getElementById("cnprice");
-  get.href = p.keyPage; get.textContent = "Get a key at " + p.name + " ↗";
-  price.href = p.pricePage;
-  const saved = connectSaved(), mine = !!(saved && saved.id === p.id);
+  document.getElementById("cnstep2").textContent = "2. Get a key at " + (p ? p.name : "the company") + " and copy it";
+  document.getElementById("cnlinks").style.display = p ? "" : "none";
+  if (p) { get.href = p.keyPage; get.textContent = "Get a key at " + p.name; price.href = p.pricePage; price.textContent = "How much does it cost?"; }
+  const saved = connectSaved(), mine = !!(p && saved && saved.id === p.id);
   const input = document.getElementById("cnkeyin");
   input.value = "";
-  input.placeholder = mine ? "Key saved on this device. Paste a new one to replace it" : "Paste your " + p.name + " key (" + p.keyHint + ")";
-  input.setAttribute("aria-label", "Your " + p.name + " key");
-  document.getElementById("cnremoverow").style.display = mine ? "" : "none";
-  document.getElementById("cnremoveask").style.display = "none";
-  document.getElementById("cnremoveq").textContent = "Remove the " + p.name + " key from this device? The AI chat stops using " + p.name + " until you paste a key again.";
-  aiSay(document.getElementById("cnstatus"), mine ? connectNowLine() : "");
+  input.placeholder = "Paste the key";
+  input.setAttribute("aria-label", p ? "Your " + p.name + " key" : "Your key");
+  aiSay(document.getElementById("cnconnected"), mine && connectInUse() ? "✓ Connected to " + p.name : mine ? "Key saved for " + p.name + ", not in use. Test and save to use it again." : "");
+  connectRemoveAsk(false);
+  aiSay(document.getElementById("cnstatus"), "");
+  document.getElementById("cnnote").textContent = connectKeyNote(p);
 }
 export function openConnectSheet(providerId) {
   const saved = connectSaved();
-  aiSay(document.getElementById("cnnow"), connectNowLine() || "Not connected yet.");
+  connectChoiceButtons();
   connectShowPane(providerId || saved ? "key" : "choose");
-  connectChoose(providerId || (saved && saved.id) || S.connectProvider || CONNECT_PROVIDERS[0].id);
+  connectChoose(providerId || (saved && saved.id) || S.connectProvider);
   document.getElementById("connectsheet").classList.add("on");
 }
 export async function connectTest() {
-  const p = connectProviderById(S.connectProvider) || CONNECT_PROVIDERS[0];
+  const p = connectProviderById(S.connectProvider);
   const out = document.getElementById("cnstatus"), btn = document.getElementById("cntest");
+  if (!p) { aiSay(out, "⚠ Pick the company first."); return false; }
   const saved = connectSaved();
   const key = document.getElementById("cnkeyin").value.replace(/\s+/g, "") || (saved && saved.id === p.id ? connectKey() : "");
-  if (!key) { aiSay(out, "⚠ Paste the key first. Get a key opens " + p.name + "'s page."); return false; }
+  if (!key) { aiSay(out, "⚠ Paste the key first. Get a key at " + p.name + " opens their page."); return false; }
   if (btn.disabled) return false;
-  btn.disabled = true; btn.textContent = "Testing…";
-  aiSay(out, "Asking " + p.name + "…");
+  btn.disabled = true;
+  aiSay(out, "Testing…");
   try {
     const a = cfg().aiConnect;
     const r = await connectProbe(p, key, a.provider === p.id ? a.model : "");
@@ -163,21 +184,20 @@ export async function connectTest() {
     saveCfg({aiConnect: {provider: p.id, model: r.pick, on: true}});
     S.connectNudge = null;
     connectChoose(p.id);
-    aiSay(out, "✓ Connected to " + p.name + " · using " + r.pick + ". The key is kept on this device only.");
-    aiSay(document.getElementById("cnnow"), connectNowLine());
+    connectChoiceButtons();
+    aiSay(out, "✓ Works. Connected to " + p.name + ", using " + r.pick + ".");
     connectRefreshAll();
     return true;
   } finally {
-    btn.disabled = false; btn.textContent = "Test";
+    btn.disabled = false;
   }
 }
 export function connectRemove() { // the confirmed answer: the key goes, nothing calls that company again
-  const p = connectSaved();
   try { localStorage.removeItem(CONNECT_KEY); } catch (err) { /* private mode */ }
   saveCfg({aiConnect: {provider: cfg().aiConnect.provider, model: "", on: false}});
   connectChoose(S.connectProvider);
-  aiSay(document.getElementById("cnstatus"), "✓ Key removed from this device" + (p ? ". " + p.name + " is no longer used." : "."));
-  aiSay(document.getElementById("cnnow"), "Not connected yet.");
+  connectChoiceButtons();
+  aiSay(document.getElementById("cnstatus"), "✓ Key removed from this device.");
   connectRefreshAll();
 }
 function connectElsewhere(patch) { // This device / Other server: Settings › AI has their rows
@@ -190,11 +210,11 @@ function connectElsewhere(patch) { // This device / Other server: Settings › A
   connectRefreshAll();
 }
 function connectProviderKeys(e) { // the company radios: arrow keys move the choice, like any radio group
-  const i = CONNECT_PROVIDERS.findIndex(p => p.id === S.connectProvider);
+  const i = CONNECT_PROVIDERS.findIndex(p => p.id === S.connectProvider), n = CONNECT_PROVIDERS.length;
   const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
   if (!step) return;
   e.preventDefault();
-  const p = CONNECT_PROVIDERS[(i + step + CONNECT_PROVIDERS.length) % CONNECT_PROVIDERS.length];
+  const p = CONNECT_PROVIDERS[i < 0 ? (step > 0 ? 0 : n - 1) : (i + step + n) % n]; // none picked yet: the first arrow picks an end
   connectChoose(p.id);
   const el = document.getElementById("cnprov-" + p.id); // a radio button, not a text box: focus moves with the choice
   el.focus();
@@ -208,7 +228,7 @@ export function initConnect() {
     list.appendChild(b);
   }
   list.addEventListener("keydown", connectProviderKeys);
-  document.getElementById("cnpaste").addEventListener("click", () => { connectShowPane("key"); connectChoose(S.connectProvider || CONNECT_PROVIDERS[0].id); });
+  document.getElementById("cnpaste").addEventListener("click", () => { connectShowPane("key"); connectChoose(S.connectProvider || (connectSaved() && connectSaved().id) || ""); });
   document.getElementById("cndevice").addEventListener("click", () => connectElsewhere({aiBackend: "browser"}));
   document.getElementById("cnother").addEventListener("click", () => connectElsewhere({aiBackend: "remote"}));
   document.getElementById("cnback").addEventListener("click", () => connectShowPane("choose"));

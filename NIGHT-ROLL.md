@@ -8350,7 +8350,7 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   bridge's, so status, inbox, jobs and the Claude tab never see the key (tests/connect.test.mjs checks every bridge
   request).
 - In use = `on` + a known company + a key (`connectInUse`); `connectActive` adds "not the Claude tab". `on` is set by a
-  Test that passed, cleared (key kept) by the sheet's This device / Other server, the in-browser model in Settings, or a
+  Test and save that passed, cleared (key kept) by the sheet's This device / Other server, the in-browser model in Settings, or a
   typed server address. While active: the Ask chat's turns go to the company (no jobs, so a failed turn fails plainly
   and nothing is looked up on the bridge), consent is asked for the company's own host ("Send to OpenAI?"), the
   bridge-offline hold and banner are skipped, the context is the full one (no "unchanged since" stand-ins; nothing is
@@ -8360,7 +8360,10 @@ OpenAI-compatible server. Code lives under `// ---- ✦ Ask (in-app AI)`.
   `anthropic-dangerous-direct-browser-access: true`; the rest `Authorization: Bearer`. Never an `x-nr-*` header.
 - No AI at all (`connectNoAiGate`, in `askSend` before anything is stored): not connected, the remote backend, an
   address never seen as a bridge (`ff1roll-ask-bridge-seen`) and `askJobsSupported()` null (unreachable, 6 s cap) →
-  the status says how to connect, the words stay in the box, the Ask chat's `#askconnectrow` shows the way in.
+  ONE line "Not sent. No AI is connected yet." in the Ask chat's `#askconnectrow`, beside its Connect your AI…
+  button (the status line under the box stays empty; no Settings path), and the words stay in the box.
+- Wording is shared word for word with the native apps (`CONNECT_TEXT`, `connectKeyNote`, `connectConsent`, the
+  sheet's markup): change it in all three. The paste page preselects no company on a first open (a saved one is).
 - Ask action `connect_ai {provider?}` opens the sheet; a key is never an argument.
 - Unverified without a real key: each company's live chat and tool rounds, Anthropic's thinking replay against the
   real API, OpenRouter's `/key` check, real 402/429 bodies.

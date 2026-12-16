@@ -1100,37 +1100,45 @@
   .sheet .cfgsec { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; color: var(--dim); margin-top: 6px; }
   /* Connect your AI (src/ask/connect.js): three ways, then one company's key. Sans body text (it is prose for someone
      new, not the DAW's dense controls); every control 44px tall; nothing fixed-width, so it reflows at 375px and at
-     Settings text size "larger" (rem units follow --userscale). Test is the one Primary; the rest are Secondary. */
+     Settings text size "larger" (rem units follow --userscale). Test and save is the one Primary; the rest are Secondary. */
   .connectsheet { width: min(520px, 100%); font-family: var(--sans); }
   .connectsheet h2 { font-family: var(--sans); font-size: 1.125rem; letter-spacing: 0; color: var(--text); }
   .connectsheet .sheetx { min-width: 44px; min-height: 44px; }
   .connectsheet button { min-height: 44px; font-family: var(--sans); font-size: 0.9375rem; border-radius: 10px; padding: 8px 14px; }
   .connectsheet #cnchoose, .connectsheet #cnkeypane { display: flex; flex-direction: column; gap: 10px; }
-  .connectsheet .cnway { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; min-height: 64px; padding: 10px 14px; white-space: normal; }
+  /* a way = a bordered card: its name and one line on the left, its Secondary button on the right (under them when narrow) */
+  .connectsheet .cnway { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border: 1px solid var(--grid); border-radius: 10px; }
+  .connectsheet .cnwaytext { flex: 1 1 200px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .connectsheet .cnway b { font-size: 1rem; font-weight: 600; }
   .connectsheet .cnway span { font-size: 0.875rem; line-height: 1.4; color: var(--text); font-weight: 400; }
+  .connectsheet .cnway button { flex: 0 0 auto; min-width: 96px; }
   .connectsheet .cnback { align-self: flex-start; }
   .connectsheet .cnstep { font-size: 0.875rem; font-weight: 600; color: var(--text); margin-top: 4px; }
-  .connectsheet .cnproviders { display: flex; flex-wrap: wrap; gap: 8px; }
-  .connectsheet .cnproviders button { flex: 1 1 110px; }
+  .connectsheet .cnproviders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } /* always 2×2: no lone full-width company at larger text */
+  .connectsheet .cnproviders button { display: flex; align-items: center; justify-content: center; white-space: normal; overflow-wrap: anywhere; } /* the ✓ stays inline with the name */
   .connectsheet .cnproviders button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
-  .connectsheet .cnproviders button.on::before { content: "✓ "; } /* the choice is a symbol and weight too, not the colour alone */
-  .connectsheet .cnlinks { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-  .connectsheet .cnlinks a { color: #7D95F0; min-height: 44px; display: inline-flex; align-items: center; font-size: 0.9375rem; }
+  .connectsheet .cnproviders button.on::before { content: "✓"; margin-right: 0.35em; } /* the choice is a symbol and weight too, not the colour alone */
+  .connectsheet .cnlinks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .connectsheet .cnlinkbtn { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 10px; font-size: 0.9375rem; text-decoration: none;
+    background: var(--panel2); border: 1px solid var(--grid); color: var(--text); } /* Secondary buttons that open the company's pages */
   .connectsheet .cnkeyrow { display: flex; flex-wrap: wrap; gap: 8px; }
-  .connectsheet .cnkey { flex: 1 1 180px; min-width: 0; min-height: 44px; font-family: var(--mono); font-size: 0.9375rem; padding: 8px 10px;
+  .connectsheet .cnkey { flex: 1 1 100%; min-width: 0; min-height: 44px; font-family: var(--mono); font-size: 0.9375rem; padding: 8px 10px;
     background: var(--bg); color: var(--text); border: 1px solid var(--grid); border-radius: 10px; }
   .connectsheet #cntest { flex: 0 0 auto; min-width: 96px; }
-  .connectsheet .status { font-size: 0.875rem; line-height: 1.45; font-family: var(--sans); }
+  .connectsheet .cnhint { font-size: 0.875rem; line-height: 1.45; color: var(--text); margin: -2px 0 0; }
+  .connectsheet .status { font-size: 0.875rem; line-height: 1.45; font-family: var(--sans); padding-left: 0; text-align: left; }
+  .connectsheet .cnstatus:empty { display: none; }
+  .connectsheet .cnremoverow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .connectsheet .cnremoverow .status { flex: 1 1 200px; font-size: 0.9375rem; }
   .connectsheet .status.ok { color: var(--ok); }
   .connectsheet .status.err { color: var(--bad); }
   .connectsheet .cnremoveask { border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; background: var(--panel2); }
   .connectsheet .cnremoveask p { margin: 0 0 10px; font-size: 0.9375rem; line-height: 1.45; }
   .connectsheet .cnremovebtns { display: flex; flex-wrap: wrap; gap: 8px; }
   .connectsheet .cnnote { font-size: 0.875rem; line-height: 1.45; color: var(--text); margin: 4px 0 0; }
-  #cfgaiconnectrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #cfgaiconnectrow { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; } /* the button, its one status line under it */
   #cfgaiconnectrow button { min-height: 44px; }
-  #cfgaiconnectrow .status { flex: 1 1 200px; }
+  #cfgaiconnectrow .status { padding-left: 0; }
   #askconnectrow { flex-wrap: wrap; gap: 8px; }
   #askconnectrow .status { flex: 1 1 200px; font-size: 0.875rem; line-height: 1.45; }
   #askconnectrow button { min-height: 44px; }
