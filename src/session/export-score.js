@@ -531,7 +531,7 @@ export function exportSheetRender() { // the What row, the chips (every note tra
   document.getElementById("exTuning").disabled = !anyTab; document.getElementById("exCapo").disabled = !anyTab;
   document.getElementById("exTabNote").textContent = anyTab
     ? "Tab: " + tun.label + " tuning (" + tun.names.slice().reverse().join(" ") + "), 24 frets" + (capo ? ", capo " + capo + " (frets counted from the capo)" : "") + " — " + where.join(", ").replace(/, ([^,]*)$/, " and $1") + "."
-    : "No tab in this export — tick Tab or MusicXML to get one.";
+    : "No tab in this export — tick Tab, MusicXML or TAB under the staff to get one.";
   const nA = src ? null : exportAnnotations().length;
   document.getElementById("exAnnosN").textContent = src ? "(each song's own sections and chords)" : nA ? "(sections and chords — " + nA + " on this song)" : "(this song has none)";
   document.getElementById("exSplit").classList.toggle("on", sh.split === "per_part");

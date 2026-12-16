@@ -19431,7 +19431,7 @@ test("Export phase 3 (story #27 AC3): a tuning and a capo are chosen and the tab
     run(`document.getElementById("exFmtTab").checked = false; document.getElementById("exFmtTab").dispatchEvent(new Event("change"));`);
     assert.match(run(`document.getElementById("exTabNote").textContent`), / — a TAB staff inside the MusicXML\.$/, "the line follows the formats ticked");
     run(`document.getElementById("exFmtMusicxml").checked = false; document.getElementById("exFmtMusicxml").dispatchEvent(new Event("change"));`);
-    assert.equal(run(`document.getElementById("exTabNote").textContent`), "No tab in this export — tick Tab or MusicXML to get one.");
+    assert.equal(run(`document.getElementById("exTabNote").textContent`), "No tab in this export — tick Tab, MusicXML or TAB under the staff to get one.");
     assert.equal(val(`document.getElementById("exTuning").disabled`), true);
     run(`document.getElementById("exFmtTab").checked = true; document.getElementById("exFmtMusicxml").checked = true; exportSheetRender();`);
     const req = val(`exportSheetRead()`);
