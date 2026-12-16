@@ -120,6 +120,15 @@ test("relay (to-do #369): Stop reaches the Mac's job, and the chat's usage line 
   assert.equal(log.direct.length, 0);
 });
 
+test("relay (story #23 AC4): Stop in a tool round names that round's job, and the relay carries it", async () => {
+  // the AI library's Stop DELETEs the job of the round now running (claude-bridge #84; its tests/backends.test.mjs runs the rounds)
+  const src = (await import("node:fs")).readFileSync(new URL("../vendor/ai/web/backends.js", import.meta.url), "utf8");
+  assert.match(src, /\/v1\/jobs\/" \+ encodeURIComponent\(headers\["x-nr-job"\]\), \{method: "DELETE"/);
+  const { log, go } = await mk({ road: "relay" });
+  assert.equal((await go("/v1/jobs/nr-9-abc-r1", { method: "DELETE" })).status, 200);
+  assert.deepEqual(log.relay.map(r => r.method + " " + r.path), ["DELETE /v1/jobs/nr-9-abc-r1"]);
+});
+
 test("relay (to-do #443): Write part — start, reads, cancel and the kept take go through the relay", async () => {
   const { log, go } = await mk({ road: "relay" });
   const id = "20261214-101010-ab12", body = JSON.stringify({ writer: "amt", pad: "x".repeat(80 * 1024) }); // longer than a board message

@@ -12,8 +12,15 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 - Built: pairing in Settings → AI, auto road with fall-back. The road choice is Roundhouse's shared createRoads since
   to-do #477 (branch auto-road); vendor/link is pinned to that branch's commit: re-run
   `node tools/link-sync.mjs --ref <merged sha>` once the Roundhouse PR is merged.
-- Open: session usage, stems and Write part do not go through the relay (not on the bridge's relay list); Stop on a
-  relayed chat cannot kill the Mac's job. Not proved on the iPad over a real relay (needs Josh's pairing).
+- Story Night-Roll-App/night-roll#23 (2026-12-16, plan docs/plans/2026-12-16-ai-away.md): the usage line and Stop
+  (PR #6, to-do #369) and Write part (PR #7, to-do #443) go through the relay; both route lists (Roundhouse main) carry
+  them; proved locally through a real bridge's relay (docs/plans/2026-12-14-relay-stop-*.png, -write-part-relay.png).
+- Open: stems. Roundhouse (the home bridge) has no stems at all (only the old claude-bridge's bridge/stems.mjs), and
+  the relay carries 4 KB messages, 600 a minute, 100,000 a day (uploads capped at 1 MB): a recording and its stems do
+  not fit. Needs Josh's pick: a blob store beside the relay (R2; a worker deploy), notes only, or home only.
+- Stop during a tool call now ends that round's job on the Mac (claude-bridge #84; vendored from branch nr-pin-stop adc76e15 = old pin + the fix, since a sync of claude-bridge main breaks the vendored bridge/: it imports tools/ that ai-sync does not copy).
+- Open: proof on the iPad over a real relay with the home network off (needs Josh's pairing; install Write part's
+  note model at home first: its install does not go through the relay).
 
 ## Bars on the music's own beat — web DAW (#1797, #1823, 2026-12-04; shipped, theory/own-beat.js; checked 2026-12-12: still open as listed)
 Captures off their file's grid draw roll/ruler/strip/fall lines on the found beat (FF2 Waltz: 16/16 bar lines on the bass). Left open:

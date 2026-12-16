@@ -27,7 +27,7 @@
   "bridge/usage.mjs": "ebe3285fdd70574a187693f2d929618ea7f250c347aa87b15726dad127ca999e",
   "web/agents.js": "be0db653744d16649c10cccda6c2a767c7b411ba61c02086df160ec2945de690",
   "web/attach.js": "aaa86704bebf9d4e0a6f1e260267e3f0c6cada438559ac7e4d334dd7730f4c44",
-  "web/backends.js": "358f1b3ac323892a5b68b88382b51eeae316b02d9755311f2595bd14bb668c49",
+  "web/backends.js": "0c6fd93fc9f8acc1b1fdbf59b1aa395a882b857ef04642171ac39dd9ac27915a",
   "web/bridge-client.js": "2471d26c76cba71bbd4b12067d60d8fcb803ed77a7d66c6f5a581f5e1ec56a7a",
   "web/cards.js": "d8b437dc319dda64c8d426944c7142d4bc3dfbf5f930efe6d2ba8a9be8f583d8",
   "web/client.js": "91e52ff668669e579a90bcb87fa851c10ee38633d91f87db41320e4bb9296357",
