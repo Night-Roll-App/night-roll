@@ -1107,6 +1107,9 @@ function playerMenuUp(first, from) { // the sheet up, modal, focus on its first 
   playerMenuA11y();
   if (first && typeof first.focus === "function") try { first.focus({preventScroll: true}); } catch (err) {} // VoiceOver and the keyboard start on the first line, not on the list's frame
 }
+function playerMenuStops() { // the open sheet's Tab stops, in order: ✕, then its lines or its form
+  return [...$("playermenu").querySelectorAll("button, input, select, textarea, [tabindex]")].filter(x => !x.disabled && x.getAttribute("tabindex") !== "-1" && x.offsetParent !== null);
+}
 export function playerMenuClose() { S.player.menu = null; const ov = $("playermenu"); if (ov) ov.classList.remove("on"); playerMenuA11y(); }
 // One modal: the "…" list is a child of #playersheet (index.html), so whichever dialog a screen reader takes as the
 // modal one, the list is inside it. As a second top-level aria-modal dialog WebKit kept the Library sheet as the modal
@@ -1172,7 +1175,7 @@ export function playerComposerOpen(g, path, from) {
   for (const n of playerComposerNames()) { const o = document.createElement("option"); o.value = n; dl.appendChild(o); }
   const hint = document.createElement("p"); hint.className = "psmenumeta psformhint"; hint.id = "playercomposerhint";
   hint.textContent = "From the file" + (path ? "" : "s") + ": " + (fileText === null ? "still reading" : fileText || "no one named") + ". Leave the box empty for no composer." +
-    (path ? "" : mixed ? " Save puts this name on all " + music.length + " songs, in place of the names under their titles. For one song, press and hold it." : " For one song, press and hold it.");
+    (path || music.length < 2 ? "" : (mixed ? " Save puts this name on all " + music.length + " songs, in place of the names under their titles." : "") + " For one song, press and hold it.");
   inp.setAttribute("aria-describedby", "playercomposerhint");
   const row = document.createElement("div"); row.className = "psformbtns";
   const save = document.createElement("button"); save.className = "primary"; save.id = "playercomposersave"; save.textContent = "Save";
@@ -1183,7 +1186,7 @@ export function playerComposerOpen(g, path, from) {
     } catch (err) {}
   };
   const done = n => { playerMenuClose(); playerSheetRender(); playerBar(); back(); return n; };
-  save.addEventListener("click", () => { if (inp.value.trim() === shown.trim()) { playerMenuClose(); return; } done(playerComposerSet(g, path, inp.value)); }); // unchanged: nothing written (a game's songs keep their own names)
+  save.addEventListener("click", () => { if (inp.value.trim() === shown.trim()) { done(0); return; } done(playerComposerSet(g, path, inp.value)); }); // unchanged: nothing written (a game's songs keep their own names)
   inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); save.click(); } });
   const cancel = document.createElement("button"); cancel.id = "playercomposercancel"; cancel.textContent = "Cancel";
   cancel.addEventListener("click", () => playerMenuClose());
@@ -1978,11 +1981,15 @@ export function initPlayer1() {
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
   $("playermenu").addEventListener("keydown", e => { // Tab stays inside the open sheet (the bar's controls sit outside the inert page)
     if (e.key !== "Tab") return;
-    const all = [...$("playermenu").querySelectorAll("button, input, [tabindex]")].filter(x => !x.disabled && x.offsetParent !== null);
+    const all = playerMenuStops();
     if (!all.length) return;
-    const first = all[0], last = all[all.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus({preventScroll: true}); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus({preventScroll: true}); }
+    const at = all.indexOf(document.activeElement), last = all.length - 1;
+    if (e.shiftKey && at <= 0) { e.preventDefault(); all[last].focus({preventScroll: true}); }
+    else if (!e.shiftKey && (at === -1 || at === last)) { e.preventDefault(); all[0].focus({preventScroll: true}); }
+  });
+  document.addEventListener("focusin", e => { // focus that still slips out (a browser's own stop) comes back to the sheet's first control
+    const ov = $("playermenu"); if (!ov || !ov.classList.contains("on") || ov.contains(e.target)) return;
+    const all = playerMenuStops(); if (all.length) all[0].focus({preventScroll: true});
   });
   // playerMenuA11y on every open and close: wm.js's backdrop and Escape close the list without playerMenuClose
   if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
