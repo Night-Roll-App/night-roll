@@ -337,6 +337,22 @@ export function changePins(box, waited, now = Date.now(), agentHolds = null) {
   for (const c of box.changes) if (match.has(c.id)) out.set(c.id, {filtered: match.get(c.id), pin: pinOf(c)});
   return out;
 }
+// The filters' dry run (convention audit B2, to-do #195): what each patch WOULD take out of the list, decided by the same
+// rule and pins as the sweep, so a client shows "3 leave" without a copy of either. patches: 1 to CHANGE_IGNORE_MAX
+// filter patches (changesFiltersPatch's shape; reset is refused); each is tried alone on a copy of the box. Answers
+// [{leave, repo, age, ids}] in the patches' order: how many stored rows the sweep would take (and by which filter), and
+// their ids. waited: the change ids open to-dos wait on (null: none). The box is never changed. Throws {code: 400}.
+export function changesFiltersDryRun(box, patches, waited = null, now = Date.now(), agentHolds = null) {
+  if (!Array.isArray(patches) || !patches.length || patches.length > CHANGE_IGNORE_MAX) throw fail(400, "a dry run is {patches: [1 to " + CHANGE_IGNORE_MAX + " filter patches]}");
+  return patches.map(p => {
+    if (p && typeof p === "object" && p.reset !== undefined) throw fail(400, "a dry run takes no reset");
+    const copy = {...box, changes: box.changes.slice(), ...(box.filters ? {filters: {...box.filters, ignoreRepos: [...box.filters.ignoreRepos]}} : {}), ...(box.hidden ? {hidden: {...box.hidden}} : {})};
+    changesFiltersPatch(copy, p);
+    const out = {leave: 0, repo: 0, age: 0, ids: []};
+    for (const [id, x] of changePins(copy, waited || new Set(), now, agentHolds)) if (!x.pin) { out.leave++; out[x.filtered]++; out.ids.push(id); }
+    return out;
+  });
+}
 // Removes every stored row a filter matches that has no pin, and adds the counts to hidden (review R4). waited null (the
 // to-dos could not be read) sweeps nothing (review R2). A swept draft or open row holds nothing the forge cannot give back:
 // agent, keep, parent and base are pins. Answers {repo, age} removed (both 0 when nothing went); last moves once.
@@ -433,6 +449,7 @@ function changesParents(rows) {
 //   retarget {to?}  its tracked parent is merged and it is still draft or open
 //   look    why it needs a look (draft and open rows only): comments, pipeline, conflicts, retarget, parent-closed
 //   role    mine, review or watch (#1997; a row stored with none is mine)
+//   fix     {text}: the "Fix it" message for his own live row with a failed pipeline or open comments (changeFix)
 //   pin, filtered  (#1998) only on a row a filter matches that a pin keeps: why it is still here (changePins)
 // The answer carries filters (the effective ones) and hidden (when not zero) only while the store holds a row, stored
 // filters or a hidden count, so a bridge that never had a change answers exactly as before. opts.waited: the change ids
@@ -499,6 +516,8 @@ export function changesView(box, since, {waited = null, now = Date.now(), agentH
     if (p && p.state === "merged" && LIVE(c.state)) { const to = c.base || landing(p); r.retarget = to ? {to} : {}; }
     const look = lookOf.get(c.id);
     if (look.length) r.look = look;
+    const fix = changeFix(c);
+    if (fix) r.fix = fix;
     const pin = pins.get(c.id);
     if (pin && pin.pin) { r.pin = pin.pin; r.filtered = pin.filtered; }
     out.push(r);
@@ -507,6 +526,17 @@ export function changesView(box, since, {waited = null, now = Date.now(), agentH
   for (const root of rows.filter(c => !parentOf.has(c.id)).sort(order)) place(root, 0);
   const filtered = rows.length || box.filters || changesHiddenCount(box) ? {filters: changesFilters(box), ...(changesHiddenCount(box) ? {hidden: {...box.hidden}} : {})} : {};
   return {...head, changes: out, ...(box.names ? {names: box.names} : {}), ...filtered};
+}
+// "Fix it" (#2006; convention audit B2, to-do #195): the one chat message a client sends for a row, decided here and served
+// as `fix: {text}` ("Fix change shop-api!41: pipeline failed, 3 new comments"). Only his own (mine) draft or open rows, and
+// only for a failed pipeline or open review comments; never forge text. Clients draw the button only when `fix` is served.
+export function changeFix(c) {
+  if (!LIVE(c.state) || (c.role || "mine") !== "mine") return null;
+  const why = [];
+  if (c.pipeline === "failed") why.push("pipeline failed");
+  const n = c.comments && Number.isInteger(c.comments.open) ? c.comments.open : 0;
+  if (n > 0) why.push(n + " new comment" + (n === 1 ? "" : "s"));
+  return why.length ? {text: "Fix change " + c.id + ": " + why.join(", ")} : null;
 }
 const newestFirst = (a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 

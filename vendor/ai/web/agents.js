@@ -25,21 +25,23 @@ export const AI_AGENTS_IDS = {
 };
 export const AI_AGENT_GROUPS = [["look", "Needs a look"], ["working", "Working"], ["idle", "Not started"]];
 // One glyph per kind (never colour alone); the tone class colours it.
-export const AI_AGENT_ICONS = {card: "✋", "stopped-early": "⚠", failed: "✕", quiet: "⚠", working: "●", waiting: "⧖", queued: "◷", paused: "‖", done: "✓", "to-install": "↓", installed: "✔", stopped: "■"};
+export const AI_AGENT_ICONS = {card: "✋", prompt: "⌨\uFE0E", "stopped-early": "⚠", failed: "✕", quiet: "⚠", long: "⚠", working: "●", waiting: "⧖", queued: "◷", paused: "‖", done: "✓", "to-install": "↓", installed: "✔", stopped: "■"};
 
 // The row's state ended (done, failed, stopped), whatever tab it shows under.
 export const aiAgentEnded = a => AI_AGENT_FINISHED.includes(a && a.state);
-// What a row shows when the bridge sent no `show` (an older bridge): AgentRun.fallbackShow twin.
+// What a row shows when the bridge sent no `show`: placed by its state (group, kind, tone), but its sentence is "Unknown
+// state", never words of this file's own (to-do #195: the bridge always sends one). AgentRun.fallbackShow and the board's
+// fallbackShow are the twins (tests/fixtures/parity/agents.json "old bridge" rows).
 export function aiAgentFallbackShow(a) {
-  const s = String(a && a.state || "running"), show = (group, kind, tone, line) => ({group, kind, tone, line, step: true});
-  if (s === "running") return show("working", "working", "green", a.lastAt ? "Working · last step {last-ago}" : "Working");
-  if (s === "waiting") return show("working", "waiting", "green", "Working: waiting on its tests or build");
-  if (s === "queued") return show("idle", "queued", "grey", "Not started: waiting its turn");
-  if (s === "paused") return show("idle", "paused", "grey", "Paused. Tap Resume.");
-  if (s === "done") return show("finished", "done", "grey", "Done · {when}");
-  if (s === "failed") return show("finished", "failed", "red", "Failed · {when}");
-  if (s === "stopped") return show("finished", "stopped", "grey", "Stopped · {when}");
-  return show("idle", s, "grey", s);   // a state a newer bridge adds: under Now, grey, its own word
+  const s = String(a && a.state || "unknown"), show = (group, kind, tone) => ({group, kind, tone, line: "Unknown state", step: true});
+  if (s === "running") return show("working", "working", "green");
+  if (s === "waiting") return show("working", "waiting", "green");
+  if (s === "queued") return show("idle", "queued", "grey");
+  if (s === "paused") return show("idle", "paused", "grey");
+  if (s === "done") return show("finished", "done", "grey");
+  if (s === "failed") return show("finished", "failed", "red");
+  if (s === "stopped") return show("finished", "stopped", "grey");
+  return show("idle", "unknown", "grey");   // unknown, or a state a newer bridge adds
 }
 export function aiAgentShow(a) {
   const s = a && a.show;
@@ -73,12 +75,14 @@ export function aiAgentSpan(ms) {
   if (m < 48 * 60) return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
   return Math.floor(m / 1440) + "d";
 }
+export const aiAgentClock = t => { const d = new Date(t); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 export const aiAgentAgo = ms => ms < 60000 ? "just now" : aiAgentSpan(ms) + " ago";
 // The row's sentence with its time tokens filled (bridge/agents.mjs has the list). A token whose time the row lacks takes
 // its " \u00b7 " part of the sentence with it; in the first part it reads "a while".
 export function aiAgentLine(a, now = Date.now()) {
   const vals = {"last-ago": a.lastAt ? aiAgentAgo(now - a.lastAt) : null, last: a.lastAt ? aiAgentSpan(now - a.lastAt) : null, state: a.stateAt ? aiAgentSpan(now - a.stateAt) : null,
-    when: aiAgentFinishTime(a) ? aiAgentFinishedText(aiAgentFinishTime(a), new Date(now)) : null, ship: a.ship && a.ship.at ? aiAgentFinishedText(a.ship.at, new Date(now)) : null};
+    when: aiAgentFinishTime(a) ? aiAgentFinishedText(aiAgentFinishTime(a), new Date(now)) : null, ship: a.ship && a.ship.at ? aiAgentFinishedText(a.ship.at, new Date(now)) : null,
+    stall: a.stall && a.stall.since ? aiAgentClock(a.stall.since) : null}; // stalled since (to-do #176)
   const fill = (part, first) => {
     let out = part;
     for (const [k, v] of Object.entries(vals)) {
@@ -205,6 +209,7 @@ export const AI_AGENTS_CSS = `
 .ai-agent-head{display:flex;align-items:baseline;gap:7px;cursor:pointer}
 .ai-agent-icon{width:14px;flex:none;text-align:center;font-size:12px;color:#8e8e93}
 .ai-agent-icon.tone-green{color:#248a3d}.ai-agent-icon.tone-orange{color:#c25e00}.ai-agent-icon.tone-red{color:#d70015}
+.ai-agent-worker{font-size:11px;border:1px solid currentColor;border-radius:8px;padding:0 6px;opacity:.7;flex:none}
 .ai-agent-label{font-weight:600;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-agent.open .ai-agent-label{white-space:normal}
 .ai-agent-time{font-size:12px;color:var(--ai-dim,#6e6e73);font-variant-numeric:tabular-nums}
@@ -254,6 +259,7 @@ export function aiAgentsRender(host, el, clock) {
     head.setAttribute("role", "button"); head.setAttribute("aria-expanded", open ? "true" : "false");
     const icon = head.appendChild(mk("span", "ai-agent-icon tone-" + show.tone, AI_AGENT_ICONS[show.kind] || "○"));
     icon.setAttribute("aria-hidden", "true");
+    if (a.worker === "job" || a.worker === "service" || a.worker === "workflow") head.appendChild(mk("span", "ai-agent-worker", a.worker === "job" ? "Job" : a.worker === "service" ? "Service" : "Workflow")); // the Work panel's tag (an agent row has none here)
     head.appendChild(mk("span", "ai-agent-label", a.label || a.id));
     if (show.kind !== "queued") head.appendChild(mk("span", "ai-agent-time", aiAgentElapsed(a, now)));
     head.addEventListener("click", () => {
@@ -273,6 +279,7 @@ export function aiAgentsRender(host, el, clock) {
     if (open) {
       const body = row.appendChild(mk("div", "ai-agent-body"));
       if (a.unsaved && a.unsaved.n > 0 && show.kind !== "stopped-early") body.appendChild(mk("div", null, "Left " + a.unsaved.n + " unsaved file" + (a.unsaved.n === 1 ? "" : "s") + " in " + a.unsaved.repo + "."));
+      if (a.worktreeNote) body.appendChild(mk("div", null, a.worktreeNote + "."));
       if (a.brief) { body.appendChild(mk("div", "ai-agent-h", "BRIEF")); body.appendChild(mk("div", null, a.brief)); }
       if (Array.isArray(a.messages) && a.messages.length) {
         body.appendChild(mk("div", "ai-agent-h", "MESSAGES"));

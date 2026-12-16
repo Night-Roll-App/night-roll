@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import http2 from "node:http2";
 import crypto from "node:crypto";
+import {doneLine} from "./notify.mjs";
+import {reportResult} from "../tools/report-result.mjs";
 
 export const APNS_HOSTS = {production: "https://api.push.apple.com", development: "https://api.sandbox.push.apple.com"};
 const JWT_TTL_MS = 50 * 60 * 1000; // Apple wants a token refreshed between 20 and 60 minutes
@@ -21,27 +23,21 @@ export function makeJwt(pem, keyId, teamId, nowSec = Math.floor(Date.now() / 100
   return head + "." + body + "." + b64u(sig);
 }
 
+import {cardText} from "./cardtext.mjs";
 const one = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
-// What Claude is trying to do, in plain words (Josh #1096): the tool's own description, else a short line from the tool name.
-export function askBlurb(a) {
-  const w = one(a.what); if (w) return w.slice(0, 200);
-  const d = a.kind === "blocked" ? "" : one(a.detail); if (d) return d.slice(0, 200);
-  const file = one(a.summary).slice(0, 100), t = String(a.tool || "");
-  if (t === "Bash") return "Run a shell command";
-  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(t)) return file ? "Edit " + file : "Edit a file";
-  if (t === "Read") return file ? "Read " + file : "Read a file";
-  if (/^(WebFetch|WebSearch)$/.test(t)) return file ? "Look up " + file : "Look something up online";
-  return t ? "Use " + t : "Do something";
-}
+// What Claude is trying to do, in plain words (Josh #1096): bridge/cardtext.mjs, shared with the Mac dialog and banner.
+export const askBlurb = a => cardText(a).what;
 
 export function askAlert(a, now = Date.now()) { // the notification text for one card
   const left = Math.max(0, Math.round((a.expiresAt - now) / 60000));
-  const what = askBlurb(a).slice(0, 110);
-  return {title: a.kind === "question" ? "Claude has a question" : "Claude needs your OK", body: what + (left > 0 ? " · " + left + " min left" : " · expiring now")};
+  const what = cardText(a).what.slice(0, 110);
+  const w = one(a.worker).slice(0, 40); // a worker's card names the worker by its label (the sheet's headline does too)
+  const title = a.kind === "question" ? (w ? `Worker "${w}" has a question` : "Claude has a question") : (w ? `Worker "${w}" needs your OK` : "Claude needs your OK");
+  return {title, body: what + (left > 0 ? " · " + left + " min left" : " · expiring now")};
 }
 
 export function noteAlert(n) { // a note's notification: the first non-empty line, short; a note with pictures says so first (#1442)
-  const first = String(n.text || "").split("\n").map(x => x.trim()).find(Boolean) || "";
+  const first = reportResult(n.text) ? doneLine(n.text, "") || "" : String(n.text || "").split("\n").map(x => x.trim()).find(Boolean) || ""; // a worker's JSON never reaches a lock screen
   const k = Array.isArray(n.images) ? n.images.length : 0;
   const line = k ? (k > 1 ? "Claude sent " + k + " images" : "Claude sent an image") + (first ? ": " + first : "") : first || "New note";
   return {title: "Claude", body: line.length > 180 ? line.slice(0, 179) + "\u2026" : line};
@@ -134,7 +130,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
     return pushAll(targets, payload, String(a.id).slice(0, 64), Math.floor(a.expiresAt / 1000), t);
   }
 
-  // A note (a reply, --say/--done) for an app that asked for note pushes (NR Chat): the first line, so a closed app still hears Claude.
+  // A note (a reply, --say/--done) for an app that asked for note pushes (Agent Console): the first line, so a closed app still hears Claude.
   // The app hides the banner itself while it is in front (its chat already shows the note).
   async function notifyNote(n) {
     if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
@@ -162,7 +158,7 @@ export function createApns({dir, hosts = APNS_HOSTS, log = console.log, now = Da
   }
 
   // "Your turn" (O3): a for-you to-do the bridge itself moved from blocked to ready, to the devices of `apps` (the note-push
-  // apps: NR Chat). The payload carries the row's id and its title only; a tap opens the To-do panel on that row.
+  // apps: Agent Console). The payload carries the row's id and its title only; a tap opens the To-do panel on that row.
   async function notifyTodo(row, apps) {
     if (!configured()) { if (!warned) { warned = true; log("APNs: no key — push off"); } return {sent: 0, off: true}; }
     const t = now();
