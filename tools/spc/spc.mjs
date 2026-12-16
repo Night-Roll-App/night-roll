@@ -243,7 +243,17 @@ function makeRun(spc) {
     samples: Math.round(seconds * SAMPLE_RATE),
     instruments, voiceInstruments, portOut, halted: cpu.halted, cycles: cpu.cycles,
   });
-  return {cpu, runUntil, result, dspLog, ram};
+  // the machine between two slices, for a window session's seek (docs/plans/2026-11-29-stream-all-chips.md step 8): the
+  // CPU, the 64 KB, the DSP registers and its voice tracker, the timers. The dspLog is the stream's to manage; the
+  // instrument table (the capture's, decoded at each KON) is not rewound — no sound depends on it.
+  const snapshot = () => ({ram: ram.slice(), regs: regs.slice(), voices: structuredClone(dsp.voices), sample: dsp.sample, portOut: portOut.slice(),
+    dspAddr, control, dspAcc, timers: structuredClone(timers), cpu: {...cpu, bus: undefined}});
+  const restore = s => {
+    ram.set(s.ram); regs.set(s.regs); s.voices.forEach((v, i) => Object.assign(dsp.voices[i], v)); dsp.sample = s.sample; portOut.set(s.portOut);
+    dspAddr = s.dspAddr; control = s.control; dspAcc = s.dspAcc; s.timers.forEach((t, i) => Object.assign(timers[i], t));
+    const bus0 = cpu.bus; Object.assign(cpu, s.cpu); cpu.bus = bus0;
+  };
+  return {cpu, runUntil, result, dspLog, ram, snapshot, restore};
 }
 // The emulator a slice at a time (docs/plans/2026-11-29-stream-all-chips.md step 1c): runUntil(cycle) runs on from
 // where it stopped; dspLog and ram are live (the fill session's renderer reads both as the CPU goes); result(seconds)

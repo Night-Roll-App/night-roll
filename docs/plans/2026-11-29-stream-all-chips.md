@@ -475,9 +475,12 @@ background. Steps 1 to 5 change nothing a user can reach without
    render equals continuing, bit-exact; a seek to any frame equals the whole
    render from there; a 660 s fake song holds a bounded cache and bounded
    snapshots.
+   *Built 2026-12-17 (story #29): `seekableStream` in tools/chip-worker.mjs; the per-span snapshot is not built
+   (the pinned loop start covers the wrap's seek).*
 9. **PS1 / PS2 fast start.** A psf/psf2 song whose whole plan is clean (no
    mono, no lower rate) opens a fill session too (`createSpuStream` already
    streams). Songs that would downgrade keep today's windowed stream.
+   *Built 2026-12-17 (story #29): `CHIPS.psf/psf2.fill = "clean"`, `startFill`'s `pre`.*
 10. **Later, own plans:** N64 (`createN64Stream` × 3 renderers); a Genesis
     renderer; pre-opening the next album song's session while the current one
     plays (needs a second worker).

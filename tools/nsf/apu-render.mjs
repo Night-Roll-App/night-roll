@@ -141,6 +141,8 @@ const tndOut = (t, n, d) => { const x = t / 8227 + n / 12241 + d / 22638; return
 // zero until a write moves the level ($4011 non-zero) or starts a sample ($4015 bit 4), so target.dpcm is
 // allocated at that write — target.pulse1's length — and is absent before it).
 export const NES_PARTS = ["pulse1", "pulse2", "triangle", "noise", "dpcm"];
+// a snapshot's plain state back into the live objects the closures hold (typed arrays copied over, objects by field)
+export function setDeep(t, s) { for (const k in s) { const v = s[k]; if (ArrayBuffer.isView(v)) t[k].set(v); else if (v && typeof v === "object" && t[k] && typeof t[k] === "object") setDeep(t[k], v); else t[k] = v; } }
 export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMode = false} = {}) {
   const mem = prgReader(prg);
   const dmc = dmcMode ? makeDmc(mem.read) : null;
@@ -365,9 +367,19 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
     return out;
   };
 
+  // every value the next sample depends on (step 8's window seek): the channels, the frame counter, the decimation
+  // sums, the filters, the DMC (its memory reader is the program image's: not state) and the writes not yet applied
+  const snapshot = () => ({...structuredClone({p, tri, noi, acc, fst, regs: mem.regs, dmc: dmc ? {...dmc, read: undefined} : null, nextQF, fcStep, fc5, curS, pos, dmcTouched}), writes: writes.slice(wi)});
+  const restore = s => {
+    setDeep(p, s.p); setDeep(tri, s.tri); setDeep(noi, s.noi); setDeep(acc, s.acc); setDeep(fst, s.fst); mem.regs.set(s.regs);
+    if (dmc) { const read = dmc.read; Object.assign(dmc, s.dmc); dmc.read = read; }
+    nextQF = s.nextQF; fcStep = s.fcStep; fc5 = s.fc5; curS = s.curS; pos = s.pos; dmcTouched = s.dmcTouched;
+    writes = s.writes.slice(); wi = 0;
+  };
   return {
-    push(list) { if (wi > 4096 && wi === writes.length) { writes = []; wi = 0; } for (const w of list) writes.push(w); },
-    renderInto,
+    // consumed writes are dropped once 4096 pile up (a window session's log is not kept: memory stays bounded)
+    push(list) { if (wi > 4096) { writes = writes.slice(wi); wi = 0; } for (const w of list) writes.push(w); },
+    renderInto, snapshot, restore,
     render(n) { return renderInto({pulse1: new Float32Array(n), pulse2: new Float32Array(n), triangle: new Float32Array(n), noise: new Float32Array(n)}, 0, n); },
     get pos() { return pos; },
     get dmcTouched() { return dmcTouched; },
@@ -432,7 +444,11 @@ export function createNsfStream(run, total, {sampleRate = 44100, reconstruct, pr
     }
     r.push(merged);
   };
-  const emulateTo = f => { f = Math.min(total, f); if (f > run.frames) { run.step(f - run.frames); feed(); } };
+  let keepLog = true; // false (dropHistory, a window session): the logs are emptied as they are fed — capture() is gone
+  const emulateTo = f => {
+    f = Math.min(total, f);
+    if (f > run.frames) { run.step(f - run.frames); feed(); if (!keepLog) { run.apuLog.length = 0; run.prg.bankLog.length = 0; ai = 0; bi = 0; } }
+  };
   feed(); // INIT's writes
   const leadOf = () => {
     if (!reconstruct) return 0;
@@ -450,7 +466,12 @@ export function createNsfStream(run, total, {sampleRate = 44100, reconstruct, pr
       return out;
     },
     seek(frame) { if (frame !== pos) throw new Error("a register stream only plays forward (seek " + frame + " at " + pos + ")"); },
-    snapshot() { return null; }, restore() {},
+    // step 8: the emulator, the renderer and the position. Every log entry so far is already fed (emulateTo), so the
+    // renderer's pending writes are all there is in flight; a restore empties the logs (the emulator, rewound,
+    // writes them again) — capture() means nothing after one, as after dropHistory().
+    snapshot() { return {run: run.snapshot(), r: r.snapshot(), pos}; },
+    restore(s) { run.restore(s.run); r.restore(s.r); pos = s.pos; run.apuLog.length = 0; run.prg.bankLog.length = 0; ai = 0; bi = 0; },
+    dropHistory() { keepLog = false; run.apuLog.length = 0; run.prg.bankLog.length = 0; ai = 0; bi = 0; },
     capture() { return {apuLog: run.apuLog, frames: run.frames, frameSec, prg: run.prg}; },
     get pos() { return pos; },
   };

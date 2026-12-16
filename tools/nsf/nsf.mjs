@@ -157,7 +157,11 @@ function makeRun(nsf) { // shared machine state for the sync and async runners
 
   // the program image the capture ran — what a DPCM sample fetch reads (plain data: survives structuredClone)
   const prg = {banked: nsf.banked, loadAddr: nsf.loadAddr, data: nsf.data, banks: [...nsf.banks], bankLog};
-  return {apuLog, prg, callsub, setFrame(f) { frame = f; order = 0; }};
+  // the machine at a play-call boundary, for a window session's seek (docs/plans/2026-11-29-stream-all-chips.md step 8):
+  // the CPU's registers, the memories and the bank registers — about 12 KB. The logs are the stream's to manage.
+  const snapshot = () => ({ram: ram.slice(), sram: sram.slice(), bankRegs: bankRegs.slice(), frame, order, cpu: {...cpu, bus: undefined}});
+  const restore = s => { ram.set(s.ram); sram.set(s.sram); bankRegs.set(s.bankRegs); frame = s.frame; order = s.order; const bus0 = cpu.bus; Object.assign(cpu, s.cpu); cpu.bus = bus0; };
+  return {apuLog, prg, callsub, setFrame(f) { frame = f; order = 0; }, snapshot, restore};
 }
 
 // The capture a play call at a time (docs/plans/2026-11-29-stream-all-chips.md): INIT runs here, step(k) runs k more
@@ -171,6 +175,8 @@ export function createNsfRun(nsf, songIndex1Based) {
     apuLog: state.apuLog, prg: state.prg, frameSec: nsf.playSpeedNTSC / 1_000_000,
     get frames() { return f; },
     step(k = 1) { for (let i = 0; i < k; i++) { f++; state.setFrame(f); state.callsub(nsf.playAddr, 0, 0); } return f; },
+    snapshot() { return {m: state.snapshot(), f}; },
+    restore(s) { state.restore(s.m); f = s.f; },
   };
 }
 export const nsfFrames = (nsf, seconds) => Math.round(seconds * 1_000_000 / nsf.playSpeedNTSC);
