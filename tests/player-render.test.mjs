@@ -506,3 +506,59 @@ test("during a fill session the console never hands a track to the synth: before
   assert.equal(a.run(`chipHas("pulse2")`), false, "the finished fill's own verdict stands");
   a.run("chip.stream = null; chip.key = null");
 });
+
+// ---- PS1 / PS2 fast start and over-budget register songs (docs/plans/2026-11-29-stream-all-chips.md steps 9, 8) ----
+test("PS1 / PS2 under auto ask for a fill (with the budget) and fill when the worker says so; on asks for a window", async () => {
+  for (const kind of ["psf", "psf2"]) {
+    const a = await createApp({edition: "player", intervals: true});
+    const key = "albums/psx/x/" + kind + ".mid";
+    a.run(FILL_OPEN(kind, key));
+    await flush();
+    const msg = a.run("__workers[0].msgs[0].stream");
+    assert.equal(msg.mode, "fill", kind);
+    assert.ok(msg.budget > 0, kind + ": the worker judges the whole plan by it");
+    answerReady(a);
+    await flush();
+    answerWants(a);
+    await flush();
+    assert.equal(a.run("__p"), true, kind + ": ready after one chunk");
+    assert.equal(a.run("chip.stream.fill"), true, kind);
+    assert.ok(!a.run("chip.rendering"), kind);
+    const b = await createApp({edition: "player", intervals: true});
+    b.run(FILL_OPEN(kind, key, "on"));
+    await flush();
+    assert.equal(b.run("__workers[0].msgs[0].stream.mode"), "window", kind + ": on always windows a sequence chip");
+  }
+});
+
+test("a PS1 song whose whole plan would downgrade gets the worker's window (not a fill) and auto keeps it", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(FILL_OPEN("psf", "albums/psx/x/big.mid"));
+  await flush();
+  a.run(`const w = __workers[0], m = w.msgs[0].stream;
+    w.onmessage({data: {ready: {id: m.id, tracks: ["ch 1"], seconds: 31, sampleRate: m.rate, frames: 31 * m.rate, leadSec: 0, plan: {rate: 24000, mono: true, channels: 1, bytes: 1}}}});`);
+  await flush();
+  answerWants(a);
+  await flush();
+  assert.equal(a.run("__p"), true);
+  assert.equal(a.run("chip.stream.fill"), false, "a window session");
+  assert.match(a.run("appDebug.map(x => x.msg).join('|')"), /streaming — whole render would drop to 24 kHz mono/);
+});
+
+test("an over-budget register song (11-minute SNES on a phone) streams in a window instead of falling to synth voices", async () => {
+  const a = await createApp({edition: "player", intervals: true});
+  a.run(`chipRenderBudget = () => CHIP_BUDGET_PHONE;` + FILL_OPEN("spc", "albums/snes/x/long.mid").replace("secs: 30", "secs: 691"));
+  await flush();
+  const msg = a.run("__workers[0].msgs[0].stream");
+  assert.equal(msg.kind, "spc");
+  assert.equal(msg.mode, "window", "too long to hold whole: a window, not a fill");
+  a.run(`const w = __workers[0], m = w.msgs[0].stream;
+    w.onmessage({data: {ready: {id: m.id, tracks: ["voice0"], seconds: 691, sampleRate: m.rate, frames: 691 * m.rate, leadSec: 0.1, plan: {rate: 22050, mono: true, channels: 1, bytes: 5e8, refuse: true}}}});`);
+  await flush();
+  a.run(`const w = __workers[0]; for (const m of w.msgs.splice(0)) if (m.want) for (let i = m.want.from; i <= m.want.to; i++) w.onmessage({data: {chunk: {id: m.want.id, gen: m.want.gen, idx: i, frames: 4, tracks: {voice0: Float32Array.of(0.1, 0.2, 0.1, 0)}}}});`);
+  await flush();
+  assert.equal(a.run("__p"), true, "plays from the window");
+  assert.equal(a.run("chip.stream.fill"), false);
+  assert.equal(a.run("chip.refused.has(S.songKey)"), false, "not refused");
+  assert.match(a.run("appDebug.map(x => x.msg).join('|')"), /too long to hold whole on this device — the console voice streams as it plays/);
+});

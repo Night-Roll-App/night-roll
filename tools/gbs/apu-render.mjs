@@ -26,6 +26,8 @@ const SEQ_CYCLES = GB_CLOCK / 512; // frame-sequencer period in T-states
 // by (that sample, log order), exactly the old global sort, so before rendering up to sample s every write that can
 // land at or before s must have been pushed. The 20 Hz DC high-pass keeps its state per channel across slices.
 export const GB_PARTS = ["pulse1", "pulse2", "wave", "noise"];
+// a snapshot's plain state back into the live objects the closures hold (typed arrays copied over, objects by field)
+function setDeepGb(t, s) { for (const k in s) { const v = s[k]; if (ArrayBuffer.isView(v)) t[k].set(v); else if (v && typeof v === "object" && t[k] && typeof t[k] === "object") setDeepGb(t[k], v); else t[k] = v; } }
 export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
   const cps = GB_CLOCK / sampleRate; // T-states per output sample
 
@@ -207,7 +209,15 @@ export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
     return out;
   };
 
+  // every value the next sample depends on (step 8's window seek), the writes not yet applied included
+  const snapshot = () => ({...structuredClone({p, w, n, fst, power, nr50, nr51, seqAcc, seqStep, count, pos}), pend: pend.slice(pi)});
+  const restore = s => {
+    setDeepGb(p, s.p); setDeepGb(w, s.w); setDeepGb(n, s.n); setDeepGb(fst, s.fst);
+    power = s.power; nr50 = s.nr50; nr51 = s.nr51; seqAcc = s.seqAcc; seqStep = s.seqStep; count = s.count; pos = s.pos;
+    pend = s.pend.slice(); pi = 0;
+  };
   return {
+    snapshot, restore,
     push(list) { // APU log entries, in log order, after every entry pushed before
       if (pi) { pend = pend.slice(pi); pi = 0; }
       const fresh = [];
@@ -260,7 +270,8 @@ export function createGbsStream(run, total, {sampleRate = 44100, reconstruct, pr
   const r = createGbApuRenderer({sampleRate, frameSec});
   let fed = 0, pos = 0;
   const feed = () => { if (run.apuLog.length > fed) { r.push(run.apuLog.slice(fed)); fed = run.apuLog.length; } };
-  const stepTo = f => { f = Math.min(total, f); if (f > run.frames) { run.step(f - run.frames); feed(); } };
+  let keepLog = true; // false (dropHistory, a window session): the log is emptied as it is fed — capture() is gone
+  const stepTo = f => { f = Math.min(total, f); if (f > run.frames) { run.step(f - run.frames); feed(); if (!keepLog) { run.apuLog.length = 0; fed = 0; } } };
   feed(); // the player's power-on writes and INIT's
   const leadOf = () => {
     if (!reconstruct) return 0;
@@ -280,7 +291,10 @@ export function createGbsStream(run, total, {sampleRate = 44100, reconstruct, pr
       return out;
     },
     seek(frame) { if (frame !== pos) throw new Error("a register stream only plays forward (seek " + frame + " at " + pos + ")"); },
-    snapshot() { return null; }, restore() {},
+    // step 8 (tools/nsf/apu-render.mjs createNsfStream says how the logs fare)
+    snapshot() { return {run: run.snapshot(), r: r.snapshot(), pos}; },
+    restore(s) { run.restore(s.run); r.restore(s.r); pos = s.pos; run.apuLog.length = 0; fed = 0; },
+    dropHistory() { keepLog = false; run.apuLog.length = 0; fed = 0; },
     capture() { return {apuLog: run.apuLog, frames: run.frames, frameSec}; },
     get pos() { return pos; },
   };

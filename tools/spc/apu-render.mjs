@@ -299,8 +299,34 @@ export function createDspRenderer(capture, {sampleRate = 44100, stereo: st = fal
     const top = Math.min(N, jMax), at = rolled ? 0 : cw - c0w;
     for (; j < top; j++) for (let c = 0; c < NCH; c++) bufs[c][j - jBase] = work[c][at];
   };
+  // every value the next sample depends on (docs/plans/2026-11-29-stream-all-chips.md step 8's window seek): the DSP
+  // registers and voices, the decode rings, noise, the work slice (its held-over sample and what is not resampled
+  // yet), the echo lines (a silent line's ring is all zeros: only live ones are copied), the resampler, and the log
+  // writes not yet applied. The BRR data is the emulator's RAM, rewound with it.
+  const snapshot = () => ({
+    regs: regs.slice(), voices: structuredClone(dsp.voices), sample: dsp.sample,
+    dec: dec.map(d => ({ring: d.ring.slice(), decoded: d.decoded, addr: d.addr, loop: d.loop, state: d.state.slice()})),
+    noise, noiseCounter, work: work.map(w => w.slice()),
+    echo: echo.map(e => e.live ? {ring: e.ring.slice(), hl: e.hl.slice(), hr: e.hr.slice(), big: e.big, live: true} : null),
+    echoOff, echoLen, histPos, fir: fir.slice(), j, c0w, cw, drained, rolled, pending: writes.slice(wi),
+  });
+  const restore = s => {
+    regs.set(s.regs); s.voices.forEach((v, i) => Object.assign(dsp.voices[i], v)); dsp.sample = s.sample;
+    s.dec.forEach((d, i) => { const t = dec[i]; t.ring.set(d.ring); t.decoded = d.decoded; t.addr = d.addr; t.loop = d.loop; t.state[0] = d.state[0]; t.state[1] = d.state[1]; });
+    noise = s.noise; noiseCounter = s.noiseCounter; s.work.forEach((w, c) => work[c].set(w));
+    s.echo.forEach((e, v) => {
+      const t = echo[v];
+      if (e) { t.ring.set(e.ring); t.hl.set(e.hl); t.hr.set(e.hr); t.big = e.big; t.live = true; }
+      else { t.ring.fill(0); t.hl.fill(0); t.hr.fill(0); t.big = 0; t.live = false; }
+    });
+    echoOff = s.echoOff; echoLen = s.echoLen; histPos = s.histPos; fir.set(s.fir);
+    j = s.j; c0w = s.c0w; cw = s.cw; drained = s.drained; rolled = s.rolled;
+    writes.length = 0; for (const w of s.pending) writes.push(w); wi = 0;
+  };
+  // drop the applied writes (a window session keeps no log)
+  const trim = () => { if (wi) { writes.splice(0, wi); wi = 0; } };
   return {
-    renderChip, resample, tail, N, NCH, stereo, keep,
+    renderChip, resample, tail, N, NCH, stereo, keep, snapshot, restore, trim,
     get j() { return j; }, get cw() { return cw; }, get drained() { return drained; },
   };
 }
@@ -348,7 +374,7 @@ export function createSpcStream(run, secs, {sampleRate = 32000, stereo = false, 
   const core = createDspRenderer({dspLog: run.dspLog, dsp0, ram: run.ram}, {sampleRate, stereo, echo, keep});
   const N = core.N, names = Array.from({length: 8}, (_, v) => "voice" + v);
   const SLICE = 2048; // 64 ms of chip time: the first sound sooner than renderApu's 4096
-  let pos = 0;
+  let pos = 0, keepLog = true; // keepLog false (dropHistory, a window session): applied writes are dropped as it goes
   const cyclesTo = c => run.runUntil(Math.min(totalCycles, c));
   const leadOf = () => {
     if (!reconstruct) return 0;
@@ -372,6 +398,7 @@ export function createSpcStream(run, secs, {sampleRate = 32000, stereo = false, 
           const c1 = Math.min(keep, core.cw + SLICE);
           cyclesTo(c1 * 32);
           core.renderChip(c1);
+          if (!keepLog) core.trim();
         }
         core.resample(bufs, pos, jMax);
       }
@@ -379,7 +406,11 @@ export function createSpcStream(run, secs, {sampleRate = 32000, stereo = false, 
       return out;
     },
     seek(frame) { if (frame !== pos) throw new Error("a register stream only plays forward (seek " + frame + " at " + pos + ")"); },
-    snapshot() { return null; }, restore() {},
+    // step 8: the CPU, the S-DSP renderer and the position; a restore leaves only the pending writes in the log
+    // (capture() means nothing after one, as after dropHistory())
+    snapshot() { return {run: run.snapshot(), core: core.snapshot(), pos}; },
+    restore(s) { run.restore(s.run); core.restore(s.core); pos = s.pos; },
+    dropHistory() { keepLog = false; core.trim(); },
     capture() { cyclesTo(totalCycles); return run.result(secs); }, // the whole capture: runSPC's return (the CPU runs to the end first)
     get pos() { return pos; },
   };
