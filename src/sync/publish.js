@@ -36,7 +36,6 @@ import { isCompositionKey } from "../model/provenance.js";
 import { annotationsFor } from "../model/rollnotes.js";
 import { draftRead } from "../model/versions.js";
 import { resolveForBake } from "../model/rollnotes.js";
-import { nativeHonoursChop } from "../model/versions.js";
 import { annoFrame, liftHeld, sameHeld } from "../model/rollnotes.js";
 import { bakeTempos } from "../model/rollnotes.js";
 import { bakesMeter } from "../model/provenance.js";
@@ -431,12 +430,10 @@ export async function renameRepoTitles(titles, h) { // {key: title} for songs of
 // an analyzed song with no music draft to publish (annotations only; its
 // .mid is never touched here, per Josh's ruling in the plan: captures and
 // starters write their .mid once, at capture commit, never again).
-// The iPad app never carves a chop, so a chopped composition is refused
-// until it does: nativeHonoursChop (model/versions.js — the Files mirror
-// follows the same rule).
-export const CHOP_REFUSAL = "remove the chop to publish, or wait for the iPad update";
+// A chopped composition publishes whole, its chop annotation with it: the
+// iPad app shows a chop as a view of the whole song (night-roll-ipad#18).
 // bug 2 before any write: the song's chop (raw ticks, the list's meter), or
-// null; throws the refusal. A NOT-open draft from an older build (no `whole`
+// null. A NOT-open draft from an older build (no `whole`
 // marker) under a chop publishes only on evidence that it is whole (B3) —
 // the open song was repaired when it opened.
 export async function chopPublishCheck(key, d, notes, isOpen) {
@@ -448,7 +445,6 @@ export async function chopPublishCheck(key, d, notes, isOpen) {
     try { const r = await readData("songs", key, true); if (r.ok) pub = parseMidi(await r.arrayBuffer()); } catch (err) { pub = null; }
     if (!/^whole/.test(auditChopEvidence(d, chop, pub, key))) throw new Error(title + " was saved while chopped by an older version — open it once first");
   }
-  if (!nativeHonoursChop()) throw new Error(title + " is chopped: " + CHOP_REFUSAL);
   return {start: chop.start, end: chop.end};
 }
 // Before a .mid goes up: another device's newer publish with different music

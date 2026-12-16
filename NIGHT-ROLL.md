@@ -11475,14 +11475,14 @@ held the carved VIEW, and every reopen carved it again.
   view; a passed whole doc is carved by `carveNotes`) with a `# chop: bar X
   through bar Y of the whole song shown…` header. Compare carves the
   published copy the same way.
-- **Publish refuses a chopped composition (Q10):** `chopPublishCheck`
-  (sync/publish.js) runs before any write; `nativeHonoursChop()`
-  (model/versions.js) returns false until the iPad app carves, and
-  `filesMirror` writes nothing under a chop until then (code review M2;
-  once allowed it bakes tempo through `resolveForBake` like Publish) (night-roll-ipad
-  docs/plans/2026-12-01-chop-as-view.md) — the commit after that release
-  flips it. A not-open draft without the marker under a chop publishes only
-  on whole evidence ("open it once first").
+- **A chopped composition publishes whole (Q10, story night-roll#20):**
+  NR Native carves `chop: start/end` as a view of the whole song
+  (night-roll-ipad#18), so Publish and `filesMirror` write the whole .mid
+  with tempo baked through `resolveForBake` in raw ticks, and the chop
+  annotation goes out with the list (the refusal and `nativeHonoursChop()`
+  were removed). `chopPublishCheck` (sync/publish.js) still runs before any
+  write: a not-open draft without the marker under a chop publishes only on
+  whole evidence ("open it once first").
 - **Legacy drafts (B3):** `legacyChopRepairSafe(key, d, rollText)`
   (session/save-audit.js, sharing the audit's evidence test) runs before
   `openDraftDoc` in loadSongInner (handed the rollnotes it already read) and
