@@ -222,7 +222,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - How-to videos for Night Roll, Fretworks, Tuner (docs/plans/2026-12-01-how-to-videos.md).
 - Mac / Android / Windows for every app: audit in docs/plans/2026-12-01-cross-platform-audit.md. Default next step (phase 1): Josh opens a Google Play account ($25, 12 testers for 14 days), then Retro Player on Android via Capacitor, measured on a cheap phone; Mac by the "available on Mac" checkbox; a one-day web Tuner microphone test.
 - Capture worker: BUILT 2026-12-16 (story #22). Left: a device switch for `?perf=1`, the CI-only responsiveness spec (docs/plans/2026-11-29-capture-worker.md 5.1).
-- Export score/tab phase 3: fingering port, his annotations opt-in, tunings/capo (docs/plans/2026-11-27-score-tab-export.md).
+- Export score/tab phase 3: BUILT 2026-12-17 (story #27) — fingering model, Include my annotations (off by default), tunings + capo. Left: the headless resolver, the one-file album book; native (iPad) port of all three; the guitar app's MusicXML reader should honour `<capo>`.
 - AUv3 instruments per track (night-roll-guitar docs/research/2026-10-22-auv3-plugins.md).
 - Native: Roll edit-mode side by side, web vs native, fix every difference (#941); header = web (#957, unverified).
 - Market research: DAWs and guitar apps (#942).

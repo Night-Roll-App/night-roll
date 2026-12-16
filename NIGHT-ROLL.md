@@ -2669,7 +2669,7 @@ sections are these modules now.
 - `render/instrument.js` — piano, fretboard, fall, step 11 (2026-10-04): `instWrap`/`instCanvas`/`ictx`, the geometry constants (`WHITE_PCS`/`GTR_TUNING`/`GTR_NAMES`/`GTR_FRETS`/`DEGREE_LABEL`), `degreeOf`, `instRange`, `instLitPitches`, `drawInst`, `pianoGeom`, `instLitColor`, `drawPiano`, `guitarGeom`, `drawGuitar`, `gtrFold`, `FALL_WINDOW`, `drawFall`, `instResize`. **Hit-test/recording — `pianoHit`/`guitarHit`/`instTap`/`instPlay`/`recNoteOn`/`recNoteOff`/`recFinish`/the Web MIDI glue — did NOT move**, input/record territory, step 12; all import `pianoGeom`/`guitarGeom`/`gtrFold` back down. `keyNameShownAt` (app.js, `sfShownAt`'s still-unmoved sibling since step 4) was checked and left alone — no render function needs it (`drawPiano`/`drawGuitar` call `keyNameAt`/`sfDeclaredAt` directly), only `instTap` does.
 - `render/cof.js` — circle-of-fifths drawing, step 11 (2026-10-04): `cofCanvas`/`cofCtx`, `cofMinor`/`cofDim`/`cofSigLabel`/`cofMajorName`, `wrapSf`, `drawCof`. The wheel's own drag interaction (`cofAngle`/`cofRelease`, the pointerdown/move/up wiring) stays in app.js — gesture territory, step 12. **Step 12 (2026-10-04) confirms the call is right but not for the reason expected: `cofRelease` itself is blocker-free (only `wrapSf`/`drawCof`, this file, plus `S`), but its four top-level `cofCanvas.addEventListener(...)` listeners need §2.2's `init<Module><N>()` wrapping to move, and `verbatim.mjs` has no tolerance for that mechanism's own structural lines — a real tooling gap, not a logic one; see docs/split-plan.md "Deviations (12)" and open-items.md.**
 - `export/musicxml.js` — Export score / tab (2026-11-27, layer 2 "export"): `MXL_DIVISIONS` (8), `MXL_TYPE_DIV`/`MXL_TYPE_NAME`, `xmlEsc`, `mxlPieceDivisions`, `mxlRestPieces` (bar-tail padding), `mxlPitch` (step/alter/octave from the view's spelling), `mxlDrumKey`, `musicXmlDocument` (the whole MusicXML 4.0 partwise file: parts, attributes, TAB staff, kit voices, tempo directions). Pure; imports only `export/tab.js`. See "Export score / tab".
-- `export/tab.js` — Export score / tab (2026-11-27, layer 2): `TAB_TUNING`/`TAB_STRING_NAMES`/`TAB_FRETS`/`TAB_WINDOW`, `tabFold`, `tabCandidates`, `tabAssign` (the window rule + chord DFS), `tabBarsPerSystem`, `asciiTab` (the .txt). Imports nothing; `render/instrument.js`'s `GTR_*`/`gtrFold` come from here.
+- `export/tab.js` — Export score / tab (2026-11-27, layer 2; phase 3 2026-12-17): `TAB_TUNING`/`TAB_STRING_NAMES`/`TAB_FRETS`/`TAB_TUNINGS`/`TAB_CAPO_MAX`, `tabTuningOf`, `tabCapoOf`, `tabFold`, `tabCandidates`, `tabAssign` (the guitar app's fingering model, tunings, capo), `tabBarsPerSystem`, `asciiTab` (the .txt). Imports nothing; `render/instrument.js`'s `GTR_*`/`gtrFold` come from here.
 - `session/export-score.js` — Export score / tab (2026-11-27, layer 4): `EXPORT_PREFS_KEY`/`EXPORT_FORMATS`/`EXPORT_MIME`, `exportPrefs`/`exportPrefsSave` (device prefs), `exportPartsOf`/`exportTabTracksOf`/`exportSafeName`/`exportFileBase`/`exportTrackName`, `buildExportFiles(req, {engrave})` (model per group → pages / MusicXML / tab / MIDI / notes files), `exportBundle`/`exportZipName` (more than one file → one zip), `runScoreExport` (build → one file or one zip → `deliverFiles` → status line), phase 2's `exportAlbumSource`/`exportFolderSource`/`exportScopes`/`exportSongFolder`/`exportFileLabel`/`exportAlbumIndexHtml`/`exportAlbumManifest`/`exportAlbumRun`/`exportLoadSong`/`exportAlbumStart` (the ⏳ album job, `JOB_KINDS.export`), `runExportRequest` (song or album/folder), `exportReqFromWords` (the Ask action's parser), the sheet (`exportSheetOpen`/`Close`/`Render`/`Read`, `initExport1`).
 - `platform/zip-write.js` — a zip writer (2026-11-29, layer 1): `zipWriter({deflate, now})` → `add(path, data)` / `parts()` / `bytes()`, `zipCrc32`, `zipDosTime`, `zipDeflateRaw` (CompressionStream). Stored or deflated, UTF-8 names, no zip64. Used by Export score / tab's one-zip delivery and Export everything's `zipSink`; `import/zip.js` reads what it writes. Imports the layer-4 impls (`setInfoImpl`, `logErrImpl`, `songTitleOfImpl`) per rule 10.
 - `render/score-print.js` — Export score (DAW F6, 2026-10-04): `PAPER`/`PRINT_*` (page geometry in CSS px), `paginateScore` + `scorePageLayout` (pure: measures → whole-measure systems → pages), `engraveScorePages` (VexFlow's SVG backend into an off-screen host, one `<svg>` per page, black ink, track-name staff labels — through `render/score.js`'s `engraveMeasure`, the view's own engraver), `scoreHtmlDocument` (the self-contained page with its `@page` rule), `scoreAlbumLine`, `exportScore` (the flow: model → layout → pages → document → `audio/bounce.js`'s `deliverAudioFile`). Imports `buildScoreModelImpl` directly (same layer — rule 10). See "Export score — printable pages".
@@ -11117,26 +11117,42 @@ through the harness. Airship validated 2026-11-27; the guitar app reads it
 
 **`export/tab.js`** (layer 2): `TAB_TUNING`/`TAB_STRING_NAMES`/`TAB_FRETS`/
 `tabFold` — render/instrument.js's `GTR_*`/`gtrFold` now read these (one set
-of numbers). `tabAssign(measures)` → Map event → positions aligned with
-`pitches`: the window rule (review blocker 5 — `TabFallback.position` never
-existed): candidates from the folded pitch, the lowest fret within
-`TAB_WINDOW` (5) of the hand's last fretted position (open strings always
-qualify), tie → higher string, nothing in reach → the lowest fret on the
-neck; chords by a small DFS over distinct strings (lowest fret sum, then
-span); a tied continuation keeps its position; folded notes carry `folded`.
+of numbers). `tabAssign(measures, {tuning, frets, capo})` → Map event →
+positions aligned with `pitches`: since phase 3 (story #27) a port of the
+guitar app's `Fingering.assign` string/fret DP (night-roll-guitar
+Theory/Sources/GuitarTheory/Fingering.swift — keep the two in step): one
+Viterbi pass, state = (candidate, last fretted fret), cost = fret (+2 open)
++ 2 per string crossed + 10 per fret of stretch beyond 3, the Swift's tie
+order; the Swift's own FingeringTests lines give its answers here (vm test
+"Export phase 3 … AC1"). Fingers are not ported (tab prints none). A chord is
+one step whose candidates are its distinct-string voicings (hand-sized ones,
+span ≤ 3, when any exist; 16 cheapest). A capo raises the open strings and
+shortens the neck; frets are then counted from the capo (MusicXML's own
+`<capo>` meaning: it "changes the open tuning"). `TAB_TUNINGS` = the guitar
+app's ten ids (standard … dadgad). A tied continuation keeps its position;
+folded notes carry `folded`.
 `asciiTab(…)` → six rows per system, one column per 16th, a wider cell (a
 two-digit fret, a `*` fold mark) widens that column on every row, `|` at bar
 lines, bar numbers above each system, `tabBarsPerSystem = floor(64 /
 sixteenthsPerBar)`, header = song — track, a meta line (declared meter only
 when declared, `♩ = bpm` from the file, the tuning), a legend only when
-something folded. `Fingering.assign` (hand-span DP) is phase 3.
+something folded; the tuning line names the tuning and capo; with
+`annotations` a line above each system's bar numbers carries his sections
+(`[Verse]`) and chords at their 16th's column.
 
 **Learning mode (plan §4 + review blocker 3).** MusicXML and tab take key ONLY
 from `sfDeclaredAtRaw` (never `sfAt`'s Normal estimate, never `S.previewSf`),
 spelled as `engraveMeasure` does (`SHARP_SPELL` when undeclared); `<time>` is
 always present (readers cut bars where the ruler does) but
-`print-object="no"` unless `S.declaredTs`; never `<harmony>`/`<rehearsal>`;
-tempo is the file's own. Tests assert absence on an undeclared song in both
+`print-object="no"` unless `S.declaredTs`; `<harmony>` (`mxlHarmony`: root,
+kind with his own text, slash bass; a label that is no chord symbol → `<words>`)
+and `<rehearsal>` only from HIS chord/section annotations (`exportAnnotations`:
+`!n.ai`, either mode) and only when the request says `annotations: true` — the
+sheet's "Include my annotations" box, unticked every time the sheet opens,
+never a device pref (story #27 AC2); pages get them as text above the top
+staff. Tempo is the file's own. The guitar app's MusicXML reader ignores
+`<capo>` (it flags a capo file's frets as a tab mismatch) — a guitar-app
+follow-up, not a writer bug. Tests assert absence on an undeclared song in both
 modes and with the dial previewing, presence after `key:`/`timesig:`.
 
 **Ask:** the `export` action (song scope; `what: album|folder` refuses out
