@@ -293,7 +293,7 @@ test("game page: 'Music by' from each imported game's own chip file (NES, Game B
   const keysBefore = prefsOnly();
   assert.equal(await gamePage(app, "loc:nes/credit-nes"), "Music by Test Composer");
   assert.equal(await gamePage(app, "loc:game-boy/credit-gb"), "Music by Hirokazu Tanaka");
-  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda, other songs named below", "songs disagree, Mitsuda on most: he is named, the others under their songs");
+  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda, other composers named on their songs", "songs disagree, Mitsuda on most: he is named, the others under their songs");
   assert.equal(app.run(`S.player.credits["loc:snes/credit-snes"].text`), "Yasunori Mitsuda, Nobuo Uematsu, Noriko Matsueda", "the album's line: the names, most songs first");
   assert.equal(await gamePage(app, "loc:snes/same-snes"), "Music by Koji Kondo");
   assert.equal(await gamePage(app, "loc:nes/nameless-nes"), null, "'<?>' in the file: no line at all");
@@ -394,7 +394,7 @@ test("mixed album: each song not by the main credit names its own under its titl
   await app.run("impCreditsBackfill()");
   app.run("idbNsfGet = async () => { throw new Error('the stubs answer now'); }"); // every line below comes from the stored credits
   const id = "loc:snes/credit-snes";
-  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda, other songs named below", "a main composer: a plain row is his");
+  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda, other composers named on their songs", "a main composer: a plain row is his");
   const rows = () => JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pssong").map(r => { const t = find(r, "pssongtitle")[0], s = find(r, "pssongsub")[0]; return [t.textContent, s && s.style.display !== "none" ? s.textContent : "", r.getAttribute("aria-label")]; })); })()`));
   const r = rows();
   assert.deepEqual(r.map(x => x.slice(0, 2)), [["Song 1", ""], ["Song 2", ""], ["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"], ["Song 5", ""], ["Song 6", ""]],

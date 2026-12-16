@@ -923,11 +923,11 @@ export function playerNowArtist(g, path) {
   return (e && e.songs && String(e.songs[path] || "").trim()) || g.artist || "";
 }
 // the page's line: with a main composer and songs by others, it names the main one and says the others are named under
-// their songs (review: a plain row then reads as the main composer's, never as "no credit"); else the album's line
+// their songs (review: a plain row then reads as the main composer's; "on their songs" holds side by side too); else the album's line
 export function playerCreditPageText(g, e) {
   if (!e) return null;
   const main = playerCreditMain(playerCreditMusic(g).map(([, p]) => e.songs && e.songs[p]));
-  return main && Object.keys(playerSongCreditLines(g, e)).length ? main + ", other songs named below" : e.text;
+  return main && Object.keys(playerSongCreditLines(g, e)).length ? main + ", other composers named on their songs" : e.text;
 }
 function playerCreditShow(el, text) {
   el.textContent = text ? "Music by " + text : "";
