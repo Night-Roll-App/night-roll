@@ -1,4 +1,5 @@
 import { S } from "../state.js";
+import { connectActive } from "./connect.js";
 import { impDisplayTitle } from "../import/capture.js";
 import { titleCaseSlug } from "../model/catalog.js";
 import { LINK_SONGS } from "../platform/base.js";
@@ -466,7 +467,7 @@ export function askBudget() { // profiles keyed to the window (tokens); LM Studi
   // says: the 8k default trimmed its context and warned about a "small
   // window" it does not have (Josh, 2026-09-26)
   const claude = /^claude/i.test(String(cfg().aiModel || (S.askModelCache && S.askModelCache.ids && S.askModelCache.ids[0]) || ""));
-  const win = cfg().aiBackend === "browser" ? 4096 : claude ? 200000 : (+cfg().aiWindow || 8192);
+  const win = connectActive() ? 128000 : cfg().aiBackend === "browser" ? 4096 : claude ? 200000 : (+cfg().aiWindow || 8192); // every company's chat models take 128k or more
   return win <= 4096 ? {win, small: true, anno: 500, span: 1200, hist: 300}
        : win <= 8192 ? {win, small: true, anno: 1000, span: 2000, hist: 1000}
                      : {win, small: false, anno: 6000, span: 8000, hist: 3000};
@@ -530,7 +531,17 @@ export function askKeyStateLine() {
   return est ? "key state: estimated " + est.name + " (Krumhansl, confidence " + (Math.round(est.conf * 100) / 100) + ")"
              : "key state: undetermined — not enough notes yet to estimate";
 }
-export function askContext(sp, budget) { // the ONE block per request; never stored
+// A connected AI company (src/ask/connect.js) remembers nothing between requests: its context is built as
+// for any server without a session (full text, no "unchanged since" stand-ins), and nothing it was sent is
+// recorded as sent, so the bridge's own record of what its session holds stays true.
+export function askContext(sp, budget) {
+  if (!S.askCaps.bridge || !connectActive()) return askContextBuild(sp, budget);
+  const caps = S.askCaps;
+  S.askCaps = {...caps, bridge: false};
+  try { const ctx = askContextBuild(sp, budget); askSentDrop(askStoreKey()); return ctx; }
+  finally { S.askCaps = caps; }
+}
+export function askContextBuild(sp, budget) { // the ONE block per request; never stored
   if (S.askGeneral) {
     let s = "general chat — no song attached. The user opened the Front Desk: for the app, the project, music in general, or a message for a Worker; nothing here is about one song. Do not read or discuss the open song unless asked, and do not add annotations. " +
       (appMode() === "normal" ? "The tutor rule about answering music questions directly still holds." : "The tutor rule about the user's own discoveries still holds for music questions.") +

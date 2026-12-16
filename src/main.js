@@ -44,6 +44,7 @@ import { initSheet1, initSheet2, initSheet3 } from "./ask/sheet.js";
 import { initBridge1, initBridge2 } from "./ask/bridge.js";
 import { initPush1 } from "./ask/push.js";
 import { initRelay1 } from "./ask/relay.js";
+import { initConnect } from "./ask/connect.js";
 import { initAnnotate1 } from "./ask/annotate.js";
 import { initAlbum1 } from "./session/album.js";
 import { initPlayer1 } from "./player/player.js";
@@ -111,6 +112,7 @@ initNoteEditor6();
 initChrome14();
 initBackend1();
 initRelay1(); // the relay road: wraps fetch while a pairing exists, and Settings → AI's relay rows (src/ask/relay.js)
+initConnect(); // Connect your AI: the sheet, Settings › AI's button and the Ask chat's Connect row (src/ask/connect.js)
 initSheet1();
 initChrome15();
 initBridge1();

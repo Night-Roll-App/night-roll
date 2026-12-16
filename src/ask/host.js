@@ -71,6 +71,11 @@ import { ASK_FORWARD_KEY } from "./forward.js";
 import { askForwardChat } from "./forward.js";
 import { askForwardChanged } from "./forward.js";
 import { relayInfo } from "./relay.js";
+import { connectActive } from "./connect.js";
+import { connectChatBackend } from "./connect.js";
+import { connectConsent } from "./connect.js";
+import { connectAskRow } from "./connect.js";
+import { CONNECT_TEXT } from "./connect.js";
 
 // The host adapter (docs/ai-library-plan.md §2): the ONE object the AI
 // library (vendor/ai/web) sees of this app. Every app-specific thing — the
@@ -97,7 +102,7 @@ export function askHost() {
     sessionName: () => askSessionName(), // one bridge session per song, split by mode (context.js owns the `#normal` suffix)
     chatKey: () => askStoreKey(),
     onSessionEpoch: epoch => askEpochNote(askStoreKey(), epoch), // the bridge's x-nr-session-epoch header (docs/ask-token-plan.md #4/#7)
-    confirmHost: host => appConfirm("Send your notes to " + host + "?", // per-host consent: the payload is his annotations + notes
+    confirmHost: host => connectConsent(host) || appConfirm("Send your notes to " + host + "?", // per-host consent: the payload is his annotations + notes; an AI company's address is named as the company (src/ask/connect.js)
       "Every message sends this song's notes and your annotations to " + host + ". Only do this for a machine you trust. Asked once per machine.",
       "Send", "Cancel"),
     // ---- the exchange (step 5): what the model is told, which tools it has,
@@ -114,10 +119,10 @@ export function askHost() {
     estimate: (system, messages) => askEstimate(system, messages),
     tools: () => askToolsNow(),
     runTool: (name, args) => askRunTool(name, args),
-    modelName: () => askModelName(),
+    modelName: () => connectActive() ? cfg().aiConnect.model || "model" : askModelName(),
     messageMeta: () => ({mode: appMode()}), // every stored message carries the mode it was pushed in (SAFETY 2026-10-01); the library stores it, never reads it
-    backend: () => aiProvider(), // through this app's delegates, so a test's `aiProvider = …` / `askJobsSupported = …` reaches the loop
-    jobsSupported: () => askJobsSupported(),
+    backend: () => connectActive() ? connectChatBackend() : aiProvider(), // through this app's delegates, so a test's `aiProvider = …` / `askJobsSupported = …` reaches the loop; a connected company answers the Ask chat (src/ask/connect.js)
+    jobsSupported: () => connectActive() ? Promise.resolve(false) : askJobsSupported(), // a company keeps no jobs: a failed turn fails plainly, nothing is looked up on the bridge
     canResume: () => !!S.song,
     resumeScope: () => S.askSpanFrozen || askSpan(),
     // the window: bubbles, the live stream, the box, the badge
@@ -131,7 +136,7 @@ export function askHost() {
     render: () => askRender(),
     poll: () => { askInboxPoll(); askStatusPoll(); },
     landed: (key, failed) => askLanded(key, failed),
-    text: key => key === "offline" && relayInfo() ? ASK_TEXT.offlineRelay : ASK_TEXT[key], // paired with the relay: Tailscale is not the fix // this app's wording where it differs from the library's neutral default (it says "the Mac")
+    text: key => key === "errorHint" && connectActive() ? CONNECT_TEXT.errorHint : key === "offline" && relayInfo() ? ASK_TEXT.offlineRelay : ASK_TEXT[key], // paired with the relay: Tailscale is not the fix // this app's wording where it differs from the library's neutral default (it says "the Mac")
     // ---- the window (step 6, adopt mode: the library binds index.html's own
     // #ask* ids). spanRow points nowhere: the library re-shows that row on
     // the song tab, and Josh wants it gone (Terminal #122, #128)
@@ -149,7 +154,7 @@ export function askHost() {
     msgTag: m => askMsgTag(m), // which turns are "another mode's" is decided here (askMsgMode/appMode), never in the library
     noteLabel: from => askNoteLabel(from),
     showText: content => askStripContext(content),
-    reach: up => { document.getElementById("askoffline").style.display = up ? "none" : ""; },
+    reach: up => { document.getElementById("askoffline").style.display = up || connectActive() ? "none" : ""; }, // a company answering this chat: the bridge being away is not news here
     probe: () => askStatusPoll(), // a send that failed on the network: is the bridge really gone?
     flushWaiting: () => { if (S.askBusy) return false; askSend(); return true; }, // the bridge answered again: the words still in the box go out, once (not while a reply is still streaming)
     unsent: text => { askinput.value = askinput.value.trim() ? text + "\n" + askinput.value : text; askGrow(); }, // a question that never reached the Mac comes back to the open chat's box, ahead of anything typed since (another chat's goes into its saved draft, in the library)
@@ -184,6 +189,7 @@ export function openAsk() {
   askSessionRefresh();
   askRender();
   askRefresh();
+  connectAskRow(); // nothing set up yet: the chat offers Connect your AI
   askModeButtons(); // sets the placeholder for the mode (and the "Now:" strip)
   asksheet.classList.add("on");
   wmLayoutAll(); // reopens docked if it was docked (open-items.md "a real windowing system")

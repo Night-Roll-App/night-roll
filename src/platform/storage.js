@@ -348,6 +348,9 @@ export function cfg() {
       aiUrl: c.aiUrl || "http://localhost:1234",
       aiModel: c.aiModel || "",
       aiWindow: +c.aiWindow || 8192,
+      // Connect your AI (src/ask/connect.js): the company, its model and whether it answers the Ask chat now;
+      // the key is never here (localStorage nr-ai-connect-key, this device only)
+      aiConnect: {provider: String((c.aiConnect && c.aiConnect.provider) || ""), model: String((c.aiConnect && c.aiConnect.model) || ""), on: !!(c.aiConnect && c.aiConnect.on)},
     };
   }
   return cfg.c;

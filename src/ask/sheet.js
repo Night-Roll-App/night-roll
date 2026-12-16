@@ -1,4 +1,7 @@
 import { S } from "../state.js";
+import { connectAskRow } from "./connect.js";
+import { connectActive } from "./connect.js";
+import { connectSaved } from "./connect.js";
 import { songTitleOfImpl as songTitleOf } from "./context.js";
 import { baseName } from "../model/rollnotes.js";
 import { ASK_TERMINAL_KEY } from "./bridge.js";
@@ -107,7 +110,8 @@ export function askRefresh() { // span label + model line; called on open and af
   document.getElementById("askspan").textContent = askSpanLabel(sp);
   const c = cfg();
   let host = c.aiUrl; try { host = new URL(c.aiUrl).host; } catch (err) { /* shown raw */ }
-  document.getElementById("askmodel").textContent = c.aiBackend === "browser"
+  const cp = connectActive() ? connectSaved() : null; // Connect your AI: the company answers this chat
+  document.getElementById("askmodel").textContent = cp ? (c.aiConnect.model || "model") + " · " + cp.name : c.aiBackend === "browser"
     ? (AI_BROWSER_MODELS.find(m => m[0] === c.aiBrowserModel) || [0, c.aiBrowserModel])[1].split(" · ")[0] + " · this browser"
     : (c.aiModel || (S.askModelCache && S.askModelCache.ids[0]) || "model") + " · " + host;
 }
@@ -164,7 +168,7 @@ export function askPasteInsert(text) { // at the caret when the box already has 
 export function askBubble(role, text) { return aiBubble(askHost(), role, text); }
 export function askFillBubble(div, text) { aiFillBubble(askHost(), div, text); } // the words, web addresses tappable, a ⧉ copy at the end (host.copyText)
 
-export function askRenderImpl() { aiRenderLog(askHost()); askEarlierBlock(); askHistoryBlock(); askCarryChip(); askForwardChips(); askMarkQuestions(); }
+export function askRenderImpl() { aiRenderLog(askHost()); askEarlierBlock(); askHistoryBlock(); askCarryChip(); askForwardChips(); askMarkQuestions(); connectAskRow(); }
 // "Earlier chat" (Josh #1057): the retired ✦ Front Desk thread (the cached GET /v1/desk window, ff1roll-desk) and the older general chat, read only, at
 // the top of the Claude tab. Collapsed — a long history must not push the conversation off the screen. Nothing here writes either store; rows newer than
 // the switch were moved into the Claude chat itself by askDeskMerge (bridge.js).

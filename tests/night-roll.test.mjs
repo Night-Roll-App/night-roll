@@ -3418,6 +3418,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "to pulse 2, an octave down", // act: edit_notes transpose/move/copy/to_track (docs/ai-parity.md §5 batch 6)
     "Mute the noise channel", // act: set_track/add_track/delete_track/keep_that/album (docs/ai-parity.md §5 batch 7)
     "Turn the debug log on", // act: song_file/set_pref (docs/ai-parity.md §5 batch 8)
+    "Connect your AI", "(act: connect_ai", // paste a key from Anthropic, OpenAI, Google or OpenRouter: the sheet + the Ask action (src/ask/connect.js)
     "Stems + notes from a recording", "(act: split_stems", // Stems + notes on the Mac (docs/plans/stem-splitter.md §5): the hub row + the Ask action
     "? Open questions", // a song note's kind (Josh, Terminal #225/#226)
     "Copy annotations on a locked song", // Terminal #235: lasso → Copy → Paste of chords/sections on a capture
@@ -8087,7 +8088,7 @@ test("act: one tool, one index line per registered action in name order, byte-id
   assert.ok(expected.includes("go_to") && expected.includes("play") && expected.includes("stop") && expected.includes("select") && expected.includes("undo") && expected.includes("drummer") && expected.includes("help"));
   // the general chat: only what needs no song (help); the song-only tools are gone as before
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["covers", "export", "help", "icloud", "import_folder", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: export (an album by name, phase 2), help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open)
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["connect_ai", "covers", "export", "help", "icloud", "import_folder", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"]); // what needs no open song: export (an album by name, phase 2), help, the read-another-song three (batch 3), open_song (§4), set_pref/song_file (batch 8 — a device pref and a brand-new song both work with nothing open)
   assert.ok(val(`askToolsNow().some(t => t.function.name === "act")`) && !val(`askActOffered("write_notes")`));
   run(`askGeneral = false;`);
   // the cost, measured the way the bridge pastes it (toolInstructions: "- name: description\n  schema: {…}"), printed so every batch shows its number, capped so a long-winded entry fails here
@@ -8754,14 +8755,14 @@ test("batch 3: the menu is act alone (ASK_TOOLS empty, every former tool one ind
   const index = val(`askActTool(false).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]);
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "list_songs", "read_song", "read_notes", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars", "drummer", "open_song", "help"]) assert.ok(index.includes(n), n + " is in the song chat's index");
   run(`askGeneral = true;`);
-  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["covers", "export", "help", "icloud", "import_folder", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: exporting an album by name, reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
+  assert.deepEqual(val(`askActTool(true).function.description`).split("\n").slice(1, -1).map(l => l.split(" ")[0]), ["connect_ai", "covers", "export", "help", "icloud", "import_folder", "list_songs", "open_song", "read_notes", "read_song", "set_pref", "song_file"], "the general chat: exporting an album by name, reading another song, opening one, help, a device pref, a brand-new song — nothing about THE open song");
   for (const n of ["add_annotation", "edit_annotation", "delete_annotation", "publish_song", "read_bars", "write_notes", "copy_bars", "insert_bars", "delete_bars"]) assert.ok(!val(`askActOffered(${JSON.stringify(n)})`), n + " hidden in the general chat");
   run(`askGeneral = false;`);
   const menuOf = tools => tools.map(t => `- ${t.function.name}: ${t.function.description}\n  schema: ${JSON.stringify(t.function.parameters || {})}`).join("\n");
   const all = menuOf(val(`askToolsNow()`)).length, act = menuOf([val(`askActTool(false)`)]).length;
   assert.equal(all, act, "the whole song-chat menu IS the act tool");
   console.log(`batch 3 menu: ${all} chars (~${Math.round(all / 3.7)} tokens) for ${index.length} actions — was 12,199 chars (~3,297 tokens) with the twelve tools beside act, 10,919 (~2,950) before act existed`);
-  assert.ok(all < 10919 / 2, "the menu dropped to well under half of the twelve-tool menu: " + all);
+  assert.ok(all < 5600, "the menu stays near half of the twelve-tool menu (10,919 chars): " + all); // was `< 10919 / 2` (5,459); connect_ai (Connect your AI, 2026-12-16) is the 46th action and took it to ~5,516 with the shortest gloss that still says what it does. 5,600 leaves room for one more short entry, never a long-winded one
   // the system prompt names no tool that no longer exists as one, and keeps the law
   const sys = val(`askSys()`);
   assert.match(sys, /ONE app tool, act/);
