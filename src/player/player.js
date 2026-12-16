@@ -1655,7 +1655,7 @@ function renderSettings(body) {
   playerSpaceSettings(body);
 }
 // Settings › STORAGE (night-roll#25, ./space.js): what each kind takes on this device, and Clear caches
-export const PLAYER_SPACE_ROWS = [["games", "Games", "The game music files you imported"], ["songs", "Songs", "Each song's notes and name, and your Song / Effect choices"],
+export const PLAYER_SPACE_ROWS = [["games", "Games", "The game music files you imported"], ["songs", "Songs", "Song names and notes, and your Song or Effect choices"],
   ["covers", "Covers", "Box art"], ["imports", "Import copies", "Temporary: removed when the import ends, not by Clear caches"],
   ["caches", "Caches", "Copies of audio you shared from the app, and box-art look-ups"]];
 function playerSpaceSettings(body) {
@@ -1687,7 +1687,7 @@ function playerSpaceSettings(body) {
 }
 export function playerClearCachesAsk() { // a question first: the words say what goes and what stays
   const res = S.player.space && S.player.space.res;
-  return appConfirm("Clear caches?", "The app's copies of audio you shared and its box-art look-ups" + (res ? " (" + spaceFmt(res.caches) + ")" : "") + " are removed from this " + playerDeviceWord() + ". Audio you already shared stays where you sent it; look-ups are fetched again when needed. Your games, songs and covers stay.", "Clear caches", "Cancel", {cancelFirst: true, danger: true})
+  return appConfirm("Clear caches?", "Copies of audio you shared and box-art look-ups" + (res ? " (" + spaceFmt(res.caches) + ")" : "") + " are removed from this " + playerDeviceWord() + ". Audio you shared stays where you sent it. Look-ups are fetched again when needed. Your games, songs and covers stay.", "Clear caches", "Cancel", {cancelFirst: true, danger: true})
     .then(ok => ok ? playerClearCaches() : null);
 }
 export async function playerClearCaches() {
