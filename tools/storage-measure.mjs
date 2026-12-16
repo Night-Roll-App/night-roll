@@ -14,8 +14,9 @@
 //  - rendered audio: the app keeps none on disk. A song's render lives in memory (audio/chip.js chip.pcm/buffers, or
 //    chip-stream's chunk cache, fewer than 30 chunks) and is dropped when another song opens. The only rendered audio
 //    written to disk is a Download audio WAV handed to the share sheet (bounce.js deliverAudioFile → the app's Caches).
-//  - while an import runs: the shell's copy of the picked zips (Caches/incoming/<batch>) and the page's kept copy of
-//    the pick (IndexedDB "impsrc", for resume) each hold about the zips' size until the import ends.
+//  - while an import runs: the shell's copy of the picked zips (Caches/incoming/<batch>) holds about the zips' size until
+//    the import ends. The page's kept pick (IndexedDB "impsrc", for resume) holds their addresses in that copy, not their
+//    bytes (#1134; before, it was a second copy of the zips).
 import "./vm-flag.mjs";
 import { createApp } from "../tests/harness.mjs";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
@@ -70,9 +71,9 @@ for (const sys of dirs(lib)) {
   }
 }
 const t = out.total;
-out.duringImport = {incomingCopy: t.zipped, keptPick: t.zipped, note: "both go when the import ends"};
+out.duringImport = {incomingCopy: t.zipped, keptPick: 0, note: "the kept pick holds the zips' addresses (a few hundred bytes); the shell's copy goes when the import ends"};
 out.afterImport = t.originals + t.captures;
-out.peakDuringImport = t.originals + t.captures + 2 * t.zipped;
+out.peakDuringImport = t.originals + t.captures + t.zipped;
 if (json) { console.log(JSON.stringify(out, null, 2)); process.exit(0); }
 console.log("library: " + lib + " — " + t.games + " games, " + t.files + " music files; " + t.songs + " songs captured in the catalog");
 console.log("system     games  songs   originals    as zips   captures");
@@ -81,4 +82,4 @@ for (const [sys, s] of Object.entries(out.systems))
 console.log("total".padEnd(10) + String(t.games).padStart(6) + String(t.songs).padStart(7) + MB(t.originals).padStart(12) + MB(t.zipped).padStart(11) + MB(t.captures).padStart(11));
 console.log("rendered audio kept on disk: 0 MB (renders are in memory only; a Download audio WAV is the one exception)");
 console.log("after the import: " + MB(out.afterImport) + " (originals + captures)");
-console.log("while it runs, also: the shell's copy of the zips " + MB(t.zipped) + " + the kept pick " + MB(t.zipped) + " → peak about " + MB(out.peakDuringImport));
+console.log("while it runs, also: the shell's copy of the zips " + MB(t.zipped) + " (the kept pick holds only their addresses) → peak about " + MB(out.peakDuringImport));
