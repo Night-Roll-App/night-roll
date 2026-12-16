@@ -341,7 +341,7 @@ el("cfgairoad").addEventListener("change", () => {
 const list = document.getElementById("cnproviders");
 for (const p of CONNECT_PROVIDERS) {
 list.addEventListener("keydown", connectProviderKeys);
-document.getElementById("cnpaste").addEventListener("click", () => { connectShowPane("key"); connectChoose(S.connectProvider || CONNECT_PROVIDERS[0].id); });
+document.getElementById("cnpaste").addEventListener("click", () => { connectShowPane("key"); connectChoose(S.connectProvider || (connectSaved() && connectSaved().id) || ""); });
 document.getElementById("cndevice").addEventListener("click", () => connectElsewhere({aiBackend: "browser"}));
 document.getElementById("cnother").addEventListener("click", () => connectElsewhere({aiBackend: "remote"}));
 document.getElementById("cnback").addEventListener("click", () => connectShowPane("choose"));
