@@ -1699,6 +1699,35 @@ the whole render and plays it exactly as before.
   render 0.36 s); FF6 "The Phantom Train" 154 ms (whole 0.78 s); CT "Last
   Battle" 218 ms (whole 0.71 s). `node tools/chip-bench.mjs <kind> <file>
   --stream`.
+- **PS1 / PS2 fill** (plan step 9, 2026-12-17): `CHIPS.psf/psf2.fill = "clean"`
+  (`chipFillWanted`): under **Auto** the page asks the worker for mode "fill"
+  with the budget; the worker runs the song (`R.run`: the parse) and fills from
+  `R.stream` (`createSpuStream`) when the whole plan is clean — no mono, no
+  lower rate (`startFill`'s `pre`); otherwise it answers today's window
+  session, whose `{ready}.plan` Auto reads as before. **On** always windows a
+  sequence chip. The adopted `{done}` is renderSpu's whole render, bit for bit.
+  The fill yields between slices on a MessageChannel message, not
+  `setTimeout(0)` (clamped to 4 ms: a 2-minute fill spent ~0.5 s waiting).
+  Measured in headless Chromium on this Mac (real 1–2.5-minute PS1 and PS2
+  rips): first chunk 79–205 ms and the 6 s head start 87–217 ms after the
+  request, against 128–1062 ms for the whole render; the parse is most of it.
+  The joins (chunk crossfades, then the mid-play swap) are measured in
+  tests/chip-worker.test.mjs: within 1.5e-8 of the continuous render, 0 at the
+  swap.
+- **Over-budget register songs stay streamed** (plan step 8, 2026-12-17): a
+  register song the budget refuses (`chipEarlyRefusal`: an 11-minute SNES
+  song on a phone) opens a **window** session instead of falling to synth
+  voices. The streams have `snapshot()` / `restore()` (emulator: CPU, memories,
+  timers / DSP voice tracker; renderer: channels, filters, decode and echo
+  rings, resampler, pending writes) and `dropHistory()` (the logs are emptied
+  as they are fed). The worker wraps the stream in `seekableStream`: a
+  snapshot every 10 s of song as the render first passes it, at most 64 (then
+  every other one is dropped and the spacing doubles); `seek(f)` restores the
+  nearest one at or before f and renders forward. Measured (node, this Mac):
+  an 11-minute SNES song renders at 58× real time keeping 33 snapshots
+  (11 MB heap), and a seek plus one 2 s chunk takes 130–332 ms. No tap-note
+  preview from the console for such a song (the SNES table needs the whole
+  capture); Download audio uses synth voices, as for a windowed PS1 song.
 
 **Chip audio** (2026-08-17, `chip` button in the transport during an
 import session): the captured APU register log rendered through a

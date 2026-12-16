@@ -513,11 +513,16 @@ export async function chipStreamOpen(auto) {
   const kind = src.chip || "nsf";
   const secs = Math.ceil(src.secs + 1);
   const rate = CHIPS[kind] && CHIPS[kind].renderRate || (S.audio ? S.audio.sampleRate : 44100);
-  const fill = !!CHIPS[kind] && !!CHIPS[kind].fill && chipFillAllowed(chipStreamMode());
+  let fill = chipFillWanted(CHIPS[kind], chipStreamMode());
   // a kind with no stream hook can't stream: asking the worker emulated the whole song only to hear "no stream" back,
   // then the whole render emulated it again — an SNES song's wait on a phone, doubled (2026-11-29)
   if (!CHIPS[kind] || (!CHIPS[kind].stream && !fill)) { logDebug("chip stream: no stream for " + kind + " — the whole render"); return false; }
-  if (fill && chipEarlyRefusal(kind, secs, rate, chipRenderBudget())) return false; // too big for the device: chipRender() refuses it and remembers, as today
+  // too big for the device to hold whole (a register chip: the whole render would refuse it before emulating): it
+  // streams in a window seeked by snapshots instead of falling to synth voices (step 8, chip-worker.mjs seekableStream)
+  if (fill && CHIPS[kind].fill === true && chipEarlyRefusal(kind, secs, rate, chipRenderBudget())) {
+    fill = false;
+    logDebug(songTitleOf(forKey) + ": too long to hold whole on this device — the console voice streams as it plays");
+  }
   const budget = auto || fill ? chipRenderBudget() : undefined; // "auto" needs the hypothetical whole-render plan back; a fill renders by it
   chip.progress = 0;
   const w = await chipStreamOpenWorker(kind, src, secs, rate, forKey, budget, fill ? "fill" : "window");
@@ -587,6 +592,10 @@ export const CHIP_ADOPT_LEAD_SEC = 0.25; // a mid-play swap happens this far ahe
 // Auto (the default): a fill session, adopted as soon as allowed. On: a fill session that is never adopted (the whole
 // song plays from chunks — the A/B and debugging position; an export still adopts). Off: chipRender() only.
 export function chipFillAllowed(mode) { return mode === "on" || mode === "auto"; }
+// whether to ask the worker for a fill: a register chip (fill: true) under Auto or On; a sequence chip (fill: "clean",
+// psf/psf2) under Auto only, and the worker fills it only when its whole plan is clean — otherwise it answers a
+// windowed session, as before (step 9)
+export function chipFillWanted(c, mode) { return !!c && !!c.fill && chipFillAllowed(mode) && !(c.fill === "clean" && mode !== "auto"); }
 export function chipMidPlayAdopt(mode) { return mode === "auto"; }
 export function chipStreamAdoptAllowed() {
   const st = chip.stream;

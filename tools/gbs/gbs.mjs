@@ -119,7 +119,14 @@ function makeRun(gbs) { // shared machine state for the sync and async runners
     if (guard >= 4_000_000) throw new Error("runaway subroutine at frame " + frame);
   };
 
-  return {apuLog, callsub, setFrame(f) { frame = f; order = 0; }};
+  // the machine at a play-call boundary, for a window session's seek (tools/nsf/nsf.mjs makeRun says more)
+  const snapshot = () => ({vram: vram.slice(), xram: xram.slice(), wram: wram.slice(), oam: oam.slice(), io: io.slice(), hram: hram.slice(), ie, page, frame, order, frameStart, cpu: {...cpu, bus: undefined}});
+  const restore = s => {
+    vram.set(s.vram); xram.set(s.xram); wram.set(s.wram); oam.set(s.oam); io.set(s.io); hram.set(s.hram);
+    ie = s.ie; page = s.page; frame = s.frame; order = s.order; frameStart = s.frameStart;
+    const bus0 = cpu.bus; Object.assign(cpu, s.cpu); cpu.bus = bus0;
+  };
+  return {apuLog, callsub, setFrame(f) { frame = f; order = 0; }, snapshot, restore};
 }
 
 // The capture a play call at a time — tools/nsf/nsf.mjs createNsfRun for the Game Boy (docs/plans/
@@ -132,6 +139,8 @@ export function createGbsRun(gbs, songIndex1Based) {
     apuLog: state.apuLog, frameSec: 1 / gbs.playRateHz,
     get frames() { return f; },
     step(k = 1) { for (let i = 0; i < k; i++) { f++; state.setFrame(f); state.callsub(gbs.playAddr, 0); } return f; },
+    snapshot() { return {m: state.snapshot(), f}; },
+    restore(s) { state.restore(s.m); f = s.f; },
   };
 }
 export const gbsFrames = (gbs, seconds) => Math.round(seconds / (1 / gbs.playRateHz));
