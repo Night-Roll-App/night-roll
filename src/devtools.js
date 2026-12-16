@@ -57,6 +57,7 @@ import * as audioEngine from "./audio/engine.js";
 import * as audioVoices from "./audio/voices.js";
 import * as audioTransport from "./audio/transport.js";
 import * as audioSeam from "./audio/seam.js";
+import * as audioCapcore from "./audio/capcore.js";
 import * as audioChip from "./audio/chip.js";
 import * as audioChipStream from "./audio/chip-stream.js";
 import * as audioChipPitch from "./audio/chip-pitch.js";
@@ -78,6 +79,7 @@ import * as modelJobs from "./model/jobs.js";
 import * as importHub from "./import/hub.js";
 import * as importZip from "./import/zip.js";
 import * as playerPlayer from "./player/player.js";
+import * as importCapwork from "./import/capwork.js";
 import * as playerNowplaying from "./player/nowplaying.js";
 import * as playerHelpCorpus from "./player/help-corpus.js";
 import * as playerHelpPrompt from "./player/help-prompt.js";
@@ -164,10 +166,10 @@ export function exposeGlobals() {
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
                      platformBase, platformMode, platformUsage, platformStorage, platformSongstore, platformFolder, platformNative,
-                     audioEngine, audioVoices, audioTransport, audioSeam,
+                     audioEngine, audioVoices, audioTransport, audioSeam, audioCapcore,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
-                     importHub, importZip, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerListen, syncPublish,
+                     importHub, importZip, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerListen, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputKeyboard,
