@@ -721,6 +721,10 @@ export const CHIPS = {
         render: (M, res, o) => M.renderSpu(res.result, {sampleRate: o.sampleRate, onProgress: o.onProgress, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}),
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf — chipRenderStreamed (the inline fallback's own copy) and stream mode (chipStreamOpen) both use this
         renderRate: 44100, stereo: true, // renderSpu always returns {l, r} per track (tools/psx/spu-render.mjs)
+        // fill "clean" (docs/plans/2026-11-29-stream-all-chips.md step 9): under Auto, a song whose whole render fits as
+        // it is fills (first sound after one chunk, the whole render adopted behind it); one that would drop to mono
+        // or a lower rate, or not fit at all, keeps the windowed stream. On always windows.
+        fill: "clean",
         ...CAP_KINDS.psf},
   // Sony PlayStation 2 (2026-09-28; milestone 3, verified on the real Dark
   // Cloud AND Final Fantasy X sets — docs/plans/ps2.md "Findings"). PS2's
@@ -763,6 +767,7 @@ export const CHIPS = {
         stream: (M, res, o) => M.createSpuStream(res.result, {sampleRate: o.sampleRate, keepSeconds: res.seconds}), // mirrors tools/chip-worker.mjs's RUNNERS.psf2
         renderRate: 48000, // PSF2's own native rate (PSF1/PS1's is 44100 — docs/plans/ps2.md §3)
         stereo: true, // the same renderSpu as PS1 (FFX "Challenge" reproduced here — 30 tracks, 163 s, 1.88 GB at this rate)
+        fill: "clean", // as psf
         ...CAP_KINDS.psf2},
   // Nintendo 64 (2026-09-27; verified on the real Super Mario 64 and Zelda
   // sets). A USF set is many .miniusf (a save-state word or two each) plus

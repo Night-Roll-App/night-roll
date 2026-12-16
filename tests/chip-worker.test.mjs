@@ -730,3 +730,129 @@ test("voiceSlices: a 10-minute 16-voice stereo song (3.7 GB of whole voices) str
   assert.equal(maxSlice, tracks.length * 8 * rate * 4, "one slice is all a step hands over: " + maxSlice);
   assert.ok(peak < BUDGET, "array buffers alive while streaming stayed under the budget: " + Math.round(peak / 1e6) + " MB");
 });
+
+// ---- PS1 / PS2 fast start (docs/plans/2026-11-29-stream-all-chips.md step 9) ----------------------------------------
+// RUNNERS.realpsx (above): the real createSpuStream over the PS1 fixture. With mode "fill" and a budget it fills
+// when the whole plan is clean, and its {done} is renderSpu's whole render, bit for bit; a plan that would downgrade
+// gets the windowed session.
+async function psxFill(budget, extra = {}) {
+  const {result, opts} = buildAkaoResult();
+  const oracle = await renderSpu(result, opts);
+  RUNNERS.realpsx = {
+    parse: () => () => ({}),
+    run: async () => ({result, ram: opts.ram, table: opts.table, bank: opts.bank, seconds: oracle.seconds}),
+    lead: () => 0,
+    render: (M, res, o) => renderSpu(res.result, {sampleRate: o.sampleRate, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}),
+    stream: (M, res, o) => createSpuStream(res.result, {sampleRate: o.sampleRate, ram: res.ram, table: res.table, bank: res.bank, keepSeconds: res.seconds}),
+    channels: null, stereo: true,
+  };
+  const streams = createStreamState(), msgs = [];
+  const C = 2 * 44100, O = 256;
+  await handleStream(streams, {id: "p1", kind: "realpsx", files: [], shared: [], own: [], v: "", bytes: null, libs: null, secs: oracle.seconds, rate: 44100, chunkFrames: C, overlap: O, budget, mode: "fill", ...extra}, m => msgs.push(m));
+  return {streams, msgs, oracle, C, O};
+}
+test("PS1 fill: a clean whole plan fills; {ready} after the first chunk; {done} is renderSpu's whole render, bit for bit", async () => {
+  const {streams, msgs, oracle} = await psxFill(2_000_000_000);
+  const ready = msgs.find(m => m.ready).ready;
+  assert.equal(ready.fill, true);
+  assert.ok(ready.factor > 0);
+  handleAdopt(streams, {id: "p1"}, m => msgs.push(m));
+  await fillUntil({}, () => msgs.some(m => m.done));
+  const done = msgs.find(m => m.done).done;
+  const live = Object.keys(oracle).filter(k => oracle[k] && oracle[k].l && !chipSilentTest(oracle[k]));
+  assert.deepEqual(Object.keys(done.pcm).sort(), live.sort(), "the silent groups dropped, as the whole path does");
+  for (const name of live) assert.ok(sameBits(done.pcm[name].l, oracle[name].l) && sameBits(done.pcm[name].r, oracle[name].r), name);
+  assert.equal(done.leadSec, 0);
+});
+test("PS1 fill: a whole plan that would downgrade keeps today's window session (its {ready}.plan says why); no budget, no fill", async () => {
+  const small = await psxFill(1_000_000); // a budget the fixture's stereo 44.1 kHz render does not fit
+  const r1 = small.msgs.find(m => m.ready).ready;
+  assert.ok(!r1.fill, "a window");
+  assert.ok(r1.plan && (r1.plan.mono || r1.plan.rate !== 44100 || r1.plan.refuse), JSON.stringify(r1.plan));
+  const none = await psxFill(undefined);
+  assert.ok(!none.msgs.find(m => m.ready).ready.fill, "no budget: the window, as before");
+});
+const chipSilentTest = v => { for (const a of [v.l, v.r]) for (let i = 0; i < a.length; i += 13) if (Math.abs(a[i]) > 1e-4) return false; return true; };
+
+// AC4, measured on the rendered audio: what the page plays — every chunk at idx × C with its crossfades (chipStreamPump
+// lets each run its full C + O frames, so neighbours overlap), then the adopted whole render from a swap frame T
+// (chipStreamSwap: the chunk sources stop at T, the whole sources start at T at the same tape position) — against
+// the continuous whole render. A tick at a join or a click at T is a difference there.
+test("PS1 fill, measured: chunk joins and the mid-play swap to the whole render equal the continuous render (no tick, no click)", async () => {
+  const {streams, msgs, C, O} = await psxFill(2_000_000_000);
+  const ready = msgs.find(m => m.ready).ready, total = Math.ceil(ready.frames / C);
+  await handleWant(streams, {id: "p1", gen: 1, from: 0, to: total - 1}, m => msgs.push(m));
+  handleAdopt(streams, {id: "p1"}, m => msgs.push(m));
+  await fillUntil({}, () => msgs.some(m => m.done));
+  const chunks = msgs.filter(m => m.chunk).map(m => m.chunk), whole = msgs.find(m => m.done).done.pcm;
+  assert.equal(chunks.length, total);
+  let worstJoin = 0, worstSwap = 0, worst = 0;
+  for (const name of Object.keys(whole)) {
+    for (const side of ["l", "r"]) {
+      const w = whole[name][side], played = new Float32Array(w.length);
+      for (const c of chunks) { const t = c.tracks[name]; if (t) for (let i = 0; i < c.frames; i++) played[c.idx * C + i] += t[side][i]; }
+      const T = Math.floor(w.length * 0.6) + 17; // the swap, mid-chunk
+      played.set(w.subarray(T), T);
+      for (let i = 0; i < w.length; i++) {
+        const d = Math.abs(played[i] - w[i]);
+        worst = Math.max(worst, d);
+        if (i % C < O && i >= C) worstJoin = Math.max(worstJoin, d); // inside a crossfade
+        if (Math.abs(i - T) < 64) worstSwap = Math.max(worstSwap, d);
+      }
+    }
+  }
+  console.log(`AC4 measured (PS1 fixture): worst difference anywhere ${worst.toExponential(2)}, in a chunk join ${worstJoin.toExponential(2)}, at the swap ${worstSwap.toExponential(2)}`);
+  assert.ok(worst < 1e-6, "no tick, no click: " + worst);
+  assert.equal(worstSwap, 0, "the swap is a hard splice of identical samples");
+});
+
+// ---- over-budget register songs (step 8): a window seeked by snapshots ----------------------------------------------
+const { seekableStream, SNAP_MAX } = await import("../tools/chip-worker.mjs");
+test("seekableStream: any seek, back or ahead, renders what the stream rendered there the first time; a 660 s song keeps at most SNAP_MAX snapshots", () => {
+  const mk = () => { const s = makeFakeStream({tracks: ["a", "b"], frames: 66000, sampleRate: 100}); return {...s, sequential: true, dropHistory() {}}; };
+  const oracle = mk().render(66000);
+  const s = seekableStream(mk());
+  for (let at = 0; at < 66000; ) { const n = Math.min(777, 66000 - at); s.render(n); at += n; }
+  assert.ok(s.snapshots <= SNAP_MAX && s.snapshots > 8, "bounded: " + s.snapshots);
+  for (const f of [65000, 0, 12345, 54321, 54321, 100, 30000]) {
+    s.seek(f);
+    const r = s.render(500);
+    assert.ok(sameBits(r.a.l, oracle.a.l.subarray(f, f + 500)), "seek " + f);
+  }
+});
+test("register window over the real NES / Game Boy / SNES modules: chunks asked out of order (a seek, a loop wrap) equal the same chunks in order", async () => {
+  const { makeTestNSF } = await import("../tools/nsf/make-test-nsf.mjs");
+  const { makeTestGBS } = await import("../tools/gbs/make-test-gbs.mjs");
+  const { makeTestSPC } = await import("../tools/spc/make-test-spc.mjs");
+  const sets = {
+    nsf: [["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"], [], [], makeTestNSF, 44100],
+    gbs: [["gbs/gbs", "gbs/notes", "gbs/apu-render"], ["nsf/notes", "nsf/midi-write"], ["reconstruct", "toNotesTxt"], makeTestGBS, 44100],
+    spc: [["spc/spc", "spc/notes", "?spc/apu-render", "?spc/preview"], ["nsf/notes", "nsf/midi-write"], ["reconstruct", "toNotesTxt"], makeTestSPC, 32000],
+  };
+  for (const [kind, [files, shared, own, make, rate]] of Object.entries(sets)) {
+    const b = make(), bytes = () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), secs = 4, C = Math.round(rate / 4), O = 64;
+    const open = async id => { const streams = createStreamState(), msgs = []; await handleStream(streams, {id, kind, files, shared, own, v: "", bytes: bytes(), n: 1, secs, rate, chunkFrames: C, overlap: O, budget: 1000, mode: "window"}, m => msgs.push(m)); return {streams, msgs}; };
+    const a = await open(kind + "a");
+    const ready = a.msgs.find(m => m.ready).ready;
+    assert.ok(ready && !ready.fill, kind + " a window: " + JSON.stringify(a.msgs[0]));
+    assert.ok(ready.plan.refuse, kind + " the whole render's verdict");
+    const total = Math.ceil(ready.frames / C);
+    await handleWant(a.streams, {id: kind + "a", gen: 1, from: 0, to: total - 1}, m => a.msgs.push(m));
+    const inOrder = new Map(a.msgs.filter(m => m.chunk).map(m => [m.chunk.idx, m.chunk]));
+    assert.equal(inOrder.size, total);
+    const z = await open(kind + "z");
+    const order = [total - 2, 3, 4, 1, total - 1, 0, 7];
+    let gen = 1;
+    for (const idx of order) { handleSeek(z.streams, {id: kind + "z", gen: ++gen, idx}, () => {}); await handleWant(z.streams, {id: kind + "z", gen, from: idx, to: idx}, m => z.msgs.push(m)); }
+    const got = z.msgs.filter(m => m.chunk).map(m => m.chunk);
+    assert.deepEqual(got.map(c => c.idx), order);
+    for (const c of got) {
+      const want = inOrder.get(c.idx);
+      assert.deepEqual(Object.keys(c.tracks).sort(), Object.keys(want.tracks).sort(), kind + " chunk " + c.idx + " tracks");
+      for (const name of Object.keys(want.tracks)) {
+        const x = c.tracks[name], y = want.tracks[name];
+        assert.ok(x.l ? sameBits(x.l, y.l) && sameBits(x.r, y.r) : sameBits(x, y), kind + " chunk " + c.idx + " " + name);
+      }
+    }
+  }
+});
