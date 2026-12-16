@@ -1,4 +1,4 @@
-// bridge/transcribe.mjs — dictation on the Mac: NR Chat uploads the clip it recorded, Whisper (whisper.cpp's
+// bridge/transcribe.mjs — dictation on the Mac: Agent Console uploads the clip it recorded, Whisper (whisper.cpp's
 // whisper-server, large-v3-turbo + Silero VAD) answers the text (docs/transcribe.md).
 //
 // POST /v1/transcribe            body: one UTF-8 JSON line {words, apple, app, seconds}, "\n", then the audio (m4a or wav)

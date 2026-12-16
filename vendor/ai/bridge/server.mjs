@@ -12,6 +12,9 @@
 // own profile module and a thin CLI shim that calls `main(process.argv,
 // profile)`.
 //
+// Every CLI command and its arguments are declared in bridge/cli.mjs (one command table, one parser; `--help` lists
+// them). A line the table does not accept exits 2 and starts nothing; the server starts only from its own flags.
+//
 //   node bridge/server.mjs --repo /path/to/repo                  # auto: LM Studio :1234 + Ollama :11434 if up, Claude Code if installed
 //   node bridge/server.mjs --repo DIR --upstream lmstudio=http://localhost:1234 --upstream ollama=http://localhost:11434
 //   node bridge/server.mjs --repo DIR --claude full       # let Claude Code use every tool it has here (edit, run, push)
@@ -19,7 +22,7 @@
 //   node bridge/server.mjs --repo DIR --token s3cret      # require "Authorization: Bearer s3cret"
 //   node bridge/server.mjs --repo DIR --host 0.0.0.0      # listen beyond this machine (put TLS in front: Tailscale Serve, Caddy…)
 //
-// Flags (env in brackets): --port N [BRIDGE_PORT, 8787] · --host H
+// Flags (env in brackets): --port N [BRIDGE_PORT; the client commands ask tools/bridge-target.mjs] · --host H
 // [BRIDGE_HOST, 127.0.0.1] · --token T [BRIDGE_TOKEN] · --upstream name=url
 // (repeatable) [BRIDGE_UPSTREAMS, comma-separated name=url] · --no-claude ·
 // --claude read|full|off [BRIDGE_CLAUDE, read; off/no/none/0/false and any
@@ -40,6 +43,17 @@
 // header and turns off the profile.shapes mount. The apps' URLSession, the
 // hook's and the CLI's fetch and the watcher's curl send none of those
 // headers. `open` (the default) is the bridge as it always was.
+// The web board (bridge/board.mjs) is served at /board/ to a browser on this
+// Mac and calls back with its key (x-board-key). The app's board (the same
+// board bundled in the iPad app, its requests sent by native code;
+// docs/plans/2026-12-11-native-shell.md step 2) sends `x-nr-board: app`
+// instead: a marker, not a credential, taken only with x-nr-app, the token
+// when set, an allowed Host, no Origin and no Sec-Fetch-* header, and only
+// on APP_BOARD_ROUTES (the board's list minus GET /v1/board/notices) and the
+// board's id routes. It gets the board's narrowed bodies and caps, the thread
+// and "This is wrong", never a decision (the decision listener refuses it
+// outright) and never notices; GET /v1/status says `appBoard` to a caller
+// whose Host that gate would pass.
 // --awake on|off [BRIDGE_AWAKE, else profile.awake, else off when
 // <state-dir>/hook.json says profile "generic", else on (a Mac)]: keeps the
 // Mac awake while work runs or a card is open (bridge/awake.mjs).
@@ -95,7 +109,7 @@
 // like every other route. A note may be images alone (no caption).
 //
 // Replies (#1448): POST /v1/terminal, /v1/inbox and /v1/terminal/done take
-// replyTo {kind: "msg"|"note"|"todo", id, snippet?} or {kind: "agent", agent, snippet?} (replyRef): the row, note, to-do or agent it answers or asks about, quoted
+// replyTo {kind: "msg"|"note"|"todo", id, snippet?}, {kind: "agent", agent, snippet?} or {kind: "change", change} (replyRef): the row, note, to-do or agent it answers or asks about, quoted
 // as a strip in the chat. `--say`/`--done n "text" --reply-to 12` quotes his
 // row #12; `--reply-to note:3190` quotes a note. A missing snippet is filled
 // from the stored text. The watcher prints "(reply to #n: …)". `--done n` without --reply-to
@@ -157,7 +171,7 @@
 // the answer into the thread as a note. GET /v1/desk?since=<t ms> is the thread's
 // live window (front-desk rows + notes by time; read-only, never marks it live).
 // A POST with fwd "front-desk" to a Worker also writes the hand-off note; app "all"
-// fans out to night-roll, guitar, tuner, chat (NR Chat, the chat-only app) and piano. Rows trimmed from terminal.json and
+// fans out to night-roll, guitar, tuner, chat (Agent Console, the chat-only app) and piano. Rows trimmed from terminal.json and
 // inbox.json go to archive/<file>-YYYY-MM.jsonl.
 //
 // One AI (#644 Phase 1): every POST /v1/terminal from an app (not a forward, not
@@ -199,6 +213,9 @@
 //
 // Push (#1093): a new card also goes out as an Apple Push alert to the registered devices of its app
 // (every device when the POST names no app); POST /v1/apns/register {app, bundleId, token, env, muted?} (x-nr-app required, body ≤4 KB, the 20 newest devices kept). See bridge/apns.mjs, docs/apns.md.
+// POST /v1/app-key {name} (x-nr-app, x-nr-device; JSON): pair an app so its taps count as his (bridge/actor.mjs). Proof:
+// his Allow in the bridge's Mac dialog (--mac-confirm) or the approver's device on the decision listener; → {key, device},
+// which the app sends as x-nr-app-key from then on. GET /v1/app-key → {paired, pairing}: is this device's key good here.
 //
 // Permission cards (#644 Phase 3): POST /v1/asks {id, kind: permission|blocked,
 // session, tool, summary, detail, repo, agent_type, app, hash, expiresAt} opens a
@@ -221,8 +238,11 @@
 // "gone"} — the apps drop the card on either; anything but exactly "allow" is a deny. Allowing a `blocked` card
 // stores a ten-minute one-time grant IN MEMORY (never a file) for that session,
 // tool and input hash and queues a kind:"grant" terminal row so the watcher wakes
-// the AI; GET /v1/grants?session=&tool=&hash=[&peek=1] consumes it. asks.jsonl is
-// a log only.
+// the AI; GET /v1/grants?session=&agent=&tool=&hash=[&peek=1] consumes it (agent "" = the main thread). A blocked card
+// must carry the call's `input`: the bridge hashes it and words the summary itself, so the grant is exactly what the
+// card shows. A worker's refusal card ({wait: true, agent_id}, refusal cards) is waited on by its hook: Allow ("Retry")
+// stores the grant for that worker alone and writes no GRANT row (the hook tells the worker to retry); it closes as
+// "gone" like a permission card when its hook hangs up or its worker stops. asks.jsonl is a log only.
 //
 // Question cards (work-ready plan A2): POST /v1/asks {id, kind: "question", questions: [{question, header,
 // multiSelect, options: [{label, description}]}] (up to 4 questions of up to 6 options), session, app, expiresAt}. A
@@ -334,22 +354,38 @@
 // No dependencies. Node 18+.
 
 import http from "node:http";
-import {spawn, spawnSync} from "node:child_process";
+import {spawn, spawnSync, execFile} from "node:child_process";
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import crypto from "node:crypto";
 import {createApns, askBlurb} from "./apns.mjs";
+import {cardWords, cardHead, cardButtons} from "./cardtext.mjs";
+import {stripReceipt} from "./receipt.mjs";
+import {runFeedback} from "./feedback.mjs";
+import {cliParse, cliHelp, CliError} from "./cli.mjs";
+import {worktreeCleanup, worktreeProtected, worktreeSweep, worktreeSweepText} from "./worktrees.mjs";
 import {createStems} from "./stems.mjs";
 import {createTranscribe} from "./transcribe.mjs";
 import {createParts} from "./parts.mjs";
 import {createAwake, awakeSetting, awakeRowCounts} from "./awake.mjs";
-import {makeBoardKey, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN} from "./board.mjs";
-import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todoWaits, todosClosingChanges, closeText} from "./todos.mjs";
-import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
+import {boardKeyAt, rotateBoardKeySetting, keyEquals, BOARD_FILES, boardFileHeaders, staticError, isForeignNavigation, OPEN_PAGE, isDocumentLoad, fillKey, boardRouteOk, keyedHeaderError, boardAppOf, BOARD_BODY_MAX, boardMessage, rateGate, boardThread, isIpHost, boardLocalRedirect, tickText, boardTodoAction, boardAnswer, boardReact, buildReader, BOARD_SHOT_MAX, BOARD_SHOTS_PER_MIN, boardShotType, BOARD_TICKS_PER_MIN, BOARD_ANSWERS_PER_MIN, BOARD_REACTS_PER_MIN, INBOX_REACTS_PER_MIN, APP_BOARD_HEADER, appBoardHeaderError, appBoardRouteOk, appBoardAppOf, servedQuote} from "./board.mjs";
+import {macConfirmSetting, confirmText, runConfirm, boardDecision, CONFIRMS_PER_MIN} from "./macconfirm.mjs";
+import {actorOf, allows, APP_KEY_HEADER, PAIR_DENY_MS, appKeysLoad, appKeysSave, appKeyMatches, appKeyIssue, validDevice, pairText} from "./actor.mjs";
+import {notifySetting, notifyChanges, agentNotice, cardNotice, runNotify, noticeUrl, notifierChoice, NOTIFY_CLICK_WARNING, NOTICES_MAX, MAC_NOTIFIES_PER_MIN} from "./notify.mjs";
+import {todosLoad, todosSave, todosAdd, todosAct, todosView, todosText, todosSettle, todosGraph, todosNeedAgents, todosNeedChanges, todosRow, TODO_LOCAL_ACTIONS, todosWaitedChanges, todosReadable, TODO_NO_DETAIL_MSG, parseWaits, todosClosingChanges, closeText, todosSync, todosQuestionCards, todosNoteQuestions, todosQuestionsAnswered, todosQuestionsExpire, todosSweepResults, QUESTION_EXPIRES_MIN_MS, todosSeen, todoIsExternal, TODO_PRIORITIES, todosStart, todoStarted, todoFacts, todosForYouCount} from "./todos.mjs";
+import {parseAttention, CATCH_UP_REASONS, catchUpDigest} from "./catchup.mjs";
+import {resultHashes} from "../tools/report-result.mjs";
+import {resolveOrExit, configDir, LEGACY_PORT} from "../tools/bridge-target.mjs";
+import {jiraLoad, jiraSave, jiraSync, jiraView, jiraText, JIRA_BODY_MAX} from "./jira.mjs";
+import {aiText, replyWho, withErrorCode, shownText, APP_TAG_RE} from "./served.mjs";
+import {changesLoad, changesSave, changesUpsertMany, changesRemove, changesNames, changesPrune, changesView, changesText, changesFilters, changesFiltersPatch, changesFiltersDryRun, changeFilterMatch, changesSweep, changesHiddenSet, changesHiddenCount, changesRestore, changesSweptExpire, changeRef, CHANGE_FILTER_DEFAULTS, CHANGE_AGENT_PIN_MS} from "./changes.mjs";
 import {runTermBoard} from "./termboard.mjs";
+import {queueLiveWorkers, queueLiveIds, queueLimitOf, queueReadyRows, queueText, queueStep, QUEUE_LIMIT_DEFAULT, QUEUE_REMIND_MS} from "./queue.mjs";
+import {inputHash, grantShown} from "../tools/call-hash.mjs";
 import {usageRead} from "./usage.mjs";
-import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsChangeOwners, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
+import {peerConfig, peerWrite, peerDrain, peerLabel, hourLimit, PEER_TEXT_MAX, PEER_PER_HOUR, PEER_POLL_MS} from "./peer.mjs";
+import {agentsLoad, agentsSave, agentsApply, agentsAuto, agentsView, agentsRequest, agentsSweep, agentsFinishedPage, agentsArchiveRead, agentsAsk, agentsSeen, agentsShown, agentsDirty, agentsDirtyStart, agentsDirtyStop, agentsDirtyRepos, agentsDirtyNeeds, agentsFind, agentsDupHint, agentsSettleChanges, agentsWorktreeCleanup, agentsChangeOwners, agentsReconcile, agentsReconcileNeeds, agentsJobsCleanup, agentTranscriptEnd, claudeDirs, agentsWrongDetail, agentsWrongClose, agentsPromptNotes, agentsStalls, stallLine, worktreeCommitAt, AGENT_STALL_PROMPT_MS, AGENT_STALL_SILENT_MS, agentsLabelOf, agentReportLinks, AGENT_PROMPT_NOTE_MS, PROMPT_WHY, REFUSED_WHY, AGENT_SHIP_STATES, AGENT_FINISHED_STATES, finishTime} from "./agents.mjs";
 
 function flag(argv, name, dflt) { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt; }
 function has(argv, name) { return argv.includes(name); }
@@ -360,7 +396,7 @@ function has(argv, name) { return argv.includes(name); }
 //                                                 unlinked automatic row from the last 60 s warns on stderr (#2009, agentsDupHint)
 //   --agent-msg <id> --from main|agent "<text>"
 //   --agent-status <id> "<step>"
-//   --agent-done <id> [--state done|failed|stopped] (--report-file <path> | --report "<text>")
+//   --agent-done <id> [--state done|failed|stopped] (--report-file <path> | --report "<text>") [--closes <to-do>[,<to-do>]]
 //   --agent-paused <id> / --agent-resumed <id>    the main session paused / resumed it (answers an AGENT ACTION row, #1586)
 //   --agent-label <id> "<text>"                   a hand-set label (never overwritten by an automatic event, #1610)
 //   --agent-link <row id> <claude agent id>       a hand-made row takes that agent's automatic events (review R10)
@@ -375,31 +411,32 @@ function has(argv, name) { return argv.includes(name); }
 //     [--repo <name>] [--branch <name>] [--worktree <abs path>] [--change <changes id>] [--commits <sha>[,<sha>]]
 //     [--from-msg <n>]   (commits are added to the row's; "none" clears a field)
 const AGENT_LINK_FLAGS = [["--repo", "repo"], ["--branch", "branch"], ["--worktree", "worktree"], ["--change", "change"], ["--commits", "commits"], ["--commit", "commits"], ["--from-msg", "fromMsg"]];
+// Each builder below reads the line through the one command table (bridge/cli.mjs cliParse): the positionals by name,
+// flags by name, in any order; an unknown flag or a missing argument throws before anything is built.
+const parsedFor = (argv, cmd) => { const P = cliParse(argv); if (P.cmd !== cmd) throw new CliError("expected " + cmd + ", got " + P.cmd); return P; };
 export function agentArgs(argv, cmd) {
-  const valued = new Set(["--label", "--model", "--app", "--brief", "--brief-file", "--from", "--state", "--report", "--report-file", "--port", "--host", "--token", "--unit", ...AGENT_LINK_FLAGS.map(f => f[0])]);
-  const i = argv.indexOf(cmd), id = argv[i + 1];
-  if (!id || id.startsWith("--")) throw new Error(cmd + " needs the agent's id: " + cmd + " <id> ...");
-  const text = () => { for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) return argv[k].trim(); } return ""; };
+  const P = parsedFor(argv, cmd), id = String(P.list[0]).trim(), flag = (n, d) => P.get(n, d), has = n => P.has(n);
+  const text = () => String(P.list[1] == null ? "" : P.list[1]).trim();
   const fileOr = (fileFlag, textFlag) => {
-    const f = flag(argv, fileFlag, "");
+    const f = flag(fileFlag, "");
     if (f) { try { return fs.readFileSync(f, "utf8"); } catch (err) { throw new Error("cannot read " + f + ": " + err.message); } }
-    return has(argv, textFlag) ? flag(argv, textFlag, "") : undefined;
+    return has(textFlag) ? flag(textFlag, "") : undefined;
   };
   const links = () => {
     const out = {};
-    for (const [f, k] of AGENT_LINK_FLAGS) if (has(argv, f)) {
-      const v = flag(argv, f, "");
-      if (v == null || valued.has(v) || !String(v).trim()) throw new Error(f + " needs a value");
+    for (const [f, k] of AGENT_LINK_FLAGS) if (has(f)) {
+      const v = flag(f, "");
+      if (v == null || !String(v).trim()) throw new Error(f + " needs a value");
       out[k] = String(v).trim() === "none" ? null : k === "commits" && out.commits ? out.commits + "," + String(v).trim() : String(v).trim();
     }
     return out;
   };
   if (cmd === "--agent-start") {
     const brief = fileOr("--brief-file", "--brief");
-    return {id, event: "start", label: flag(argv, "--label", id), model: flag(argv, "--model", ""), ...(has(argv, "--app") ? {app: flag(argv, "--app", "")} : {}), ...(brief != null ? {brief} : {}), ...links()};
+    return {id, event: "start", label: flag("--label", id), model: flag("--model", ""), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(brief != null ? {brief} : {}), ...links()};
   }
   if (cmd === "--agent-update") {
-    const body = {id, event: "update", ...(has(argv, "--label") ? {label: flag(argv, "--label", id)} : {}), ...(has(argv, "--model") ? {model: flag(argv, "--model", "")} : {}), ...(has(argv, "--app") ? {app: flag(argv, "--app", "")} : {}), ...links()};
+    const body = {id, event: "update", ...(has("--label") ? {label: flag("--label", id)} : {}), ...(has("--model") ? {model: flag("--model", "")} : {}), ...(has("--app") ? {app: flag("--app", "")} : {}), ...links()};
     if (Object.keys(body).length === 2) throw new Error("--agent-update needs something to change: --agent-update <id> --branch <b> --commits <sha> --change <id>");
     return body;
   }
@@ -409,33 +446,28 @@ export function agentArgs(argv, cmd) {
     return {id, event: "link-change", change: c === "none" ? null : c};
   }
   if (cmd === "--agent-msg") {
-    const from = flag(argv, "--from", ""), t = text();
+    const from = flag("--from", ""), t = text();
     if (!["main", "agent"].includes(from) || !t) throw new Error("--agent-msg needs --from main|agent and the text: --agent-msg <id> --from main \"text\"");
     return {id, event: "msg", from, text: t};
   }
   if (cmd === "--agent-status") return {id, event: "status", text: text()};
-  if (cmd === "--agent-queued") return {id, event: "upsert", state: "queued", ...(has(argv, "--label") ? {label: flag(argv, "--label", id)} : {}), ...(has(argv, "--model") ? {model: flag(argv, "--model", "")} : {}), ...(has(argv, "--app") ? {app: flag(argv, "--app", "")} : {}), ...links()};
+  if (cmd === "--agent-queued") return {id, event: "upsert", state: "queued", ...(has("--label") ? {label: flag("--label", id)} : {}), ...(has("--model") ? {model: flag("--model", "")} : {}), ...(has("--app") ? {app: flag("--app", "")} : {}), ...links()};
+  const words = P.list.slice(1).map(w => String(w).trim());
   if (cmd === "--agent-ship") {
-    const words = []; for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) words.push(argv[k].trim()); }
     if (!AGENT_SHIP_STATES.includes(words[0])) throw new Error("--agent-ship needs pending, installed or none: --agent-ship <id> installed \"iPad + iPhone\"");
     return {id, event: "upsert", ship: words[0], ...(words[1] ? {shipText: words[1]} : {})};
   }
   if (cmd === "--agent-progress") {
-    const words = []; for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) words.push(argv[k].trim()); }
     const n = v => /^\d+$/.test(v || "") ? +v : NaN;
     if (Number.isNaN(n(words[0])) || (words[1] != null && Number.isNaN(n(words[1])))) throw new Error("--agent-progress needs whole numbers: --agent-progress <id> <done> <total> \"<last item>\"");
-    return {id, event: "progress", done: n(words[0]), total: words[1] != null ? n(words[1]) : 0, ...(words[2] ? {item: words[2]} : {}), ...(has(argv, "--unit") ? {unit: flag(argv, "--unit", "")} : {})};
+    return {id, event: "progress", done: n(words[0]), total: words[1] != null ? n(words[1]) : 0, ...(words[2] ? {item: words[2]} : {}), ...(has("--unit") ? {unit: flag("--unit", "")} : {})};
   }
-  if (cmd === "--agent-image") {
-    const paths = []; for (let k = i + 2; k < argv.length; k++) { if (valued.has(argv[k])) { k++; continue; } if (!argv[k].startsWith("--")) paths.push(argv[k]); }
-    if (!paths.length) throw new Error("--agent-image needs a picture: --agent-image <row id> shot.png");
-    return {id, event: "image", paths};
-  }
+  if (cmd === "--agent-image") return {id, event: "image", paths: P.list.slice(1)};
   if (cmd === "--agent-paused") return {id, event: "upsert", state: "paused"};
   if (cmd === "--agent-resumed") return {id, event: "upsert", state: "running"};
   if (cmd === "--agent-label") { const t = text(); if (!t) throw new Error("--agent-label needs the text: --agent-label <id> \"label\""); return {id, event: "upsert", label: t}; }
   if (cmd === "--agent-link") { const aka = text(); if (!/^[\w.:-]{1,64}$/.test(aka)) throw new Error("--agent-link needs the Claude agent id: --agent-link <row id> <agent id>"); return {id, event: "link", aka}; }
-  const report = fileOr("--report-file", "--report"), state = flag(argv, "--state", "done");
+  const report = fileOr("--report-file", "--report"), state = flag("--state", "done");
   if (!["done", "failed", "stopped"].includes(state)) throw new Error("--state takes done, failed or stopped");
   return {id, event: "done", state, ...(report != null ? {report} : {})};
 }
@@ -444,54 +476,89 @@ export function agentDupWarning(id, dup) {
   return `warning: this session started agent ${dup.id}${dup.label ? ` ("${String(dup.label).slice(0, 80)}")` : ""} ${dup.ago || 0}s ago and the hook already shows it as a row; ` +
     `"${id}" is now a second row. Merge them with --agent-link ${id} ${dup.id}, or use ${dup.id} as the id next time.`;
 }
+// The --jira-* commands (docs/plans/2026-12-10-jira.md): the Jira lane's snapshot, written by tools/todo-sources-poll.mjs.
+//   --jira-sync-file <path>   {host, lists: [{name, jql, group?, rows, total?} | {name, jql, error}]} → POST /v1/jira
+//   --jira-clear              forget the snapshot (the lane goes away) → POST /v1/jira {clear: true}
+export function jiraArgs(argv, cmd) {
+  const P = parsedFor(argv, cmd);
+  if (cmd === "--jira-clear") return {method: "POST", path: "/v1/jira", body: {clear: true}};
+  const arg = P.pos.path;
+  let raw; try { raw = fs.readFileSync(arg, "utf8"); } catch (err) { throw new Error("cannot read " + arg + ": " + err.message); }
+  let j; try { j = JSON.parse(raw); } catch (err) { throw new Error(arg + " is not JSON: " + err.message); }
+  if (!j || typeof j !== "object" || Array.isArray(j) || !Array.isArray(j.lists)) throw new Error(arg + " must hold {host, lists}");
+  return {method: "POST", path: "/v1/jira", body: {host: j.host, lists: j.lists}};
+}
 // The --todo-* commands (#1856): the To-do panel's list of things only the person can do, and investigation results.
 //   --todo-add "<title>" [--detail "<text>" | --detail-file <path>] [--kind for-you|result|for-claude|open] [--app <id>] [--note <n>]
 //              [--waits-on <list>]               it waits on those (#1953): "52,#53,agent:<id>,change:<id>" (a to-do number, an agent
 //                                                or a change: that wait ends when the change is merged, #1977)
 //              [--order <n>]                     a soft step number (1 to 9999): ready rows with one come first, ascending
+//              [--priority high|normal|low]      default normal; lists sort by priority, then step, then age
 //              where it came from (#1999, #2000), all optional and each checked (todos.mjs todoFrom):
 //              [--from-msg <n>] [--from-agent <agents row id>] [--repo <name>] [--branch <name>] [--worktree <abs path>]
 //              [--change <changes id>] [--url <https link>] [--commit <sha>[,<sha>]] [--files <path>[,<path>]]
 //              Run inside a linked git worktree (an agent's), its repo, branch and worktree are filled in when not given;
 //              --worktree <path> fills the repo and branch from that path. A for-you or for-claude row needs --detail (why it
 //              exists and the exact steps); --no-detail adds it without one on purpose and prints a warning.
-//   --todo-done <id> / --todo-undo <id> / --todo-delete <id>
+//   --todo-done <id> [--force] / --todo-undo <id> / --todo-delete <id>   a started row (a worker is on it) is refused
+//                                                 without --force: it ticks itself when the work lands (todos.mjs `work`)
+//   --todo-start <id> --agent <agent id>|none     link a worker by hand (a spawned worker's brief line "To-do: #<id>" does
+//                                                 it by itself); none clears it. This Mac only.
+//   A second --todo-add of the same row (kind, title, --from-msg / --from-agent) within 10 minutes prints "already #<id>"
+//   and makes no twin. Every CLI request but --deploy-in/--deploy-wait (asked once) is retried for up to 10 s while the bridge is down (BRIDGE_CLI_RETRY_MS).
+//   --question-close <id> --decided "<text>"      the asking Claude closes its own note question without him: Done,
+//                                                 "decided by Claude" (never his answer; this Mac only). On a row that timed
+//                                                 out with no default it records the pick ("Claude went with: <text>").
+//   --attention money|data|others|irreversible|against-pref|failure   on --todo-add, --todo-done and --question-close:
+//                                                 why the row is worth Josh's look once Claude closes it (Catch up,
+//                                                 bridge/catchup.mjs); without it Claude's own ticks are routine (born seen)
 //   --todo-block <id> --waits-on <list>           add waits to a row (this Mac only)
 //   --todo-unblock <id> [--waits-on <list>]       drop those waits, or all of them
 //   --todo-order <id> <n>                         set its step number (0 clears it; this Mac only)
+//   --todo-priority <id> high|normal|low [--force] set its priority; one Josh set on the board or an app is refused
+//                                                 unless --force (his choice wins)
 //   --closes-on <list> (on --todo-add and --todo-block; #2012)  what finishes the row: change:<id>:merged,
-//                                                 change:<id>:closed (merged or closed), agent:<id>:done. Any one holding
+//                                                 change:<id>:closed (closed unmerged), change:<id>:ended (merged
+//                                                 or closed), agent:<id>:done. Any one holding
 //                                                 ticks it on the bridge's settle loop (doneBy auto). No check:<command>, on purpose.
 //   --todo-closes-on <id> <list>|none             set (replace) or clear a row's closes-on (this Mac only)
 //   --todo-list [--all] [--ready] [--kind <kind>] open ones, ready ones first (--all: done ones too; --ready: blocked ones
 //                                                 left out; --kind: one kind). A blocked row ends " · waits on #52, agent "…"".
+//   --todo-sync-file <path>                       {source: issue|plan|ci, repos, rows} (tools/todo-sources-poll.mjs): the
+//              rows of that source, upserted by ext; a row of a listed repo left out is done (todos.mjs todosSync)
 // todoArgs answers {method, path, body?} for the request (exported for the tests).
 export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
-  const valued = new Set(["--detail", "--detail-file", "--kind", "--app", "--note", "--waits-on", "--closes-on", "--order", "--port", "--host", "--token", "--from-msg", "--from-agent", "--repo", "--branch", "--worktree", "--change", "--url", "--commit", "--files"]);
-  const i = argv.indexOf(cmd), arg = argv[i + 1];
-  const waitsOn = () => { const l = String(flag(argv, "--waits-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--waits-on takes a list: --waits-on 52,agent:<id>"); return l; };
-  const closesOn = () => { const l = String(flag(argv, "--closes-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--closes-on takes a list: --closes-on change:<id>:merged,agent:<id>:done"); return l; };
+  const P = parsedFor(argv, cmd), flag = (n, d) => P.get(n, d), has = n => P.has(n), arg = P.list[0];
+  const waitsOn = () => { const l = String(flag("--waits-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--waits-on takes a list: --waits-on 52,agent:<id>"); return l; };
+  const closesOn = () => { const l = String(flag("--closes-on", "")).split(",").map(x => x.trim()).filter(Boolean); if (!l.length) throw new Error("--closes-on takes a list: --closes-on change:<id>:merged,agent:<id>:done"); return l; };
   if (cmd === "--todo-list") return {method: "GET", path: "/v1/todos"};
+  if (cmd === "--todo-sync-file") {
+    let raw; try { raw = fs.readFileSync(arg, "utf8"); } catch (err) { throw new Error("cannot read " + arg + ": " + err.message); }
+    let j; try { j = JSON.parse(raw); } catch (err) { throw new Error(arg + " is not JSON: " + err.message); }
+    if (!j || typeof j !== "object" || Array.isArray(j) || !Array.isArray(j.rows) || !Array.isArray(j.repos)) throw new Error(arg + " must hold {source: \"issue\"|\"plan\"|\"ci\", repos: [...], rows: [...]}");
+    return {method: "POST", path: "/v1/todos/sync", body: {source: j.source, repos: j.repos, rows: j.rows}};
+  }
   if (cmd === "--todo-add") {
-    if (arg == null || valued.has(arg) || !String(arg).trim()) throw new Error("--todo-add needs the title: --todo-add \"Sign in to Xcode\" [--detail \"...\"] [--kind for-you|result|for-claude|open]");
-    const file = flag(argv, "--detail-file", "");
-    let detail; if (file) { try { detail = fs.readFileSync(file, "utf8"); } catch (err) { throw new Error("cannot read " + file + ": " + err.message); } } else if (has(argv, "--detail")) detail = flag(argv, "--detail", "");
+    const file = flag("--detail-file", "");
+    let detail; if (file) { try { detail = fs.readFileSync(file, "utf8"); } catch (err) { throw new Error("cannot read " + file + ": " + err.message); } } else if (has("--detail")) detail = flag("--detail", "");
     const body = {title: String(arg).trim(), ...(detail != null ? {detail} : {})};
-    if (has(argv, "--kind")) body.kind = flag(argv, "--kind", "");
-    if (has(argv, "--app")) body.app = flag(argv, "--app", "");
-    if (has(argv, "--note")) { const n = String(flag(argv, "--note", "")).replace(/^#/, ""); if (!/^\d+$/.test(n)) throw new Error("--note takes a note number: --note 3190"); body.note = +n; }
-    if (has(argv, "--waits-on")) body.blockedBy = waitsOn();
-    if (has(argv, "--closes-on")) body.closesOn = closesOn();
-    if (has(argv, "--order")) { const n = String(flag(argv, "--order", "")).replace(/^#/, ""); if (!/^\d+$/.test(n) || +n < 1) throw new Error("--order takes a step number: --order 2"); body.order = +n; }
+    if (has("--kind")) body.kind = flag("--kind", "");
+    if (has("--app")) body.app = flag("--app", "");
+    if (has("--note")) { const n = String(flag("--note", "")).replace(/^#/, ""); if (!/^\d+$/.test(n)) throw new Error("--note takes a note number: --note 3190"); body.note = +n; }
+    if (has("--waits-on")) body.blockedBy = waitsOn();
+    if (has("--closes-on")) body.closesOn = closesOn();
+    if (has("--order")) { const n = String(flag("--order", "")).replace(/^#/, ""); if (!/^\d+$/.test(n) || +n < 1) throw new Error("--order takes a step number: --order 2"); body.order = +n; }
+    if (has("--priority")) body.priority = priorityArg(flag("--priority", ""), "--priority");
+    if (has("--attention")) body.attention = attentionArg(flag("--attention", ""));
     const kind = String(body.kind || "for-you");
     if (!String(detail || "").trim() && ["for-you", "for-josh", "for-me", "for-claude", "for-ai"].includes(kind)) {
-      if (!has(argv, "--no-detail")) throw new Error("--todo-add: a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
+      if (!has("--no-detail")) throw new Error("--todo-add: a " + kind + " to-do needs a detail: " + TODO_NO_DETAIL_MSG);
       body.noDetail = true;
     }
     const from = {};
-    for (const [f, k] of [["--from-msg", "msg"], ["--from-agent", "agent"], ["--repo", "repo"], ["--branch", "branch"], ["--worktree", "worktree"], ["--change", "change"], ["--url", "url"], ["--commit", "commits"], ["--files", "files"]]) if (has(argv, f)) {
-      const v = flag(argv, f, "");
-      if (v == null || valued.has(v) || !String(v).trim()) throw new Error(f + " needs a value");
+    for (const [f, k] of [["--from-msg", "msg"], ["--from-agent", "agent"], ["--repo", "repo"], ["--branch", "branch"], ["--worktree", "worktree"], ["--change", "change"], ["--url", "url"], ["--commit", "commits"], ["--files", "files"]]) if (has(f)) {
+      const v = flag(f, "");
+      if (v == null || !String(v).trim()) throw new Error(f + " needs a value");
       from[k] = String(v).trim();
     }
     if (from.worktree != null && (!/^\/[A-Za-z0-9._\/-]{1,299}$/.test(from.worktree) || from.worktree.split("/").includes("..") || /\.\.|\/\//.test(from.worktree))) throw new Error("--worktree takes an absolute path of letters, digits, . _ - and / (no \"..\"): it is git's folder"); // checked before git runs in it (should-fix 15)
@@ -502,19 +569,64 @@ export function todoArgs(argv, cmd, place = todoGitPlace, cwd = process.cwd()) {
   }
   const id = String(arg || "").replace(/^#/, "");
   if (!/^\d+$/.test(id)) throw new Error(cmd + " needs the to-do's number: " + cmd + " 3");
+  if (cmd === "--question-close") { // docs/plans/2026-12-11-question-expiry.md: the asking Claude withdraws its own question
+    const d = has("--decided") ? String(flag("--decided", "") || "").trim() : "";
+    if (!d || d.startsWith("--")) throw new Error("--question-close needs what Claude decided: --question-close " + id + " --decided \"went with blue\"");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "decide", decided: d, ...(has("--attention") ? {attention: attentionArg(flag("--attention", ""))} : {})}};
+  }
   const action = cmd.slice("--todo-".length);
   if (action === "order") {
-    const n = String(argv[i + 2] == null ? "" : argv[i + 2]).replace(/^#/, "");
+    const n = String(P.list[1] == null ? "" : P.list[1]).replace(/^#/, "");
     if (!/^\d+$/.test(n)) throw new Error("--todo-order needs the step number: --todo-order " + id + " 2 (0 clears it)");
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, order: +n}};
   }
+  if (action === "priority") {
+    const p = priorityArg(P.list[1], "--todo-priority " + id);
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, priority: p, ...(has("--force") ? {force: true} : {})}};
+  }
   if (action === "closes-on") {
-    const v = String(argv[i + 2] == null ? "" : argv[i + 2]).trim();
+    const v = String(P.list[1] == null ? "" : P.list[1]).trim();
     if (!v || v.startsWith("--")) throw new Error("--todo-closes-on needs the list or none: --todo-closes-on " + id + " change:<id>:merged,agent:<id>:done");
     return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action: "closes", closesOn: v.toLowerCase() === "none" ? "none" : v.split(",").map(x => x.trim()).filter(Boolean)}};
   }
-  if (action === "block" && !has(argv, "--waits-on") && !has(argv, "--closes-on")) throw new Error("--todo-block needs --waits-on or --closes-on: --todo-block " + id + " --waits-on 52,agent:<id>");
-  return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...((action === "block" || action === "unblock") && has(argv, "--waits-on") ? {waitsOn: waitsOn()} : {}), ...(action === "block" && has(argv, "--closes-on") ? {closesOn: closesOn()} : {})}};
+  if (action === "start") { // item 1: a worker started by hand (the brief's "To-do: #n" line does it for a spawned one)
+    const ag = String(flag("--agent", "") || "").trim();
+    if (!ag || ag.startsWith("--")) throw new Error("--todo-start needs the agent: --todo-start " + id + " --agent <agent id> (or --agent none to clear)");
+    return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, agent: ag}};
+  }
+  if (action === "done" && (has("--force") || has("--attention"))) return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...(has("--force") ? {force: true} : {}), ...(has("--attention") ? {attention: attentionArg(flag("--attention", ""))} : {})}}; // --force: a started row (the bridge refuses a CLI tick without it); --attention: Catch up's why
+  if (action === "block" && !has("--waits-on") && !has("--closes-on")) throw new Error("--todo-block needs --waits-on or --closes-on: --todo-block " + id + " --waits-on 52,agent:<id>");
+  return {method: "POST", path: "/v1/todos/" + id + "/action", body: {action, ...((action === "block" || action === "unblock") && has("--waits-on") ? {waitsOn: waitsOn()} : {}), ...(action === "block" && has("--closes-on") ? {closesOn: closesOn()} : {})}};
+}
+// --attention (bridge/catchup.mjs): why a row Claude closes is worth Josh's look; anything else throws naming the flag.
+function attentionArg(v) {
+  try { return parseAttention(v) || (() => { throw new Error(""); })(); } catch (err) { throw new Error("--attention takes " + CATCH_UP_REASONS.join(", ")); }
+}
+// high | normal | low (any case) for --priority and --todo-priority; anything else throws naming the flag.
+function priorityArg(v, what) {
+  const s = String(v == null ? "" : v).trim().toLowerCase();
+  if (!TODO_PRIORITIES.includes(s)) throw new Error(what + " takes high, normal or low");
+  return s;
+}
+// --closes <row>[,<row>] on --say, --done and --agent-done: the note reports that work finished, so the same call ticks
+// those to-dos (the coordinator forgot to tick its own rows when the work ended later, out of sight). null when absent;
+// a bad value throws before anything is sent.
+export function closesArg(argv) {
+  const P = cliParse(argv);
+  if (!P.has("--closes")) return null;
+  const v = String(P.get("--closes", ""));
+  const ids = v.split(",").map(x => x.trim().replace(/^#/, "")).filter(Boolean);
+  if (!ids.length || ids.some(x => !/^\d+$/.test(x) || +x < 1)) throw new Error("--closes takes to-do numbers: --closes 12 or --closes 12,14");
+  return [...new Set(ids.map(Number))];
+}
+// After a --say / --done / --agent-done without --closes: the open for-claude rows Claude could tick by hand (not ones
+// that close themselves by closes-on, nor issue/plan/ci rows its source closes), newest first, at most max. "" when none.
+export const TODO_REMIND_MAX = 8;
+export function todoReminder(rows, max = TODO_REMIND_MAX) {
+  const open = (rows || []).filter(t => t && !t.done && t.kind === "for-claude" && !(t.closesOn && t.closesOn.length) && !t.work && !todoIsExternal(t)).sort((a, b) => b.id - a.id); // a worked row (t.work) ends by itself
+  if (!open.length) return "";
+  return "Open for-claude to-dos — tick any this finished: --todo-done <id>\n" + open.slice(0, max).map(t => "  #" + t.id + " " + t.title).join("\n") +
+    (open.length > max ? "\n  … " + (open.length - max) + " more: --todo-list --kind for-claude" : "");
 }
 // Where a to-do was made (#2000): {repo, branch, worktree} of the git checkout at `dir`, or null. linkedOnly: only a linked
 // worktree counts (an agent's own; the main checkout's branch says nothing about the to-do). Runs git with an argument list
@@ -551,8 +663,7 @@ export function todoGitPlace(dir, linkedOnly) {
 //   --change-upsert <id> … --keep yes|no   the coordinator's pin: kept despite the filters
 // changeArgs answers {method, path, body?} for the request (exported for the tests). Quote ids in the shell ('shop-api!41').
 export function changeArgs(argv, cmd) {
-  const valued = new Set(["--title", "--state", "--url", "--repo", "--ref", "--source", "--target", "--parent", "--base", "--pipeline", "--conflicts", "--approvals", "--comments", "--comments-file", "--agent", "--author", "--updated", "--role", "--review", "--one", "--many", "--keep", "--port", "--host", "--token"]);
-  const i = argv.indexOf(cmd), arg = argv[i + 1];
+  const P = parsedFor(argv, cmd), flag = (n, d) => P.get(n, d), has = n => P.has(n), arg = P.list[0];
   const readJson = (f, what) => {
     let raw; try { raw = fs.readFileSync(f, "utf8"); } catch (err) { throw new Error("cannot read " + f + ": " + err.message); }
     let j; try { j = JSON.parse(raw); } catch (err) { throw new Error(f + " is not JSON: " + err.message); }
@@ -561,41 +672,39 @@ export function changeArgs(argv, cmd) {
   };
   if (cmd === "--change-list") return {method: "GET", path: "/v1/changes"};
   if (cmd === "--change-filters") { // #1998: no patch flag reads them (GET /v1/changes carries them); a patch goes to the one filters route
-    const all = f => argv.flatMap((a, k) => a === f ? [argv[k + 1]] : []);
-    for (const f of ["--ignore-add", "--ignore-remove", "--max-age-days"]) if (all(f).some(v => v == null || String(v).startsWith("--"))) throw new Error(f + " needs a value: --change-filters " + f + (f === "--max-age-days" ? " 365" : " <repo>"));
+    const all = f => P.all(f);
     const body = {};
-    if (has(argv, "--reset")) body.reset = true;
+    if (has("--reset")) body.reset = true;
     if (all("--ignore-add").length) body.ignoreAdd = all("--ignore-add");
     if (all("--ignore-remove").length) body.ignoreRemove = all("--ignore-remove");
-    if (has(argv, "--max-age-days")) { const v = flag(argv, "--max-age-days", ""); if (!/^\d+$/.test(v)) throw new Error("--max-age-days takes a whole number of days (0 = off)"); body.maxAgeDays = +v; }
+    if (has("--max-age-days")) { const v = flag("--max-age-days", ""); if (!/^\d+$/.test(v)) throw new Error("--max-age-days takes a whole number of days (0 = off)"); body.maxAgeDays = +v; }
     if (body.reset && Object.keys(body).length > 1) throw new Error("--reset goes alone");
     return Object.keys(body).length ? {method: "POST", path: "/v1/changes/filters", body} : {method: "GET", path: "/v1/changes"};
   }
   if (cmd === "--changes-names") {
-    if (!has(argv, "--one") || !has(argv, "--many")) throw new Error("--changes-names needs --one and --many: --changes-names --one <word> --many <words>");
-    return {method: "POST", path: "/v1/changes", body: {names: {one: flag(argv, "--one", ""), many: flag(argv, "--many", ""), ...(has(argv, "--review") ? {review: flag(argv, "--review", "")} : {})}}};
+    if (!has("--one") || !has("--many")) throw new Error("--changes-names needs --one and --many: --changes-names --one <word> --many <words>");
+    return {method: "POST", path: "/v1/changes", body: {names: {one: flag("--one", ""), many: flag("--many", ""), ...(has("--review") ? {review: flag("--review", "")} : {})}}};
   }
   if (cmd === "--change-sync-file") { // a JSON array of rows, or {changes: [rows], skipped?: {repo, age}} (the poll's pre-filter counts, #1998)
-    if (arg == null || valued.has(arg)) throw new Error("--change-sync-file needs a file: --change-sync-file rows.json");
     let raw; try { raw = fs.readFileSync(arg, "utf8"); } catch (err) { throw new Error("cannot read " + arg + ": " + err.message); }
     let j; try { j = JSON.parse(raw); } catch (err) { throw new Error(arg + " is not JSON: " + err.message); }
     if (Array.isArray(j)) return {method: "POST", path: "/v1/changes", body: {changes: j}};
     if (!j || !Array.isArray(j.changes)) throw new Error(arg + " must hold a JSON array of change rows, or {changes: [rows], skipped}");
     return {method: "POST", path: "/v1/changes", body: {changes: j.changes, ...(j.skipped && typeof j.skipped === "object" ? {skipped: j.skipped} : {})}};
   }
-  if (arg == null || String(arg).startsWith("--") || !String(arg).trim()) throw new Error(cmd + " needs the change's id: " + cmd + " 'repo!41'");
+  if (!String(arg).trim()) throw new Error(cmd + " needs the change's id: " + cmd + " 'repo!41'");
   const id = String(arg).trim();
   if (cmd === "--change-remove") return {method: "POST", path: "/v1/changes/" + encodeURIComponent(id) + "/action", body: {action: "remove"}};
   const body = {id};
-  for (const k of ["title", "state", "url", "repo", "ref", "source", "target", "base", "pipeline", "author", "updated", "role"]) if (has(argv, "--" + k)) body[k] = flag(argv, "--" + k, "");
-  for (const k of ["parent", "agent"]) if (has(argv, "--" + k)) { const v = flag(argv, "--" + k, ""); body[k] = v === "none" || v === "" ? null : v; }
-  if (has(argv, "--conflicts")) { const v = flag(argv, "--conflicts", ""); if (!["yes", "no"].includes(v)) throw new Error("--conflicts takes yes or no"); body.conflicts = v === "yes"; }
-  if (has(argv, "--keep")) { const v = flag(argv, "--keep", ""); if (!["yes", "no"].includes(v)) throw new Error("--keep takes yes or no"); body.keep = v === "yes"; }
-  if (has(argv, "--approvals")) { const m = /^(\d+)(?:\/(\d+))?$/.exec(flag(argv, "--approvals", "")); if (!m) throw new Error("--approvals takes have/need: --approvals 1/2"); body.approvals = {have: +m[1], ...(m[2] != null ? {need: +m[2]} : {})}; }
+  for (const k of ["title", "state", "url", "repo", "ref", "source", "target", "base", "pipeline", "author", "updated", "role"]) if (has("--" + k)) body[k] = flag("--" + k, "");
+  for (const k of ["parent", "agent"]) if (has("--" + k)) { const v = flag("--" + k, ""); body[k] = v === "none" || v === "" ? null : v; }
+  if (has("--conflicts")) { const v = flag("--conflicts", ""); if (!["yes", "no"].includes(v)) throw new Error("--conflicts takes yes or no"); body.conflicts = v === "yes"; }
+  if (has("--keep")) { const v = flag("--keep", ""); if (!["yes", "no"].includes(v)) throw new Error("--keep takes yes or no"); body.keep = v === "yes"; }
+  if (has("--approvals")) { const m = /^(\d+)(?:\/(\d+))?$/.exec(flag("--approvals", "")); if (!m) throw new Error("--approvals takes have/need: --approvals 1/2"); body.approvals = {have: +m[1], ...(m[2] != null ? {need: +m[2]} : {})}; }
   let latest;
-  if (has(argv, "--comments-file")) latest = readJson(flag(argv, "--comments-file", ""), "comments");
-  if (has(argv, "--comments")) {
-    const m = /^(\d+)\/(\d+)$/.exec(flag(argv, "--comments", ""));
+  if (has("--comments-file")) latest = readJson(flag("--comments-file", ""), "comments");
+  if (has("--comments")) {
+    const m = /^(\d+)\/(\d+)$/.exec(flag("--comments", ""));
     if (!m) throw new Error("--comments takes open/total: --comments 3/7");
     body.comments = {open: +m[1], total: +m[2], ...(latest ? {latest} : {})};
   } else if (latest) body.comments = {open: latest.filter(c => c && !c.resolved).length, total: latest.length, latest};
@@ -641,17 +750,58 @@ export function chatTargetOf(rowText) {
 // ---------------------------------------------------------------- CLI entry
 // --board [--once]: the terminal board (bridge/termboard.mjs), read-only GETs, never the server.
 // main(argv, profile): the whole CLI — the quick client commands (--say,
-// --status[-clear], --deploy-in, --deploy-wait) that just talk to an
+// --status[-clear], --deploy-in, --deploy-wait; --feedback files a GitHub issue, bridge/feedback.mjs) that just talk to an
 // already-running bridge and exit, or else parses the server flags and
 // calls startBridge.
+// The CLI's requests (instructions-to-code plan, item 4): a bridge that is restarting refuses connections for a few
+// seconds, and every caller used to retry by hand. A refused connection (the request never arrived) is retried for any
+// method; a connection that broke mid-request only for a GET or a request marked `retry: "safe"` (an idempotent add: the
+// bridge answers a repeat with the first row). Up to retryMs (BRIDGE_CLI_RETRY_MS, default 10 s), backing off from
+// 250 ms to 2 s; one line on stderr when it starts waiting. Anything else (an HTTP error) is answered at once.
+export const CLI_RETRY_MS = 10000;
+const RETRY_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]), BROKEN_CODES = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED"]);
+export async function cliFetch(url, opts = {}, {retryMs = process.env.BRIDGE_CLI_RETRY_MS != null && process.env.BRIDGE_CLI_RETRY_MS !== "" ? +process.env.BRIDGE_CLI_RETRY_MS : CLI_RETRY_MS, fetchImpl = globalThis.fetch, log = m => console.error(m)} = {}) {
+  const {retry, ...init} = opts || {};
+  const safe = retry === "safe" || String(init.method || "GET").toUpperCase() === "GET";
+  const until = Date.now() + Math.max(0, retryMs || 0);
+  let wait = 250, told = false;
+  for (;;) {
+    try { return await fetchImpl(url, init); } catch (err) {
+      const code = (err && err.cause && err.cause.code) || (err && err.code) || "";
+      const again = RETRY_CODES.has(code) || (safe && BROKEN_CODES.has(code));
+      if (!again || Date.now() + wait > until) throw err;
+      if (!told) { log("the bridge is not answering (" + code + "); retrying for up to " + Math.round(retryMs / 1000) + " s"); told = true; }
+      await new Promise(r => setTimeout(r, wait));
+      wait = Math.min(wait * 2, 2000);
+    }
+  }
+}
 export function main(argv, profile) {
-  const PORT = +(flag(argv, "--port", process.env.BRIDGE_PORT || 8787));
-  const HOST = flag(argv, "--host", process.env.BRIDGE_HOST || "127.0.0.1");
-  const TOKEN = flag(argv, "--token", process.env.BRIDGE_TOKEN || "");
-  const base = () => `http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}`;
+  // One parse against the command table (bridge/cli.mjs): an unknown command or flag, a flag with no value or a missing
+  // argument exits 2 with the usage line, before any request and without ever starting a server.
+  let P; try { P = cliParse(argv); } catch (err) { if (!(err instanceof CliError)) throw err; console.error(err.message); process.exit(2); }
+  const cmd = P.cmd, is = c => cmd === c, flag = (n, d) => P.get(n, d), has = n => P.has(n);
+  if (is("--help")) { console.log(cliHelp()); process.exit(0); }
+  const fetch = cliFetch; // every request below: retried while the bridge restarts, except the install path's two (once)
+  // --deploy-in and --deploy-wait sit in a build script's install step (`--deploy-in 20 && --deploy-wait || true`): a bridge
+  // that is down means nobody can see or hold the countdown, so they ask once and the install goes ahead at once instead
+  // of after up to 10 s of retries (to-do #48).
+  const fetchOnce = (url, init) => cliFetch(url, init, {retryMs: 0});
+  if (is("--worktree-sweep")) { // every worktree of a repo: dry run unless --apply (to-do #133); no bridge needed
+    try { const r = worktreeSweep(path.resolve(P.pos.repo), {apply: has("--apply")}); console.log(worktreeSweepText(r)); process.exit(0); }
+    catch (err) { console.error("--worktree-sweep: " + String(err.stderr || err.message).trim().split("\n")[0]); process.exit(1); }
+  }
+  if (is("--feedback") || is("--feedback-flush")) { // file feedback on the Agent Console as a GitHub issue (to-do #96): no bridge needed
+    process.exit(runFeedback({argv: P.canon, stateDir: flag("--state-dir", path.join(os.homedir(), (profile && profile.stateDirName) || ".claude-bridge"))}));
+  }
+  // Which bridge: tools/bridge-target.mjs (audit A1), never a port of our own. --port/--host win, then this profile's
+  // environment, then its bridge.json; a profile that names no bridge is refused (exit 2) before anything is sent.
+  const TARGET = resolveOrExit({port: has("--port") ? flag("--port") : null, host: flag("--host", null), token: flag("--token", null)}, {who: "bridge"});
+  const PORT = TARGET.port, TOKEN = TARGET.token;
+  const base = () => TARGET.url;
   const authHeaders = () => { const h = {"content-type": "application/json"}; if (TOKEN) h.authorization = "Bearer " + TOKEN; return h; };
 
-  const imagePaths = argv.flatMap((a, i) => a === "--image" && argv[i + 1] !== undefined ? [argv[i + 1]] : []); // --image <path>, repeatable: pictures for --say / --done
+  const imagePaths = P.all("--image"); // --image <path>, repeatable: pictures for --say / --done
   const uploadImages = async () => { // each picture → POST /v1/images; answers the ids, in order
     const ids = [];
     for (const p of imagePaths) {
@@ -663,24 +813,46 @@ export function main(argv, profile) {
     }
     return ids;
   };
-  const replyTo = has(argv, "--reply-to") ? replyFlag(flag(argv, "--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
-  if (has(argv, "--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
-  const agentCmd = ["--agent-start", "--agent-msg", "--agent-status", "--agent-done", "--agent-paused", "--agent-resumed", "--agent-label", "--agent-link", "--agent-queued", "--agent-ship", "--agent-progress", "--agent-image", "--agent-update", "--agent-link-change"].find(c => has(argv, c));
-  if (has(argv, "--board")) { // the terminal board (web board plan batch 3): read-only, GETs only, no board key; see termboard.mjs
-    runTermBoard(argv).then(code => process.exit(code), err => { console.error("board: " + err.message); process.exit(1); });
+  const replyTo = has("--reply-to") ? replyFlag(flag("--reply-to", "")) : null; // --reply-to 12 (his row) or note:3190: the note quotes it (#1448)
+  if (has("--reply-to") && !replyTo) { console.error("--reply-to takes a row number (12) or a note (note:3190)"); process.exit(2); }
+  // --closes (closesArg) on --say, --done and --agent-done: checked before the note goes; afterNote ticks those rows once it
+  // is delivered, or, with no --closes, prints the open for-claude rows as a reminder (todoReminder). A reminder that
+  // cannot be fetched is left out quietly; a tick that fails exits 1 so the AI sees it.
+  const noteCmd = ["--say", "--done", "--agent-done"].includes(cmd);
+  let closes = null;
+  if (noteCmd) { try { closes = closesArg(argv); } catch (err) { console.error(err.message); process.exit(2); } }
+  const afterNote = async () => {
+    if (!closes) {
+      try { const r = await fetch(base() + "/v1/todos", {headers: authHeaders()}); if (r.ok) { const t = todoReminder(((await r.json()) || {}).todos); if (t) console.log(t); } } catch { /* the reminder is a nicety */ }
+      return 0;
+    }
+    let code = 0;
+    for (const id of closes) {
+      try {
+        const r = await fetch(base() + "/v1/todos/" + id + "/action", {method: "POST", headers: authHeaders(), body: JSON.stringify({action: "done", force: true})}); // the note says it finished: a started row too
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status);
+        console.log("to-do #" + id + ": done");
+      } catch (err) { console.error("could not tick to-do #" + id + ": " + err.message); code = 1; }
+    }
+    return code;
+  };
+  const agentCmd = cmd.startsWith("--agent-") ? cmd : null;
+  if (is("--board")) { // the terminal board (web board plan batch 3): read-only, GETs only, no board key; see termboard.mjs
+    runTermBoard(P.canon).then(code => process.exit(code), err => { console.error("board: " + err.message); process.exit(1); });
     return;
   }
-  // --change-filters first (should-fix 3): the poll asks `--change-filters --json --change-list`, so a bridge from before the
-  // filters answers its --change-list (a JSON array the poll reads as "no filters") instead of starting a server
-  const changeCmd = ["--change-filters", "--change-upsert", "--change-sync-file", "--change-remove", "--change-list", "--changes-names"].find(c => has(argv, c));
+  // the poll asks `--change-filters --json --change-list`, so a bridge from before the filters answers its --change-list (a
+  // JSON array the poll reads as "no filters"); the table takes --change-list as a flag of --change-filters (should-fix 3)
+  const changeCmd = cmd.startsWith("--change-") || is("--changes-names") ? cmd : null;
   if (changeCmd) { // the Changes panel (#1977): see changeArgs
     let r; try { r = changeArgs(argv, changeCmd); } catch (err) { console.error(err.message); process.exit(2); }
     fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
       .then(async res => {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
-        if (changeCmd === "--change-filters") console.log(has(argv, "--json") ? JSON.stringify(filtersForPoll(j)) : filtersText(j));
-        else if (changeCmd === "--change-list") console.log(has(argv, "--json") ? JSON.stringify(has(argv, "--all") ? j.changes || [] : (j.changes || []).filter(c => c.state === "draft" || c.state === "open"), null, 1) : changesText(j.changes || [], {all: has(argv, "--all")}));
+        if (changeCmd === "--change-filters") console.log(has("--json") ? JSON.stringify(filtersForPoll(j)) : filtersText(j));
+        else if (changeCmd === "--change-list") console.log(has("--json") ? JSON.stringify(has("--all") ? j.changes || [] : (j.changes || []).filter(c => c.state === "draft" || c.state === "open"), null, 1) : changesText(j.changes || [], {all: has("--all")}));
         else if (changeCmd === "--change-remove") console.log("change " + decodeURIComponent(r.path.split("/")[3]) + ": removed");
         else if (changeCmd === "--changes-names") console.log("names: " + (j.names ? j.names.one + " / " + j.names.many + (j.names.review ? " / " + j.names.review : "") : "Change / Changes"));
         else if (changeCmd === "--change-upsert" && j.skipped && !(j.changes || []).length) console.log("change " + r.body.id + ": not stored (filtered: " + Object.keys(j.skipped)[0] + ")");
@@ -690,20 +862,38 @@ export function main(argv, profile) {
       .catch(err => { console.error("could not reach the bridge's changes: " + err.message); process.exit(1); });
     return;
   }
-  const todoCmd = ["--todo-add", "--todo-done", "--todo-undo", "--todo-delete", "--todo-block", "--todo-unblock", "--todo-order", "--todo-closes-on", "--todo-list"].find(c => has(argv, c));
+  const jiraCmd = cmd.startsWith("--jira-") ? cmd : null;
+  if (jiraCmd) { // the web board's Jira lane (docs/plans/2026-12-10-jira.md): see jiraArgs
+    let r; try { r = jiraArgs(argv, jiraCmd); } catch (err) { console.error(err.message); process.exit(2); }
+    fetch(base() + r.path, {method: r.method, headers: authHeaders(), body: JSON.stringify(r.body)})
+      .then(async res => {
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
+        console.log(jiraCmd === "--jira-clear" ? "jira: cleared" : jiraText(j));
+        process.exit(0);
+      })
+      .catch(err => { console.error("could not reach the bridge's Jira lane: " + err.message); process.exit(1); });
+    return;
+  }
+  const todoCmd = cmd.startsWith("--todo-") || is("--question-close") ? cmd : null;
   if (todoCmd) { // the To-do panel (#1856): see todoArgs
     let r; try { r = todoArgs(argv, todoCmd); } catch (err) { console.error(err.message); process.exit(2); }
-    fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {})})
+    fetch(base() + r.path, {method: r.method, headers: authHeaders(), ...(r.body ? {body: JSON.stringify(r.body)} : {}), ...(todoCmd === "--todo-add" || /^--todo-(done|undo|start)$/.test(todoCmd) ? {retry: "safe"} : {})}) // an add answers a repeat with the first row; a tick twice is one tick
       .then(async res => {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error && j.error.message || "HTTP " + res.status);
         const waitsText = t => t && t.waits && t.waits.length ? " · waits on " + t.waits.map(w => w.todo != null ? "#" + w.todo : w.change != null ? "change " + w.change + (w.problem ? " (" + w.problem + ")" : "") : `agent "${w.label}"`).join(", ") : "";
         const closesText = t => t && !t.done && t.closesOn && t.closesOn.length ? " · closes when " + t.closesOn.map(closeText).join(" or ") : "";
-        if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has(argv, "--all"), ready: has(argv, "--ready"), kind: has(argv, "--kind") ? flag(argv, "--kind", "") : ""}));
-        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); }
+        if (todoCmd === "--todo-sync-file") console.log(r.body.source + " sync: " + ["added", "updated", "done", "reopened"].map(k => ((j[k] || []).length) + " " + k).join(", "));
+        else if (todoCmd === "--todo-list") console.log(todosText(j.todos || [], {all: has("--all"), ready: has("--ready"), kind: has("--kind") ? flag("--kind", "") : ""}));
+        else if (todoCmd === "--todo-add" && j.dup) console.log("already #" + j.todo.id + ": " + j.todo.title + " (the same row was added " + "a moment ago; no twin made)");
+        else if (todoCmd === "--todo-start") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.work ? "started (agent " + j.todo.work.label + ")" : "not started"));
+        else if (todoCmd === "--todo-add") { console.log("to-do #" + j.todo.id + " added: " + j.todo.title + waitsText(j.todo) + closesText(j.todo) + (j.todo.links && j.todo.links.length ? " · linked to change " + j.todo.links.map(l => l.change).join(", ") : "") + (j.todo.done ? " · already done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : "")); if (r.body.noDetail) console.error("warning: #" + j.todo.id + " has no detail; whoever opens it later sees only the title. Next time " + TODO_NO_DETAIL_MSG.replace(/ \(or.*$/, "") + "."); }
+        else if (todoCmd === "--todo-priority") console.log("to-do #" + r.path.split("/")[3] + ": " + ((j.todo && j.todo.priority) || "normal") + " priority");
         else if (todoCmd === "--todo-order") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.order ? "step " + j.todo.order : "no step"));
         else if (todoCmd === "--todo-block" || todoCmd === "--todo-unblock") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (waitsText(j.todo).slice(3) || "ready") + closesText(j.todo)));
         else if (todoCmd === "--todo-closes-on") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.done ? "done" + (j.todo.doneNote ? " (" + j.todo.doneNote + ")" : "") : (closesText(j.todo).slice(3) || "closes on nothing")));
+        else if (todoCmd === "--question-close") console.log("to-do #" + r.path.split("/")[3] + ": " + (j.todo && j.todo.outcome || "closed") + (j.todo && j.todo.doneNote ? " (" + j.todo.doneNote + ")" : ""));
         else console.log("to-do #" + r.path.split("/")[3] + ": " + (todoCmd === "--todo-delete" ? "deleted" : j.todo && j.todo.done ? "done" : "open"));
         process.exit(0);
       })
@@ -731,83 +921,84 @@ export function main(argv, profile) {
     const session = String(process.env.CLAUDE_CODE_SESSION_ID || "");
     if (body.event === "start" && /^[\w.:-]{1,64}$/.test(session)) body.session = session; // only for the duplicate warning (#2009)
     fetch(base() + "/v1/agents", {method: "POST", headers: authHeaders(), body: JSON.stringify(body)})
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : "")); process.exit(0); })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); if (j.dup) console.error(agentDupWarning(body.id, j.dup)); console.log("agent " + j.agent.id + ": " + j.agent.state + (body.event === "msg" ? ", " + j.agent.messages.length + " messages" : body.event === "progress" ? ", " + body.done + (body.total ? " of " + body.total : "") : "")); process.exit(agentCmd === "--agent-done" ? await afterNote() : 0); })
       .catch(err => { console.error("could not report agent " + body.id + ": " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
-    const said = flag(argv, "--say", ""), text = (said.startsWith("--") ? "" : said).trim();
-    if (!text && !imagePaths.length) { console.error("--say needs the text of the note (or --image <path>)"); process.exit(2); }
-    uploadImages().then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag(argv, "--from", "terminal"), app: flag(argv, "--app", "night-roll"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(0); })
+  if (is("--say")) { // a note for the chat client (and the chat session): post it to the running bridge and exit
+    const text = String(P.pos.text || "").trim();
+    uploadImages().then(images => fetch(base() + "/v1/inbox", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, from: flag("--from", "terminal"), ...(has("--app") ? {app: flag("--app", "")} : {}), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("note #" + j.id + " delivered to the bridge" + (j.images ? " with " + j.images.length + " image" + (j.images.length > 1 ? "s" : "") : "")); process.exit(await afterNote()); })
       .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--forward")) { // hand a message to another app's session: a terminal message tagged for --app, marked as forwarded from --from-app
-    const valued = new Set(["--app", "--from-app", "--port", "--host", "--token", "--forward"]);
-    const after = flag(argv, "--forward", ""), last = argv[argv.length - 1], prev = argv[argv.length - 2];
-    const text = (!after.startsWith("--") && after ? after : !last.startsWith("--") && !valued.has(prev) ? last : "").trim(); // the text follows --forward or ends the line
-    const app = flag(argv, "--app", "");
-    if (!text || !app) { console.error("--forward needs --app <id> and the text: --forward --app tuner \"text\""); process.exit(2); }
-    fetch(base() + "/v1/terminal", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, app, fwd: flag(argv, "--from-app", "night-roll")})})
+  if (is("--peer-send")) { // a message to the other bridge's AI (README "Peer mailbox"):  --peer-send "text" [--to work] [--re n]
+    const text = String(P.pos.text).trim(), re = +flag("--re", 0) || 0;
+    fetch(base() + "/v1/peer/send", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, ...(flag("--to", "") ? {to: flag("--to", "")} : {}), ...(re ? {re} : {})})})
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("sent to " + j.to + (j.re ? " (reply to #" + j.re + ")" : "")); process.exit(0); })
+      .catch(err => { console.error("peer message not sent: " + err.message); process.exit(1); });
+    return;
+  }
+  if (is("--forward")) { // hand a message to another app's session: a terminal message tagged for --app, marked as forwarded from --from-app
+    const text = String(P.pos.text).trim(), app = flag("--app", "");
+    fetch(base() + "/v1/terminal", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, app, fwd: flag("--from-app", "night-roll")})})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log(j.ids ? "forwarded to " + j.apps.join(", ") + " (#" + j.ids.join(", #") + ")" : "message #" + j.id + " forwarded to " + app); process.exit(0); })
       .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--done")) { // the AI answers terminal row n: the note lands in row n's OWN app, and the row is marked done:  --done 12 "text"
-    const i = argv.indexOf("--done"), id = +argv[i + 1], text = (argv[i + 2] && !argv[i + 2].startsWith("--") ? argv[i + 2] : "").trim();
+  const row = () => +String(P.pos.row).replace(/^#/, "");
+  if (is("--done")) { // the AI answers terminal row n: the note lands in row n's OWN app, and the row is marked done:  --done 12 "text"
+    const id = row(), text = String(P.pos.text || "").trim();
     if (!(id > 0)) { console.error("--done needs a row number: --done 12 \"text\""); process.exit(2); }
-    uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag(argv, "--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
-      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(0); })
+    uploadImages().then(images => fetch(base() + "/v1/terminal/done", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, from: flag("--from", "terminal"), ...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})})}))
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " done" + (j.note ? ", note #" + j.note + " delivered to " + j.app : "")); process.exit(await afterNote()); })
       .catch(err => { console.error("could not finish #" + id + ": " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--react")) { // the AI answers terminal row n with a tapback, no words (#1817): the row is done and his bubble shows it:  --react 12 ❤️  (👍 👎 ‼️ ❓; "" takes it off)
-    const i = argv.indexOf("--react"), id = +argv[i + 1], emoji = String(argv[i + 2] || "").trim();
+  if (is("--react")) { // the AI answers terminal row n with a tapback, no words (#1817): the row is done and his bubble shows it:  --react 12 ❤️  (👍 👎 ‼️ ❓; "" takes it off)
+    const id = row(), emoji = String(P.pos.emoji || "").trim();
     if (!(id > 0)) { console.error("--react needs a row number and a reaction: --react 12 ❤️"); process.exit(2); }
     fetch(base() + "/v1/terminal/react", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, emoji})})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + (j.reaction ? " reacted " + j.reaction : " reaction removed")); process.exit(0); })
       .catch(err => { console.error("could not react to #" + id + ": " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--read")) { // the AI saw terminal row n and it needs no answer (a "thanks"): marks it read, sends no note (#1753):  --read 12
-    const id = +argv[argv.indexOf("--read") + 1];
+  if (is("--read")) { // the AI saw terminal row n and it needs no answer (a "thanks"): marks it read, sends no note (#1753):  --read 12
+    const id = row();
     if (!(id > 0)) { console.error("--read needs a row number: --read 12"); process.exit(2); }
     fetch(base() + "/v1/terminal/read", {method: "POST", headers: authHeaders(), body: JSON.stringify({id})})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " read"); process.exit(0); })
       .catch(err => { console.error("could not mark #" + id + " read: " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--to-chat")) { // the AI hands terminal row n to the sender's song chat (#1189): the row is done, its app gets a short note and the words as a kind:"chat" note the app runs in that chat:  --to-chat 12 [--song <path>] ["note"]
-    const valued = new Set(["--app", "--song", "--from", "--port", "--host", "--token", "--to-chat"]);
-    const i = argv.indexOf("--to-chat"), id = +argv[i + 1], after = argv[i + 2] || "", last = argv[argv.length - 1], prev = argv[argv.length - 2];
-    const text = (after && !after.startsWith("--") ? after : last !== argv[i + 1] && !last.startsWith("--") && !valued.has(prev) ? last : "").trim(); // the note follows the row number or ends the line
+  if (is("--to-chat")) { // the AI hands terminal row n to the sender's song chat (#1189): the row is done, its app gets a short note and the words as a kind:"chat" note the app runs in that chat:  --to-chat 12 [--song <path>] ["note"]
+    const id = row(), text = String(P.pos.note || "").trim();
     if (!(id > 0)) { console.error("--to-chat needs a row number: --to-chat 12 [--song albums/x/y.mid] [\"note\"]"); process.exit(2); }
-    fetch(base() + "/v1/terminal/chat", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, song: flag(argv, "--song", ""), from: flag(argv, "--from", "terminal")})})
+    fetch(base() + "/v1/terminal/chat", {method: "POST", headers: authHeaders(), body: JSON.stringify({id, text, song: flag("--song", ""), from: flag("--from", "terminal")})})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("#" + j.id + " sent to the song chat for " + j.songTitle + " (" + j.song + ") in " + j.app + ": note #" + j.note + ", chat note #" + j.chat); process.exit(0); })
       .catch(err => { console.error("could not send #" + id + " to the song chat: " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--status") || has(argv, "--status-clear")) { // "what's running" — post it to the running bridge and exit, mirroring --say
-    const text = has(argv, "--status-clear") ? "" : flag(argv, "--status", "").trim();
-    fetch(base() + "/v1/status", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, app: flag(argv, "--app", "night-roll"), ...(flag(argv, "--msg", "") ? {msg: +flag(argv, "--msg", "")} : {})})}) // --msg n: the app comes from terminal row n
+  if (is("--status") || is("--status-clear")) { // "what's running" — post it to the running bridge and exit, mirroring --say
+    const text = is("--status-clear") ? "" : String(P.pos.text || "").trim();
+    fetch(base() + "/v1/status", {method: "POST", headers: authHeaders(), body: JSON.stringify({text, ...(has("--app") ? {app: flag("--app", "")} : {}), ...(flag("--msg", "") ? {msg: +flag("--msg", "")} : {})})}) // --msg n: the app comes from terminal row n
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log(text ? "status set" : "status cleared"); process.exit(0); })
       .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--deploy-in")) { // an install's heads-up: post it to the running bridge and exit, mirroring --status (--app names the app being installed)
-    const inSec = +flag(argv, "--deploy-in", "15");
-    fetch(base() + "/v1/deploy", {method: "POST", headers: authHeaders(), body: JSON.stringify({inSec, app: flag(argv, "--app", "night-roll")})})
+  if (is("--deploy-in")) { // an install's heads-up: post it to the running bridge and exit, mirroring --status (--app names the app being installed)
+    const inSec = +String(P.pos.seconds == null ? "15" : P.pos.seconds).replace(/^#/, "");
+    fetchOnce(base() + "/v1/deploy", {method: "POST", headers: authHeaders(), body: JSON.stringify({inSec, ...(has("--app") ? {app: flag("--app", "")} : {})})})
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error && j.error.message || "HTTP " + r.status); console.log("deploy warning: " + j.inSec + "s"); process.exit(0); })
       .catch(err => { console.error("could not reach the bridge on port " + PORT + ": " + err.message); process.exit(1); });
     return;
   }
-  if (has(argv, "--deploy-wait")) { // blocks a build script's own relaunch step until the countdown has run out AND nobody has held it — polls, never pushes (--app: the same app as its --deploy-in)
-    const giveUpAt = Date.now() + 60 * 60 * 1000, statusUrl = base() + "/v1/status?app=" + encodeURIComponent(flag(argv, "--app", "night-roll"));
+  if (is("--deploy-wait")) { // blocks a build script's own relaunch step until the countdown has run out AND nobody has held it — polls, never pushes (--app: the same app as its --deploy-in)
+    const giveUpAt = Date.now() + 60 * 60 * 1000, statusUrl = base() + "/v1/status" + (has("--app") ? "?app=" + encodeURIComponent(flag("--app", "")) : "");
     (async () => {
       for (;;) {
         let j;
-        try { const r = await fetch(statusUrl, {headers: authHeaders()}); j = await r.json(); }
+        try { const r = await fetchOnce(statusUrl, {headers: authHeaders()}); j = await r.json(); }
         catch (err) { console.log("deploy-wait: bridge unreachable — going ahead"); process.exit(0); }
         const waiting = (j && j.deployInMs > 0) || !!(j && j.deployHold);
         if (!waiting) { console.log("deploy-wait: clear to install"); process.exit(0); }
@@ -817,11 +1008,10 @@ export function main(argv, profile) {
     })();
     return;
   }
-  // a client command this build does not know (should-fix 3: a newer poll or skill on an older CLI) never starts a
-  // second server on the real port: it is refused here, before parseOpts
-  const stray = argv.find(a => /^--(change|changes|todo|todos|agent|agents)-/.test(String(a)));
-  if (stray) { console.error("unknown command " + String(stray).slice(0, 60) + ": this bridge does not know it (update claude-bridge); no server was started"); process.exit(2); }
-  const opts = parseOpts(argv, profile);
+  // only the server's own form gets here (--serve, or server flags and no command): cliParse refused anything else, so a
+  // mistyped command or one this build does not know never starts a second server on the real port
+  if (!P.spec.serve) { console.error(cmd + ": no handler in this build; no server was started"); process.exit(2); }
+  const opts = parseOpts(P.canon, profile);
   startBridge(opts, profile);
 }
 
@@ -830,7 +1020,7 @@ export function main(argv, profile) {
 // what profile.repo supplies, or the flag/env, is used; missing both is a
 // hard error.
 function parseOpts(argv, profile) {
-  const PORT = +(flag(argv, "--port", process.env.BRIDGE_PORT || 8787));
+  const PORT = +(flag(argv, "--port", process.env.BRIDGE_PORT || LEGACY_PORT)); // the server itself: the launch agent names its port; LEGACY_PORT keeps the default profile's old start line working
   const HOST = flag(argv, "--host", process.env.BRIDGE_HOST || "127.0.0.1");
   const TOKEN = flag(argv, "--token", process.env.BRIDGE_TOKEN || "");
   const repoFlag = flag(argv, "--repo", profile.repo);
@@ -870,7 +1060,15 @@ function parseOpts(argv, profile) {
   const awakeRaw = [flag(argv, "--awake", ""), process.env.BRIDGE_AWAKE, profile.awake].map(awakeSetting).find(v => v != null);
   let hookProfile = "home"; try { hookProfile = JSON.parse(fs.readFileSync(path.join(STATE_DIR, "hook.json"), "utf8")).profile || "home"; } catch (err) { if (err.code !== "ENOENT") hookProfile = "unreadable"; }
   const AWAKE = awakeRaw === "on" ? "on" : awakeRaw ? "off" : hookProfile === "home" && process.platform === "darwin" ? "on" : "off";
-  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE};
+  // Board approvals with a Mac confirmation (bridge/macconfirm.mjs): --mac-confirm or BRIDGE_MAC_CONFIRM=1; off by default.
+  const MAC_CONFIRM = macConfirmSetting(has(argv, "--mac-confirm"), process.env.BRIDGE_MAC_CONFIRM);
+  // A native Mac notification when an agent finishes and no board tab will show it (bridge/notify.mjs): --mac-notify
+  // on|off, else BRIDGE_MAC_NOTIFY, else profile.macNotify, else on (on a Mac). A value it does not know: the default.
+  const notifyRaw = [flag(argv, "--mac-notify", ""), process.env.BRIDGE_MAC_NOTIFY, profile.macNotify].map(notifySetting).find(v => v != null);
+  const MAC_NOTIFY = notifyRaw ? notifyRaw === "on" : process.platform === "darwin";
+  // The board key is kept across restarts (bridge/board.mjs boardKeyAt); --rotate-board-key or BRIDGE_ROTATE_BOARD_KEY=1 makes a new one.
+  const ROTATE_BOARD_KEY = rotateBoardKeySetting(has(argv, "--rotate-board-key"), process.env.BRIDGE_ROTATE_BOARD_KEY);
+  return {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams, WEB, WEB_NOTE, HOSTS, CLAUDE_NOTE, BOARD, BOARD_NOTE, AWAKE, MAC_CONFIRM, MAC_NOTIFY, ROTATE_BOARD_KEY};
 }
 
 // startBridge(opts, profile): builds and starts the HTTP server. Returns
@@ -881,18 +1079,66 @@ export function startBridge(opts, profile) {
 const {PORT, HOST, TOKEN, REPO, JOBS_DIR, KEEP_MS, STATE_DIR, CLAUDE_MODE, CLAUDE_BIN, CLAUDE_DEFAULT_MODEL, COMPACT_AT, upstreams} = opts;
 const CLAUDE_NOTE = opts.CLAUDE_NOTE || "";
 const WEB = opts.WEB === "none" ? "none" : "open", WEB_NOTE = opts.WEB_NOTE || "", HOSTS = opts.HOSTS || []; // a caller that builds its own opts keeps today's open bridge
-// The web board: the key lives in memory only (review S1): a new one at every start; the page reloads itself once on a
-// stale key. profile.boardApp names the conversation (default chat, NR Chat's); a bad one turns the board off.
+// The web board: the key is kept in <state-dir>/board-key (0600) and reused at every start, so an open board reconnects
+// by itself (review S1 as revised by Josh, 2026-12-12 msg 262); --rotate-board-key makes a new one (open boards then show
+// the Reload bar). profile.boardApp names the conversation (default chat, Agent Console's); a bad one turns the board off.
 const BOARD_APP_OF = boardAppOf(profile.boardApp);
 const BOARD_ON = (opts.BOARD == null || opts.BOARD === "on") && !BOARD_APP_OF.error, BOARD_APP = BOARD_APP_OF.app || "chat";
 const BOARD_NOTE = BOARD_APP_OF.error || (opts.BOARD_NOTE ? "did not understand --board-page/BRIDGE_BOARD " + String(opts.BOARD_NOTE).slice(0, 40) : "");
-const BOARD_KEY = BOARD_ON ? makeBoardKey() : "", BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardBuild = buildReader(path.join(new URL("./board/", import.meta.url).pathname, "SOURCE"), fs), boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN), inboxReactOk = rateGate(INBOX_REACTS_PER_MIN);
+const BOARD_KEY_AT = BOARD_ON ? boardKeyAt(path.join(STATE_DIR, "board-key"), {rotate: !!opts.ROTATE_BOARD_KEY}) : {key: "", how: "", note: ""};
+const BOARD_KEY = BOARD_KEY_AT.key, BOARD_DIR = new URL("./board/", import.meta.url).pathname, boardBuild = buildReader(path.join(new URL("./board/", import.meta.url).pathname, "SOURCE"), fs), boardSendOk = rateGate(), boardTickOk = rateGate(BOARD_TICKS_PER_MIN), boardAnswerOk = rateGate(BOARD_ANSWERS_PER_MIN), boardReactOk = rateGate(BOARD_REACTS_PER_MIN), boardShotOk = rateGate(BOARD_SHOTS_PER_MIN), inboxReactOk = rateGate(INBOX_REACTS_PER_MIN);
+// Board approvals (bridge/macconfirm.mjs): permission and blocked cards are decidable with no tailnet listener, and the
+// board's Allow counts only after the bridge's own Mac dialog. Needs the board on. One dialog at a time.
+const MAC_CONFIRM = !!opts.MAC_CONFIRM && BOARD_ON, CONFIRM_RUNNER = process.env.BRIDGE_MAC_CONFIRM_RUNNER || "", confirmOk = rateGate(CONFIRMS_PER_MIN);
+let confirmOpen = null; // the ask id whose dialog is on screen
 const SESSIONS_FILE = path.join(STATE_DIR, "sessions.json");
 const INBOX_FILE = path.join(STATE_DIR, "inbox.json");
 const STATUS_FILE = path.join(STATE_DIR, "status.json");
 const AGENTS_FILE = path.join(STATE_DIR, "agents.json");
+// Agent notices (bridge/notify.mjs, docs/plans/2026-12-11-agent-notify.md): one per finished top-level agent or new card.
+// A board tab that can show notifications, or an app (x-nr-app), long-polls GET /v1/board/notices; while one does (or did in the last
+// BOARD_NOTIFY_GRACE_MS) the notice goes to it, otherwise to the Mac's own notification (MAC_NOTIFY). Never both.
+const MAC_NOTIFY = !!opts.MAC_NOTIFY, NOTIFY_RUNNER = process.env.BRIDGE_MAC_NOTIFY_RUNNER || "", macNotifyOk = rateGate(MAC_NOTIFIES_PER_MIN);
+const BOARD_NOTIFY_GRACE_MS = +process.env.BRIDGE_BOARD_NOTIFY_GRACE_MS || 35000; // tests may shorten it
+const NOTICE_ACK_MS = +process.env.BRIDGE_NOTICE_ACK_MS || 10000; // a board notice not fetched by then goes to the Mac (a frozen or closed tab)
+const notices = [], noticeWaiters = new Set(), noticeBoot = crypto.randomBytes(6).toString("hex"); // boot: a tab's cursor from an older start is reset
+let noticeLast = 0, noticeAcked = 0, boardNoticeAt = 0, boardTabAt = 0, notifySeen = null; // boardTabAt: a board tab (not an app) polled
+// The one-time job cleanup at start (to-do #187, agentsJobsCleanup): jobs whose agent ended, or that ended once before and
+// were listed again, stop claiming to run. Before the notify seed, so a restart never announces them.
+try { const b0 = agentsLoad(AGENTS_FILE); if (b0.last || b0.agents.length || b0.young.length) { const ended = agentsJobsCleanup(b0, {archive: agentsArchiveRead(AGENTS_FILE)}); if (ended.length) { agentsSave(AGENTS_FILE, b0); for (const e of ended) console.log(`job cleanup: ended ${e.id} "${e.label}" (${e.why})`); } } } catch (err) { console.error("job cleanup: " + err.message); }
+try { const b0 = agentsLoad(AGENTS_FILE); notifySeen = notifyChanges(null, [...(b0.agents || []), ...(b0.young || []).filter(a => a.state === "failed")]).seen; } catch (err) {} // seeded at start: a restart never replays
+// A taker: a board tab (its key) or an app (x-nr-app: Agent Console / the iPad post their own notification and ack it the
+// same way, docs/plans/2026-12-11-app-parity.md), so the bridge never shows a second one on the Mac.
+const boardNotifies = () => noticeWaiters.size > 0 || Date.now() - boardNoticeAt < BOARD_NOTIFY_GRACE_MS;
+function notice(n) {
+  if (boardNotifies()) {
+    const no = ++noticeLast;
+    notices.push({n: no, at: Date.now(), ...n});
+    while (notices.length > NOTICES_MAX) notices.shift();
+    for (const w of [...noticeWaiters]) w();
+    console.log(`notice #${no} [${n.kind}] to the board: ${n.body.slice(0, 80)}`);
+    setTimeout(() => { if (noticeAcked < no) { console.log(`notice #${no}: the board did not take it`); macNotice(n); } }, NOTICE_ACK_MS).unref(); // a tab that froze or closed: the Mac shows it
+  } else macNotice(n);
+}
+function macNotice(n) {
+  if (MAC_NOTIFY && macNotifyOk()) {
+    runNotify(n.body, n.title, {runner: NOTIFY_RUNNER, url: noticeUrl("http://" + (HOST === "0.0.0.0" || HOST === "localhost" ? "127.0.0.1" : HOST) + ":" + PORT, n), log: s => console.error(s)});
+    console.log(`notice [${n.kind}] to the Mac: ${n.body.slice(0, 80)}`);
+  } else console.log(`notice [${n.kind}] not shown (${MAC_NOTIFY ? "more than " + MAC_NOTIFIES_PER_MIN + " a minute" : "no board tab, --mac-notify off"}): ${n.body.slice(0, 80)}`);
+}
+// Every save of agents.json goes through here: it notices the rows that just finished. A young row only for a failed
+// spawn (a helper done inside its first minute is never listed: no noise).
+function saveAgents(box) {
+  agentsSave(AGENTS_FILE, box);
+  try { const r = notifyChanges(notifySeen, [...(box.agents || []), ...(box.young || []).filter(a => a.state === "failed")]); notifySeen = r.seen; for (const a of r.fire) notice(agentNotice(a)); } catch (err) { console.error("notify: " + err.message); }
+  queueSoon(); // a worker that just left the Work column may free a slot (QUEUE READY)
+}
+let queueTimer = null; // QUEUE READY (bridge/queue.mjs): one check shortly after agents.json changes, after the request's own to-do settle
+function queueSoon() { if (queueTimer) return; queueTimer = setTimeout(() => { queueTimer = null; queueReadyCheck(null); }, envMs("BRIDGE_QUEUE_SOON_MS", 1500)); queueTimer.unref(); }
+const APP_KEYS_FILE = path.join(STATE_DIR, "app-keys.json"); // the paired apps' keys (bridge/actor.mjs): hashes only
 const TODOS_FILE = path.join(STATE_DIR, "todos.json"); // the To-do panel (#1856): bridge/todos.mjs
 const CHANGES_FILE = path.join(STATE_DIR, "changes.json"); // the Changes panel (#1977): bridge/changes.mjs. Absent until the first write
+const JIRA_FILE = path.join(STATE_DIR, "jira.json"); // the web board's Jira lane: bridge/jira.mjs. Absent until the poll's first Jira round
 const CHANGES_BODY_MAX = 1024 * 1024; // 100 rows with their comments
 // The `changes` hint on GET /v1/todos: kept in memory so a to-do poll reads no extra file. Served while rows exist, or while
 // the filters hide some and a poll reported within 7 days (#1998 review R4 and should-fix 4: the panel must not vanish with
@@ -904,6 +1150,7 @@ const changesHintSet = b => { changesHint.last = b.last; changesHint.rows = b.ch
 const CHANGES_HIDDEN_HINT_MS = 7 * 24 * 3600 * 1000;
 const changesHintOn = () => changesHint.rows > 0 || (changesHint.hidden > 0 && Date.now() - changesHint.checkedAt < CHANGES_HIDDEN_HINT_MS);
 const changeFiltersOk = rateGate(30); // POST /v1/changes/filters: 30 a minute (review R1)
+const changeFiltersDryOk = rateGate(60); // POST /v1/changes/filters/dry-run: 60 a minute (to-do #195)
 const agentActs = [], AGENT_ACT_MAX = +process.env.BRIDGE_AGENT_ACT_MAX || 10, AGENT_ACT_WINDOW_MS = 60 * 1000; // pause/resume requests in the last minute (BRIDGE_AGENT_ACT_MAX: tests only) // the Agents panel (#1503): bridge/agents.mjs
 const agentAutos = [], AGENT_AUTO_MAX = +process.env.BRIDGE_AGENT_AUTO_MAX || 300; // automatic agent events in the last minute, one global bucket (review R3; BRIDGE_AGENT_AUTO_MAX: tests only)
 let appState = null; // {composing, mic, t} — POST /v1/app-state from the client
@@ -1219,6 +1466,14 @@ function inboxAll() { const j = readJSON(INBOX_FILE, {last: 0, notes: []}); retu
 // which app a note / terminal message / status line is for: "night-roll" (also what legacy untagged rows and requests mean), "guitar", "tuner", any string
 const DEFAULT_APP = "night-roll";
 const appIdOf = v => String(v == null || v === "" ? DEFAULT_APP : v).replace(/[^\w.-]/g, "_").slice(0, 40) || DEFAULT_APP;
+// The commit this bridge process loaded (one git call at start, from the checkout the server file lives in) and when it started.
+const STARTED_AT = new Date().toISOString();
+const [RUN_COMMIT, RUN_BRANCH] = (() => { try { const r = spawnSync("git", ["-C", path.dirname(new URL(import.meta.url).pathname), "rev-parse", "HEAD", "--abbrev-ref", "HEAD"], {encoding: "utf8", timeout: 3000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"]}); const l = String(r.stdout || "").trim().split("\n"); return r.status === 0 && /^[0-9a-f]{40}$/.test(l[0]) ? [l[0], l[1] || ""] : ["", ""]; } catch (err) { return ["", ""]; } })();
+// The app a CLI call means when it names none (--say, --status, --deploy-*; the CLI sends no app unless --app is given): the
+// profile's own (profile.defaultApp, else profile.boardApp), so a chat-only bridge never files a note under an app no client
+// reads (audit A3). A profile with neither keeps night-roll. The apps always name theirs.
+const CLI_APP = profile.defaultApp || profile.boardApp ? appIdOf(profile.defaultApp || profile.boardApp) : DEFAULT_APP;
+const appOrCliDefault = v => v == null || v === "" ? CLI_APP : v;
 const forApp = (row, app) => appIdOf(row.app) === app;
 // rows trimmed off the live files (the last 200 stay) are appended to archive/<file>-YYYY-MM.jsonl, never dropped
 function archiveRows(name, rows) { if (!rows.length) return; try { const dir = path.join(STATE_DIR, "archive"); fs.mkdirSync(dir, {recursive: true}); fs.appendFileSync(path.join(dir, name + "-" + new Date().toISOString().slice(0, 7) + ".jsonl"), rows.map(r => JSON.stringify(r)).join("\n") + "\n"); } catch (err) { console.error("archive " + name + ": " + err.message); } }
@@ -1269,17 +1524,39 @@ const NO_KEEPER_NOTE = "No auto-restart on this Mac: start Claude in the termina
 function keeperSeen() { try { return Date.now() - fs.statSync(path.join(STATE_DIR, "keeper.json")).mtimeMs < 10 * 60000; } catch { return false; } }
 function inboxAdd(text, from, app, extra) { const box = inboxAll(); const note = {id: ++box.last, t: Date.now(), app: appIdOf(app), from: String(from || "terminal").slice(0, 40), text: String(text).slice(0, 4000), ...(extra || {})}; box.notes.push(note); archiveRows("inbox", box.notes.slice(0, -200)); box.notes = box.notes.slice(-200); writeJSON(INBOX_FILE, box); notePush(note); return note; }
 // Reply-to (#1448): a message or note may quote an earlier one. replyTo {kind: "note"|"msg", id, snippet}: "note" = an inbox note (the AI's),
-// "msg" = a terminal row (the person's). {kind: "agent", agent: "<agent id>", snippet} (#1842): a message about an Agents-panel
-// row; the watcher prints "[about agent <id>: <snippet>]" so the AI can look the agent up. {kind: "todo", id} (#1856, #2013):
+// "msg" = a terminal row (the person's). {kind: "agent", agent: "<row id>"} (#1842, reply everywhere): a message about a Work
+// row; a row in the store gets its own label and work kind (agent | job | service), the watcher prints
+// "[re agent|job|service <id> "<label>"] text". {kind: "change", change: "<id>"}: an MRs row, stored with its ref and title
+// ("[re change <id> "<title>"] text"; not in the store: no quote). {kind: "todo", id} (#1856, #2013):
 // a To-do row (Reply on it); the id must name a stored row and the snippet is always its stored title (a client's is ignored),
 // else the quote is dropped; the watcher prints "TERMINAL MSG #n [app]: [re to-do #<id> "<title>"] text". A missing
 // msg/note snippet is filled from the stored row/note.
-function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").replace(/^\s*\[[^\]\n]{1,40}\]\s*/, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim(); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
+function replySnippet(text) { const t = String(text || "").replace(/<context>[\s\S]*?<\/context>/g, "").trim().replace(APP_TAG_RE, "").replace(/\(screenshot: [^)]*\)/g, "").replace(/\s+/g, " ").trim().replace(/^\(screenshot only\)$/, "\u{1F4F7} picture"); return t.length > 160 ? t.slice(0, 159).trimEnd() + "\u2026" : t; } // ~2 lines of the chat's quote strip (#1779)
+const rowTitle = t => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > 160 ? s.slice(0, 159).trimEnd() + "\u2026" : s; }; // a Work or MR row's own title, on one line
+// Every stored quote carries `who`, the words its strip names (served.mjs replyWho; to-do #179): clients draw it.
+const REPLY_REFUSED = {error: {code: "bad-reply", message: "the message quotes something the bridge does not have or take, so it was not sent"}}; // to-do #195: never a silent drop to a plain message
 function replyRef(r) {
+  const x = replyRefOf(r);
+  if (!x) return x;
+  let names = null;
+  if (x.kind === "change") try { names = changesLoad(CHANGES_FILE).names || null; } catch (err) { /* none: "Change" */ }
+  return {...x, who: replyWho(x, names)};
+}
+function replyRefOf(r) {
   if (!r || typeof r !== "object") return undefined;
-  if (r.kind === "agent") { // an Agents-panel row he asks about (#1842): its id for the AI, its label and state as the quote
+  if (r.kind === "agent") { // a Work row he asks about (#1842; Reply on any row, "reply everywhere"): its id for the AI, its label as the quote
     const agent = String(r.agent || "").replace(/\s+/g, " ").trim().slice(0, 120), snippet = replySnippet(r.snippet).slice(0, 200);
-    return agent ? {kind: "agent", id: 0, agent, snippet} : snippet ? {kind: "note", id: 0, snippet} : undefined;
+    if (!agent) return snippet ? {kind: "note", id: 0, snippet} : undefined;
+    let a = null; try { a = agentsFind(agentsLoad(AGENTS_FILE), agent); } catch (err) { /* no store: the client's words */ }
+    if (!a) return /^[\w.:@-]+$/.test(agent) && snippet ? {kind: "agent", id: 0, agent, snippet} : snippet ? {kind: "note", id: 0, snippet} : undefined; // a row not (or no longer) in the hot list: the client's quote, as before (an id of plain characters only: the watcher prints it bare)
+    const work = a.task ? (a.task.type === "workflow" ? "job" : a.task.service ? "service" : "job") : "agent"; // the Work lane's kinds: a workflow counts as a job
+    return {kind: "agent", id: 0, agent: String(a.id).slice(0, 120), work, snippet: rowTitle(a.label || a.id)}; // the label is the store's, never the client's
+  }
+  if (r.kind === "change") { // an MRs-panel row (Reply on it): its id for the AI; ref and title from the store, else no quote
+    const id = typeof r.change === "string" ? r.change.trim() : "";
+    if (!id || id.length > 80) return undefined;
+    let c = null; try { const box = changesLoad(CHANGES_FILE); c = box && box.changes.find(x => x.id === id); } catch (err) { /* none */ }
+    return c ? {kind: "change", id: 0, change: c.id, ref: String(changeRef(c)).slice(0, 40), snippet: rowTitle(c.title || c.id)} : undefined;
   }
   if (r.kind === "todo") { // a To-do row replied to (#1856, #2013): its number for the AI, its title as the quote
     // The id must be a whole number naming a row in the store, and the title is always the store's: a client's snippet is
@@ -1292,14 +1569,24 @@ function replyRef(r) {
   }
   const kind = r.kind === "msg" || r.kind === "row" ? "msg" : "note", id = Math.floor(+r.id);
   if (!(id > 0)) { const sn = replySnippet(r.snippet).slice(0, 200); return sn ? {kind, id: 0, snippet: sn} : undefined; } // a message saved before ids were kept: the quote alone
-  let snippet = replySnippet(r.snippet);
-  if (!snippet) { const src = kind === "msg" ? terminalAll().msgs.find(m => m.id === id) : inboxAll().notes.find(n => n.id === id); snippet = src ? replySnippet(src.text) || (src.images ? "\u{1F5BC} picture" : "") : ""; }
+  // the stored row's words, stripped here (its <context> and [App] tag off: replySnippet), never the client's when the row is
+  // held (to-do #195: one strip, served); a row no longer held keeps the client's quote
+  const src = kind === "msg" ? terminalAll().msgs.find(m => m.id === id) : inboxAll().notes.find(n => n.id === id);
+  const snippet = src ? replySnippet(src.text) || (src.images ? "\u{1F5BC} picture" : "") : replySnippet(r.snippet);
   return {kind, id, snippet: snippet.slice(0, 200)};
 }
 // Every answer to his row quotes that row (#1779): `--done n` and the helper's quick answers carry replyTo {kind: "msg", id: n}
 // unless the caller named another. Old clients ignore the field and show the note as before.
 const rowReply = row => replyRef({kind: "msg", id: row.id});
-// Apps whose notes also go out as Apple Push (NR Chat: the chat IS the app, so a reply should reach a closed app). The canned acks
+// A message he sends replying on a To-do row carries that row's facts (kind, priority, status, waits, worker) as of now, so the
+// watcher's `[re to-do #n ...]` line answers "what is this row?" without a --todo-list call (plan item 10). Messages only:
+// notes keep the plain replyTo.
+function withTodoFacts(r) {
+  if (!r || r.kind !== "todo") return r;
+  let f = null; try { f = todoFacts(todosRow(todosLoad(TODOS_FILE), r.id)); } catch (err) { /* no store: the plain reply */ }
+  return f ? {...r, facts: f} : r;
+}
+// Apps whose notes also go out as Apple Push (Agent Console: the chat IS the app, so a reply should reach a closed app). The canned acks
 // (auto) stay quiet; a quick answer (auto + quick) is a real reply and pushes.
 const NOTE_PUSH_APPS = ["chat"];
 const QUIET_APPS = ["chat"]; // apps whose messages get ticks only while any watcher is live or the AI is busy: no canned "busy" note, no helper answer (Josh #1439)
@@ -1349,12 +1636,12 @@ const terminalWaiters = new Set(); // long-polls parked on GET /v1/terminal?wait
 const terminalReachable = app => [...terminalPolledAt].some(([id, t]) => (app == null || id === appIdOf(app)) && Date.now() - t < 90000); // no app = any watcher
 function terminalAll() { const j = readJSON(TERMINAL_FILE, {last: 0, msgs: []}); return j && Array.isArray(j.msgs) ? j : {last: 0, msgs: []}; }
 // src/label: which app a Front Desk message came from and one line of its context; oneoff: the Front Desk was not being read, so the app asks for a one-off answer instead
-function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20)}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
+function terminalAdd(text, shot, app, fwd, extra) { const box = terminalAll(); const e = extra || {}; const nowT = Date.now(); const m = {id: ++box.last, t: nowT, receivedAt: nowT, app: appIdOf(app), ...(fwd ? {fwd: appIdOf(fwd)} : {}), ...(e.src ? {src: String(e.src).slice(0, 40)} : {}), ...(e.label ? {label: String(e.label).slice(0, 80)} : {}), ...(e.oneoff ? {oneoff: true} : {}), ...(e.acked ? {acked: true} : {}), ...(e.quick ? {quick: true} : {}), ...(e.hold ? {hold: e.hold} : {}), ...(e.kind ? {kind: String(e.kind).slice(0, 20)} : {}), ...(e.ask ? {ask: String(e.ask).slice(0, 64)} : {}), ...(e.device ? {device: String(e.device).replace(/[^\w.-]/g, "").slice(0, 64)} : {}), ...(e.replyTo ? {replyTo: e.replyTo} : {}), ...(e.react ? {react: e.react} : {}), ...(e.peer ? {peer: e.peer} : {}), ...(e.todo ? {todo: {id: +e.todo.id, kind: String(e.todo.kind || "").slice(0, 20), ...(e.todo.default ? {default: String(e.todo.default).slice(0, 120)} : {})}} : {}), text: String(text || "").slice(0, 8000), shot: shot ? String(shot).slice(0, 500) : null}; box.msgs.push(m); archiveRows("terminal", box.msgs.slice(0, -200)); box.msgs = box.msgs.slice(-200); writeJSON(TERMINAL_FILE, box); return m; }
 const FRONT_DESK = "front-desk", WORKERS = ["night-roll", "guitar", "tuner", "chat", "piano"], workerName = id => id.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" "); // "guitar" -> "Guitar", a hyphenated id -> two capitalised words
 function terminalMark(id, patch) { const box = terminalAll(); const m = box.msgs.find(x => x.id === id); if (m) { Object.assign(m, patch); writeJSON(TERMINAL_FILE, box); } }
 // Ticks (WhatsApp style): receivedAt = the row is stored (set in terminalAdd), deliveredAt = the AI watcher printed it, readAt = the AI acted on it (--status --msg, --done, a helper ANSWERED). Additive; the first value wins; read implies delivered.
 function terminalRead(id) { const box = terminalAll(), m = box.msgs.find(x => x.id === id); if (!m || m.readAt) return; const now = Date.now(); m.readAt = now; if (!m.deliveredAt) m.deliveredAt = now; writeJSON(TERMINAL_FILE, box); }
-const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}), ...tickText(m, device), ...(m.device ? {device: m.device} : {}), ...(m.replyTo ? {replyTo: m.replyTo} : {})})); // text/device/replyTo (web board review R3): a client draws a message another device (or the board) sent; old builds ignore them; text left out for the caller's own rows and capped (tickText) // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
+const tickRows = (app, device) => terminalAll().msgs.filter(m => m.acked && m.receivedAt && appIdOf(m.app) === app && !m.fwd).slice(-30).map(m => ({id: m.id, t: m.t, receivedAt: m.receivedAt, deliveredAt: m.deliveredAt || null, readAt: m.readAt || null, ...(m.reaction ? {reaction: m.reaction} : {}), ...tickText({text: shownText(m.text, m.device), device: m.device}, device), ...(m.device ? {device: m.device} : {}), ...(m.replyTo ? {replyTo: servedQuote(m.replyTo)} : {})})); // text/device/replyTo (web board review R3): a client draws a message another device (or the board) sent; old builds ignore them; text left out for the caller's own rows and capped (tickText) // reaction (#1817): the AI's tapback on his message, drawn on his bubble // a person's own messages from this app, for the app's poll
 // ---- one AI (#644 Phase 1): the instant reply, the watcher's multi-app long-poll, delivery marks
 const appsOf = raw => { const ids = String(raw == null ? "" : raw).split(",").map(x => x.trim()).filter(Boolean).map(appIdOf); return ids.length ? [...new Set(ids)] : [DEFAULT_APP]; }; // ?app=a,b,c — split BEFORE appIdOf, which turns a comma into "_"
 const clock = t => new Date(t).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
@@ -1374,7 +1661,7 @@ function startQuickAnswer(row) { // the offline answer: one read-only one-off, w
 }
 // #681: a plain question from an app while the AI is live. The same read-only helper judges: it answers, or says NEEDS_AI.
 const ROUTE_MS = +process.env.BRIDGE_ROUTE_MS || 25000; // BRIDGE_ROUTE_MS: tests only
-const ROUTE_ROOT = process.env.BRIDGE_ROUTE_ROOT || path.join(os.homedir(), "work", "night-roll"), ROUTE_REPOS = {"night-roll": "night-roll-daw", guitar: "night-roll-guitar", tuner: "night-roll-tuner", chat: "night-roll-daw", piano: "night-roll-piano"}; // app → the repo the helper reads (NR Chat, a chat-only app, asks about the whole project: the main repo)
+const ROUTE_ROOT = process.env.BRIDGE_ROUTE_ROOT || path.join(os.homedir(), "work", "night-roll"), ROUTE_REPOS = {"night-roll": "night-roll-daw", guitar: "night-roll-guitar", tuner: "night-roll-tuner", chat: "night-roll-daw", piano: "night-roll-piano"}; // app → the repo the helper reads (Agent Console, a chat-only app, asks about the whole project: the main repo)
 // profile.sys.route (optional): the app's own rule for every helper answer — e.g. what the helper must never volunteer from files it reads.
 // It is the app's vocabulary, so it lives in the app's profile; the profile's sys.common alone reaches no helper.
 const ROUTE_SYS = "You are a read-only helper deciding whether a message from an app can be answered right now without the main Claude session. Start your reply with exactly ANSWER: only if the message ONLY asks for information, and you can answer it confidently from files you read (Read, Glob, Grep) or from the commit list given with the message. Then answer in a few plain sentences. Questions about history (did we do X, when) are answered only from the given commit list or files you actually read; otherwise reply NEEDS_AI. Reply with exactly NEEDS_AI and nothing else when the message asks for anything to be built, changed, fixed, installed or decided, mixes a question with such a request, or you are not sure. You cannot reach the Worker, the terminal, open-items or the inbox: never say you forwarded, noted, queued or will do anything, because that is NEEDS_AI. You cannot change anything." + (profile.sys.route ? " " + profile.sys.route : "");
@@ -1453,25 +1740,28 @@ function routeEnd(job) { // ANSWER: the app gets the note, the row is done, the 
   terminalNotify();
 }
 // What a watcher's GET answers: the rows after `since` for any of these apps (a one-off front-desk row is the bridge's own, never listed). The first time an acked row is listed it is "picked up": one "Claude has #n now." note, once.
-function terminalPoll(apps, since) {
+// ahead (the AI's own watcher or hook only): its cursor is past the bridge's last row, which no real cursor can be (a test
+// run that inherited TERM_SEEN once wrote another bridge's ids into it, and #12, #13 sat undelivered). Then `since` means
+// nothing: list the app messages never delivered, and answer `ahead` so the caller sets its cursor back to `last`.
+function terminalPoll(apps, since, ahead = false) {
   const box = terminalAll(), now = Date.now();
   const heldAt = box.msgs.filter(m => m.hold && m.hold > now).map(m => m.id); // a row the read-only helper is still judging (#681): it and everything after it wait, so the cursor never skips it
   const cut = heldAt.length ? Math.min(...heldAt) : Infinity;
-  const rows = box.msgs.filter(m => m.id > since && m.id < cut && apps.includes(appIdOf(m.app)) && !m.oneoff && !m.helper);
+  const rows = box.msgs.filter(m => (ahead ? m.acked && !m.deliveredAt : m.id > since) && m.id < cut && apps.includes(appIdOf(m.app)) && !m.oneoff && !m.helper);
   const fresh = rows.filter(m => m.acked && !m.delivered);
   if (fresh.length) { for (const m of fresh) { m.delivered = now; if (!m.deliveredAt) m.deliveredAt = now; } writeJSON(TERMINAL_FILE, box); for (const m of fresh) if (m.quick) inboxAdd(`Claude has #${m.id} now.`, "terminal", m.app, {auto: true, routine: true}); }   // a live ack already said it (#686): the pickup note only follows an offline answer
-  return {last: Math.min(box.last, cut - 1), msgs: rows.map(m => ({...m, app: appIdOf(m.app)}))};
+  return {last: Math.min(box.last, cut - 1), msgs: rows.map(m => ({...m, app: appIdOf(m.app)})), ...(ahead ? {ahead: since} : {})};
 }
 function terminalNotify() { // a row was just added: answer every parked long-poll it belongs to
-  for (const w of [...terminalWaiters]) { const r = terminalPoll(w.apps, w.since); if (!r.msgs.length) continue; terminalWaiters.delete(w); clearTimeout(w.timer); stampPoll(w.apps, w.ear); if (w.ear) earDelivered("ear"); json(w.res, 200, r); }
+  for (const w of [...terminalWaiters]) { const r = terminalPoll(w.apps, w.since, w.ahead); if (!r.msgs.length) continue; terminalWaiters.delete(w); clearTimeout(w.timer); stampPoll(w.apps, w.ear); if (w.ear) earDelivered("ear"); json(w.res, 200, r); }
 }
 // ---- the ear's truth and the ladder (#1753, docs/plans/2026-12-04-robust-watcher.md). "Handed over" = at or below the
 // default watcher's cursor (term-seen-ai: the watcher moves it when it prints, the hook when it hands rows over), or, for an
 // app's own message, deliveredAt. Only rows after the ship-time watermark count, so history is never owed.
 const AI_APPS = ["night-roll", "guitar", "tuner", "chat", "piano", "front-desk"]; // term-watch.sh's default set
-const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(os.homedir(), ".claude", "improve", "history.jsonl"); // GET /v1/usage (bridge/usage.mjs): only ever read
+const USAGE_FILE = process.env.BRIDGE_USAGE_FILE || path.join(configDir(), "improve", "history.jsonl"); // this profile's config dir (bridge-target.mjs), never another's. GET /v1/usage (bridge/usage.mjs): only ever read
 const TERM_SEEN_AI = process.env.BRIDGE_TERM_SEEN || path.join(STATE_DIR, "term-seen-ai");
-const earCursor = () => { try { const n = parseInt(fs.readFileSync(TERM_SEEN_AI, "utf8").trim(), 10); return Number.isFinite(n) ? n : null; } catch (err) { return null; } };
+const earCursor = () => { try { const n = parseInt(fs.readFileSync(TERM_SEEN_AI, "utf8").trim(), 10); return Number.isFinite(n) && n <= terminalAll().last ? n : null; } catch (err) { return null; } }; // a cursor past the last row is bogus (see terminalPoll): count by deliveredAt instead
 const EAR_WATERMARK_FILE = path.join(STATE_DIR, "ear-watermark");
 const earWatermark = (() => { const w = readJSON(EAR_WATERMARK_FILE, null); if (w && Number.isFinite(+w.id)) return +w.id; const id = terminalAll().last; try { writeJSON(EAR_WATERMARK_FILE, {id, at: Date.now()}); } catch (err) { /* then every restart re-marks: still never history */ } return id; })();
 const envMs = (k, d) => +process.env[k] > 0 ? +process.env[k] : d; // BRIDGE_OWED_*, BRIDGE_ALARM_*, BRIDGE_EAR_SWEEP_MS: tests and drills only
@@ -1517,7 +1807,7 @@ function alarmText(kind, id) {
 function earSweep() {
   const now = Date.now(), state = aiStateOf();
   let kind = null, rows = [];
-  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi" && m.kind !== "todoready"); if (rows.length) kind = state; } // a TODO READY row is the bridge's, never his: no outage
+  if (state !== "live") { rows = notHandedOver(now).filter(m => m.kind !== "fyi" && m.kind !== "todoready" && m.kind !== "qexpired" && m.kind !== "queueready" && m.kind !== "stalled"); if (rows.length) kind = state; } // a TODO READY row is the bridge's, never his: no outage
   if (!kind) { const s = stalledRow(now); if (s) { kind = "stalled"; rows = [s]; } } // handed over and then nothing: the watcher exits on delivery, so this is checked in every state
   if (!kind) { if (outage) outageEnd(now); return; }
   if (!outage) outage = {start: now, kind, ids: new Set(), app: appIdOf(rows[0].app), alarmedAt: 0};
@@ -1541,9 +1831,31 @@ function outageEnd(now) {
   console.log(`ear outage over (${o.kind}, ${mins} min, #${ids.join(", #")}${o.alarmedAt ? ", Josh told" : ""}; repaired by ${line.repairedBy})`);
 }
 setInterval(() => { try { earSweep(); } catch (err) { console.error("ear sweep: " + err.message); } }, envMs("BRIDGE_EAR_SWEEP_MS", 15000)).unref();
+// ---- peer mailbox (bridge/peer.mjs; README "Peer mailbox"): off unless the peers file names this state dir. Each message
+// from the other bridge's AI becomes a kind:"peer" row in the chat app (the watcher prints PEER MSG, never owed) and a
+// "From <peer> Claude" note on the chat, so Josh sees all the traffic. At most PEER_PER_HOUR a peer an hour are kept.
+const PEER_APP = "chat";
+const peerSendOk = hourLimit(), peerRecvOk = hourLimit();
+function peerPoll() {
+  const cfg = peerConfig(STATE_DIR);
+  if (!cfg) return;
+  const {msgs, dropped} = peerDrain(STATE_DIR, cfg);
+  for (const d of dropped) console.error("peer mailbox: dropped " + d);
+  let added = 0;
+  for (const m of msgs) {
+    if (!peerRecvOk(m.from)) { console.error(`peer mailbox: dropped a message from ${m.from}: more than ${PEER_PER_HOUR} this hour`); continue; }
+    const row = terminalAdd(m.text, null, PEER_APP, null, {kind: "peer", peer: {from: m.from, ...(m.re ? {re: m.re} : {})}});
+    const re = m.re && m.re.snippet ? ` (reply to "${m.re.snippet}")` : "";
+    inboxAdd(`**From ${peerLabel(m.from)}** · peer message #${row.id}${re} · not from Josh\n\n${m.text}`, "peer", PEER_APP, {auto: true, peer: m.from});
+    console.log(`peer #${row.id} from ${m.from}: ${m.text.slice(0, 80)}`);
+    added++;
+  }
+  if (added) terminalNotify();
+}
+setInterval(() => { try { peerPoll(); } catch (err) { console.error("peer mailbox: " + err.message); } }, envMs("BRIDGE_PEER_POLL_MS", PEER_POLL_MS)).unref();
 // ---- one AI (#644 Phase 3): permission cards. In memory only: a restart loses the open cards (the hook re-POSTs the same id) and every grant (fail closed).
 const asks = new Map(); // id → card {id, kind: "permission"|"blocked", session, tool, summary, detail, repo, agent_type, app, hash, createdAt, expiresAt, status: open|allowed|denied|expired, decision}
-const grants = []; // {session, tool, hash, expires}: Josh's one-time OK for a blocked call. Never in a file the AI could write; consumed by GET /v1/grants
+const grants = []; // {session, agent ("" = the main thread), tool, hash, expires}: Josh's one-time OK for a blocked call. Never in a file the AI could write; consumed by GET /v1/grants
 const asksWaiters = new Set(); // long-polls parked on GET /v1/asks/:id?wait=N: {id, res, timer}
 const APNS_REGISTER_MAX = 4 * 1024; // a registration is four short strings; 413 past this
 const apns = createApns({dir: process.env.BRIDGE_APNS_DIR || path.join(STATE_DIR, "apns"), hosts: process.env.BRIDGE_APNS_TEST_HOST ? {development: process.env.BRIDGE_APNS_TEST_HOST, production: process.env.BRIDGE_APNS_TEST_HOST} : undefined, badge: () => pushBadge(), badgeGapMs: +process.env.BRIDGE_BADGE_GAP_MS || undefined}); // BRIDGE_BADGE_GAP_MS: tests only // push for new cards; key in <state>/apns/ (docs/apns.md)
@@ -1567,7 +1879,7 @@ for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) if (!process.listenerCount(si
 // bridge/parts/install.sh → <state>/parts/engine.json) or a one-shot Claude child writes takes of one part.
 // BRIDGE_PARTS_DIR/_PY/_SCRIPT point elsewhere (tests: node + a fake runner); the Agents row is applied in process.
 const PARTS_DIR = process.env.BRIDGE_PARTS_DIR || path.join(STATE_DIR, "parts");
-const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); agentsSave(AGENTS_FILE, box); };
+const partsAgent = body => { const box = agentsLoad(AGENTS_FILE); agentsSweep(box); agentsApply(box, body); saveAgents(box); };
 const parts = createParts({dir: PARTS_DIR, engineFile: path.join(PARTS_DIR, "engine.json"), py: process.env.BRIDGE_PARTS_PY === "node" ? process.execPath : process.env.BRIDGE_PARTS_PY || null,
   script: process.env.BRIDGE_PARTS_SCRIPT || new URL("./py/nr_parts.py", import.meta.url).pathname, claudeBin: CLAUDE_BIN, childEnv, claudeOk: () => claudeOk,
   busyOther: () => stems.running(), agentEvent: partsAgent, writerSys: profile.sys && profile.sys.part || undefined, noTaskpolicy: !!process.env.BRIDGE_PARTS_NO_TASKPOLICY,
@@ -1587,21 +1899,24 @@ function askJoin(agentId) {
   try {
     const open = [...asks.values()].filter(a => a.status === "open" && a.agent_id === agentId && a.kind !== "question").sort((p, q) => (p.kind === "permission" ? 0 : 1) - (q.kind === "permission" ? 0 : 1) || q.createdAt - p.createdAt)[0]; // a question is not "Waiting for your OK"
     const box = agentsLoad(AGENTS_FILE);
-    if (agentsAsk(box, agentId, open || null)) agentsSave(AGENTS_FILE, box);
+    if (agentsAsk(box, agentId, open || null)) saveAgents(box);
+    const label = agentsLabelOf(box, agentId); // a worker card names its worker (display only, never acted on)
+    if (label) for (const a of asks.values()) if (a.status === "open" && a.agent_id === agentId) a.worker = label;
   } catch (err) { console.error("ask join: " + err.message); }
 }
 // Unsaved files (#1702): `git status` in an agent's folders, in the background after the answer is sent. Its start (the
 // session's folder) and the first file it edits in another checkout record what was already changed there; when it
 // finishes, the files changed since are counted onto the row (`unsaved`). bridge/agents.mjs agentsDirty has the limits.
 const dirtRepo = new Map(); // folder → its checkout's top folder (so a known checkout costs no git run)
+const DIRTY_GIT_MS = +process.env.BRIDGE_DIRTY_GIT_MS > 0 ? +process.env.BRIDGE_DIRTY_GIT_MS : 3000; // each git run's cap (BRIDGE_DIRTY_GIT_MS: tests only, so a loaded runner's slow git is not read as "no checkout")
 function agentDirt(ev) {
   const id = String(ev && ev.agentId || "");
   if (!id) return;
-  const withBox = fn => { try { const box = agentsLoad(AGENTS_FILE); if (fn(box)) agentsSave(AGENTS_FILE, box); } catch (err) { console.error("agent unsaved files: " + err.message); } };
+  const withBox = fn => { try { const box = agentsLoad(AGENTS_FILE); if (fn(box)) saveAgents(box); } catch (err) { console.error("agent unsaved files: " + err.message); } };
   const first = (dir, file) => {
     const known = dirtRepo.get(dir);
     if (known && !agentsDirtyNeeds(agentsLoad(AGENTS_FILE), id, known)) return;
-    agentsDirty(dir, ROUTE_ROOT).then(info => {
+    agentsDirty(dir, ROUTE_ROOT, DIRTY_GIT_MS).then(info => {
       if (!info) return;
       if (dirtRepo.size > 500) dirtRepo.clear();
       dirtRepo.set(dir, info.repo);
@@ -1613,8 +1928,57 @@ function agentDirt(ev) {
   if (ev.event === "activity" && typeof ev.file === "string" && ev.file) first(path.dirname(path.resolve(ev.file)), ev.file);
   if (["stop", "handback", "launched"].includes(ev.event)) {
     const repos = agentsDirtyRepos(agentsLoad(AGENTS_FILE), id);
-    if (repos.length) Promise.all(repos.map(r => agentsDirty(r, ROUTE_ROOT))).then(infos => withBox(box => { const a = agentsDirtyStop(box, id, infos), b = agentsLinkSettle(box); return a || b; }));
+    if (repos.length) Promise.all(repos.map(r => agentsDirty(r, ROUTE_ROOT, DIRTY_GIT_MS))).then(infos => withBox(box => { const a = agentsDirtyStop(box, id, infos), b = agentsLinkSettle(box); return a || b; }));
   }
+}
+// A worker started with "To-do: #41" in its brief (instructions-to-code plan, item 1): those rows are started (todos.mjs
+// todosStart), never ticked. One log line per row.
+function todosStartFor(a, now = Date.now()) {
+  try {
+    const box = todosLoad(TODOS_FILE);
+    if (!todosReadable(TODOS_FILE)) return [];
+    const ids = todosStart(box, a.todoIds, a, now);
+    if (!ids.length) return ids;
+    todosSave(TODOS_FILE, box);
+    for (const id of ids) console.log(`to-do #${id}: started (agent ${a.id})`);
+    return ids;
+  } catch (err) { console.error("to-do start: " + err.message); return []; }
+}
+// A worker's delivered report (instructions-to-code plan, item 2), applied once (resultNew): the row's links from its
+// result block (commits, branch, change), a result row when it says done, one for-you row per handoff (any status). The
+// to-do ticks and reopenings follow from the settle (todos.mjs workCheck). The coordinator still reads the report, checks
+// it and sends the note. Answers whether the agents box changed (always: resultNew goes).
+const REPORT_HANDOFF_ROWS_MAX = 5;
+const FENCE = "`".repeat(3);
+function reportApply(box, a, now = Date.now()) {
+  delete a.resultNew;
+  const res = a.result;
+  if (!res) { console.log(`agent ${a.id}: report had no result block (nothing closes on it)`); return true; }
+  if (agentReportLinks(a, res, (changesCached() || {}).changes || null)) a.rev = ++box.last;
+  try {
+    if (!todosReadable(TODOS_FILE)) return true;
+    const tbox = todosLoad(TODOS_FILE);
+    const findAgent = id => agentsFind(box, id);
+    const label = String(a.label || a.id).replace(/\s+/g, " ").trim().slice(0, 200);
+    const made = [];
+    const add = body => { const o = {posted: true}; const t = todosAdd(tbox, body, now, findAgent, () => null, o); if (!o.dup) made.push(t); return t; };
+    const commits = resultHashes(res);
+    if (res.status === "done") {
+      const detail = "Proved by: " + (res.proof || "(the report gave no proof)") + (res.not_done ? "\nNot done: " + res.not_done : "") + (res.summary ? "\nSummary: " + res.summary : "") + (res.change ? "\nChange: " + res.change : "");
+      try { add({title: label, kind: "result", detail, from: {agent: a.id, ...(commits.length ? {commits: commits.slice(0, 10)} : {})}}); } catch (err) { console.error(`agent ${a.id}: result row: ${err.message}`); }
+    }
+    for (const h of (res.handoff || []).slice(0, REPORT_HANDOFF_ROWS_MAX)) {
+      const draft = h.draft ? FENCE + "draft to=" + h.who.replace(/[`\s]+/g, "_") + "\n" + h.draft.split(FENCE).join("` ` `") + "\n" + FENCE : "no draft";
+      const detail = [h.link || "", "Proof: " + (res.proof || "none given"), draft, "(from worker " + label + "'s report)"].filter(Boolean).join("\n");
+      try { add({title: "Tell " + h.who + ": " + h.what, kind: "for-you", detail, from: {agent: a.id}}); } catch (err) { console.error(`agent ${a.id}: handoff row: ${err.message}`); }
+    }
+    if (made.length) {
+      todosSave(TODOS_FILE, tbox);
+      for (const t of made) console.log(`to-do #${t.id} [${t.kind}]: from agent ${a.id}'s report`);
+      if (made.some(t => t.kind === "for-you")) badgeChanged();
+    }
+  } catch (err) { console.error("report rows: " + err.message); }
+  return true;
 }
 // An agent row's change (#2001): each row with none takes its one candidate from changes.json (agentsSettleChanges: the
 // change that names the agent, else the one whose source is its branch), and a Changes row that names no agent takes the
@@ -1660,13 +2024,13 @@ function asksSweep() {
   let expired = false;
   for (const a of asks.values()) {
     if (a.status === "open" && now >= a.expiresAt) { a.status = "expired"; a.decision = null; asksLog({ev: "expired", id: a.id, kind: a.kind, tool: a.tool}); askJoin(a.agent_id); expired = true; }
-    if (a.status === "open" && a.kind === "permission" && now - (a.polledAt || a.createdAt) > ASK_STALE_MS && ![...asksWaiters].some(w => w.id === a.id)) askGone(a, "its hook stopped waiting");
+    if (a.status === "open" && (a.kind === "permission" || a.waits) && now - (a.polledAt || a.createdAt) > ASK_STALE_MS && ![...asksWaiters].some(w => w.id === a.id)) askGone(a, "its hook stopped waiting");
     if (a.status !== "open" && now - a.expiresAt > 3600000) asks.delete(a.id);
   }
   for (let i = grants.length - 1; i >= 0; i--) if (grants[i].expires <= now) grants.splice(i, 1);
-  if (expired) badgeChanged();
+  if (expired) { badgeChanged(); questionRowsNow(); }
 }
-const askCard = a => ({id: a.id, kind: a.kind, tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
+const askCard = a => ({id: a.id, kind: a.kind, ...(a.waits ? {retry: true} : {}), ...(a.kind === "question" ? {} : {head: cardHead(a), ...cardButtons(a)}), tool: a.tool, summary: a.summary, detail: a.detail, what: a.what, reason: a.reason, blurb: askBlurb(a), repo: a.repo, agent_type: a.agent_type, app: a.app, createdAt: a.createdAt, expiresAt: a.expiresAt, ...(a.worker ? {worker: a.worker} : {}), ...(a.questions ? {questions: a.questions, waitUntil: a.waitUntil} : {})});
 const openAsks = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind !== "question").map(askCard); }; // what every app build draws as Allow/Deny
 const openCards = () => { asksSweep(); return [...asks.values()].filter(a => a.status === "open" && a.kind === "question").map(askCard); }; // the new kinds: only new builds read this field
 // The app icon's badge (O5): what waits on the person now — open cards of every kind plus ready for-you to-dos. Every push
@@ -1678,9 +2042,7 @@ function badgeTodos() {
   let st; try { st = fs.statSync(TODOS_FILE); } catch (err) { return 0; }
   const key = st.ino + ":" + st.mtimeMs + ":" + st.size;
   if (badgeTodosCache && badgeTodosCache.key === key) return badgeTodosCache.n;
-  const box = todosLoad(TODOS_FILE), byId = new Map(box.todos.map(x => [x.id, x]));
-  let n = 0;
-  for (const t of box.todos) if (!t.done && t.kind === "for-you" && !todoWaits(box, t, byId).length) n++;
+  const n = todosForYouCount(todosLoad(TODOS_FILE)); // the page's counts.forYou: issue, plan and ci rows are his backlog, not "waiting on you now"
   badgeTodosCache = {key, n};
   return n;
 }
@@ -1709,6 +2071,48 @@ const awakeReasons = () => {
   return n;
 };
 if (opts.AWAKE === "on") { const t = setInterval(() => awake.update(awakeReasons()), +process.env.BRIDGE_AWAKE_TICK_MS || 15000); t.unref(); setImmediate(() => awake.update(awakeReasons())); process.once("exit", () => awake.stop()); queueMicrotask(() => server.once("close", () => { clearInterval(t); awake.stop(); })); }
+// Record a decision on an open permission / blocked card: the tailnet approver's (source unset) or the board's ("board"
+// for a Deny, "board+mac-confirm" for anything the Mac dialog decided). Only these two gated paths call it.
+function decideAsk(a, decision, tapped, source) {
+  const id = a.id;
+  a.status = decision === "allow" ? "allowed" : "denied"; a.decision = decision;
+  askJoin(a.agent_id);
+  let grantRow;
+  if (decision === "allow" && a.kind === "blocked" && a.waits) { // a worker's refusal card: its waiting hook tells the worker to retry; the grant is that worker's (GET /v1/grants ?agent=)
+    if (a.hash) grants.push({session: a.session, agent: a.agent_id, tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
+  } else if (decision === "allow" && a.kind === "blocked") { // the asker's own grant: a worker's card (an older hook entry, no wait) is never the main thread's
+    if (a.hash) grants.push({session: a.session, agent: a.agent_id || "", tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
+    grantRow = terminalAdd(`Josh allowed this ${source ? "on the Mac (board + Mac confirmation)" : "on the iPad"}: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only the approver-gated paths write kind grant
+    terminalNotify();
+  }
+  const verb = a.waits ? (decision === "allow" ? "let worker \"" + String(a.worker || a.agent_type || "a worker").slice(0, 80) + "\" retry" : "left worker \"" + String(a.worker || a.agent_type || "a worker").slice(0, 80) + "\" refused") : decision === "allow" ? "allowed" : a.kind === "blocked" ? "left blocked" : "denied";
+  inboxAdd(`Josh ${verb}: ${a.tool} ${a.summary.slice(0, 120)}`, "terminal", tapped, {auto: true});
+  asksLog({ev: "decision", id, decision, kind: a.kind, tool: a.tool, app: tapped, ...(source ? {source} : {}), ...(grantRow ? {row: grantRow} : {})});
+  console.log(`ask ${id} ${decision}${source ? " (" + source + ")" : ""}`);
+  asksNotify(a);
+}
+// The board's Allow / Deny on a permission or blocked card (--mac-confirm only). Deny is recorded at once. Allow shows the
+// bridge's own Mac dialog, built from the stored card; only his Allow there allows. His Deny or the 60 s give-up denies.
+// One dialog at a time (a second Allow meanwhile is 409) and CONFIRMS_PER_MIN a minute (429).
+async function boardDecide(req, res, a) {
+  let raw; try { raw = await readBodyCapped(req, 4 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+  const r = boardDecision(req.headers["content-type"], raw);
+  if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
+  asksSweep();
+  const late = () => { asksLog({ev: "late", id: a.id, status: a.status, source: "board"}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); };
+  if (a.status !== "open") return late();
+  if (r.decision === "deny") { decideAsk(a, "deny", a.app, "board"); return json(res, 200, askReply(a)); }
+  if (confirmOpen) { refusedLog(`board allow refused (409): a Mac confirmation is already open (${confirmOpen})`); return json(res, 409, {error: {code: "already-open", message: "a Mac confirmation is already open: answer it first"}}); }
+  if (!confirmOk()) { refusedLog(`board allow refused (429): more than ${CONFIRMS_PER_MIN} confirmations a minute`); return json(res, 429, {error: {message: `slow down: at most ${CONFIRMS_PER_MIN} Mac confirmations a minute`}}); }
+  confirmOpen = a.id;
+  asksLog({ev: "confirm", id: a.id, kind: a.kind, tool: a.tool});
+  let allowed = false;
+  try { allowed = await runConfirm(confirmText(a), {runner: CONFIRM_RUNNER}); } finally { confirmOpen = null; }
+  asksSweep();
+  if (a.status !== "open") return late(); // decided, expired or gone while the dialog was up
+  decideAsk(a, allowed ? "allow" : "deny", a.app, "board+mac-confirm");
+  return json(res, 200, askReply(a));
+}
 const askReply = a => ({id: a.id, status: a.status, decision: a.decision || null, ...(a.answers ? {answers: a.answers} : {})});
 // what the waiting hook gets: once the answer went out as an ANSWER row, the poll carries the row's number instead of the
 // answers, so the session never gets the same answer twice (a deny reason and a row; code review of batch 2)
@@ -1751,21 +2155,222 @@ function questionLate(a) { // nobody is waiting for this answer any more: an ANS
   console.log(`ask ${a.id} answered after its hook left: terminal #${row.id}`);
   terminalNotify();
 }
-function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } if (a.status !== "open") badgeChanged(); } // every caller just closed the card (decided, answered, gone)
+function asksNotify(a) { for (const w of [...asksWaiters]) if (w.id === a.id) { asksWaiters.delete(w); clearTimeout(w.timer); json(w.res, 200, askReply(a)); } if (a.status !== "open") { badgeChanged(); if (a.kind === "question") questionRowsNow(); } } // every caller just closed the card (decided, answered, gone); a question card's To do row is ticked with it
+// ---- questions in the To do list (docs/plans/2026-12-11-todo-questions.md)
+// The card rows follow the open question cards: a row for each, ticked when its card closes (answered, expired, gone, or
+// lost to a restart), with how it ended. `box` is a loaded todos.json the caller saves; answers whether a row was added or ticked.
+const questionSkipLogged = new Set();
+function questionCardRows(box) {
+  const now = Date.now(), open = [...asks.values()].filter(a => a.kind === "question" && a.status === "open" && now < a.expiresAt);
+  const r = todosQuestionCards(box, open.map(a => ({id: a.id, app: a.app, questions: a.questions, expiresAt: a.expiresAt})), now, id => { const a = asks.get(id); return !a ? "" : {status: a.status === "open" ? "expired" : a.status, answers: a.answers}; }); // "": lost to a restart
+  const fresh = r.skipped.filter(id => !questionSkipLogged.has(id)); // once per card, not on every poll
+  for (const id of fresh) questionSkipLogged.add(id);
+  if (questionSkipLogged.size > 200) questionSkipLogged.clear();
+  if (fresh.length) console.log(`to-do: no room for question card${fresh.length === 1 ? "" : "s"} ${fresh.join(", ")}`);
+  for (const id of r.added) console.log(`to-do #${id} [question] card`);
+  for (const id of r.done) { const t = box.todos.find(x => x.id === id); console.log(`to-do #${id} [question] ${t ? t.outcome : "closed"}`); }
+  for (const id of r.reopened) console.log(`to-do #${id} [question] open again: its card is back`);
+  return r.added.length + r.done.length + r.removed.length + r.reopened.length > 0;
+}
+function questionRowsNow() {
+  if (!todosReadable(TODOS_FILE)) return; // a todos.json that does not parse is never overwritten
+  try { const box = todosLoad(TODOS_FILE); if (questionCardRows(box)) todosSave(TODOS_FILE, box); } catch (err) { console.error("question rows: " + err.message); }
+}
+// A note Claude sent (--say, --done): a row per QUESTION: line.
+const QUESTION_MIN_MS = +process.env.BRIDGE_QUESTION_MIN_MS > 0 ? +process.env.BRIDGE_QUESTION_MIN_MS : QUESTION_EXPIRES_MIN_MS; // the shortest `expires:` (BRIDGE_QUESTION_MIN_MS: tests and drills only)
+// QUESTION EXPIRED (docs/plans/2026-12-11-question-expiry.md): a note question that timed out tells the asking Claude what
+// it went with, through the watcher (tools/term-watch.sh, tools/ear-core.mjs). The bridge's own row: never owed, never an
+// outage. Filed under the row's app when a watcher reads that app, else the default one.
+function questionExpiredRows(list) {
+  for (const q of list || []) {
+    terminalAdd(q.title, null, AI_APPS.includes(appIdOf(q.app)) && appIdOf(q.app) !== FRONT_DESK ? q.app : DEFAULT_APP, null, {kind: "qexpired", todo: {id: q.id, kind: "question", ...(q.default ? {default: q.default} : {})}});
+    console.log(`to-do #${q.id} [question] timed out${q.default ? ": went with " + q.default.slice(0, 80) : ""}`);
+  }
+  if (list && list.length) terminalNotify();
+}
+function noteQuestionRows(note) {
+  if (!note || !/^QUESTION:/m.test(note.text || "") || !todosReadable(TODOS_FILE)) return;
+  try {
+    const box = todosLoad(TODOS_FILE), r = todosNoteQuestions(box, note, Date.now(), {minMs: QUESTION_MIN_MS});
+    if (r.added.length + r.updated.length + r.removed.length) { todosSave(TODOS_FILE, box); console.log(`to-do: note #${note.id} questions: ${r.added.length} added, ${r.updated.length} asked again, ${r.removed.length} superseded`); }
+  } catch (err) { console.error("question rows: " + err.message); }
+}
+// His own message (an app's or the board's send) replying to a note or to a question row: those note rows are answered.
+function questionReplied(replyTo, text = "") {
+  if (!replyTo || !(replyTo.id > 0) || (replyTo.kind !== "note" && replyTo.kind !== "todo") || !todosReadable(TODOS_FILE)) return;
+  try {
+    const box = todosLoad(TODOS_FILE), ids = todosQuestionsAnswered(box, replyTo.kind === "note" ? {note: replyTo.id} : {todo: replyTo.id}, Date.now(), text);
+    if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-do #${ids.join(", #")} [question] answered in the chat`); }
+  } catch (err) { console.error("question rows: " + err.message); }
+}
+// One sweep at startup: a result row an older bridge left open is ticked (results are records, born done), and the question
+// rows settle (a card lost to the restart, a note question past its expiry). Never on a todos.json that does not parse.
+function todosStartupSweep() {
+  if (!todosReadable(TODOS_FILE)) return;
+  try {
+    const box = todosLoad(TODOS_FILE), ids = todosSweepResults(box, Date.now());
+    if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-do #${ids.join(", #")} [result] ticked at startup: results are records`); }
+    todosSettled(null); // question rows: closed cards and timed-out notes leave the list
+  } catch (err) { console.error("to-do startup sweep: " + err.message); }
+}
+// Catch up's once-a-day note (to-do #150, bridge/catchup.mjs catchUpDigest): the first sweep of each local day posts
+// "Yesterday: N routine decisions, M worth a look" to the board's chat (auto: words to read, nothing wakes the AI), in
+// place of a Catch up list that grows with every routine tick. todos.json's digestDay keeps it to one a day across restarts.
+function catchUpDigestNote() {
+  if (!fs.existsSync(TODOS_FILE) || !todosReadable(TODOS_FILE)) return; // no to-dos yet: nothing to sum, no file made
+  try {
+    const box = todosLoad(TODOS_FILE), d = catchUpDigest(box, Date.now());
+    if (!d) return;
+    todosSave(TODOS_FILE, box);
+    if (d.text) { inboxAdd(d.text, "bridge", BOARD_APP, {auto: true}); console.log("catch up digest " + d.day + ": " + d.routine + " routine, " + d.worth + " worth a look"); }
+  } catch (err) { console.error("catch up digest: " + err.message); }
+}
 setInterval(asksSweep, 15000).unref(); // expiry and staleness happen on time even when nobody polls the status
+// A worker still waiting on the terminal's permission prompt after AGENT_PROMPT_NOTE_MS: one chat note per prompt
+// (agentsPromptNotes marks them; the caller saves the box first), in its app's thread (else the board's). Words to read,
+// never a terminal row, ask or grant (auto: kept out of the AI's input and pushes): nothing here wakes or drives the AI
+// (review R2, R4).
+const PROMPT_NOTE_MS = envMs("BRIDGE_PROMPT_NOTE_MS", AGENT_PROMPT_NOTE_MS);
+function promptNotes(due) {
+  for (const n of due) inboxAdd(`Worker "${String(n.label).slice(0, 80)}" is waiting on a permission prompt at the terminal: ${n.what}${PROMPT_WHY[n.why] ? " (" + PROMPT_WHY[n.why] + ")" : ""} (it clears at the worker's next step)`, "bridge", n.app && WORKERS.includes(appIdOf(n.app)) ? appIdOf(n.app) : BOARD_APP, {auto: true});
+}
+// A worker's refusal that stands (no Retry card, or it went unanswered): one chat note, words only, as promptNotes.
+// At most one a minute per worker: any local process can send the event, and its text is the sender's (security review).
+const refusedNoted = new Map();
+function refusedNote(a) {
+  const f = a.refused, why = REFUSED_WHY[f.why], now = Date.now();
+  if (now - (refusedNoted.get(a.id) || 0) < 60000) return;
+  refusedNoted.set(a.id, now); if (refusedNoted.size > 500) refusedNoted.clear();
+  inboxAdd(`Worker "${String(a.label || a.id).slice(0, 80)}" was refused by auto mode: ${f.what}${f.reason ? " (auto mode said: " + f.reason + ")" : ""}${why ? "; " + why : ""}. It goes on without it.`, "bridge", a.app && WORKERS.includes(appIdOf(a.app)) ? appIdOf(a.app) : BOARD_APP, {auto: true});
+}
+// A worker's worktree goes once its linked change merged or closed (to-do #133): checked every sweep, git runs only for a
+// row that has such a change and no final answer yet. Never forced; a worktree with unpushed work or a live process in it
+// stays, and the row says so (worktreeNote).
+function worktreeTick() {
+  try {
+    const c = changesHint.rows ? changesCached() : null;
+    if (!c || !c.changes.length) return;
+    const box = agentsLoad(AGENTS_FILE);
+    if (!agentsLoaded(box)) return;
+    let prot = null;
+    const done = agentsWorktreeCleanup(box, c.changes, (wt, ch) => worktreeCleanup(wt, prot || (prot = worktreeProtected()), ch));
+    if (!done.length) return;
+    saveAgents(box);
+    for (const d of done) console.log(`worktree: agent ${d.id} ${d.state}${d.note ? " (" + d.note + ")" : ""}`);
+  } catch (err) { console.error("worktree cleanup: " + err.message); }
+}
+// Stalled rows (to-do #176, bridge/agents.mjs agentStallOf): the sweep decides from facts, never from a worker's words.
+// A row that just turned stalled gets ONE watcher row of kind "stalled", its text made by stallLine from structured fields
+// ('STALLED agent <id> "<label>": <reason> since HH:MM'), delivered to the coordinator like QUEUE READY. The bridge's own
+// row: never owed, never an outage. The worktree's last commit counts as a sign of life (its reflog's mtime: no git run).
+const STALL_PROMPT_MS = envMs("BRIDGE_STALL_PROMPT_MS", AGENT_STALL_PROMPT_MS);
+const STALL_SILENT_MS = envMs("BRIDGE_STALL_SILENT_MS", AGENT_STALL_SILENT_MS);
+function stallRows(fresh) {
+  for (const n of fresh) { terminalAdd(stallLine(n), null, DEFAULT_APP, null, {kind: "stalled"}); console.log("stalled: " + stallLine(n)); }
+  if (fresh.length) terminalNotify();
+}
 setInterval(() => {
-  let rows = null;
-  try { const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); if (agentsLoaded(box)) rows = [...box.agents, ...box.young]; } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
-  try { changesPruned(); todosSettled(rows); } catch (err) { console.error("to-do settle: " + err.message); } // rows turn ready on time with no app open (#1953); old merged changes go (#1977); rows that grew old go (#1998)
+  let rows = null, listed = null;
+  try {
+    const box = agentsLoad(AGENTS_FILE), now = Date.now(), due = agentsPromptNotes(box, now, PROMPT_NOTE_MS), swept = agentsSweep(box, now);
+    const st = agentsLoaded(box) ? agentsStalls(box, now, {promptMs: STALL_PROMPT_MS, silentMs: STALL_SILENT_MS, facts: {commitAt: worktreeCommitAt}}) : {changed: false, fresh: []};
+    if (swept || due.length || st.changed) saveAgents(box);
+    promptNotes(due); stallRows(st.fresh); // after the save: a line is never sent twice
+    if (agentsLoaded(box)) { rows = [...box.agents, ...box.young]; listed = box.agents; }
+  } catch (err) { console.error("agents sweep: " + err.message); } // not loaded: rows stays null and todoAgentRows decides (null for a broken file)
+  try { changesPruned(); const tbox = todosSettled(rows); if (listed) queueReadyCheck(listed, tbox); } catch (err) { console.error("to-do settle: " + err.message); }
+  worktreeTick();
+  catchUpDigestNote(); // rows turn ready on time with no app open (#1953); old merged changes go (#1977); rows that grew old go (#1998)
 }, envMs("BRIDGE_AGENTS_SWEEP_MS", 60000)).unref(); // quiet rows and young rows change with time alone (#1610); the env is for tests only
+// The Work reconcile (docs/plans/2026-12-11-work-reconcile.md): once a minute, each live automatic row against the machine.
+// A job's .output file held open by no process (lsof, argv only, no shell) = its process is gone; a session whose Claude
+// Code pid is gone = its rows are over. Facts are gathered first (async), then agents.json is loaded, changed and saved in
+// one synchronous step. lsof missing or failing = unknown, which ends nothing.
+const LSOF = process.env.BRIDGE_LSOF || (fs.existsSync("/usr/sbin/lsof") ? "/usr/sbin/lsof" : "lsof");
+function lsofHeld(outs) {
+  return new Promise(resolve => {
+    if (!outs.length) return resolve(new Map());
+    execFile(LSOF, ["-F", "n", "--", ...outs], {timeout: 5000, maxBuffer: 1 << 20, env: {PATH: "/usr/sbin:/usr/bin:/bin"}}, (err, stdout) => {
+      if (err && !(err.code === 1 && !err.killed && !err.signal)) return resolve(null); // exit 1 = some file held by nobody (normal)
+      const names = new Set(String(stdout || "").split("\n").filter(l => l.startsWith("n")).map(l => l.slice(1)));
+      const m = new Map();
+      for (const o of outs) { let real = o; try { real = fs.realpathSync(o); } catch (e) {} m.set(o, names.has(o) || names.has(real)); }
+      resolve(m);
+    });
+  });
+}
+let reconciling = false;
+const transcriptPaths = new Map(); // agent → its transcript file, found once
+async function workReconcile() {
+  if (reconciling) return;
+  reconciling = true;
+  try {
+    const needs = agentsReconcileNeeds(agentsLoad(AGENTS_FILE));
+    const held = await lsofHeld(needs.outs);
+    const alive = new Map(Object.entries(needs.pids).map(([s, pid]) => [s, pidAlive(pid)]));
+    const dirs = claudeDirs(), ends = new Map();
+    for (const x of needs.agents || []) { const e = agentTranscriptEnd(dirs, x.session, x.agentId, transcriptPaths); if (e) ends.set(x.id, e); } // an agent's own end (API error, finished)
+    const box = agentsLoad(AGENTS_FILE);
+    const r = agentsReconcile(box, {held: o => held && held.has(o) ? held.get(o) : null, sessionAlive: s => alive.has(s) ? alive.get(s) : null, agentEnd: a => ends.get(a.id) || null}, Date.now());
+    if (r.changed) saveAgents(box);
+    for (const e of r.ended) console.log(`work reconcile: ${e.id} ended (${e.why})`);
+  } catch (err) { console.error("work reconcile: " + err.message); } finally { reconciling = false; }
+}
+setInterval(workReconcile, envMs("BRIDGE_RECONCILE_MS", 30000)).unref(); // two passes in a row end a row: gone from Now 30 to 60 s after its process
 // Loads todos.json, settles its waits (agents.json read only when some open row waits on an agent; `rows` reuses rows the
 // caller already holds) and saves when that changed. Synchronous from load to save: nothing else can write in between.
 // Answers the box. A caller that changes the box further settles it again before its own save (todosSettle below).
 function todosSettled(rows, changeRows, sweptRows) {
   const box = todosLoad(TODOS_FILE);
   const s = todosSettle(box, todoAgents(box, rows), Date.now(), todoChanges(box, changeRows), changeRows ? sweptRows || null : todoSwept(box));
-  if (s.changed) { todosSave(TODOS_FILE, box); todosClosedRows(box, s.closed); todosReadyRows(box, s.ready); }
+  let q = false; // the question cards' rows (a restart's lost cards leave the list here); never on a todos.json that does not parse
+  let expired = []; // note questions past their expiry (docs/plans/2026-12-11-question-expiry.md)
+  if (todosReadable(TODOS_FILE)) { try { q = questionCardRows(box); expired = todosQuestionsExpire(box, Date.now()); } catch (err) { console.error("question rows: " + err.message); } }
+  for (const id of s.flagged || []) { const t = box.todos.find(x => x.id === id); if (t && t.ended) console.log(`to-do #${id}: change ${t.ended.change} ${t.ended.state}; still needed?`); } // issue #52
+  if (s.changed || q || expired.length) { todosSave(TODOS_FILE, box); todosClosedRows(box, s.closed); todosReadyRows(box, s.ready); questionExpiredRows(expired); }
   return box;
+}
+// QUEUE READY (bridge/queue.mjs, to-do #75): when a worker leaves the Work column (or, once an hour, when nothing runs)
+// and ready for-claude rows wait, one terminal row of kind "queueready" wakes the main session through the watcher
+// ("QUEUE READY: #12 Title (high); ..."). The bridge's own row: never owed, never an outage. Not while an earlier one is
+// still unread by the watcher (a session that is away gets one line, not one an hour). `rows`: agents.json's rows the
+// caller holds, young ones left out (else read here); `tbox`: a settled todos.json the caller holds (else settled here).
+const queueState = {prev: null, idleSince: null, readySince: null, lastAt: 0};
+const QUEUE_REMIND = envMs("BRIDGE_QUEUE_REMIND_MS", QUEUE_REMIND_MS);
+function queueReadyCheck(rows, tbox) {
+  try {
+    if (!rows) { const a = agentsLoad(AGENTS_FILE); if (!agentsLoaded(a)) return; rows = a.agents; } // not loaded: no count, no drop
+    if (!todosReadable(TODOS_FILE)) return;
+    const box = tbox || todosSettled(null), ready = queueReadyRows(box), now = Date.now();
+    const why = queueStep(queueState, {running: queueLiveWorkers(rows), live: queueLiveIds(rows), limit: queueLimit(), ready: ready.length, now, remindMs: QUEUE_REMIND});
+    if (!why) return;
+    const cur = earCursor();
+    if (terminalAll().msgs.some(m => m.kind === "queueready" && (cur == null ? !m.deliveredAt : m.id > cur) && now - m.t < OWED_DAY_MS)) return; // the last one is still unread
+    const text = queueText(ready);
+    terminalAdd(text, null, DEFAULT_APP, null, {kind: "queueready"});
+    terminalNotify();
+    console.log(`queue ready (${why}): ${ready.slice(0, 3).map(t => "#" + t.id).join(", ")}`);
+  } catch (err) { console.error("queue ready: " + err.message); }
+}
+// The coordinator config's `## Limits` `- workers: N`: BRIDGE_COORDINATOR_FILE, else coordinator.md in the Claude config
+// dir that holds the registered AI session's transcript (the home bridge reads ~/.claude-home's, the work one ~/.claude's),
+// else QUEUE_LIMIT_DEFAULT. The dir is found once per session.
+let queueDir = {session: "", dir: ""};
+function queueLimit() {
+  let file = process.env.BRIDGE_COORDINATOR_FILE || "";
+  if (!file && aiSession && aiSession.id && /^[\w-]{1,80}$/.test(aiSession.id)) {
+    if (queueDir.session !== aiSession.id) {
+      queueDir = {session: aiSession.id, dir: ""};
+      for (const d of claudeDirs()) {
+        let projects = []; try { projects = fs.readdirSync(path.join(d, "projects")); } catch { continue; }
+        if (projects.some(p => fs.existsSync(path.join(d, "projects", p, aiSession.id + ".jsonl")))) { queueDir.dir = d; break; }
+      }
+    }
+    if (queueDir.dir) file = path.join(queueDir.dir, "coordinator.md");
+  }
+  if (!file) return QUEUE_LIMIT_DEFAULT;
+  let text = ""; try { text = fs.readFileSync(file, "utf8"); } catch { return QUEUE_LIMIT_DEFAULT; }
+  return queueLimitOf(text) || QUEUE_LIMIT_DEFAULT;
 }
 // The swept changes' tombstones (#2012): a change a to-do closes on still counts for 24 h after the filters swept it. Read
 // only when some open row closes on a change.
@@ -1811,7 +2416,9 @@ function changesCached() {
 function changeAgentHolds(now = Date.now()) {
   const rows = todoAgentRows();
   if (!rows) return null;
-  return id => { const a = rows.find(x => x.id === id) || rows.find(x => x.aka === id); return !!a && (!AGENT_FINISHED_STATES.includes(a.state) || now - finishTime(a) <= CHANGE_AGENT_PIN_MS); };
+  // a finished agent whose report the bridge has read (result block or none) holds nothing: its work is in (item 2; the
+  // coordinator used to clear it by hand with --change-upsert <id> --agent none)
+  return id => { const a = rows.find(x => x.id === id) || rows.find(x => x.aka === id); return !!a && (!AGENT_FINISHED_STATES.includes(a.state) || (!a.result && !a.noResult && now - finishTime(a) <= CHANGE_AGENT_PIN_MS)); };
 }
 // A swept change a to-do waits on again comes back (should-fix 2; changes.mjs changesRestore). Answers how many came back.
 function changesRestoreFor(ids) {
@@ -1916,11 +2523,17 @@ const normIp = v => { let x = String(v).trim().replace(/^\[|\]$/g, "").replace(/
 // `tailscale whois` then ties the device to the approver's login (BRIDGE_WHOIS names the CLI; a .mjs path is a fake
 // for tests; empty skips the lookup). BRIDGE_TESTS_PEER_HEADER (tests only) reads the peer from a header instead.
 const DECIDE_ADDR = /^(.+):(\d+)$/.exec(process.env.BRIDGE_DECIDE_ADDR || ""), WHOIS = process.env.BRIDGE_WHOIS == null ? "tailscale" : process.env.BRIDGE_WHOIS, PEER_HEADER = String(process.env.BRIDGE_TESTS_PEER_HEADER || "").toLowerCase();
+// Can a card be decided here at all? "on": a decision address or --mac-confirm; "off": the hook files a worker's refusal with no card
+// ("no-path"). A bridge started before BRIDGE_MAC_CONFIRM reached its launchd plist's loaded job is off until bootout+bootstrap (tools/launchd-sync.sh).
+const approvalsSetting = () => (DECIDE_ADDR || MAC_CONFIRM) ? "on" : "off";
+// With approvals off: is a worker's refusal still showing that has no card because of it? The board draws its red banner from this.
+const approvalsOffRefusal = () => { if (approvalsSetting() === "on") return false; try { return (agentsLoad(AGENTS_FILE).agents || []).some(a => a.refused && a.refused.why === "no-path" && !AGENT_FINISHED_STATES.includes(a.state)); } catch (err) { return false; } };
 function peerOf(req) { return normIp((PEER_HEADER && req.headers[PEER_HEADER]) || (req.socket && req.socket.remoteAddress) || ""); }
+const WHOIS_MS = +process.env.BRIDGE_WHOIS_MS > 0 ? +process.env.BRIDGE_WHOIS_MS : 5000; // the lookup's cap (BRIDGE_WHOIS_MS: tests only, whose fake is a node start that a loaded runner can slow past 5 s)
 function whoisLogin(ip) {
   if (!WHOIS) return APPROVER;
   try {
-    const r = /\.m?js$/.test(WHOIS) ? spawnSync(process.execPath, [WHOIS, "whois", "--json", ip], {encoding: "utf8", timeout: 5000}) : spawnSync(WHOIS, ["whois", "--json", ip], {encoding: "utf8", timeout: 5000});
+    const r = /\.m?js$/.test(WHOIS) ? spawnSync(process.execPath, [WHOIS, "whois", "--json", ip], {encoding: "utf8", timeout: WHOIS_MS}) : spawnSync(WHOIS, ["whois", "--json", ip], {encoding: "utf8", timeout: WHOIS_MS});
     if (r.status !== 0) return "";
     const j = JSON.parse(r.stdout);
     return String((j && j.UserProfile && j.UserProfile.LoginName) || "");
@@ -2204,7 +2817,7 @@ function cors(res) {
   res.setHeader("access-control-allow-headers", "*");
   res.setHeader("access-control-expose-headers", "x-nr-job, x-nr-session-epoch");
 }
-function json(res, code, obj, extraHeaders) { cors(res); if (extraHeaders) for (const k in extraHeaders) res.setHeader(k, extraHeaders[k]); res.writeHead(code, {"content-type": "application/json"}); res.end(JSON.stringify(obj)); }
+function json(res, code, obj, extraHeaders) { cors(res); if (extraHeaders) for (const k in extraHeaders) res.setHeader(k, extraHeaders[k]); res.writeHead(code, {"content-type": "application/json"}); res.end(JSON.stringify(withErrorCode(code, obj))); } // every error carries a code (served.mjs; to-do #195)
 function epochHeader(songKey) { // changes the instant a compact (manual or auto) lands on this chat's session, so a client can tell its sent context is stale
   const sess = peekSession(songKey);
   return sess ? {"x-nr-session-epoch": sess.id + ":" + ((sess.lastCompact && sess.lastCompact.at) || 0)} : null;
@@ -2275,12 +2888,82 @@ function boardGate(req, res) {
   return text(200, body, boardFileHeaders(entry[1], isDoc));
 }
 
+// The app's board (docs/plans/2026-12-11-native-shell.md, step 2): the bundled board inside the iPad app, whose requests
+// native code sends with `x-nr-board: app` (bridge/board.mjs). Entered whenever the header is present at all (an empty
+// or repeated value is refused here), before boardGate and whatever BOARD_ON. Answers the request (true) for a refusal;
+// a pass is marked req.appBoard (never req.board) and goes on: under --web none the lock's page half still runs on it,
+// and the token check after it, as for any app.
+function appBoardGate(req, res) {
+  const h = req.headers, refuse = (code, message, extra) => { refusedLog(`app board request refused (${code}): ${req.method} ${String(req.url).slice(0, 80)}: ${message}`); json(res, code, {error: {message, ...(extra || {})}}); return true; };
+  let url; try { url = new URL(req.url, "http://x"); } catch { return refuse(400, "a request address that does not parse"); }
+  if (!BOARD_ON) return refuse(403, "the board is off on this bridge", {code: "board-off"});
+  const hd = appBoardHeaderError(h); if (hd) return refuse(403, hd);
+  const hw = hostError(req); if (hw) return refuse(403, hw[1]);
+  if (!appBoardRouteOk(req.method, url.pathname)) return refuse(403, "the app's board may not do this");
+  const app = appBoardAppOf(h["x-nr-app"]); if (app.error) return refuse(403, app.error);
+  if (!authorized(req)) return refuse(401, "this bridge wants its token", {code: "token"});
+  req.appBoard = true; req.appBoardApp = app.app; res.boardKeyed = true; // boardKeyed: cors() adds nothing
+  res.setHeader("cache-control", "no-store");
+  return false;
+}
+// The board's narrowing applies to the keyed board and the app's board alike, at the sites the plan lists; the app is
+// the server's choice for the keyed board (profile.boardApp) and x-nr-app's for the app's board.
+const boardish = req => !!(req.board || req.appBoard);
+const boardAppFor = req => req.appBoard ? req.appBoardApp : BOARD_APP;
+// Who is acting (bridge/actor.mjs): "person" only for the keyed board or a paired app's own key, "claude" for a local
+// program with neither, else "unknown". Every "his own tap" site asks allows(rule, actor(req)); x-nr-app alone is never him.
+let appKeysBox = null, appKeysAt = null;
+const appKeys = () => { // read again only when the file changed (a pairing writes it; so may a test seeding a paired app)
+  let at = ""; try { const st = fs.statSync(APP_KEYS_FILE); at = st.ino + ":" + st.mtimeMs; } catch { /* none yet */ }
+  if (!appKeysBox || at !== appKeysAt) { appKeysBox = appKeysLoad(APP_KEYS_FILE); appKeysAt = at; }
+  return appKeysBox;
+};
+function appKeyOk(req) {
+  const key = req.headers[APP_KEY_HEADER];
+  return typeof key === "string" && appKeyMatches(appKeys(), String(req.headers["x-nr-device"] || ""), key);
+}
+function actor(req) {
+  if (!req.actorIs) req.actorIs = actorOf({board: !!req.board, appKey: !req.board && appKeyOk(req), local: fromThisMac(req)});
+  return req.actorIs;
+}
+const personRefused = (res, message) => json(res, 403, {error: {message, code: "person-proof"}});
+// Pairing an app (POST /v1/app-key {name}, x-nr-app and x-nr-device required): a person proves it once, then the app sends
+// x-nr-app-key with every request. The proof: the approver's device on the tailnet decision listener, or his Allow in the
+// bridge's own Mac dialog (--mac-confirm; one dialog at a time with the card decisions, CONFIRMS_PER_MIN a minute, and a
+// refused device is not asked about again for PAIR_DENY_MS). GET /v1/app-key says whether this device's key is good.
+const pairDenied = new Map(); // device → until
+async function pairRoute(req, res) {
+  const device = String(req.headers["x-nr-device"] || ""), app = String(req.headers["x-nr-app"] || "").trim();
+  if (req.method === "GET") return json(res, 200, {paired: appKeyOk(req), pairing: DECIDE_ADDR ? (MAC_CONFIRM ? "tailnet+mac-confirm" : "tailnet") : MAC_CONFIRM ? "mac-confirm" : "off"});
+  if (req.method !== "POST") return json(res, 405, {error: {message: "GET or POST"}});
+  if (req.board || req.appBoard) return json(res, 403, {error: {message: "the board pairs nothing: it is already his"}});
+  if (!app) return json(res, 400, {error: {message: "x-nr-app header is required"}});
+  if (!validDevice(device)) return json(res, 400, {error: {message: "x-nr-device must be 1 to 64 of letters, digits, . : _ -"}});
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+  let b; try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+  const who = {device, app, name: b && b.name};
+  const issue = how => { const box = appKeys(); const key = appKeyIssue(box, who, Date.now()); appKeysSave(APP_KEYS_FILE, box); pairDenied.delete(device); console.log(`app key: paired ${app} on device ${device} (${how})`); return json(res, 200, {key, device}); };
+  if (req.decideListener) { const why = approverError(req); if (why) { console.log(`app key refused (403): ${why}`); return json(res, 403, {error: {message: why}}); } return issue("approver's device"); }
+  if (!MAC_CONFIRM) return json(res, 403, {error: {message: DECIDE_ADDR ? "pair on the decision listener (decideUrl) from the approver's device" : "this bridge pairs no apps: it has neither a decision listener nor --mac-confirm", code: "pair-off"}});
+  if ((pairDenied.get(device) || 0) > Date.now()) return json(res, 429, {error: {message: "this device's pairing was refused a moment ago: try again later"}});
+  if (confirmOpen) return json(res, 409, {error: {code: "already-open", message: "a Mac confirmation is already open: answer it first"}});
+  if (!confirmOk()) { refusedLog(`app key refused (429): more than ${CONFIRMS_PER_MIN} confirmations a minute`); return json(res, 429, {error: {message: `slow down: at most ${CONFIRMS_PER_MIN} Mac confirmations a minute`}}); }
+  confirmOpen = "pair:" + device;
+  let allowed = false;
+  try { allowed = await runConfirm(pairText(who), {runner: CONFIRM_RUNNER, title: "Claude bridge: let an app act as you?"}); } finally { confirmOpen = null; }
+  if (allowed) return issue("Mac confirmation");
+  pairDenied.set(device, Date.now() + PAIR_DENY_MS);
+  console.log(`app key refused (403): ${app} on device ${device}: not allowed in the Mac dialog`);
+  return json(res, 403, {error: {message: "not allowed on the Mac", code: "pair-refused"}});
+}
+
 const server = http.createServer(async (req, res) => {
+  if (req.headers[APP_BOARD_HEADER] != null && appBoardGate(req, res)) return;
   if (BOARD_ON && boardGate(req, res)) return;
   if (WEB === "none" && !req.board) { const why = webPageError(req); if (why) { refusedLog(`web request refused (${why[0]}): ${req.method} ${String(req.url).slice(0, 80)}: ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); } }
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
-  if (url.pathname === "/health") return json(res, 200, {ok: true});
+  if (url.pathname === "/health") return json(res, 200, {ok: true, commit: RUN_COMMIT, branch: RUN_BRANCH, startedAt: STARTED_AT}); // what code is running (audit D1): update-bridges compares commit with the checkout's HEAD
   // an optional extra static-file mount for an app-specific tool, entirely
   // configured via profile.shapes — omit it to disable this route.
   if (profile.shapes && WEB === "open" && req.method === "GET" && (url.pathname === profile.shapes.route || url.pathname.startsWith(profile.shapes.route + "/"))) {
@@ -2333,15 +3016,17 @@ const server = http.createServer(async (req, res) => {
       let images; try { images = imageRefs(b && b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
       if (!b || (!String(b.text || "").trim() && !images.length)) return json(res, 400, {error: {message: "a note needs text"}});
       const replyTo = replyRef(b.replyTo);
-      const note = inboxAdd(String(b.text || "").trim(), b.from, b.app, images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined);
-      if (b.app) { const app = appIdOf(b.app); for (const m of terminalAll().msgs) if (m.acked && m.deliveredAt && !m.readAt && !m.done && appIdOf(m.app) === app) terminalRead(m.id); } // --say --app: a reply in that app means the AI read what it had picked up
+      if (b.replyTo != null && !replyTo) return json(res, 400, REPLY_REFUSED);
+      const note = inboxAdd(stripReceipt(String(b.text || "").trim()), b.from, appOrCliDefault(b.app), images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined);
+      if (b.app || CLI_APP !== DEFAULT_APP) { const app = appIdOf(appOrCliDefault(b.app)); for (const m of terminalAll().msgs) if (m.acked && m.deliveredAt && !m.readAt && !m.done && appIdOf(m.app) === app) terminalRead(m.id); } // --say --app: a reply in that app means the AI read what it had picked up
       console.log(`inbox #${note.id} [${note.app}] from ${note.from}: ${note.text.slice(0, 80)}`);
+      noteQuestionRows(note);
       return json(res, 200, note);
     }
   }
   if (url.pathname === "/v1/inbox/react" && req.method === "POST") { // {note, emoji} (#1814): his tapback on a note; emoji "" takes it off. Stored on the note, and a kind:"reaction" row wakes the AI (printed as REACTION, acked with --read, never owed)
     let b;
-    if (req.board) { // the web board (#2002): {note, emoji} only, JSON only; the note must be in the board's own thread (NR Chat's rule: a note of its app)
+    if (boardish(req)) { // the web board (#2002): {note, emoji} only, JSON only; the note must be in the board's own thread (Agent Console's rule: a note of its app)
       let raw; try { raw = await readBodyCapped(req, 4 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
       const r = boardReact(req.headers["content-type"], raw);
       if (r.error) { refusedLog(`board reaction refused (${r.error[0]}): ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
@@ -2351,12 +3036,12 @@ const server = http.createServer(async (req, res) => {
     if (emoji == null) return json(res, 400, {error: {message: "reactions are " + REACTIONS.join(" ")}});
     const box = inboxAll(), note = box.notes.find(n => n.id === +(b && b.note));
     if (!note) return json(res, 404, {error: {message: "no note #" + (b && b.note) + " (older than the last 200?)"}});
-    if (req.board) {
-      if (!forApp(note, BOARD_APP)) { refusedLog(`board reaction refused (403): note #${note.id} is not in the board's thread`); return json(res, 403, {error: {message: "the board reacts only to notes in its own conversation"}}); }
+    if (boardish(req)) {
+      if (!forApp(note, boardAppFor(req))) { refusedLog(`board reaction refused (403): note #${note.id} is not in the board's thread`); return json(res, 403, {error: {message: "the board reacts only to notes in its own conversation"}}); }
     }
     const was = note.reaction || "";
     if (was === emoji) return json(res, 200, {ok: true, note: note.id, reaction: emoji || null, row: null}); // a repeat (a retry) queues nothing and spends no cap
-    if (req.board) { if (!boardReactOk()) { refusedLog(`board reaction refused (429): more than ${BOARD_REACTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_REACTS_PER_MIN} reactions a minute from the board`}}); } }
+    if (boardish(req)) { if (!boardReactOk()) { refusedLog(`board reaction refused (429): more than ${BOARD_REACTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_REACTS_PER_MIN} reactions a minute from the board`}}); } }
     else if (!inboxReactOk()) { refusedLog(`reaction refused (429): more than ${INBOX_REACTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${INBOX_REACTS_PER_MIN} reactions a minute`}}); }
     if (emoji) note.reaction = emoji; else delete note.reaction;
     writeJSON(INBOX_FILE, box);
@@ -2364,6 +3049,31 @@ const server = http.createServer(async (req, res) => {
     terminalNotify();
     console.log(`reaction #${row.id} [${appIdOf(note.app)}] ${emoji ? emoji : "un-reacted " + was} on note #${note.id}`);
     return json(res, 200, {ok: true, note: note.id, reaction: emoji || null, row: row.id});
+  }
+  if (url.pathname === "/v1/peer/send" && req.method === "POST") { // {text, to?, re?} (--peer-send): one message into the other bridge's peer-inbox folder. This Mac only
+    const why = localCallerError(req);
+    if (why) return json(res, 403, {error: {message: why}});
+    const cfg = peerConfig(STATE_DIR);
+    if (!cfg) return json(res, 409, {error: {message: "the peer mailbox is off: no peers file naming this bridge's state dir (README \"Peer mailbox\")"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 32 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const text = String(b.text || "").trim();
+    if (!text) return json(res, 400, {error: {message: "a peer message needs text"}});
+    if (text.length > PEER_TEXT_MAX) return json(res, 413, {error: {message: `too long: at most ${PEER_TEXT_MAX} characters`}});
+    let re = null, to = b.to ? String(b.to) : "";
+    if (b.re) {
+      const row = terminalAll().msgs.find(m => m.id === +b.re && m.kind === "peer" && m.peer);
+      if (!row) return json(res, 404, {error: {message: `#${b.re} is not a peer message`}});
+      if (to && to !== row.peer.from) return json(res, 400, {error: {message: `#${b.re} came from ${row.peer.from}, not ${to}`}});
+      to = row.peer.from; const sn = replySnippet(row.text); re = {id: row.id, snippet: sn.length > 80 ? sn.slice(0, 79).trimEnd() + "\u2026" : sn};
+    }
+    if (!to) { if (cfg.others.length !== 1) return json(res, 400, {error: {message: "say which peer: --to " + cfg.others.join("|")}}); to = cfg.others[0]; }
+    if (!cfg.others.includes(to)) return json(res, 404, {error: {message: `no peer named ${to} (peers: ${cfg.others.join(", ")})`}});
+    if (!peerSendOk("send")) return json(res, 429, {error: {message: `slow down: at most ${PEER_PER_HOUR} peer messages an hour`}});
+    try { peerWrite(cfg, to, {text, re}); } catch (err) { return json(res, 500, {error: {message: "could not write to " + to + "'s mailbox: " + err.message}}); }
+    if (re) terminalRead(re.id);
+    const note = inboxAdd(`**To ${peerLabel(to)}**${re ? ` · reply to peer message #${re.id}` : ""}\n\n${text}`, "peer", PEER_APP, {auto: true, peer: to});
+    console.log(`peer message to ${to}: ${text.slice(0, 80)}`);
+    return json(res, 200, {ok: true, to, note: note.id, ...(re ? {re: re.id} : {})});
   }
   const changeAct = /^\/v1\/changes\/([^/]+)\/action$/.exec(url.pathname);
   if (changeAct && req.method === "POST") { // --change-remove (#1977): {action: "remove"}, this Mac only
@@ -2379,6 +3089,17 @@ const server = http.createServer(async (req, res) => {
     console.log(`change ${id}: removed`);
     todosSettled(null, box.changes, box.swept); // a to-do waiting on it is marked gone in the same request
     return json(res, 200, {last: box.last});
+  }
+  if (url.pathname === "/v1/changes/filters/dry-run" && req.method === "POST") { // {patches: [patch]} (to-do #195): what each patch would take out, by the bridge's own rule and pins; nothing is changed
+    const why = changeFiltersCallerError(req);
+    if (why) return json(res, why[0], {error: {message: why[1]}});
+    if (!changeFiltersDryOk()) return json(res, 429, {error: {message: "slow down: at most 60 dry runs a minute"}});
+    let b; try { b = JSON.parse(await readBodyCapped(req, 16 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (16 KB at most)" : "bad JSON"}}); }
+    const box = changesLoad(CHANGES_FILE);
+    if (!box) return json(res, 500, {error: {message: "changes.json does not parse; fix or delete it"}});
+    if (!todosReadable(TODOS_FILE)) return json(res, 500, {error: {message: "todos.json does not parse, so a dry run cannot see which changes a to-do waits on"}});
+    let leave; try { leave = changesFiltersDryRun(box, b && b.patches, todosWaitedChanges(todosLoad(TODOS_FILE)), Date.now(), changeAgentHolds()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    return json(res, 200, {last: box.last, leave});
   }
   if (url.pathname === "/v1/changes/filters" && req.method === "POST") { // the filters (#1998): a patch from his apps or this Mac; answers what GET /v1/changes answers
     const why = changeFiltersCallerError(req); // the to-do unblock gate (review R1); a keyed board request never gets here (not in BOARD_ROUTES, QF8)
@@ -2425,25 +3146,69 @@ const server = http.createServer(async (req, res) => {
       changesSwept(box, waited);
       changesSave(CHANGES_FILE, box); changesHintSet(box);
       for (const o of out) if (o.changed && box.changes.some(c => c.id === o.row.id)) console.log(`change ${o.row.id}: ${before.has(o.row.id) ? before.get(o.row.id) + " → " : ""}${o.row.state}`); // the id and the state only: never forge text
-      if (out.some(o => o.changed)) { try { const ab = agentsLoad(AGENTS_FILE); if (agentsLinkSettle(ab, box)) agentsSave(AGENTS_FILE, ab); } catch (err) { console.error("agent links: " + err.message); } } // an agent's MR shows on its row (#2001)
+      if (out.some(o => o.changed)) { try { const ab = agentsLoad(AGENTS_FILE); if (agentsLinkSettle(ab, box)) saveAgents(ab); } catch (err) { console.error("agent links: " + err.message); } } // an agent's MR shows on its row (#2001)
       const v = changesView(box, null, {waited, agentHolds: changeAgentHolds()}), byId = new Map(v.changes.map(c => [c.id, c]));
       const nSkipped = (skipped.repo || 0) + (skipped.age || 0);
       return json(res, 200, {last: box.last, changes: out.map(o => byId.get(o.row.id)).filter(Boolean), written: out.filter(o => o.changed).length, ...(nSkipped ? {skipped} : {}), ...(box.names ? {names: box.names} : {})});
     }
   }
+  if (url.pathname === "/v1/jira") { // the Jira lane (docs/plans/2026-12-10-jira.md): GET ?since=last from the board; POST only from this Mac (the poll)
+    if (req.method === "GET") return json(res, 200, jiraView(jiraLoad(JIRA_FILE), url.searchParams.get("since")));
+    if (req.method === "POST") {
+      const why = localCallerError(req);
+      if (why) { console.log(`jira sync refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+      let b; try { b = JSON.parse(await readBodyCapped(req, JIRA_BODY_MAX) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large (1 MB at most)" : "bad JSON"}}); }
+      const old = jiraLoad(JIRA_FILE);
+      if (b && b.clear === true) { const tomb = {cleared: true, last: ((old && old.last) || 0) + 1, lists: []}; try { jiraSave(JIRA_FILE, tomb); } catch (err) { return json(res, 500, {error: {message: err.message}}); } console.log("jira: cleared"); return json(res, 200, jiraView(tomb)); }
+      // a new box (no file, a tombstone, or a file that does not parse) starts its last from the clock, so it never repeats one a board holds
+      const box = old && !old.bad && !old.cleared ? old : {last: Math.max((old && old.last) || 0, Math.floor(Date.now() / 1000)), lists: []};
+      let changed; try { changed = jiraSync(box, b, Date.now()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      jiraSave(JIRA_FILE, box);
+      if (changed) console.log(`jira: ${box.lists.length} list${box.lists.length === 1 ? "" : "s"}, ${box.lists.reduce((n, l) => n + l.rows.length, 0)} tickets${box.lists.some(l => l.error) ? ", " + box.lists.filter(l => l.error).length + " not updated" : ""}`); // counts only: never Jira text
+      return json(res, 200, {...jiraView(box), changed});
+    }
+  }
+  if (url.pathname === "/v1/todos/sync" && req.method === "POST") { // the to-do sources (issue and plan rows): only from a process on this Mac (--todo-sync-file), as POST /v1/todos
+    const why = localCallerError(req);
+    if (why) { console.log(`to-do sync refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
+    let b; try { b = JSON.parse(await readBodyCapped(req, 1024 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
+    const box = todosLoad(TODOS_FILE);
+    todoAgentBox = null;
+    let r; try { r = todosSync(box, b, Date.now()); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    const n = r.added.length + r.updated.length + r.done.length + r.reopened.length;
+    if (n) {
+      const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null), todoSwept(box));
+      todosSave(TODOS_FILE, box);
+      todosClosedRows(box, settled.closed);
+      todosReadyRows(box, settled.ready, []);
+      console.log(`to-do sync (${b.source}): ${r.added.length} added, ${r.updated.length} updated, ${r.done.length} done, ${r.reopened.length} reopened`);
+    }
+    return json(res, 200, {last: box.last, ...r});
+  }
   if (url.pathname === "/v1/todos/graph" && req.method === "GET") { // the apps' Graph button (#1980): what waits on what, settled first like GET /v1/todos; read only
     const box = todosSettled(null);
     return json(res, 200, todosGraph(box, todoAgents(box, null), Date.now(), url.searchParams.get("days")));
   }
+  if (url.pathname === "/v1/todos/seen" && req.method === "POST") { // Catch up's Mark all seen {ids}: his own tap only (the board or an app), never the CLI
+    if (!allows("rows-seen", actor(req))) { console.log(`to-do seen refused (403): not his tap (${actor(req)})`); return personRefused(res, "marking to-dos seen is his own tap in a paired app or the board, never the CLI"); }
+    let raw; try { raw = await readBodyCapped(req, 4 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "send application/json"}});
+    let b; try { b = JSON.parse(raw || "{}"); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
+    if (boardish(req) && !boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
+    const box = todosLoad(TODOS_FILE);
+    let ids; try { ids = todosSeen(box, b && b.ids); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (ids.length) { todosSave(TODOS_FILE, box); console.log(`to-dos seen: ${ids.map(n => "#" + n).join(" ")}`); }
+    return json(res, 200, {last: box.last, seen: ids});
+  }
   const todoAct = /^\/v1\/todos\/(\d+)\/action$/.exec(url.pathname);
   if (todoAct && req.method === "POST") { // the To-do panel's tick, un-tick and swipe-delete (#1856), from the apps or --todo-done: {action: done|undo|delete}
     let b;
-    if (req.board) { // the web board (batch 2): {action: done|undo} only, JSON only; delete / block / unblock / order are 403 and change nothing
+    if (boardish(req)) { // the web board (batch 2): {action: done|undo} only, JSON only; delete / block / unblock / order are 403 and change nothing
       let raw; try { raw = await readBodyCapped(req, 4 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
       const r = boardTodoAction(req.headers["content-type"], raw);
       if (r.error) { refusedLog(`board to-do refused (${r.error[0]}): #${todoAct[1]}: ${r.error[1]}`); return json(res, r.error[0], {error: {message: r.error[1]}}); }
       if (!boardTickOk()) { refusedLog(`board to-do refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} ticks a minute from the board`}}); }
-      b = {action: r.action};
+      b = {action: r.action, ...(r.priority ? {priority: r.priority} : {})};
     } else { try { b = JSON.parse(await readBodyCapped(req, 4 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); } }
     { // block / order: only this Mac (the coordinator); unblock: this Mac, or the apps on a tailnet bridge (todoActionError)
       const why = todoActionError(req, b && b.action);
@@ -2453,11 +3218,24 @@ const server = http.createServer(async (req, res) => {
     const box = todosLoad(TODOS_FILE);
     todoAgentBox = null;
     const actId = +todoAct[1], before = box.todos.find(x => x.id === actId), wasMine = !!before && !before.done && before.kind === "for-you";
-    // His own tap (the apps send x-nr-app, the board its key; the CLI neither): a row that waited on the one he just ticked
+    // His own tap (actor(req): the board's key or a paired app's key; never a header alone): a row that waited on the one he just ticked
     // or deleted is in front of him already, so no "Your turn" for it (should-fix 2), like the row he unblocks by hand.
-    const tapped = !!(req.board || String(req.headers["x-nr-app"] || "").trim()) && !!b && (b.action === "done" || b.action === "delete");
+    const who = actor(req);
+    const tapped = allows("tap-no-turn", who) && !!b && (b.action === "done" || b.action === "delete");
     const waitedOnIt = tapped ? box.todos.filter(x => (x.blockedBy || []).some(w => w.todo === actId)).map(x => x.id) : [];
-    let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent, todoFindChange); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    if (before && before.source === "question" && b && ["done", "undo", "delete"].includes(b.action) && !allows("question-tick", who)) { // a question row is his: only his own tap (an app or the board) ticks it, never the CLI
+      console.log(`to-do #${actId} ${b.action} refused (403): a question row is ticked only by his own tap`);
+      return personRefused(res, "#" + actId + " is a question to him: only his own tap in a paired app or the board ticks it");
+    }
+    if (b && b.action === "seen" && !allows("row-seen", who)) { // Catch up: only he says he has seen it
+      console.log(`to-do #${actId} seen refused (403): only his own tap marks a row seen`);
+      return personRefused(res, "#" + actId + ": only his own tap in a paired app or the board marks a row seen, never the CLI");
+    }
+    if (b && b.action === "decide" && !allows("question-decide", who)) { // the asking Claude's withdrawal (--question-close), never his tap: a tap must not make a "Claude decided" chip
+      console.log(`to-do #${actId} decide refused (403): only the CLI closes a question as decided by Claude`);
+      return json(res, 403, {error: {message: "#" + actId + ": only the asking Claude's --question-close decides a question"}});
+    }
+    let r; try { r = todosAct(box, todoAct[1], b && b.action, Date.now(), b, todoFindAgent, todoFindChange, allows("tick-by-him", who)); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (b.action === "undo" && r.changed && r.todo) changesRestoreFor((r.todo.blockedBy || []).filter(w => w.change != null).map(w => w.change)); // un-ticked: its swept change comes back, not "gone" (should-fix 2)
     const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null), todoSwept(box));
     if (r.changed || settled.changed) { todosSave(TODOS_FILE, box); if (r.changed) console.log(`to-do #${todoAct[1]}: ${b.action}`); todosClosedRows(box, settled.closed); todosReadyRows(box, settled.ready, b.action === "unblock" ? [actId] : waitedOnIt); }
@@ -2465,7 +3243,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {last: box.last, todo: r.todo && todosRow(box, r.todo.id)});
   }
   if (url.pathname === "/v1/todos") { // the To-do panel (#1856): GET ?since=last from the apps; POST {title, detail?, kind?, app?, note?, from?, noDetail?} only from a process on this Mac (--todo-add)
-    if (req.method === "GET") { const v = todosView(todosSettled(null), url.searchParams.get("since")); if (changesHintOn()) v.changes = changesHint.last; return json(res, 200, v); } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
+    if (req.method === "GET") { const v = todosView(todosSettled(null), url.searchParams.get("since"), {changes: changesHint.rows ? changesCached() : null}); if (changesHintOn()) v.changes = changesHint.last; return json(res, 200, v); } // the Changes hint (#1977): only while rows exist, or the filters hide some (#1998)
     if (req.method === "POST") {
       const why = localCallerError(req);
       if (why) { console.log(`to-do refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
@@ -2473,7 +3251,9 @@ const server = http.createServer(async (req, res) => {
       if (b && b.blockedBy != null) changesRestoreFor(waitChangeIds(b.blockedBy)); // should-fix 2
       const box = todosLoad(TODOS_FILE);
       todoAgentBox = null;
-      let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange, {posted: true}); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      const o = {posted: true, changes: (changesCached() || {changes: []}).changes}; // issue #52: the changes its words name get linked
+      let t; try { t = todosAdd(box, b, Date.now(), todoFindAgent, todoFindChange, o); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+      if (o.dup) { console.log(`to-do #${t.id}: added again (a repeat; the first one answers)`); return json(res, 200, {last: box.last, todo: todosRow(box, t.id), dup: t.id}); } // item 4: no twin
       const settled = todosSettle(box, todoAgents(box, null), Date.now(), todoChanges(box, null), todoSwept(box));
       todosSave(TODOS_FILE, box);
       todosClosedRows(box, settled.closed);
@@ -2481,6 +3261,31 @@ const server = http.createServer(async (req, res) => {
       console.log(`to-do #${t.id} [${t.kind}]: ${t.title.slice(0, 80)}${t.blockedBy ? " (waits on " + t.blockedBy.length + ")" : ""}`);
       return json(res, 200, {last: box.last, todo: todosRow(box, t.id)});
     }
+  }
+  const agentWrong = /^\/v1\/agents\/([\w.:-]{1,64})\/wrong$/.exec(url.pathname);
+  if (agentWrong && req.method === "POST") { // "This is wrong" (docs/plans/2026-12-11-work-reconcile.md): the board only. Closes the row ("closed by Josh") and files a for-claude to-do with its non-sensitive fields; nothing in the body is read
+    if (!boardish(req)) return json(res, 403, {error: {message: "only the board's own page reports a wrong row"}});
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
+    try { await readBodyCapped(req, 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
+    const id = agentWrong[1], now = Date.now();
+    const box = agentsLoad(AGENTS_FILE);
+    agentsSweep(box, now);
+    const a = box.agents.find(x => x.id === id);
+    if (!a) return json(res, 404, {error: {message: "no such row"}});
+    const tbox = todosLoad(TODOS_FILE);
+    const open = a.wrongTodo ? tbox.todos.find(t => t.id === a.wrongTodo && !t.done) : null;
+    if (open) return json(res, 200, {last: box.last, agent: agentsShown(box, a, now), todo: todosRow(tbox, open.id), again: true}); // a second tap: nothing new
+    if (!boardTickOk()) { refusedLog(`board wrong-row refused (429): more than ${BOARD_TICKS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_TICKS_PER_MIN} a minute from the board`}}); }
+    todoAgentBox = null;
+    let t; try { t = todosAdd(tbox, {title: "Work row looked wrong: " + (a.label || a.id), detail: agentsWrongDetail(a, now), kind: "for-claude"}, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
+    todosSave(TODOS_FILE, tbox);
+    todosReadyRows(tbox, [t.id]); // a for-claude row: Claude's watcher hears of it now (review F5)
+    a.wrongTodo = t.id;
+    const closed = agentsWrongClose(box, a, now);
+    if (!closed) a.rev = ++box.last;
+    saveAgents(box);
+    console.log(`work row ${a.id} reported wrong from the ${req.appBoard ? "app's " : ""}board${closed ? " (closed)" : ""}: to-do #${t.id}`);
+    return json(res, 200, {last: box.last, agent: agentsShown(box, a, now), todo: todosRow(tbox, t.id)});
   }
   const agentAct = /^\/v1\/agents\/([^/]+)\/action$/.exec(url.pathname);
   if (agentAct && req.method === "POST") { // the panel's Pause/Resume (#1586): {action: "pause"|"resume"}. Only the approver's device, exactly like a card decision (approverError). It grants nothing: it queues an AGENT ACTION row; the main session decides and sets the state
@@ -2496,13 +3301,13 @@ const server = http.createServer(async (req, res) => {
     agentsSweep(box, now);
     if (b && b.action === "seen") { // Seen (#1702): the bridge marks the row itself; no AGENT ACTION row, the main session is not asked
       let r; try { r = agentsSeen(box, id, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
-      agentsSave(AGENTS_FILE, box);
+      saveAgents(box);
       console.log(`agent seen: ${r.agent.id}`);
       return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: false});
     }
     let r; try { r = agentsRequest(box, id, b && b.action, now); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
     if (r.fresh) {
-      agentsSave(AGENTS_FILE, box);
+      saveAgents(box);
       const owner = r.agent.app && WORKERS.includes(appIdOf(r.agent.app)) ? appIdOf(r.agent.app) : DEFAULT_APP; // the agent's own app queue (F4): the one AI's watcher reads every Worker app, an --app watcher only its own
       const row = terminalAdd(`${r.agent.pending} ${r.agent.id}`, null, owner, null, {kind: "agent"}); // the watcher prints it as AGENT ACTION #n pause <id>
       terminalNotify();
@@ -2510,7 +3315,7 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 200, {last: box.last, agent: agentsShown(box, r.agent, now), queued: r.fresh});
   }
-  if (url.pathname === "/v1/agents/auto" && req.method === "POST") { // the hook's automatic agent events (#1610): writes agents.json and nothing else (no asks, grants or terminal rows; review R2, R4)
+  if (url.pathname === "/v1/agents/auto" && req.method === "POST") { // the hook's automatic agent events (#1610): writes agents.json and, for a worker stuck on a terminal permission prompt, one chat note; never an ask, grant or terminal row (review R2, R4)
     const why = localCallerError(req);
     if (why) { console.log(`agent event refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
     const now = Date.now();
@@ -2521,15 +3326,21 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBodyCapped(req, 64 * 1024) || "{}"); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "bad JSON"}}); }
     const box = agentsLoad(AGENTS_FILE);
     const swept = agentsSweep(box, now);
-    let r; try { r = agentsAuto(box, b, now); } catch (err) { if (swept) agentsSave(AGENTS_FILE, box); return json(res, err.code || 400, {error: {message: err.message}}); }
+    let r; try { r = agentsAuto(box, b, now); } catch (err) { if (swept) saveAgents(box); return json(res, err.code || 400, {error: {message: err.message}}); }
     const linked = r.changed && b && b.event === "stop" && (b.branch || b.worktree) ? agentsLinkSettle(box) : false; // a place the hook saw (#2001)
-    if (r.changed || swept || linked) agentsSave(AGENTS_FILE, box);
+    const reported = !!(r.reported && r.agent && r.agent.resultNew) && reportApply(box, r.agent, now); // its result block (item 2)
+    const due = agentsPromptNotes(box, now, PROMPT_NOTE_MS);
+    if (r.changed || swept || linked || reported || due.length) saveAgents(box);
+    if (r.agent && r.agent.todoIds && (b.event === "start" || b.event === "launched")) todosStartFor(r.agent, now); // the brief's "To-do: #n" (item 1)
+    if (r.reported) { try { todosSettled(null); } catch (err) { console.error("to-do settle: " + err.message); } } // started rows end on the report
+    promptNotes(due); // after the save: a note is never sent twice
+    if (r.changed && r.agent && b.event === "refused" && r.agent.refused) refusedNote(r.agent); // one note per refusal (the hook sends one per denial)
     json(res, 200, {last: box.last, changed: !!r.changed});
     return agentDirt(b);
   }
   if (url.pathname === "/v1/agents") { // the Agents panel (#1503): GET ?since=rev from the apps; POST {id, event, ...} only from a process on this Mac (the CLI's --agent-*)
     if (req.method === "GET") {
-      const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) agentsSave(AGENTS_FILE, box); // lapsed requests, quiet rows, young rows, old finished rows to the archive: see agentsSweep
+      const box = agentsLoad(AGENTS_FILE); if (agentsSweep(box)) saveAgents(box); // lapsed requests, quiet rows, young rows, old finished rows to the archive: see agentsSweep
       if (url.searchParams.get("finished") === "1") return json(res, 200, agentsFinishedPage(box, agentsArchiveRead(AGENTS_FILE), url.searchParams.get("before"), url.searchParams.get("limit"))); // the Finished tab's older pages (#1644)
       return json(res, 200, agentsView(box, url.searchParams.get("since")));
     }
@@ -2549,7 +3360,7 @@ const server = http.createServer(async (req, res) => {
       let a; try { a = agentsApply(box, b); } catch (err) { return json(res, err.code || 400, {error: {message: err.message}}); }
       if (prevChange && !a.change && a.changeOff) changeAgentClear(prevChange, [a.id, a.aka]); // cleared by hand: the Changes row stops naming it (should-fix 12)
       if (["start", "upsert", "update", "link", "link-change"].includes(b && b.event == null ? "upsert" : String(b && b.event))) agentsLinkSettle(box); // only events that can move a link read changes.json (should-fix 13)
-      agentsSave(AGENTS_FILE, box);
+      saveAgents(box);
       return json(res, 200, {last: box.last, agent: agentsView({last: box.last, agents: [a]}).agents[0], ...(dup ? {dup} : {})});
     }
   }
@@ -2568,12 +3379,14 @@ const server = http.createServer(async (req, res) => {
     let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
     const row = terminalAll().msgs.find(x => x.id === +(b && b.id));
     if (!row) return json(res, 404, {error: {message: "no terminal row #" + (b && b.id) + " (older than the last 200?)"}});
-    const text = String(b.text || "").trim();
+    const text = stripReceipt(String(b.text || "").trim());
     if (row.helper) return json(res, 409, {error: {message: "#" + row.id + " was already answered by the helper; nothing to do"}});
     let images; try { images = imageRefs(b.images); } catch (err) { return json(res, 400, {error: {message: err.message}}); }
+    if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
     const replyTo = replyRef(b.replyTo) || rowReply(row);
     const note = text || images.length ? inboxAdd(text, b.from || "terminal", row.app, images.length || replyTo ? {...(images.length ? {images} : {}), ...(replyTo ? {replyTo} : {})} : undefined) : null;
     terminalMark(row.id, {done: Date.now(), ...(note ? {answered: note.id} : {})}); terminalRead(row.id);
+    noteQuestionRows(note);
     console.log(`terminal #${row.id} [${appIdOf(row.app)}] done${note ? ", note #" + note.id : ""}`);
     return json(res, 200, {id: row.id, app: appIdOf(row.app), ...(note ? {note: note.id} : {})});
   }
@@ -2587,6 +3400,7 @@ const server = http.createServer(async (req, res) => {
     if (!r) return json(res, 400, {error: {message: "#" + row.id + " names no open song in its <context>; pass --song <path>"}});
     return json(res, 200, {id: row.id, app: appIdOf(row.app), song: r.song, songTitle: r.title, note: r.note.id, chat: r.chat.id});
   }
+  if (url.pathname === "/v1/app-key") return pairRoute(req, res);
   if (url.pathname === "/v1/apns/register" && req.method === "POST") { // {app, bundleId, token, env, muted?}: an app hands over its APNs device token (BridgeChat does this)
     if (!String(req.headers["x-nr-app"] || "").trim()) return json(res, 400, {error: {message: "x-nr-app header is required"}}); // only the apps' BridgeClient registers; it always sends it
     let raw; try { raw = await readBodyCapped(req, APNS_REGISTER_MAX); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "registration too big" : "upload broke off"}}); }
@@ -2613,22 +3427,33 @@ const server = http.createServer(async (req, res) => {
           expiresAt: Math.min(now + QUESTION_MAX_MS, Math.max(now + 100, +b.expiresAt || now + QUESTION_LIFE_MS)), status: "open", decision: null};
         a.waitUntil = Math.min(a.expiresAt, Math.max(now, +b.waitUntil || now + QUESTION_WAIT_MS)); // the hook's own deadline (an older hook sends none: its 30 min)
         asks.set(aid, a);
+        notice({...cardNotice(a), pushed: !!b.app && !!apns.configured()}); // pushed: APNs sends this card to the app's devices too
         apns.notifyAsk(a, !!b.app).catch(err => console.error("APNs: " + err.message));
         asksLog({ev: "ask", id: aid, kind: a.kind, tool: a.tool, summary: a.summary.slice(0, 200), questions: questions.length, repo: a.repo});
         console.log(`ask ${aid} [question] ${a.summary.slice(0, 80)}`);
+        questionRowsNow(); // its To do row
         return json(res, 200, {...askReply(a), decidable: true});
       }
       // A card nobody can decide is never posted (work-ready plan A1): with no decision path every decision is 403, so the
       // hook would wait out its 10 minutes and deny. It answers decidable:false and the hook leaves the prompt to the Mac.
-      if (!DECIDE_ADDR) { asksLog({ev: "undecidable", id: aid, kind: b.kind, tool: String(b.tool == null ? "" : b.tool).slice(0, 80)}); return json(res, 200, {id: aid, decidable: false}); }
+      if (!DECIDE_ADDR && !MAC_CONFIRM) { asksLog({ev: "undecidable", id: aid, kind: b.kind, tool: String(b.tool == null ? "" : b.tool).slice(0, 80), agent: b.agent_id ? 1 : 0}); return json(res, 200, {id: aid, decidable: false}); }
       asksSweep();
       const had = asks.get(aid);
       if (had) return json(res, 200, {...askReply(had), decidable: true}); // the same hook re-POSTing (a restart, a retry): not a second card
       const now = Date.now(), str = (v, n) => String(v == null ? "" : v).slice(0, n);
-      const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary: str(b.summary, 1000), detail: str(b.detail, 1000), what: str(b.what, 300), reason: str(b.reason != null ? b.reason : b.kind === "blocked" ? b.detail : "", 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: str(b.hash, 80), createdAt: now, polledAt: now,
+      // A blocked card's Allow stores a grant, so what it grants is the bridge's own reading of the call: the hash and the
+      // summary come from `input` (the tool call's input), never from the asker's hash and words, which could differ
+      // (refusal cards' trust argument). A summary past 1000 characters says so.
+      const input = b.input && typeof b.input === "object" && !Array.isArray(b.input) ? b.input : null;
+      if (b.kind === "blocked" && !input) return json(res, 400, {error: {message: "a blocked card needs the call's input"}});
+      const full = input ? grantShown(str(b.tool, 80), input) : "", summary = !input ? str(b.summary, 1000) : full.length <= 1000 ? full : full.slice(0, 1000) + ` \u2026 (${full.length - 1000} more characters not shown)`;
+      const a = {id: aid, kind: b.kind, session: str(b.session, 80), agent_id: str(b.agent_id, 80), tool: str(b.tool, 80), summary, detail: str(b.detail, 1000), what: "", reason: str(b.reason != null ? b.reason : b.kind === "blocked" ? b.detail : "", 1000), repo: str(b.repo, 120), agent_type: str(b.agent_type, 80), app: appIdOf(b.app), hash: input ? inputHash(input) : str(b.hash, 80), createdAt: now, polledAt: now,
         expiresAt: Math.min(now + ASK_MAX_MS, Math.max(now + 100, +b.expiresAt || now + 600000)), status: "open", decision: null};
+      a.what = str(b.what, 300).replace(/\s+/g, " ").trim() || str(input && input.description, 300).replace(/\s+/g, " ").trim() || cardWords({...a, what: ""}); // a stored ask never lacks its plain words (bridge/cardtext.mjs)
+      if (b.kind === "blocked" && b.wait === true && a.agent_id) a.waits = true; // a worker's refusal card: its hook waits, so the grant is that worker's alone and no GRANT row goes to the main session
       asks.set(aid, a);
       askJoin(a.agent_id);
+      notice({...cardNotice(a), pushed: !!b.app && !!apns.configured()}); // pushed: APNs sends this card to the app's devices too
       apns.notifyAsk(a, !!b.app).catch(err => console.error("APNs: " + err.message)); // fire and forget; a push failure never blocks the card
       asksLog({ev: "ask", id: aid, kind: a.kind, tool: a.tool, summary: a.summary.slice(0, 200), detail: a.detail.slice(0, 200), repo: a.repo, agent_type: a.agent_type});
       console.log(`ask ${aid} [${a.kind}] ${a.tool}: ${a.summary.slice(0, 80)}`);
@@ -2648,12 +3473,13 @@ const server = http.createServer(async (req, res) => {
       asksWaiters.add(w);
       res.on("close", () => {
         clearTimeout(w.timer); asksWaiters.delete(w);
-        if (!res.writableFinished && a.kind === "permission") askGone(a, "its hook hung up"); // the waiting hook died mid-poll (the call was cancelled, the session ended)
+        if (!res.writableFinished && (a.kind === "permission" || a.waits)) askGone(a, "its hook hung up"); // the waiting hook died mid-poll (the call was cancelled, the session ended)
         if (!res.writableFinished && a.kind === "question") a.hookLeft = true; // the card stays open: a later answer becomes an ANSWER row
       });
       return;
     }
-    if (req.board && req.method === "POST" && !(asks.has(id) && asks.get(id).kind === "question")) { // the web board answers question cards only: a permission or plan card (or an unknown id) is 403 and decides nothing
+    if (req.board && req.method === "POST" && MAC_CONFIRM && asks.has(id) && ["permission", "blocked"].includes(asks.get(id).kind)) return boardDecide(req, res, asks.get(id)); // --mac-confirm: the board decides, an Allow only through the bridge's own Mac dialog
+    if (boardish(req) && req.method === "POST" && !(asks.has(id) && asks.get(id).kind === "question")) { // the web board answers question cards only: a permission or plan card (or an unknown id) is 403 and decides nothing
       refusedLog(`board answer refused (403): ${String(id).slice(0, 64)}: not a question card`);
       return json(res, 403, {error: {message: "the board answers only question cards: permission and plan cards are decided in the app"}});
     }
@@ -2662,7 +3488,7 @@ const server = http.createServer(async (req, res) => {
       const a = asks.get(id);
       if (!a) return json(res, 404, {error: {message: "no such ask (already finished, or the bridge restarted)"}, status: "gone"}); // the sweep above just dropped it (closed for over an hour)
       let b;
-      if (req.board) { // the web board (batch 2): NR Chat's shape ({answers, byIndex}) and nothing else; the app is the board's
+      if (boardish(req)) { // the web board (batch 2): Agent Console's shape ({answers, byIndex}) and nothing else; the app is the board's
         let raw; try { raw = await readBodyCapped(req, 16 * 1024); } catch (err) { return json(res, err.code === 413 ? 413 : 400, {error: {message: err.code === 413 ? "too large" : "upload broke off"}}); }
         const r = boardAnswer(req.headers["content-type"], raw);
         if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
@@ -2697,20 +3523,7 @@ const server = http.createServer(async (req, res) => {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       if (a.status !== "open") { asksLog({ev: "late", id, status: a.status}); return json(res, 409, {error: {message: a.status === "gone" ? "already finished: the Claude that asked has stopped" : "already " + a.status}, status: a.status}); }
       const decision = b && b.decision === "allow" ? "allow" : "deny"; // anything but exactly "allow" is a deny
-      a.status = decision === "allow" ? "allowed" : "denied"; a.decision = decision;
-      askJoin(a.agent_id);
-      const tapped = appIdOf(b && b.app || a.app);
-      let grantRow;
-      if (decision === "allow" && a.kind === "blocked") {
-        if (a.hash) grants.push({session: a.session, tool: a.tool, hash: a.hash, expires: Date.now() + GRANT_MS});
-        grantRow = terminalAdd(`Josh allowed this on the iPad: ${a.summary.slice(0, 300)}. Retry it exactly as before.`, null, tapped, null, {kind: "grant", ask: id}).id; // the watcher prints it as GRANT #n (ask <id>) and wakes the AI; only this approver-gated path writes kind grant
-        terminalNotify();
-      }
-      const verb = decision === "allow" ? "allowed" : a.kind === "blocked" ? "left blocked" : "denied";
-      inboxAdd(`Josh ${verb}: ${a.tool} ${a.summary.slice(0, 120)}`, "terminal", tapped, {auto: true});
-      asksLog({ev: "decision", id, decision, kind: a.kind, tool: a.tool, app: tapped, ...(grantRow ? {row: grantRow} : {})});
-      console.log(`ask ${id} ${decision}`);
-      asksNotify(a);
+      decideAsk(a, decision, appIdOf(b && b.app || a.app));
       return json(res, 200, askReply(a));
     }
   }
@@ -2724,14 +3537,14 @@ const server = http.createServer(async (req, res) => {
     asksSweep();
     // a stopped subagent (SubagentStop fires at every turn end): only its `permission` cards close — their hook is gone and
     // nobody can use the answer. A `blocked` card lives out its 30 minutes so Josh's Allow still makes a grant (R6, Q13).
-    const closed = [...asks.values()].filter(a => a.status === "open" && a.session === session && (!agent || (a.agent_id === agent && a.kind === "permission")))
+    const closed = [...asks.values()].filter(a => a.status === "open" && a.session === session && (!agent || (a.agent_id === agent && (a.kind === "permission" || a.waits)))) // a worker's refusal card too: its waiting hook is gone with it
       .filter(a => askGone(a, agent ? "its agent finished" : "its session ended")).map(a => a.id);
     return json(res, 200, {closed});
   }
   if (url.pathname === "/v1/grants" && req.method === "GET") { // ?session=&tool=&hash=[&peek=1]: is there a live one-time OK for exactly this call? Consumes it unless peek
     asksSweep();
     const q = k => url.searchParams.get(k) || "";
-    const i = grants.findIndex(g => g.session === q("session") && g.tool === q("tool") && g.hash === q("hash") && q("hash"));
+    const i = grants.findIndex(g => g.session === q("session") && (g.agent || "") === q("agent") && g.tool === q("tool") && g.hash === q("hash") && q("hash")); // the asker too: a worker's grant is never the main thread's, nor another worker's
     if (i >= 0 && !q("peek")) grants.splice(i, 1);
     return json(res, 200, {granted: i >= 0});
   }
@@ -2742,7 +3555,7 @@ const server = http.createServer(async (req, res) => {
     const pid = +b.pid > 0 ? +b.pid : (aiHook && aiHook.session === id ? aiHook.pid : 0);
     if (b.agent && aiHook && aiHook.session === id) aiHook.pid = pid || aiHook.pid; // a subagent's hook: the process lives, but the main thread's last hook stays what it was
     else if (!b.agent) aiHook = {at: Date.now(), event: String(b.event || "").slice(0, 40), session: id, pid};
-    return json(res, 200, {ok: true, aiState: aiStateOf(), pending: pendingRows().length}); // pending: rows the ear has not handed over for 60 s (B.2)
+    return json(res, 200, {ok: true, aiState: aiStateOf(), aiText: aiText(aiStateOf()), pending: pendingRows().length}); // pending: rows the ear has not handed over for 60 s (B.2)
   }
   if (url.pathname === "/v1/ai-session/owed" && req.method === "GET") { // the Stop guard and the compaction note (#1753): owed rows, each shown once (?show=12,13 stamps the ones the hook printed)
     const why = localCallerError(req);
@@ -2775,7 +3588,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {id: row.id, app: appIdOf(row.app)});
   }
   if (url.pathname === "/v1/ai-session") { // the one AI registers itself; a second session is refused (409) while the first polled in the last 90 s, unless it says takeover or comes from the same terminal (a /clear: same tab, new id)
-    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), owed: owedRows().filter(m => !m.owedShown).length});
+    if (req.method === "GET") return json(res, 200, {session: aiSession && aiSession.id, registeredAt: aiSession && aiSession.at, aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, earAt: aiSeenAt || null, earParked: earParked(), owed: owedRows().filter(m => !m.owedShown).length});
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
       const id = String(b && b.session || "").replace(/[^\w.:-]/g, "").slice(0, 80), term = String(b && b.terminal || "").slice(0, 120);
@@ -2798,27 +3611,30 @@ const server = http.createServer(async (req, res) => {
       const apps = appsOf(url.searchParams.get("app")), since = +(url.searchParams.get("since") || 0) || 0, wait = Math.min(25, Math.max(0, +(url.searchParams.get("wait") || 0) || 0));
       const ear = url.searchParams.get("ear") === "1", byHook = url.searchParams.get("by") === "hook"; // ear=1: the AI's own watcher; by=hook: the session's hook handing rows over (B.2), which is not a listening ear
       if (!byHook) stampPoll(apps, ear);
-      const r = terminalPoll(apps, since);
+      const ahead = (ear || byHook) && since > terminalAll().last; // never the since=999999999 probe a watcher's first start sends
+      if (ahead) console.log(`terminal: the ${byHook ? "hook" : "watcher"}'s cursor ${since} is past the last row ${terminalAll().last}: listing undelivered messages, cursor reset`);
+      const r = terminalPoll(apps, since, ahead);
       if (byHook && r.msgs.length) { earDelivered("hook"); console.log(`terminal #${r.msgs.map(m => m.id).join(", #")} handed over by the hook (no ear)`); }
       if (r.msgs.length || !wait || byHook) return json(res, 200, r);
-      const w = {apps, since, res, timer: null, ear}; // long-poll: parked until a row arrives or the wait runs out
-      w.timer = setTimeout(() => { terminalWaiters.delete(w); stampPoll(apps, ear); json(res, 200, terminalPoll(apps, since)); }, wait * 1000);
+      const w = {apps, since, res, timer: null, ear, ahead}; // long-poll: parked until a row arrives or the wait runs out
+      w.timer = setTimeout(() => { terminalWaiters.delete(w); stampPoll(apps, ear); json(res, 200, terminalPoll(apps, since, ahead)); }, wait * 1000);
       terminalWaiters.add(w);
       res.on("close", () => { clearTimeout(w.timer); terminalWaiters.delete(w); });
       return;
     }
     if (req.method === "POST") {
       let b;
-      if (req.board) { // the web board's one write (plan D3 "Sending a message"): only text and replyTo are read; the app is the board's, the device "board"
+      if (boardish(req)) { // the web board's one write (plan D3 "Sending a message"): only text and replyTo are read; the app is the board's, the device "board"
         if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || "").trim())) return json(res, 415, {error: {message: "the board sends application/json"}});
         let raw; try { raw = await readBodyCapped(req, BOARD_BODY_MAX); } catch (err) { return json(res, 413, {error: {message: "a board message is at most 64 KB"}}); }
         const r = boardMessage(req.headers["content-type"], raw);
         if (r.error) return json(res, r.error[0], {error: {message: r.error[1]}});
         if (!boardSendOk()) { refusedLog("board send refused (429): more than 30 a minute"); return json(res, 429, {error: {message: "slow down: at most 30 messages a minute from the board"}}); }
-        b = {text: r.text, replyTo: r.replyTo, app: BOARD_APP};
+        b = {text: r.text, replyTo: r.replyTo, app: boardAppFor(req)};
       } else { try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); } }
       if (!b || (!String(b.text || "").trim() && !b.shot)) return json(res, 400, {error: {message: "a message needs text"}});
-      const to = req.board ? BOARD_APP : appIdOf(b.app || url.searchParams.get("app") || req.headers["x-nr-app"]), fromDesk = b.fwd != null && appIdOf(b.fwd) === FRONT_DESK;
+      if (b.replyTo != null && !replyRef(b.replyTo)) return json(res, 400, REPLY_REFUSED);
+      const to = boardish(req) ? boardAppFor(req) : appIdOf(b.app || url.searchParams.get("app") || req.headers["x-nr-app"]), fromDesk = b.fwd != null && appIdOf(b.fwd) === FRONT_DESK;
       if (to === "all") { // a broadcast: one row per Worker (never the Front Desk itself, never a row for "all" that nothing would read)
         const rows = WORKERS.map(w => terminalAdd(b.text, b.shot, w, b.fwd));
         if (fromDesk) inboxAdd("\u2192 handed to every Worker: " + String(b.text || "").slice(0, 120), FRONT_DESK, FRONT_DESK);
@@ -2827,11 +3643,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, {ids: rows.map(r => r.id), app: "all", apps: WORKERS});
       }
       const fromApp = to !== FRONT_DESK && !b.fwd; // a person's message from an app (not a hand-off, not the web's Front Desk): it gets the instant canned reply
-      const quiet = fromApp && QUIET_APPS.includes(to); // NR Chat (Josh #1439): the message is for the AI itself, so any live watcher counts, the ack is ticks only and no helper answers
+      const quiet = fromApp && QUIET_APPS.includes(to); // Agent Console (Josh #1439): the message is for the AI itself, so any live watcher counts, the ack is ticks only and no helper answers
       const state = quiet ? (terminalReachable(null) ? "live" : aiStateOf()) : to === FRONT_DESK || fromApp ? aiStateOf(to) : undefined, live = state === undefined ? undefined : aiListening(state); // busy routes like live, deaf like offline // decided here, once, so a message is answered exactly once
       const quick = fromApp && live === false && claudeOk; // nobody is watching: the bridge answers read-only itself
       const route = fromApp && live === true && claudeOk && !quiet; // the AI is live: the read-only helper first judges question vs work (#681)
-      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, replyTo: replyRef(b.replyTo)}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      const m = terminalAdd(b.text, b.shot, to, b.fwd, {src: b.src, label: b.label, oneoff: to === FRONT_DESK && live === false, acked: fromApp, quick, hold: route ? Date.now() + ROUTE_MS + 5000 : 0, device: req.board ? "board" : fromApp ? req.headers["x-nr-device"] || b.device : undefined, replyTo: withTodoFacts(replyRef(b.replyTo))}); // device (#1189): the sending device's own id, so a hand-off to a song chat runs on that device alone
+      if (fromApp && m.replyTo && allows("reply-answers", actor(req))) questionReplied(m.replyTo, m.text); // his own reply to a note's question (or to its To do row) answers that row
       if (fromApp && /^restart claude$/i.test(String(b.text || "").trim())) { try { writeJSON(path.join(STATE_DIR, "keeper.restart"), {id: m.id, app: m.app, at: Date.now()}); } catch (err) { console.error("keeper.restart: " + err.message); } } // the keeper (tools/keeper.mjs) replaces a claude that stopped listening on its next pass; never while the AI is live; the row still queues as usual
       let ack;
       if (fromApp) { ack = ackText(m.id, state, quick); inboxAdd(ack, "terminal", m.app, {auto: true, ...(state === "live" || (quiet && state === "busy") ? {routine: true} : {})}); } // BEFORE anything slow, in the row's own app, from "terminal": every build already shows it in the Worker tab
@@ -2839,18 +3656,40 @@ const server = http.createServer(async (req, res) => {
       if (quick) startQuickAnswer(m);
       if (route) startRouter(m);
       if (fromDesk && to !== FRONT_DESK) inboxAdd("\u2192 handed to the " + workerName(to) + " Worker: " + m.text.slice(0, 120), FRONT_DESK, FRONT_DESK);
-      console.log(`terminal #${m.id} [${m.app}]${req.board ? " (board)" : ""}${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
+      console.log(`terminal #${m.id} [${m.app}]${req.board ? " (board)" : req.appBoard ? " (app board)" : ""}${m.fwd ? " (forwarded from " + m.fwd + ")" : ""}${m.src ? " (from " + m.src + (m.label ? " \u00b7 " + m.label : "") + ")" : ""}${m.oneoff ? " (one-off)" : ""}${fromApp ? live ? " (" + state + ")" : " (" + (state || "offline") + (quick ? ", quick answer" : "") + ")" : ""}: ${m.text.slice(0, 80)}`);
       terminalNotify();
-      return json(res, 200, {...m, now: statusAll(m.app).now, ...(live === undefined ? {} : {live, aiState: state}), ...(ack ? {ack} : {})});
+      return json(res, 200, {...m, now: statusAll(m.app).now, ...(live === undefined ? {} : {live, aiState: state, aiText: aiText(state)}), ...(ack ? {ack} : {})});
     }
   }
+  if (url.pathname === "/v1/board/notices") { // a board tab that shows notifications (board/static/notify.js), or an app (x-nr-app: BridgeChat AgentNotices), long-polls here: ?since=N&wait=S (S <= 25)
+    if (!allows("notices", actor(req))) return personRefused(res, "notices are read only by the board's own page or a paired app");
+    boardNoticeAt = Date.now();
+    if (req.board) boardTabAt = Date.now();
+    // Never twice on this Mac: while a board tab takes notices, the Mac app (an app request from this Mac) is told none
+    // (its cursor still moves). An iPad's app shows its own when he turned them on there.
+    const quiet = !req.board && fromThisMac(req) && (Date.now() - boardTabAt < BOARD_NOTIFY_GRACE_MS);
+    const since = url.searchParams.get("boot") === noticeBoot ? Math.floor(+url.searchParams.get("since")) : -1; // a cursor from another start: the head only
+    const ack = Math.floor(+url.searchParams.get("ack")); // the highest notice the tab showed (or another tab of it did): never just its cursor
+    if (url.searchParams.get("boot") === noticeBoot && Number.isFinite(ack) && ack > noticeAcked) noticeAcked = Math.min(ack, noticeLast);
+    const after = () => quiet ? [] : notices.filter(x => x.n > since);
+    // no since (a fresh tab), or one from before a restart: the tab starts at last and is shown nothing old
+    if (!Number.isFinite(since) || since < 0 || since > noticeLast || after().length) return json(res, 200, {last: noticeLast, boot: noticeBoot, notices: Number.isFinite(since) && since >= 0 && since <= noticeLast ? after() : []});
+    const waitMs = Math.max(0, Math.min(25, +url.searchParams.get("wait") || 0)) * 1000;
+    if (!waitMs) return json(res, 200, {last: noticeLast, boot: noticeBoot, notices: []});
+    let done = false, timer;
+    const finish = () => { if (done) return; done = true; clearTimeout(timer); noticeWaiters.delete(finish); boardNoticeAt = Date.now(); if (!res.writableEnded && !res.destroyed) json(res, 200, {last: noticeLast, boot: noticeBoot, notices: after()}); };
+    noticeWaiters.add(finish);
+    timer = setTimeout(finish, waitMs);
+    res.on("close", () => { if (!done) { done = true; clearTimeout(timer); noticeWaiters.delete(finish); if (!noticeWaiters.size) boardNoticeAt = 0; } }); // the tab (or app) hung up: no taker until one polls again (another still held keeps it)
+    return;
+  }
   if (url.pathname === "/v1/board/thread") { // the web board's view of its conversation (bridge/board.mjs boardThread); its own page only, in both modes. Reads two files, writes nothing
-    if (!req.board) return json(res, 403, {error: {message: "the conversation is read only by the board's own page"}});
+    if (!boardish(req)) return json(res, 403, {error: {message: "the conversation is read only by the board's own page"}});
     const before = +(url.searchParams.get("before") || 0) || 0;
-    const r = boardThread(terminalAll(), inboxAll(), BOARD_APP, {before, limit: url.searchParams.get("limit")});
+    const r = boardThread(terminalAll(), inboxAll(), boardAppFor(req), {before, limit: url.searchParams.get("limit")});
     const build = boardBuild(); // #2019: the board build served now; the page compares it with its own (a reload bar)
     if (!before && url.searchParams.get("since") === r.rev) return json(res, 200, {unchanged: true, rev: r.rev, build});
-    return json(res, 200, {app: BOARD_APP, ...r, build});
+    return json(res, 200, {app: boardAppFor(req), ...r, build});
   }
   if (url.pathname === "/v1/desk" && req.method === "GET") { // the Front Desk thread's live window: its queue rows and its notes, by time. Read-only: never marks the Front Desk live. since is a timestamp (t >= since); clients de-duplicate by kind + id
     const since = +(url.searchParams.get("since") || 0) || 0;
@@ -2873,18 +3712,18 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, usageRead(USAGE_FILE));
   }
   if (url.pathname === "/v1/doctor" && req.method === "GET") { // tools/bridge-doctor.mjs (work-ready plan B5): how this bridge was started; nothing secret
-    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON, ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
+    return json(res, 200, {host: HOST, port: PORT, claude: CLAUDE_MODE, web: WEB, decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(MAC_CONFIRM ? {macConfirm: true} : {}), token: !!TOKEN, push: !!apns.configured(), board: BOARD_ON, ...(MAC_NOTIFY && notifierChoice() === "osascript" ? {notifyClick: NOTIFY_CLICK_WARNING} : {}), ...(PEER_HEADER ? {testsPeerHeader: true} : {})});
   }
   if (url.pathname === "/v1/status") { // "what Claude Code is doing" — GET for a client's poll, POST from --status or a session announcing a step
     if (req.method === "GET") {
-      const app = req.board ? BOARD_APP : appIdOf(url.searchParams.get("app")), box = statusAll(app); // the board's app is the server's choice (review S8)
+      const app = boardish(req) ? boardAppFor(req) : appIdOf(appOrCliDefault(url.searchParams.get("app"))), box = statusAll(app); // the board's app is the server's choice (review S8)
       if (deployHold && Date.now() - deployHoldAt > 60 * 60 * 1000) { deployHold = false; deployHoldAt = 0; } // a hold nobody released: report it over on its own after 60 min
       const deployInMs = Math.max(0, deployUntil - Date.now()), deployMine = !deployApp || deployApp === app; // another app's install: not this one's countdown
-      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
+      return json(res, 200, {now: box.now, recent: box.recent, terminal: true, terminalLive: terminalReachable(app), desk: true, deskLive: terminalReachable(FRONT_DESK), aiLive: aiListening(aiStateOf()), aiState: aiStateOf(), aiText: aiText(aiStateOf()), aiSeenAt: aiSeenAt || null, asks: openAsks(), cards: openCards(), badge: pushBadge(), decisions: DECIDE_ADDR ? "tailnet" : "off", approvals: approvalsSetting(), ...(approvalsOffRefusal() ? {approvalsOffRefusal: true} : {}), ...(MAC_CONFIRM && !req.appBoard ? {macConfirm: true} : {}), appBoard: BOARD_ON && !hostError(req), ...(DECIDE_ADDR ? {decideUrl: `http://${DECIDE_ADDR[1]}:${DECIDE_ADDR[2]}`} : {}), sessions: true, quota: lastQuota, stems: stems.statusField(), parts: parts.statusField(), transcribe: transcribe.statusField(), awake: awake.status(), ...(deployMine && deployInMs ? {deployInMs} : {}), ...(deployMine && deployHold ? {deployHold: true} : {})});
     } // terminal/sessions/quota: gates a client's Terminal UI, Compact button, usage line, and plan-quota chip
     if (req.method === "POST") {
       let b; try { b = JSON.parse(await readBody(req)); } catch (err) { return json(res, 400, {error: {message: "bad JSON"}}); }
-      let app = b && b.app;
+      let app = appOrCliDefault(b && b.app);
       if (b && b.msg != null) { const row = terminalAll().msgs.find(x => x.id === +b.msg); if (!row) return json(res, 404, {error: {message: "no terminal row #" + b.msg + " (older than the last 200?)"}}); app = row.app; terminalRead(row.id); } // --msg n: the app comes from row n, so a status can't be tagged to the wrong one
       const box = statusSet(b && b.text, app);
       console.log(box.now ? `status [${appIdOf(app)}]: ${box.now.text.slice(0, 80)}` : "status cleared");
@@ -2898,6 +3737,7 @@ const server = http.createServer(async (req, res) => {
     deployUntil = sec ? Date.now() + sec * 1000 : 0;
     if (!sec && !deployHold) deployApp = null; // cancelled and not held: nothing is pending for anyone
     else if (b && typeof b.app === "string" && b.app) deployApp = appIdOf(b.app);
+    else if (CLI_APP !== DEFAULT_APP && b && b.inSec != null) deployApp = CLI_APP; // the CLI named no app: the profile's own
     console.log((sec ? `deploy: ${deployApp || "every app"} relaunches in ${sec}s` : "deploy: cancelled") + (deployHold ? " (held — \"Not now\")" : ""));
     return json(res, 200, {inSec: sec, hold: deployHold});
   }
@@ -3006,18 +3846,24 @@ const server = http.createServer(async (req, res) => {
     const f = /^[\w-][\w.-]*\.(png|jpg)$/.test(name) ? path.join(SHOTS_DIR, name) : null;
     if (!f || !fs.existsSync(f)) return json(res, 404, {error: {message: "no such screenshot"}});
     cors(res);
-    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": "private, max-age=31536000, immutable"});
+    res.writeHead(200, {"content-type": f.endsWith(".png") ? "image/png" : "image/jpeg", "content-length": fs.statSync(f).size, "cache-control": req.board ? "no-store" : "private, max-age=31536000, immutable", ...(req.board ? {"x-content-type-options": "nosniff"} : {})}); // the board's keyed answers are never cached
     return fs.createReadStream(f).pipe(res);
   }
   if (req.method === "POST" && url.pathname === "/v1/shot") { // raw PNG/JPEG bytes → a file Claude can Read; answers its path
+    const max = boardish(req) ? BOARD_SHOT_MAX : SHOT_MAX; // the web board (docs/plans/2026-12-11-board-send-pictures.md): image/png or image/jpeg only, 10 MB, 20 a minute
+    const tooMany = () => { refusedLog(`board picture refused (429): more than ${BOARD_SHOTS_PER_MIN} a minute`); return json(res, 429, {error: {message: `slow down: at most ${BOARD_SHOTS_PER_MIN} pictures a minute from the board`}}); };
+    if (boardish(req)) { const why = boardShotType(req.headers["content-type"]); if (why) return json(res, why[0], {error: {message: why[1]}}); if (boardShotOk.full()) return tooMany(); } // 429 before a byte is read
     const chunks = []; let n = 0;
-    try { for await (const c of req) { n += c.length; if (n > SHOT_MAX) return json(res, 413, {error: {message: "screenshot too big"}}); chunks.push(c); } }
+    try { for await (const c of req) { n += c.length; if (n > max) return json(res, 413, {error: {message: "screenshot too big"}}); chunks.push(c); } }
     catch (err) { return json(res, 400, {error: {message: "upload broke off"}}); }
     const buf = Buffer.concat(chunks), png = buf[0] === 0x89 && buf[1] === 0x50, jpg = buf[0] === 0xFF && buf[1] === 0xD8;
     if (!png && !jpg) return json(res, 400, {error: {message: "not a PNG or JPEG"}});
+    if (boardish(req) && !boardShotOk()) return tooMany(); // counted only now: a refused upload is not
     fs.mkdirSync(SHOTS_DIR, {recursive: true});
-    const file = path.join(SHOTS_DIR, new Date().toISOString().replace(/[:.]/g, "-") + (png ? ".png" : ".jpg"));
-    fs.writeFileSync(file, buf);
+    const stem = new Date().toISOString().replace(/[:.]/g, "-"), ext = png ? ".png" : ".jpg";
+    let file = null; // two uploads in one millisecond (several pictures at once) each keep their own file: -1, -2 … after the first
+    for (let i = 0; i < 100 && !file; i++) { const f = path.join(SHOTS_DIR, stem + (i ? "-" + i : "") + ext); try { fs.writeFileSync(f, buf, {flag: "wx"}); file = f; } catch (err) { if (err.code !== "EEXIST") throw err; } }
+    if (!file) return json(res, 503, {error: {message: "too many pictures at once: try again"}});
     console.log(`screenshot ${file} (${buf.length} bytes)`);
     return json(res, 200, {path: file});
   }
@@ -3098,25 +3944,29 @@ let decideServer = null;
 if (DECIDE_ADDR) {
   const [, dHost, dPort] = DECIDE_ADDR;
   decideServer = http.createServer((req, res) => {
-    if (req.method === "POST" && (/^\/v1\/asks\/[\w-]+$/.test(req.url) || /^\/v1\/agents\/[\w.:-]+\/action$/.test(req.url))) {
+    if (req.headers[APP_BOARD_HEADER] != null) { console.log(`decision refused (403): the board's requests are never decisions (${APP_BOARD_HEADER})`); return json(res, 403, {error: {message: "the board's requests are never decisions"}}); }
+    if (req.method === "POST" && (/^\/v1\/asks\/[\w-]+$/.test(req.url) || /^\/v1\/agents\/[\w.:-]+\/action$/.test(req.url) || req.url === "/v1/app-key")) {
       const why = decideBrowserError(req);
       if (why) { console.log(`decision refused (${why[0]}): ${why[1]}`); return json(res, why[0], {error: {message: why[1]}}); }
       req.decideListener = true; return server.emit("request", req, res);
     }
-    json(res, 404, {error: {message: "the decision listener takes only POST /v1/asks/:id and POST /v1/agents/:id/action"}});
+    json(res, 404, {error: {message: "the decision listener takes only POST /v1/asks/:id, POST /v1/agents/:id/action and POST /v1/app-key"}});
   });
   const bindDecide = () => decideServer.listen(+dPort, dHost, () => console.log(`decisions: http://${dHost}:${dPort} (approver ${APPROVER || "UNSET"} from ${APPROVER_IPS.join(", ") || "NO DEVICE"}${WHOIS ? ", whois via " + WHOIS : ", no whois"})`));
   decideServer.on("error", err => { console.error(`decision listener ${dHost}:${dPort}: ${err.message}; retrying in 15 s`); setTimeout(bindDecide, 15000).unref(); });
   bindDecide();
-} else console.log("decisions: OFF (set BRIDGE_DECIDE_ADDR=<tailnet ip>:<port>); every POST /v1/asks/:id is 403");
+} else if (!MAC_CONFIRM) console.log("decisions: OFF (set BRIDGE_DECIDE_ADDR=<tailnet ip>:<port>); every POST /v1/asks/:id is 403");
+if (MAC_CONFIRM) console.log("decisions: the web board, an Allow only after the Mac's own confirmation dialog (--mac-confirm)" + (CONFIRM_RUNNER ? "; dialog runner " + CONFIRM_RUNNER + " (tests only)" : ""));
+else if (opts.MAC_CONFIRM) console.log("decisions: --mac-confirm ignored: the web board is off");
 
 if (PEER_HEADER) console.error(`WARNING: BRIDGE_TESTS_PEER_HEADER=${PEER_HEADER}: every caller's address (decisions, "this Mac", the board) comes from a header any client can send. Tests only: unset it.`);
 server.listen(PORT, HOST, async () => {
+  todosStartupSweep();
   const {models} = await listModels();
   console.log(`${profile.label || "claude-bridge"}: http://${HOST}:${PORT}` + (TOKEN ? " (token required)" : "") +
     `\n  web pages:   ${WEB === "open" ? "allowed (any origin)" : "refused" + (WEB_NOTE ? " (did not understand --web/BRIDGE_WEB " + WEB_NOTE.slice(0, 40) + ")" : "")}` +
     (PEER_HEADER ? `\n  WARNING:     BRIDGE_TESTS_PEER_HEADER is set (${PEER_HEADER}): callers can claim any address. Tests only.` : "") +
-    `\n  board:       ${BOARD_ON ? `http://${HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST}:${PORT}/board/ (this Mac only; chat app ${BOARD_APP})` : "off" + (BOARD_NOTE ? " (" + BOARD_NOTE + ")" : "")}` +
+    `\n  board:       ${BOARD_ON ? `http://${HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST}:${PORT}/board/ (this Mac only; chat app ${BOARD_APP}; key ${BOARD_KEY_AT.how}${BOARD_KEY_AT.note ? ": " + BOARD_KEY_AT.note : ""})` : "off" + (BOARD_NOTE ? " (" + BOARD_NOTE + ")" : "")}` +
     `\n  claude code: ${claudeOk ? "yes (read-only, repo " + REPO + ")" : CLAUDE_MODE === "off" ? "off" + (CLAUDE_NOTE ? " (did not understand " + CLAUDE_NOTE + ")" : "") : "not installed"}` +
     `\n  upstreams:   ${(upstreams.length ? upstreams : AUTO_UPSTREAMS).map(u => u.name + "=" + u.url).join(", ")}${upstreams.length ? "" : " (auto: listed only while running)"}` +
     `\n  models now:  ${models.map(m => m.id).join(", ") || "(none reachable)"}` +

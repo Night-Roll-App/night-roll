@@ -13,6 +13,7 @@ The other apps keep their own CHANGELOG.md in their repos:
 
 ## Unreleased
 
+- The AI library inside the app is updated to the latest shared version (no change you can see). Syncing it now also copies every file it imports, so it can no longer fall behind because a new helper file was missed.
 - Stop on an AI reply now also stops your Mac when the AI is in the middle of using a tool (changing notes, reading the song). Before, Stop ended only the reply's first step there, so the Mac kept working. Works at home and through the relay.
 - Importing game music no longer holds up the app: each song is now captured in the background (a worker), so taps, scrolling and Close answer at once while an album imports. The captured songs are exactly the same as before. A browser that cannot run the background capture captures on the page, as before. With `?perf=1` the performance box also shows how long a tap took to answer (input: last, max, and how many took over 100 ms).
 - Publish works on a chopped song of yours. It sends the whole song with its chop, and the iPad app opens it showing the same trimmed view. The song's copy in the iPad's Files folder is now saved whole too. The "remove the chop to publish, or wait for the iPad update" refusal is gone.

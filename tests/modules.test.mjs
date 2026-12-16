@@ -7,7 +7,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import os from "node:os";
+import { copyImportClosure, vendoredMissing } from "../tools/ai-imports.mjs";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
@@ -612,6 +614,30 @@ test("AI library wiring: sw.js's AI_LIB equals vendor/ai/VERSION's sha7", () => 
 test("AI library wiring: `node tools/ai-sync.mjs --check` passes — vendor/ai/'s hashes match files.json and VERSION isn't dirty", () => {
   const r = spawnSync(process.execPath, ["tools/ai-sync.mjs", "--check"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(r.status, 0, "stdout: " + r.stdout + "\nstderr: " + r.stderr);
+});
+
+test("AI library wiring: every relative import in vendor/ai/web and vendor/ai/bridge resolves inside vendor/ai (ai-sync copies imported files)", () => {
+  assert.deepEqual(vendoredMissing(path.join(ROOT, "vendor/ai"), ["web", "bridge"]), []);
+});
+
+test("ai-sync import closure: copies imported files transitively; fails when an import is missing", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "ai-imports-"));
+  try {
+    const put = (rel, text) => { const f = path.join(tmp, "src", rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, text); };
+    put("bridge/server.mjs", 'import {a} from "../tools/a.mjs";\nimport("../tools/dyn.mjs");');
+    put("tools/a.mjs", 'import {b} from\n  "./b.mjs";');
+    put("tools/b.mjs", "export const b = 1;");
+    put("tools/dyn.mjs", "export {};");
+    put("tools/unrelated.mjs", "export {};");
+    const src = path.join(tmp, "src"), dest = path.join(tmp, "dest");
+    mkdirSync(path.join(dest, "bridge"), { recursive: true });
+    writeFileSync(path.join(dest, "bridge/server.mjs"), "x");
+    assert.deepEqual(copyImportClosure(src, dest, ["bridge"]), ["tools/a.mjs", "tools/b.mjs", "tools/dyn.mjs"]);
+    assert.ok(!existsSync(path.join(dest, "tools/unrelated.mjs")));
+    put("bridge/broken.mjs", 'import "../tools/nope.mjs";');
+    assert.throws(() => copyImportClosure(src, dest, ["bridge"]), /tools\/nope\.mjs/);
+    assert.equal(vendoredMissing(src, ["bridge"]).length, 1);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
 
 // ---- e2e devtools mirror, proven without a browser (docs/split-plan.md §3.4):
