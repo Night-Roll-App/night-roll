@@ -114,8 +114,8 @@
  "flow-nsf-loop": {
   "key": "albums/nes/night-roll-test-tune-looping/track-01.mid",
   "status": "✓ saved · 2.0s · 120bpm · loop",
-  "stub": "{\"savedStamp\":0,\"dirty\":true,\"title\":\"track-01\",\"capture\":true,\"notesRev\":1,\"order\":1,\"effect\":{\"v\":1},\"src\":\"test-song.nsf#1\",\"ppq\":480,\"timesig\":[4,4],\"tempos\":[{\"tick\":0,\"usq\":500000,\"sec\":0}],\"tracks\":[{\"name\":\"pulse1\",\"notes\":[{\"t\":0,\"d\":480,\"p\":60,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":480,\"d\":480,\"p\":64,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":960,\"d\":480,\"p\":67,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":1440,\"d\":480,\"p\":72,\"v\":127,\"ch\":0,\"duty\":0}]}]}",
-  "draftSha256": "462a0d125f20352949b39af76daeaa96f4d222d7f64b903248d8d49bd9266f2c",
+  "stub": "{\"savedStamp\":0,\"dirty\":true,\"title\":\"track-01\",\"capture\":true,\"notesRev\":1,\"order\":1,\"effect\":{\"v\":1},\"src\":\"test-song.nsf#1\",\"creditV\":1,\"ppq\":480,\"timesig\":[4,4],\"tempos\":[{\"tick\":0,\"usq\":500000,\"sec\":0}],\"tracks\":[{\"name\":\"pulse1\",\"notes\":[{\"t\":0,\"d\":480,\"p\":60,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":480,\"d\":480,\"p\":64,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":960,\"d\":480,\"p\":67,\"v\":127,\"ch\":0,\"duty\":0},{\"t\":1440,\"d\":480,\"p\":72,\"v\":127,\"ch\":0,\"duty\":0}]}]}",
+  "draftSha256": "2c9ea9a028f93cb6f95c3b99c8cbe8d77eb6c305e23836b42851870226814ed3",
   "notes": 4,
   "anns": null
  }

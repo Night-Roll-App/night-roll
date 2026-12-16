@@ -410,11 +410,11 @@ export function impCredit(sess, n) {
   return by.length > own.length ? by : own;
 }
 // The stub's two fields: composer (absent when the file has none) and creditV — "this song's file has been read for
-// a credit", the mark a later backfill skips. A reader module too old to read credits marks nothing.
-// OFF until the IndexedDB stub store lands (Retro 1.1): the stubs still live in localStorage, which a full phone had
-// no room left in (2026-12-03), and these fields add ~35 characters a song. The game page reads the credit from the
-// chip file at display time meanwhile (src/player/player.js playerCreditOf). Turning this on is the whole change.
-export const IMP_CREDIT_STUBS = false;
+// a credit", the mark the backfill (impCreditsBackfill) skips. A reader module too old to read credits marks nothing.
+// On since the IndexedDB stub store (platform/songstore.js) holds the Player's stubs: these fields add ~35 characters
+// a song, which the old localStorage had no room for (2026-12-03). The DAW's stubs stay in localStorage; it writes
+// them too (plan Q7), and the Player's song lines, lock screen and search read them (player.js playerSongCredit).
+export const IMP_CREDIT_STUBS = true;
 export function impCreditStub(sess, n) {
   const M = sess.M || {};
   if (!IMP_CREDIT_STUBS || !M.cleanCredit || !M.CREDIT_V) return {};
