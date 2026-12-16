@@ -1938,6 +1938,9 @@
     .psgamecover { width: 100%; max-width: min(280px, 30dvh); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
     .psgamecover.hasart { width: auto; max-width: 100%; height: 200px; aspect-ratio: auto; }
     .pscoverwrap { align-items: flex-start; }
+    /* the cover goes under the words and buttons here: cover first left the stuck column taller than the sheet, and
+       "Music by", Play and Shuffle opened below the fold (Huge text: all of them) — story #24 review */
+    .psgameside > .pscoverwrap { order: 1; margin-top: 8px; }
     .pscoverstrip { height: min(200px, 22dvh); } /* Play and Shuffle stay in the stuck column's reach under the dots and the region line */
     .pscoverslide { justify-content: flex-start; }
     .pscoverwrap.multi .pscoverdots, .pscoverwrap.multi .pscoverline { align-self: flex-start; padding-left: 2px; }
