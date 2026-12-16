@@ -19422,11 +19422,18 @@ test("Export phase 3 (story #27 AC3): a tuning and a capo are chosen and the tab
     // the sheet: ten tunings, the line under them follows, both remembered on this device
     run(`filesheet.classList.add("on"); document.getElementById("filedlscore").click();`);
     assert.equal(val(`document.getElementById("exTuning").options.length`), 10);
-    assert.equal(run(`document.getElementById("exTuning").options[3].textContent`), "Drop D (D A D G B e)");
+    assert.equal(run(`document.getElementById("exTuning").options[3].textContent`), "Drop D", "the names alone (the line under names the strings — a 390 px select cut them off)");
     assert.equal(val(`[document.getElementById("exTuning").value, document.getElementById("exCapo").value]`).join(), "standard,0");
-    assert.match(run(`document.getElementById("exTabNote").textContent`), /^Tab: standard tuning \(E A D G B e\), 24 frets — /);
-    run(`document.getElementById("exTuning").value = "open-g"; document.getElementById("exCapo").value = "5"; exportSheetRender();`);
-    assert.match(run(`document.getElementById("exTabNote").textContent`), /^Tab: Open G \(D G D G B d\), 24 frets, capo 5 \(frets counted from the capo\) — /);
+    assert.match(run(`document.getElementById("exTabNote").textContent`), /^Tab: Standard tuning \(E A D G B e\), 24 frets — one \.txt file per part and a TAB staff inside the MusicXML\.$/);
+    run(`document.getElementById("exTuning").value = "open-g"; document.getElementById("exTuning").dispatchEvent(new Event("change")); document.getElementById("exCapo").value = "5"; document.getElementById("exCapo").dispatchEvent(new Event("change"));`);
+    assert.match(run(`document.getElementById("exTabNote").textContent`), /^Tab: Open G tuning \(D G D G B d\), 24 frets, capo 5 \(frets counted from the capo\) — /);
+    assert.deepEqual(val(`[exportPrefs().tuning, exportPrefs().capo]`), ["open-g", 5], "remembered on change, before any Export");
+    run(`document.getElementById("exFmtTab").checked = false; document.getElementById("exFmtTab").dispatchEvent(new Event("change"));`);
+    assert.match(run(`document.getElementById("exTabNote").textContent`), / — a TAB staff inside the MusicXML\.$/, "the line follows the formats ticked");
+    run(`document.getElementById("exFmtMusicxml").checked = false; document.getElementById("exFmtMusicxml").dispatchEvent(new Event("change"));`);
+    assert.equal(run(`document.getElementById("exTabNote").textContent`), "No tab in this export — tick Tab or MusicXML to get one.");
+    assert.equal(val(`document.getElementById("exTuning").disabled`), true);
+    run(`document.getElementById("exFmtTab").checked = true; document.getElementById("exFmtMusicxml").checked = true; exportSheetRender();`);
     const req = val(`exportSheetRead()`);
     assert.deepEqual([req.tuning, req.capo], ["open-g", 5]);
     run(`exportSheetClose(); document.getElementById("filedlscore").click();`);

@@ -1616,12 +1616,13 @@
       <label><input type="checkbox" id="exFmtTab" checked> Tab</label>
       <label><input type="checkbox" id="exFmtMidi"> MIDI</label>
       <label><input type="checkbox" id="exFmtNotes"> Notes text</label></div>
-    <div class="row"><span class="lbl">tuning</span>
+    <div class="row" id="exTuningRow"><span class="lbl">tuning</span>
       <select id="exTuning" aria-label="Tab tuning"></select>
+      <span class="lbl">capo</span>
       <select id="exCapo" aria-label="Capo"><option value="0">No capo</option><option value="1">Capo 1</option><option value="2">Capo 2</option><option value="3">Capo 3</option><option value="4">Capo 4</option><option value="5">Capo 5</option><option value="6">Capo 6</option><option value="7">Capo 7</option><option value="8">Capo 8</option><option value="9">Capo 9</option><option value="10">Capo 10</option><option value="11">Capo 11</option><option value="12">Capo 12</option></select></div>
     <div class="status" id="exTabNote">Tab: standard tuning, 24 frets — one .txt file per part, and a TAB staff inside the MusicXML.</div>
-    <div class="row"><label><input type="checkbox" id="exInStaff"> TAB under the staff on the pages</label></div>
-    <div class="row"><label><input type="checkbox" id="exAnnos"> Include my annotations <span id="exAnnosN">(sections and chords)</span></label></div>
+    <div class="row"><label class="excheck"><input type="checkbox" id="exInStaff"><span>TAB under the staff on the pages</span></label></div>
+    <div class="row"><label class="excheck"><input type="checkbox" id="exAnnos"><span>Include my annotations <span class="dim" id="exAnnosN">(sections and chords)</span></span></label></div>
     <div class="row"><span class="lbl">parts</span>
       <button id="exShown" class="exlink">As shown</button>
       <button id="exAll" class="exlink">All</button>

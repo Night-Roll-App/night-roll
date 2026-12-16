@@ -463,7 +463,7 @@ export function exportSheetOpen() {
   document.getElementById("exInStaff").checked = p.inStaff;
   document.getElementById("exPaper").value = p.paper;
   const tsel = document.getElementById("exTuning");
-  if (!tsel.options.length) for (const t of TAB_TUNINGS) { const o = document.createElement("option"); o.value = t.id; o.textContent = t.label + " (" + t.names.slice().reverse().join(" ") + ")"; tsel.appendChild(o); }
+  if (!tsel.options.length) for (const t of TAB_TUNINGS) { const o = document.createElement("option"); o.value = t.id; o.textContent = t.label; tsel.appendChild(o); }
   tsel.value = p.tuning;
   document.getElementById("exCapo").value = String(p.capo);
   document.getElementById("exAnnos").checked = false; // off by default, every time (never a remembered pref): his chord and section names leave the app only when he asks
@@ -522,10 +522,18 @@ export function exportSheetRender() { // the What row, the chips (every note tra
     }, "no melodic part chosen");
   }
   const tun = tabTuningOf(document.getElementById("exTuning").value), capo = tabCapoOf(document.getElementById("exCapo").value);
-  document.getElementById("exTabNote").textContent = "Tab: " + (tun.id === "standard" ? "standard tuning" : tun.label) + " (" + tun.names.slice().reverse().join(" ") + "), 24 frets" +
-    (capo ? ", capo " + capo + " (frets counted from the capo)" : "") + " — one .txt file per part, and a TAB staff inside the MusicXML.";
+  // the line names the tuning (its strings, low to high) and capo, and says where tab goes from the formats ticked now
+  const fTab = document.getElementById("exFmtTab").checked, fXml = document.getElementById("exFmtMusicxml").checked;
+  const fPages = document.getElementById("exFmtPages").checked && document.getElementById("exInStaff").checked;
+  const where = [fTab ? "one .txt file per part" : "", fXml ? "a TAB staff inside the MusicXML" : "", fPages ? "TAB under the staff on the pages" : ""].filter(Boolean);
+  const anyTab = where.length > 0;
+  document.getElementById("exTuningRow").classList.toggle("off", !anyTab);
+  document.getElementById("exTuning").disabled = !anyTab; document.getElementById("exCapo").disabled = !anyTab;
+  document.getElementById("exTabNote").textContent = anyTab
+    ? "Tab: " + tun.label + " tuning (" + tun.names.slice().reverse().join(" ") + "), 24 frets" + (capo ? ", capo " + capo + " (frets counted from the capo)" : "") + " — " + where.join(", ").replace(/, ([^,]*)$/, " and $1") + "."
+    : "No tab in this export — tick Tab or MusicXML to get one.";
   const nA = src ? null : exportAnnotations().length;
-  document.getElementById("exAnnosN").textContent = src ? "(sections and chords, each song's own)" : nA ? "(sections and chords — " + nA + " on this song)" : "(this song has none)";
+  document.getElementById("exAnnosN").textContent = src ? "(each song's own sections and chords)" : nA ? "(sections and chords — " + nA + " on this song)" : "(this song has none)";
   document.getElementById("exSplit").classList.toggle("on", sh.split === "per_part");
   document.getElementById("exSplit").setAttribute("aria-pressed", sh.split === "per_part" ? "true" : "false");
 }
@@ -571,7 +579,11 @@ export function initExport1() {
     exportPrefsSave({split: S.exportSheet.split});
     exportSheetRender();
   });
-  for (const id of ["exTuning", "exCapo"]) document.getElementById(id).addEventListener("change", () => exportSheetRender());
+  for (const id of ["exTuning", "exCapo"]) document.getElementById(id).addEventListener("change", () => { // remembered as soon as picked, not only on Export
+    exportPrefsSave({tuning: tabTuningOf(document.getElementById("exTuning").value).id, capo: tabCapoOf(document.getElementById("exCapo").value)});
+    exportSheetRender();
+  });
+  for (const id of ["exFmtTab", "exFmtMusicxml", "exFmtPages", "exInStaff"]) document.getElementById(id).addEventListener("change", () => exportSheetRender());
   document.getElementById("exGo").addEventListener("click", async () => {
     const req = exportSheetRead();
     exportSheetClose();
