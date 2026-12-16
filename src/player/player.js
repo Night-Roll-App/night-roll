@@ -767,7 +767,8 @@ export function playerAlbumCredit(credits) {
   const tally = new Map();
   for (const c of got) {
     const mine = new Set();
-    for (const name of playerCreditNames(c)) {
+    for (const full of playerCreditNames(c)) {
+      const name = full.replace(/\s*[([{].*$/, "") || full; // "A (arr. B, C)" counts as A: an arranger's note is no fourth composer
       const k = playerCreditNameKey(name);
       if (mine.has(k)) continue;
       mine.add(k);
@@ -910,7 +911,7 @@ export function playerCreditOf(g) { const e = playerCreditEntry(g); return e ? e
 function playerCreditLanded(g) {
   const e = S.player.credits[g.id]; if (!e || e.loading) return;
   const el = S.player.creditLine;
-  if (el && el.getAttribute("data-game") === g.id) playerCreditShow(el, e.text);
+  if (el && el.getAttribute("data-game") === g.id) playerCreditShow(el, playerCreditPageText(g, e));
   const rows = S.player.creditRows;
   if (rows && rows.id === g.id) { const lines = playerSongCreditLines(g, e); for (const r of rows.rows) psSongSubSet(r.row, [lines[r.path], r.listen].filter(Boolean).join(" · ")); }
   if (S.currentPath && g.all.some(([, p]) => p === S.currentPath)) playerBar();
@@ -920,6 +921,13 @@ export function playerNowArtist(g, path) {
   if (!g || !path) return "";
   const e = playerCreditEntry(g);
   return (e && e.songs && String(e.songs[path] || "").trim()) || g.artist || "";
+}
+// the page's line: with a main composer and songs by others, it names the main one and says the others are named under
+// their songs (review: a plain row then reads as the main composer's, never as "no credit"); else the album's line
+export function playerCreditPageText(g, e) {
+  if (!e) return null;
+  const main = playerCreditMain(playerCreditMusic(g).map(([, p]) => e.songs && e.songs[p]));
+  return main && Object.keys(playerSongCreditLines(g, e)).length ? main + ", other songs named below" : e.text;
 }
 function playerCreditShow(el, text) {
   el.textContent = text ? "Music by " + text : "";
@@ -1107,7 +1115,7 @@ function renderLibrary(body) {
   if (page) { renderGamePage(body, page); return; }
   if (S.player.libGame) { S.player.libGame = null; playerPrefsSave(); } // a game that went (removed, replaced) leaves the list; saved only on a change (a list re-renders on every job change)
   S.player.libFocus = false;
-  const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Search games, systems, songs, composers"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
+  const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Games, songs, composers"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
   search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
   body.appendChild(search);
   const seg = (label, opts, cur, set) => { // a two-way switch: A–Z | By system, List | Grid
@@ -1323,7 +1331,7 @@ function renderGamePage(body, g) {
   const credit = document.createElement("span"); credit.className = "psgamecredit"; credit.id = "playergamecredit"; credit.setAttribute("data-game", g.id);
   S.player.creditLine = credit;
   const creditE = playerCreditEntry(g); // null while the file is read: hidden until it lands, so nothing jumps for a game with none
-  playerCreditShow(credit, creditE ? creditE.text : null);
+  playerCreditShow(credit, playerCreditPageText(g, creditE));
   const creditLines = playerSongCreditLines(g, creditE); // a mixed album: a song not by its main credit names its own
   S.player.creditRows = {id: g.id, rows: []};
   const heard = listenOf(g.all.map(([, p]) => p));

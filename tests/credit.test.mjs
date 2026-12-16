@@ -251,6 +251,7 @@ test("album line: one credit as written; songs that disagree list the names, mos
   assert.equal(line(["A & B", "b, a", "A and B"]), "A & B", "the same people in any order or spelling of the joins: the first as written");
   assert.equal(line(["A", "A", "B", "A, B", "C"]), "A, B, C");
   assert.equal(line(["A", "A", "A", "B", "C", "D, B"]), "A, B, C and 1 more", "the plan's example: B on two songs comes before C and D");
+  assert.equal(line(["A", "B", "C", "A (arr. D, E)"]), "A, B, C", "an arranger's note in brackets is no extra composer");
   assert.equal(line(["Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)", "Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)"]), "Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)", "a comma inside brackets does not split a name");
   assert.deepEqual(JSON.parse(app.run(`JSON.stringify(playerCreditNames("A; B / C & D and E (x and y)"))`)), ["A", "B", "C", "D", "E (x and y)"]);
   assert.deepEqual(JSON.parse(app.run(`JSON.stringify(playerCreditNames("Brandon Sanderson"))`)), ["Brandon Sanderson"], "'and' inside a word is no join");
@@ -292,7 +293,8 @@ test("game page: 'Music by' from each imported game's own chip file (NES, Game B
   const keysBefore = prefsOnly();
   assert.equal(await gamePage(app, "loc:nes/credit-nes"), "Music by Test Composer");
   assert.equal(await gamePage(app, "loc:game-boy/credit-gb"), "Music by Hirokazu Tanaka");
-  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda, Nobuo Uematsu, Noriko Matsueda", "songs disagree: the names, most songs first");
+  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda, other songs named below", "songs disagree, Mitsuda on most: he is named, the others under their songs");
+  assert.equal(app.run(`S.player.credits["loc:snes/credit-snes"].text`), "Yasunori Mitsuda, Nobuo Uematsu, Noriko Matsueda", "the album's line: the names, most songs first");
   assert.equal(await gamePage(app, "loc:snes/same-snes"), "Music by Koji Kondo");
   assert.equal(await gamePage(app, "loc:nes/nameless-nes"), null, "'<?>' in the file: no line at all");
   // the line sits under the game's "System · N songs" line
@@ -392,7 +394,7 @@ test("mixed album: each song not by the main credit names its own under its titl
   await app.run("impCreditsBackfill()");
   app.run("idbNsfGet = async () => { throw new Error('the stubs answer now'); }"); // every line below comes from the stored credits
   const id = "loc:snes/credit-snes";
-  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda, Nobuo Uematsu, Noriko Matsueda");
+  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda, other songs named below", "a main composer: a plain row is his");
   const rows = () => JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pssong").map(r => { const t = find(r, "pssongtitle")[0], s = find(r, "pssongsub")[0]; return [t.textContent, s && s.style.display !== "none" ? s.textContent : "", r.getAttribute("aria-label")]; })); })()`));
   const r = rows();
   assert.deepEqual(r.map(x => x.slice(0, 2)), [["Song 1", ""], ["Song 2", ""], ["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"], ["Song 5", ""], ["Song 6", ""]],
@@ -423,5 +425,5 @@ test("mixed album: each song not by the main credit names its own under its titl
   app.run(`S.player.search = "uematsu"; S.player.libGame = null; playerSheetOpen("library")`);
   const hits = JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pshit").map(r => [find(r, "pssongtitle")[0].textContent, find(r, "pssongsub")[0].textContent])); })()`));
   assert.deepEqual(hits, [["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"]]);
-  assert.equal(app.run(`(() => { let hit = null; const w = el => { if (!el || hit) return; if (el.id === "playersearch") hit = el; for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); return hit && hit.placeholder; })()`), "Search games, systems, songs, composers");
+  assert.equal(app.run(`(() => { let hit = null; const w = el => { if (!el || hit) return; if (el.id === "playersearch") hit = el; for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); return hit && hit.placeholder; })()`), "Games, songs, composers");
 });
