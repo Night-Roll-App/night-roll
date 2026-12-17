@@ -1,0 +1,1 @@
+- (no change you can see) A measuring tool times how fast the app answers a tap while two game-music zips import: every tap under 100 ms with captures in the worker.

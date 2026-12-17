@@ -2042,6 +2042,12 @@ on the main thread, in blocks with the thread handed back between them:
 - `?perf=1`: one `[imp-perf] <song>: emulate … · store … · total … ms` debug
   line per song (`impStage`, `S.impPerf`). Sync stages are single blocks;
   emulate/reconstruct/loop/fit/midi are wall time, yields included.
+- Tap delay (story #22 AC1): `node tools/import-tap-probe.mjs` imports two
+  zips in headless Chromium at 4x CPU throttle with `?perf=1` and taps the
+  sheet every 300 ms; it prints the HUD's input line, each tap's delay and the
+  page's long tasks (`--inline` = no worker; `--files a.zip,b.zip` = your own
+  zips, never committed). 2026-12-17, two 10-song SNES zips: worker max 41 ms,
+  0 of 84 taps over 100 ms, no long task; inline max 120 ms, 14 long tasks.
 
 **A rip with more than one chip file** (2026-10-04,
 docs/plans/2026-10-04-multi-file-chip-sets.md — Zophar's GB Tetris ships
