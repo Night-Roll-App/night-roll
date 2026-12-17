@@ -1739,6 +1739,7 @@
   #playertitle { flex: 1 1 auto; min-width: min(100%, min-content); overflow-wrap: break-word; } /* a word stays whole; Import drops to the next line rather than squeeze it (#1135) */
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
   #playersearch { width: 100%; min-height: 44px; border-radius: 10px !important; font-size: 1rem !important; } /* 16 px: iOS zooms the page into a smaller field */
+  #playersearch::placeholder { font-size: min(1em, calc((100vw - 46px) / 12)); } /* the hint (about 11.3 em wide) shrinks to the field's width on a phone at Huge text instead of being cut off; Default is untouched */
   #playerbody .pstools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   /* Grid (plan step 5): columns by the list's own width — auto-fill, cells ≥ 150 pt: two on a phone, four on an iPad
      in portrait, five in landscape. No script decides it, so no resize can loop; a stable gutter keeps a desktop
@@ -1970,8 +1971,9 @@
     /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
        as the songs scrolled (review M1) */
     .psgameside { position: sticky; top: calc(var(--psbar, 44px) + 6px); align-items: flex-start; text-align: left; }
-    .psgamecover { width: 100%; max-width: min(280px, 30dvh); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
-    .psgamecover.hasart { width: auto; max-width: 100%; height: 200px; aspect-ratio: auto; }
+    .psgamepage.psgametall > .psgameside { position: static; } /* a column taller than the visible page (Huge text) would stick with its cover and Play below the fold, out of reach: it scrolls with the songs instead (#1173, set by player.js psGameFit) */
+    .psgamecover { width: 100%; max-width: min(280px, 30dvh, var(--pscoverfit, 280px)); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
+    .psgamecover.hasart { width: auto; max-width: 100%; height: min(200px, var(--pscoverfit, 200px)); aspect-ratio: auto; }
     .pscoverwrap { align-items: flex-start; }
     /* the cover goes under the words and buttons here: cover first left the stuck column taller than the sheet, and
        "Music by", Play and Shuffle opened below the fold (Huge text: all of them) — story #24 review */
@@ -1994,7 +1996,7 @@
     #playerclose { min-height: 44px; padding: 4px 12px; font-weight: 600; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1rem; }
     #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
     #playersheet > .sheet > .sheetx { top: max(12px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
-    #playersheet #playerhead { padding-right: 5.5rem; font-size: clamp(1.25rem, 5.5vw, 1.75rem); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6) */
+    #playersheet #playerhead { padding-right: 5.5rem; font-size: min(clamp(1.25rem, 5.5vw, 1.75rem), max(16px, calc((100vw - 24px - 5.5rem) / 4.6))); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6), and at Huge text it keeps to what is left beside Close: a word that cannot fit broke one letter to a line (#1173) */
     #playermenu.on { align-items: flex-end; padding: 0; z-index: 75; }
     #playermenu .sheet { width: 100%; max-width: none; max-height: 85dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   }
