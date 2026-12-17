@@ -211,6 +211,16 @@ test("import, NES: the header's name; the playlist's '# Music by' line when it s
   assert.equal(r.stub.capture, true, "the rest of the stub is as it was");
   hasCredit(r.stub, long, "an .nsfe");
 });
+test("import again: his own composer text (Composer…) outlives a re-import of the same file; the file's credit is read fresh", async () => {
+  const app = await importApp();
+  const pick = async () => { app.context.__loaded = [{name: "Game.nsf", bytes: nsfWith(utf8("Test Composer"))}]; await app.run("openPickedFiles(__loaded)"); return (await commit(app, "credit-again", [1]))(1); };
+  const first = await pick();
+  assert.equal(app.run("draftSetComposerUser(S.nsfSess.rows[1].key, 'His Own Name')"), true);
+  const again = await pick();
+  assert.equal(again.composerUser, "His Own Name", "kept");
+  hasCredit(again, "Test Composer", "the re-import");
+  assert.equal(first.composerUser, undefined);
+});
 test("import, one file per song (SPC): each song's credit is its own file's, not the first file's", async () => {
   const app = await importApp();
   app.context.__set = [
@@ -242,16 +252,16 @@ test("import, PSF: composer= over artist=; a song with neither takes its library
 });
 
 // ---- the Retro Player's game page: "Music by …" under "System · N songs", read at display time ----
-test("album line: one credit as written; songs that disagree list the names, most songs first, three at most, then 'and N more'", async () => {
+test("album line: one credit as written; songs that disagree list the names, most songs first, three at most, then 'and N other composers'", async () => {
   const app = await createApp({edition: "player"});
   const line = cs => app.run(`playerAlbumCredit(${JSON.stringify(cs)})`);
   assert.equal(line([]), "");
   assert.equal(line(["", ""]), "", "no song names anyone");
   assert.equal(line(["Koji Kondo", "", "Koji Kondo"]), "Koji Kondo", "a song with none does not count");
   assert.equal(line(["A & B", "b, a", "A and B"]), "A & B", "the same people in any order or spelling of the joins: the first as written");
-  assert.equal(line(["A", "A", "B", "A, B", "C"]), "A, B, C");
-  assert.equal(line(["A", "A", "A", "B", "C", "D, B"]), "A, B, C and 1 more", "the plan's example: B on two songs comes before C and D");
-  assert.equal(line(["A", "B", "C", "A (arr. D, E)"]), "A, B, C", "an arranger's note in brackets is no extra composer");
+  assert.equal(line(["A", "A", "B", "A, B", "C"]), "A, B and C");
+  assert.equal(line(["A", "A", "A", "B", "C", "D, B"]), "A, B, C and 1 other composer", "the plan's example: B on two songs comes before C and D");
+  assert.equal(line(["A", "B", "C", "A (arr. D, E)"]), "A, B and C", "an arranger's note in brackets is no extra composer");
   assert.equal(line(["Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)", "Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)"]), "Nobuo Uematsu (arr. Hitoshi Sakimoto, Masashi Hamauzu)", "a comma inside brackets does not split a name");
   assert.deepEqual(JSON.parse(app.run(`JSON.stringify(playerCreditNames("A; B / C & D and E (x and y)"))`)), ["A", "B", "C", "D", "E (x and y)"]);
   assert.deepEqual(JSON.parse(app.run(`JSON.stringify(playerCreditNames("Brandon Sanderson"))`)), ["Brandon Sanderson"], "'and' inside a word is no join");
@@ -293,8 +303,8 @@ test("game page: 'Music by' from each imported game's own chip file (NES, Game B
   const keysBefore = prefsOnly();
   assert.equal(await gamePage(app, "loc:nes/credit-nes"), "Music by Test Composer");
   assert.equal(await gamePage(app, "loc:game-boy/credit-gb"), "Music by Hirokazu Tanaka");
-  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda, other composers named on their songs", "songs disagree, Mitsuda on most: he is named, the others under their songs");
-  assert.equal(app.run(`S.player.credits["loc:snes/credit-snes"].text`), "Yasunori Mitsuda, Nobuo Uematsu, Noriko Matsueda", "the album's line: the names, most songs first");
+  assert.equal(await gamePage(app, "loc:snes/credit-snes"), "Music by Yasunori Mitsuda and others, named under their songs", "songs disagree, Mitsuda on most: he is named, the others under their songs");
+  assert.equal(app.run(`S.player.credits["loc:snes/credit-snes"].text`), "Yasunori Mitsuda, Nobuo Uematsu and Noriko Matsueda", "the album's line: the names, most songs first");
   assert.equal(await gamePage(app, "loc:snes/same-snes"), "Music by Koji Kondo");
   assert.equal(await gamePage(app, "loc:nes/nameless-nes"), null, "'<?>' in the file: no line at all");
   // the line sits under the game's "System · N songs" line
@@ -394,12 +404,13 @@ test("mixed album: each song not by the main credit names its own under its titl
   await app.run("impCreditsBackfill()");
   app.run("idbNsfGet = async () => { throw new Error('the stubs answer now'); }"); // every line below comes from the stored credits
   const id = "loc:snes/credit-snes";
-  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda, other composers named on their songs", "a main composer: a plain row is his");
+  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda and others, named under their songs", "a main composer: a plain row is his");
   const rows = () => JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pssong").map(r => { const t = find(r, "pssongtitle")[0], s = find(r, "pssongsub")[0]; return [t.textContent, s && s.style.display !== "none" ? s.textContent : "", r.getAttribute("aria-label")]; })); })()`));
   const r = rows();
-  assert.deepEqual(r.map(x => x.slice(0, 2)), [["Song 1", ""], ["Song 2", ""], ["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"], ["Song 5", ""], ["Song 6", ""]],
-    "Mitsuda has 3 of the 5 credited songs: his rows are plain, the others name theirs; a song with none says nothing");
-  assert.match(r[2][2], /Song 3, Nobuo Uematsu/, "VoiceOver hears the name");
+  assert.deepEqual(r.map(x => x.slice(0, 2)), [["Song 1", ""], ["Song 2", ""], ["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"], ["Song 5", "Not credited"], ["Song 6", ""]],
+    "Mitsuda has 3 of the 5 credited songs: his rows are plain, the others name theirs; a song with none says so, quietly");
+  assert.match(r[2][2], /Song 3, by Nobuo Uematsu/, "VoiceOver hears \"by\" and the name");
+  assert.match(r[4][2], /Song 5, not credited/);
   assert.equal(app.run(`JSON.stringify(playerSongCreditLines(playerGames().find(g => g.id === "loc:nes/credit-nes"), playerCreditEntry(playerGames().find(g => g.id === "loc:nes/credit-nes"))))`), "{}", "one composer: no song lines");
   // no credit carries more than half: every credited song names its own
   assert.equal(app.run(`playerCreditMain(["A", "B", "A, B", ""])`), "");
@@ -426,4 +437,100 @@ test("mixed album: each song not by the main credit names its own under its titl
   const hits = JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pshit").map(r => [find(r, "pssongtitle")[0].textContent, find(r, "pssongsub")[0].textContent])); })()`));
   assert.deepEqual(hits, [["Song 3", "Nobuo Uematsu"], ["Song 4", "Noriko Matsueda & Nobuo Uematsu"]]);
   assert.equal(app.run(`(() => { let hit = null; const w = el => { if (!el || hit) return; if (el.id === "playersearch") hit = el; for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); return hit && hit.placeholder; })()`), "Games, songs, composers");
+});
+
+// ---- story #24 follow-ups (#1099): Up next's heading, "Composer…", a whole-game search hit says why, starters ----
+const byId = `const findId = (root, id) => { let hit = null; const w = el => { if (!el || hit) return; if (el.id === id) hit = el; for (const c of el.children || []) w(c); }; w(root); return hit; };`;
+test("Up next: the heading names the game, the playing song's composer and its place; VoiceOver hears 'by'", async () => {
+  const {makeFakeIdb} = await import("./harness.mjs");
+  const app = await storedApp(makeFakeIdb());
+  await app.run("impCreditsBackfill()");
+  const line = path => {
+    app.run(`(() => { const g = playerGames().find(g => g.id === "loc:snes/credit-snes"); const i = g.songs.findIndex(([, p]) => p === ${JSON.stringify(path)}); S.currentPath = ${JSON.stringify(path)}; S.albumRun = {album: "queue", list: g.songs, idx: i, passes: 1, gen: 0}; playerSheetOpen("queue"); })()`);
+    return JSON.parse(app.run(`(() => { ${byId} const el = findId(document.getElementById("playerbody"), "playerqnow"); return JSON.stringify(el ? [el.textContent, el.getAttribute("aria-label")] : null); })()`));
+  };
+  const title = app.run(`playerGames().find(g => g.id === "loc:snes/credit-snes").title`);
+  assert.deepEqual(line("albums/snes/credit-snes/three.mid"), [title + " · Nobuo Uematsu · 3 of 6", title + ", by Nobuo Uematsu, song 3 of 6"]);
+  assert.deepEqual(line("albums/snes/credit-snes/five.mid"), [title + " · Not credited · 5 of 6", title + ", not credited, song 5 of 6"], "a song with no credit says so, as on the game page");
+});
+test("Composer…: his text for one song or a whole game wins, survives a reload, 'Use the file's' brings the file's back; the backfill and a re-import keep it", async () => {
+  const {makeFakeIdb} = await import("./harness.mjs");
+  const idb = makeFakeIdb();
+  const app = await storedApp(idb);
+  await app.run("impCreditsBackfill()");
+  const id = "loc:snes/credit-snes", G = `playerGames().find(g => g.id === ${JSON.stringify(id)})`;
+  const labels = items => JSON.parse(app.run(`JSON.stringify(${items}.filter(i => i.label).map(i => i.label))`));
+  assert.ok(labels(`playerMenuItems(${G})`).includes("Composer…"), "the game's … list");
+  assert.ok(labels(`playerTrackMenuItems(${G}, "albums/snes/credit-snes/three.mid")`).includes("Composer…"), "a song's press-and-hold list");
+  // the game's sheet saved unchanged writes nothing: its songs keep their own names (review round 1)
+  app.run(`(() => { ${byId} playerComposerOpen(${G}, null); findId(document.getElementById("playermenubody"), "playercomposersave").click(); })()`);
+  assert.equal("composerUser" in stubAt(app, "snes/credit-snes/three"), false, "unchanged Save: nothing written");
+  assert.match(app.run(`(() => { ${byId} playerComposerOpen(${G}, null); const t = findId(document.getElementById("playermenubody"), "playercomposerhint").textContent; playerMenuClose(); return t; })()`), /Save puts this name on all 6 songs/, "a mixed game warns first");
+  // one song, through the sheet
+  app.run(`playerComposerOpen(${G}, "albums/snes/credit-snes/five.mid")`);
+  const sheet = () => JSON.parse(app.run(`(() => { ${byId} const b = document.getElementById("playermenubody"); const i = findId(b, "playercomposer"); return JSON.stringify({on: document.getElementById("playermenu").classList.contains("on"), value: i && i.value, hint: (findId(b, "playercomposerhint") || {}).textContent, file: !!findId(b, "playercomposerfile"), names: [...(findId(b, "playercomposernames") || {children: []}).children].map(o => o.value)}); })()`));
+  let sh = sheet();
+  assert.equal(sh.on, true);
+  assert.equal(sh.value, "", "a song with no credit: an empty box");
+  assert.match(sh.hint, /From the file: no one named/);
+  assert.equal(sh.file, false, "nothing of his yet: no 'Use the file's'");
+  assert.ok(sh.names.includes("Nobuo Uematsu") && sh.names.includes("Noriko Matsueda") && sh.names.includes("Yasunori Mitsuda"), "names already in the library are offered");
+  app.run(`(() => { ${byId} const b = document.getElementById("playermenubody"); findId(b, "playercomposer").value = "  Noriko Matsueda "; findId(b, "playercomposersave").click(); })()`);
+  assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), false, "Save closes the sheet");
+  assert.equal(stubAt(app, "snes/credit-snes/five").composerUser, "Noriko Matsueda");
+  assert.equal(stubAt(app, "snes/credit-snes/five").composer, undefined, "the file's field is untouched");
+  assert.equal(app.run(`playerCreditEntry(${G}).songs["albums/snes/credit-snes/five.mid"]`), "Noriko Matsueda");
+  // the backfill never touches it (raise nothing: the song is done) and a fresh app (reload) reads it from the stub
+  const stored = Object.fromEntries([...app.store.entries()]);
+  const again = await createApp({edition: "player", storage: stored, idb}); // the same device: its song store and localStorage
+  await again.run("kvOpen()");
+  again.run("S.CATALOG = {}; idbNsfGet = async () => { throw new Error('the stubs answer'); }");
+  assert.equal(again.run(`playerCreditEntry(playerGames().find(g => g.id === ${JSON.stringify(id)})).songs["albums/snes/credit-snes/five.mid"]`), "Noriko Matsueda", "after a reload");
+  // the whole game
+  app.run(`playerComposerOpen(${G}, null)`);
+  sh = sheet();
+  assert.equal(sh.value, "Yasunori Mitsuda, Nobuo Uematsu and Noriko Matsueda", "a game with no main composer (his edit made it 3 of 6): its line to start from");
+  assert.equal(sh.file, true, "a song of it has his text: 'Use the file's' is offered");
+  app.run(`(() => { ${byId} const b = document.getElementById("playermenubody"); findId(b, "playercomposer").value = "Sound Team"; findId(b, "playercomposersave").click(); })()`);
+  assert.equal(await gamePage(app, id), "Music by Sound Team");
+  assert.deepEqual(JSON.parse(app.run(`JSON.stringify(playerFilter(playerGames(), "sound team").map(g => g.id))`)), [id], "search finds his text");
+  app.run(`(() => { ${byId} playerComposerOpen(${G}, null); findId(document.getElementById("playermenubody"), "playercomposerfile").click(); })()`);
+  assert.equal("composerUser" in stubAt(app, "snes/credit-snes/one"), false, "Use the file's drops his text");
+  assert.equal(await gamePage(app, id), "Music by Yasunori Mitsuda and others, named under their songs", "the files' credits are back");
+  // "" = he says no one
+  assert.equal(app.run(`playerComposerSet(${G}, "albums/snes/credit-snes/three.mid", "")`), 1);
+  assert.equal(app.run(`playerCreditEntry(${G}).songs["albums/snes/credit-snes/three.mid"]`), "");
+  assert.equal(app.run(`playerCreditEntry(${G}).file["albums/snes/credit-snes/three.mid"]`), "Nobuo Uematsu");
+  // a re-import's write keeps it: draftWrite's stub carries composerUser (capture.js impWrite) — checked on the helper it uses
+  assert.equal(app.run(`draftComposerUserOf("albums/snes/credit-snes/three.mid")`), "");
+  assert.equal(app.run(`draftComposerUserOf("albums/snes/credit-snes/one.mid")`), null);
+});
+test("search: a game found whole by its composer says so on its row; a song found by its composer is read 'by <name>'", async () => {
+  const {makeFakeIdb} = await import("./harness.mjs");
+  const app = await storedApp(makeFakeIdb());
+  await app.run("impCreditsBackfill()");
+  app.run(`S.player.search = "test composer"; S.player.libGame = null; playerSheetOpen("library")`);
+  const why = JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "psrowwhy").map(e => e.textContent)); })()`));
+  assert.deepEqual(why, ["Music by Test Composer"]);
+  app.run(`S.player.search = "uematsu"; playerSheetRender()`);
+  const hits = JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "pshit").map(r => r.getAttribute("aria-label"))); })()`));
+  assert.deepEqual(hits, ["Song 3, by Nobuo Uematsu", "Song 4, by Noriko Matsueda & Nobuo Uematsu"]);
+  app.run(`S.player.search = "song 3"; playerSheetRender()`);
+  assert.deepEqual(JSON.parse(app.run(`(() => { ${walk} return JSON.stringify(find(document.getElementById("playerbody"), "psrowwhy").length); })()`)), 0, "a title hit needs no reason line");
+});
+test("starters: each song names its own composer; the titles no longer carry the name", async () => {
+  const meta = JSON.parse((await import("node:fs")).readFileSync(new URL("../albums/starters/album.json", import.meta.url), "utf8"));
+  for (const [slug, title] of Object.entries(meta.songs)) {
+    assert.ok(meta.composers[slug], slug + " has a composer");
+    const last = meta.composers[slug].split(" ").pop();
+    assert.ok(!title.includes(last), title + " does not say " + last + " twice");
+  }
+  const app = await createApp({edition: "player"});
+  app.run(`albumMetaCache["albums/starters"] = ${JSON.stringify(meta)}`);
+  const g = `playerGames().find(g => g.dir === "starters")`;
+  if (app.run(`!!${g}`)) {
+    const e = JSON.parse(app.run(`JSON.stringify(playerCreditEntry(${g}))`));
+    assert.equal(e.text, "Ludwig van Beethoven, Erik Satie and Johann Sebastian Bach");
+    assert.equal(Object.keys(JSON.parse(app.run(`JSON.stringify(playerSongCreditLines(${g}, playerCreditEntry(${g})))`))).length, 4, "two of four is not more than half: every row names its composer");
+  }
 });
