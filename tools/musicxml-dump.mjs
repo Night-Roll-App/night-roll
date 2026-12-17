@@ -1,4 +1,5 @@
 // tools/musicxml-dump.mjs <song.mid> [--rollnotes <file>] [--out <file>] [--parts shown|all] [--tab] [--txt]
+//   [--tuning <id>] [--capo <n>] [--annotations]   (phase 3: the sheet's tuning, capo and Include my annotations)
 // Export score / tab's MusicXML (and, with --txt, its ASCII tab files)
 // written headless, through the app's own loader and writers in the vm
 // harness — the same bytes the File ▾ sheet makes, for the ship checklist:
@@ -30,13 +31,14 @@ app.context.rollnotesText = rnPath && existsSync(rnPath) ? readFileSync(rnPath, 
 app.context.songKeyArg = mid.replace(/^.*?(albums\/)/, "$1");
 app.context.partsArg = parts;
 app.context.wantTxt = flag("--txt");
+app.context.extraArg = {tuning: opt("--tuning", "standard"), capo: +opt("--capo", 0), annotations: flag("--annotations")};
 const files = JSON.parse(app.run(`(() => {
   const parsed = parseMidi(new Uint8Array(midiBytes).buffer);
   song = parsed; songKey = songKeyArg; keyRegions = []; previewSf = null; declaredTs = null;
   rollnotes = rollnotesText === null ? [] : parseRollnotes(rollnotesText).map(resolveNote);
   trackState = song.tracks.map(() => ({muted: false, solo: false}));
   finalizeNotes(); computeSongEnd();
-  const files = buildExportFiles({parts: partsArg, split: "together", formats: {musicxml: true, tab: wantTxt}, tab_for: "melodic"}, {engrave: () => []});
+  const files = buildExportFiles({parts: partsArg, split: "together", formats: {musicxml: true, tab: wantTxt}, tab_for: "melodic", ...extraArg}, {engrave: () => []});
   return JSON.stringify(files.map(f => ({name: f.name, data: f.data})));
 })()`));
 for (const f of files) {
