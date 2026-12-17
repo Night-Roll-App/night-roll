@@ -444,6 +444,7 @@ export const S = {
   deployHeld: false,
   askSessionCache: {},
   askShotPending: [],
+  askShotBridge: false, // the bridge takes 📷 uploads (its inbox answered); a connected company takes pictures without it (src/ask/shots.js)
   askDraftKey: null,
   askDraftTimer: null,
   askComposingAt: 0,

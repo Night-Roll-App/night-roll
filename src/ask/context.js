@@ -504,7 +504,9 @@ export function askBuildMessages(msgs, text, ctx, budget) { // stripped history 
   out.push({role: "user", content: "<context>\n" + ctx + "\n</context>\n\n" + text});
   return out;
 }
-export function askEstimate(system, messages) { return Math.round((system.length + messages.reduce((a, m) => a + m.content.length, 0)) / ASK_CPT); }
+export function askEstimate(system, messages) { return Math.round((system.length + messages.reduce((a, m) => a + askContentLength(m.content), 0)) / ASK_CPT); }
+function askContentLength(c) { return Array.isArray(c) ? c.reduce((a, p) => a + (p && p.type === "text" ? String(p.text || "").length : ASK_PICTURE_CHARS), 0) : String(c || "").length; } // a picture part counts as a fixed share
+export const ASK_PICTURE_CHARS = 6000; // about 1,500 tokens: what a company charges for a screen-sized picture
 // The Terminal tab has no model call of its own (no askContext/askBuildMessages)
 // — this is its ONLY context builder. Same two pieces as the general chat's
 // "New since your last message:" addendum, minus the music-tutor framing
