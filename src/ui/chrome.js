@@ -2162,6 +2162,10 @@ export function initChrome8() {
 export function initChrome9() {
   window.addEventListener("resize", resize);
   new ResizeObserver(resize).observe(wrap);
+  // Back from the background (a phone's app switcher, the lock screen) the canvas can come back blank or half-drawn
+  // with no resize to repair it: redraw whole when the page is visible again, and on a bfcache restore (pageshow).
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) resize(); });
+  window.addEventListener("pageshow", resize);
 }
 
 export function initChrome10() {

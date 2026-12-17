@@ -648,6 +648,10 @@ export function playerLayout() {
   const trans = $("playertrans"), dock = $("playerdock"), bar = $("playerbar");
   if (!trans || !dock || !bar || typeof window === "undefined" || !window.matchMedia) return;
   const bottom = window.matchMedia(PLAYER_PORTRAIT_PHONE).matches;
+  // big text (the root size from Settings → Text size, or the system's 150%+ font scale): the floating Library sheet may
+  // grow to the window (css/app.css body.psbigtext); at 82% of it the header and tabs left the list a sliver at 200%
+  if (document.body && document.documentElement && window.getComputedStyle)
+    document.body.classList.toggle("psbigtext", parseFloat(window.getComputedStyle(document.documentElement).fontSize) >= 22);
   if (bottom && trans.parentNode !== dock) dock.appendChild(trans);
   else if (!bottom && trans.parentNode !== bar) bar.insertBefore(trans, $("playertracks"));
 }
@@ -2082,7 +2086,7 @@ export function initPlayer1() {
   kvOpen().then(libRedraw);
   initCovers1(kvOpen()); // box art: the rows load once the song store answers, then one scan (./covers.js)
   songLSOnRemote(libRedraw);
-  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
+  if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", playerLayout); document.addEventListener("visibilitychange", () => { if (!document.hidden) playerLayout(); }); }
   let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
   if (firstRun) { // a fresh device: the Library IS the first screen
     const t0 = Date.now();

@@ -1969,6 +1969,8 @@
      the songs scroll on the right */
   @media (min-width: 700px) and (min-height: 501px) {
     body[data-edition="player"] #playersheet > .sheet { width: min(900px, 100%); }
+    body[data-edition="player"].psbigtext #playersheet > .sheet { max-height: calc(100dvh - 24px); } /* 150%+ text: the header and tabs are tall, so the sheet takes the window (82dvh left the list a sliver at 200%) */
+    body[data-edition="player"].psbigtext #playerbody { flex-basis: 100dvh; } /* the list's 40vh basis would keep the sheet short; it shrinks to what the max-height leaves */
     .psgamepage { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 28px; align-items: start; }
     /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
        as the songs scrolled (review M1) */
