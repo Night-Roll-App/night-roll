@@ -379,7 +379,7 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   const row = n => `(() => { ${walk} return find(document.getElementById("playerbody"), "psrow")[${n}]; })()`;
   app.run(`${row(0)}.children[1].click()`); // the … of Sky Quest
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true);
-  assert.deepEqual(menu(), ["Play", "Shuffle", "# Song order", "Game order✓ [true]", "A–Z [false]", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this iPhone…"]);
+  assert.deepEqual(menu(), ["Play", "Shuffle", "Composer…", "# Song order", "Game order✓ [true]", "A–Z [false]", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this iPhone…"]);
   assert.equal(app.run('document.getElementById("playermenulabel").textContent'), "More for Sky Quest");
   app.run('playerMenuClose()');
   // the starters (not imported, no game order): Play and Shuffle only
@@ -448,7 +448,7 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   assert.equal(app.run("S.albumOrderPref"), "az");
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "a choice closes the list");
   app.run(`${row(0)}.children[1].click()`);
-  assert.deepEqual(menu().slice(3, 5), ["Game order [false]", "A–Z✓ [true]"]);
+  assert.deepEqual(menu().slice(4, 6), ["Game order [false]", "A–Z✓ [true]"]);
   app.run('setAlbumOrderPref("game"); playerMenuClose()');
   // Remove: an appConfirm first; Keep leaves the game, Remove takes it
   app.run("S.asks = []; appConfirm = (...a) => new Promise(res => S.asks.push({a, res}))");
@@ -639,7 +639,9 @@ test("Library sheet (retro-ui plan step 1): the header — tab name, ＋ Import,
   assert.match(css, /body\[data-edition="player"\] #playersheet > \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
   assert.match(css, /body\[data-edition="player"\] #playerbody \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/, "its body does");
   assert.match(css, /#playersheet > \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
-  assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto;/, "tabs scroll sideways at large text, never wrap");
+  assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: wrap;/, "tabs wrap onto a second row at Huge text, so Help is never off-screen (#1135)");
+  assert.doesNotMatch(css, /#playertabs \{[^}]*overflow-x/, "no hidden sideways scroll");
+  assert.match(css, /#confirmsheet \.sheetgrip \{ display: none; \}/, "the confirm question has no resize corner (#1135)");
   assert.match(css, /#playersheet input\[type=range\] \{ accent-color: var\(--accent\); \}/);
   assert.match(src, /t\.className = "meta pstatus psold"/, "Old versions: .pstatus wraps (.meta is nowrap)");
   assert.match(css, /#playersearch \{ width: 100%;[^}]*font-size: 1rem/, "the search gets the full width, 16 px (no iOS zoom)");

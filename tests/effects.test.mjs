@@ -259,16 +259,17 @@ test("sound effects move (#1630 §3.4, §5.6): a move writes effectUser on that 
   assert.equal(app.run(`playerMoveTrack({local: false}, "x", true)`), false);
   // press and hold: the one line, the way that track is not
   assert.deepEqual(j(app.run(`playerTrackMenuItems(${G}, ${JSON.stringify(FX + "song-2.mid")}).map(i => i.label)`)), ["Move to songs"]);
-  assert.deepEqual(j(app.run(`playerTrackMenuItems(${G}, ${JSON.stringify(FX + "song-1.mid")}).map(i => i.label)`)), ["Move to sound effects"]);
+  assert.deepEqual(j(app.run(`playerTrackMenuItems(${G}, ${JSON.stringify(FX + "song-1.mid")}).map(i => i.label)`)), ["Move to sound effects", "Composer…"], "a song also: its composer (an effect carries none)");
 });
 
 test("sound effects replace (#1630 §3.6, §5.7): the successor carries his mark; the trashed copy keeps its own; Put back returns it with its flags", async () => {
   const old = FX + "battle.mid", neu = FX + "battle-theme.mid";
   const stub = (t, extra) => JSON.stringify({capture: true, title: t, order: 1, src: "battle.spc", effect: {isEffect: false, reason: "loops", v: 1}, ...extra});
-  const app = await fxApp({["ff1roll-draft-" + old]: stub("Battle", {effectUser: true}), ["ff1roll-draft-" + neu]: stub("Battle Theme")});
+  const app = await fxApp({["ff1roll-draft-" + old]: stub("Battle", {effectUser: true, composerUser: "His Own Name"}), ["ff1roll-draft-" + neu]: stub("Battle Theme")});
   const r = j(app.run(`impReplaceFinish({old: [{key: ${JSON.stringify(old)}, order: 1, src: "battle.spc"}], dir: "snes/fx-quest/", zip: "fx.zip", prev: []}, [{key: ${JSON.stringify(neu)}, order: 1, src: "battle.spc"}])`));
   assert.deepEqual(r.moved, {[old]: neu});
   assert.equal(JSON.parse(app.run(`songLS.getItem("ff1roll-draft-${neu}")`)).effectUser, true, "the successor carries it");
+  assert.equal(JSON.parse(app.run(`songLS.getItem("ff1roll-draft-${neu}")`)).composerUser, "His Own Name", "and his composer text (Composer…)");
   assert.equal(app.run(`songLS.getItem("ff1roll-draft-${old}")`), null, "the old one went to the trash");
   const rec = JSON.parse(app.run(`songLS.getItem(${JSON.stringify(r.trash)})`));
   assert.equal(JSON.parse(rec.songs[0][1]).effectUser, true, "the trashed copy keeps its own");

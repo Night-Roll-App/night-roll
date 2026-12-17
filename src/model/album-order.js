@@ -144,6 +144,20 @@ export function draftSetEffectUser(key, on) { // the one write of a move: this s
     return true;
   } catch (err) { return false; }
 }
+// his own composer text for a song (Retro Player "Composer…", docs/plans/2026-12-03-retro-composers.md §4.5): a string
+// ("" = he says no one), or null = follow the file. Wins over the file's `composer`; the backfill and a re-import keep it.
+export function draftComposerUserOf(key) {
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return d && typeof d.composerUser === "string" ? d.composerUser : null; } catch (err) { return null; }
+}
+export function draftSetComposerUser(key, text) { // the one write of a hand edit: this stub's composerUser (null drops it), nothing else in it
+  try {
+    const raw = songLS.getItem(draftStoreKey(key)); if (raw == null) return false;
+    const d = JSON.parse(raw); if (!d || typeof d !== "object") return false;
+    if (text == null) delete d.composerUser; else d.composerUser = String(text).trim();
+    songLS.setItem(draftStoreKey(key), JSON.stringify(d));
+    return true;
+  } catch (err) { return false; }
+}
 // [[title, path]] → {songs, effects}, each in the order given; isEffectPath(path) → bool
 export function splitEffects(list, isEffectPath) {
   const songs = [], effects = [];
