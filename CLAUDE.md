@@ -87,7 +87,7 @@ the bridge — an Ask session; see the hard rule below.)
    one real file) or "not proved: …" — never the bare word "fixed".
    Changelog: add `changelog.d/<branch>.md` (`- ` lines), not a line in CHANGELOG.md
    (parallel PRs conflicted there); `npm run changelog:release -- <date>` folds them.
-8. Browser-verify via claude-in-chrome, commit, push with hash check
+8. Browser-verify in headless Chromium on this Mac (Playwright or similar), never with the Chrome extension (it drives Josh's real browser on another machine), commit, push with hash check
    (`git rev-parse HEAD origin/main` must match). Pushes auto-deploy
    Pages; do NOT manually kick builds (collisions email Josh failures) —
    only kick if a build visibly hangs.
