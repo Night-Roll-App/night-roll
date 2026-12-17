@@ -4571,3 +4571,13 @@ test("Import folder (Retro inbox review must-fix 3): the page tells the shell wh
   await app.run(`impSrcPut({id: "imp-p", started: 1, albums: [], batch: "b13-AB12CD"})`);
   assert.equal(await app.run("inboxKept()"), null, "a pick of his holds no claims");
 });
+
+test("player: the roll redraws whole when the page is visible again (visibilitychange), not only on a window resize; big text lets the Library sheet grow", async () => {
+  const app = await createApp({edition: "player"});
+  app.run("canvas.width = 3; canvas.height = 3");
+  app.docDispatch({type: "visibilitychange"});
+  assert.notEqual(app.run("canvas.width"), 3, "a resume with no resize event still rebuilds the canvas");
+  const css = readFileSync(path.join(root, "css/app.css"), "utf8");
+  assert.match(css, /\.psbigtext #playersheet > \.sheet \{ max-height: calc\(100dvh - 24px\)/, "150%+ text: the floating Library sheet takes the window");
+  assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /classList\.toggle\("psbigtext"/);
+});
