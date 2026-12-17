@@ -1418,7 +1418,7 @@ function psGameFit(body, pg, side, bar) {
   pg.classList.remove("psgametall");
   if (getComputedStyle(side).position !== "relative" && side.offsetHeight + bar.offsetHeight + 12 > body.clientHeight + 64) pg.classList.add("psgametall");
 }
-if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { const pg = document.querySelector(".psgamepage"); if (pg) psGameFit($("playerbody"), pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); });
+if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { const pg = document.querySelector && document.querySelector(".psgamepage"); if (pg) psGameFit($("playerbody"), pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); });
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
   const back = document.createElement("button"); back.className = "psback"; back.id = "playerback"; back.setAttribute("aria-label", "Back to Library");
