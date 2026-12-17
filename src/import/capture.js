@@ -654,6 +654,7 @@ export function impDraftTracks(parsed) {
     ...(tr.midiPan !== undefined ? {midiPan: tr.midiPan} : {}), // CC10 — the capture's own channel pan (open-items.md "FORMATS AUDIT" #1: commitImports used to drop this)
     ...(tr.kit ? {kit: true} : {}),
     ...(tr.kitFrom ? {kitFrom: tr.kitFrom} : {}), // the capture's kitmap: GM key -> the game's captured key // the capture's "kit:1" marker: a kit group ("ch 8 prog 7") keeps channel 10 whatever its name
+    ...(tr.inst != null ? {inst: tr.inst} : {}), // the capture's instrument mark (inst:<n>): what PS1 / PS2 automatic groups read
     ...ctlCopy(tr), // bend, CC7/11/64/1/91, pan events, programs (capture audit §3: the publish re-encode used to drop them)
     notes: tr.notes.map(nt => {
       const o = {t: nt.t, d: nt.d, p: nt.p, v: nt.v};

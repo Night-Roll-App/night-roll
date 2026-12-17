@@ -5071,9 +5071,17 @@ songs and published captures are never edited to add it. Naming that group
   (`trackProgramOf`, cached in a WeakMap on `tr.ctl` — the group list itself
   is never cached) and the song has 6+ tracks. Named from the file's number:
   spc **Sample N** (the SRCN byte), usf **Instrument N** (the bank
-  instrument); `AUTO_GROUP_CHIPS` is the allow list — psf / psf2 wait for an
-  `inst:` meta (their byte is not the game's instrument in many songs),
-  nsf / gbs / vgm get none. Gate `autoGroupChip(key)`, per SONG and cheapest
+  instrument), psf / psf2 **Program N**; `AUTO_GROUP_CHIPS` is the allow
+  list. psf / psf2 (`INST_MARK_CHIPS`, story #28) group by the capture's
+  `inst:<n>` Text meta alone (`tr.inst`; their program byte is not the
+  game's instrument in many songs: AKAO's carry the articulation, FF X's
+  carry nothing). tools/psx/notes.mjs `trackInst` writes it on every
+  melodic PS1 / PS2 track whose notes all play one sequence program
+  (`instMetaEvent`, tools/nsf/midi-write.mjs; both writers and every
+  track-copy site keep it); a song captured before cap.v 5 has no mark and
+  no groups until tools/recapture.mjs re-captures its album (one album per
+  `--apply`, refused while another album is uncommitted). nsf / gbs / vgm
+  get none. Gate `autoGroupChip(key)`, per SONG and cheapest
   first: not under albums/imports/, album.json already in `albumMetaCache`
   with an `nsf` block, an allowed chip (`nsf.chip || "nsf"`) and THIS song in
   `nsf.tracks` (the pipeline lists every song it captured; a song of his saved

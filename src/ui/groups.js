@@ -11,8 +11,9 @@
 // changes it (his songs and captures are never edited to add it).
 // Automatic instrument groups (docs/plans/2026-12-01-auto-track-groups.md and
 // its review): on a game capture, tracks whose program changes all carry one
-// value group as "Sample 23" (SNES) or "Instrument 44" (N64), derived and
-// written nowhere the same way. Only captures: never his compositions, covers,
+// value group as "Sample 23" (SNES) or "Instrument 44" (N64), and PS1 / PS2
+// tracks whose capture wrote the same inst:<n> mark as "Program 60", derived
+// and written nowhere the same way. Only captures: never his compositions, covers,
 // imports or Save As copies. A track name is never evidence.
 import { S } from "../state.js";
 import { originOf, albumMetaCache, albumMetaFor } from "../model/provenance.js";
@@ -40,10 +41,13 @@ export function groupNameClean(s) {
 }
 // Phase 1 chips and the word for the number their program byte holds. SNES:
 // the sample number (SRCN, tools/nsf/midi-write.mjs); N64: the bank
-// instrument. PS1 / PS2 are left out on purpose: there the byte is not the
-// game's instrument in many songs (review B1); they wait for an inst: meta.
-// Any chip not listed (nsf, gbs, vgm, …) gets no instrument groups.
-export const AUTO_GROUP_CHIPS = {spc: "Sample", usf: "Instrument"};
+// instrument. PS1 / PS2: the byte is not the game's instrument in many songs
+// (review B1: AKAO's carry the articulation, FF X's carry nothing), so they
+// group only by the capture's own inst:<n> mark (tr.inst, phase 2) and a song
+// captured before the mark gets none. Any chip not listed (nsf, gbs, vgm, …)
+// gets no instrument groups.
+export const AUTO_GROUP_CHIPS = {spc: "Sample", usf: "Instrument", psf: "Program", psf2: "Program"};
+export const INST_MARK_CHIPS = new Set(["psf", "psf2"]);
 const AUTO_GROUP_MIN_TRACKS = 6; // tracks the parser kept, drums included: NES / GB / small SNES songs stay as they are
 // The chip whose instrument groups this song gets, or null. Fails closed, and
 // per SONG, not per folder: album.json must already be in (albumMetaCache),
@@ -100,9 +104,10 @@ export function songGroups() {
   if (chip && tracks.length >= AUTO_GROUP_MIN_TRACKS) {
     const pitched = tracks.map((_, ti) => ti).filter(ti => tracks[ti].kind !== "audio" && !trackIsDrums(ti));
     const byV = new Map();
+    const mark = INST_MARK_CHIPS.has(chip);
     for (const ti of pitched) {
       if (tracks[ti].group) continue;
-      const v = trackProgramOf(tracks[ti]);
+      const v = mark ? (Number.isInteger(tracks[ti].inst) ? tracks[ti].inst : null) : trackProgramOf(tracks[ti]);
       if (v === null) continue;
       if (!byV.has(v)) byV.set(v, []);
       byV.get(v).push(ti);
@@ -111,7 +116,7 @@ export function songGroups() {
       const name = AUTO_GROUP_CHIPS[chip] + " " + v;
       // a group of every pitched track separates nothing (the song would open as one closed chip)
       if (tis.length < 2 || tis.length === pitched.length || by.has(name.toLowerCase())) continue;
-      out.push({name, tis, auto: true, why: {kind: chip, v}});
+      out.push({name, tis, auto: true, why: {kind: chip, v, mark}});
     }
   }
   return out.sort((a, b) => a.tis[0] - b.tis[0]);
@@ -120,6 +125,8 @@ export function songGroups() {
 export function autoGroupNote(g) {
   if (!g || !g.auto) return "";
   if (!g.why) return "Made for you: this song has " + g.tis.length + " drum tracks.";
+  if (g.why.mark) return "Made for you: the capture marks these " + g.tis.length + " tracks with " + g.why.v + ", the game's own " +
+    AUTO_GROUP_CHIPS[g.why.kind].toLowerCase() + " number (not General MIDI).";
   return "Made for you: every program change on these " + g.tis.length + " tracks is " + g.why.v + ", the game's own " +
     AUTO_GROUP_CHIPS[g.why.kind].toLowerCase() + " number (not General MIDI).";
 }

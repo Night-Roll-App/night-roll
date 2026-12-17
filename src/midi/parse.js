@@ -74,6 +74,7 @@ export function parseMidi(buf, opts = {}) {
     let kitFrom = null; // a "kitmap:38=67,40=51" Text meta: a capture's GM drum keys -> the game's own captured keys (tools/nsf/midi-write.mjs kitmapMetaEvent)
     let kit = false; // a "kit:1" Text meta (writeMidi/writeSongMidi): this track is percussion
     let keep = false; // a "keep:1" Text meta: the writers' mark on a track whose notes were all cut — it stays a (note-less) track so the tracks after it keep their index (voice, channel, colour, annotations)
+    let inst = null; // an "inst:<n>" Text meta: the one program the capture says this track plays (tools/nsf/midi-write.mjs instMetaEvent)
     let offset = 0; // tools/sounding.mjs: the roll shows the sounding pitch, shifted from the written key by this many semitones (a Text meta, "sounding:-12")
     const open = {}, notes = [];
     const raw = []; // phase 2: this track's unmodeled events, [{t, bytes}] — bundled into source.metas only when this parse turns out foreign
@@ -94,6 +95,7 @@ export function parseMidi(buf, opts = {}) {
             if (m) offset = +m[1];
             else if (text === "keep:1") keep = true;
             else if (text === "kit:1") kit = true; // the writers' kit-track marker: channel 10 whatever the name (a plain "kit" text is the composer's, kept raw)
+            else if (/^inst:\d{1,5}$/.test(text)) inst = +text.slice(5);
             else if (/^kitmap:(\d+=\d+)(,\d+=\d+)*$/.test(text)) kitFrom = Object.fromEntries(text.slice(7).split(",").map(kv => kv.split("=").map(Number)));
             else if (text === "source:file") sawSourceMarker = true; // writeMidi/writeSongMidi's own round-trip marker (conductor track, tick 0)
             else raw.push({t, bytes: Array.from(d.subarray(evStart, j))}); // the composer's own text — not ours to read, phase 2 just keeps it
@@ -200,6 +202,7 @@ export function parseMidi(buf, opts = {}) {
       if (kitFrom && tr.kit) tr.kitFrom = kitFrom; // only on a kit track; "Not drums" shows these keys again without touching the file
       if (ctl.length) tr.ctl = ctl;
       if (offset) tr.offset = offset;
+      if (inst !== null) tr.inst = inst;
       tracks.push(tr);
       trackSrcIndex.push(tn);
       trackRaw.push(raw);

@@ -16,7 +16,7 @@ export { findInstrDat, readInstr, envelopeAt }; // the app reaches them through 
 import { tonesFor, vagPcm, estimateRoot } from "./vab.mjs";
 import { akaoRecord, akaoArtOf } from "./akao.mjs";
 import { pitchName } from "../nsf/notes.mjs";
-import { trackBytes, offsetMetaEvent, kitMetaEvent, chainBends, shapeFromSeries, bendRangeMetas } from "../nsf/midi-write.mjs";
+import { trackBytes, offsetMetaEvent, kitMetaEvent, instMetaEvent, chainBends, shapeFromSeries, bendRangeMetas } from "../nsf/midi-write.mjs";
 import { measure } from "../instruments/measure.mjs";
 // a cycle (spu-render.mjs imports channelGroups/notePan from here): kitify
 // must hear a drum table's samples exactly as the render plays them. Only
@@ -450,6 +450,19 @@ function melodicBanks(result) {
   return out;
 }
 
+// A melodic track's instrument mark (instMetaEvent): the one program every
+// note plays, as the sequence names it — the number in the track's own
+// "ch N prog P" name, written where the app may read it (a name is never
+// evidence, docs/plans/2026-12-01-auto-track-groups.md rule 2). null when the
+// notes play two or more programs, or none.
+export function trackInst(evs) {
+  let v = null;
+  for (const n of evs) {
+    if (!Number.isInteger(n.program) || n.program < 0) return null;
+    if (v === null) v = n.program; else if (n.program !== v) return null;
+  }
+  return v;
+}
 // The MIDI's tracks, before bytes: one per source channel, a channel's kit
 // notes split off — the names the renderer (spu-render.mjs) must match, so
 // the app can pair each rendered channel with its track
@@ -544,12 +557,13 @@ export function makeMidi(result, {offsets} = {}) {
   // an AKAO voice can switch drum mode on and off mid-track; its kit notes
   // go to a second MIDI track on channel 10 so neither side lies about
   // what it is
-  const emit = (name, evs, ch, offset, kit) => {
-    if (akao) return emitAkao(name, evs, ch, offset, kit);
-    if (ps2) return emitPs2(name, evs, ch, offset, kit);
+  const emit = (name, evs, ch, offset, kit, inst) => {
+    if (akao) return emitAkao(name, evs, ch, offset, kit, inst);
+    if (ps2) return emitPs2(name, evs, ch, offset, kit, inst);
     const out = [], cc = [];
     if (offset) cc.push(offsetMetaEvent(offset));
     if (kit) cc.push(kitMetaEvent()); // channel 10 survives the app's re-write whatever the group's name
+    if (inst != null) cc.push(instMetaEvent(inst));
     // the track's pan as CC10: the first note's at tick 0, then one at every note whose pan differs from the last written
     let lastPan = null;
     for (const n of splitSlides(evs)) {
@@ -580,10 +594,11 @@ export function makeMidi(result, {offsets} = {}) {
   //   prog   the articulation each melodic note plays;
   //   rev    CC91: the voice's reverb switch × the song's depth;
   //   pan    CC10 at each note-on (as before) and along a 0xAB fade.
-  const emitAkao = (name, evs, ch, offset, kit) => {
+  const emitAkao = (name, evs, ch, offset, kit, inst) => {
     const out = [], cc = [];
     if (offset) cc.push(offsetMetaEvent(offset));
     if (kit) cc.push(kitMetaEvent());
+    if (inst != null) cc.push(instMetaEvent(inst));
     let lastPan = null, head = null, prevEnd = null;
     const sec = tick => secondsAt(seq, tick);
     const paths = new Map();
@@ -693,10 +708,11 @@ export function makeMidi(result, {offsets} = {}) {
   const wetSend = rv && rv.mode && rv.depth ? Math.round(Math.min(1, Math.abs(rv.depth) / 0x7FFF) * 127) : 0;
   const unknownRange = new Set();
   let clamped = 0;
-  const emitPs2 = (name, evs, ch, offset, kit) => {
+  const emitPs2 = (name, evs, ch, offset, kit, inst) => {
     const out = [], cc = [];
     if (offset) cc.push(offsetMetaEvent(offset));
     if (kit) cc.push(kitMetaEvent());
+    if (inst != null) cc.push(instMetaEvent(inst));
     const src = evs[0].ch, st = streams.get(src) || {cc: new Map(), off: [], rev: [], pbRaw: []};
     const pans = [];
     let lastPan = null, prevEnd = null, prevWhole = null;
@@ -775,7 +791,7 @@ export function makeMidi(result, {offsets} = {}) {
     for (const q of out) if (q.bend) q.bend = q.bend.map(b => ({t: b.t, v: Math.max(-8192, Math.min(8191, Math.round(b.c / (semis * 100) * 8192)))}));
     tracks.push(trackBytes(name, out, ch, semis > 2 ? [...cc, ...bendRangeMetas(ch, semis)] : cc));
   };
-  for (const g of channelGroups(result)) emit(g.name, g.notes, g.kit ? 9 : midiCh.get(g.ch), !g.kit && offsets && offsets[g.name] ? offsets[g.name].offset : 0, g.kit);
+  for (const g of channelGroups(result)) emit(g.name, g.notes, g.kit ? 9 : midiCh.get(g.ch), !g.kit && offsets && offsets[g.name] ? offsets[g.name].offset : 0, g.kit, g.kit ? null : trackInst(g.notes));
   const warn = w => { const ws = seq.warnings || (seq.warnings = []); if (!ws.includes(w)) ws.push(w); };
   if (unknownRange.size) warn(`channel(s) ${[...unknownRange].map(c => c + 1).join(", ")} bend before their first bend range (0x5D): the driver's default range is not known, so those bends are not written`);
   if (clamped) warn(`${clamped} track(s) bend past ±24 semitones: their pitch bend is clipped at ±24 in the .mid`);

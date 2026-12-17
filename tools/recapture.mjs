@@ -58,7 +58,7 @@ import { diffFiles, loopOfRollnotes, readSmf } from "./capture-diff.mjs";
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SELF = fileURLToPath(import.meta.url);
 export const CONSOLES = ["nes", "game-boy", "snes", "ps1", "ps2", "n64"]; // capture albums; compositions/starters are Josh's and never listed
-export const CAPTURE_VERSION = 4; // album.json cap.v stamped by --apply (2 = NES capture v2: bends, CC70 duty, dpcm track — 888d93e2; 3 = SNES sampled kits: kit:1 + kitmap tracks on channel 10, per-voice noise kits; 4 = every onset up to the loop's cut — 7705b0e4)
+export const CAPTURE_VERSION = 5; // album.json cap.v stamped by --apply (2 = NES capture v2: bends, CC70 duty, dpcm track — 888d93e2; 3 = SNES sampled kits: kit:1 + kitmap tracks on channel 10, per-voice noise kits; 4 = every onset up to the loop's cut — 7705b0e4; 5 = PS1 / PS2 inst:<n> instrument marks, story #28)
 const ARCHIVE_RAW = "https://raw.githubusercontent.com/Night-Roll-App/nsf-archive/main/";
 const EXT = {nsf: ".nsf", gbs: ".gbs", spc: ".spc", psf: ".psf", psf2: ".psf2", usf: ".usf", vgm: ".vgm"};
 const MAGIC = {
@@ -359,9 +359,23 @@ export function assertWritable(abs) {
   return rel;
 }
 
+// One album per push (story #28 AC4): --apply refuses while another album's
+// files are still uncommitted, so two albums can never ride one commit.
+// porcelain: `git status --porcelain albums/` lines.
+export function otherAlbumsPending(porcelain, id) {
+  const out = new Set();
+  for (const l of String(porcelain || "").split("\n")) {
+    const m = /^.. (?:.* -> )?"?albums\/([^/]+)\/([^/]+)\//.exec(l);
+    if (m && CONSOLES.includes(m[1]) && m[1] + "/" + m[2] !== id) out.add(m[1] + "/" + m[2]);
+  }
+  return [...out].sort();
+}
+
 export function applyAlbum(rep, id, log = console.log) {
   const w = rep.albums.find(x => x.id === id || x.slug === id);
   if (!w) throw new Error("no album " + id + " in the report — dry-run it first");
+  const pending = otherAlbumsPending(spawnSync("git", ["status", "--porcelain", "albums/"], {cwd: ROOT, encoding: "utf8"}).stdout, w.id);
+  if (pending.length) throw new Error("refused: " + pending.join(", ") + " still has uncommitted changes — commit and push that album first (one album per push)");
   const [a] = listAlbums({album: w.id});
   if (!a) throw new Error("album " + w.id + " is not a capture album");
   const songDir = songDirOf(a);

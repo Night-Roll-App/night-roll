@@ -253,6 +253,18 @@ test("seqNotes/toNotesTxt/makeMidi (reused unmodified from tools/psx/notes.mjs) 
   assert.equal(String.fromCharCode(...mid.subarray(0, 4)), "MThd");
 });
 
+test("PS2 capture: every melodic track carries the instrument mark inst:<program> (story #28) — the program the BGM never sends as a byte", () => {
+  const r = seqNotes(parseBGM(makeTestBGM()));
+  r.ps2 = {kind: "bgm"};
+  const smf = readSmf(makeMidi(r));
+  const marks = smf.tracks.map(t => t.other.filter(e => e.kind === "meta01" && e.key.startsWith("inst:")).map(e => e.key));
+  assert.ok(marks.length > 0);
+  marks.forEach((m, i) => {
+    const name = smf.tracks[i].name, prog = /prog (\d+)$/.exec(name);
+    assert.deepEqual(m, prog ? ["inst:" + prog[1]] : [], name);
+  });
+});
+
 test("SQ pitch wheel (0xE0) is lsb then msb: 00 40 is the centre", () => {
   const seq = parseSQ(makeTestSQ());
   assert.deepEqual(seq.events.filter(e => e.type === "bend").map(e => [e.tick, e.value]), [[1440, 0], [1700, -1]]);

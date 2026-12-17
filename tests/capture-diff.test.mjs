@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readSmf, captureDiff, barOf, loopOfRollnotes } from "../tools/capture-diff.mjs";
-import { planAction, assertWritable, annotationsOf, vaultFilesOf } from "../tools/recapture.mjs";
+import { planAction, assertWritable, annotationsOf, vaultFilesOf, otherAlbumsPending } from "../tools/recapture.mjs";
 
 // a format-1 SMF: conductor (tempo, meter) + one MTrk per track
 // track: {name, notes: [{t, d, p, v, ch?}], extra: [{t, bytes}]}
@@ -221,4 +221,17 @@ test("recapture (Josh #436/#437): an unchanged timeline replaces in place, annot
   const bars = diff(base(), longer);
   assert.equal(bars.timelineSame, false, "a different bar count is a different timeline");
   assert.equal(planAction("MOVED", 0, null, null, false, false, bars.timelineSame), "keep-old+add-new");
+});
+
+test("recapture (story #28): a PS1 / PS2 re-capture that only adds the inst:<n> mark is VELOCITY and replaces in place, annotated or not; --apply takes one album per push", () => {
+  const text = s => ({t: 0, bytes: [0xFF, 0x01, s.length, ...Buffer.from(s)]});
+  const base = () => ({tracks: [{name: "ch 1 prog 128", notes: [{t: 0, d: 480, p: 60, v: 90}]}, {name: "ch 2 prog 128", notes: [{t: 480, d: 480, p: 64, v: 90}]}]});
+  const nw = base(); nw.tracks.forEach(tr => { tr.extra = [text("inst:128")]; });
+  const d = captureDiff(readSmf(smf(base())), readSmf(smf(nw)));
+  assert.equal(d.verdict, "VELOCITY", d.reasons.join("\n"));
+  assert.equal(planAction(d.verdict, 12, null, null), "replace", "his annotations stay: track order and names unchanged, and the .rollnotes.json is never written");
+  assert.throws(() => assertWritable(path.join(path.resolve("."), "albums/ps1/some-game/song.rollnotes.json")), /annotations/);
+  assert.deepEqual(otherAlbumsPending(" M albums/ps1/game-a/x.mid\n M albums/ps1/game-a/album.json\n", "ps1/game-a"), [], "its own album: fine");
+  assert.deepEqual(otherAlbumsPending(" M albums/ps1/game-a/x.mid\n M albums/ps2/game-b/album.json\n?? albums/manifest.json\n", "ps2/game-b"), ["ps1/game-a"]);
+  assert.deepEqual(otherAlbumsPending(" M albums/compositions/nightroll/x.rollnotes.json\n", "ps1/game-a"), [], "his songs are not a capture album");
 });

@@ -69,8 +69,8 @@
   "warnings": []
  },
  "psf": {
-  "sha256": "14add98b671355415be9a3efba31847a4a1b97b3d1441d74b3917ad4689131e7",
-  "length": 97,
+  "sha256": "760f4e418ed27ebe9e5b8f7f596f4d75c0c3eeef6687d9d1f885801d172f30c3",
+  "length": 107,
   "bpm": 120,
   "secs": 0.5,
   "looped": false,
@@ -85,8 +85,8 @@
   ]
  },
  "psf2-sq": {
-  "sha256": "a4d14acb434598e2e19f4120b3bf870a176e8c4ec1651ee8cda54a85a2140238",
-  "length": 140,
+  "sha256": "54906746997f4625b897f9809cfdf763c4a1687bcef111ee552e220630f3ea32",
+  "length": 150,
   "bpm": 120,
   "secs": 2,
   "looped": true,
@@ -98,8 +98,8 @@
   ]
  },
  "psf2-bgm": {
-  "sha256": "44c6aa563faff8c07066b37370cf71da6d69236e6d23387e845322f6bf262eaf",
-  "length": 137,
+  "sha256": "4b93a3dddf329027e601099691811ac451462cb088c86d4d7bb160227ceebdcd",
+  "length": 147,
   "bpm": 100,
   "secs": 2.1,
   "looped": true,

@@ -150,6 +150,26 @@ test("unchanged notes: every v2 feature at once moves no note (VELOCITY against 
   for (const k of ["cc84", "bend", "cc91", "program", "shape"]) assert.equal(tr.reduce((a, t) => a + kinds(t, k).length, 0), 0, k);
 });
 
+test("instrument mark (inst:<n>, story #28): a track whose notes all play one program carries it; two programs or a kit track carry none; the mark moves no note (VELOCITY)", () => {
+  const insts = bytes => readSmf(bytes).tracks.map(t => kinds(t, "meta01").map(e => e.key).filter(k => k.startsWith("inst:")));
+  const one = song([...OPEN, 0xA1, 0x05, N(0, 2), N(2, 2), 0xA0], {more: {1: [...OPEN, 0xA1, 0x05, N(4, 2), 0xA0], 2: [...OPEN, 0xA1, 0x84, N(2, 2), 0xA0]}});
+  assert.deepEqual(insts(makeMidi(one)), [["inst:5"], ["inst:5"], ["inst:132"]], "each track's one program; 128+ (a key-split program) as it is");
+  const two = song([...OPEN, 0xA1, 0x05, N(0, 2), 0xA1, 0x07, N(4, 2), 0xA0]);
+  assert.deepEqual(insts(makeMidi(two)), [[]], "two programs: no mark");
+  // the mark sits at tick 0 and is the only thing a v4 capture of the same song lacks
+  const strip = bytes => { const t = readSmf(bytes); for (const tr of t.tracks) tr.other = tr.other.filter(e => !(e.kind === "meta01" && e.key.startsWith("inst:"))); return t; };
+  const d = captureDiff(strip(makeMidi(one)), readSmf(makeMidi(one)));
+  assert.equal(d.verdict, "VELOCITY", d.reasons.join("\n"));
+  assert.ok(readSmf(makeMidi(one)).tracks.every(t => kinds(t, "meta01").filter(e => e.key.startsWith("inst:")).every(e => e.t === 0)));
+  // a Sony SEQ capture writes it too: its channel's one VAB program
+  const seq = seqNotes(parseSEQ(makeTestSEQ()).sequences[0]);
+  const want = [...new Map(seq.notes.map(n => [n.ch, null])).keys()].sort((a, b) => a - b).map(ch => {
+    const ps = [...new Set(seq.notes.filter(n => n.ch === ch && !n.drum).map(n => n.program))];
+    return ps.length === 1 ? ["inst:" + ps[0]] : [];
+  });
+  assert.deepEqual(insts(makeMidi(seq)), want);
+});
+
 // ---- real rip: FF7 "You Can Hear the Cry of the Planet" (the ear test) ----
 const RIPS = process.env.PS1_RIPS || "/tmp/recap/rips/ps1";
 const CRY_DIR = join(RIPS, "final-fantasy-7"), CRY = join(CRY_DIR, "you-can-hear-the-cry-of-the-planet.psf");
