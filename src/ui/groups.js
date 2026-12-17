@@ -384,7 +384,10 @@ export function renderGroupFolder(bar, g, chipFor) {
       renderTrackbar(); return;
     }
     const k = g.name.toLowerCase();
-    if (S.groupOpen.has(k)) S.groupOpen.delete(k); else S.groupOpen.add(k);
+    // opening a folder in the folded row (▾, first line only) unfolds it: the
+    // members wrap below the chip, and folded they were cut off — an empty
+    // tinted band (to-do #1344)
+    if (S.groupOpen.has(k)) S.groupOpen.delete(k); else { S.groupOpen.add(k); S.trackExpand = true; }
     renderTrackbar();
   });
   longPress(chip, () => openGroupMenu(g.name, chip));

@@ -49,6 +49,13 @@ test("controls: setControl() builds icon/glyph + checkmark prefix + label, and a
   assert.equal(app.run(`document.getElementById("vwScore").textContent`), "✓ 𝄞  Score view");
   app.run(`setControl("vwScore", {prefix: "   "})`);
   assert.equal(app.run(`document.getElementById("vwScore").textContent`), "   𝄞  Score view");
+  // a menu row is fixed columns (to-do #1344: checked and glyph rows sat further right): the ✓ in its own .chk box,
+  // the glyph, the label's leading spaces hidden in .lsp (textContent unchanged above)
+  const html = app.run(`document.getElementById("vwScore").innerHTML`);
+  assert.equal(html, '<span class="chk">   </span><span class="ico glyph">𝄞</span><span class="lsp">  </span>Score view');
+  app.run(`setControl("vwMixer", {prefix: "✓ "})`);
+  assert.ok(app.run(`document.getElementById("vwMixer").innerHTML`).startsWith('<span class="chk">✓ </span><svg class="ico"'), "an icon row: the same .chk column");
+  assert.equal(app.run(`document.getElementById("playbtn").innerHTML`).includes("chk"), false, "a control with no prefix gets no ✓ column");
   // aria-only patch does not touch content; content-only patch does not touch aria-label
   app.run(`setControl("askbtn", {label: "AI · 5"})`);
   app.run(`setControl("askbtn", {aria: "Talk to the AI tutor — Claude Code is working: x"})`);
