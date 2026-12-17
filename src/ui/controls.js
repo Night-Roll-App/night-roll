@@ -121,7 +121,15 @@ export function setControl(id, patch) {
   if (!el) return;
   if (touchesContent) {
     const iconHtml = c.icon ? iconSvg(c.icon, c.cls) : c.glyph ? glyphHtml(c.glyph, c.cls) : "";
-    el.innerHTML = (c.prefix || "") + iconHtml + (c.label || "");
+    // a menu row (one with a ✓ prefix) lays out in fixed columns: the ✓ in a
+    // .chk box of its own width, then a 16px icon or glyph, then the label.
+    // Bare "✓ " / "   " text collapsed differently per row, so checked rows and
+    // glyph rows sat further right than their neighbours (to-do #1344). The
+    // label's leading spaces go in a hidden .lsp so textContent is unchanged.
+    if (c.prefix != null) {
+      const lab = c.label || "", ws = lab.match(/^\s*/)[0];
+      el.innerHTML = '<span class="chk">' + c.prefix + "</span>" + iconHtml + (ws ? '<span class="lsp">' + ws + "</span>" : "") + lab.slice(ws.length);
+    } else el.innerHTML = iconHtml + (c.label || "");
   }
   if (aria !== undefined) {
     if (aria) el.setAttribute("aria-label", aria); else el.removeAttribute("aria-label");

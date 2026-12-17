@@ -20443,6 +20443,33 @@ test("track groups are folders: a group chip stands in for its members; tap open
   assert.equal(inBox(), "0,1", "a track in no group is an ordinary chip in the row");
 });
 
+test("track groups: opening a folder in the folded chip row unfolds the row (to-do #1344: the members were cut off — an empty band); closing leaves the row as it is", () => {
+  installGroupSong();
+  run(`groupOpen.clear(); trackPickLpAt = 0; trackExpand = false; setTracksGroup([0, 1], "Melody"); editUndo = []; renderTrackbar();`);
+  assert.equal(val(`document.getElementById("trackbar").classList.contains("collapsed")`), true, "folded to start");
+  run(`grpChip("Melody").dispatchEvent({type: "click"});`);
+  assert.equal(val(`trackExpand`), true, "opening unfolds");
+  assert.equal(val(`document.getElementById("trackbar").classList.contains("collapsed")`), false);
+  run(`grpChip("Melody").dispatchEvent({type: "click"});`);
+  assert.equal(val(`trackExpand`), true, "closing the folder does not fold the row again");
+  run(`trackExpand = false; groupOpen.clear(); renderTrackbar();`);
+});
+
+test("chip row CSS (to-do #1344): M / S / O are 44px touch targets on a touch screen, a phone's unfolded row scrolls in at most 40% of the screen, Help's title bar sits behind its ✕", () => {
+  const css = readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
+  const coarse = css.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n  \}/);
+  assert.ok(coarse, "a touch-screen block");
+  const solo = coarse[1].match(/\.chip \.solo \{([^}]*)\}/)[1], after = coarse[1].match(/\.chip \.solo::after \{([^}]*)\}/)[1];
+  const px = (rule, prop) => Number((rule.match(new RegExp("(?:^|[;\\s])" + prop + ": ([\\d.]+)px")) || [])[1]);
+  const [ins, v, h] = after.match(/inset: -([\d.]+)px -([\d.]+)px/) || [];
+  assert.ok(ins, "the hit area reaches out past the box");
+  assert.ok(px(solo, "min-width") + 2 * Number(h) >= 44 && px(solo, "min-height") + 2 * Number(v) >= 44, "the hit area is at least 44x44");
+  assert.ok(px(solo, "min-width") + 2 * Number(h) <= px(solo, "min-width") + 2 * 2.5 + 7, "neighbours' hit areas do not overlap (box + margins + the chip's 7px gap)");
+  assert.match(css, /@media \(max-width: 600px\) \{ #trackbar:not\(\.collapsed\) \{ max-height: 40dvh; overflow-y: auto;/);
+  assert.match(css, /\.sheet\.help > \.sheetx \+ h2 \{ position: sticky;[^}]*background: var\(--panel\)/);
+  assert.match(css, /\.sheet\.help > \.sheetx \{ min-width: 44px; min-height: 44px;/);
+});
+
 test("track groups: select mode ticks chips without moving the selected track; the strip's Group… names them; Mute / Hide act on the ticked tracks", () => {
   installGroupSong();
   run(`trackPickStart(0); trackPickLpAt = 0;`);

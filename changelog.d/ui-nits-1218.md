@@ -1,0 +1,3 @@
+- Track chips: opening a group while the chip row is folded unfolds it (no more empty band); on a touch screen M / S / O are 44 pt targets; on a phone the unfolded row scrolls in at most 40% of the screen so the roll stays in view
+- Help: the title row is a bar behind the close button, so scrolled text no longer runs under it
+- View menu: every row's icon and label line up, checked or not
