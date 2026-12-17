@@ -1,5 +1,6 @@
 import { moveSnapTicks } from "../model/grid.js";
 import { S } from "../state.js";
+import { PLAYER } from "../edition.js";
 import { secToTick } from "../midi/parse.js";
 import { heardSec } from "../audio/transport.js";
 import { isComposition } from "../model/provenance.js";
@@ -244,6 +245,7 @@ export function initRecord1() {
     // the whole app (2026-09-30, the plugin is new and unheard on a device)
     const C = typeof window !== "undefined" && window.Capacitor;
     if (C && C.isNativePlatform && C.isNativePlatform()) return;
+    if (PLAYER) return; // the player records nothing: no MIDI prompt, so no DAW-worded "MIDI blocked" notice
     initWebMidi(); // permission prompt wants a user gesture
   }, {capture: true});
   document.getElementById("instkeep").addEventListener("click", () => captureKeep());

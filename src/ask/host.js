@@ -54,6 +54,7 @@ import { askShotDisplayText } from "./shots.js";
 import { askLanded } from "./client.js";
 import { askSend } from "./client.js";
 import { askShotRestore } from "./shots.js";
+import { ASKSHOT_LOCAL } from "./shots.js";
 import { askCopyText } from "../ui/sheets.js";
 import { askTermModelsLoad } from "./bridge.js";
 import { askStatusRender } from "./bridge.js";
@@ -143,7 +144,7 @@ export function askHost() {
     ids: {spanRow: null, tabGeneral: "askmodeterm"}, // no ✦ Front Desk tab any more: the library wants a second tab element, so it gets the Claude one (it is drawn last, so it wins)
     copyText: (text, btn) => askCopyText(text, btn),
     onDraftChange: has => askComposing(has), // the bridge's "composing" notice: a build may wait
-    shotPaths: () => S.askShotPending.map(s => s.path),
+    shotPaths: () => S.askShotPending.filter(s => s.path !== ASKSHOT_LOCAL).map(s => s.path), // a company's picture lives only in this page: a reload has nothing to restore
     restoreShots: paths => askShotRestore(paths),
     tabLabel: () => askTabLabel(),
     placeholder: tab => askPlaceholder(tab),
@@ -153,7 +154,7 @@ export function askHost() {
     renderEarlier: div => askRenderEarlier(div),
     msgTag: m => askMsgTag(m), // which turns are "another mode's" is decided here (askMsgMode/appMode), never in the library
     noteLabel: from => askNoteLabel(from),
-    showText: content => askStripContext(content),
+    showText: content => askShotDisplayText(askStripContext(content)), // a picture's line is its 📷, in the live bubble and after a redraw
     reach: up => { document.getElementById("askoffline").style.display = up || connectActive() ? "none" : ""; }, // a company answering this chat: the bridge being away is not news here
     probe: () => askStatusPoll(), // a send that failed on the network: is the bridge really gone?
     flushWaiting: () => { if (S.askBusy) return false; askSend(); return true; }, // the bridge answered again: the words still in the box go out, once (not while a reply is still streaming)

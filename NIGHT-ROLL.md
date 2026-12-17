@@ -2704,7 +2704,7 @@ sections are these modules now.
 - `render/instrument.js` — piano, fretboard, fall, step 11 (2026-10-04): `instWrap`/`instCanvas`/`ictx`, the geometry constants (`WHITE_PCS`/`GTR_TUNING`/`GTR_NAMES`/`GTR_FRETS`/`DEGREE_LABEL`), `degreeOf`, `instRange`, `instLitPitches`, `drawInst`, `pianoGeom`, `instLitColor`, `drawPiano`, `guitarGeom`, `drawGuitar`, `gtrFold`, `FALL_WINDOW`, `drawFall`, `instResize`. **Hit-test/recording — `pianoHit`/`guitarHit`/`instTap`/`instPlay`/`recNoteOn`/`recNoteOff`/`recFinish`/the Web MIDI glue — did NOT move**, input/record territory, step 12; all import `pianoGeom`/`guitarGeom`/`gtrFold` back down. `keyNameShownAt` (app.js, `sfShownAt`'s still-unmoved sibling since step 4) was checked and left alone — no render function needs it (`drawPiano`/`drawGuitar` call `keyNameAt`/`sfDeclaredAt` directly), only `instTap` does.
 - `render/cof.js` — circle-of-fifths drawing, step 11 (2026-10-04): `cofCanvas`/`cofCtx`, `cofMinor`/`cofDim`/`cofSigLabel`/`cofMajorName`, `wrapSf`, `drawCof`. The wheel's own drag interaction (`cofAngle`/`cofRelease`, the pointerdown/move/up wiring) stays in app.js — gesture territory, step 12. **Step 12 (2026-10-04) confirms the call is right but not for the reason expected: `cofRelease` itself is blocker-free (only `wrapSf`/`drawCof`, this file, plus `S`), but its four top-level `cofCanvas.addEventListener(...)` listeners need §2.2's `init<Module><N>()` wrapping to move, and `verbatim.mjs` has no tolerance for that mechanism's own structural lines — a real tooling gap, not a logic one; see docs/split-plan.md "Deviations (12)" and open-items.md.**
 - `export/musicxml.js` — Export score / tab (2026-11-27, layer 2 "export"): `MXL_DIVISIONS` (8), `MXL_TYPE_DIV`/`MXL_TYPE_NAME`, `xmlEsc`, `mxlPieceDivisions`, `mxlRestPieces` (bar-tail padding), `mxlPitch` (step/alter/octave from the view's spelling), `mxlDrumKey`, `musicXmlDocument` (the whole MusicXML 4.0 partwise file: parts, attributes, TAB staff, kit voices, tempo directions). Pure; imports only `export/tab.js`. See "Export score / tab".
-- `export/tab.js` — Export score / tab (2026-11-27, layer 2): `TAB_TUNING`/`TAB_STRING_NAMES`/`TAB_FRETS`/`TAB_WINDOW`, `tabFold`, `tabCandidates`, `tabAssign` (the window rule + chord DFS), `tabBarsPerSystem`, `asciiTab` (the .txt). Imports nothing; `render/instrument.js`'s `GTR_*`/`gtrFold` come from here.
+- `export/tab.js` — Export score / tab (2026-11-27, layer 2; phase 3 2026-12-17): `TAB_TUNING`/`TAB_STRING_NAMES`/`TAB_FRETS`/`TAB_TUNINGS`/`TAB_CAPO_MAX`, `tabTuningOf`, `tabCapoOf`, `tabFold`, `tabCandidates`, `tabAssign` (the guitar app's fingering model, tunings, capo), `tabBarsPerSystem`, `asciiTab` (the .txt). Imports nothing; `render/instrument.js`'s `GTR_*`/`gtrFold` come from here.
 - `session/export-score.js` — Export score / tab (2026-11-27, layer 4): `EXPORT_PREFS_KEY`/`EXPORT_FORMATS`/`EXPORT_MIME`, `exportPrefs`/`exportPrefsSave` (device prefs), `exportPartsOf`/`exportTabTracksOf`/`exportSafeName`/`exportFileBase`/`exportTrackName`, `buildExportFiles(req, {engrave})` (model per group → pages / MusicXML / tab / MIDI / notes files), `exportBundle`/`exportZipName` (more than one file → one zip), `runScoreExport` (build → one file or one zip → `deliverFiles` → status line), phase 2's `exportAlbumSource`/`exportFolderSource`/`exportScopes`/`exportSongFolder`/`exportFileLabel`/`exportAlbumIndexHtml`/`exportAlbumManifest`/`exportAlbumRun`/`exportLoadSong`/`exportAlbumStart` (the ⏳ album job, `JOB_KINDS.export`), `runExportRequest` (song or album/folder), `exportReqFromWords` (the Ask action's parser), the sheet (`exportSheetOpen`/`Close`/`Render`/`Read`, `initExport1`).
 - `platform/zip-write.js` — a zip writer (2026-11-29, layer 1): `zipWriter({deflate, now})` → `add(path, data)` / `parts()` / `bytes()`, `zipCrc32`, `zipDosTime`, `zipDeflateRaw` (CompressionStream). Stored or deflated, UTF-8 names, no zip64. Used by Export score / tab's one-zip delivery and Export everything's `zipSink`; `import/zip.js` reads what it writes. Imports the layer-4 impls (`setInfoImpl`, `logErrImpl`, `songTitleOfImpl`) per rule 10.
 - `render/score-print.js` — Export score (DAW F6, 2026-10-04): `PAPER`/`PRINT_*` (page geometry in CSS px), `paginateScore` + `scorePageLayout` (pure: measures → whole-measure systems → pages), `engraveScorePages` (VexFlow's SVG backend into an off-screen host, one `<svg>` per page, black ink, track-name staff labels — through `render/score.js`'s `engraveMeasure`, the view's own engraver), `scoreHtmlDocument` (the self-contained page with its `@page` rule), `scoreAlbumLine`, `exportScore` (the flow: model → layout → pages → document → `audio/bounce.js`'s `deliverAudioFile`). Imports `buildScoreModelImpl` directly (same layer — rule 10). See "Export score — printable pages".
@@ -11157,26 +11157,42 @@ through the harness. Airship validated 2026-11-27; the guitar app reads it
 
 **`export/tab.js`** (layer 2): `TAB_TUNING`/`TAB_STRING_NAMES`/`TAB_FRETS`/
 `tabFold` — render/instrument.js's `GTR_*`/`gtrFold` now read these (one set
-of numbers). `tabAssign(measures)` → Map event → positions aligned with
-`pitches`: the window rule (review blocker 5 — `TabFallback.position` never
-existed): candidates from the folded pitch, the lowest fret within
-`TAB_WINDOW` (5) of the hand's last fretted position (open strings always
-qualify), tie → higher string, nothing in reach → the lowest fret on the
-neck; chords by a small DFS over distinct strings (lowest fret sum, then
-span); a tied continuation keeps its position; folded notes carry `folded`.
+of numbers). `tabAssign(measures, {tuning, frets, capo})` → Map event →
+positions aligned with `pitches`: since phase 3 (story #27) a port of the
+guitar app's `Fingering.assign` string/fret DP (night-roll-guitar
+Theory/Sources/GuitarTheory/Fingering.swift — keep the two in step): one
+Viterbi pass, state = (candidate, last fretted fret), cost = fret (+2 open)
++ 2 per string crossed + 10 per fret of stretch beyond 3, the Swift's tie
+order; the Swift's own FingeringTests lines give its answers here (vm test
+"Export phase 3 … AC1"). Fingers are not ported (tab prints none). A chord is
+one step whose candidates are its distinct-string voicings (hand-sized ones,
+span ≤ 3, when any exist; 16 cheapest). A capo raises the open strings and
+shortens the neck; frets are then counted from the capo (MusicXML's own
+`<capo>` meaning: it "changes the open tuning"). `TAB_TUNINGS` = the guitar
+app's ten ids (standard … dadgad). A tied continuation keeps its position;
+folded notes carry `folded`.
 `asciiTab(…)` → six rows per system, one column per 16th, a wider cell (a
 two-digit fret, a `*` fold mark) widens that column on every row, `|` at bar
 lines, bar numbers above each system, `tabBarsPerSystem = floor(64 /
 sixteenthsPerBar)`, header = song — track, a meta line (declared meter only
 when declared, `♩ = bpm` from the file, the tuning), a legend only when
-something folded. `Fingering.assign` (hand-span DP) is phase 3.
+something folded; the tuning line names the tuning and capo; with
+`annotations` a line above each system's bar numbers carries his sections
+(`[Verse]`) and chords at their 16th's column.
 
 **Learning mode (plan §4 + review blocker 3).** MusicXML and tab take key ONLY
 from `sfDeclaredAtRaw` (never `sfAt`'s Normal estimate, never `S.previewSf`),
 spelled as `engraveMeasure` does (`SHARP_SPELL` when undeclared); `<time>` is
 always present (readers cut bars where the ruler does) but
-`print-object="no"` unless `S.declaredTs`; never `<harmony>`/`<rehearsal>`;
-tempo is the file's own. Tests assert absence on an undeclared song in both
+`print-object="no"` unless `S.declaredTs`; `<harmony>` (`mxlHarmony`: root,
+kind with his own text, slash bass; a label that is no chord symbol → `<words>`)
+and `<rehearsal>` only from HIS chord/section annotations (`exportAnnotations`:
+`!n.ai`, either mode) and only when the request says `annotations: true` — the
+sheet's "Include my annotations" box, unticked every time the sheet opens,
+never a device pref (story #27 AC2); pages get them as text above the top
+staff. Tempo is the file's own. The guitar app's MusicXML reader ignores
+`<capo>` (it flags a capo file's frets as a tab mismatch) — a guitar-app
+follow-up, not a writer bug. Tests assert absence on an undeclared song in both
 modes and with the dial previewing, presence after `key:`/`timesig:`.
 
 **Ask:** the `export` action (song scope; `what: album|folder` refuses out
@@ -13134,7 +13150,9 @@ The import (`src/import/capture.js` `impCredit`) reads each song's credit. Order
 
 **Shown meanwhile: "Music by …" on the Retro Player's game page** (`src/player/player.js`, plan §4.1; tests/credit.test.mjs). A third grey line under "System · N songs" (`.psgamecredit`, two lines then …), absent when there is no name. `playerCreditOf(g)` returns the text, or `null` while it is read; a read that lands after the page drew fills the line in place (`S.player.creditLine`). Sources: album.json `composer` / `composers {song: …}` for a bundled or published album (Night Roll Originals: "Josh Cough", written by tools/demo-albums/bundle.mjs `COMPOSER`); otherwise the game's chip file(s), the device's copy in IndexedDB `nsf` (what playback reads) or, if absent, `vaultFetch` as `chipSource` does — never written back. Each file goes through the chip's own reader (`playerFileCredit`: `psfFileCredit` for PSF/PSF2/USF, else the reader's `credit`); a PS1 song with none takes its library's. Sound effects do not count unless the game is all effects. `playerAlbumCredit(credits)`: every credited song naming the same set of people (`playerCreditSame`: case, spacing, order and joins ignored) → that string as written; otherwise the names, most songs first, three at most, then "and N more" (`playerCreditNames` splits on , ; & / and "and", outside brackets). Memory: `S.player.credits[game id] = {n, text, songs: {path: credit}}`, read again when the game's track count changes; a failed read (offline) is retried after `PLAYER_CREDIT_RETRY_MS`. The display path never writes.
 
-**Stored per song (story #24, plan steps 2, 4 and 6).** `IMP_CREDIT_STUBS` is on: an import writes `composer` (absent when the file names no one) + `creditV` into each stub (`impCreditStub`). `impCreditsBackfill` (capture.js) gives older songs the same two fields from the chip file IndexedDB `nsf` kept, one album a turn after the effect backfill, ONLY while `kvState().mode === "live"` (elsewhere the stubs are in localStorage, which has no room); a song whose file is gone stays unmarked; `composerUser` is never touched; `IMP_CREDIT_V` must equal tools/credit.mjs `CREDIT_V` (test). Readers: `playerCreditPeek(g)` (memory, stubs when every track has `creditV`, album.json; never reads a file — search uses it) and `playerCreditEntry(g)` (the same, else the file read above; the page, its song lines and the lock screen). `playerCreditMain` = the credit more than half the credited songs carry; `playerSongCreditLines` puts any other credit under its song's title (`.pssongsub`, before the listening line); filled in place when a read lands (`S.player.creditRows`). Lock screen: `playerNowArtist` = the playing song's credit, else album.json `artist`. Search (`playerFilter`): every credited song matching → the game whole; some → those songs under the game with the name as their grey line. Not yet: Up next heading, hand edit "Composer…" (plan step 5). Ask parity: not applicable (player-only display).
+**Stored per song (story #24, plan steps 2, 4 and 6).** `IMP_CREDIT_STUBS` is on: an import writes `composer` (absent when the file names no one) + `creditV` into each stub (`impCreditStub`). `impCreditsBackfill` (capture.js) gives older songs the same two fields from the chip file IndexedDB `nsf` kept, one album a turn after the effect backfill, ONLY while `kvState().mode === "live"` (elsewhere the stubs are in localStorage, which has no room); a song whose file is gone stays unmarked; `composerUser` is never touched; `IMP_CREDIT_V` must equal tools/credit.mjs `CREDIT_V` (test). Readers: `playerCreditPeek(g)` (memory, stubs when every track has `creditV`, album.json; never reads a file — search uses it) and `playerCreditEntry(g)` (the same, else the file read above; the page, its song lines and the lock screen). `playerCreditMain` = the credit more than half the credited songs carry; `playerSongCreditLines` puts any other credit under its song's title (`.pssongsub`, before the listening line); filled in place when a read lands (`S.player.creditRows`). Lock screen: `playerNowArtist` = the playing song's credit, else album.json `artist`. Search (`playerFilter`): every credited song matching → the game whole; some → those songs under the game with the name as their grey line. Ask parity: not applicable (player-only display).
+
+**Hand edit and the rest (#1099, plan §4.2, §4.5).** "Composer…" in an imported game's "…" list (every song) and in a song's press-and-hold list (not an effect's) opens `playerComposerOpen` in the "…" list's own sheet (`#playermenu`; its body becomes a form, `.psform`, role dropped): a field with a `datalist` of the library's credits and names (`playerComposerNames`, from `playerCreditPeek`), what the file says, Save (unchanged: writes nothing; a mixed game's hint says Save replaces the songs' own names) | Use the file's name (only when a song has his text) | Cancel; Tab stays in the sheet, focus goes back to the opener, Shift+F10 / the menu key opens a song's list. `playerComposerSet` writes `composerUser` (album-order.js `draftSetComposerUser`; `""` = he says no one, null drops it) and drops the game's memory entry. Each entry now keeps `file` (the files' own credits) beside `songs` (shown: `composerUser` over the file's, `playerCreditUser`), so a hand edit shows even before the backfill reached the game. A re-import keeps it (`draftWrite` in `impCaptureCommit`) and a replace carries it to the successor (`impReplaceFinish`), like `effectUser`. Up next: `#playerqnow` "Game · Composer · 3 of 75" (`playerQueueLineFill`, filled in place when a read lands). Song lines: an uncredited song of a credited game reads `PLAYER_NOT_CREDITED` (`playerSongCreditOf`, Up next too); VoiceOver hears "by <name>" (`playerSongSub`). A search that finds a whole game by its composer marks it `creditAll` and its row says "Music by …" (`.psrowwhy`). Starter titles carry no composer name (plan Q5).
 
 ## Push notifications (the app edition)
 

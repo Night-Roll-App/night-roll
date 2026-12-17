@@ -150,6 +150,8 @@ document.getElementById("durseg").addEventListener("click", e => {
 document.getElementById("clearbtn").addEventListener("click", () => {
 window.addEventListener("resize", resize);
 new ResizeObserver(resize).observe(wrap);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) resize(); });
+window.addEventListener("pageshow", resize);
 document.addEventListener("pointerdown", function midiWarm() {
 document.getElementById("instkeep").addEventListener("click", () => captureKeep());
 document.getElementById("recbtn").addEventListener("click", async () => {
@@ -287,6 +289,8 @@ for (const [id, what] of [["exWhatSong", "song"], ["exWhatAlbum", "album"], ["ex
 document.getElementById("exShown").addEventListener("click", () => {
 document.getElementById("exAll").addEventListener("click", () => {
 document.getElementById("exSplit").addEventListener("click", () => {
+for (const id of ["exTuning", "exCapo"]) document.getElementById(id).addEventListener("change", () => {
+for (const id of ["exFmtTab", "exFmtMusicxml", "exFmtPages", "exInStaff"]) document.getElementById(id).addEventListener("change", () => exportSheetRender());
 document.getElementById("exGo").addEventListener("click", async () => {
 document.getElementById("filesave").addEventListener("click", () => {
 {
@@ -487,6 +491,8 @@ $("playerlib").addEventListener("click", () => playerLibraryOpen());
 $("playerimport").addEventListener("click", () => playerImportTap());
 $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
 $("playermenuclose").addEventListener("click", () => playerMenuClose());
+$("playermenu").addEventListener("keydown", e => {
+document.addEventListener("focusin", e => {
 if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
 $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true});
 $("imppplay").addEventListener("click", () => { playerPlayImported(); });
@@ -521,7 +527,7 @@ const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.pla
 kvOpen().then(libRedraw);
 initCovers1(kvOpen());
 songLSOnRemote(libRedraw);
-if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerLayout);
+if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", playerLayout); document.addEventListener("visibilitychange", () => { if (!document.hidden) playerLayout(); }); }
 let firstRun = false;
 try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
 if (firstRun) {

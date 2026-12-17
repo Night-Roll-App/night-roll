@@ -92,7 +92,7 @@ Built in every edition 2026-12-05 (see History). Still open: prove it over Bluet
 
 ## Queue: composer credits — step 1 SHIPPED, the rest open (checked 2026-12-12, Josh #185: "I see those at the top, above the play button, when I click into an album")
 SHIPPED (night-roll 3bcf3815 + readers 178b756a, 2026-12-03; Retro 1.1 live 2026-12-05; CHANGELOG "Music by …"; code: src/player/player.js "composer credits"): every format's reader returns the credit, and a game's page shows "Music by …" (several composers: "A, B, C and N more"; Night Roll Originals: Music by Josh Cough), read from the chip file at display time, memory only. This is the top-of-page line Josh sees.
-Story #24 (branch story-24-composer-credits): `IMP_CREDIT_STUBS` on (import writes `composer` + `creditV`, capture-golden re-recorded), the backfill (`impCreditsBackfill`, only when `S.kv.mode === "live"`), per-song lines on mixed albums, the lock-screen artist and search by composer are built. Still open (plan order): the Up next heading, the hand-edit sheet ("Composer…", step 5), starters' `composers` in album.json (step 3), and measuring the backfill on his phone's data (step 6).
+Story #24 (branch story-24-composer-credits): `IMP_CREDIT_STUBS` on (import writes `composer` + `creditV`, capture-golden re-recorded), the backfill (`impCreditsBackfill`, only when `S.kv.mode === "live"`), per-song lines on mixed albums, the lock-screen artist and search by composer are built. Follow-ups (#1099, branch composer-followups): the Up next heading (game · composer · place), the hand-edit sheet ("Composer…" in a game's … list and a song's press-and-hold list, `composerUser`, kept on a re-import and a replace), starters' titles shortened (plan Q5 default; their `composers` were already in album.json), "and N other composers", "Not credited" on an uncredited song of a credited game, a whole-game search hit says "Music by …", VoiceOver reads "by <name>". Still open: measuring the backfill on his phone's data (step 6), an XCUITest on the real sheet, and the tool line that fills a published album's `composer` from its vault file (step 3).
 
 ## (closed 2026-12-12: Learning-mode wording — see History)
 
@@ -225,7 +225,7 @@ Checked against git in all six repos on 2026-12-01. Deploy hold #1332 lifted by 
 - How-to videos for Night Roll, Fretworks, Tuner (docs/plans/2026-12-01-how-to-videos.md).
 - Mac / Android / Windows for every app: audit in docs/plans/2026-12-01-cross-platform-audit.md. Default next step (phase 1): Josh opens a Google Play account ($25, 12 testers for 14 days), then Retro Player on Android via Capacitor, measured on a cheap phone; Mac by the "available on Mac" checkbox; a one-day web Tuner microphone test.
 - Capture worker: BUILT 2026-12-16 (story #22). Left: a device switch for `?perf=1`, the CI-only responsiveness spec (docs/plans/2026-11-29-capture-worker.md 5.1).
-- Export score/tab phase 3: fingering port, his annotations opt-in, tunings/capo (docs/plans/2026-11-27-score-tab-export.md).
+- Export score/tab phase 3: BUILT 2026-12-17 (story #27) — fingering model, Include my annotations (off by default), tunings + capo. Left: the headless resolver, the one-file album book; native (iPad) port of all three; the guitar app's MusicXML reader should honour `<capo>`.
 - AUv3 instruments per track (night-roll-guitar docs/research/2026-10-22-auv3-plugins.md).
 - Native: Roll edit-mode side by side, web vs native, fix every difference (#941); header = web (#957, unverified).
 - Market research: DAWs and guitar apps (#942).

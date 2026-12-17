@@ -529,3 +529,82 @@ test("AC4: the export never carries the key (it lives outside the exported prefi
   for (const [p, d] of written) assert.doesNotMatch(d, /sk-test-not-real/, p);
   assert.ok([...written.values()].some(d => /"aiConnect"/.test(d)), "the cfg (without the key) is exported as usual");
 });
+
+// #992 (nr#2 follow-ups): a picture goes to the company as the picture itself; Annotate uses the company too.
+const PNG = "new Uint8Array([137, 80, 78, 71, 1, 2, 3])"; // base64 iVBORwECAw==
+test("Picture, OpenAI wire: an attached picture goes as an image part (a data: URL), its file line does not; nothing is uploaded to a bridge", async () => {
+  const log = [];
+  const script = { openai: [[{ choices: [{ delta: { content: "A piano roll." } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"]] };
+  const app = await mkApp({ storage: connected("openai", "gpt-5-mini"), fetchImpl: companies(log, script) });
+  app.run(`connectAskRow();`);
+  assert.equal(val(app, `document.getElementById("askattach").style.display`), "", "a company takes pictures: the attach button shows with no bridge");
+  await app.run(`askShotKeep(${PNG}, "image/png")`);
+  assert.equal(val(app, `S.askShotPending.length`), 1);
+  await send(app, "what is this?");
+  const chats = log.filter(r => r.url === "https://api.openai.com/v1/chat/completions");
+  assert.equal(chats.length, 1);
+  const last = chats[0].body.messages.at(-1);
+  assert.equal(last.role, "user");
+  assert.ok(Array.isArray(last.content), "parts, not one string");
+  assert.equal(last.content[0].type, "text");
+  assert.match(last.content[0].text, /what is this\?$/);
+  assert.doesNotMatch(last.content[0].text, /\(screenshot:/, "no file line for the company");
+  assert.deepEqual(last.content.slice(1), [{ type: "image_url", image_url: { url: "data:image/png;base64,iVBORwECAw==" } }]);
+  assert.deepEqual(log.filter(r => !/^https:\/\/api\.openai\.com\//.test(r.url)).map(r => r.url), [], "no /v1/shot upload, nothing else asked");
+  assert.equal(val(app, `S.askShotPending.length`), 0, "sent: the pending list is empty");
+  assert.match(val(app, `askLoad().find(m => m.role === "user").content`), /what is this\?\n\(screenshot: picture\)/, "the chat keeps its 📷 line");
+  assert.deepEqual(val(app, `askHost().shotPaths()`), [], "a company's picture is not written into the draft");
+});
+
+test("Picture, Anthropic wire: the picture goes as a base64 image block; a picture alone says so in words", async () => {
+  const log = [];
+  const script = { anthropic: [[{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "A roll." } },
+    { type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: "end_turn" } }, { type: "message_stop" }]] };
+  const app = await mkApp({ storage: connected("anthropic", "claude-sonnet-4-5-20250929"), fetchImpl: companies(log, script) });
+  await app.run(`askShotKeep(${PNG}, "image/png")`);
+  app.run(`askinput.value = "";`);
+  await app.run(`askSend()`);
+  const calls = log.filter(r => r.url === "https://api.anthropic.com/v1/messages");
+  assert.equal(calls.length, 1);
+  const blocks = calls[0].body.messages.at(-1).content;
+  assert.equal(blocks[0].type, "text");
+  assert.match(blocks[0].text, /\(a picture, no words\)$/);
+  assert.deepEqual(blocks[1], { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORwECAw==" } });
+});
+
+test("Annotate uses the connected company: its own consent, the key, ANNOTATE_SYS, no tools; the estimates are tagged with the company's model", async () => {
+  const log = [];
+  const reply = JSON.stringify({ sections: [], chords: [{ bar: 1, beat: 1, end_bar: 1, end_beat: 4, symbol: "C" }], keys: [] });
+  const script = { openai: [[{ choices: [{ delta: { content: reply } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"]] };
+  const app = await mkApp({ storage: { ...connected("openai", "gpt-5-mini"), "ff1roll-mode": "normal" }, fetchImpl: companies(log, script) });
+  const r = await app.run(`annotateRun({kinds: {sections: false, chords: true, keys: false}})`);
+  assert.equal(r.written, 1);
+  assert.deepEqual(val(app, `__asked`), ["Send to OpenAI?"], "the company's consent, not the default server's");
+  const chats = log.filter(r => r.url === "https://api.openai.com/v1/chat/completions");
+  assert.equal(chats.length, 1, "one window, one request, to the company");
+  assert.equal(chats[0].headers.authorization, "Bearer " + KEY);
+  assert.equal(chats[0].body.model, "gpt-5-mini");
+  assert.equal(chats[0].body.tools, undefined, "no tools");
+  assert.equal(chats[0].body.messages[0].content, val(app, `ANNOTATE_SYS`));
+  assert.deepEqual(log.filter(r => !/^https:\/\/api\.openai\.com\//.test(r.url)).map(r => r.url), [], "no localhost, no bridge");
+  assert.equal(val(app, `rollnotes.filter(n => n.ai)[0].ai.model`), "gpt-5-mini");
+});
+
+test("Picture, the turn after: the earlier picture goes as words, never as a file line; the chat shows 📷, not the line, after a redraw", async () => {
+  const log = [];
+  const done = t => [{ choices: [{ delta: { content: t } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"];
+  const app = await mkApp({ storage: connected("openai", "gpt-5-mini"), fetchImpl: companies(log, { openai: [done("A roll."), done("Yes.")] }) });
+  await app.run(`askShotKeep(${PNG}, "image/png")`);
+  await send(app, "what is this?");
+  await send(app, "and the second bar?");
+  const chats = log.filter(r => r.url === "https://api.openai.com/v1/chat/completions");
+  assert.equal(chats.length, 2);
+  const body = JSON.stringify(chats[1].body.messages);
+  assert.doesNotMatch(body, /\(screenshot:/, "no file line in any turn");
+  assert.doesNotMatch(body, /image_url/, "the earlier picture is not sent again");
+  const earlier = chats[1].body.messages.find(m => m.role === "user" && typeof m.content === "string" && /what is this\?/.test(m.content));
+  assert.match(earlier.content, /what is this\?\n\(a picture was attached here\)$/);
+  // a redraw draws stored turns through the host's showText
+  assert.equal(val(app, `askHost().showText("hi\\n(screenshot: picture)")`), "hi 📷");
+});

@@ -257,9 +257,10 @@ export const S = {
     libView: null, // the Library's List | Grid (plan step 5): "list" | "grid", null = by the window (playerLibView); device pref nr-player-libview
     libScrolledAt: 0, // performance.now() of #playerbody's last scroll: a press before it is never a long press
     fxOpen: null, // the game id whose Sound effects fold is open on its page (memory only)
-    credits: {}, // game id → {n: its track count, text: the album's "Music by" line ("" = none), songs: {path: credit}, loading?, failed?: when, unread?: stubs not all read}: memory only (player.js playerCreditEntry)
+    credits: {}, // game id → {n: its track count, text: the album's "Music by" line ("" = none), songs: {path: credit shown}, file: {path: the file's own}, loading?, failed?: when, unread?: stubs not all read}: memory only (player.js playerCreditEntry)
     creditLine: null, // the open game page's "Music by" element (a credit read after the page drew fills it in place)
     creditRows: null, // the open game page's song rows {id, rows: [{path, row, listen}]}: their composer lines fill in place too
+    queueLine: null, // Up next's "Game · Composer · 3 of 75" line (player.js playerQueueLineFill): filled in place when a credit read lands
     fx: "skip", // sound effects (#1630): "skip" (the default) or "play" with the songs; device pref nr-player-fx
     fxGame: {}, // a game's own sound-effects choice, game id → "skip" | "play" (only where it differs); device pref nr-player-fxgame
     mark: null, // the game id whose "Mark sound effects…" page is open (memory only)
@@ -443,6 +444,7 @@ export const S = {
   deployHeld: false,
   askSessionCache: {},
   askShotPending: [],
+  askShotBridge: false, // the bridge takes 📷 uploads (its inbox answered); a connected company takes pictures without it (src/ask/shots.js)
   askDraftKey: null,
   askDraftTimer: null,
   askComposingAt: 0,

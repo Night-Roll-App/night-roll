@@ -3332,7 +3332,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "the same number ✦ Ask says",
     "Pictures from Claude",
     "restarts the song once it has played more than 3 seconds",
-    "the game's own order", "the import stopped at 44 of 92", "tap <b>By system</b>", "it then reads <b>Unfold all</b>", "last under <b>Night Roll Originals</b>", "row of <b>system chips</b>", "the import carries on by itself from the next song", "couldn't import — the app closed while reading its files", "shows <b>Music by</b> and the composer under the song count", "Type a composer's name in the Library's search",
+    "the game's own order", "the import stopped at 44 of 92", "tap <b>By system</b>", "it then reads <b>Unfold all</b>", "last under <b>Night Roll Originals</b>", "row of <b>system chips</b>", "the import carries on by itself from the next song", "couldn't import — the app closed while reading its files", "shows <b>Music by</b> and the composer under the song count", "Type a composer's name in the Library's search", "<b>To set or fix a composer</b>",
     "Hide drum tracks",
     "Instrument groups",
     "Drummer audition",
@@ -19250,7 +19250,7 @@ test("MusicXML TAB staff: a melodic part in tab_for gets <staves>2</staves>, a T
   const tabNotes = parts[0].measures.flatMap(m => mxlNotes(m, 5)).filter(n => !n.includes("<rest"));
   assert.ok(tabNotes.length >= 5);
   assert.ok(tabNotes.every(n => /<staff>2<\/staff><notations>(<tied [^>]*\/>)*<technical><string>[1-6]<\/string><fret>\d+<\/fret><\/technical><\/notations>/.test(n)), "string + fret on every tab note");
-  assert.match(tabNotes[0], /<step>C<\/step><octave>4<\/octave>.*<string>2<\/string><fret>1<\/fret>/, "C4: the lowest fret on the neck is B string fret 1 — the window rule with no hand position yet");
+  assert.match(tabNotes[0], /<step>C<\/step><octave>4<\/octave>.*<string>3<\/string><fret>5<\/fret>/, "C4: G string fret 5 — the fingering model keeps the hand by the E4+G4 that follows (B 5 + G... at the 5th fret), not B 1, the lowest fret");
   assert.doesNotMatch(parts[1].measures.join(""), /<staves>|<string>/, "the bass is not in tab_for");
   assert.doesNotMatch(parts[3].measures.join(""), /<staves>|<string>/, "drums never get tab");
   xml = mxlOf("all", "melodic");
@@ -19265,7 +19265,7 @@ test("MusicXML TAB staff: a melodic part in tab_for gets <staves>2</staves>, a T
   run(`song = null; songKey = null;`);
 });
 
-test("tab.js: E2 → string 6 fret 0, E4 → string 1 fret 0 (not string 2 fret 5) under the window rule, a chord lands on distinct strings, C1 folds up with * and the footnote; the ASCII tab has one column per 16th (4/4 and 3/4), a two-digit fret keeps the six rows the same length, bars per system follow the meter", () => {
+test("tab.js: E2 → string 6 fret 0, E4 → string 1 fret 0 (not string 2 fret 5) under the fingering model, a chord lands on distinct strings, C1 folds up with * and the footnote; the ASCII tab has one column per 16th (4/4 and 3/4), a two-digit fret keeps the six rows the same length, bars per system follow the meter", () => {
   assert.deepEqual(val(`tabFold(24)`), {p: 48, shift: 2}, "C1 folds up two octaves to C3");
   assert.deepEqual(val(`tabFold(100)`), {p: 88, shift: -1}, "E7 folds down to E6 (fret 24 on the e string)");
   assert.deepEqual(val(`tabCandidates(40)`), [{string: 6, fret: 0}]);
@@ -19276,7 +19276,7 @@ test("tab.js: E2 → string 6 fret 0, E4 → string 1 fret 0 (not string 2 fret 
   const chord = val(`[...tabAssign([[{rest: false, start: 0, dur: "q", dots: 0, pitches: [48, 52, 55]}]]).values()][0]`);
   assert.equal(new Set(chord.map(c => c.string)).size, 3, "three distinct strings");
   assert.ok(chord.every(c => c.fret <= 5), "an open-position C chord");
-  // the window: after D5 at fret 10 on the e string, G4 has B 8 (in reach), G 12, D 17 — the lowest in reach wins
+  // the hand: after D5 at fret 10 on the e string, G4 has B 8 (in reach), G 12, D 17 — B 8 is the cheapest reach
   const run2 = val(`[...tabAssign([[{rest: false, start: 0, dur: "q", dots: 0, pitches: [74]}, {rest: false, start: 480, dur: "q", dots: 0, pitches: [67]}]]).values()]`);
   assert.deepEqual(run2[0][0], {string: 1, fret: 10, folded: false}, "D5: lowest fret is e 10");
   assert.deepEqual(run2[1][0], {string: 2, fret: 8, folded: false}, "G4 after it: B string fret 8");
@@ -19290,16 +19290,16 @@ test("tab.js: E2 → string 6 fret 0, E4 → string 1 fret 0 (not string 2 fret 
   assert.ok(rows44.every(r => r.length === rows44[0].length), "every row the same length though bar 1 holds a two-digit fret");
   const bars = rows44[0].slice(2, -1).split("|");
   assert.equal(bars.length, 2);
-  assert.equal(bars[0].length, 16 + 1, "16 columns of 16ths plus one for the two-digit 10");
+  assert.equal(bars[0].length, 16 + 2, "16 columns of 16ths plus one for each two-digit 10");
   assert.equal(bars[1].length, 16 + 1, "16 columns plus one for the starred 8*");
   assert.match(text44, /^T — lead\n/, "header: song and track");
   assert.match(text44, /standard tuning \(E A D G B e\), 24 frets/);
   assert.doesNotMatch(text44, /4\/4/, "no meter line unless declared");
-  assert.match(text44, /\n  1 {17}2\n/, "bar numbers above the system at each bar's first column (bar 1 is 17 wide + its bar line)");
-  assert.match(rows44[1], /^B\|1-{16}\|/, "C4 on the B string fret 1");
-  assert.match(rows44[0], /^e\|-{8}10-{7}\|/, "D5 on the e string fret 10 at beat 3");
-  assert.match(rows44[5], /^E\|-{17}\|8\*-{15}\|$/, "C1 folded up to C3: the low E's fret 8 is within the window of the D5 at 10 (the A string's 3 is not), starred");
-  assert.match(rows44[4], /^A\|-{17}\|-{17}\|$/, "the A string stays empty");
+  assert.match(text44, /\n  1 {18}2\n/, "bar numbers above the system at each bar's first column (bar 1 is 18 wide + its bar line)");
+  assert.match(rows44[3], /^D\|10-{16}\|/, "C4 on the D string fret 10 — the fingering model looks ahead: the hand is already where the D5 is (B 1 then a jump to 10 costs more)");
+  assert.match(rows44[0], /^e\|-{9}10-{7}\|/, "D5 on the e string fret 10 at beat 3");
+  assert.match(rows44[5], /^E\|-{18}\|8\*-{15}\|$/, "C1 folded up to C3: the low E's fret 8 stays by the hand at 10 (the A string's 3 is a stretch), starred");
+  assert.match(rows44[4], /^A\|-{18}\|-{17}\|$/, "the A string stays empty");
   assert.match(text44, /\* 1 note moved by an octave to fit the neck/, "the legend only when something folded");
   const text34 = run(`asciiTab({track: "x", bt: 1440, ppq: 480, declaredTs: [3, 4], tempoBpm: 96, measures: Array.from({length: 6}, (_, i) => [{rest: false, start: i * 1440, dur: "q", dots: 0, pitches: [45]}])})`);
   const rows34 = text34.split("\n").filter(l => /^[eBGDAE]\|/.test(l));
@@ -19313,6 +19313,135 @@ test("tab.js: E2 → string 6 fret 0, E4 → string 1 fret 0 (not string 2 fret 
   const rowsRun = runOf16.split("\n").filter(l => /^[eBGDAE]\|/.test(l));
   assert.match(rowsRun[0], /^e\|8-8-8-{13}\|$/, "C5 three times on the e string: 8-8-8, then the rest of the bar (16 columns + 2 separators = 18)");
   assert.ok(rowsRun.every(r => r.length === rowsRun[0].length));
+});
+
+test("Export phase 3 (story #27 AC1): tab strings and frets come from the guitar app's fingering model (Fingering.assign's string/fret DP), not the lowest fret — its own test lines give its own answers, a C arpeggio stays in fifth position, a chord keeps a hand-sized voicing, and the exported .txt and MusicXML TAB staff carry the model's frets", () => {
+  // the Swift's FingeringTests (night-roll-guitar Theory, standard tuning, 15 frets): strings counted there from the low E (s0)
+  const spots = (ps, opts = "{frets: 15}") => val(`(() => { const evs = ${JSON.stringify(ps)}.map((p, i) => ({rest: false, start: i * 120, dur: "16", dots: 0, pitches: Array.isArray(p) ? p : [p]})); const m = tabAssign([evs], ${opts}); return evs.map(e => m.get(e).map(c => c ? "s" + (6 - c.string) + "f" + c.fret : "nil").join("+")); })()`);
+  assert.deepEqual(spots([45, 47, 48]), ["s1f0", "s1f2", "s1f3"], "testAStringRunPrefersOpenA");
+  assert.deepEqual(spots([43, 45, 47, 48, 50, 52, 54, 55]), ["s0f3", "s1f0", "s1f2", "s1f3", "s2f0", "s2f2", "s2f4", "s3f0"], "testGScaleOpenPosition");
+  assert.deepEqual(spots([60, 64, 67, 72]), ["s3f5", "s4f5", "s4f8", "s5f8"], "testArpeggioInFifthPosition");
+  assert.deepEqual(spots([38], "{frets: 15, tuning: [64, 59, 55, 50, 45, 38]}"), ["s0f0"], "testDropD");
+  assert.deepEqual(spots([60, 62, 64, 65, 67, 69, 71, 72, 71, 69]), spots([60, 62, 64, 65, 67, 69, 71, 72, 71, 69]), "deterministic");
+  // not the lowest fret: C4 alone is B string fret 1 (the lowest), but as the arpeggio's first note the hand stays at the 5th fret
+  assert.deepEqual(spots([60]), ["s4f1"], "one C4: B string fret 1");
+  assert.notEqual(spots([60, 64, 67, 72])[0], "s4f1", "the lowest-fret rule would have put the arpeggio's C4 on B 1 and then jumped");
+  // a chord: distinct strings, a span a hand can hold
+  const ch = val(`(() => { const e = {rest: false, start: 0, dur: "q", dots: 0, pitches: [48, 52, 55, 60]}; return tabAssign([[e]]).get(e); })()`);
+  assert.equal(new Set(ch.map(c => c.string)).size, 4);
+  const fr = ch.filter(c => c.fret > 0).map(c => c.fret);
+  assert.ok(Math.max(...fr) - Math.min(...fr) <= 3, "fretted span <= 3: " + JSON.stringify(ch));
+  // the export: a lead that plays the arpeggio
+  installExportSong();
+  run(`song.tracks[0].notes = [{t: 0, d: 480, p: 60, v: 80}, {t: 480, d: 480, p: 64, v: 80}, {t: 960, d: 480, p: 67, v: 80}, {t: 1440, d: 480, p: 72, v: 80}]; finalizeNotes(); computeSongEnd();`);
+  try {
+    const files = val(`buildExportFiles({parts: [0], formats: {tab: true, musicxml: true}}, {engrave: () => []}).map(f => [f.name, f.data])`);
+    const tab = files.find(f => /-tab\.txt$/.test(f[0]))[1];
+    const rows = tab.split("\n").filter(l => /^[eBGDAE]\|/.test(l));
+    assert.match(rows[2], /^G\|5/, "C4 on the G string fret 5 — the model's, not B 1:\n" + tab);
+    assert.match(rows[1], /^B\|-{4}5-{3}8/, "E4 then G4 on the B string, 5 and 8");
+    const xml = files.find(f => /\.musicxml$/.test(f[0]))[1];
+    const tech = [...xml.matchAll(/<string>(\d)<\/string><fret>(\d+)<\/fret>/g)].map(m => m[1] + "/" + m[2]);
+    assert.deepEqual(tech, ["3/5", "2/5", "2/8", "1/8"], "the MusicXML TAB staff: the same strings and frets");
+  } finally { run(`song = null; songKey = null;`); }
+});
+
+test("Export phase 3 (story #27 AC2): his annotations go into the files only when the switch is on — off by default (request, Ask words, the sheet every time it opens); on: his sections as <rehearsal> and [label], his chords as <harmony> and their names, on the pages too; an ✦ estimate never", async () => {
+  installExportSong();
+  run(`rollnotes = [{start: 0, text: "Verse", section: true}, {start: 480, text: "Am7", chord: true}, {start: 960, text: "G", chord: true, ai: true}, {start: 1920, text: "F#m7b5/C#", chord: true}, {start: 2400, text: "N.C.", chord: true}, {start: 0, text: "a plain note"}];`);
+  globalThis.__annoArg = undefined;
+  run(`globalThis.__engrave = (layout, model, tab, annos) => { globalThis.__annoArg = annos; return layout.pages.map(() => '<svg xmlns="http://www.w3.org/2000/svg"></svg>'); };`);
+  try {
+    assert.deepEqual(val(`exportAnnotations().map(a => [a.tick, a.kind, a.text])`), [[0, "section", "Verse"], [480, "chord", "Am7"], [1920, "chord", "F#m7b5/C#"], [2400, "chord", "N.C."]], "his sections and chords in time order; the ✦ estimate and the plain note are not annotations to print");
+    const off = val(`buildExportFiles({parts: [0], formats: {musicxml: true, tab: true, pages: true}}, {engrave: globalThis.__engrave}).map(f => f.data)`);
+    assert.ok(off.every(d => !/<harmony>|<rehearsal>|\[Verse\]|Am7/.test(d)), "no switch: nothing of his in any file");
+    assert.equal(val(`globalThis.__annoArg`), null, "no switch: the pages get no annotations");
+    assert.equal(val(`exportReqFromWords({}, () => 0).annotations`), false, "Ask: off unless asked");
+    assert.equal(val(`exportReqFromWords({annotations: "yes"}, () => 0).annotations`), true);
+    assert.ok(!("annotations" in val(`exportPrefs()`)), "never a remembered device pref");
+    const on = val(`buildExportFiles({parts: [0], formats: {musicxml: true, tab: true, pages: true}, annotations: true}, {engrave: globalThis.__engrave}).map(f => [f.name, f.data])`);
+    const xml = on.find(f => /\.musicxml$/.test(f[0]))[1];
+    assert.match(xml, /<direction placement="above"><direction-type><rehearsal>Verse<\/rehearsal><\/direction-type><staff>1<\/staff><\/direction>/, "the section at the bar's start");
+    assert.match(xml, /<harmony><root><root-step>A<\/root-step><\/root><kind text="m7">minor-seventh<\/kind><offset>8<\/offset><staff>1<\/staff><\/harmony>/, "Am7 a quarter in");
+    assert.match(xml, /<harmony><root><root-step>F<\/root-step><root-alter>1<\/root-alter><\/root><kind text="m7b5">half-diminished<\/kind><bass><bass-step>C<\/bass-step><bass-alter>1<\/bass-alter><\/bass><staff>1<\/staff><\/harmony>/, "a slash chord in bar 2, at its start");
+    assert.match(xml, /<words>N\.C\.<\/words>/, "a label that is no chord symbol stays words");
+    assert.doesNotMatch(xml, /<root-step>G<\/root-step><\/root><kind text="">/, "the ✦ estimate G stays out");
+    assert.equal((xml.match(/<harmony>/g) || []).length, 2);
+    assert.ok(xmlBalanced(xml));
+    const tab = on.find(f => /-tab\.txt$/.test(f[0]))[1];
+    assert.match(tab, /\n {2}\[Verse\] Am7 +F#m7b5\/C# N\.C\.\n {2}1 +2 +3\n/, "one line above the bar numbers:\n" + tab);
+    assert.deepEqual(val(`globalThis.__annoArg.map(a => a.text)`), ["Verse", "Am7", "F#m7b5/C#", "N.C."], "the pages get them");
+    // the sheet: unticked every time it opens
+    run(`filesheet.classList.add("on"); document.getElementById("filedlscore").click();`);
+    assert.equal(val(`document.getElementById("exAnnos").checked`), false);
+    assert.equal(run(`document.getElementById("exAnnosN").textContent`), "(sections and chords — 4 on this song)");
+    run(`document.getElementById("exAnnos").checked = true;`);
+    assert.equal(val(`exportSheetRead().annotations`), true);
+    run(`exportSheetClose(); document.getElementById("filedlscore").click();`);
+    assert.equal(val(`document.getElementById("exAnnos").checked`), false, "reopened: off again");
+    assert.equal(val(`exportSheetRead().annotations`), false);
+    run(`exportSheetClose(); rollnotes = []; document.getElementById("filedlscore").click();`);
+    assert.equal(run(`document.getElementById("exAnnosN").textContent`), "(this song has none)");
+    run(`exportSheetClose();`);
+  } finally { run(`song = null; songKey = null; rollnotes = [];`); }
+});
+
+test("Export phase 3 (story #27 AC3): a tuning and a capo are chosen and the tab follows them — Drop D puts a low D on the open 6th string, a capo counts frets from the capo, the .txt header and string names say so, the MusicXML TAB staff carries the tuning and <capo>; the sheet remembers both and the line under them names them; the Ask words take them", () => {
+  installExportSong();
+  run(`song.tracks[0].notes = [{t: 0, d: 480, p: 38, v: 80}, {t: 480, d: 480, p: 45, v: 80}, {t: 960, d: 480, p: 50, v: 80}]; finalizeNotes(); computeSongEnd(); localStorage.removeItem("ff1roll-export");`);
+  const get = req => val(`buildExportFiles(${req}, {engrave: () => []}).map(f => [f.name, f.data])`);
+  try {
+    const std = get(`{parts: [0], formats: {tab: true, musicxml: true}}`);
+    const stdTab = std.find(f => /-tab\.txt$/.test(f[0]))[1];
+    assert.match(stdTab, /standard tuning \(E A D G B e\), 24 frets/);
+    assert.match(stdTab, /\nD\|0\*/, "standard: D2 is under the neck — folded up to D3 (the open D string), starred");
+    const dd = get(`{parts: [0], formats: {tab: true, musicxml: true}, tuning: "drop-d"}`);
+    const ddTab = dd.find(f => /-tab\.txt$/.test(f[0]))[1];
+    assert.match(ddTab, /Drop D tuning \(D A D G B e\), 24 frets/);
+    const ddRows = ddTab.split("\n").filter(l => /^[eBGDA]\|/.test(l));
+    assert.equal(ddRows.length, 6);
+    assert.match(ddRows[5], /^D\|0-{3}/, "D2 on the open low D string, no fold:\n" + ddTab);
+    assert.doesNotMatch(ddTab, /moved by an octave/);
+    const ddXml = dd.find(f => /\.musicxml$/.test(f[0]))[1];
+    assert.match(ddXml, /<staff-tuning line="1"><tuning-step>D<\/tuning-step><tuning-octave>2<\/tuning-octave><\/staff-tuning>/, "the TAB staff's bottom line is D2");
+    assert.match(ddXml, /<string>6<\/string><fret>0<\/fret>/);
+    // a capo at 2: frets count from the capo; the open strings sound two up, so A2 (45) is no longer open — B2 would be
+    const cp = get(`{parts: [0], formats: {tab: true, musicxml: true}, tuning: "drop-d", capo: 2}`);
+    const cpTab = cp.find(f => /-tab\.txt$/.test(f[0]))[1];
+    assert.match(cpTab, /Drop D tuning \(D A D G B e\), 24 frets, capo 2 \(frets counted from the capo\)/);
+    assert.ok(!/^D\|0/m.test(cpTab.split("\n").filter(l => /^D\|/.test(l)).pop()), "with a capo at 2 the low D string's open note is E2 — D2 is below it");
+    const cpXml = cp.find(f => /\.musicxml$/.test(f[0]))[1];
+    assert.match(cpXml, /<\/staff-tuning><capo>2<\/capo><\/staff-details>/, "<capo> after the tunings (the XSD's order)");
+    const sounding = [...cpXml.matchAll(/<string>(\d)<\/string><fret>(\d+)<\/fret>/g)].map(m => [62, 57, 55, 50, 45, 38][+m[1] - 1] + 2 + +m[2]);
+    assert.deepEqual(sounding, [50, 45, 50], "open string + capo + fret sounds the note (D2 is under the capo'd neck: folded to D3)");
+    assert.match(cpTab, /\* 1 note moved by an octave/);
+    assert.deepEqual(val(`(() => { const e = {rest: false, start: 0, dur: "q", dots: 0, pitches: [40]}; return tabAssign([[e]], {capo: 3}).get(e)[0]; })()`), {string: 5, fret: 4, folded: true}, "E2 under a capo at 3 (lowest G2): folded to E3, the A string 4 frets above the capo");
+    // the Ask words
+    assert.deepEqual(val(`(() => { const r = exportReqFromWords({tuning: "Drop D", capo: "3"}, () => 0); return [r.tuning, r.capo]; })()`), ["drop-d", 3]);
+    assert.equal(val(`exportReqFromWords({tuning: "drop c#"}, () => 0).tuning`), "drop-c-sharp");
+    assert.throws(() => val(`exportReqFromWords({tuning: "nashville"}, () => 0)`), /tuning must be one of standard, half-step-down/);
+    assert.throws(() => val(`exportReqFromWords({capo: 13}, () => 0)`), /capo must be a fret from 0 \(none\) to 12/);
+    // the sheet: ten tunings, the line under them follows, both remembered on this device
+    run(`filesheet.classList.add("on"); document.getElementById("filedlscore").click();`);
+    assert.equal(val(`document.getElementById("exTuning").options.length`), 10);
+    assert.equal(run(`document.getElementById("exTuning").options[3].textContent`), "Drop D", "the names alone (the line under names the strings — a 390 px select cut them off)");
+    assert.equal(val(`[document.getElementById("exTuning").value, document.getElementById("exCapo").value]`).join(), "standard,0");
+    assert.match(run(`document.getElementById("exTabNote").textContent`), /^Tab: Standard tuning \(E A D G B e\), 24 frets — one \.txt file per part and a TAB staff inside the MusicXML\.$/);
+    run(`document.getElementById("exTuning").value = "open-g"; document.getElementById("exTuning").dispatchEvent(new Event("change")); document.getElementById("exCapo").value = "5"; document.getElementById("exCapo").dispatchEvent(new Event("change"));`);
+    assert.match(run(`document.getElementById("exTabNote").textContent`), /^Tab: Open G tuning \(D G D G B d\), 24 frets, capo 5 \(frets counted from the capo\) — /);
+    assert.deepEqual(val(`[exportPrefs().tuning, exportPrefs().capo]`), ["open-g", 5], "remembered on change, before any Export");
+    run(`document.getElementById("exFmtTab").checked = false; document.getElementById("exFmtTab").dispatchEvent(new Event("change"));`);
+    assert.match(run(`document.getElementById("exTabNote").textContent`), / — a TAB staff inside the MusicXML\.$/, "the line follows the formats ticked");
+    run(`document.getElementById("exFmtMusicxml").checked = false; document.getElementById("exFmtMusicxml").dispatchEvent(new Event("change"));`);
+    assert.equal(run(`document.getElementById("exTabNote").textContent`), "No tab in this export — tick Tab, MusicXML or TAB under the staff to get one.");
+    assert.equal(val(`document.getElementById("exTuning").disabled`), true);
+    run(`document.getElementById("exFmtTab").checked = true; document.getElementById("exFmtMusicxml").checked = true; exportSheetRender();`);
+    const req = val(`exportSheetRead()`);
+    assert.deepEqual([req.tuning, req.capo], ["open-g", 5]);
+    run(`exportSheetClose(); document.getElementById("filedlscore").click();`);
+    assert.equal(val(`[document.getElementById("exTuning").value, document.getElementById("exCapo").value]`).join(), "open-g,5", "remembered on this device");
+    run(`exportSheetClose(); localStorage.removeItem("ff1roll-export");`);
+  } finally { run(`song = null; songKey = null;`); }
 });
 
 test("Export score / tab: buildExportFiles — the part filter (hidden track out, all brings it back, per_part = one pages file per track, the kit whole), four formats, the file names, one deliverFiles call with every file; refusals use the status line; the words → request parser refuses album/folder and resolves track names", async () => {
@@ -19380,8 +19509,8 @@ test("Export score / tab: buildExportFiles — the part filter (hidden track out
     installExportSong();
     run(`localStorage.removeItem("ff1roll-export"); localStorage.removeItem("ff1roll-score-paper");`);
     const req = a => val(`exportReqFromWords(${a}, askFindTrackIndex)`);
-    assert.deepEqual(req(`{}`), {what: "song", parts: "shown", split: "together", formats: {pages: true, musicxml: true, tab: true, midi: false, notes: false}, tab_for: "melodic", in_staff: false, paper: "letter"}, "the defaults (device prefs untouched here)");
-    assert.deepEqual(req(`{formats: "tab, midi, notes text", parts: ["lead", "drums"], split: "per part", tab_for: "lead", in_staff: "yes", paper: "A4"}`), {what: "song", parts: [0, 3], split: "per_part", formats: {pages: false, musicxml: false, tab: true, midi: true, notes: true}, tab_for: [0], in_staff: true, paper: "a4"});
+    assert.deepEqual(req(`{}`), {what: "song", parts: "shown", split: "together", formats: {pages: true, musicxml: true, tab: true, midi: false, notes: false}, tab_for: "melodic", in_staff: false, paper: "letter", tuning: "standard", capo: 0, annotations: false}, "the defaults (device prefs untouched here)");
+    assert.deepEqual(req(`{formats: "tab, midi, notes text", parts: ["lead", "drums"], split: "per part", tab_for: "lead", in_staff: "yes", paper: "A4"}`), {what: "song", parts: [0, 3], split: "per_part", formats: {pages: false, musicxml: false, tab: true, midi: true, notes: true}, tab_for: [0], in_staff: true, paper: "a4", tuning: "standard", capo: 0, annotations: false});
     assert.deepEqual(req(`{formats: ["MusicXML"], parts: "all"}`).formats, {pages: false, musicxml: true, tab: false, midi: false, notes: false});
     assert.equal(req(`{what: "the whole album"}`).what, "album");
     assert.deepEqual([req(`{album: "Final Fantasy"}`).what, req(`{album: "Final Fantasy"}`).album], ["album", "Final Fantasy"], "an album name alone means what: album");
@@ -19440,7 +19569,7 @@ test("Export score / tab: the sheet — File ▾ → Export score / tab… opens
     run(`document.getElementById("exGo").click()`);
     for (let i = 0; i < 40 && val(`globalThis.__calls.filter(c => c[0] === "Share").length`) === 0; i++) await new Promise(r => setTimeout(r, 5));
     assert.ok(!val(`document.getElementById("exportsheet").classList.contains("on")`), "Export closes the sheet");
-    assert.deepEqual(JSON.parse(run(`localStorage.getItem("ff1roll-export")`)), {pages: false, musicxml: true, tab: true, midi: true, notes: false, split: "per_part", inStaff: false}, "device prefs, not song state");
+    assert.deepEqual(JSON.parse(run(`localStorage.getItem("ff1roll-export")`)), {pages: false, musicxml: true, tab: true, midi: true, notes: false, split: "per_part", inStaff: false, tuning: "standard", capo: 0}, "device prefs, not song state");
     assert.equal(run(`localStorage.getItem("ff1roll-score-paper")`), "a4", "the paper keeps Export score's own key");
     const calls = val(`globalThis.__calls`);
     const share = calls.find(c => c[0] === "Share");

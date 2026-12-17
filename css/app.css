@@ -973,6 +973,14 @@
   #exParts .chip.off, #exTab .chip.off { opacity: 0.45; }
   #exportsheet .exlink.on { color: var(--gold); border-color: var(--gold); }
   #exportsheet label { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+  #exportsheet select { min-height: 40px; } /* tuning, capo, paper: the DAW's 40px row minimum */
+  #exportsheet #exTuning { flex: 1 1 160px; min-width: 0; max-width: 260px; }
+  /* the two option rows (TAB under the staff, Include my annotations): one text run beside the box, mono like the rest of the sheet, an accent box that grows with the text size */
+  #exportsheet label.excheck { display: flex; align-items: center; gap: 8px; min-height: 40px; font-family: var(--mono); font-size: 0.8125rem; }
+  #exportsheet label.excheck input { font-size: inherit; accent-color: var(--accent); width: 1.15em; height: 1.15em; flex: none; margin: 0; }
+  #exportsheet .excapo { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; } /* the capo label wraps with its select, never alone */
+  #exportsheet label.excheck .dim { color: var(--dim); }
+  #exTuningRow.off select, #exTuningRow.off .lbl { opacity: 0.45; }
   .sheet input[type=number], .sheet input[type=password], .sheet input[type=text], .sheet textarea {
     font-family: var(--mono);
     font-size: 0.875rem;
@@ -1704,8 +1712,9 @@
   #playersheetstatus { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid); white-space: normal; }
   #playersheetstatus:empty { display: none; }
   /* one quiet strip; at large text it scrolls sideways instead of wrapping */
-  #playertabs { display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto; padding: 3px; border-radius: 10px; background: var(--bg); scrollbar-width: none; }
-  #playertabs::-webkit-scrollbar { display: none; }
+  /* the tabs wrap onto a second row when the text is too big for one (Huge text hid Help off the end of a scroll row nobody
+     could see scroll, #1135): every tab, Help included, is always on screen and tappable */
+  #playertabs { display: flex; gap: 2px; flex-wrap: wrap; padding: 3px; border-radius: 10px; background: var(--bg); }
   #playertabs button { flex: 1 0 auto; min-height: 40px; padding: 4px 12px; background: none; border: 0; border-radius: 8px; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; white-space: nowrap; }
   #playertabs button.on { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--grid); }
   #playerbody { display: flex; flex-direction: column; gap: 6px; min-height: 40vh; }
@@ -1726,10 +1735,13 @@
   #playerbody > * { flex-shrink: 0; } /* the body scrolls: its rows keep their height (the A–Z switch was crushed at 150% text) */
   #playersheet > .sheet > .sheetx { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 3; }
   #playersheet > .sheet > .sheetx + h2 { margin-top: 0; }
-  #playersheet #playerhead { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-right: 54px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
-  #playertitle { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  #playersheet #playerhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding-right: 54px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
+  #playertitle { flex: 1 1 auto; min-width: min(100%, min-content); overflow-wrap: break-word; } /* a word stays whole; Import drops to the next line rather than squeeze it (#1135) */
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
+  #playerbody input[type=search]::placeholder, #playerbody input[type=text]::placeholder { color: var(--dim); opacity: 1; } /* the style guide's dim, not the browser's grey */
+  #playerbody p { overflow-wrap: anywhere; } /* a long web address (the licence link in About) wraps instead of scrolling the page sideways */
   #playersearch { width: 100%; min-height: 44px; border-radius: 10px !important; font-size: 1rem !important; } /* 16 px: iOS zooms the page into a smaller field */
+  #playersearch::placeholder { font-size: min(1em, calc((100vw - 46px) / 12)); } /* the hint (about 11.3 em wide) shrinks to the field's width on a phone at Huge text instead of being cut off; Default is untouched */
   #playerbody .pstools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   /* Grid (plan step 5): columns by the list's own width — auto-fill, cells ≥ 150 pt: two on a phone, four on an iPad
      in portrait, five in landscape. No script decides it, so no resize can loop; a stable gutter keeps a desktop
@@ -1878,6 +1890,18 @@
   .pstick { color: var(--accent); font-size: 1.125rem; }
   #playermenu .psmenuitem.danger { color: #e66767; }
   .psmenuhd { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); padding: 14px 4px 4px; }
+  /* "Composer…" (plan §4.5): a form in the "…" list's sheet — label, field, what the file says, Save | Use the file's | Cancel */
+  #playermenubody.psform { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+  .psformlabel { font-size: 0.9375rem; color: var(--text); }
+  #playercomposer { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 1rem; } /* 16 px: iOS zooms the page into a smaller field */
+  #playercomposer:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .psformhint { margin: 0; overflow-wrap: anywhere; }
+  .psformbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .psformbtns button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
+  .psformbtns #playercomposercancel { margin-left: auto; }
+  .psrowwhy { overflow-wrap: anywhere; } /* a search that found the whole game by its composer says so under its line */
+  #playerbody .psqnow { margin: 2px 0 10px; overflow-wrap: anywhere; font-family: var(--sans); font-size: 0.875rem; } /* the style guide's dim only at 13 px and up */
+  #playermenu #playermenuclose { min-width: 44px; min-height: 44px; } /* Up next: "Game · Composer · 3 of 75" under the playing song */
   /* our colours on the player's sliders (Settings, Tracks), not the system's white and blue */
   body[data-edition="player"] #playersheet input[type=range] { accent-color: var(--accent); }
   /* a game's sound effects (Josh #1629): folded at the end of its page */
@@ -1898,6 +1922,7 @@
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }
   #confirmsheet #cfOk.cfdanger { background: #C23B48; border-color: #C23B48; color: #fff; } /* style guide: Destructive (bad-fill, white text 5.2:1) */
+  #confirmsheet .sheetgrip { display: none; } /* a question has no size to drag: the corner triangle was a stray (#1135) */
   body[data-edition="player"] #confirmsheet button { min-height: 44px; } /* touch targets on the phone and tablet */
   #playerbody .psspacefoot { flex-wrap: wrap; }
   #playerbody .psspacefoot #pspaceline { flex: 1 1 14em; }
@@ -1944,12 +1969,15 @@
      the songs scroll on the right */
   @media (min-width: 700px) and (min-height: 501px) {
     body[data-edition="player"] #playersheet > .sheet { width: min(900px, 100%); }
+    body[data-edition="player"].psbigtext #playersheet > .sheet { max-height: calc(100dvh - 24px); } /* 150%+ text: the header and tabs are tall, so the sheet takes the window (82dvh left the list a sliver at 200%) */
+    body[data-edition="player"].psbigtext #playerbody { flex-basis: 100dvh; } /* the list's 40vh basis would keep the sheet short; it shrinks to what the max-height leaves */
     .psgamepage { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 28px; align-items: start; }
     /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
        as the songs scrolled (review M1) */
     .psgameside { position: sticky; top: calc(var(--psbar, 44px) + 6px); align-items: flex-start; text-align: left; }
-    .psgamecover { width: 100%; max-width: min(280px, 30dvh); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
-    .psgamecover.hasart { width: auto; max-width: 100%; height: 200px; aspect-ratio: auto; }
+    .psgamepage.psgametall > .psgameside { position: static; } /* a column taller than the visible page (Huge text) would stick with its cover and Play below the fold, out of reach: it scrolls with the songs instead (#1173, set by player.js psGameFit) */
+    .psgamecover { width: 100%; max-width: min(280px, 30dvh, var(--pscoverfit, 280px)); height: auto; aspect-ratio: 1; } /* dvh: a short window keeps Play and Shuffle in the stuck column's reach */
+    .psgamecover.hasart { width: auto; max-width: 100%; height: min(200px, var(--pscoverfit, 200px)); aspect-ratio: auto; }
     .pscoverwrap { align-items: flex-start; }
     /* the cover goes under the words and buttons here: cover first left the stuck column taller than the sheet, and
        "Music by", Play and Shuffle opened below the fold (Huge text: all of them) — story #24 review */
@@ -1957,7 +1985,7 @@
     .pscoverstrip { height: min(200px, 22dvh); } /* Play and Shuffle stay in the stuck column's reach under the dots and the region line */
     .pscoverslide { justify-content: flex-start; }
     .pscoverwrap.multi .pscoverdots, .pscoverwrap.multi .pscoverline { align-self: flex-start; padding-left: 2px; }
-    body[data-edition="player"] #playerbody { min-height: 40vh; } /* a floating sheet keeps its height while a search empties the list (review S8); a phone is full screen */
+    body[data-edition="player"] #playerbody { flex: 1 1 40vh; min-height: 0; } /* a floating sheet keeps its height while a search empties the list (review S8; a 40vh basis, not a 40vh minimum, so at Huge text the body shrinks and the Now playing strip is never clipped); a phone is full screen */
   }
   #playerclose .xl { display: none; }
   /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
@@ -1972,7 +2000,7 @@
     #playerclose { min-height: 44px; padding: 4px 12px; font-weight: 600; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1rem; }
     #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
     #playersheet > .sheet > .sheetx { top: max(12px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
-    #playersheet #playerhead { padding-right: 5.5rem; font-size: clamp(1.25rem, 5.5vw, 1.75rem); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6) */
+    #playersheet #playerhead { padding-right: 5.5rem; font-size: min(clamp(1.25rem, 5.5vw, 1.75rem), max(16px, calc((100vw - 24px - 5.5rem) / 4.6))); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6), and at Huge text it keeps to what is left beside Close: a word that cannot fit broke one letter to a line (#1173) */
     #playermenu.on { align-items: flex-end; padding: 0; z-index: 75; }
     #playermenu .sheet { width: 100%; max-width: none; max-height: 85dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   }

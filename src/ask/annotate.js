@@ -28,6 +28,7 @@ import { askModelName } from "./bridge.js";
 import { aiProvider } from "./backend.js";
 import { aiUrl } from "./backend.js";
 import { aiHostOk } from "./backend.js";
+import { connectInUse, connectSaved, connectChatBackend } from "./connect.js";
 import { jobStart } from "../ui/sheets.js";
 import { drawImpl as draw } from "../ui/chrome.js";
 import { finalizeNotesImpl as finalizeNotes } from "../session/song.js";
@@ -329,14 +330,18 @@ export async function annotateRun(opts = {}) {
   if (gate) throw new Error(gate);
   if (S.annotateBusy) throw new Error("an annotate run is already going — ✕ it in Jobs first");
   if (!kinds.sections && !kinds.chords && !kinds.keys) throw new Error("pick at least one of Sections, Chords, Key");
-  if (cfg().aiBackend !== "browser" && !(await aiHostOk(aiUrl()))) throw new Error("not sent — the server was not approved");
+  // Connect your AI: a company in use answers Annotate too (its own consent, its key, never the bridge), as it answers the chat
+  const company = connectInUse() ? connectSaved() : null;
+  if (company) { if (!(await aiHostOk(company.url))) throw new Error("not sent — " + company.name + " was not approved"); }
+  else if (cfg().aiBackend !== "browser" && !(await aiHostOk(aiUrl()))) throw new Error("not sent — the server was not approved");
+  const backend = company ? connectChatBackend() : aiProvider();
   const say = opts.say || (() => {});
   const budget = askBudget();
   const g = askGrid(); // held from the first window to the write (review A4)
   const [nBars, bpb] = askWithGrid(g, () => [askBarsCount(), askBeatsPerBar()]);
   const windows = annotateWindows(annotateBarCosts(g), annotateWindowCap(budget));
   const key = S.songKey, title = songTitleOf(key);
-  const meta = {model: askModelName(), at: new Date().toISOString()};
+  const meta = {model: company ? cfg().aiConnect.model || company.name : askModelName(), at: new Date().toISOString()};
   return new Promise((resolve, reject) => {
     jobStart("annotate", "✦ Annotate · " + title, [{label: title}], async api => {
       S.annotateBusy = true;
@@ -348,7 +353,7 @@ export async function annotateRun(opts = {}) {
           api.update(0, {st: "running", pct: i / windows.length, msg: "bars " + from + "–" + to});
           say("asking about bars " + from + "–" + to + (windows.length > 1 ? " (" + (i + 1) + " of " + windows.length + ")" : "") + "…");
           const content = annotateRequest({from, to, nBars, bpb, kinds, budget, title, g});
-          const out = await aiProvider().chat({system: ANNOTATE_SYS, messages: [{role: "user", content}], signal: ctl.signal, tools: [],
+          const out = await backend.chat({system: ANNOTATE_SYS, messages: [{role: "user", content}], signal: ctl.signal, tools: [],
             onDelta: () => { if (api.aborted) ctl.abort(); }, onStatus: t => api.note(t)});
           replies.push({from, to, out});
         }

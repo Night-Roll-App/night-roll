@@ -9,7 +9,7 @@ import { trackShown } from "../render/roll.js";
 import { trackColor } from "../render/roll.js";
 import { writeMidi } from "../midi/write.js";
 import { musicXmlDocument } from "../export/musicxml.js";
-import { asciiTab } from "../export/tab.js";
+import { asciiTab, tabTuningOf, tabCapoOf, TAB_TUNINGS, TAB_CAPO_MAX } from "../export/tab.js";
 import { deliverFiles } from "../audio/bounce.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js"; // layer 4 → the impls, not the hooks.js ports (check.mjs rule 10)
 import { logErrImpl as logErr } from "../ui/chrome.js";
@@ -43,25 +43,27 @@ import { drawImpl as draw } from "../ui/chrome.js";
 // Learning mode (plan §4): the pages are what the score view draws; MusicXML
 // and tab take key only from sfDeclaredAtRaw (never sfAt's Normal-mode
 // estimate, never the key dial's preview), meter digits only when
-// S.declaredTs, no chord or section names at all (Q55: his annotations stay
-// out of the files); the notes text states no key and labels an undeclared
-// meter as such.
+// S.declaredTs; chord and section names only HIS (never an ✦ estimate) and
+// only when the sheet's "My annotations" switch is on — off by default and
+// not remembered, so every export starts without them (story #27, plan phase
+// 3); the notes text states no key and labels an undeclared meter as such.
 
 export const EXPORT_PREFS_KEY = "ff1roll-export"; // device prefs: formats + split + inStaff; paper keeps Export score's own key
 export const EXPORT_FORMATS = ["pages", "musicxml", "tab", "midi", "notes"];
 export const EXPORT_MIME = {pages: "text/html", musicxml: "application/vnd.recordare.musicxml+xml", tab: "text/plain", midi: "audio/midi", notes: "text/plain", zip: "application/zip"};
 
-export function exportPrefs() { // {pages, musicxml, tab, midi, notes, split, inStaff, paper}
+export function exportPrefs() { // {pages, musicxml, tab, midi, notes, split, inStaff, paper, tuning, capo}
   let p = {};
   try { p = JSON.parse(localStorage.getItem(EXPORT_PREFS_KEY) || "{}") || {}; } catch (err) { p = {}; }
   let paper = "letter";
   try { paper = localStorage.getItem("ff1roll-score-paper") || "letter"; } catch (err) { /* private mode */ }
   return {pages: p.pages !== false, musicxml: p.musicxml !== false, tab: p.tab !== false, midi: p.midi === true, notes: p.notes === true, // Q8: MIDI (and the notes text) off by default
-          split: p.split === "per_part" ? "per_part" : "together", inStaff: p.inStaff === true, paper: paper === "a4" ? "a4" : "letter"};
+          split: p.split === "per_part" ? "per_part" : "together", inStaff: p.inStaff === true, paper: paper === "a4" ? "a4" : "letter",
+          tuning: tabTuningOf(p.tuning).id, capo: tabCapoOf(p.capo || 0)};
 }
 export function exportPrefsSave(patch) {
   const p = {...exportPrefs(), ...(patch || {})};
-  try { localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify({pages: p.pages, musicxml: p.musicxml, tab: p.tab, midi: p.midi, notes: p.notes, split: p.split, inStaff: p.inStaff})); } catch (err) {}
+  try { localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify({pages: p.pages, musicxml: p.musicxml, tab: p.tab, midi: p.midi, notes: p.notes, split: p.split, inStaff: p.inStaff, tuning: p.tuning, capo: p.capo})); } catch (err) {}
   try { localStorage.setItem("ff1roll-score-paper", p.paper); } catch (err) {}
   return p;
 }
@@ -84,10 +86,18 @@ export function exportSafeName(s) { // a title into a file name: fileNameFor onl
 }
 export function exportFileBase() { return S.songKey ? S.songKey.split("/").pop().replace(/\.midi?$/i, "") : "song"; }
 export function exportTrackName(ti) { const tr = S.song.tracks[ti]; return (tr && tr.name) || "Track " + (ti + 1); }
+// His own section and chord annotations on the open song (never an ✦
+// estimate, in either mode), in time order: [{tick (file), kind, text}].
+export function exportAnnotations() {
+  return (S.rollnotes || []).filter(n => !n.ai && (n.section || n.chord) && Number.isFinite(n.start) && n.text)
+    .map(n => ({tick: n.start, kind: n.section ? "section" : "chord", text: String(n.text).split("\n")[0].trim()}))
+    .filter(a => a.text).sort((a, b) => a.tick - b.tick);
+}
 
 // The files for a request, from S (the open song): [{name, mime, data}].
 // req = {parts: "shown"|"all"|[ti…], split: "together"|"per_part",
-// formats: {pages, musicxml, tab, midi}, tab_for: "melodic"|[ti…], paper}.
+// formats: {pages, musicxml, tab, midi}, tab_for: "melodic"|[ti…], paper,
+// tuning: TAB_TUNINGS id, capo: 0…12, annotations: bool (his sections/chords)}.
 // `engrave` is the SVG step (VexFlow — absent in the vm harness, which hands
 // in a stand-in); throws an Error whose message is the refusal line.
 export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
@@ -110,6 +120,8 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
   // keys are looked up at the matching file tick. No own grid: v = the file's ticks.
   const g = exportNotesGrid();
   const tempoBpm = S.song.tempos && S.song.tempos.length ? Math.round(exportBpm(6e7 / S.song.tempos[0].usq, g)) : null;
+  const tun = tabTuningOf(req.tuning), capo = tabCapoOf(req.capo || 0);
+  const annos = req.annotations === true ? exportAnnotations() : [];
   const files = [];
   for (const group of groups) {
     const set = new Set(group);
@@ -118,27 +130,29 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
     const spellAt = v => { const sf = sfDeclaredAtRaw(model.tickOf(v)); return sf === null ? SHARP_SPELL : spellFor(sf); }; // as engraveMeasure spells
     const tempos = g ? (S.song.tempos || []).map(tp => ({...tp, tick: Math.max(0, Math.round(model.toV(tp.tick))), usq: 6e7 / exportBpm(6e7 / tp.usq, g)})) : S.song.tempos;
     if (!model.staves.length) continue;
+    const vAnnos = annos.map(a => ({...a, v: model.toV(a.tick)}));
     const suffix = req.split === "per_part" ? " — " + exportSafeName(exportTrackName(group[0])) : "";
     const trackNames = model.staves.map(st => exportTrackName(st.ti));
     if (formats.pages) {
       // TAB under the staff: the same window-rule frets the .txt and the MusicXML TAB staff carry
       const tabSet = req.in_staff ? new Set(model.staves.filter(st => !st.drums && tabTracks.includes(st.ti)).map(st => st.ti)) : null;
-      const tab = tabSet && tabSet.size ? {tracks: tabSet, positions: new Map(model.staves.filter(st => tabSet.has(st.ti)).map(st => [st.ti, tabAssign(st.measures)]))} : null;
+      const tab = tabSet && tabSet.size ? {tracks: tabSet, positions: new Map(model.staves.filter(st => tabSet.has(st.ti)).map(st => [st.ti, tabAssign(st.measures, {tuning: tun.open, capo})]))} : null;
       const layout = scorePageLayout(model, ppq, req.paper || "letter", tab ? tab.tracks : null);
-      const pages = engrave(layout, model, tab);
+      const pages = engrave(layout, model, tab, annos.length ? annos : null);
       files.push({name: base + suffix + "-score.html", mime: EXPORT_MIME.pages,
                   data: scoreHtmlDocument({title, subtitle: album, paper: layout.paper, pages})});
     }
     if (formats.musicxml) {
       files.push({name: base + suffix + ".musicxml", mime: EXPORT_MIME.musicxml,
                   data: musicXmlDocument({title, album, ppq, bt: model.vbt, pickup: model.vHead, first: model.first, ts: model.ts, declaredTs: S.declaredTs, staves: model.staves, trackNames,
-                                          tempos, keyAt, spellAt, tab: {tracks: new Set(tabTracks)}})});
+                                          tempos, keyAt, spellAt, tab: {tracks: new Set(tabTracks), tuning: tun.open, capo}, annotations: vAnnos})});
     }
     if (formats.tab) {
       for (const st of model.staves) {
         if (st.drums || !tabTracks.includes(st.ti)) continue;
         files.push({name: base + "-" + exportSafeName(exportTrackName(st.ti)) + "-tab.txt", mime: EXPORT_MIME.tab,
-                    data: asciiTab({title, track: exportTrackName(st.ti), measures: st.measures, bt: model.vbt, ppq, pickup: model.vHead, first: model.first, tempoBpm, declaredTs: S.declaredTs})});
+                    data: asciiTab({title, track: exportTrackName(st.ti), measures: st.measures, bt: model.vbt, ppq, pickup: model.vHead, first: model.first, tempoBpm, declaredTs: S.declaredTs,
+                                    tuning: tun.open, names: tun.names, tuningLabel: tun.label, capo, annotations: vAnnos})});
       }
     }
     if (formats.midi) {
@@ -278,7 +292,8 @@ ${rows}
 export function exportAlbumManifest({src, req, songs, created}) {
   const files = songs.reduce((a, s) => a + s.files.length, 0), bytes = songs.reduce((a, s) => a + s.files.reduce((b, f) => b + f.size, 0), 0);
   return {format: "nightroll-score-export", version: 1, created, scope: src.scope, name: src.name,
-    request: {parts: req.parts || "shown", split: req.split || "together", formats: EXPORT_FORMATS.filter(f => (req.formats || {})[f]), tab_for: req.tab_for || "melodic", paper: req.paper || "letter", in_staff: !!req.in_staff},
+    request: {parts: req.parts || "shown", split: req.split || "together", formats: EXPORT_FORMATS.filter(f => (req.formats || {})[f]), tab_for: req.tab_for || "melodic", paper: req.paper || "letter", in_staff: !!req.in_staff,
+      tuning: tabTuningOf(req.tuning).id, capo: tabCapoOf(req.capo || 0), annotations: req.annotations === true},
     totals: {songs: songs.length, files, bytes, errors: songs.filter(s => s.problem).length}, songs};
 }
 
@@ -379,7 +394,8 @@ export function exportReqFromWords(a, findTrack) {
   if (!/^(song|album|folder)$/.test(what)) throw new Error("what must be song, album or folder");
   if (what === "song" && !S.song) throw new Error("open a song first — or say what: album with the album's name");
   const p = exportPrefs();
-  const req = {what, parts: "shown", split: p.split, formats: {pages: p.pages, musicxml: p.musicxml, tab: p.tab, midi: p.midi, notes: p.notes}, tab_for: "melodic", in_staff: p.inStaff, paper: p.paper};
+  const req = {what, parts: "shown", split: p.split, formats: {pages: p.pages, musicxml: p.musicxml, tab: p.tab, midi: p.midi, notes: p.notes}, tab_for: "melodic", in_staff: p.inStaff, paper: p.paper,
+               tuning: p.tuning, capo: p.capo, annotations: false};
   if (what === "album" && given(a.album)) req.album = String(a.album).trim();
   const many = what !== "song";
   if (given(a.formats)) {
@@ -408,6 +424,18 @@ export function exportReqFromWords(a, findTrack) {
     else if (many) throw new Error("tab_for track names pick parts of one song — an album or folder gets tab for every melodic part");
     else req.tab_for = words(w).map(findTrack);
   }
+  if (given(a.annotations)) req.annotations = a.annotations === true || /^(true|yes|on|1|include|with)$/i.test(String(a.annotations).trim());
+  if (given(a.tuning)) {
+    const q = String(a.tuning).trim().toLowerCase().replace(/[\s_]+/g, "-").replace(/♯/g, "-sharp").replace(/#/g, "-sharp").replace(/--+/g, "-");
+    const hit = TAB_TUNINGS.find(t => t.id === q || t.label.toLowerCase().replace(/\s+/g, "-").replace(/#/g, "-sharp") === q || (q === "eadgbe" && t.id === "standard") || (q === "half-step" && t.id === "half-step-down") || (q === "whole-step-down" && t.id === "full-step-down"));
+    if (!hit) throw new Error("tuning must be one of " + TAB_TUNINGS.map(t => t.id).join(", "));
+    req.tuning = hit.id;
+  }
+  if (given(a.capo)) {
+    const n = +String(a.capo).trim().replace(/^(none|no|off)$/i, "0");
+    if (!Number.isInteger(n) || n < 0 || n > TAB_CAPO_MAX) throw new Error("capo must be a fret from 0 (none) to " + TAB_CAPO_MAX);
+    req.capo = n;
+  }
   if (given(a.paper)) {
     const pp = String(a.paper).trim().toLowerCase();
     if (pp !== "letter" && pp !== "a4") throw new Error("paper must be letter or a4");
@@ -434,6 +462,11 @@ export function exportSheetOpen() {
   document.getElementById("exFmtNotes").checked = p.notes;
   document.getElementById("exInStaff").checked = p.inStaff;
   document.getElementById("exPaper").value = p.paper;
+  const tsel = document.getElementById("exTuning");
+  if (!tsel.options.length) for (const t of TAB_TUNINGS) { const o = document.createElement("option"); o.value = t.id; o.textContent = t.label; tsel.appendChild(o); }
+  tsel.value = p.tuning;
+  document.getElementById("exCapo").value = String(p.capo);
+  document.getElementById("exAnnos").checked = false; // off by default, every time (never a remembered pref): his chord and section names leave the app only when he asks
   exportSheetRender();
   document.getElementById("exportsheet").classList.add("on");
 }
@@ -488,6 +521,19 @@ export function exportSheetRender() { // the What row, the chips (every note tra
       exportSheetRender();
     }, "no melodic part chosen");
   }
+  const tun = tabTuningOf(document.getElementById("exTuning").value), capo = tabCapoOf(document.getElementById("exCapo").value);
+  // the line names the tuning (its strings, low to high) and capo, and says where tab goes from the formats ticked now
+  const fTab = document.getElementById("exFmtTab").checked, fXml = document.getElementById("exFmtMusicxml").checked;
+  const fPages = document.getElementById("exFmtPages").checked && document.getElementById("exInStaff").checked;
+  const where = [fTab ? "one .txt file per part" : "", fXml ? "a TAB staff inside the MusicXML" : "", fPages ? "TAB under the staff on the pages" : ""].filter(Boolean);
+  const anyTab = where.length > 0;
+  document.getElementById("exTuningRow").classList.toggle("off", !anyTab);
+  document.getElementById("exTuning").disabled = !anyTab; document.getElementById("exCapo").disabled = !anyTab;
+  document.getElementById("exTabNote").textContent = anyTab
+    ? "Tab: " + tun.label + " tuning (" + tun.names.slice().reverse().join(" ") + "), 24 frets" + (capo ? ", capo " + capo + " (frets counted from the capo)" : "") + " — " + where.join(", ").replace(/, ([^,]*)$/, " and $1") + "."
+    : "No tab in this export — tick Tab, MusicXML or TAB under the staff to get one.";
+  const nA = src ? null : exportAnnotations().length;
+  document.getElementById("exAnnosN").textContent = src ? "(each song's own sections and chords)" : nA ? "(sections and chords — " + nA + " on this song)" : "(this song has none)";
   document.getElementById("exSplit").classList.toggle("on", sh.split === "per_part");
   document.getElementById("exSplit").setAttribute("aria-pressed", sh.split === "per_part" ? "true" : "false");
 }
@@ -497,13 +543,15 @@ export function exportSheetRead() { // the request the sheet describes; saves th
     pages: document.getElementById("exFmtPages").checked, musicxml: document.getElementById("exFmtMusicxml").checked,
     tab: document.getElementById("exFmtTab").checked, midi: document.getElementById("exFmtMidi").checked,
     notes: document.getElementById("exFmtNotes").checked, inStaff: document.getElementById("exInStaff").checked,
-    split: sh.split, paper: document.getElementById("exPaper").value === "a4" ? "a4" : "letter"});
+    split: sh.split, paper: document.getElementById("exPaper").value === "a4" ? "a4" : "letter",
+    tuning: tabTuningOf(document.getElementById("exTuning").value).id, capo: tabCapoOf(document.getElementById("exCapo").value)});
   const formats = {pages: p.pages, musicxml: p.musicxml, tab: p.tab, midi: p.midi, notes: p.notes};
+  const more = {tuning: p.tuning, capo: p.capo, annotations: document.getElementById("exAnnos").checked};
   if (sh.what !== "song") {
     const src = sh.what === "album" ? sh.scopes.album : sh.scopes.folder;
-    return {what: sh.what, album: src && sh.what === "album" ? src.name : undefined, parts: sh.many, split: sh.split, formats, tab_for: "melodic", in_staff: p.inStaff, paper: p.paper};
+    return {what: sh.what, album: src && sh.what === "album" ? src.name : undefined, parts: sh.many, split: sh.split, formats, tab_for: "melodic", in_staff: p.inStaff, paper: p.paper, ...more};
   }
-  return {what: "song", parts: [...sh.parts], split: sh.split, formats, tab_for: [...sh.tab], in_staff: p.inStaff, paper: p.paper};
+  return {what: "song", parts: [...sh.parts], split: sh.split, formats, tab_for: [...sh.tab], in_staff: p.inStaff, paper: p.paper, ...more};
 }
 export function initExport1() {
   JOB_KINDS.export = {label: j => "Export · " + j.title};
@@ -531,6 +579,11 @@ export function initExport1() {
     exportPrefsSave({split: S.exportSheet.split});
     exportSheetRender();
   });
+  for (const id of ["exTuning", "exCapo"]) document.getElementById(id).addEventListener("change", () => { // remembered as soon as picked, not only on Export
+    exportPrefsSave({tuning: tabTuningOf(document.getElementById("exTuning").value).id, capo: tabCapoOf(document.getElementById("exCapo").value)});
+    exportSheetRender();
+  });
+  for (const id of ["exFmtTab", "exFmtMusicxml", "exFmtPages", "exInStaff"]) document.getElementById(id).addEventListener("change", () => exportSheetRender());
   document.getElementById("exGo").addEventListener("click", async () => {
     const req = exportSheetRead();
     exportSheetClose();

@@ -8,9 +8,11 @@
 // Learning mode is the law: <key> only where keyAt (sfDeclaredAtRaw — never
 // an estimate, never the key dial's preview) says he declared one; <time> is
 // always present so readers cut bars where our ruler does, but hidden
-// (print-object="no") unless he declared the meter; never <harmony>, never
-// <rehearsal>. Tempo is the file's own.
-import { tabAssign, TAB_TUNING, TAB_FRETS } from "./tab.js";
+// (print-object="no") unless he declared the meter; <harmony> and <rehearsal>
+// only from HIS chord and section annotations, and only when the export's
+// switch is on (o.annotations; off by default, never an ✦ estimate). Tempo is
+// the file's own.
+import { tabAssign, tabCapoOf, TAB_TUNING, TAB_FRETS } from "./tab.js";
 
 // Divisions per quarter. The model is a 16th grid with dotted pieces, so 8
 // (16th = 2, dotted 16th = 3, whole = 32) is integral for ANY ppq; ppq
@@ -54,6 +56,29 @@ const CLEF = {treble: "<sign>G</sign><line>2</line>", bass: "<sign>F</sign><line
 const NOTE_NAMES = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"];
 const NOTE_ALTER = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
 
+// His chord label → <harmony> (root, kind, bass), or null when the label is
+// not a chord symbol (N.C., free text) — the caller writes it as <words>. The
+// kind keeps his own spelling in its text attribute, so a reader prints what
+// he wrote; the kind value is the nearest of MusicXML's list ("other" when
+// none fits — still valid, still printed from the text).
+const MXL_KIND = {"": "major", m: "minor", min: "minor", "-": "minor", aug: "augmented", "+": "augmented", dim: "diminished", "°": "diminished",
+  "7": "dominant", maj7: "major-seventh", M7: "major-seventh", "Δ": "major-seventh", m7: "minor-seventh", min7: "minor-seventh", "-7": "minor-seventh",
+  dim7: "diminished-seventh", "°7": "diminished-seventh", aug7: "augmented-seventh", "+7": "augmented-seventh", m7b5: "half-diminished", "ø": "half-diminished", "ø7": "half-diminished",
+  mmaj7: "major-minor", mMaj7: "major-minor", "6": "major-sixth", m6: "minor-sixth", "9": "dominant-ninth", maj9: "major-ninth", m9: "minor-ninth",
+  "11": "dominant-11th", maj11: "major-11th", m11: "minor-11th", "13": "dominant-13th", maj13: "major-13th", m13: "minor-13th",
+  sus2: "suspended-second", sus4: "suspended-fourth", sus: "suspended-fourth", "5": "power"};
+export function mxlHarmony(label) {
+  const m = String(label || "").trim().replace(/♯/g, "#").replace(/♭/g, "b").match(/^([A-G])([#b]?)([^/\s]*)(?:\/([A-G])([#b]?))?(?:\s+ped\.?)?$/);
+  if (!m) return null;
+  const alt = a => a === "#" ? "<root-alter>1</root-alter>" : a === "b" ? "<root-alter>-1</root-alter>" : "";
+  const balt = a => a === "#" ? "<bass-alter>1</bass-alter>" : a === "b" ? "<bass-alter>-1</bass-alter>" : "";
+  const pedal = /\sped\.?$/.test(String(label).trim());
+  const kind = pedal ? "pedal" : MXL_KIND[m[3]] || "other";
+  return "<root><root-step>" + m[1] + "</root-step>" + alt(m[2]) + "</root>" +
+    '<kind text="' + xmlEsc(pedal ? "ped." : m[3]) + '">' + kind + "</kind>" +
+    (m[4] ? "<bass><bass-step>" + m[4] + "</bass-step>" + balt(m[5]) + "</bass>" : "");
+}
+
 // {title, album, ppq, bt, ts, declaredTs, staves, trackNames, tempos, keyAt,
 //  spellAt, tab} → the document. ts = the ruler's meter (effTs), declaredTs
 // null unless his; keyAt(tick) → declared sf or null; spellAt(tick) → the
@@ -69,6 +94,8 @@ export function musicXmlDocument(o) {
   const mStart = mi => T > 0 ? (mi === 0 ? 0 : T + (mi - 1) * bt) : mi * bt;
   const mLen = mi => T > 0 && mi === 0 ? T : bt;
   const tuning = (o.tab && o.tab.tuning) || TAB_TUNING, frets = o.tab && o.tab.frets !== undefined ? o.tab.frets : TAB_FRETS;
+  const capo = tabCapoOf((o.tab && o.tab.capo) || 0); // frets in <fret> count from the capo (as the tab reads); <staff-tuning> stays the open strings, <capo> says where it sits
+  const annos = (o.annotations || []).filter(a => a && a.text).slice().sort((a, b) => a.v - b.v);
   const L = [];
   L.push('<?xml version="1.0" encoding="UTF-8"?>');
   L.push('<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">');
@@ -82,7 +109,7 @@ export function musicXmlDocument(o) {
   L.push("  </part-list>");
   staves.forEach((st, si) => {
     const isTab = !!(o.tab && !st.drums && o.tab.tracks && o.tab.tracks.has(st.ti));
-    const positions = isTab ? tabAssign(st.measures, {tuning, frets}) : null;
+    const positions = isTab ? tabAssign(st.measures, {tuning, frets, capo}) : null;
     const tieNext = new Set();
     for (const bar of st.measures) for (const e of bar) if (e.tieFrom) tieNext.add(e.tieFrom);
     L.push('  <part id="P' + (si + 1) + '">');
@@ -105,7 +132,7 @@ export function musicXmlDocument(o) {
             const pc = ((p % 12) + 12) % 12;
             return '<staff-tuning line="' + (i + 1) + '"><tuning-step>' + NOTE_NAMES[pc] + "</tuning-step>" + (NOTE_ALTER[pc] ? "<tuning-alter>" + NOTE_ALTER[pc] + "</tuning-alter>" : "") + "<tuning-octave>" + (Math.floor(p / 12) - 1) + "</tuning-octave></staff-tuning>";
           });
-          a.push('<staff-details number="2"><staff-lines>' + tuning.length + "</staff-lines>" + lines.join("") + "</staff-details>");
+          a.push('<staff-details number="2"><staff-lines>' + tuning.length + "</staff-lines>" + lines.join("") + (capo ? "<capo>" + capo + "</capo>" : "") + "</staff-details>");
         }
         L.push("      <attributes>" + a.join("") + "</attributes>");
       } else if (sfNow !== null && sfNow !== undefined && sfNow !== sfPrev) {
@@ -118,6 +145,18 @@ export function musicXmlDocument(o) {
           const bpm = Math.round(6e7 / tp.usq * 100) / 100;
           const off = Math.round((tp.tick - tick0) / ppq * MXL_DIVISIONS);
           L.push('      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>' + bpm + "</per-minute></metronome></direction-type>" + (off ? "<offset>" + off + "</offset>" : "") + '<sound tempo="' + bpm + '"/></direction>');
+        }
+      }
+      if (si === 0) { // his sections and chords (the switch), on the top part as a reader prints them: above the staff, at their offset in the bar
+        for (const an of annos) {
+          if (an.v < tick0 || an.v >= tick0 + mTicks) continue;
+          const off = Math.round((an.v - tick0) / ppq * MXL_DIVISIONS);
+          const offTag = off ? "<offset>" + off + "</offset>" : "";
+          const staffTag = isTab ? "<staff>1</staff>" : "";
+          const h = an.kind === "chord" ? mxlHarmony(an.text) : null;
+          if (h) L.push("      <harmony>" + h + offTag + staffTag + "</harmony>");
+          else if (an.kind === "section") L.push('      <direction placement="above"><direction-type><rehearsal>' + xmlEsc(an.text) + "</rehearsal></direction-type>" + offTag + staffTag + "</direction>");
+          else L.push('      <direction placement="above"><direction-type><words>' + xmlEsc(an.text) + "</words></direction-type>" + offTag + staffTag + "</direction>");
         }
       }
       const voice = (events, v, staffNo, tabStaff, hidden, stemDir) => { // → {xml: [lines], divs}

@@ -272,9 +272,9 @@
   </button>
   <div id="playertrans">
     <button id="playershuffle" aria-label="Shuffle" aria-pressed="false"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/></svg></button>
-    <button id="playerprev" aria-label="Previous track"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M19 5v14L8 12z"/><path d="M5 5v14"/></svg></button>
+    <button id="playerprev" aria-label="Previous song"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M19 5v14L8 12z"/><path d="M5 5v14"/></svg></button>
     <button id="playerplay" aria-label="Play"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path id="playerplayglyph" class="pfill" d="M7 4.5v15L20 12z"/></svg></button>
-    <button id="playernext" aria-label="Next track"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M5 5v14l11-7z"/><path d="M19 5v14"/></svg></button>
+    <button id="playernext" aria-label="Next song"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M5 5v14l11-7z"/><path d="M19 5v14"/></svg></button>
     <button id="playerrepeat" aria-label="Repeat: all"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/><path id="playerrepeat1" d="M10.5 10.5 12 9.5v5"/></svg></button>
   </div>
   <button id="playertracks" aria-label="Tracks of this song: mute, solo, volume"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1.5 14h5M9.5 8h5M17.5 16h5"/></svg><span class="plbl">Tracks</span></button>
@@ -512,7 +512,7 @@
   <button id="deploynow" class="primary">Install now</button>
 </div>
 <div id="askattachmenu" class="dropup" role="menu" style="position:fixed;z-index:9000">
-  <button class="fitem" id="askshot" role="menuitem" aria-label="Send a picture of the app to Claude"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.12 4 1.83 2H20v12H4V6h4.05l1.83-2h4.24M15 2H9L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2zm-3 7c1.65 0 3 1.35 3 3s-1.35 3-3 3-3-1.35-3-3 1.35-3 3-3m0-2c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>  Screenshot of Night Roll</button>
+  <button class="fitem" id="askshot" role="menuitem" aria-label="Attach a picture of the app"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.12 4 1.83 2H20v12H4V6h4.05l1.83-2h4.24M15 2H9L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2zm-3 7c1.65 0 3 1.35 3 3s-1.35 3-3 3-3-1.35-3-3 1.35-3 3-3m0-2c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>  Screenshot of Night Roll</button>
   <button class="fitem" id="askpick" role="menuitem" aria-label="Attach a picture from Photos/Files"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-4.86 8.86-3 3.87L9 13.14 6 17h12l-3.86-5.14z"/></svg>  Photo Library…</button>
 </div>
 <div id="dockleft">
@@ -953,7 +953,7 @@
 <div class="overlay" id="annotatesheet">
   <div class="sheet">
     <h2>✦ ANNOTATE THIS SONG — AI ESTIMATES</h2>
-    <p class="meta" style="margin:0 0 8px;white-space:normal">Asks the AI model from Settings for <b>estimates</b> of this song's
+    <p class="meta" style="margin:0 0 8px;white-space:normal">Asks your AI (the company in Connect your AI, else the model from Settings) for <b>estimates</b> of this song's
     sections, chords and key — read from the notes plus computed facts (which bars repeat, how the bass moves) — and writes
     them as annotations tagged <b>✦ AI</b>. Your own annotations are never overwritten: an estimate that overlaps one of
     yours is skipped. One undo takes a run back; <b>Clear AI annotations</b> removes every tagged one at once. Long songs go
@@ -1616,8 +1616,13 @@
       <label><input type="checkbox" id="exFmtTab" checked> Tab</label>
       <label><input type="checkbox" id="exFmtMidi"> MIDI</label>
       <label><input type="checkbox" id="exFmtNotes"> Notes text</label></div>
-    <div class="status">Tab: standard tuning, 24 frets — one .txt file per part, and a TAB staff inside the MusicXML.</div>
-    <div class="row"><label><input type="checkbox" id="exInStaff"> TAB under the staff on the pages</label></div>
+    <div class="row" id="exTuningRow"><span class="lbl">tuning</span>
+      <select id="exTuning" aria-label="Tab tuning"></select>
+      <span class="excapo"><span class="lbl">capo</span>
+      <select id="exCapo" aria-label="Capo"><option value="0">No capo</option><option value="1">Capo 1</option><option value="2">Capo 2</option><option value="3">Capo 3</option><option value="4">Capo 4</option><option value="5">Capo 5</option><option value="6">Capo 6</option><option value="7">Capo 7</option><option value="8">Capo 8</option><option value="9">Capo 9</option><option value="10">Capo 10</option><option value="11">Capo 11</option><option value="12">Capo 12</option></select></span></div>
+    <div class="status" id="exTabNote">Tab: standard tuning, 24 frets — one .txt file per part, and a TAB staff inside the MusicXML.</div>
+    <div class="row"><label class="excheck"><input type="checkbox" id="exInStaff"><span>TAB under the staff on the pages</span></label></div>
+    <div class="row"><label class="excheck"><input type="checkbox" id="exAnnos"><span>Include my annotations <span class="dim" id="exAnnosN">(sections and chords)</span></span></label></div>
     <div class="row"><span class="lbl">parts</span>
       <button id="exShown" class="exlink">As shown</button>
       <button id="exAll" class="exlink">All</button>

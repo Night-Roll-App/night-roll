@@ -261,7 +261,6 @@ const STORE_HTML_REWRITES = [
   [/ \(the ✦ Claude tab grows fast\)/g, ""],
   [/ on the bridge and shrink it/g, " and shrink it"],
   [/aria-label="A Claude reply is ready/g, 'aria-label="An AI reply is ready'],
-  [/aria-label="Send a picture of the app to Claude"/g, 'aria-label="Send a picture of the app to the AI"'],
 ];
 // --store, src/ask/** and src/import/stems.js: the same, for words inside "double-quoted" strings (the packager's scrub may change
 // strings and comments, never code). Order matters: the specific sentences first. Every rule must match at least once.

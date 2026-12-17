@@ -71,8 +71,11 @@ export function scorePageLayout(model, ppq, paper, tabTracks = null) {
 // getBBox() report zeros for any text it measures). Black ink; each page's
 // first system labels its staves with the track names. `model` defaults to
 // the view's; Export score / tab passes its part-filtered one, and `tab`
-// ({tracks, positions} — engraveMeasure's opts.tab) for TAB under the staff.
-export function engraveScorePages(layout, model = S.scoreModel, tab = null) {
+// ({tracks, positions} — engraveMeasure's opts.tab) for TAB under the staff,
+// and `annotations` ([{tick (file), kind, text}] — his own sections and
+// chords, only when the export's switch is on) printed above the top staff:
+// a section bold in brackets, a chord under it, at its place in the bar.
+export function engraveScorePages(layout, model = S.scoreModel, tab = null, annotations = null) {
   const offs = scoreStaffOffsets(model, tab && tab.tracks).offs;
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-20000px;top:0;width:1px;height:1px;overflow:hidden";
@@ -91,7 +94,20 @@ export function engraveScorePages(layout, model = S.scoreModel, tab = null) {
         for (let mi = sys.from; mi < sys.to; mi++) {
           const first = mi === sys.from;
           const mw = first ? layout.measureW + SCORE_INTRO_W : layout.measureW;
-          engraveMeasure(ctx2, mi, x, y0, mw, {ink: "#000", intro: first ? {time: mi === 0} : null, model, tab});
+          const r = engraveMeasure(ctx2, mi, x, y0, mw, {ink: "#000", intro: first ? {time: mi === 0} : null, model, tab});
+          if (annotations && annotations.length) {
+            const m0 = model.mStart(mi), len = model.mLen(mi), nx = Math.max(x, (r && r.noteStartX) || x);
+            let lastEnd = -Infinity;
+            for (const an of annotations) {
+              if (an.tick < m0 || an.tick >= m0 + len) continue;
+              const sec = an.kind === "section";
+              const tx = Math.max(nx + (an.tick - m0) / len * (x + mw - nx), sec ? 0 : lastEnd + 4);
+              ctx2.setFont("Helvetica, Arial, sans-serif", sec ? 10 : 9, sec ? "bold" : "");
+              // sections at the track name's baseline (12 px into the stave's headroom), chords under them
+              ctx2.fillText(sec ? "[" + an.text + "]" : an.text, tx, y0 + SCORE_TOP + offs[0] + (sec ? 12 : 25));
+              if (!sec) lastEnd = tx + an.text.length * 5.5;
+            }
+          }
           x += mw;
         }
         if (k === 0) {
