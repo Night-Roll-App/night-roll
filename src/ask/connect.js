@@ -6,6 +6,7 @@ import { aiUrl } from "./backend.js";
 import { askRefresh } from "./sheet.js";
 import { askstatus } from "./sheet.js";
 import { askLoad } from "./bridge.js";
+import { askShotShow } from "./shots.js";
 import { askBridgeSeen } from "./bridge.js";
 import { askJobsSupported } from "./bridge.js";
 import { openSettingsSheet } from "../ui/sheets.js";
@@ -106,6 +107,7 @@ export function connectAskRow() {
   const row = document.getElementById("askconnectrow"), words = document.getElementById("askconnectwords");
   const off = document.getElementById("askoffline");
   if (off) off.style.display = S.aiOffline && !connectActive() ? "" : "none";
+  askShotShow(); // a company takes pictures with no bridge
   if (!row) return;
   let empty = true;
   try { empty = !S.song || !askLoad().length; } catch (err) { empty = true; }

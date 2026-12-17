@@ -16,6 +16,7 @@ import { askSpanLabel } from "./context.js";
 import { askShotOutgoing } from "./shots.js";
 import { askShotDisplayText } from "./shots.js";
 import { askShotClearAll } from "./shots.js";
+import { askShotParts } from "./shots.js";
 import { askBudget } from "./context.js";
 import { askContext } from "./context.js";
 import { askBuildMessages } from "./context.js";
@@ -125,7 +126,8 @@ export async function askSend(carried) { // carried: open_song's carried-over re
   const budget = askBudget();
   const msgs = askLoad();
   const ctx = askContext(sp, budget); // stages this turn's "New since your last message:" watermark (askNewSinceLines) — askFinish commits it, askFail drops it
-  const messages = askBuildMessages(msgs, text, ctx, budget);
+  const pics = connected && carried === undefined ? S.askShotPending.filter(s => s.data).map(s => s.data) : []; // a company gets the pictures themselves, not the bridge's file lines
+  const messages = askShotParts(askBuildMessages(msgs, text, ctx, budget), pics);
   const jobId = askJobId();
   msgs.push({role: "user", content: text, t: Date.now(), at: askSpanLabel(sp), pending: jobId, mode: appMode()}); // saved NOW: closing the sheet or leaving the app cannot lose it
   askSave(msgs);

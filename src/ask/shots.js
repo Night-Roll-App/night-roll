@@ -4,6 +4,7 @@ import { askstatus } from "./sheet.js";
 import { closeDropUp } from "../ui/chrome.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { askHost } from "./host.js";
+import { connectActive } from "./connect.js";
 // the upload, the "(screenshot: path)" line, image prep and a browser tab's
 // own capture are the library's (vendor/ai/web/attach.js, step 4); the
 // pending list, its chip and the shell's native capture stay here
@@ -13,6 +14,29 @@ export function askShotLine(path) { return aiShotLine(path); }
 export const ASKSHOT_MAX = AI_SHOT_MAX;
 export function b64Bytes(b64) { return aiB64Bytes(b64); }
 export function askShotUpload(bytes, mime) { return aiShotUpload(askHost(), bytes, mime); } // shared by 📷 capture and 🖼 picked files
+// Connect your AI: a picture for a company never goes to the bridge. It stays in this page as a data: URL and rides
+// with the message as an image part (askShotParts); its line in the chat names no file, only ASKSHOT_LOCAL.
+export const ASKSHOT_LOCAL = "picture";
+export function askShotDataUrl(bytes, mime) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return "data:" + (mime || "image/jpeg") + ";base64," + btoa(bin);
+}
+export async function askShotKeep(bytes, mime) { // a capture or a picked file → the pending list: uploaded to the bridge, or kept here for a company
+  const local = connectActive();
+  const path = local ? ASKSHOT_LOCAL : await askShotUpload(bytes, mime);
+  askShotAdd(path, {bytes, mime, data: askShotDataUrl(bytes, mime)});
+}
+// The live message for a company: the shot lines come out of its text and each picture goes as an image part (the
+// OpenAI shape; connect-providers.js turns it into Anthropic's). Only the last message (the one being sent) changes.
+export function askShotParts(messages, pics) {
+  const last = messages[messages.length - 1];
+  if (!last || !pics || !pics.length || typeof last.content !== "string") return messages;
+  let text = last.content.replace(/\n\(screenshot: [^)]*\)/g, "");
+  text = text.replace(/\(screenshot only\)$/, "(a picture, no words)");
+  last.content = [{type: "text", text}, ...pics.map(url => ({type: "image_url", image_url: {url}}))];
+  return messages;
+}
 // [{path, url, mime}]
 export function askShotStatusLabel() {
   const n = S.askShotPending.length;
@@ -38,9 +62,9 @@ export function askShotRender() {
   });
   label.textContent = n === 1 ? "📷 screenshot — sent with your next message" : n > 1 ? "📷 " + n + " screenshots — sent with your next message" : "";
 }
-export function askShotAdd(path, shot) { // shot: {bytes, mime} for a thumbnail, or omitted when just restoring a path (draft reload — bytes live on the Mac)
+export function askShotAdd(path, shot) { // shot: {bytes, mime, data} for a thumbnail (data: the picture a company gets), or omitted when just restoring a path (draft reload — bytes live on the Mac)
   if (!path || S.askShotPending.length >= ASKSHOT_MAX) return;
-  const entry = {path, url: null, mime: shot && shot.mime};
+  const entry = {path, url: null, mime: shot && shot.mime, data: (shot && shot.data) || null};
   if (shot && shot.bytes && typeof URL !== "undefined" && URL.createObjectURL && typeof Blob !== "undefined") {
     try { entry.url = URL.createObjectURL(new Blob([shot.bytes], {type: shot.mime})); } catch (e) {}
   }
@@ -83,8 +107,7 @@ export async function askPickFiles(fileList) { // 🖼 Photos/Files picker — e
     askstatus.textContent = "📷 sending…";
     try {
       const {bytes, mime} = await askPrepImage(f);
-      const path = await askShotUpload(bytes, mime);
-      askShotAdd(path, {bytes, mime});
+      await askShotKeep(bytes, mime);
     } catch (err) { askstatus.textContent = "📷 not sent: " + (err && err.message || err); return; }
   }
   askstatus.textContent = dropped ? askShotStatusLabel() + " (" + dropped + " more skipped — " + ASKSHOT_MAX + " is the max)" : askShotStatusLabel();
@@ -101,10 +124,12 @@ export async function askPickFiles(fileList) { // 🖼 Photos/Files picker — e
 // line and Claude Reads it. The AI panel steps aside for a 📷 capture unless
 // it's docked — the picture is of the song, not the chat (🖼 doesn't need
 // that: nothing of the app is on screen while the OS picker is up).
-export function askShotShow(on) {
+export function askShotShow(on) { // on: the bridge takes uploads (its inbox answered)
+  if (typeof on === "boolean") S.askShotBridge = on;
+  const shown = S.askShotBridge || connectActive(); // a connected company takes pictures straight from this page
   const b = document.getElementById("askattach");
-  if (b) b.style.display = on ? "" : "none";
-  if (!on && S.dropUpOpen === document.getElementById("askattachmenu")) closeDropUp();
+  if (b) b.style.display = shown ? "" : "none";
+  if (!shown && S.dropUpOpen === document.getElementById("askattachmenu")) closeDropUp();
 }
 export async function askShotCapture() { // -> {bytes, mime}
   // the shell's own plugin (registered in its AppDelegate.swift): native-bridge.js
@@ -140,8 +165,7 @@ export async function askShotTake() {
   finally { if (aside) sheet.style.visibility = ""; }
   askstatus.textContent = "📷 sending…";
   try {
-    const path = await askShotUpload(shot.bytes, shot.mime);
-    askShotAdd(path, shot);
+    await askShotKeep(shot.bytes, shot.mime);
     askstatus.textContent = askShotStatusLabel();
     // no focus: the keyboard stays down (Josh, 2026-09-29: the path in the box
     // summoned it and cluttered what he was writing)
