@@ -487,6 +487,8 @@ $("playerlib").addEventListener("click", () => playerLibraryOpen());
 $("playerimport").addEventListener("click", () => playerImportTap());
 $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
 $("playermenuclose").addEventListener("click", () => playerMenuClose());
+$("playermenu").addEventListener("keydown", e => {
+document.addEventListener("focusin", e => {
 if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
 $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true});
 $("imppplay").addEventListener("click", () => { playerPlayImported(); });

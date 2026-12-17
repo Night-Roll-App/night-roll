@@ -1879,6 +1879,18 @@
   .pstick { color: var(--accent); font-size: 1.125rem; }
   #playermenu .psmenuitem.danger { color: #e66767; }
   .psmenuhd { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); padding: 14px 4px 4px; }
+  /* "Composer…" (plan §4.5): a form in the "…" list's sheet — label, field, what the file says, Save | Use the file's | Cancel */
+  #playermenubody.psform { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+  .psformlabel { font-size: 0.9375rem; color: var(--text); }
+  #playercomposer { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 1rem; } /* 16 px: iOS zooms the page into a smaller field */
+  #playercomposer:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .psformhint { margin: 0; overflow-wrap: anywhere; }
+  .psformbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .psformbtns button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
+  .psformbtns #playercomposercancel { margin-left: auto; }
+  .psrowwhy { overflow-wrap: anywhere; } /* a search that found the whole game by its composer says so under its line */
+  #playerbody .psqnow { margin: 2px 0 10px; overflow-wrap: anywhere; font-family: var(--sans); font-size: 0.875rem; } /* the style guide's dim only at 13 px and up */
+  #playermenu #playermenuclose { min-width: 44px; min-height: 44px; } /* Up next: "Game · Composer · 3 of 75" under the playing song */
   /* our colours on the player's sliders (Settings, Tracks), not the system's white and blue */
   body[data-edition="player"] #playersheet input[type=range] { accent-color: var(--accent); }
   /* a game's sound effects (Josh #1629): folded at the end of its page */

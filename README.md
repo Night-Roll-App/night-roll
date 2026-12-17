@@ -153,10 +153,10 @@ nightly; `node tools/split/check.mjs` enforces the module rules.
 
 **Starters**
 
-- [Für Elise (Beethoven, A section)](https://night-roll-app.github.io/night-roll/albums/starters/fur-elise)
-- [Gymnopédie No. 1 (Satie)](https://night-roll-app.github.io/night-roll/albums/starters/gymnopedie-no-1)
-- [Moonlight Sonata, 1st movement (Beethoven)](https://night-roll-app.github.io/night-roll/albums/starters/moonlight-sonata-1)
-- [Prelude in C (Bach, BWV 846)](https://night-roll-app.github.io/night-roll/albums/starters/bach-prelude-in-c)
+- [Für Elise (A section)](https://night-roll-app.github.io/night-roll/albums/starters/fur-elise)
+- [Gymnopédie No. 1](https://night-roll-app.github.io/night-roll/albums/starters/gymnopedie-no-1)
+- [Moonlight Sonata, 1st movement](https://night-roll-app.github.io/night-roll/albums/starters/moonlight-sonata-1)
+- [Prelude in C (BWV 846)](https://night-roll-app.github.io/night-roll/albums/starters/bach-prelude-in-c)
 
 **Banjo-Kazooie**
 

@@ -24,7 +24,7 @@ import { capWorkerCapture, capWorkerStop } from "./capwork.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey, storageReportLine } from "../platform/storage.js";
-import { effectOf, effectStub, EFFECT_V, draftEffectUserOf, draftSetEffectUser, draftIsEffect } from "../model/album-order.js";
+import { effectOf, effectStub, EFFECT_V, draftEffectUserOf, draftSetEffectUser, draftIsEffect, draftComposerUserOf, draftSetComposerUser } from "../model/album-order.js";
 import { idbDraftMove } from "../platform/storage.js";
 import { rememberLastSong } from "../platform/base.js";
 import { reflectSongURL, loadSong } from "../session/song.js";
@@ -767,8 +767,9 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     const order = (sess.trackList || []).findIndex(e => e.n === n) + 1;
     // src: the file the song came from — a re-import of that file skips its capture (impHaveSkip)
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
+    const userComposer = draftComposerUserOf(key); // and so does his own composer text (Composer…, plan §4.5)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impCreditStub(sess, n), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -1174,6 +1175,7 @@ export function impReplaceFinish(plan, written) {
       moved[o.key] = next.key;
       // his Song / Effect mark goes to the successor (#1630 §3.6); the trashed copy keeps its own, untouched
       try { const u = JSON.parse(raw).effectUser; if ((u === true || u === false) && draftEffectUserOf(next.key) == null) draftSetEffectUser(next.key, u); } catch (err) { /* not JSON: nothing to carry */ }
+      try { const c = JSON.parse(raw).composerUser; if (typeof c === "string" && draftComposerUserOf(next.key) == null) draftSetComposerUser(next.key, c); } catch (err) { /* not JSON: nothing to carry */ } // his composer text too
     }
     songs.push([o.key, raw]);
   }
