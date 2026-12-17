@@ -1738,6 +1738,8 @@
   #playersheet #playerhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding-right: 54px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
   #playertitle { flex: 1 1 auto; min-width: min(100%, min-content); overflow-wrap: break-word; } /* a word stays whole; Import drops to the next line rather than squeeze it (#1135) */
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
+  #playerbody input[type=search]::placeholder, #playerbody input[type=text]::placeholder { color: var(--dim); opacity: 1; } /* the style guide's dim, not the browser's grey */
+  #playerbody p { overflow-wrap: anywhere; } /* a long web address (the licence link in About) wraps instead of scrolling the page sideways */
   #playersearch { width: 100%; min-height: 44px; border-radius: 10px !important; font-size: 1rem !important; } /* 16 px: iOS zooms the page into a smaller field */
   #playerbody .pstools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   /* Grid (plan step 5): columns by the list's own width — auto-fill, cells ≥ 150 pt: two on a phone, four on an iPad
@@ -1979,7 +1981,7 @@
     .pscoverstrip { height: min(200px, 22dvh); } /* Play and Shuffle stay in the stuck column's reach under the dots and the region line */
     .pscoverslide { justify-content: flex-start; }
     .pscoverwrap.multi .pscoverdots, .pscoverwrap.multi .pscoverline { align-self: flex-start; padding-left: 2px; }
-    body[data-edition="player"] #playerbody { min-height: 40vh; } /* a floating sheet keeps its height while a search empties the list (review S8); a phone is full screen */
+    body[data-edition="player"] #playerbody { flex: 1 1 40vh; min-height: 0; } /* a floating sheet keeps its height while a search empties the list (review S8; a 40vh basis, not a 40vh minimum, so at Huge text the body shrinks and the Now playing strip is never clipped); a phone is full screen */
   }
   #playerclose .xl { display: none; }
   /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
