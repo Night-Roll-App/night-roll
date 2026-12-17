@@ -1415,10 +1415,25 @@ export function playerCloudPaint() {
 // (64 px of slack: a column a little over still sticks, Play stays in reach) its cover and Play could never be scrolled to, so it scrolls with the songs (Huge text, #1173)
 function psGameFit(body, pg, side, bar) {
   if (!pg.isConnected) return;
-  pg.classList.remove("psgametall");
-  if (getComputedStyle(side).position !== "relative" && side.offsetHeight + bar.offsetHeight + 12 > body.clientHeight + 64) pg.classList.add("psgametall");
+  pg.classList.remove("psgametall"); pg.style.removeProperty("--pscoverfit");
+  const over = () => side.offsetHeight + bar.offsetHeight + 12 - body.clientHeight;
+  const cover = side.querySelector(".psgamecover");
+  // a column a little over: the cover (down to 160 px) gives up that much height, so the whole column shows on first view (it stuck with its cover's bottom edge cut off)
+  if (cover && getComputedStyle(side).position === "sticky" && over() > 0) {
+    const h = Math.floor(cover.getBoundingClientRect().height - over());
+    if (h >= 160) pg.style.setProperty("--pscoverfit", h + "px");
+  }
+  if (getComputedStyle(side).position !== "relative" && over() > 64) pg.classList.add("psgametall");
 }
-if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { const pg = document.querySelector(".psgamepage"); if (pg) psGameFit($("playerbody"), pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); });
+// the page is measured again whenever the scroller's height changes: the sheet settles a moment after the game page opens (the strip under it appears, the window turns), and a fit measured before that left the cover's bottom edge cut off
+const psGameWatch = (() => { // one observer on the scroller, however many game pages open
+  let watched = null;
+  return body => {
+    if (watched === body || typeof ResizeObserver === "undefined") return;
+    watched = body;
+    new ResizeObserver(() => { const pg = document.querySelector(".psgamepage"); if (pg) psGameFit(body, pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); }).observe(body);
+  };
+})();
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
   const back = document.createElement("button"); back.className = "psback"; back.id = "playerback"; back.setAttribute("aria-label", "Back to Library");
@@ -1504,7 +1519,7 @@ function renderGamePage(body, g) {
   }
   pg.append(side, songs);
   body.append(bar, pg);
-  requestAnimationFrame(() => psGameFit(body, pg, side, bar));
+  requestAnimationFrame(() => { psGameFit(body, pg, side, bar); psGameWatch(body); });
   // the playing song in view, two frames late (Josh #1454): layout must have the page before the row can be centred
   // (wm.js's open observer zeroes .sheet's scroll, not #playerbody's — the body is the scroller since #1621)
   const focus = S.player.libFocus; S.player.libFocus = false;
