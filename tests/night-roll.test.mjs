@@ -20463,11 +20463,15 @@ test("chip row CSS (to-do #1344): M / S / O are 44px touch targets on a touch sc
   const px = (rule, prop) => Number((rule.match(new RegExp("(?:^|[;\\s])" + prop + ": ([\\d.]+)px")) || [])[1]);
   const [ins, v, h] = after.match(/inset: -([\d.]+)px -([\d.]+)px/) || [];
   assert.ok(ins, "the hit area reaches out past the box");
-  assert.ok(px(solo, "min-width") + 2 * Number(h) >= 44 && px(solo, "min-height") + 2 * Number(v) >= 44, "the hit area is at least 44x44");
-  assert.ok(px(solo, "min-width") + 2 * Number(h) <= px(solo, "min-width") + 2 * 2.5 + 7, "neighbours' hit areas do not overlap (box + margins + the chip's 7px gap)");
+  // the inset counts from inside the 1px border (the padding box), so the box's border comes off first
+  const hitW = px(solo, "min-width") - 2 + 2 * Number(h), hitH = px(solo, "min-height") - 2 + 2 * Number(v);
+  assert.ok(hitW >= 44 && hitH >= 44, "the hit area is at least 44x44: " + hitW + "x" + hitH);
+  assert.ok(hitW <= px(solo, "min-width") + 2 * 2.5 + 7, "neighbours' hit areas do not overlap (box + margins + the chip's 7px gap)");
   assert.match(css, /@media \(max-width: 600px\) \{ #trackbar:not\(\.collapsed\) \{ max-height: 40dvh; overflow-y: auto;/);
   assert.match(css, /\.sheet\.help > \.sheetx \+ h2 \{ position: sticky;[^}]*background: var\(--panel\)/);
   assert.match(css, /\.sheet\.help > \.sheetx \{ min-width: 44px; min-height: 44px;/);
+  // the bar is taller than the ✕ hanging in it: ✕ = 44px from 6px above the bar's top edge; bar = 23 + one 0.75rem line (~16) + 20
+  assert.match(css, /\.sheet\.help > \.sheetx \+ h2 \{[^}]*padding: 23px 68px 20px 16px/);
 });
 
 test("track groups: select mode ticks chips without moving the selected track; the strip's Group… names them; Mute / Hide act on the ticked tracks", () => {
