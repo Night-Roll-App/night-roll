@@ -49,6 +49,7 @@ export function seqNotes(seq, {vab = null, drums = []} = {}) {
   };
   const drumSet = new Set(drums);
   const programInfo = new Map();   // program -> {drum, tones seen}
+  const heard = new Set();          // channels whose program the score itself set (a default 0, or bgm.mjs's implicit one, is not the file's word)
 
   for (const e of seq.events) {
     // a channel past 15 (PS2 BGM: a channel IS a track, and FFX songs run to
@@ -57,7 +58,7 @@ export function seqNotes(seq, {vab = null, drums = []} = {}) {
     // wrote NaN samples ("109 Battle" channels 17-20 — Josh, 2026-09-29,
     // "obviously not using the right instruments").
     if (e.ch != null && chVol[e.ch] === undefined) { chVol[e.ch] = 127; chExpr[e.ch] = 127; chPan[e.ch] = null; if (program[e.ch] === undefined) program[e.ch] = 0; if (bends[e.ch] === undefined) bends[e.ch] = 0; }
-    if (e.type === "program") { program[e.ch] = e.program; continue; }
+    if (e.type === "program") { program[e.ch] = e.program; if (e.implicit) heard.delete(e.ch); else heard.add(e.ch); continue; }
     if (e.type === "cc") { // channel volume, pan, expression: what the SPU voice's two linear volumes are set from
       if (e.ctl === 7) chVol[e.ch] = e.value; else if (e.ctl === 11) chExpr[e.ch] = e.value; else if (e.ctl === 10) chPan[e.ch] = e.value;
       continue;
@@ -68,9 +69,10 @@ export function seqNotes(seq, {vab = null, drums = []} = {}) {
     const prev = open.get(id);
     if (prev) { prev.endTick = e.tick; open.delete(id); } // retrigger closes the old one
     if (e.type === "off") continue;
-    const p = program[e.ch];
+    const p = program[e.ch], pSet = heard.has(e.ch);
     const n = {tick: e.tick, endTick: null, ch: e.ch, key: e.key, vel: e.vel, program: p, pitch: e.key, cents: 0, drum: false, tone: null, root: null,
       chVol: chVol[e.ch] * chExpr[e.ch] / (127 * 127)};
+    if (!pSet) DEFAULT_PROG.add(n); // the channel's program is a default here, not the score's (trackInst)
     if (chPan[e.ch] != null) n.pan = chPan[e.ch];
     if (vab) {
       const prog = vab.programs[p];
@@ -450,15 +452,22 @@ function melodicBanks(result) {
   return out;
 }
 
+// Notes whose program the score never set (seqNotes: a channel's default 0,
+// or bgm.mjs's implicit one). A WeakSet, not a note field: the note objects
+// are pinned byte for byte by older tests and goldens.
+const DEFAULT_PROG = new WeakSet();
+export const programIsDefault = n => DEFAULT_PROG.has(n.whole || n);
 // A melodic track's instrument mark (instMetaEvent): the one program every
 // note plays, as the sequence names it — the number in the track's own
 // "ch N prog P" name, written where the app may read it (a name is never
 // evidence, docs/plans/2026-12-01-auto-track-groups.md rule 2). null when the
-// notes play two or more programs, or none.
+// notes play two or more programs, or none, or a program the score never set
+// (DEFAULT_PROG: the default 0, e.g. a PS2 BGM track with no 0x20 —
+// a guess, not the game's word; review of story #28).
 export function trackInst(evs) {
   let v = null;
   for (const n of evs) {
-    if (!Number.isInteger(n.program) || n.program < 0) return null;
+    if (!Number.isInteger(n.program) || n.program < 0 || DEFAULT_PROG.has(n.whole || n)) return null;
     if (v === null) v = n.program; else if (n.program !== v) return null;
   }
   return v;

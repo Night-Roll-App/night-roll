@@ -13,7 +13,7 @@ import { inflateSync } from "node:zlib";
 import { makeTestAKAO, makeTestSEQ, makeTestVAB } from "../tools/psx/make-test-seq.mjs";
 import { parseSEQ } from "../tools/psx/seq.mjs";
 import { parseAKAO, akaoNotes } from "../tools/psx/akao.mjs";
-import { makeMidi, seqNotes } from "../tools/psx/notes.mjs";
+import { makeMidi, seqNotes, programIsDefault } from "../tools/psx/notes.mjs";
 import { readSmf, captureDiff } from "../tools/capture-diff.mjs";
 import { loadPSFChain, assembleRam } from "../tools/psx/psf.mjs";
 import { psfSong } from "../tools/psx/capture.mjs";
@@ -164,8 +164,8 @@ test("instrument mark (inst:<n>, story #28): a track whose notes all play one pr
   // a Sony SEQ capture writes it too: its channel's one VAB program
   const seq = seqNotes(parseSEQ(makeTestSEQ()).sequences[0]);
   const want = [...new Map(seq.notes.map(n => [n.ch, null])).keys()].sort((a, b) => a - b).map(ch => {
-    const ps = [...new Set(seq.notes.filter(n => n.ch === ch && !n.drum).map(n => n.program))];
-    return ps.length === 1 ? ["inst:" + ps[0]] : [];
+    const mel = seq.notes.filter(n => n.ch === ch && !n.drum), ps = [...new Set(mel.map(n => n.program))];
+    return ps.length === 1 && !mel.some(programIsDefault) ? ["inst:" + ps[0]] : [];
   });
   assert.deepEqual(insts(makeMidi(seq)), want);
 });

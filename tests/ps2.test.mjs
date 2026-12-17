@@ -21,7 +21,7 @@ import { parseHD, toBank, isHD } from "../tools/ps2/hd.mjs";
 import { isBGM, parseBGM, bgmNotes } from "../tools/ps2/bgm.mjs";
 import { isWD, parseWD, toBank as wdToBank } from "../tools/ps2/wd.mjs";
 import { ps2Song } from "../tools/ps2/capture.mjs";
-import { seqNotes, toNotesTxt, makeMidi } from "../tools/psx/notes.mjs";
+import { seqNotes, toNotesTxt, makeMidi, programIsDefault } from "../tools/psx/notes.mjs";
 import { bpmOf, secondsAt } from "../tools/psx/seq.mjs";
 import { pitchName } from "../tools/nsf/notes.mjs";
 import { renderSpu } from "../tools/psx/spu-render.mjs";
@@ -239,7 +239,7 @@ test("BGM header + track parsing: opcode table over every note-on/off variant, t
 test("BGM: every track gets an implicit program 0 at tick 0 (a real silent-track bug this fixed: a BGM track past channel 15 that never sends its own 0x20 stayed `undefined` in seqNotes' fixed Array(16), which renders silent)", () => {
   const seq = parseBGM(makeTestBGM());
   const firstEventOnTrack1 = seq.events.filter(e => e.ch === 1)[0];
-  assert.deepEqual(firstEventOnTrack1, {tick: 0, type: "program", ch: 1, program: 0});
+  assert.deepEqual(firstEventOnTrack1, {tick: 0, type: "program", ch: 1, program: 0, implicit: true}); // implicit: no inst: mark from it (story #28)
 });
 
 test("seqNotes/toNotesTxt/makeMidi (reused unmodified from tools/psx/notes.mjs) over a BGM-shaped seq", () => {
@@ -259,10 +259,19 @@ test("PS2 capture: every melodic track carries the instrument mark inst:<program
   const smf = readSmf(makeMidi(r));
   const marks = smf.tracks.map(t => t.other.filter(e => e.kind === "meta01" && e.key.startsWith("inst:")).map(e => e.key));
   assert.ok(marks.length > 0);
+  const set = new Map(); // channel -> did the score send its own 0x20 before every note
+  for (const n of r.notes) set.set(n.ch, (set.get(n.ch) ?? true) && !programIsDefault(n));
   marks.forEach((m, i) => {
-    const name = smf.tracks[i].name, prog = /prog (\d+)$/.exec(name);
-    assert.deepEqual(m, prog ? ["inst:" + prog[1]] : [], name);
+    const name = smf.tracks[i].name, prog = /^ch (\d+) prog (\d+)$/.exec(name);
+    assert.deepEqual(m, prog && set.get(+prog[1] - 1) ? ["inst:" + prog[2]] : [], name);
   });
+  // a track that never sends 0x20 plays bgm.mjs's implicit program 0: a default, not the file's word, so no mark (review of story #28)
+  const seq = parseBGM(makeTestBGM());
+  const r2 = seqNotes({...seq, events: seq.events.filter(e => !(e.type === "program" && !e.implicit))});
+  r2.ps2 = {kind: "bgm"};
+  const none = readSmf(makeMidi(r2)).tracks.flatMap(t => t.other.filter(e => e.kind === "meta01" && e.key.startsWith("inst:")));
+  assert.deepEqual(none, []);
+  assert.ok(r2.notes.length > 0 && r2.notes.every(n => n.program === 0 && programIsDefault(n)));
 });
 
 test("SQ pitch wheel (0xE0) is lsb then msb: 00 40 is the centre", () => {

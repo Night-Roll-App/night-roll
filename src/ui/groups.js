@@ -125,8 +125,7 @@ export function songGroups() {
 export function autoGroupNote(g) {
   if (!g || !g.auto) return "";
   if (!g.why) return "Made for you: this song has " + g.tis.length + " drum tracks.";
-  if (g.why.mark) return "Made for you: the capture marks these " + g.tis.length + " tracks with " + g.why.v + ", the game's own " +
-    AUTO_GROUP_CHIPS[g.why.kind].toLowerCase() + " number (not General MIDI).";
+  if (g.why.mark) return "Made for you: these " + g.tis.length + " tracks all play the game's " + AUTO_GROUP_CHIPS[g.why.kind].toLowerCase() + " " + g.why.v + " (its own number, not General MIDI).";
   return "Made for you: every program change on these " + g.tis.length + " tracks is " + g.why.v + ", the game's own " +
     AUTO_GROUP_CHIPS[g.why.kind].toLowerCase() + " number (not General MIDI).";
 }
