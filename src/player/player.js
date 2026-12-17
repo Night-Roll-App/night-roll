@@ -1310,6 +1310,14 @@ export function playerCloudPaint() {
 }
 // the game's own page, in place of the list: ‹ Library · "…", the full title, Play and Shuffle in words, its songs —
 // a tap on one plays it with the rest of the game after it. Two columns on an iPad (css/app.css).
+// two columns (iPad): the left one sticks while the songs scroll, unless it is taller than the page you can see: then
+// its cover and Play could never be scrolled to, so it scrolls with the songs (Huge text, #1173)
+function psGameFit(body, pg, side, bar) {
+  if (!pg.isConnected) return;
+  pg.classList.remove("psgametall");
+  if (getComputedStyle(side).position !== "relative" && side.offsetHeight + bar.offsetHeight + 12 > body.clientHeight) pg.classList.add("psgametall");
+}
+if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { const pg = document.querySelector(".psgamepage"); if (pg) psGameFit($("playerbody"), pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); });
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
   const back = document.createElement("button"); back.className = "psback"; back.id = "playerback"; back.setAttribute("aria-label", "Back to Library");
@@ -1394,6 +1402,7 @@ function renderGamePage(body, g) {
   }
   pg.append(side, songs);
   body.append(bar, pg);
+  requestAnimationFrame(() => psGameFit(body, pg, side, bar));
   // the playing song in view, two frames late (Josh #1454): layout must have the page before the row can be centred
   // (wm.js's open observer zeroes .sheet's scroll, not #playerbody's — the body is the scroller since #1621)
   const focus = S.player.libFocus; S.player.libFocus = false;
@@ -1533,14 +1542,14 @@ export function playerUpNext() {
 }
 function renderQueue(body) {
   const run = S.albumRun;
-  if (!run) { body.appendChild(head("NOTHING UP NEXT · pick a game or a track in the Library")); return; }
+  if (!run) { body.appendChild(head("NOTHING UP NEXT · pick a game or a song in the Library")); return; }
   const cur = run.list[run.idx];
   const game = cur ? gameOfPath(playerGames(), cur[1]) : null;
   const next = playerUpNext();
   body.appendChild(head("NOW PLAYING"));
   if (cur) body.appendChild(item("▶ " + cur[0], null, "on"));
   const row = document.createElement("div"); row.className = "row psnext";
-  const h = head("UP NEXT · " + next.length + " track" + (next.length === 1 ? "" : "s") + (S.player.shuffle ? " · shuffled" : "")); h.style.flex = "1";
+  const h = head("UP NEXT · " + next.length + " song" + (next.length === 1 ? "" : "s") + (S.player.shuffle ? " · shuffled" : "")); h.style.flex = "1";
   const clear = document.createElement("button"); clear.id = "playerclear"; clear.textContent = "Clear"; clear.setAttribute("aria-label", "Clear Up next (this song keeps playing)");
   clear.addEventListener("click", () => { albumClear(); playerBar(); playerSheetRender(); setInfo("Up next cleared — this song keeps playing"); });
   row.append(h, clear);
