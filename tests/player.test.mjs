@@ -865,7 +865,7 @@ test("player: Up next lists what follows this song (repeat all wraps, repeat off
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /\.psgamepage\.psgametall > \.psgameside \{ position: static/); // a column taller than the page scrolls (#1173)
   assert.match(css, /#playersheet #playerhead \{ padding-right: 5\.5rem; font-size: min\(/); // the phone title shrinks to what is left beside Close
-  assert.match(src, /Plays after this song\. Starting a track lines up the rest of/);
+  assert.match(src, /Plays after this song\. Starting a song lines up the rest of/);
   assert.match(src, /clear\.textContent = "Clear"/);
   assert.match(src, /head\("TRACKS · " \+ \(S\.currentPath \? songTitleOf\(S\.currentPath\)/);
   assert.doesNotMatch(src, /QUEUE ·|No queue|Clear the queue/);

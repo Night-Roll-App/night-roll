@@ -1311,11 +1311,11 @@ export function playerCloudPaint() {
 // the game's own page, in place of the list: ‹ Library · "…", the full title, Play and Shuffle in words, its songs —
 // a tap on one plays it with the rest of the game after it. Two columns on an iPad (css/app.css).
 // two columns (iPad): the left one sticks while the songs scroll, unless it is taller than the page you can see: then
-// its cover and Play could never be scrolled to, so it scrolls with the songs (Huge text, #1173)
+// (64 px of slack: a column a little over still sticks, Play stays in reach) its cover and Play could never be scrolled to, so it scrolls with the songs (Huge text, #1173)
 function psGameFit(body, pg, side, bar) {
   if (!pg.isConnected) return;
   pg.classList.remove("psgametall");
-  if (getComputedStyle(side).position !== "relative" && side.offsetHeight + bar.offsetHeight + 12 > body.clientHeight) pg.classList.add("psgametall");
+  if (getComputedStyle(side).position !== "relative" && side.offsetHeight + bar.offsetHeight + 12 > body.clientHeight + 64) pg.classList.add("psgametall");
 }
 if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { const pg = document.querySelector(".psgamepage"); if (pg) psGameFit($("playerbody"), pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); });
 function renderGamePage(body, g) {
@@ -1555,7 +1555,7 @@ function renderQueue(body) {
   row.append(h, clear);
   body.appendChild(row);
   const why = document.createElement("p"); why.className = "meta pstatus";
-  why.textContent = "Plays after this song. Starting a track lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
+  why.textContent = "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
   body.appendChild(why);
   if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
   next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerProgress(); playerSheetClose(); })));
