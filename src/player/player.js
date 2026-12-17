@@ -1411,6 +1411,29 @@ export function playerCloudPaint() {
 }
 // the game's own page, in place of the list: ‹ Library · "…", the full title, Play and Shuffle in words, its songs —
 // a tap on one plays it with the rest of the game after it. Two columns on an iPad (css/app.css).
+// two columns (iPad): the left one sticks while the songs scroll, unless it is taller than the page you can see: then
+// (64 px of slack: a column a little over still sticks, Play stays in reach) its cover and Play could never be scrolled to, so it scrolls with the songs (Huge text, #1173)
+function psGameFit(body, pg, side, bar) {
+  if (!pg.isConnected) return;
+  pg.classList.remove("psgametall"); pg.style.removeProperty("--pscoverfit");
+  const over = () => side.offsetHeight + bar.offsetHeight + 12 - body.clientHeight;
+  const cover = side.querySelector(".psgamecover");
+  // a column a little over: the cover (down to 160 px) gives up that much height, so the whole column shows on first view (it stuck with its cover's bottom edge cut off)
+  if (cover && getComputedStyle(side).position === "sticky" && over() > 0) {
+    const h = Math.floor(cover.getBoundingClientRect().height - over());
+    if (h >= 160) pg.style.setProperty("--pscoverfit", h + "px");
+  }
+  if (getComputedStyle(side).position !== "relative" && over() > 64) pg.classList.add("psgametall");
+}
+// the page is measured again whenever the scroller's height changes: the sheet settles a moment after the game page opens (the strip under it appears, the window turns), and a fit measured before that left the cover's bottom edge cut off
+const psGameWatch = (() => { // one observer on the scroller, however many game pages open
+  let watched = null;
+  return body => {
+    if (watched === body || typeof ResizeObserver === "undefined") return;
+    watched = body;
+    new ResizeObserver(() => { const pg = document.querySelector(".psgamepage"); if (pg) psGameFit(body, pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); }).observe(body);
+  };
+})();
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
   const back = document.createElement("button"); back.className = "psback"; back.id = "playerback"; back.setAttribute("aria-label", "Back to Library");
@@ -1496,6 +1519,7 @@ function renderGamePage(body, g) {
   }
   pg.append(side, songs);
   body.append(bar, pg);
+  requestAnimationFrame(() => { psGameFit(body, pg, side, bar); psGameWatch(body); });
   // the playing song in view, two frames late (Josh #1454): layout must have the page before the row can be centred
   // (wm.js's open observer zeroes .sheet's scroll, not #playerbody's — the body is the scroller since #1621)
   const focus = S.player.libFocus; S.player.libFocus = false;
@@ -1637,7 +1661,7 @@ export function playerUpNext() {
 }
 function renderQueue(body) {
   const run = S.albumRun;
-  if (!run) { body.appendChild(head("NOTHING UP NEXT · pick a game or a track in the Library")); return; }
+  if (!run) { body.appendChild(head("NOTHING UP NEXT · pick a game or a song in the Library")); return; }
   const cur = run.list[run.idx];
   const game = cur ? gameOfPath(playerGames(), cur[1]) : null;
   const next = playerUpNext();
@@ -1651,13 +1675,13 @@ function renderQueue(body) {
     body.appendChild(line);
   }
   const row = document.createElement("div"); row.className = "row psnext";
-  const h = head("UP NEXT · " + next.length + " track" + (next.length === 1 ? "" : "s") + (S.player.shuffle ? " · shuffled" : "")); h.style.flex = "1";
+  const h = head("UP NEXT · " + next.length + " song" + (next.length === 1 ? "" : "s") + (S.player.shuffle ? " · shuffled" : "")); h.style.flex = "1";
   const clear = document.createElement("button"); clear.id = "playerclear"; clear.textContent = "Clear"; clear.setAttribute("aria-label", "Clear Up next (this song keeps playing)");
   clear.addEventListener("click", () => { albumClear(); playerBar(); playerSheetRender(); setInfo("Up next cleared — this song keeps playing"); });
   row.append(h, clear);
   body.appendChild(row);
   const why = document.createElement("p"); why.className = "meta pstatus";
-  why.textContent = "Plays after this song. Starting a track lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
+  why.textContent = "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
   body.appendChild(why);
   if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
   next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerProgress(); playerSheetClose(); })));
