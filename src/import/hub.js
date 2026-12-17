@@ -1512,6 +1512,7 @@ export function localMidiKeep(parsed, name) {
       ...(tr.midiPan !== undefined ? {midiPan: tr.midiPan} : {}), // CC10 in the dropped file — survives to the republished copy
       ...(tr.kit ? {kit: true} : {}),
       ...(tr.kitFrom ? {kitFrom: tr.kitFrom} : {}), // the capture's kitmap: GM key -> the game's captured key
+      ...(tr.inst != null ? {inst: tr.inst} : {}), // the capture's instrument mark (inst:<n>): what PS1 / PS2 automatic groups read
       ...ctlCopy(tr), // its bends, volumes, sustain, reverb sends, programs too
       ...(tr.offset ? {offset: tr.offset} : {}),
       ...(tr.srcIndex !== undefined ? {srcIndex: tr.srcIndex} : {}), // docs/declared-vs-learner-spec.md phase 2: how the raw metas in source.metas reattach after edits
@@ -1783,6 +1784,7 @@ export function initHub1() {
           ...(tr.midiPan !== undefined ? {midiPan: tr.midiPan} : {}),
           ...(tr.kit ? {kit: true} : {}),
       ...(tr.kitFrom ? {kitFrom: tr.kitFrom} : {}), // the capture's kitmap: GM key -> the game's captured key
+      ...(tr.inst != null ? {inst: tr.inst} : {}), // the capture's instrument mark (inst:<n>): what PS1 / PS2 automatic groups read
           ...ctlCopy(tr),
           ...(tr.offset ? {offset: tr.offset} : {}),
           ...(tr.srcIndex !== undefined ? {srcIndex: tr.srcIndex} : {}), // docs/declared-vs-learner-spec.md phase 2: how the raw metas in source.metas reattach after edits

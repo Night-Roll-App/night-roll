@@ -16,7 +16,7 @@ export { findInstrDat, readInstr, envelopeAt }; // the app reaches them through 
 import { tonesFor, vagPcm, estimateRoot } from "./vab.mjs";
 import { akaoRecord, akaoArtOf } from "./akao.mjs";
 import { pitchName } from "../nsf/notes.mjs";
-import { trackBytes, offsetMetaEvent, kitMetaEvent, chainBends, shapeFromSeries, bendRangeMetas } from "../nsf/midi-write.mjs";
+import { trackBytes, offsetMetaEvent, kitMetaEvent, instMetaEvent, chainBends, shapeFromSeries, bendRangeMetas } from "../nsf/midi-write.mjs";
 import { measure } from "../instruments/measure.mjs";
 // a cycle (spu-render.mjs imports channelGroups/notePan from here): kitify
 // must hear a drum table's samples exactly as the render plays them. Only
@@ -49,6 +49,7 @@ export function seqNotes(seq, {vab = null, drums = []} = {}) {
   };
   const drumSet = new Set(drums);
   const programInfo = new Map();   // program -> {drum, tones seen}
+  const heard = new Set();          // channels whose program the score itself set (a default 0, or bgm.mjs's implicit one, is not the file's word)
 
   for (const e of seq.events) {
     // a channel past 15 (PS2 BGM: a channel IS a track, and FFX songs run to
@@ -57,7 +58,7 @@ export function seqNotes(seq, {vab = null, drums = []} = {}) {
     // wrote NaN samples ("109 Battle" channels 17-20 — Josh, 2026-09-29,
     // "obviously not using the right instruments").
     if (e.ch != null && chVol[e.ch] === undefined) { chVol[e.ch] = 127; chExpr[e.ch] = 127; chPan[e.ch] = null; if (program[e.ch] === undefined) program[e.ch] = 0; if (bends[e.ch] === undefined) bends[e.ch] = 0; }
-    if (e.type === "program") { program[e.ch] = e.program; continue; }
+    if (e.type === "program") { program[e.ch] = e.program; if (e.implicit) heard.delete(e.ch); else heard.add(e.ch); continue; }
     if (e.type === "cc") { // channel volume, pan, expression: what the SPU voice's two linear volumes are set from
       if (e.ctl === 7) chVol[e.ch] = e.value; else if (e.ctl === 11) chExpr[e.ch] = e.value; else if (e.ctl === 10) chPan[e.ch] = e.value;
       continue;
@@ -68,9 +69,10 @@ export function seqNotes(seq, {vab = null, drums = []} = {}) {
     const prev = open.get(id);
     if (prev) { prev.endTick = e.tick; open.delete(id); } // retrigger closes the old one
     if (e.type === "off") continue;
-    const p = program[e.ch];
+    const p = program[e.ch], pSet = heard.has(e.ch);
     const n = {tick: e.tick, endTick: null, ch: e.ch, key: e.key, vel: e.vel, program: p, pitch: e.key, cents: 0, drum: false, tone: null, root: null,
       chVol: chVol[e.ch] * chExpr[e.ch] / (127 * 127)};
+    if (!pSet) DEFAULT_PROG.add(n); // the channel's program is a default here, not the score's (trackInst)
     if (chPan[e.ch] != null) n.pan = chPan[e.ch];
     if (vab) {
       const prog = vab.programs[p];
@@ -450,6 +452,26 @@ function melodicBanks(result) {
   return out;
 }
 
+// Notes whose program the score never set (seqNotes: a channel's default 0,
+// or bgm.mjs's implicit one). A WeakSet, not a note field: the note objects
+// are pinned byte for byte by older tests and goldens.
+const DEFAULT_PROG = new WeakSet();
+export const programIsDefault = n => DEFAULT_PROG.has(n.whole || n);
+// A melodic track's instrument mark (instMetaEvent): the one program every
+// note plays, as the sequence names it — the number in the track's own
+// "ch N prog P" name, written where the app may read it (a name is never
+// evidence, docs/plans/2026-12-01-auto-track-groups.md rule 2). null when the
+// notes play two or more programs, or none, or a program the score never set
+// (DEFAULT_PROG: the default 0, e.g. a PS2 BGM track with no 0x20 —
+// a guess, not the game's word; review of story #28).
+export function trackInst(evs) {
+  let v = null;
+  for (const n of evs) {
+    if (!Number.isInteger(n.program) || n.program < 0 || DEFAULT_PROG.has(n.whole || n)) return null;
+    if (v === null) v = n.program; else if (n.program !== v) return null;
+  }
+  return v;
+}
 // The MIDI's tracks, before bytes: one per source channel, a channel's kit
 // notes split off — the names the renderer (spu-render.mjs) must match, so
 // the app can pair each rendered channel with its track
@@ -544,12 +566,13 @@ export function makeMidi(result, {offsets} = {}) {
   // an AKAO voice can switch drum mode on and off mid-track; its kit notes
   // go to a second MIDI track on channel 10 so neither side lies about
   // what it is
-  const emit = (name, evs, ch, offset, kit) => {
-    if (akao) return emitAkao(name, evs, ch, offset, kit);
-    if (ps2) return emitPs2(name, evs, ch, offset, kit);
+  const emit = (name, evs, ch, offset, kit, inst) => {
+    if (akao) return emitAkao(name, evs, ch, offset, kit, inst);
+    if (ps2) return emitPs2(name, evs, ch, offset, kit, inst);
     const out = [], cc = [];
     if (offset) cc.push(offsetMetaEvent(offset));
     if (kit) cc.push(kitMetaEvent()); // channel 10 survives the app's re-write whatever the group's name
+    if (inst != null) cc.push(instMetaEvent(inst));
     // the track's pan as CC10: the first note's at tick 0, then one at every note whose pan differs from the last written
     let lastPan = null;
     for (const n of splitSlides(evs)) {
@@ -580,10 +603,11 @@ export function makeMidi(result, {offsets} = {}) {
   //   prog   the articulation each melodic note plays;
   //   rev    CC91: the voice's reverb switch × the song's depth;
   //   pan    CC10 at each note-on (as before) and along a 0xAB fade.
-  const emitAkao = (name, evs, ch, offset, kit) => {
+  const emitAkao = (name, evs, ch, offset, kit, inst) => {
     const out = [], cc = [];
     if (offset) cc.push(offsetMetaEvent(offset));
     if (kit) cc.push(kitMetaEvent());
+    if (inst != null) cc.push(instMetaEvent(inst));
     let lastPan = null, head = null, prevEnd = null;
     const sec = tick => secondsAt(seq, tick);
     const paths = new Map();
@@ -693,10 +717,11 @@ export function makeMidi(result, {offsets} = {}) {
   const wetSend = rv && rv.mode && rv.depth ? Math.round(Math.min(1, Math.abs(rv.depth) / 0x7FFF) * 127) : 0;
   const unknownRange = new Set();
   let clamped = 0;
-  const emitPs2 = (name, evs, ch, offset, kit) => {
+  const emitPs2 = (name, evs, ch, offset, kit, inst) => {
     const out = [], cc = [];
     if (offset) cc.push(offsetMetaEvent(offset));
     if (kit) cc.push(kitMetaEvent());
+    if (inst != null) cc.push(instMetaEvent(inst));
     const src = evs[0].ch, st = streams.get(src) || {cc: new Map(), off: [], rev: [], pbRaw: []};
     const pans = [];
     let lastPan = null, prevEnd = null, prevWhole = null;
@@ -775,7 +800,7 @@ export function makeMidi(result, {offsets} = {}) {
     for (const q of out) if (q.bend) q.bend = q.bend.map(b => ({t: b.t, v: Math.max(-8192, Math.min(8191, Math.round(b.c / (semis * 100) * 8192)))}));
     tracks.push(trackBytes(name, out, ch, semis > 2 ? [...cc, ...bendRangeMetas(ch, semis)] : cc));
   };
-  for (const g of channelGroups(result)) emit(g.name, g.notes, g.kit ? 9 : midiCh.get(g.ch), !g.kit && offsets && offsets[g.name] ? offsets[g.name].offset : 0, g.kit);
+  for (const g of channelGroups(result)) emit(g.name, g.notes, g.kit ? 9 : midiCh.get(g.ch), !g.kit && offsets && offsets[g.name] ? offsets[g.name].offset : 0, g.kit, g.kit ? null : trackInst(g.notes));
   const warn = w => { const ws = seq.warnings || (seq.warnings = []); if (!ws.includes(w)) ws.push(w); };
   if (unknownRange.size) warn(`channel(s) ${[...unknownRange].map(c => c + 1).join(", ")} bend before their first bend range (0x5D): the driver's default range is not known, so those bends are not written`);
   if (clamped) warn(`${clamped} track(s) bend past ±24 semitones: their pitch bend is clipped at ±24 in the .mid`);

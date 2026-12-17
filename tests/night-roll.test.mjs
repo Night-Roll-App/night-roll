@@ -868,10 +868,42 @@ test("writeMidi (index.html) and writeSongMidi (tools/nsf/midi-write.mjs) agree 
      tracks: [{name: "voice5", kit: true, kitFrom: {38: 67, 40: 51}, notes: [{t: 0, d: 120, p: 38, v: 100, ch: 9}, {t: 240, d: 120, p: 40, v: 90, ch: 9}]},
               {name: "voice3", notes: [{t: 0, d: 240, p: 60, v: 80}]},
               {name: "voice3 kit", kit: true, kitFrom: {49: 72}, notes: [{t: 480, d: 120, p: 49, v: 90, ch: 9}]}]},
+    // PS1 / PS2 capture: the instrument mark inst:<n> in both writers (0 is a real program)
+    {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}],
+     tracks: [{name: "ch 1 prog 128", inst: 128, offset: -12, notes: [{t: 0, d: 480, p: 60, v: 80, ch: 0}]},
+              {name: "ch 2 prog 0", inst: 0, notes: [{t: 0, d: 480, p: 64, v: 80, ch: 1}]}]},
   ];
   for (const [i, s] of fixtures.entries()) {
     const app = bytesFromApp(s), tools = Array.from(writeSongMidi(s));
     assert.deepEqual(app, tools, "fixture " + i + " diverges between the two writers");
+  }
+});
+
+test("inst:<n> round-trips: parseMidi reads the capture's instrument mark into track.inst (0 included), both writers re-emit it, a look-alike text stays the composer's", () => {
+  installSong();
+  const back = val(`(() => {
+    const s = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}],
+      tracks: [{name: "ch 1 prog 128", inst: 128, notes: [{t: 0, d: 120, p: 60, v: 100}]}, {name: "ch 2 prog 0", inst: 0, notes: [{t: 0, d: 120, p: 62, v: 100}]},
+               {name: "ch 3 prog 1,2", notes: [{t: 0, d: 120, p: 64, v: 100}]}]};
+    const once = parseMidi(writeMidi(s).buffer);
+    const twice = parseMidi(writeMidi(once).buffer);
+    return twice.tracks.map(t => [t.name, t.inst === undefined ? null : t.inst]);
+  })()`);
+  assert.deepEqual(back, [["ch 1 prog 128", 128], ["ch 2 prog 0", 0], ["ch 3 prog 1,2", null]]);
+  const meta = txt => [0xFF, 0x01, txt.length, ...[...txt].map(c => c.charCodeAt(0))];
+  for (const [bad, want] of [["inst:7", 7], ["inst:", null], ["inst:x", null], ["inst:-1", null], ["inst: 3", null], ["instrument:3", null]]) {
+    const M = writeSongMidi({ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 60, v: 90}]}]});
+    // splice the text meta in right after the track name
+    const b = [...M], at = b.indexOf(0xFF, b.lastIndexOf(0x6B)); // the last MTrk's first event: its track name (0xFF 0x03)
+    assert.equal(b[at + 1], 0x03);
+    const nameLen = b[at + 2], ins = at + 3 + nameLen;
+    const evb = [0, ...meta(bad)];
+    b.splice(ins, 0, ...evb);
+    const lenAt = b.lastIndexOf(0x6B, at) + 1; // the MTrk length field
+    const L = (b[lenAt] << 24 | b[lenAt + 1] << 16 | b[lenAt + 2] << 8 | b[lenAt + 3]) + evb.length;
+    b.splice(lenAt, 4, (L >>> 24) & 255, (L >>> 16) & 255, (L >>> 8) & 255, L & 255);
+    const got = JSON.parse(run(`JSON.stringify((() => { const s = parseMidi(new Uint8Array(${JSON.stringify(b)}).buffer); return s.tracks[0].inst === undefined ? null : s.tracks[0].inst; })())`));
+    assert.equal(got, want, JSON.stringify(bad) + (want === null ? " is not the mark" : " is the mark"));
   }
 });
 
@@ -11603,6 +11635,8 @@ test("a capture's kit group keeps channel 10 through every app write: the \"kit:
     assert.ok(pans > 0 && kits === pans, f + ": " + pans + " midiPan copies, " + kits + " kit copies");
     const froms = (src.match(/\(tr\.kitFrom \? \{kitFrom: tr\.kitFrom\} : \{\}\)|if \(tr\.kitFrom\) o\.kitFrom = tr\.kitFrom/g) || []).length;
     assert.equal(froms, kits, f + ": every kit copy carries the kitmap (kitFrom) too — a dry run lost it in the draft once (2026-10-13)");
+    const insts = (src.match(/\(tr\.inst != null \? \{inst: tr\.inst\} : \{\}\)|if \(tr\.inst != null\) o\.inst = tr\.inst/g) || []).length;
+    assert.equal(insts, kits, f + ": every kit copy carries the capture's instrument mark (inst) too — the draft and the publish must keep PS1 / PS2 groups");
   }
   installSong();
   const CAP = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000}], tracks: [
@@ -20490,6 +20524,7 @@ function installAutoCase(c) {
     song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: c.tracks.map(t => {
       const ch = t.ch || 0, tr = {name: t.name, notes: [{t: 0, d: 480, p: 60, v: 80, ch}]};
       if (t.progs.length) tr.ctl = t.progs.map((v, i) => ({t: i * 10, ch, c: "pg", v}));
+      if (t.inst !== undefined) tr.inst = t.inst;
       return tr; })};
     song.rawNotes = null; chopS = 0; selTrack = 0; editUndo = []; editRedo = []; rollnotes = []; declaredTs = null; keyRegions = []; rangeSel = null; playCursor = 0;
     if (playing) stop();

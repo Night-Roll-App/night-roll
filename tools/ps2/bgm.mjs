@@ -89,7 +89,7 @@ function parseTrack(d, start, end, ch, ctx) {
   // this is fixed here instead: every track starts with an implicit program
   // 0, exactly the default channels 0-15 already get; a real 0x20 later in
   // the same track still overrides it at its own tick, as normal.
-  events.push({tick: 0, type: "program", ch, program: 0});
+  events.push({tick: 0, type: "program", ch, program: 0, implicit: true}); // implicit: not the file's word (notes.mjs trackInst writes no inst: mark from it)
   let pos = start, tick = 0, prevKey = 60, prevVel = 100; // real files never reference either before an explicit 0x11 sets it (checked across the corpus); these are an inert fallback
   const need = n => { if (pos + n > end) throw new Error(`BGM: track ${ch + 1} truncated at byte ${pos}`); };
   while (pos < end) {

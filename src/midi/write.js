@@ -91,6 +91,7 @@ const trackCh = (ti, kit) => kit ? 9 : NON_DRUM_CH[ti % NON_DRUM_CH.length];
     if (!tr.notes.some(n => !n.gone)) evs.push({t: 0, o: -2, d: textMeta(0x01, "keep:1")}); // every note cut: parseMidi keeps the empty track in its slot, or the tracks after it shift down one voice
     if (tr.kit === true) evs.push({t: 0, o: -2, d: textMeta(0x01, "kit:1")}); // parseMidi reads it back into track.kit
     if (tr.kit === true && tr.kitFrom) evs.push({t: 0, o: -2, d: textMeta(0x01, kitmapText(tr.kitFrom))}); // …and the captured keys into track.kitFrom
+    if (tr.inst != null) evs.push({t: 0, o: -2, d: textMeta(0x01, "inst:" + tr.inst)}); // a capture's instrument mark: parseMidi reads it back into track.inst
     // CC10 = the .mid's OWN pan (a chip capture's channel); the "track:"
     // annotation's pan (tr.pan) overrides it at playback (trackPan()) but
     // lives in rollnotes, never here — this is only what survives with no

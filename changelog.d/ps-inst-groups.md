@@ -1,0 +1,1 @@
+- PlayStation and PlayStation 2 game songs captured again now open with their tracks grouped by the program the game plays on them (Program 60), like Super NES and Nintendo 64 songs; songs captured before stay as they are until their album is captured again.

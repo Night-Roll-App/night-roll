@@ -311,7 +311,11 @@ and names are unchanged, so `track:` directives still match. Phase 2 reads
    Banjo Jinjonator, one NES song (Drums only) and Blades Under a Red Moon
    (no automatic groups).
 2. **Phase 2 — the `inst:` meta at recapture (PS1 AKAO, then PS2).** One game
-   per push. The grouping code just prefers `tr.inst`.
+   per push. The grouping code just prefers `tr.inst`. **Built (story #28,
+   2026-12-17):** every PS1 / PS2 capture path writes `inst:<n>` (cap.v 5);
+   psf / psf2 group by the mark only (no fallback to the byte), named
+   "Program N"; web and native read and re-write it. The published albums
+   are not re-captured in this repo: each re-capture is its own push.
 3. **Phase 3 (only if Josh asks) — on-demand helpers in select mode,** e.g. "tick
    the tracks that move with this one" (doubling), which reports the fact when
    asked. It is never an automatic group.

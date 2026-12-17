@@ -53,6 +53,19 @@ export function kitMetaEvent() {
   return {t: 0, o: -2, d: [0xFF, 0x01, bytes.length, ...bytes]};
 }
 
+// A track's instrument mark, a Text meta "inst:<n>" beside "sounding:N": the
+// one program every note of the track plays, as the capture read it (PS1 /
+// PS2: the sequence's program — an AKAO key-split program 128+, a VAB, SMDS
+// or PS2 program), written only when there is exactly one. The program-change
+// bytes cannot say it there: AKAO's carry the per-key-region articulation,
+// FF X's carry nothing. parseMidi reads it into `track.inst`; the automatic
+// instrument groups (src/ui/groups.js) group PS1 / PS2 tracks by it.
+export const INST_META_RE = /^inst:(\d{1,5})$/;
+export function instMetaEvent(n) {
+  const bytes = [...("inst:" + n)].map(c => c.charCodeAt(0));
+  return {t: 0, o: -2, d: [0xFF, 0x01, bytes.length, ...bytes]};
+}
+
 // A capture-detected kit track's second marker, "kitmap:38=67,40=51": the
 // GM drum key each hit was rewritten to = the key the game's own sample
 // played at (SNES sampled drums, Josh #429 Q29). parseMidi reads it into
@@ -582,6 +595,7 @@ export function writeSongMidi(song) {
     if (!tr.notes.some(n => !n.gone)) evs.push({t: 0, o: -2, d: textMetaEvent(0x01, "keep:1")}); // every note cut: parseMidi keeps the empty track in its slot (src/midi/write.js)
     if (tr.kit === true) evs.push(kitMetaEvent());
     if (tr.kit === true && tr.kitFrom) evs.push({t: 0, o: -2, d: textMetaEvent(0x01, kitmapText(tr.kitFrom))});
+    if (tr.inst != null) evs.push({t: 0, o: -2, d: textMetaEvent(0x01, "inst:" + tr.inst)}); // the capture's instrument mark (instMetaEvent)
     // CC10 = the .mid's OWN pan (a chip capture's channel); the "track:"
     // annotation's pan (tr.pan) overrides it at playback but lives in
     // rollnotes, never here — this is only what survives with no annotation
