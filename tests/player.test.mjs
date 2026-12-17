@@ -343,6 +343,7 @@ test("Help titles on screen drop the \"Retro Player: \" prefix (plan §3.6 item 
   assert.equal(app.run('playerHelpShownTitle("Retro Player: importing files")'), "Importing files");
   assert.equal(app.run('playerHelpShownTitle("Retro Player: covers, List or Grid, and the now-playing strip")'), "Covers, List or Grid, and the now-playing strip");
   assert.equal(app.run('playerHelpShownTitle("Retro Player")'), "Retro Player", "the overview keeps its name");
+  assert.equal(app.run('playerHelpShownTitle("Retro Player: iCloud sync")'), "iCloud sync", "a small-i brand word keeps its case");
   assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /className = "pshelptitle"; t\.textContent = playerHelpShownTitle\(e\.title\)/);
 });
 

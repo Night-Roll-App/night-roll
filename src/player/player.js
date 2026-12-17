@@ -1879,7 +1879,7 @@ export function playerHelpShowEntry(id) {
 }
 // on screen every entry was "Retro Player: …", pushing the useful words right (plan §3.6, item 19); the stored text,
 // the search and the on-device model keep the full title
-export function playerHelpShownTitle(t) { const s = String(t || "").replace(/^Retro Player:\s*/, ""); return s ? s[0].toUpperCase() + s.slice(1) : String(t || ""); }
+export function playerHelpShownTitle(t) { const s = String(t || "").replace(/^Retro Player:\s*/, ""); return s ? (/^[a-z][A-Z]/.test(s) ? s : s[0].toUpperCase() + s.slice(1)) : String(t || ""); } // "iCloud…" keeps its small i
 export const PLAYER_HELP_SUGGESTED = ["How do I import files?", "What is Up next?", "How do I make a song loop longer?", "Does it play with the screen locked?"];
 export function playerHelpLoad() { // fetched once; a failed load tries again the next time Help opens
   const h = S.player.help;
