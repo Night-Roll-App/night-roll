@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Changelog gate (Josh #1289: every app keeps a changelog, updated with every
 // change, checked by CI). Fails (exit 1) when a commit range touches app code
-// but CHANGELOG.md is unchanged in that range.
+// but neither CHANGELOG.md nor a changelog.d/<slug>.md fragment changed in that range.
 //
 // One file, copied verbatim into each app repo's tools/ (no cross-repo
 // dependency in CI). The repo's profile (which paths are "app code") is picked
@@ -41,6 +41,11 @@ const EXEMPT = [
 
 export const needsChangelog = (profile, path) =>
   (PROFILES[profile] || []).some(r => r.test(path)) && !EXEMPT.some(r => r.test(path));
+
+// A changelog fragment (changelog.d/<slug>.md, folded into CHANGELOG.md at release by tools/changelog.mjs) counts as a
+// changelog change: two PRs never write the same file, so they never conflict the way "## Unreleased" lines did.
+export const isFragment = f => /^changelog\.d\/[^/]+\.md$/.test(f);
+export const isChangelogChange = f => f === "CHANGELOG.md" || isFragment(f);
 
 export const hasOptOut = msg => /^Changelog:\s*none\b/im.test(msg);
 
@@ -87,8 +92,9 @@ export function check({ cwd = process.cwd(), range, profile } = {}) {
   a = ok("rev-parse", a) || a;
 
   const shas = git("rev-list", "--no-merges", "--reverse", `${a}..${bSha}`).split("\n").filter(Boolean);
-  const changedInRange = (ok("diff", "--name-only", a, bSha) || "").split("\n");
-  const changelogTouched = changedInRange.includes("CHANGELOG.md");
+  // --diff-filter=d: a fragment deleted by the release fold is not a changelog line.
+  const changedInRange = (ok("diff", "--name-only", "--diff-filter=d", a, bSha) || "").split("\n");
+  const changelogTouched = changedInRange.some(isChangelogChange);
 
   const offenders = [];
   for (const sha of shas) {
@@ -117,16 +123,16 @@ export function checkStaged({ cwd = process.cwd(), msgFile, profile } = {}) {
   let merging = true;
   try { git("rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { merging = false; }
   if (merging || /^TestFlight build\b/i.test(subject) || hasOptOut(msg)) return result(true);
-  const staged = git("diff", "--cached", "--name-only", "--no-renames").split("\n").filter(Boolean);
+  const staged = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d").split("\n").filter(Boolean);
   if (isVendorSync(subject, staged, staged.includes("index.html") ? git("diff", "--cached", "-U0", "--", "index.html") : "")) return result(true);
-  if (staged.includes("CHANGELOG.md")) return { ...result(true), changelogTouched: true };
+  if (staged.some(isChangelogChange)) return { ...result(true), changelogTouched: true };
   const files = staged.filter(f => needsChangelog(profile, f));
   return result(files.length === 0, files);
 }
 
 export function report(r) {
   if (r.error) return `changelog-check: ${r.error}`;
-  if (r.pass) return `changelog-check ok (${r.profile}, ${r.range}): ${r.commits} commit(s), ${r.changelogTouched ? "CHANGELOG.md updated" : "no app code touched"}.`;
+  if (r.pass) return `changelog-check ok (${r.profile}, ${r.range}): ${r.commits} commit(s), ${r.changelogTouched ? "changelog updated" : "no app code touched"}.`;
   const lines = [`changelog-check FAILED (${r.profile}, ${r.range}): app code changed but CHANGELOG.md did not.`,
     "Add a plain user-facing line under \"## Unreleased\" in CHANGELOG.md, or put a line",
     "`Changelog: none — <reason>` in the commit message if the change is invisible to users.", ""];
