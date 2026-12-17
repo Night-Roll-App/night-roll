@@ -590,3 +590,21 @@ test("Annotate uses the connected company: its own consent, the key, ANNOTATE_SY
   assert.deepEqual(log.filter(r => !/^https:\/\/api\.openai\.com\//.test(r.url)).map(r => r.url), [], "no localhost, no bridge");
   assert.equal(val(app, `rollnotes.filter(n => n.ai)[0].ai.model`), "gpt-5-mini");
 });
+
+test("Picture, the turn after: the earlier picture goes as words, never as a file line; the chat shows 📷, not the line, after a redraw", async () => {
+  const log = [];
+  const done = t => [{ choices: [{ delta: { content: t } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"];
+  const app = await mkApp({ storage: connected("openai", "gpt-5-mini"), fetchImpl: companies(log, { openai: [done("A roll."), done("Yes.")] }) });
+  await app.run(`askShotKeep(${PNG}, "image/png")`);
+  await send(app, "what is this?");
+  await send(app, "and the second bar?");
+  const chats = log.filter(r => r.url === "https://api.openai.com/v1/chat/completions");
+  assert.equal(chats.length, 2);
+  const body = JSON.stringify(chats[1].body.messages);
+  assert.doesNotMatch(body, /\(screenshot:/, "no file line in any turn");
+  assert.doesNotMatch(body, /image_url/, "the earlier picture is not sent again");
+  const earlier = chats[1].body.messages.find(m => m.role === "user" && typeof m.content === "string" && /what is this\?/.test(m.content));
+  assert.match(earlier.content, /what is this\?\n\(a picture was attached here\)$/);
+  // a redraw draws stored turns through the host's showText
+  assert.equal(val(app, `askHost().showText("hi\\n(screenshot: picture)")`), "hi 📷");
+});

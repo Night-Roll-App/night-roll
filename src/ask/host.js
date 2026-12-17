@@ -154,7 +154,7 @@ export function askHost() {
     renderEarlier: div => askRenderEarlier(div),
     msgTag: m => askMsgTag(m), // which turns are "another mode's" is decided here (askMsgMode/appMode), never in the library
     noteLabel: from => askNoteLabel(from),
-    showText: content => askStripContext(content),
+    showText: content => askShotDisplayText(askStripContext(content)), // a picture's line is its 📷, in the live bubble and after a redraw
     reach: up => { document.getElementById("askoffline").style.display = up || connectActive() ? "none" : ""; }, // a company answering this chat: the bridge being away is not news here
     probe: () => askStatusPoll(), // a send that failed on the network: is the bridge really gone?
     flushWaiting: () => { if (S.askBusy) return false; askSend(); return true; }, // the bridge answered again: the words still in the box go out, once (not while a reply is still streaming)

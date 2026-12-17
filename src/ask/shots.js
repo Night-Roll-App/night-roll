@@ -27,14 +27,19 @@ export async function askShotKeep(bytes, mime) { // a capture or a picked file â
   const path = local ? ASKSHOT_LOCAL : await askShotUpload(bytes, mime);
   askShotAdd(path, {bytes, mime, data: askShotDataUrl(bytes, mime)});
 }
-// The live message for a company: the shot lines come out of its text and each picture goes as an image part (the
-// OpenAI shape; connect-providers.js turns it into Anthropic's). Only the last message (the one being sent) changes.
+// A company's messages: no "(screenshot: â€¦)" line reaches it (it can read no file of ours). The message being sent (the
+// last) carries its pictures as image parts (the OpenAI shape; connect-providers.js turns it into Anthropic's); an earlier
+// turn says in words that a picture went with it, which is not sent again.
 export function askShotParts(messages, pics) {
-  const last = messages[messages.length - 1];
-  if (!last || !pics || !pics.length || typeof last.content !== "string") return messages;
-  let text = last.content.replace(/\n\(screenshot: [^)]*\)/g, "");
-  text = text.replace(/\(screenshot only\)$/, "(a picture, no words)");
-  last.content = [{type: "text", text}, ...pics.map(url => ({type: "image_url", image_url: {url}}))];
+  const lines = /\n\(screenshot: [^)]*\)/g;
+  messages.forEach((m, i) => {
+    if (!m || m.role !== "user" || typeof m.content !== "string" || !/\(screenshot: /.test(m.content)) return;
+    const n = (m.content.match(lines) || []).length;
+    const words = m.content.replace(lines, "");
+    if (i < messages.length - 1) { const t = words.replace(/\(screenshot only\)$/, "").trim(); m.content = t + (t ? "\n" : "") + (n > 1 ? "(" + n + " pictures were attached here)" : "(a picture was attached here)"); return; }
+    const text = words.replace(/\(screenshot only\)$/, "(a picture, no words)");
+    m.content = pics && pics.length ? [{type: "text", text}, ...pics.map(url => ({type: "image_url", image_url: {url}}))] : text;
+  });
   return messages;
 }
 // [{path, url, mime}]

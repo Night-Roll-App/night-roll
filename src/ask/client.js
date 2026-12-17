@@ -127,7 +127,8 @@ export async function askSend(carried) { // carried: open_song's carried-over re
   const msgs = askLoad();
   const ctx = askContext(sp, budget); // stages this turn's "New since your last message:" watermark (askNewSinceLines) — askFinish commits it, askFail drops it
   const pics = connected && carried === undefined ? S.askShotPending.filter(s => s.data).map(s => s.data) : []; // a company gets the pictures themselves, not the bridge's file lines
-  const messages = askShotParts(askBuildMessages(msgs, text, ctx, budget), pics);
+  const built = askBuildMessages(msgs, text, ctx, budget);
+  const messages = connected ? askShotParts(built, pics) : built;
   const jobId = askJobId();
   msgs.push({role: "user", content: text, t: Date.now(), at: askSpanLabel(sp), pending: jobId, mode: appMode()}); // saved NOW: closing the sheet or leaving the app cannot lose it
   askSave(msgs);
