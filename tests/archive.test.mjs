@@ -182,8 +182,7 @@ test("AC3: one archive picked alone that cannot be read says why in the info lin
   const app = await archiveApp();
   app.context.__pick = [blob(free("archives/password-rar4.rar"), "Locked.rar")];
   await drive(app, "openPickedFileList(__pick)");
-  assert.equal(app.run("S.infoFull"), "Locked.rar: Password-protected, so it can't be opened here.");
-  assert.deepEqual(queued(app), []);
+  assert.deepEqual(queued(app), [[{kind: null, label: "Locked.rar", count: 0, titles: null, failed: "Password-protected, so it can't be opened here."}]]);
   const none = await archiveApp({worker: false});
   none.context.__pick = [blob(free("archives/starter-nes.7z"), "Set.7z"), blob(free("nsf/Cave.nsf"), "Cave.nsf")];
   await drive(none, "openPickedFileList(__pick)");
@@ -200,6 +199,8 @@ test("AC3: a failed card in the real queue: ✗, its line, never opened; the Imp
   const a = j(app.run("({st: S.impQueue.albums[0].st, msg: S.impQueue.albums[0].msg})"));
   assert.deepEqual(a, {st: "failed", msg: "Damaged or incomplete, so it couldn't be unpacked."});
   assert.equal(app.run("impPlainGame(S.impQueue.albums[0])"), "Damaged or incomplete, so it couldn't be unpacked.", "the card's line under its name");
+  assert.equal(app.run("impUnopened(S.impQueue)"), "1 file couldn't be opened", "counted on the finished screen (UI review 2)");
+  assert.equal(app.el("impptitle").textContent, "Couldn't open it", "the heading, when nothing else was in the pick");
   assert.equal(app.run("impSrcAlbum(S.impQueue.albums[0].src).failed"), "Damaged or incomplete, so it couldn't be unpacked.", "kept with the pick: a resume shows it again");
   const res = j(app.run(`impInboxResults({items: [{item: "i1"}], pre: {}}, S.impQueue.albums, [], true)`));
   assert.deepEqual(res, [{item: "i1", ok: false, songs: 0, already: 0, reason: "Broken.7z: Damaged or incomplete, so it couldn't be unpacked."}]);
@@ -280,7 +281,7 @@ test("AC1: shared to the app (the Retro shell's copy by address): one archive go
   assert.equal(got.length, 3, JSON.stringify(got)); assert.ok(got.every(a => a.kind === "nsf" && a.titles.length > 0), JSON.stringify(got));
   app.context.__b = batch("b2-B", bad);
   await drive(app, "nativeIncoming(__b)");
-  assert.equal(app.run("S.infoFull"), "Broken.7z: Damaged or incomplete, so it couldn't be unpacked.");
+  assert.deepEqual(queued(app)[1], [{kind: null, label: "Broken.7z", count: 0, titles: null, failed: "Damaged or incomplete, so it couldn't be unpacked."}], "its card, ✗ and why");
   assert.deepEqual(app.context.__done, ["b1-A", "b2-B"], "the shell's copy is let go both times");
   app.run("delete window.Capacitor");
 });

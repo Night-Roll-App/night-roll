@@ -529,11 +529,11 @@ export async function openPickedFileList(files) { // File objects from the picke
   const shellZips = PLAYER && files.length > 0 && files.every(isRef); // the Retro shell's copy by address (nativeIncoming): the queue keeps the address, never the bytes
   let queue = packs && (files.length >= 2 || bigZip || shellZips);
   // one .7z/.rar/.rsn picked alone is listed first: chip music goes through the queue, as a zip of it does; an archive
-  // of only MIDI, SoundFonts or recordings is read whole (as such a zip is); one that cannot be read says why
+  // of only MIDI, SoundFonts or recordings is read whole (as such a zip is); one that cannot be read gets its ✗ card there
   if (PLAYER && packs && !queue && archiveName(files[0].name)) {
     setInfo("Opening " + files[0].name + "…"); // the listing before the import screen: a line, so a big one is not a dead pause
     try { queue = await archiveHasChip(files[0], files[0].name, (a, b) => pickedRange(files[0], a, b), NOT_CHIP); }
-    catch (err) { setInfo(err.archive ? err.message : files[0].name + ": couldn't read it (" + err.message + ")"); return; }
+    catch (err) { if (!err.archive) { setInfo(files[0].name + ": couldn't read it (" + err.message + ")"); return; } queue = true; } // one that cannot be opened gets its card (✗ and why) on the import screen, as in a folder
   }
   if (!queue) {
     let loaded = [];
@@ -1423,13 +1423,13 @@ export async function nativeIncoming(batch) {
     // done), not that copy plus the same bytes again in IndexedDB. A zip of only MIDI, SoundFonts or recordings goes the
     // picker's way below, as before.
     // A .7z/.rar/.rsn goes the same way (src/import/archive.js): one shared alone is listed first, and one that cannot be
-    // read says why and goes no further.
+    // read gets its ✗ card on the import screen.
     const refs = list.length && list.every(e => packName(e.name)) ? list.map(e => folderRef({...e, path: e.name})) : null;
     let chip = false;
     if (refs && refs.length === 1 && archiveName(refs[0].name)) {
       setInfo("Opening " + refs[0].name + "…");
       try { chip = await archiveHasChip(refs[0], refs[0].name, (a, b) => pickedRange(refs[0], a, b), NOT_CHIP); }
-      catch (err) { setInfo(err.archive ? err.message : refs[0].name + ": couldn't read it (" + err.message + ")"); return false; }
+      catch (err) { if (!err.archive) { setInfo(refs[0].name + ": couldn't read it (" + err.message + ")"); return false; } chip = true; } // the import screen shows its card, ✗ and why
     } else if (refs) chip = refs.length > 1 || await shellZipIsChip(refs[0]);
     if (chip) {
       stop();

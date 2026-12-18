@@ -2280,7 +2280,9 @@ export function impPlayerPaint() {
   const vague = q.albums.some(a => a.st === "waiting" && !a.count); // a file that only says how many songs it holds once it is opened
   const stopped = !!q.stop || q.albums.some(a => a.st === "cancelled");
   const lead = cur && n > 1 ? "Album " + (q.cur + 1) + " of " + n + " · " : "";
-  impPut(document.getElementById("impptitle"), q.done ? (stopped ? "Import stopped" : ok ? "Import finished" : q.albums.length && q.albums.every(a => a.st === "already") ? "Everything was already in" : "Nothing was imported")
+  impPut(document.getElementById("impptitle"), q.done ? (stopped ? "Import stopped" : ok ? "Import finished"
+    : q.albums.length && q.albums.every(a => a.src && a.src.failed) ? (n === 1 ? "Couldn't open it" : "Couldn't open any of them") // archives or zips that could not be read
+    : q.albums.length && q.albums.every(a => a.st === "already") ? "Everything was already in" : "Nothing was imported")
     : q.stop ? "Stopping…"
     : cur && cur.resumed && cur.job ? lead + "Resuming " + cur.label + " import — " + impResumeAt(cur) // the album the app closed in, carrying on (impResumeBoot)
     : cur && cur.resumed ? lead + "Resuming " + cur.label + " import…"
@@ -2291,7 +2293,7 @@ export function impPlayerPaint() {
     : q.reading && q.reading.of ? (q.unpack != null ? "Unpacking " : "Reading ") + (q.folderNote != null ? "game " : "file ") + Math.min(q.reading.at + 1, q.reading.of) + " of " + q.reading.of + "…" + (q.unpack != null ? " " + Math.round(q.unpack * 100) + "%" : "") : "Getting ready…");
   const game = document.getElementById("imppgame"); // after the import: what it left in the Library (while it runs the cards say it)
   const named = q.replacedNames || []; // what a replace moved aside, while Undo is there to see it (F6)
-  impPut(game, q.done ? [impTally(q), q.folderNote || "", q.undone ? "old versions back" : named.length ? named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") : "", ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : ""].filter(Boolean).join(" · ") : "");
+  impPut(game, q.done ? [impTally(q), q.folderNote || "", q.undone ? "old versions back" : named.length ? named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") : "", ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : "", impUnopened(q)].filter(Boolean).join(" · ") : "");
   impShow(game, !!q.done);
   const fxLine = impFxLine(q), fxBox = document.getElementById("imppfx");
   if (fxBox) { impPut(document.getElementById("imppfxtext"), fxLine); impShow(fxBox, !!fxLine); impShow(document.getElementById("imppfxplay"), !!fxLine && !(S.player && S.player.fx === "play")); }
@@ -2349,6 +2351,11 @@ export function impReplaceNote(a, r) { // what a finished replace tells the tall
   if (r.full) a.keptOld = true; // the safety copy could not be written: nothing moved, and the zip is not remembered (F8)
   else if (r.removed.length) a.replaced = r.removed.length; // "updated" only when old songs moved aside (night-roll#21)
   else if (r.stayed) a.keptNoted = true; // none moved: every old song left has his notes, the new ones came in beside them
+}
+// the finished pick's archives or zips that could not be opened (hub.js packFailed), counted in the summary line
+export function impUnopened(q) {
+  const n = q.albums.filter(a => a.src && a.src.failed).length;
+  return n ? n + (n === 1 ? " file" : " files") + " couldn't be opened" : "";
 }
 // the finished pick in games (Josh #1584, a whole library picked again): "38 updated, 359 unchanged", new games first
 export function impTally(q) {
