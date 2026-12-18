@@ -71,7 +71,8 @@ export function connectNowLine() { // the empty chat's line while a company answ
 export function connectStatusLine() { // Settings › AI, under its Connect your AI… button: what answers now
   const p = connectSaved();
   if (connectInUse()) return "✓ Connected to " + p.name;
-  if (cfg().aiBackend === "browser") return "✓ Using this device";
+  if (cfg().aiBackend === "browser") return "Using this device · Test checks its model";
+  if (S.aiTestFailed) return "Not connected · the server did not answer its Test"; // story nr#5 UI review: no ✓ for a server that did not answer
   if (!connectNotSetUp()) return "✓ Using your server"; // an address of the person's own, or a server that once answered
   return "Not connected";
 }

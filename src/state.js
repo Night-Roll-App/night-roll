@@ -405,6 +405,7 @@ export const S = {
   askClearArm: null, // Clear chat's first tap armed it: {t: disarm timer, key: the chat it would clear} (src/ask/sheet.js askClearArmSet)
   askPartial: {}, // job id → the words streamed so far (the AI library keeps it; sheet.js aliases it)
   connectProvider: "", // the company picked in the Connect your AI sheet (src/ask/connect.js); the saved one is cfg().aiConnect.provider
+  aiTestFailed: "", // Settings › AI › Test: the server address whose last Test failed (story nr#5 UI review: no ✓ for a server that did not answer)
   connectNudge: null, // a send found no AI: the words the Ask chat's Connect row shows until a company is connected or another way is chosen
   aiHost: null, // the AI library's host adapter, built once by askHost() (src/ask/host.js)
   // the relay road (src/ask/relay.js, docs/plans/2026-12-14-web-relay.md): the page's own fetch once wrapped, the

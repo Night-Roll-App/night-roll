@@ -4,6 +4,7 @@ import { S } from "../state.js";
 import { saveCfg } from "../platform/storage.js";
 import { askRefresh } from "./sheet.js";
 import { askHost } from "./host.js";
+import { connectSettingsLine } from "./connect.js";
 // The transport lives in the AI library (docs/ai-library-plan.md §4, steps
 // 1 and 3): vendored at vendor/ai/web/ by tools/ai-sync.mjs, never
 // hand-edited here. This file keeps Night Roll's bare names as thin
@@ -62,6 +63,8 @@ export async function aiTest(url, statusEl, btn) {
   try {
     const r = await aiProbe(askHost(), url);
     const words = aiTestWords(r);
+    S.aiTestFailed = words && words.startsWith("⚠") ? url : "";
+    connectSettingsLine();
     if (words) { say(words); return r.kind === "empty" ? r.ids : null; }
     // Test means "this is the server I mean": keep his pick if it is still there, else the first chat-looking model, and save
     aiModelMenu(r.ids, r.pick);
