@@ -1,0 +1,1 @@
+- The store app's Settings → AI is the simple one (story nr#5): a server on this network, your own key (Connect your AI) or a model in this browser; no relay rows, no relay in its help, and a relay pairing from an older build is ignored. One switch, `SIMPLE_AI` in src/edition.js, set by `tools/package.mjs --store`; the site and Josh's own builds keep every setting.

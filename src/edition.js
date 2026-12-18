@@ -4,6 +4,10 @@
 // (class="webonly"), nothing else changes. docs/split-plan.md §1: this is
 // the packager's one-line change.
 export const EDITION = "web";
+// The one switch for Settings → AI in a shipped app (story nr#5, Josh #1044): true = the store build's simple
+// settings (a server on this network, your own key, a model in this browser; no relay, no Tailscale); false = the
+// site and Josh's own builds keep every setting. tools/package.mjs --store rewrites this ONE line to true.
+export const SIMPLE_AI = false;
 // The site's own home: its repos, its public address, its manual. Every
 // mention of them in src/ goes through these names so that the STORE build
 // (tools/package.mjs --store, the TestFlight/App Store bundle) can blank

@@ -218,7 +218,7 @@ test("Preselection: a saved company is preselected when the sheet opens; This de
   // This device chosen: the key stays, This device says In use, Settings says Using this device
   app.run(`document.getElementById("cndevice").click();`);
   assert.equal(val(app, `connectInUse()`), false);
-  assert.equal(val(app, `document.getElementById("cfgaiconnectnow").textContent`), "✓ Using this device");
+  assert.equal(val(app, `document.getElementById("cfgaiconnectnow").textContent`), "Using this device · Test checks its model");
   app.run(`document.getElementById("settingssheet").classList.remove("on"); openConnectSheet();`);
   assert.equal(val(app, `document.getElementById("cndevice").textContent`), "In use");
   assert.equal(val(app, `document.getElementById("cnpaste").textContent`), "Set up");

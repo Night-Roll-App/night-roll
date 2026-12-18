@@ -245,3 +245,26 @@ test("vendor/link is Roundhouse's, unchanged: link-sync --check", () => {
   const r = spawnSync(process.execPath, ["tools/link-sync.mjs", "--check"], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
 });
+
+// story nr#5: the store build (tools/package.mjs --store turns SIMPLE_AI true) shows no relay and never uses one
+const RELAY_ROWS = ["cfgairelayrow", "cfgairelayform", "cfgairoadrow", "cfgairelayout"];
+const rowsShown = app => JSON.parse(app.run(`JSON.stringify(${JSON.stringify(RELAY_ROWS)}.filter(id => document.getElementById(id).style.display !== "none"))`));
+test("simple AI (the store build): no relay rows on either backend, and a pairing kept from an older build is ignored", async () => {
+  const app = await createApp({ storage: { "ff1roll-ai-hosts": "[]", "ff1roll-ai-relay": INFO, "ff1roll-ai-road": "relay" }, simpleAI: true });
+  assert.equal(app.run(`SIMPLE_AI`), true);
+  assert.equal(app.run(`relayInfo()`), null, "the stored pairing is not read");
+  assert.equal(app.run(`S.relayFetchOrig`), null, "fetch is not wrapped");
+  for (const backend of ["remote", "browser", "remote"]) {
+    app.run(`document.getElementById("cfgaibackend").value = "${backend}"; aiBackendRows();`);
+    assert.deepEqual(rowsShown(app), [], "no relay row with the " + backend + " backend");
+  }
+  assert.equal(await app.run(`relayRoadNow()`), "direct");
+});
+
+test("dev builds keep the relay: its rows show with a server and a pairing is used", async () => {
+  const app = await createApp({ storage: { "ff1roll-ai-hosts": "[]", "ff1roll-ai-relay": INFO } });
+  assert.equal(app.run(`SIMPLE_AI`), false);
+  assert.equal(app.run(`relayInfo() && relayInfo().id`), "p1");
+  app.run(`document.getElementById("cfgaibackend").value = "remote"; aiBackendRows();`);
+  for (const id of ["cfgairelayrow", "cfgairoadrow", "cfgairelayout"]) assert.ok(rowsShown(app).includes(id), id + " shows");
+});

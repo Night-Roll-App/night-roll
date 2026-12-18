@@ -336,6 +336,7 @@ document.getElementById("cfgaiurl").addEventListener("keydown", e => { if (e.key
 document.getElementById("cfgaibackend").addEventListener("change", aiBackendRows);
 if (relayInfo()) relayInstall();
 const el = id => document.getElementById(id);
+if (SIMPLE_AI) { for (const id of RELAY_ROW_IDS) if (el(id)) el(id).style.display = "none"; return; }
 if (!el("cfgairelaypair")) return;
 el("cfgairelaypair").addEventListener("click", () => relayFormShow(el("cfgairelayform").style.display === "none"));
 el("cfgairelaycancel").addEventListener("click", () => { relayFormShow(false); relaySay("", ""); });

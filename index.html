@@ -1855,7 +1855,7 @@
       <span class="status cfgind" id="cfgaiconnectnow" role="status"></span></div>
     <div class="row"><span class="lbl" style="width:70px">runs</span>
       <select id="cfgaibackend" aria-label="Where the AI model runs" style="flex:1;min-height:36px">
-        <option value="remote">on a server (LM Studio / Ollama)</option>
+        <option value="remote">a server on this network (bridge, LM Studio, Ollama)</option>
         <option value="browser">in this browser (downloads a model)</option>
       </select></div>
     <div class="row" id="cfgaibrowserrow" style="display:none"><span class="lbl" style="width:70px">model</span>
@@ -1867,8 +1867,8 @@
     <div class="status cfgind" id="cfgaitestout"></div>
     <div class="row" id="cfgaimodelrow"><span class="lbl" style="width:70px">model</span>
       <select id="cfgaimodel" aria-label="AI model id" style="flex:1;min-height:36px"></select></div>
-    <div class="row" id="cfgaikeyrow"><span class="lbl" style="width:70px">key</span>
-      <input type="password" id="cfgaikey" placeholder="API key — only if the server needs one" autocomplete="off" style="flex:1;min-height:36px" aria-label="AI API key">
+    <div class="row" id="cfgaikeyrow"><span class="lbl" style="width:70px">password</span>
+      <input type="password" id="cfgaikey" placeholder="server password — only if it asks for one" autocomplete="off" style="flex:1;min-height:36px" aria-label="AI API key">
       <input type="number" id="cfgaiwindow" placeholder="context" min="1024" step="1024" style="width:100px;min-height:36px" aria-label="Context window in tokens — match what the server loaded the model with"></div>
     <div class="row" id="cfgairelayrow"><span class="lbl" style="width:70px">relay</span>
       <span id="cfgairelayname" style="flex:1;font-size:0.8125rem">not paired</span>
@@ -1892,7 +1892,7 @@
         <option value="direct">never the relay</option>
       </select></div>
     <div class="status cfgind" id="cfgairelayout"></div>
-    <div class="status cfgind" id="cfgaihelpremote">Any OpenAI-compatible server: LM Studio (turn on <b>Enable CORS</b> + <b>Serve on local network</b>) or Ollama. Test lists its models and picks one. Context = the token window the server loaded the model with (LM Studio shows it; 8192 is its default). On an iPad the server must be https (Tailscale Serve) — Help → ✦ AI.</div>
+    <div class="status cfgind" id="cfgaihelpremote">A server on this network: your bridge, LM Studio (turn on <b>Enable CORS</b> + <b>Serve on local network</b>) or Ollama. <b>Test</b> lists its models and picks one. The number beside the password is how much the model can read at once (8192 is LM Studio's default). On an iPad the server must be https (Tailscale Serve) — Help → ✦ AI.</div>
     <div class="status cfgind" id="cfgaihelpbrowser" style="display:none">Downloads a small model once (0.4–4 GB, kept on this device; needs WebGPU — Test checks) and runs it here. Nothing leaves the device.</div>
     </div>
     <div class="cfgpane" id="cfgpane-github">
