@@ -115,7 +115,11 @@ test("package --store: the TestFlight bundle names no repo, no site, no archive,
   assert.doesNotMatch(help.replace(/<!--[\s\S]*?-->/g, ""), /\brelay\b/i, "the store help names no relay (story nr#5)");
   assert.ok(readFileSync(path.join(root, "help", "help.html"), "utf8").includes("<!--web-->"), "the repo's help marks its web-only blocks");
   // index.html: exactly the license comment changed
-  const idx = readFileSync(path.join(out, "index.html"), "utf8").split("\n"), idxRepo = readFileSync(path.join(root, "index.html"), "utf8").split("\n");
+  const idxText = readFileSync(path.join(out, "index.html"), "utf8"), idxRepoText = readFileSync(path.join(root, "index.html"), "utf8");
+  // nr#1535: the relay/road/pairing rows are cut from the store's index.html, not just hidden; the dev one keeps them
+  assert.ok(/<!--relay:[^>]*-->[\s\S]*cfgairelayrow[\s\S]*cfgairoadrow[\s\S]*<!--\/relay-->/.test(idxRepoText), "the repo's index.html marks its relay block");
+  assert.doesNotMatch(idxText.replace(/<!--[\s\S]*?-->/g, "").replace(/<link rel="modulepreload"[^>]*>/g, ""), /relay|rhpair|\bpairing\b|Tailscale/i, "the store's index.html names no relay, pairing or Tailscale");
+  const idx = idxText.split("\n"), idxRepo = idxRepoText.replace(/[ \t]*<!--relay:[^>]*-->\n[\s\S]*?[ \t]*<!--\/relay-->\n?/, "").split("\n");
   const diff = idxRepo.map((l, i) => l !== idx[i] ? i : -1).filter(i => i >= 0);
   assert.ok(diff.some(i => idxRepo[i].includes("Required Notice")), "the required-notice comment line differs");
   assert.ok(diff.length <= 30, "besides the notice, only the few reworded game-name and AI-wording sentences differ (" + diff.length + ")");

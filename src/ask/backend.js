@@ -85,7 +85,7 @@ export function aiBackendRows() { // the AI section shows the rows the chosen ba
   const browser = document.getElementById("cfgaibackend").value === "browser";
   for (const id of ["cfgaibrowserrow", "cfgaihelpbrowser"]) document.getElementById(id).style.display = browser ? "" : "none";
   for (const id of ["cfgaiurlrow", "cfgaimodelrow", "cfgaikeyrow", "cfgaihelpremote"]) document.getElementById(id).style.display = browser ? "none" : "";
-  for (const id of ["cfgairelayrow", "cfgairoadrow", "cfgairelayout"]) document.getElementById(id).style.display = browser || SIMPLE_AI ? "none" : ""; // the store build: no relay (story nr#5)
+  for (const id of ["cfgairelayrow", "cfgairoadrow", "cfgairelayout"]) { const el = document.getElementById(id); if (el) el.style.display = browser || SIMPLE_AI ? "none" : ""; } // absent in the store's index.html // the store build: no relay (story nr#5)
 }
 // ---- in-browser backend: WebLLM (MLC), loaded only when chosen. First
 // third-party-hosted runtime dependency (code from jsdelivr, weights from

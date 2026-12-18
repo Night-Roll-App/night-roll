@@ -1,0 +1,1 @@
+- (no change you can see) The store build's index.html no longer ships the relay, road and pairing rows (cut at package time, not just hidden); the store guard fails if index.html names a relay, pairing or Tailscale.

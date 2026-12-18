@@ -212,6 +212,13 @@ function storeText(text, what) {
   if (a.length !== b.length || diff.length > 2) fail(what + ": the store rewrite changed " + diff.length + " lines (expected at most 2: the copyright line and the required notice)");
   return out;
 }
+// --store: index.html's relay/road/pairing rows (Settings → AI) are cut whole, between the <!--relay: ...--> and <!--/relay--> markers
+function storeIndex(text) {
+  if (!STORE) return text;
+  const out = text.replace(/[ \t]*<!--relay:[^>]*-->\n[\s\S]*?[ \t]*<!--\/relay-->\n?/g, "");
+  if (out === text || /<!--\/?relay\b/.test(out)) fail("index.html: the <!--relay--> block is missing or unmatched");
+  return out;
+}
 // --store: help.html's web-only blocks (the Mac bridge and Tailscale setup) are cut whole
 function storeHelp(text) {
   if (!STORE) return text;
@@ -334,6 +341,7 @@ if (!CHECK_ONLY) {
   writeFileSync(path.join(OUT, "src", "edition.js"), appEdition); // the one src/ file that isn't a byte-for-byte copy
   if (STORE) { // the store rewrites: the notice's address in index.html and the LICENSE files, help.html's web-only blocks
     for (const f of ["index.html", "LICENSE", "vendor/ai/LICENSE"]) if (existsSync(path.join(OUT, f))) writeFileSync(path.join(OUT, f), storeText(readFileSync(path.join(OUT, f), "utf8"), f));
+    writeFileSync(path.join(OUT, "index.html"), storeIndex(readFileSync(path.join(OUT, "index.html"), "utf8")));
     if (existsSync(path.join(OUT, HELP_FRAGMENT))) writeFileSync(path.join(OUT, HELP_FRAGMENT), storeHelp(readFileSync(path.join(OUT, HELP_FRAGMENT), "utf8")));
     rmSync(path.join(OUT, "vendor", "ai", "README.md"), {force: true}); // the library's own README names its home; no page reads it
   }
@@ -392,6 +400,9 @@ if (STORE) for (const f of files) {
       // the help a stranger reads names no relay (story nr#5): the relay is a dev build's setting
       const rl = r === HELP_FRAGMENT && /\brelay\b/i.exec(l);
       if (rl) fail("store: the relay is named in " + r + ":" + (i + 1) + " (wrap it in <!--web-->)");
+      // index.html: no relay or pairing markup at all (ids, labels, options); only the modulepreload path may say "relay"
+      const ri = r === "index.html" && !/^\s*<link rel="modulepreload"/.test(l) && /relay|rhpair|\bpairing\b/i.exec(l);
+      if (ri) fail("store: the relay is named in index.html:" + (i + 1) + " (wrap it in <!--relay: ...--> ... <!--/relay-->)");
     });
   }
 }
