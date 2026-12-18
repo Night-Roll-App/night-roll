@@ -534,6 +534,7 @@ export async function openPickedFileList(files) { // File objects from the picke
     setInfo("Opening " + files[0].name + "…"); // the listing before the import screen: a line, so a big one is not a dead pause
     try { queue = await archiveHasChip(files[0], files[0].name, (a, b) => pickedRange(files[0], a, b), NOT_CHIP); }
     catch (err) { if (!err.archive) { setInfo(files[0].name + ": couldn't read it (" + err.message + ")"); return; } queue = true; } // one that cannot be opened gets its card (✗ and why) on the import screen, as in a folder
+    if (/^Opening /.test(S.infoFull || "")) setInfo(""); // the listing is over: no stale "Opening …" over the Library
   }
   if (!queue) {
     let loaded = [];
@@ -1430,6 +1431,7 @@ export async function nativeIncoming(batch) {
       setInfo("Opening " + refs[0].name + "…");
       try { chip = await archiveHasChip(refs[0], refs[0].name, (a, b) => pickedRange(refs[0], a, b), NOT_CHIP); }
       catch (err) { if (!err.archive) { setInfo(refs[0].name + ": couldn't read it (" + err.message + ")"); return false; } chip = true; } // the import screen shows its card, ✗ and why
+      if (/^Opening /.test(S.infoFull || "")) setInfo("");
     } else if (refs) chip = refs.length > 1 || await shellZipIsChip(refs[0]);
     if (chip) {
       stop();
