@@ -9,6 +9,12 @@ there is no account, no server and no build step — `index.html`,
 
 **Suite architecture:** https://github.com/Night-Roll-App/nr/blob/main/ARCHITECTURE.md
 
+**Where it runs:** this repo is the web app (any modern browser, installable
+as a PWA). The same code is packaged by `tools/package.mjs` into the native
+iPad app ([night-roll-ipad](https://github.com/Night-Roll-App/night-roll-ipad))
+and, with `--player`, into the iPhone/iPad Retro Player
+([retro-player](https://github.com/Night-Roll-App/retro-player)).
+
 ## What it does
 
 - **Two views, one timeline.** A canvas piano roll and a VexFlow-engraved
@@ -67,6 +73,7 @@ Open http://localhost:8000. Nothing to install and no runtime dependencies;
 |---|---|
 | `index.html`, `css/app.css`, `src/` | The app. `src/` is layered (docs/split-plan.md §1): `state.js`, `midi/`, `theory/` → `platform/` → `model/`, `gen/` → `audio/`, `render/` → `input/`, `ui/`, `ask/`, `import/`, `sync/` → `main.js`. A module imports only from its own layer or below. |
 | `sw.js`, `app.webmanifest`, `icons/` | Offline cache and install. |
+| `changelog.d/` | One small fragment per change; `npm run changelog:release` folds them into `CHANGELOG.md`. |
 | `help/` | The in-app Help text; `docs/HELP.md` is generated from it. |
 | `quiz/` | A standalone quiz page — the quizzes.md bank (self-graded, spaced) plus generated ear and sight drills; open `/quiz/`, not linked from the app yet (docs/quiz.md). |
 | `vendor/` | `vexflow.js` (engraving), `ai/` (the claude-bridge library, vendored), `soundfonts/`. |
@@ -80,8 +87,12 @@ Open http://localhost:8000. Nothing to install and no runtime dependencies;
 ## Tests
 
 `npm test` runs the vm suite, one file at a time, no browser. The Playwright
-suite (`npm run test:e2e`) runs in GitHub Actions on every code push and
-nightly; `node tools/split/check.mjs` enforces the module rules.
+suite (`npm run test:e2e`) runs in GitHub Actions on pull requests, nightly
+and by hand, not on every push, and never locally (it pins the CPU;
+`npm run test:e2e:smoke` is the ~5 s local check). `node tools/split/check.mjs`
+enforces the module rules and `node tools/no-game-data.mjs` (pre-push and CI)
+fails if any ROM, disc image or ripped game audio is tracked. A user-visible
+change also needs a `changelog.d/<branch>.md` fragment; CI checks it.
 
 ## The music
 
