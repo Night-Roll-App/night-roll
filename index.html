@@ -202,7 +202,7 @@
        registered type), while NO accept summons the photo-library sheet.
        application/octet-stream maps to the root "any data" type: Files opens
        directly and everything is selectable — the byte-sniff stays the real gate -->
-  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.nsfe,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.zip,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
+  <input type="file" id="fileinput" multiple accept="application/octet-stream,.mid,.midi,.smf,.kar,.rmi,.nsf,.nsfe,.gbs,.spc,.vgm,.vgz,.psf,.minipsf,.psflib,.psf2,.minipsf2,.psf2lib,.usf,.miniusf,.usflib,.sf2,.zip,.7z,.rar,.rsn,.m3u,.m3u8,audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac">
   <input type="file" id="folderinput" multiple webkitdirectory>
   <!-- the ＋∿ chip's own picker: audio only, so iOS opens Files (not the photo library) -->
   <input type="file" id="audioinput" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" style="display:none">
@@ -780,7 +780,9 @@
     <p class="meta" id="aboutstats" style="margin:8px 0"></p>
     <p style="font-family:var(--mono);font-size:0.6875rem;line-height:1.6;color:var(--dim);margin:8px 0">
       Instrument samples: FluidR3_GM (Frank Wen), via midi-js-soundfonts by Benjamin Gleitzman, CC BY 3.0.
-      Notation: VexFlow (MIT). Night Roll itself: PolyForm Noncommercial 1.0.0 — free for
+      Notation: VexFlow (MIT). Opening .7z, .rar and .rsn files: libarchive (BSD 2-Clause) with zlib, bzip2, liblzma and
+      OpenSSL, built for the web by libarchive.js (MIT); this product includes software developed by the OpenSSL Project
+      for use in the OpenSSL Toolkit (www.openssl.org), and cryptographic software written by Eric Young. Night Roll itself: PolyForm Noncommercial 1.0.0 — free for
       personal and noncommercial use; selling or republishing it is not permitted.
     </p>
     <p style="font-family:var(--mono);font-size:0.6875rem;line-height:1.6;color:var(--dim);margin:8px 0">
@@ -2117,6 +2119,7 @@
 <link rel="modulepreload" href="src/model/jobs.js">
 <link rel="modulepreload" href="src/import/hub.js">
 <link rel="modulepreload" href="src/import/zip.js">
+<link rel="modulepreload" href="src/import/archive.js">
 <link rel="modulepreload" href="src/player/nowplaying.js">
 <link rel="modulepreload" href="src/player/help-corpus.js">
 <link rel="modulepreload" href="src/player/help-prompt.js">

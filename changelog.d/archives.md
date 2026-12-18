@@ -1,0 +1,1 @@
+- Retro Player: .7z, .rar and .rsn files now open like a zip, whether picked in Import files, found in an imported folder, shared to the app or dropped in the Import folder. They unpack off to the side with a progress line and Stop; a password-protected, damaged or too-big one gets its own card saying why, and the rest still import. The "unpack it in Files first" message is gone.

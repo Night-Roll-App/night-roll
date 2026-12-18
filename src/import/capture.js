@@ -1576,7 +1576,8 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     break;
   }
   else while (S.impQueue && !S.impQueue.done && S.impQueue.quiet) await new Promise(r => setTimeout(r, 500));
-  const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: a});
+  // a.failed: a zip or archive that could not be read (hub.js packFailed): a card with ✗ and why, never opened
+  const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : a.failed ? "failed" : "waiting", ok: 0, bad: [], msg: a.failed || "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume,
     batch: (resume && resume.batch) || (claim ? claim.batch : S.impBatchIn) || null, // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
@@ -1642,8 +1643,8 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   for (let i = 0; i < q.albums.length; i++) {
     if (S.impQueue !== q) { cutOff(); return; } // a newer pick took the sheet over
     const a = q.albums[i];
-    if (q.stop) { for (const b of q.albums.slice(i)) if (b.st !== "already") b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
-    if (a.st === "already") continue; // a zip imported before, unchanged (impZipKnown): nothing to do
+    if (q.stop) { for (const b of q.albums.slice(i)) if (b.st !== "already" && !b.src.failed) b.st = "skipped"; break; } // Stop import between two albums: no job to cancel, the rest never start
+    if (a.st === "already" || a.src.failed) continue; // a zip imported before, unchanged (impZipKnown), or one that could not be read: nothing to do
     const before = resume ? impResumeJob(q.id, i) : null, pa = resume ? impProgOf(q.id, i) : null;
     if (ended[i] || (pa && pa.end) || (before && before.state === "done")) { // this album came in before the app closed: shown as it ended, not imported again
       const e = ended[i] || (pa && pa.end) || {ok: before.items.filter(x => x.st === "done").length, bad: before.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"))};
@@ -1668,7 +1669,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     if (rd && S.impQueue === q) { rd.readOk = rd.reads; await impProgPut(q.id, i, rd); }
     if (!shown) document.getElementById("importsheet").classList.remove("on"); // closed stays closed: opening the next album must not bring the sheet back
     if (S.impQueue !== q) { cutOff(); return; }
-    if (q.stop) { for (const b of q.albums.slice(i)) b.st = "skipped"; break; }
+    if (q.stop) { for (const b of q.albums.slice(i)) if (!b.src.failed) b.st = "skipped"; break; }
     if (!opened || !S.nsfSess) { a.st = "failed"; a.msg = a.msg || "its files could not be read"; a.gone = a.resumed; impQueuePaint(); continue; } // gone: the kept files of a game cut off mid-way no longer read (the Library's ⚠ note asks for them again)
     a.label = (document.getElementById("impslug").value || "").trim() || a.label;
     a.count = (S.nsfSess.trackList || []).length;
@@ -1693,7 +1694,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     });
     a.ok = job.items.filter(x => x.st === "done").length;
     a.bad = job.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"));
-    if (job.state === "cancelled" || job.state === "interrupted") { if (replace && job.state === "cancelled") impPlanDrop(q.id, i); a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) b.st = "skipped"; break; }
+    if (job.state === "cancelled" || job.state === "interrupted") { if (replace && job.state === "cancelled") impPlanDrop(q.id, i); a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) if (!b.src.failed) b.st = "skipped"; break; }
     a.st = a.ok ? "done" : "failed";
     if (!a.ok) a.msg = "no songs captured";
     if (replace && a.st === "done" && !a.bad.length && job.state === "done") {
@@ -1748,7 +1749,7 @@ export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes
   // a game of a folder pick: its files as picked (Files), or the Retro shell's copy by address — that copy stays until
   // the import is over (hub.js nativeIncoming), so a launch that carries on reads it again
   const folder = a.folderFiles ? {folderFiles: a.folderFiles, folder: a.folder, part: a.part || 0} : {};
-  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...folder, ...(a.already ? {already: true} : {}), ...(a.inboxItems ? {inboxItems: a.inboxItems} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
+  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...folder, ...(a.already ? {already: true} : {}), ...(a.failed ? {failed: a.failed} : {}), ...(a.inboxItems ? {inboxItems: a.inboxItems} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
 }
 // The albums of a kept pick that are over, as they ended: {id, albums: {i: {ok, bad}}} in localStorage. A finished
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
@@ -2103,6 +2104,7 @@ export const impSeen = a => a.job ? a.job.items.filter(x => x.st === "done" || x
 export function impPlainLib(msg) { const m = /needs its library file (\S+)/.exec(msg || ""); return m ? "Missing its library file " + m[1] + " — pick it together with the songs" : ""; }
 export function impPlainSong(msg) { return msg === IMP_CRASH_MSG ? "Skipped — the app closed twice while importing this song" : impPlainLib(msg) || "Couldn't read this song"; }
 export function impPlainGame(a) {
+  if (a.src && a.src.failed) return a.src.failed; // a zip or archive that could not be read: why, in its own words
   if (a.gone) return "Its files can no longer be read — import the same files again to bring in the rest";
   const items = a.job ? a.job.items : [];
   if (items.some(x => x.st === "failed")) return ""; // its songs say why, each on its own row
@@ -2283,9 +2285,10 @@ export function impPlayerPaint() {
     : cur && cur.resumed && cur.job ? lead + "Resuming " + cur.label + " import — " + impResumeAt(cur) // the album the app closed in, carrying on (impResumeBoot)
     : cur && cur.resumed ? lead + "Resuming " + cur.label + " import…"
     : cur && cur.job ? (lead || "Importing ") + (vague ? "song " + (seen + 1) : seen + " of " + impSongs(total))
+    : cur && q.unpack != null ? lead + (lead ? "unpacking " : "Unpacking ") + cur.label + "… " + Math.round(q.unpack * 100) + "%" // an archive (hub.js archivePickAlbums)
     : cur ? lead + (lead ? "reading " : "Reading ") + cur.label + "…"
     : q.copy ? impCopyLine(q.copy)
-    : q.reading && q.reading.of ? (q.folderNote != null ? "Reading game " : "Reading file ") + Math.min(q.reading.at + 1, q.reading.of) + " of " + q.reading.of + "…" : "Getting ready…");
+    : q.reading && q.reading.of ? (q.unpack != null ? "Unpacking " : "Reading ") + (q.folderNote != null ? "game " : "file ") + Math.min(q.reading.at + 1, q.reading.of) + " of " + q.reading.of + "…" + (q.unpack != null ? " " + Math.round(q.unpack * 100) + "%" : "") : "Getting ready…");
   const game = document.getElementById("imppgame"); // after the import: what it left in the Library (while it runs the cards say it)
   const named = q.replacedNames || []; // what a replace moved aside, while Undo is there to see it (F6)
   impPut(game, q.done ? [impTally(q), q.folderNote || "", q.undone ? "old versions back" : named.length ? named.slice(0, 3).join(", ") + (named.length > 3 ? " and " + (named.length - 3) + " more" : "") : "", ok ? impSongs(ok) + " in your Library" + (bad ? " · " + bad + " couldn't be read" : "") : ""].filter(Boolean).join(" · ") : "");

@@ -3473,6 +3473,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Import folder", "new files in your Import folder", // nr plans/2026-12-04-import-folder.md step 7: Retro's Import folder (shell RetroInbox; hub.js nativeInboxIncoming, player.js playerInboxLines)
     "Most played", "Reset listening time…", // 2026-12-14: the Retro Player's listening time and plays (player/listen.js, player.js renderMostPage)
     "Settings › Storage", "Clear caches", // night-roll#25: the Retro Player's storage lines and Clear caches (player/space.js, player.js playerSpaceSettings)
+    "zip, 7z, rar or rsn", // retro-player#15: .7z/.rar/.rsn open like a zip (import/archive.js, tools/archive-worker.mjs)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));

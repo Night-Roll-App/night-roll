@@ -3072,7 +3072,8 @@ when SNES gets its File → Import hook:
   titles from ID666/xid6, never the mangled file names (`?`/`"` → `_`).
 - a roots panel: per-instrument root pitch with confidence, editable
   (`--root` today); events flagged `unpitched` go to the drum channel.
-- zip, not rar (.rsn sets are rar — refuse with a message, or unrar).
+- zip, not rar: DONE 2026-12-18 (retro-player#15) — .7z, .rar and .rsn open like a zip (src/import/archive.js).
+- QUEUED 2026-12-18 (retro-player#15): Android has no Import plugin or share intent filter, so a .7z/.rar shared to the Android app is not received at all (Import files… works). Add the intent filter + Import plugin there.
 - multi-part tracks (101a/b/c) as one song with sections, or three songs.
 Approximate: root octave on bright looped samples; portamento as chromatic
 runs (slide-aware merge queued); voices mid-note at dump time without a

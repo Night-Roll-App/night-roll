@@ -56,6 +56,7 @@ export const FAMILIES = [
   { id: "soundfont", label: "SoundFonts (.sf2)", exts: ["sf2", "sf3"], words: ["SoundFont", "SoundFonts", "sf2"], literal: true },
   { id: "zip", label: "zip archives", exts: ["zip"], utis: ["public.zip-archive", "com.pkware.zip-archive"], consts: ["zip"], mime: ["application/zip"], words: ["zip", "zips", "zipped"], literal: false,
     reader: /\bZipReader\b|\bZIPFoundation\b|\bunzipSync\b|\breadZip\s*\(|"PK\\u\{3\}\\u\{4\}"/ },
+  { id: "archives", label: "7z and rar archives", exts: ["7z", "rar"], utis: ["org.7-zip.7-zip-archive", "com.rarlab.rar-archive"], mime: ["application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar"], words: ["7z", "7-Zip", "rar", "RAR"], literal: true },
   { id: "audio", label: "audio files (WAV, M4A, MP3, AIFF, FLAC)", exts: ["wav", "m4a", "mp3", "aif", "aiff", "aifc", "flac", "caf", "ogg"], utis: ["public.audio", "public.mp3", "com.microsoft.waveform-audio", "public.mpeg-4-audio", "public.aiff-audio", "org.xiph.flac"],
     consts: ["audio", "wav", "mp3", "mpeg4Audio", "aiff", "audiovisualContent"], mime: ["audio/*", "audio/wav", "audio/mpeg"], words: ["audio file", "audio files", "audio recording", "audio recordings", "WAV", "M4A", "MP3", "AIFF", "FLAC"], literal: false },
   { id: "image", label: "pictures", exts: ["png", "jpg", "jpeg", "heic", "gif", "webp"], utis: ["public.image", "public.png", "public.jpeg"], consts: ["image", "png", "jpeg", "heic"], mime: ["image/*", "image/png", "image/jpeg"],

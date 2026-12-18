@@ -372,6 +372,8 @@ export const S = {
   inboxWaiting: null, inboxNote: null, // the Import folder: {n, line} waiting (nr-inbox-waiting), the line of what the last items did (nr-inbox-note)
   impIncomingBase: "", impReadyP: null, // import/hub.js nativeOpenHook: the shell's incoming folder as this page addresses it (Import.ready), and that call
   impPartBytes: 0, // import/hub.js importPartBytes: a test's smaller cap on what one game reads at once; 0 = IMPORT_PART_BYTES
+  impArchMaxBytes: 0, impArchMaxUnpacked: 0, impArchMaxEntries: 0, // import/archive.js archiveLimits: a test's smaller caps; 0 = the module's own
+  archWork: null, // import/archive.js archiveOpen: the unpacker worker of the archive being read ({w, pending, opened, lastMsg, watch, closed})
   nativeOpenBatch: null, // import/hub.js nativeOpenUrl: hand-overs arriving together, imported as one pick
   impTouchAt: 0, // when the import sheet's track list was last touched or scrolled (capture.js impBrowsing)
   impPerf: null, // ?perf=1: the stage times (ms) of the song being captured (capture.js impStage); null = not measuring
