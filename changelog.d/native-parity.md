@@ -1,0 +1,1 @@
+- Metronome panel: on a first visit the mode box read blank (the stored default was a value the list did not have); it now reads "follow song". Opening the panel in follow song shows the open song's meter instead of the last one's. A "shift accents" left over from trial mode no longer moves follow song's downbeat. Same behaviour as the iPad app.

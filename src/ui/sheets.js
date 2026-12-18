@@ -179,6 +179,7 @@ import { metStart } from "../audio/metronome.js";
 import { songRegionRight } from "./chrome.js";
 import { metSave } from "../audio/metronome.js";
 import { metDefaultAccents } from "../audio/metronome.js";
+import { metMirrorSong } from "../audio/metronome.js";
 import { metFollowNum } from "../audio/metronome.js";
 import { chordLabel } from "./note-editor.js";
 import { CHORD_ROOTS } from "./note-editor.js";
@@ -1703,6 +1704,7 @@ export function initSheets2() {
     if (sheet.classList.contains("on")) { sheet.classList.remove("on"); return; }
     const r = document.getElementById("metbtn").getBoundingClientRect();
     sheet.style.top = (r.bottom + 6) + "px";
+    metMirrorSong();
     sheet.classList.add("on");
     // right-anchor near the button, clamped on-screen
     requestAnimationFrame(() => {

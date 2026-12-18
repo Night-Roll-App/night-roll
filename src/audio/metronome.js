@@ -14,9 +14,16 @@ import { resumeAudio } from "./engine.js";
 // accent → normal → silent), subdivisions, tap tempo. Plays through its own
 // gain straight to the destination, so it survives song stop()'s master fade
 // and can click OVER a playing song — a poor man's meter audition.
-export const met = Object.assign({bpm: 120, num: 4, den: 4, sub: 1, accents: [2, 1, 1, 1], on: false,
-                           follow: "song", nudge: 0, countIn: false}, // follow the song by default (Josh, 2026-09-29: a free 120 clicked out of time with the song)
+export const met = metLoad();
+function metLoad() {
+  const m = Object.assign({bpm: 120, num: 4, den: 4, sub: 1, accents: [2, 1, 1, 1], on: false,
+                           follow: "follow", nudge: 0, countIn: false}, // follow the song by default (Josh, 2026-09-29: a free 120 clicked out of time with the song)
                           JSON.parse(localStorage.getItem("ff1roll-met") || "{}"));
+  // the default was once "song", which no #metfollow option carries: the mode box read blank and
+  // the follow lock never applied. Anything that is not free or trial is follow (the native app reads it so too)
+  if (m.follow !== "free" && m.follow !== "trial") m.follow = "follow";
+  return m;
+}
 export const metSave = () => localStorage.setItem("ff1roll-met",
   JSON.stringify({bpm: met.bpm, num: met.num, den: met.den, sub: met.sub, accents: met.accents,
                   follow: met.follow, nudge: met.nudge, countIn: met.countIn}));
@@ -101,7 +108,7 @@ export function metPumpFollow() {
   if (S.metLastWhen >= 0 && Math.abs(when - S.metLastWhen) < 0.03) return; // this beat is scheduled
   S.metLastWhen = when;
   const k = Math.round((bt - T) / tb);
-  const idx = (((k + met.nudge) % num) + num) % num;
+  const idx = metAccentIdx(k, num);
   const lv = met.accents[idx] !== undefined ? met.accents[idx] : 1;
   if (lv > 0) metClick(when, lv);
   setTimeout(() => {
@@ -109,6 +116,12 @@ export function metPumpFollow() {
     document.querySelectorAll("#metbeats .metbeat").forEach((el, j) =>
       el.classList.toggle("now", j === idx));
   }, Math.max(0, (when - S.audio.currentTime) * 1000));
+}
+// beat k's accent cell; shift accents is trial's own control (hidden in follow, so a
+// nudge left from trial must not move follow's downbeat — the native app ignores it too)
+export function metAccentIdx(k, num) {
+  const nudge = met.follow === "trial" ? met.nudge : 0;
+  return (((k + nudge) % num) + num) % num;
 }
 export function metPump() {
   if (met.follow !== "free") { metPumpFollow(); return; }
@@ -162,6 +175,20 @@ export function applyMetMode() {
     metBuildCells();
   }
   S.metLastWhen = -1;
+  metSave();
+}
+// Opening the panel in follow mode: the meter boxes and beat cells show THIS song's meter (they
+// were set once at boot, before any song, and kept the last song's meter). An edited pattern of
+// the same meter is kept; another meter gets its default accents.
+export function metMirrorSong() {
+  if (met.follow !== "follow" || !S.song) return;
+  const [n, d] = effTs();
+  if (n === met.num && d === met.den && met.accents.length === n) return;
+  met.num = n; met.den = d;
+  document.getElementById("metnum").value = String(n);
+  document.getElementById("metden").value = String(d);
+  met.accents = metDefaultAccents();
+  metBuildCells();
   metSave();
 }
 

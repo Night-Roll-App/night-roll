@@ -6446,6 +6446,29 @@ test("metronome following the song still clicks while the song is STOPPED — th
   run(`met.on = false;`);
 });
 
+test("metronome panel matches the native app: a stored 'song' mode is follow, opening the panel shows this song's meter, shift accents only in trial", async () => {
+  const app = await createApp({intervals: true}); const run = c => app.run(c), val = c => JSON.parse(app.run(`JSON.stringify(${c})`));
+  run(`localStorage.setItem("ff1roll-met", JSON.stringify({follow: "song"}));`);
+  assert.equal(val(`metLoad().follow`), "follow", "the old default reads as follow, so the mode box is never blank");
+  run(`localStorage.setItem("ff1roll-met", JSON.stringify({follow: "trial"}));`);
+  assert.equal(val(`metLoad().follow`), "trial");
+  run(`song = {ppq: 480, timesig: [6, 8], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "t", notes: []}]};
+       declaredTs = [6, 8]; met.follow = "follow"; met.num = 4; met.den = 4; met.accents = [2, 1, 1, 1];`);
+  run(`metMirrorSong();`);
+  assert.deepEqual(val(`[met.num, met.den, met.accents]`), [6, 8, [2, 1, 1, 2, 1, 1]]);
+  run(`met.accents[2] = 0; metMirrorSong();`);
+  assert.equal(val(`met.accents[2]`), 0, "same meter: his edited cell stays");
+  run(`met.follow = "free"; met.num = 3; metMirrorSong();`);
+  assert.equal(val(`met.num`), 3, "free-running keeps its own meter");
+  // a nudge left over from trial: follow's downbeat still lands on cell 1; trial shifts it
+  run(`met.nudge = 2; met.follow = "follow";`);
+  assert.equal(val(`metAccentIdx(0, 6)`), 0);
+  run(`met.follow = "trial";`);
+  assert.equal(val(`metAccentIdx(0, 6)`), 2);
+  assert.equal(val(`metAccentIdx(-1, 6)`), 1, "wraps below zero");
+  run(`met.nudge = 0; met.follow = "follow";`);
+});
+
 test("Connect GitHub: annotations follow the songs repo unless split on purpose; Check messages name the fix", () => {
   run(`localStorage.removeItem("ff1roll-cfg"); cfg.c = null;`);
   assert.equal(val(`cfg().analysisRepo`), "Night-Roll-App/night-roll");
