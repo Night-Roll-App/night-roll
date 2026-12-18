@@ -776,8 +776,8 @@ test("zip: entries, stored and deflated, basenames only, junk skipped; openPicke
   assert.deepEqual(j(out.skipped), ["__MACOSX/._game.nsf"]);
   const ex = await app.run('expandZips([{name: "notes.txt", bytes: new Uint8Array([1,2,3])}, {name: "rip.zip", bytes: new Uint8Array(S.zipBytes)}], __inflate)');
   assert.deepEqual(j(ex.files.map(f => f.name)), ["notes.txt", "game.m3u", "game.nsf"]);
-  assert.match(readFileSync(path.join(root, "src/import/hub.js"), "utf8"), /const z = await expandZips\(loaded\)/);
-  assert.match(readFileSync(path.join(root, "index.html"), "utf8"), /\.sf2,\.zip,\.m3u/, "the picker offers .zip");
+  assert.match(readFileSync(path.join(root, "src/import/hub.js"), "utf8"), /const z = await expandPacks\(loaded\)/); // zips and, since retro-player#15, .7z/.rar/.rsn
+  assert.match(readFileSync(path.join(root, "index.html"), "utf8"), /\.sf2,\.zip,\.7z,\.rar,\.rsn,\.m3u/, "the picker offers .zip");
 });
 
 test("player: markup, CSS, module lists and help carry the edition", () => {
@@ -823,6 +823,7 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.equal(build.player, true);
   assert.equal(build.store, true);
   assert.equal(build.edition, "player");
+  for (const f of ["tools/archive-worker.mjs", "vendor/libarchive/libarchive.js", "vendor/libarchive/libarchive.wasm", "vendor/libarchive/LICENSES.md"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the .7z/.rar/.rsn unpacker (retro-player#15)");
   assert.deepEqual(j(build.albums).sort(), ["Glass Meridian", "Lantern Keep", "Pocket Tides", "Starters"], "the Starters and Night Roll's own three albums");
   for (const f of ["albums/originals/lantern-keep/threnody.mid", "albums/originals/lantern-keep/threnody.rollnotes.json", "albums/originals/pocket-tides/album.json", "albums/originals/glass-meridian/night-black.mid"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the song and the annotations that voice it");
   // the sampled voices: exactly the ones the bundled albums' own track lines name (tools/demo-albums/voices.mjs), with their notice — 6 of 36 files
@@ -2541,7 +2542,7 @@ test("import a folder: one game per folder holding music, Disc folders and a lib
     F("Rips/Zips/c.zip"), F("Rips/One/cover.jpg"), F("Rips/One/info.txt"), F("Rips/.DS_Store"), F("Rips/__MACOSX/One/._01.spc"), F("Rips/dl/rip.7z"),
     F("Rips/Midi/song.mid"), F("Rips/One/NOEXT")];
   const fg = j(app.run("(() => { const g = folderGroups(__pick); return {...g, groups: g.groups.map(x => ({key: x.key, files: x.files.map(f => f.nrPath), zip: !!x.zipFile})), midis: g.midis.map(f => f.nrPath)}; })()"));
-  assert.deepEqual(fg.groups.map(g => g.key), ["Rips/Long", "Rips/One", "Rips/PS/Battle", "Rips/PS/Field", "Rips/Two", "Rips/Zips/c.zip", "Rips/dl/rip.7z"]);
+  assert.deepEqual(fg.groups.map(g => g.key), ["Rips/dl/rip.7z", "Rips/Long", "Rips/One", "Rips/PS/Battle", "Rips/PS/Field", "Rips/Two", "Rips/Zips/c.zip"]);
   const of = k => fg.groups.find(g => g.key === k).files;
   assert.deepEqual(of("Rips/Long"), ["Rips/Long/Disc 1/a.minipsf", "Rips/Long/Disc 2/b.minipsf"], "two discs, one game");
   assert.deepEqual(of("Rips/PS/Field"), ["Rips/PS/Field/a.minipsf", "Rips/PS/x.psflib"], "the library one folder up goes with each game under it");
@@ -4318,7 +4319,7 @@ const inboxShell = (app, files) => {
   // the queue's start and end as impQueueRun makes them (q.inbox from S.impInboxIn; every game in; answered by impInboxSay)
   app.run(`impQueueRun = async (albums, open, resume, feed) => { const q = S.impQueue = {albums: [], batch: S.impInboxIn && S.impInboxIn.batch, inbox: S.impInboxIn, done: false};
     if (q.inbox) q.inbox.ran = true;
-    await feed(x => { q.albums.push({label: x.label, st: x.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: x}); return true; }, () => {}, async () => {});
+    await feed(x => { q.albums.push({label: x.label, st: x.already ? "already" : x.failed ? "failed" : "waiting", ok: 0, bad: [], msg: x.failed || "", src: x}); return true; }, () => {}, async () => {});
     for (const a of q.albums) if (a.st === "waiting") { a.st = "done"; a.ok = a.count || 1; }
     q.done = true; impBatchDone(q.batch, impInboxSay(q)); }`);
 };
@@ -4351,7 +4352,7 @@ test("Import folder: an inbox batch goes the folder pick's way with the music on
   assert.equal(by.i1.ok, true); assert.equal(by.i1.songs, 1);
   assert.equal(by.i2.ok, true); assert.ok(by.i2.songs >= 1, "a loose file is a game");
   assert.equal(by.i3.ok, true); assert.equal(by.i3.songs, 1);
-  assert.equal(by.i4.ok, false); assert.match(by.i4.reason, /^Gone\.zip: couldn't read it \(HTTP 404\)$/);
+  assert.equal(by.i4.ok, false); assert.match(by.i4.reason, /^Gone\.zip: Couldn't be read \(HTTP 404\)\.$/, "a card of its own, ✗ and why (retro-player#15)");
   assert.deepEqual([by.i5.ok, by.i5.songs], [true, 1], "the MIDI is kept as a song");
   assert.ok(app.run(`draftKeys().includes("local/tune.mid")`), "as a local draft");
   assert.equal(app.context.__openedDraft, 0, "and not opened over the song that plays");

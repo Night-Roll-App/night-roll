@@ -500,7 +500,9 @@ export async function droppedFiles(dt) {
 }
 // a picked file that opens as a game of its own: a zip, or a .7z/.rar/.rsn (src/import/archive.js), by name or first bytes
 export function isPack(f) { return !!f && (packName(f.name) || (f.bytes ? isZip(f.bytes) || isArchive(f.bytes) : false)); }
-const packAborted = () => !!(S.impQueue && S.impQueue.stop); // Stop import ends an unpack in the middle
+// Stop import ends an unpack in the middle: tied to the queue that started it (a newer pick or a resume taking S.impQueue
+// over, or the queue ending, stops it too)
+const packAborter = () => { const q = S.impQueue; return () => S.impQueue !== q || !!(q && q.stop); };
 // An archive that cannot be read is a game card of its own with ✗ and why (impQueueRun: never opened; impInboxResults:
 // its Import-folder item goes to Couldn't import with that line). A zip that cannot be read says so the same way.
 function packFailed(f, name, err, extra) {
@@ -529,6 +531,7 @@ export async function openPickedFileList(files) { // File objects from the picke
   // one .7z/.rar/.rsn picked alone is listed first: chip music goes through the queue, as a zip of it does; an archive
   // of only MIDI, SoundFonts or recordings is read whole (as such a zip is); one that cannot be read says why
   if (PLAYER && packs && !queue && archiveName(files[0].name)) {
+    setInfo("Opening " + files[0].name + "…"); // the listing before the import screen: a line, so a big one is not a dead pause
     try { queue = await archiveHasChip(files[0], files[0].name, (a, b) => pickedRange(files[0], a, b), NOT_CHIP); }
     catch (err) { setInfo(err.archive ? err.message : files[0].name + ": couldn't read it (" + err.message + ")"); return; }
   }
@@ -538,7 +541,7 @@ export async function openPickedFileList(files) { // File objects from the picke
     for (const f of files) {
       if (pickedFolderOf(f).zip && /^\./.test(f.name)) continue; // a folder's hidden files (.DS_Store, ._x) are the system's, not his
       // an archive read whole here sits on the page and again in the unpacker: over a game's cap it is not read at all
-      if (archiveName(f.name) && (f.size || 0) > importPartBytes()) { tooBig.push(archiveError("part", f.name, importPartBytes()).message); continue; }
+      if (archiveName(f.name) && (f.size || 0) > importPartBytes()) { tooBig.push(archiveError(files.length > 1 ? "part" : "whole", f.name, importPartBytes()).message); continue; }
       loaded.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), ...pickedFolderOf(f)});
     }
     if (tooBig.length) setInfo(tooBig.join(" · "));
@@ -984,7 +987,7 @@ export function packPieces(kept, cap, skipped) {
 // the import screen shows how far (q.unpack). Throws archiveError (✗ and why) or "cancelled" (Stop import).
 export async function archivePickAlbums(file, name, only) {
   const cap = importPartBytes();
-  const a = await archiveOpen(file, name, (x, y) => pickedRange(file, x, y), packAborted);
+  const a = await archiveOpen(file, name, (x, y) => pickedRange(file, x, y), packAborter());
   const q = S.impQueue, shown = p => { if (q && S.impQueue === q) { q.unpack = p; impQueuePaint(); } };
   try {
     const skipped = [], kept = [];
@@ -1019,10 +1022,11 @@ export async function archivePickAlbums(file, name, only) {
 // tagged with its name, as zip.js expandZips does; an archive that cannot be read is said, the rest go on
 export async function expandPacks(loaded) {
   const zips = [], out = [], skipped = [], notes = [];
+  const q = S.impQueue, stopOf = () => !!(q && q.stop); // the whole-read path: only a Stop of the queue it runs in
   for (const f of loaded) {
     if (!(archiveName(f.name) || isArchive(f.bytes))) { zips.push(f); continue; }
-    try { const r = await unarchive(f.bytes, f.name, null, importPartBytes(), packAborted); for (const x of r.files) out.push({...x, zip: f.name}); skipped.push(...r.skipped); }
-    catch (err) { notes.push(err.archive ? err.message : f.name + ": couldn't read it (" + err.message + ")"); }
+    try { const r = await unarchive(f.bytes, f.name, null, importPartBytes(), stopOf); for (const x of r.files) out.push({...x, zip: f.name}); skipped.push(...r.skipped); }
+    catch (err) { notes.push(err.code === "part" && loaded.length === 1 ? archiveError("whole", f.name, importPartBytes()).message : err.archive ? err.message : f.name + ": couldn't read it (" + err.message + ")"); }
   }
   const z = await expandZips(zips);
   return {files: z.files.concat(out), skipped: z.skipped.concat(skipped), notes};
@@ -1384,7 +1388,7 @@ export async function nativeInboxIncoming(batch, list) {
 }
 export async function nativeIncoming(batch) {
   const imp = nativeImport(), list = batch && Array.isArray(batch.files) ? batch.files : [];
-  const files = [], bad = [];
+  const files = [], bad = [], tooBig = [];
   // the shell sends a batch again after a page reload until the page says done (code review 3): one the kept import
   // already holds is carried on by impResumeBoot, never imported twice — and its copy stays until that is over
   if (batch && batch.batch && await impBatchHeld(batch.batch)) return true;
@@ -1423,6 +1427,7 @@ export async function nativeIncoming(batch) {
     const refs = list.length && list.every(e => packName(e.name)) ? list.map(e => folderRef({...e, path: e.name})) : null;
     let chip = false;
     if (refs && refs.length === 1 && archiveName(refs[0].name)) {
+      setInfo("Opening " + refs[0].name + "…");
       try { chip = await archiveHasChip(refs[0], refs[0].name, (a, b) => pickedRange(refs[0], a, b), NOT_CHIP); }
       catch (err) { setInfo(err.archive ? err.message : refs[0].name + ": couldn't read it (" + err.message + ")"); return false; }
     } else if (refs) chip = refs.length > 1 || await shellZipIsChip(refs[0]);
@@ -1434,13 +1439,15 @@ export async function nativeIncoming(batch) {
       return true;
     }
     for (const e of list) {
+      // an archive too big to read whole is refused from its size, before it is fetched into memory (plan R6)
+      if (archiveName(e.name || "") && (+e.size || 0) > importPartBytes()) { tooBig.push(archiveError(list.length > 1 ? "part" : "whole", e.name, importPartBytes()).message); continue; }
       try {
         const r = await fetch(e.url);
         if (!r.ok) throw new Error("HTTP " + r.status);
         files.push(incomingFile(await r.blob(), e));
       } catch (err) { bad.push(String(e.name || "a file")); }
     }
-    const badLine = bad.length ? "couldn't read " + bad.slice(0, 3).join(", ") + (bad.length > 3 ? " and " + (bad.length - 3) + " more" : "") : "";
+    const badLine = [bad.length ? "couldn't read " + bad.slice(0, 3).join(", ") + (bad.length > 3 ? " and " + (bad.length - 3) + " more" : "") : "", ...tooBig].filter(Boolean).join(" · ");
     if (!files.length) { setInfo(badLine || "nothing came in — no files in what was shared"); return false; }
     stop();
     closeFileMenus();

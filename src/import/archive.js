@@ -46,7 +46,8 @@ export function archiveWhy(code, n) {
     case "password": return "Password-protected, so it can't be opened here.";
     case "bytes": return "Too big to unpack here (over " + archiveSize(lim.bytes) + ").";
     case "unpacked": return "Unpacks to more than " + archiveSize(lim.unpacked) + ", too big to import here.";
-    case "part": return "Unpacks to more than " + archiveSize(n || 0) + ". Import it on its own.";
+    case "whole": return "Too big to read in one go here (over " + archiveSize(n || 0) + ").";
+    case "part": return "Too big to read in one go with other files (over " + archiveSize(n || 0) + "). Pick it by itself.";
     case "entries": return "Holds more than " + lim.entries.toLocaleString("en-US") + " files, too many to import here.";
     case "memory": return "Needs more memory than this device has free, so it couldn't be unpacked.";
     case "load": return "The unpacker didn't load, so it couldn't be unpacked. Try again.";
@@ -60,14 +61,14 @@ export function archiveError(code, name, n) { return Object.assign(new Error(arc
 // src: bytes, a File/Blob, or anything readRange(a, b) reads (the Retro shell's copy by address). isAborted: Stop.
 // → {entries: [{path, size, file}], extract(paths, onProgress) → [{path, bytes}], close()}. Throws archiveError.
 export async function archiveOpen(src, name, readRange, isAborted) {
-  const size = src instanceof Uint8Array ? src.length : +(src && src.size) || 0;
+  const size = ArrayBuffer.isView(src) ? src.length : +(src && src.size) || 0;
   const lim = archiveLimits();
   if (size > lim.bytes) throw archiveError("bytes", name);
   if (typeof Worker === "undefined") throw archiveError("load", name);
   let w;
   try { w = new Worker(new URL("tools/archive-worker.mjs" + chipBuster(), S.APP_BASE).href, {type: "module"}); }
   catch (err) { throw archiveError("load", name); }
-  const aw = {w, pending: null, opened: false, lastMsg: archNow(), watch: null, closed: false};
+  const aw = {w, pending: null, opened: false, lastMsg: archNow(), tick: archNow(), watch: null, closed: false, err: null};
   const close = () => {
     if (aw.closed) return;
     aw.closed = true;
@@ -75,7 +76,7 @@ export async function archiveOpen(src, name, readRange, isAborted) {
     try { w.terminate(); } catch (err) { /* gone */ }
     if (S.archWork === aw) S.archWork = null;
   };
-  const end = err => { const p = aw.pending; aw.pending = null; close(); if (p) p.reject(err); };
+  const end = err => { if (!aw.err && !aw.closed) aw.err = err; const p = aw.pending; aw.pending = null; close(); if (p) p.reject(err); };
   S.archWork = aw;
   w.onmessage = e => {
     const m = e.data || {};
@@ -91,11 +92,13 @@ export async function archiveOpen(src, name, readRange, isAborted) {
   aw.watch = setInterval(() => {
     if (!aw.pending) return;
     if (isAborted && isAborted()) { end(new Error("cancelled")); return; }
-    if (archNow() - aw.lastMsg > ARCHIVE_SILENT_MS) end(archiveError("damaged", name));
+    // a gap in the ticks is the page itself frozen (the app in the background): the worker was frozen too, not silent
+    const now = archNow(); if (now - aw.tick > 2000) aw.lastMsg = now; aw.tick = now;
+    if (now - aw.lastMsg > ARCHIVE_SILENT_MS) end(archiveError("damaged", name));
   }, 250);
   // one request at a time: on(m) answers each message, calling done(value) when the request is over
   const ask = (msg, transfer, on) => new Promise((resolve, reject) => {
-    if (aw.closed) { reject(new Error("cancelled")); return; }
+    if (aw.closed) { reject(aw.err || new Error("cancelled")); return; }
     aw.lastMsg = archNow();
     aw.pending = {reject, on: m => on(m, v => { aw.pending = null; resolve(v); })};
     w.postMessage(msg, transfer || []);
@@ -105,7 +108,7 @@ export async function archiveOpen(src, name, readRange, isAborted) {
     await ask({open: {size}}, [], (m, done) => { if (m.opened) { aw.opened = true; done(); } });
     for (let at = 0; at < size; at += ARCHIVE_PIECE) {
       const b = Math.min(size, at + ARCHIVE_PIECE);
-      const raw = src instanceof Uint8Array ? src.slice(at, b) : await readRange(at, b);
+      const raw = ArrayBuffer.isView(src) ? src.slice(at, b) : await readRange(at, b);
       const bytes = raw.byteOffset || raw.byteLength !== raw.buffer.byteLength ? raw.slice() : raw;
       if (bytes.length !== b - at) throw archiveError("damaged", name);
       await ask({piece: {at, bytes}}, [bytes.buffer], (m, done) => { if ("got" in m) done(); });

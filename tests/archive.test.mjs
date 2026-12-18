@@ -292,9 +292,52 @@ test("the whole-read path (a mixed pick): an archive beside loose files is unpac
   assert.deepEqual(queued(app)[0].map(a => a.label).sort(), ["Alpha Quest", "Cave"]);
   app.run("S.__queued = []; S.impPartBytes = 100");
   await drive(app, "openPickedFileList(__pick)");
-  assert.match(app.run("S.infoFull"), /^Quest\.rar: Unpacks to more than 0 MB\. Import it on its own\./);
+  assert.match(app.run("S.infoFull"), /^Quest\.rar: Too big to read in one go with other files \(over 0 MB\)\. Pick it by itself\./);
   assert.deepEqual(queued(app)[0].map(a => a.label), ["Cave"]);
+  // alone, it says so without the "with other files" advice
+  app.run("S.__queued = []");
+  app.context.__one = [blob(free("archives/starter-nes.7z"), "Mixed.7z")];
+  app.run("archiveHasChip = async () => false"); // a lone archive of no chip music goes the whole-read way
+  await drive(app, "openPickedFileList(__one)");
+  assert.equal(app.run("S.infoFull"), "Mixed.7z: Too big to read in one go here (over 0 MB).");
   app.run("S.impPartBytes = 0");
+});
+
+test("review fixes: a newer queue stops the old unpack; a frozen page is not a silent worker; a worker that died says why; a big shared archive is never fetched", async () => {
+  // S4: the unpack belongs to the queue that started it
+  const app = await archiveApp({intervals: true});
+  app.context.__f = blob(free("archives/starter-nes.7z"), "Set.7z");
+  app.run("S.impQueue = {albums: [], stop: false}");
+  const p = drive(app, "archivePickAlbums(__f, 'Set.7z').then(() => 'done', e => e.message)", 5);
+  app.run("S.impQueue = {albums: [], stop: false}"); // a newer pick takes the screen over
+  assert.equal(await p, "cancelled");
+  assert.ok(app.context.__made.every(w => w.terminated));
+  app.run("S.impQueue = null");
+  // S2: the page's clock jumping (the app was in the background) is no silence; real silence still is
+  const quiet = await archiveApp({silent: true, intervals: true});
+  quiet.context.__bytes = free("archives/starter-nes.7z");
+  quiet.run(`S.__r = null; archiveOpen(__bytes, "Set.7z", null, () => false).then(() => { S.__r = "opened"; }, e => { S.__r = e.code; })`);
+  for (let i = 0; i < 5; i++) { await new Promise(r => setImmediate(r)); quiet.tick(250); }
+  const now0 = quiet.context.performance.now; quiet.context.performance.now = () => now0() + 120000; // the clock jumps two minutes between two ticks: frozen, then back
+  for (let i = 0; i < 5; i++) { await new Promise(r => setImmediate(r)); quiet.tick(250); }
+  assert.equal(quiet.run("S.__r"), null, "not called damaged after a freeze");
+  for (let i = 0; i < 300 && !quiet.run("S.__r"); i++) { await new Promise(r => setImmediate(r)); quiet.tick(250); }
+  assert.equal(quiet.run("S.__r"), "damaged", "60 s of real silence still is");
+  // N2: a worker that dies between requests: the next request gives that reason, not a quiet Stop
+  const dead = await archiveApp();
+  dead.context.__bytes = free("archives/starter-nes.7z");
+  const r = await drive(dead, `archiveOpen(__bytes, "Set.7z", null, () => false).then(a => { __made.at(-1).onerror({}); return Promise.resolve().then(() => a.extract(a.entries.filter(e => e.file).map(e => e.path))).then(() => "read", e => e.code || e.message); })`);
+  assert.equal(r, "damaged");
+  // S1: a shared archive over a game's cap beside another file is refused from its size; never fetched
+  const sh = await archiveApp();
+  sh.context.__fetched = [];
+  sh.context.fetch = async url => { sh.context.__fetched.push(url); return {ok: true, status: 200, blob: async () => new Blob([free("nsf/Cave.nsf")])}; };
+  sh.run(`window.Capacitor = {isNativePlatform: () => true, Plugins: {App: {addListener() {}, getLaunchUrl: async () => null}, Import: {ready: async () => {}, done: async () => {}}}}; S.impPartBytes = 1000`);
+  sh.context.__b = {batch: "b9", files: [{name: "Huge.7z", path: "Huge.7z", url: "capacitor://x/Huge.7z", size: 5000}, {name: "Cave.nsf", path: "Cave.nsf", url: "capacitor://x/Cave.nsf", size: 900}]};
+  await drive(sh, "nativeIncoming(__b)");
+  assert.deepEqual(sh.context.__fetched, ["capacitor://x/Cave.nsf"], "the archive is not fetched");
+  assert.match(sh.run("S.infoFull"), /Huge\.7z: Too big to read in one go with other files/);
+  sh.run("delete window.Capacitor; S.impPartBytes = 0");
 });
 
 test("names: isPack, packBase, the folder list the shell copies, the accept list, About", async () => {
