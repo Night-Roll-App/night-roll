@@ -110,6 +110,8 @@ for (const r of refs) {
   const range = ZERO.test(r.remoteSha) ? null : `${r.remoteSha}..${r.localSha}`;
   step(`changelog check ${range ? range.replace(/(\w{8})\w*\.\.(\w{8})\w*/, "$1..$2") : "(new branch)"}`, process.execPath, ["tools/changelog-check.mjs", ...(range ? ["--range", range] : [])]);
 }
+// before the songs/docs-only exit below: albums/ pushes are exactly where a ripped file would slip in
+step("no game data (no-game-data.mjs)", process.execPath, ["tools/no-game-data.mjs"]);
 const changed = new Set(refs.flatMap(r => (ok("diff", "--name-only", ZERO.test(r.remoteSha) ? (ok("merge-base", "origin/main", r.localSha) || `${r.localSha}~1`) : r.remoteSha, r.localSha) || "").split("\n").filter(Boolean)));
 if (changed.size && [...changed].every(f => NO_SUITE.some(re => re.test(f)))) {
   console.log(`pre-push: songs/docs only — no suite (as in CI); ${((Date.now() - t0) / 1000).toFixed(1)} s`);

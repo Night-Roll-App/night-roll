@@ -1,0 +1,17 @@
+name: no-game-data
+# Story Night-Roll-App/night-roll#30 AC5: no ROM, backup or ripped game audio is committed.
+# Cheap (a git ls-files scan), so it runs on every push and pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  no-game-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/no-game-data.mjs

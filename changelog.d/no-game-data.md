@@ -1,0 +1,1 @@
+- (no change you can see) A new check refuses any commit or push that carries game data (ROMs, disc backups, ripped game audio, or a big binary), so nothing from your game files can end up in the repo.
