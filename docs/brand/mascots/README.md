@@ -46,3 +46,7 @@ Josh, 2026-12-02: the piano app's mascot is **Keywing** (#4 in `sprites.json`) a
 - Each candidate is kept at 1024 px in `piano/P<n>-1024.png` / `chat/C<n>-1024.png`, and as a transparent in-app mascot in `piano/P<n>.imageset/` / `chat/C<n>.imageset/` (copy one over an app's `Mascot.imageset`).
 - Rebuild: `node tools/brand/piano/icons.mjs && node tools/brand/piano/html.mjs piano`; `node tools/brand/chat/icons.mjs && node tools/brand/piano/html.mjs chat`.
 - Install a pick: `node tools/brand/app-icon-ios.mjs P3 <AppIcon.appiconset dir> piano-icons.json` (third argument = the candidate file; a sprite name works for `sprites.json`, e.g. `Halloo … sprites.json`). `mascot-imageset.mjs <id> <dir> 6 piano-icons.json` does the same for the in-app mascot.
+
+## New apps (ear trainer, drums, sprite editor, game maker)
+
+Josh #1656 (2026-12-18): candidates E1–E4, D1–D4, S1–S4, G1–G4, no pick yet. All on one page: `new-apps-overview.png` / `.html`; rules and the list in `new-apps.md`.

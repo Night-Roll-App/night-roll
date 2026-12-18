@@ -59,6 +59,8 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `brand/make-icons.mjs [name] [--ios dir]` | Draws every app icon size and `icons/mark.svg` (the header mark) from one mascot in `docs/brand/mascots/sprites.json` (default Nocturno); `--ios` also writes the iPad AppIcon. |
 | `brand/app-icon-sheet.mjs` | Renders `docs/brand/mascots/app-icons.png` (contact sheet) from `app-icons.json`: candidate icons for the suite's native apps (G = Night Roll Guitar, T = Night Roll Tuner; G5-G8 electric). |
 | `brand/app-icon-ios.mjs <id> <dir>` | Writes one candidate from `app-icons.json` (e.g. `T1`) as a single-size iOS `AppIcon.appiconset` (1024 px opaque PNG + Contents.json) into `<dir>`. |
+| `brand/{ear,drums,sprite-editor,game-maker}/icons.mjs` | Mascot candidates for the new apps (E, D, S, G; Josh #1656) into `docs/brand/mascots/<app>/`: icons.json, 1024/180/120 px icons, imagesets, contact sheet and pick page. Shared kit `brand/new-apps-kit.mjs`; rules in `docs/brand/mascots/new-apps.md`. |
+| `brand/new-apps-overview.mjs` | All new-app candidates on one page: `docs/brand/mascots/new-apps-overview.png` / `.html`, labelled by app and id. |
 
 ## Console audio
 

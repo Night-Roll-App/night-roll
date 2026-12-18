@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drums mascots</title>
+<style>
+  :root { color-scheme: dark; --bg:#0D1120; --panel:#161C30; --grid:#242C48; --text:#C7D0E8; --dim:#929CC2; --gold:#E4C36A; --mono: ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
+  * { box-sizing: border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 var(--mono); -webkit-text-size-adjust:100%; overflow-x:hidden; }
+  main { max-width:1240px; margin:0 auto; padding:28px 16px 56px; }
+  h1 { margin:0 0 6px; color:var(--gold); font-size:clamp(22px,5vw,32px); }
+  h2 { margin:32px 0 12px; color:var(--gold); font-size:18px; }
+  p.lede { margin:0 0 24px; color:var(--dim); max-width:70ch; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--grid); border-radius:10px; padding:12px; display:grid; gap:10px; }
+  .lab { font-weight:700; color:var(--gold); font-size:18px; } .lab span { color:var(--text); font-weight:400; font-size:14px; margin-left:8px; }
+  .row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+  img { image-rendering:pixelated; display:block; background:var(--bg); }
+  .big { width:100%; max-width:256px; aspect-ratio:1; border-radius:22.5%; }
+  .small { width:60px; height:60px; border-radius:13.5px; image-rendering:auto; }
+  .card p { margin:0; font-size:13px; color:#AEB8D4; }
+  .strip { display:flex; flex-wrap:wrap; gap:18px; background:#000; border:1px solid var(--grid); border-radius:10px; padding:18px; }
+  .strip figure { margin:0; display:grid; justify-items:center; gap:4px; font-size:12px; color:var(--dim); }
+  .full img { width:100%; max-width:1024px; margin:0 0 6px; border-radius:22.5%; }
+</style>
+<main>
+  <h1>Drums mascots</h1>
+  <p class="lede">Candidates for the drums app (night-roll-drums, story nr#8). Each is shown large and at the 60 px home-screen size; the full 1024 px icons are at the bottom of the page. Rules: <a href="../new-apps.md" style="color:#7D95F0">new-apps.md</a>.</p>
+  <div class="grid">
+    <div class="card"><div class="lab">D1<span>Thump, the squire</span></div><div class="row"><a href="D1-1024.png"><img class="big" src="D1-1024.png" alt="D1: sketch #13 Thump redrawn: a little squire in a steel cap, both sticks up over a red war drum with a gold rope, mid-shout"></a><img class="small" src="D1-1024.png" alt=""></div><p>sketch #13 Thump redrawn: a little squire in a steel cap, both sticks up over a red war drum with a gold rope, mid-shout</p></div>
+    <div class="card"><div class="lab">D2<span>Octopus drummer</span></div><div class="row"><a href="D2-1024.png"><img class="big" src="D2-1024.png" alt="D2: a pink octopus over a red snare: two arms raise the sticks, the rest curl round the drum; eight arms, never short of a hand"></a><img class="small" src="D2-1024.png" alt=""></div><p>a pink octopus over a red snare: two arms raise the sticks, the rest curl round the drum; eight arms, never short of a hand</p></div>
+    <div class="card"><div class="lab">D3<span>Gorilla on the kick</span></div><div class="row"><a href="D3-1024.png"><img class="big" src="D3-1024.png" alt="D3: a laughing gorilla (heavy brow, round eyes, big muzzle) behind a big bass drum, sticks up; the drum's front head carries the Night Roll crescent moon"></a><img class="small" src="D3-1024.png" alt=""></div><p>a laughing gorilla (heavy brow, round eyes, big muzzle) behind a big bass drum, sticks up; the drum's front head carries the Night Roll crescent moon</p></div>
+    <div class="card"><div class="lab">D4<span>Woodpecker</span></div><div class="row"><a href="D4-1024.png"><img class="big" src="D4-1024.png" alt="D4: nature's drummer: a red-headed woodpecker clinging to a floor tom like a tree trunk, beak striking the shell, gold sparks"></a><img class="small" src="D4-1024.png" alt=""></div><p>nature's drummer: a red-headed woodpecker clinging to a floor tom like a tree trunk, beak striking the shell, gold sparks</p></div>
+  </div>
+  <h2>At 60 px, side by side</h2>
+  <div class="strip">
+    <figure><img class="small" src="D1-1024.png" alt="D1 at 60 px"><figcaption>D1</figcaption></figure>
+    <figure><img class="small" src="D2-1024.png" alt="D2 at 60 px"><figcaption>D2</figcaption></figure>
+    <figure><img class="small" src="D3-1024.png" alt="D3 at 60 px"><figcaption>D3</figcaption></figure>
+    <figure><img class="small" src="D4-1024.png" alt="D4 at 60 px"><figcaption>D4</figcaption></figure>
+  </div>
+  <h2>At 1024 px</h2>
+  <div class="full">
+    <div class="lab">D1</div><img src="D1-1024.png" alt="D1 at 1024 px" loading="lazy">
+    <div class="lab">D2</div><img src="D2-1024.png" alt="D2 at 1024 px" loading="lazy">
+    <div class="lab">D3</div><img src="D3-1024.png" alt="D3 at 1024 px" loading="lazy">
+    <div class="lab">D4</div><img src="D4-1024.png" alt="D4 at 1024 px" loading="lazy">
+  </div>
+</main>

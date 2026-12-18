@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprite editor mascots</title>
+<style>
+  :root { color-scheme: dark; --bg:#0D1120; --panel:#161C30; --grid:#242C48; --text:#C7D0E8; --dim:#929CC2; --gold:#E4C36A; --mono: ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
+  * { box-sizing: border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 var(--mono); -webkit-text-size-adjust:100%; overflow-x:hidden; }
+  main { max-width:1240px; margin:0 auto; padding:28px 16px 56px; }
+  h1 { margin:0 0 6px; color:var(--gold); font-size:clamp(22px,5vw,32px); }
+  h2 { margin:32px 0 12px; color:var(--gold); font-size:18px; }
+  p.lede { margin:0 0 24px; color:var(--dim); max-width:70ch; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--grid); border-radius:10px; padding:12px; display:grid; gap:10px; }
+  .lab { font-weight:700; color:var(--gold); font-size:18px; } .lab span { color:var(--text); font-weight:400; font-size:14px; margin-left:8px; }
+  .row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+  img { image-rendering:pixelated; display:block; background:var(--bg); }
+  .big { width:100%; max-width:256px; aspect-ratio:1; border-radius:22.5%; }
+  .small { width:60px; height:60px; border-radius:13.5px; image-rendering:auto; }
+  .card p { margin:0; font-size:13px; color:#AEB8D4; }
+  .strip { display:flex; flex-wrap:wrap; gap:18px; background:#000; border:1px solid var(--grid); border-radius:10px; padding:18px; }
+  .strip figure { margin:0; display:grid; justify-items:center; gap:4px; font-size:12px; color:var(--dim); }
+  .full img { width:100%; max-width:1024px; margin:0 0 6px; border-radius:22.5%; }
+</style>
+<main>
+  <h1>Sprite editor mascots</h1>
+  <p class="lede">Candidates for the sprite editor (sprite-editor, story nr#14). Each is shown large and at the 60 px home-screen size; the full 1024 px icons are at the bottom of the page. Rules: <a href="../new-apps.md" style="color:#7D95F0">new-apps.md</a>.</p>
+  <div class="grid">
+    <div class="card"><div class="lab">S1<span>Chameleon</span></div><div class="row"><a href="S1-1024.png"><img class="big" src="S1-1024.png" alt="S1: a chameleon whose body is a patchwork of palette squares, its tongue out to place one gold pixel"></a><img class="small" src="S1-1024.png" alt=""></div><p>a chameleon whose body is a patchwork of palette squares, its tongue out to place one gold pixel</p></div>
+    <div class="card"><div class="lab">S2<span>Coda, painter</span></div><div class="row"><a href="S2-1024.png"><img class="big" src="S2-1024.png" alt="S2: sketch #18 Coda the cat in a red beret, a palette of paint dots in one paw and a brush in the other, its tip a pixel square"></a><img class="small" src="S2-1024.png" alt=""></div><p>sketch #18 Coda the cat in a red beret, a palette of paint dots in one paw and a brush in the other, its tip a pixel square</p></div>
+    <div class="card"><div class="lab">S3<span>Peacock</span></div><div class="row"><a href="S3-1024.png"><img class="big" src="S3-1024.png" alt="S3: a blue peacock whose fanned tail is a colour palette: each eyespot a bordered swatch"></a><img class="small" src="S3-1024.png" alt=""></div><p>a blue peacock whose fanned tail is a colour palette: each eyespot a bordered swatch</p></div>
+    <div class="card"><div class="lab">S4<span>Snail</span></div><div class="row"><a href="S4-1024.png"><img class="big" src="S4-1024.png" alt="S4: a smiling snail whose round shell is a grid of colour pixels, eye stalks up, leaving a trail of pixels behind"></a><img class="small" src="S4-1024.png" alt=""></div><p>a smiling snail whose round shell is a grid of colour pixels, eye stalks up, leaving a trail of pixels behind</p></div>
+  </div>
+  <h2>At 60 px, side by side</h2>
+  <div class="strip">
+    <figure><img class="small" src="S1-1024.png" alt="S1 at 60 px"><figcaption>S1</figcaption></figure>
+    <figure><img class="small" src="S2-1024.png" alt="S2 at 60 px"><figcaption>S2</figcaption></figure>
+    <figure><img class="small" src="S3-1024.png" alt="S3 at 60 px"><figcaption>S3</figcaption></figure>
+    <figure><img class="small" src="S4-1024.png" alt="S4 at 60 px"><figcaption>S4</figcaption></figure>
+  </div>
+  <h2>At 1024 px</h2>
+  <div class="full">
+    <div class="lab">S1</div><img src="S1-1024.png" alt="S1 at 1024 px" loading="lazy">
+    <div class="lab">S2</div><img src="S2-1024.png" alt="S2 at 1024 px" loading="lazy">
+    <div class="lab">S3</div><img src="S3-1024.png" alt="S3 at 1024 px" loading="lazy">
+    <div class="lab">S4</div><img src="S4-1024.png" alt="S4 at 1024 px" loading="lazy">
+  </div>
+</main>

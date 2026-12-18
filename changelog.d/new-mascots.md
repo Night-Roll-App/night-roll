@@ -1,0 +1,1 @@
+- Mascot candidates for the new apps (ear trainer E1-E4, drums D1-D4, sprite editor S1-S4, retro game maker G1-G4), drawn in the same 32×32 pixel family: `docs/brand/mascots/new-apps-overview.png`. Art only; no app changes.
