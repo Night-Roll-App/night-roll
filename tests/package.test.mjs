@@ -104,11 +104,15 @@ test("package --store: the TestFlight bundle names no repo, no site, no archive,
   const editionRepo = readFileSync(path.join(root, "src", "edition.js"), "utf8");
   for (const k of SITE) assert.match(editionRepo, new RegExp("^export const " + k + ' = "[^"]+";$', "m"), k + " is set on the web");
   assert.equal(editionRepo.split("\n").length, edition.split("\n").length);
-  assert.equal(editionRepo.split("\n").filter((l, i) => l !== edition.split("\n")[i]).length, 6, "EDITION plus the five SITE_ lines differ, nothing else");
+  assert.equal(editionRepo.split("\n").filter((l, i) => l !== edition.split("\n")[i]).length, 7, "EDITION, the five SITE_ lines and SIMPLE_AI differ, nothing else");
+  // story nr#5: the store build's Settings → AI is the simple one (no relay), the switch set by this build
+  assert.ok(edition.includes("export const SIMPLE_AI = true;"), "SIMPLE_AI is on in the store build");
+  assert.ok(editionRepo.includes("export const SIMPLE_AI = false;"), "SIMPLE_AI is off on the web");
   // the web-only help blocks are cut whole, the rest of the help is intact
   const help = readFileSync(path.join(out, "help", "help.html"), "utf8");
   assert.ok(!/<!--\/?web-->/.test(help) && !/tailscale serve|npm run bridge/.test(help), "the Mac bridge / Tailscale setup is gone");
   assert.ok(help.includes("Data locations"), "the rest of the help is still there");
+  assert.doesNotMatch(help.replace(/<!--[\s\S]*?-->/g, ""), /\brelay\b/i, "the store help names no relay (story nr#5)");
   assert.ok(readFileSync(path.join(root, "help", "help.html"), "utf8").includes("<!--web-->"), "the repo's help marks its web-only blocks");
   // index.html: exactly the license comment changed
   const idx = readFileSync(path.join(out, "index.html"), "utf8").split("\n"), idxRepo = readFileSync(path.join(root, "index.html"), "utf8").split("\n");
@@ -145,6 +149,8 @@ test("package (no --store): Josh's own iPad build keeps the site's repos and lin
   const edition = readFileSync(path.join(out, "src", "edition.js"), "utf8");
   assert.match(edition, /^export const SITE_REPO = "Night-Roll-App\/night-roll";$/m);
   assert.ok(readFileSync(path.join(out, "help", "help.html"), "utf8").includes("<!--web-->"));
+  assert.ok(edition.includes("export const SIMPLE_AI = false;"), "Josh's own build keeps every AI setting, the relay too (story nr#5 AC3)");
+  assert.match(readFileSync(path.join(out, "help", "help.html"), "utf8"), /The Mac away from home \(the relay\)/);
   assert.equal(JSON.parse(readFileSync(path.join(out, "BUILD.json"), "utf8")).store, false);
   rmSync(out, {recursive: true, force: true});
 });

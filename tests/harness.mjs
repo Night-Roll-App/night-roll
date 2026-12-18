@@ -406,9 +406,11 @@ function footerForMeta(meta) {
 
 /** Reads a src/ file, applying the edition swap (§3.1) only to edition.js. */
 function readSrcFile(abs, opts) {
-  const source = readFileSync(abs, "utf8");
-  if (opts.edition && /[\\/]edition\.js$/.test(abs))
-    return source.replace(/export const EDITION = "[^"]*";/, `export const EDITION = "${opts.edition}";`);
+  let source = readFileSync(abs, "utf8");
+  if (!/[\\/]edition\.js$/.test(abs)) return source;
+  if (opts.edition) source = source.replace(/export const EDITION = "[^"]*";/, `export const EDITION = "${opts.edition}";`);
+  // the store build's Settings → AI switch (tools/package.mjs --store), on its own: a test may set it with or without an edition
+  if (opts.simpleAI !== undefined) source = source.replace(/export const SIMPLE_AI = (true|false);/, `export const SIMPLE_AI = ${!!opts.simpleAI};`);
   return source;
 }
 

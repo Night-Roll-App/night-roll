@@ -2,6 +2,7 @@ import { S } from "../state.js";
 import { aiUrl } from "./backend.js";
 import { aiHeaders } from "./backend.js";
 import { cfg } from "../platform/storage.js";
+import { SIMPLE_AI } from "../edition.js";
 // The Mac away from home (docs/plans/2026-12-14-web-relay.md, to-do #368): every bridge call is a fetch under
 // aiUrl(), so ONE wrapper around fetch picks the road for all of them, the AI library's included: straight to the
 // bridge's address as always, or through the relay over a pairing this device made once. Which road is Roundhouse's
@@ -10,9 +11,12 @@ import { cfg } from "../platform/storage.js";
 // Keys stay in IndexedDB as non-extractable CryptoKeys (Link.js idbStore); localStorage holds only RELAY_INFO_KEY's
 // summary (name, kind, code: nothing secret) and the road.
 export const RELAY_INFO_KEY = "ff1roll-ai-relay", RELAY_ROAD_KEY = "ff1roll-ai-road", RELAY_DB = "night-roll-link";
+// Settings → AI's relay rows: hidden in the store build (SIMPLE_AI), shown with the server rows otherwise (aiBackendRows)
+export const RELAY_ROW_IDS = ["cfgairelayrow", "cfgairelayform", "cfgairoadrow", "cfgairelayout"];
 export const RELAY_DIRECT_TTL_MS = 60000, RELAY_PROBE_MS = 4000, RELAY_APP = "night-roll";
 
 export function relayInfo() {
+  if (SIMPLE_AI) return null; // the store build never uses the relay, even with a pairing kept from an older build
   try { const o = JSON.parse(localStorage.getItem(RELAY_INFO_KEY) || "null"); return o && typeof o.id === "string" ? o : null; } catch (err) { return null; }
 }
 export function relayRoadPref() {
@@ -159,6 +163,7 @@ function relayFormShow(on) {
 export function initRelay1() {
   if (relayInfo()) relayInstall();
   const el = id => document.getElementById(id);
+  if (SIMPLE_AI) { for (const id of RELAY_ROW_IDS) if (el(id)) el(id).style.display = "none"; return; } // the store build: no relay rows
   if (!el("cfgairelaypair")) return;
   el("cfgairelaypair").addEventListener("click", () => relayFormShow(el("cfgairelayform").style.display === "none"));
   el("cfgairelaycancel").addEventListener("click", () => { relayFormShow(false); relaySay("", ""); });

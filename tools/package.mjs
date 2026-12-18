@@ -191,10 +191,14 @@ if (appEdition === srcEdition) fail("EDITION line not found in src/edition.js: "
 const SITE_LINES = appEdition.match(/^export const SITE_(REPO|NSF_REPO|URL|HOME|OLD_OWNER) = "[^"]+";$/gm) || [];
 if (SITE_LINES.length !== 5) fail("src/edition.js must declare SITE_REPO, SITE_NSF_REPO, SITE_URL, SITE_HOME and SITE_OLD_OWNER once each as non-empty strings (found " + SITE_LINES.length + ")");
 if (STORE) for (const l of SITE_LINES) appEdition = appEdition.replace(l, l.replace(/"[^"]+"/, '""'));
-{ // byte-identical apart from that line (and, for the store, the four SITE_ lines)
+// --store: Settings → AI's simple choices (story nr#5): the SIMPLE_AI line turns true, so no relay row or pairing is shown or used
+const SIMPLE_AI_LINE = "export const SIMPLE_AI = false;";
+if ((srcEdition.match(/^export const SIMPLE_AI = (true|false);$/gm) || []).length !== 1 || !srcEdition.includes(SIMPLE_AI_LINE)) fail("src/edition.js must declare SIMPLE_AI exactly once, as: " + SIMPLE_AI_LINE);
+if (STORE) appEdition = appEdition.replace(SIMPLE_AI_LINE, "export const SIMPLE_AI = true;");
+{ // byte-identical apart from that line (and, for the store, the five SITE_ lines and SIMPLE_AI)
   const a = srcEdition.split("\n"), b = appEdition.split("\n");
   const diff = a.map((l, i) => l !== b[i] ? i : -1).filter(i => i >= 0);
-  const want = STORE ? 1 + SITE_LINES.length : 1;
+  const want = STORE ? 1 + SITE_LINES.length + 1 : 1;
   if (a.length !== b.length || diff.length !== want) fail("src/edition.js differs from the repo's in " + diff.length + " lines (expected " + want + ")");
 }
 // --store: the one comment in index.html that names the repo (the license's
@@ -385,6 +389,9 @@ if (STORE) for (const f of files) {
       if (/\.js$/.test(r)) { if (/^\s*(\/\/|\/\*|\*)/.test(l)) return; l = l.replace(/\s\/\/\s.*$/, ""); }
       const m = STORE_VOICE.exec(l);
       if (m) fail("store: Josh-specific wording in " + r + ":" + (i + 1) + ": " + m[0]);
+      // the help a stranger reads names no relay (story nr#5): the relay is a dev build's setting
+      const rl = r === HELP_FRAGMENT && /\brelay\b/i.exec(l);
+      if (rl) fail("store: the relay is named in " + r + ":" + (i + 1) + " (wrap it in <!--web-->)");
     });
   }
 }
