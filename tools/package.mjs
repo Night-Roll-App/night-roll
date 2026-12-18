@@ -80,6 +80,7 @@ const HELP_FRAGMENT = "help/help.html";
 // the node-only scripts in the same folders (dumps, tests, bridges) stay home.
 // Keep in step with CHIPS[].files/shared in index.html and RUNNERS in chip-worker.
 const RUNTIME_ENTRIES = ["chip-worker.mjs", "capture-worker.mjs", // capture-worker: the import's capture off the page (src/import/capwork.js); worker-load.mjs comes with both
+  "archive-worker.mjs", // the .7z/.rar/.rsn unpacker off the page (src/import/archive.js); its vendor/libarchive files ship with vendor/
   "nsf/nsf.mjs", "nsf/notes.mjs", "nsf/midi-write.mjs", "nsf/apu-render.mjs",
   "gbs/gbs.mjs", "gbs/notes.mjs", "gbs/apu-render.mjs",
   "spc/spc.mjs", "spc/notes.mjs", "spc/apu-render.mjs",

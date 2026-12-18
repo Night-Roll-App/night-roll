@@ -3072,7 +3072,9 @@ when SNES gets its File → Import hook:
   titles from ID666/xid6, never the mangled file names (`?`/`"` → `_`).
 - a roots panel: per-instrument root pitch with confidence, editable
   (`--root` today); events flagged `unpitched` go to the drum channel.
-- zip, not rar (.rsn sets are rar — refuse with a message, or unrar).
+- zip, not rar: DONE 2026-12-18 (retro-player#15) — .7z, .rar and .rsn open like a zip (src/import/archive.js).
+- QUEUED 2026-12-18 (retro-player#15): Android has no Import plugin or share intent filter, so a .7z/.rar shared to the Android app is not received at all (Import files… works). Add the intent filter + Import plugin there.
+- QUEUED 2026-12-18 (retro-player#15 reviews; all predate archives and hit zips the same way): the finished line "N songs in your Library" reads as the Library total and "3 new, 1 unchanged" has no noun; the Stop-import confirm should be Secondary "Keep importing" then Destructive "Stop"; a game already in is relabelled from its folder slug ("Warlord S Realm" vs "Warlord's Realm"); the finished heading slides under the top edge when cards are open; a set's card changes name at its turn (file name → game title); "game" and "album" both used; progress bars gold not accent; import buttons in mono. Code review follow-ups: listing an archive over 64 MB unpacked unpacks each piece from the start (quadratic: read pieces in one walk); a lone archive is listed before the import screen without Stop; the Import folder can claim a .7z/.rar still arriving (ImportInbox ready() checks only zips); entry sizes over 2 GB are misread (int64 via a number cwrap).
 - multi-part tracks (101a/b/c) as one song with sections, or three songs.
 Approximate: root octave on bright looped samples; portamento as chromatic
 runs (slide-aware merge queued); voices mid-note at dump time without a

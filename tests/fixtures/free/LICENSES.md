@@ -31,3 +31,34 @@ Built from those files (2026-12-02):
 - `tree/starter-nes/` — the same, unpacked: what Files makes when that zip is tapped.
 - `with-m3u.zip` — the Spring OST file and a playlist naming songs 3, 1, 2 in that order.
 - `no-music.zip` (one readme.txt), `empty.zip` (no entries).
+
+## archives/ — 7z and RAR files for the archive import (retro-player#15, 2026-12-18)
+
+Built here from the files above (bsdtar 3.7, `--format 7zip`), so the same licences apply:
+- `starter-nes.7z` (LZMA) and `starter-nes-lzma2.7z` (LZMA2) — `tree/starter-nes/` packed: the same files as `starter-nes.zip`.
+- `cut.7z` — the first 2,000 bytes of `starter-nes.7z`: a damaged archive.
+- `dot-names.7z` — one text file "ゼルダ/01 Überwelt.txt" (the words "not music"), packed as `./…`: UTF-8 names and the ./ prefix.
+- `solid-skip.7z` — three 256 KB files of random nibbles (generated here, no content): a solid 7z where skipping an entry breaks later reads.
+
+From libarchive's own test suite (libarchive 3.7.2, BSD 2-Clause, `licenses/libarchive-COPYING.txt`), renamed:
+- `rar4.rar` ← test_read_format_rar.rar · `rar5.rar` ← test_read_format_rar5_compressed.rar · `rar5-stored.rar` ← test_read_format_rar5_stored.rar
+- `password-rar4.rar` ← test_read_format_rar_encryption_data.rar · `password-rar5.rar` ← test_read_format_rar5_encrypted.rar · `password-header.7z` ← test_read_format_7zip_encryption_header.7z
+- `bad.rar` ← test_read_format_rar_invalid1.rar
+
+Stored RAR 5 files are also built in memory by `tests/helpers/rar-store.mjs` (no RAR tool involved).
+
+sha256:
+```
+f4de1dd1618c48ca91c8a0f0b0353cba7a26fd7182153de54ba83a8c7007e6fe  bad.rar
+c72432d03d35b52a5c0691b8fe26f9a985115511d067c43f29ab8cfc08c72fc4  cut.7z
+e646d761ad08e0266ee84ab53fba52e2e99dff03cb6db53c3a07636b853ff9ec  dot-names.7z
+6d91af6a1632666d014ea44736074b77a6722c820c8400d14e036f3b6f4538ac  password-header.7z
+84ba9afcf0673aab0d1421d931e76a19294b12117483879c4b58598d3d71e83e  password-rar4.rar
+72b69a1d5f5757511e683a9207166c60e91ce0846ae446b8b332b085f9e0ba48  password-rar5.rar
+d421b86f6290aefad61b2a36737253b2b30fe27c156bd95abfc230f24fe0307e  rar4.rar
+35d75e315d164d2e329afc28f7d844f013271b4fcffd4ddd78efcdd114a383a7  rar5-stored.rar
+68f9d7e2662cd5bc5607ba9c6bf1edbf121cf3b08011a7d8643091791750a7c8  rar5.rar
+0f7bf982a3aff24739bbab0ce934cd681e0c3675054476cb74e11d4e8bee7e97  solid-skip.7z
+0a0d02204390bf03300e0b67b10dc6c0775d20890078bff085f38e99d36a06fb  starter-nes-lzma2.7z
+b95f0142d9e572326c53d6a31a395a25562d8752ea3d44a21aa73594860ac509  starter-nes.7z
+```

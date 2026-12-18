@@ -776,8 +776,8 @@ test("zip: entries, stored and deflated, basenames only, junk skipped; openPicke
   assert.deepEqual(j(out.skipped), ["__MACOSX/._game.nsf"]);
   const ex = await app.run('expandZips([{name: "notes.txt", bytes: new Uint8Array([1,2,3])}, {name: "rip.zip", bytes: new Uint8Array(S.zipBytes)}], __inflate)');
   assert.deepEqual(j(ex.files.map(f => f.name)), ["notes.txt", "game.m3u", "game.nsf"]);
-  assert.match(readFileSync(path.join(root, "src/import/hub.js"), "utf8"), /const z = await expandZips\(loaded\)/);
-  assert.match(readFileSync(path.join(root, "index.html"), "utf8"), /\.sf2,\.zip,\.m3u/, "the picker offers .zip");
+  assert.match(readFileSync(path.join(root, "src/import/hub.js"), "utf8"), /const z = await expandPacks\(loaded\)/); // zips and, since retro-player#15, .7z/.rar/.rsn
+  assert.match(readFileSync(path.join(root, "index.html"), "utf8"), /\.sf2,\.zip,\.7z,\.rar,\.rsn,\.m3u/, "the picker offers .zip");
 });
 
 test("player: markup, CSS, module lists and help carry the edition", () => {
@@ -823,6 +823,7 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.equal(build.player, true);
   assert.equal(build.store, true);
   assert.equal(build.edition, "player");
+  for (const f of ["tools/archive-worker.mjs", "vendor/libarchive/libarchive.js", "vendor/libarchive/libarchive.wasm", "vendor/libarchive/LICENSES.md"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the .7z/.rar/.rsn unpacker (retro-player#15)");
   assert.deepEqual(j(build.albums).sort(), ["Glass Meridian", "Lantern Keep", "Pocket Tides", "Starters"], "the Starters and Night Roll's own three albums");
   for (const f of ["albums/originals/lantern-keep/threnody.mid", "albums/originals/lantern-keep/threnody.rollnotes.json", "albums/originals/pocket-tides/album.json", "albums/originals/glass-meridian/night-black.mid"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the song and the annotations that voice it");
   // the sampled voices: exactly the ones the bundled albums' own track lines name (tools/demo-albums/voices.mjs), with their notice — 6 of 36 files
@@ -2529,12 +2530,6 @@ test("folders (＋ Folder…, a folder handed over): the folder Files makes by u
   assert.deepEqual(j(app.run("S.__queued")), []);
   assert.equal(app.run("S.__err || null"), null, "no exception (was: not a MIDI file)");
   assert.equal(app.run("S.infoFull"), "nothing to import in that folder — no music files in it");
-  // the archive kinds we cannot read yet: the way round, in one line
-  for (const ext of ["7z", "rar", "rsn"]) {
-    app.context.__arc = [Object.assign(new Blob(["x"]), {name: "Set." + ext})];
-    await drive(app, "openPickedFileList(__arc)");
-    assert.equal(app.run("S.infoFull"), "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Import › Import a folder… on the folder.");
-  }
   assert.deepEqual(j(app.run("S.__queued")), []);
 });
 
@@ -2547,7 +2542,7 @@ test("import a folder: one game per folder holding music, Disc folders and a lib
     F("Rips/Zips/c.zip"), F("Rips/One/cover.jpg"), F("Rips/One/info.txt"), F("Rips/.DS_Store"), F("Rips/__MACOSX/One/._01.spc"), F("Rips/dl/rip.7z"),
     F("Rips/Midi/song.mid"), F("Rips/One/NOEXT")];
   const fg = j(app.run("(() => { const g = folderGroups(__pick); return {...g, groups: g.groups.map(x => ({key: x.key, files: x.files.map(f => f.nrPath), zip: !!x.zipFile})), midis: g.midis.map(f => f.nrPath)}; })()"));
-  assert.deepEqual(fg.groups.map(g => g.key), ["Rips/Long", "Rips/One", "Rips/PS/Battle", "Rips/PS/Field", "Rips/Two", "Rips/Zips/c.zip"]);
+  assert.deepEqual(fg.groups.map(g => g.key), ["Rips/dl/rip.7z", "Rips/Long", "Rips/One", "Rips/PS/Battle", "Rips/PS/Field", "Rips/Two", "Rips/Zips/c.zip"]);
   const of = k => fg.groups.find(g => g.key === k).files;
   assert.deepEqual(of("Rips/Long"), ["Rips/Long/Disc 1/a.minipsf", "Rips/Long/Disc 2/b.minipsf"], "two discs, one game");
   assert.deepEqual(of("Rips/PS/Field"), ["Rips/PS/Field/a.minipsf", "Rips/PS/x.psflib"], "the library one folder up goes with each game under it");
@@ -2555,8 +2550,9 @@ test("import a folder: one game per folder holding music, Disc folders and a lib
   assert.deepEqual(of("Rips/Two"), ["Rips/Two/01.spc", "Rips/Two/Track 2.spc", "Rips/Two/Track 10.spc"], "number order");
   assert.deepEqual(of("Rips/One"), ["Rips/One/01.spc", "Rips/One/02.spc", "Rips/One/NOEXT"], "a file with no extension is tried");
   assert.equal(fg.groups.find(g => g.key === "Rips/Zips/c.zip").zip, true);
-  assert.equal(fg.other, 3, "cover.jpg, info.txt, rip.7z counted; the system's files not");
-  assert.deepEqual(fg.archives, ["rip.7z"]);
+  assert.equal(fg.groups.find(g => g.key === "Rips/dl/rip.7z").zip, true, "a .7z is a game of its own, as a zip is (retro-player#15)");
+  assert.equal(fg.other, 2, "cover.jpg, info.txt counted; the system's files not");
+  assert.equal(fg.archives, undefined, "no archive is left aside any more");
   assert.deepEqual(fg.midis, ["Rips/Midi/song.mid"]);
   assert.equal(fg.cut, false);
   // limits: 4 files allowed — the first game (2) and the second (3) would make 5: one game, never part of the next
@@ -2564,16 +2560,15 @@ test("import a folder: one game per folder holding music, Disc folders and a lib
   assert.deepEqual(cut, {keys: ["Rips/One"], cut: true});
   const heavy = j(app.run("(() => { const g = folderGroups([{name: 'a.vgm', nrPath: 'R/A/a.vgm', size: 3 * 2 ** 30}, {name: 'b.vgm', nrPath: 'R/B/b.vgm', size: 3 * 2 ** 30}], {files: 5000, bytes: 4 * 2 ** 30, part: 2 ** 40}); return {keys: g.groups.map(x => x.key), cut: g.cut}; })()"));
   assert.deepEqual(heavy, {keys: ["R/A"], cut: true}, "4 GB: the second 3 GB game is left out");
-  const notes = j(app.run("folderNotes({other: 2, archives: ['x.rar'], cut: true, groups: [1], midis: [1]}, {other: 3, stopped: true, failed: ['A/1.spc (couldn\\'t download)']})"));
+  const notes = j(app.run("folderNotes({other: 2, cut: true, groups: [1], midis: [1]}, {other: 3, stopped: true, failed: ['A/1.spc (couldn\\'t download)']})"));
   assert.deepEqual(notes, ["Stopped: the games copied before Stop were imported. Pick the folder again for the rest (games already in are skipped).",
     "This folder is very large: importing the first 5,000 files. Pick a smaller folder for the rest.", "couldn't copy A/1.spc (couldn't download)",
-    "5 other files left alone", archiveLaterLineText("rar"), "MIDI files: pick them separately"]);
+    "5 other files left alone", "MIDI files: pick them separately"]);
   // every chip kind's file type and its set libraries are on the list the Retro shell copies (app-player FolderPick.swift exts)
   const exts = j(app.run("FOLDER_IMPORT_EXTS")), kinds = j(app.run("Object.values(CHIPS).map(c => c.ext.slice(1))"));
-  for (const e of kinds.concat(["zip", "nsfe", "minipsf", "psflib", "psf2lib", "minipsf2", "usflib", "miniusf", "vgz", "m3u", "m3u8"])) assert.ok(exts.includes(e), e);
+  for (const e of kinds.concat(["zip", "7z", "rar", "rsn", "nsfe", "minipsf", "psflib", "psf2lib", "minipsf2", "usflib", "miniusf", "vgz", "m3u", "m3u8"])) assert.ok(exts.includes(e), e);
   assert.equal(new Set(exts).size, exts.length, "no repeats");
 });
-const archiveLaterLineText = ext => "This is a ." + ext + " archive. Unpack it in Files (tap it), then use ＋ Import › Import a folder… on the folder.";
 
 test("import a folder: the screen opens before anything is read, each game is read on its own (listed, let go, read again at its turn), a game already in is not read at all", async () => {
   const app = await incomingApp();
@@ -2651,7 +2646,7 @@ test("import a folder from the Retro shell: its copy progress opens the screen w
   app.run("delete window.Capacitor");
 });
 
-test("import a folder: a real rip folder (copied out of music-downloads when it is on this machine) — two games, the notes and the archive left alone", async t => {
+test("import a folder: a real rip folder (copied out of music-downloads when it is on this machine) — two games, the notes left alone (its .7z is a game card of its own since retro-player#15)", async t => {
   const rips = process.env.NR_RIPS || path.join(process.env.HOME || "", "work/night-roll/music-downloads");
   const a = path.join(rips, "snes/axelay/x"), b = path.join(rips, "nes/1943");
   if (!existsSync(a) || !existsSync(b)) { t.skip("no rip folder on this machine"); return; }
@@ -2662,10 +2657,10 @@ test("import a folder: a real rip folder (copied out of music-downloads when it 
   app.context.__pick = pick.map(([p, bytes]) => Object.assign(new Blob([bytes]), {name: p.split("/").pop(), nrPath: p}));
   await drive(app, "openPickedFileList(__pick)");
   const q = j(app.run("S.__queued"))[0];
-  assert.deepEqual(q.map(x => x.kind).sort(), ["nsf", "spc"], "one game per folder");
+  assert.deepEqual(q.filter(x => x.kind).map(x => x.kind).sort(), ["nsf", "spc"], "one game per folder");
   const spc = q.find(x => x.kind === "spc");
   assert.equal(spc.titles.length, readdirSync(a).filter(n => /\.spc$/i.test(n)).length, "every song of the SPC set listed");
-  assert.match(app.run("S.infoFull"), /2 other files left alone · This is a \.7z archive/);
+  assert.match(app.run("S.infoFull"), /other files? left alone/);
 });
 
 test("nsfTwins (For Claude #47): same name and song count, or same song count, title, load and init — never across folders, never on song count alone", async () => {
@@ -4324,7 +4319,7 @@ const inboxShell = (app, files) => {
   // the queue's start and end as impQueueRun makes them (q.inbox from S.impInboxIn; every game in; answered by impInboxSay)
   app.run(`impQueueRun = async (albums, open, resume, feed) => { const q = S.impQueue = {albums: [], batch: S.impInboxIn && S.impInboxIn.batch, inbox: S.impInboxIn, done: false};
     if (q.inbox) q.inbox.ran = true;
-    await feed(x => { q.albums.push({label: x.label, st: x.already ? "already" : "waiting", ok: 0, bad: [], msg: "", src: x}); return true; }, () => {}, async () => {});
+    await feed(x => { q.albums.push({label: x.label, st: x.already ? "already" : x.failed ? "failed" : "waiting", ok: 0, bad: [], msg: x.failed || "", src: x}); return true; }, () => {}, async () => {});
     for (const a of q.albums) if (a.st === "waiting") { a.st = "done"; a.ok = a.count || 1; }
     q.done = true; impBatchDone(q.batch, impInboxSay(q)); }`);
 };
@@ -4357,7 +4352,7 @@ test("Import folder: an inbox batch goes the folder pick's way with the music on
   assert.equal(by.i1.ok, true); assert.equal(by.i1.songs, 1);
   assert.equal(by.i2.ok, true); assert.ok(by.i2.songs >= 1, "a loose file is a game");
   assert.equal(by.i3.ok, true); assert.equal(by.i3.songs, 1);
-  assert.equal(by.i4.ok, false); assert.match(by.i4.reason, /^Gone\.zip: couldn't read it \(HTTP 404\)$/);
+  assert.equal(by.i4.ok, false); assert.match(by.i4.reason, /^Gone\.zip: Couldn't be read \(HTTP 404\)\.$/, "a card of its own, ✗ and why (retro-player#15)");
   assert.deepEqual([by.i5.ok, by.i5.songs], [true, 1], "the MIDI is kept as a song");
   assert.ok(app.run(`draftKeys().includes("local/tune.mid")`), "as a local draft");
   assert.equal(app.context.__openedDraft, 0, "and not opened over the song that plays");

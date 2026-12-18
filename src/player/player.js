@@ -38,6 +38,7 @@ import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
+import { ARCHIVE_CREDIT } from "../import/archive.js";
 import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
@@ -53,7 +54,7 @@ const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuf
 export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
 export function playerTabOf(t) { return t === "about" ? "help" : PLAYER_TABS.includes(t) ? t : "library"; } // "about" was this tab's name: anything that still holds it opens Help
 export const REPEAT_MODES = ["all", "one", "off"];
-export const FORMATS = "NSF · NSFe · GBS · SPC · VGM · VGZ · PSF · PSF2 · USF · MIDI · zip";
+export const FORMATS = "NSF · NSFe · GBS · SPC · VGM · VGZ · PSF · PSF2 · USF · MIDI · zip · 7z · rar · rsn";
 
 export function playerPrefsLoad() {
   const p = S.player;
@@ -1978,6 +1979,7 @@ function renderHelp(body) {
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
   body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep, Pocket Tides and Glass Meridian are Night Roll's own albums, not games: original songs written in Night Roll, played here with the same instruments they were written on."));
   body.appendChild(p("Instrument samples: FluidR3_GM (Frank Wen), via midi-js-soundfonts by Benjamin Gleitzman, CC BY 3.0 (creativecommons.org/licenses/by/3.0/us/)."));
+  body.appendChild(p(ARCHIVE_CREDIT));
   body.appendChild(p("Night Roll, the piano-roll editor these tools come from, is a separate iPad app."));
   body.appendChild(nrAppsBlock(null, true)); // the other Night Roll apps, with App Store links
 }

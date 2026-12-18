@@ -24,9 +24,10 @@ function metLoad() {
   if (m.follow !== "free" && m.follow !== "trial") m.follow = "follow";
   return m;
 }
-export const metSave = () => localStorage.setItem("ff1roll-met",
+// a device pref: a full store (QuotaExceededError) keeps it for this session only, never fails the song that set it
+export const metSave = () => { try { localStorage.setItem("ff1roll-met",
   JSON.stringify({bpm: met.bpm, num: met.num, den: met.den, sub: met.sub, accents: met.accents,
-                  follow: met.follow, nudge: met.nudge, countIn: met.countIn}));
+                  follow: met.follow, nudge: met.nudge, countIn: met.countIn})); } catch (err) { /* full: this session only */ } };
 export function metDefaultAccents() { // beat 1 accented; compound meters accent each group of 3
   return Array.from({length: met.num}, (_, i) =>
     i === 0 ? 2 : (met.den >= 8 && met.num % 3 === 0 && i % 3 === 0) ? 2 : 1);
