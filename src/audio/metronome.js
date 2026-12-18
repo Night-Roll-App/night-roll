@@ -177,19 +177,22 @@ export function applyMetMode() {
   S.metLastWhen = -1;
   metSave();
 }
-// Opening the panel in follow mode: the meter boxes and beat cells show THIS song's meter (they
-// were set once at boot, before any song, and kept the last song's meter). An edited pattern of
-// the same meter is kept; another meter gets its default accents.
+// Follow mode: the meter boxes and beat cells show THIS song's meter (they were set once at
+// boot, before any song, and kept the last song's meter, so a 6/8 song after a 4/4 one clicked
+// with no accent on 4). Runs when the notes declare a meter and when the panel opens. An edited
+// pattern of the same meter is kept; another meter gets its default accents.
 export function metMirrorSong() {
   if (met.follow !== "follow" || !S.song) return;
   const [n, d] = effTs();
   if (n === met.num && d === met.den && met.accents.length === n) return;
   met.num = n; met.den = d;
-  document.getElementById("metnum").value = String(n);
-  document.getElementById("metden").value = String(d);
   met.accents = metDefaultAccents();
-  metBuildCells();
   metSave();
+  const num = typeof document !== "undefined" && document.getElementById("metnum");
+  if (!num) return; // query tools load songs with no panel
+  num.value = String(n);
+  document.getElementById("metden").value = String(d);
+  metBuildCells();
 }
 
 export async function metStart() {

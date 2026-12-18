@@ -106,6 +106,7 @@ import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
 import { fileKey } from "../midi/parse.js";
 import { songLS } from "../platform/songstore.js";
+import { metMirrorSong } from "../audio/metronome.js";
 
 export function rememberRecentSong(key) {
   if (LINK_SONGS || !key || isUnsaved(key)) return;
@@ -127,6 +128,7 @@ export function finalizeNotesImpl() {
   // below — loadNotes' first resolveNote ran with no frame, exactly the meter's
   // old menu bug
   S.declaredPickup = declaredPickupOf(S.rollnotes);
+  metMirrorSong(); // a following click takes this song's meter and its accents (the native app does the same)
   // chop directives (raw-capture coordinates) carve the displayed song
   let chopChanged = false;
   if (S.song) {
