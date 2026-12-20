@@ -1,0 +1,1 @@
+- Record the microphone onto an audio track: select an audio track and tap ● (or R), or tap ＋∿ → Record with the microphone for a new track. The take lands in time with the song, one undo removes it, and it is saved with the song like an imported file. Use headphones; speed must be 100%; Settings › Other › Mic timing trim corrects a device that records late.

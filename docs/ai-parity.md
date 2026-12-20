@@ -163,6 +163,7 @@ silently.
 | Hide drum tracks (View ▾ → Display; session only, no annotation) | — | yes — nothing in the song changes | `hide_drum_tracks {on?}` | S |
 | Reorder tracks in the mixer | — | no — one drag; rare | — | — |
 | ＋∿ audio track (recording) | — | no — needs a file pick, which only your tap can open | — | — |
+| Record the microphone (● on an audio track, ＋∿ → Record with the microphone; story night-roll#61) | have (2026-12-21) | partly — readies a take (selects the audio track, says "tap ● to start") and stops one; never starts it: the count-in and the mic wait for his tap, and the take's sound never reaches Ask | `record_audio {track?, stop?}` | S |
 
 #### Exploring
 
@@ -198,7 +199,7 @@ silently.
 | Remove duplicate notes | — | yes | `edit_notes {op:"dedupe"}` | S |
 | Shape (volume inside a note: Swell / Fade / Swell–fade / Flat, lane points) | have (2026-10-06, docs/plans/2026-10-06-in-note-dynamics.md) | yes | `edit_notes {op:"shape", …, shape \| points}` | S |
 | 🎹 Keep that (last minute you noodled) | — | yes — your hands are on the keys, your voice is free | `keep_that {track?}` | S |
-| Record | — | no — the take is your playing; arming it by voice would start the count-in while you're still talking | — | — |
+| Record | — | no — the take is your playing; arming it by voice would start the count-in while you're still talking (a mic take: `record_audio` readies it, his ● starts it) | — | — |
 | Select / Pencil / Erase, pencil drag, score entry | — | no — finger tools; Ask uses exact-beat tools instead | — | — |
 | ♫ Insert chord | — | no — `write_notes` covers dictated chords, and the sheet would also write a chord band (a label) | — | — |
 | 🥁 Drum pattern | — | covered by the Drummer tool | — | — |

@@ -189,12 +189,12 @@ test.describe("mic record", () => {
         " if (Math.abs(ch[i]) > 0.1 && f - this.last > 0.15 * sampleRate) { this.last = f; this.port.postMessage(f); } } return true; } });";
       if (window.__tapCtx !== audio) { await audio.audioWorklet.addModule(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); window.__tapCtx = audio; }
       const tap = new AudioWorkletNode(audio, "nr-tap");
-      window.__tapF = []; tap.port.onmessage = e => __tapF.push(e.data);
+      window.__tapF = []; tap.port.onmessage = e => window.__tapF.push(e.data);
       const z = audio.createGain(); z.gain.value = 0;
       micRec.src.connect(tap); tap.connect(z); z.connect(audio.destination);
     }));
     expect(t.at).toBe(4 * 480 + 120);
-    const tapF = await page.evaluate(() => __tapF);
+    const tapF = await page.evaluate(() => window.__tapF);
     const sr = await page.evaluate(() => audio.sampleRate);
     const o = await clipOnsets(page, t.file);
     expect(o.status).toBe("ready");
@@ -349,7 +349,7 @@ test.describe("mic record", () => {
       await expect(page.locator("#cfTitle")).toHaveText("USE THE MICROPHONE?");
       await shot("2-reason");
       await page.click("#cfCancel");
-      await page.evaluate(() => { window.__gum = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Permission denied", "NotAllowedError")); localStorage.setItem("ff1roll-mic-ok", "1"); });
+      await page.evaluate(() => { window.__gum = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = () => Promise.reject(new window.DOMException("Permission denied", "NotAllowedError")); localStorage.setItem("ff1roll-mic-ok", "1"); });
       await page.click("#recbtn");
       await expect(page.locator("#cfTitle")).toHaveText("MICROPHONE BLOCKED");
       await shot("3-refused");
