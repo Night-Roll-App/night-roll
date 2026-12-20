@@ -72,6 +72,11 @@ export function playerPrefsLoad() {
     const fg = JSON.parse(localStorage.getItem(PREF + "fxgame") || "{}"); p.fxGame = {}; // a game's own choice, by game id
     if (fg && typeof fg === "object") for (const [k, v] of Object.entries(fg)) if (v === "skip" || v === "play") p.fxGame[k] = v;
   } catch (err) { /* private mode: defaults */ }
+  try { // where Up next came from, and the Playlists tab's open page (reopen what was open): their own try, a damaged one costs only itself
+    const q = JSON.parse(localStorage.getItem(PREF + "qsrc") || "null");
+    p.queueSrc = q && ["game", "list", "fav", "one"].includes(q.kind) ? {kind: q.kind, ...(typeof q.id === "string" ? {id: q.id} : {})} : {kind: "game"};
+    p.plOpen = localStorage.getItem(PREF + "plopen") || null;
+  } catch (err) { p.queueSrc = {kind: "game"}; }
   try { // its own try: a damaged list costs the folds, never the prefs above
     const f = JSON.parse(localStorage.getItem(PREF + "folded") || "[]");
     p.folded = Array.isArray(f) ? playerSystemIds().filter(id => f.includes(id)) : [];
@@ -275,6 +280,9 @@ export function gameOfPath(games, path) { return games.find(g => g.songs.some(([
 // moved out of the list), the rest of Up next becomes the list it was (the songs, or the effects) as it is now —
 // shuffled order kept, a newcomer at the end. A queue of one track (a search hit) is left as it is.
 export function playerQueueResync() {
+  const kind = (S.player.queueSrc || {}).kind || "game";
+  if (kind === "list" || kind === "fav") { listQueueResync(); return; } // a playlist is never turned into the whole game
+  if (kind !== "game") return; // "one": what was left of a deleted playlist stays as it is
   const run = S.albumRun;
   if (!run || run.album !== "queue" || !S.player.queueOrig) return;
   const cur = run.list[run.idx] && run.list[run.idx][1];
@@ -341,9 +349,11 @@ export function shuffled(list, firstPath) { // Fisher–Yates; the song that is 
   const first = list.find(([, p]) => p === firstPath);
   return first ? [first, ...rest] : rest;
 }
-export function playerQueueStart(songs, idx) {
+// src: where the songs came from — {kind: "game"} (the default: every older caller), {kind: "list", id}, {kind: "fav"}
+export function playerQueueStart(songs, idx, src) {
   if (!songs || !songs[idx]) return;
   const path = songs[idx][1];
+  playerQueueSrcSet(src || {kind: "game"});
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
   const list = S.player.shuffle ? shuffled(S.player.queueOrig, path) : S.player.queueOrig.slice();
   const at = list.findIndex(([, p]) => p === path);
@@ -370,17 +380,135 @@ export function playerPlayImported() {
   return true;
 }
 export function playerPlayFailed(err) { setInfo("couldn't play: " + (err && err.message || err)); }
-export function playerQueueFromCurrent() { // Prev/Next with no run: the game the open song belongs to becomes the queue
+export function playerQueueFromCurrent() { // Prev/Next with no run (after a relaunch): the playlist it came from when that still holds the song, else its game
   const games = playerGames();
   const g = gameOfPath(games, S.currentPath);
   if (!g) return null;
-  const songs = playerListOf(g, S.currentPath); // an effect: the effects (from song 1 skipped song 1, review S3)
+  const fromList = playerSrcSongs(S.player.queueSrc);
+  const listed = !!fromList && fromList.some(([, p]) => p === S.currentPath);
+  if (!listed) playerQueueSrcSet({kind: "game"});
+  const songs = listed ? fromList : playerListOf(g, S.currentPath); // an effect: the effects (from song 1 skipped song 1, review S3)
   const at = songs.findIndex(([, p]) => p === S.currentPath);
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
   const list = S.player.shuffle ? shuffled(S.player.queueOrig, S.currentPath) : S.player.queueOrig.slice();
   S.albumRun = {album: "queue", list, idx: Math.max(0, list.findIndex(([, p]) => p === S.currentPath)), passes: S.player.passes, gen: 0};
   albumStrip();
   return at;
+}
+// ---- a playlist or Favorites as the queue (retro-player#14; the store is ./lists.js)
+export function playerQueueSrcSet(src) {
+  S.player.queueSrc = src && ["game", "list", "fav", "one"].includes(src.kind) ? {kind: src.kind, ...(src.id ? {id: src.id} : {})} : {kind: "game"};
+  try { localStorage.setItem(PREF + "qsrc", JSON.stringify(S.player.queueSrc)); } catch (err) { /* full or private: this launch only */ }
+}
+// the songs a source plays now, [[title, path]] in its order (hidden entries left out); null for a game, or a playlist that went
+export function playerSrcSongs(src) {
+  if (!src || (src.kind !== "fav" && src.kind !== "list")) return null;
+  const paths = src.kind === "fav" ? listsFavPaths() : (listById(src.id) || {}).songs;
+  return paths ? listsResolve(playerGames(), paths).map(x => [x.title, x.path]) : null;
+}
+export function playerSrcName(src) { // "Favorites", the playlist's name, or "" (a game: Up next names the game itself)
+  if (!src) return "";
+  if (src.kind === "fav") return "Favorites";
+  const l = src.kind === "list" ? listById(src.id) : null;
+  return l ? l.name : "";
+}
+export function playerSrcOf(id) { return id === "fav" ? {kind: "fav"} : {kind: "list", id}; } // a page's id ("fav" or a playlist's) → a queue source
+// Play / Shuffle / a row on a playlist's page: that list, in its order, is Up next. shuffle: a random first song
+export function playerPlayList(id, idx, shuffle) {
+  const src = playerSrcOf(id), songs = playerSrcSongs(src);
+  if (!songs || !songs.length) { setInfo(id === "fav" ? "no favorites to play" : "nothing in this playlist to play"); return false; }
+  if (shuffle) { playerSetShuffle(true); idx = Math.floor(Math.random() * songs.length); }
+  playerQueueStart(songs, Math.max(0, Math.min(songs.length - 1, idx || 0)), src);
+  return true;
+}
+// After an add, remove, reorder or delete while that list plays: the song playing plays on (even one just taken out),
+// the rest of Up next becomes the list as it is now — in order, the playing song kept where it was if it left; shuffled,
+// the run's order minus what left, newcomers at the end. A deleted list leaves the queue as it stands ("one").
+export function listQueueResync() {
+  const run = S.albumRun, src = S.player.queueSrc;
+  if (!src || (src.kind !== "list" && src.kind !== "fav")) return;
+  const songs = playerSrcSongs(src);
+  if (!songs) { playerQueueSrcSet({kind: "one"}); playerBar(); return; }
+  if (!run || run.album !== "queue") return;
+  const was = run.list[run.idx], cur = was && was[1];
+  const want = new Set(songs.map(([, p]) => p));
+  let list;
+  if (S.player.shuffle) { const have = new Set(run.list.map(([, p]) => p)); list = run.list.filter(([, p]) => want.has(p) || p === cur).concat(songs.filter(([, p]) => !have.has(p))); }
+  else { list = songs.map(s => [s[0], s[1]]); if (cur && !want.has(cur)) list.splice(Math.min(run.idx, list.length), 0, [was[0], cur]); }
+  S.player.queueOrig = songs.map(s => [s[0], s[1]]);
+  if (!list.length) { albumClear(); return; }
+  run.list = list; run.idx = Math.max(0, list.findIndex(([, p]) => p === cur));
+  albumStrip();
+}
+// the 500 ms tick, a list's queue only: a song taken out of the list while it played leaves the run once it is no longer
+// the one playing — else Repeat all played it again on the next lap (review 3)
+export function listQueuePrune() {
+  const run = S.albumRun, kind = (S.player.queueSrc || {}).kind;
+  if (!run || run.album !== "queue" || !S.player.queueOrig || (kind !== "list" && kind !== "fav")) return false;
+  const cur = run.list[run.idx] && run.list[run.idx][1], keep = new Set(S.player.queueOrig.map(([, p]) => p));
+  const list = run.list.filter(([, p]) => keep.has(p) || p === cur);
+  if (list.length === run.list.length) return false;
+  run.list = list; run.idx = Math.max(0, list.findIndex(([, p]) => p === cur));
+  albumStrip();
+  return true;
+}
+// every change to a list goes through these: the store (./lists.js), then the queue when that list is playing
+function playerListsChanged(id) { // id: "fav" or a playlist's id
+  const src = S.player.queueSrc;
+  if (src && ((id === "fav" && src.kind === "fav") || (src.kind === "list" && src.id === id))) listQueueResync();
+}
+export function playerFavSet(path, on) {
+  listsFavSet(path, on);
+  playerListsChanged("fav");
+  return !!on;
+}
+export function playerListAdd(id, path) { // → "added" | "already" | null, said on the status line
+  const r = listAdd(id, path), l = listById(id);
+  if (r === "added") playerListsChanged(id);
+  if (r && l) setInfo((r === "added" ? "added to " : "already in ") + l.name);
+  return r;
+}
+export function playerListRemove(id, path) {
+  const l = listById(id);
+  if (!listRemove(id, path)) return false;
+  playerListsChanged(id);
+  setInfo("removed from " + l.name + ", still in your Library");
+  return true;
+}
+export function playerListReorder(id, from, to) { // places in the list's stored songs (playerListMove maps a visible row to them)
+  if (!listReorder(id, from, to)) return false;
+  playerListsChanged(id);
+  return true;
+}
+export function playerListDelete(id) { // after the question (playerListDeleteAsk); never a song
+  const l = listById(id);
+  if (!l || !listDelete(id)) return false;
+  playerListsChanged(id);
+  if (S.player.plOpen === id) playerPlOpenSet(null);
+  setInfo("deleted " + l.name + " — its songs stay in your Library");
+  return true;
+}
+export function playerPlOpenSet(id) { // the Playlists tab's open page, kept so it reopens after a relaunch
+  S.player.plOpen = id || null; S.player.plEdit = false;
+  try { if (id) localStorage.setItem(PREF + "plopen", id); else localStorage.removeItem(PREF + "plopen"); } catch (err) { /* full or private: this launch only */ }
+}
+// the car's list of lists (nowplaying.js nrCarPlayLists): Favorites first, then the playlists A–Z, visible songs only
+export function playerCarPlayLists() {
+  const out = [{id: "fav", title: "Favorites", songs: (playerSrcSongs({kind: "fav"}) || []).map(([t]) => t)}];
+  for (const l of listsSorted()) out.push({id: "list:" + l.id, title: l.name, songs: (playerSrcSongs({kind: "list", id: l.id}) || []).map(([t]) => t)});
+  return out;
+}
+export function playerCarPlayPlay(id, i) {
+  if (id === "fav" || /^list:/.test(id)) {
+    const src = id === "fav" ? {kind: "fav"} : {kind: "list", id: id.slice(5)}, songs = playerSrcSongs(src);
+    if (!songs || !songs[i]) return false;
+    playerQueueStart(songs, i, src);
+    return true;
+  }
+  const g = playerGames().find(x => x.id === id);
+  if (!g || !g.songs[i]) return false;
+  playerQueueStart(g.songs, i);
+  return true;
 }
 export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerProgress(); playerBar(); }
 // ⏮ (the button and the lock screen's previous-track): a music player's rule — past the first 3 s of the song it
@@ -412,8 +540,11 @@ export function playerSetShuffle(on) {
   S.player.shuffle = !!on;
   const run = S.albumRun;
   if (run && S.player.queueOrig) {
-    const cur = run.list[run.idx] && run.list[run.idx][1];
+    const was = run.list[run.idx], cur = was && was[1], at = run.idx;
     run.list = on ? shuffled(S.player.queueOrig, cur) : S.player.queueOrig.map(s => [s[0], s[1]]);
+    // a playing song taken out of its playlist is in the run, not in the list: it stays the one playing (shuffled:
+    // first; in order: where it was) — else the index fell to 0 and Up next named another song as playing (review 3)
+    if (cur && !run.list.some(([, p]) => p === cur)) { if (on) run.list.unshift([was[0], cur]); else run.list.splice(Math.min(at, run.list.length), 0, [was[0], cur]); }
     run.idx = Math.max(0, run.list.findIndex(([, p]) => p === cur));
     albumStrip();
   }
@@ -444,7 +575,7 @@ export function playerRemoveGame(game) {
   if (!game || !game.local) return;
   const keys = game.songs.concat(game.effects || []).map(([, k]) => k); // its sound effects go with it
   if (S.currentPath && keys.includes(S.currentPath)) { // the open song goes with its album: stop, drop the run, leave nothing open (never a jump to another album's song)
-    stop(); albumClear();
+    stop(); albumClear(); playerQueueSrcSet({kind: "game"});
     S.currentPath = ""; S.player.pausedAt = 0; S.player.np = null;
   } else if (S.albumRun) { // another album: the open song plays on, its tracks leave Up next
     const run = S.albumRun, cur = run.list[run.idx] && run.list[run.idx][1];
@@ -459,6 +590,7 @@ export function playerRemoveGame(game) {
   }
   cloudForget(game.folder); // Settings › iCloud: nothing of it starts going up now (what is already in iCloud stays)
   coverForget(game.id); // its picture and its object URL go with it
+  listQueueResync(); // a playlist playing: its songs from this game are hidden now (they come back with the game)
   setInfo("removed " + game.title + " from this device");
 }
 
@@ -479,7 +611,7 @@ export function playerBar() {
   const game = S.currentPath ? gameOfPath(playerGames(), S.currentPath) : null;
   now.textContent = S.currentPath ? songTitleOf(S.currentPath) : "Night Roll Retro Player";
   $("playergame").textContent = game ? game.title : "";
-  $("playerpos").textContent = run ? (run.idx + 1) + " of " + run.list.length : "";
+  $("playerpos").textContent = run ? playerPosLine(run) : "";
   $("playershuffle").classList.toggle("on", S.player.shuffle);
   $("playershuffle").setAttribute("aria-pressed", String(S.player.shuffle));
   const rep = $("playerrepeat");
@@ -498,6 +630,11 @@ export function playerBar() {
   const art = game ? coverArtData(game.id, playerBar) : null; // the game's cover on the lock screen, the app's icon until it is ready
   nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: playerNowArtist(game, S.currentPath), album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(art ? {art} : {}), ...(times || {})});
 }
+// "3 of 8", and the playlist it plays from: "3 of 8 in Favorites"
+export function playerPosLine(run) {
+  const name = playerSrcName(S.player.queueSrc);
+  return (run.idx + 1) + " of " + run.list.length + (name ? " in " + name : "");
+}
 // the Library's now-playing strip (plan §3.1, step 6): small cover, song, game, play/pause — the sheet covers the
 // whole phone, bar and all, so this is the only pause in reach while he browses. Hidden when no song is open. The
 // cover is redrawn only when the game or its picture changes (playerBar runs on every state change); a picture that
@@ -508,7 +645,7 @@ export function playerStrip(game, waiting) {
   strip.hidden = false;
   const song = songTitleOf(S.currentPath), run = S.albumRun;
   $("playerstripsong").textContent = song;
-  $("playerstripgame").textContent = [game ? game.title : "", run ? (run.idx + 1) + " of " + run.list.length : ""].filter(Boolean).join(" · ");
+  $("playerstripgame").textContent = [game ? game.title : "", run ? playerPosLine(run) : ""].filter(Boolean).join(" · ");
   const cov = $("playerstripcover"), key = game ? game.id + "|" + game.title + "|" + game.system + "|" + (game.art || "") : "";
   if (cov && cov.dataset && cov.dataset.game !== key) { cov.dataset.game = key; coverFill(cov, game); }
   const on = !!S.playing || !!waiting;
@@ -1683,11 +1820,14 @@ function renderQueue(body) {
   const row = document.createElement("div"); row.className = "row psnext";
   const h = head("UP NEXT · " + next.length + " song" + (next.length === 1 ? "" : "s") + (S.player.shuffle ? " · shuffled" : "")); h.style.flex = "1";
   const clear = document.createElement("button"); clear.id = "playerclear"; clear.textContent = "Clear"; clear.setAttribute("aria-label", "Clear Up next (this song keeps playing)");
-  clear.addEventListener("click", () => { albumClear(); playerBar(); playerSheetRender(); setInfo("Up next cleared — this song keeps playing"); });
+  clear.addEventListener("click", () => { albumClear(); playerQueueSrcSet({kind: "game"}); playerBar(); playerSheetRender(); setInfo("Up next cleared — this song keeps playing"); });
   row.append(h, clear);
   body.appendChild(row);
   const why = document.createElement("p"); why.className = "meta pstatus";
-  why.textContent = "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
+  const from = playerSrcName(S.player.queueSrc);
+  why.id = "playerqwhy";
+  why.textContent = from ? "Playing from " + from + ". These play after this song; tap one to jump to it." // a playlist or Favorites: its own order
+    : "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
   body.appendChild(why);
   if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
   next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerProgress(); playerSheetClose(); })));
@@ -2050,7 +2190,7 @@ export function initPlayer1() {
   // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way. A song
   // still loading counts as playing: a remote pause cancels it, as the bar's own ▶ does
   nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
-  nowPlayingCarPlayHooks({games: playerGames, play: (id, i) => { const g = playerGames().find(x => x.id === id); if (!g || !g.songs[i]) return false; playerQueueStart(g.songs, i); return true; }});
+  nowPlayingCarPlayHooks({games: playerGames, play: playerCarPlayPlay, lists: playerCarPlayLists}); // play: a game's id, or "fav" / "list:<id>"
   // Not while the import screen covers the Library: a job changes a hundred times a song, and each render rebuilt
   // every game and song button of a sheet nobody could see — the thread was busy and WebKit dropped taps on the
   // import screen as hovers over changing content (Josh, iPad, 2026-11-29: "every fifth or tenth click"). Done
@@ -2072,6 +2212,7 @@ export function initPlayer1() {
     if (moved) { S.player.np = null; S.player.pausedAt = 0; } // before the bar reads it: the last song's spot is not this one's
     playerProgress();
     listenTick(listenSnap(playerSongLen())); // listening time and plays (./listen.js): only while the song really rolls
+    listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
     if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
     if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }

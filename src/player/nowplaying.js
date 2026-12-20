@@ -68,9 +68,12 @@ export function nowPlayingLatencyWatch(set) {
 }
 // CarPlay (app-player CarPlaySceneDelegate.swift, off until Apple grants the entitlement): the car's list asks the
 // page for the library and starts a track the way a tap in the Library does. h: {games: () => playerGames(),
-// play: (id, index) => bool}
+// play: (id, index) => bool, lists: () => [{id, title, songs: [titles]}]}. play's id is a game's, or "fav" / "list:<id>"
+// for Favorites and a playlist (retro-player#14); nrCarPlayLists lists those, Favorites first (the shell showing them is
+// native work still to do)
 export function nowPlayingCarPlayHooks(h) {
   if (typeof window === "undefined") return;
   window.nrCarPlayLibrary = () => JSON.stringify(h.games().map(g => ({id: g.id, title: g.title, system: g.system || null, songs: g.songs.map(([t]) => t)})));
   window.nrCarPlayPlay = (id, index) => !!h.play(id, index);
+  if (h.lists) window.nrCarPlayLists = () => JSON.stringify(h.lists());
 }

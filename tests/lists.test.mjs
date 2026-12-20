@@ -129,3 +129,114 @@ test("lists: a changed zip replaces its album and the lists follow each song to 
   two.run("impTrashPurge()");
   assert.deepEqual(j(two.run("listsFavPaths()")), [NEW[0]], "and a second run changes nothing");
 });
+
+// a node of the open sheet by id, or every node with a class (the harness's querySelectorAll answers [])
+const FIND = `globalThis.__byId = id => { let hit = null; const w = el => { if (hit || !el) return; if (el.id === id) { hit = el; return; } for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); w(document.getElementById("playermenubody")); return hit; };
+  globalThis.__byCls = (cls, root) => { const out = []; const w = el => { if (!el || !el.classList) return; if (el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root || document.getElementById("playerbody")); return out; };`;
+const runPaths = app => j(app.run("S.albumRun ? S.albumRun.list.map(s => s[1]) : null"));
+const playing = app => app.run("S.albumRun.list[S.albumRun.idx][1]");
+
+test("lists: a playlist across games is the queue: Next, Previous, Shuffle and Repeat stay in it, from nr-remote-command and the car's hooks too", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  const id = app.run(`const id = listCreate("Trip"); for (const p of ${JSON.stringify([A, C, D, B])}) listAdd(id, p); id`);
+  app.run(`playerPlayList("${id}", 0)`);
+  await settle();
+  assert.deepEqual(runPaths(app), [A, C, D, B], "three games, in the playlist's order");
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "list", id});
+  assert.equal(app.store.get("nr-player-qsrc"), JSON.stringify({kind: "list", id}), "kept for a relaunch");
+  app.run("playerBar()");
+  assert.equal(app.el("playerpos").textContent, "1 of 4 in Trip");
+  app.run("playerNext()"); await settle();
+  assert.equal(app.run("S.currentPath"), C, "Next: the playlist's next song, another game's");
+  app.winDispatch({type: "nr-remote-command", name: "next"}); await settle();
+  assert.equal(app.run("S.currentPath"), D, "the lock screen's next");
+  app.winDispatch({type: "nr-remote-command", name: "prev"}); await settle();
+  assert.equal(app.run("S.currentPath"), C, "the lock screen's previous");
+  app.run('S.player.repeat = "all"; S.albumRun.idx = 3; albumAdvanceImpl()'); await settle();
+  assert.equal(app.run("S.currentPath"), A, "Repeat all wraps inside the playlist");
+  app.run('S.player.repeat = "one"; albumAdvanceImpl()'); await settle();
+  assert.equal(app.run("S.currentPath"), A, "Repeat one");
+  app.run('S.player.repeat = "off"; S.albumRun.idx = 3; albumAdvanceImpl()'); await settle();
+  assert.equal(app.run("S.albumRun"), null, "Repeat off stops after its last song");
+  app.run('S.player.repeat = "all"');
+  // Up next says where it came from
+  app.run(`playerPlayList("${id}", 1)`); await settle();
+  app.run('S.player.tab = "queue"; playerSheetRender()');
+  assert.match(app.run('__byId("playerqwhy").textContent'), /^Playing from Trip\./);
+  app.run("playerSetShuffle(true)");
+  assert.equal(playing(app), C, "Shuffle keeps the song playing");
+  assert.deepEqual(runPaths(app).slice().sort(), [A, B, C, D].sort(), "Shuffle stays inside the playlist");
+  app.run("playerSetShuffle(false)");
+  assert.deepEqual(runPaths(app), [A, C, D, B]);
+  // the car: Favorites and the playlists, and a play by "list:<id>"
+  app.run(`listsFavSet("${D}", true)`);
+  assert.deepEqual(j(JSON.parse(app.run("window.nrCarPlayLists()"))), [{id: "fav", title: "Favorites", songs: ["Zone"]}, {id: "list:" + id, title: "Trip", songs: ["Title", "Cave", "Zone", "Town"]}]);
+  assert.equal(app.run(`window.nrCarPlayPlay("list:${id}", 2)`), true); await settle();
+  assert.equal(app.run("S.currentPath"), D);
+  assert.deepEqual(runPaths(app), [A, C, D, B]);
+  assert.equal(app.run(`window.nrCarPlayPlay("fav", 0)`), true); await settle();
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "fav"});
+  assert.equal(app.run(`window.nrCarPlayPlay("list:nope", 0)`), false);
+  assert.equal(app.run(`window.nrCarPlayPlay("pub:Cave Run", 1)`), true, "a game's id still plays the game"); await settle();
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "game"});
+  // Next with no run (a relaunch): the playlist it came from, while it holds the song
+  app.run(`playerPlayList("${id}", 2)`); await settle();
+  app.run("S.albumRun = null; S.loadCalls = []; playerNext()"); await settle();
+  assert.deepEqual(runPaths(app), [A, C, D, B], "rebuilt from the playlist");
+  assert.equal(app.run("S.currentPath"), B);
+  app.run(`S.albumRun = null; S.currentPath = "${E}"; playerNext()`); await settle();
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "game"}, "a song the list does not hold: its game");
+  assert.deepEqual(runPaths(app).sort(), [C, E].sort(), "its game");
+});
+
+test("lists: a one-game playlist is not turned into the whole game by a resync; an edit while it plays follows without a restart", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app);
+  const id = app.run(`const id = listCreate("Sky"); listAdd(id, "${B}"); id`);
+  app.run(`playerPlayList("${id}", 0)`); await settle();
+  app.run("playerQueueResync()"); // an effects move or a mode change
+  assert.deepEqual(runPaths(app), [B], "still the playlist, not Sky Quest");
+  app.run("S.loadCalls = []");
+  assert.equal(app.run(`playerListAdd("${id}", "${A}")`), "added");
+  assert.deepEqual(runPaths(app), [B, A], "an add joins Up next");
+  assert.equal(app.run("S.infoFull"), "added to Sky");
+  assert.equal(app.run(`playerListAdd("${id}", "${A}")`), "already");
+  assert.equal(app.run("S.infoFull"), "already in Sky");
+  app.run(`playerListAdd("${id}", "${D}")`);
+  assert.equal(app.run(`playerListReorder("${id}", 2, 0)`), true);
+  assert.deepEqual(runPaths(app), [D, B, A], "a reorder: Up next in the new order");
+  assert.equal(playing(app), B, "the same song still playing");
+  assert.equal(app.run(`playerListRemove("${id}", "${B}")`), true, "the playing song taken out");
+  assert.match(app.run("S.infoFull"), /removed from Sky, still in your Library/);
+  assert.equal(playing(app), B, "it plays on");
+  assert.deepEqual(j(app.run("S.loadCalls")), [], "nothing restarted");
+  assert.deepEqual(j(app.run("S.player.queueOrig")).map(s => s[1]), [D, A]);
+  app.run("playerSetShuffle(true)");
+  assert.equal(playing(app), B, "Shuffle on: NOW PLAYING stays that song");
+  app.run("playerSetShuffle(false)");
+  assert.equal(playing(app), B, "Shuffle off: still that song");
+  assert.deepEqual(runPaths(app), [B, D, A], "first, where Shuffle on had put it");
+  app.run('S.player.repeat = "all"; albumAdvanceImpl()'); await settle();
+  assert.equal(app.run("S.currentPath"), D);
+  assert.equal(app.run("listQueuePrune()"), true, "the tick takes the removed song out once it stopped");
+  assert.deepEqual(runPaths(app), [D, A]);
+  app.run("albumAdvanceImpl()"); await settle();
+  app.run("albumAdvanceImpl()"); await settle();
+  assert.ok(!j(app.run("S.loadCalls")).includes(B), "a whole lap of Repeat all never plays it again");
+  // the dock heart off while Favorites plays: the same rule
+  app.run(`listsFavSet("${A}", true); listsFavSet("${C}", true)`);
+  app.run(`playerPlayList("fav", 0)`); await settle();
+  assert.equal(app.run("S.currentPath"), C, "newest first");
+  app.run(`playerFavSet("${C}", false); playerSetShuffle(true)`);
+  assert.equal(playing(app), C);
+  app.run("playerSetShuffle(false)");
+  // deleting the playing playlist leaves the queue as it stands, and nothing rebuilds it
+  app.run(`playerPlayList("${id}", 0)`); await settle();
+  assert.equal(app.run(`playerListDelete("${id}")`), true);
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "one"});
+  assert.deepEqual(runPaths(app), [D, A]);
+  app.run("playerQueueResync()");
+  assert.deepEqual(runPaths(app), [D, A], "a leftover is not turned into a game");
+  assert.equal(app.run("playerGames().length"), 3, "no song left the Library");
+});
