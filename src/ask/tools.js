@@ -1653,7 +1653,8 @@ export function askSetEffects(a) {
     if (given("limiter")) { m.limiter = askActTruthy(a.limiter); notes.push("limiter " + (m.limiter ? "on" : "off")); }
     S.song.mix = m;
   }
-  if (!saveFxDirs(ti !== null ? [ti] : [], touchMix)) throw new Error(askWritableGate() || "effects can't change on this song");
+  const what = (ti !== null ? (S.song.tracks[ti].name || "track " + (ti + 1)) + " " : "") + notes.join(", ");
+  if (!saveFxDirs(ti !== null ? [ti] : [], touchMix, what)) throw new Error(askWritableGate() || "effects can't change on this song");
   if (mixerIsOpen()) renderMixer(); // here, not in saveFxDirs: a slider release must keep its focus
   return {ok: true, note: (ti !== null ? (S.song.tracks[ti].name || "track " + (ti + 1)) + ": " : "master: ") + notes.join(", ") + " (one undo restores it)"};
 }

@@ -5854,7 +5854,10 @@ Web only; the native app is not checked.
 - **Export**: `renderSongOffline` and the realtime path go through the same
   stage (`fxMasterWire`/`fxOut`); `bounceTailSec()` adds the room's length
   when any send or CC91 is on.
-- **Undo**: one `saveFxDirs` per slider release / Limiter tap / Ask call.
+- **Undo**: one `saveFxDirs` per slider release / Limiter tap / Ask call, named for undo/redo's line
+  (`what`: "pulse1 reverb 35%", "Limiter on"). A run of arrow keys on one slider is one step, committed on blur
+  or 600 ms after the last key (`mixerFxWire`); a double-click resets the slider. An open Mixer re-renders once
+  the song's annotations load (`setSong`'s notesReady), so a Mixer reopened at launch shows the saved values.
   Versions keep the tombstones (`tombs`), so going back restores a removed
   mix: line too (R3).
 - **Tests**: tests/mixer-fx.test.mjs (vm: format, gates, undo, graph,

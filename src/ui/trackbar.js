@@ -126,9 +126,9 @@ function writeTrackDir(ti) {
 // Mixer effects (#62): the write doors. Tracks' rev/eq (already on S.song.tracks) and/or the master's S.song.mix go
 // to their directives as ONE undo step. Refused (false, no undo entry) where effects cannot be changed: a published
 // song with no local copy, a capture, a starter, link mode, Compare's repo side — disabled controls are not the guard.
-export function saveFxDirs(tis, mix) {
+export function saveFxDirs(tis, mix, what) { // what: the change in words, for undo/redo's line ("Limiter on")
   if (!S.song || !editableSong() || !fxApplies()) return false;
-  pushUndo({kind: "anno", json: annoSnapshot()});
+  pushUndo(what ? {kind: "anno", json: annoSnapshot(), what} : {kind: "anno", json: annoSnapshot()});
   for (const ti of tis) writeTrackDir(ti);
   if (mix) writeMixDir();
   finalizeNotes();
@@ -136,8 +136,8 @@ export function saveFxDirs(tis, mix) {
   updateSyncBtn();
   return true;
 }
-export function saveTrackFx(ti) { return saveFxDirs([ti], false); }
-export function saveMixDir() { return saveFxDirs([], true); }
+export function saveTrackFx(ti, what) { return saveFxDirs([ti], false, what); }
+export function saveMixDir(what) { return saveFxDirs([], true, what); }
 // one mix: entry per song; the one it replaces is tombstoned (a published entry would otherwise come back on reload,
 // and "both default = no entry" could never switch a published limiter off — #62 review R4)
 function writeMixDir() {

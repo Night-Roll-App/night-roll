@@ -12,6 +12,7 @@ import { saveRecentSongsRaw } from "../platform/base.js";
 import { RECENT_MAX } from "../platform/base.js";
 import { S } from "../state.js";
 import { wmRestoreOpen } from "../ui/wm.js";
+import { mixerIsOpen, renderMixer } from "../ui/mixer.js";
 import { pwSongChanged } from "../ui/part-takes.js";
 import { prof } from "../state.js";
 import { barTicks } from "../model/rollnotes.js";
@@ -623,6 +624,9 @@ export function setSong(parsed, key) {
     const opened = S.song;
     Promise.resolve(S.song.notesReady).then(() => {
       if (S.song !== opened) return;
+      // an open Mixer (reopened at launch, or left open across songs) drew before the annotations loaded: draw it
+      // again now, so its volumes and effects are the song's (#62 UI review)
+      if (mixerIsOpen()) renderMixer();
       const g = showOnlyLeftover();
       if (g) setInfo(savedHiddenTracks().length + " tracks are saved hidden — every track but " + g.name + " (the old Show only saved that). Hold " + g.name + " › Unhide to bring them back");
     }).catch(() => {});

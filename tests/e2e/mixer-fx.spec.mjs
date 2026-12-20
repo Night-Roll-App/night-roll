@@ -310,7 +310,9 @@ test.describe("mixer effects: save, reload, Versions, publish", () => {
     const bands = () => page.evaluate(async b => window.__m.bandsDb(await window.__render(), 0.2, b), B);
     const pre = await bands();
     await reopen(page);
-    await page.evaluate(() => openMixer());
+    // the Mixer was open, so it comes back by itself, drawn with the song's saved values once its annotations load
+    // (UI review 1: it showed 0 / 1.8 s / Limiter off until closed and opened again) — no openMixer() here
+    await page.waitForFunction(() => mixerIsOpen(), null, { timeout: 10000 });
     expect(await readMixer(page)).toEqual(before);
     expect(await fxTexts(page)).toEqual(["mix: revsize=2.4 limiter=1", "track: pulse1 rev=0.35 eq=6,0,0", "track: pulse2 eq=0,0,-4.5"]);
     const post = await bands();
@@ -379,6 +381,14 @@ test.describe("mixer effects: save, reload, Versions, publish", () => {
       }
     };
     await shoot("owned");
+    // phone, scrolled to the far end: the MASTER strip's right border is inside the scroller, not clipped (UI review 7)
+    const gap = await page.evaluate(() => {
+      const w = document.getElementById("mixerstrips"); w.scrollLeft = w.scrollWidth;
+      const m = w.lastElementChild.getBoundingClientRect(), r = w.getBoundingClientRect(), sh = w.closest(".sheet").getBoundingClientRect();
+      return { scroller: r.right - m.right, sheet: sh.right - m.right, vw: window.innerWidth - m.right };
+    });
+    console.log("FX: T2 phone end gap " + JSON.stringify(gap));
+    expect(Math.min(gap.scroller, gap.sheet, gap.vw)).toBeGreaterThanOrEqual(6); // was 2: the border sat on the scroller's edge
     await page.evaluate(async () => { await publishSong(songKey, ghHeaders("folder"), () => {}); });
     await page.evaluate(k => { songLS.removeItem("ff1roll-draft-" + k); localStorage.removeItem("ff1roll-draft-" + k); }, KEY);
     await reopen(page);
