@@ -132,7 +132,7 @@ test("lists: a changed zip replaces its album and the lists follow each song to 
 
 // a node of the open sheet by id, or every node with a class (the harness's querySelectorAll answers [])
 const FIND = `globalThis.__byId = id => { let hit = null; const w = el => { if (hit || !el) return; if (el.id === id) { hit = el; return; } for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); w(document.getElementById("playermenubody")); return hit; };
-  globalThis.__byCls = (cls, root) => { const out = []; const w = el => { if (!el || !el.classList) return; if (el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root || document.getElementById("playerbody")); return out; };`;
+  globalThis.__byCls = (cls, root) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root || document.getElementById("playerbody")); return out; };`;
 const runPaths = app => j(app.run("S.albumRun ? S.albumRun.list.map(s => s[1]) : null"));
 const playing = app => app.run("S.albumRun.list[S.albumRun.idx][1]");
 
@@ -239,4 +239,17 @@ test("lists: a one-game playlist is not turned into the whole game by a resync; 
   app.run("playerQueueResync()");
   assert.deepEqual(runPaths(app), [D, A], "a leftover is not turned into a game");
   assert.equal(app.run("playerGames().length"), 3, "no song left the Library");
+});
+
+const EVIL = `Mix <img src=x onerror="alert(1)">`;
+test("lists: a playlist name is text, never markup", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); app.run(FIND);
+  // a sheet line built from a name: set as text, the whole name read back, tag and all
+  app.run(`playerMenuShow([], [{text: ${JSON.stringify(EVIL)}, meta: "3 songs", checked: true, run: () => {}}], "Add to playlist")`);
+  const item = `__byCls("psmenuitem", document.getElementById("playermenubody"))[0]`;
+  assert.equal(app.run(`__byCls("psmilbl", ${item})[0].textContent`), EVIL);
+  assert.equal(app.run(`__byCls("psmimeta", ${item})[0].textContent`), "3 songs");
+  assert.equal(app.run(`${item}.getAttribute("aria-label")`), EVIL + ", 3 songs");
+  assert.ok(!/<img/.test(app.run(`${item}.innerHTML`)), "no markup from the name");
 });

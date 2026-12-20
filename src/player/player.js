@@ -1233,7 +1233,14 @@ export function playerMenuShow(headEls, items, label, from) {
     const b = document.createElement("button"); b.className = "psmenuitem" + (it.cls ? " " + it.cls : "");
     b.setAttribute("role", it.checked === undefined ? "menuitem" : "menuitemradio");
     if (it.checked !== undefined) b.setAttribute("aria-checked", String(it.checked));
-    b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
+    if (it.text === undefined) b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
+    else { // it.text, it.meta: words that are not ours (a playlist's name), set as text, never markup
+      b.innerHTML = it.icon ? pico(it.icon) : "";
+      const l = document.createElement("span"); l.className = "psmilbl"; l.textContent = it.text; b.appendChild(l);
+      if (it.meta) { const m = document.createElement("span"); m.className = "psmimeta"; m.textContent = it.meta; b.appendChild(m); }
+      if (it.checked) { const t = document.createElement("span"); t.className = "pstick"; t.setAttribute("aria-hidden", "true"); t.textContent = "✓"; b.appendChild(t); }
+      b.setAttribute("aria-label", it.text + (it.meta ? ", " + it.meta : ""));
+    }
     b.addEventListener("click", () => { const from = S.player.menuFrom; playerMenuClose(); it.run(from); }); // from: a line that opens another sheet hands focus back to the same control
     body.appendChild(b);
     if (!first) first = b;
