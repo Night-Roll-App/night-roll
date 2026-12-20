@@ -277,6 +277,7 @@
     <button id="playernext" aria-label="Next song"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M5 5v14l11-7z"/><path d="M19 5v14"/></svg></button>
     <button id="playerrepeat" aria-label="Repeat: all"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/><path id="playerrepeat1" d="M10.5 10.5 12 9.5v5"/></svg></button>
   </div>
+  <button id="playerview" aria-label="Scopes view: off. Show each voice's wave" aria-pressed="false"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2.5-7 4.5-7 6.5 0s4.5 7 6.5 0 4.5-7 6.5 0"/></svg><span class="plbl">Scopes</span></button>
   <button id="playertracks" aria-label="Tracks of this song: mute, solo, volume"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1.5 14h5M9.5 8h5M17.5 16h5"/></svg><span class="plbl">Tracks</span></button>
   <button id="playersettings" aria-label="Player settings"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   <div id="playerstatus" class="meta" aria-live="polite"></div>
@@ -291,6 +292,8 @@
 <div id="songcenter">
 <div id="dockleftinner"><div id="wmdivider-left-inner" class="wmdivider-x" role="separator" aria-orientation="vertical" aria-label="Resize the docked panel"></div></div>
 <div id="rollwrap"><canvas id="roll" role="application" tabindex="0" aria-label="Night Roll — no song open"></canvas>
+<!-- the Retro Player's Scopes view (src/player/scopes.js, retro-player#16): over the roll, which keeps its size underneath -->
+<div id="playerscopes" hidden><p id="pscopenote" class="meta" hidden></p><div id="pscopegrid"><canvas id="pscopecanvas" aria-hidden="true"></canvas></div></div>
 <div id="audstrip" class="audstrip" role="toolbar" aria-label="Drummer audition" style="display:none">
   <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:center">
     <button id="audsback" aria-label="Previous take">◀ Back</button><button id="audsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="audsnext">🎲 Next ▸</button><button id="audskeep">✓ Keep</button><button id="audsmine">mine</button><button id="audsclose" class="audsclose" aria-label="Close without keeping — puts back what was there">✕</button>
@@ -2136,6 +2139,7 @@
 <link rel="modulepreload" href="src/player/space.js">
 <link rel="modulepreload" href="src/player/listen.js">
 <link rel="modulepreload" href="src/player/player.js">
+<link rel="modulepreload" href="src/player/scopes.js">
 <link rel="modulepreload" href="src/import/capwork.js">
 <link rel="modulepreload" href="src/import/capture.js">
 <link rel="modulepreload" href="src/import/stems.js">

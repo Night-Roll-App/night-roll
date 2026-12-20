@@ -2094,7 +2094,27 @@
     #playerbar #playerlib { order: 1; } #playerbar #playerprev { order: 2; } #playerbar #playerplay { order: 3; width: 38px; height: 38px; min-width: 38px; min-height: 38px; margin: 0 2px; }
     #playerbar #playernext { order: 4; } #playerbar #playernowbtn { order: 5; } #playerbar #playershuffle { order: 6; } #playerbar #playerrepeat { order: 7; }
     #playerbar #playertracks { order: 9; } #playerbar #playersettings { order: 10; } #playerbar #playerstatus { order: 11; }
+    #playerbar #playerview { order: 8; }
   }
+  /* the Scopes view (src/player/scopes.js, retro-player#16): over the roll (which keeps its size underneath), one cell per
+     voice, a button that mutes it; the waves are one canvas over the cells, drawn below each cell's label row */
+  #playerscopes { display: none; }
+  body[data-edition="player"] #playerscopes { display: block; position: absolute; inset: 0; z-index: 5; background: var(--bg); overflow-y: auto; padding: 12px; box-sizing: border-box; }
+  body[data-edition="player"] #playerscopes[hidden] { display: none; }
+  #pscopenote { margin: 0 0 8px; white-space: normal; text-align: left; font-family: var(--sans); font-size: 0.8125rem; line-height: 1.35; color: var(--text); }
+  #pscopenote[hidden] { display: none; }
+  #pscopegrid { position: relative; display: grid; gap: 8px; }
+  #pscopecanvas { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; }
+  #pscopegrid .pscope { position: relative; display: block; width: 100%; height: 100%; min-height: 64px; margin: 0; padding: 0; text-align: left; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); overflow: hidden; }
+  #pscopegrid button.pscope { cursor: pointer; }
+  #pscopegrid button.pscope:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .pscopelbl { position: absolute; left: 10px; right: 10px; top: 4px; display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 0.75rem; line-height: 16px; white-space: nowrap; overflow: hidden; }
+  .pscopename { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .pscopesw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  #pscopegrid .pscope.muted { border-style: dashed; }
+  #pscopegrid .pscope.muted .pscopelbl { color: var(--dim); }
+  #pscopegrid .pscope.muted .pscopesw { opacity: 0.35; }
+  .pscopeempty { padding: 16px; white-space: normal; text-align: left; margin: 0; }
 .hsubtabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .hsubtabs button{min-height:36px;padding:6px 12px;border-radius:8px;background:#242433;color:#cfcfe0;border:1px solid #3a3a4e;font-size:0.8125rem}
 .hsubtabs button.on{background:#3a3a4e;color:#fff;border-color:var(--gold)}

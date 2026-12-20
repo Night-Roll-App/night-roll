@@ -8,6 +8,11 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Retro Scopes view (retro-player#16, 2026-12-21; branch retro-scope, plan docs/plans/2026-12-21-retro-scope.md) — web built, device proof open
+- AC5 on a device: play 3 minutes in Scopes on the oldest supported iPhone and read the shell's underrun count (none expected; headless Chromium numbers are in the plan's "Measured"). The pause in the background is built and tested on the web.
+- AC4 has no real song yet: no web path keeps a console song as one mixed file, so only a one-recording song shows the mix scope (vm test).
+- WebKit's DelayNode on the tap is unproved on a real iPhone (Chromium only here).
+
 ## Mixer effects (story #62, 2026-12-21; branch mixer-fx, plan docs/plans/2026-12-21-mixer-fx.md) — web built and measured, open bits
 - Stems export (#60) does not carry the effects yet: when stems land, each stem needs its track's EQ, and a decision on whether the shared reverb goes in each stem or its own.
 - The Effects and Limiter toggles show "on" as an accent edge and accent words (Secondary buttons); the selected strip's outline is gold (older). Josh may want one of them changed.

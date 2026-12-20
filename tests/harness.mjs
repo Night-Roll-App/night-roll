@@ -188,6 +188,8 @@ function fakeAudio(clock) {
     createDynamicsCompressor() { const n = node(); n.threshold = param(); n.knee = param();
       n.ratio = param(); n.attack = param(); n.release = param(); return n; }
     createWaveShaper() { const n = node(); n.curve = null; n.oversample = "none"; return n; } // the Mixer's limiter ceiling (audio/fx.js, #62)
+    // the Retro Scopes' tap delay (player/scopes.js): its own delayTime keeps what was set, so a test can read the figure
+    createDelay(max = 1) { const n = node(); n.maxDelayTime = max; n.delayTime = { value: 0, setValueAtTime(v) { this.value = v; } }; return n; }
     createMediaStreamDestination() { return { stream: {} }; }
     decodeAudioData() { return Promise.resolve({ getChannelData: () => new Float32Array(1),
       duration: 0.01, length: 1, sampleRate: 44100 }); }
