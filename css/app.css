@@ -1960,6 +1960,15 @@
   #playerbody .pslistmeta { margin: 0 0 4px; }
   #playerbody .pslistacts { margin: 4px 0 10px; }
   #playerbody .pslistacts.three { grid-template-columns: 1fr 1fr 1fr; }
+  /* Edit mode: grip · title and game · Move up, Move down, Remove (icon buttons, 44 pt); a narrow row wraps the buttons under the title */
+  #playerbody .pseditrow { column-gap: 4px; padding: 4px 0; background: var(--panel); }
+  #playerbody .psgrip { flex: none; width: 44px; min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--dim); touch-action: none; cursor: grab; }
+  .psedittx { flex: 1 1 10em; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+  .pseditbtns { flex: none; display: flex; gap: 4px; margin-left: auto; }
+  #playerbody .pseditbtn { width: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; }
+  .psgrip .pico, .pseditbtn .pico { width: 20px; height: 20px; }
+  #playerbody .pseditrow.psshift { transition: transform 0.15s ease-out; }
+  #playerbody .pseditrow.psdragging { position: relative; z-index: 2; box-shadow: 0 6px 24px rgba(0,0,0,.5); border-radius: 10px; } /* it floats while held: the style guide's shadow-sheet */
   /* the Playlists tab: Kept on this iPhone · New playlist, then a row per list (an icon in place of a cover) */
   #playerbody .psplbar { margin-bottom: 6px; }
   .psplicon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--grid); color: var(--dim); }

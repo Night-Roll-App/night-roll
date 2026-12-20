@@ -398,3 +398,75 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
   tapItem(0); await settle();
   assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "list", id: night});
 });
+
+test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a song; delete asks first in an in-app sheet and no song leaves the Library", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  const X = "albums/nes/not-here/x.mid";
+  const id = app.run(`const id = listCreate("Mix"); for (const p of ${JSON.stringify([A, C, D, B, X])}) listAdd(id, p); id`);
+  const menuTexts = () => j(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody")).map(b => b.textContent)`));
+  const tapItem = i => app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[${i}].click()`);
+  const titles = () => j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`));
+  app.run(`playerPlaylistsOpen("${id}")`);
+  assert.equal(app.run(`__byId("playerlistmeta").textContent`), "4 songs · 3 games");
+  assert.equal(app.run(`__byId("playerlisthidden").textContent`), "1 song is not on this device. It returns when its game is imported again.");
+  assert.deepEqual(titles(), ["Title", "Cave", "Zone", "Town"]);
+  // its "…": Rename…, Delete playlist… (Play and Shuffle are buttons on the page)
+  app.run(`__byId("playerlistmore").click()`);
+  assert.deepEqual(menuTexts(), ["Rename…", "Delete playlist…"]);
+  assert.ok(!j(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody")).map(b => b.className)`)).some(c => /danger/.test(c)), "red never at rest");
+  tapItem(0);
+  assert.equal(app.run(`__byId("playerplnamego").textContent`), "Save");
+  assert.equal(app.run(`__byId("playerplname").value`), "Mix");
+  assert.equal(app.run(`__byId("playerplnamego").disabled`), false, "its own name is no clash");
+  app.run(`__byId("playerplname").value = "Long drive"; __byId("playerplname").dispatchEvent({type: "input"}); __byId("playerplnamego").click()`);
+  assert.equal(app.run(`__byId("playerlistname").textContent`), "Long drive");
+  assert.equal(app.run("S.infoFull"), "renamed to Long drive");
+  // Edit: Edit becomes Done; per row a grip, Move up / Move down (disabled at the ends), Remove
+  app.run(`__byId("playerlistedit").click()`);
+  assert.equal(app.run(`__byId("playerlistedit").textContent`), "Done");
+  assert.equal(app.run(`__byCls("pseditrow").length`), 4);
+  assert.deepEqual([app.run(`__byId("plup-0").disabled`), app.run(`__byId("pldown-0").disabled`), app.run(`__byId("plup-3").disabled`), app.run(`__byId("pldown-3").disabled`)], [true, false, false, true]);
+  assert.equal(app.run(`__byId("plrm-1").getAttribute("aria-label")`), "Remove Cave from this playlist");
+  app.run(`__byId("pldown-0").click()`); // Move down
+  assert.deepEqual(titles(), ["Cave", "Title", "Zone", "Town"]);
+  assert.equal(app.run(`__byId("playerlistlive").textContent`), "Title, 2 of 4", "said in the live line");
+  assert.deepEqual(j(app.run(`listById("${id}").songs`)), [C, A, D, B, X], "the hidden entry keeps its place");
+  app.run(`__byId("plgrip-3").dispatchEvent({type: "keydown", key: "ArrowUp"})`); // the keyboard: Town up one
+  assert.deepEqual(titles(), ["Cave", "Title", "Town", "Zone"]);
+  assert.equal(app.run(`__byId("playerlistlive").textContent`), "Town, 3 of 4");
+  // a drag on the grip: rows 50 tall; Cave held at its middle (25) and let go at 130 = past the next two middles
+  const lay = `__byCls("pseditrow").forEach((r, k) => { r.getBoundingClientRect = () => ({top: k * 50, height: 50, left: 0, width: 300}); })`;
+  app.run(lay);
+  app.run(`const g = __byId("plgrip-0"); g.dispatchEvent({type: "pointerdown", pointerId: 1, clientY: 25, button: 0}); g.dispatchEvent({type: "pointermove", pointerId: 1, clientY: 130}); g.dispatchEvent({type: "pointerup", pointerId: 1, clientY: 130})`);
+  assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "dropped third");
+  app.run(lay);
+  app.run(`const g = __byId("plgrip-0"); g.dispatchEvent({type: "pointerdown", pointerId: 2, clientY: 25, button: 0}); g.dispatchEvent({type: "pointermove", pointerId: 2, clientY: 180})`);
+  app.docDispatch({type: "keydown", key: "Escape"});
+  app.run(`__byId("plgrip-0").dispatchEvent({type: "pointerup", pointerId: 2, clientY: 180})`);
+  assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "Escape puts it back");
+  app.run(lay);
+  app.run(`const g = __byId("plgrip-1"); g.dispatchEvent({type: "pointerdown", pointerId: 3, clientY: 75, button: 0}); g.dispatchEvent({type: "pointermove", pointerId: 3, clientY: 180}); g.dispatchEvent({type: "pointercancel", pointerId: 3})`);
+  assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "a cancelled touch puts it back");
+  // Remove: out of the playlist at once, still in the Library
+  app.run(`__byId("plrm-0").click()`);
+  assert.deepEqual(titles(), ["Town", "Cave", "Zone"]);
+  assert.equal(app.run("S.infoFull"), "removed from Long drive, still in your Library");
+  assert.equal(app.run(`playerGames().find(g => g.title === "Sky Quest").songs.length`), 2, "the song is still in its game");
+  app.run(`__byId("playerlistedit").click()`);
+  assert.equal(app.run(`__byId("playerlistedit").textContent`), "Edit", "Done ends Edit mode");
+  // Delete: asked first in the app's own sheet; Keep keeps it
+  app.run(`__byId("playerlistmore").click()`); tapItem(1);
+  assert.equal(app.el("cfTitle").textContent, "Delete this playlist?");
+  assert.equal(app.el("cfBody").textContent, "Long drive and its list of 3 songs go from this device. The songs stay in your Library.");
+  assert.equal(app.el("cfOk").textContent, "Delete playlist");
+  app.el("cfCancel").onclick(); await settle();
+  assert.ok(app.run(`listById("${id}")`), "Keep: still there");
+  app.run(`__byId("playerlistmore").click()`); tapItem(1);
+  app.el("cfOk").onclick(); await settle();
+  assert.equal(app.run(`listById("${id}")`), null);
+  assert.equal(app.run("S.player.plOpen"), null, "back on the tab");
+  assert.match(app.run("S.infoFull"), /^deleted Long drive — its songs stay in your Library/);
+  assert.equal(app.run(`__byCls("psplrow").length`), 1, "only Favorites left");
+  assert.deepEqual(j(app.run("playerGames()")).map(g => g.songs.length), [1, 2, 2], "no song left the Library");
+});

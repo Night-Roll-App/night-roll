@@ -1764,6 +1764,7 @@ function renderListPage(body, id, back) {
   bk.innerHTML = '<span aria-hidden="true">‹</span> ' + to; bk.setAttribute("aria-label", "Back to " + to);
   bk.addEventListener("click", back === "playlists" ? () => { playerPlOpenSet(null); playerSheetRender(); } : playerGameBack);
   bar.appendChild(bk);
+  if (l) { const more = document.createElement("button"); more.className = "psmore"; more.id = "playerlistmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + l.name); more.addEventListener("click", () => playerListMenu(l, more, true)); bar.appendChild(more); }
   const t = document.createElement("h3"); t.className = "psgamename pslistname"; t.id = "playerlistname"; t.textContent = fav ? "Favorites" : l ? l.name : ""; // his words: text only
   body.append(bar, t);
   if (!listsLoaded() || (!fav && !l)) { body.appendChild(head("Loading…")); return; } // never the empty line over a store not read yet
@@ -1780,11 +1781,19 @@ function renderListPage(body, id, back) {
     const sb = document.createElement("button"); sb.id = "playerlistshuffle"; sb.innerHTML = pico(PICO.shuffle) + "<span>Shuffle</span>"; sb.setAttribute("aria-label", "Shuffle " + t.textContent);
     sb.addEventListener("click", () => playerPlayList(id, 0, true));
     acts.append(pb, sb);
+    if (l) { // Edit ⇄ Done (the Mark sound effects page's pattern): reorder and remove in place
+      const eb = document.createElement("button"); eb.id = "playerlistedit"; eb.innerHTML = pico(S.player.plEdit ? PICO.mark : PICO.pencil) + "<span>" + (S.player.plEdit ? "Done" : "Edit") + "</span>";
+      eb.setAttribute("aria-label", S.player.plEdit ? "Done editing " + l.name : "Edit " + l.name + ": order and remove songs");
+      eb.addEventListener("click", () => { S.player.plEdit = !S.player.plEdit; playerSheetRender(); playerFocusId("playerlistedit"); }); // focus stays on the button that now says the other word
+      acts.classList.add("three"); acts.appendChild(eb);
+    }
     body.appendChild(acts);
   }
+  if (!l || !shown.length) S.player.plEdit = false;
   if (hidden) { const h = document.createElement("p"); h.className = "meta pstatus"; h.id = "playerlisthidden"; h.textContent = (hidden === 1 ? "1 song is" : hidden + " songs are") + " not on this " + dev + ". " + (hidden === 1 ? "It returns" : "They return") + " when " + (hidden === 1 ? "its" : "their") + " game is imported again."; body.appendChild(h); }
   if (!shown.length) { body.appendChild(head(fav ? "No favorites yet. Tap the heart on a song." : "No songs yet. Press and hold a song, or tap its …, then Add to playlist.")); return; }
   const list = document.createElement("div"); list.className = "pssongs"; list.id = "playerlistsongs"; list.setAttribute("role", "list");
+  if (l && S.player.plEdit) { renderListEdit(body, list, l, shown); return; }
   shown.forEach((x, i) => {
     const r = psSongRow(String(i + 1), x.title, x.g.title, null, x.path === S.currentPath);
     playerHoldable(r, x.g, x.path, () => playerPlayList(id, i), fav ? null : {listId: id});
@@ -1832,19 +1841,133 @@ function renderPlaylists(body) {
   if (!all.length) body.appendChild(head("No playlists yet. Press and hold a song, or tap its …, then Add to playlist."));
 }
 export function playerPlaylistsOpen(id) { playerPlOpenSet(id || null); playerSheetOpen("playlists"); } // the tab, or one playlist's page ("fav" = Favorites)
-// a playlist's "…" (the tab's row, its page): Play, Shuffle, Rename…
-export function playerListMenuItems(l) {
-  return [
+// a playlist's "…": on the tab Play, Shuffle, Rename…, Delete playlist…; on its page (Play and Shuffle are buttons
+// there) Rename… and Delete playlist…. The Delete line is plain: red only on the question's answer
+export function playerListMenuItems(l, onPage) {
+  const items = onPage ? [] : [
     {label: "Play", icon: PICO.play, run: () => playerPlayList(l.id, 0)},
     {label: "Shuffle", icon: PICO.shuffle, run: () => playerPlayList(l.id, 0, true)},
-    {label: "Rename…", icon: PICO.pencil, run: from => playerListNameOpen({id: l.id}, from)},
   ];
+  items.push({label: "Rename…", icon: PICO.pencil, run: from => playerListNameOpen({id: l.id}, from)},
+    {label: "Delete playlist…", icon: PICO.trash, run: () => playerListDeleteAsk(l)});
+  return items;
 }
-export function playerListMenu(l, from) {
+export function playerListMenu(l, from, onPage) {
   if (!l) return;
   const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = l.name;
   const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = plural(playerListCount(l.id), "song");
-  playerMenuShow([t, m], playerListMenuItems(l), "More for " + l.name, from);
+  playerMenuShow([t, m], playerListMenuItems(l, onPage), "More for " + l.name, from);
+}
+// asked in an in-app sheet (title and body by textContent); the list goes, never a song
+export function playerListDeleteAsk(l) {
+  const n = playerListCount(l.id);
+  return appConfirm("Delete this playlist?", l.name + " and its list of " + plural(n, "song") + " go from this " + playerDeviceWord() + ". The songs stay in your Library.", "Delete playlist", "Keep", {cancelFirst: true, danger: true}).then(ok => {
+    if (!ok) return false;
+    playerListDelete(l.id);
+    playerSheetRender(); playerBar();
+    return true;
+  });
+}
+function playerFocusId(id) { // after a redraw: focus back on the control that was used (found again by id in the new page)
+  const find = el => { if (!el) return null; if (el.id === id) return el; for (const c of el.children || []) { const f = find(c); if (f) return f; } return null; };
+  const el = find($("playerbody"));
+  if (el && typeof el.focus === "function") try { el.focus({preventScroll: true}); } catch (err) {}
+}
+// a visible row moved to another visible row's place (the hidden entries keep theirs): the store's own indices
+export function playerListMove(id, path, toPath) {
+  const l = listById(id);
+  if (!l || path === toPath) return false;
+  return playerListReorder(id, l.songs.indexOf(path), l.songs.indexOf(toPath));
+}
+// Edit mode (AC3): per row a grip (drag it; or focus it and press ↑ / ↓), the title and game, Move up, Move down
+// (disabled at the ends) and Remove. Every move is said in a polite live line ("Town, 3 of 8") and focus stays on it.
+function renderListEdit(body, list, l, shown) {
+  const live = document.createElement("p"); live.className = "meta pstatus"; live.id = "playerlistlive"; live.setAttribute("aria-live", "polite");
+  live.textContent = S.player.plSaid || "Drag a song by its handle, or use the arrows. Remove takes it out of this playlist only."; S.player.plSaid = "";
+  body.append(live, list);
+  const n = shown.length, rows = [];
+  const moved = (x, to, which) => { // which: the control to focus after the redraw
+    if (!playerListMove(l.id, x.path, shown[to].path)) return;
+    S.player.plSaid = x.title + ", " + (to + 1) + " of " + n;
+    playerSheetRender();
+    playerFocusId(which + "-" + to);
+  };
+  shown.forEach((x, i) => {
+    const row = document.createElement("div"); row.className = "psfxrow pseditrow"; row.setAttribute("role", "listitem");
+    const grip = document.createElement("button"); grip.type = "button"; grip.className = "psgrip"; grip.id = "plgrip-" + i; grip.innerHTML = pico(PICO.grip);
+    grip.setAttribute("aria-label", "Move " + x.title + ", " + (i + 1) + " of " + n + ". Drag, or press the up and down arrows");
+    grip.addEventListener("keydown", e => {
+      const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
+      if (to < 0 || to >= n) return;
+      e.preventDefault(); e.stopPropagation(); // the roll's own arrows move its cursor
+      moved(x, to, "plgrip");
+    });
+    const tx = document.createElement("div"); tx.className = "psedittx";
+    const tt = document.createElement("span"); tt.className = "pssongtitle"; tt.textContent = x.title;
+    const tg = document.createElement("span"); tg.className = "pssongsub"; tg.textContent = x.g.title;
+    tx.append(tt, tg);
+    const btns = document.createElement("div"); btns.className = "pseditbtns";
+    const mk = (cls, icon, label, dis, run) => { const b = document.createElement("button"); b.type = "button"; b.className = "pseditbtn " + cls; b.id = cls + "-" + i; b.innerHTML = pico(icon); b.setAttribute("aria-label", label); b.disabled = dis; b.addEventListener("click", run); return b; };
+    const up = mk("plup", PICO.up, "Move " + x.title + " up", i === 0, () => moved(x, i - 1, "plup"));
+    const down = mk("pldown", PICO.down, "Move " + x.title + " down", i === n - 1, () => moved(x, i + 1, "pldown"));
+    const rm = mk("plrm", PICO.trash, "Remove " + x.title + " from this playlist", false, () => {
+      playerListRemove(l.id, x.path);
+      S.player.plSaid = x.title + " removed. It is still in your Library.";
+      playerSheetRender();
+      playerFocusId(i < n - 1 ? "plrm-" + i : i > 0 ? "plrm-" + (i - 1) : "playerlistedit");
+    });
+    btns.append(up, down, rm);
+    row.append(grip, tx, btns);
+    list.appendChild(row);
+    rows.push(row);
+    playerListDrag(grip, row, rows, i, body, to => { if (to !== i) moved(x, to, "plgrip"); });
+  });
+}
+// The grip's drag (pointer events on the grip only, never the row: the page still scrolls under a finger elsewhere).
+// The row follows the finger, the rows it passes slide aside to show where it lands, the page scrolls by itself near
+// its top and bottom edges; Escape or a cancelled touch puts it back. Positions are the page's (scroll included), so a
+// scroll during the drag keeps the sums right; where it lands is listDropIndex's.
+export const PLAYER_DRAG_EDGE = 48, PLAYER_DRAG_STEP = 12;
+function playerListDrag(grip, row, rows, from, body, drop) {
+  let d = null;
+  const end = (commit) => {
+    if (!d) return;
+    const to = d.to;
+    for (const r of rows) { r.style.transform = ""; r.classList.remove("psdragging", "psshift"); }
+    if (d.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(d.raf);
+    document.removeEventListener("keydown", d.esc, true);
+    d = null;
+    if (commit) drop(to);
+  };
+  const place = () => {
+    const dy = d.y - d.y0 + ((body.scrollTop || 0) - d.s0);
+    row.style.transform = "translateY(" + dy + "px)";
+    d.to = listDropIndex(d.tops, d.hs, d.c0 + dy, from);
+    const h = d.hs[from];
+    rows.forEach((r, k) => { if (k === from) return; const shift = from < d.to && k > from && k <= d.to ? -h : from > d.to && k >= d.to && k < from ? h : 0; r.style.transform = shift ? "translateY(" + shift + "px)" : ""; });
+  };
+  const tick = () => { // the page scrolls by itself while the finger waits near an edge
+    if (!d) return;
+    const b = body.getBoundingClientRect(), step = d.y < b.top + PLAYER_DRAG_EDGE ? -PLAYER_DRAG_STEP : d.y > b.top + b.height - PLAYER_DRAG_EDGE ? PLAYER_DRAG_STEP : 0;
+    if (step) { const was = body.scrollTop || 0; body.scrollTop = Math.max(0, was + step); if (body.scrollTop !== was) place(); }
+    d.raf = requestAnimationFrame(tick);
+  };
+  grip.addEventListener("pointerdown", e => {
+    if (e.button || d) return;
+    e.preventDefault();
+    try { grip.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    const s0 = body.scrollTop || 0;
+    const tops = rows.map(r => r.getBoundingClientRect().top + s0), hs = rows.map(r => r.getBoundingClientRect().height);
+    d = {id: e.pointerId, y0: e.clientY, y: e.clientY, s0, tops, hs, c0: tops[from] + hs[from] / 2, to: from, raf: 0,
+      esc: ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }};
+    document.addEventListener("keydown", d.esc, true);
+    row.classList.add("psdragging");
+    for (const r of rows) if (r !== row) r.classList.add("psshift");
+    d.raf = requestAnimationFrame(tick);
+  });
+  grip.addEventListener("pointermove", e => { if (!d || d.id !== e.pointerId) return; d.y = e.clientY; place(); });
+  grip.addEventListener("pointerup", e => { if (d && d.id === e.pointerId) end(true); });
+  grip.addEventListener("pointercancel", e => { if (d && d.id === e.pointerId) end(false); });
 }
 // Add to playlist…: a tick per playlist (a tap adds, or takes out one already ticked, and the sheet closes), then
 // New playlist… which makes one and adds the song to it
