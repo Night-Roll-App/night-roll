@@ -105,7 +105,19 @@
   }
   select { max-width: 44vw; }
   #recbtn { color: #e66767; font-size: 0.9375rem; }
-  #recbtn.rec { background: #e66767; color: #151520; animation: recblink 1.2s ease-in-out infinite; }
+  #recbtn.rec { background: var(--bad); color: #151520; animation: recblink 1.2s ease-in-out infinite; } /* style guide: record = bad */
+  /* an audio track selected: ● records the microphone — a mic badge says so (mic record UI review #8) */
+  #recbtn { position: relative; }
+  #recbtn.mic::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z'/></svg>") center / contain no-repeat; }
+  /* the mic's input level beside ● while a take runs (UI review #2) */
+  /* drawn inside ●'s own right edge: the negative margins give back the gap and its width, so the transport row keeps
+     its width while a take runs (a phone's LCD was pushed off the edge, UI review r2 #1) */
+  #micmeter { display: none; align-self: center; width: 6px; height: 22px; border: 1px solid var(--grid); border-radius: 3px; background: var(--bg); position: relative; z-index: 1; overflow: hidden; margin: 0 3px 0 -19px; }
+  #trackrow.tight #micmeter { margin-left: -17px; }
+  #micmeter.on { display: inline-block; }
+  #recbtn.rec.mic::after { display: none; } /* the meter sits where the badge was */
+  #micmeter i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--ok); } /* beside ● and the status words, never alone */
   @keyframes recblink { 50% { opacity: 0.55; } }
   #songcrumb {
     font-family: var(--mono);
@@ -381,7 +393,7 @@
   #grouppop { display: none; position: absolute; z-index: 62; background: var(--panel2); border: 1px solid var(--grid); border-radius: 10px; padding: 8px; min-width: 240px; max-width: min(420px, calc(100vw - 12px)); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55); font-family: var(--mono); font-size: 0.8125rem; }
   #grouppop.on { display: block; }
   #grouppop .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 0.6875rem; padding: 2px 4px 8px; }
-  #grouppop .phead .x { min-height: 32px; padding: 2px 10px; }
+  #grouppop .phead .x { min-height: 40px; min-width: 40px; padding: 2px 10px; } /* style guide: 40px close target */
   #grouppop .prow { display: flex; gap: 6px; padding: 4px; align-items: center; flex-wrap: wrap; }
   #grouppop .pbtn { min-height: 36px; padding: 6px 10px; }
   #grouppop .pbtn.gold { border-color: var(--gold); color: var(--gold); }
@@ -391,6 +403,7 @@
   #grouppop .hint.bad { color: var(--gold); }
   #grouppop .fitem { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px; min-height: 40px; padding: 8px 10px; font-family: var(--mono); font-size: 0.8125rem; color: var(--text); cursor: pointer; }
   #grouppop .fitem:active { background: var(--panel); }
+  #grouppop .fitem .fhint { display: block; color: #929CC2; font-size: 0.75rem; margin-top: 2px; } /* dim lifted for small text (style guide: dim) */ /* ＋∿ menu: what a row makes */
 
   #rollwrap { flex: 1; position: relative; min-height: 0; min-width: 0; }
   /* the Drummer audition strip (plan 2026-11-30 D7): over the roll while the sheet is closed and an audition is open */
@@ -470,6 +483,7 @@
      pinned it to its own line unconditionally. */
   #readline { flex: 1 1 300px; min-width: 300px; display: flex; align-items: center; gap: 8px; }
   #readline.ownrow { order: -1; flex: 1 1 100%; min-width: 0; }
+  footer.folded #readline { padding-left: 52px; } /* the floating ▴ (#panelshow) sits bottom-left while the bar is folded: the status line starts after it */
   footer button, footer select { min-height: 44px; }
   #noteinfo {
     font-family: var(--mono);
@@ -1973,6 +1987,7 @@
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }
   #confirmsheet #cfOk.cfdanger { background: #C23B48; border-color: #C23B48; color: #fff; } /* style guide: Destructive (bad-fill, white text 5.2:1) */
+  #confirmsheet h2.cfplain { font-family: inherit; font-size: 0.8125rem; letter-spacing: 0; color: var(--text); } /* sentence-case titles (style guide; the mic sheets) */
   #confirmsheet .sheetgrip { display: none; } /* a question has no size to drag: the corner triangle was a stray (#1135) */
   body[data-edition="player"] #confirmsheet button { min-height: 44px; } /* touch targets on the phone and tablet */
   #playerbody .psspacefoot { flex-wrap: wrap; }

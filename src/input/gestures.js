@@ -908,7 +908,8 @@ export function tap(pos) {
         S.selClip = {ti: ch.ti, ci: ch.ci}; S.selTrack = ch.ti;
         clearMultiSel();
         renderTrackbar();
-        setInfo(clipLabel(ch.ti, ch.ci));
+        // the body only drags in Select: say how to move it from here (mic record UI review #6)
+        setInfo(clipLabel(ch.ti, ch.ci) + (S.mode === "select" || !editableSong() ? "" : " · tap its chip to move or trim it"));
       }
       draw();
       return;

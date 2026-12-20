@@ -46,6 +46,7 @@ import { askSelectTrackNotes } from "./tools.js";
 import { askHideDrumTracks } from "./tools.js";
 import { askGroupTracks, askShowGroup } from "./tools.js";
 import { askKeepThat } from "./tools.js";
+import { askRecordAudio } from "./tools.js";
 import { askAlbum } from "./tools.js";
 import { askSongFile } from "./tools.js";
 import { askSetPref } from "./tools.js";
@@ -342,6 +343,10 @@ export const ASK_ACTIONS = [
    example: "Keep that on pulse 1.", say: "Say which track if it isn't the one already selected.",
    spec: "keep_that {track?}: writes whatever was just played on the on-screen keys or a MIDI keyboard — the rolling buffer 🎹 Keep that already keeps, up to the last 60 seconds — onto the named track (or the one already selected, if track is omitted) at the playhead, timed against the song's tempo exactly as the button does. One undo step, exactly like a take from Record. Refused while ● Record is running, on an audio track, or when nothing was played; own editable songs only.",
    run(a) { return askKeepThat(a).note; }},
+  {name: "record_audio", args: "track? stop?", gloss: "ready or stop a mic take",
+   example: "Get ready to record my guitar on the gtr track.", say: "Say which audio track, or stop to end a take.",
+   spec: "record_audio {track?, stop?}: readies a microphone take — selects the named audio track (∿; a note track is an error) and answers \"ready: tap ● to start\". It never starts the take itself: the count-in and the microphone wait for the user's own tap on ● (the browser asks for a tap before it opens the mic). With no audio track it says to tap ＋∿ → Record with the microphone, which makes one. stop true ends a running take, as ● does, and says where it is being stored (one undo removes it). Refused at a speed other than 100% and on a song that isn't the user's own. The recording's sound is never sent to you. Only when the user asks.",
+   run(a) { return askRecordAudio(a).note; }},
   {name: "album", args: "op album? song?", gloss: "play|next|prev|leave an album run", quiet: true,
    example: "Play the FF1 album.", say: "Name the op: play (name the album, and a song in it to start from), next, prev, or leave.",
    spec: "album {op, album?, song?}: op is play (starts an album run — album names it, from the catalog; an ambiguous name lists the matches; song optionally picks where in it to start, in the album's own shown order — game order or A–Z, whichever is in effect), next, prev (move within the running album), or leave (ends the run; this song keeps playing on its own). next/prev/leave refuse when no album is running. Sound must have been unlocked by one tap on Play this session, same as play.",
@@ -595,7 +600,7 @@ export function askUndoDescribe(e, flipped) { // what an undo entry did, by coun
   const c = {added: 0, erased: 0, changed: 0}, other = [];
   const walk = v => {
     if (!v) return;
-    if (v.kind === "group") { (v.entries || []).forEach(walk); return; }
+    if (v.kind === "group") { if (v.what) { other.push(v.what); return; } (v.entries || []).forEach(walk); return; } // a labelled group says it in its own words (a mic take: "the take on mic 1 (a new track)")
     if (v.kind === "add") c.added++;
     else if (v.kind === "erase") c.erased++;
     else if (v.kind === "addBatch") c.added += (v.items || []).length;

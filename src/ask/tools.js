@@ -161,6 +161,9 @@ import { readVersions } from "../model/versions.js";
 import { pushVersion } from "../model/versions.js";
 import { filesMirror } from "../model/versions.js";
 import { stop } from "../audio/transport.js";
+import { met } from "../audio/metronome.js";
+import { fmtBarBeat } from "../gen/drummer.js";
+import { micAbort, micRefusal } from "../input/mic.js";
 import { setAlbumOrderPref } from "../model/album-order.js";
 import { refreshSelInfo } from "../ui/note-editor.js";
 import { settingsPersist } from "../ui/sheets.js";
@@ -1829,6 +1832,37 @@ export function askKeepThat(a) {
   if (!n) throw new Error("nothing to keep yet — Josh needs to have played something on the keys (or a MIDI keyboard) in the last minute, with nothing recording");
   const name = S.song.tracks[S.selTrack].name || "track " + (S.selTrack + 1);
   return {ok: true, note: "kept " + n + " note" + (n === 1 ? "" : "s") + " on " + name + " at the cursor (one undo restores what was there)"};
+}
+// record_audio (mic record, story #61): readies a mic take, never starts one — the count-in and the microphone want
+// his own tap on ● (iOS asks for a tap before it opens the mic; docs/ai-parity.md, Record is "no" for the same reason).
+// stop: true ends a running take like ● does and says where it is being stored. The take's bytes never reach Ask.
+export function askRecordAudio(a) {
+  a = a || {};
+  if (askActTruthy(a.stop)) {
+    if (!S.micTake) throw new Error("no microphone take is running");
+    if (!S.micTake.started) { micAbort("cancelled — the microphone is closed"); return {ok: true, note: "the take hadn't started yet — cancelled, nothing was recorded"}; }
+    const tr = S.micTake.ti !== null && S.song.tracks[S.micTake.ti];
+    const where = (tr ? tr.name || "the track" : "a new track \"take\"") + " at " + fmtBarBeat(S.micTake.at);
+    stop();
+    return {ok: true, note: "stopped — the take is being stored on " + where + " (one undo removes it)"};
+  }
+  const gate = askWritableGate();
+  if (gate) throw new Error(gate);
+  if (S.micTake) throw new Error("a microphone take is already " + (S.micTake.saving ? "being stored" : "running") + " — Stop or ● ends it");
+  const why = micRefusal();
+  if (why) throw new Error(why);
+  if (askActGiven(a.track)) {
+    const ti = askFindTrackIndex(a.track);
+    if (S.song.tracks[ti].kind !== "audio") throw new Error(S.song.tracks[ti].name + " is a note track — the microphone records onto an audio track (∿): name one, or leave track out and tap ＋∿ → Record with the microphone");
+    S.selTrack = ti;
+    renderTrackbar(); draw();
+  }
+  const tr = S.song.tracks[S.selTrack];
+  if (!tr || tr.kind !== "audio") {
+    const aud = S.song.tracks.filter(t => t.kind === "audio").map(t => t.name);
+    return {ok: true, note: "ready: no audio track is selected — tap ＋∿ → Record with the microphone for a new track" + (aud.length ? ", or say which of " + aud.join(", ") : "")};
+  }
+  return {ok: true, note: "ready: " + (tr.name || "the track") + " is selected — tap ● to start (count-in " + (met.countIn ? "on" : "off") + "), Stop or ● finishes"};
 }
 // album (src/session/album.js's own play/next/prev/leave — the SAME
 // albumStart/albumNext/albumPrev/albumLeave the Play-album control and the

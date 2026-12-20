@@ -22,6 +22,7 @@ import { applyInst } from "../ui/chrome.js";
 import { play } from "../audio/transport.js";
 import { tickToSec } from "../midi/parse.js";
 import { curTick } from "../render/roll.js";
+import { micRecordTap, micBusyTap, micFinish } from "./mic.js";
 
 // RAW by default (recSnapOn() off): the exact tick played, just rounded to
 // an integer — no grid involved. recSnapOn() on: the old snap-to-grid
@@ -103,6 +104,7 @@ export function recCommitTake(verb) {
   S.recTake = [];
 }
 export function recFinishImpl() { // called from stop(): close pendings, commit the take
+  if (S.micTake) micFinish(); // a mic take: stored through the import path (input/mic.js); also ends one still opening
   for (const pid of [...S.recPending.keys()]) recNoteOff(pid);
   S.recording = false;
   document.getElementById("recbtn").classList.remove("rec");
@@ -117,7 +119,7 @@ export function recFinishImpl() { // called from stop(): close pendings, commit 
 // means Record owns the note, otherwise the buffer does.
 export const CAPTURE_MS = 60000;
 export function inputNoteOn(key, p, vel) {
-  if (S.recording && S.playing) recNoteOn(key, p, vel);
+  if (S.recording && S.playing && !S.micTake) recNoteOn(key, p, vel); // never notes onto a mic take's audio track (F5)
   else captureNoteOn(key, p, vel);
 }
 export function inputNoteOff(key) {
@@ -258,8 +260,11 @@ export function initRecord1() {
   document.getElementById("instkeep").addEventListener("click", () => captureKeep());
   document.getElementById("recbtn").addEventListener("click", async () => {
     albumClear();
+    if (S.micTake && !S.recording) { micBusyTap(); return; } // a mic take opening (cancel) or still being stored (refuse)
     if (S.recording || S.playing) { stop(); return; } // ● while rolling = stop (commits the take)
     if (!S.song || !editableSong()) { setInfo("recording works on your own songs"); return; }
+    const sel = S.song.tracks[S.selTrack];
+    if (sel && sel.kind === "audio") { await micRecordTap(S.selTrack); return; } // an audio track records the microphone
     if (!S.instOpen) { S.instOpen = true; localStorage.setItem("ff1roll-inst-open", "1"); applyInst(); }
     S.recording = true;
     S.recTake = [];

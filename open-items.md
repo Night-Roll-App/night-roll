@@ -8,6 +8,25 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Mic record (story night-roll#61, 2026-12-21; branch mic-record, plan docs/plans/2026-12-21-mic-record.md) — built on the web, device checks owed
+- Not proved: a real acoustic loopback (cable from output to input, or speaker to mic) on a real device; the e2e tests
+  prove the maths and the capture path, not the browser's latency figures. Do it on the Mac and the iPad once allowed.
+- Not proved: the iPad web view. Native follow-ups (night-roll-app shell, not built): (1) check that
+  `NSMicrophoneUsageDescription` in ios/App/App/Info.plist says what the in-app reason says; (2) no
+  `requestMediaCapturePermissionFor` WKUIDelegate was found, so WKWebView may re-ask every launch; (3) the shell should
+  send `AVAudioSession.inputLatency` the way it sends nr-output-latency — until then the input latency is 0 there and
+  the trim setting is the only correction.
+- Follow-up: a calibration helper for the trim (play clicks, record them, set the trim), instead of a number typed by hand.
+- NR Native (night-roll-ipad): no mic recording; add a row to its native parity list (not touched from this branch).
+- Parked branch `midi-input` touches the same #recbtn handler (input/record.js): expect a conflict there when it lands.
+- Not done (UI review round 1): the new track's chip appearing when a take STARTS (it appears at stop; the track is
+  made with the take so one undo removes both).
+- Style-guide drift seen in the mic UI review, not this branch's (leave until a style pass): the status line is gold
+  (#noteinfo, var(--gold)) where the guide's status text is `text`; emoji glyphs in chrome (＋🥁, 🗑 Remove piece,
+  🔗 Share link); the track-name field in the chip's sheet is a white field; other confirm sheets still use the ALL-CAPS
+  dim 12 px title (the mic sheets use appConfirm's new `plain` title); #recbtn's idle colour is still #e66767 (the
+  record state now uses `bad`).
+
 ## Mixer effects (story #62, 2026-12-21; branch mixer-fx, plan docs/plans/2026-12-21-mixer-fx.md) — web built and measured, open bits
 - Stems export (#60) does not carry the effects yet: when stems land, each stem needs its track's EQ, and a decision on whether the shared reverb goes in each stem or its own.
 - The Effects and Limiter toggles show "on" as an accent edge and accent words (Secondary buttons); the selected strip's outline is gold (older). Josh may want one of them changed.

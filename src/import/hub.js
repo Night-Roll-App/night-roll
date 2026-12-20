@@ -46,6 +46,8 @@ import { slugFile } from "./capture.js";
 import { forEachClip } from "../audio/clips.js";
 import { idbAudioPut } from "../platform/storage.js";
 import { writeClips } from "../audio/clips.js";
+import { audioBufCache } from "../audio/clips.js";
+import { fmtBarBeat } from "../gen/drummer.js";
 import { annoSnapshot } from "../model/edits.js";
 import { addTrackUndoable } from "../model/edits.js";
 import { pushUndo } from "../model/edits.js";
@@ -1521,24 +1523,31 @@ export async function cloudGameImport(refs, cloud) {
     } finally { if (S.impCloudIn && S.impCloudIn.id === id) S.impCloudIn = null; }
   } finally { over = true; }
 }
-export async function importAudioFiles(items) { // items: {name, bytes: Uint8Array, type}
+// opts (all optional; none = a picked file, unchanged): the mic take (input/mic.js) IS this import —
+//   at: the exact anchor tick (already one an anchor can hold) instead of the cursor's bar
+//   ontoTi: an audio track to add the piece to (one anno undo step) instead of a new track
+//   key: the song the recording belongs to (the take's own; a song opened since gets nothing)
+//   noAlign: no lead-in trim (a take's timing is exact); noGate: no size question (already 16-bit mono)
+//   trackName: the new track's name instead of the file's stem
+export async function importAudioFiles(items, opts = {}) { // items: {name, bytes: Uint8Array, type}
+  if (opts.key && opts.key !== S.songKey) { setInfo("the song changed before the take was stored — nothing was added (stop recording before opening another song)"); return; }
   if (!S.song) return;
   if (!(isComposition() || isLocalDraft())) {
     setInfo("this song is locked — File → Save As… makes an editable copy, then add the recording there");
     return;
   }
-  const cursorBar = Math.floor(S.playCursor / barTicks()) * barTicks();
+  const cursorBar = Number.isFinite(opts.at) ? Math.max(0, opts.at) : Math.floor(S.playCursor / barTicks()) * barTicks();
   // the song this import started on: every await below (the size confirm, the
   // mono decode, the IDB put) is a window in which he — or a finishing job —
   // can open another song; a recording lands on the song it was meant for or
   // nowhere (stems review 2026-10-30), never on whatever is open afterwards
-  const key0 = S.songKey;
+  const key0 = opts.key || S.songKey;
   const switched = () => { if (S.songKey === key0 && S.song) return false; setInfo("the song changed while the recording was being stored — nothing was added; add it again on the song you mean"); return true; };
   let lastTi = -1;
   for (const it of items) {
     let bytes = it.bytes;
     if (!audioMagic(bytes)) { setInfo(it.name + " isn't an audio file this browser knows"); continue; }
-    if (bytes.length > AUDIO_SIZE_GATE) {
+    if (bytes.length > AUDIO_SIZE_GATE && !opts.noGate) {
       const mb = (bytes.length / 1e6).toFixed(0);
       const mono = await appConfirm("BIG RECORDING — " + mb + " MB",
         "A 3-minute stereo WAV is ~30 MB; the same take as 16-bit mono WAV is half that, and lossless for a guitar or a voice. It stays this size on every device and in every Save.",
@@ -1553,15 +1562,30 @@ export async function importAudioFiles(items) { // items: {name, bytes: Uint8Arr
     }
     // unique slug and track name within the song
     let file = slugFile(it.name), k = 2;
-    const taken = f => { let t = false; forEachClip(c => { if (c.file === f) t = true; }); return t; };
+    // a name an undone clip had is still taken: its decoded buffer stays in audioBufCache under it (and says where it
+    // was saved), so reusing it would play — and skip saving — the OLD recording (mic record review F2)
+    const taken = f => { let t = audioBufCache.has(key0 + "|" + f); forEachClip(c => { if (c.file === f) t = true; }); return t; };
     while (taken(file)) { file = slugFile(it.name).replace(/(\.[^.]+)?$/, "-" + k++ + "$1"); }
-    const stem = file.replace(/\.[^.]+$/, "");
+    const stem = opts.trackName || file.replace(/\.[^.]+$/, "");
     let name = stem, j = 2;
     while (S.song.tracks.some(t => (t.name || "").toLowerCase() === name.toLowerCase())) name = stem + "-" + j++;
     const stored = await idbAudioPut(key0 + "|" + file, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), it.type || "");
     if (switched()) return; // the stored copy is keyed to key0 and harmless there; S.song is not touched
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    if (S.audioReplaceTi !== null && S.song.tracks[S.audioReplaceTi] && S.song.tracks[S.audioReplaceTi].kind === "audio") {
+    const onto = Number.isInteger(opts.ontoTi) ? S.song.tracks[opts.ontoTi] : null;
+    if (onto && onto.kind === "audio") { // before the replace target: a stale one must never swallow a take
+      const had = onto.clips.length;
+      writeClips(opts.ontoTi, [...onto.clips, {file, at: cursorBar, offset: 0, len: null}], "the take on " + (onto.name || "the track")); // one anno undo step
+      saveDraft();
+      lastTi = opts.ontoTi;
+      S.selTrack = opts.ontoTi;
+      setInfo("added a take to " + (onto.name || "the track") + " at " + fmtBarBeat(cursorBar) +
+              (had ? " — it plays along with the " + (had === 1 ? "piece" : had + " pieces") + " already there" : "") +
+              (stored ? "" : " — ⚠ this browser wouldn't store the bytes; the take lives for this session only") + " · one undo removes it");
+      continue;
+    }
+    // a take (opts.at) never replaces: a stale "Replace file…" target must not swallow it
+    if (!Number.isFinite(opts.at) && S.audioReplaceTi !== null && S.song.tracks[S.audioReplaceTi] && S.song.tracks[S.audioReplaceTi].kind === "audio") {
       const ti = S.audioReplaceTi; S.audioReplaceTi = null;
       // every piece of the old file swaps to the new one, placement kept
       const old = (S.song.tracks[ti].clips[0] || {}).file;
@@ -1571,9 +1595,9 @@ export async function importAudioFiles(items) { // items: {name, bytes: Uint8Arr
       continue;
     }
     const before = annoSnapshot();
-    S.autoAlignFiles.add(file);
+    if (!opts.noAlign) S.autoAlignFiles.add(file);
     const ti = addTrackUndoable({name, notes: []});
-    pushUndo({kind: "group", entries: [{kind: "trackRemove", ti}, {kind: "anno", json: before}]});
+    pushUndo({kind: "group", entries: [{kind: "trackRemove", ti}, {kind: "anno", json: before}], what: (Number.isFinite(opts.at) ? "the take on " : "the recording ") + name + " (a new track)"});
     const n = {b1: 1, q1: 1, b2: null, q2: null, text: audioDirText({track: name, file, offset: 0, local: false}), added: true};
     setAnchorBQ(n, cursorBar);
     S.rollnotes.push(resolveNote(deriveNoteTypes([n])[0]));
@@ -1582,7 +1606,9 @@ export async function importAudioFiles(items) { // items: {name, bytes: Uint8Arr
     saveDraft();
     lastTi = ti;
     S.selTrack = ti; S.selClip = ti; S.trackExpand = true;
-    setInfo("added " + name + " ∿ at bar " + (cursorBar / barTicks() + 1) +
+    if (Number.isFinite(opts.at)) setInfo("added a take on a new track, " + name + ", at " + fmtBarBeat(cursorBar) + // the take: mic.js shows the Tracks view
+            (stored ? "" : " — ⚠ this browser wouldn't store the bytes; the take lives for this session only") + " · tap its chip again to move or trim it");
+    else setInfo("added " + name + " ∿ at bar " + (cursorBar / barTicks() + 1) +
             (stored ? "" : " — ⚠ this browser wouldn't store the bytes; the take lives for this session only") +
             (S.viewMode === "tracks" ? "" : " — the Tracks view shows the waveform") +
             " · tap its chip again to nudge it");
