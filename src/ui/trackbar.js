@@ -28,7 +28,13 @@ import { addTrackUndoable } from "../model/edits.js";
 import { trackIsDrums } from "../model/grid.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { prof } from "../state.js";
-import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
+import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld, openChipMenu } from "./groups.js";
+import { micRecordTap, micRecLabel, micChipHint } from "../input/mic.js";
+// a role=button div answers Return and Space like a button (keyboard: the ＋ chips; UI review #15)
+export function chipKeys(el) {
+  el.tabIndex = 0;
+  el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); el.click(); } });
+}
 
 export function updateTrackMore() {
   const bar = document.getElementById("trackbar");
@@ -184,6 +190,7 @@ export function renameTrack(ti, newName) { // compositions/local drafts only —
 export function renderTrackbarImpl() {
   const bar = document.getElementById("trackbar");
   bar.innerHTML = "";
+  micRecLabel(); // ● names what it records: the microphone when an audio track is selected
   if (S.trackPick) S.trackPick = S.trackPick.filter(ti => ti < S.song.tracks.length);
   const chipFor = (tr, ti) => {
     const chip = document.createElement("div");
@@ -255,6 +262,8 @@ export function renderTrackbarImpl() {
       if (menu.classList.contains("on")) { menu.classList.remove("on"); S.voiceMenuTi = -1; }
       S.selTrack = ti;
       renderTrackbar(); buildScoreModel(); updateTrackGains(); clampView(); draw();
+      const hint = micChipHint(ti); // an audio track: ● now records the microphone onto it (UI review #8)
+      if (hint) setInfo(hint);
     });
     return chip;
   };
@@ -268,13 +277,14 @@ export function renderTrackbarImpl() {
     placed.add(g.name);
     renderGroupFolder(bar, g, chipFor);
   });
-  if (isComposition()) { // compositions grow: + track appends an empty NES voice
+  if (isComposition() || isLocalDraft()) { // own songs grow (an Untitled song too: UI review #1): + track appends an empty NES voice
     const add = document.createElement("div");
     add.className = "chip";
     add.setAttribute("role", "button");
     add.textContent = "＋";
     add.setAttribute("aria-label", "Add track");
     add.title = "Add track";
+    chipKeys(add);
     add.addEventListener("click", () => {
       S.selTrack = addTrackUndoable({name: "voice" + (S.song.tracks.length + 1), notes: []});
       pushUndo({kind: "trackRemove", ti: S.selTrack});
@@ -283,14 +293,18 @@ export function renderTrackbarImpl() {
       renderTrackbar(); buildScoreModel(); updateTrackGains(); draw();
     });
     bar.appendChild(add);
-    { // ＋∿: a recording as a track — one tap opens the audio picker (Josh's son's door)
+    { // ＋∿: a recording as a track — a file (Josh's son's door) or the microphone (mic record, story #61)
       const au = document.createElement("div");
       au.className = "chip";
       au.setAttribute("role", "button");
       au.textContent = "＋∿";
       au.setAttribute("aria-label", "Add audio track");
-      au.title = "Add audio track (a recording: wav, mp3, m4a…)";
-      au.addEventListener("click", () => { S.audioReplaceTi = null; document.getElementById("audioinput").click(); });
+      au.title = "Add audio track: a recording file, or record the microphone";
+      chipKeys(au);
+      au.addEventListener("click", () => openChipMenu("Add an audio track", [
+        {text: "Choose a file…", hint: "wav, mp3, m4a, flac", id: "auaddfile", fn: () => { S.audioReplaceTi = null; document.getElementById("audioinput").click(); }},
+        {text: "Record with the microphone", hint: "a new track, from the cursor", id: "auaddmic", fn: () => micRecordTap(null)},
+      ], au, "Add audio track"));
       bar.appendChild(au);
     }
     if (!S.song.tracks.some((_, ti) => trackIsDrums(ti))) { // one kit per song
@@ -300,6 +314,7 @@ export function renderTrackbarImpl() {
       drums.textContent = "＋🥁";
       drums.setAttribute("aria-label", "Add drum track");
       drums.title = "Add drum track";
+      chipKeys(drums);
       drums.addEventListener("click", () => {
         S.selTrack = addTrackUndoable({name: "drums", notes: []});
         pushUndo({kind: "trackRemove", ti: S.selTrack});

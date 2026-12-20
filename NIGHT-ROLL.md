@@ -2719,6 +2719,7 @@ sections are these modules now.
 - `render/score-print.js` — Export score (DAW F6, 2026-10-04): `PAPER`/`PRINT_*` (page geometry in CSS px), `paginateScore` + `scorePageLayout` (pure: measures → whole-measure systems → pages), `engraveScorePages` (VexFlow's SVG backend into an off-screen host, one `<svg>` per page, black ink, track-name staff labels — through `render/score.js`'s `engraveMeasure`, the view's own engraver), `scoreHtmlDocument` (the self-contained page with its `@page` rule), `scoreAlbumLine`, `exportScore` (the flow: model → layout → pages → document → `audio/bounce.js`'s `deliverAudioFile`). Imports `buildScoreModelImpl` directly (same layer — rule 10). See "Export score — printable pages".
 - `render/compare.js` — Compare with repo's pure outline-drawing + diff math, step 11 (2026-10-04): `cmpTrackKey`, `cmpDiff`, `drawCompare`. **`cmpEnter`/`cmpExit`/`cmpShow`/`cmpBar` did NOT move** — each reaches `setInfo`/`readData`/`draw()` (the last one `render/roll.js`'s own permanent blocker, above).
 - `input/gestures.js` — pointer gesture math, step 12 (2026-10-04): `evtPos`, `posToTickPitch`, `cursorHandleHit`, `cursorHit`, `tickAtX`, `rulerSnapX`, `armNoteEdit` (pure coordinate/hit-test helpers). **The canvas pointer/pinch/hold-to-grab/lasso state machine (`pointerdown`/`pointermove`/`pointerup` on `canvas`, `endPointer`, `tap`, `finalizeLasso`, `toggleSel`, `scoreLassoTap`, `scrubTo`, `seekOrMoveCursor`, `placePencilNote`, `clearMultiSel`) did NOT move** — every one of them calls `setInfo()` and/or `draw()`/`drawFull()` directly or through still-bare app.js names (`refreshSelInfo`/`renderTrackbar`/`openVoiceMenu`/`saveVoices`/`hitNote`/`hitTracksNote`/`hitTracksClip`/`annoSnapshot`/`setAnchorBQ`/`setEndBQ`/`updateSubtitle`) — `ui/*` is step 14, `draw` is render's own permanent block (step 11). Every `document.addEventListener("keydown", …)` block in this region (arrow/⌘ editing shortcuts, Space = play/stop, Escape-closes-topmost-overlay) stayed for the same `setInfo`/`draw`/`stop`/`ui/wm.js` reasons. The circle-of-fifths wheel's drag interaction (`cofAngle`/`cofRelease`, `render/cof.js`'s own entry above) is genuinely blocker-free too but stayed — not a logic block, a `verbatim.mjs` tooling gap against the `init<Module><N>()` wrapping its top-level listeners would need; see docs/split-plan.md "Deviations (12)".
+- `input/mic.js` — record the microphone onto an audio track (story night-roll#61, 2026-12-21): the AudioWorklet capture (`nrMicProcessor`, SERIALIZED), the pure alignment (`micAlign`, `micLatency`, `micBlocksJoin`, `micCut`), the take's life (`micRecordTap` → `micOpen` → `micFinish`/`micCommit` through `importAudioFiles`, `micAbort`), the test seam `S.micTest`. See "Mic record".
 - `input/record.js` — pure record/MIDI-status helpers, step 12 (2026-10-04): `recOpenEnded`, `recSnap`, `recSnapOn`, `midiStatusLine`. **The ● record button's click handler and `recNoteOn`/`recNoteOff`/`recFinish`/`midiMessage`/`initWebMidi`/`initCoreMidi` did NOT move** — `recNoteOff` calls `draw()` directly (the one call that blocks the whole MIDI-in chain above it), `recFinish` additionally needs `setInfo`/`pushUndo`/`saveEdits`/`saveDraft`. `instTap`'s pointer wiring (`render/instrument.js`'s own entry, above) stayed for the same reason, confirming that entry's step-12 prediction.
 - **Step 14 partially stales this entry's and `input/gestures.js`'s own blocker lists above, without re-checking either file's actual content (neither is a `ui/*` file, out of this step's scope).** `draw`/`setInfo`/`pushUndo`/`saveDraft`/`renderTrackbar`/`refreshSelInfo`/`setAnchorBQ`/`setEndBQ` are now real exports of `ui/chrome.js`/`ui/trackbar.js`/`ui/note-editor.js`/`model/edits.js`, not bare app.js names — so `recFinish`'s and the gesture state machine's blocker count each drops by however many of their own named reasons just moved, but `saveEdits` (→ `scheduleAnalysisRecompute` → `finalizeNotes`) and `openVoiceMenu`/`saveVoices` (→ `buildVoiceMenu` → `ensureAudio`) remain, unresolved either way. Whether `input/gestures.js`'s state machine or `input/record.js`'s MIDI-in handlers are now fully clean enough to move is a real, live question for a future pass — this builder did not re-check either file's full content line by line, only confirmed the specific named blockers above that this step's own work actually resolved.
 - `ask/backend.js` — ✦ AI transport/providers, step 13 (2026-10-04): `aiUrl`, `aiHeaders`, `aiSSE` (OpenAI-style SSE parser), `aiHostKind`, `aiRemote`, `aiSay`, `aiModelMenu`, `aiPickModel`, `aiTest`/`AI_TEST_MS`, `aiRunTest`, `aiBackendRows`, the WebLLM in-browser path (`AI_BROWSER_MODELS`, `aiBrowserMenu`, `AI_WEBLLM_URL`, `aiWebllmLoad`, `aiEngineFor`, `aiBrowserTest`, `aiBrowser`), `aiProvider` — 20 names, all library-bound per docs/ai-library-plan.md §3 (the future claude-bridge library's `web/sse.js` + `backends.js`). **`aiHostOk` did NOT move** — its one `appConfirm()` call is still bare in app.js (`ui/*` territory, step 14). **`aiSSE` itself left this file, AI library step 1 (2026-10-04, see "AI library (vendor/ai)" above)**: it's now `import`ed from `../../vendor/ai/web/sse.js` and re-exported, not declared here — the first of this file's 20 names to actually reach the library, not just be bound for it.
@@ -10786,6 +10787,8 @@ queued: a what-changed list in Save & Commit; an undoable Revert).
 
 ## Audio tracks — recordings as tracks (branch `audio-tracks`, 2026-09-15)
 
+(Recording one from the microphone instead of a file: "Mic record", after this section.)
+
 Josh's son: "I wouldn't use it unless it supported waves." Design and
 the advisor review that reshaped it: `docs/design/wave-tracks-design.md`. Depends
 on local folder mode (above) for a home that is not GitHub.
@@ -10947,6 +10950,67 @@ a waveform in the roll, a dedicated audio repo (bytes go
 where the song goes: folder or songs repo — Josh's ruling pending),
 Save As / Move to… carrying `.audio/` along (they copy the annotation;
 the bytes must be re-imported until that lands), orphan cleanup.
+
+## Mic record (story night-roll#61, 2026-12-21)
+
+"Humming a line or recording a guitar over a game song should not need another app." Plan and review:
+`docs/plans/2026-12-21-mic-record.md`. Code: `src/input/mic.js`; help: Help › Record the microphone.
+
+**Entry.** ● (or R) with an audio track selected → `micRecordTap(ti)`; a note track still records MIDI. ＋∿ is a two-row
+menu (`openChipMenu`, ui/groups.js): Choose a file… (as before) or Record with the microphone (`micRecordTap(null)`:
+the take becomes a new track named `take`, since an audio track cannot exist without a clip).
+
+**Order at ●.** Refuse (not own song; speed not 100%: a clip's buffer seconds are not song seconds at another rate).
+`ensureAudio()` + `resumeAudio()` before any await (the tap is live; a suspended context runs no worklet). `S.micTake =
+{opening: true, …}` at once, so a second ● / R cancels and ▶ under it aborts the take. Reason sheet on first use: the
+device flag `ff1roll-mic-ok` (set once a stream opened), never the Permissions API's `prompt` (Safari reports it on
+every visit); the API is read only for `denied` → the blocked notice. Then getUserMedia (echo cancelling, noise
+suppression and auto gain all off: each adds a varying delay), the worklet, and only then `S.recording = true` and
+`play()`: count-in, metronome and the open-ended tape come from the ordinary record path. After every await the take
+goes on only if nothing changed (`micGone`: song, selected track, editability, transport, context).
+
+**Capture.** `nrMicProcessor` is shipped to the AudioWorkletGlobalScope by `.toString()` from a Blob URL (no file
+for sw.js) and reads its worklet names off `globalThis`, so check.mjs rule 7 needs no extra allow-list. Graph: source →
+worklet → zero gain → destination (kept alive, silent: no monitoring). It posts `{frame, data}` blocks of ~2048
+frames stamped with `currentFrame`, a new block at any jump. The worklet is loaded once per context
+(`S.micWorkletCtx`; `rebuildAudio()` replaces `S.audio`).
+
+**Alignment.** Sample k reached the graph at context time `(frame0 + k) / sr`. Song second `fromSec` renders at
+`playT0` and a player in time with it reaches the graph `lat = outLat + inLat + trim` later: `outLat =
+outputLatencySec()`, `inLat = track.getSettings().latency` (believed only when finite, 0–1 s), `trim` = Settings ›
+Other › Mic timing trim (`ff1roll-mic-trim-ms`, -200..200; positive = earlier). `fromSec`/`playT0`/`lat` are read
+AFTER `play()` resolves (a ruler cycle moves the start to its top; the session change can move the latency).
+`skip = round((playT0 + lat)·sr) − frame0`. An anchor can only hold a quarter of a beat (`setAnchorBQ` snaps), so
+`at = anchorFloorTick(secToTick(fromSec))` (ui/note-editor.js, the 16th at or before) and `pad = round((fromSec −
+tickToSec(at))·sr)` zeros go in front; a late capture (`skip < 0`) pads more and drops nothing. A gap between blocks is
+silence (`micBlocksJoin`), so the take's timeline never shrinks.
+
+**Commit.** stop() → `recFinishImpl` → `micFinish`: `S.micTake.saving` (● refused meanwhile), flush the worklet,
+stop the tracks, cut, `monoWavBytes` → `take-YYYYMMDD-HHMMSS.wav` → `importAudioFiles(items, {at, ontoTi, key,
+noAlign, noGate, trackName})`. The options (a picked file passes none and behaves as before): `at` the exact anchor,
+`ontoTi` adds a piece to that audio track through `writeClips` (one anno undo step; checked before
+`S.audioReplaceTi`), `key` the take's own song (a song opened meanwhile gets nothing, nor does the old one: the take
+is dropped with a message), `noAlign` no lead-in trim, `noGate` no size question. A name an undone take had stays
+taken while `audioBufCache` holds its buffer (else the new clip would play, and Save would skip, the old one). A take
+under 0.2 s adds nothing. Stops that commit: ● / ■ / R, leaving the app (`visibilitychange`), the track's `ended`
+(interface unplugged), the 10-minute cap. Keys or MIDI played during a take go to Capture, never onto the audio track.
+
+**iPad web view.** `audioSessionType("play-and-record")` while the take runs: `playInner` asks for it instead of
+`playback` while `S.micTake` is set, and `rebuildAudio` restores it as it restores `playback`; the release hands
+back `playback` (click running) or `ambient`. Native follow-ups (open-items.md): the Info.plist wording, a
+`requestMediaCapturePermissionFor` delegate, the shell sending `AVAudioSession.inputLatency`.
+
+**Test seam.** `S.micTest = {node?, inLat, outLat}`: the recorder takes `node` as its source instead of
+getUserMedia and the given latencies (no node: the vm test feeds `micOnBlock` itself). Tests:
+`tests/mic-record.test.mjs` (vm: alignment, latency, join, refusals, count-in, off-grid pad, cycle, names after undo,
+the opening/saving guards, a song switch, the Ask action); `tests/e2e/mic-record.spec.mjs` (headless Chromium, fake
+capture device looping `tests/e2e/fixtures/click-500ms.wav`, audio output disabled, the real AudioContext): the app's
+own click through a 50 ms DelayNode with 30 + 20 ms reported latencies lands within 10 ms of its beats (measured 3–8 ms;
+with the latencies zeroed it reads ~51 ms late), and the fake mic's clicks sit where an independent tap worklet on the
+same source puts them (0.07 ms). The fake device loops its 0.5 s file every ~514.5 ms by the context clock; the take
+keeps that period to the tap's within 0.1 ms. **Not proved:** no speaker, air, microphone or interface is in either
+test; both trust the browser's latency figures (short on Bluetooth; Safari gives no input latency, WKWebView no
+`outputLatency`). A real acoustic loopback on a device, and the iPad web view, are open (open-items.md).
 
 ## Console audio keeps its pitch (2026-11-27, Josh's ear reports 2026-10-25 / 11-27)
 

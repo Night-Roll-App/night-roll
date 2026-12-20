@@ -16,6 +16,7 @@ import { initEngine1, initEngine2 } from "./audio/engine.js";
 import { initTransport1 } from "./audio/transport.js";
 import { initGestures1, initGestures2 } from "./input/gestures.js";
 import { initRecord1 } from "./input/record.js";
+import { initMic } from "./input/mic.js";
 import { initKeyboard1, initKeyboard2 } from "./input/keyboard.js";
 import {
   initChrome1, initChrome2, initChrome3, initChrome4, initChrome5, initChrome6, initChrome7, initChrome8,
@@ -90,6 +91,7 @@ initHub1();
 initNoteEditor3();
 initChrome9();
 initRecord1();
+initMic();
 initKeyboard1();
 initSheets3();
 initChrome10();

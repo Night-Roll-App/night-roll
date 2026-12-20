@@ -277,7 +277,7 @@ key, meter or chord for him unless asked.
 | Capture MIDI / retrospective record (Ableton Note, Logic) `[doc]` | MISSING | Yes, M — keep the last ~60 s of keyboard/MIDI noodling; "Keep that" writes it at the cursor as one undo step |
 | Cycle record: takes stack, comping, replace/merge modes `[doc]` `[gk]` | MISSING: recording past the end grows the song; no take folders | Maybe, M — merge vs replace toggle first; comping no |
 | Punch in/out range | PARTIAL: record from the cursor; no out point | Maybe, S — the cycle as punch range |
-| Audio recording from the mic | MISSING: audio arrives by file (phone memo, DAW bounce) | Maybe, M — one ● on an audio track, same clip path as import |
+| Audio recording from the mic | HAS (2026-12-21, story night-roll#61): ● on an audio track records onto it, ＋∿ → Record with the microphone makes a track; same clip path as import, aligned by context frame (NIGHT-ROLL.md "Mic record") | — |
 
 ### Undo & history
 
