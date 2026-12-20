@@ -761,6 +761,16 @@ export function setAnchorBQImpl(n, tick) { // start anchor from a tick, in the p
   n.b1 = b;
   n.q1 = snapBeat(q);
 }
+// The last tick at or before `tick` that an anchor can hold exactly: setAnchorBQImpl keeps a quarter of a beat, so a
+// clip written at any other tick moves by up to half a 16th (mic record, review F1). Same frame, floored, not rounded.
+export function anchorFloorTick(tick) {
+  const t = Math.max(0, Math.floor(tick + 1e-6));
+  const [b, q] = barBeatAt(t);
+  const n = resolveNote({b1: b, q1: Math.floor((q - 1) / 0.25 + 1e-6) * 0.25 + 1, b2: null, q2: null});
+  let at = Math.round(n.start);
+  if (at > t) at = Math.max(0, at - Math.round(beatTicks() / 4)); // a float edge just under the line
+  return at;
+}
 // the Pickup row's live line: where bar 1 would start, read in the CURRENT frame
 export function pickupLiveLine() {
   const el = document.getElementById("npickupat"), P = +document.getElementById("npickup").value;
