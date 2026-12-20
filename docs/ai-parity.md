@@ -129,6 +129,14 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 | Library › Most played (listening time, plays, last played; a game page's line and Most played order) | — | not applicable: the Ask panel is not in the Retro Player (no ✦ button there), and the numbers are device-private by design, so no action returns them (plan review R3). The player's own Help has a "Show Most played" chip | — | — |
 | A game's … › Reset listening time… / Settings › Listening › Reset all… | — | not applicable: it deletes his numbers; the screen asks first and the tap is his | — | — |
 
+#### Retro Player › favorites and playlists (2026-12-21, retro-player#14, docs/plans/2026-12-21-retro-playlists.md)
+
+| feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
+|---|---|---|---|---|
+| A song's heart, the dock's heart, Library › Favorites (Play, Shuffle) | `playlist {op: favorite\|unfavorite\|play\|shuffle\|show}` | yes (the playing song; device-only lists) | shipped | S |
+| Add to playlist… / New playlist… / the Playlists tab / a playlist's Play and Shuffle | `playlist {op: add\|new\|play\|shuffle\|list\|show, name}` | yes | shipped | S |
+| A playlist's Rename…, Edit (reorder, remove a song), Delete playlist… | — | not applicable: on-screen edits; delete needs the in-app question | — | — |
+
 #### Playback
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |

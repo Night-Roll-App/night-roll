@@ -70,6 +70,7 @@ import { jobFraction, jobBarSet, yieldTask, jobsSave, jobsNotify } from "../mode
 import { impSrcPut, impSrcGet, impSrcDelete, impProgPut, impProgGet } from "../platform/storage.js";
 import { idbDraftHas, idbDraftKeys, draftInIdb, idbDraftDelete, idbNsfDropTracks, idbDraftPut, idbDraftGet } from "../platform/storage.js";
 import { recentSongs, saveRecentSongsRaw, RECENT_KEY } from "../platform/base.js";
+import { listsMove } from "../player/lists.js";
 import { nativeCall } from "../platform/native.js";
 import { PERF_FLAGS } from "../platform/base.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
@@ -1192,7 +1193,10 @@ export function impReplaceFinish(plan, written) {
   impTrashApply(id, rec);
   // what is open and queued here (a launch finishing a cut-short move has none of it)
   const fix = p => gone.has(p) ? moved[p] || null : p;
-  const requeue = list => list.map(([t, p]) => { const to = fix(p); return to ? [to === p ? t : songTitleFor(to), to] : null; }).filter(Boolean);
+  const requeue = list => { // a song once: a playlist may already hold a successor (player/lists.js), the first place kept
+    const seen = new Set();
+    return list.map(([t, p]) => { const to = fix(p); return to ? [to === p ? t : songTitleFor(to), to] : null; }).filter(x => x && !seen.has(x[1]) && seen.add(x[1]));
+  };
   if (S.albumRun && S.albumRun.list) {
     const run = S.albumRun, cur = run.list[run.idx] && run.list[run.idx][1], to = cur ? fix(cur) : null;
     run.list = requeue(run.list);
@@ -1348,6 +1352,9 @@ function impTrashApply(id, rec) {
     }
     saveRecentSongsRaw(list);
   } catch (err) { /* Recent is a convenience */ }
+  // favorites and playlists (player/lists.js): the successor takes each song's place; a song with none stays there,
+  // hidden, and is back on Undo (unlike Recent above). The store only: the queue is moved by impReplaceFinish
+  try { listsMove(moved, gone); } catch (err) { /* the lists keep the old paths: hidden, never lost */ }
   try { const last = localStorage.getItem("ff1roll-lastsong"); if (gone.has(last)) { if (moved[last]) localStorage.setItem("ff1roll-lastsong", moved[last]); else localStorage.removeItem("ff1roll-lastsong"); } } catch (err) { /* private mode */ }
   const zips = impZipsRead(), live = importDraftKeys();
   for (const k of Object.keys(rec.prev || {})) {

@@ -9,7 +9,9 @@ import { seamStart, seamArm, seamLeave, loopSeamSpans } from "../audio/transport
 import { seamParsePos, seamSpansText } from "../audio/seam.js";
 import { jumpToTick } from "../input/gestures.js";
 import { jumpBarCap } from "../input/gestures.js";
-import { playerSeek, playerSongLen, fmtClock } from "../player/player.js";
+import { playerSeek, playerSongLen, fmtClock, playerFavSet, playerListAdd, playerPlayList, playerPlaylistsOpen, playerBar, playerListCount } from "../player/player.js";
+import { listsLoaded, listsSorted, listById, listNameCheck, listCreate } from "../player/lists.js";
+import { PLAYER } from "../edition.js";
 import { editUndoPop } from "../ui/note-editor.js";
 import { editRedoPop } from "../ui/note-editor.js";
 import { editorFollowSelection } from "../ui/note-editor.js";
@@ -88,6 +90,8 @@ import { coversOn, coversSetOn, coversScan, coversLine, coverRegionSet, coversSt
 //           model round. Edits and questions are answered by the model.
 //   song    default true = needs the open song; left out of the general
 //           chat's index and refused there.
+//   player  true = the Retro Player's own: offered only in that edition (the
+//           Help page still lists it); the site's menu never pays for it.
 //   run(a)  throws to reject (the model reads the message, then the spec);
 //           returns a short factual line (Learning mode is the law: facts,
 //           never a key, chord, meter or verdict). An action that edits
@@ -408,6 +412,47 @@ export const ASK_ACTIONS = [
      const n = coversScan(op);
      return "Covers: " + (n ? "looking up " + n + " game" + (n === 1 ? "" : "s") : "nothing to look up") + " · " + coversLine();
    }},
+  // ---- playlist (retro-player#14, docs/plans/2026-12-21-retro-playlists.md): Favorites and his own playlists. Rename,
+  // reorder and delete are not here: on-screen edits, and a delete is asked in the app's own sheet
+  {name: "playlist", args: "op name?", gloss: "Favorites and playlists", quiet: true, song: false, player: true, // the Retro Player's own: the site and the iPad app never offer it
+   example: "Add this song to my Road trip playlist.", say: "Say favorite or unfavorite (the playing song), add with a playlist's name (the playing song goes in it), new with a name, play or shuffle (Favorites, or a playlist by name), list, or show (Favorites, or a playlist by name).",
+   spec: "playlist {op, name?}: the Retro Player's Favorites and playlists, kept on this device only. favorite / unfavorite: the playing song's heart; add {name}: puts the playing song in that playlist (the name as listed; \"Favorites\" = favorite); new {name}: makes an empty playlist (at most 60 characters, a name not taken); play / shuffle {name?}: Favorites (no name, or \"Favorites\") or that playlist becomes Up next and plays (Next, Previous, Repeat stay inside it); list: Favorites and every playlist with its song count; show {name?}: opens the Playlists tab, or that playlist's page. A name matches whole, letter case ignored. Renaming, reordering, removing a song and deleting a playlist are done on the screen (Edit, its …). Only in the Retro Player; elsewhere it errors.",
+   run(a) {
+     const op = String(a.op == null ? "" : a.op).trim().toLowerCase();
+     if (!["favorite", "unfavorite", "add", "new", "play", "shuffle", "list", "show"].includes(op)) throw new Error("op must be favorite, unfavorite, add, new, play, shuffle, list or show");
+     if (!PLAYER) throw new Error("playlists are only in the Retro Player");
+     if (!listsLoaded()) throw new Error("the playlists are still loading — ask again in a moment");
+     const name = String(a.name == null ? "" : a.name).trim(), favName = !name || name.toLowerCase() === "favorites";
+     const find = () => { // "fav" or a playlist's id
+       if (favName) return "fav";
+       const l = listsSorted().find(x => x.name.toLowerCase() === name.toLowerCase());
+       if (!l) throw new Error("no playlist is called " + JSON.stringify(name) + "; there are: Favorites" + listsSorted().map(x => ", " + x.name).join(""));
+       return l.id;
+     };
+     const cur = () => { if (!S.currentPath) throw new Error("no song is playing"); return S.currentPath; };
+     if (op === "favorite" || op === "unfavorite") { const p = cur(); playerFavSet(p, op === "favorite"); playerBar(); return (op === "favorite" ? "added to" : "removed from") + " Favorites"; }
+     if (op === "add") {
+       const p = cur(), id = find();
+       if (id === "fav") { playerFavSet(p, true); playerBar(); return "added to Favorites"; }
+       const r = playerListAdd(id, p);
+       return (r === "already" ? "already in " : "added to ") + listById(id).name;
+     }
+     if (op === "new") {
+       const why = listNameCheck(name);
+       if (why) throw new Error(why);
+       const id = listCreate(name);
+       if (!id) throw new Error("the playlist could not be made");
+       return "made " + name + " (empty)";
+     }
+     if (op === "play" || op === "shuffle") {
+       const id = find();
+       if (!playerPlayList(id, 0, op === "shuffle")) throw new Error(id === "fav" ? "no favorites to play" : "nothing in this playlist to play");
+       return (op === "shuffle" ? "shuffling " : "playing ") + (id === "fav" ? "Favorites" : listById(id).name);
+     }
+     if (op === "list") return ["Favorites · " + playerListCount("fav"), ...listsSorted().map(l => l.name + " · " + playerListCount(l.id))].join("\n"); // the songs on this device, as the tab counts them
+     playerPlaylistsOpen(name ? find() : null);
+     return "showing " + (name ? (favName ? "Favorites" : listById(find()).name) : "Playlists");
+   }},
   // ---- split_stems (docs/plans/stem-splitter.md §5.3): the open song's
   // recording → a stems + notes job on the Mac bridge; no song edit (no gate,
   // no undo) — the result is a NEW local draft that opens when the Mac is done.
@@ -455,8 +500,8 @@ export const ASK_ACTIONS = [
    spec: "help {name?}: without name, the index of every action available in this chat; with one, that action's full text (args, rules, what it answers).",
    run(a) { const n = [a.name, a.about, a.action, a.topic].find(askActGiven); return askActGiven(n) ? askActSpec(n) : askActIndex(!!S.askGeneral) + "\nhelp {name} gives one action's full text."; }},
 ];
-export function askActList(general) { // the registry in index order (by name — stable across sessions and songs); the general chat gets only what needs no open song
-  return ASK_ACTIONS.filter(d => !general || d.song === false).slice().sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+export function askActList(general, everyEdition) { // the registry in index order (by name — stable across sessions and songs); the general chat gets only what needs no open song; a player: true entry only in the Retro Player (everyEdition: the Help page's full list)
+  return ASK_ACTIONS.filter(d => (!general || d.song === false) && (everyEdition || !d.player || PLAYER)).slice().sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
 }
 export function askActFind(name, general) { const n = String(name === undefined || name === null ? "" : name).trim().toLowerCase(); return askActList(general).find(d => d.name === n) || null; }
 export function askActOffered(name) { return askActList(!!S.askGeneral).some(d => d.name === String(name)); } // is this action in the open chat's index? (the tests' question; what ASK_SONG_ONLY_TOOLS answered before batch 3)
@@ -630,6 +675,6 @@ export function askHelpCommandsHTML() {
   const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const rows = [];
   rows.push("<dt>AI commands</dt><dd>Everything you can tell Ask, one row each — a phrase that works, then how to phrase your own. Several at once run in order (\"go to bar 13 and play\"); a quick one (go to, play, stop, select) answers with its one line and nothing more. Ask only ever does what you asked in that message. Generated from the app's own action list, so this is exactly what it can do today.</dd>");
-  for (const d of askActList(false)) rows.push("<dt>Ask: " + esc(d.gloss) + "</dt><dd><b>“" + esc(d.example) + "”</b> " + esc(d.say) + " <i>(act: " + esc(d.name + (d.args ? " " + d.args : "")) + ")</i></dd>");
+  for (const d of askActList(false, true)) rows.push("<dt>Ask: " + esc(d.gloss) + "</dt><dd><b>“" + esc(d.example) + "”</b> " + esc(d.say) + " <i>(act: " + esc(d.name + (d.args ? " " + d.args : "")) + ")</i></dd>");
   return rows.join("\n      ");
 }

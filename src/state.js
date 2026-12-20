@@ -249,8 +249,18 @@ export const S = {
   // the Retro Player's Scopes view (src/player/scopes.js): the view, the loop, one tap per cell, the last 600 frame costs (ms)
   scope: {view: "roll", running: false, raf: 0, timer: 0, lastT: 0, frames: 0, taps: [], ctx: null, buf: null, bytes: null, cells: [], key: null, size: "", stateKey: "", dpr: 1, drawn: false, cost: []},
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
+  // the Retro Player's favorites and playlists (src/player/lists.js): data = {v, fav: [path], lists: [{id, name, at,
+  // songs: [path]}]} once the stored copy ("nr-lists" through songLS) is read, null before; early = the changes made
+  // before that, as results (["fav", path, on], ["add", id, path] …), replayed onto it when it loads
+  lists: {data: null, early: []},
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
+    queueSrc: {kind: "game"}, // where Up next came from (player.js playerQueueStart): {kind: "game" | "list" | "fav" | "one", id?}; device pref nr-player-qsrc
+    hearts: new Map(), // path → the heart buttons on screen for it (player.js psHeart): a tap updates each in place
+    plOpen: null, // the Playlists tab's open playlist id, or "fav" (null = the list of playlists); device pref nr-player-plopen
+    plEdit: false, // the open playlist page is in Edit mode (memory only)
+    holdLift: null, // press and hold opened a sheet: {down, at, start} until its lift is over (playerHoldLifting)
+    plSaid: "", // Edit mode's live line after a move or a remove ("Town, 3 of 8"), said once by the next draw
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
     space: null, spaceSaid: "", // Settings › STORAGE: the last measure {res, busy} (player/space.js spaceRefresh) and what Clear caches did

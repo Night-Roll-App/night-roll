@@ -13,6 +13,11 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 - AC4 has no real song yet: no web path keeps a console song as one mixed file, so only a one-recording song shows the mix scope (vm test).
 - WebKit's DelayNode on the tap is unproved on a real iPhone (Chromium only here).
 
+## Retro Player favorites and playlists (retro-player#14, 2026-12-21; branch playlists) — web built, follow-ups open
+- Native CarPlay list UI: the web hooks `nrCarPlayLists` / `nrCarPlayPlay("fav" | "list:<id>")` exist; the Swift side (Favorites and playlists in the car's list) is a separate story.
+- Listening time and plays (`nr-listen`) do not follow a re-import that replaces a game (plan Q8): the same `impTrashApply` hook that moves playlists (`listsMove`) would do it. To-do.
+- The grip drag is proved in the vm only (drop index, Escape, cancel); a real touch on an iPhone is owed.
+
 ## Mic record (story night-roll#61, 2026-12-21; branch mic-record, plan docs/plans/2026-12-21-mic-record.md) — built on the web, device checks owed
 - Not proved: a real acoustic loopback (cable from output to input, or speaker to mic) on a real device; the e2e tests
   prove the maths and the capture path, not the browser's latency figures. Do it on the Mac and the iPad once allowed.

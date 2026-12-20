@@ -3475,6 +3475,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Retro Player: scopes", "Tap a scope to mute that voice", "silent (solo)", // retro-player#16: the Retro Player's Scopes view (player/scopes.js)
     "Settings › Storage", "Clear caches", // night-roll#25: the Retro Player's storage lines and Clear caches (player/space.js, player.js playerSpaceSettings)
     "zip, 7z, rar or rsn", // retro-player#15: .7z/.rar/.rsn open like a zip (import/archive.js, tools/archive-worker.mjs)
+    "Favorites", "Add to playlist…", // retro-player#14: the Retro Player's favorites and playlists (player/lists.js, player.js renderListPage / renderPlaylists)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));
@@ -8140,7 +8141,7 @@ test("act: one tool, one index line per registered action in name order, byte-id
   installActSong();
   const lines = val(`askActTool(false).function.description`).split("\n");
   const index = lines.slice(1, -1);
-  const expected = val(`ASK_ACTIONS.map(d => d.name).sort()`);
+  const expected = val(`ASK_ACTIONS.filter(d => !d.player).map(d => d.name).sort()`);
   assert.deepEqual(index.map(l => l.split(" ")[0]), expected, "one line per registered action, in name order");
   for (const l of index) assert.match(l, /^[a-z_]+( [^—]*)? — .+$/, "name args — gloss: " + l);
   assert.ok(expected.includes("go_to") && expected.includes("play") && expected.includes("stop") && expected.includes("select") && expected.includes("undo") && expected.includes("drummer") && expected.includes("help"));

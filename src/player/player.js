@@ -48,10 +48,11 @@ import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShow
 import { cloudStateSoon } from "./cloud-state.js";
 import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
+import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
-export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
+export const PLAYER_TABS = ["library", "playlists", "queue", "tracks", "settings", "help"];
 export function playerTabOf(t) { return t === "about" ? "help" : PLAYER_TABS.includes(t) ? t : "library"; } // "about" was this tab's name: anything that still holds it opens Help
 export const REPEAT_MODES = ["all", "one", "off"];
 export const FORMATS = "NSF · NSFe · GBS · SPC · VGM · VGZ · PSF · PSF2 · USF · MIDI · zip · 7z · rar · rsn";
@@ -71,6 +72,11 @@ export function playerPrefsLoad() {
     const fg = JSON.parse(localStorage.getItem(PREF + "fxgame") || "{}"); p.fxGame = {}; // a game's own choice, by game id
     if (fg && typeof fg === "object") for (const [k, v] of Object.entries(fg)) if (v === "skip" || v === "play") p.fxGame[k] = v;
   } catch (err) { /* private mode: defaults */ }
+  try { // where Up next came from, and the Playlists tab's open page (reopen what was open): their own try, a damaged one costs only itself
+    const q = JSON.parse(localStorage.getItem(PREF + "qsrc") || "null");
+    p.queueSrc = q && ["game", "list", "fav", "one"].includes(q.kind) ? {kind: q.kind, ...(typeof q.id === "string" ? {id: q.id} : {})} : {kind: "game"};
+    p.plOpen = localStorage.getItem(PREF + "plopen") || null;
+  } catch (err) { p.queueSrc = {kind: "game"}; }
   try { // its own try: a damaged list costs the folds, never the prefs above
     const f = JSON.parse(localStorage.getItem(PREF + "folded") || "[]");
     p.folded = Array.isArray(f) ? playerSystemIds().filter(id => f.includes(id)) : [];
@@ -274,6 +280,9 @@ export function gameOfPath(games, path) { return games.find(g => g.songs.some(([
 // moved out of the list), the rest of Up next becomes the list it was (the songs, or the effects) as it is now —
 // shuffled order kept, a newcomer at the end. A queue of one track (a search hit) is left as it is.
 export function playerQueueResync() {
+  const kind = (S.player.queueSrc || {}).kind || "game";
+  if (kind === "list" || kind === "fav") { listQueueResync(); return; } // a playlist is never turned into the whole game
+  if (kind !== "game") return; // "one": what was left of a deleted playlist stays as it is
   const run = S.albumRun;
   if (!run || run.album !== "queue" || !S.player.queueOrig) return;
   const cur = run.list[run.idx] && run.list[run.idx][1];
@@ -340,9 +349,11 @@ export function shuffled(list, firstPath) { // Fisher–Yates; the song that is 
   const first = list.find(([, p]) => p === firstPath);
   return first ? [first, ...rest] : rest;
 }
-export function playerQueueStart(songs, idx) {
+// src: where the songs came from — {kind: "game"} (the default: every older caller), {kind: "list", id}, {kind: "fav"}
+export function playerQueueStart(songs, idx, src) {
   if (!songs || !songs[idx]) return;
   const path = songs[idx][1];
+  playerQueueSrcSet(src || {kind: "game"});
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
   const list = S.player.shuffle ? shuffled(S.player.queueOrig, path) : S.player.queueOrig.slice();
   const at = list.findIndex(([, p]) => p === path);
@@ -369,17 +380,154 @@ export function playerPlayImported() {
   return true;
 }
 export function playerPlayFailed(err) { setInfo("couldn't play: " + (err && err.message || err)); }
-export function playerQueueFromCurrent() { // Prev/Next with no run: the game the open song belongs to becomes the queue
+export function playerQueueFromCurrent() { // Prev/Next with no run (after a relaunch): the playlist it came from when that still holds the song, else its game
   const games = playerGames();
   const g = gameOfPath(games, S.currentPath);
   if (!g) return null;
-  const songs = playerListOf(g, S.currentPath); // an effect: the effects (from song 1 skipped song 1, review S3)
+  const fromList = playerSrcSongs(S.player.queueSrc);
+  const listed = !!fromList && fromList.some(([, p]) => p === S.currentPath);
+  // the lists not read yet (Next right after a relaunch): this run is the game's, but the stored source stays — the
+  // playlist is still his once the store answers (review: a Next before kvOpen forgot it for good)
+  if (!listed) { if (listsLoaded()) playerQueueSrcSet({kind: "game"}); else S.player.queueSrc = {kind: "game"}; }
+  const songs = listed ? fromList : playerListOf(g, S.currentPath); // an effect: the effects (from song 1 skipped song 1, review S3)
   const at = songs.findIndex(([, p]) => p === S.currentPath);
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
   const list = S.player.shuffle ? shuffled(S.player.queueOrig, S.currentPath) : S.player.queueOrig.slice();
   S.albumRun = {album: "queue", list, idx: Math.max(0, list.findIndex(([, p]) => p === S.currentPath)), passes: S.player.passes, gen: 0};
   albumStrip();
   return at;
+}
+// ---- a playlist or Favorites as the queue (retro-player#14; the store is ./lists.js)
+export function playerQueueSrcSet(src) {
+  S.player.queueSrc = src && ["game", "list", "fav", "one"].includes(src.kind) ? {kind: src.kind, ...(src.id ? {id: src.id} : {})} : {kind: "game"};
+  try { localStorage.setItem(PREF + "qsrc", JSON.stringify(S.player.queueSrc)); } catch (err) { /* full or private: this launch only */ }
+}
+// the songs a source plays now, [[title, path]] in its order (hidden entries left out); null for a game, or a playlist that went
+export function playerSrcSongs(src) {
+  if (!src || (src.kind !== "fav" && src.kind !== "list")) return null;
+  const paths = src.kind === "fav" ? listsFavPaths() : (listById(src.id) || {}).songs;
+  return paths ? listsResolve(playerGames(), paths).map(x => [x.title, x.path]) : null;
+}
+export function playerSrcName(src) { // "Favorites", the playlist's name, or "" (a game: Up next names the game itself)
+  if (!src) return "";
+  if (src.kind === "fav") return "Favorites";
+  const l = src.kind === "list" ? listById(src.id) : null;
+  return l ? l.name : "";
+}
+export function playerSrcOf(id) { return id === "fav" ? {kind: "fav"} : {kind: "list", id}; } // a page's id ("fav" or a playlist's) → a queue source
+// Play / Shuffle / a row on a playlist's page: that list, in its order, is Up next. shuffle: a random first song
+export function playerPlayList(id, idx, shuffle) {
+  const src = playerSrcOf(id), songs = playerSrcSongs(src);
+  if (!songs || !songs.length) { setInfo(id === "fav" ? "No favorites to play" : "Nothing in this playlist to play"); return false; }
+  if (shuffle) { playerSetShuffle(true); idx = Math.floor(Math.random() * songs.length); }
+  playerQueueStart(songs, Math.max(0, Math.min(songs.length - 1, idx || 0)), src);
+  return true;
+}
+// After an add, remove, reorder or delete while that list plays: the song playing plays on (even one just taken out),
+// the rest of Up next becomes the list as it is now — in order, the playing song kept where it was if it left; shuffled,
+// the run's order minus what left, newcomers at the end. A deleted list leaves the queue as it stands ("one").
+export function listQueueResync() {
+  const run = S.albumRun, src = S.player.queueSrc;
+  if (!src || (src.kind !== "list" && src.kind !== "fav")) return;
+  const songs = playerSrcSongs(src);
+  if (!songs) { playerQueueSrcSet({kind: "one"}); playerBar(); return; }
+  if (!run || run.album !== "queue") return;
+  const was = run.list[run.idx], cur = was && was[1];
+  const want = new Set(songs.map(([, p]) => p));
+  let list;
+  if (S.player.shuffle) { const have = new Set(run.list.map(([, p]) => p)); list = run.list.filter(([, p]) => want.has(p) || p === cur).concat(songs.filter(([, p]) => !have.has(p))); }
+  else { list = songs.map(s => [s[0], s[1]]); if (cur && !want.has(cur)) list.splice(Math.min(run.idx, list.length), 0, [was[0], cur]); }
+  S.player.queueOrig = songs.map(s => [s[0], s[1]]);
+  if (!list.length) { albumClear(); return; }
+  run.list = list; run.idx = Math.max(0, list.findIndex(([, p]) => p === cur));
+  albumStrip();
+}
+// the 500 ms tick, a list's queue only: a song taken out of the list while it played leaves the run once it is no longer
+// the one playing — else Repeat all played it again on the next lap (review 3)
+export function listQueuePrune() {
+  const run = S.albumRun, kind = (S.player.queueSrc || {}).kind;
+  if (!run || run.album !== "queue" || !S.player.queueOrig || (kind !== "list" && kind !== "fav")) return false;
+  const cur = run.list[run.idx] && run.list[run.idx][1], keep = new Set(S.player.queueOrig.map(([, p]) => p));
+  const list = run.list.filter(([, p]) => keep.has(p) || p === cur);
+  if (list.length === run.list.length) return false;
+  run.list = list; run.idx = Math.max(0, list.findIndex(([, p]) => p === cur));
+  albumStrip();
+  return true;
+}
+// every change to a list goes through these: the store (./lists.js), then the queue when that list is playing
+function playerListsChanged(id) { // id: "fav" or a playlist's id
+  const src = S.player.queueSrc;
+  if (src && ((id === "fav" && src.kind === "fav") || (src.kind === "list" && src.id === id))) listQueueResync();
+  playerBar(); // the dock and the strip count from the live run ("1 of 3", "in <list>" only while the song is in it)
+  playerListsRedraw(id);
+}
+// The open sheet shows what changed (the heart, Add to playlist and Ask all come through playerListsChanged): Up next,
+// the Playlists tab, or that list's page, drawn again with the scroll kept. Rows also find their song by path when
+// tapped, so a draw that lags never plays another song
+function playerListsRedraw(id) {
+  const sh = $("playersheet"), body = $("playerbody");
+  if (!sh || !sh.classList.contains("on") || !body) return;
+  const t = S.player.tab;
+  const shows = t === "queue" || (t === "playlists" && (!S.player.plOpen || S.player.plOpen === id)) || (t === "library" && id === PLAYER_FAV && S.player.libGame === PLAYER_FAV);
+  if (!shows) return;
+  const top = body.scrollTop || 0;
+  playerSheetRender();
+  body.scrollTop = top;
+}
+export function playerFavSet(path, on) {
+  listsFavSet(path, on);
+  playerListsChanged("fav");
+  return !!on;
+}
+// the status line names the song and the list, in sentence case (UI review 1); quiet: Edit mode says it in its own line
+function playerSongName(path) { const g = gameOfPath(playerGames(), path); return g ? playerSongTitle(g, path) : songTitleOf(path); }
+export function playerListAdd(id, path) { // → "added" | "already" | null
+  const r = listAdd(id, path), l = listById(id);
+  if (r === "added") playerListsChanged(id);
+  if (r && l) setInfo(r === "added" ? "Added " + playerSongName(path) + " to " + l.name : playerSongName(path) + " is already in " + l.name);
+  return r;
+}
+export function playerListRemove(id, path, quiet) {
+  const l = listById(id);
+  if (!listRemove(id, path)) return false;
+  playerListsChanged(id);
+  if (!quiet) setInfo("Removed " + playerSongName(path) + " from " + l.name + ". It is still in your Library.");
+  return true;
+}
+export function playerListReorder(id, from, to) { // places in the list's stored songs (playerListMove maps a visible row to them)
+  if (!listReorder(id, from, to)) return false;
+  playerListsChanged(id);
+  return true;
+}
+export function playerListDelete(id) { // after the question (playerListDeleteAsk); never a song
+  const l = listById(id);
+  if (!l || !listDelete(id)) return false;
+  playerListsChanged(id);
+  if (S.player.plOpen === id) playerPlOpenSet(null);
+  setInfo("Deleted " + l.name + ". Its songs stay in your Library.");
+  return true;
+}
+export function playerPlOpenSet(id) { // the Playlists tab's open page, kept so it reopens after a relaunch
+  S.player.plOpen = id || null; S.player.plEdit = false;
+  try { if (id) localStorage.setItem(PREF + "plopen", id); else localStorage.removeItem(PREF + "plopen"); } catch (err) { /* full or private: this launch only */ }
+}
+// the car's list of lists (nowplaying.js nrCarPlayLists): Favorites first, then the playlists A–Z, visible songs only
+export function playerCarPlayLists() {
+  const out = [{id: "fav", title: "Favorites", songs: (playerSrcSongs({kind: "fav"}) || []).map(([t]) => t)}];
+  for (const l of listsSorted()) out.push({id: "list:" + l.id, title: l.name, songs: (playerSrcSongs({kind: "list", id: l.id}) || []).map(([t]) => t)});
+  return out;
+}
+export function playerCarPlayPlay(id, i) {
+  if (id === "fav" || /^list:/.test(id)) {
+    const src = id === "fav" ? {kind: "fav"} : {kind: "list", id: id.slice(5)}, songs = playerSrcSongs(src);
+    if (!songs || !songs[i]) return false;
+    playerQueueStart(songs, i, src);
+    return true;
+  }
+  const g = playerGames().find(x => x.id === id);
+  if (!g || !g.songs[i]) return false;
+  playerQueueStart(g.songs, i);
+  return true;
 }
 export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerProgress(); playerBar(); }
 // ⏮ (the button and the lock screen's previous-track): a music player's rule — past the first 3 s of the song it
@@ -411,8 +559,11 @@ export function playerSetShuffle(on) {
   S.player.shuffle = !!on;
   const run = S.albumRun;
   if (run && S.player.queueOrig) {
-    const cur = run.list[run.idx] && run.list[run.idx][1];
+    const was = run.list[run.idx], cur = was && was[1], at = run.idx;
     run.list = on ? shuffled(S.player.queueOrig, cur) : S.player.queueOrig.map(s => [s[0], s[1]]);
+    // a playing song taken out of its playlist is in the run, not in the list: it stays the one playing (shuffled:
+    // first; in order: where it was) — else the index fell to 0 and Up next named another song as playing (review 3)
+    if (cur && !run.list.some(([, p]) => p === cur)) { if (on) run.list.unshift([was[0], cur]); else run.list.splice(Math.min(at, run.list.length), 0, [was[0], cur]); }
     run.idx = Math.max(0, run.list.findIndex(([, p]) => p === cur));
     albumStrip();
   }
@@ -443,7 +594,7 @@ export function playerRemoveGame(game) {
   if (!game || !game.local) return;
   const keys = game.songs.concat(game.effects || []).map(([, k]) => k); // its sound effects go with it
   if (S.currentPath && keys.includes(S.currentPath)) { // the open song goes with its album: stop, drop the run, leave nothing open (never a jump to another album's song)
-    stop(); albumClear();
+    stop(); albumClear(); playerQueueSrcSet({kind: "game"});
     S.currentPath = ""; S.player.pausedAt = 0; S.player.np = null;
   } else if (S.albumRun) { // another album: the open song plays on, its tracks leave Up next
     const run = S.albumRun, cur = run.list[run.idx] && run.list[run.idx][1];
@@ -458,6 +609,7 @@ export function playerRemoveGame(game) {
   }
   cloudForget(game.folder); // Settings › iCloud: nothing of it starts going up now (what is already in iCloud stays)
   coverForget(game.id); // its picture and its object URL go with it
+  listQueueResync(); // a playlist playing: its songs from this game are hidden now (they come back with the game)
   setInfo("removed " + game.title + " from this device");
 }
 
@@ -478,7 +630,16 @@ export function playerBar() {
   const game = S.currentPath ? gameOfPath(playerGames(), S.currentPath) : null;
   now.textContent = S.currentPath ? songTitleOf(S.currentPath) : "Night Roll Retro Player";
   $("playergame").textContent = game ? game.title : "";
-  $("playerpos").textContent = run ? (run.idx + 1) + " of " + run.list.length : "";
+  $("playerpos").textContent = run ? (run.idx + 1) + " of " + run.list.length : ""; // never shrinks (UI review 2)
+  const inName = run ? playerPosLine(run).slice(String($("playerpos").textContent).length) : "";
+  $("playerposlist").textContent = inName.trim(); // "in Road trip": shrinks with the game name
+  const fav = $("playerfav");
+  if (fav) { // the playing song's heart; no song open: shown, disabled
+    const on = !!S.currentPath && listIsFav(S.currentPath), t = S.currentPath ? songTitleOf(S.currentPath) : "";
+    fav.disabled = !S.currentPath;
+    fav.setAttribute("aria-pressed", String(on));
+    setControl("playerfav", {aria: !S.currentPath ? "Favorite: no song is open" : on ? "Remove " + t + " from favorites" : "Add " + t + " to favorites"});
+  }
   $("playershuffle").classList.toggle("on", S.player.shuffle);
   $("playershuffle").setAttribute("aria-pressed", String(S.player.shuffle));
   const rep = $("playerrepeat");
@@ -497,6 +658,17 @@ export function playerBar() {
   const art = game ? coverArtData(game.id, playerBar) : null; // the game's cover on the lock screen, the app's icon until it is ready
   nowPlayingUpdate({title: S.currentPath ? songTitleOf(S.currentPath) : "", artist: playerNowArtist(game, S.currentPath), album: game ? game.title : "Night Roll Retro Player", playing: !!S.playing, ...(art ? {art} : {}), ...(times || {})});
 }
+// "3 of 8", and the playlist it plays from: "3 of 8 in Favorites"
+export function playerPosLine(run) {
+  const name = playerSrcHolds(S.player.queueSrc, run.list[run.idx] && run.list[run.idx][1]) ? playerSrcName(S.player.queueSrc) : "";
+  return (run.idx + 1) + " of " + run.list.length + (name ? " in " + name : "");
+}
+// the list the queue plays from still holds this song (it was not taken out, un-hearted, or the list deleted)
+export function playerSrcHolds(src, path) {
+  if (!src || !path) return false;
+  if (src.kind === "fav") return listIsFav(path);
+  return src.kind === "list" && listHas(src.id, path);
+}
 // the Library's now-playing strip (plan §3.1, step 6): small cover, song, game, play/pause — the sheet covers the
 // whole phone, bar and all, so this is the only pause in reach while he browses. Hidden when no song is open. The
 // cover is redrawn only when the game or its picture changes (playerBar runs on every state change); a picture that
@@ -507,7 +679,7 @@ export function playerStrip(game, waiting) {
   strip.hidden = false;
   const song = songTitleOf(S.currentPath), run = S.albumRun;
   $("playerstripsong").textContent = song;
-  $("playerstripgame").textContent = [game ? game.title : "", run ? (run.idx + 1) + " of " + run.list.length : ""].filter(Boolean).join(" · ");
+  $("playerstripgame").textContent = [game ? game.title : "", run ? playerPosLine(run) : ""].filter(Boolean).join(" · ");
   const cov = $("playerstripcover"), key = game ? game.id + "|" + game.title + "|" + game.system + "|" + (game.art || "") : "";
   if (cov && cov.dataset && cov.dataset.game !== key) { cov.dataset.game = key; coverFill(cov, game); }
   const on = !!S.playing || !!waiting;
@@ -669,9 +841,11 @@ export function playerSheetRender() {
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
   body.innerHTML = ""; S.player.jumpSync = null; S.player.cloudBox = null; // the Library's list sets them again
+  S.player.hearts = new Map(); // the page's hearts register again as they are made (psHeart)
   const tab = S.player.tab;
   if (tab === "library" && !songLS.ready()) body.appendChild(head("Loading your library…")); // drawn again once the song store answers (initPlayer1)
   else if (tab === "library") renderLibrary(body);
+  else if (tab === "playlists") renderPlaylists(body);
   else if (tab === "queue") renderQueue(body);
   else if (tab === "tracks") renderTracks(body);
   else if (tab === "settings") renderSettings(body);
@@ -679,13 +853,14 @@ export function playerSheetRender() {
 }
 // the bar's icon shapes (index.html), for buttons this module builds itself
 const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>',
-  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>', up: '<path d="M12 20V5M6 11l6-6 6 6"/>', down: '<path d="M12 4v15M6 13l6 6 6-6"/>', mark: '<path d="M4 6h10M4 12h10M4 18h7M16 16l2 2 4-4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'};
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>', up: '<path d="M12 20V5M6 11l6-6 6 6"/>', down: '<path d="M12 4v15M6 13l6 6 6-6"/>', mark: '<path d="M4 6h10M4 12h10M4 18h7M16 16l2 2 4-4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/>', plus: '<path d="M12 5v14M5 12h14"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>', pencil: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>'};
 function pico(paths) { return '<svg class="pico" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>"; }
 function head(text) { const h = document.createElement("div"); h.className = "pshead"; h.textContent = text; return h; }
 // ---- the Library (docs/plans/2026-12-03-retro-ui.md, Josh #1621: titles were cut by three buttons on every row, and
 // opening a game did not help). A row is the whole title, wrapping, a grey "system · songs" line and one "…"; a tap
 // opens the game's own page (Play and Shuffle in words, one tap per song); "…" and a long press open the same list.
-export const PLAYER_TAB_NAMES = {library: "Library", queue: "Up next", tracks: "Tracks", settings: "Settings", help: "Help"};
+export const PLAYER_TAB_NAMES = {library: "Library", playlists: "Playlists", queue: "Up next", tracks: "Tracks", settings: "Settings", help: "Help"};
 export const PLAYER_LONGPRESS_MS = 500, PLAYER_LONGPRESS_SLOP = 10; // fires at 500 ms; a finger that moves 10 px is a scroll
 export function playerDeviceWord() { // the Remove line names the device the songs leave: "this iPhone" / "this iPad"
   const n = typeof navigator !== "undefined" && navigator ? navigator : {};
@@ -972,17 +1147,31 @@ function playerCreditShow(el, text) {
 }
 // long press = the "…" list. A finger that moves is a scroll (pointercancel or 10 px), never a menu; the click that
 // follows a long press is eaten so the row does not also open. contextmenu covers a mouse's right click.
+// The sheet slides up under a finger still down; its lift (and the click iOS sends after it) must not pick the line
+// it lands on (UI review 1: "Add to favorites" taken by the hold itself). From the hold firing until 400 ms after
+// the lift, a tap on the sheet's lines does nothing.
+export const PLAYER_HOLD_LIFT_MS = 400;
+function playerHoldLiftWatch() {
+  S.player.holdLift = {down: true, at: 0, start: performance.now()};
+  const up = () => { S.player.holdLift = {down: false, at: performance.now(), start: 0}; document.removeEventListener("pointerup", up, true); document.removeEventListener("pointercancel", up, true); };
+  document.addEventListener("pointerup", up, true);
+  document.addEventListener("pointercancel", up, true);
+}
+export function playerHoldLifting() {
+  const h = S.player.holdLift;
+  return !!h && (h.down ? performance.now() - h.start < 5000 : performance.now() - h.at < PLAYER_HOLD_LIFT_MS); // a lift never seen stops counting after 5 s
+}
 function playerLongPress(el, fire) {
   const st = {t: null, x: 0, y: 0, fired: false, at: 0, moved: false};
   const clear = () => { if (st.t) { clearTimeout(st.t); st.t = null; } };
   el.addEventListener("pointerdown", e => {
     if (e.button) return;
     clear(); st.fired = false; st.moved = false; st.at = performance.now(); st.x = e.clientX; st.y = e.clientY;
-    st.t = setTimeout(() => { st.t = null; st.fired = true; fire(); }, PLAYER_LONGPRESS_MS);
+    st.t = setTimeout(() => { st.t = null; st.fired = true; playerHoldLiftWatch(); fire(); }, PLAYER_LONGPRESS_MS);
   });
   el.addEventListener("pointermove", e => { if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > PLAYER_LONGPRESS_SLOP) { st.moved = true; clear(); } });
   for (const t of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(t, clear);
-  el.addEventListener("contextmenu", e => { e.preventDefault(); clear(); if (!st.fired) { st.fired = true; fire(); } });
+  el.addEventListener("contextmenu", e => { e.preventDefault(); clear(); if (!st.fired) { st.fired = true; if (st.at && performance.now() - st.at < 2000) playerHoldLiftWatch(); fire(); } }); // a finger or mouse still down (not the keyboard's menu key)
   // the click handler asks: was that a long press? iOS's own long-press gesture cancels the pointer (pointercancel, so
   // the timer never fires) and still sends the click — a click held 500 ms without moving is the long press then.
   // Only a pointer's click (detail > 0: Return / VoiceOver send 0), and not when the body scrolled since the press
@@ -1014,6 +1203,42 @@ function psSongSubSet(b, sub, spoken) { // the row's grey line under the title (
   if (s) { s.textContent = sub || ""; s.style.display = sub ? "" : "none"; }
   const say = spoken || sub;
   b.setAttribute("aria-label", b.psLabel + (say ? ", " + say : ""));
+}
+// ---- hearts (retro-player#14): Favorites from any song row, Up next and the dock. Shape and aria-pressed say the state,
+// never the colour alone. A tap updates every heart of that song in place (S.player.hearts: no redraw, no scroll jump).
+function playerHeartPaint(b, path, title) {
+  const on = listIsFav(path);
+  b.setAttribute("aria-pressed", String(on));
+  b.setAttribute("aria-label", on ? "Remove " + title + " from favorites" : "Add " + title + " to favorites");
+}
+function psHeart(path, title) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "psheart";
+  b.innerHTML = pico(PICO.heart);
+  b.psTitle = title;
+  playerHeartPaint(b, path, title);
+  b.addEventListener("click", () => playerFavTap(path, title));
+  const reg = S.player.hearts;
+  if (!reg.has(path)) reg.set(path, []);
+  reg.get(path).push(b);
+  return b;
+}
+export function playerFavTap(path, title) { // → on; the store, a playing Favorites queue, every heart of the song, the dock
+  if (!path) return false;
+  const on = playerFavSet(path, !listIsFav(path));
+  for (const b of S.player.hearts.get(path) || []) playerHeartPaint(b, path, b.psTitle || title);
+  playerBar();
+  // no status line: the filled heart is the answer (aria-pressed for VoiceOver); a line arriving later moved the rows
+  // under the next tap (UI review 1)
+  return on;
+}
+// a song row with its heart and "…" beside it (the "…" is the press and hold sheet's other way in). ctx: {listId} on a
+// playlist's page (its sheet then has "Remove from this playlist")
+function psSongLine(row, g, path, title, ctx) {
+  const w = document.createElement("div"); w.className = "pssongrow";
+  const more = document.createElement("button"); more.type = "button"; more.className = "pssongmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + title);
+  more.addEventListener("click", () => playerTrackMenu(g, path, more, ctx));
+  w.append(row, psHeart(path, title), more);
+  return w;
 }
 // the list's place is the game row last opened (S.player.libAt), not a pixel offset: rows change height (a title
 // wraps, an import adds games), and it is a device pref so a closed sheet or a relaunch comes back to it
@@ -1067,12 +1292,23 @@ export function playerTrackMenuItems(g, path) {
   return [isFx ? {label: "Move to songs", icon: PICO.up, run: () => playerMoveTrack(g, path, false)} : {label: "Move to sound effects", icon: PICO.down, run: () => playerMoveTrack(g, path, true)},
     ...(isFx ? [] : [{label: "Composer…", icon: PICO.person, run: from => playerComposerOpen(g, path, from)}])]; // effects carry no composer (plan Q8)
 }
-export function playerTrackMenu(g, path, from) {
-  const items = playerTrackMenuItems(g, path);
+// a song's "…" and its press and hold, on every game (bundled too): Favorites, Add to playlist…, on a playlist's page
+// Remove from this playlist, then an imported game's own lines. ctx: {listId} on a playlist's page
+export function playerSongMenuItems(g, path, ctx) {
+  const fav = listIsFav(path), title = playerSongTitle(g, path);
+  const items = [{label: fav ? "Remove from favorites" : "Add to favorites", icon: PICO.heart, run: () => playerFavTap(path, title)},
+    {label: "Add to playlist…", icon: PICO.plus, run: from => playerAddToListOpen(g, path, from)}];
+  if (ctx && ctx.listId && listById(ctx.listId)) items.push({label: "Remove from this playlist", icon: PICO.trash, run: () => { playerListRemove(ctx.listId, path); playerSheetRender(); }}); // nothing is lost: the song stays in the Library
+  return items.concat(playerTrackMenuItems(g, path));
+}
+export function playerSongTitle(g, path) { const s = g && g.all.find(([, p]) => p === path); return s ? s[0] : songTitleOf(path); } // the Library's title (a bundled song's is its catalog's)
+export function playerTrackMenu(g, path, from, ctx) {
+  const items = playerSongMenuItems(g, path, ctx);
   if (!items.length) return;
-  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = songTitleOf(path);
+  const title = playerSongTitle(g, path);
+  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = title;
   const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = g.title;
-  playerMenuShow([t, m], items, "More for " + songTitleOf(path), from);
+  playerMenuShow([t, m], items, "More for " + title, from);
 }
 export function playerMarkOpen(id) { S.player.mark = id; S.player.libGame = id; playerPrefsSave(); playerSheetOpen("library"); }
 export function playerMarkDone() { S.player.mark = null; playerSheetRender(); }
@@ -1093,10 +1329,17 @@ export function playerMenuShow(headEls, items, label, from) {
   for (const it of items) {
     if (it.heading) { const h = document.createElement("div"); h.className = "psmenuhd"; h.textContent = it.heading; body.appendChild(h); continue; }
     const b = document.createElement("button"); b.className = "psmenuitem" + (it.cls ? " " + it.cls : "");
-    b.setAttribute("role", it.checked === undefined ? "menuitem" : "menuitemradio");
+    b.setAttribute("role", it.checked === undefined ? "menuitem" : it.box ? "menuitemcheckbox" : "menuitemradio"); // box: a tick that turns on and off on its own (Add to playlist)
     if (it.checked !== undefined) b.setAttribute("aria-checked", String(it.checked));
-    b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
-    b.addEventListener("click", () => { const from = S.player.menuFrom; playerMenuClose(); it.run(from); }); // from: a line that opens another sheet hands focus back to the same control
+    if (it.text === undefined) b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
+    else { // it.text, it.meta: words that are not ours (a playlist's name), set as text, never markup
+      b.innerHTML = it.icon ? pico(it.icon) : "";
+      const l = document.createElement("span"); l.className = "psmilbl"; l.textContent = it.text; b.appendChild(l);
+      if (it.meta) { const m = document.createElement("span"); m.className = "psmimeta"; m.textContent = it.meta; b.appendChild(m); }
+      if (it.checked) { const t = document.createElement("span"); t.className = "pstick"; t.setAttribute("aria-hidden", "true"); t.textContent = "✓"; b.appendChild(t); }
+      b.setAttribute("aria-label", it.text + (it.meta ? ", " + it.meta : ""));
+    }
+    b.addEventListener("click", e => { if (e && e.detail > 0 && playerHoldLifting()) return; const from = S.player.menuFrom; playerMenuClose(); it.run(from); }); // the hold's own lift is not a choice (only a pointer's click, detail ≥ 1: Return, VoiceOver and a script's click() always choose) // from: a line that opens another sheet hands focus back to the same control
     body.appendChild(b);
     if (!first) first = b;
   }
@@ -1212,6 +1455,7 @@ export function playerImportTap() { // ＋ Import: files, or a folder where one 
 function renderLibrary(body) {
   const games = playerGames();
   if (S.player.libGame === PLAYER_MOST) { S.covers.pick = null; S.player.mark = null; renderMostPage(body, games); return; } // Library › Most played
+  if (S.player.libGame === PLAYER_FAV) { S.covers.pick = null; S.player.mark = null; renderListPage(body, PLAYER_FAV, "library"); return; } // Library › Favorites
   const page = S.player.libGame ? games.find(g => g.id === S.player.libGame) : null;
   if (page && S.player.mark === page.id) { renderMarkPage(body, page); return; }
   if (page && S.covers.pick && S.covers.pick.id === page.id) { coverPickRender(body, page); return; } // Choose a cover… (./covers.js)
@@ -1241,7 +1485,9 @@ function renderLibrary(body) {
   foldAll.addEventListener("click", () => { if (foldNow.all) playerUnfoldAll(); else playerFoldAll(foldNow.ids); renderList(); });
   const most = document.createElement("button"); most.id = "playermost"; most.className = "psmostbtn"; most.innerHTML = pico(PICO.clock) + "<span>Most played</span>"; most.setAttribute("aria-label", "Most played: your games and songs by listening time");
   most.addEventListener("click", () => playerMostOpen());
-  const sortRow = document.createElement("div"); sortRow.className = "pssortrow pstools"; sortRow.append(sort, view, most, foldAll);
+  const favs = document.createElement("button"); favs.id = "playerfavs"; favs.className = "psmostbtn"; favs.innerHTML = pico(PICO.heart) + "<span>Favorites</span>"; favs.setAttribute("aria-label", "Favorites: the songs you hearted");
+  favs.addEventListener("click", () => playerFavOpen());
+  const sortRow = document.createElement("div"); sortRow.className = "pssortrow pstools"; sortRow.append(sort, view, most, favs, foldAll);
   body.appendChild(sortRow);
   // The jump bar (Josh, 2026-12-03: "I have to scroll so far up or down to find the next system"): a chip per system in
   // the list, pinned at the top of the scroller; the chip of the system in view is lit. Under it each system's heading
@@ -1318,7 +1564,10 @@ function renderLibrary(body) {
       if (!title.toLowerCase().includes(q) && !byCredit) continue;
       const i = g.songs.findIndex(([, p]) => p === path);
       const [sub, spoken] = playerSongSub(byCredit ? shown.creditOf[path] : "", "");
-      list.appendChild(psSongRow("", title, sub, () => playerQueueStart(g.songs, i), path === S.currentPath, (g.tagged || []).includes(path), spoken)).classList.add("pshit");
+      const r = psSongRow("", title, sub, null, path === S.currentPath, (g.tagged || []).includes(path), spoken);
+      r.classList.add("pshit");
+      playerHoldable(r, g, path, () => playerQueueStart(g.songs, i));
+      list.appendChild(psSongLine(r, g, path, title));
     }
     if (q && !playerSystemQuery(q)) for (const [title, path] of g.effects || []) { // an effect a search finds: tagged, and a tap plays it alone
       if (!title.toLowerCase().includes(q)) continue;
@@ -1339,7 +1588,12 @@ function renderLibrary(body) {
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     if (!S.player.search && recent.length) {
       list.appendChild(head("RECENT"));
-      for (const p of recent) { const g = gameOfPath(games, p); list.appendChild(psSongRow("▶", songTitleOf(p), g.title, () => { const l = playerListOf(g, p); playerQueueStart(l, l.findIndex(([, x]) => x === p)); }, false)).classList.add("psrecent"); } // an effect plays in its effects
+      for (const p of recent) { // an effect plays in its effects
+        const g = gameOfPath(games, p), t = songTitleOf(p);
+        const r = psSongRow("▶", t, g.title, null, false); r.classList.add("psrecent");
+        playerHoldable(r, g, p, () => { const l = playerListOf(g, p); playerQueueStart(l, l.findIndex(([, x]) => x === p)); });
+        list.appendChild(psSongLine(r, g, p, t));
+      }
     }
     if (!S.player.bySystem) { for (const g of shown) gameRow(g); return; }
     const groups = playerBySystem(shown), searching = !!(S.player.search || "").trim();
@@ -1491,7 +1745,7 @@ function renderGamePage(body, g) {
     S.player.creditRows.rows.push({path, row: r, listen});
     playerHoldable(r, g, path, () => playerQueueStart(g.songs, i));
     if (on) nowRow = r;
-    songs.appendChild(r);
+    songs.appendChild(psSongLine(r, g, path, title));
   });
   if (g.effects && g.effects.length) { // the game's sound effects (Josh #1629, #1630): folded at the end, a queue of their own —
     // Play, Shuffle and Next never reach them (playerGames splits them out of g.songs)
@@ -1532,6 +1786,290 @@ function renderGamePage(body, g) {
     if (!body.contains(songs) || !$("playersheet").classList.contains("on")) return; // closed or redrawn since
     playerScrollCentre(body, nowRow);
   }));
+}
+// ---- Favorites (retro-player#14): Library › Favorites, and the Playlists tab's first row — the same page
+export const PLAYER_FAV = "fav"; // S.player.libGame while Library › Favorites is open (reopens after a relaunch, as Most played does)
+export function playerFavOpen() { S.player.libGame = PLAYER_FAV; S.player.libFrom = null; playerPrefsSave(); playerSheetOpen("library"); } // the Library's Favorites button
+function playerListNote(text) { const p = document.createElement("p"); p.className = "pslistnote"; p.textContent = text; return p; } // a grey sentence in the sans meta style
+function plural(n, one) { return n + " " + one + (n === 1 ? "" : "s"); }
+// Favorites or a playlist ("fav" or its id), from the Library or the Playlists tab (back: where ‹ goes). Rows in the
+// list's order: number, title, its game under it, heart, "…"; a tap plays from that song, the rest of the list after it.
+function renderListPage(body, id, back) {
+  const fav = id === PLAYER_FAV, l = fav ? null : listById(id), dev = playerDeviceWord();
+  const bar = document.createElement("div"); bar.className = "psgamebar";
+  const bk = document.createElement("button"); bk.className = "psback"; bk.id = "playerback";
+  const to = back === "playlists" ? "Playlists" : "Library";
+  bk.innerHTML = '<span aria-hidden="true">‹</span> ' + to; bk.setAttribute("aria-label", "Back to " + to);
+  bk.addEventListener("click", back === "playlists" ? () => { playerPlOpenSet(null); playerSheetRender(); } : playerGameBack);
+  bar.appendChild(bk);
+  if (l) { const more = document.createElement("button"); more.className = "psmore"; more.id = "playerlistmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + l.name); more.addEventListener("click", () => playerListMenu(l, more, true)); bar.appendChild(more); }
+  const t = document.createElement("h3"); t.className = "psgamename pslistname"; t.id = "playerlistname"; t.textContent = fav ? "Favorites" : l ? l.name : ""; // his words: text only
+  body.append(bar, t);
+  if (!listsLoaded() || (!fav && !l)) { body.appendChild(head("Loading…")); return; } // never the empty line over a store not read yet
+  const paths = fav ? listsFavPaths() : l.songs.slice();
+  const shown = listsResolve(playerGames(), paths), hidden = paths.length - shown.length;
+  const meta = document.createElement("p"); meta.className = "pslistnote pslistmeta"; meta.id = "playerlistmeta";
+  const games = new Set(shown.map(x => x.g.id)).size;
+  meta.textContent = fav ? plural(shown.length, "song") + " · kept on this " + dev : plural(shown.length, "song") + (shown.length ? " · " + plural(games, "game") : "");
+  body.appendChild(meta);
+  if (shown.length) {
+    const acts = document.createElement("div"); acts.className = "psgameacts pslistacts";
+    const pb = document.createElement("button"); pb.className = "primary"; pb.id = "playerlistplay"; pb.innerHTML = pico(PICO.play) + "<span>Play</span>"; pb.setAttribute("aria-label", "Play " + t.textContent);
+    pb.addEventListener("click", () => playerPlayList(id, 0));
+    const sb = document.createElement("button"); sb.id = "playerlistshuffle"; sb.innerHTML = pico(PICO.shuffle) + "<span>Shuffle</span>"; sb.setAttribute("aria-label", "Shuffle " + t.textContent);
+    sb.addEventListener("click", () => playerPlayList(id, 0, true));
+    acts.append(pb, sb);
+    if (l) { // Edit ⇄ Done (the Mark sound effects page's pattern): reorder and remove in place
+      const eb = document.createElement("button"); eb.id = "playerlistedit"; eb.innerHTML = pico(S.player.plEdit ? PICO.mark : PICO.pencil) + "<span>" + (S.player.plEdit ? "Done" : "Edit") + "</span>";
+      eb.setAttribute("aria-label", S.player.plEdit ? "Done editing " + l.name : "Edit " + l.name + ": order and remove songs");
+      eb.addEventListener("click", () => { S.player.plEdit = !S.player.plEdit; playerSheetRender(); playerFocusId("playerlistedit"); }); // focus stays on the button that now says the other word
+      acts.classList.add("three"); acts.appendChild(eb);
+    }
+    body.appendChild(acts);
+  }
+  if (!l || !shown.length) S.player.plEdit = false;
+  if (hidden) { const h = document.createElement("p"); h.className = "pslistnote"; h.id = "playerlisthidden"; h.textContent = (hidden === 1 ? "1 song is" : hidden + " songs are") + " not on this " + dev + ". " + (hidden === 1 ? "It returns" : "They return") + " when " + (hidden === 1 ? "its" : "their") + " game is imported again."; body.appendChild(h); }
+  if (!shown.length) { body.appendChild(playerListNote(fav ? "No favorites yet. Tap the heart on a song." : "No songs yet. Press and hold a song, or tap its …, then Add to playlist.")); return; }
+  const list = document.createElement("div"); list.className = "pssongs"; list.id = "playerlistsongs"; list.setAttribute("role", "list");
+  if (l && S.player.plEdit) { renderListEdit(body, list, l, shown); return; }
+  shown.forEach((x, i) => {
+    const r = psSongRow(String(i + 1), x.title, x.g.title, null, x.path === S.currentPath);
+    playerHoldable(r, x.g, x.path, () => { // by path at the tap: the list may have changed since this draw
+      const at = (playerSrcSongs(playerSrcOf(id)) || []).findIndex(([, p]) => p === x.path);
+      if (at >= 0) playerPlayList(id, at); else playerSheetRender();
+    }, fav ? null : {listId: id});
+    list.appendChild(psSongLine(r, x.g, x.path, x.title, fav ? null : {listId: id}));
+  });
+  body.appendChild(list);
+}
+// ---- the Playlists tab (retro-player#14): New playlist, Favorites first, then the playlists A–Z with their song counts
+// (songs in the Library now; one not here is not counted). The open page (S.player.plOpen) reopens after a relaunch.
+export function playerListCount(id) { const s = playerSrcSongs(playerSrcOf(id)); return s ? s.length : 0; }
+function renderPlaylists(body) {
+  const open = S.player.plOpen;
+  if (open && (open === PLAYER_FAV || listById(open) || !listsLoaded())) { renderListPage(body, open, "playlists"); return; }
+  if (open) playerPlOpenSet(null); // a playlist that went
+  const top = document.createElement("div"); top.className = "pssortrow pstools psplbar";
+  const note = document.createElement("span"); note.className = "pslistnote"; note.textContent = "Kept on this " + playerDeviceWord();
+  const nb = document.createElement("button"); nb.id = "playerplnew"; nb.className = "psmostbtn"; nb.innerHTML = pico(PICO.plus) + "<span>New playlist</span>";
+  nb.addEventListener("click", () => playerListNameOpen({}, nb));
+  top.append(note, nb);
+  body.appendChild(top);
+  if (!listsLoaded()) { body.appendChild(head("Loading…")); return; }
+  const list = document.createElement("div"); list.id = "playerpllist"; body.appendChild(list);
+  const row = (id, name, icon) => {
+    const r = document.createElement("div"); r.className = "psrow psplrow";
+    const main = document.createElement("button"); main.className = "psrowmain";
+    const ic = document.createElement("span"); ic.className = "psplicon"; ic.setAttribute("aria-hidden", "true"); ic.innerHTML = pico(icon);
+    const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = name; // his words: text only
+    const n = playerListCount(id);
+    const m = document.createElement("span"); m.className = "psrowmeta"; m.textContent = plural(n, "song");
+    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, m);
+    main.append(ic, tx);
+    main.setAttribute("aria-label", name + ", " + plural(n, "song"));
+    main.addEventListener("click", () => { playerPlOpenSet(id); playerSheetRender(); const b = $("playerbody"); if (b) b.scrollTop = 0; });
+    r.appendChild(main);
+    if (id !== PLAYER_FAV) {
+      const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + name);
+      more.addEventListener("click", () => playerListMenu(listById(id), more));
+      r.appendChild(more);
+    }
+    list.appendChild(r);
+  };
+  row(PLAYER_FAV, "Favorites", PICO.heart);
+  const all = listsSorted();
+  for (const l of all) row(l.id, l.name, PICO.mark);
+  if (!all.length) body.appendChild(playerListNote("No playlists yet. Press and hold a song, or tap its …, then Add to playlist."));
+}
+export function playerPlaylistsOpen(id) { playerPlOpenSet(id || null); playerSheetOpen("playlists"); } // the tab, or one playlist's page ("fav" = Favorites)
+// a playlist's "…": on the tab Play, Shuffle, Rename…, Delete playlist…; on its page (Play and Shuffle are buttons
+// there) Rename… and Delete playlist…. The Delete line is plain: red only on the question's answer
+export function playerListMenuItems(l, onPage) {
+  const items = onPage ? [] : [
+    {label: "Play", icon: PICO.play, run: () => playerPlayList(l.id, 0)},
+    {label: "Shuffle", icon: PICO.shuffle, run: () => playerPlayList(l.id, 0, true)},
+  ];
+  items.push({label: "Rename…", icon: PICO.pencil, run: from => playerListNameOpen({id: l.id}, from)},
+    {label: "Delete playlist…", icon: PICO.trash, run: () => playerListDeleteAsk(l)});
+  return items;
+}
+export function playerListMenu(l, from, onPage) {
+  if (!l) return;
+  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = l.name;
+  const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = plural(playerListCount(l.id), "song");
+  playerMenuShow([t, m], playerListMenuItems(l, onPage), "More for " + l.name, from);
+}
+// asked in an in-app sheet (title and body by textContent); the list goes, never a song
+export function playerListDeleteAsk(l) {
+  const n = playerListCount(l.id);
+  return appConfirm("Delete " + l.name + "?", (n === 1 ? "Its 1 song stays" : "Its " + n + " songs stay") + " in your Library; only the playlist is deleted from this " + playerDeviceWord() + ".", "Delete playlist", "Keep", {cancelFirst: true, danger: true}).then(ok => {
+    if (!ok) return false;
+    playerListDelete(l.id);
+    playerSheetRender(); playerBar();
+    return true;
+  });
+}
+function playerFocusId(id) { // after a redraw: focus back on the control that was used (found again by id in the new page)
+  const find = el => { if (!el) return null; if (el.id === id) return el; for (const c of el.children || []) { const f = find(c); if (f) return f; } return null; };
+  const el = find($("playerbody"));
+  if (el && typeof el.focus === "function") try { el.focus({preventScroll: true}); } catch (err) {}
+}
+// a visible row moved to another visible row's place (the hidden entries keep theirs): the store's own indices
+export function playerListMove(id, path, toPath) {
+  const l = listById(id);
+  if (!l || path === toPath) return false;
+  return playerListReorder(id, l.songs.indexOf(path), l.songs.indexOf(toPath));
+}
+// Edit mode (AC3): per row a grip (drag it; or focus it and press ↑ / ↓), the title and game, Move up, Move down
+// (disabled at the ends) and Remove. Every move is said in a polite live line ("Town, 3 of 8") and focus stays on it.
+function renderListEdit(body, list, l, shown) {
+  const live = document.createElement("p"); live.className = "pslistnote"; live.id = "playerlistlive"; live.setAttribute("aria-live", "polite");
+  live.textContent = S.player.plSaid || "Drag a song by its handle, or use the arrows. Remove takes it out of this playlist only."; S.player.plSaid = "";
+  body.append(live, list);
+  const n = shown.length, rows = [];
+  const moved = (x, to, which) => { // which: the control to focus after the redraw
+    if (!playerListMove(l.id, x.path, shown[to].path)) return;
+    S.player.plSaid = x.title + " moved to " + (to + 1) + " of " + n;
+    playerSheetRender();
+    playerFocusId(which + "-" + to);
+  };
+  shown.forEach((x, i) => {
+    const row = document.createElement("div"); row.className = "psfxrow pseditrow"; row.setAttribute("role", "listitem");
+    const grip = document.createElement("button"); grip.type = "button"; grip.className = "psgrip"; grip.id = "plgrip-" + i; grip.innerHTML = pico(PICO.grip);
+    grip.setAttribute("aria-label", "Move " + x.title + ", " + (i + 1) + " of " + n + ". Drag, or press the up and down arrows");
+    grip.addEventListener("keydown", e => {
+      const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
+      if (to < 0 || to >= n) return;
+      e.preventDefault(); e.stopPropagation(); // the roll's own arrows move its cursor
+      moved(x, to, "plgrip");
+    });
+    const tx = document.createElement("div"); tx.className = "psedittx";
+    const tt = document.createElement("span"); tt.className = "pssongtitle"; tt.textContent = x.title;
+    const tg = document.createElement("span"); tg.className = "pssongsub"; tg.textContent = x.g.title;
+    tx.append(tt, tg);
+    const btns = document.createElement("div"); btns.className = "pseditbtns";
+    const mk = (cls, icon, label, dis, run) => { const b = document.createElement("button"); b.type = "button"; b.className = "pseditbtn " + cls; b.id = cls + "-" + i; b.innerHTML = pico(icon); b.setAttribute("aria-label", label); b.disabled = dis; b.addEventListener("click", run); return b; };
+    const up = mk("plup", PICO.up, "Move " + x.title + " up", i === 0, () => moved(x, i - 1, "plup"));
+    const down = mk("pldown", PICO.down, "Move " + x.title + " down", i === n - 1, () => moved(x, i + 1, "pldown"));
+    const rm = mk("plrm", PICO.trash, "Remove " + x.title + " from this playlist", false, () => {
+      playerListRemove(l.id, x.path, true);
+      S.player.plSaid = "Removed " + x.title + " from " + l.name + ". It is still in your Library.";
+      playerSheetRender();
+      playerFocusId(i < n - 1 ? "plrm-" + i : i > 0 ? "plrm-" + (i - 1) : "playerlistedit");
+    });
+    btns.append(up, down, rm);
+    row.append(grip, tx, btns);
+    list.appendChild(row);
+    rows.push(row);
+    playerListDrag(grip, row, rows, i, body, to => { if (to !== i) moved(x, to, "plgrip"); });
+  });
+}
+// The grip's drag (pointer events on the grip only, never the row: the page still scrolls under a finger elsewhere).
+// The row follows the finger, the rows it passes slide aside to show where it lands, the page scrolls by itself near
+// its top and bottom edges; Escape or a cancelled touch puts it back. Positions are the page's (scroll included), so a
+// scroll during the drag keeps the sums right; where it lands is listDropIndex's.
+export const PLAYER_DRAG_EDGE = 48, PLAYER_DRAG_STEP = 12;
+function playerListDrag(grip, row, rows, from, body, drop) {
+  let d = null;
+  const end = (commit) => {
+    if (!d) return;
+    const to = d.to;
+    for (const r of rows) { r.style.transform = ""; r.classList.remove("psdragging", "psshift"); }
+    if (d.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(d.raf);
+    document.removeEventListener("keydown", d.esc, true);
+    d = null;
+    if (commit) drop(to);
+  };
+  const place = () => {
+    const dy = d.y - d.y0 + ((body.scrollTop || 0) - d.s0);
+    row.style.transform = "translateY(" + dy + "px)";
+    d.to = listDropIndex(d.tops, d.hs, d.c0 + dy, from);
+    const h = d.hs[from];
+    rows.forEach((r, k) => { if (k === from) return; const shift = from < d.to && k > from && k <= d.to ? -h : from > d.to && k >= d.to && k < from ? h : 0; r.style.transform = shift ? "translateY(" + shift + "px)" : ""; });
+  };
+  // the page scrolls by itself while the finger waits near an edge it moved toward: the bottom only below where the
+  // press started, the top only above it. A short scroller (iPad landscape shows ~2 rows) puts a grip inside an edge
+  // zone at the press; scrolling then carried the rows away under a finger moving the other way (UI review 2)
+  const tick = () => {
+    if (!d) return;
+    const b = body.getBoundingClientRect();
+    const step = d.y < d.y0 && d.y < b.top + PLAYER_DRAG_EDGE ? -PLAYER_DRAG_STEP : d.y > d.y0 && d.y > b.top + b.height - PLAYER_DRAG_EDGE ? PLAYER_DRAG_STEP : 0;
+    if (step) { const was = body.scrollTop || 0; body.scrollTop = Math.max(0, was + step); if (body.scrollTop !== was) place(); }
+    d.raf = requestAnimationFrame(tick);
+  };
+  grip.addEventListener("pointerdown", e => {
+    if (e.button || d) return;
+    e.preventDefault();
+    try { grip.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    const s0 = body.scrollTop || 0;
+    const tops = rows.map(r => r.getBoundingClientRect().top + s0), hs = rows.map(r => r.getBoundingClientRect().height);
+    d = {id: e.pointerId, y0: e.clientY, y: e.clientY, s0, tops, hs, c0: tops[from] + hs[from] / 2, to: from, raf: 0,
+      esc: ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }};
+    document.addEventListener("keydown", d.esc, true);
+    row.classList.add("psdragging");
+    for (const r of rows) if (r !== row) r.classList.add("psshift");
+    d.raf = requestAnimationFrame(tick);
+  });
+  grip.addEventListener("pointermove", e => { if (!d || d.id !== e.pointerId) return; d.y = e.clientY; place(); });
+  grip.addEventListener("pointerup", e => { if (d && d.id === e.pointerId) end(true); });
+  grip.addEventListener("pointercancel", e => { if (d && d.id === e.pointerId) end(false); });
+}
+// Add to playlist…: a tick per playlist (a tap adds, or takes out one already ticked, and the sheet closes), then
+// New playlist… which makes one and adds the song to it
+export function playerAddToListOpen(g, path, from) {
+  const title = playerSongTitle(g, path);
+  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = "Add to playlist";
+  const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = title + " · " + g.title;
+  const items = [];
+  if (!listsLoaded()) items.push({heading: "Loading…"});
+  else for (const l of listsSorted()) {
+    const has = l.songs.includes(path);
+    items.push({text: l.name, meta: has ? "In this playlist · tap to remove" : plural(playerListCount(l.id), "song"), checked: has, box: true, run: () => { if (listHas(l.id, path)) playerListRemove(l.id, path); else playerListAdd(l.id, path); }});
+  }
+  items.push({label: "New playlist…", icon: PICO.plus, run: f => playerListNameOpen({path, g}, f)});
+  playerMenuShow([t, m], items, "Add " + title + " to a playlist", from);
+}
+// New playlist / Rename: a form in the same sheet (the Composer's pattern). opts: {path, g} = make one and add that
+// song; {id} = rename. An empty or taken name: the Primary is shown, disabled, and the line under the field says why.
+export function playerListNameOpen(opts, from) {
+  const l = opts.id ? listById(opts.id) : null;
+  if (opts.id && !l) return;
+  const head1 = document.createElement("div"); head1.className = "psmenutitle"; head1.textContent = l ? "Rename playlist" : "New playlist";
+  const meta = document.createElement("span"); meta.className = "psmenumeta";
+  meta.textContent = l ? l.name : opts.path ? "With " + playerSongTitle(opts.g, opts.path) : "Kept on this " + playerDeviceWord();
+  playerMenuShow([head1, meta], [], l ? "Rename " + l.name : "New playlist", from);
+  const body = $("playermenubody"); body.removeAttribute("role"); body.classList.add("psform");
+  const lab = document.createElement("label"); lab.className = "psformlabel"; lab.htmlFor = "playerplname"; lab.textContent = "Playlist name";
+  const inp = document.createElement("input"); inp.type = "text"; inp.id = "playerplname"; inp.className = "psfield"; inp.value = l ? l.name : ""; inp.autocomplete = "off"; inp.maxLength = LIST_NAME_MAX; inp.setAttribute("autocapitalize", "sentences");
+  const hint = document.createElement("p"); hint.className = "psmenumeta psformhint"; hint.id = "playerplnamehint"; hint.setAttribute("aria-live", "polite");
+  inp.setAttribute("aria-describedby", "playerplnamehint");
+  const row = document.createElement("div"); row.className = "psformbtns";
+  const go = document.createElement("button"); go.className = "primary"; go.id = "playerplnamego"; go.textContent = l ? "Save" : opts.path ? "Create and add" : "Create";
+  const check = () => { // a rename to its own name is no change: Save stays on (it just closes)
+    const why = listNameCheck(inp.value, l ? l.id : undefined);
+    go.disabled = !!why;
+    hint.textContent = why || (l ? "" : opts.path ? "The song goes in it." : "Add songs with a song's … or press and hold.");
+    return !why;
+  };
+  go.addEventListener("click", () => {
+    if (!check()) return;
+    const name = inp.value.trim();
+    if (l) { if (name !== l.name) { listRename(l.id, name); setInfo("Renamed to " + name); } }
+    else {
+      const id = listCreate(name);
+      if (!id) return;
+      if (opts.path) playerListAdd(id, opts.path); else setInfo("Made " + name);
+    }
+    playerMenuClose(); playerSheetRender(); playerBar();
+  });
+  inp.addEventListener("input", check);
+  inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); go.click(); } }); // Return = the Primary
+  const cancel = document.createElement("button"); cancel.id = "playerplnamecancel"; cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => playerMenuClose());
+  row.append(go, cancel);
+  body.append(lab, inp, hint, row);
+  check();
+  try { inp.focus({preventScroll: true}); if (l && typeof inp.select === "function") inp.select(); } catch (err) {} // typing starts at once (UI review 1); the tap that opened the form lets iOS raise the keyboard
 }
 // ---- listening time and plays (docs/plans/2026-12-14-retro-listening.md; the numbers are ./listen.js's)
 export const PLAYER_MOST = "most"; // S.player.libGame while Library › Most played is open (reopens after a relaunch, as a game page does)
@@ -1574,7 +2112,9 @@ function renderMostPage(body, games) {
   }
   else topSongs.forEach((x, n) => {
     const l = playerListOf(x.g, x.path);
-    list.appendChild(psSongRow(String(n + 1), x.title, x.g.title + " · " + listenLine(x), () => playerQueueStart(l, l.findIndex(([, p]) => p === x.path)), x.path === S.currentPath));
+    const r = psSongRow(String(n + 1), x.title, x.g.title + " · " + listenLine(x), null, x.path === S.currentPath);
+    playerHoldable(r, x.g, x.path, () => playerQueueStart(l, l.findIndex(([, p]) => p === x.path)));
+    list.appendChild(psSongLine(r, x.g, x.path, x.title));
   });
 }
 export function playerListenResetGame(g) { // a game's … › Reset listening time…: asked in an in-app sheet, nothing goes until Reset
@@ -1611,13 +2151,12 @@ function playerListenSettings(body) {
   }
   body.appendChild(row);
 }
-// a track row of an imported game: tap plays, press and hold opens its one-line move sheet (retro-ui §3.3's 500 ms /
-// 10 px rule, playerLongPress). A bundled game's rows only play.
-function playerHoldable(r, g, path, tap) {
+// a song row: tap plays, press and hold opens its sheet (retro-ui §3.3's 500 ms / 10 px rule, playerLongPress) —
+// every game's, bundled too (Favorites and playlists, retro-player#14); an imported game's adds its Move line
+function playerHoldable(r, g, path, tap, ctx) {
   r.setAttribute("data-path", path);
-  if (!g.local) { r.addEventListener("click", tap); return; }
-  r.addEventListener("keydown", e => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); playerTrackMenu(g, path, r); } }); // the keyboard's press and hold
-  const wasLong = playerLongPress(r, () => playerTrackMenu(g, path, r));
+  r.addEventListener("keydown", e => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); playerTrackMenu(g, path, r, ctx); } }); // the keyboard's press and hold
+  const wasLong = playerLongPress(r, () => playerTrackMenu(g, path, r, ctx));
   r.addEventListener("click", e => { if (!wasLong(e)) tap(); });
 }
 // "Mark sound effects…" (plan §3.4, screen E): every track of the game in game order, one worded button each — the
@@ -1671,7 +2210,10 @@ function renderQueue(body) {
   const game = cur ? gameOfPath(playerGames(), cur[1]) : null;
   const next = playerUpNext();
   body.appendChild(head("NOW PLAYING"));
-  if (cur) body.appendChild(item("▶ " + cur[0], null, "on"));
+  if (cur) { // the playing song, with its heart and "…" (retro-player#14)
+    const now = item("▶ " + cur[0], null, "on");
+    if (game) { const w = psSongLine(now, game, cur[1], cur[0]); w.classList.add("psqnowrow"); body.appendChild(w); } else body.appendChild(now);
+  }
   S.player.queueLine = null;
   if (cur && game) { // the game and the song's composer under it (plan §4.2: the bar has no room on a phone; this heading does)
     const line = document.createElement("p"); line.className = "meta pstatus psqnow"; line.id = "playerqnow"; line.setAttribute("data-game", game.id);
@@ -1682,14 +2224,22 @@ function renderQueue(body) {
   const row = document.createElement("div"); row.className = "row psnext";
   const h = head("UP NEXT · " + next.length + " song" + (next.length === 1 ? "" : "s") + (S.player.shuffle ? " · shuffled" : "")); h.style.flex = "1";
   const clear = document.createElement("button"); clear.id = "playerclear"; clear.textContent = "Clear"; clear.setAttribute("aria-label", "Clear Up next (this song keeps playing)");
-  clear.addEventListener("click", () => { albumClear(); playerBar(); playerSheetRender(); setInfo("Up next cleared — this song keeps playing"); });
+  clear.addEventListener("click", () => { albumClear(); playerQueueSrcSet({kind: "game"}); playerBar(); playerSheetRender(); setInfo("Up next cleared — this song keeps playing"); });
   row.append(h, clear);
   body.appendChild(row);
   const why = document.createElement("p"); why.className = "meta pstatus";
-  why.textContent = "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
+  const src = S.player.queueSrc, from = playerSrcHolds(src, cur && cur[1]) ? playerSrcName(src) : "";
+  why.id = "playerqwhy";
+  why.textContent = from ? "Playing from " + from + ". These play after this song; tap one to jump to it." // a playlist or Favorites: its own order
+    : src && src.kind !== "game" ? "These play after this song; tap one to jump to it." // a list that went, or no longer holds this song
+    : "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
   body.appendChild(why);
   if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
-  next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerProgress(); playerSheetClose(); })));
+  next.forEach((i, n) => { const p = run.list[i][1]; body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { // by path at the tap (the run may have changed since this draw)
+    const r = S.albumRun, at = r && r.album === "queue" ? r.list.findIndex(s => s[1] === p) : -1;
+    if (at < 0) { playerSheetRender(); return; }
+    albumPlayIdx(at); playerProgress(); playerSheetClose();
+  })); });
 }
 // "Game · Composer · 3 of 75": the composer when the song names one (filled in place when its file's read lands)
 export function playerQueueLineFill(el, g) {
@@ -1870,6 +2420,8 @@ export const PLAYER_HELP_ACTIONS = {
   find_covers: {gloss: "Find covers", run: () => { coversScan("find"); playerSheetOpen("settings"); }},
   show_cover_settings: {gloss: "Open Settings › Covers", run: () => playerSheetOpen("settings")},
   show_most_played: {gloss: "Show Most played", run: () => playerMostOpen()},
+  show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites
+  show_playlists: {gloss: "Show Playlists", run: () => playerPlaylistsOpen(null)}, // the Playlists tab's list
   show_scopes: {gloss: "Show Scopes", run: () => { if ($("playerview").getAttribute("aria-pressed") !== "true") $("playerview").click(); playerSheetClose(); }}, // a click, not an import: scopes.js imports this module
 };
 // Help opened on one entry (its title as the search, so its text shows): the Import folder's action
@@ -2008,7 +2560,7 @@ export function initPlayer1() {
   if (brand) playerBrandPaint(brand);
   $("playerlib").addEventListener("click", () => playerLibraryOpen());
   $("playerimport").addEventListener("click", () => playerImportTap());
-  $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
+  $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget && !(e.detail > 0 && playerHoldLifting())) playerMenuClose(); }); // the hold's own lift over the backdrop is not a dismiss (UI review 2)
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
   $("playermenu").addEventListener("keydown", e => { // Tab stays inside the open sheet (the bar's controls sit outside the inert page)
     if (e.key !== "Tab") return;
@@ -2028,6 +2580,7 @@ export function initPlayer1() {
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   const fxPlay = $("imppfxplay"); if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); }); // the finished import's one line about effects (#1630 §3.5)
   $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
+  $("playerfav").addEventListener("click", () => { if (S.currentPath) playerFavTap(S.currentPath, songTitleOf(S.currentPath)); }); // the playing song's heart
   $("playerplay").addEventListener("click", () => playerToggle());
   $("playerprev").addEventListener("click", playerPrev);
   $("playernext").addEventListener("click", playerNext);
@@ -2044,12 +2597,13 @@ export function initPlayer1() {
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
   initListen1(); // listening time and plays: read once the song store answers; written on hide (./listen.js)
+  initLists1(() => { playerBar(); if ($("playersheet").classList.contains("on")) playerSheetRender(); }); // favorites and playlists (./lists.js): the dock heart and an open page drawn again once they load
   initCloud1(); // Settings › iCloud: wakes the shell 3 s after boot and on each return to the app, never on the launch path
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
   // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way. A song
   // still loading counts as playing: a remote pause cancels it, as the bar's own ▶ does
   nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
-  nowPlayingCarPlayHooks({games: playerGames, play: (id, i) => { const g = playerGames().find(x => x.id === id); if (!g || !g.songs[i]) return false; playerQueueStart(g.songs, i); return true; }});
+  nowPlayingCarPlayHooks({games: playerGames, play: playerCarPlayPlay, lists: playerCarPlayLists}); // play: a game's id, or "fav" / "list:<id>"
   // Not while the import screen covers the Library: a job changes a hundred times a song, and each render rebuilt
   // every game and song button of a sheet nobody could see — the thread was busy and WebKit dropped taps on the
   // import screen as hovers over changing content (Josh, iPad, 2026-11-29: "every fifth or tenth click"). Done
@@ -2071,6 +2625,7 @@ export function initPlayer1() {
     if (moved) { S.player.np = null; S.player.pausedAt = 0; } // before the bar reads it: the last song's spot is not this one's
     playerProgress();
     listenTick(listenSnap(playerSongLen())); // listening time and plays (./listen.js): only while the song really rolls
+    listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
     if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
     if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
