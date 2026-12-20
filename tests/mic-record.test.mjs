@@ -284,3 +284,23 @@ test("mic: a take shorter than 0.2 s adds nothing and says so", async () => {
   assert.equal(val(`song.tracks[1].clips.length`), 1);
   assert.match(val(`__infos.join("\\n")`), /too short/);
 });
+
+test("act: record_audio readies a take on an audio track (never starts it), refuses a note track, and stop ends a running take", async () => {
+  installMicSong();
+  run(`selTrack = 0;`);
+  const r1 = await run(`askAct({do: [{action: "record_audio", track: "gtr"}]})`);
+  assert.match(String(r1), /ready: gtr is selected — tap ● to start/);
+  assert.equal(val(`selTrack`), 1);
+  assert.equal(val(`micRec === null && !recording && !playing`), true, "nothing started: the take waits for his tap");
+  await assert.rejects(run(`askAct({do: [{action: "record_audio", track: "pulse1"}]})`), /pulse1 is a note track/);
+  run(`playRate = 0.5;`);
+  await assert.rejects(run(`askAct({do: [{action: "record_audio"}]})`), /set the speed to 100%/);
+  run(`playRate = 1; micRecordTap(1);`);
+  assert.ok(await pump(started));
+  feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
+  const r2 = await run(`askAct({do: [{action: "record_audio", stop: true}]})`);
+  assert.match(String(r2), /stopped — the take is being stored on gtr at bar 1/);
+  assert.ok(await pump(settledTake));
+  assert.equal(val(`song.tracks[1].clips.length`), 2);
+  await assert.rejects(run(`askAct({do: [{action: "record_audio", stop: true}]})`), /no microphone take is running/);
+});
