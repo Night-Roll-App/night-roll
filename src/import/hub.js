@@ -1582,7 +1582,8 @@ export async function importAudioFiles(items, opts = {}) { // items: {name, byte
               (stored ? "" : " — ⚠ this browser wouldn't store the bytes; the take lives for this session only") + " · one undo removes it");
       continue;
     }
-    if (S.audioReplaceTi !== null && S.song.tracks[S.audioReplaceTi] && S.song.tracks[S.audioReplaceTi].kind === "audio") {
+    // a take (opts.at) never replaces: a stale "Replace file…" target must not swallow it
+    if (!Number.isFinite(opts.at) && S.audioReplaceTi !== null && S.song.tracks[S.audioReplaceTi] && S.song.tracks[S.audioReplaceTi].kind === "audio") {
       const ti = S.audioReplaceTi; S.audioReplaceTi = null;
       // every piece of the old file swaps to the new one, placement kept
       const old = (S.song.tracks[ti].clips[0] || {}).file;

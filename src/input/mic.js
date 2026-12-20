@@ -139,6 +139,7 @@ export function micNotice(title, body) { return appConfirm(title, body, "Close",
 export async function micRecordTap(ti) {
   if (PLAYER) return;
   if (S.micRec) { micBusyTap(); return; }
+  S.audioReplaceTi = null; // a cancelled "Replace file…" picker leaves its target behind
   const why = micRefusal();
   if (why) { setInfo(why); return; }
   ensureAudio(); // before any await: the tap is still active, and a suspended context runs no worklet
@@ -221,7 +222,7 @@ export async function micOpen(take) {
     if (track) track.addEventListener("ended", () => { // the interface was unplugged: keep what was taken
       if (S.micRec !== take) return;
       if (take.started && S.recording) { setInfo("the microphone went away — the take so far is kept"); stop(); }
-      else micAbort("the microphone went away — nothing was recorded");
+      else if (!take.saving) micAbort("the microphone went away — nothing was recorded"); // while saving, the blocks are already taken
     });
     src = ctx.createMediaStreamSource(stream);
   }

@@ -99,7 +99,7 @@ async function clipOnsets(page, file) {
     if (!c || c.status !== "ready") return { status: c && c.status };
     const d = c.buffer.getChannelData(0), sr = c.buffer.sampleRate, out = [];
     let last = -1e9;
-    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.1 && i - last > 0.15 * sr) { out.push(tickToSec(song, c.at) + i / sr - c.offset); last = i; }
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.01 && i - last > 0.15 * sr) { out.push(tickToSec(song, c.at) + i / sr - c.offset); last = i; }
     return { status: c.status, at: c.at, file: c.file, offset: c.offset, onsets: out, dur: c.dur };
   }, file);
 }
@@ -139,9 +139,9 @@ test.describe("mic record", () => {
       await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 0.3, null, { timeout: 20000, polling: 50 });
       countIn = await page.evaluate(() => { // onsets in the raw capture during the count-in bar, as offsets from each count-in beat + 50 ms
         const j = micBlocksJoin(micRec.blocks), sr = audio.sampleRate;
-        return [0, 1, 2, 3].map(b => { // the first sample over 0.1 within 20 ms of the beat, in ms from it
+        return [0, 1, 2, 3].map(b => { // the first sample over 0.01 within 20 ms of the beat, in ms from it
           const want = micRec.playT0 - 2 + b * 0.5 + 0.05, k0 = Math.max(0, Math.round((want - 0.02) * sr) - j.frame0), k1 = Math.min(j.data.length, Math.round((want + 0.02) * sr) - j.frame0);
-          for (let k = k0; k < k1; k++) if (Math.abs(j.data[k]) > 0.1) return Math.round(((j.frame0 + k) / sr - want) * 1e4) / 10;
+          for (let k = k0; k < k1; k++) if (Math.abs(j.data[k]) > 0.01) return Math.round(((j.frame0 + k) / sr - want) * 1e4) / 10;
           return null;
         });
       });
@@ -151,7 +151,7 @@ test.describe("mic record", () => {
     const o1 = await clipOnsets(page, t1.file);
     expect(o1.status).toBe("ready");
     const e1 = o1.onsets.filter(s => s >= t1.fromSec - 0.01).map(s => beatErrMs(s));
-    expect(e1.length).toBeGreaterThanOrEqual(12);
+    expect(e1.length).toBeGreaterThanOrEqual(16);
     res.barLine = { n: e1.length, worstMs: Math.max(...e1.map(Math.abs)), meanMs: e1.reduce((a, b) => a + b, 0) / e1.length };
     // 2. from an off-grid cursor (bar 2 + 137 ticks): anchored on the 16th before, padded, still on the beats
     await page.evaluate(() => { playCursor = barTicks() + 137; });
@@ -159,7 +159,7 @@ test.describe("mic record", () => {
     expect(t2.at).toBe(4 * 480 + 120);
     const o2 = await clipOnsets(page, t2.file);
     const e2 = o2.onsets.filter(s => s >= t2.fromSec - 0.01).map(s => beatErrMs(s));
-    expect(e2.length).toBeGreaterThanOrEqual(6);
+    expect(e2.length).toBeGreaterThanOrEqual(8);
     res.offGrid = { n: e2.length, worstMs: Math.max(...e2.map(Math.abs)) };
     // 3. control: the same 50 ms path with the compensation zeroed reads 40-60 ms late
     await wire(0, 0);
@@ -172,7 +172,7 @@ test.describe("mic record", () => {
     await page.evaluate(() => { metHalt(); micTest = null; });
     console.log("AC3 loopback: " + JSON.stringify(res));
     for (const e of [...e1, ...e2]) expect(Math.abs(e)).toBeLessThanOrEqual(10);
-    for (const e of e3) { expect(e).toBeGreaterThanOrEqual(40); expect(e).toBeLessThanOrEqual(60); }
+    for (const e of e3) { expect(e).toBeGreaterThanOrEqual(45); expect(e).toBeLessThanOrEqual(55); }
     expect(net()).toEqual([]);
   });
 

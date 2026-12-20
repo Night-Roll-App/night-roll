@@ -274,6 +274,23 @@ test("mic: ＋∿ → Record with the microphone makes a new track named take at
   assert.equal(val(`song.tracks.length`), n, "one undo removes the new track");
 });
 
+test("mic: a stale Replace file… target never swallows a take (set before the tap, or during it)", async () => {
+  for (const when of ["before", "during"]) {
+    installMicSong();
+    if (when === "before") run(`audioReplaceTi = 1;`);
+    run(`selTrack = 0; micRecordTap(null);`);
+    assert.ok(await pump(started));
+    if (when === "during") run(`audioReplaceTi = 1;`);
+    feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
+    const n = val(`song.tracks.length`);
+    run(`stop();`);
+    assert.ok(await pump(settledTake));
+    assert.equal(val(`song.tracks.length`), n + 1, when + ": a new take track");
+    assert.equal(val(`song.tracks[1].clips[0].file`), "old.wav", when + ": track 1's file is untouched");
+    run(`audioReplaceTi = null;`);
+  }
+});
+
 test("mic: a take shorter than 0.2 s adds nothing and says so", async () => {
   installMicSong();
   run(`micRecordTap(1);`);
