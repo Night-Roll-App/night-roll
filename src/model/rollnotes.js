@@ -168,7 +168,8 @@ export function parseRollnotes(text) {
 // got "", and deriveNoteTypes dropped the entry — a silent delete).
 export const ROLLNOTES_FIELDS = new Set(["at", "to", "type", "text", "note", "label", "chord", "key", "timesig", "bpm",
   "track", "voice", "color", "vol", "pan", "mute", "solo", "hide", "loop", "file", "offset", "len", "local", "chop", "lane",
-  "until", "item", "done", "ai", "title", "kind", "roman", "no5", "layer", "pedal", "drums", "group", "topic", "pickup"]);
+  "until", "item", "done", "ai", "title", "kind", "roman", "no5", "layer", "pedal", "drums", "group", "topic", "pickup",
+  "rev", "eq", "revsize", "limiter"]); // Mixer effects (night-roll#62): track: rev/eq, mix: revsize/limiter
 // "File under" chips (docs/plans/2026-10-05-analysis-sheet.md §3b): the
 // Analysis-sheet prompts a bar note can be listed under — the located ones
 // (form, harmony, melody; the song-level prompts take an answer instead).
@@ -179,7 +180,7 @@ export const FILE_UNDER = [
   {id: "harmony.bass", label: "Bass"}, {id: "harmony.tension", label: "Tension"},
   {id: "melody.degrees", label: "Degrees"}, {id: "melody.shape", label: "Shape"}, {id: "melody.motifs", label: "Motifs"},
 ];
-export const ROLLNOTES_TYPES = new Set(["section", "chord", "key", "timesig", "tempo", "track", "loop", "audio", "chop", "lane", "analysis", "songnote", "pickup"]);
+export const ROLLNOTES_TYPES = new Set(["section", "chord", "key", "timesig", "tempo", "track", "loop", "audio", "chop", "lane", "analysis", "songnote", "pickup", "mix"]);
 // `pickup` (Josh #1190–#1192, docs/plans/2026-11-27-pickup-bar.md): ONE entry
 // per song, {"at":[1,1],"type":"pickup","pickup":P} — P = the pickup's length
 // in the ruler's counted beats (0 < P ≤ beats per bar; fractions on the 16th
@@ -297,7 +298,8 @@ export function jsonToRawNote(j, bar0 = false) { // schema entry -> the raw shap
     case "key": n.text = "key: " + (j.key || "") + att; break;
     case "timesig": n.text = "timesig: " + (j.timesig || "") + att; break;
     case "tempo": n.text = "tempo: " + j.bpm + att; break;
-    case "track": n.text = trackDirText({name: j.track || "", voice: j.voice, color: j.color, vol: j.vol, pan: j.pan, mute: j.mute, solo: j.solo, hide: j.hide, drums: j.drums === true || j.drums === 1 ? true : j.drums === false || j.drums === 0 ? false : undefined, group: typeof j.group === "string" ? j.group : undefined}) + att; break;
+    case "track": n.text = trackDirText({name: j.track || "", voice: j.voice, color: j.color, vol: j.vol, pan: j.pan, mute: j.mute, solo: j.solo, hide: j.hide, drums: j.drums === true || j.drums === 1 ? true : j.drums === false || j.drums === 0 ? false : undefined, group: typeof j.group === "string" ? j.group : undefined, rev: fxRevClamp(j.rev), eq: fxEqClamp(j.eq) || undefined}) + att; break;
+    case "mix": { const t = mixDirText({revsize: j.revsize, limiter: j.limiter === true || j.limiter === 1}); n.text = (t === "mix:" ? "mix: limiter=0" : t) + att; break; } // all defaults still reads back as mix:
     case "loop": n.text = "loop: " + (j.loop || "") + att; break;
     case "audio": n.text = audioDirText({track: j.track || "", file: j.file || "", offset: j.offset || 0, len: j.len || null, local: !!j.local}) + att; break;
     case "chop": n.text = "chop: " + (j.chop || ""); break;
@@ -372,7 +374,8 @@ export function deriveNoteTypes(out) {
     // EVERY typed annotation may carry an attached note: first line is the
     // value, remaining lines are the note — where doubt and reasoning live
     // (web-handoff 2026-08-18; generalizes what chords always had)
-    const typed = /^(section|chord|key|timesig|tempo|track|loop|audio|analysis|pickup|songnote(?:\([^)\n]*\))?):/i.test(n.text);
+    // mix: only when its first line is a real key=value entry — "Mix: bring up the bass" is his text note, whole (#62 review)
+    const typed = /^(section|chord|key|timesig|tempo|track|loop|audio|analysis|pickup|songnote(?:\([^)\n]*\))?):/i.test(n.text) || MIX_RE.test(n.text.split("\n")[0].trim());
     if (typed && n.text.includes("\n")) {
       const body = n.text.split("\n");
       n.text = body[0].trim();
@@ -418,10 +421,18 @@ export function deriveNoteTypes(out) {
         if (k === "mute" || k === "solo" || k === "hide") d[k] = v === "1"; // saved with the song, the DAW way (2026-09-29)
         if (k === "drums" && (v === "1" || v === "0")) d.drums = v === "1"; // These are drums (1) / Not drums (0); absent = what the .mid says
         if (k === "group" && v) d.group = v; // track groups (model/groups.js): one word; "none" = kept out of the automatic Drums group
+        if (k === "rev") { const r = fxRevClamp(v); if (r !== undefined) d.rev = r; } // Mixer effects (#62): reverb send 0..1
+        if (k === "eq") { const e = fxEqClamp(String(v).split(",")); if (e) d.eq = e; } // low,mid,high dB; not three numbers = ignored
       }
       n.trackdir = d;
       n.text = trackDirText(d);
     } else delete n.trackdir;
+    const mx = n.text.match(MIX_RE); // `mix: revsize=2.4 limiter=1` — the master's effects, one per song, at 1.1 (#62)
+    if (mx) {
+      const d = mixFromKVs(trackKVs(mx[1]));
+      const canon = mixDirText(d); // every value at its default: keep the text as written, so it still parses as mix: (a bare "mix:" is a text note)
+      n.mixdir = d; n.text = canon === "mix:" ? n.text : canon; n.b1 = 1; n.q1 = 1; n.b2 = null; n.q2 = null; delete n.until;
+    } else delete n.mixdir;
     // "audio: <track> file=<slug> offset=<sec> local=1" — a clip on a named
     // track; the anchor is where file second `offset` sounds (see NIGHT-ROLL.md
     // "Audio tracks"). local=1 = someone else's recording: never uploaded.
@@ -524,7 +535,7 @@ export function songNoteFor(title, list) { // the song note with this title (any
   const k = songNoteKey(title);
   return (list || S.rollnotes).find(n => n.songnote && songNoteKey(n.songnote.title) === k) || null;
 }
-export function isSongLevelAnno(n) { return !!(n.study || n.songnote || n.pickup !== undefined); } // bar edits, chop shifts and re-barring leave these at 1.1 (the pickup is the frame itself, #1192)
+export function isSongLevelAnno(n) { return !!(n.study || n.songnote || n.pickup !== undefined || n.mixdir); } // bar edits, chop shifts and re-barring leave these at 1.1 (the pickup is the frame itself, #1192)
 // The one write path for song notes (the editor's Song chip, Ask's
 // song_note): `prev` is the note being edited (any type — a text note
 // switched to Song is retired too), null for a new one. A title already
@@ -601,7 +612,16 @@ export function noteToJSONBase(n) {
       if ((k === "mute" || k === "solo" || k === "hide") && v === "1") j[k] = true;
       if (k === "drums" && (v === "1" || v === "0")) j.drums = v === "1";
       if (k === "group" && v) j.group = v;
+      if (k === "rev") { const r = fxRevClamp(v); if (r) j.rev = r; }
+      if (k === "eq") { const e = fxEqClamp(String(v).split(",")); if (e && e.some(x => x)) j.eq = e; }
     }
+    return withNote(j);
+  }
+  if ((m = t.match(MIX_RE))) {
+    const d = mixFromKVs(trackKVs(m[1]));
+    j.type = "mix";
+    if (d.revsize !== undefined) j.revsize = d.revsize;
+    if (d.limiter) j.limiter = true;
     return withNote(j);
   }
   if ((m = t.match(/^loop:\s*(.+)$/is))) { j.type = "loop"; j.loop = m[1].trim(); return withNote(j); }
@@ -649,8 +669,11 @@ export function dedupedNotesWithIndex(list) {
   const seenAudio = new Set(); // audio: pieces — many per track; only an exact twin drops
   let lastPickup = null; // one pickup per song, last wins (#1192) — the frame cannot be two things
   for (const n of list) if (n.pickup !== undefined) lastPickup = n;
+  let lastMix = null; // one mix: per song, last wins (#62)
+  for (const n of list) if (n.mixdir) lastMix = n;
   return list.map((n, i) => ({n, i})).filter(({n}) => {
     if (n.pickup !== undefined) return lastPickup === n;
+    if (n.mixdir) return lastMix === n;
     if (n.trackdir) return lastFor.get(n.trackdir.name.toLowerCase()) === n;
     if (n.study) return lastStudy.get(n.study.item) === n;
     if (n.songnote) return lastSongNote.get(songNoteKey(n.songnote.title)) === n;
@@ -706,19 +729,46 @@ export function trackKVs(str) {
 export function trackDirText(d) {
   return "track: " + d.name + (d.voice && d.voice !== "auto" ? " voice=" + d.voice : "") + (d.color ? " color=" + d.color : "") +
     (d.vol !== undefined && isFinite(d.vol) ? " vol=" + d.vol : "") + (d.pan !== undefined && isFinite(d.pan) ? " pan=" + d.pan : "") +
+    (d.rev > 0 ? " rev=" + d.rev : "") + (Array.isArray(d.eq) && d.eq.some(x => x) ? " eq=" + d.eq.join(",") : "") +
     (d.mute ? " mute=1" : "") + (d.solo ? " solo=1" : "") + (d.hide ? " hide=1" : "") +
     (d.drums === true ? " drums=1" : d.drums === false ? " drums=0" : "") + (d.group ? " group=" + (/\s/.test(d.group) ? '"' + d.group + '"' : d.group) : "");
 }
 
+// ---- Mixer effects (night-roll#62, docs/plans/2026-12-21-mixer-fx.md). Per track on track:
+// rev=<0..1> (reverb send) and eq=<low>,<mid>,<high> (dB, −12..12, 0.5 steps); the master on
+// one song-level `mix: revsize=<s> limiter=1` (0.3..4.0 s, default 1.8; limiter off by
+// default). Every value at its default writes nothing, so a song with no effect keeps its bytes.
+export const FX_EQ_MAX = 12, MIX_REVSIZE_DEF = 1.8, MIX_REVSIZE_MIN = 0.3, MIX_REVSIZE_MAX = 4;
+export const MIX_RE = /^mix:((?:\s+\w+=(?:"[^"]*"|\S+))+)\s*$/i; // at least one key=value: "mix: louder" stays a text note
+export function fxRevClamp(v) { const x = parseFloat(v); return Number.isFinite(x) ? Math.round(Math.min(1, Math.max(0, x)) * 100) / 100 : undefined; }
+export function fxEqClamp(a) { // three finite numbers → clamped to ±12 on the 0.5 grid; anything else → null
+  if (!Array.isArray(a) || a.length !== 3) return null;
+  const v = a.map(x => typeof x === "string" && !x.trim() ? NaN : +x);
+  if (!v.every(Number.isFinite)) return null;
+  return v.map(x => Math.round(Math.min(FX_EQ_MAX, Math.max(-FX_EQ_MAX, x)) * 2) / 2 || 0);
+}
+export function mixRevsizeClamp(v) { const x = parseFloat(v); return Number.isFinite(x) ? Math.round(Math.min(MIX_REVSIZE_MAX, Math.max(MIX_REVSIZE_MIN, x)) * 10) / 10 : undefined; }
+export function mixFromKVs(kvs) {
+  const d = {};
+  for (const [k, v] of kvs) {
+    if (k === "revsize") { const r = mixRevsizeClamp(v); if (r !== undefined && r !== MIX_REVSIZE_DEF) d.revsize = r; else delete d.revsize; }
+    if (k === "limiter") d.limiter = v === "1" || v === "true";
+  }
+  return d;
+}
+export function mixDirText(d) {
+  const r = d && d.revsize !== undefined ? mixRevsizeClamp(d.revsize) : undefined;
+  return "mix:" + (r !== undefined && r !== MIX_REVSIZE_DEF ? " revsize=" + r : "") + (d && d.limiter ? " limiter=1" : "");
+}
 export function isDirective(n) { // anything that isn't a plain text note
-  return !!(n.section || n.chord || n.chopdir || n.keydir !== undefined || n.study || n.songnote || n.opaque || n.pickup !== undefined ||
+  return !!(n.section || n.chord || n.chopdir || n.keydir !== undefined || n.study || n.songnote || n.opaque || n.pickup !== undefined || n.mixdir ||
             n.loopTo !== undefined || n.tempodir !== undefined || n.trackdir || n.audiodir || /^(timesig|key|tempo|track|lane|audio|analysis|pickup|songnote(?:\([^)\n]*\))?):/i.test(n.text));
 }
 // Song-level entries never draw: no ruler flag (render/roll.js), no flag
 // tap (input/gestures.js — a 1.1 entry otherwise shadowed the key marker's
 // tap there), and no subtitle (isDirective above). One predicate so the two
 // loops can't drift apart. The pickup's mark is the bar-1 line itself (#1192).
-export function isUndrawnAnno(n) { return !!(n.study || n.songnote || n.opaque || n.pickup !== undefined); }
+export function isUndrawnAnno(n) { return !!(n.study || n.songnote || n.opaque || n.pickup !== undefined || n.mixdir); }
 // {t0, t1, y0, y1} when the last lasso reached INTO the ruler — only then are its bands "lasso'd"
 export const isCopyableAnno = n => n.chord || n.section || !isDirective(n);
 

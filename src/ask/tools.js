@@ -110,6 +110,14 @@ import { askActGiven } from "./actions.js";
 // addTrackUndoable/pushUndo({kind:"trackRemove"|"trackInsert"}) pair the ＋
 // chip and the voice menu's ✕ Delete track already use) — never localStorage.
 import { saveTrackDir } from "../ui/trackbar.js";
+import { saveFxDirs } from "../ui/trackbar.js";
+import { fxApplies } from "../audio/fx.js";
+import { fxRevsize } from "../audio/fx.js";
+import { fxLimiterOn } from "../audio/fx.js";
+import { mixerDbLabel } from "../ui/mixer.js";
+import { mixerIsOpen } from "../ui/mixer.js";
+import { renderMixer } from "../ui/mixer.js";
+import { MIX_REVSIZE_DEF, MIX_REVSIZE_MIN, MIX_REVSIZE_MAX, FX_EQ_MAX } from "../model/rollnotes.js";
 import { setHideDrumTracks } from "../ui/trackbar.js";
 import { renameTrack } from "../ui/trackbar.js";
 import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks, setAutoGroups, autoGroupsCaveat } from "../ui/groups.js";
@@ -327,7 +335,7 @@ export function askNoteValue(n, kind) { // the "text" add_annotation would need 
   return m ? m[1].trim() : (n.text || "");
 }
 export function askAnnotationStructural(n) { // meter/chop/track/audio/lane: song-structure directives, not annotations — out of scope for edit/delete_annotation (see NIGHT-ROLL.md ✦ AI)
-  return !!(n.tsdir || n.chopdir || n.trackdir || n.audiodir || /^lane:\s*-?\d+\s*$/i.test(n.text || ""));
+  return !!(n.tsdir || n.chopdir || n.trackdir || n.mixdir || n.audiodir || /^lane:\s*-?\d+\s*$/i.test(n.text || ""));
 }
 // g: the grid to count in (the open song's: read_song's askGrid, the export's whole-song grid,
 // so a parts export and the context count the same bars); undefined = found from doc
@@ -1603,6 +1611,52 @@ export function askSetTrack(a) {
   askFoldUndo(undoLen);
   renderTrackbar(); buildScoreModel(); updateTrackGains(); clampView(); draw();
   return {ok: true, note: trackName() + ": " + notes.join(", ") + (S.editUndo.length > undoLen ? " (one undo restores it)" : "")};
+}
+// set_effects (Mixer effects, night-roll#62): a track's reverb send and 3-band EQ, the master's reverb size and
+// limiter — the SAME track: / mix: annotations the Mixer's sliders write, every field of one call as ONE undo step
+// (saveFxDirs). Every value is checked before anything changes.
+export function askSetEffects(a) {
+  const gate = askWritableGate();
+  if (gate) throw new Error(gate);
+  if (!fxApplies()) throw new Error("effects are for your own songs — a console recording plays as recorded");
+  a = a || {};
+  const given = k => askActGiven(a[k]);
+  const TRACK = ["reverb", "eq_low", "eq_mid", "eq_high"], MASTER = ["reverb_size", "limiter"];
+  if (![...TRACK, ...MASTER].some(given)) throw new Error("say what to change: reverb, eq_low, eq_mid or eq_high (with a track), reverb_size or limiter");
+  const onTrack = TRACK.some(given);
+  if (onTrack && !given("track")) throw new Error("say which track: reverb and the EQ belong to one track (reverb_size and limiter are the master's)");
+  const ti = onTrack ? askFindTrackIndex(a.track) : null;
+  const num = (k, lo, hi, what) => {
+    const v = +String(a[k]).trim().replace(/\s*(db|s|sec|seconds)$/i, "");
+    if (!(Number.isFinite(v) && v >= lo && v <= hi)) throw new Error(k + " must be " + what);
+    return v;
+  };
+  let rev, size;
+  const eq = {};
+  if (given("reverb")) rev = Math.round(num("reverb", 0, 1, "0 to 1 (the send amount: 0.35 is 35%, 0 is none)") * 100) / 100;
+  ["eq_low", "eq_mid", "eq_high"].forEach((k, i) => { if (given(k)) eq[i] = Math.round(num(k, -FX_EQ_MAX, FX_EQ_MAX, "−12 to 12 dB (0 is flat)") * 2) / 2; });
+  if (given("reverb_size")) size = Math.round(num("reverb_size", MIX_REVSIZE_MIN, MIX_REVSIZE_MAX, "0.3 to 4 seconds (1.8 is the default room)") * 10) / 10;
+  const notes = [];
+  if (ti !== null) {
+    const tr = S.song.tracks[ti];
+    if (rev !== undefined) { tr.rev = rev > 0 ? rev : undefined; notes.push("reverb " + Math.round(rev * 100) + "%"); }
+    if (Object.keys(eq).length) {
+      const e = Array.isArray(tr.eq) ? tr.eq.slice() : [0, 0, 0];
+      for (const i of Object.keys(eq)) { e[i] = eq[i]; notes.push(["low", "mid", "high"][i] + " " + mixerDbLabel(eq[i])); }
+      tr.eq = e.some(x => x) ? e : undefined;
+    }
+  }
+  const touchMix = given("reverb_size") || given("limiter");
+  if (touchMix) {
+    const m = {...(S.song.mix || {})};
+    if (size !== undefined) { m.revsize = size !== MIX_REVSIZE_DEF ? size : undefined; notes.push("reverb size " + size.toFixed(1) + " s"); }
+    if (given("limiter")) { m.limiter = askActTruthy(a.limiter); notes.push("limiter " + (m.limiter ? "on" : "off")); }
+    S.song.mix = m;
+  }
+  const what = (ti !== null ? (S.song.tracks[ti].name || "track " + (ti + 1)) + " " : "") + notes.join(", ");
+  if (!saveFxDirs(ti !== null ? [ti] : [], touchMix, what)) throw new Error(askWritableGate() || "effects can't change on this song");
+  if (mixerIsOpen()) renderMixer(); // here, not in saveFxDirs: a slider release must keep its focus
+  return {ok: true, note: (ti !== null ? (S.song.tracks[ti].name || "track " + (ti + 1)) + ": " : "master: ") + notes.join(", ") + " (one undo restores it)"};
 }
 // add_track / delete_track (compositions only — a track structurally
 // growing or shrinking is the same isComposition() gate the ＋ chip and the

@@ -755,6 +755,10 @@
 <div class="overlay" id="mixersheet">
   <div class="sheet mixer">
     <h2 id="mixersheet-h2">MIXER</h2>
+    <div class="row" id="mixertools">
+      <button id="mixerfxbtn" aria-pressed="true">Effects</button>
+      <span id="mixerfxwhy"></span>
+    </div>
     <div id="mixerstrips"></div>
     <div id="mixerscroll" aria-hidden="true"><div id="mixerthumb"></div></div>
   </div>
@@ -2094,6 +2098,7 @@
 <link rel="modulepreload" href="src/platform/folder.js">
 <link rel="modulepreload" href="src/platform/native.js">
 <link rel="modulepreload" href="src/audio/engine.js">
+<link rel="modulepreload" href="src/audio/fx.js">
 <link rel="modulepreload" href="src/audio/voices.js">
 <link rel="modulepreload" href="src/audio/transport.js">
 <link rel="modulepreload" href="src/audio/seam.js">

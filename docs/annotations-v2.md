@@ -156,6 +156,26 @@ groups): one word naming the track group it belongs to (`"Melody"`); `"none"`
 = kept out of the automatic Drums group. Absent = no group. An older build
 keeps it as an unknown field and writes it back.
 
+**Mixer effects** (2026-12-21, night-roll#62, docs/plans/2026-12-21-mixer-fx.md,
+no version bump). A track entry may carry `"rev"` (the reverb send, 0..1, two
+decimals; written only when above 0) and `"eq"` (`[low, mid, high]` in dB,
+−12..12 on a 0.5 grid; written only when a band is not 0). Text form, after
+`pan`: `track: lead voice=square vol=0.8 rev=0.35 eq=-3,0,4.5`. The master's
+effects are one song-level entry of the new type `mix`, anchored `[1,1]`, last
+wins: `{"at": [1, 1], "type": "mix", "revsize": 2.4, "limiter": true}`, text
+`mix: revsize=2.4 limiter=1`. `revsize` is seconds, 0.3..4.0, written only
+when not 1.8; `limiter` only when on; both at their default = no entry (the
+Mixer tombstones a published one it replaces, so switching back off sticks).
+Every value at its default writes nothing, so a song with no effect keeps its
+bytes. Effects are heard only on a song you own (composition, copy, import):
+on a capture or starter the keys are carried and written back but never
+applied. Older builds: the published JSON is safe (`rev`/`eq` ride on
+`n.extra`, the `mix` entry on `n.opaque`, never drawn, written back). The
+unpublished local store is text only: there an older cached tab shows
+`mix: …` as a plain text note at bar 1 (and keeps it), and drops `rev=`/`eq=`
+from a `track:` line if it saves annotations (its parser rewrites the line;
+`group=` had the same limit). Accepted.
+
 A track's `"voice"` may be a **patch** since 2026-10-06 (patches v1,
 NIGHT-ROLL.md "Patches") — no new type and no new field: the patch is
 the voice string itself, so every reader, writer, store and undo path

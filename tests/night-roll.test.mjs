@@ -3409,7 +3409,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "an estimated key is named as an estimate", "Check vs file",
     "Snap while recording", "Quantize (Q)", "Also quantize note ends", "Recording keeps what you played",
     "A MIDI keyboard works on the iPad app too",
-    "Mixer window", "Drag a strip by its name",
+    "Mixer window", "Drag a strip by its name", "Mixer effects",
     "Text size", "Edit a copy",
     "Analyze ▸",
     "Earlier chats (N)", // #1203: the song's published .ask.md folded read-only at the top of its ♪ chat (src/ask/history.js)
@@ -8819,7 +8819,7 @@ test("batch 3: the menu is act alone (ASK_TOOLS empty, every former tool one ind
   const all = menuOf(val(`askToolsNow()`)).length, act = menuOf([val(`askActTool(false)`)]).length;
   assert.equal(all, act, "the whole song-chat menu IS the act tool");
   console.log(`batch 3 menu: ${all} chars (~${Math.round(all / 3.7)} tokens) for ${index.length} actions — was 12,199 chars (~3,297 tokens) with the twelve tools beside act, 10,919 (~2,950) before act existed`);
-  assert.ok(all < 5600, "the menu stays near half of the twelve-tool menu (10,919 chars): " + all); // was `< 10919 / 2` (5,459); connect_ai (Connect your AI, 2026-12-16) is the 46th action and took it to ~5,516 with the shortest gloss that still says what it does. 5,600 leaves room for one more short entry, never a long-winded one
+  assert.ok(all < 5700, "the menu stays near half of the twelve-tool menu (10,919 chars): " + all); // was `< 10919 / 2` (5,459); connect_ai (Connect your AI, 2026-12-16) is the 46th action and took it to ~5,516 with the shortest gloss that still says what it does. set_effects (Mixer effects, night-roll#62) is the 47th: its seven optional args alone are 60 chars, ~5,670 with a 48-char gloss; 5,700 leaves no room for a long-winded one
   // the system prompt names no tool that no longer exists as one, and keeps the law
   const sys = val(`askSys()`);
   assert.match(sys, /ONE app tool, act/);
