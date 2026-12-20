@@ -200,7 +200,14 @@ export function initWebMidi() {
     });
     const names = [...access.inputs.values()].map(i => i.name);
     if (names.length || S.recording) setInfo(midiStatusLine()); // silence at first tap unless there's a device or ● is waiting
-  }).catch(err => { S.midiErr = err; S.midiReady = false; setInfo(midiStatusLine()); }); // retry on the next tap
+  }).catch(err => { // retry on the next ●
+    S.midiErr = err; S.midiReady = false;
+    if (S.recording) setInfo(recStatusLine()); // a refusal matters only while ● waits for MIDI; any other tap keeps its own message (#1883)
+  });
+}
+// ●'s status line: where the take goes, then what MIDI can do right now
+export function recStatusLine() {
+  return "recording onto " + (S.song.tracks[S.selTrack].name || "track") + " — 🎹 keys or MIDI; ● or ■ stops · " + midiStatusLine();
 }
 // The iPad app: WKWebView has no Web MIDI, so a keyboard reaches this page
 // through the shell's own CoreMidi plugin instead (registered next to 📷's
@@ -258,7 +265,7 @@ export function initRecord1() {
     S.recTake = [];
     document.getElementById("recbtn").classList.add("rec");
     initWebMidi();
-    setInfo("recording onto " + (S.song.tracks[S.selTrack].name || "track") + " — 🎹 keys or MIDI; ● or ■ stops · " + midiStatusLine());
+    setInfo(recStatusLine());
     await play(S.playCursor > 0 ? tickToSec(S.song, S.playCursor) : 0);
     if (!S.recording && S.playing) stop(); // ● was released while play() was still waking the audio context
   });
