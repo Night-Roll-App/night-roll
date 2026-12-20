@@ -8,6 +8,11 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Mixer effects (story #62, 2026-12-21; branch mixer-fx, plan docs/plans/2026-12-21-mixer-fx.md) — web built and measured, open bits
+- Stems export (#60) does not carry the effects yet: when stems land, each stem needs its track's EQ, and a decision on whether the shared reverb goes in each stem or its own.
+- The Limiter "on" button uses the app's accent (blue), the style guide's on-state colour for toggles; the selected-strip outline is gold. Josh may want one of them changed.
+- The native iPad app's Mixer is not checked (web only, no Swift in this story).
+
 ## PS1 / PS2 fast start and over-budget register songs (story #29, 2026-12-17; plan docs/plans/2026-11-29-stream-all-chips.md steps 8 and 9) — built, iPhone proof owed
 PS1/PS2 songs whose whole render fits fill (first chunk after the parse); register songs too long to hold whole stream in a window seeked by snapshots. Mac numbers in NIGHT-ROLL.md "Fast start". Open: the iPhone timing (a PS1 and a PS2 song from ▶ to sound, under 3 s) once installs are allowed; an ear check of a long SNES song's seek and loop wrap on the phone. Not done: a snapshot at each loop / seam span start (the 2 s pinned loop start covers the wrap's seek today).
 

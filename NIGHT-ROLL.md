@@ -5821,6 +5821,47 @@ requirement from the DAW review.
   fake `AudioContext` (silence in, silence out — `getByteTimeDomainData`
   fills 128, the DC midpoint).
 
+## Mixer effects — reverb send, EQ, reverb size, limiter (night-roll#62, 2026-12-21)
+
+Plan: docs/plans/2026-12-21-mixer-fx.md (its "Plan review" R1–R6 rule).
+Web only; the native app is not checked.
+
+- **State** is annotations only. Track: `rev=` (send 0–1) and `eq=l,m,h`
+  (dB, ±12, 0.5 steps) on the `track:` line, after pan (JSON `"rev"`,
+  `"eq":[l,m,h]`). Master: a song-level `mix: revsize=2.4 limiter=1`
+  (JSON `{"type":"mix",…}`, `n.mixdir`; last wins, the old one is
+  tombstoned on replace). Defaults write nothing, so an untouched song's text
+  and sound are byte- and sample-identical (e2e T11: max diff 0).
+- **Who hears them**: `fxApplies()` = `rulesFor(songKey).editNotes`; who
+  edits them: `editableSong() && fxApplies()`. Captures and starters never
+  apply them but carry them through a save; a published song without a local
+  copy plays them read-only.
+- **Graph** (src/audio/fx.js; engine.js calls `fxTrackWire` from
+  `trackGain` and `fxSync` from `updateTrackGains`): trackGain → lowshelf
+  200 Hz → peaking 1 kHz Q 0.8 → highshelf 4 kHz → panner → level; the send
+  taps level into the ONE shared convolver (the CC91 bus, `fxIn` gain
+  1/synth level), so a track's send and a file's CC91 share one room. No
+  node is built for a track at its defaults. Send gain is √rev.
+- **Reverb size** rebuilds the impulse at `revsize` seconds (throttled
+  150 ms while dragging); the return is scaled by (1.8/size)^0.5 because
+  Chromium normalises a convolver's impulse, so rooms 0.6 s and 3.6 s land
+  within 0.2 dB wet RMS. The impulse noise is seeded (mulberry32) so a song
+  renders the same twice — the reload test compares renders.
+- **Limiter** (master, after the safety compressor): compressor threshold
+  −2, knee 0, ratio 20, attack 1 ms, release 100 ms → −1.14 dB trim (cancels
+  Chromium's make-up gain; a −10 dBFS mix moves −0.03 dB) → a WaveShaper
+  hard ceiling at 0.9886. Hot mix peak 1.103 → 0.839.
+- **Export**: `renderSongOffline` and the realtime path go through the same
+  stage (`fxMasterWire`/`fxOut`); `bounceTailSec()` adds the room's length
+  when any send or CC91 is on.
+- **Undo**: one `saveFxDirs` per slider release / Limiter tap / Ask call.
+  Versions keep the tombstones (`tombs`), so going back restores a removed
+  mix: line too (R3).
+- **Tests**: tests/mixer-fx.test.mjs (vm: format, gates, undo, graph,
+  Ask `set_effects`), tests/e2e/mixer-fx.spec.mjs (OfflineAudioContext
+  measurements T7–T11, save → reload, Versions, publish; `NR_FX_SHOTS=1`
+  writes the docs/plans screenshots).
+
 ## PlayStation chip audio — the console's own samples (2026-09-27)
 
 Josh, FF7 Opening ~ Bombing Mission against the OST: "they just don't

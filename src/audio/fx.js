@@ -21,8 +21,8 @@ import { reverbReturnVal } from "./engine.js";
 //            mix (peak −10.2 dBFS) moves −0.03 dB RMS;
 //   EQ on one A1 square: low +12 → +11.6 dB under 200 Hz, high −12 → −10.6 dB over 5 kHz, mid +12 → +10.6 dB at
 //            700 Hz–1.4 kHz; every untouched band within 0.4 dB;
-//   send: a 0.25 s note's 0.3–0.8 s tail is silent at send 0, −45.7 dBFS at 0.5, −42.2 at 1 (dry note −16.4);
-//            0.6 s and 3.6 s rooms within 1.1 dB of each other; no effect renders sample-identical (max diff 0).
+//   send: a 0.25 s note's 0.3–0.8 s tail is silent at send 0, −45.9 dBFS at 0.5, −42.9 at 1 (dry note −16.4);
+//            0.6 s and 3.6 s rooms within 0.2 dB wet RMS (−36.1 / −35.9); no effect renders sample-identical (max diff 0).
 export const FX_EQ_BANDS = [{type: "lowshelf", freq: 200}, {type: "peaking", freq: 1000, q: 0.8}, {type: "highshelf", freq: 4000}];
 // the limiter stage (tuned against T7): a fast compressor does the work, a trim takes back Chromium's make-up
 // gain, and a hard ceiling at −0.1 dBFS is the guarantee. The ceiling is a WaveShaper whose curve is clamp(x) at

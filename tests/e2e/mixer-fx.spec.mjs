@@ -378,7 +378,7 @@ test.describe("mixer effects: save, reload, Versions, publish", () => {
       for (const [w, h, tag] of [[1194, 834, "ipad"], [390, 844, "phone"]]) {
         await page.setViewportSize({ width: w, height: h });
         await page.evaluate(() => { closeMixer(); openMixer(); });
-        await page.waitForTimeout(150);
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); // two frames: the window lays out at the new size
         await page.locator("#mixersheet .sheet").screenshot({ path: out(name + "-" + tag) });
       }
     };

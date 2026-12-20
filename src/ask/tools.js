@@ -333,7 +333,7 @@ export function askNoteValue(n, kind) { // the "text" add_annotation would need 
   return m ? m[1].trim() : (n.text || "");
 }
 export function askAnnotationStructural(n) { // meter/chop/track/audio/lane: song-structure directives, not annotations — out of scope for edit/delete_annotation (see NIGHT-ROLL.md ✦ AI)
-  return !!(n.tsdir || n.chopdir || n.trackdir || n.audiodir || /^lane:\s*-?\d+\s*$/i.test(n.text || ""));
+  return !!(n.tsdir || n.chopdir || n.trackdir || n.mixdir || n.audiodir || /^lane:\s*-?\d+\s*$/i.test(n.text || ""));
 }
 // g: the grid to count in (the open song's: read_song's askGrid, the export's whole-song grid,
 // so a parts export and the context count the same bars); undefined = found from doc
