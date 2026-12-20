@@ -470,3 +470,29 @@ test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a so
   assert.equal(app.run(`__byCls("psplrow").length`), 1, "only Favorites left");
   assert.deepEqual(j(app.run("playerGames()")).map(g => g.songs.length), [1, 2, 2], "no song left the Library");
 });
+
+test("lists: the Ask action playlist {op, name} — favorite, add, new, play, shuffle, list, show; names whole and case-blind; refusals say why", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  const act = async d => j(await app.run(`askAct({do: [${JSON.stringify(d)}]}).then(r => r && r.final !== undefined ? r.final : r)`));
+  await assert.rejects(app.run(`askAct({do: [{action: "playlist", op: "favorite"}]})`), /no song is playing/);
+  await assert.rejects(app.run(`askAct({do: [{action: "playlist", op: "dance"}]})`), /op must be/);
+  assert.equal(await act({action: "playlist", op: "new", name: "Road trip"}), "made Road trip (empty)");
+  await assert.rejects(app.run(`askAct({do: [{action: "playlist", op: "new", name: "road TRIP"}]})`), /already have a playlist called that/);
+  app.run(`playerQueueStart(playerGames().find(g => g.title === "Sky Quest").songs, 1)`);
+  assert.equal(app.run("S.currentPath"), B);
+  assert.equal(await act({action: "playlist", op: "favorite"}), "added to Favorites");
+  assert.equal(app.run(`listIsFav(${JSON.stringify(B)})`), true);
+  assert.equal(await act({action: "playlist", op: "add", name: "road trip"}), "added to Road trip");
+  assert.equal(await act({action: "playlist", op: "add", name: "Road trip"}), "already in Road trip");
+  await assert.rejects(app.run(`askAct({do: [{action: "playlist", op: "add", name: "Gym"}]})`), /no playlist is called "Gym"; there are: Favorites, Road trip/);
+  assert.equal(await act({action: "playlist", op: "list"}), "Favorites · 1\nRoad trip · 1");
+  assert.equal(await act({action: "playlist", op: "play", name: "Road trip"}), "playing Road trip");
+  assert.equal(app.run("S.player.queueSrc.kind"), "list");
+  assert.equal(await act({action: "playlist", op: "unfavorite"}), "removed from Favorites");
+  await assert.rejects(app.run(`askAct({do: [{action: "playlist", op: "play"}]})`), /no favorites to play/);
+  assert.equal(await act({action: "playlist", op: "show", name: "Road trip"}), "showing Road trip");
+  assert.equal(app.run(`__byId("playerlistname").textContent`), "Road trip");
+  assert.equal(await act({action: "playlist", op: "show"}), "showing Playlists");
+  assert.equal(app.run("S.player.plOpen"), null);
+});

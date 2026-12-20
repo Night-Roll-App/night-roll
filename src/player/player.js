@@ -2370,6 +2370,8 @@ export const PLAYER_HELP_ACTIONS = {
   find_covers: {gloss: "Find covers", run: () => { coversScan("find"); playerSheetOpen("settings"); }},
   show_cover_settings: {gloss: "Open Settings › Covers", run: () => playerSheetOpen("settings")},
   show_most_played: {gloss: "Show Most played", run: () => playerMostOpen()},
+  show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites
+  show_playlists: {gloss: "Show Playlists", run: () => playerPlaylistsOpen(null)}, // the Playlists tab's list
 };
 // Help opened on one entry (its title as the search, so its text shows): the Import folder's action
 export function playerHelpShowEntry(id) {
