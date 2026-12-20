@@ -165,7 +165,7 @@ export async function micRecordTap(ti) {
     return;
   }
   const gone = micGone(take);
-  if (gone) { micAbort(gone); return; }
+  if (gone) { if (S.micRec === take) micAbort(gone); else micRelease(take); return; } // a newer take is not this one's to end
   take.opening = false;
   S.recording = true;
   S.recTake = [];
