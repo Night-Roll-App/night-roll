@@ -54,6 +54,7 @@ import * as platformSongstore from "./platform/songstore.js";
 import * as platformFolder from "./platform/folder.js";
 import * as platformNative from "./platform/native.js";
 import * as audioEngine from "./audio/engine.js";
+import * as audioFx from "./audio/fx.js";
 import * as audioVoices from "./audio/voices.js";
 import * as audioTransport from "./audio/transport.js";
 import * as audioSeam from "./audio/seam.js";
@@ -113,6 +114,7 @@ import * as renderCof from "./render/cof.js";
 import * as renderCompare from "./render/compare.js";
 import * as inputGestures from "./input/gestures.js";
 import * as inputRecord from "./input/record.js";
+import * as inputMic from "./input/mic.js";
 import * as inputKeyboard from "./input/keyboard.js";
 import * as askBackend from "./ask/backend.js";
 import * as askRelay from "./ask/relay.js";
@@ -171,13 +173,13 @@ export function exposeGlobals() {
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
                      platformBase, platformMode, platformUsage, platformStorage, platformSongstore, platformFolder, platformNative,
-                     audioEngine, audioVoices, audioTransport, audioSeam, audioCapcore,
+                     audioEngine, audioFx, audioVoices, audioTransport, audioSeam, audioCapcore,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
                      importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerLists, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
-                     inputGestures, inputRecord, inputKeyboard,
+                     inputGestures, inputRecord, inputMic, inputKeyboard,
                      askBackend, askRelay, askConnect, askConnectProviders, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory, askPush, uiMacDictation,
                      uiChrome, uiTrackbar, uiMixer, uiVoiceMenu, uiNotes, uiMoreApps, uiNoteEditor, uiStudySheet, uiCoachSheet, modelCoachComments, uiSheets, uiWm, uiVellane,
                      sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionSaveAudit, sessionExportScore, exportMusicxml, exportTab, platformExportCore, platformZipWrite, uiPerf, platformSw,

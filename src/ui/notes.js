@@ -152,7 +152,7 @@ export const NOTE_GROUPS = [
   {title: "SONG NOTES", type: "song", match: n => !!n.songnote}, // his titled ideas about the whole song — first, and always shown (its + adds one)
   {title: "KEY", type: "key", match: n => n.keydir !== undefined || n.keypartial},
   {title: "TEMPO", type: "tempo", match: n => n.tempodir !== undefined},
-  {title: "TRACKS", type: "note", match: n => n.trackdir},
+  {title: "TRACKS", type: "note", match: n => n.trackdir || n.mixdir}, // mix: (Mixer effects, #62) is the master strip's line
   {title: "METER", type: "timesig", match: n => !!n.tsdir},
   {title: "SECTIONS", type: "section", match: n => n.section},
   {title: "CHORDS", type: "chord", match: n => n.chord},

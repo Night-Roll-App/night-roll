@@ -1,4 +1,8 @@
 import { S } from "../state.js";
+import { fxApplies } from "../audio/fx.js";
+import { fxRevsize } from "../audio/fx.js";
+import { fxLimiterOn } from "../audio/fx.js";
+import { MIX_REVSIZE_DEF } from "../model/rollnotes.js";
 import { connectActive } from "./connect.js";
 import { impDisplayTitle } from "../import/capture.js";
 import { titleCaseSlug } from "../model/catalog.js";
@@ -568,6 +572,7 @@ export function askContextBuild(sp, budget) { // the ONE block per request; neve
   const pb = askPickupBeats(); // in the ruler's beats (step 5 review 2)
   if (pb) L.push("pickup: " + pb + " beat" + (pb === 1 ? "" : "s") + " — bar 0 is the pickup, bar 1 the first full bar"); // #1192: the user set it; never suggest one
   L.push("tracks: " + S.song.tracks.map((t, i) => (t.name || "track " + (i + 1)) + (trackIsDrums(i) ? " (drums)" : "") + (trackAudible(i) ? "" : " (muted)")).join(", "));
+  { const fx = askEffectsLine(); if (fx) L.push(fx); } // Mixer effects (#62): only when one is set
   { const gs = songGroups(); // track groups: only when the song has one
     if (gs.length) L.push("track groups: " + gs.map(g => g.name + (g.auto ? " (automatic)" : "") + " = " + g.tis.map(i => S.song.tracks[i].name || "track " + (i + 1)).join(", ")).join("; ") + autoGroupsCaveat(gs)); }
   L.push(askViewCursorLine(bt, qt, tick));
@@ -605,4 +610,22 @@ export function askContextBuild(sp, budget) { // the ONE block per request; neve
   const ns = askNewSinceLines(askStoreKey());
   if (ns) L.push(ns);
   return L.join("\n");
+}
+// Mixer effects (night-roll#62): what the AI sees of each track's reverb send and EQ and the master's reverb size and
+// limiter — the values set_effects writes. null when nothing is set (most songs: no line at all).
+export function askEffectsLine() {
+  if (!S.song || !fxApplies()) return null;
+  const db = v => (v > 0 ? "+" : "") + v + " dB";
+  const parts = [];
+  S.song.tracks.forEach((t, i) => {
+    const p = [];
+    if (t.rev > 0) p.push("reverb " + Math.round(t.rev * 100) + "%");
+    if (Array.isArray(t.eq) && t.eq.some(x => x)) p.push("EQ low " + db(t.eq[0]) + ", mid " + db(t.eq[1]) + ", high " + db(t.eq[2]));
+    if (p.length) parts.push((t.name || "track " + (i + 1)) + " " + p.join(", "));
+  });
+  const m = [];
+  if (fxRevsize() !== MIX_REVSIZE_DEF) m.push("reverb size " + fxRevsize().toFixed(1) + " s");
+  if (fxLimiterOn()) m.push("limiter on");
+  if (m.length) parts.push("master " + m.join(", "));
+  return parts.length ? "effects (Mixer; set_effects changes them): " + parts.join("; ") : null;
 }

@@ -52,6 +52,7 @@ export const CONTROLS = {
   vwScore: {glyph: "𝄞", cls: "", label: "  Score view", prefix: "   "},
   vwTracksView: {icon: "tableRows", cls: "", label: "Tracks view", prefix: "   "},
   vwMixer: {icon: "tune", cls: "", label: "Mixer", prefix: "   "},
+  mixerfxbtn: {label: "Effects", aria: "Effects: show or hide the reverb and EQ rows"}, // the Mixer's Effects toggle (src/ui/mixer.js, #62); aria-pressed carries the state
   vwStudy: {icon: "list", cls: "", label: "Analysis sheet", prefix: "   "},
   vwTracks: {glyph: "◂", cls: "", label: "  Tracks", prefix: "   "},
   vwEdit: {icon: "construction", cls: "", label: "Edit toolbar", prefix: "   "},
@@ -89,6 +90,7 @@ export const CONTROLS = {
   playerstripmain: {aria: "Now playing — back to the music"}, // the Library's now-playing strip (player.js playerStrip)
   playerstripplay: {aria: "Play"},
   playerfav: {aria: "Add the playing song to favorites"}, // the dock's heart (player.js playerBar): aria-pressed + this aria
+  recbtn: {aria: "Record onto the selected track"}, // an audio track selected: "Record the microphone…" (input/mic.js micRecLabel)
   // Export score / tab's sheet (session/export-score.js): the What row names the album/folder and its count; the button counts songs
   exGo: {label: "Export", aria: null},
   exWhatAlbum: {label: "This album", aria: null},
@@ -110,7 +112,7 @@ function glyphHtml(glyph, cls) {
 export function setControl(id, patch) {
   const c = CONTROLS[id];
   if (!c) throw new Error('setControl: unknown control "' + id + '"');
-  const {icon, glyph, cls, label, prefix, aria} = patch || {};
+  const {icon, glyph, cls, label, prefix, aria, title} = patch || {};
   const touchesContent = icon !== undefined || glyph !== undefined || cls !== undefined || label !== undefined || prefix !== undefined;
   if (icon !== undefined) { c.icon = icon; if (icon) c.glyph = null; }
   if (glyph !== undefined) { c.glyph = glyph; if (glyph) c.icon = null; }
@@ -118,6 +120,7 @@ export function setControl(id, patch) {
   if (label !== undefined) c.label = label;
   if (prefix !== undefined) c.prefix = prefix;
   if (aria !== undefined) c.aria = aria;
+  if (title !== undefined) c.title = title;
   const el = typeof document !== "undefined" && document.getElementById(id);
   if (!el) return;
   if (touchesContent) {
@@ -135,6 +138,7 @@ export function setControl(id, patch) {
   if (aria !== undefined) {
     if (aria) el.setAttribute("aria-label", aria); else el.removeAttribute("aria-label");
   }
+  if (title !== undefined) { if (title) el.setAttribute("title", title); else el.removeAttribute("title"); } // the hover tip (#recbtn: what ● records)
 }
 
 // #playbtn's label is rewritten a lot (loading/stop/play) — one place keeps

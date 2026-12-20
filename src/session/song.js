@@ -4,6 +4,7 @@ import { undoRestore } from "../model/undo-persist.js";
 import { LINK_SONGS, movedSongKey } from "../platform/base.js";
 import { studyBeforeSongChange, studyAfterNotesChange } from "../ui/study-sheet.js";
 import { isUnsaved } from "../model/provenance.js";
+import { rulesFor } from "../model/provenance.js";
 import { recentSongs } from "../platform/base.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { askForwardOnSong } from "../ask/forward.js";
@@ -11,6 +12,7 @@ import { saveRecentSongsRaw } from "../platform/base.js";
 import { RECENT_MAX } from "../platform/base.js";
 import { S } from "../state.js";
 import { wmRestoreOpen } from "../ui/wm.js";
+import { mixerIsOpen, renderMixer } from "../ui/mixer.js";
 import { pwSongChanged } from "../ui/part-takes.js";
 import { prof } from "../state.js";
 import { barTicks } from "../model/rollnotes.js";
@@ -178,11 +180,18 @@ export function finalizeNotesImpl() {
       delete tr.voice; delete tr.color; delete tr.vol; delete tr.pan; // pan: the directive's; the .mid's own stays in midiPan
       delete tr.drumsMark; delete tr.kitPlay; // These are drums / Not drums: the directive's, re-applied below
       delete tr.group; // track groups (model/groups.js): the directive's group=, re-applied below
+      delete tr.rev; delete tr.eq; // Mixer effects (#62): the directive's, re-applied below on a song you own only
       if (tr.kitSwapped) for (const n of tr.notes) { n.p = fileKey(tr, n); delete n.pKit; } // "Not drums" showed the captured keys; back to the file's GM keys (a transposed or penciled note's too)
       delete tr.kitSwapped;
     });
     S.trackState.forEach(st => { st.muted = false; st.solo = false; st.hidden = false; }); // the directives below say otherwise
     S.laneOverride = null; // "lane: N" directive — the kit lane's pinned row, synced like any note
+    // Mixer effects (night-roll#62): heard only on a song you own (composition, copy, import). On a capture or a
+    // starter the keys stay in the annotations but are never applied, so the audio layer reads plain fields and
+    // never builds an effect node there ("a console recording's own sound is unchanged").
+    const fxOn = !!rulesFor(S.songKey).editNotes;
+    S.song.mix = null;
+    if (fxOn) for (const n of S.rollnotes) if (n.mixdir) S.song.mix = {revsize: n.mixdir.revsize, limiter: !!n.mixdir.limiter}; // last wins
     { // duplicate track: directives accumulate (upsert removes a SYNCED copy
       // in memory only; the repo file resurrects it on load — web-session
       // handoff 2026-08-18). Last-wins per track name, earlier copies drop.
@@ -203,6 +212,8 @@ export function finalizeNotesImpl() {
       if (n.trackdir.pan !== undefined) S.song.tracks[ti].pan = n.trackdir.pan;
       if (n.trackdir.drums !== undefined) S.song.tracks[ti].drumsMark = n.trackdir.drums;
       if (n.trackdir.group) S.song.tracks[ti].group = n.trackdir.group;
+      if (fxOn && n.trackdir.rev > 0) S.song.tracks[ti].rev = n.trackdir.rev;
+      if (fxOn && Array.isArray(n.trackdir.eq) && n.trackdir.eq.some(x => x)) S.song.tracks[ti].eq = n.trackdir.eq.slice();
       if (S.trackState[ti]) Object.assign(S.trackState[ti], {muted: !!n.trackdir.mute, solo: !!n.trackdir.solo, hidden: !!n.trackdir.hide});
     }
     // Drums marks (docs/plans/2026-10-13-snes-drums-and-track-tools.md §2.4, D3/D4). The .mid is never edited:
@@ -613,6 +624,9 @@ export function setSong(parsed, key) {
     const opened = S.song;
     Promise.resolve(S.song.notesReady).then(() => {
       if (S.song !== opened) return;
+      // an open Mixer (reopened at launch, or left open across songs) drew before the annotations loaded: draw it
+      // again now, so its volumes and effects are the song's (#62 UI review)
+      if (mixerIsOpen()) renderMixer();
       const g = showOnlyLeftover();
       if (g) setInfo(savedHiddenTracks().length + " tracks are saved hidden — every track but " + g.name + " (the old Show only saved that). Hold " + g.name + " › Unhide to bring them back");
     }).catch(() => {});

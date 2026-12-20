@@ -47,6 +47,7 @@ import { chipStreamMode } from "../audio/chip-stream.js";
 import { keepPitch } from "../audio/clips.js";
 import { setKeepPitch } from "../audio/chip-pitch.js";
 import { recSnapOn } from "../input/record.js";
+import { micTrimMs, micTrimRaw, MIC_TRIM_KEY } from "../input/mic.js";
 import { aiBrowserMenu } from "../ask/backend.js";
 import { aiBackendRows } from "../ask/backend.js";
 import { relayRender } from "../ask/relay.js";
@@ -123,6 +124,7 @@ import { tonicPcOfName } from "../theory/chords.js";
 import { chordAt } from "../gen/bassist.js";
 import { nextChange } from "../gen/bassist.js";
 import { isLocalDraft } from "../model/edits.js";
+import { tombKeyFor } from "../model/edits.js";
 import { editsKey } from "../model/edits.js";
 import { updateClearBtn } from "../model/edits.js";
 import { idbDraftPut } from "../platform/storage.js";
@@ -345,6 +347,7 @@ export function openSettingsSheet() {
   document.getElementById("cfgpeninstant").checked = penInstant();
   document.getElementById("cfgnotetapcursor").checked = noteTapMovesCursor();
   document.getElementById("cfgrecsnap").checked = recSnapOn();
+  document.getElementById("cfgmictrim").value = String(micTrimMs(micTrimRaw()) || "");
   document.getElementById("cfgtextsize").value = textSizePref();
   cfgCoversRender();
   ghCheckOut("");
@@ -1377,6 +1380,7 @@ export async function goBackToVersion(key, idx) {
   try {
     if (v.notes) songLS.setItem("ff1roll-notes-" + key, JSON.stringify(v.notes)); else songLS.removeItem("ff1roll-notes-" + key);
     if (v.ts) songLS.setItem("ff1roll-ts-" + key, v.ts); else songLS.removeItem("ff1roll-ts-" + key);
+    if ("tombs" in v) { if (v.tombs) localStorage.setItem(tombKeyFor(key), v.tombs); else localStorage.removeItem(tombKeyFor(key)); } // #62 R3; an older version without the field leaves them alone
     const d = JSON.parse(JSON.stringify(held));
     // restored = unpublished, on today's base: the newer-save check must not
     // undo it on the next open, and Publish must write its .mid (code review H4, B3)
@@ -1599,6 +1603,7 @@ export function settingsPersist(id) {
     case "cfglearning": setAppMode(document.getElementById("cfglearning").checked ? "learning" : "normal"); applyMode(); break;
     case "cfgnotetapcursor": { try { localStorage.setItem("ff1roll-notetapcursor", document.getElementById("cfgnotetapcursor").checked ? "1" : "0"); } catch (err) { /* private mode */ } break; }
     case "cfgpeninstant": { try { localStorage.setItem("ff1roll-peninstant", document.getElementById("cfgpeninstant").checked ? "1" : "0"); } catch (err) { /* private mode */ } break; }
+    case "cfgmictrim": { const t = micTrimMs(v("cfgmictrim")); try { if (t) localStorage.setItem(MIC_TRIM_KEY, String(t)); else localStorage.removeItem(MIC_TRIM_KEY); } catch (err) { /* private mode */ } document.getElementById("cfgmictrim").value = t ? String(t) : ""; break; }
     case "cfgrecsnap": { try { localStorage.setItem("ff1roll-recsnap", document.getElementById("cfgrecsnap").checked ? "1" : "0"); } catch (err) { /* private mode */ } break; }
     case "cfgtextsize": { const tv = v("cfgtextsize") || "1"; try { localStorage.setItem("ff1roll-textsize", tv); } catch (err) { /* private mode */ } applyTextSize(tv); break; }
     case "cfgdebuglog": { try { if (document.getElementById("cfgdebuglog").checked) localStorage.setItem("ff1roll-debuglog", "1"); else localStorage.removeItem("ff1roll-debuglog"); } catch (err) { /* private mode: stays off */ } errChip(); break; }

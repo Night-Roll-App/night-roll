@@ -1,0 +1,1 @@
+- When the browser refuses MIDI, the "MIDI blocked" notice shows only while ● is recording, after "recording onto…", and no longer replaces the message a tap just showed

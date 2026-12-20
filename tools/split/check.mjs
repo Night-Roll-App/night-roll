@@ -63,7 +63,9 @@ export function layerOf(relPath) {
 // identifier besides a JS builtin — the S-codemod (step 1) must never
 // rewrite inside one of these to `S.x`, and the mover must never partially
 // move one's dependencies out from under it.
-export const SERIALIZED = ["wsolaStretch", "wsolaChunk"];
+// nrMicProcessor (input/mic.js) runs in an AudioWorkletGlobalScope: it reads AudioWorkletProcessor, registerProcessor
+// and currentFrame off globalThis, so it needs no worklet names allowed here or in browser-globals.txt.
+export const SERIALIZED = ["wsolaStretch", "wsolaChunk", "nrMicProcessor"];
 
 // ECMAScript builtins only (stricter than browser-globals.txt, which also
 // allows DOM/window — a serialized function runs inside a Worker's own

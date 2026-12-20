@@ -378,11 +378,12 @@ export function stretchPending(c) { // true while this piece's file is being re-
 // piece changes its note's identity, so old notes are tombstoned (or the repo
 // copy resurrects them on the next load) and fresh added notes take their
 // place. One undo step per call.
-export function writeClips(ti, clips) {
+// what: the undo step's words ("undid: moved a piece of mic 1"), not "the annotation layer" (mic record UI review #7)
+export function writeClips(ti, clips, what) {
   const tr = S.song.tracks[ti];
   if (!tr) return;
   const name = tr.name || "tr" + (ti + 1);
-  pushUndo({kind: "anno", json: annoSnapshot()});
+  pushUndo({kind: "anno", json: annoSnapshot(), what: what || "the pieces of " + name});
   for (const n of S.rollnotes) if (n.audiodir && n.audiodir.track.toLowerCase() === name.toLowerCase()) tombstone(n);
   S.rollnotes = S.rollnotes.filter(n => !(n.audiodir && n.audiodir.track.toLowerCase() === name.toLowerCase()));
   for (const c of clips) {
@@ -403,10 +404,13 @@ export function setClipDir(ti, ci, patch) { // one piece changes; the others sta
   if (!tr || tr.kind !== "audio" || !tr.clips[ci]) return;
   const next = tr.clips.map((c, i) => i === ci ? {...c, ...patch} : c);
   const moved = next[ci];
-  writeClips(ti, next);
+  const moving = "at" in patch && !("offset" in patch) && !("len" in patch);
+  writeClips(ti, next, (moving ? "moved" : "trimmed") + " a piece of " + (tr.name || "the track"));
   // keep the selection on the same piece after the re-sort by anchor
   const nci = tr.clips.findIndex(c => c.at === Math.max(0, Math.round(moved.at)) && c.file === moved.file && Math.abs(c.offset - (moved.offset || 0)) < 1e-6);
   if (nci >= 0) S.selClip = {ti, ci: nci};
+  // the new place, said at once (a nudge in the chip's menu left "added … at bar 1" up: UI review #16); callers with more to say overwrite it
+  if (nci >= 0) setInfo(clipLabel(ti, nci) + " — " + (moving ? "moved" : "changed") + "; one undo puts it back");
 }
 export function splitClipAt(ti, ci, tick) { // two pieces out of one, at a song tick strictly inside it
   const c = S.song.tracks[ti].clips[ci];
@@ -420,7 +424,7 @@ export function splitClipAt(ti, ci, tick) { // two pieces out of one, at a song 
   const right = {...c, at: tick, offset: +(c.offset + leftLen).toFixed(3), len: +(total - leftLen).toFixed(3)};
   const next = S.song.tracks[ti].clips.slice();
   next.splice(ci, 1, left, right);
-  writeClips(ti, next);
+  writeClips(ti, next, "split a piece of " + (S.song.tracks[ti].name || "the track"));
   const nci = S.song.tracks[ti].clips.findIndex(x => x.at === tick && x.file === c.file);
   S.selClip = nci >= 0 ? {ti, ci: nci} : null;
   return true;
@@ -428,7 +432,7 @@ export function splitClipAt(ti, ci, tick) { // two pieces out of one, at a song 
 export function deleteClip(ti, ci) { // the piece goes; the track stays
   const tr = S.song.tracks[ti];
   if (!tr || !tr.clips[ci]) return;
-  writeClips(ti, tr.clips.filter((_, i) => i !== ci));
+  writeClips(ti, tr.clips.filter((_, i) => i !== ci), "removed a piece of " + (tr.name || "the track"));
   S.selClip = null;
   setInfo("piece removed — one undo brings it back" + (tr.clips && tr.clips.length ? "" : " (the track stays; ✕ Delete track removes it)"));
 }

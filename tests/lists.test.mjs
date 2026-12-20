@@ -660,3 +660,13 @@ test("lists (UI review 2): a drag that starts inside the bottom edge zone and mo
   app.run(`__byId("plgrip-0").dispatchEvent({type: "pointercancel", pointerId: 2})`);
   assert.deepEqual(titles(), ["Cave", "Title", "Zone", "Town"], "cancelled: unchanged");
 });
+
+test("lists: the Ask playlist action is offered in the Retro Player only (the site's menu never pays for it); the Help page lists it everywhere", async () => {
+  const player = await createApp({edition: "player"});
+  assert.equal(player.run(`askActIndex(false).split("\\n").some(l => l.startsWith("playlist "))`), true, "the player's song chat");
+  assert.equal(player.run(`askActIndex(true).split("\\n").some(l => l.startsWith("playlist "))`), true, "the player's general chat");
+  const web = await createApp();
+  assert.equal(web.run(`askActIndex(false).split("\\n").some(l => l.startsWith("playlist "))`), false, "not on the site");
+  assert.equal(web.run(`askActFind("playlist", false)`), null, "nor found by name there");
+  assert.ok(web.run(`askHelpCommandsHTML()`).includes("(act: playlist op name?)"), "the Help page's AI commands still list it");
+});

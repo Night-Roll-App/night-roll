@@ -39,6 +39,7 @@ import { askInsertBars } from "./tools.js";
 import { askDeleteBars } from "./tools.js";
 import { askSongPath } from "./tools.js";
 import { askSetTrack } from "./tools.js";
+import { askSetEffects } from "./tools.js";
 import { askAddTrack } from "./tools.js";
 import { askDeleteTrack } from "./tools.js";
 import { askHearSound } from "./tools.js";
@@ -47,6 +48,7 @@ import { askSelectTrackNotes } from "./tools.js";
 import { askHideDrumTracks } from "./tools.js";
 import { askGroupTracks, askShowGroup } from "./tools.js";
 import { askKeepThat } from "./tools.js";
+import { askRecordAudio } from "./tools.js";
 import { askAlbum } from "./tools.js";
 import { askSongFile } from "./tools.js";
 import { askSetPref } from "./tools.js";
@@ -88,6 +90,8 @@ import { coversOn, coversSetOn, coversScan, coversLine, coverRegionSet, coversSt
 //           model round. Edits and questions are answered by the model.
 //   song    default true = needs the open song; left out of the general
 //           chat's index and refused there.
+//   player  true = the Retro Player's own: offered only in that edition (the
+//           Help page still lists it); the site's menu never pays for it.
 //   run(a)  throws to reject (the model reads the message, then the spec);
 //           returns a short factual line (Learning mode is the law: facts,
 //           never a key, chord, meter or verdict). An action that edits
@@ -291,6 +295,10 @@ export const ASK_ACTIONS = [
    example: "Mute the noise channel.", say: "Say the track and what to change: mute/solo/hide (true/false), volume (0–1.5), pan (-1 left to 1 right), voice (a name from the voice menu — unknown names list the choices), patch (a preset like Chip lead, or changes like attack=0.02 vib_depth=0.4), color (a hex code), name (rename it), or octave (1 or -1).",
    spec: "set_track {track, mute?, solo?, hide?, volume?, pan?, voice?, patch?, color?, name?, octave?}: changes one or more of a track's own settings, by name (never the track selected in the app — an unknown or ambiguous name is an error naming the song's own tracks). mute/solo/hide take true/false. volume is 0–1.5 (1 = unity, the mixer fader's own range). pan is -1 (left) to 1 (right). voice is matched against the voice menu's built-in list (NES waves + sampled instruments) by name — an unknown name errors listing every choice; game/soundfont library voices aren't reachable here, only through the voice menu itself. patch is the voice menu's Patches family (a synth wave + ADSR + delayed vibrato saved in the song): a preset name (Pluck, Soft pad, Lead + vibrato, Bass, Chip lead, Organ), or changes as key=value words — wave (pulse 50%/pulse 25%/pulse 12.5%/triangle/sine/saw/organ), attack/decay/release seconds, sustain 0–1, vib_rate Hz, vib_depth semitones, vib_delay seconds, or env=A,D,S,R and vib=rate,depth,delay — on top of a leading preset word, else the track's current patch; out-of-range values error. voice and patch together is an error. color is a hex code like #4488ff. name renames the track (your own songs only — captures' names come from the pipeline). octave is 1 or -1, a whole-track octave shift (refused on a drum/noise track, or where a note would leave the roll). group puts the track in a track group (a name, spaces fine; none takes it out) — group_tracks does several tracks at once and also works on captures. Every field given lands as ONE undo step. Only when the user explicitly asks; own editable songs only (refuses on a locked/capture song).",
    run(a) { return askSetTrack(a).note; }},
+  {name: "set_effects", args: "track? reverb? eq_low? eq_mid? eq_high? reverb_size? limiter?", gloss: "track reverb and EQ, master room size and limiter",
+   example: "Put some reverb on the lead and turn the limiter on.", say: "Say the track and its reverb (0 to 1) or EQ (low, mid, high in dB, −12 to 12); or the master's reverb size (0.3 to 4 seconds) or limiter (on/off).",
+   spec: "set_effects {track?, reverb?, eq_low?, eq_mid?, eq_high?, reverb_size?, limiter?}: the Mixer's Effects rows. With track (a name; an unknown or ambiguous one is an error naming the song's tracks): reverb is the track's send into the song's one reverb, 0 to 1 (0.35 = 35%, 0 = none — a fraction, not a percent); eq_low / eq_mid / eq_high are dB, −12 to 12 in 0.5 steps (0 = flat; low shelf 200 Hz, mid peak 1 kHz, high shelf 4 kHz). Without a track: reverb_size is the master reverb's length in seconds, 0.3 to 4 (1.8 = the default room; it also sizes a file's own CC91 reverb), limiter true/false switches the master limiter that keeps the mix at or under full scale. Every field of one call lands as ONE undo step, saved as the track: annotation's rev= / eq= and the song's mix: annotation (never localStorage); out-of-range values are errors and change nothing. Only when the user explicitly asks; own editable songs only (a console capture plays as recorded and refuses).",
+   run(a) { return askSetEffects(a).note; }},
   {name: "add_track", args: "name voice?", gloss: "add a track (one undo removes it)",
    example: "Add a track called pad.", say: "Say the name, and a voice if you want one picked now (else it starts auto).",
    spec: "add_track {name, voice?}: adds a new, empty track at the end, named as given (a name already in use is an error) — the SAME ＋ the track bar's own chip adds. voice, if given, is matched against the voice menu's built-in list exactly as set_track's; omitted leaves it auto. Only when the user explicitly asks; one undo step; own compositions only (an import or capture can't grow its track count — song_file save_as makes an editable copy first).",
@@ -339,6 +347,10 @@ export const ASK_ACTIONS = [
    example: "Keep that on pulse 1.", say: "Say which track if it isn't the one already selected.",
    spec: "keep_that {track?}: writes whatever was just played on the on-screen keys or a MIDI keyboard — the rolling buffer 🎹 Keep that already keeps, up to the last 60 seconds — onto the named track (or the one already selected, if track is omitted) at the playhead, timed against the song's tempo exactly as the button does. One undo step, exactly like a take from Record. Refused while ● Record is running, on an audio track, or when nothing was played; own editable songs only.",
    run(a) { return askKeepThat(a).note; }},
+  {name: "record_audio", args: "track? stop?", gloss: "ready or stop a mic take",
+   example: "Get ready to record my guitar on the gtr track.", say: "Say which audio track, or stop to end a take.",
+   spec: "record_audio {track?, stop?}: readies a microphone take — selects the named audio track (∿; a note track is an error) and answers \"ready: tap ● to start\". It never starts the take itself: the count-in and the microphone wait for the user's own tap on ● (the browser asks for a tap before it opens the mic). With no audio track it says to tap ＋∿ → Record with the microphone, which makes one. stop true ends a running take, as ● does, and says where it is being stored (one undo removes it). Refused at a speed other than 100% and on a song that isn't the user's own. The recording's sound is never sent to you. Only when the user asks.",
+   run(a) { return askRecordAudio(a).note; }},
   {name: "album", args: "op album? song?", gloss: "play|next|prev|leave an album run", quiet: true,
    example: "Play the FF1 album.", say: "Name the op: play (name the album, and a song in it to start from), next, prev, or leave.",
    spec: "album {op, album?, song?}: op is play (starts an album run — album names it, from the catalog; an ambiguous name lists the matches; song optionally picks where in it to start, in the album's own shown order — game order or A–Z, whichever is in effect), next, prev (move within the running album), or leave (ends the run; this song keeps playing on its own). next/prev/leave refuse when no album is running. Sound must have been unlocked by one tap on Play this session, same as play.",
@@ -402,7 +414,7 @@ export const ASK_ACTIONS = [
    }},
   // ---- playlist (retro-player#14, docs/plans/2026-12-21-retro-playlists.md): Favorites and his own playlists. Rename,
   // reorder and delete are not here: on-screen edits, and a delete is asked in the app's own sheet
-  {name: "playlist", args: "op name?", gloss: "Favorites and playlists", quiet: true, song: false,
+  {name: "playlist", args: "op name?", gloss: "Favorites and playlists", quiet: true, song: false, player: true, // the Retro Player's own: the site and the iPad app never offer it
    example: "Add this song to my Road trip playlist.", say: "Say favorite or unfavorite (the playing song), add with a playlist's name (the playing song goes in it), new with a name, play or shuffle (Favorites, or a playlist by name), list, or show (Favorites, or a playlist by name).",
    spec: "playlist {op, name?}: the Retro Player's Favorites and playlists, kept on this device only. favorite / unfavorite: the playing song's heart; add {name}: puts the playing song in that playlist (the name as listed; \"Favorites\" = favorite); new {name}: makes an empty playlist (at most 60 characters, a name not taken); play / shuffle {name?}: Favorites (no name, or \"Favorites\") or that playlist becomes Up next and plays (Next, Previous, Repeat stay inside it); list: Favorites and every playlist with its song count; show {name?}: opens the Playlists tab, or that playlist's page. A name matches whole, letter case ignored. Renaming, reordering, removing a song and deleting a playlist are done on the screen (Edit, its …). Only in the Retro Player; elsewhere it errors.",
    run(a) {
@@ -488,8 +500,8 @@ export const ASK_ACTIONS = [
    spec: "help {name?}: without name, the index of every action available in this chat; with one, that action's full text (args, rules, what it answers).",
    run(a) { const n = [a.name, a.about, a.action, a.topic].find(askActGiven); return askActGiven(n) ? askActSpec(n) : askActIndex(!!S.askGeneral) + "\nhelp {name} gives one action's full text."; }},
 ];
-export function askActList(general) { // the registry in index order (by name — stable across sessions and songs); the general chat gets only what needs no open song
-  return ASK_ACTIONS.filter(d => !general || d.song === false).slice().sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+export function askActList(general, everyEdition) { // the registry in index order (by name — stable across sessions and songs); the general chat gets only what needs no open song; a player: true entry only in the Retro Player (everyEdition: the Help page's full list)
+  return ASK_ACTIONS.filter(d => (!general || d.song === false) && (everyEdition || !d.player || PLAYER)).slice().sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
 }
 export function askActFind(name, general) { const n = String(name === undefined || name === null ? "" : name).trim().toLowerCase(); return askActList(general).find(d => d.name === n) || null; }
 export function askActOffered(name) { return askActList(!!S.askGeneral).some(d => d.name === String(name)); } // is this action in the open chat's index? (the tests' question; what ASK_SONG_ONLY_TOOLS answered before batch 3)
@@ -633,7 +645,7 @@ export function askUndoDescribe(e, flipped) { // what an undo entry did, by coun
   const c = {added: 0, erased: 0, changed: 0}, other = [];
   const walk = v => {
     if (!v) return;
-    if (v.kind === "group") { (v.entries || []).forEach(walk); return; }
+    if (v.kind === "group") { if (v.what) { other.push(v.what); return; } (v.entries || []).forEach(walk); return; } // a labelled group says it in its own words (a mic take: "the take on mic 1 (a new track)")
     if (v.kind === "add") c.added++;
     else if (v.kind === "erase") c.erased++;
     else if (v.kind === "addBatch") c.added += (v.items || []).length;
@@ -663,6 +675,6 @@ export function askHelpCommandsHTML() {
   const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const rows = [];
   rows.push("<dt>AI commands</dt><dd>Everything you can tell Ask, one row each — a phrase that works, then how to phrase your own. Several at once run in order (\"go to bar 13 and play\"); a quick one (go to, play, stop, select) answers with its one line and nothing more. Ask only ever does what you asked in that message. Generated from the app's own action list, so this is exactly what it can do today.</dd>");
-  for (const d of askActList(false)) rows.push("<dt>Ask: " + esc(d.gloss) + "</dt><dd><b>“" + esc(d.example) + "”</b> " + esc(d.say) + " <i>(act: " + esc(d.name + (d.args ? " " + d.args : "")) + ")</i></dd>");
+  for (const d of askActList(false, true)) rows.push("<dt>Ask: " + esc(d.gloss) + "</dt><dd><b>“" + esc(d.example) + "”</b> " + esc(d.say) + " <i>(act: " + esc(d.name + (d.args ? " " + d.args : "")) + ")</i></dd>");
   return rows.join("\n      ");
 }

@@ -207,6 +207,8 @@ export const S = {
   glideNext: new WeakMap(), // glide (CC84): note -> the continuation it hands its sounding voice to (audio/transport.js buildSchedule, per play)
   glideVoice: new WeakMap(), // glide: continuation note -> the live voice handle its predecessor left it (audio/voices.js glideTakeover)
   reverbBus: new WeakMap(), // master GainNode -> the shared CC91 reverb's input (audio/engine.js reverbIn): one per context's master, made on first use
+  fxMaster: new WeakMap(), // master GainNode -> the Mixer's limiter stage (audio/fx.js fxMasterWire, #62): made the first time the switch is on
+  fxSizeT: 0, // when the reverb size last regenerated the impulse (audio/fx.js fxSync's drag throttle)
   pluckCache: {},
   voiceMenuTi: -1,
   voiceMenuRenderToken: 0,
@@ -346,6 +348,11 @@ export const S = {
   recording: false,
   recTake: [],
   recPending: new Map(),
+  // Mic record (input/mic.js, story #61): the take in flight — {opening, key, ti, ctx, stream, src, node, frame0,
+  // blocks, lat, at, pad, saving, …} from the ● tap until its clip is stored; null otherwise
+  micTake: null,
+  micTest: null, // test seam: {node?, inLat, outLat} — a source node (or none: blocks fed by hand) instead of getUserMedia
+  micWorkletCtx: null, // the AudioContext the nr-mic processor was loaded into (rebuildAudio replaces S.audio)
   // Capture MIDI (2026-10-04, DAW shortlist F3): the last ~60 s of notes
   // played on the keys / MIDI-in while NOT recording — {at, off, p, vel,
   // key}, wall-clock ms. RAM only: a take is not song state until "Keep

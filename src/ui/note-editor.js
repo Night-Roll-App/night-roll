@@ -60,6 +60,7 @@ import { renderTrackbarImpl as renderTrackbar } from "./trackbar.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { saveDraft } from "../model/versions.js";
 import { renderMixer } from "./mixer.js";
+import { mixerIsOpen } from "./mixer.js";
 import { saveEdits } from "../model/edits.js";
 import { computeSongEnd } from "../model/song.js";
 import { openGridSheet } from "./sheets.js";
@@ -761,6 +762,16 @@ export function setAnchorBQImpl(n, tick) { // start anchor from a tick, in the p
   n.b1 = b;
   n.q1 = snapBeat(q);
 }
+// The last tick at or before `tick` that an anchor can hold exactly: setAnchorBQImpl keeps a quarter of a beat, so a
+// clip written at any other tick moves by up to half a 16th (mic record, review F1). Same frame, floored, not rounded.
+export function anchorFloorTick(tick) {
+  const t = Math.max(0, Math.floor(tick + 1e-6));
+  const [b, q] = barBeatAt(t);
+  const n = resolveNote({b1: b, q1: Math.floor((q - 1) / 0.25 + 1e-6) * 0.25 + 1, b2: null, q2: null});
+  let at = Math.round(n.start);
+  if (at > t) at = Math.max(0, at - Math.round(beatTicks() / 4)); // a float edge just under the line
+  return at;
+}
 // the Pickup row's live line: where bar 1 would start, read in the CURRENT frame
 export function pickupLiveLine() {
   const el = document.getElementById("npickupat"), P = +document.getElementById("npickup").value;
@@ -922,7 +933,7 @@ export function selectAllNotes() { // ⌘A: every visible note (hidden tracks st
   return S.multiSel.length;
 }
 export function invertEdit(u) { // the entry that would undo an applyU(u), captured NOW
-  if (u.kind === "group") return {kind: "group", entries: u.entries.map(invertEdit).reverse()};
+  if (u.kind === "group") return {kind: "group", entries: u.entries.map(invertEdit).reverse(), ...(u.what ? {what: u.what} : {})}; // its label rides along (askUndoDescribe)
   if (u.kind === "trackRemove") return {kind: "trackInsert", ti: u.ti, track: S.song.tracks[u.ti],
     raw: S.song.rawNotes ? S.song.rawNotes[u.ti] : null, state: S.trackState[u.ti]};
   if (u.kind === "trackInsert") return {kind: "trackRemove", ti: u.ti};
@@ -1031,6 +1042,7 @@ export function applyEditEntry(u) {
       finalizeNotes();
       saveLocalNotes();
       pruneTombstones(was);
+      if (mixerIsOpen()) renderMixer(); // a fader, pan or effect slider shows the value it went back to
       if (S.viewMode === "score") buildScoreModel();
     } else if (v.kind === "trackInsert") { // put a deleted track back where it was
       S.song.tracks.splice(v.ti, 0, v.track);

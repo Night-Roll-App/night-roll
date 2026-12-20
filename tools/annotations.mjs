@@ -21,7 +21,7 @@ const typeOf = n =>
   n.section ? "section" : n.chord ? "chord" :
   n.keydir !== undefined || n.keypartial ? "key" :
   n.tsdir ? "timesig" : n.tempodir !== undefined ? "tempo" :
-  n.trackdir ? "track" : n.loopTo !== undefined ? "loop" :
+  n.trackdir ? "track" : n.mixdir ? "mix" : n.loopTo !== undefined ? "loop" :
   n.study ? "analysis" : // the Analysis sheet's entries: item + tick in `text`, his answer in `note`
   n.songnote ? "songnote" : // his titled song notes: "songnote: <title>" in `text`, the body in `note`
   n.pickup !== undefined ? "pickup" : // the song's pickup (#1192): "pickup: N" beats before bar 1; every anchor is in that frame (bar 0 = the pickup)

@@ -8,6 +8,11 @@ import { pushUndo } from "../model/edits.js";
 import { annoSnapshot } from "../model/edits.js";
 import { tombstone } from "../model/edits.js";
 import { trackDirText } from "../model/rollnotes.js";
+import { mixDirText } from "../model/rollnotes.js";
+import { mixFromKVs } from "../model/rollnotes.js";
+import { trackKVs } from "../model/rollnotes.js";
+import { fxApplies } from "../audio/fx.js";
+import { editableSong } from "../model/song.js";
 import { resolveNote } from "../model/rollnotes.js";
 import { finalizeNotesImpl as finalizeNotes } from "../session/song.js";
 import { saveLocalNotes } from "../model/edits.js";
@@ -23,7 +28,13 @@ import { addTrackUndoable } from "../model/edits.js";
 import { trackIsDrums } from "../model/grid.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { prof } from "../state.js";
-import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
+import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld, openChipMenu } from "./groups.js";
+import { micRecordTap, micRecLabel, micChipHint } from "../input/mic.js";
+// a role=button div answers Return and Space like a button (keyboard: the ＋ chips; UI review #15)
+export function chipKeys(el) {
+  el.tabIndex = 0;
+  el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); el.click(); } });
+}
 
 export function updateTrackMore() {
   const bar = document.getElementById("trackbar");
@@ -107,12 +118,40 @@ function writeTrackDir(ti) {
   const tr = S.song.tracks[ti];
   const name = tr.name || "tr" + (ti + 1);
   const st = S.trackState[ti] || {};
+  // Mixer effects (#62): on a song where effects do not apply (a capture, a starter) tr.rev/tr.eq are never set, so
+  // the keys come through from the directive being replaced — a fader move there drops nothing
+  const fx = fxApplies(), was = fx ? null : S.rollnotes.filter(n => n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()).pop();
   const d = {name, voice: tr.voice, color: tr.color, vol: tr.vol !== 1 ? tr.vol : undefined, pan: tr.pan,
+             rev: fx ? tr.rev : was && was.trackdir.rev, eq: fx ? tr.eq : was && was.trackdir.eq,
              mute: !!st.muted, solo: !!st.solo, hide: !!st.hidden, drums: tr.drumsMark, group: tr.group};
   S.rollnotes.forEach(n => { if (n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()) tombstone(n); });
   S.rollnotes = S.rollnotes.filter(n => !(n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()));
   const text = trackDirText(d); // 0 pan is written too: it overrides a .mid's own pan
   if (text !== "track: " + name) S.rollnotes.push(resolveNote({b1: 1, q1: 1, b2: null, q2: null, text, trackdir: d, added: true}));
+}
+// Mixer effects (#62): the write doors. Tracks' rev/eq (already on S.song.tracks) and/or the master's S.song.mix go
+// to their directives as ONE undo step. Refused (false, no undo entry) where effects cannot be changed: a published
+// song with no local copy, a capture, a starter, link mode, Compare's repo side — disabled controls are not the guard.
+export function saveFxDirs(tis, mix, what) { // what: the change in words, for undo/redo's line ("Limiter on")
+  if (!S.song || !editableSong() || !fxApplies()) return false;
+  pushUndo(what ? {kind: "anno", json: annoSnapshot(), what} : {kind: "anno", json: annoSnapshot()});
+  for (const ti of tis) writeTrackDir(ti);
+  if (mix) writeMixDir();
+  finalizeNotes();
+  saveLocalNotes();
+  updateSyncBtn();
+  return true;
+}
+export function saveTrackFx(ti, what) { return saveFxDirs([ti], false, what); }
+export function saveMixDir(what) { return saveFxDirs([], true, what); }
+// one mix: entry per song; the one it replaces is tombstoned (a published entry would otherwise come back on reload,
+// and "both default = no entry" could never switch a published limiter off — #62 review R4)
+function writeMixDir() {
+  const m = S.song.mix || {};
+  S.rollnotes.forEach(n => { if (n.mixdir) tombstone(n); });
+  S.rollnotes = S.rollnotes.filter(n => !n.mixdir);
+  const text = mixDirText({revsize: m.revsize, limiter: !!m.limiter});
+  if (text !== "mix:") S.rollnotes.push(resolveNote({b1: 1, q1: 1, b2: null, q2: null, text, mixdir: mixFromKVs(trackKVs(text.slice(4))), added: true}));
 }
 // ti, or null = the whole selection
 export function renameTrack(ti, newName) { // compositions/local drafts only — analysis songs regenerate from NSF
@@ -151,6 +190,7 @@ export function renameTrack(ti, newName) { // compositions/local drafts only —
 export function renderTrackbarImpl() {
   const bar = document.getElementById("trackbar");
   bar.innerHTML = "";
+  micRecLabel(); // ● names what it records: the microphone when an audio track is selected
   if (S.trackPick) S.trackPick = S.trackPick.filter(ti => ti < S.song.tracks.length);
   const chipFor = (tr, ti) => {
     const chip = document.createElement("div");
@@ -222,6 +262,8 @@ export function renderTrackbarImpl() {
       if (menu.classList.contains("on")) { menu.classList.remove("on"); S.voiceMenuTi = -1; }
       S.selTrack = ti;
       renderTrackbar(); buildScoreModel(); updateTrackGains(); clampView(); draw();
+      const hint = micChipHint(ti); // an audio track: ● now records the microphone onto it (UI review #8)
+      if (hint) setInfo(hint);
     });
     return chip;
   };
@@ -235,13 +277,14 @@ export function renderTrackbarImpl() {
     placed.add(g.name);
     renderGroupFolder(bar, g, chipFor);
   });
-  if (isComposition()) { // compositions grow: + track appends an empty NES voice
+  if (isComposition() || isLocalDraft()) { // own songs grow (an Untitled song too: UI review #1): + track appends an empty NES voice
     const add = document.createElement("div");
     add.className = "chip";
     add.setAttribute("role", "button");
     add.textContent = "＋";
     add.setAttribute("aria-label", "Add track");
     add.title = "Add track";
+    chipKeys(add);
     add.addEventListener("click", () => {
       S.selTrack = addTrackUndoable({name: "voice" + (S.song.tracks.length + 1), notes: []});
       pushUndo({kind: "trackRemove", ti: S.selTrack});
@@ -250,14 +293,18 @@ export function renderTrackbarImpl() {
       renderTrackbar(); buildScoreModel(); updateTrackGains(); draw();
     });
     bar.appendChild(add);
-    { // ＋∿: a recording as a track — one tap opens the audio picker (Josh's son's door)
+    { // ＋∿: a recording as a track — a file (Josh's son's door) or the microphone (mic record, story #61)
       const au = document.createElement("div");
       au.className = "chip";
       au.setAttribute("role", "button");
       au.textContent = "＋∿";
       au.setAttribute("aria-label", "Add audio track");
-      au.title = "Add audio track (a recording: wav, mp3, m4a…)";
-      au.addEventListener("click", () => { S.audioReplaceTi = null; document.getElementById("audioinput").click(); });
+      au.title = "Add audio track: a recording file, or record the microphone";
+      chipKeys(au);
+      au.addEventListener("click", () => openChipMenu("Add an audio track", [
+        {text: "Choose a file…", hint: "wav, mp3, m4a, flac", id: "auaddfile", fn: () => { S.audioReplaceTi = null; document.getElementById("audioinput").click(); }},
+        {text: "Record with the microphone", hint: "a new track, from the cursor", id: "auaddmic", fn: () => micRecordTap(null)},
+      ], au, "Add audio track"));
       bar.appendChild(au);
     }
     if (!S.song.tracks.some((_, ti) => trackIsDrums(ti))) { // one kit per song
@@ -267,6 +314,7 @@ export function renderTrackbarImpl() {
       drums.textContent = "＋🥁";
       drums.setAttribute("aria-label", "Add drum track");
       drums.title = "Add drum track";
+      chipKeys(drums);
       drums.addEventListener("click", () => {
         S.selTrack = addTrackUndoable({name: "drums", notes: []});
         pushUndo({kind: "trackRemove", ti: S.selTrack});

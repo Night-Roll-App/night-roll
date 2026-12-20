@@ -212,7 +212,7 @@ export function buildVoiceMenu(ti) { // content only — picks refresh in place;
   head.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 4px 2px 10px";
   const hlbl = document.createElement("span");
   hlbl.style.cssText = "font-family:var(--mono);font-size:0.6875rem;color:var(--dim);flex:1";
-  hlbl.textContent = name + (tr.kind === "audio" ? " — recording" : " — voice & color");
+  hlbl.textContent = name + (tr.kind === "audio" ? " — audio track" : " — voice & color");
   const close = document.createElement("button");
   close.style.cssText = "min-height:32px;padding:2px 10px;flex:none";
   close.textContent = "✕";
