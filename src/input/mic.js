@@ -174,7 +174,7 @@ export async function micRecordTap(ti) {
   if (S.micRec !== take) { if (S.playing && !S.recording) stop(); return; } // stopped or cancelled while play() woke up
   if (!S.playing || S.audio !== take.ctx || !S.recording) { micAbort("playback didn't start — nothing was recorded; tap ● again"); return; }
   // read AFTER play(): a ruler cycle moves the start to its top (F3), and the session change can move the latency (F9)
-  const L = micLatency(outputLatencySec(), take.inLat, micTrimRaw());
+  const L = micLatency(S.micTest && Number.isFinite(S.micTest.outLat) ? S.micTest.outLat : outputLatencySec(), take.inLat, micTrimRaw());
   take.lat = L.lat; take.latParts = L;
   take.fromSec = S.playOffset; take.playT0 = S.playT0;
   take.at = anchorFloorTick(secToTick(S.song, take.fromSec));
@@ -258,7 +258,7 @@ export function micTick(take) { // the status line while the take runs (Q6), the
   if (el >= MIC_MAX_SEC) { setInfo("10 minutes is the longest take — stopped, and the take is kept"); stop(); return; }
   const tr = take.ti !== null && S.song.tracks[take.ti];
   const quiet = take.ctx.currentTime - take.quietFrom >= MIC_QUIET_SEC && el > 0;
-  setInfo("recording the microphone onto " + (tr ? tr.name || "the track" : "a new track") + " · " + micClock(el) + " · ● or ■ stops" +
+  setInfo((el < 0 ? "count-in, then " : "") + "recording the microphone onto " + (tr ? tr.name || "the track" : "a new track") + " · " + micClock(el) + " · ● or ■ stops" +
           (quiet ? " · no sound is reaching the microphone" : ""));
 }
 // close everything the take holds; the session goes back to playback while the click runs, else ambient (F9)
