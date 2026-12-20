@@ -147,6 +147,7 @@ export function micRefusal() { // why ● can't start a mic take now, or ""
   return "";
 }
 export function micRecLabel() { // #recbtn says what ● will do with the track that is selected; a mic badge shows it (UI review #8)
+  if (S.micTake) { setControl("recbtn", {aria: "Stop recording", title: "stop recording"}); return; } // a take runs (UI review r2 #4)
   const tr = S.song && S.song.tracks[S.selTrack];
   const mic = !!tr && tr.kind === "audio";
   setControl("recbtn", {aria: mic ? "Record the microphone onto " + (tr.name || "the selected audio track") : "Record onto the selected track",
@@ -193,26 +194,26 @@ export function micRefused(kind) {
 // the tap; reason sheet on first use; open the stream and the worklet; only then S.recording and play().
 export async function micRecordTap(ti) {
   if (PLAYER) return;
-  if (S.micRec) { micBusyTap(); return; }
+  if (S.micTake) { micBusyTap(); return; }
   S.audioReplaceTi = null; // a cancelled "Replace file…" picker leaves its target behind
   const why = micRefusal();
   if (why) { setInfo(why); return; }
   ensureAudio(); // before any await: the tap is still active, and a suspended context runs no worklet
   const woke = resumeAudio();
-  const take = S.micRec = {opening: true, key: S.songKey, ti: Number.isInteger(ti) ? ti : null, ctx: null, stream: null, src: null,
+  const take = S.micTake = {opening: true, key: S.songKey, ti: Number.isInteger(ti) ? ti : null, ctx: null, stream: null, src: null,
     node: null, zero: null, blocks: [], frames: 0, peak: 0, quietFrom: 0, inLat: 0, lat: null, started: false, saving: false, timer: 0, flushed: null};
   setInfo("opening the microphone… tap record again to cancel");
   await woke;
-  if (S.micRec !== take) return;
+  if (S.micTake !== take) return;
   if (!S.micTest && !micOkFlag()) {
     if (await micPermState() === "denied") { micAbort(""); micRefused("blocked"); return; }
     const yes = await appConfirm("Use the microphone?", micReasonText(take.ti), "Continue", "Not now", {plain: true});
-    if (S.micRec !== take) return;
+    if (S.micTake !== take) return;
     if (!yes) { micAbort("not now — nothing was recorded"); return; }
   }
   try { await micOpen(take); }
   catch (err) {
-    if (S.micRec === take) micAbort("");
+    if (S.micTake === take) micAbort("");
     const name = err && err.name;
     if (name === "NotAllowedError" || name === "SecurityError") micRefused("blocked");
     else if (name === "NotFoundError" || name === "OverconstrainedError") micRefused("none");
@@ -221,13 +222,13 @@ export async function micRecordTap(ti) {
     return;
   }
   const gone = micGone(take);
-  if (gone) { if (S.micRec === take) micAbort(gone); else micRelease(take); return; } // a newer take is not this one's to end
+  if (gone) { if (S.micTake === take) micAbort(gone); else micRelease(take); return; } // a newer take is not this one's to end
   take.opening = false;
   S.recording = true;
   S.recTake = [];
   document.getElementById("recbtn").classList.add("rec");
   await play(S.playCursor > 0 ? tickToSec(S.song, S.playCursor) : 0);
-  if (S.micRec !== take) { if (S.playing && !S.recording) stop(); return; } // stopped or cancelled while play() woke up
+  if (S.micTake !== take) { if (S.playing && !S.recording) stop(); return; } // stopped or cancelled while play() woke up
   if (!S.playing || S.audio !== take.ctx || !S.recording) { micAbort("playback didn't start — nothing was recorded; tap ● again"); return; }
   // read AFTER play(): a ruler cycle moves the start to its top (F3), and the session change can move the latency (F9)
   const L = micLatency(S.micTest && Number.isFinite(S.micTest.outLat) ? S.micTest.outLat : outputLatencySec(), take.inLat, micTrimRaw());
@@ -238,14 +239,17 @@ export async function micRecordTap(ti) {
   take.started = true;
   take.quietFrom = take.ctx.currentTime;
   take.beatSec = tickToSec(S.song, take.at + beatTicks()) - take.atSec; // the count-in's beat (speed is 100% here)
+  // a count only when there is one to read: play()'s own ~0.1 s start lead is no count-in (UI review r2 #2)
+  take.counted = take.playT0 - take.ctx.currentTime >= (take.beatSec > 0 ? take.beatSec : 0.5);
   micMeter(0);
+  micRecLabel(); // ● now stops the take
   take.timer = setInterval(() => micTick(take), 100); // 100 ms: the count-in counts beats; the text is set only when it changes
   micTick(take);
 }
 export function micTrimRaw() { try { return localStorage.getItem(MIC_TRIM_KEY); } catch (err) { return null; } }
 // what changed while the sheet or the browser's prompt was up: the take goes on only if nothing did (F4)
 export function micGone(take) {
-  if (S.micRec !== take) return "cancelled";
+  if (S.micTake !== take) return "cancelled";
   if (S.songKey !== take.key) return "the song changed — nothing was recorded";
   if (take.ti !== null && (S.selTrack !== take.ti || !S.song.tracks[take.ti] || S.song.tracks[take.ti].kind !== "audio")) return "the selected track changed — nothing was recorded; tap ● again";
   if (!micEditable()) return "this song can't be recorded onto";
@@ -254,7 +258,7 @@ export function micGone(take) {
   return "";
 }
 export function micBusyTap() { // ● or R while a take is opening (cancel) or being stored (refuse) (F4, F5)
-  const take = S.micRec;
+  const take = S.micTake;
   if (take.saving) { setInfo("still saving the last take — a moment"); return; }
   if (take.opening) micAbort("cancelled — the microphone is closed");
 }
@@ -272,12 +276,12 @@ export async function micOpen(take) {
     const stream = await md.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1}});
     take.stream = stream;
     try { localStorage.setItem(MIC_OK_KEY, "1"); } catch (err) { /* private mode: the sheet asks again next time */ }
-    if (S.micRec !== take) { micRelease(take); return; }
+    if (S.micTake !== take) { micRelease(take); return; }
     const track = stream.getAudioTracks()[0];
     const st = track && track.getSettings ? track.getSettings() : {};
     take.inLat = st.latency;
     if (track) track.addEventListener("ended", () => { // the interface was unplugged: keep what was taken
-      if (S.micRec !== take) return;
+      if (S.micTake !== take) return;
       if (take.started && S.recording) { setInfo("the microphone went away — the take so far is kept"); stop(); }
       else if (!take.saving) micAbort("the microphone went away — nothing was recorded"); // while saving, the blocks are already taken
     });
@@ -290,7 +294,7 @@ export async function micOpen(take) {
       try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
       S.micWorkletCtx = ctx;
     }
-    if (S.micRec !== take) { micRelease(take); return; }
+    if (S.micTake !== take) { micRelease(take); return; }
     const node = new AudioWorkletNode(ctx, "nr-mic", {numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
       channelCount: 1, channelCountMode: "explicit", channelInterpretation: "speakers"});
     node.port.onmessage = e => micOnBlock(take, e.data);
@@ -313,7 +317,7 @@ export function micOnBlock(take, msg) {
   if (take.started && !take.saving) micMeter(take.level);
 }
 export function micTick(take) { // the status line while the take runs (Q6), the quiet warning, and the 10-minute cap (Q4)
-  if (S.micRec !== take || !take.started || take.saving) { clearInterval(take.timer); return; }
+  if (S.micTake !== take || !take.started || take.saving) { clearInterval(take.timer); return; }
   const el = take.ctx.currentTime - take.playT0;
   if (el >= MIC_MAX_SEC) { setInfo("10 minutes is the longest take — stopped, and the take is kept"); stop(); return; }
   const t = micTickText(take, el, take.ctx.currentTime - take.quietFrom >= MIC_QUIET_SEC && el > 0);
@@ -323,7 +327,7 @@ export function micTick(take) { // the status line while the take runs (Q6), the
 export function micTickText(take, el, quiet) {
   const tr = take.ti !== null && S.song.tracks[take.ti];
   const onto = tr ? tr.name || "the track" : "a new track";
-  if (el < 0) {
+  if (el < 0 && take.counted) {
     const n = Math.max(1, Math.ceil(-el / (take.beatSec > 0 ? take.beatSec : 0.5) - 1e-6));
     return "recording in " + n + "… onto " + onto + " · tap Stop or record to cancel";
   }
@@ -342,26 +346,27 @@ export function micRelease(take) {
   audioSessionType(S.playing || met.on ? "playback" : "ambient");
 }
 export function micAbort(msg) { // the take ends with nothing kept
-  const take = S.micRec;
+  const take = S.micTake;
   if (!take) return;
-  S.micRec = null;
+  S.micTake = null;
+  micRecLabel();
   take.blocks = null;
   if (take.node) { try { take.node.port.postMessage("stop"); } catch (err) { /* gone */ } }
   micRelease(take);
   if (S.recording) { S.recording = false; document.getElementById("recbtn").classList.remove("rec"); if (S.playing) stop(); }
   if (msg) setInfo(msg);
 }
-// stop() → recFinishImpl → here: the take is committed (async: flush, encode, store) and S.micRec stays set, with
+// stop() → recFinishImpl → here: the take is committed (async: flush, encode, store) and S.micTake stays set, with
 // saving, until its clip is in — a ● meanwhile is refused (F5)
 export function micFinish() {
-  const take = S.micRec;
+  const take = S.micTake;
   if (!take || take.saving) return;
   if (!take.started) { micAbort(take.opening ? "cancelled — the microphone is closed" : ""); return; }
   take.saving = true;
   clearInterval(take.timer);
   setInfo("storing the take…");
   micCommit(take).catch(err => setInfo("the take couldn't be stored: " + ((err && err.message) || err)))
-    .finally(() => { if (S.micRec === take) S.micRec = null; });
+    .finally(() => { if (S.micTake === take) { S.micTake = null; micRecLabel(); } });
 }
 export async function micFlush(take) { // the worklet's last partial block, or give up after 500 ms
   if (!take.node) return;
@@ -393,8 +398,8 @@ export function initMic() {
   // File › Record the microphone…: the menus' door to ＋∿ › Record with the microphone (UI review #1) — a new track
   document.getElementById("filemicrec").addEventListener("click", () => { closeFileMenus(); micRecordTap(null); });
   document.addEventListener("visibilitychange", () => { // iOS stops capture off-screen: end the take while it is whole
-    if (!document.hidden || !S.micRec) return;
-    if (S.micRec.started && S.recording) stop();
-    else if (S.micRec.opening) micAbort("");
+    if (!document.hidden || !S.micTake) return;
+    if (S.micTake.started && S.recording) stop();
+    else if (S.micTake.opening) micAbort("");
   });
 }

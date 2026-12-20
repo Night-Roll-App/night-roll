@@ -10647,7 +10647,7 @@ test("audio session: 'ambient' (mixes with YouTube etc.) until Night Roll plays;
     run(`audioSessionType("ambient");`);
     assert.equal(val(`navigator.audioSession.type`), "ambient");
     const src = appSource();
-    const i = src.indexOf('audioSessionType("ambient");\n  S.audio = new'), j = src.indexOf('audioSessionType(S.micRec ? "play-and-record" : "playback"); // now Night Roll is the music'); // a mic take keeps its input (mic record F9)
+    const i = src.indexOf('audioSessionType("ambient");\n  S.audio = new'), j = src.indexOf('audioSessionType(S.micTake ? "play-and-record" : "playback"); // now Night Roll is the music'); // a mic take keeps its input (mic record F9)
     assert.ok(i > 0, "ambient is set before the context is created");
     assert.ok(j > src.indexOf("async function play("), "play() asks for playback");
     assert.match(src, /if \(!S\.albumRun && !document\.hidden && !met\.on\) audioSessionType\("ambient"\)/, "Stop mixes again, but not mid-album or off-screen");

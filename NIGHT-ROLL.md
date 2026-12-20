@@ -10915,7 +10915,7 @@ menu (`openChipMenu`, ui/groups.js): Choose a file… (as before) or Record with
 the take becomes a new track named `take`, since an audio track cannot exist without a clip).
 
 **Order at ●.** Refuse (not own song; speed not 100%: a clip's buffer seconds are not song seconds at another rate).
-`ensureAudio()` + `resumeAudio()` before any await (the tap is live; a suspended context runs no worklet). `S.micRec =
+`ensureAudio()` + `resumeAudio()` before any await (the tap is live; a suspended context runs no worklet). `S.micTake =
 {opening: true, …}` at once, so a second ● / R cancels and ▶ under it aborts the take. Reason sheet on first use: the
 device flag `ff1roll-mic-ok` (set once a stream opened), never the Permissions API's `prompt` (Safari reports it on
 every visit); the API is read only for `denied` → the blocked notice. Then getUserMedia (echo cancelling, noise
@@ -10939,7 +10939,7 @@ AFTER `play()` resolves (a ruler cycle moves the start to its top; the session c
 tickToSec(at))·sr)` zeros go in front; a late capture (`skip < 0`) pads more and drops nothing. A gap between blocks is
 silence (`micBlocksJoin`), so the take's timeline never shrinks.
 
-**Commit.** stop() → `recFinishImpl` → `micFinish`: `S.micRec.saving` (● refused meanwhile), flush the worklet,
+**Commit.** stop() → `recFinishImpl` → `micFinish`: `S.micTake.saving` (● refused meanwhile), flush the worklet,
 stop the tracks, cut, `monoWavBytes` → `take-YYYYMMDD-HHMMSS.wav` → `importAudioFiles(items, {at, ontoTi, key,
 noAlign, noGate, trackName})`. The options (a picked file passes none and behaves as before): `at` the exact anchor,
 `ontoTi` adds a piece to that audio track through `writeClips` (one anno undo step; checked before
@@ -10950,7 +10950,7 @@ under 0.2 s adds nothing. Stops that commit: ● / ■ / R, leaving the app (`vi
 (interface unplugged), the 10-minute cap. Keys or MIDI played during a take go to Capture, never onto the audio track.
 
 **iPad web view.** `audioSessionType("play-and-record")` while the take runs: `playInner` asks for it instead of
-`playback` while `S.micRec` is set, and `rebuildAudio` restores it as it restores `playback`; the release hands
+`playback` while `S.micTake` is set, and `rebuildAudio` restores it as it restores `playback`; the release hands
 back `playback` (click running) or `ambient`. Native follow-ups (open-items.md): the Info.plist wording, a
 `requestMediaCapturePermissionFor` delegate, the shell sending `AVAudioSession.inputLatency`.
 

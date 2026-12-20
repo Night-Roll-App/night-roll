@@ -1785,16 +1785,16 @@ export function askKeepThat(a) {
 export function askRecordAudio(a) {
   a = a || {};
   if (askActTruthy(a.stop)) {
-    if (!S.micRec) throw new Error("no microphone take is running");
-    if (!S.micRec.started) { micAbort("cancelled — the microphone is closed"); return {ok: true, note: "the take hadn't started yet — cancelled, nothing was recorded"}; }
-    const tr = S.micRec.ti !== null && S.song.tracks[S.micRec.ti];
-    const where = (tr ? tr.name || "the track" : "a new track \"take\"") + " at " + fmtBarBeat(S.micRec.at);
+    if (!S.micTake) throw new Error("no microphone take is running");
+    if (!S.micTake.started) { micAbort("cancelled — the microphone is closed"); return {ok: true, note: "the take hadn't started yet — cancelled, nothing was recorded"}; }
+    const tr = S.micTake.ti !== null && S.song.tracks[S.micTake.ti];
+    const where = (tr ? tr.name || "the track" : "a new track \"take\"") + " at " + fmtBarBeat(S.micTake.at);
     stop();
     return {ok: true, note: "stopped — the take is being stored on " + where + " (one undo removes it)"};
   }
   const gate = askWritableGate();
   if (gate) throw new Error(gate);
-  if (S.micRec) throw new Error("a microphone take is already " + (S.micRec.saving ? "being stored" : "running") + " — Stop or ● ends it");
+  if (S.micTake) throw new Error("a microphone take is already " + (S.micTake.saving ? "being stored" : "running") + " — Stop or ● ends it");
   const why = micRefusal();
   if (why) throw new Error(why);
   if (askActGiven(a.track)) {

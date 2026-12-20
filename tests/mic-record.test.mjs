@@ -16,14 +16,14 @@ const SR = 44100; // the harness's fake AudioContext rate
 // an editable composition at 120 bpm 4/4 (a bar = 1920 ticks = 2 s), a note track and an audio track with one piece
 function installMicSong() {
   run(`
-    if (micRec) micAbort("");
+    if (micTake) micAbort("");
     if (playing || recording) stop();
     songKey = ${JSON.stringify(KEY)};
     localStorage.setItem(draftStoreKey(songKey), "{}");
     song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}],
       tracks: [{name: "pulse1", notes: [{t: 0, d: 480, p: 60, v: 80}, {t: 7 * 1920, d: 480, p: 62, v: 80}]}, {name: "gtr", notes: []}]};
     song.rawNotes = null; chopS = 0; editUndo = []; editRedo = []; rollnotes = []; declaredTs = null; keyRegions = [];
-    previewSf = null; rangeSel = null; playCursor = 0; playRate = 1; micTest = {inLat: 0, outLat: 0}; micRec = null;
+    previewSf = null; rangeSel = null; playCursor = 0; playRate = 1; micTest = {inLat: 0, outLat: 0}; micTake = null;
     trackState = song.tracks.map(() => ({muted: false, solo: false}));
     finalizeNotes(); computeSongEnd();
     writeClips(1, [{file: "old.wav", at: 0, offset: 0, len: null}]);
@@ -44,11 +44,11 @@ async function pump(cond, max = 3000) {
   }
   return cond();
 }
-const started = () => val(`!!(micRec && micRec.started)`);
-const settledTake = () => val(`!micRec`);
+const started = () => val(`!!(micTake && micTake.started)`);
+const settledTake = () => val(`!micTake`);
 // blocks of 2048 frames from context frame f0 for `sec` seconds; unit impulses at the given frames, silence elsewhere
 function feed(f0, sec, impulses = []) {
-  run(`(() => { const t = micRec, n = Math.round(${sec} * ${SR}), hits = new Set(${JSON.stringify(impulses)});
+  run(`(() => { const t = micTake, n = Math.round(${sec} * ${SR}), hits = new Set(${JSON.stringify(impulses)});
     for (let f = ${f0}; f < ${f0} + n; f += 2048) { const d = new Float32Array(Math.min(2048, ${f0} + n - f));
       for (let i = 0; i < d.length; i++) if (hits.has(f + i)) d[i] = 1;
       micOnBlock(t, {frame: f, data: d}); } })()`);
@@ -104,10 +104,10 @@ test("mic: micBlocksJoin fills a gap between blocks with silence and keeps frame
 test("mic: a take is refused at a speed other than 100% and on a locked song", () => {
   installMicSong();
   run(`playRate = 0.5; micRecordTap(1);`);
-  assert.equal(val(`micRec`), null);
+  assert.equal(val(`micTake`), null);
   assert.match(val(`__infos.join("\\n")`), /set the speed to 100% to record audio/);
   run(`playRate = 1; songKey = "midi/locked.mid"; micRecordTap(1);`);
-  assert.equal(val(`micRec`), null);
+  assert.equal(val(`micTake`), null);
   assert.match(val(`__infos.join("\\n")`), /recording works on your own songs/);
   installMicSong();
 });
@@ -120,7 +120,7 @@ test("mic: ● on an audio track starts a mic take, on a note track still record
   assert.equal(val(`recording && playing`), true);
   assert.equal(val(`document.getElementById("recbtn").classList.contains("rec")`), true);
   assert.equal(val(`instOpen`), false, "a mic take never opens the Instrument panel");
-  const t = val(`({playT0: micRec.playT0, now: audio.currentTime, lat: micRec.lat, at: micRec.at, from: micRec.fromSec})`);
+  const t = val(`({playT0: micTake.playT0, now: audio.currentTime, lat: micTake.lat, at: micTake.at, from: micTake.fromSec})`);
   assert.ok(t.playT0 - t.now > 1.9, "the count-in bar (2 s) pushed playT0 out: " + (t.playT0 - t.now));
   assert.equal(t.at, 1920, "anchored on bar 2");
   assert.equal(t.from, 2);
@@ -128,7 +128,7 @@ test("mic: ● on an audio track starts a mic take, on a note track still record
   // the capture: from 1 s before playT0 to 3 s after it; the impulse at playT0 + lat is the first kept sample
   const f0 = Math.round((t.playT0 - 1) * SR), hit = Math.round((t.playT0 + t.lat) * SR), early = Math.round((t.playT0 - 0.5) * SR);
   feed(f0, 4, [early, hit, hit + SR]);
-  run(`globalThis.__take = micRec;`);
+  run(`globalThis.__take = micTake;`);
   app.dispatch("recbtn", {type: "click"}); // ● again: stop, commit
   assert.ok(await pump(settledTake), "stored");
   assert.equal(val(`recording || playing`), false);
@@ -139,7 +139,7 @@ test("mic: ● on an audio track starts a mic take, on a note track still record
   run(`selTrack = 0; met.countIn = false;`);
   app.dispatch("recbtn", {type: "click"});
   assert.ok(await pump(() => val(`playing`)));
-  assert.equal(val(`recording && !micRec`), true, "MIDI record, not the microphone");
+  assert.equal(val(`recording && !micTake`), true, "MIDI record, not the microphone");
   run(`inputNoteOn("k60", 60, 90); inputNoteOff("k60");`);
   run(`stop();`);
   assert.equal(val(`song.tracks[0].notes.length`), 3, "the key went in as a note");
@@ -149,7 +149,7 @@ test("mic: a take onto a selected audio track is one undo step", async () => {
   installMicSong();
   run(`micRecordTap(1);`);
   assert.ok(await pump(started));
-  const t = val(`({playT0: micRec.playT0})`);
+  const t = val(`({playT0: micTake.playT0})`);
   feed(Math.round(t.playT0 * SR), 1, []);
   const undo0 = val(`editUndo.length`);
   run(`stop();`);
@@ -167,7 +167,7 @@ test("mic: an off-grid start anchors on the 16th before it and pads the differen
   run(`playCursor = 1920 + 137;`); // 16th = 120 ticks: the cursor is 17 ticks past bar 2 beat 1 e
   run(`micRecordTap(1);`);
   assert.ok(await pump(started));
-  const t = val(`({playT0: micRec.playT0, lat: micRec.lat, at: micRec.at, from: micRec.fromSec})`);
+  const t = val(`({playT0: micTake.playT0, lat: micTake.lat, at: micTake.at, from: micTake.fromSec})`);
   assert.equal(t.at, 1920 + 120, "the 16th at or before the cursor");
   assert.equal(val(`anchorFloorTick(${1920 + 137})`), 2040);
   assert.equal(val(`anchorFloorTick(2040)`), 2040, "a grid tick is its own anchor");
@@ -186,8 +186,8 @@ test("mic: with a ruler cycle set the take is anchored at the cycle's top, not t
   run(`rangeSel = {a: 1920, b: 3 * 1920, cycle: true}; playCursor = 2 * 1920 + 137;`);
   run(`micRecordTap(1);`);
   assert.ok(await pump(started));
-  assert.equal(val(`micRec.fromSec`), 2, "play() moved the start to the cycle's top");
-  assert.equal(val(`micRec.at`), 1920);
+  assert.equal(val(`micTake.fromSec`), 2, "play() moved the start to the cycle's top");
+  assert.equal(val(`micTake.at`), 1920);
   run(`micAbort(""); rangeSel = null;`);
 });
 
@@ -198,7 +198,7 @@ test("mic: record, undo, record again gives a new file name; the second clip is 
     const one = async () => {
       run(`micRecordTap(1);`);
       assert.ok(await pump(started));
-      feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
+      feed(Math.round(val(`micTake.playT0`) * SR), 1, []);
       run(`stop();`);
       assert.ok(await pump(settledTake));
       return val(`song.tracks[1].clips.find(c => c.file !== "old.wav").file`);
@@ -216,9 +216,9 @@ test("mic: record, undo, record again gives a new file name; the second clip is 
 test("mic: a second ● while the mic is opening cancels; keys played during a take add no notes", async () => {
   installMicSong();
   run(`globalThis.__p = micRecordTap(1);`);
-  assert.equal(val(`!!(micRec && micRec.opening)`), true, "opening");
+  assert.equal(val(`!!(micTake && micTake.opening)`), true, "opening");
   app.dispatch("recbtn", {type: "click"}); // R or ● again
-  assert.equal(val(`micRec`), null, "cancelled at once");
+  assert.equal(val(`micTake`), null, "cancelled at once");
   run(`globalThis.__pDone = false; __p.then(() => { __pDone = true; });`);
   assert.ok(await pump(() => val(`__pDone`)));
   await pump(() => false, 60);
@@ -232,8 +232,8 @@ test("mic: a second ● while the mic is opening cancels; keys played during a t
   assert.equal(val(`song.tracks[1].notes.length`), n0, "no notes onto the audio track");
   assert.equal(val(`song.tracks[0].notes.length`), n1);
   assert.equal(val(`recTake.length`), 0);
-  feed(Math.round(val(`micRec.playT0`) * SR), 0.5, []);
-  run(`stop(); globalThis.__saving = micRec && micRec.saving;`);
+  feed(Math.round(val(`micTake.playT0`) * SR), 0.5, []);
+  run(`stop(); globalThis.__saving = micTake && micTake.saving;`);
   assert.equal(val(`__saving`), true, "the take is being stored");
   run(`micRecordTap(1);`); // ● while it is stored: refused, the take in flight untouched
   assert.match(val(`__infos.join("\\n")`), /still saving the last take/);
@@ -245,7 +245,7 @@ test("mic: a take whose song changed before commit is added to neither song", as
   installMicSong();
   run(`micRecordTap(1);`);
   assert.ok(await pump(started));
-  feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
+  feed(Math.round(val(`micTake.playT0`) * SR), 1, []);
   run(`globalThis.__first = song;
        songKey = "albums/compositions/nightroll/mic-other.mid"; localStorage.setItem(draftStoreKey(songKey), "{}");
        song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "a", notes: []}]};
@@ -262,7 +262,7 @@ test("mic: ＋∿ → Record with the microphone makes a new track mic 1 at comm
   installMicSong();
   run(`setViewMode("roll"); selTrack = 0; micRecordTap(null);`);
   assert.ok(await pump(started));
-  feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
+  feed(Math.round(val(`micTake.playT0`) * SR), 1, []);
   const n = val(`song.tracks.length`);
   run(`stop();`);
   assert.ok(await pump(settledTake));
@@ -283,7 +283,8 @@ test("mic: ＋∿ → Record with the microphone makes a new track mic 1 at comm
 
 test("mic: status words — the count-in counts down, the take says how to finish, the reason names a new track", () => {
   installMicSong();
-  const t = `({ti: 1, beatSec: 0.5})`;
+  const t = `({ti: 1, beatSec: 0.5, counted: true})`;
+  assert.match(val(`micTickText({ti: 1, beatSec: 0.5, counted: false}, -0.1, false)`), /^recording the microphone onto gtr · 0:00/, "play()'s start lead is no count-in");
   assert.equal(val(`micTickText(${t}, -1.9, false)`), "recording in 4… onto gtr · tap Stop or record to cancel");
   assert.equal(val(`micTickText(${t}, -0.2, false)`), "recording in 1… onto gtr · tap Stop or record to cancel");
   assert.equal(val(`micTickText(${t}, 3.2, true)`), "recording the microphone onto gtr · 0:03 · tap Stop or record to finish · no sound is reaching the microphone");
@@ -309,7 +310,7 @@ test("mic: a stale Replace file… target never swallows a take (set before the 
     run(`selTrack = 0; micRecordTap(null);`);
     assert.ok(await pump(started));
     if (when === "during") run(`audioReplaceTi = 1;`);
-    feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
+    feed(Math.round(val(`micTake.playT0`) * SR), 1, []);
     const n = val(`song.tracks.length`);
     run(`stop();`);
     assert.ok(await pump(settledTake));
@@ -319,11 +320,26 @@ test("mic: a stale Replace file… target never swallows a take (set before the 
   }
 });
 
+test("mic: dictation (S.micRec) and a take (S.micTake) never share state; ● reads Stop recording while the take runs", async () => {
+  installMicSong();
+  run(`micRec = {stop() {}, onend: null, onerror: null, onresult: null}; micBtn = null;`); // a dictation running
+  run(`micRecordTap(1);`);
+  assert.ok(await pump(started), "dictation does not make the take busy");
+  assert.equal(val(`document.getElementById("recbtn").getAttribute("aria-label")`), "Stop recording");
+  run(`micStop(true);`); // dictation stops mid-take
+  assert.equal(val(`!!(micTake && micTake.started && micTake.stream !== undefined)`), true, "the take survives dictation's stop");
+  feed(Math.round(val(`micTake.playT0`) * SR), 1, []);
+  run(`stop();`);
+  assert.ok(await pump(settledTake));
+  assert.equal(val(`song.tracks[1].clips.length`), 2, "the take landed");
+  assert.notEqual(val(`document.getElementById("recbtn").getAttribute("aria-label")`), "Stop recording");
+});
+
 test("mic: a take shorter than 0.2 s adds nothing and says so", async () => {
   installMicSong();
   run(`micRecordTap(1);`);
   assert.ok(await pump(started));
-  feed(Math.round(val(`micRec.playT0 + micRec.lat`) * SR), 0.1, []);
+  feed(Math.round(val(`micTake.playT0 + micTake.lat`) * SR), 0.1, []);
   run(`stop();`);
   assert.ok(await pump(settledTake));
   assert.equal(val(`song.tracks[1].clips.length`), 1);
@@ -336,13 +352,13 @@ test("act: record_audio readies a take on an audio track (never starts it), refu
   const r1 = await run(`askAct({do: [{action: "record_audio", track: "gtr"}]})`);
   assert.match(String(r1), /ready: gtr is selected — tap ● to start/);
   assert.equal(val(`selTrack`), 1);
-  assert.equal(val(`micRec === null && !recording && !playing`), true, "nothing started: the take waits for his tap");
+  assert.equal(val(`micTake === null && !recording && !playing`), true, "nothing started: the take waits for his tap");
   await assert.rejects(run(`askAct({do: [{action: "record_audio", track: "pulse1"}]})`), /pulse1 is a note track/);
   run(`playRate = 0.5;`);
   await assert.rejects(run(`askAct({do: [{action: "record_audio"}]})`), /set the speed to 100%/);
   run(`playRate = 1; micRecordTap(1);`);
   assert.ok(await pump(started));
-  feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
+  feed(Math.round(val(`micTake.playT0`) * SR), 1, []);
   const r2 = await run(`askAct({do: [{action: "record_audio", stop: true}]})`);
   assert.match(String(r2), /stopped — the take is being stored on gtr at bar 1/);
   assert.ok(await pump(settledTake));

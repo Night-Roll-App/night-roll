@@ -60,18 +60,18 @@ clicks the mic hears land before the kept part and are cut by the alignment.
 Guards this order needs (review F4, F5):
 - Step (3) is seconds long (sheet + browser prompt) with `S.recording` and `S.playing` both false, so the
   handler's `if (S.recording || S.playing) stop()` does not catch a second ● / R, and ▶ can start playback
-  under it. Set `S.micRec = {opening: true, key: S.songKey, ti}` synchronously before the first await; ● while
-  `opening` cancels (`micAbort`). After the awaits, go on only if `S.micRec` is still this take, `S.songKey` and
+  under it. Set `S.micTake = {opening: true, key: S.songKey, ti}` synchronously before the first await; ● while
+  `opening` cancels (`micAbort`). After the awaits, go on only if `S.micTake` is still this take, `S.songKey` and
   the selected track are unchanged, the song is still editable and `!S.playing`; else `micAbort()` and say why.
 - `S.audio` may not exist yet (it is made by `ensureAudio()`), and a suspended context runs no worklet. First
   thing in the click, before any await: `ensureAudio()` and `resumeAudio()` (the tap is still active), then
   build the graph on that context.
 - `play()` can replace the context (`resumeAudio` -> `rebuildAudio`) or return without starting (`S.songLoading`,
-  a newer `play()`, `playCancel`). After `await play()`: if `!S.playing` or `S.audio !== S.micRec.ctx`,
+  a newer `play()`, `playCancel`). After `await play()`: if `!S.playing` or `S.audio !== S.micTake.ctx`,
   `micAbort()` + `S.recording = false` + remove `.rec`, with a message. Never leave the mic open with no transport.
-- While `S.micRec` is set, `inputNoteOn` must not call `recNoteOn` (keys or MIDI played during a mic take would
+- While `S.micTake` is set, `inputNoteOn` must not call `recNoteOn` (keys or MIDI played during a mic take would
   be written as notes onto the audio track), and ● is refused while the previous take is still being stored
-  (`S.micRec.saving`: "still saving the last take").
+  (`S.micTake.saving`: "still saving the last take").
 
 **Alignment math (pure function `micAlign`, vm-tested).**
 - Sample k of the capture reached the graph at context time `(frame0 + k) / sr`.
@@ -80,7 +80,7 @@ Guards this order needs (review F4, F5):
   `lat = outLat + inLat + trim`.
 - `outLat = outputLatencySec()` (existing). `inLat = track.getSettings().latency` if finite and 0..1 s, else 0.
   `trim` = device pref `ff1roll-mic-trim-ms` (default 0, -200..200). All read once, at take start, kept on
-  `S.micRec.lat`.
+  `S.micTake.lat`.
 - `fromSec` here is `S.playOffset` read AFTER `play()` resolves, with `S.playT0` (review F3): with a ruler cycle
   set, `play()` moves the start to the cycle's top (`S.playOffset = fromSec = S.loopSeg.start`, transport.js
   l.354), so the cursor the handler passed in is not where the take starts.
@@ -94,7 +94,7 @@ Guards this order needs (review F4, F5):
   the count-in bleed).
 - A gap between posted blocks is filled with zeros, so the take's timeline never shrinks.
 
-**Commit (`micFinish`, called from `recFinishImpl` when `S.micRec` is set).** Stop tracks, flush the worklet,
+**Commit (`micFinish`, called from `recFinishImpl` when `S.micTake` is set).** Stop tracks, flush the worklet,
 build one Float32Array, `monoWavBytes({sampleRate: sr, getChannelData: () => data})` (it takes an AudioBuffer
 shape, not an array) -> `take-<YYYYMMDD-HHMMSS>.wav`, then call
 `importAudioFiles([{name, bytes, type: "audio/wav"}], {at, ontoTi, key, noAlign: true, noGate: true})`. New
@@ -104,7 +104,7 @@ shape, not an array) -> `take-<YYYYMMDD-HHMMSS>.wav`, then call
   take's decoded buffer under that key (the new clip plays the OLD sound), and once the old one was saved its
   cache entry says `where: folder`, so Save skips the new bytes. Use the timestamp name, and in the slug loop
   also treat a name as taken when `audioBufCache.has(key0 + "|" + f)`.
-- `key`: the song the take was started on (`S.micRec.key`). `importAudioFiles` uses it as `key0` instead of
+- `key`: the song the take was started on (`S.micTake.key`). `importAudioFiles` uses it as `key0` instead of
   reading `S.songKey` at call time: `micFinish` runs after an await, and by then another song may be open
   (the take would be written into it at the old song's tick).
 - `at`: exact tick instead of the bar floor. `noAlign`: do not add to `S.autoAlignFiles` (silence trimming
@@ -142,7 +142,7 @@ As ordered this is undone at once (review F9): `playInner` sets `audioSessionTyp
 (transport.js l.264) right after `micOpen`, and `rebuildAudio`, `stop()`, `metHalt` and the engine's
 `visibilitychange` set `playback`/`ambient` too. Under an explicit `playback` session WebKit is expected to
 silence capture (not checked on a device). Fix in `src/audio/transport.js`: `playInner` asks for
-`S.micRec ? "play-and-record" : "playback"`; `rebuildAudio` restores `play-and-record` as it restores
+`S.micTake ? "play-and-record" : "playback"`; `rebuildAudio` restores `play-and-record` as it restores
 `playback`; `micFinish`/`micAbort` hand the session back (`ambient`, or `playback` while the click runs) AFTER
 the stream's tracks are stopped. Read `outLat` after `play()` resolves, not at ●: the session change can move it.
 `S.outLatencyNative` already feeds `outLat`. Native follow-ups, NOT built here, go in the ship note:
@@ -209,9 +209,9 @@ removed or its sign flips.
 
 **B. Fake mic through real `getUserMedia`.** Fixture `tests/e2e/fixtures/click-500ms.wav` (48 kHz mono 16-bit,
 exactly 24000 frames, a 2 ms burst at frame 0; made by a 15-line node script, committed with it under
-`tools/`). Record 4 s. The test hangs its own tap worklet on `S.micRec.src` (the same MediaStreamSource
+`tools/`). Record 4 s. The test hangs its own tap worklet on `S.micTake.src` (the same MediaStreamSource
 output, none of the recorder's code) that reports the context frame F of each threshold crossing. Asserts:
-(1) for each click, song position from the tap, `fromSec + F/sr - S.playT0 - S.micRec.lat`, equals the position
+(1) for each click, song position from the tap, `fromSec + F/sr - S.playT0 - S.micTake.lat`, equals the position
 read back from the saved clip within 10 ms: capture, stamping, cut, WAV encode, anchor tick and decode add no
 offset; (2) the gaps between consecutive onsets in the take equal the tap's gaps for the same clicks within
 1 ms (no dropped blocks in our code, right sample rate), and the MEDIAN gap is 0.500 s +/- 2 ms. Not "every gap
@@ -282,7 +282,7 @@ trim pref is the correction when a device reads late.
 
 ## Steps
 
-1. (mechanical) `src/state.js`: add `micRec: null`, `micTest: null`, `micWorkletCtx: null` (the context the
+1. (mechanical) `src/state.js`: add `micTake: null`, `micTest: null`, `micWorkletCtx: null` (the context the
    processor was loaded into, F8). No top-level `let` anywhere.
 2. (judgment) New `src/input/mic.js`: pure `micAlign`, `micLatency`, `micJoin`; the serialized processor
    function; `micOpen()` (reason sheet, stream or `S.micTest`, worklet, audio session); `micStart(ti)`;
@@ -299,7 +299,7 @@ trim pref is the correction when a device reads late.
    `audioBufCache` names as taken (F2). No change when `opts` is empty.
 5. (judgment) `src/input/record.js`: `#recbtn` handler branches to the mic path (await `micOpen` BEFORE
    `S.recording = true`) with the opening / after-await / after-`play()` guards from "Order at ●" (F4, F5);
-   `inputNoteOn` skips `recNoteOn` while `S.micRec`; `recFinishImpl` calls `micFinish()` when `S.micRec`;
+   `inputNoteOn` skips `recNoteOn` while `S.micTake`; `recFinishImpl` calls `micFinish()` when `S.micTake`;
    button label through `setControl()` ("Record the microphone onto the selected audio track").
 6. (judgment, UI) `src/ui/trackbar.js` l.253 ＋∿ menu (Q1); Settings › Other trim field in `src/ui/sheets.js`
    + `index.html`; refusal sheet. Style: `/Users/joshcough/dev/joshcough/nr/style-guide/README.md` and
@@ -344,7 +344,7 @@ Checked against the code in this worktree. Steps and design above are already am
   never start, leaving the mic open. Fix: `opening` state, `ensureAudio` + `resumeAudio` first, re-checks after
   each await, abort if the transport did not start on the same context.
 - **F5. Keys or MIDI played during a mic take are written as notes onto the audio track** (`inputNoteOn` only
-  checks `S.recording && S.playing`). A new ● during the previous take's save overwrites `S.micRec`. Fix: both guarded.
+  checks `S.recording && S.playing`). A new ● during the previous take's save overwrites `S.micTake`. Fix: both guarded.
 - **F6. "Song switch commits the take" cannot hold, and can write into the wrong song.** `importAudioFiles`
   reads `S.songKey` when called, which is after `micFinish`'s await. Fix: pass the take's own song key; on a
   switch the take is dropped with a message; the plan no longer promises a commit there.
@@ -355,7 +355,7 @@ Checked against the code in this worktree. Steps and design above are already am
   Fix: list the processor in `SERIALIZED` with its three globals; remember the context, not a boolean.
 - **F9. `play()` sets the audio session back to `playback` right after `micOpen` set `play-and-record`**
   (transport.js `playInner`; also `rebuildAudio`, `stop()`, `metHalt`). iPad only, and the effect on capture is
-  not checked on a device. Fix: `playInner`/`rebuildAudio` keep `play-and-record` while `S.micRec`.
+  not checked on a device. Fix: `playInner`/`rebuildAudio` keep `play-and-record` while `S.micTake`.
 - **F10. e2e setup gaps.** `openApp` stubs AudioContext (the spec needs a real one: use `audio.spec.mjs`'s
   `open()`); `met.countIn` is off by default; file-level `permissions: ["microphone"]` makes the reason-sheet
   test unreachable; "no request left localhost" from page load trips on boot's aborted requests; every test

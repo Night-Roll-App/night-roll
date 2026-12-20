@@ -338,7 +338,7 @@ export const S = {
   recPending: new Map(),
   // Mic record (input/mic.js, story #61): the take in flight — {opening, key, ti, ctx, stream, src, node, frame0,
   // blocks, lat, at, pad, saving, …} from the ● tap until its clip is stored; null otherwise
-  micRec: null,
+  micTake: null,
   micTest: null, // test seam: {node?, inLat, outLat} — a source node (or none: blocks fed by hand) instead of getUserMedia
   micWorkletCtx: null, // the AudioContext the nr-mic processor was loaded into (rebuildAudio replaces S.audio)
   // Capture MIDI (2026-10-04, DAW shortlist F3): the last ~60 s of notes

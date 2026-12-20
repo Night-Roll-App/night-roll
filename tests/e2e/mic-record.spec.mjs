@@ -81,12 +81,12 @@ const takeFiles = page => page.evaluate(() => { const out = []; forEachClip(c =>
 async function recordTake(page, sec, before = null) {
   const had = await takeFiles(page);
   await page.click("#recbtn");
-  await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
+  await page.waitForFunction(() => !!(micTake && micTake.started), null, { timeout: 20000 });
   if (before) await before();
-  await page.waitForFunction(s => audio.currentTime >= micRec.playT0 + s, sec, { timeout: 60000, polling: 50 });
-  const t = await page.evaluate(() => ({ fromSec: micRec.fromSec, playT0: micRec.playT0, lat: micRec.lat, at: micRec.at, ti: micRec.ti }));
+  await page.waitForFunction(s => audio.currentTime >= micTake.playT0 + s, sec, { timeout: 60000, polling: 50 });
+  const t = await page.evaluate(() => ({ fromSec: micTake.fromSec, playT0: micTake.playT0, lat: micTake.lat, at: micTake.at, ti: micTake.ti }));
   await page.click("#recbtn");
-  await page.waitForFunction(() => !micRec, null, { timeout: 20000 });
+  await page.waitForFunction(() => !micTake, null, { timeout: 20000 });
   await page.waitForFunction(had => { let ok = false; forEachClip(c => { if (/^take-/.test(c.file) && !had.includes(c.file) && c.status !== "pending" && c.status !== "decoding") ok = true; }); return ok; }, had, { timeout: 20000 });
   t.file = (await takeFiles(page)).find(x => !had.includes(x));
   return t;
@@ -136,11 +136,11 @@ test.describe("mic record", () => {
     await page.evaluate(() => { playCursor = barTicks(); });
     let countIn = null;
     const t1 = await recordTake(page, 8.2, async () => {
-      await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 0.3, null, { timeout: 20000, polling: 50 });
+      await page.waitForFunction(() => audio.currentTime >= micTake.playT0 + 0.3, null, { timeout: 20000, polling: 50 });
       countIn = await page.evaluate(() => { // onsets in the raw capture during the count-in bar, as offsets from each count-in beat + 50 ms
-        const j = micBlocksJoin(micRec.blocks), sr = audio.sampleRate;
+        const j = micBlocksJoin(micTake.blocks), sr = audio.sampleRate;
         return [0, 1, 2, 3].map(b => { // the first sample over 0.01 within 20 ms of the beat, in ms from it
-          const want = micRec.playT0 - 2 + b * 0.5 + 0.05, k0 = Math.max(0, Math.round((want - 0.02) * sr) - j.frame0), k1 = Math.min(j.data.length, Math.round((want + 0.02) * sr) - j.frame0);
+          const want = micTake.playT0 - 2 + b * 0.5 + 0.05, k0 = Math.max(0, Math.round((want - 0.02) * sr) - j.frame0), k1 = Math.min(j.data.length, Math.round((want + 0.02) * sr) - j.frame0);
           for (let k = k0; k < k1; k++) if (Math.abs(j.data[k]) > 0.01) return Math.round(((j.frame0 + k) / sr - want) * 1e4) / 10;
           return null;
         });
@@ -191,7 +191,7 @@ test.describe("mic record", () => {
       const tap = new AudioWorkletNode(audio, "nr-tap");
       window.__tapF = []; tap.port.onmessage = e => window.__tapF.push(e.data);
       const z = audio.createGain(); z.gain.value = 0;
-      micRec.src.connect(tap); tap.connect(z); z.connect(audio.destination);
+      micTake.src.connect(tap); tap.connect(z); z.connect(audio.destination);
     }));
     expect(t.at).toBe(4 * 480 + 120);
     const tapF = await page.evaluate(() => window.__tapF);
@@ -246,10 +246,10 @@ test.describe("mic record", () => {
     await page.click('[aria-label="Add audio track"]');
     await expect(page.locator("#auaddmic")).toBeVisible();
     await page.click("#auaddmic");
-    await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
-    await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 3, null, { timeout: 20000, polling: 50 });
+    await page.waitForFunction(() => !!(micTake && micTake.started), null, { timeout: 20000 });
+    await page.waitForFunction(() => audio.currentTime >= micTake.playT0 + 3, null, { timeout: 20000, polling: 50 });
     await page.click("#recbtn");
-    await page.waitForFunction(() => !micRec && song.tracks.some(t => t.name === "mic 1" && t.clips[0].status === "ready"), null, { timeout: 20000 });
+    await page.waitForFunction(() => !micTake && song.tracks.some(t => t.name === "mic 1" && t.clips[0].status === "ready"), null, { timeout: 20000 });
     const ti = await page.evaluate(() => song.tracks.findIndex(t => t.name === "mic 1"));
     expect(await page.evaluate(() => song.tracks.length)).toBe(tracks0 + 1);
     expect(await page.evaluate(() => viewMode)).toBe("tracks"); // a new track's take is shown where it can be seen
@@ -296,11 +296,11 @@ test.describe("mic record", () => {
     await realContext(page);
     const tracks0 = await page.evaluate(() => song.tracks.length);
     await page.evaluate(() => document.getElementById("filemicrec").click());
-    await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
-    await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 1, null, { timeout: 20000, polling: 50 });
+    await page.waitForFunction(() => !!(micTake && micTake.started), null, { timeout: 20000 });
+    await page.waitForFunction(() => audio.currentTime >= micTake.playT0 + 1, null, { timeout: 20000, polling: 50 });
     expect(await page.evaluate(() => document.getElementById("micmeter").classList.contains("on"))).toBe(true);
     await page.click("#recbtn");
-    await page.waitForFunction(n => !micRec && song.tracks.length === n + 1 && song.tracks[n].name === "mic 1", tracks0, { timeout: 20000 });
+    await page.waitForFunction(n => !micTake && song.tracks.length === n + 1 && song.tracks[n].name === "mic 1", tracks0, { timeout: 20000 });
     expect(await page.evaluate(() => document.getElementById("micmeter").classList.contains("on"))).toBe(false);
   });
 
@@ -317,7 +317,7 @@ test.describe("mic record", () => {
     await page.screenshot({ path: path.join(HERE, "..", "..", "docs", "plans", "2026-12-21-mic-record-mic-reason.png") });
     // Not now: nothing opens, nothing is remembered
     await page.click("#cfCancel");
-    expect(await page.evaluate(() => ({ m: micRec, ok: localStorage.getItem("ff1roll-mic-ok") }))).toEqual({ m: null, ok: null });
+    expect(await page.evaluate(() => ({ m: micTake, ok: localStorage.getItem("ff1roll-mic-ok") }))).toEqual({ m: null, ok: null });
     await expect(page.locator("#noteinfo")).toContainText("not now — nothing was recorded");
     // Escape is Not now too
     await page.click("#recbtn");
@@ -325,15 +325,15 @@ test.describe("mic record", () => {
     await expect(page.locator("#cfTitle")).toHaveText("Use the microphone?");
     await page.keyboard.press("Escape");
     await expect(page.locator("#confirmsheet")).not.toHaveClass(/\bon\b/);
-    expect(await page.evaluate(() => micRec)).toBe(null);
+    expect(await page.evaluate(() => micTake)).toBe(null);
     // Continue: the browser's own prompt (answered by the fake UI), then the take
     await page.click("#recbtn");
     await expect(page.locator("#cfTitle")).toHaveText("Use the microphone?");
     await page.click("#cfOk");
-    await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
-    await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 1, null, { timeout: 20000, polling: 50 });
+    await page.waitForFunction(() => !!(micTake && micTake.started), null, { timeout: 20000 });
+    await page.waitForFunction(() => audio.currentTime >= micTake.playT0 + 1, null, { timeout: 20000, polling: 50 });
     await page.click("#recbtn");
-    await page.waitForFunction(() => !micRec && song.tracks.some(t => t.kind === "audio" && t.clips.some(c => /^take-/.test(c.file))), null, { timeout: 20000 });
+    await page.waitForFunction(() => !micTake && song.tracks.some(t => t.kind === "audio" && t.clips.some(c => /^take-/.test(c.file))), null, { timeout: 20000 });
     expect(await page.evaluate(() => localStorage.getItem("ff1roll-mic-ok"))).toBe("1");
     expect(net()).toEqual([]);
   });
@@ -354,7 +354,7 @@ test.describe("mic record", () => {
       await expect(page.locator("#cfBody")).toContainText("＋∿ › Record with the microphone");
       await expect(page.locator("#cfCancel")).toBeHidden();
       await page.screenshot({ path: path.join(HERE, "..", "..", "docs", "plans", "2026-12-21-mic-record-mic-refused.png") });
-      expect(await page.evaluate(() => ({ micRec, recording, playing }))).toEqual({ micRec: null, recording: false, playing: false });
+      expect(await page.evaluate(() => ({ micTake, recording, playing }))).toEqual({ micTake: null, recording: false, playing: false });
       await page.click("#cfOk");
       await expect(page.locator("#confirmsheet")).not.toHaveClass(/\bon\b/);
       await expect(page.locator("#noteinfo")).toContainText("microphone blocked — nothing was recorded"); // not "opening the microphone…"
@@ -404,13 +404,13 @@ test.describe("mic record", () => {
       await page.evaluate(() => { met.countIn = true; });
       await page.click('[aria-label="Add audio track"]');
       await page.click("#auaddmic");
-      await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
-      await page.waitForFunction(() => audio.currentTime >= micRec.playT0 - 1.2 && audio.currentTime < micRec.playT0 - 0.6, null, { timeout: 20000, polling: 20 });
+      await page.waitForFunction(() => !!(micTake && micTake.started), null, { timeout: 20000 });
+      await page.waitForFunction(() => audio.currentTime >= micTake.playT0 - 1.2 && audio.currentTime < micTake.playT0 - 0.6, null, { timeout: 20000, polling: 20 });
       await shot("08-count-in");
-      await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 2.2, null, { timeout: 20000, polling: 50 });
+      await page.waitForFunction(() => audio.currentTime >= micTake.playT0 + 2.2, null, { timeout: 20000, polling: 50 });
       await shot("09-recording");
       await page.click("#recbtn");
-      await page.waitForFunction(() => !micRec && song.tracks.some(t => t.kind === "audio" && t.clips.some(c => /^take-/.test(c.file) && c.status === "ready")), null, { timeout: 20000 });
+      await page.waitForFunction(() => !micTake && song.tracks.some(t => t.kind === "audio" && t.clips.some(c => /^take-/.test(c.file) && c.status === "ready")), null, { timeout: 20000 });
       await page.waitForFunction(() => viewMode === "tracks", null, { timeout: 5000 });
       await shot("10-stopped-tracks-view");
       // the audio chip selected: ● wears the mic badge, the status says so

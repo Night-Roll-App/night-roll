@@ -110,8 +110,12 @@
   #recbtn.mic::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; background: currentColor;
     -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z'/></svg>") center / contain no-repeat; }
   /* the mic's input level beside ● while a take runs (UI review #2) */
-  #micmeter { display: none; align-self: center; width: 6px; height: 28px; border: 1px solid var(--grid); border-radius: 3px; background: var(--bg); position: relative; overflow: hidden; margin-left: -2px; }
+  /* drawn inside ●'s own right edge: the negative margins give back the gap and its width, so the transport row keeps
+     its width while a take runs (a phone's LCD was pushed off the edge, UI review r2 #1) */
+  #micmeter { display: none; align-self: center; width: 6px; height: 22px; border: 1px solid var(--grid); border-radius: 3px; background: var(--bg); position: relative; z-index: 1; overflow: hidden; margin: 0 3px 0 -19px; }
+  #trackrow.tight #micmeter { margin-left: -17px; }
   #micmeter.on { display: inline-block; }
+  #recbtn.rec.mic::after { display: none; } /* the meter sits where the badge was */
   #micmeter i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--ok); } /* beside ● and the status words, never alone */
   @keyframes recblink { 50% { opacity: 0.55; } }
   #songcrumb {
