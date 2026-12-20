@@ -294,3 +294,95 @@ test("Versions carry the tombstones (R3): pushVersion stores them raw; an entry 
     assert.match(src, /if \("tombs" in v\) \{ if \(v\.tombs\) localStorage\.setItem\(tombKeyFor\(key\), v\.tombs\); else localStorage\.removeItem\(tombKeyFor\(key\)\); \}/, "goBackToVersion writes them back (the e2e spec runs it)");
   } finally { run(`localStorage.removeItem(versionsStoreKey(S.songKey))`); teardown(); }
 });
+
+// ---- the Mixer's controls (T1, T4 through the real controls, T12/T13 UI halves)
+const strips = () => `document.getElementById("mixerstrips").children`;
+const fxBox = (i) => `${strips()}[${i}].children.find(c => (c.className || "").startsWith("mixerfx"))`;
+function openMixerVm() { run(`document.getElementById("mixersheet").classList.add("on"); renderMixer();`); }
+function closeMixerVm() { run(`document.getElementById("mixersheet").classList.remove("on"); localStorage.removeItem("ff1roll-mixer-fx");`); }
+
+test("T1 Mixer: on a song you own each strip has Reverb, Low, Mid, High; the master has Reverb size and the Limiter button; the Effects button hides and shows them (a device pref)", () => {
+  installSong(OWN, {notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "track: lead rev=0.35 eq=3,0,-2"}]});
+  try {
+    run(`localStorage.removeItem("ff1roll-mixer-fx");`);
+    openMixerVm();
+    assert.equal(val(`${strips()}.length`), 3);
+    const rows = val(`${fxBox(0)}.children.map(r => [r.children[0].textContent, r.children[1].min, r.children[1].max, r.children[1].step, r.children[1].value, r.children[1].disabled])`);
+    assert.deepEqual(rows, [["Reverb 35%", "0", "1", "0.01", "0.35", false], ["Low +3 dB", "-12", "12", "0.5", "3", false],
+                            ["Mid 0 dB", "-12", "12", "0.5", "0", false], ["High \u22122 dB", "-12", "12", "0.5", "-2", false]]);
+    assert.deepEqual(val(`${fxBox(1)}.children.map(r => r.children[0].textContent)`), ["Reverb 0%", "Low 0 dB", "Mid 0 dB", "High 0 dB"]);
+    const m = val(`(() => { const b = ${fxBox(2)}; const r = b.children[0], lim = b.children[1]; return [r.children[0].textContent, r.children[1].min, r.children[1].max, r.children[1].step, lim.textContent, lim.getAttribute("aria-pressed")]; })()`);
+    assert.deepEqual(m, ["Reverb size 1.8 s", "0.3", "4", "0.1", "Limiter: off", "false"]);
+    assert.deepEqual(val(`(() => { const b = document.getElementById("mixerfxbtn"); return [b.getAttribute("aria-pressed"), b.classList.contains("active"), b.disabled, b.textContent, document.getElementById("mixerfxwhy").textContent]; })()`),
+      ["true", true, false, "Effects: shown", ""]);
+    run(`document.getElementById("mixerfxbtn").click()`);
+    assert.equal(val(`localStorage.getItem("ff1roll-mixer-fx")`), "0", "remembered on this device");
+    assert.equal(val(`${fxBox(0)} || null`), null, "hidden on every strip");
+    assert.deepEqual(val(`(() => { const b = document.getElementById("mixerfxbtn"); return [b.getAttribute("aria-pressed"), b.classList.contains("active"), b.textContent]; })()`), ["false", false, "Effects: hidden"]);
+    assert.equal(val(`S.editUndo.length`), 0, "a view toggle, not an edit");
+    run(`document.getElementById("mixerfxbtn").click()`);
+    assert.ok(val(`!!${fxBox(0)}`));
+  } finally { closeMixerVm(); teardown(); }
+});
+
+test("T4 through the controls: a drag (three inputs, one change) is one ⟲ step; ⟲ puts the slider, the text and the node back; the limiter button is one step per tap", () => {
+  installSong();
+  try {
+    spyAudio();
+    run(`trackGain(0); trackGain(1);`);
+    openMixerVm();
+    const before = val(`S.editUndo.length`);
+    for (const v of ["0.2", "0.4", "0.6"]) run(`{ const s = ${fxBox(0)}.children[0].children[1]; s.value = "${v}"; s.dispatchEvent({type: "input"}); }`);
+    assert.equal(val(`S.song.tracks[0].rev`), 0.6, "live while dragging");
+    assert.equal(val(`S.trackGains[0]._fx.send.gain.value`), val(`fxSendGain(0.6)`), "the node follows the drag");
+    assert.equal(val(`S.editUndo.length`), before, "no entry yet");
+    run(`${fxBox(0)}.children[0].children[1].dispatchEvent({type: "change"})`);
+    assert.equal(val(`S.editUndo.length`), before + 1, "released: one step");
+    assert.equal(dirText("lead"), "track: lead rev=0.6");
+    // EQ low on the bass
+    run(`{ const s = ${fxBox(1)}.children[1].children[1]; s.value = "-4.5"; s.dispatchEvent({type: "input"}); s.dispatchEvent({type: "change"}); }`);
+    assert.equal(dirText("bass"), "track: bass eq=-4.5,0,0");
+    assert.equal(val(`S.trackGains[1]._fx.eq[0].gain.value`), -4.5);
+    assert.equal(val(`${fxBox(1)}.children[1].children[0].textContent`), "Low \u22124.5 dB");
+    run(`editUndoPop()`);
+    assert.equal(dirText("bass"), null);
+    assert.equal(val(`S.trackGains[1]._fx.eq[0].gain.value`), 0);
+    assert.deepEqual(val(`[${fxBox(1)}.children[1].children[1].value, ${fxBox(1)}.children[1].children[0].textContent]`), ["0", "Low 0 dB"], "the Mixer re-renders the restored value");
+    run(`editRedoPop()`);
+    assert.equal(dirText("bass"), "track: bass eq=-4.5,0,0");
+    // master: size drag + release, limiter tap
+    run(`{ const s = ${fxBox(2)}.children[0].children[1]; s.value = "2.6"; s.dispatchEvent({type: "input"}); s.dispatchEvent({type: "change"}); }`);
+    assert.equal(mixText(), "mix: revsize=2.6");
+    const n = val(`S.editUndo.length`);
+    run(`${fxBox(2)}.children[1].click()`);
+    assert.equal(val(`S.editUndo.length`), n + 1);
+    assert.equal(mixText(), "mix: revsize=2.6 limiter=1");
+    assert.deepEqual(val(`[${fxBox(2)}.children[1].textContent, ${fxBox(2)}.children[1].getAttribute("aria-pressed"), ${fxBox(2)}.children[1].className]`), ["Limiter: on", "true", "mixerlim active"]);
+    assert.equal(val(`S.fxMaster.get(S.master).on`), true);
+    run(`editUndoPop()`);
+    assert.equal(mixText(), "mix: revsize=2.6");
+    assert.equal(val(`${fxBox(2)}.children[1].textContent`), "Limiter: off");
+    spyOff();
+  } finally { closeMixerVm(); teardown(); }
+});
+
+test("T13 UI: a published song with no local copy shows its effects disabled with the read-only line; T12 UI: a capture's Effects button is disabled with its reason and no rows", () => {
+  installSong(PUB, {draft: false, notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "track: lead rev=0.4"}]});
+  try {
+    openMixerVm();
+    assert.equal(val(`document.getElementById("mixerfxwhy").textContent`), "Read-only. Edit locally to change effects.");
+    assert.equal(val(`document.getElementById("mixerfxbtn").disabled`), false, "the rows can still be hidden");
+    assert.deepEqual(val(`${fxBox(0)}.children.map(r => r.children[1].disabled)`), [true, true, true, true]);
+    assert.equal(val(`${fxBox(0)}.children[0].children[0].textContent`), "Reverb 40%", "shown: it is heard");
+    assert.equal(val(`${fxBox(2)}.children[1].disabled`), true);
+  } finally { closeMixerVm(); teardown(); }
+  installSong(CAP, {draft: false, notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "track: lead rev=0.4"}]});
+  try {
+    openMixerVm();
+    assert.deepEqual(val(`[document.getElementById("mixerfxbtn").disabled, document.getElementById("mixerfxwhy").textContent, document.getElementById("mixerfxbtn").textContent]`),
+      [true, "Console recordings play as recorded. Effects are for your own songs.", "Effects"]);
+    assert.equal(val(`${fxBox(0)} || null`), null, "no rows on a capture");
+    run(`document.getElementById("mixerfxbtn").click()`);
+    assert.equal(val(`localStorage.getItem("ff1roll-mixer-fx")`), null, "a disabled button does nothing");
+  } finally { closeMixerVm(); teardown(); }
+});

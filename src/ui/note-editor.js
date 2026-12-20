@@ -60,6 +60,7 @@ import { renderTrackbarImpl as renderTrackbar } from "./trackbar.js";
 import { updateTrackGains } from "../audio/engine.js";
 import { saveDraft } from "../model/versions.js";
 import { renderMixer } from "./mixer.js";
+import { mixerIsOpen } from "./mixer.js";
 import { saveEdits } from "../model/edits.js";
 import { computeSongEnd } from "../model/song.js";
 import { openGridSheet } from "./sheets.js";
@@ -1031,6 +1032,7 @@ export function applyEditEntry(u) {
       finalizeNotes();
       saveLocalNotes();
       pruneTombstones(was);
+      if (mixerIsOpen()) renderMixer(); // a fader, pan or effect slider shows the value it went back to
       if (S.viewMode === "score") buildScoreModel();
     } else if (v.kind === "trackInsert") { // put a deleted track back where it was
       S.song.tracks.splice(v.ti, 0, v.track);

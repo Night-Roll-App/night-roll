@@ -89,18 +89,18 @@ test.describe("mixer effects: measured", () => {
       S.masterVol = 2;
       try {
         const hot = Array.from({ length: 6 }, () => ({ notes: [{ t: 0, d: 1920, p: 45, v: 127 }], vol: 1.5 }));
-        __song(hot, null);
-        const off = await __render();
-        __song(hot, { limiter: true });
-        const on = await __render();
+        window.__song(hot, null);
+        const off = await window.__render();
+        window.__song(hot, { limiter: true });
+        const on = await window.__render();
         S.masterVol = 1;
         const quiet = [{ notes: [{ t: 0, d: 1920, p: 57, v: 127 }], vol: 1.5 }];
-        __song(quiet, null);
-        const qOff = await __render();
-        __song(quiet, { limiter: true });
-        const qOn = await __render();
-        return { offPeak: __m.peak(off), onPeak: __m.peak(on), onWav: __m.wavPeak16(on), offWav: __m.wavPeak16(off), atCeil: __m.atCeil(on, 0.9886),
-                 qPeakDb: 20 * Math.log10(__m.peak(qOff)), qOffRms: __m.rmsDb(qOff, 0, 2), qOnRms: __m.rmsDb(qOn, 0, 2) };
+        window.__song(quiet, null);
+        const qOff = await window.__render();
+        window.__song(quiet, { limiter: true });
+        const qOn = await window.__render();
+        return { offPeak: window.__m.peak(off), onPeak: window.__m.peak(on), onWav: window.__m.wavPeak16(on), offWav: window.__m.wavPeak16(off), atCeil: window.__m.atCeil(on, 0.9886),
+                 qPeakDb: 20 * Math.log10(window.__m.peak(qOff)), qOffRms: window.__m.rmsDb(qOff, 0, 2), qOnRms: window.__m.rmsDb(qOn, 0, 2) };
       } finally { S.masterVol = keep; }
     });
     console.log("FX: T7 limiter off peak " + r.offPeak.toFixed(3) + " (" + (20 * Math.log10(r.offPeak)).toFixed(1) + " dBFS), on peak " + r.onPeak.toFixed(4) +
@@ -116,11 +116,11 @@ test.describe("mixer effects: measured", () => {
     await open(page);
     const r = await page.evaluate(async () => {
       const B = [[20, 200], [500, 2000], [5000, 16000], [700, 1400]];
-      const one = eq => __song([{ notes: [{ t: 0, d: 3840, p: 33, v: 110 }], eq }], null);
-      one(undefined); const flat = __m.bandsDb(await __render(), 0.3, B);
-      one([12, 0, 0]); const low = __m.bandsDb(await __render(), 0.3, B);
-      one([0, 0, -12]); const high = __m.bandsDb(await __render(), 0.3, B);
-      one([0, 12, 0]); const mid = __m.bandsDb(await __render(), 0.3, B);
+      const one = eq => window.__song([{ notes: [{ t: 0, d: 3840, p: 33, v: 110 }], eq }], null);
+      one(undefined); const flat = window.__m.bandsDb(await window.__render(), 0.3, B);
+      one([12, 0, 0]); const low = window.__m.bandsDb(await window.__render(), 0.3, B);
+      one([0, 0, -12]); const high = window.__m.bandsDb(await window.__render(), 0.3, B);
+      one([0, 12, 0]); const mid = window.__m.bandsDb(await window.__render(), 0.3, B);
       const d = x => x.map((v, i) => v - flat[i]);
       return { low: d(low), high: d(high), mid: d(mid) };
     });
@@ -139,25 +139,25 @@ test.describe("mixer effects: measured", () => {
     await open(page);
     const r = await page.evaluate(async () => {
       const N = [{ t: 0, d: 240, p: 57, v: 127 }]; // 0.25 s at 120 bpm
-      const tail = async (rev, mix) => { __song([{ notes: N, rev }], mix); const b = await __render(); return { b, len: b.length / b.sampleRate }; };
+      const tail = async (rev, mix) => { window.__song([{ notes: N, rev }], mix); const b = await window.__render(); return { b, len: b.length / b.sampleRate }; };
       // the impulse is fresh noise each render and a square's power sits in a few harmonics, so one render's tail
       // level wanders by a few dB: a send level is the power average of four renders
-      const avgTail = async rev => { let p = 0; for (let k = 0; k < 4; k++) p += Math.pow(10, __m.rmsDb((await tail(rev, null)).b, 0.55, 1.05) / 10); return 10 * Math.log10(p / 4); };
+      const avgTail = async rev => { let p = 0; for (let k = 0; k < 4; k++) p += Math.pow(10, window.__m.rmsDb((await tail(rev, null)).b, 0.55, 1.05) / 10); return 10 * Math.log10(p / 4); };
       const s0 = await tail(undefined, null);
       const t5 = await avgTail(0.5), t1 = await avgTail(1);
       const z04 = await tail(0.5, { revsize: 0.4 }), z30 = await tail(0.5, { revsize: 3 });
       // R1: a song whose only reverb is a file's CC91, no rev
-      const cc = async mix => { __song([{ notes: N, ctl: [{ t: 0, ch: 0, c: 91, v: 127 }] }], mix); return await __render(); };
+      const cc = async mix => { window.__song([{ notes: N, ctl: [{ t: 0, ch: 0, c: 91, v: 127 }] }], mix); return await window.__render(); };
       const c04 = await cc({ revsize: 0.4 }), c30 = await cc({ revsize: 3 });
       // R2: the wet signal alone (send render minus dry render), same window, size 0.6 vs 3.6
       // a chord across four octaves (many partials) and four renders per size, power-averaged: the room's level,
       // not one noise impulse's luck with a few harmonics
       const CH = [33, 45, 52, 57, 64, 69, 76, 81].map(p => ({ t: 0, d: 240, p, v: 90 }));
       const wet = async size => {
-        __song([{ notes: CH }], { revsize: size }); const dry = await __render();
+        window.__song([{ notes: CH }], { revsize: size }); const dry = await window.__render();
         let s = 0; const T = Math.round(4.2 * dry.sampleRate);
         for (let k = 0; k < 4; k++) {
-          __song([{ notes: CH, rev: 1 }], { revsize: size }); const w = await __render();
+          window.__song([{ notes: CH, rev: 1 }], { revsize: size }); const w = await window.__render();
           // one fixed window for both sizes (4.2 s holds the longest tail), so the two RMS values compare the rooms' energy
           for (let c = 0; c < 2; c++) { const a = w.getChannelData(c), d = dry.getChannelData(c); for (let i = 0; i < Math.min(T, a.length); i++) { const x = a[i] - (d[i] || 0); s += x * x; } }
         }
@@ -165,10 +165,10 @@ test.describe("mixer effects: measured", () => {
       };
       const w06 = await wet(0.6), w36 = await wet(3.6);
       return {
-        t0: __m.rmsDb(s0.b, 0.55, 1.05), t5, t1,
-        z04: __m.rmsDb(z04.b, 1.25, 1.75), z30: __m.rmsDb(z30.b, 1.25, 1.75), lenNoSend: s0.len, len04: z04.len, len30: z30.len,
-        c04: __m.rmsDb(c04, 1.25, 1.75), c30: __m.rmsDb(c30, 1.25, 1.75), cLen04: c04.length / c04.sampleRate, cLen30: c30.length / c30.sampleRate,
-        w06, w36, dry: __m.rmsDb(s0.b, 0, 0.25),
+        t0: window.__m.rmsDb(s0.b, 0.55, 1.05), t5, t1,
+        z04: window.__m.rmsDb(z04.b, 1.25, 1.75), z30: window.__m.rmsDb(z30.b, 1.25, 1.75), lenNoSend: s0.len, len04: z04.len, len30: z30.len,
+        c04: window.__m.rmsDb(c04, 1.25, 1.75), c30: window.__m.rmsDb(c30, 1.25, 1.75), cLen04: c04.length / c04.sampleRate, cLen30: c30.length / c30.sampleRate,
+        w06, w36, dry: window.__m.rmsDb(s0.b, 0, 0.25),
       };
     });
     const f = x => x === -Infinity ? "-inf" : x.toFixed(1);
@@ -193,9 +193,9 @@ test.describe("mixer effects: measured", () => {
     const r = await page.evaluate(async () => {
       const B = [[20, 200], [500, 2000], [5000, 16000]];
       const other = { notes: [{ t: 0, d: 3840, p: 69, v: 110 }] };
-      __song([{ notes: [{ t: 0, d: 3840, p: 33, v: 110 }], solo: true }, other], null); const flat = __m.bandsDb(await __render(), 0.3, B);
-      __song([{ notes: [{ t: 0, d: 3840, p: 33, v: 110 }], eq: [12, 0, 0], solo: true }, other], null); const low = __m.bandsDb(await __render(), 0.3, B);
-      __song([{ notes: [{ t: 0, d: 240, p: 57, v: 127 }], rev: 1, solo: true }, other], null); const send = __m.rmsDb(await __render(), 0.55, 1.05);
+      window.__song([{ notes: [{ t: 0, d: 3840, p: 33, v: 110 }], solo: true }, other], null); const flat = window.__m.bandsDb(await window.__render(), 0.3, B);
+      window.__song([{ notes: [{ t: 0, d: 3840, p: 33, v: 110 }], eq: [12, 0, 0], solo: true }, other], null); const low = window.__m.bandsDb(await window.__render(), 0.3, B);
+      window.__song([{ notes: [{ t: 0, d: 240, p: 57, v: 127 }], rev: 1, solo: true }, other], null); const send = window.__m.rmsDb(await window.__render(), 0.55, 1.05);
       return { low: low[0] - flat[0], send };
     });
     console.log("FX: T10 soloed track: low +12 → " + r.low.toFixed(1) + " dB under 200 Hz; send 1 tail " + r.send.toFixed(1) + " dBFS");
@@ -207,9 +207,9 @@ test.describe("mixer effects: measured", () => {
     await open(page);
     const r = await page.evaluate(async () => {
       const T = () => [{ notes: [{ t: 0, d: 960, p: 57, v: 110 }, { t: 960, d: 960, p: 64, v: 90 }] }, { notes: [{ t: 0, d: 1920, p: 33, v: 100 }] }];
-      __song(T(), null); const a = await __render();
+      window.__song(T(), null); const a = await window.__render();
       const dflt = T().map(t => ({ ...t, rev: 0, eq: [0, 0, 0] }));
-      __song(dflt, { revsize: 1.8, limiter: false }); const b = await __render();
+      window.__song(dflt, { revsize: 1.8, limiter: false }); const b = await window.__render();
       const text = S.rollnotes.filter(n => n.trackdir || n.mixdir).map(n => n.text);
       let max = 0;
       for (let c = 0; c < 2; c++) { const x = a.getChannelData(c), y = b.getChannelData(c); for (let i = 0; i < x.length; i++) max = Math.max(max, Math.abs(x[i] - y[i])); }

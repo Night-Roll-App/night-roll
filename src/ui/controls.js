@@ -52,6 +52,7 @@ export const CONTROLS = {
   vwScore: {glyph: "𝄞", cls: "", label: "  Score view", prefix: "   "},
   vwTracksView: {icon: "tableRows", cls: "", label: "Tracks view", prefix: "   "},
   vwMixer: {icon: "tune", cls: "", label: "Mixer", prefix: "   "},
+  mixerfxbtn: {label: "Effects", aria: "Effects: show or hide the reverb and EQ rows"}, // the Mixer's Effects toggle (src/ui/mixer.js, #62); aria-pressed carries the state
   vwStudy: {icon: "list", cls: "", label: "Analysis sheet", prefix: "   "},
   vwTracks: {glyph: "◂", cls: "", label: "  Tracks", prefix: "   "},
   vwEdit: {icon: "construction", cls: "", label: "Edit toolbar", prefix: "   "},

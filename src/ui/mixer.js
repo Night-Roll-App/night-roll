@@ -15,6 +15,17 @@ import { trackVol } from "../audio/engine.js";
 import { saveTrackDir } from "./trackbar.js";
 import { trackPan } from "../audio/engine.js";
 import { countUsage } from "../platform/usage.js";
+import { setControl } from "./controls.js";
+import { fxApplies } from "../audio/fx.js";
+import { fxSync } from "../audio/fx.js";
+import { fxRevsize } from "../audio/fx.js";
+import { fxLimiterOn } from "../audio/fx.js";
+import { saveTrackFx } from "./trackbar.js";
+import { saveMixDir } from "./trackbar.js";
+import { MIX_REVSIZE_DEF } from "../model/rollnotes.js";
+import { MIX_REVSIZE_MIN } from "../model/rollnotes.js";
+import { MIX_REVSIZE_MAX } from "../model/rollnotes.js";
+import { FX_EQ_MAX } from "../model/rollnotes.js";
 
 // what you SEE and can select: H on the chip
 
@@ -190,12 +201,17 @@ export function renderMixer() {
   S.mixerMeterEls = []; S.mixerStripEls = [];
   if (!S.song) return;
   const canReorder = editableSong();
+  const fx = mixerFxState();
+  mixerFxHeader(fx);
   S.song.tracks.forEach((tr, ti) => {
     const strip = mixerStripEl(tr, ti, canReorder);
+    if (fx.rows) strip.appendChild(mixerFxBlock(tr, ti, fx.canEdit));
     S.mixerStripEls[ti] = strip;
     wrap.appendChild(strip);
   });
-  wrap.appendChild(mixerMasterStripEl());
+  const master = mixerMasterStripEl();
+  if (fx.rows) master.appendChild(mixerMasterFxBlock(fx.canEdit));
+  wrap.appendChild(master);
   mixerScrollWire();
   requestAnimationFrame(mixerScrollSync);
 }
@@ -371,6 +387,117 @@ export function mixerStripDragize(strip, handle, ti) {
   handle.addEventListener("pointermove", move);
   handle.addEventListener("pointerup", end);
   handle.addEventListener("pointercancel", end);
+}
+// ---- Mixer effects (night-roll#62, docs/plans/2026-12-21-mixer-fx.md). Each strip gets a reverb send and a
+// 3-band EQ under pan; the master gets the reverb size and the limiter switch. Sliders are live on input (no undo
+// entry) and write the track:/mix: annotation on release (one ⟲ step), the fader's own contract. Shown or hidden
+// for every strip by the header's Effects button: a device-local UI pref, remembered across launches.
+export const MIXER_FX_PREF = "ff1roll-mixer-fx";
+export const MIXER_FX_WHY_CAPTURE = "Console recordings play as recorded. Effects are for your own songs.";
+export const MIXER_FX_WHY_READONLY = "Read-only. Edit locally to change effects.";
+export function mixerFxShownPref() { try { return localStorage.getItem(MIXER_FX_PREF) !== "0"; } catch (err) { return true; } }
+// {applies: effects are heard on this song, canEdit: they can change here, rows: the rows are drawn, why: the reason line}
+export function mixerFxState() {
+  const applies = fxApplies(), canEdit = applies && editableSong();
+  return {applies, canEdit, rows: applies && mixerFxShownPref(), why: !applies ? MIXER_FX_WHY_CAPTURE : !canEdit ? MIXER_FX_WHY_READONLY : ""};
+}
+export function mixerFxHeader(fx) {
+  const btn = document.getElementById("mixerfxbtn"), why = document.getElementById("mixerfxwhy");
+  if (btn) {
+    btn.disabled = !fx.applies; // shown, never hidden: the line beside it says why
+    btn.setAttribute("aria-pressed", String(fx.rows));
+    btn.classList.toggle("active", fx.rows); // pressed = accent (style guide: accent is for selected controls)
+    setControl("mixerfxbtn", {label: !fx.applies ? "Effects" : fx.rows ? "Effects: shown" : "Effects: hidden"}); // the words carry the state, not the colour alone
+    if (!btn.dataset.wired) { btn.dataset.wired = "1"; btn.addEventListener("click", mixerFxToggle); }
+  }
+  if (why) why.textContent = fx.why;
+}
+export function mixerFxToggle() {
+  if (!fxApplies()) return;
+  try { localStorage.setItem(MIXER_FX_PREF, mixerFxShownPref() ? "0" : "1"); } catch (err) { /* private mode: this session only is fine */ }
+  renderMixer();
+}
+export function mixerDbLabel(v) { return (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v) + " dB"; }
+export function mixerRevLabel(v) { return "Reverb " + Math.round((v || 0) * 100) + "%"; }
+export function mixerSizeLabel(v) { return "Reverb size " + (+v).toFixed(1) + " s"; }
+export function mixerLimLabel(on) { return "Limiter: " + (on ? "on" : "off"); }
+function mixerFxRow(text, slider) {
+  const row = document.createElement("div");
+  row.className = "mixerfxrow";
+  const lbl = document.createElement("div");
+  lbl.className = "mixerfxlbl";
+  lbl.textContent = text;
+  row.append(lbl, slider);
+  return {row, lbl};
+}
+function mixerFxSlider(min, max, step, value, aria, canEdit) {
+  const s = document.createElement("input");
+  s.type = "range"; s.className = "mixerpan";
+  s.min = String(min); s.max = String(max); s.step = String(step);
+  s.value = String(value);
+  s.setAttribute("aria-label", aria);
+  s.disabled = !canEdit;
+  return s;
+}
+const EQ_NAMES = ["Low", "Mid", "High"];
+export function mixerFxBlock(tr, ti, canEdit) {
+  const box = document.createElement("div");
+  box.className = "mixerfx" + (canEdit ? "" : " off");
+  const who = tr.name || "Track " + (ti + 1);
+  const rev = mixerFxSlider(0, 1, 0.01, tr.rev || 0, who + " reverb send", canEdit);
+  const rr = mixerFxRow(mixerRevLabel(tr.rev), rev);
+  rev.addEventListener("input", () => {
+    const v = Math.round((+rev.value) * 100) / 100;
+    tr.rev = v > 0 ? v : undefined;
+    rr.lbl.textContent = mixerRevLabel(v);
+    updateTrackGains(); // live; fxSync is its last line
+  });
+  rev.addEventListener("change", () => { countUsage("mixer.reverb"); saveTrackFx(ti); });
+  box.appendChild(rr.row);
+  EQ_NAMES.forEach((nm, band) => {
+    const cur = Array.isArray(tr.eq) ? tr.eq[band] : 0;
+    const s = mixerFxSlider(-FX_EQ_MAX, FX_EQ_MAX, 0.5, cur, who + " EQ " + nm.toLowerCase(), canEdit);
+    const r = mixerFxRow(nm + " " + mixerDbLabel(cur), s);
+    s.addEventListener("input", () => {
+      const eq = Array.isArray(tr.eq) ? tr.eq.slice() : [0, 0, 0];
+      eq[band] = Math.round((+s.value) * 2) / 2;
+      tr.eq = eq.some(x => x) ? eq : undefined;
+      r.lbl.textContent = nm + " " + mixerDbLabel(eq[band]);
+      updateTrackGains();
+    });
+    s.addEventListener("change", () => { countUsage("mixer.eq"); saveTrackFx(ti); });
+    box.appendChild(r.row);
+  });
+  return box;
+}
+export function mixerMasterFxBlock(canEdit) {
+  const box = document.createElement("div");
+  box.className = "mixerfx" + (canEdit ? "" : " off");
+  const size = mixerFxSlider(MIX_REVSIZE_MIN, MIX_REVSIZE_MAX, 0.1, fxRevsize(), "Master reverb size", canEdit);
+  const sr = mixerFxRow(mixerSizeLabel(fxRevsize()), size);
+  const setSize = () => {
+    const v = Math.round((+size.value) * 10) / 10;
+    S.song.mix = {...(S.song.mix || {}), revsize: v !== MIX_REVSIZE_DEF ? v : undefined};
+    sr.lbl.textContent = mixerSizeLabel(v);
+  };
+  size.addEventListener("input", () => { setSize(); fxSync(true); }); // the impulse regenerates at most every 150 ms while dragging
+  size.addEventListener("change", () => { setSize(); countUsage("mixer.reverbsize"); saveMixDir(); });
+  box.appendChild(sr.row);
+  const on = fxLimiterOn();
+  const lim = document.createElement("button");
+  lim.className = "mixerlim" + (on ? " active" : "");
+  lim.textContent = mixerLimLabel(on); // the words carry the state; the accent fill only repeats it
+  lim.setAttribute("aria-pressed", String(on));
+  lim.setAttribute("aria-label", "Master limiter, " + (on ? "on" : "off"));
+  lim.disabled = !canEdit;
+  lim.addEventListener("click", () => {
+    S.song.mix = {...(S.song.mix || {}), limiter: !fxLimiterOn()};
+    countUsage("mixer.limiter");
+    saveMixDir();
+    renderMixer();
+  });
+  box.appendChild(lim);
+  return box;
 }
 export function openMixer() {
   if (!S.song) return;
