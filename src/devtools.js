@@ -112,6 +112,7 @@ import * as renderCof from "./render/cof.js";
 import * as renderCompare from "./render/compare.js";
 import * as inputGestures from "./input/gestures.js";
 import * as inputRecord from "./input/record.js";
+import * as inputMic from "./input/mic.js";
 import * as inputKeyboard from "./input/keyboard.js";
 import * as askBackend from "./ask/backend.js";
 import * as askRelay from "./ask/relay.js";
@@ -176,7 +177,7 @@ export function exposeGlobals() {
                      importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
-                     inputGestures, inputRecord, inputKeyboard,
+                     inputGestures, inputRecord, inputMic, inputKeyboard,
                      askBackend, askRelay, askConnect, askConnectProviders, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory, askPush, uiMacDictation,
                      uiChrome, uiTrackbar, uiMixer, uiVoiceMenu, uiNotes, uiMoreApps, uiNoteEditor, uiStudySheet, uiCoachSheet, modelCoachComments, uiSheets, uiWm, uiVellane,
                      sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionSaveAudit, sessionExportScore, exportMusicxml, exportTab, platformExportCore, platformZipWrite, uiPerf, platformSw,

@@ -359,7 +359,7 @@ export function rebuildAudio(why) {
   try { if (S.audio) S.audio.close().catch(() => {}); } catch (err) { /* already closed */ }
   S.audio = null; S.master = null; S.pulse25 = null; S.pulse12 = null; S.nesTri = null; S.trackGains = []; S.trackPanners = []; S.metGain = null; S.organWave = null;
   ensureAudio(); // rebuilds + re-warms (covers the first-quantum glitch)
-  if (session === "playback") audioSessionType("playback");
+  if (session === "playback" || session === "play-and-record") audioSessionType(session); // a mic take's session too (mic record F9)
   logDebug("audio engine rebuilt (" + why + "; gesture " + (gestureActive() ? "active" : "lapsed") + ")");
 }
 // WebKit leaves resume() pending — never resolved, never rejected — when it won't start the context (no tap; measured in

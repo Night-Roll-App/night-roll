@@ -261,7 +261,7 @@ async function playInner(fromSec, opts, gen) {
     chip.fail = null; updateChipBtn();
   }
   ensureAudio();
-  audioSessionType("playback"); // now Night Roll is the music: other apps pause, and it keeps playing off-screen
+  audioSessionType(S.micRec ? "play-and-record" : "playback"); // now Night Roll is the music: other apps pause, and it keeps playing off-screen; a mic take keeps its input (iPad web view, mic record F9)
   await resumeAudio(); // await: scheduling against a frozen clock builds a stale time base
   if (gen !== play.gen) return;
   // the console's voice is still rendering on this thread (Josh, 2026-09-27,
@@ -536,7 +536,7 @@ export function stop(opts) {
   const hold = !!(opts && opts.hold === true); // stop is also a listener: an event is not a hold
   if (!hold) countUsage("transport.stop");
   S.pendingPlay = false; // an explicit stop cancels a queued mid-load play
-  if (S.recording) recFinish();
+  if (S.recording || (S.micRec && S.micRec.opening)) recFinish(); // a mic take still opening ends with nothing kept
   clearInterval(S.schedTimer); // even when not "playing": a scheduler must never outlive a stop
   if (!S.playing) { draw(); return; }
   // ■ parks on the heard line, the one the playhead showed (#1921 follow-up): the render clock is up to the output's

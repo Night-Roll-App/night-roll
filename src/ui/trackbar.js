@@ -23,7 +23,8 @@ import { addTrackUndoable } from "../model/edits.js";
 import { trackIsDrums } from "../model/grid.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { prof } from "../state.js";
-import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld } from "./groups.js";
+import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld, openChipMenu } from "./groups.js";
+import { micRecordTap, micRecLabel } from "../input/mic.js";
 
 export function updateTrackMore() {
   const bar = document.getElementById("trackbar");
@@ -151,6 +152,7 @@ export function renameTrack(ti, newName) { // compositions/local drafts only —
 export function renderTrackbarImpl() {
   const bar = document.getElementById("trackbar");
   bar.innerHTML = "";
+  micRecLabel(); // ● names what it records: the microphone when an audio track is selected
   if (S.trackPick) S.trackPick = S.trackPick.filter(ti => ti < S.song.tracks.length);
   const chipFor = (tr, ti) => {
     const chip = document.createElement("div");
@@ -250,14 +252,17 @@ export function renderTrackbarImpl() {
       renderTrackbar(); buildScoreModel(); updateTrackGains(); draw();
     });
     bar.appendChild(add);
-    { // ＋∿: a recording as a track — one tap opens the audio picker (Josh's son's door)
+    { // ＋∿: a recording as a track — a file (Josh's son's door) or the microphone (mic record, story #61)
       const au = document.createElement("div");
       au.className = "chip";
       au.setAttribute("role", "button");
       au.textContent = "＋∿";
       au.setAttribute("aria-label", "Add audio track");
-      au.title = "Add audio track (a recording: wav, mp3, m4a…)";
-      au.addEventListener("click", () => { S.audioReplaceTi = null; document.getElementById("audioinput").click(); });
+      au.title = "Add audio track: a recording file, or record the microphone";
+      au.addEventListener("click", () => openChipMenu("Add an audio track", [
+        {text: "Choose a file…", hint: "wav, mp3, m4a, flac", id: "auaddfile", fn: () => { S.audioReplaceTi = null; document.getElementById("audioinput").click(); }},
+        {text: "Record with the microphone", hint: "a new track, from the cursor", id: "auaddmic", fn: () => micRecordTap(null)},
+      ], au, "Add audio track"));
       bar.appendChild(au);
     }
     if (!S.song.tracks.some((_, ti) => trackIsDrums(ti))) { // one kit per song

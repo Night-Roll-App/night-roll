@@ -468,6 +468,7 @@ export function openGroupName(tis, rename, anchor) {
   const pop = document.getElementById("grouppop");
   pop.innerHTML = "";
   S.groupPop = {kind: "name", tis: tis.slice(), rename};
+  pop.setAttribute("aria-label", "Track group");
   popHead(pop, rename ? "Rename " + rename : "Group " + tis.length + " track" + (tis.length === 1 ? "" : "s") + " as");
   const finish = name => {
     closeGroupPop();
@@ -506,6 +507,21 @@ export function openGroupName(tis, rename, anchor) {
   showGroupPop(anchor);
   softFocus(input, !!rename);
 }
+// a small menu in the same popover: [{text, fn, hint?}] rows under a title (＋∿'s "file or microphone", mic record Q1)
+export function openChipMenu(title, rows, anchor, aria) {
+  const pop = document.getElementById("grouppop");
+  pop.innerHTML = "";
+  S.groupPop = {kind: "menu", group: null};
+  pop.setAttribute("aria-label", aria || title);
+  popHead(pop, title);
+  for (const r of rows) {
+    const b = mkBtn(r.text, () => { closeGroupPop(); r.fn(); }, "fitem");
+    if (r.id) b.id = r.id;
+    if (r.hint) { const h = document.createElement("span"); h.className = "fhint"; h.textContent = r.hint; b.append(h); }
+    pop.append(b);
+  }
+  showGroupPop(anchor);
+}
 // a held group chip: hide / hear only / rename / ungroup / select these
 export function openGroupMenu(name, anchor) {
   const g = groupNamed(name);
@@ -513,6 +529,7 @@ export function openGroupMenu(name, anchor) {
   const pop = document.getElementById("grouppop");
   pop.innerHTML = "";
   S.groupPop = {kind: "menu", group: g.name};
+  pop.setAttribute("aria-label", "Track group");
   popHead(pop, g.name + " · " + g.tis.length + " tracks" + (g.auto ? " · made for you" : ""));
   const hidden = g.tis.every(ti => !!trackSt(ti).hidden);
   const heard = tracksHeardOnly(g.tis);
