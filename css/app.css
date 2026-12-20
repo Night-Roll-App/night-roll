@@ -2137,6 +2137,14 @@
     #playerstatus.stale { opacity: 0; }
     body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
     body[data-edition="player"] #playertabs button { flex: 1 0 auto; padding: 4px 6px; font-size: 0.8125rem; } /* six tabs on one line at 375-390 pt (Playlists joined, retro-player#14) */
+    /* the heart, Scopes and Settings leave the title ~186 px at 390 pt, and "Starters · 3 of 4 · 2:03 / 5:06" cut the time
+       to "0:3" (to-do #1896). The time never gives way: the game shrinks first, down to nothing, and only then "3 of 4";
+       4 px gaps and dots buy back 8 px. The game's weight is that big so the position's share rounds to 0 px: at 1000
+       it took a few hundredths of a pixel, enough for Chromium to draw "3 of…" */
+    #playernowbtn .psub { gap: 4px; }
+    #playernowbtn .psub > #playergame:not(:empty) { flex: 0 100000 auto; min-width: 0; }
+    #playernowbtn .psub > #playerpos { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    #playergame:not(:empty) ~ #playerpos:not(:empty)::before, #playernowbtn .psub > span:not(:empty) ~ #playertime:not(:empty)::before { margin-right: 4px; }
   }
   /* portrait phone: title bar on top, the transport docked at the bottom over the home indicator */
   @media (max-width: 480px) and (min-height: 501px) {

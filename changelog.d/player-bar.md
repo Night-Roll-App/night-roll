@@ -1,0 +1,1 @@
+- Retro Player on a phone: the song's time under the title shows whole again ("2:04 / 5:06", not "0:3") beside the heart, Scopes and Settings; the game's name gives way first.
