@@ -88,6 +88,7 @@ export const CONTROLS = {
   playerrepeat: {aria: "Repeat: all"},
   playerstripmain: {aria: "Now playing — back to the music"}, // the Library's now-playing strip (player.js playerStrip)
   playerstripplay: {aria: "Play"},
+  playerfav: {aria: "Add the playing song to favorites"}, // the dock's heart (player.js playerBar): aria-pressed + this aria
   // Export score / tab's sheet (session/export-score.js): the What row names the album/folder and its count; the button counts songs
   exGo: {label: "Export", aria: null},
   exWhatAlbum: {label: "This album", aria: null},

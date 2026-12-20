@@ -253,3 +253,40 @@ test("lists: a playlist name is text, never markup", async () => {
   assert.equal(app.run(`${item}.getAttribute("aria-label")`), EVIL + ", 3 songs");
   assert.ok(!/<img/.test(app.run(`${item}.innerHTML`)), "no markup from the name");
 });
+
+test("lists: a heart adds and removes a favorite on a song row, the dock and Up next; Library › Favorites plays and shuffles them", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  // the game page: a heart and a "…" beside every song, a bundled game's too
+  app.run(`S.player.libGame = "pub:Sky Quest"; playerSheetOpen("library")`);
+  const hearts = () => j(app.run(`__byCls("psheart").map(b => [b.getAttribute("aria-pressed"), b.getAttribute("aria-label")])`));
+  assert.deepEqual(hearts(), [["false", "Add Title to favorites"], ["false", "Add Town to favorites"]]);
+  assert.deepEqual(j(app.run(`__byCls("pssongmore").map(b => b.getAttribute("aria-label"))`)), ["More for Title", "More for Town"]);
+  app.run(`__byCls("psheart")[0].click()`);
+  assert.equal(app.run(`listIsFav("${A}")`), true);
+  assert.deepEqual(hearts()[0], ["true", "Remove Title from favorites"], "updated in place");
+  assert.equal(app.run("S.infoFull"), "added to Favorites");
+  // the dock: the playing song's heart; no song open = shown, disabled
+  app.run(`S.currentPath = ""; playerBar()`);
+  assert.equal(app.el("playerfav").disabled, true);
+  app.run(`S.currentPath = "${A}"; playerBar()`);
+  assert.equal(app.el("playerfav").disabled, false);
+  assert.equal(app.el("playerfav").getAttribute("aria-pressed"), "true");
+  assert.equal(app.el("playerfav").getAttribute("aria-label"), "Remove Title from favorites");
+  app.el("playerfav").click();
+  assert.equal(app.run(`listIsFav("${A}")`), false, "the dock's heart takes it off");
+  assert.deepEqual(hearts()[0], ["false", "Add Title to favorites"], "and the row's heart on screen follows, no redraw");
+  app.el("playerfav").click();
+  // Up next: the playing song's row has its heart
+  app.run(`playerQueueStart(playerGames().find(g => g.title === "Sky Quest").songs, 0)`); await settle();
+  app.run(`playerSheetOpen("queue")`);
+  assert.equal(app.run(`__byCls("psqnowrow").length`), 1);
+  assert.equal(app.run(`__byCls("psheart", __byCls("psqnowrow")[0])[0].getAttribute("aria-pressed")`), "true");
+  app.run(`__byCls("psheart", __byCls("psqnowrow")[0])[0].click()`);
+  assert.equal(app.el("playerfav").getAttribute("aria-pressed"), "false", "Up next's heart: the dock follows");
+  // press and hold / "…" on a bundled song: the favorite line
+  app.run(`playerTrackMenu(playerGames().find(g => g.title === "Sky Quest"), "${B}", null)`);
+  assert.equal(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].textContent`), "Add to favorites");
+  app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].click()`);
+  assert.equal(app.run(`listIsFav("${B}")`), true);
+});

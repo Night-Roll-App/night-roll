@@ -1945,6 +1945,16 @@
   .psfxmove .pico { width: 18px; height: 18px; }
   .psfxtag { display: inline-block; margin-left: 8px; padding: 1px 5px; border: 1px solid var(--grid); border-radius: 4px; font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); vertical-align: 2px; }
   #playerbody .pssong.psisfx .pssongtitle, #playerbody .pseffects .pssongtitle { opacity: 0.75; } /* an effect: a slightly dimmer name, no new colour */
+  /* favorites and playlists (retro-player#14): a song row with its heart and "…"; the heart is outlined off, filled
+     accent on (shape and aria-pressed carry the state, not the colour alone; accent = a selected control, never gold) */
+  .pssongrow { display: flex; align-items: center; border-bottom: 1px solid var(--grid); }
+  #playerbody .pssongrow > .pssong, #playerbody .pssongrow > .fitem { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+  #playersheet .psheart, #playersheet .pssongmore { flex: none; width: 44px; min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--dim); }
+  #playersheet .pssongmore { font-family: var(--sans); font-size: 1.375rem; font-weight: 700; letter-spacing: 1px; }
+  .psheart .pico { width: 22px; height: 22px; }
+  #playersheet .psheart[aria-pressed="true"], #playerbar #playerfav[aria-pressed="true"] { color: var(--accent); }
+  .psheart[aria-pressed="true"] .pico path { fill: currentColor; }
+  #playerbar #playerfav:disabled { color: var(--dim); opacity: 1; } /* shown, never hidden: no song is open */
   #playerbody .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }
@@ -2068,7 +2078,7 @@
     body[data-edition="player"] #playerbar { padding-top: max(0px, env(safe-area-inset-top)); padding-bottom: 0; min-height: 44px; max-height: 44px; }
     #playerbar button { min-height: 40px; }
     #playerbar #playerlib { order: 1; } #playerbar #playerprev { order: 2; } #playerbar #playerplay { order: 3; width: 38px; height: 38px; min-width: 38px; min-height: 38px; margin: 0 2px; }
-    #playerbar #playernext { order: 4; } #playerbar #playernowbtn { order: 5; } #playerbar #playershuffle { order: 6; } #playerbar #playerrepeat { order: 7; }
+    #playerbar #playernext { order: 4; } #playerbar #playernowbtn, #playerbar #playerfav { order: 5; } #playerbar #playershuffle { order: 6; } #playerbar #playerrepeat { order: 7; }
     #playerbar #playertracks { order: 9; } #playerbar #playersettings { order: 10; } #playerbar #playerstatus { order: 11; }
   }
 .hsubtabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
