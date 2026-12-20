@@ -9,8 +9,8 @@ import { seamStart, seamArm, seamLeave, loopSeamSpans } from "../audio/transport
 import { seamParsePos, seamSpansText } from "../audio/seam.js";
 import { jumpToTick } from "../input/gestures.js";
 import { jumpBarCap } from "../input/gestures.js";
-import { playerSeek, playerSongLen, fmtClock, playerFavSet, playerListAdd, playerPlayList, playerPlaylistsOpen, playerBar } from "../player/player.js";
-import { listsLoaded, listsSorted, listById, listNameCheck, listCreate, listsFavPaths } from "../player/lists.js";
+import { playerSeek, playerSongLen, fmtClock, playerFavSet, playerListAdd, playerPlayList, playerPlaylistsOpen, playerBar, playerListCount } from "../player/player.js";
+import { listsLoaded, listsSorted, listById, listNameCheck, listCreate } from "../player/lists.js";
 import { PLAYER } from "../edition.js";
 import { editUndoPop } from "../ui/note-editor.js";
 import { editRedoPop } from "../ui/note-editor.js";
@@ -437,7 +437,7 @@ export const ASK_ACTIONS = [
        if (!playerPlayList(id, 0, op === "shuffle")) throw new Error(id === "fav" ? "no favorites to play" : "nothing in this playlist to play");
        return (op === "shuffle" ? "shuffling " : "playing ") + (id === "fav" ? "Favorites" : listById(id).name);
      }
-     if (op === "list") return ["Favorites · " + listsFavPaths().length, ...listsSorted().map(l => l.name + " · " + l.songs.length)].join("\n");
+     if (op === "list") return ["Favorites · " + playerListCount("fav"), ...listsSorted().map(l => l.name + " · " + playerListCount(l.id))].join("\n"); // the songs on this device, as the tab counts them
      playerPlaylistsOpen(name ? find() : null);
      return "showing " + (name ? (favName ? "Favorites" : listById(find()).name) : "Playlists");
    }},

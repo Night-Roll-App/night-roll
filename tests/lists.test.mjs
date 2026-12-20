@@ -496,3 +496,75 @@ test("lists: the Ask action playlist {op, name} — favorite, add, new, play, sh
   assert.equal(await act({action: "playlist", op: "show"}), "showing Playlists");
   assert.equal(app.run("S.player.plOpen"), null);
 });
+
+test("lists (review 1): a row plays the song it shows — the open page and Up next are drawn again after a heart or Ask, and a row drawn before the change still finds its song by path", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  app.run(`listsFavSet("${A}", true); listsFavSet("${C}", true)`); // Favorites = [Cave, Title]
+  app.run(`playerQueueStart(playerGames().find(g => g.title === "Blue Blur").songs, 0)`); await settle();
+  assert.equal(app.run("S.currentPath"), D, "Zone plays from its game");
+  app.run(`playerFavOpen()`);
+  assert.deepEqual(j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`)), ["Cave", "Title"]);
+  app.run(`globalThis.__oldCave = __byCls("pssong")[0]`);
+  app.el("playerfav").click(); // the dock's heart: Zone joins, newest first
+  assert.deepEqual(j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`)), ["Zone", "Cave", "Title"], "the page is drawn again");
+  app.run(`__oldCave.click()`); await settle();
+  assert.equal(app.run("S.currentPath"), C, "a row drawn before the heart still plays Cave, not Zone");
+  // Ask changes draw the open page too
+  app.run(`playerFavOpen()`);
+  await app.run(`askAct({do: [{action: "playlist", op: "unfavorite"}]})`);
+  assert.deepEqual(j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`)), ["Zone", "Title"], "Ask unfavorite: Cave leaves the open page");
+  // Up next: Favorites in order, Title playing; its heart off and back on moves it first (resync), the open Up next follows
+  app.run(`listsFavSet("${D}", false)`); // Favorites = [Title]
+  app.run(`listsFavSet("${C}", true)`); // [Cave, Title]
+  app.run(`playerPlayList("fav", 1)`); await settle();
+  assert.equal(app.run("S.currentPath"), A);
+  assert.deepEqual(runPaths(app), [C, A]);
+  app.run(`playerSheetOpen("queue")`);
+  app.run(`globalThis.__oldNext = __byCls("fitem").find(b => /Cave/.test(b.textContent))`);
+  assert.ok(app.run("!!__oldNext"), "Cave is in Up next (repeat all wraps to it, or it is listed)");
+  app.run(`playerFavTap("${A}", "Title")`); // off: Title plays on
+  app.run(`playerFavTap("${A}", "Title")`); // on again: newest first → [Title, Cave]
+  assert.deepEqual(runPaths(app), [A, C], "the run follows the list");
+  assert.deepEqual(j(app.run(`__byCls("fitem").map(b => b.textContent)`)).filter(t => /^\d+\. /.test(t)), ["1. Cave"], "Up next is drawn again");
+  app.run(`__oldNext.click()`); await settle();
+  assert.equal(app.run("S.currentPath"), C, "the row drawn before still plays Cave, not Title");
+});
+
+test("lists (review 2): Next before the lists load plays the game for now and keeps the stored playlist source", async () => {
+  const idb = makeFakeIdb();
+  const first = await createApp({edition: "player", idb});
+  first.run(CAT); quiet(first);
+  const id = first.run(`const id = listCreate("Mix"); listAdd(id, "${C}"); listAdd(id, "${A}"); id`);
+  first.run(`playerPlayList("${id}", 1)`); await settle();
+  assert.equal(first.store.get("nr-player-qsrc"), JSON.stringify({kind: "list", id}));
+  assert.equal(await first.run("songLS.flush()"), true);
+  const app = await createApp({edition: "player", idb, awaitStore: false, storage: Object.fromEntries(first.store)});
+  app.run(CAT); quiet(app);
+  assert.equal(app.run("listsLoaded()"), false, "the store is still opening");
+  app.run(`S.albumRun = null; S.currentPath = "${A}"; playerNext()`); await settle();
+  assert.deepEqual(runPaths(app), [A, B], "this run: its game");
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "game"});
+  assert.equal(app.store.get("nr-player-qsrc"), JSON.stringify({kind: "list", id}), "the stored source is not overwritten");
+  await app.run("kvOpen()"); await settle();
+  assert.ok(app.run("listsLoaded()"));
+  app.run(`S.albumRun = null; S.currentPath = "${A}"; S.player.queueSrc = JSON.parse(localStorage.getItem("nr-player-qsrc")); playerNext()`); await settle();
+  assert.deepEqual(runPaths(app), [C, A], "once loaded, the playlist again");
+});
+
+test("lists (review 3): a playlist cannot be called Favorites; Ask list counts only the songs on this device", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  assert.match(app.run(`listNameCheck("favorites")`), /Favorites is already a list here/);
+  assert.match(app.run(`listNameCheck(" FAVORITES ")`), /pick another name/);
+  assert.equal(app.run(`listCreate("Favorites")`), null);
+  await assert.rejects(app.run(`askAct({do: [{action: "playlist", op: "new", name: "Favorites"}]})`), /Favorites is already a list here/);
+  app.run(`playerSheetOpen("playlists"); __byId("playerplnew").click()`);
+  app.run(`__byId("playerplname").value = "Favorites"; __byId("playerplname").dispatchEvent({type: "input"})`);
+  assert.equal(app.run(`__byId("playerplnamego").disabled`), true);
+  assert.match(app.run(`__byId("playerplnamehint").textContent`), /Favorites is already a list here/, "the hint line says why");
+  const id = app.run(`const id = listCreate("Mix"); listAdd(id, "${A}"); listAdd(id, "albums/nes/gone/x.mid"); id`);
+  app.run(`listsFavSet("albums/nes/gone/y.mid", true); listsFavSet("${C}", true)`);
+  const r = await app.run(`askAct({do: [{action: "playlist", op: "list"}]}).then(r => r.final)`);
+  assert.equal(r, "Favorites · 1\nMix · 1", "hidden entries are not counted");
+});

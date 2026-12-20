@@ -386,7 +386,9 @@ export function playerQueueFromCurrent() { // Prev/Next with no run (after a rel
   if (!g) return null;
   const fromList = playerSrcSongs(S.player.queueSrc);
   const listed = !!fromList && fromList.some(([, p]) => p === S.currentPath);
-  if (!listed) playerQueueSrcSet({kind: "game"});
+  // the lists not read yet (Next right after a relaunch): this run is the game's, but the stored source stays — the
+  // playlist is still his once the store answers (review: a Next before kvOpen forgot it for good)
+  if (!listed) { if (listsLoaded()) playerQueueSrcSet({kind: "game"}); else S.player.queueSrc = {kind: "game"}; }
   const songs = listed ? fromList : playerListOf(g, S.currentPath); // an effect: the effects (from song 1 skipped song 1, review S3)
   const at = songs.findIndex(([, p]) => p === S.currentPath);
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
@@ -456,6 +458,20 @@ export function listQueuePrune() {
 function playerListsChanged(id) { // id: "fav" or a playlist's id
   const src = S.player.queueSrc;
   if (src && ((id === "fav" && src.kind === "fav") || (src.kind === "list" && src.id === id))) listQueueResync();
+  playerListsRedraw(id);
+}
+// The open sheet shows what changed (the heart, Add to playlist and Ask all come through playerListsChanged): Up next,
+// the Playlists tab, or that list's page, drawn again with the scroll kept. Rows also find their song by path when
+// tapped, so a draw that lags never plays another song
+function playerListsRedraw(id) {
+  const sh = $("playersheet"), body = $("playerbody");
+  if (!sh || !sh.classList.contains("on") || !body) return;
+  const t = S.player.tab;
+  const shows = t === "queue" || (t === "playlists" && (!S.player.plOpen || S.player.plOpen === id)) || (t === "library" && id === PLAYER_FAV && S.player.libGame === PLAYER_FAV);
+  if (!shows) return;
+  const top = body.scrollTop || 0;
+  playerSheetRender();
+  body.scrollTop = top;
 }
 export function playerFavSet(path, on) {
   listsFavSet(path, on);
@@ -1187,7 +1203,6 @@ export function playerFavTap(path, title) { // → on; the store, a playing Favo
   for (const b of S.player.hearts.get(path) || []) playerHeartPaint(b, path, b.psTitle || title);
   playerBar();
   setInfo(on ? "added to Favorites" : "removed from Favorites");
-  if (!on && playerFavPageOpen()) { const body = $("playerbody"), top = body ? body.scrollTop : 0; playerSheetRender(); if (body) body.scrollTop = top; } // the Favorites page: the song leaves it
   return on;
 }
 // a song row with its heart and "…" beside it (the "…" is the press and hold sheet's other way in). ctx: {listId} on a
@@ -1748,10 +1763,6 @@ function renderGamePage(body, g) {
 }
 // ---- Favorites (retro-player#14): Library › Favorites, and the Playlists tab's first row — the same page
 export const PLAYER_FAV = "fav"; // S.player.libGame while Library › Favorites is open (reopens after a relaunch, as Most played does)
-function playerFavPageOpen() {
-  const sh = $("playersheet");
-  return !!sh && sh.classList.contains("on") && ((S.player.tab === "library" && S.player.libGame === PLAYER_FAV) || (S.player.tab === "playlists" && S.player.plOpen === PLAYER_FAV));
-}
 export function playerFavOpen() { S.player.libGame = PLAYER_FAV; S.player.libFrom = null; playerPrefsSave(); playerSheetOpen("library"); } // the Library's Favorites button
 function plural(n, one) { return n + " " + one + (n === 1 ? "" : "s"); }
 // Favorites or a playlist ("fav" or its id), from the Library or the Playlists tab (back: where ‹ goes). Rows in the
@@ -1796,7 +1807,10 @@ function renderListPage(body, id, back) {
   if (l && S.player.plEdit) { renderListEdit(body, list, l, shown); return; }
   shown.forEach((x, i) => {
     const r = psSongRow(String(i + 1), x.title, x.g.title, null, x.path === S.currentPath);
-    playerHoldable(r, x.g, x.path, () => playerPlayList(id, i), fav ? null : {listId: id});
+    playerHoldable(r, x.g, x.path, () => { // by path at the tap: the list may have changed since this draw
+      const at = (playerSrcSongs(playerSrcOf(id)) || []).findIndex(([, p]) => p === x.path);
+      if (at >= 0) playerPlayList(id, at); else playerSheetRender();
+    }, fav ? null : {listId: id});
     list.appendChild(psSongLine(r, x.g, x.path, x.title, fav ? null : {listId: id}));
   });
   body.appendChild(list);
@@ -2189,7 +2203,11 @@ function renderQueue(body) {
     : "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
   body.appendChild(why);
   if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
-  next.forEach((i, n) => body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { albumPlayIdx(i); playerProgress(); playerSheetClose(); })));
+  next.forEach((i, n) => { const p = run.list[i][1]; body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { // by path at the tap (the run may have changed since this draw)
+    const r = S.albumRun, at = r && r.album === "queue" ? r.list.findIndex(s => s[1] === p) : -1;
+    if (at < 0) { playerSheetRender(); return; }
+    albumPlayIdx(at); playerProgress(); playerSheetClose();
+  })); });
 }
 // "Game · Composer · 3 of 75": the composer when the song names one (filled in place when its file's read lands)
 export function playerQueueLineFill(el, g) {

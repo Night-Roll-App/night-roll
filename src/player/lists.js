@@ -102,6 +102,7 @@ export function listNameCheck(name, exceptId) {
   if (!n) return "Type a name for the playlist.";
   if (n.length > LIST_NAME_MAX) return "At most " + LIST_NAME_MAX + " characters.";
   const low = n.toLowerCase();
+  if (low === "favorites") return "Favorites is already a list here: pick another name."; // the heart's list has that name (two Favorites rows, and Ask could reach only one)
   if (listsView().lists.some(l => l.id !== exceptId && l.name.toLowerCase() === low)) return "You already have a playlist called that.";
   return "";
 }
