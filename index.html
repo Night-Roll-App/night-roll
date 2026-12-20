@@ -1150,13 +1150,14 @@
   </div>
 </div>
 
-<!-- the Retro Player's one sheet: Library / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
+<!-- the Retro Player's one sheet: Library / Playlists / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
 <div class="overlay" id="playersheet" role="dialog" aria-label="Player">
   <div class="sheet help" id="playerpage">
     <button class="sheetx" id="playerclose" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
     <h2 id="playerhead"><span class="wmtitle" id="playertitle">Library</span><button id="playerimport" class="primary" aria-label="Import">＋ Import</button></h2>
     <div id="playertabs" role="tablist" aria-label="Player section">
       <button id="ptab-library" role="tab" aria-selected="true" class="on">Library</button>
+      <button id="ptab-playlists" role="tab" aria-selected="false">Playlists</button>
       <button id="ptab-queue" role="tab" aria-selected="false">Up next</button>
       <button id="ptab-tracks" role="tab" aria-selected="false">Tracks</button>
       <button id="ptab-settings" role="tab" aria-selected="false">Settings</button>

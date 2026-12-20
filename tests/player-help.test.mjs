@@ -251,7 +251,7 @@ test("help model: snapshots are the whole text so far; stale ids are ignored; a 
 
 test("Help tab: replaces About (anything still holding \"about\" opens Help); asking shows the answer with the entry's chip; a source question gets the fixed answer without the model", async () => {
   const {app, asks, snapshot, of} = await shellApp();
-  assert.deepEqual(j(app.run("PLAYER_TABS")), ["library", "queue", "tracks", "settings", "help"]);
+  assert.deepEqual(j(app.run("PLAYER_TABS")), ["library", "playlists", "queue", "tracks", "settings", "help"]);
   app.run('S.player.tab = "about"; playerSheetRender()');
   assert.equal(app.run("S.player.tab"), "help", "a stored \"about\" is Help now");
   app.run('playerSheetOpen("about")');

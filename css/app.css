@@ -1960,6 +1960,15 @@
   #playerbody .pslistmeta { margin: 0 0 4px; }
   #playerbody .pslistacts { margin: 4px 0 10px; }
   #playerbody .pslistacts.three { grid-template-columns: 1fr 1fr 1fr; }
+  /* the Playlists tab: Kept on this iPhone · New playlist, then a row per list (an icon in place of a cover) */
+  #playerbody .psplbar { margin-bottom: 6px; }
+  .psplicon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--grid); color: var(--dim); }
+  .psplicon .pico { width: 22px; height: 22px; }
+  /* New playlist / Rename: the Composer form's field; a Primary that cannot act yet is the style guide's Disabled (shown, panel2 + dim) */
+  #playermenu .psfield { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 1rem; }
+  #playermenu .psfield:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #playermenu .psformbtns button.primary:disabled { background: var(--panel2); color: var(--dim); border-color: transparent; opacity: 1; }
+  .psformbtns #playerplnamecancel { margin-left: auto; }
   #playerbody .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }
@@ -2063,7 +2072,7 @@
     #playerstatus { position: absolute; top: calc(100% + 6px); left: 8px; right: 8px; z-index: 30; width: auto; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--grid); pointer-events: none; transition: opacity .4s; }
     #playerstatus.stale { opacity: 0; }
     body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
-    body[data-edition="player"] #playertabs button { flex: 1 0 auto; padding: 4px 8px; font-size: 0.875rem; }
+    body[data-edition="player"] #playertabs button { flex: 1 0 auto; padding: 4px 6px; font-size: 0.8125rem; } /* six tabs on one line at 375-390 pt (Playlists joined, retro-player#14) */
   }
   /* portrait phone: title bar on top, the transport docked at the bottom over the home indicator */
   @media (max-width: 480px) and (min-height: 501px) {

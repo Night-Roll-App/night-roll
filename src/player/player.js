@@ -52,7 +52,7 @@ import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFav
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
-export const PLAYER_TABS = ["library", "queue", "tracks", "settings", "help"];
+export const PLAYER_TABS = ["library", "playlists", "queue", "tracks", "settings", "help"];
 export function playerTabOf(t) { return t === "about" ? "help" : PLAYER_TABS.includes(t) ? t : "library"; } // "about" was this tab's name: anything that still holds it opens Help
 export const REPEAT_MODES = ["all", "one", "off"];
 export const FORMATS = "NSF · NSFe · GBS · SPC · VGM · VGZ · PSF · PSF2 · USF · MIDI · zip · 7z · rar · rsn";
@@ -818,6 +818,7 @@ export function playerSheetRender() {
   const tab = S.player.tab;
   if (tab === "library" && !songLS.ready()) body.appendChild(head("Loading your library…")); // drawn again once the song store answers (initPlayer1)
   else if (tab === "library") renderLibrary(body);
+  else if (tab === "playlists") renderPlaylists(body);
   else if (tab === "queue") renderQueue(body);
   else if (tab === "tracks") renderTracks(body);
   else if (tab === "settings") renderSettings(body);
@@ -832,7 +833,7 @@ function head(text) { const h = document.createElement("div"); h.className = "ps
 // ---- the Library (docs/plans/2026-12-03-retro-ui.md, Josh #1621: titles were cut by three buttons on every row, and
 // opening a game did not help). A row is the whole title, wrapping, a grey "system · songs" line and one "…"; a tap
 // opens the game's own page (Play and Shuffle in words, one tap per song); "…" and a long press open the same list.
-export const PLAYER_TAB_NAMES = {library: "Library", queue: "Up next", tracks: "Tracks", settings: "Settings", help: "Help"};
+export const PLAYER_TAB_NAMES = {library: "Library", playlists: "Playlists", queue: "Up next", tracks: "Tracks", settings: "Settings", help: "Help"};
 export const PLAYER_LONGPRESS_MS = 500, PLAYER_LONGPRESS_SLOP = 10; // fires at 500 ms; a finger that moves 10 px is a scroll
 export function playerDeviceWord() { // the Remove line names the device the songs leave: "this iPhone" / "this iPad"
   const n = typeof navigator !== "undefined" && navigator ? navigator : {};
@@ -1250,11 +1251,13 @@ export function playerTrackMenuItems(g, path) {
   return [isFx ? {label: "Move to songs", icon: PICO.up, run: () => playerMoveTrack(g, path, false)} : {label: "Move to sound effects", icon: PICO.down, run: () => playerMoveTrack(g, path, true)},
     ...(isFx ? [] : [{label: "Composer…", icon: PICO.person, run: from => playerComposerOpen(g, path, from)}])]; // effects carry no composer (plan Q8)
 }
-// a song's "…" and its press and hold, on every game (bundled too): Favorites, then an imported game's own lines.
-// ctx: {listId} on a playlist's page
+// a song's "…" and its press and hold, on every game (bundled too): Favorites, Add to playlist…, on a playlist's page
+// Remove from this playlist, then an imported game's own lines. ctx: {listId} on a playlist's page
 export function playerSongMenuItems(g, path, ctx) {
   const fav = listIsFav(path), title = playerSongTitle(g, path);
-  const items = [{label: fav ? "Remove from favorites" : "Add to favorites", icon: PICO.heart, run: () => playerFavTap(path, title)}];
+  const items = [{label: fav ? "Remove from favorites" : "Add to favorites", icon: PICO.heart, run: () => playerFavTap(path, title)},
+    {label: "Add to playlist…", icon: PICO.plus, run: from => playerAddToListOpen(g, path, from)}];
+  if (ctx && ctx.listId && listById(ctx.listId)) items.push({label: "Remove from this playlist", icon: PICO.trash, run: () => { playerListRemove(ctx.listId, path); playerSheetRender(); }}); // nothing is lost: the song stays in the Library
   return items.concat(playerTrackMenuItems(g, path));
 }
 export function playerSongTitle(g, path) { const s = g && g.all.find(([, p]) => p === path); return s ? s[0] : songTitleOf(path); } // the Library's title (a bundled song's is its catalog's)
@@ -1285,7 +1288,7 @@ export function playerMenuShow(headEls, items, label, from) {
   for (const it of items) {
     if (it.heading) { const h = document.createElement("div"); h.className = "psmenuhd"; h.textContent = it.heading; body.appendChild(h); continue; }
     const b = document.createElement("button"); b.className = "psmenuitem" + (it.cls ? " " + it.cls : "");
-    b.setAttribute("role", it.checked === undefined ? "menuitem" : "menuitemradio");
+    b.setAttribute("role", it.checked === undefined ? "menuitem" : it.box ? "menuitemcheckbox" : "menuitemradio"); // box: a tick that turns on and off on its own (Add to playlist)
     if (it.checked !== undefined) b.setAttribute("aria-checked", String(it.checked));
     if (it.text === undefined) b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
     else { // it.text, it.meta: words that are not ours (a playlist's name), set as text, never markup
@@ -1761,9 +1764,9 @@ function renderListPage(body, id, back) {
   bk.innerHTML = '<span aria-hidden="true">‹</span> ' + to; bk.setAttribute("aria-label", "Back to " + to);
   bk.addEventListener("click", back === "playlists" ? () => { playerPlOpenSet(null); playerSheetRender(); } : playerGameBack);
   bar.appendChild(bk);
-  const t = document.createElement("h3"); t.className = "psgamename pslistname"; t.id = "playerlistname"; t.textContent = fav ? "Favorites" : l.name; // his words: text only
+  const t = document.createElement("h3"); t.className = "psgamename pslistname"; t.id = "playerlistname"; t.textContent = fav ? "Favorites" : l ? l.name : ""; // his words: text only
   body.append(bar, t);
-  if (!listsLoaded()) { body.appendChild(head("Loading…")); return; } // never the empty line over a store not read yet
+  if (!listsLoaded() || (!fav && !l)) { body.appendChild(head("Loading…")); return; } // never the empty line over a store not read yet
   const paths = fav ? listsFavPaths() : l.songs.slice();
   const shown = listsResolve(playerGames(), paths), hidden = paths.length - shown.length;
   const meta = document.createElement("p"); meta.className = "meta pstatus pslistmeta"; meta.id = "playerlistmeta";
@@ -1788,6 +1791,117 @@ function renderListPage(body, id, back) {
     list.appendChild(psSongLine(r, x.g, x.path, x.title, fav ? null : {listId: id}));
   });
   body.appendChild(list);
+}
+// ---- the Playlists tab (retro-player#14): New playlist, Favorites first, then the playlists A–Z with their song counts
+// (songs in the Library now; one not here is not counted). The open page (S.player.plOpen) reopens after a relaunch.
+export function playerListCount(id) { const s = playerSrcSongs(playerSrcOf(id)); return s ? s.length : 0; }
+function renderPlaylists(body) {
+  const open = S.player.plOpen;
+  if (open && (open === PLAYER_FAV || listById(open) || !listsLoaded())) { renderListPage(body, open, "playlists"); return; }
+  if (open) playerPlOpenSet(null); // a playlist that went
+  const top = document.createElement("div"); top.className = "pssortrow pstools psplbar";
+  const note = document.createElement("span"); note.className = "meta pstatus"; note.textContent = "Kept on this " + playerDeviceWord();
+  const nb = document.createElement("button"); nb.id = "playerplnew"; nb.className = "psmostbtn"; nb.innerHTML = pico(PICO.plus) + "<span>New playlist</span>";
+  nb.addEventListener("click", () => playerListNameOpen({}, nb));
+  top.append(note, nb);
+  body.appendChild(top);
+  if (!listsLoaded()) { body.appendChild(head("Loading…")); return; }
+  const list = document.createElement("div"); list.id = "playerpllist"; body.appendChild(list);
+  const row = (id, name, icon) => {
+    const r = document.createElement("div"); r.className = "psrow psplrow";
+    const main = document.createElement("button"); main.className = "psrowmain";
+    const ic = document.createElement("span"); ic.className = "psplicon"; ic.setAttribute("aria-hidden", "true"); ic.innerHTML = pico(icon);
+    const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = name; // his words: text only
+    const n = playerListCount(id);
+    const m = document.createElement("span"); m.className = "psrowmeta"; m.textContent = plural(n, "song");
+    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, m);
+    main.append(ic, tx);
+    main.setAttribute("aria-label", name + ", " + plural(n, "song"));
+    main.addEventListener("click", () => { playerPlOpenSet(id); playerSheetRender(); const b = $("playerbody"); if (b) b.scrollTop = 0; });
+    r.appendChild(main);
+    if (id !== PLAYER_FAV) {
+      const more = document.createElement("button"); more.className = "psmore"; more.textContent = "…"; more.setAttribute("aria-label", "More for " + name);
+      more.addEventListener("click", () => playerListMenu(listById(id), more));
+      r.appendChild(more);
+    }
+    list.appendChild(r);
+  };
+  row(PLAYER_FAV, "Favorites", PICO.heart);
+  const all = listsSorted();
+  for (const l of all) row(l.id, l.name, PICO.mark);
+  if (!all.length) body.appendChild(head("No playlists yet. Press and hold a song, or tap its …, then Add to playlist."));
+}
+export function playerPlaylistsOpen(id) { playerPlOpenSet(id || null); playerSheetOpen("playlists"); } // the tab, or one playlist's page ("fav" = Favorites)
+// a playlist's "…" (the tab's row, its page): Play, Shuffle, Rename…
+export function playerListMenuItems(l) {
+  return [
+    {label: "Play", icon: PICO.play, run: () => playerPlayList(l.id, 0)},
+    {label: "Shuffle", icon: PICO.shuffle, run: () => playerPlayList(l.id, 0, true)},
+    {label: "Rename…", icon: PICO.pencil, run: from => playerListNameOpen({id: l.id}, from)},
+  ];
+}
+export function playerListMenu(l, from) {
+  if (!l) return;
+  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = l.name;
+  const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = plural(playerListCount(l.id), "song");
+  playerMenuShow([t, m], playerListMenuItems(l), "More for " + l.name, from);
+}
+// Add to playlist…: a tick per playlist (a tap adds, or takes out one already ticked, and the sheet closes), then
+// New playlist… which makes one and adds the song to it
+export function playerAddToListOpen(g, path, from) {
+  const title = playerSongTitle(g, path);
+  const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = title;
+  const m = document.createElement("span"); m.className = "psmenumeta"; m.textContent = g.title;
+  const items = [];
+  if (!listsLoaded()) items.push({heading: "Loading…"});
+  else for (const l of listsSorted()) {
+    const has = l.songs.includes(path);
+    items.push({text: l.name, meta: plural(playerListCount(l.id), "song"), checked: has, box: true, run: () => { if (listHas(l.id, path)) playerListRemove(l.id, path); else playerListAdd(l.id, path); if ($("playersheet").classList.contains("on")) playerSheetRender(); }});
+  }
+  items.push({label: "New playlist…", icon: PICO.plus, run: f => playerListNameOpen({path, g}, f)});
+  playerMenuShow([t, m], items, "Add " + title + " to a playlist", from);
+}
+// New playlist / Rename: a form in the same sheet (the Composer's pattern). opts: {path, g} = make one and add that
+// song; {id} = rename. An empty or taken name: the Primary is shown, disabled, and the line under the field says why.
+export function playerListNameOpen(opts, from) {
+  const l = opts.id ? listById(opts.id) : null;
+  if (opts.id && !l) return;
+  const head1 = document.createElement("div"); head1.className = "psmenutitle"; head1.textContent = l ? "Rename playlist" : "New playlist";
+  const meta = document.createElement("span"); meta.className = "psmenumeta";
+  meta.textContent = l ? l.name : opts.path ? "With " + playerSongTitle(opts.g, opts.path) : "Kept on this " + playerDeviceWord();
+  playerMenuShow([head1, meta], [], l ? "Rename " + l.name : "New playlist", from);
+  const body = $("playermenubody"); body.removeAttribute("role"); body.classList.add("psform");
+  const lab = document.createElement("label"); lab.className = "psformlabel"; lab.htmlFor = "playerplname"; lab.textContent = "Playlist name";
+  const inp = document.createElement("input"); inp.type = "text"; inp.id = "playerplname"; inp.className = "psfield"; inp.value = l ? l.name : ""; inp.autocomplete = "off"; inp.maxLength = LIST_NAME_MAX; inp.setAttribute("autocapitalize", "sentences");
+  const hint = document.createElement("p"); hint.className = "psmenumeta psformhint"; hint.id = "playerplnamehint"; hint.setAttribute("aria-live", "polite");
+  inp.setAttribute("aria-describedby", "playerplnamehint");
+  const row = document.createElement("div"); row.className = "psformbtns";
+  const go = document.createElement("button"); go.className = "primary"; go.id = "playerplnamego"; go.textContent = l ? "Save" : opts.path ? "Create and add" : "Create";
+  const check = () => { // a rename to its own name is no change: Save stays on (it just closes)
+    const why = listNameCheck(inp.value, l ? l.id : undefined);
+    go.disabled = !!why;
+    hint.textContent = why || (l ? "" : opts.path ? "The song goes in it." : "Add songs with a song's … or press and hold.");
+    return !why;
+  };
+  go.addEventListener("click", () => {
+    if (!check()) return;
+    const name = inp.value.trim();
+    if (l) { if (name !== l.name) { listRename(l.id, name); setInfo("renamed to " + name); } }
+    else {
+      const id = listCreate(name);
+      if (!id) return;
+      if (opts.path) playerListAdd(id, opts.path); else setInfo("made " + name);
+    }
+    playerMenuClose(); playerSheetRender(); playerBar();
+  });
+  inp.addEventListener("input", check);
+  inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); go.click(); } }); // Return = the Primary
+  const cancel = document.createElement("button"); cancel.id = "playerplnamecancel"; cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => playerMenuClose());
+  row.append(go, cancel);
+  body.append(lab, inp, hint, row);
+  check();
+  if (!softFocus(inp, true)) try { go.focus({preventScroll: true}); } catch (err) {}
 }
 // ---- listening time and plays (docs/plans/2026-12-14-retro-listening.md; the numbers are ./listen.js's)
 export const PLAYER_MOST = "most"; // S.player.libGame while Library › Most played is open (reopens after a relaunch, as a game page does)

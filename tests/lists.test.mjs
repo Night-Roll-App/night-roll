@@ -252,6 +252,19 @@ test("lists: a playlist name is text, never markup", async () => {
   assert.equal(app.run(`__byCls("psmimeta", ${item})[0].textContent`), "3 songs");
   assert.equal(app.run(`${item}.getAttribute("aria-label")`), EVIL + ", 3 songs");
   assert.ok(!/<img/.test(app.run(`${item}.innerHTML`)), "no markup from the name");
+  // a real playlist with that name: the Add sheet, the tab, its page, its "…" sheet, Up next
+  const id = app.run(`const id = listCreate(${JSON.stringify(EVIL)}); listAdd(id, "${A}"); id`);
+  app.run(`playerAddToListOpen(playerGames().find(g => g.title === "Sky Quest"), "${B}", null)`);
+  assert.equal(app.run(`__byCls("psmilbl", ${item})[0].textContent`), EVIL, "the Add sheet");
+  app.run(`playerSheetOpen("playlists")`);
+  assert.equal(app.run(`__byCls("psrowtitle", __byCls("psplrow")[1])[0].textContent`), EVIL, "the tab");
+  app.run(`playerListMenu(listById("${id}"), null)`);
+  assert.equal(app.run(`__byCls("psmenutitle", document.getElementById("playermenuhead"))[0].textContent`), EVIL, "its … sheet's head");
+  app.run(`playerPlaylistsOpen("${id}")`);
+  assert.equal(app.run(`__byId("playerlistname").textContent`), EVIL, "its page");
+  quiet(app);
+  app.run(`playerPlayList("${id}", 0); playerSheetOpen("queue")`); await settle();
+  assert.equal(app.run('__byId("playerqwhy").textContent'), "Playing from " + EVIL + ". These play after this song; tap one to jump to it.");
 });
 
 test("lists: a heart adds and removes a favorite on a song row, the dock and Up next; Library › Favorites plays and shuffles them", async () => {
@@ -320,4 +333,68 @@ test("lists: a heart adds and removes a favorite on a song row, the dock and Up 
   assert.equal(app.run(`__byCls("pshead").map(h => h.textContent).join("|")`), "No favorites yet. Tap the heart on a song.");
   app.run(`__byId("playerback").click()`);
   assert.equal(app.run("S.player.libGame"), null, "‹ Library");
+});
+
+test("lists: press and hold or … › Add to playlist picks one or makes a new one; the Playlists tab lists them with their song counts", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  const menuItems = () => j(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody")).map(b => [(__byCls("psmilbl", b)[0] || b).textContent, b.getAttribute("aria-checked")])`));
+  const tapItem = i => app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[${i}].click()`);
+  const tabRows = () => j(app.run(`__byCls("psplrow").map(r => __byCls("psrowtitle", r)[0].textContent + " · " + __byCls("psrowmeta", r)[0].textContent)`));
+  app.run(`playerSheetOpen("playlists")`);
+  assert.equal(app.el("ptab-playlists").getAttribute("aria-selected"), "true");
+  assert.deepEqual(tabRows(), ["Favorites · 0 songs"]);
+  assert.match(app.run(`__byCls("pshead").map(h => h.textContent).join("|")`), /No playlists yet\. Press and hold a song, or tap its …, then Add to playlist\./);
+  // New playlist: empty = Create shown but disabled, the reason under the field
+  app.run(`__byId("playerplnew").click()`);
+  assert.equal(app.run(`__byId("playerplnamego").textContent`), "Create");
+  assert.equal(app.run(`__byId("playerplnamego").disabled`), true);
+  assert.match(app.run(`__byId("playerplnamehint").textContent`), /Type a name/);
+  app.run(`__byId("playerplname").value = "Road trip"; __byId("playerplname").dispatchEvent({type: "input"})`);
+  assert.equal(app.run(`__byId("playerplnamego").disabled`), false);
+  app.run(`__byId("playerplnamego").click()`);
+  assert.equal(app.run("S.infoFull"), "made Road trip");
+  assert.deepEqual(tabRows(), ["Favorites · 0 songs", "Road trip · 0 songs"]);
+  // a song's … › Add to playlist…: a tick per playlist, then New playlist…
+  const g = `playerGames().find(g => g.title === "Sky Quest")`;
+  app.run(`playerTrackMenu(${g}, "${A}", null)`);
+  assert.deepEqual(menuItems().map(x => x[0]), ["Add to favorites", "Add to playlist…"], "a bundled song: Favorites and playlists");
+  tapItem(1);
+  assert.deepEqual(menuItems(), [["Road trip", "false"], ["New playlist…", null]]);
+  assert.equal(app.run(`__byCls("psmimeta", document.getElementById("playermenubody"))[0].textContent`), "0 songs");
+  tapItem(0);
+  assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), false, "the sheet closes");
+  assert.equal(app.run("S.infoFull"), "added to Road trip");
+  app.run(`playerAddToListOpen(${g}, "${A}", null)`);
+  assert.deepEqual(menuItems()[0], ["Road trip", "true"], "ticked: the song is in it");
+  assert.equal(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].getAttribute("role")`), "menuitemcheckbox");
+  // New playlist… from a song: Create and add; a taken name (any case) is refused
+  tapItem(1);
+  assert.equal(app.run(`__byId("playerplnamego").textContent`), "Create and add");
+  app.run(`__byId("playerplname").value = "ROAD TRIP"; __byId("playerplname").dispatchEvent({type: "input"})`);
+  assert.equal(app.run(`__byId("playerplnamego").disabled`), true);
+  assert.match(app.run(`__byId("playerplnamehint").textContent`), /already have a playlist called that/);
+  app.run(`__byId("playerplname").value = "Night drive"; __byId("playerplname").dispatchEvent({type: "input"}); __byId("playerplname").dispatchEvent({type: "keydown", key: "Enter"})`); // Return = Create and add
+  assert.equal(app.run("S.infoFull"), "added to Night drive");
+  app.run(`playerTrackMenu(playerGames().find(g => g.title === "Cave Run"), "${C}", null)`); tapItem(1); tapItem(0); // Cave → Night drive (A–Z: the first line)
+  app.run(`playerSheetOpen("playlists")`);
+  assert.deepEqual(tabRows(), ["Favorites · 0 songs", "Night drive · 2 songs", "Road trip · 1 song"], "Favorites first, then A–Z with counts");
+  // a ticked line taken out again
+  app.run(`playerAddToListOpen(${g}, "${A}", null)`); tapItem(1);
+  assert.match(app.run("S.infoFull"), /^removed from Road trip/);
+  assert.deepEqual(tabRows()[2], "Road trip · 0 songs");
+  // a playlist's page opens from its row and reopens after a relaunch
+  app.run(`__byCls("psrowmain", __byCls("psplrow")[1])[0].click()`);
+  const night = app.run(`listsSorted()[0].id`);
+  assert.equal(app.run("S.player.plOpen"), night);
+  assert.equal(app.store.get("nr-player-plopen"), night);
+  assert.equal(app.run(`__byId("playerlistname").textContent`), "Night drive");
+  assert.equal(app.run(`__byId("playerlistmeta").textContent`), "2 songs · 2 games");
+  app.run(`__byId("playerback").click()`);
+  assert.equal(app.run("S.player.plOpen"), null, "‹ Playlists");
+  // the playlist's … on the tab: Play, Shuffle, Rename…
+  app.run(`__byCls("psmore", __byCls("psplrow")[1])[0].click()`);
+  assert.deepEqual(menuItems().slice(0, 3).map(x => x[0]), ["Play", "Shuffle", "Rename…"]);
+  tapItem(0); await settle();
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "list", id: night});
 });
