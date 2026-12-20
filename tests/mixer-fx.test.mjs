@@ -386,3 +386,33 @@ test("T13 UI: a published song with no local copy shows its effects disabled wit
     assert.equal(val(`localStorage.getItem("ff1roll-mixer-fx")`), null, "a disabled button does nothing");
   } finally { closeMixerVm(); teardown(); }
 });
+
+test("T15 Ask set_effects: sets a track's send and EQ and the master's size and limiter as one undo step; bad values and unknown tracks are errors that change nothing; a capture refuses; the AI sees the values", async () => {
+  installSong();
+  try {
+    run(`S.editUndo = [];`);
+    const r = await run(`askAct({do: [{action: "set_effects", track: "lead", reverb: 0.4, eq_low: 3, eq_high: "-2.5 dB", reverb_size: 2.2, limiter: true}]})`);
+    assert.match(String(r), /lead: reverb 40%, low \+3 dB, high \u22122\.5 dB, reverb size 2\.2 s, limiter on/);
+    assert.equal(val(`S.editUndo.length`), 1, "one undo for the whole call");
+    assert.equal(dirText("lead"), "track: lead rev=0.4 eq=3,0,-2.5");
+    assert.equal(mixText(), "mix: revsize=2.2 limiter=1");
+    assert.match(val(`askEffectsLine()`), /^effects \(Mixer; set_effects changes them\): lead reverb 40%, EQ low \+3 dB, mid 0 dB, high -2\.5 dB; master reverb size 2\.2 s, limiter on$/);
+    run(`editUndoPop()`);
+    assert.deepEqual([dirText("lead"), mixText(), val(`askEffectsLine()`)], [null, null, null], "one ⟲ takes it all back");
+    // errors, nothing changed
+    for (const [args, re] of [[`track: "lead", reverb: 35`, /reverb must be 0 to 1/], [`track: "lead", eq_mid: 20`, /eq_mid must be −12 to 12 dB/],
+                              [`reverb_size: 9`, /reverb_size must be 0\.3 to 4 seconds/], [`track: "kazoo", reverb: 0.2`, /lead|bass/], [`reverb: 0.2`, /say which track/], [`track: "lead"`, /say what to change/]]) {
+      await assert.rejects(run(`askAct({do: [{action: "set_effects", ${args}}]})`), re, args);
+    }
+    assert.equal(val(`S.editUndo.length`), 0);
+    assert.equal(dirText("lead"), null);
+    assert.ok(val(`ASK_ACTIONS.some(d => d.name === "set_effects" && /0 to 1/.test(d.spec) && /dB/.test(d.spec) && d.example && d.say)`));
+    const help = readFileSync(new URL("../help/help.html", import.meta.url), "utf8");
+    assert.ok(help.includes("set_effects"), "Help → AI commands lists it (tools/build_ask_help.mjs)");
+    assert.ok(help.includes("<dt>Mixer effects</dt>"), "the Help entry");
+  } finally { teardown(); }
+  installSong(CAP, {draft: false});
+  try {
+    await assert.rejects(run(`askAct({do: [{action: "set_effects", track: "lead", reverb: 0.2}]})`), /locked|capture|own songs/);
+  } finally { teardown(); }
+});
