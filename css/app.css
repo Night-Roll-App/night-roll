@@ -1716,8 +1716,10 @@
   #playergame { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* a playlist's "3 of 8 in <name>" (a name runs to 60 characters) gives way first: it shrinks with an ellipsis, the game
      keeps at least a few letters, the time never moves (UI review 1) */
-  #playernowbtn .psub > #playergame:not(:empty) { flex: 0 1 auto; min-width: 3.5em; }
-  #playernowbtn .psub > #playerpos { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #playernowbtn .psub > #playergame:not(:empty) { flex: 0 1 auto; min-width: 2.5em; }
+  #playernowbtn .psub > #playerpos { flex: none; white-space: nowrap; } /* "2 of 3" is never cut (UI review 2) */
+  #playernowbtn .psub > #playerposlist { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); } /* "in Road trip" shares the shrinking with the game */
+  #playerposlist:empty { display: none; }
   #playernowbtn .psub > #playertime { flex: none; }
   #playerbar #playernowbtn { overflow: hidden; }
   #playerpos, #playertime { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }

@@ -146,7 +146,7 @@ test("lists: a playlist across games is the queue: Next, Previous, Shuffle and R
   assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "list", id});
   assert.equal(app.store.get("nr-player-qsrc"), JSON.stringify({kind: "list", id}), "kept for a relaunch");
   app.run("playerBar()");
-  assert.equal(app.el("playerpos").textContent, "1 of 4 in Trip");
+  assert.deepEqual([app.el("playerpos").textContent, app.el("playerposlist").textContent], ["1 of 4", "in Trip"], "the count never shrinks; the list name is its own span");
   app.run("playerNext()"); await settle();
   assert.equal(app.run("S.currentPath"), C, "Next: the playlist's next song, another game's");
   app.winDispatch({type: "nr-remote-command", name: "next"}); await settle();
@@ -577,7 +577,7 @@ test("lists (UI review 1): the now-playing line recounts after every edit and na
   app.run(CAT); quiet(app); app.run(FIND);
   const id = app.run(`const id = listCreate("Road trip"); for (const p of ${JSON.stringify([A, C, D, B])}) listAdd(id, p); id`);
   app.run(`playerPlayList("${id}", 0)`); await settle();
-  const pos = () => { app.run("playerBar()"); return app.el("playerpos").textContent; }; // the run draws the dock on its own state changes; drawn here for the read
+  const pos = () => { app.run("playerBar()"); return [app.el("playerpos").textContent, app.el("playerposlist").textContent].filter(Boolean).join(" "); }; // "1 of 4" never shrinks; "in Road trip" is its own span // the run draws the dock on its own state changes; drawn here for the read
   assert.equal(pos(), "1 of 4 in Road trip");
   app.run(`playerListRemove("${id}", "${D}")`);
   assert.equal(pos(), "1 of 3 in Road trip", "a song taken out: counted again at once");
@@ -609,6 +609,14 @@ test("lists (UI review 1): the now-playing line recounts after every edit and na
   app.run(`S.player.holdLift = {down: false, at: performance.now() - 1000, start: 0}`);
   app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].dispatchEvent({type: "click", detail: 1})`);
   assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), false, "a later tap works");
+  // the hold's lift over the backdrop is not a dismiss either (UI review 2); a later tap there closes the sheet
+  app.run(`S.player.holdLift = {down: true, at: 0, start: performance.now()}`);
+  app.run(`playerTrackMenu(playerGames().find(g => g.title === "Cave Run"), "${C}", null)`);
+  app.run(`const ov = document.getElementById("playermenu"); ov.dispatchEvent({type: "click", detail: 1, target: ov})`);
+  assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), true, "the lift on the backdrop closes nothing");
+  app.run(`S.player.holdLift = {down: false, at: performance.now() - 1000, start: 0}`);
+  app.run(`const ov = document.getElementById("playermenu"); ov.dispatchEvent({type: "click", detail: 1, target: ov})`);
+  assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), false, "a later tap on the backdrop closes it");
   // New playlist / Rename: the field has focus; Rename selects its text
   app.run(`globalThis.__mk = document.createElement; globalThis.__seen = []; document.createElement = t => { const el = __mk.call(document, t); if (t === "input") { el.focus = () => __seen.push("focus:" + el.id); el.select = () => __seen.push("select:" + el.id); } return el; }`); // the harness keeps no focus: record the calls
   app.run(`playerListNameOpen({}, null)`);

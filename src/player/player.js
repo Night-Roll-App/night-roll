@@ -630,7 +630,9 @@ export function playerBar() {
   const game = S.currentPath ? gameOfPath(playerGames(), S.currentPath) : null;
   now.textContent = S.currentPath ? songTitleOf(S.currentPath) : "Night Roll Retro Player";
   $("playergame").textContent = game ? game.title : "";
-  $("playerpos").textContent = run ? playerPosLine(run) : "";
+  $("playerpos").textContent = run ? (run.idx + 1) + " of " + run.list.length : ""; // never shrinks (UI review 2)
+  const inName = run ? playerPosLine(run).slice(String($("playerpos").textContent).length) : "";
+  $("playerposlist").textContent = inName.trim(); // "in Road trip": shrinks with the game name
   const fav = $("playerfav");
   if (fav) { // the playing song's heart; no song open: shown, disabled
     const on = !!S.currentPath && listIsFav(S.currentPath), t = S.currentPath ? songTitleOf(S.currentPath) : "";
@@ -2557,7 +2559,7 @@ export function initPlayer1() {
   if (brand) playerBrandPaint(brand);
   $("playerlib").addEventListener("click", () => playerLibraryOpen());
   $("playerimport").addEventListener("click", () => playerImportTap());
-  $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
+  $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget && !(e.detail > 0 && playerHoldLifting())) playerMenuClose(); }); // the hold's own lift over the backdrop is not a dismiss (UI review 2)
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
   $("playermenu").addEventListener("keydown", e => { // Tab stays inside the open sheet (the bar's controls sit outside the inert page)
     if (e.key !== "Tab") return;
