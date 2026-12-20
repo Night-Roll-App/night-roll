@@ -200,15 +200,15 @@ test("lists: a one-game playlist is not turned into the whole game by a resync; 
   app.run("S.loadCalls = []");
   assert.equal(app.run(`playerListAdd("${id}", "${A}")`), "added");
   assert.deepEqual(runPaths(app), [B, A], "an add joins Up next");
-  assert.equal(app.run("S.infoFull"), "added to Sky");
+  assert.equal(app.run("S.infoFull"), "Added Title to Sky");
   assert.equal(app.run(`playerListAdd("${id}", "${A}")`), "already");
-  assert.equal(app.run("S.infoFull"), "already in Sky");
+  assert.equal(app.run("S.infoFull"), "Title is already in Sky");
   app.run(`playerListAdd("${id}", "${D}")`);
   assert.equal(app.run(`playerListReorder("${id}", 2, 0)`), true);
   assert.deepEqual(runPaths(app), [D, B, A], "a reorder: Up next in the new order");
   assert.equal(playing(app), B, "the same song still playing");
   assert.equal(app.run(`playerListRemove("${id}", "${B}")`), true, "the playing song taken out");
-  assert.match(app.run("S.infoFull"), /removed from Sky, still in your Library/);
+  assert.match(app.run("S.infoFull"), /^Removed Town from Sky\. It is still in your Library\.$/);
   assert.equal(playing(app), B, "it plays on");
   assert.deepEqual(j(app.run("S.loadCalls")), [], "nothing restarted");
   assert.deepEqual(j(app.run("S.player.queueOrig")).map(s => s[1]), [D, A]);
@@ -278,7 +278,7 @@ test("lists: a heart adds and removes a favorite on a song row, the dock and Up 
   app.run(`__byCls("psheart")[0].click()`);
   assert.equal(app.run(`listIsFav("${A}")`), true);
   assert.deepEqual(hearts()[0], ["true", "Remove Title from favorites"], "updated in place");
-  assert.equal(app.run("S.infoFull"), "added to Favorites");
+  assert.notEqual(app.run("S.infoFull"), "added to Favorites", "no status line from a heart: the filled heart is the answer");
   // the dock: the playing song's heart; no song open = shown, disabled
   app.run(`S.currentPath = ""; playerBar()`);
   assert.equal(app.el("playerfav").disabled, true);
@@ -330,7 +330,7 @@ test("lists: a heart adds and removes a favorite on a song row, the dock and Up 
   assert.deepEqual(j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`)), ["Town"]);
   assert.equal(app.run(`playerGames().find(g => g.title === "Blue Blur").songs.length`), 1);
   app.run(`listsFavSet("${B}", false); playerSheetRender()`);
-  assert.equal(app.run(`__byCls("pshead").map(h => h.textContent).join("|")`), "No favorites yet. Tap the heart on a song.");
+  assert.equal(app.run(`__byCls("pslistnote").map(h => h.textContent).pop()`), "No favorites yet. Tap the heart on a song.");
   app.run(`__byId("playerback").click()`);
   assert.equal(app.run("S.player.libGame"), null, "‹ Library");
 });
@@ -344,7 +344,7 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
   app.run(`playerSheetOpen("playlists")`);
   assert.equal(app.el("ptab-playlists").getAttribute("aria-selected"), "true");
   assert.deepEqual(tabRows(), ["Favorites · 0 songs"]);
-  assert.match(app.run(`__byCls("pshead").map(h => h.textContent).join("|")`), /No playlists yet\. Press and hold a song, or tap its …, then Add to playlist\./);
+  assert.match(app.run(`__byCls("pslistnote").map(h => h.textContent).join("|")`), /No playlists yet\. Press and hold a song, or tap its …, then Add to playlist\./);
   // New playlist: empty = Create shown but disabled, the reason under the field
   app.run(`__byId("playerplnew").click()`);
   assert.equal(app.run(`__byId("playerplnamego").textContent`), "Create");
@@ -353,7 +353,7 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
   app.run(`__byId("playerplname").value = "Road trip"; __byId("playerplname").dispatchEvent({type: "input"})`);
   assert.equal(app.run(`__byId("playerplnamego").disabled`), false);
   app.run(`__byId("playerplnamego").click()`);
-  assert.equal(app.run("S.infoFull"), "made Road trip");
+  assert.equal(app.run("S.infoFull"), "Made Road trip");
   assert.deepEqual(tabRows(), ["Favorites · 0 songs", "Road trip · 0 songs"]);
   // a song's … › Add to playlist…: a tick per playlist, then New playlist…
   const g = `playerGames().find(g => g.title === "Sky Quest")`;
@@ -364,9 +364,11 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
   assert.equal(app.run(`__byCls("psmimeta", document.getElementById("playermenubody"))[0].textContent`), "0 songs");
   tapItem(0);
   assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), false, "the sheet closes");
-  assert.equal(app.run("S.infoFull"), "added to Road trip");
+  assert.equal(app.run("S.infoFull"), "Added Title to Road trip");
   app.run(`playerAddToListOpen(${g}, "${A}", null)`);
   assert.deepEqual(menuItems()[0], ["Road trip", "true"], "ticked: the song is in it");
+  assert.deepEqual([app.run(`__byCls("psmenutitle", document.getElementById("playermenuhead"))[0].textContent`), app.run(`__byCls("psmenumeta", document.getElementById("playermenuhead"))[0].textContent`)], ["Add to playlist", "Title · Sky Quest"], "headed Add to playlist, the song under it");
+  assert.equal(app.run(`__byCls("psmimeta", document.getElementById("playermenubody"))[0].textContent`), "In this playlist · tap to remove", "a ticked line says what a tap does");
   assert.equal(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].getAttribute("role")`), "menuitemcheckbox");
   // New playlist… from a song: Create and add; a taken name (any case) is refused
   tapItem(1);
@@ -375,13 +377,13 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
   assert.equal(app.run(`__byId("playerplnamego").disabled`), true);
   assert.match(app.run(`__byId("playerplnamehint").textContent`), /already have a playlist called that/);
   app.run(`__byId("playerplname").value = "Night drive"; __byId("playerplname").dispatchEvent({type: "input"}); __byId("playerplname").dispatchEvent({type: "keydown", key: "Enter"})`); // Return = Create and add
-  assert.equal(app.run("S.infoFull"), "added to Night drive");
+  assert.equal(app.run("S.infoFull"), "Added Title to Night drive");
   app.run(`playerTrackMenu(playerGames().find(g => g.title === "Cave Run"), "${C}", null)`); tapItem(1); tapItem(0); // Cave → Night drive (A–Z: the first line)
   app.run(`playerSheetOpen("playlists")`);
   assert.deepEqual(tabRows(), ["Favorites · 0 songs", "Night drive · 2 songs", "Road trip · 1 song"], "Favorites first, then A–Z with counts");
   // a ticked line taken out again
   app.run(`playerAddToListOpen(${g}, "${A}", null)`); tapItem(1);
-  assert.match(app.run("S.infoFull"), /^removed from Road trip/);
+  assert.equal(app.run("S.infoFull"), "Removed Title from Road trip. It is still in your Library.");
   assert.deepEqual(tabRows()[2], "Road trip · 0 songs");
   // a playlist's page opens from its row and reopens after a relaunch
   app.run(`__byCls("psrowmain", __byCls("psplrow")[1])[0].click()`);
@@ -421,7 +423,7 @@ test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a so
   assert.equal(app.run(`__byId("playerplnamego").disabled`), false, "its own name is no clash");
   app.run(`__byId("playerplname").value = "Long drive"; __byId("playerplname").dispatchEvent({type: "input"}); __byId("playerplnamego").click()`);
   assert.equal(app.run(`__byId("playerlistname").textContent`), "Long drive");
-  assert.equal(app.run("S.infoFull"), "renamed to Long drive");
+  assert.equal(app.run("S.infoFull"), "Renamed to Long drive");
   // Edit: Edit becomes Done; per row a grip, Move up / Move down (disabled at the ends), Remove
   app.run(`__byId("playerlistedit").click()`);
   assert.equal(app.run(`__byId("playerlistedit").textContent`), "Done");
@@ -430,11 +432,11 @@ test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a so
   assert.equal(app.run(`__byId("plrm-1").getAttribute("aria-label")`), "Remove Cave from this playlist");
   app.run(`__byId("pldown-0").click()`); // Move down
   assert.deepEqual(titles(), ["Cave", "Title", "Zone", "Town"]);
-  assert.equal(app.run(`__byId("playerlistlive").textContent`), "Title, 2 of 4", "said in the live line");
+  assert.equal(app.run(`__byId("playerlistlive").textContent`), "Title moved to 2 of 4", "said in the live line");
   assert.deepEqual(j(app.run(`listById("${id}").songs`)), [C, A, D, B, X], "the hidden entry keeps its place");
   app.run(`__byId("plgrip-3").dispatchEvent({type: "keydown", key: "ArrowUp"})`); // the keyboard: Town up one
   assert.deepEqual(titles(), ["Cave", "Title", "Town", "Zone"]);
-  assert.equal(app.run(`__byId("playerlistlive").textContent`), "Town, 3 of 4");
+  assert.equal(app.run(`__byId("playerlistlive").textContent`), "Town moved to 3 of 4");
   // a drag on the grip: rows 50 tall; Cave held at its middle (25) and let go at 130 = past the next two middles
   const lay = `__byCls("pseditrow").forEach((r, k) => { r.getBoundingClientRect = () => ({top: k * 50, height: 50, left: 0, width: 300}); })`;
   app.run(lay);
@@ -451,14 +453,15 @@ test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a so
   // Remove: out of the playlist at once, still in the Library
   app.run(`__byId("plrm-0").click()`);
   assert.deepEqual(titles(), ["Town", "Cave", "Zone"]);
-  assert.equal(app.run("S.infoFull"), "removed from Long drive, still in your Library");
+  assert.equal(app.run(`__byId("playerlistlive").textContent`), "Removed Title from Long drive. It is still in your Library.", "one message, in Edit mode's own line");
+  assert.doesNotMatch(app.run("S.infoFull"), /^Removed/, "not twice");
   assert.equal(app.run(`playerGames().find(g => g.title === "Sky Quest").songs.length`), 2, "the song is still in its game");
   app.run(`__byId("playerlistedit").click()`);
   assert.equal(app.run(`__byId("playerlistedit").textContent`), "Edit", "Done ends Edit mode");
   // Delete: asked first in the app's own sheet; Keep keeps it
   app.run(`__byId("playerlistmore").click()`); tapItem(1);
-  assert.equal(app.el("cfTitle").textContent, "Delete this playlist?");
-  assert.equal(app.el("cfBody").textContent, "Long drive and its list of 3 songs go from this device. The songs stay in your Library.");
+  assert.equal(app.el("cfTitle").textContent, "Delete Long drive?");
+  assert.equal(app.el("cfBody").textContent, "Its 3 songs stay in your Library; only the playlist is deleted from this device.");
   assert.equal(app.el("cfOk").textContent, "Delete playlist");
   app.el("cfCancel").onclick(); await settle();
   assert.ok(app.run(`listById("${id}")`), "Keep: still there");
@@ -466,7 +469,7 @@ test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a so
   app.el("cfOk").onclick(); await settle();
   assert.equal(app.run(`listById("${id}")`), null);
   assert.equal(app.run("S.player.plOpen"), null, "back on the tab");
-  assert.match(app.run("S.infoFull"), /^deleted Long drive — its songs stay in your Library/);
+  assert.match(app.run("S.infoFull"), /^Deleted Long drive\. Its songs stay in your Library\.$/);
   assert.equal(app.run(`__byCls("psplrow").length`), 1, "only Favorites left");
   assert.deepEqual(j(app.run("playerGames()")).map(g => g.songs.length), [1, 2, 2], "no song left the Library");
 });
@@ -567,4 +570,51 @@ test("lists (review 3): a playlist cannot be called Favorites; Ask list counts o
   app.run(`listsFavSet("albums/nes/gone/y.mid", true); listsFavSet("${C}", true)`);
   const r = await app.run(`askAct({do: [{action: "playlist", op: "list"}]}).then(r => r.final)`);
   assert.equal(r, "Favorites · 1\nMix · 1", "hidden entries are not counted");
+});
+
+test("lists (UI review 1): the now-playing line recounts after every edit and names the list only while it holds the song; Up next never claims a game over a deleted list's songs; the hold's lift picks nothing; the name field takes focus", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  const id = app.run(`const id = listCreate("Road trip"); for (const p of ${JSON.stringify([A, C, D, B])}) listAdd(id, p); id`);
+  app.run(`playerPlayList("${id}", 0)`); await settle();
+  const pos = () => { app.run("playerBar()"); return app.el("playerpos").textContent; }; // the run draws the dock on its own state changes; drawn here for the read
+  assert.equal(pos(), "1 of 4 in Road trip");
+  app.run(`playerListRemove("${id}", "${D}")`);
+  assert.equal(pos(), "1 of 3 in Road trip", "a song taken out: counted again at once");
+  app.run(`playerListRemove("${id}", "${A}")`);
+  assert.equal(app.run("S.currentPath"), A, "the playing song plays on");
+  assert.match(pos(), /^\d+ of \d+$/, "taken out of the list: no longer \"in Road trip\"");
+  app.run(`playerSheetOpen("queue")`);
+  assert.equal(app.run('__byId("playerqwhy").textContent'), "These play after this song; tap one to jump to it.");
+  app.run(`playerListAdd("${id}", "${A}")`);
+  assert.match(pos(), / in Road trip$/);
+  app.run(`playerListDelete("${id}")`);
+  assert.doesNotMatch(pos(), / in /, "deleted: no list named");
+  app.run(`playerSheetOpen("queue")`);
+  assert.equal(app.run('__byId("playerqwhy").textContent'), "These play after this song; tap one to jump to it.", "no game claimed over songs from several games");
+  // Favorites: un-hearting the playing favorite drops "in Favorites"
+  app.run(`listsFavSet("${C}", true); listsFavSet("${A}", true); playerPlayList("fav", 0)`); await settle();
+  assert.equal(pos(), "1 of 2 in Favorites");
+  app.el("playerfav").click();
+  assert.equal(pos(), "1 of 2", "the playing song is not a favorite now");
+  // press and hold: the sheet's lines ignore the hold's own lift, then work
+  app.run(`playerSheetOpen("library"); S.player.libGame = null; playerSheetRender()`);
+  app.run(`S.player.holdLift = {down: true, at: 0, start: performance.now()}`); // the hold fired; the finger is still down
+  app.run(`playerTrackMenu(playerGames().find(g => g.title === "Cave Run"), "${C}", null)`);
+  const first = () => app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0]`);
+  assert.ok(first());
+  app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].dispatchEvent({type: "click", detail: 1})`);
+  assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), true, "the lift picked nothing");
+  app.docDispatch({type: "pointerup"}); // (the watch is only armed by a real hold; set it by hand above)
+  app.run(`S.player.holdLift = {down: false, at: performance.now() - 1000, start: 0}`);
+  app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].dispatchEvent({type: "click", detail: 1})`);
+  assert.equal(app.run(`document.getElementById("playermenu").classList.contains("on")`), false, "a later tap works");
+  // New playlist / Rename: the field has focus; Rename selects its text
+  app.run(`globalThis.__mk = document.createElement; globalThis.__seen = []; document.createElement = t => { const el = __mk.call(document, t); if (t === "input") { el.focus = () => __seen.push("focus:" + el.id); el.select = () => __seen.push("select:" + el.id); } return el; }`); // the harness keeps no focus: record the calls
+  app.run(`playerListNameOpen({}, null)`);
+  assert.deepEqual(j(app.run("__seen")), ["focus:playerplname"], "New playlist: the field has focus, nothing to select");
+  const rid = app.run(`listCreate("Mix")`);
+  app.run(`__seen.length = 0; playerListNameOpen({id: "${rid}"}, null)`);
+  assert.deepEqual(j(app.run("__seen")), ["focus:playerplname", "select:playerplname"], "Rename: focus, its text selected");
+  app.run(`document.createElement = __mk`);
 });

@@ -255,6 +255,7 @@ export const S = {
     hearts: new Map(), // path → the heart buttons on screen for it (player.js psHeart): a tap updates each in place
     plOpen: null, // the Playlists tab's open playlist id, or "fav" (null = the list of playlists); device pref nr-player-plopen
     plEdit: false, // the open playlist page is in Edit mode (memory only)
+    holdLift: null, // press and hold opened a sheet: {down, at, start} until its lift is over (playerHoldLifting)
     plSaid: "", // Edit mode's live line after a move or a remove ("Town, 3 of 8"), said once by the next draw
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
