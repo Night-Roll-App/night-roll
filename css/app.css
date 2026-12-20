@@ -1955,6 +1955,11 @@
   #playersheet .psheart[aria-pressed="true"], #playerbar #playerfav[aria-pressed="true"] { color: var(--accent); }
   .psheart[aria-pressed="true"] .pico path { fill: currentColor; }
   #playerbar #playerfav:disabled { color: var(--dim); opacity: 1; } /* shown, never hidden: no song is open */
+  /* Favorites and a playlist's page: ‹ back (· "…") · name · "8 songs · 3 games" · Play | Shuffle (| Edit) · rows */
+  #playerbody .pslistname { text-align: left; margin: 4px 0 2px; }
+  #playerbody .pslistmeta { margin: 0 0 4px; }
+  #playerbody .pslistacts { margin: 4px 0 10px; }
+  #playerbody .pslistacts.three { grid-template-columns: 1fr 1fr 1fr; }
   #playerbody .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }

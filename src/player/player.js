@@ -1411,6 +1411,7 @@ export function playerImportTap() { // ＋ Import: files, or a folder where one 
 function renderLibrary(body) {
   const games = playerGames();
   if (S.player.libGame === PLAYER_MOST) { S.covers.pick = null; S.player.mark = null; renderMostPage(body, games); return; } // Library › Most played
+  if (S.player.libGame === PLAYER_FAV) { S.covers.pick = null; S.player.mark = null; renderListPage(body, PLAYER_FAV, "library"); return; } // Library › Favorites
   const page = S.player.libGame ? games.find(g => g.id === S.player.libGame) : null;
   if (page && S.player.mark === page.id) { renderMarkPage(body, page); return; }
   if (page && S.covers.pick && S.covers.pick.id === page.id) { coverPickRender(body, page); return; } // Choose a cover… (./covers.js)
@@ -1440,7 +1441,9 @@ function renderLibrary(body) {
   foldAll.addEventListener("click", () => { if (foldNow.all) playerUnfoldAll(); else playerFoldAll(foldNow.ids); renderList(); });
   const most = document.createElement("button"); most.id = "playermost"; most.className = "psmostbtn"; most.innerHTML = pico(PICO.clock) + "<span>Most played</span>"; most.setAttribute("aria-label", "Most played: your games and songs by listening time");
   most.addEventListener("click", () => playerMostOpen());
-  const sortRow = document.createElement("div"); sortRow.className = "pssortrow pstools"; sortRow.append(sort, view, most, foldAll);
+  const favs = document.createElement("button"); favs.id = "playerfavs"; favs.className = "psmostbtn"; favs.innerHTML = pico(PICO.heart) + "<span>Favorites</span>"; favs.setAttribute("aria-label", "Favorites: the songs you hearted");
+  favs.addEventListener("click", () => playerFavOpen());
+  const sortRow = document.createElement("div"); sortRow.className = "pssortrow pstools"; sortRow.append(sort, view, most, favs, foldAll);
   body.appendChild(sortRow);
   // The jump bar (Josh, 2026-12-03: "I have to scroll so far up or down to find the next system"): a chip per system in
   // the list, pinned at the top of the scroller; the chip of the system in view is lit. Under it each system's heading
@@ -1745,6 +1748,46 @@ export const PLAYER_FAV = "fav"; // S.player.libGame while Library › Favorites
 function playerFavPageOpen() {
   const sh = $("playersheet");
   return !!sh && sh.classList.contains("on") && ((S.player.tab === "library" && S.player.libGame === PLAYER_FAV) || (S.player.tab === "playlists" && S.player.plOpen === PLAYER_FAV));
+}
+export function playerFavOpen() { S.player.libGame = PLAYER_FAV; S.player.libFrom = null; playerPrefsSave(); playerSheetOpen("library"); } // the Library's Favorites button
+function plural(n, one) { return n + " " + one + (n === 1 ? "" : "s"); }
+// Favorites or a playlist ("fav" or its id), from the Library or the Playlists tab (back: where ‹ goes). Rows in the
+// list's order: number, title, its game under it, heart, "…"; a tap plays from that song, the rest of the list after it.
+function renderListPage(body, id, back) {
+  const fav = id === PLAYER_FAV, l = fav ? null : listById(id), dev = playerDeviceWord();
+  const bar = document.createElement("div"); bar.className = "psgamebar";
+  const bk = document.createElement("button"); bk.className = "psback"; bk.id = "playerback";
+  const to = back === "playlists" ? "Playlists" : "Library";
+  bk.innerHTML = '<span aria-hidden="true">‹</span> ' + to; bk.setAttribute("aria-label", "Back to " + to);
+  bk.addEventListener("click", back === "playlists" ? () => { playerPlOpenSet(null); playerSheetRender(); } : playerGameBack);
+  bar.appendChild(bk);
+  const t = document.createElement("h3"); t.className = "psgamename pslistname"; t.id = "playerlistname"; t.textContent = fav ? "Favorites" : l.name; // his words: text only
+  body.append(bar, t);
+  if (!listsLoaded()) { body.appendChild(head("Loading…")); return; } // never the empty line over a store not read yet
+  const paths = fav ? listsFavPaths() : l.songs.slice();
+  const shown = listsResolve(playerGames(), paths), hidden = paths.length - shown.length;
+  const meta = document.createElement("p"); meta.className = "meta pstatus pslistmeta"; meta.id = "playerlistmeta";
+  const games = new Set(shown.map(x => x.g.id)).size;
+  meta.textContent = fav ? plural(shown.length, "song") + " · kept on this " + dev : plural(shown.length, "song") + (shown.length ? " · " + plural(games, "game") : "");
+  body.appendChild(meta);
+  if (shown.length) {
+    const acts = document.createElement("div"); acts.className = "psgameacts pslistacts";
+    const pb = document.createElement("button"); pb.className = "primary"; pb.id = "playerlistplay"; pb.innerHTML = pico(PICO.play) + "<span>Play</span>"; pb.setAttribute("aria-label", "Play " + t.textContent);
+    pb.addEventListener("click", () => playerPlayList(id, 0));
+    const sb = document.createElement("button"); sb.id = "playerlistshuffle"; sb.innerHTML = pico(PICO.shuffle) + "<span>Shuffle</span>"; sb.setAttribute("aria-label", "Shuffle " + t.textContent);
+    sb.addEventListener("click", () => playerPlayList(id, 0, true));
+    acts.append(pb, sb);
+    body.appendChild(acts);
+  }
+  if (hidden) { const h = document.createElement("p"); h.className = "meta pstatus"; h.id = "playerlisthidden"; h.textContent = (hidden === 1 ? "1 song is" : hidden + " songs are") + " not on this " + dev + ". " + (hidden === 1 ? "It returns" : "They return") + " when " + (hidden === 1 ? "its" : "their") + " game is imported again."; body.appendChild(h); }
+  if (!shown.length) { body.appendChild(head(fav ? "No favorites yet. Tap the heart on a song." : "No songs yet. Press and hold a song, or tap its …, then Add to playlist.")); return; }
+  const list = document.createElement("div"); list.className = "pssongs"; list.id = "playerlistsongs"; list.setAttribute("role", "list");
+  shown.forEach((x, i) => {
+    const r = psSongRow(String(i + 1), x.title, x.g.title, null, x.path === S.currentPath);
+    playerHoldable(r, x.g, x.path, () => playerPlayList(id, i), fav ? null : {listId: id});
+    list.appendChild(psSongLine(r, x.g, x.path, x.title, fav ? null : {listId: id}));
+  });
+  body.appendChild(list);
 }
 // ---- listening time and plays (docs/plans/2026-12-14-retro-listening.md; the numbers are ./listen.js's)
 export const PLAYER_MOST = "most"; // S.player.libGame while Library › Most played is open (reopens after a relaunch, as a game page does)

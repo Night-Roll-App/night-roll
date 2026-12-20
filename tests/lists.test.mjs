@@ -289,4 +289,35 @@ test("lists: a heart adds and removes a favorite on a song row, the dock and Up 
   assert.equal(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].textContent`), "Add to favorites");
   app.run(`__byCls("psmenuitem", document.getElementById("playermenubody"))[0].click()`);
   assert.equal(app.run(`listIsFav("${B}")`), true);
+  // Library › Favorites: the button beside Most played opens the page; newest first
+  app.run(`listsFavSet("${D}", true); S.player.libGame = null; playerSheetOpen("library")`);
+  assert.equal(app.run(`__byId("playerfavs").textContent`), "Favorites");
+  app.run(`__byId("playerfavs").click()`);
+  assert.equal(app.run("S.player.libGame"), "fav");
+  assert.equal(app.store.get("nr-player-libgame"), "fav", "reopens after a relaunch");
+  assert.equal(app.run(`__byId("playerlistname").textContent`), "Favorites");
+  assert.equal(app.run(`__byId("playerlistmeta").textContent`), "2 songs · kept on this device");
+  assert.deepEqual(j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`)), ["Zone", "Town"], "newest first");
+  assert.deepEqual(j(app.run(`__byCls("pssongsub").map(t => t.textContent)`)), ["Blue Blur", "Sky Quest"], "the game under each");
+  app.run(`__byId("playerlistplay").click()`); await settle();
+  assert.deepEqual(runPaths(app), [D, B], "Play: Favorites in their order");
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "fav"});
+  app.run(`playerSheetOpen("queue")`);
+  assert.match(app.run('__byId("playerqwhy").textContent'), /^Playing from Favorites\./);
+  app.run(`playerSheetOpen("library")`);
+  app.run(`__byCls("pssong")[1].click()`); await settle();
+  assert.equal(app.run("S.currentPath"), B, "a row plays from that song");
+  app.run(`__byId("playerlistshuffle").click()`); await settle();
+  assert.equal(app.run("S.player.shuffle"), true, "Shuffle");
+  assert.deepEqual(runPaths(app).slice().sort(), [B, D].sort());
+  app.run("playerSetShuffle(false)");
+  // the heart tapped off on this page: the song leaves the page and stays on its game's
+  app.run(`playerSheetOpen("library")`);
+  app.run(`__byCls("psheart")[0].click()`);
+  assert.deepEqual(j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`)), ["Town"]);
+  assert.equal(app.run(`playerGames().find(g => g.title === "Blue Blur").songs.length`), 1);
+  app.run(`listsFavSet("${B}", false); playerSheetRender()`);
+  assert.equal(app.run(`__byCls("pshead").map(h => h.textContent).join("|")`), "No favorites yet. Tap the heart on a song.");
+  app.run(`__byId("playerback").click()`);
+  assert.equal(app.run("S.player.libGame"), null, "‹ Library");
 });
