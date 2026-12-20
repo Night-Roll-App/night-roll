@@ -26,6 +26,8 @@ import { MIX_REVSIZE_DEF } from "../model/rollnotes.js";
 import { MIX_REVSIZE_MIN } from "../model/rollnotes.js";
 import { MIX_REVSIZE_MAX } from "../model/rollnotes.js";
 import { FX_EQ_MAX } from "../model/rollnotes.js";
+import { editUndoPop } from "./note-editor.js"; // a cycle inside layer ui (note-editor re-renders the Mixer on undo) — neither side touches the other at module-eval time
+import { editRedoPop } from "./note-editor.js";
 
 // what you SEE and can select: H on the chip
 
@@ -393,7 +395,7 @@ export function mixerStripDragize(strip, handle, ti) {
 // entry) and write the track:/mix: annotation on release (one ⟲ step), the fader's own contract. Shown or hidden
 // for every strip by the header's Effects button: a device-local UI pref, remembered across launches.
 export const MIXER_FX_PREF = "ff1roll-mixer-fx";
-export const MIXER_FX_WHY_CAPTURE = "Console recordings play as recorded. To add effects, Edit a copy (File \u25BE).";
+export const MIXER_FX_WHY_CAPTURE = "Console recordings play as recorded. To add effects, tap \u270E Edit to make your own copy.";
 export const MIXER_FX_WHY_READONLY = "Published song: its effects play but can't change here. Tap \u270E Edit locally to change them.";
 export const MIXER_FX_WHY_MASTER = "Reverb size and the limiter are on the MASTER strip, at the end.";
 export const MIXER_FX_KEY_IDLE_MS = 600; // a run of arrow keys on one slider is one undo step once the keys stop this long (or on blur)
@@ -425,6 +427,7 @@ export function mixerFxToggle() {
   try { localStorage.setItem(MIXER_FX_PREF, mixerFxShownPref() ? "0" : "1"); } catch (err) { /* private mode: this session only is fine */ }
   renderMixer();
 }
+export function mixerDbNum(v) { return (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v); } // the band labels' value: the unit is in the EQ heading
 export function mixerDbLabel(v) { return (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v) + " dB"; }
 export function mixerRevLabel(v) { return "Reverb " + Math.round((v || 0) * 100) + "%"; }
 export function mixerSizeLabel(v) { return "Reverb size " + (+v).toFixed(1) + " s"; }
@@ -466,7 +469,16 @@ export function mixerFxWire(s, dflt, onInput, commit) {
   let timer = null, keys = false;
   const flush = () => { if (timer === null) return; clearTimeout(timer); timer = null; if (S.song === song) commit(); };
   s.addEventListener("input", onInput);
-  s.addEventListener("keydown", () => { keys = true; });
+  s.addEventListener("keydown", e => {
+    const meta = e.metaKey || e.ctrlKey, k = String(e.key || "").toLowerCase();
+    if (meta && (k === "z" || k === "y")) { // ⌘Z / ⇧⌘Z / ⌘Y with the slider still focused: the app's undo key ignores inputs, so
+      flush();                               // commit the arrow run first (it becomes the step), then undo or redo it here
+      if (k === "y" || e.shiftKey) editRedoPop(); else editUndoPop();
+      if (e.preventDefault) e.preventDefault();
+      return;
+    }
+    if (!meta) keys = true;
+  });
   s.addEventListener("pointerdown", () => { keys = false; });
   s.addEventListener("change", () => {
     if (!keys || typeof setTimeout !== "function") { commit(); return; }
@@ -495,16 +507,16 @@ export function mixerFxBlock(tr, ti, canEdit) {
     updateTrackGains(); // live; fxSync is its last line
   }, () => { countUsage("mixer.reverb"); saveTrackFx(ti, mixerFxWhat("rev", who, tr.rev)); });
   box.appendChild(rr.row);
-  box.appendChild(mixerFxEl("div", "mixerfxsub", "EQ", MIXER_FX_TIPS.eq));
+  box.appendChild(mixerFxEl("div", "mixerfxsub", "EQ (dB)", MIXER_FX_TIPS.eq)); // the unit lives here, so a band reads "Low +10.5" and never touches the strip's edge
   EQ_NAMES.forEach((nm, band) => {
     const cur = Array.isArray(tr.eq) ? tr.eq[band] : 0;
     const s = mixerFxSlider(-FX_EQ_MAX, FX_EQ_MAX, 0.5, cur, who + " EQ " + nm.toLowerCase(), canEdit, MIXER_FX_TIPS.eq);
-    const r = mixerFxRow(nm + " " + mixerDbLabel(cur), s, MIXER_FX_TIPS.eq);
+    const r = mixerFxRow(nm + " " + mixerDbNum(cur), s, MIXER_FX_TIPS.eq);
     mixerFxWire(s, 0, () => {
       const eq = Array.isArray(tr.eq) ? tr.eq.slice() : [0, 0, 0];
       eq[band] = Math.round((+s.value) * 2) / 2;
       tr.eq = eq.some(x => x) ? eq : undefined;
-      r.lbl.textContent = nm + " " + mixerDbLabel(eq[band]);
+      r.lbl.textContent = nm + " " + mixerDbNum(eq[band]);
       updateTrackGains();
     }, () => { countUsage("mixer.eq"); saveTrackFx(ti, mixerFxWhat(nm.toLowerCase(), who, Array.isArray(tr.eq) ? tr.eq[band] : 0)); });
     box.appendChild(r.row);

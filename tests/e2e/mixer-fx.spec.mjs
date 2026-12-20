@@ -371,13 +371,22 @@ test.describe("mixer effects: save, reload, Versions, publish", () => {
     await open(page);
     await wipe(page);
     await ownSong(page);
-    await page.evaluate(() => { const t = song.tracks[0]; t.rev = 0.35; t.eq = [3, 0, -2]; saveTrackFx(0); song.mix = { revsize: 2.4, limiter: true }; saveMixDir(); });
+    await page.evaluate(() => { const t = song.tracks[0]; t.rev = 0.35; t.eq = [3, 0, -10.5]; saveTrackFx(0); song.mix = { revsize: 2.4, limiter: true }; saveMixDir(); });
     const shoot = async name => {
       for (const [w, h, tag] of [[1194, 834, "ipad"], [390, 844, "phone"]]) {
         await page.setViewportSize({ width: w, height: h });
         await page.evaluate(() => { closeMixer(); openMixer(); });
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); // two frames: the window lays out at the new size
         await page.locator("#mixersheet .sheet").screenshot({ path: out(name + "-" + tag) });
+        // UI review r2: no effect label runs into its strip's edge ("High −10.5"), and the Reverb size slider's hit area
+        // stays clear of the Limiter button
+        const lay = await page.evaluate(() => {
+          const over = [...document.querySelectorAll("#mixerstrips .mixerfxlbl")].filter(l => l.scrollWidth > l.clientWidth || l.getBoundingClientRect().right > l.closest(".mixerstrip").getBoundingClientRect().right - 4).map(l => l.textContent);
+          const sz = document.querySelector('#mixerstrips input[aria-label="Master reverb size"]'), lim = document.querySelector("#mixerstrips .mixerlim");
+          return { over, gap: sz && lim ? lim.getBoundingClientRect().top - sz.getBoundingClientRect().bottom : null };
+        });
+        expect(lay.over).toEqual([]);
+        if (lay.gap !== null) expect(lay.gap).toBeGreaterThanOrEqual(0);
       }
     };
     await shoot("owned");
