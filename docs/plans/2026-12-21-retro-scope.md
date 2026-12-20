@@ -195,3 +195,31 @@ Reviewer (Fable), 2026-12-21. Read against the worktree's code; nothing was buil
 - `canvas#roll` stays focusable under the scopes; for the UI review.
 - `#playerscopes` needs `[hidden] { display: none }` if its rule sets `display`; the screenshot step shows it.
 - The commit message must carry "Ask: not applicable: ..." (shipping rule 5); the plan has the reason.
+
+## Measured (2026-12-21, headless Chromium 1247, audio output disabled and muted, Lantern Keep "Ambush")
+
+Browser proof script: a scratch Playwright script (player edition by routing `src/edition.js`, real AudioContext).
+Screenshots: `docs/plans/2026-12-21-retro-scope/{ipad,phone}-{roll,scopes,muted,reloaded}.png`.
+
+| What | iPad 1024×768 | phone 390×844 |
+|---|---|---|
+| AC1 wave height as a share of each cell's wave area (pulse1, pulse2, triangle, drums) | 0.77, 0.57, 0.49, 0.16 | 0.79, 0.56, 0.54, 0.19 |
+| AC2 every tap's delay = `outputLatencySec()` | 0.016 s (4 of 4) | 0.016 s |
+| AC2 after a 0.25 s route (`S.outLatencyNative`) | 0.25 s on all 4 taps | 0.25 s |
+| AC3 real tap on pulse2 | muted, "pulse2 · muted", aria-pressed true, wave flat | same (touch tap) |
+| AC5 hidden (visibilitychange) for 1 s | 0 frames, not running, 0 taps | same |
+| AC5 shown again for 1 s | 30 frames, 4 taps | same |
+| AC6 reload | still Scopes | still Scopes |
+
+The drums (noise) have no steady edge, so their span is the noise's own height.
+
+Frame cost, 60 s each at 390×844, song looping (`S.scope.cost`, ms per scopes frame; page frame interval from a rAF sampler):
+
+| Run | scope frames | cost median | cost p95 | cost max | frame interval median / p95 | long tasks |
+|---|---|---|---|---|---|---|
+| roll, CPU ×1 | — | — | — | — | 16.7 / 16.7 ms | 0 |
+| Scopes, CPU ×1 | 1793 | 0 | 0.1 | 0.2 | 16.7 / 16.7 ms | 0 |
+| roll, CPU ×4 | — | — | — | — | 16.7 / 16.7 ms | 0 |
+| Scopes, CPU ×4 | 1793 | 0 | 0.7 | 1.5 | 16.7 / 16.7 ms | 0 |
+
+Not proved here: underruns on the oldest supported iPhone over 3 minutes (AC5's device run); WebKit's DelayNode on a real device; AC4 on a real one-file song (none exists on the web; vm test only).

@@ -172,10 +172,12 @@ export function scopesLayout() {
   const grid = document.getElementById("pscopegrid"), box = document.getElementById("playerscopes"), canvas = document.getElementById("pscopecanvas");
   if (!grid || !box || !canvas) return;
   const pad = 12, cs = S.scope.cells;
-  const noteH = (document.getElementById("pscopenote") || {}).offsetHeight || 0;
+  const noteEl = document.getElementById("pscopenote");
+  const noteH = noteEl && !noteEl.hidden ? (noteEl.offsetHeight || 0) + 8 : 0; // its bottom margin (css/app.css #pscopenote)
   const g = scopeGrid(cs.length, Math.max(1, box.clientWidth - 2 * pad), Math.max(1, box.clientHeight - 2 * pad - noteH));
   if (grid.style) { grid.style.gridTemplateColumns = "repeat(" + g.cols + ", minmax(0, 1fr))"; grid.style.gridAutoRows = Math.floor(g.cellH) + "px"; }
   const dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
+  if (canvas.style) canvas.style.height = "0px"; // the old size must not count in the grid's own height (it would only grow)
   const W = grid.clientWidth || 0, H = grid.scrollHeight || grid.clientHeight || 0;
   if (canvas.style) { canvas.style.width = W + "px"; canvas.style.height = H + "px"; }
   canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
@@ -308,6 +310,7 @@ export function scopesDrawAll(flat) {
 export function scopesFrame(ts) {
   if (!S.scope.running) return;
   S.scope.raf = requestAnimationFrame(scopesFrame); // first: one throw below cannot end the loop
+  if (!S.playing) return; // stopped since the last sync: keep the last picture (stop() drops the faders; reading now would draw silence)
   if (ts !== undefined && ts - S.scope.lastT < SCOPE_FRAME_MS) return;
   S.scope.lastT = ts || 0;
   const t0 = performance.now();
