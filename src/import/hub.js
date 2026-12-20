@@ -1574,11 +1574,13 @@ export async function importAudioFiles(items, opts = {}) { // items: {name, byte
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     const onto = Number.isInteger(opts.ontoTi) ? S.song.tracks[opts.ontoTi] : null;
     if (onto && onto.kind === "audio") { // before the replace target: a stale one must never swallow a take
-      writeClips(opts.ontoTi, [...onto.clips, {file, at: cursorBar, offset: 0, len: null}]); // one anno undo step
+      const had = onto.clips.length;
+      writeClips(opts.ontoTi, [...onto.clips, {file, at: cursorBar, offset: 0, len: null}], "the take on " + (onto.name || "the track")); // one anno undo step
       saveDraft();
       lastTi = opts.ontoTi;
       S.selTrack = opts.ontoTi;
-      setInfo("added the take to " + (onto.name || "the track") + " at " + fmtBarBeat(cursorBar) +
+      setInfo("added a take to " + (onto.name || "the track") + " at " + fmtBarBeat(cursorBar) +
+              (had ? " — it plays along with the " + (had === 1 ? "piece" : had + " pieces") + " already there" : "") +
               (stored ? "" : " — ⚠ this browser wouldn't store the bytes; the take lives for this session only") + " · one undo removes it");
       continue;
     }
@@ -1595,7 +1597,7 @@ export async function importAudioFiles(items, opts = {}) { // items: {name, byte
     const before = annoSnapshot();
     if (!opts.noAlign) S.autoAlignFiles.add(file);
     const ti = addTrackUndoable({name, notes: []});
-    pushUndo({kind: "group", entries: [{kind: "trackRemove", ti}, {kind: "anno", json: before}]});
+    pushUndo({kind: "group", entries: [{kind: "trackRemove", ti}, {kind: "anno", json: before}], what: (Number.isFinite(opts.at) ? "the take on " : "the recording ") + name + " (a new track)"});
     const n = {b1: 1, q1: 1, b2: null, q2: null, text: audioDirText({track: name, file, offset: 0, local: false}), added: true};
     setAnchorBQ(n, cursorBar);
     S.rollnotes.push(resolveNote(deriveNoteTypes([n])[0]));
@@ -1604,7 +1606,9 @@ export async function importAudioFiles(items, opts = {}) { // items: {name, byte
     saveDraft();
     lastTi = ti;
     S.selTrack = ti; S.selClip = ti; S.trackExpand = true;
-    setInfo("added " + name + " ∿ at " + (Number.isFinite(opts.at) ? fmtBarBeat(cursorBar) : "bar " + (cursorBar / barTicks() + 1)) +
+    if (Number.isFinite(opts.at)) setInfo("added a take on a new track, " + name + ", at " + fmtBarBeat(cursorBar) + // the take: mic.js shows the Tracks view
+            (stored ? "" : " — ⚠ this browser wouldn't store the bytes; the take lives for this session only") + " · tap its chip again to move or trim it");
+    else setInfo("added " + name + " ∿ at bar " + (cursorBar / barTicks() + 1) +
             (stored ? "" : " — ⚠ this browser wouldn't store the bytes; the take lives for this session only") +
             (S.viewMode === "tracks" ? "" : " — the Tracks view shows the waveform") +
             " · tap its chip again to nudge it");

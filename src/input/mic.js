@@ -18,6 +18,9 @@ import { appConfirmImpl as appConfirm } from "../ui/chrome.js";
 import { importAudioFiles } from "../import/hub.js";
 import { monoWavBytes } from "../import/capture.js";
 import { setControl } from "../ui/controls.js";
+import { setViewMode } from "../ui/chrome.js";
+import { closeFileMenus } from "../ui/chrome.js";
+import { beatTicks } from "../model/grid.js";
 
 // ---------------------------------------------------------------- mic record (story #61)
 // ● on a selected audio track records the microphone onto it; ＋∿ → "Record with the microphone" records onto a new
@@ -30,9 +33,29 @@ export const MIC_TRIM_KEY = "ff1roll-mic-trim-ms"; // device pref: Settings › 
 export const MIC_MAX_SEC = 600; // the longest take (Q4): about 58 MB of 16-bit mono at 48 kHz
 export const MIC_MIN_SEC = 0.2;
 export const MIC_QUIET_PEAK = 0.005, MIC_QUIET_SEC = 2;
-export const MIC_REASON = "Night Roll records what the microphone hears onto this track. The recording stays on this device and is saved with your song, like a file you import. It is not sent anywhere else.";
-export const MIC_BLOCKED = "The microphone is blocked. Allow it for this site in the browser's site settings (iPad: Settings › Night Roll › Microphone), then tap Record again.";
-export const MIC_NONE = "No microphone was found. Plug one in or pick one in the browser's site settings, then tap Record again.";
+export const MIC_AGAIN = "＋∿ › Record with the microphone (or File › Record the microphone…)"; // the real way back in (UI review #4)
+// the reason sheet (Apple's purpose string, in-app): "this track" only when there is one (UI review #13)
+export function micReasonText(ti) {
+  return "Night Roll records what the microphone hears onto " + (Number.isInteger(ti) ? "this track" : "a new audio track") +
+    ". The recording stays on this device and is saved with your song, like a file you import. It is not sent anywhere else.";
+}
+// where the switch is, per device (UI review #4): the iPad/iPhone app, Safari on an iPad/iPhone, any other browser
+export function micDevice() {
+  try {
+    const C = typeof window !== "undefined" && window.Capacitor;
+    if (C && C.isNativePlatform && C.isNativePlatform()) return "app";
+    const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+    if (/iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
+  } catch (err) { /* no window: a browser */ }
+  return "browser";
+}
+export function micBlockedText(dev) {
+  const where = dev === "app" ? "Open the Settings app › Night Roll and turn Microphone on"
+    : dev === "ios" ? "Open the Settings app › Apps › Safari › Microphone and choose Allow (or tap ᴀA in the address bar › Website Settings)"
+    : "Allow it for this site in the browser's site settings (the icon at the left of the address bar)";
+  return "Night Roll isn't allowed to use the microphone. " + where + ", then come back and choose " + MIC_AGAIN + ".";
+}
+export const MIC_NONE = "No microphone was found. Plug one in (or pick one in the browser's site settings), then choose " + MIC_AGAIN + ".";
 export const MIC_UNSUPPORTED = "This browser can't record audio. Use a current Chrome, Edge, Firefox or Safari.";
 
 // ---- pure: latency, joining, alignment (tests/mic-record.test.mjs)
@@ -118,20 +141,52 @@ export function nrMicProcessor() {
 // ---- refusals
 export function micEditable() { return !!S.song && editableSong() && (isComposition() || isLocalDraft()); }
 export function micRefusal() { // why ● can't start a mic take now, or ""
+  if (!S.song) return "open a song first — File → ＋ New song… or Open…";
   if (!micEditable()) return "recording works on your own songs — File → Save As… makes an editable copy";
   if (S.playRate !== 1) return "set the speed to 100% to record audio";
   return "";
 }
-export function micRecLabel() { // #recbtn says what ● will do with the track that is selected
+export function micRecLabel() { // #recbtn says what ● will do with the track that is selected; a mic badge shows it (UI review #8)
   const tr = S.song && S.song.tracks[S.selTrack];
-  setControl("recbtn", {aria: tr && tr.kind === "audio" ? "Record the microphone onto the selected audio track" : "Record onto the selected track"});
+  const mic = !!tr && tr.kind === "audio";
+  setControl("recbtn", {aria: mic ? "Record the microphone onto " + (tr.name || "the selected audio track") : "Record onto the selected track",
+    title: mic ? "record the microphone onto " + (tr.name || "this track") : "record onto the selected track"});
+  const b = typeof document !== "undefined" && document.getElementById("recbtn");
+  if (b && b.classList) b.classList.toggle("mic", mic);
+}
+// what the ∿ chip's selection says: ● is the microphone here (UI review #8)
+export function micChipHint(ti) {
+  const tr = S.song && S.song.tracks[ti];
+  if (!tr || tr.kind !== "audio" || micRefusal()) return "";
+  return (tr.name || "the track") + " ∿ selected · ● records the microphone here · tap the chip again to move or trim its pieces";
+}
+// the new track a take makes: mic 1, mic 2, … (UI review #9: "take" read badly in "added the take to take")
+export function micNextTrackName() {
+  const used = new Set(((S.song && S.song.tracks) || []).map(t => String(t.name || "").toLowerCase()));
+  let n = 1;
+  while (used.has("mic " + n)) n++;
+  return "mic " + n;
+}
+// the input level next to ● while a take runs (UI review #2): the capture blocks' peak, falling back slowly
+export function micMeter(v) {
+  const el = typeof document !== "undefined" && document.getElementById("micmeter");
+  if (!el || !el.classList) return;
+  el.classList.toggle("on", v !== null);
+  const bar = el.firstElementChild || el.firstChild;
+  if (bar && bar.style) bar.style.height = v === null ? "0%" : Math.round(Math.min(1, Math.sqrt(Math.max(0, v))) * 100) + "%";
 }
 export function micOkFlag() { try { return localStorage.getItem(MIC_OK_KEY) === "1"; } catch (err) { return false; } }
 export async function micPermState() { // "denied" | "granted" | "prompt" | "" — used only to skip the sheet when denied (F7)
   try { return navigator.permissions && navigator.permissions.query ? (await navigator.permissions.query({name: "microphone"})).state : ""; }
   catch (err) { return ""; }
 }
-export function micNotice(title, body) { return appConfirm(title, body, "Close", "", {single: true}); }
+export function micNotice(title, body) { return appConfirm(title, body, "Close", "", {single: true, plain: true}); }
+// a refusal's notice and the status line that stays after it (UI review #3)
+export function micRefused(kind) {
+  if (kind === "blocked") { setInfo("microphone blocked — nothing was recorded"); micNotice("Microphone blocked", micBlockedText(micDevice())); }
+  else if (kind === "none") { setInfo("no microphone found — nothing was recorded"); micNotice("No microphone", MIC_NONE); }
+  else { setInfo("this browser can't record audio — nothing was recorded"); micNotice("Can't record here", MIC_UNSUPPORTED); }
+}
 
 // ---- the take
 // ● (or the ＋∿ menu row; ti null = a new track at commit). Order (plan "Order at ●"): refuse; wake the context inside
@@ -146,12 +201,12 @@ export async function micRecordTap(ti) {
   const woke = resumeAudio();
   const take = S.micRec = {opening: true, key: S.songKey, ti: Number.isInteger(ti) ? ti : null, ctx: null, stream: null, src: null,
     node: null, zero: null, blocks: [], frames: 0, peak: 0, quietFrom: 0, inLat: 0, lat: null, started: false, saving: false, timer: 0, flushed: null};
-  setInfo("opening the microphone… ● again cancels");
+  setInfo("opening the microphone… tap record again to cancel");
   await woke;
   if (S.micRec !== take) return;
   if (!S.micTest && !micOkFlag()) {
-    if (await micPermState() === "denied") { micAbort(""); micNotice("MICROPHONE BLOCKED", MIC_BLOCKED); return; }
-    const yes = await appConfirm("USE THE MICROPHONE?", MIC_REASON, "Continue", "Not now");
+    if (await micPermState() === "denied") { micAbort(""); micRefused("blocked"); return; }
+    const yes = await appConfirm("Use the microphone?", micReasonText(take.ti), "Continue", "Not now", {plain: true});
     if (S.micRec !== take) return;
     if (!yes) { micAbort("not now — nothing was recorded"); return; }
   }
@@ -159,9 +214,9 @@ export async function micRecordTap(ti) {
   catch (err) {
     if (S.micRec === take) micAbort("");
     const name = err && err.name;
-    if (name === "NotAllowedError" || name === "SecurityError") micNotice("MICROPHONE BLOCKED", MIC_BLOCKED);
-    else if (name === "NotFoundError" || name === "OverconstrainedError") micNotice("NO MICROPHONE", MIC_NONE);
-    else if (name === "NotSupportedError") micNotice("CAN'T RECORD HERE", MIC_UNSUPPORTED);
+    if (name === "NotAllowedError" || name === "SecurityError") micRefused("blocked");
+    else if (name === "NotFoundError" || name === "OverconstrainedError") micRefused("none");
+    else if (name === "NotSupportedError") micRefused("unsupported");
     else setInfo("couldn't open the microphone: " + ((err && err.message) || err));
     return;
   }
@@ -182,7 +237,9 @@ export async function micRecordTap(ti) {
   take.atSec = tickToSec(S.song, take.at);
   take.started = true;
   take.quietFrom = take.ctx.currentTime;
-  take.timer = setInterval(() => micTick(take), 500);
+  take.beatSec = tickToSec(S.song, take.at + beatTicks()) - take.atSec; // the count-in's beat (speed is 100% here)
+  micMeter(0);
+  take.timer = setInterval(() => micTick(take), 100); // 100 ms: the count-in counts beats; the text is set only when it changes
   micTick(take);
 }
 export function micTrimRaw() { try { return localStorage.getItem(MIC_TRIM_KEY); } catch (err) { return null; } }
@@ -252,19 +309,31 @@ export function micOnBlock(take, msg) {
   let pk = 0;
   for (let i = 0; i < msg.data.length; i += 4) { const v = Math.abs(msg.data[i]); if (v > pk) pk = v; }
   if (pk >= MIC_QUIET_PEAK && take.ctx) take.quietFrom = take.ctx.currentTime;
+  take.level = Math.max(pk, (take.level || 0) * 0.8);
+  if (take.started && !take.saving) micMeter(take.level);
 }
 export function micTick(take) { // the status line while the take runs (Q6), the quiet warning, and the 10-minute cap (Q4)
   if (S.micRec !== take || !take.started || take.saving) { clearInterval(take.timer); return; }
   const el = take.ctx.currentTime - take.playT0;
   if (el >= MIC_MAX_SEC) { setInfo("10 minutes is the longest take — stopped, and the take is kept"); stop(); return; }
+  const t = micTickText(take, el, take.ctx.currentTime - take.quietFrom >= MIC_QUIET_SEC && el > 0);
+  if (t !== take.shown) { take.shown = t; setInfo(t); }
+}
+// el < 0: the count-in bar, counted down in beats ("recording in 4… 3…"); no count words without one (UI review #10, #11)
+export function micTickText(take, el, quiet) {
   const tr = take.ti !== null && S.song.tracks[take.ti];
-  const quiet = take.ctx.currentTime - take.quietFrom >= MIC_QUIET_SEC && el > 0;
-  setInfo((el < 0 ? "count-in, then " : "") + "recording the microphone onto " + (tr ? tr.name || "the track" : "a new track") + " · " + micClock(el) + " · ● or ■ stops" +
-          (quiet ? " · no sound is reaching the microphone" : ""));
+  const onto = tr ? tr.name || "the track" : "a new track";
+  if (el < 0) {
+    const n = Math.max(1, Math.ceil(-el / (take.beatSec > 0 ? take.beatSec : 0.5) - 1e-6));
+    return "recording in " + n + "… onto " + onto + " · tap Stop or record to cancel";
+  }
+  return "recording the microphone onto " + onto + " · " + micClock(el) + " · tap Stop or record to finish" +
+    (quiet ? " · no sound is reaching the microphone" : "");
 }
 // close everything the take holds; the session goes back to playback while the click runs, else ambient (F9)
 export function micRelease(take) {
   clearInterval(take.timer);
+  micMeter(null);
   if (take.stream) { for (const t of take.stream.getTracks()) { try { t.stop(); } catch (err) { /* gone */ } } take.stream = null; }
   const own = take.src && !(S.micTest && take.src === S.micTest.node); // a test's node keeps its other connections
   if (take.src) { try { if (own) take.src.disconnect(); else take.src.disconnect(take.node); } catch (err) { /* gone */ } }
@@ -313,11 +382,16 @@ export async function micCommit(take) {
   if (data.length - al.pad < MIC_MIN_SEC * sr) { setInfo("the take was too short — nothing was added"); return; }
   take.cut = al;
   const bytes = monoWavBytes({sampleRate: sr, getChannelData: () => data});
+  const n0 = S.song ? S.song.tracks.length : 0;
   await importAudioFiles([{name: micTakeName(new Date()), bytes, type: "audio/wav"}],
-    {at: take.at, ontoTi: take.ti, key: take.key, noAlign: true, noGate: true, trackName: take.ti === null ? "take" : undefined});
+    {at: take.at, ontoTi: take.ti, key: take.key, noAlign: true, noGate: true, trackName: take.ti === null ? micNextTrackName() : undefined});
   micRecLabel();
+  // a new track's take is a thin bar in Roll: show it where it can be seen and moved (UI review #5)
+  if (take.ti === null && S.songKey === take.key && S.song && S.song.tracks.length > n0 && S.viewMode !== "tracks") setViewMode("tracks");
 }
 export function initMic() {
+  // File › Record the microphone…: the menus' door to ＋∿ › Record with the microphone (UI review #1) — a new track
+  document.getElementById("filemicrec").addEventListener("click", () => { closeFileMenus(); micRecordTap(null); });
   document.addEventListener("visibilitychange", () => { // iOS stops capture off-screen: end the take while it is whole
     if (!document.hidden || !S.micRec) return;
     if (S.micRec.started && S.recording) stop();

@@ -1794,7 +1794,7 @@ export function askRecordAudio(a) {
   }
   const gate = askWritableGate();
   if (gate) throw new Error(gate);
-  if (S.micRec) throw new Error("a microphone take is already " + (S.micRec.saving ? "being stored" : "running") + " — ● or ■ stops it");
+  if (S.micRec) throw new Error("a microphone take is already " + (S.micRec.saving ? "being stored" : "running") + " — Stop or ● ends it");
   const why = micRefusal();
   if (why) throw new Error(why);
   if (askActGiven(a.track)) {
@@ -1808,7 +1808,7 @@ export function askRecordAudio(a) {
     const aud = S.song.tracks.filter(t => t.kind === "audio").map(t => t.name);
     return {ok: true, note: "ready: no audio track is selected — tap ＋∿ → Record with the microphone for a new track" + (aud.length ? ", or say which of " + aud.join(", ") : "")};
   }
-  return {ok: true, note: "ready: " + (tr.name || "the track") + " is selected — tap ● to start (count-in " + (met.countIn ? "on" : "off") + "), ● or ■ stops"};
+  return {ok: true, note: "ready: " + (tr.name || "the track") + " is selected — tap ● to start (count-in " + (met.countIn ? "on" : "off") + "), Stop or ● finishes"};
 }
 // album (src/session/album.js's own play/next/prev/leave — the SAME
 // albumStart/albumNext/albumPrev/albumLeave the Play-album control and the

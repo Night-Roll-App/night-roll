@@ -155,6 +155,7 @@ window.addEventListener("pageshow", resize);
 document.addEventListener("pointerdown", function midiWarm() {
 document.getElementById("instkeep").addEventListener("click", () => captureKeep());
 document.getElementById("recbtn").addEventListener("click", async () => {
+document.getElementById("filemicrec").addEventListener("click", () => { closeFileMenus(); micRecordTap(null); });
 document.addEventListener("visibilitychange", () => {
 instCanvas.addEventListener("pointerdown", instPointerDown);
 instCanvas.addEventListener("pointermove", instPointerMove);

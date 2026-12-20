@@ -521,6 +521,9 @@ export function openChipMenu(title, rows, anchor, aria) {
     pop.append(b);
   }
   showGroupPop(anchor);
+  // keyboard: focus moves onto the menu's first row, a button (mic record UI review #15)
+  const el = pop.querySelector && pop.querySelector(".fitem");
+  if (el && typeof el.focus === "function") el.focus();
 }
 // a held group chip: hide / hear only / rename / ungroup / select these
 export function openGroupMenu(name, anchor) {

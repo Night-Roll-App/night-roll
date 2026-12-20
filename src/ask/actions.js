@@ -595,7 +595,7 @@ export function askUndoDescribe(e, flipped) { // what an undo entry did, by coun
   const c = {added: 0, erased: 0, changed: 0}, other = [];
   const walk = v => {
     if (!v) return;
-    if (v.kind === "group") { (v.entries || []).forEach(walk); return; }
+    if (v.kind === "group") { if (v.what) { other.push(v.what); return; } (v.entries || []).forEach(walk); return; } // a labelled group says it in its own words (a mic take: "the take on mic 1 (a new track)")
     if (v.kind === "add") c.added++;
     else if (v.kind === "erase") c.erased++;
     else if (v.kind === "addBatch") c.added += (v.items || []).length;

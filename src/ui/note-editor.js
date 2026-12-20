@@ -932,7 +932,7 @@ export function selectAllNotes() { // ⌘A: every visible note (hidden tracks st
   return S.multiSel.length;
 }
 export function invertEdit(u) { // the entry that would undo an applyU(u), captured NOW
-  if (u.kind === "group") return {kind: "group", entries: u.entries.map(invertEdit).reverse()};
+  if (u.kind === "group") return {kind: "group", entries: u.entries.map(invertEdit).reverse(), ...(u.what ? {what: u.what} : {})}; // its label rides along (askUndoDescribe)
   if (u.kind === "trackRemove") return {kind: "trackInsert", ti: u.ti, track: S.song.tracks[u.ti],
     raw: S.song.rawNotes ? S.song.rawNotes[u.ti] : null, state: S.trackState[u.ti]};
   if (u.kind === "trackInsert") return {kind: "trackRemove", ti: u.ti};

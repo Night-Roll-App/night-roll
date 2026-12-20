@@ -258,20 +258,48 @@ test("mic: a take whose song changed before commit is added to neither song", as
   installMicSong();
 });
 
-test("mic: ＋∿ → Record with the microphone makes a new track named take at commit", async () => {
+test("mic: ＋∿ → Record with the microphone makes a new track mic 1 at commit, shows Tracks, and undo names the take", async () => {
   installMicSong();
-  run(`selTrack = 0; micRecordTap(null);`);
+  run(`setViewMode("roll"); selTrack = 0; micRecordTap(null);`);
   assert.ok(await pump(started));
   feed(Math.round(val(`micRec.playT0`) * SR), 1, []);
   const n = val(`song.tracks.length`);
   run(`stop();`);
   assert.ok(await pump(settledTake));
   assert.equal(val(`song.tracks.length`), n + 1);
-  assert.equal(val(`song.tracks[song.tracks.length - 1].name`), "take");
+  assert.equal(val(`song.tracks[song.tracks.length - 1].name`), "mic 1");
   assert.equal(val(`song.tracks[song.tracks.length - 1].kind`), "audio");
   assert.equal(val(`autoAlignFiles.size`), 0, "no lead-in trim on a take");
+  assert.equal(val(`viewMode`), "tracks", "a new track's take shows in Tracks view");
+  assert.match(val(`__infos.join("\\n")`), /added a take on a new track, mic 1, at bar 1/);
+  assert.equal(val(`micNextTrackName()`), "mic 2");
   run(`editUndoPop();`);
   assert.equal(val(`song.tracks.length`), n, "one undo removes the new track");
+  assert.match(val(`__infos[__infos.length - 1]`), /^undid: the take on mic 1 \(a new track\)$/);
+  run(`editRedoPop();`);
+  assert.match(val(`__infos[__infos.length - 1]`), /^redid: the take on mic 1 \(a new track\)$/);
+  run(`setViewMode("roll");`);
+});
+
+test("mic: status words — the count-in counts down, the take says how to finish, the reason names a new track", () => {
+  installMicSong();
+  const t = `({ti: 1, beatSec: 0.5})`;
+  assert.equal(val(`micTickText(${t}, -1.9, false)`), "recording in 4… onto gtr · tap Stop or record to cancel");
+  assert.equal(val(`micTickText(${t}, -0.2, false)`), "recording in 1… onto gtr · tap Stop or record to cancel");
+  assert.equal(val(`micTickText(${t}, 3.2, true)`), "recording the microphone onto gtr · 0:03 · tap Stop or record to finish · no sound is reaching the microphone");
+  assert.match(val(`micTickText({ti: null, beatSec: 0.5}, 0, false)`), /onto a new track/);
+  assert.match(val(`micReasonText(null)`), /onto a new audio track\./);
+  assert.match(val(`micReasonText(1)`), /onto this track\./);
+  assert.match(val(`micBlockedText("app")`), /Settings app › Night Roll/);
+  assert.match(val(`micBlockedText("browser")`), /site settings/);
+  assert.doesNotMatch(val(`micBlockedText("browser")`), /iPad|tap Record/);
+  assert.match(val(`micBlockedText("ios")`), /Safari/);
+  run(`song.tracks[1].clips[0].dur = 4; setClipDir(1, 0, {at: 480});`);
+  assert.match(val(`__infos[__infos.length - 1]`), /gtr · old\.wav .*starts bar 1 beat 2 .*— moved; one undo puts it back/);
+  run(`editUndoPop();`);
+  assert.equal(val(`__infos[__infos.length - 1]`), "undid: moved a piece of gtr");
+  assert.equal(val(`micChipHint(1)`).includes("● records the microphone here"), true);
+  assert.equal(val(`micChipHint(0)`), "", "a MIDI track: no mic words");
 });
 
 test("mic: a stale Replace file… target never swallows a take (set before the tap, or during it)", async () => {

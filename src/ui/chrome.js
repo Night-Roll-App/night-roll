@@ -263,7 +263,9 @@ export function appConfirmImpl(title, body, okLabel, cancelLabel, opts = {}) { /
   // never opened). Shown at once when nothing is up, as before.
   const ask = () => new Promise(res => {
     const sheet = document.getElementById("confirmsheet");
-    document.getElementById("cfTitle").textContent = title;
+    const tEl = document.getElementById("cfTitle");
+    tEl.textContent = title;
+    tEl.classList.toggle("cfplain", !!opts.plain); // opts.plain: a sentence-case title in text color (the mic sheets; style guide)
     document.getElementById("cfBody").textContent = body;
     const ok = document.getElementById("cfOk"), cancel = document.getElementById("cfCancel");
     ok.textContent = okLabel || "OK";
@@ -276,10 +278,17 @@ export function appConfirmImpl(title, body, okLabel, cancelLabel, opts = {}) { /
     ok.classList.toggle("cfdanger", !!opts.danger); // opts.danger: the answer deletes something — the style guide's Destructive kind
     cancel.style.display = opts.single ? "none" : ""; // opts.single: a notice, one button (the mic's "blocked" message)
     if (opts.single) ok.style.marginLeft = "auto";
-    const done = v => { sheet.classList.remove("on"); ok.onclick = cancel.onclick = null; ok.classList.remove("cfdanger"); cancel.style.display = ""; res(v); };
+    // Escape answers the sheet's Cancel (a one-button notice: its only button); capture, so nothing behind it also hears it
+    const esc = e => { if (e.key === "Escape") { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); done(!!opts.single); } };
+    const done = v => { sheet.classList.remove("on"); ok.onclick = cancel.onclick = null; ok.classList.remove("cfdanger"); cancel.style.display = "";
+      document.removeEventListener("keydown", esc, true); res(v); };
     ok.onclick = () => done(true);
     cancel.onclick = () => done(false);
+    document.addEventListener("keydown", esc, true);
     sheet.classList.add("on");
+    // keyboard: focus lands on the sheet's button, not a text box (Return answers, Escape cancels)
+    const el = opts.plain && typeof ok.focus === "function" ? ok : null;
+    if (el) el.focus();
   });
   const p = S.confirmUp ? S.confirmUp.then(ask) : ask();
   const mine = p.then(() => { if (S.confirmUp === mine) S.confirmUp = null; });

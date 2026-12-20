@@ -249,12 +249,14 @@ test.describe("mic record", () => {
     await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
     await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 3, null, { timeout: 20000, polling: 50 });
     await page.click("#recbtn");
-    await page.waitForFunction(() => !micRec && song.tracks.some(t => t.name === "take" && t.clips[0].status === "ready"), null, { timeout: 20000 });
-    const ti = await page.evaluate(() => song.tracks.findIndex(t => t.name === "take"));
+    await page.waitForFunction(() => !micRec && song.tracks.some(t => t.name === "mic 1" && t.clips[0].status === "ready"), null, { timeout: 20000 });
+    const ti = await page.evaluate(() => song.tracks.findIndex(t => t.name === "mic 1"));
     expect(await page.evaluate(() => song.tracks.length)).toBe(tracks0 + 1);
+    expect(await page.evaluate(() => viewMode)).toBe("tracks"); // a new track's take is shown where it can be seen
     // one undo removes the take, redo brings it back
     await page.evaluate(() => editUndoPop());
     expect(await page.evaluate(() => song.tracks.length)).toBe(tracks0);
+    await expect(page.locator("#noteinfo")).toContainText("undid: the take on mic 1 (a new track)");
     await page.evaluate(() => editRedoPop());
     await page.waitForFunction(i => song.tracks[i] && song.tracks[i].kind === "audio" && song.tracks[i].clips[0].status === "ready", ti, { timeout: 10000 });
     // nudge one 16th later, trim 0.5 s off the end
@@ -265,7 +267,7 @@ test.describe("mic record", () => {
     expect(edited.len).toBeCloseTo(before.len - 0.5, 2);
     // Save: the take's bytes land beside the .mid
     await page.evaluate(async () => { await publishSong(songKey, ghHeaders("folder"), () => {}); });
-    const saved = await page.evaluate(async f => { const b = await folderRead("albums/compositions/nightroll/e2e-mic.audio/" + f); return { size: b ? b.size : 0, where: song.tracks.find(t => t.name === "take").clips[0].where }; }, edited.file);
+    const saved = await page.evaluate(async f => { const b = await folderRead("albums/compositions/nightroll/e2e-mic.audio/" + f); return { size: b ? b.size : 0, where: song.tracks.find(t => t.name === "mic 1").clips[0].where }; }, edited.file);
     expect(saved.size).toBeGreaterThan(1000);
     expect(saved.where).toBe("folder");
     expect(net()).toEqual([]);
@@ -277,11 +279,29 @@ test.describe("mic record", () => {
     await page.goto(OPFS);
     await page.waitForFunction(() => { try { return !!song && Object.keys(CATALOG).length > 0; } catch (e) { return false; } }, null, { timeout: 15000 });
     await page.evaluate(async k => { if (songKey !== k) await loadSong(k); if (song && song.notesReady) await song.notesReady; }, KEY);
-    await page.waitForFunction(k => songKey === k && song.tracks.some(t => t.name === "take" && t.kind === "audio" && t.clips[0].status === "ready"), KEY, { timeout: 15000 });
-    const again = await page.evaluate(() => { const c = song.tracks.find(t => t.name === "take").clips[0]; return { at: c.at, offset: c.offset, len: c.len, where: c.where, file: c.file }; });
+    await page.waitForFunction(k => songKey === k && song.tracks.some(t => t.name === "mic 1" && t.kind === "audio" && t.clips[0].status === "ready"), KEY, { timeout: 15000 });
+    const again = await page.evaluate(() => { const c = song.tracks.find(t => t.name === "mic 1").clips[0]; return { at: c.at, offset: c.offset, len: c.len, where: c.where, file: c.file }; });
     expect(again).toEqual({ ...edited, where: "folder" });
-    await page.evaluate(() => { setViewMode("tracks"); selTrack = song.tracks.findIndex(t => t.name === "take"); renderTrackbar(); draw(); });
+    await page.evaluate(() => { setViewMode("tracks"); selTrack = song.tracks.findIndex(t => t.name === "mic 1"); renderTrackbar(); draw(); });
     await page.screenshot({ path: path.join(HERE, "..", "..", "docs", "plans", "2026-12-21-mic-record-take.png") });
+  });
+
+  test("an Untitled song: ＋∿ is in the track bar and File › Record the microphone… records a new track", async ({ page }) => {
+    test.setTimeout(60000);
+    await open(page);
+    await wipe(page);
+    await page.evaluate(() => { createComposition(120, 4, 4); playCursor = 0; met.countIn = false; micTest = null; renderTrackbar(); });
+    expect(await page.evaluate(() => songKey.startsWith("local/"))).toBe(true);
+    await expect(page.locator('[aria-label="Add audio track"]')).toBeVisible();
+    await realContext(page);
+    const tracks0 = await page.evaluate(() => song.tracks.length);
+    await page.evaluate(() => document.getElementById("filemicrec").click());
+    await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
+    await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 1, null, { timeout: 20000, polling: 50 });
+    expect(await page.evaluate(() => document.getElementById("micmeter").classList.contains("on"))).toBe(true);
+    await page.click("#recbtn");
+    await page.waitForFunction(n => !micRec && song.tracks.length === n + 1 && song.tracks[n].name === "mic 1", tracks0, { timeout: 20000 });
+    expect(await page.evaluate(() => document.getElementById("micmeter").classList.contains("on"))).toBe(false);
   });
 
   test("first use shows the reason sheet", async ({ page }) => {
@@ -292,15 +312,23 @@ test.describe("mic record", () => {
     await page.evaluate(() => { micTest = null; met.countIn = false; });
     const net = watchNet(page);
     await page.click("#recbtn");
-    await expect(page.locator("#cfTitle")).toHaveText("USE THE MICROPHONE?");
+    await expect(page.locator("#cfTitle")).toHaveText("Use the microphone?");
     await expect(page.locator("#cfBody")).toContainText("It is not sent anywhere else.");
     await page.screenshot({ path: path.join(HERE, "..", "..", "docs", "plans", "2026-12-21-mic-record-mic-reason.png") });
     // Not now: nothing opens, nothing is remembered
     await page.click("#cfCancel");
     expect(await page.evaluate(() => ({ m: micRec, ok: localStorage.getItem("ff1roll-mic-ok") }))).toEqual({ m: null, ok: null });
+    await expect(page.locator("#noteinfo")).toContainText("not now — nothing was recorded");
+    // Escape is Not now too
+    await page.click("#recbtn");
+    await expect(page.locator("#confirmsheet")).toHaveClass(/\bon\b/); // the title is still the last sheet's: wait for this one
+    await expect(page.locator("#cfTitle")).toHaveText("Use the microphone?");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#confirmsheet")).not.toHaveClass(/\bon\b/);
+    expect(await page.evaluate(() => micRec)).toBe(null);
     // Continue: the browser's own prompt (answered by the fake UI), then the take
     await page.click("#recbtn");
-    await expect(page.locator("#cfTitle")).toHaveText("USE THE MICROPHONE?");
+    await expect(page.locator("#cfTitle")).toHaveText("Use the microphone?");
     await page.click("#cfOk");
     await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
     await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 1, null, { timeout: 20000, polling: 50 });
@@ -321,48 +349,79 @@ test.describe("mic record", () => {
       const net = watchNet(page);
       await page.click("#recbtn");
       await expect(page.locator("#confirmsheet")).toHaveClass(/\bon\b/);
-      await expect(page.locator("#cfTitle")).toHaveText("MICROPHONE BLOCKED");
-      await expect(page.locator("#cfBody")).toContainText("Allow it for this site");
+      await expect(page.locator("#cfTitle")).toHaveText("Microphone blocked");
+      await expect(page.locator("#cfBody")).toContainText("site settings");
+      await expect(page.locator("#cfBody")).toContainText("＋∿ › Record with the microphone");
       await expect(page.locator("#cfCancel")).toBeHidden();
       await page.screenshot({ path: path.join(HERE, "..", "..", "docs", "plans", "2026-12-21-mic-record-mic-refused.png") });
       expect(await page.evaluate(() => ({ micRec, recording, playing }))).toEqual({ micRec: null, recording: false, playing: false });
       await page.click("#cfOk");
       await expect(page.locator("#confirmsheet")).not.toHaveClass(/\bon\b/);
+      await expect(page.locator("#noteinfo")).toContainText("microphone blocked — nothing was recorded"); // not "opening the microphone…"
       expect(net()).toEqual([]);
     });
 
   });
 
-  test("UI walk screenshots: the ＋∿ menu, the reason sheet, the refusal message, a recorded clip", async ({ page }) => {
+  test("UI walk screenshots: blank song, File menu, the ＋∿ menu, the reason sheet, the refusal, count-in, recording, the stopped take", async ({ page }) => {
     test.skip(!SHOTS, "set NR_MIC_SHOTS=<folder> to take them");
-    test.setTimeout(120000);
+    test.setTimeout(180000);
     await open(page, { ok: false });
     for (const [w, h] of [[1180, 820], [390, 844]]) {
       await page.setViewportSize({ width: w, height: h });
-      await songWithAudioTrack(page);
-      await page.evaluate(() => { localStorage.removeItem("ff1roll-mic-ok"); micTest = null; met.countIn = false; trackExpand = true; renderTrackbar(); });
       const shot = n => page.screenshot({ path: path.join(SHOTS, `${n}-${w}x${h}.png`) });
-      await page.click('[aria-label="Add audio track"]');
+      // a new blank song: the ＋∿ chip and File › Record the microphone…
+      await wipe(page);
+      await page.evaluate(() => { localStorage.removeItem("ff1roll-mic-ok"); createComposition(120, 4, 4); setViewMode("roll"); playCursor = 0; micTest = null; met.countIn = false; trackExpand = true; renderTrackbar(); });
+      await shot("01-blank-song");
+      await page.click("#filesheetbtn");
+      await expect(page.locator("#filemicrec")).toBeVisible();
+      await shot("02-file-menu");
+      await page.click("#filemicrec");
+      await expect(page.locator("#confirmsheet")).toHaveClass(/\bon\b/);
+      await expect(page.locator("#cfTitle")).toHaveText("Use the microphone?");
+      await shot("03-reason-new-track");
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#confirmsheet")).not.toHaveClass(/\bon\b/);
+      await shot("04-not-now");
+      // keyboard: Tab to ＋∿, Return opens its menu with focus inside
+      await page.focus('[aria-label="Add audio track"]');
+      await page.keyboard.press("Enter");
       await expect(page.locator("#auaddmic")).toBeVisible();
-      await shot("1-menu");
-      await page.click("#auaddmic");
-      await expect(page.locator("#cfTitle")).toHaveText("USE THE MICROPHONE?");
-      await shot("2-reason");
-      await page.click("#cfCancel");
+      await shot("05-chip-menu-keyboard");
+      await page.keyboard.press("Escape");
+      // refusal
       await page.evaluate(() => { window.__gum = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = () => Promise.reject(new window.DOMException("Permission denied", "NotAllowedError")); localStorage.setItem("ff1roll-mic-ok", "1"); });
-      await page.click("#recbtn");
-      await expect(page.locator("#cfTitle")).toHaveText("MICROPHONE BLOCKED");
-      await shot("3-refused");
+      await page.click('[aria-label="Add audio track"]');
+      await page.click("#auaddmic");
+      await expect(page.locator("#cfTitle")).toHaveText("Microphone blocked");
+      await shot("06-refused");
       await page.click("#cfOk");
+      await shot("07-after-refusal");
       await page.evaluate(() => { navigator.mediaDevices.getUserMedia = window.__gum; });
-      await page.click("#recbtn");
+      // a take with the count-in on: the count-down, then the level meter
+      await realContext(page);
+      await page.evaluate(() => { met.countIn = true; });
+      await page.click('[aria-label="Add audio track"]');
+      await page.click("#auaddmic");
       await page.waitForFunction(() => !!(micRec && micRec.started), null, { timeout: 20000 });
-      await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 2, null, { timeout: 20000, polling: 50 });
-      await shot("4-recording");
+      await page.waitForFunction(() => audio.currentTime >= micRec.playT0 - 1.2 && audio.currentTime < micRec.playT0 - 0.6, null, { timeout: 20000, polling: 20 });
+      await shot("08-count-in");
+      await page.waitForFunction(() => audio.currentTime >= micRec.playT0 + 2.2, null, { timeout: 20000, polling: 50 });
+      await shot("09-recording");
       await page.click("#recbtn");
       await page.waitForFunction(() => !micRec && song.tracks.some(t => t.kind === "audio" && t.clips.some(c => /^take-/.test(c.file) && c.status === "ready")), null, { timeout: 20000 });
-      await page.evaluate(() => { setViewMode("tracks"); draw(); });
-      await shot("5-clip");
+      await page.waitForFunction(() => viewMode === "tracks", null, { timeout: 5000 });
+      await shot("10-stopped-tracks-view");
+      // the audio chip selected: ● wears the mic badge, the status says so
+      await page.evaluate(() => { met.countIn = false; selTrack = 0; renderTrackbar(); });
+      await page.click('#trackbar .chip[data-ti="' + (await page.evaluate(() => song.tracks.findIndex(t => t.name === "mic 1"))) + '"]');
+      await shot("11-audio-chip-selected");
+      await page.evaluate(() => editUndoPop());
+      await shot("12-undo");
+      await page.evaluate(() => { footerHidden = true; applyChrome(); setInfo("recording the microphone onto mic 1 · 0:02 · tap Stop or record to finish"); });
+      await shot("13-folded-bar-status"); // the floating ▴ never covers the status line's start
+      await page.evaluate(() => { footerHidden = false; applyChrome(); });
       await page.evaluate(() => setViewMode("roll"));
     }
   });
