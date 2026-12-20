@@ -19,6 +19,13 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 - Follow-up: a calibration helper for the trim (play clicks, record them, set the trim), instead of a number typed by hand.
 - NR Native (night-roll-ipad): no mic recording; add a row to its native parity list (not touched from this branch).
 - Parked branch `midi-input` touches the same #recbtn handler (input/record.js): expect a conflict there when it lands.
+- Not done (UI review round 1): the new track's chip appearing when a take STARTS (it appears at stop; the track is
+  made with the take so one undo removes both).
+- Style-guide drift seen in the mic UI review, not this branch's (leave until a style pass): the status line is gold
+  (#noteinfo, var(--gold)) where the guide's status text is `text`; emoji glyphs in chrome (＋🥁, 🗑 Remove piece,
+  🔗 Share link); the track-name field in the chip's sheet is a white field; other confirm sheets still use the ALL-CAPS
+  dim 12 px title (the mic sheets use appConfirm's new `plain` title); #recbtn's idle colour is still #e66767 (the
+  record state now uses `bad`).
 
 ## PS1 / PS2 fast start and over-budget register songs (story #29, 2026-12-17; plan docs/plans/2026-11-29-stream-all-chips.md steps 8 and 9) — built, iPhone proof owed
 PS1/PS2 songs whose whole render fits fill (first chunk after the parse); register songs too long to hold whole stream in a window seeked by snapshots. Mac numbers in NIGHT-ROLL.md "Fast start". Open: the iPhone timing (a PS1 and a PS2 song from ▶ to sound, under 3 s) once installs are allowed; an ear check of a long SNES song's seek and loop wrap on the phone. Not done: a snapshot at each loop / seam span start (the 2 s pinned loop start covers the wrap's seek today).
