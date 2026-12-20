@@ -84,3 +84,48 @@ test("lists: stored through songLS as nr-lists, nothing written before the store
   assert.deepEqual(j(again.run("listsView()")), {v: 1, fav: [], lists: []});
   assert.equal(again.run(`listsParse(JSON.stringify({fav: ["a", "a", 3], lists: [{id: "x", name: " N ", songs: ["p", "p"]}, {id: "x", name: "dup"}, {name: "no id"}]})).lists.length`), 1);
 });
+
+const capStub = (title, order, src, zip) => JSON.stringify({capture: true, title, order, src, ...(zip ? {zip} : {}), ppq: 96, timesig: [4, 4], tempos: [], tracks: []});
+const drafts = (dir, list, zip) => Object.fromEntries(list.map(([file, title, src], i) => ["ff1roll-draft-" + dir + "/" + file + ".mid", capStub(title, i + 1, src, zip)]));
+const OLD = ["a", "b", "c"].map(x => "albums/nes/old/" + x + ".mid"), NEW = ["a", "b"].map(x => "albums/nes/new/" + x + ".mid");
+
+test("lists: a changed zip replaces its album and the lists follow each song to its successor; no successor = hidden, back on Undo; a launch finishing a cut-short move moves them too", async () => {
+  const app = await createApp({edition: "player", storage: drafts("albums/nes/old", [["a", "A", "s.nsf#1"], ["b", "B", "s.nsf#2"], ["c", "C", "s.nsf#3"]], "s.zip")});
+  app.run(CAT);
+  const id = app.run(`listsFavSet("${OLD[0]}", true); listsFavSet("${OLD[2]}", true); const id = listCreate("Mix"); for (const p of ${JSON.stringify([OLD[0], D, OLD[1], OLD[2], NEW[0]])}) listAdd(id, p); id`);
+  // a playlist plays, on the song that will be replaced
+  const run = [["A", OLD[0]], ["Zone", D], ["B", OLD[1]], ["C", OLD[2]]];
+  app.run(`S.albumRun = {album: "queue", list: ${JSON.stringify(run)}, idx: 2, passes: 2, gen: 0}; S.player.queueOrig = ${JSON.stringify(run)}; S.currentPath = "${OLD[1]}"; S.playing = true`);
+  app.run(`__plan = impReplacePlan("s.zip|3|c", "albums/nes/", ["s.nsf#1", "s.nsf#2"])`);
+  app.run(`songLS.setItem("ff1roll-draft-${NEW[0]}", ${JSON.stringify(capStub("A2", 1, "s.nsf#1", "s.zip"))}); songLS.setItem("ff1roll-draft-${NEW[1]}", ${JSON.stringify(capStub("B2", 2, "s.nsf#2", "s.zip"))})`);
+  // the run already holds A2 too (it was in the playlist): the replace must not put it in twice
+  app.run(`S.albumRun.list.push(["A2", "${NEW[0]}"]); S.player.queueOrig.push(["A2", "${NEW[0]}"])`);
+  const r = j(app.run(`impReplaceFinish(__plan, [{key: "${NEW[0]}", order: 1, src: "s.nsf#1"}, {key: "${NEW[1]}", order: 2, src: "s.nsf#2"}])`));
+  assert.deepEqual(r.moved, {[OLD[0]]: NEW[0], [OLD[1]]: NEW[1]});
+  assert.deepEqual(j(app.run(`listById("${id}").songs`)), [NEW[0], D, NEW[1], OLD[2]], "each song's successor in its place; the duplicate dropped, first place kept; C (no successor) stays");
+  assert.deepEqual(j(app.run("listsFavPaths()")), [OLD[2], NEW[0]]);
+  assert.deepEqual(j(app.run(`listsResolve(playerGames(), listById("${id}").songs)`)).map(x => x.title), ["A2", "Zone", "B2"], "C is hidden: not in the Library now");
+  for (const key of ["S.albumRun.list", "S.player.queueOrig"]) {
+    const paths = j(app.run(key)).map(s => s[1]);
+    assert.equal(new Set(paths).size, paths.length, key + ": no path twice");
+  }
+  assert.equal(app.run("S.albumRun.list[S.albumRun.idx][1]"), NEW[1], "Up next stays on the playing song (now its successor)");
+  // twice is harmless (the launch may run the move again)
+  app.run(`listsMove(${JSON.stringify(r.moved)}, ${JSON.stringify(r.removed)})`);
+  assert.deepEqual(j(app.run(`listById("${id}").songs`)), [NEW[0], D, NEW[1], OLD[2]]);
+  // Undo: the old songs come back beside the new; C shows again, the moved entries stay on the successors
+  app.run(`impTrashUndo([${JSON.stringify(r.trash)}])`);
+  assert.deepEqual(j(app.run(`listsResolve(playerGames(), listById("${id}").songs)`)).map(x => x.title), ["A2", "Zone", "B2", "C"]);
+  assert.equal(await app.run("songLS.flush()"), true);
+
+  // a launch finishing a move a crash cut short moves the lists too
+  const two = await createApp({edition: "player", storage: {...drafts("albums/nes/old", [["a", "A", "s.nsf#1"]], "s.zip"), ...drafts("albums/nes/new", [["a", "A2", "s.nsf#1"]], "s.zip")}});
+  two.run(`listsFavSet("${OLD[0]}", true)`);
+  const raw = two.run(`songLS.getItem("ff1roll-draft-${OLD[0]}")`);
+  const rec = {at: Date.now(), zip: "s.zip|2|b", dir: "albums/nes/old/", prev: {}, songs: [[OLD[0], raw]], moved: {[OLD[0]]: NEW[0]}, done: 0};
+  two.run(`songLS.setItem("nr-imp-trash-2026-12-21-x1", ${JSON.stringify(JSON.stringify(rec))})`); // written, then the app died before the move
+  two.run("impTrashPurge()");
+  assert.deepEqual(j(two.run("listsFavPaths()")), [NEW[0]], "the launch moved the favorite");
+  two.run("impTrashPurge()");
+  assert.deepEqual(j(two.run("listsFavPaths()")), [NEW[0]], "and a second run changes nothing");
+});
