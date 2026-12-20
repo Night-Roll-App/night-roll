@@ -95,7 +95,7 @@ test("scopes: the view button switches roll and Scopes; one cell per sounding vo
   assert.equal(app.el("playerview").getAttribute("aria-pressed"), "false");
 });
 
-test("scopes: tapping a scope mutes and unmutes that voice; a solo elsewhere dims without the word", async () => {
+test("scopes: tapping a scope mutes and unmutes that voice; a solo elsewhere dims it and says so", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, THREE);
   app.run(`scopesSetView("scopes")`);
@@ -111,10 +111,11 @@ test("scopes: tapping a scope mutes and unmutes that voice; a solo elsewhere dim
   assert.equal(cell.getAttribute("aria-pressed"), "false");
   assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "pulse2");
   assert.ok(!cell.classList.contains("muted"));
-  // a solo on pulse1 from the Tracks tab: the next sync dims pulse2 and the triangle, with no "muted" word
+  // a solo on pulse1 from the Tracks tab: the next sync dims pulse2 and the triangle, in words too (never dimness alone)
   app.run(`trackState[0].solo = true; scopesSync();`);
   assert.ok(app.run(`scope.cells[1].el.classList.contains("muted")`), "solo elsewhere dims");
-  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "pulse2", "but it is not muted");
+  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "pulse2 · silent (solo)", "not muted: silenced by the solo");
+  assert.equal(cell.getAttribute("aria-pressed"), "false");
   assert.ok(!app.run(`scope.cells[0].el.classList.contains("muted")`), "the solo voice is not dimmed");
 });
 
@@ -205,4 +206,23 @@ test("scopes: Help's show_scopes opens Scopes (never toggles it back) and closes
   assert.ok(!app.el("playersheet").classList.contains("on"), "the sheet closed");
   app.run(`PLAYER_HELP_ACTIONS.show_scopes.run();`);
   assert.equal(app.run(`scope.view`), "scopes", "already showing: stays");
+});
+
+test("scopes: the line over the cells says Play first, how to mute while live, and that a pause holds the waves; muting while paused flattens that wave", async () => {
+  const app = await createApp({edition: "player"});
+  installSong(app, THREE);
+  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); scopesSetView("scopes");`);
+  assert.equal(app.el("pscopehint").textContent, app.run(`SCOPE_HINT_PLAY`), "nothing played yet");
+  app.run(`playing = true; scopesSync(); scopesFrame(1000);`);
+  assert.equal(app.el("pscopehint").textContent, app.run(`SCOPE_HINT_LIVE`));
+  assert.ok(app.run(`scope.cells[0].last !== null`), "a frame keeps each wave's picture");
+  app.run(`player.pausedAt = 3.2; playing = false; scopesSync();`);
+  assert.equal(app.el("pscopehint").textContent, app.run(`SCOPE_HINT_PAUSED`), "paused: the waves hold");
+  assert.ok(app.run(`scope.cells[1].last !== null`), "the picture is kept");
+  app.run(`scope.cells[1].el.click()`);
+  assert.equal(app.run(`scope.cells[1].last`), null, "muted while paused: flat, as it would be playing");
+  assert.ok(app.run(`scope.cells[0].last !== null`), "the others keep their shape");
+  app.run(`player.pausedAt = 0; scopesSync();`);
+  assert.equal(app.el("pscopehint").textContent, app.run(`SCOPE_HINT_PLAY`), "stopped at the start: flat again, Play first");
+  assert.ok(app.run(`scope.cells.every(c => c.last === null)`));
 });

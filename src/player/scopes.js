@@ -20,6 +20,11 @@ export const SCOPE_FFT = 2048, SCOPE_WIN = 1024, SCOPE_HYST = 0.1, SCOPE_SILENCE
 export const SCOPE_RELEASE = 0.97, SCOPE_FLOOR = 0.02; // peak hold per drawn frame (about 1 s to a third); the quietest wave drawn full size
 export const SCOPE_FRAME_MS = 33; // 30 frames a second, as the Mixer's meters
 export const SCOPE_VIEW_KEY = "nr-player-view";
+// the line over the cells (UI review: tap-to-mute was invisible, flat lines before Play looked broken, a paused picture
+// had no cue). Plain words; the state is also in each cell's own label.
+export const SCOPE_HINT_PLAY = "Press Play to see each voice's wave. Tap a wave to mute or unmute that voice.";
+export const SCOPE_HINT_LIVE = "Tap a wave to mute or unmute that voice.";
+export const SCOPE_HINT_PAUSED = "Paused: each wave holds its last shape. Tap a wave to mute or unmute that voice.";
 export const SCOPE_MIX_REASON = "One wave for the whole song: it is kept as a single mixed recording, so its voices cannot be shown apart.";
 const SCOPE_LABEL_H = 22; // the label row at a cell's top; the wave gets the rest
 const SCOPE_MIN_CELL_H = 64;
@@ -117,7 +122,10 @@ function scopesSheetOpen() {
   return !!(sh && sh.classList && sh.classList.contains("on"));
 }
 function scopesStructKey(voices) { return [S.songKey, ...voices.map(v => v.ti + ":" + v.name + ":" + v.color)].join("|"); }
-function scopesSizeKey() { const box = document.getElementById("playerscopes"); return box ? box.clientWidth + "x" + box.clientHeight : ""; }
+function scopesSizeKey() { // the box, and the hint's words (a longer line may wrap and take a row from the cells)
+  const box = document.getElementById("playerscopes"), hint = document.getElementById("pscopehint");
+  return box ? box.clientWidth + "x" + box.clientHeight + ":" + (hint ? hint.textContent : "") : "";
+}
 // trackAudible for a voice whose session state may not exist yet (a song still loading)
 function scopeAudible(ti) { return S.trackState[ti] ? trackAudible(ti) : true; }
 function scopesStateKey() {
@@ -131,6 +139,7 @@ export function scopesRender() {
   const voices = scopeVoices(), mix = scopeMixReason(voices);
   S.scope.key = scopesStructKey(voices);
   if (note) { note.textContent = mix || ""; note.hidden = !mix; }
+  S.scope.drawn = false; // new cells: flat lines until a frame draws
   const canvas = document.getElementById("pscopecanvas");
   for (const el of [...grid.children]) if (el !== canvas) el.remove();
   S.scope.cells = [];
@@ -172,8 +181,9 @@ export function scopesLayout() {
   const grid = document.getElementById("pscopegrid"), box = document.getElementById("playerscopes"), canvas = document.getElementById("pscopecanvas");
   if (!grid || !box || !canvas) return;
   const pad = 12, cs = S.scope.cells;
-  const noteEl = document.getElementById("pscopenote");
-  const noteH = noteEl && !noteEl.hidden ? (noteEl.offsetHeight || 0) + 8 : 0; // its bottom margin (css/app.css #pscopenote)
+  scopesHint();
+  let noteH = 0;
+  for (const id of ["pscopenote", "pscopehint"]) { const n = document.getElementById(id); if (n && !n.hidden) noteH += (n.offsetHeight || 0) + 8; } // + its bottom margin (css/app.css)
   const g = scopeGrid(cs.length, Math.max(1, box.clientWidth - 2 * pad), Math.max(1, box.clientHeight - 2 * pad - noteH));
   if (grid.style) { grid.style.gridTemplateColumns = "repeat(" + g.cols + ", minmax(0, 1fr))"; grid.style.gridAutoRows = Math.floor(g.cellH) + "px"; }
   const dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
@@ -187,7 +197,7 @@ export function scopesLayout() {
     const el = c.el;
     c.x = el.offsetLeft || 0; c.y = (el.offsetTop || 0) + SCOPE_LABEL_H; c.w = el.offsetWidth || 0; c.h = Math.max(0, (el.offsetHeight || 0) - SCOPE_LABEL_H - 4);
   }
-  scopesDrawAll(true);
+  scopesDrawAll(false); // a held picture survives a rotation; new cells have none and draw flat
 }
 // labels, aria and dimming: a muted voice says so in words; a voice silenced by a solo elsewhere is dimmed only
 export function scopesPaintState() {
@@ -197,15 +207,31 @@ export function scopesPaintState() {
     c.dim = !scopeAudible(c.ti);
     c.el.classList.toggle("muted", c.dim);
     c.el.setAttribute("aria-pressed", String(muted));
-    c.nameEl.textContent = c.name + (muted ? " · muted" : "");
+    c.nameEl.textContent = c.name + (muted ? " · muted" : c.dim ? " · silent (solo)" : "");
     c.el.setAttribute("aria-label", c.name + (muted ? ", muted. Tap to unmute this voice" : c.dim ? ", silent while another voice is solo. Tap to mute" : ". Tap to mute this voice"));
   }
   S.scope.stateKey = scopesStateKey();
 }
 export function scopeTap(ti) {
   playerTrackMute(ti);
+  if (!S.scope.running) { // paused: a muted voice goes flat at once, as it would playing (what is heard)
+    const c = S.scope.cells.find(x => x.ti === ti);
+    if (c && S.trackState[ti] && S.trackState[ti].muted) c.last = null;
+  }
   scopesPaintState();
-  if (!S.scope.running) scopesDrawAll(false); // paused: the dimming shows at once
+  if (!S.scope.running) scopesDrawAll(false);
+}
+// the one line over the cells: Play first, live, or paused with the last picture; a one-mix song's reason is its own line
+export function scopesHint() {
+  const el = document.getElementById("pscopehint"); if (!el) return;
+  if (!S.playing && S.scope.drawn && !(S.player && S.player.pausedAt)) { // stopped (back to the start), not paused: no shape is held
+    S.scope.drawn = false;
+    for (const c of S.scope.cells) c.last = null;
+    scopesDrawAll(true);
+  }
+  const t = !S.scope.cells.length ? "" : S.playing ? SCOPE_HINT_LIVE : S.scope.drawn ? SCOPE_HINT_PAUSED : SCOPE_HINT_PLAY;
+  if (el.textContent !== t) el.textContent = t;
+  el.hidden = !t;
 }
 
 // ---- the taps
@@ -331,6 +357,7 @@ export function scopesFrame(ts) {
     c.found = tr.found;
     if (g) { g.clearRect(c.x * dpr, c.y * dpr, c.w * dpr, c.h * dpr); scopeStroke(g, c, c.last, n, c.lastScale); }
   });
+  S.scope.drawn = true;
   if (g) g.globalAlpha = 1;
   const cost = performance.now() - t0;
   S.scope.cost[S.scope.frames % 600] = cost;
@@ -343,6 +370,7 @@ export function scopesSync() {
   if (!PLAYER) return;
   if (S.scope.view !== "scopes") { scopesStop(); return; }
   const voices = scopeVoices();
+  scopesHint();
   if (scopesStructKey(voices) !== S.scope.key) scopesRender();
   else if (scopesSizeKey() !== S.scope.size) scopesLayout();
   else if (scopesStateKey() !== S.scope.stateKey) { scopesPaintState(); if (!S.scope.running) scopesDrawAll(false); }
