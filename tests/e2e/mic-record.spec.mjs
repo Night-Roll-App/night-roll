@@ -36,6 +36,12 @@ async function open(page, { ok = true, gumReject = null } = {}) {
   if (gumReject) await page.addInitScript(name => {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Permission denied", name));
   }, gumReject);
+  // MIDI is not under test: CI's Chromium refuses Web MIDI, and every tap's "MIDI blocked: …" then overwrote the
+  // status line these tests read (PR #64's e2e run). An empty, granted MIDI keeps that line the microphone's.
+  await page.addInitScript(() => {
+    navigator.requestMIDIAccess = () => Promise.resolve({ inputs: new Map(), outputs: new Map(), onstatechange: null,
+      addEventListener() {}, removeEventListener() {} });
+  });
   await page.addInitScript(() => { window.__NR_EXPOSE = true; });
   await page.route(/^(?!.*localhost)/, r => r.abort());
   page.on("dialog", d => { page.__dialogs = (page.__dialogs || 0) + 1; d.dismiss().catch(() => {}); });
