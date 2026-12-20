@@ -1253,6 +1253,7 @@
   .mixerstrip.dropbefore { box-shadow: -3px 0 0 var(--gold) inset; }
   .mixerstrip.dropafter { box-shadow: 3px 0 0 var(--gold) inset; }
   .mixerstrip.mixermaster { border-color: var(--accent); background: var(--panel); }
+  .mixerstrip.mixermaster:has(.mixerfx) { flex-basis: 132px; width: 132px; } /* room for "Reverb size 1.8 s" and "Limiter: off" on one line each (#62) */
   .mixername { display: flex; align-items: center; gap: 5px; max-width: 100%;
     font-family: var(--mono); font-size: 0.6875rem; color: var(--text); cursor: grab;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -15,6 +15,9 @@ async function open(page) {
   await page.route(/^(?!.*localhost)/, r => r.abort());
   await page.goto(OPFS);
   await page.waitForFunction(() => { try { return !!song && typeof renderSongOffline === "function"; } catch (e) { return false; } }, null, { timeout: 15000 });
+  await helpers(page);
+}
+async function helpers(page) {
   await page.evaluate(() => {
     // S's fields are mirrored on window two-way (src/devtools.js); S itself is not: one name for both
     window.S = new Proxy({}, { get: (t, k) => window[k], set: (t, k, v) => { window[k] = v; return true; } });
@@ -224,5 +227,168 @@ test.describe("mixer effects: measured", () => {
     expect(r.max).toBe(0);
     expect(r.noFx).toBe(true);
     expect(r.fields).toEqual([[null, null], [null, null]]);
+  });
+});
+
+// ---- storage round trips in the browser (T5, T6) and the screenshots (T2)
+const KEY = "albums/compositions/nightroll/e2e-fx.mid";
+async function wipe(page) {
+  await page.evaluate(async () => {
+    if (!navigator.storage || !navigator.storage.getDirectory) return; // a skipped test never opened the app
+    const root = await navigator.storage.getDirectory();
+    for await (const [n] of root.entries()) await root.removeEntry(n, { recursive: true });
+    for (const k of Object.keys(localStorage)) if (k.includes("e2e-fx")) localStorage.removeItem(k);
+    for (const k of ["ff1roll-mixer-fx"]) localStorage.removeItem(k);
+  });
+}
+// a scratch composition with music on two tracks, saved under KEY (yours: a local draft, editable)
+async function ownSong(page) {
+  await page.evaluate(async () => {
+    localStorage.removeItem("ff1roll-ghtoken");
+    createComposition(120, 4, 4);
+    await saveSongAs("compositions/nightroll", "e2e-fx");
+    song.tracks[0].notes.push({ t: 0, d: 1920, p: 45, v: 110 });
+    song.tracks[1].notes.push({ t: 0, d: 960, p: 69, v: 100 });
+    computeSongEnd(); saveDraft();
+  });
+  expect(await page.evaluate(() => songKey)).toBe(KEY);
+}
+const setRange = (page, aria, v) => page.evaluate(([a, x]) => {
+  const el = document.querySelector('#mixerstrips input[aria-label="' + a + '"]');
+  if (!el) throw new Error("no control " + a);
+  el.value = String(x);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}, [aria, v]);
+const readMixer = page => page.evaluate(() => {
+  const q = a => { const el = document.querySelector('#mixerstrips [aria-label="' + a + '"]'); return el ? (el.tagName === "BUTTON" ? el.textContent : el.value) : null; };
+  return { rev: q("pulse1 reverb send"), low: q("pulse1 EQ low"), high: q("pulse2 EQ high"), size: q("Master reverb size"),
+           lim: (document.querySelector("#mixerstrips .mixerlim") || {}).textContent || null };
+});
+const fxTexts = page => page.evaluate(() => rollnotes.filter(n => n.trackdir || n.mixdir).map(n => n.text).sort());
+async function reopen(page) {
+  await page.goto(OPFS);
+  await page.waitForFunction(() => { try { return !!song && Object.keys(CATALOG).length >= 0; } catch (e) { return false; } }, null, { timeout: 15000 });
+  await page.evaluate(async k => { if (songKey !== k) await loadSong(k); if (song && song.notesReady) await song.notesReady; }, KEY);
+  await page.waitForFunction(k => songKey === k && rollnotes.some(n => n.trackdir || n.mixdir), KEY, { timeout: 15000 });
+  await helpers(page);
+}
+// goBackToVersion asks first (an in-app sheet, never a native dialog): answer it like a person would
+async function goBack(page, idx) {
+  const p = page.evaluate(([k, i]) => goBackToVersion(k, i), [KEY, idx]);
+  await page.locator("#cfOk").click();
+  await p;
+  await page.waitForFunction(k => songKey === k && !!song, KEY);
+  await page.evaluate(async () => { if (song && song.notesReady) await song.notesReady; });
+}
+
+test.describe("mixer effects: save, reload, Versions, publish", () => {
+  test.skip(({ browserName }) => browserName !== "chromium", "OPFS + OfflineAudioContext: chromium only");
+  test.describe.configure({ timeout: 90000 });
+  test.afterEach(async ({ page }) => { await wipe(page); });
+
+  test("T5 set through the real controls → only the song's annotation and undo stores hold it → reload: the controls and the render come back", async ({ page }) => {
+    await open(page);
+    await wipe(page);
+    await ownSong(page);
+    await page.evaluate(() => { window.__ls0 = Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])); openMixer(); });
+    await setRange(page, "pulse1 reverb send", 0.35);
+    await setRange(page, "pulse1 EQ low", 6);
+    await setRange(page, "pulse2 EQ high", -4.5);
+    await setRange(page, "Master reverb size", 2.4);
+    await page.locator("#mixerstrips .mixerlim").click();
+    const before = await readMixer(page);
+    expect(before).toEqual({ rev: "0.35", low: "6", high: "-4.5", size: "2.4", lim: "Limiter: on" });
+    expect(await fxTexts(page)).toEqual(["mix: revsize=2.4 limiter=1", "track: pulse1 rev=0.35 eq=6,0,0", "track: pulse2 eq=0,0,-4.5"]);
+    const st = await page.evaluate(k => {
+      const fx = /rev=|eq=|revsize|limiter|"rev"|"eq"/;
+      const changed = Object.keys(localStorage).filter(x => localStorage.getItem(x) !== window.__ls0[x]);
+      return { changed, holders: Object.keys(localStorage).filter(x => fx.test(localStorage.getItem(x) || "")), notes: songLS.getItem("ff1roll-notes-" + k) || "" };
+    }, KEY);
+    console.log("FX: T5 changed localStorage keys " + JSON.stringify(st.changed) + "; keys holding an effect value " + JSON.stringify(st.holders));
+    expect(st.notes).toContain("rev=0.35");
+    expect(st.notes).toContain("mix: revsize=2.4 limiter=1");
+    for (const k of st.holders) expect(k === "ff1roll-notes-" + KEY || /undo/i.test(k)).toBe(true);
+    for (const k of st.changed) expect(k === "ff1roll-notes-" + KEY || /undo|usage|ts-|lastsong|recent|sync|draft|wm-open/i.test(k)).toBe(true);
+    const B = [[20, 200], [500, 2000], [5000, 16000]];
+    const bands = () => page.evaluate(async b => window.__m.bandsDb(await window.__render(), 0.2, b), B);
+    const pre = await bands();
+    await reopen(page);
+    await page.evaluate(() => openMixer());
+    expect(await readMixer(page)).toEqual(before);
+    expect(await fxTexts(page)).toEqual(["mix: revsize=2.4 limiter=1", "track: pulse1 rev=0.35 eq=6,0,0", "track: pulse2 eq=0,0,-4.5"]);
+    const post = await bands();
+    const d = post.map((x, i) => x - pre[i]);
+    console.log("FX: T5 save → reload → render: band change " + d.map(x => x.toFixed(2)).join(" / ") + " dB");
+    for (const x of d) expect(Math.abs(x)).toBeLessThan(0.5);
+  });
+
+  test("T6 Versions and publish: go back restores every value and its text; publish writes them into the folder and a reopen reads them back; a published song goes back to A (R3)", async ({ page }) => {
+    await open(page);
+    await wipe(page);
+    await ownSong(page);
+    const setA = () => page.evaluate(() => {
+      const t = song.tracks[0]; t.vol = 0.7; t.pan = -0.5; t.voice = "square25"; t.rev = 0.4; t.eq = [3, 0, 0];
+      saveTrackFx(0); song.mix = { revsize: 2.5, limiter: true }; saveMixDir();
+    });
+    const setB = () => page.evaluate(() => {
+      song.tracks[0].rev = 0.8; song.tracks[0].eq = [-6, 0, 0]; saveTrackFx(0); song.mix = { revsize: 1, limiter: false }; saveMixDir();
+    });
+    const A = ["mix: revsize=2.5 limiter=1", "track: pulse1 voice=square25 vol=0.7 pan=-0.5 rev=0.4 eq=3,0,0"];
+    // never published: Save Version → change → go back
+    await setA();
+    expect(await fxTexts(page)).toEqual(A);
+    await page.evaluate(k => pushVersion(k, "A"), KEY);
+    const idxA = await page.evaluate(k => readVersions(k).length - 1, KEY);
+    await setB();
+    expect(await fxTexts(page)).toEqual(["mix: revsize=1", "track: pulse1 voice=square25 vol=0.7 pan=-0.5 rev=0.8 eq=-6,0,0"]);
+    await goBack(page, idxA);
+    expect(await fxTexts(page)).toEqual(A);
+    expect(await page.evaluate(() => [song.tracks[0].rev, song.tracks[0].eq, song.mix])).toEqual([0.4, [3, 0, 0], { revsize: 2.5, limiter: true }]);
+    // publish into the OPFS folder: the annotations file holds the values
+    await page.evaluate(async () => { await publishSong(songKey, ghHeaders("folder"), () => {}); });
+    const file = await page.evaluate(async () => (await (await folderRead("albums/compositions/nightroll/e2e-fx.rollnotes.json")).text()));
+    expect(file).toContain('"rev":0.4');
+    expect(file).toContain('"eq":[3,0,0]');
+    expect(file).toContain('"type":"mix","revsize":2.5,"limiter":true');
+    // the published case (R3): Save Version on the published song → change → go back: A's values and A's other track keys
+    await page.evaluate(k => pushVersion(k, "A published"), KEY);
+    const idxP = await page.evaluate(k => readVersions(k).length - 1, KEY);
+    expect(await page.evaluate(() => rollnotes.filter(n => n.trackdir || n.mixdir).every(n => !n.added))).toBe(true); // the file's copies now
+    await setB();
+    await goBack(page, idxP);
+    expect(await fxTexts(page)).toEqual(A);
+    expect(await page.evaluate(() => [song.tracks[0].vol, song.tracks[0].pan, song.tracks[0].voice, song.tracks[0].rev, song.mix.limiter])).toEqual([0.7, -0.5, "square25", 0.4, true]);
+    // reopen from the folder alone: every local copy of the song's state gone first
+    await page.evaluate(k => { for (const p of ["ff1roll-draft-", "ff1roll-notes-", "ff1roll-ts-", "ff1roll-edits-", "ff1roll-versions-", "ff1roll-tombs-"]) { songLS.removeItem(p + k); localStorage.removeItem(p + k); } }, KEY);
+    await reopen(page);
+    expect(await fxTexts(page)).toEqual(A);
+    expect(await page.evaluate(() => [editableSong(), song.tracks[0].rev, song.mix])).toEqual([false, 0.4, { revsize: 2.5, limiter: true }]); // heard, read-only
+    console.log("FX: T6 Versions (unpublished and published) and publish → reopen: " + JSON.stringify(A));
+  });
+
+  test("T2 screenshots: owned with effects set, published read-only, a capture — iPad and phone sizes", async ({ page }) => {
+    test.skip(!process.env.NR_FX_SHOTS, "set NR_FX_SHOTS=1 to write docs/plans/2026-12-21-mixer-fx-*.png");
+    const out = n => new URL("../../docs/plans/2026-12-21-mixer-fx-" + n + ".png", import.meta.url).pathname;
+    await open(page);
+    await wipe(page);
+    await ownSong(page);
+    await page.evaluate(() => { const t = song.tracks[0]; t.rev = 0.35; t.eq = [3, 0, -2]; saveTrackFx(0); song.mix = { revsize: 2.4, limiter: true }; saveMixDir(); });
+    const shoot = async name => {
+      for (const [w, h, tag] of [[1194, 834, "ipad"], [390, 844, "phone"]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.evaluate(() => { closeMixer(); openMixer(); });
+        await page.waitForTimeout(150);
+        await page.locator("#mixersheet .sheet").screenshot({ path: out(name + "-" + tag) });
+      }
+    };
+    await shoot("owned");
+    await page.evaluate(async () => { await publishSong(songKey, ghHeaders("folder"), () => {}); });
+    await page.evaluate(k => { songLS.removeItem("ff1roll-draft-" + k); localStorage.removeItem("ff1roll-draft-" + k); }, KEY);
+    await reopen(page);
+    expect(await page.evaluate(() => editableSong())).toBe(false);
+    await shoot("readonly");
+    await page.evaluate(() => { rollnotesOrigin = { kind: "capture" }; finalizeNotes(); }); // the same song read as a console capture (originOf reads the stored header first)
+    await shoot("capture");
   });
 });

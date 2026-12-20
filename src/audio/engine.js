@@ -128,12 +128,20 @@ export function trackPan(ti) { // the track: directive's pan, else the .mid's ow
 // (1.8 / size) ^ REVERB_SIZE_EXP (the square root) to keep it level
 // (tests/e2e/mixer-fx.spec.mjs T9: 0.6 s and 3.6 s rooms within 2 dB).
 export const REVERB_SEC = 1.8, REVERB_RETURN = 0.5, REVERB_SIZE_EXP = 0.5;
+// The noise is seeded (one fixed seed per channel, so the two sides stay
+// decorrelated): the same song exports the same file twice, and a saved song
+// renders the same after a reload (Mixer effects #62, T5). Math.random made
+// every render's room a different one, a few dB apart on a single low note.
+export function reverbNoise(seed) { // mulberry32: 0..1
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 export function reverbImpulse(ctx, sec = REVERB_SEC) {
   const len = Math.max(1, Math.round(ctx.sampleRate * sec));
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const d = buf.getChannelData(c), rnd = reverbNoise(0x5EED91 + c);
+    for (let i = 0; i < d.length; i++) d[i] = (rnd() * 2 - 1) * Math.pow(1 - i / len, 3);
   }
   return buf;
 }
