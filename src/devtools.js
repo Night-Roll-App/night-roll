@@ -54,6 +54,7 @@ import * as platformSongstore from "./platform/songstore.js";
 import * as platformFolder from "./platform/folder.js";
 import * as platformNative from "./platform/native.js";
 import * as audioEngine from "./audio/engine.js";
+import * as audioFx from "./audio/fx.js";
 import * as audioVoices from "./audio/voices.js";
 import * as audioTransport from "./audio/transport.js";
 import * as audioSeam from "./audio/seam.js";
@@ -171,7 +172,7 @@ export function exposeGlobals() {
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
                      platformBase, platformMode, platformUsage, platformStorage, platformSongstore, platformFolder, platformNative,
-                     audioEngine, audioVoices, audioTransport, audioSeam, audioCapcore,
+                     audioEngine, audioFx, audioVoices, audioTransport, audioSeam, audioCapcore,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
                      importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, syncPublish,

@@ -8,6 +8,8 @@ import { met } from "./metronome.js";
 import { sfPreloadForSong } from "./voices.js";
 import { SYNTH_LEVEL } from "./loudness.js";
 import { AUDITION_LEVEL } from "./loudness.js";
+import { fxTrackWire } from "./fx.js";
+import { fxSync } from "./fx.js";
 
 export function trackAudible(ti) { // what you HEAR: mute and solo (they never hide notes — DAW habit, 2026-09-29)
   const anySolo = S.trackState.some(s => s.solo);
@@ -105,6 +107,7 @@ export function trackGain(ti) {
       S.trackGains[ti].connect(S.trackPanners[ti]);
       S.trackPanners[ti].connect(lv);
     } else S.trackGains[ti].connect(lv);
+    fxTrackWire(ti); // Mixer effects (#62, audio/fx.js): nothing is built while every value is at its default
   }
   return S.trackGains[ti];
 }
@@ -118,24 +121,41 @@ export function trackPan(ti) { // the track: directive's pan, else the .mid's ow
 // made lazily the first time a synth note has a reverb send above 0 — a song
 // with no CC91 never builds it. No new context (iOS keeps the one it has);
 // the impulse is generated (noise × a 1.8 s exponential decay), not fetched.
-export const REVERB_SEC = 1.8, REVERB_RETURN = 0.5;
-export function reverbImpulse(ctx) {
-  const len = Math.max(1, Math.round(ctx.sampleRate * REVERB_SEC));
+// Its length is the song's reverb size (mix: revsize, Mixer effects #62; 1.8 s
+// when unset). The convolver normalises its impulse, so a longer room would
+// come out louder: Chromium scales the impulse to a fixed RMS, so the wet
+// energy grows with its length (+3 dB per doubling). The return gain takes
+// (1.8 / size) ^ REVERB_SIZE_EXP (the square root) to keep it level
+// (tests/e2e/mixer-fx.spec.mjs T9: 0.6 s and 3.6 s rooms within 2 dB).
+export const REVERB_SEC = 1.8, REVERB_RETURN = 0.5, REVERB_SIZE_EXP = 0.5;
+// The noise is seeded (one fixed seed per channel, so the two sides stay
+// decorrelated): the same song exports the same file twice, and a saved song
+// renders the same after a reload (Mixer effects #62, T5). Math.random made
+// every render's room a different one, a few dB apart on a single low note.
+export function reverbNoise(seed) { // mulberry32: 0..1
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+export function reverbImpulse(ctx, sec = REVERB_SEC) {
+  const len = Math.max(1, Math.round(ctx.sampleRate * sec));
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const d = buf.getChannelData(c), rnd = reverbNoise(0x5EED91 + c);
+    for (let i = 0; i < d.length; i++) d[i] = (rnd() * 2 - 1) * Math.pow(1 - i / len, 3);
   }
   return buf;
 }
+export function reverbReturnVal(cv) { return REVERB_RETURN * synthLevelNow() * Math.pow(REVERB_SEC / ((cv && cv._sec) || REVERB_SEC), REVERB_SIZE_EXP); }
 export function reverbIn() {
   if (!S.audio || !S.master || !S.audio.createConvolver) return null;
   const have = S.reverbBus.get(S.master);
   if (have) return have;
   const cv = S.audio.createConvolver();
-  cv.buffer = reverbImpulse(S.audio);
+  const sec = (S.song && S.song.mix && S.song.mix.revsize) || REVERB_SEC; // built at the song's size: the bus is made after fxSync ran (#62 review R1)
+  cv.buffer = reverbImpulse(S.audio, sec);
+  cv._sec = sec;
   const ret = S.audio.createGain();
-  ret.gain.value = REVERB_RETURN * synthLevelNow(); // only synth notes send (CC91): the return rides the synth level
+  ret.gain.value = reverbReturnVal(cv); // only synth notes send (CC91): the return rides the synth level
   cv.connect(ret);
   ret.connect(S.master);
   cv._ret = ret;
@@ -165,7 +185,8 @@ export function updateTrackGains() {
     if (S.trackGains[ti] && S.trackGains[ti]._level) S.trackGains[ti]._level.gain.setValueAtTime(trackLevelVal(ti), S.audio.currentTime);
   });
   const rv = S.master && S.reverbBus.get(S.master);
-  if (rv && rv._ret) rv._ret.gain.setValueAtTime(REVERB_RETURN * synthLevelNow(), S.audio.currentTime);
+  if (rv && rv._ret) rv._ret.gain.setValueAtTime(reverbReturnVal(rv), S.audio.currentTime);
+  fxSync(); // Mixer effects (#62): EQ, sends, reverb size and the limiter stage follow the same values
 }
 updateTrackGains = prof("updateTrackGains", updateTrackGains); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
 export function dutyWave(duty) {

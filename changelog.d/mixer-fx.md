@@ -1,0 +1,2 @@
+- Mixer: on your own songs each track has a reverb send and a 3-band EQ (low, mid, high), and the master strip has a reverb size and a limiter that keeps the mix from clipping; they play live, save with the song, carry into Download audio, and the AI can set them (set_effects)
+- Mixer: an Effects button shows or hides the effect rows on every strip; console recordings play as recorded and have no effects

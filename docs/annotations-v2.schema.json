@@ -77,7 +77,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["section", "chord", "key", "timesig", "tempo", "track", "loop", "audio", "chop", "lane", "analysis", "songnote", "pickup"]
+          "enum": ["section", "chord", "key", "timesig", "tempo", "track", "loop", "audio", "chop", "lane", "analysis", "songnote", "pickup", "mix"]
         },
         "text": { "type": "string", "description": "Plain prose note — only when 'type' is absent." },
         "note": { "type": "string", "description": "Attached comment on any typed directive or a chord (cnote); on type: analysis, the user's own answer; on type: songnote, the note's body." },
@@ -101,6 +101,10 @@
         "solo": { "type": "boolean", "description": "type: track." },
         "hide": { "type": "boolean", "description": "type: track." },
         "drums": { "type": "boolean", "description": "type: track — true: 'These are drums', false: 'Not drums'; absent = what the .mid says. Never changes the .mid." },
+        "rev": { "type": "number", "minimum": 0, "maximum": 1, "description": "type: track — the Mixer's reverb send (night-roll#62), 0..1, two decimals. Written only when above 0; absent = no send. Heard only on a song you own (composition, copy, import)." },
+        "eq": { "type": "array", "items": { "type": "number", "minimum": -12, "maximum": 12 }, "minItems": 3, "maxItems": 3, "description": "type: track — the Mixer's 3-band EQ (night-roll#62): [low, mid, high] in dB, −12..12 in 0.5 steps (low shelf 200 Hz, peak 1 kHz, high shelf 4 kHz). Written only when a band is not 0." },
+        "revsize": { "type": "number", "minimum": 0.3, "maximum": 4, "description": "type: mix — the master reverb's size in seconds (night-roll#62), 0.3..4.0; written only when not the default 1.8. One mix entry per song, anchored at [1,1]." },
+        "limiter": { "type": "boolean", "description": "type: mix — the master limiter switch (night-roll#62). Written only when on; absent = off." },
         "loop": { "type": "string", "description": "type: loop — the jump target as 'bar.beat'." },
         "file": { "type": "string", "description": "type: audio — the recorded clip's filename." },
         "offset": { "type": "number", "minimum": 0, "description": "type: audio — seconds into the file where this piece starts." },

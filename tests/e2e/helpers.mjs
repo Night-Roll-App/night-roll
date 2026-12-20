@@ -36,6 +36,7 @@ export async function openApp(page) {
       createConvolver() { return node(); } // the CC91 reverb bus (audio/engine.js reverbIn)
       createBiquadFilter() { const n = node(); n.frequency = param(); n.Q = param(); n.detune = param(); return n; }
       createDynamicsCompressor() { const n = node(); n.threshold = param(); n.knee = param(); n.ratio = param(); n.attack = param(); n.release = param(); return n; }
+      createWaveShaper() { const n = node(); n.curve = null; n.oversample = "none"; return n; } // the Mixer's limiter ceiling (audio/fx.js, #62)
       decodeAudioData(buf) { return Promise.resolve({ getChannelData: () => new Float32Array(1), duration: 0.01, length: 1, sampleRate: 44100 }); }
       createAnalyser() { // the Mixer's meters (see tests/harness.mjs's own copy — kept in step)
         const n = node();
