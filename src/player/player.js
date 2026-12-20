@@ -1985,9 +1985,13 @@ function playerListDrag(grip, row, rows, from, body, drop) {
     const h = d.hs[from];
     rows.forEach((r, k) => { if (k === from) return; const shift = from < d.to && k > from && k <= d.to ? -h : from > d.to && k >= d.to && k < from ? h : 0; r.style.transform = shift ? "translateY(" + shift + "px)" : ""; });
   };
-  const tick = () => { // the page scrolls by itself while the finger waits near an edge
+  // the page scrolls by itself while the finger waits near an edge it moved toward: the bottom only below where the
+  // press started, the top only above it. A short scroller (iPad landscape shows ~2 rows) puts a grip inside an edge
+  // zone at the press; scrolling then carried the rows away under a finger moving the other way (UI review 2)
+  const tick = () => {
     if (!d) return;
-    const b = body.getBoundingClientRect(), step = d.y < b.top + PLAYER_DRAG_EDGE ? -PLAYER_DRAG_STEP : d.y > b.top + b.height - PLAYER_DRAG_EDGE ? PLAYER_DRAG_STEP : 0;
+    const b = body.getBoundingClientRect();
+    const step = d.y < d.y0 && d.y < b.top + PLAYER_DRAG_EDGE ? -PLAYER_DRAG_STEP : d.y > d.y0 && d.y > b.top + b.height - PLAYER_DRAG_EDGE ? PLAYER_DRAG_STEP : 0;
     if (step) { const was = body.scrollTop || 0; body.scrollTop = Math.max(0, was + step); if (body.scrollTop !== was) place(); }
     d.raf = requestAnimationFrame(tick);
   };

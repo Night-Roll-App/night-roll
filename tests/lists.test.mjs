@@ -618,3 +618,37 @@ test("lists (UI review 1): the now-playing line recounts after every edit and na
   assert.deepEqual(j(app.run("__seen")), ["focus:playerplname", "select:playerplname"], "Rename: focus, its text selected");
   app.run(`document.createElement = __mk`);
 });
+
+test("lists (UI review 2): a drag that starts inside the bottom edge zone and moves up lands one row up; the edge scrolls only toward where the finger went, the row stays under it", async () => {
+  const app = await createApp({edition: "player"});
+  app.run(CAT); quiet(app); app.run(FIND);
+  const id = app.run(`const id = listCreate("Mix"); for (const p of ${JSON.stringify([A, C, D, B])}) listAdd(id, p); id`);
+  app.tick(2000); // the launch's own timers (the Library sheet opening) run first, not in the middle of the drag
+  app.run(`playerPlaylistsOpen("${id}"); __byId("playerlistedit").click()`);
+  const titles = () => j(app.run(`__byCls("pssongtitle").map(t => t.textContent)`));
+  assert.deepEqual(titles(), ["Title", "Cave", "Zone", "Town"]);
+  // a short scroller: 110 px tall at the top of the screen (two rows show); rows 50 tall; the frames run on the fake clock
+  const lay = `requestAnimationFrame = cb => setTimeout(cb, 16); cancelAnimationFrame = () => {};
+    const body = document.getElementById("playerbody"); body.scrollTop = 0; body.getBoundingClientRect = () => ({top: 0, height: 110, left: 0, width: 300});
+    __byCls("pseditrow").forEach((r, k) => { r.getBoundingClientRect = () => ({top: k * 50 - body.scrollTop, height: 50, left: 0, width: 300}); })`;
+  app.run(lay);
+  // Cave's grip at y 75: inside the bottom 48 px; the finger goes up 50 px in 10 steps, frames running between them
+  app.run(`__byId("plgrip-1").dispatchEvent({type: "pointerdown", pointerId: 1, clientY: 75, button: 0})`);
+  app.tick(100);
+  assert.equal(app.run(`document.getElementById("playerbody").scrollTop`), 0, "no scroll while the finger has not moved down");
+  app.run(`globalThis.__g1 = __byId("plgrip-1")`);
+  for (let k = 1; k <= 10; k++) { app.run(`__g1.dispatchEvent({type: "pointermove", pointerId: 1, clientY: ${75 - 5 * k}})`); app.tick(32); }
+  assert.equal(app.run(`document.getElementById("playerbody").scrollTop`), 0, "moving up never scrolls the page down");
+  app.run(`__g1.dispatchEvent({type: "pointerup", pointerId: 1, clientY: 25})`);
+  assert.deepEqual(titles(), ["Cave", "Title", "Zone", "Town"], "one row up");
+  // a drag down into the bottom edge scrolls, and the row stays under the finger while it does
+  app.run(lay);
+  app.run(`__byId("plgrip-0").dispatchEvent({type: "pointerdown", pointerId: 2, clientY: 25, button: 0}); __byId("plgrip-0").dispatchEvent({type: "pointermove", pointerId: 2, clientY: 100})`);
+  app.tick(64);
+  const sc = app.run(`document.getElementById("playerbody").scrollTop`);
+  assert.ok(sc > 0, "moving down into the edge scrolls: " + sc);
+  const ty = +app.run(`/translateY\\((-?[\\d.]+)px\\)/.exec(__byCls("pseditrow")[0].style.transform)[1]`);
+  assert.equal(0 + ty - sc, 100 - 25, "on screen the row moved exactly as far as the finger");
+  app.run(`__byId("plgrip-0").dispatchEvent({type: "pointercancel", pointerId: 2})`);
+  assert.deepEqual(titles(), ["Cave", "Title", "Zone", "Town"], "cancelled: unchanged");
+});
