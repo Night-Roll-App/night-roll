@@ -54,7 +54,7 @@ test("help corpus: every tagged entry, parsed from help/help.html; import names 
   const by = Object.fromEntries(entries.map(e => [e.id, e]));
   for (const f of app.run("FORMATS").split(" · ")) assert.ok(by.import.body.includes(f), "the import entry names " + f);
   const actions = j(app.run("Object.keys(PLAYER_HELP_ACTIONS)"));
-  assert.deepEqual(actions, ["open_import", "open_folder_import", "show_up_next", "show_import_folder", "show_settings", "library_by_system", "find_covers", "show_cover_settings", "show_most_played"]);
+  assert.deepEqual(actions, ["open_import", "open_folder_import", "show_up_next", "show_import_folder", "show_settings", "library_by_system", "find_covers", "show_cover_settings", "show_most_played", "show_favorites", "show_playlists"]);
   for (const e of entries) {
     assert.ok(e.title.startsWith("Retro Player"), e.id);
     assert.ok(e.body.length > 80 && e.body.length < 1600, e.id + " is " + e.body.length + " chars");
@@ -84,7 +84,7 @@ test("help corpus: every tagged entry, parsed from help/help.html; import names 
 test("help corpus: the manual keeps the titles and never shows the attributes; docs/HELP.md is current", () => {
   const md = buildHelp(read("index.html"), helpHtml);
   assert.doesNotMatch(md, /data-player-help|data-action/);
-  for (const t of ["**Retro Player**", "**Retro Player: importing files**", "**Retro Player: playlists (.m3u)**", "**Retro Player: Up next**", "**Retro Player: loop count, fade, speed**", "**Retro Player: lock screen and headphones**", "**Retro Player: on a phone**"]) assert.ok(md.includes(t), t);
+  for (const t of ["**Retro Player**", "**Retro Player: importing files**", "**Retro Player: .m3u lists that come with a game**", "**Retro Player: Favorites (the heart)**", "**Retro Player: making your own playlists**", "**Retro Player: Up next**", "**Retro Player: loop count, fade, speed**", "**Retro Player: lock screen and headphones**", "**Retro Player: on a phone**"]) assert.ok(md.includes(t), t);
   assert.equal(read("docs/HELP.md"), md, "run node tools/build_help.mjs");
   assert.match(helpHtml, /Ask about the player/);
 });
@@ -99,6 +99,8 @@ test("help ranker: the entry a question is about comes first; nothing matches �
   assert.equal(top("How do I make a song loop longer?"), "loop-fade");
   assert.equal(top("Does it play with the screen locked?"), "lock-screen");
   assert.equal(top("my m3u playlist"), "playlists");
+  assert.equal(top("How do I make a playlist?"), "my-playlists", "a playlist question lands on his own playlists, not the .m3u entry");
+  assert.equal(top("How do I favorite a song?"), "favorites");
   assert.equal(top("How do I scrub to the middle of a song?"), "scrubber");
   assert.equal(top("how do I import a rip I made"), "import");
   assert.equal(top("Why are my tracks in A–Z order and not the game's order?"), "order");
@@ -251,7 +253,7 @@ test("help model: snapshots are the whole text so far; stale ids are ignored; a 
 
 test("Help tab: replaces About (anything still holding \"about\" opens Help); asking shows the answer with the entry's chip; a source question gets the fixed answer without the model", async () => {
   const {app, asks, snapshot, of} = await shellApp();
-  assert.deepEqual(j(app.run("PLAYER_TABS")), ["library", "queue", "tracks", "settings", "help"]);
+  assert.deepEqual(j(app.run("PLAYER_TABS")), ["library", "playlists", "queue", "tracks", "settings", "help"]);
   app.run('S.player.tab = "about"; playerSheetRender()');
   assert.equal(app.run("S.player.tab"), "help", "a stored \"about\" is Help now");
   app.run('playerSheetOpen("about")');

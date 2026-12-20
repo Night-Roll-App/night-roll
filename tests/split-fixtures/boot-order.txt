@@ -492,7 +492,7 @@ const brand = typeof document.querySelector === "function" ? document.querySelec
 if (brand) playerBrandPaint(brand);
 $("playerlib").addEventListener("click", () => playerLibraryOpen());
 $("playerimport").addEventListener("click", () => playerImportTap());
-$("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget) playerMenuClose(); });
+$("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget && !(e.detail > 0 && playerHoldLifting())) playerMenuClose(); });
 $("playermenuclose").addEventListener("click", () => playerMenuClose());
 $("playermenu").addEventListener("keydown", e => {
 document.addEventListener("focusin", e => {
@@ -502,6 +502,7 @@ $("imppplay").addEventListener("click", () => { playerPlayImported(); });
 const fxPlay = $("imppfxplay");
 if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); });
 $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
+$("playerfav").addEventListener("click", () => { if (S.currentPath) playerFavTap(S.currentPath, songTitleOf(S.currentPath)); });
 $("playerplay").addEventListener("click", () => playerToggle());
 $("playerprev").addEventListener("click", playerPrev);
 $("playernext").addEventListener("click", playerNext);
@@ -516,9 +517,10 @@ $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarg
 for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); });
 initPlayerHelpModel();
 initListen1();
+initLists1(() => { playerBar(); if ($("playersheet").classList.contains("on")) playerSheetRender(); });
 initCloud1();
 nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
-nowPlayingCarPlayHooks({games: playerGames, play: (id, i) => { const g = playerGames().find(x => x.id === id); if (!g || !g.songs[i]) return false; playerQueueStart(g.songs, i); return true; }});
+nowPlayingCarPlayHooks({games: playerGames, play: playerCarPlayPlay, lists: playerCarPlayLists});
 jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
 window.addEventListener("nr-inbox-changed", () => { if ((!S.impQueue || S.impQueue.done) && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
 let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, infoAt = 0;

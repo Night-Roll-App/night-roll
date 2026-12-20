@@ -92,6 +92,9 @@ Status when read: submitted, waiting for Apple's review
 - The store guard is deliberately duplicated in five places (four
   `check-release.sh` files and `tools/package.mjs`) so no single skipped
   step can ship game audio or names.
+- Favorites and playlists (`src/player/lists.js`) are lists of song paths in
+  the device's song store; a re-import that replaces a game moves them to the
+  new paths, and a queue played from one stays inside it.
 - Console emulation runs in a Worker under a per-device memory budget, with
   a streamed path for songs that do not fit.
 - Help is answered on the device with Apple's FoundationModels where
