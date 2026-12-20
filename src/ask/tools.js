@@ -115,6 +115,8 @@ import { fxApplies } from "../audio/fx.js";
 import { fxRevsize } from "../audio/fx.js";
 import { fxLimiterOn } from "../audio/fx.js";
 import { mixerDbLabel } from "../ui/mixer.js";
+import { mixerIsOpen } from "../ui/mixer.js";
+import { renderMixer } from "../ui/mixer.js";
 import { MIX_REVSIZE_DEF, MIX_REVSIZE_MIN, MIX_REVSIZE_MAX, FX_EQ_MAX } from "../model/rollnotes.js";
 import { setHideDrumTracks } from "../ui/trackbar.js";
 import { renameTrack } from "../ui/trackbar.js";
@@ -1652,6 +1654,7 @@ export function askSetEffects(a) {
     S.song.mix = m;
   }
   if (!saveFxDirs(ti !== null ? [ti] : [], touchMix)) throw new Error(askWritableGate() || "effects can't change on this song");
+  if (mixerIsOpen()) renderMixer(); // here, not in saveFxDirs: a slider release must keep its focus
   return {ok: true, note: (ti !== null ? (S.song.tracks[ti].name || "track " + (ti + 1)) + ": " : "master: ") + notes.join(", ") + " (one undo restores it)"};
 }
 // add_track / delete_track (compositions only — a track structurally

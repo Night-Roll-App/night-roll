@@ -299,7 +299,7 @@ export function jsonToRawNote(j, bar0 = false) { // schema entry -> the raw shap
     case "timesig": n.text = "timesig: " + (j.timesig || "") + att; break;
     case "tempo": n.text = "tempo: " + j.bpm + att; break;
     case "track": n.text = trackDirText({name: j.track || "", voice: j.voice, color: j.color, vol: j.vol, pan: j.pan, mute: j.mute, solo: j.solo, hide: j.hide, drums: j.drums === true || j.drums === 1 ? true : j.drums === false || j.drums === 0 ? false : undefined, group: typeof j.group === "string" ? j.group : undefined, rev: fxRevClamp(j.rev), eq: fxEqClamp(j.eq) || undefined}) + att; break;
-    case "mix": n.text = mixDirText({revsize: j.revsize, limiter: j.limiter === true || j.limiter === 1}) + att; break;
+    case "mix": { const t = mixDirText({revsize: j.revsize, limiter: j.limiter === true || j.limiter === 1}); n.text = (t === "mix:" ? "mix: limiter=0" : t) + att; break; } // all defaults still reads back as mix:
     case "loop": n.text = "loop: " + (j.loop || "") + att; break;
     case "audio": n.text = audioDirText({track: j.track || "", file: j.file || "", offset: j.offset || 0, len: j.len || null, local: !!j.local}) + att; break;
     case "chop": n.text = "chop: " + (j.chop || ""); break;
@@ -374,7 +374,8 @@ export function deriveNoteTypes(out) {
     // EVERY typed annotation may carry an attached note: first line is the
     // value, remaining lines are the note — where doubt and reasoning live
     // (web-handoff 2026-08-18; generalizes what chords always had)
-    const typed = /^(section|chord|key|timesig|tempo|track|loop|audio|analysis|pickup|mix|songnote(?:\([^)\n]*\))?):/i.test(n.text);
+    // mix: only when its first line is a real key=value entry — "Mix: bring up the bass" is his text note, whole (#62 review)
+    const typed = /^(section|chord|key|timesig|tempo|track|loop|audio|analysis|pickup|songnote(?:\([^)\n]*\))?):/i.test(n.text) || MIX_RE.test(n.text.split("\n")[0].trim());
     if (typed && n.text.includes("\n")) {
       const body = n.text.split("\n");
       n.text = body[0].trim();
@@ -429,7 +430,8 @@ export function deriveNoteTypes(out) {
     const mx = n.text.match(MIX_RE); // `mix: revsize=2.4 limiter=1` — the master's effects, one per song, at 1.1 (#62)
     if (mx) {
       const d = mixFromKVs(trackKVs(mx[1]));
-      n.mixdir = d; n.text = mixDirText(d); n.b1 = 1; n.q1 = 1; n.b2 = null; n.q2 = null; delete n.until;
+      const canon = mixDirText(d); // every value at its default: keep the text as written, so it still parses as mix: (a bare "mix:" is a text note)
+      n.mixdir = d; n.text = canon === "mix:" ? n.text : canon; n.b1 = 1; n.q1 = 1; n.b2 = null; n.q2 = null; delete n.until;
     } else delete n.mixdir;
     // "audio: <track> file=<slug> offset=<sec> local=1" — a clip on a named
     // track; the anchor is where file second `offset` sounds (see NIGHT-ROLL.md
@@ -737,7 +739,7 @@ export function trackDirText(d) {
 // one song-level `mix: revsize=<s> limiter=1` (0.3..4.0 s, default 1.8; limiter off by
 // default). Every value at its default writes nothing, so a song with no effect keeps its bytes.
 export const FX_EQ_MAX = 12, MIX_REVSIZE_DEF = 1.8, MIX_REVSIZE_MIN = 0.3, MIX_REVSIZE_MAX = 4;
-export const MIX_RE = /^mix:((?:\s+\w+=(?:"[^"]*"|\S+))*)\s*$/i;
+export const MIX_RE = /^mix:((?:\s+\w+=(?:"[^"]*"|\S+))+)\s*$/i; // at least one key=value: "mix: louder" stays a text note
 export function fxRevClamp(v) { const x = parseFloat(v); return Number.isFinite(x) ? Math.round(Math.min(1, Math.max(0, x)) * 100) / 100 : undefined; }
 export function fxEqClamp(a) { // three finite numbers → clamped to ±12 on the 0.5 grid; anything else → null
   if (!Array.isArray(a) || a.length !== 3) return null;
@@ -760,7 +762,7 @@ export function mixDirText(d) {
 }
 export function isDirective(n) { // anything that isn't a plain text note
   return !!(n.section || n.chord || n.chopdir || n.keydir !== undefined || n.study || n.songnote || n.opaque || n.pickup !== undefined || n.mixdir ||
-            n.loopTo !== undefined || n.tempodir !== undefined || n.trackdir || n.audiodir || /^(timesig|key|tempo|track|lane|audio|analysis|pickup|mix|songnote(?:\([^)\n]*\))?):/i.test(n.text));
+            n.loopTo !== undefined || n.tempodir !== undefined || n.trackdir || n.audiodir || /^(timesig|key|tempo|track|lane|audio|analysis|pickup|songnote(?:\([^)\n]*\))?):/i.test(n.text));
 }
 // Song-level entries never draw: no ruler flag (render/roll.js), no flag
 // tap (input/gestures.js — a 1.1 entry otherwise shadowed the key marker's

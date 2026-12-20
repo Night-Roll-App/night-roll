@@ -143,28 +143,24 @@ test.describe("mixer effects: measured", () => {
     const r = await page.evaluate(async () => {
       const N = [{ t: 0, d: 240, p: 57, v: 127 }]; // 0.25 s at 120 bpm
       const tail = async (rev, mix) => { window.__song([{ notes: N, rev }], mix); const b = await window.__render(); return { b, len: b.length / b.sampleRate }; };
-      // the impulse is fresh noise each render and a square's power sits in a few harmonics, so one render's tail
-      // level wanders by a few dB: a send level is the power average of four renders
-      const avgTail = async rev => { let p = 0; for (let k = 0; k < 4; k++) p += Math.pow(10, window.__m.rmsDb((await tail(rev, null)).b, 0.55, 1.05) / 10); return 10 * Math.log10(p / 4); };
+      // the impulse's noise is seeded (engine.js reverbNoise), so one render is the level: a repeat renders the same samples
+      const tailDb = async rev => window.__m.rmsDb((await tail(rev, null)).b, 0.55, 1.05);
       const s0 = await tail(undefined, null);
-      const t5 = await avgTail(0.5), t1 = await avgTail(1);
+      const t5 = await tailDb(0.5), t1 = await tailDb(1);
       const z04 = await tail(0.5, { revsize: 0.4 }), z30 = await tail(0.5, { revsize: 3 });
       // R1: a song whose only reverb is a file's CC91, no rev
       const cc = async mix => { window.__song([{ notes: N, ctl: [{ t: 0, ch: 0, c: 91, v: 127 }] }], mix); return await window.__render(); };
       const c04 = await cc({ revsize: 0.4 }), c30 = await cc({ revsize: 3 });
       // R2: the wet signal alone (send render minus dry render), same window, size 0.6 vs 3.6
-      // a chord across four octaves (many partials) and four renders per size, power-averaged: the room's level,
-      // not one noise impulse's luck with a few harmonics
+      // a chord across four octaves (many partials): the room's level, not the impulse's luck with a few harmonics
       const CH = [33, 45, 52, 57, 64, 69, 76, 81].map(p => ({ t: 0, d: 240, p, v: 90 }));
       const wet = async size => {
         window.__song([{ notes: CH }], { revsize: size }); const dry = await window.__render();
         let s = 0; const T = Math.round(4.2 * dry.sampleRate);
-        for (let k = 0; k < 4; k++) {
-          window.__song([{ notes: CH, rev: 1 }], { revsize: size }); const w = await window.__render();
-          // one fixed window for both sizes (4.2 s holds the longest tail), so the two RMS values compare the rooms' energy
-          for (let c = 0; c < 2; c++) { const a = w.getChannelData(c), d = dry.getChannelData(c); for (let i = 0; i < Math.min(T, a.length); i++) { const x = a[i] - (d[i] || 0); s += x * x; } }
-        }
-        return 10 * Math.log10(s / (2 * T * 4));
+        window.__song([{ notes: CH, rev: 1 }], { revsize: size }); const w = await window.__render();
+        // one fixed window for both sizes (4.2 s holds the longest tail), so the two RMS values compare the rooms' energy
+        for (let c = 0; c < 2; c++) { const a = w.getChannelData(c), d = dry.getChannelData(c); for (let i = 0; i < Math.min(T, a.length); i++) { const x = a[i] - (d[i] || 0); s += x * x; } }
+        return 10 * Math.log10(s / (2 * T));
       };
       const w06 = await wet(0.6), w36 = await wet(3.6);
       return {

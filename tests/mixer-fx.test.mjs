@@ -89,6 +89,15 @@ test("T3 format: rev/eq on track: and the mix: entry round-trip text ↔ directi
     assert.match(run(`serializeRollnotes()`), /"rev":0\.5,"future":\{"x":1\}/);
     assert.ok(val(`["rev", "eq", "revsize", "limiter"].every(k => ROLLNOTES_FIELDS.has(k)) && ROLLNOTES_TYPES.has("mix")`));
     assert.ok(val(`isDirective({text: "mix: limiter=1", mixdir: {limiter: true}}) && isSongLevelAnno({mixdir: {}}) && isUndrawnAnno({mixdir: {}})`));
+    // his text notes that start "Mix:" stay text notes, whole (review finding 1): only key=value makes a mix: entry
+    run(`S.rollnotes = parseRollnotes("[3.1]\\nMix: bring up the bass\\nand cut the highs\\n\\n[4.1]\\nmix: louder\\n\\n[5.1]\\nmix:").map(resolveNote)`);
+    assert.deepEqual(val(`S.rollnotes.map(n => [n.text, n.b1, !!n.mixdir, isDirective(n), n.cnote || null])`),
+      [["Mix: bring up the bass\nand cut the highs", 3, false, false, null], ["mix: louder", 4, false, false, null], ["mix:", 5, false, false, null]]);
+    assert.deepEqual(JSON.parse(run(`serializeRollnotes()`)).notes.map(e => [e.type || "text", e.text]),
+      [["text", "Mix: bring up the bass\nand cut the highs"], ["text", "mix: louder"], ["text", "mix:"]], "published whole, as text");
+    // a real mix: entry still takes an attached note, and all-default JSON still reads back as mix:
+    assert.deepEqual(val(`parseRollnotes("[1.1]\\nmix: limiter=1\\nwarmer for the chorus").map(n => [n.text, n.cnote, !!n.mixdir])`), [["mix: limiter=1", "warmer for the chorus", true]]);
+    assert.deepEqual(val(`parseRollnotesJSON(JSON.stringify({format: "night-roll-annotations", version: 2, song: "fx", notes: [{at: [1, 1], type: "mix"}]})).map(n => [n.text, n.mixdir])`), [["mix: limiter=0", {limiter: false}]]);
     // last wins
     run(`S.rollnotes = parseRollnotes("[1.1]\\nmix: limiter=1\\n\\n[1.1]\\nmix: revsize=3").map(resolveNote)`);
     assert.deepEqual(JSON.parse(run(`serializeRollnotes()`)).notes, [{at: [1, 1], type: "mix", revsize: 3}], "one mix: per song, the last");
@@ -399,6 +408,12 @@ test("T15 Ask set_effects: sets a track's send and EQ and the master's size and 
     assert.match(val(`askEffectsLine()`), /^effects \(Mixer; set_effects changes them\): lead reverb 40%, EQ low \+3 dB, mid 0 dB, high -2\.5 dB; master reverb size 2\.2 s, limiter on$/);
     run(`editUndoPop()`);
     assert.deepEqual([dirText("lead"), mixText(), val(`askEffectsLine()`)], [null, null, null], "one ⟲ takes it all back");
+    // an open Mixer shows what Ask set (review finding 2)
+    openMixerVm();
+    assert.equal(val(`${fxBox(2)}.children[1].textContent`), "Limiter: off");
+    await run(`askAct({do: [{action: "set_effects", limiter: true, reverb_size: 3}]})`);
+    assert.deepEqual(val(`[${fxBox(2)}.children[1].textContent, ${fxBox(2)}.children[1].getAttribute("aria-pressed"), ${fxBox(2)}.children[0].children[1].value]`), ["Limiter: on", "true", "3"]);
+    run(`editUndoPop()`);
     // errors, nothing changed
     for (const [args, re] of [[`track: "lead", reverb: 35`, /reverb must be 0 to 1/], [`track: "lead", eq_mid: 20`, /eq_mid must be −12 to 12 dB/],
                               [`reverb_size: 9`, /reverb_size must be 0\.3 to 4 seconds/], [`track: "kazoo", reverb: 0.2`, /lead|bass/], [`reverb: 0.2`, /say which track/], [`track: "lead"`, /say what to change/]]) {
