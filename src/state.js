@@ -207,6 +207,8 @@ export const S = {
   glideNext: new WeakMap(), // glide (CC84): note -> the continuation it hands its sounding voice to (audio/transport.js buildSchedule, per play)
   glideVoice: new WeakMap(), // glide: continuation note -> the live voice handle its predecessor left it (audio/voices.js glideTakeover)
   reverbBus: new WeakMap(), // master GainNode -> the shared CC91 reverb's input (audio/engine.js reverbIn): one per context's master, made on first use
+  fxMaster: new WeakMap(), // master GainNode -> the Mixer's limiter stage (audio/fx.js fxMasterWire, #62): made the first time the switch is on
+  fxSizeT: 0, // when the reverb size last regenerated the impulse (audio/fx.js fxSync's drag throttle)
   pluckCache: {},
   voiceMenuTi: -1,
   voiceMenuRenderToken: 0,

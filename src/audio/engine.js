@@ -8,6 +8,8 @@ import { met } from "./metronome.js";
 import { sfPreloadForSong } from "./voices.js";
 import { SYNTH_LEVEL } from "./loudness.js";
 import { AUDITION_LEVEL } from "./loudness.js";
+import { fxTrackWire } from "./fx.js";
+import { fxSync } from "./fx.js";
 
 export function trackAudible(ti) { // what you HEAR: mute and solo (they never hide notes — DAW habit, 2026-09-29)
   const anySolo = S.trackState.some(s => s.solo);
@@ -105,6 +107,7 @@ export function trackGain(ti) {
       S.trackGains[ti].connect(S.trackPanners[ti]);
       S.trackPanners[ti].connect(lv);
     } else S.trackGains[ti].connect(lv);
+    fxTrackWire(ti); // Mixer effects (#62, audio/fx.js): nothing is built while every value is at its default
   }
   return S.trackGains[ti];
 }
@@ -118,9 +121,12 @@ export function trackPan(ti) { // the track: directive's pan, else the .mid's ow
 // made lazily the first time a synth note has a reverb send above 0 — a song
 // with no CC91 never builds it. No new context (iOS keeps the one it has);
 // the impulse is generated (noise × a 1.8 s exponential decay), not fetched.
+// Its length is the song's reverb size (mix: revsize, Mixer effects #62; 1.8 s
+// when unset). The convolver normalises its impulse, so a longer room would
+// come out louder; the return gain takes sqrt(1.8 / size) to keep it level.
 export const REVERB_SEC = 1.8, REVERB_RETURN = 0.5;
-export function reverbImpulse(ctx) {
-  const len = Math.max(1, Math.round(ctx.sampleRate * REVERB_SEC));
+export function reverbImpulse(ctx, sec = REVERB_SEC) {
+  const len = Math.max(1, Math.round(ctx.sampleRate * sec));
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
     const d = buf.getChannelData(c);
@@ -128,14 +134,17 @@ export function reverbImpulse(ctx) {
   }
   return buf;
 }
+export function reverbReturnVal(cv) { return REVERB_RETURN * synthLevelNow() * Math.sqrt(REVERB_SEC / ((cv && cv._sec) || REVERB_SEC)); }
 export function reverbIn() {
   if (!S.audio || !S.master || !S.audio.createConvolver) return null;
   const have = S.reverbBus.get(S.master);
   if (have) return have;
   const cv = S.audio.createConvolver();
-  cv.buffer = reverbImpulse(S.audio);
+  const sec = (S.song && S.song.mix && S.song.mix.revsize) || REVERB_SEC; // built at the song's size: the bus is made after fxSync ran (#62 review R1)
+  cv.buffer = reverbImpulse(S.audio, sec);
+  cv._sec = sec;
   const ret = S.audio.createGain();
-  ret.gain.value = REVERB_RETURN * synthLevelNow(); // only synth notes send (CC91): the return rides the synth level
+  ret.gain.value = reverbReturnVal(cv); // only synth notes send (CC91): the return rides the synth level
   cv.connect(ret);
   ret.connect(S.master);
   cv._ret = ret;
@@ -165,7 +174,8 @@ export function updateTrackGains() {
     if (S.trackGains[ti] && S.trackGains[ti]._level) S.trackGains[ti]._level.gain.setValueAtTime(trackLevelVal(ti), S.audio.currentTime);
   });
   const rv = S.master && S.reverbBus.get(S.master);
-  if (rv && rv._ret) rv._ret.gain.setValueAtTime(REVERB_RETURN * synthLevelNow(), S.audio.currentTime);
+  if (rv && rv._ret) rv._ret.gain.setValueAtTime(reverbReturnVal(rv), S.audio.currentTime);
+  fxSync(); // Mixer effects (#62): EQ, sends, reverb size and the limiter stage follow the same values
 }
 updateTrackGains = prof("updateTrackGains", updateTrackGains); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
 export function dutyWave(duty) {

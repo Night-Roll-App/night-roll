@@ -6,6 +6,7 @@ import { draftInIdb } from "../platform/storage.js";
 import { idbDraftPut } from "../platform/storage.js";
 import { logErr } from "../hooks.js";
 import { isLocalDraft } from "./edits.js";
+import { tombKeyFor } from "./edits.js";
 import { editableSong } from "./song.js";
 import { scheduleBackupFlush } from "../hooks.js";
 import { baseName } from "./rollnotes.js";
@@ -160,7 +161,7 @@ export async function pushVersionDoc(key, label, doc, safety) {
     if (JSON.stringify(held) !== JSON.stringify(tracks)) { idbDraftDelete(rec); return false; }
     draft = {...head, safetyRec: rec};
   }
-  const entry = {at, label, draft, notes, ts: songLS.getItem("ff1roll-ts-" + key) || null, ...(safety ? {safety: 1, sig: tracksSig(doc.tracks)} : {})};
+  const entry = {at, label, draft, notes, ts: songLS.getItem("ff1roll-ts-" + key) || null, tombs: versionTombs(key), ...(safety ? {safety: 1, sig: tracksSig(doc.tracks)} : {})};
   const fail = () => { if (rec) idbDraftDelete(rec); return false; };
   if (JSON.stringify(entry).length > VERSION_DOC_CAP) return fail();
   try {
@@ -226,13 +227,16 @@ export function readVersions(key) { return migrateVersions(key); }
 // snapshot THIS DEVICE's current draft + annotations for key, under label;
 // false when there is nothing local to snapshot (no draft — an unedited
 // published song, or a capture with no music draft at all)
+// The song's tombstones ride with a version (night-roll#62 review R3): on a published song a directive changed after
+// the version was saved tombstones the file's copy, and going back must bring that copy back. The raw string, or null.
+export function versionTombs(key) { try { return localStorage.getItem(tombKeyFor(key)); } catch (err) { return null; } }
 export function pushVersion(key, label) {
   const list = migrateVersions(key); // legacy checkpoint/stash join the list first, so a fresh push never outranks or drops them
   const draftRaw = songLS.getItem(draftStoreKey(key));
   if (draftRaw === null) return false;
   let draft = null; try { draft = JSON.parse(draftRaw); } catch (err) { return false; }
   let notes = null; try { const n = songLS.getItem("ff1roll-notes-" + key); notes = n ? JSON.parse(n) : null; } catch (err) { notes = null; }
-  list.push({at: Date.now(), label, draft, notes, ts: songLS.getItem("ff1roll-ts-" + key) || null});
+  list.push({at: Date.now(), label, draft, notes, ts: songLS.getItem("ff1roll-ts-" + key) || null, tombs: versionTombs(key)});
   writeVersionsRaw(key, list);
   return true;
 }

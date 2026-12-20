@@ -8,6 +8,11 @@ import { pushUndo } from "../model/edits.js";
 import { annoSnapshot } from "../model/edits.js";
 import { tombstone } from "../model/edits.js";
 import { trackDirText } from "../model/rollnotes.js";
+import { mixDirText } from "../model/rollnotes.js";
+import { mixFromKVs } from "../model/rollnotes.js";
+import { trackKVs } from "../model/rollnotes.js";
+import { fxApplies } from "../audio/fx.js";
+import { editableSong } from "../model/song.js";
 import { resolveNote } from "../model/rollnotes.js";
 import { finalizeNotesImpl as finalizeNotes } from "../session/song.js";
 import { saveLocalNotes } from "../model/edits.js";
@@ -107,12 +112,40 @@ function writeTrackDir(ti) {
   const tr = S.song.tracks[ti];
   const name = tr.name || "tr" + (ti + 1);
   const st = S.trackState[ti] || {};
+  // Mixer effects (#62): on a song where effects do not apply (a capture, a starter) tr.rev/tr.eq are never set, so
+  // the keys come through from the directive being replaced — a fader move there drops nothing
+  const fx = fxApplies(), was = fx ? null : S.rollnotes.filter(n => n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()).pop();
   const d = {name, voice: tr.voice, color: tr.color, vol: tr.vol !== 1 ? tr.vol : undefined, pan: tr.pan,
+             rev: fx ? tr.rev : was && was.trackdir.rev, eq: fx ? tr.eq : was && was.trackdir.eq,
              mute: !!st.muted, solo: !!st.solo, hide: !!st.hidden, drums: tr.drumsMark, group: tr.group};
   S.rollnotes.forEach(n => { if (n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()) tombstone(n); });
   S.rollnotes = S.rollnotes.filter(n => !(n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()));
   const text = trackDirText(d); // 0 pan is written too: it overrides a .mid's own pan
   if (text !== "track: " + name) S.rollnotes.push(resolveNote({b1: 1, q1: 1, b2: null, q2: null, text, trackdir: d, added: true}));
+}
+// Mixer effects (#62): the write doors. Tracks' rev/eq (already on S.song.tracks) and/or the master's S.song.mix go
+// to their directives as ONE undo step. Refused (false, no undo entry) where effects cannot be changed: a published
+// song with no local copy, a capture, a starter, link mode, Compare's repo side — disabled controls are not the guard.
+export function saveFxDirs(tis, mix) {
+  if (!S.song || !editableSong() || !fxApplies()) return false;
+  pushUndo({kind: "anno", json: annoSnapshot()});
+  for (const ti of tis) writeTrackDir(ti);
+  if (mix) writeMixDir();
+  finalizeNotes();
+  saveLocalNotes();
+  updateSyncBtn();
+  return true;
+}
+export function saveTrackFx(ti) { return saveFxDirs([ti], false); }
+export function saveMixDir() { return saveFxDirs([], true); }
+// one mix: entry per song; the one it replaces is tombstoned (a published entry would otherwise come back on reload,
+// and "both default = no entry" could never switch a published limiter off — #62 review R4)
+function writeMixDir() {
+  const m = S.song.mix || {};
+  S.rollnotes.forEach(n => { if (n.mixdir) tombstone(n); });
+  S.rollnotes = S.rollnotes.filter(n => !n.mixdir);
+  const text = mixDirText({revsize: m.revsize, limiter: !!m.limiter});
+  if (text !== "mix:") S.rollnotes.push(resolveNote({b1: 1, q1: 1, b2: null, q2: null, text, mixdir: mixFromKVs(trackKVs(text.slice(4))), added: true}));
 }
 // ti, or null = the whole selection
 export function renameTrack(ti, newName) { // compositions/local drafts only — analysis songs regenerate from NSF

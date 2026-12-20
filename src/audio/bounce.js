@@ -14,6 +14,9 @@ import { stretchKey } from "./clips.js";
 import { stop } from "./transport.js";
 import { tickToSec } from "../midi/parse.js";
 import { masterChain } from "./engine.js";
+import { bounceTailSec } from "./fx.js";
+import { fxOut } from "./fx.js";
+import { fxMasterWire } from "./fx.js";
 import { applyLevels } from "./levels.js";
 import { buildSchedule } from "./transport.js";
 import { trackGain } from "./engine.js";
@@ -206,7 +209,7 @@ export async function renderSongOffline() {
   if (!OAC) return {ok: false, why: "this browser has no OfflineAudioContext"};
   stop(); // export always starts from a clean stop — no live scheduler contends for the globals below
   await offlineWaitForAssets(8000);
-  const durSec = tickToSec(S.song, S.songEndTick) / S.playRate + 1; // +1: the same tail pad the real-time capture always used, so a release isn't chopped
+  const durSec = tickToSec(S.song, S.songEndTick) / S.playRate + bounceTailSec(); // 1 s: the same tail pad the real-time capture always used, so a release isn't chopped; longer when a track sends to the reverb (#62)
   if (!(durSec > 0)) return {ok: false, why: "song has no notes to render"};
   const rate = (S.audio && S.audio.sampleRate) || 44100;
   let oac;
@@ -271,7 +274,9 @@ export function recordRealtimeAudio() {
   return new Promise(resolve => {
     ensureAudio();
     const dest = S.audio.createMediaStreamDestination();
-    S.master.connect(dest);
+    fxMasterWire();
+    const tap = fxOut(); // the Mixer's limiter stage when it is on (#62), else the master as before
+    tap.connect(dest);
     const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
     if (!mime) { setInfo("this browser can't record audio — use Download .mid instead"); resolve(null); return; }
     const rec = new MediaRecorder(dest.stream, {mimeType: mime, audioBitsPerSecond: 192000});
@@ -279,12 +284,12 @@ export function recordRealtimeAudio() {
     rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     const ext = mime.startsWith("audio/mp4") ? "m4a" : "webm";
     const name = (S.songKey ? S.songKey.split("/").pop().replace(/\.mid$/, "") : "song") + "." + ext;
-    rec.onstop = () => { S.master.disconnect(dest); resolve({blob: new Blob(chunks, {type: mime}), name, mime}); };
+    rec.onstop = () => { tap.disconnect(dest); resolve({blob: new Blob(chunks, {type: mime}), name, mime}); };
     stop();
     resumeAudio().then(() => {
       rec.start();
       setInfo("recording " + name + " — plays the song through once, hands off the transport");
-      const lenSec = tickToSec(S.song, S.songEndTick) / S.playRate + 1;
+      const lenSec = tickToSec(S.song, S.songEndTick) / S.playRate + bounceTailSec();
       play(0, {noCountIn: true}).then(() => { // a count-in bar recorded as silence (Josh's re-imported export, 2026-09-16)
         setTimeout(() => { if (!S.exporting) return; stop(); rec.stop(); }, Math.min(600, lenSec) * 1000);
       });

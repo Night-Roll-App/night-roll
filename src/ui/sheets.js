@@ -123,6 +123,7 @@ import { tonicPcOfName } from "../theory/chords.js";
 import { chordAt } from "../gen/bassist.js";
 import { nextChange } from "../gen/bassist.js";
 import { isLocalDraft } from "../model/edits.js";
+import { tombKeyFor } from "../model/edits.js";
 import { editsKey } from "../model/edits.js";
 import { updateClearBtn } from "../model/edits.js";
 import { idbDraftPut } from "../platform/storage.js";
@@ -1377,6 +1378,7 @@ export async function goBackToVersion(key, idx) {
   try {
     if (v.notes) songLS.setItem("ff1roll-notes-" + key, JSON.stringify(v.notes)); else songLS.removeItem("ff1roll-notes-" + key);
     if (v.ts) songLS.setItem("ff1roll-ts-" + key, v.ts); else songLS.removeItem("ff1roll-ts-" + key);
+    if ("tombs" in v) { if (v.tombs) localStorage.setItem(tombKeyFor(key), v.tombs); else localStorage.removeItem(tombKeyFor(key)); } // #62 R3; an older version without the field leaves them alone
     const d = JSON.parse(JSON.stringify(held));
     // restored = unpublished, on today's base: the newer-save check must not
     // undo it on the next open, and Publish must write its .mid (code review H4, B3)
