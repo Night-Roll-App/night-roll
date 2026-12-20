@@ -91,6 +91,7 @@ import * as playerCoversMatch from "./player/covers-match.js";
 import * as playerCovers from "./player/covers.js";
 import * as playerSpace from "./player/space.js";
 import * as playerListen from "./player/listen.js";
+import * as playerLists from "./player/lists.js";
 import * as importCapture from "./import/capture.js";
 import * as importStems from "./import/stems.js";
 import * as askPartWriter from "./ask/part-writer.js";
@@ -173,7 +174,7 @@ export function exposeGlobals() {
                      audioEngine, audioVoices, audioTransport, audioSeam, audioCapcore,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
-                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, syncPublish,
+                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerLists, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputKeyboard,

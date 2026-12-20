@@ -245,6 +245,10 @@ export const S = {
   // stored copy ("nr-listen" through songLS) is read, null before; early = time heard before that, added in on load;
   // cur = the listen in progress {path, t0, clock, heard, counted, rolling}
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
+  // the Retro Player's favorites and playlists (src/player/lists.js): data = {v, fav: [path], lists: [{id, name, at,
+  // songs: [path]}]} once the stored copy ("nr-lists" through songLS) is read, null before; early = the changes made
+  // before that, as results (["fav", path, on], ["add", id, path] …), replayed onto it when it loads
+  lists: {data: null, early: []},
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
   player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null,
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)

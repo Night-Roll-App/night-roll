@@ -48,6 +48,7 @@ import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShow
 import { cloudStateSoon } from "./cloud-state.js";
 import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
+import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
@@ -2043,6 +2044,7 @@ export function initPlayer1() {
   for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
   initListen1(); // listening time and plays: read once the song store answers; written on hide (./listen.js)
+  initLists1(() => { playerBar(); if ($("playersheet").classList.contains("on")) playerSheetRender(); }); // favorites and playlists (./lists.js): the dock heart and an open page drawn again once they load
   initCloud1(); // Settings › iCloud: wakes the shell 3 s after boot and on each return to the app, never on the launch path
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
   // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way. A song
