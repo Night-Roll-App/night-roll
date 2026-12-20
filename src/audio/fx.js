@@ -16,20 +16,24 @@ import { reverbReturnVal } from "./engine.js";
 // only on a song you own, so this file never asks about ownership for the sound.
 //
 // Measured in headless Chromium (tests/e2e/mixer-fx.spec.mjs, 44.1 kHz offline renders, 2026-12-21):
-//   limiter: a hot mix peaking at 4.65 (+13.3 dBFS) with the switch off peaks at 0.9886 with it on (float and
-//            16-bit WAV), 0.00% of samples at the ceiling; a quiet mix's RMS moves 0.00 dB;
-//   EQ on one A1 square: low +12 → +11.6 dB under 200 Hz, high −12 → −11.0 dB over 5 kHz, mid +12 → +10.1 dB
-//            at 700 Hz–1.4 kHz; the untouched bands stay within 2 dB;
-//   send: a 0.25 s note's 0.3–0.8 s tail reads −inf dBFS at send 0, −29 dBFS at 0.5, −23 dBFS at 1.
-// (The numbers are updated by hand from the spec's printed lines when the stage changes.)
+//   limiter: a hot mix (six square tracks at fader 150%, master 200%) peaks at 1.103 (+0.9 dBFS) with the switch
+//            off and 0.839 with it on (16-bit WAV peak 27480 of 32767), 0.000% of samples at the ceiling; a quiet
+//            mix (peak −10.2 dBFS) moves −0.03 dB RMS;
+//   EQ on one A1 square: low +12 → +11.6 dB under 200 Hz, high −12 → −10.6 dB over 5 kHz, mid +12 → +10.6 dB at
+//            700 Hz–1.4 kHz; every untouched band within 0.4 dB;
+//   send: a 0.25 s note's 0.3–0.8 s tail is silent at send 0, −45.7 dBFS at 0.5, −42.2 at 1 (dry note −16.4);
+//            0.6 s and 3.6 s rooms within 1.1 dB of each other; no effect renders sample-identical (max diff 0).
 export const FX_EQ_BANDS = [{type: "lowshelf", freq: 200}, {type: "peaking", freq: 1000, q: 0.8}, {type: "highshelf", freq: 4000}];
 // the limiter stage (tuned against T7): a fast compressor does the work, a trim takes back Chromium's make-up
 // gain, and a hard ceiling at −0.1 dBFS is the guarantee. The ceiling is a WaveShaper whose curve is clamp(x) at
 // every point with oversample "none": per sample its output never passes FX_CEIL, whatever the compressor lets
 // through (it overshoots on attacks). 2x/4x oversampling rings past the ceiling, so it stays off.
-export const FX_LIM = {threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.1, trimDb: -1.5};
+export const FX_LIM = {threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.1, trimDb: -1.14};
 export const FX_CEIL = 0.9886; // −0.1 dBFS
 export const FX_SIZE_THROTTLE_MS = 150;
+// the send's gain for an amount 0..1: its square root, so the slider's middle is half the power (−3 dB) and 1 is
+// unity — the same level a file's CC91 at 127 sends (tuned against T9: send 0.5 leaves a tail over −50 dBFS)
+export function fxSendGain(rev) { return rev > 0 ? Math.sqrt(Math.min(1, rev)) : 0; }
 
 export function fxApplies(key = S.songKey) { return !!S.song && !!rulesFor(key).editNotes; } // a song you own: composition, copy, import
 export function fxRevsize() { return (S.song && S.song.mix && S.song.mix.revsize) || MIX_REVSIZE_DEF; }
@@ -82,7 +86,7 @@ export function fxTrackWire(ti) {
   }
   if (!fx) return;
   if (fx.eq) fx.eq.forEach((f, i) => setP(f.gain, eqWanted(tr) ? tr.eq[i] : 0)); // a band back at 0 stays wired (no rewiring mid-play)
-  if (fx.send) setP(fx.send.gain, tr.rev > 0 ? tr.rev : 0);
+  if (fx.send) setP(fx.send.gain, fxSendGain(tr.rev));
 }
 // the master's limiter stage: built the first time the switch is on, then switched in and out of the path
 export function fxMasterWire() {

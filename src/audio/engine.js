@@ -123,8 +123,11 @@ export function trackPan(ti) { // the track: directive's pan, else the .mid's ow
 // the impulse is generated (noise × a 1.8 s exponential decay), not fetched.
 // Its length is the song's reverb size (mix: revsize, Mixer effects #62; 1.8 s
 // when unset). The convolver normalises its impulse, so a longer room would
-// come out louder; the return gain takes sqrt(1.8 / size) to keep it level.
-export const REVERB_SEC = 1.8, REVERB_RETURN = 0.5;
+// come out louder: Chromium scales the impulse to a fixed RMS, so the wet
+// energy grows with its length (+3 dB per doubling). The return gain takes
+// (1.8 / size) ^ REVERB_SIZE_EXP (the square root) to keep it level
+// (tests/e2e/mixer-fx.spec.mjs T9: 0.6 s and 3.6 s rooms within 2 dB).
+export const REVERB_SEC = 1.8, REVERB_RETURN = 0.5, REVERB_SIZE_EXP = 0.5;
 export function reverbImpulse(ctx, sec = REVERB_SEC) {
   const len = Math.max(1, Math.round(ctx.sampleRate * sec));
   const buf = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -134,7 +137,7 @@ export function reverbImpulse(ctx, sec = REVERB_SEC) {
   }
   return buf;
 }
-export function reverbReturnVal(cv) { return REVERB_RETURN * synthLevelNow() * Math.sqrt(REVERB_SEC / ((cv && cv._sec) || REVERB_SEC)); }
+export function reverbReturnVal(cv) { return REVERB_RETURN * synthLevelNow() * Math.pow(REVERB_SEC / ((cv && cv._sec) || REVERB_SEC), REVERB_SIZE_EXP); }
 export function reverbIn() {
   if (!S.audio || !S.master || !S.audio.createConvolver) return null;
   const have = S.reverbBus.get(S.master);

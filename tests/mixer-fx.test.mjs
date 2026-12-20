@@ -172,14 +172,14 @@ test("T4 undo: one save = one ⟲ step; ⟲ restores the value, the directive te
     assert.equal(val(`saveTrackFx(0)`), true);
     assert.equal(val(`S.editUndo.length`), 1, "the release: one step");
     assert.equal(dirText("lead"), "track: lead rev=0.5");
-    assert.equal(val(`S.trackGains[0]._fx.send.gain.value`), 0.5);
+    assert.equal(val(`S.trackGains[0]._fx.send.gain.value`), val(`fxSendGain(0.5)`));
     run(`editUndoPop()`);
     assert.equal(val(`S.song.tracks[0].rev ?? null`), null);
     assert.equal(dirText("lead"), null);
     assert.equal(val(`S.trackGains[0]._fx.send.gain.value`), 0, "the node follows");
     run(`editRedoPop()`);
     assert.equal(val(`S.song.tracks[0].rev`), 0.5);
-    assert.equal(val(`S.trackGains[0]._fx.send.gain.value`), 0.5);
+    assert.equal(val(`S.trackGains[0]._fx.send.gain.value`), val(`fxSendGain(0.5)`));
     // the limiter: one step per tap
     run(`S.song.mix = {limiter: true}; saveMixDir();`);
     assert.equal(val(`S.editUndo.length`), 2);
@@ -216,13 +216,13 @@ test("graph: nothing built at defaults; EQ sits between the fader and the panner
     const cv = val(`(() => { const cv = S.reverbBus.get(S.master); return {fxIn: cv._fxIn._id, inConn: cv._fxIn._conn.map(c => c._id), id: cv._id, sec: cv._sec, ret: cv._ret.gain.value}; })()`);
     assert.deepEqual(ids(`S.trackGains[1]._fx.send._conn`), [cv.fxIn], "send → fxIn");
     assert.deepEqual(cv.inConn, [cv.id], "fxIn → the ONE convolver");
-    assert.equal(val(`S.trackGains[1]._fx.send.gain.value`), 0.6);
+    assert.equal(val(`S.trackGains[1]._fx.send.gain.value`), val(`Math.sqrt(0.6)`), "the amount's square root: its middle is half the power");
     assert.equal(val(`S.reverbBus.get(S.master)._fxIn.gain.value`), val(`1 / synthLevelNow()`), "cancels the return's synth level");
     assert.equal(cv.sec, 1.8);
     // size: a bigger room, the return gain takes sqrt(1.8 / size)
     run(`S.song.mix = {revsize: 3.6}; updateTrackGains();`);
     assert.equal(val(`S.reverbBus.get(S.master)._sec`), 3.6);
-    assert.ok(Math.abs(val(`S.reverbBus.get(S.master)._ret.gain.value`) - val(`REVERB_RETURN * synthLevelNow() * Math.sqrt(0.5)`)) < 1e-9);
+    assert.ok(Math.abs(val(`S.reverbBus.get(S.master)._ret.gain.value`) - val(`REVERB_RETURN * synthLevelNow() * Math.pow(0.5, REVERB_SIZE_EXP)`)) < 1e-9);
     // limiter
     assert.ok(ids(`S.limiter._conn`).includes("dest"));
     run(`S.song.mix = {limiter: true}; updateTrackGains();`);
