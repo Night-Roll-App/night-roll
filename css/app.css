@@ -2106,12 +2106,12 @@
   #pscopehint { color: var(--text); opacity: 1; }
   #pscopegrid { position: relative; display: grid; gap: 8px; }
   #pscopecanvas { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; }
-  #pscopegrid .pscope { position: relative; display: block; width: 100%; height: 100%; min-height: 64px; margin: 0; padding: 0; text-align: left; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); overflow: hidden; }
+  #pscopegrid .pscope { position: relative; display: block; width: 100%; height: 100%; min-height: 80px; margin: 0; padding: 0; text-align: left; background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; color: var(--text); overflow: hidden; }
   #pscopegrid button.pscope { cursor: pointer; }
   #pscopegrid button.pscope:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .pscopelbl { position: absolute; left: 10px; right: 10px; top: 4px; display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 0.8125rem; line-height: 16px; white-space: nowrap; overflow: hidden; }
-  .pscopename { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .pscopesw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .pscopelbl { position: absolute; left: 10px; right: 10px; top: 4px; max-height: 32px; display: flex; align-items: flex-start; gap: 6px; font-family: var(--mono); font-size: 0.8125rem; line-height: 16px; overflow: hidden; }
+  .pscopename { min-width: 0; overflow-wrap: anywhere; } /* a narrow cell wraps "· silent (solo)" to a second line rather than cut the word that says why */
+  .pscopesw { width: 8px; height: 8px; border-radius: 2px; flex: none; margin-top: 4px; }
   #pscopegrid .pscope.muted { border-style: dashed; border-color: var(--dim); } /* muted or silenced by a solo: the label says which */
   #pscopegrid .pscope.muted .pscopesw { opacity: 0.35; }
   /* the view button's on state on a phone: the accent fill and edge the iPad shows, not the phone bar's gold-only toggle

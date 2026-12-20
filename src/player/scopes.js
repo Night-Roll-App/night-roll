@@ -22,12 +22,13 @@ export const SCOPE_FRAME_MS = 33; // 30 frames a second, as the Mixer's meters
 export const SCOPE_VIEW_KEY = "nr-player-view";
 // the line over the cells (UI review: tap-to-mute was invisible, flat lines before Play looked broken, a paused picture
 // had no cue). Plain words; the state is also in each cell's own label.
-export const SCOPE_HINT_PLAY = "Press Play to see each voice's wave. Tap a wave to mute or unmute that voice.";
-export const SCOPE_HINT_LIVE = "Tap a wave to mute or unmute that voice.";
-export const SCOPE_HINT_PAUSED = "Paused: each wave holds its last shape. Tap a wave to mute or unmute that voice.";
+// each fits one row on a 390 px phone, so the grid does not move on play and pause
+export const SCOPE_HINT_PLAY = "Press Play to see the waves. Tap one to mute it.";
+export const SCOPE_HINT_LIVE = "Tap a wave to mute or unmute it.";
+export const SCOPE_HINT_PAUSED = "Paused. Tap a wave to mute or unmute it.";
 export const SCOPE_MIX_REASON = "One wave for the whole song: it is kept as a single mixed recording, so its voices cannot be shown apart.";
-const SCOPE_LABEL_H = 22; // the label row at a cell's top; the wave gets the rest
-const SCOPE_MIN_CELL_H = 64;
+const SCOPE_LABEL_H = 38; // the label at a cell's top (up to two lines: "· silent (solo)" wraps on a phone); the wave gets the rest
+const SCOPE_MIN_CELL_H = 80;
 
 // ---- pure parts (no DOM, no S): tests/scopes.test.mjs
 

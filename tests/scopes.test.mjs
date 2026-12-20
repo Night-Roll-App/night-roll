@@ -70,7 +70,7 @@ test("scopeHold and scopeGrid: the peak rises at once and falls slowly; cells by
   assert.equal(app.run(`scopeGrid(5, 360, 600).cols`), 2);
   assert.equal(app.run(`scopeGrid(5, 700, 600).cols`), 3);
   assert.equal(app.run(`scopeGrid(8, 1000, 600).cols`), 4);
-  assert.equal(app.run(`scopeGrid(30, 360, 600).cellH`), 64, "too many to fit: the floor height, the box scrolls");
+  assert.equal(app.run(`scopeGrid(30, 360, 600).cellH`), 80, "too many to fit: the floor height, the box scrolls");
 });
 
 // ---- the view
