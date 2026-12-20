@@ -8,6 +8,11 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Retro Scopes view (retro-player#16, 2026-12-21; branch retro-scope, plan docs/plans/2026-12-21-retro-scope.md) — web built, device proof open
+- AC5 on a device: play 3 minutes in Scopes on the oldest supported iPhone and read the shell's underrun count (none expected; headless Chromium numbers are in the plan's "Measured"). The pause in the background is built and tested on the web.
+- AC4 has no real song yet: no web path keeps a console song as one mixed file, so only a one-recording song shows the mix scope (vm test).
+- WebKit's DelayNode on the tap is unproved on a real iPhone (Chromium only here).
+
 ## Retro Player favorites and playlists (retro-player#14, 2026-12-21; branch playlists) — web built, follow-ups open
 - Native CarPlay list UI: the web hooks `nrCarPlayLists` / `nrCarPlayPlay("fav" | "list:<id>")` exist; the Swift side (Favorites and playlists in the car's list) is a separate story.
 - Listening time and plays (`nr-listen`) do not follow a re-import that replaces a game (plan Q8): the same `impTrashApply` hook that moves playlists (`listsMove`) would do it. To-do.

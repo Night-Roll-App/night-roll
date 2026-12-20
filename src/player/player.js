@@ -826,7 +826,7 @@ export function playerLayout() {
   if (document.body && document.documentElement && window.getComputedStyle)
     document.body.classList.toggle("psbigtext", parseFloat(window.getComputedStyle(document.documentElement).fontSize) >= 22);
   if (bottom && trans.parentNode !== dock) dock.appendChild(trans);
-  else if (!bottom && trans.parentNode !== bar) bar.insertBefore(trans, $("playertracks"));
+  else if (!bottom && trans.parentNode !== bar) bar.insertBefore(trans, $("playerview"));
 }
 function item(label, onTap, cls) {
   const b = document.createElement("button");
@@ -2422,6 +2422,7 @@ export const PLAYER_HELP_ACTIONS = {
   show_most_played: {gloss: "Show Most played", run: () => playerMostOpen()},
   show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites
   show_playlists: {gloss: "Show Playlists", run: () => playerPlaylistsOpen(null)}, // the Playlists tab's list
+  show_scopes: {gloss: "Show Scopes", run: () => { if ($("playerview").getAttribute("aria-pressed") !== "true") $("playerview").click(); playerSheetClose(); }}, // a click, not an import: scopes.js imports this module
 };
 // Help opened on one entry (its title as the search, so its text shows): the Import folder's action
 export function playerHelpShowEntry(id) {

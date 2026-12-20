@@ -17,7 +17,7 @@ agent.
 flowchart TB
   subgraph daw["night-roll-daw (this repo)"]
     src["src/ (all editions)"]
-    pl["src/player<br/>player.js, nowplaying.js, help-*.js"]
+    pl["src/player<br/>player.js, nowplaying.js, help-*.js, scopes.js"]
     eng["tools/chip-worker.mjs + console engines"]
     pkg["tools/package.mjs --player<br/>EDITION = player, store guards"]
   end
@@ -60,6 +60,9 @@ flowchart LR
   out --> seek["Seek bar<br/>preview while dragging, one seek on release"]
   out --> lock["NowPlaying plugin<br/>lock screen, remote commands"]
 ```
+
+The roll can be swapped for **Scopes** (`src/player/scopes.js`): one live wave per voice, tapped from each track's fader
+behind a delay of the playhead's output latency; a tap on a scope mutes that voice.
 
 The seek bar (the "scrubber") is `#playerprog` in the player dock;
 `initPlayerScrub` and `playerSeek` are in `src/player/player.js`. Per-track

@@ -98,6 +98,12 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 |---|---|---|---|---|
 | Import folder (Files › On My iPhone › Retro Player › Import; the Library's waiting line with Import, the note of what came in, Settings › Check now) | — | not applicable: Retro Player feature, the folder exists only in the native shell. The player's Help chip `show_import_folder` (`PLAYER_HELP_ACTIONS`) opens its help entry and, in the app, looks in the folder | — | — |
 
+#### Retro Player › Scopes (2026-12-21, retro-player#16)
+
+| feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |
+|---|---|---|---|---|
+| Scopes view (one wave per voice; a tap mutes a voice; the choice remembered) | — | not applicable: Retro Player feature, and the Ask panel is not in the Retro Player. The player's Help chip `show_scopes` (`PLAYER_HELP_ACTIONS`) opens the view | — | — |
+
 #### Retro Player › Settings › iCloud (2026-12-05, nr icloud-sync plan slice 2)
 
 | feature | Ask today | should Ask have it? | proposed action (inside `act`) | effort |

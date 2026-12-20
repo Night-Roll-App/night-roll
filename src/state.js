@@ -246,6 +246,8 @@ export const S = {
   // the Retro Player's listening time and plays (src/player/listen.js): rows = path → [seconds, plays, lastMs] once the
   // stored copy ("nr-listen" through songLS) is read, null before; early = time heard before that, added in on load;
   // cur = the listen in progress {path, t0, clock, heard, counted, rolling}
+  // the Retro Player's Scopes view (src/player/scopes.js): the view, the loop, one tap per cell, the last 600 frame costs (ms)
+  scope: {view: "roll", running: false, raf: 0, timer: 0, lastT: 0, frames: 0, taps: [], ctx: null, buf: null, bytes: null, cells: [], key: null, size: "", stateKey: "", dpr: 1, drawn: false, cost: []},
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
   // the Retro Player's favorites and playlists (src/player/lists.js): data = {v, fav: [path], lists: [{id, name, at,
   // songs: [path]}]} once the stored copy ("nr-lists" through songLS) is read, null before; early = the changes made

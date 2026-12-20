@@ -37,6 +37,7 @@ export async function openApp(page) {
       createBiquadFilter() { const n = node(); n.frequency = param(); n.Q = param(); n.detune = param(); return n; }
       createDynamicsCompressor() { const n = node(); n.threshold = param(); n.knee = param(); n.ratio = param(); n.attack = param(); n.release = param(); return n; }
       createWaveShaper() { const n = node(); n.curve = null; n.oversample = "none"; return n; } // the Mixer's limiter ceiling (audio/fx.js, #62)
+      createDelay(max = 1) { const n = node(); n.maxDelayTime = max; n.delayTime = param(); return n; } // the Retro Scopes' tap delay (tests/harness.mjs keeps the same)
       decodeAudioData(buf) { return Promise.resolve({ getChannelData: () => new Float32Array(1), duration: 0.01, length: 1, sampleRate: 44100 }); }
       createAnalyser() { // the Mixer's meters (see tests/harness.mjs's own copy — kept in step)
         const n = node();

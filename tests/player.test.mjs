@@ -841,7 +841,7 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
 test("player: no Fall view — no switch in the bar, no view pref, the piano keeps its finger floor (Josh #1229)", async () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8");
   const bar = html.slice(html.indexOf('<div id="playerbar">'), html.indexOf("<!-- Compare with repo"));
-  assert.doesNotMatch(bar, /playerview|playerseg|Fall/);
+  assert.doesNotMatch(bar, /playerseg|Fall/); // #playerview is the Scopes view (retro-player#16, player/scopes.js), not Fall
   assert.doesNotMatch(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /playerSetView|fallOn|pianoKeyBase/);
   const app = await createApp({edition: "player", storage: {"nr-player-view": "fall"}});
   assert.equal(app.run("S.player.view"), undefined, "a device that had Fall stored opens on the roll");
