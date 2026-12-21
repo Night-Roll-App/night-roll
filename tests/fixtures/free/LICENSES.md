@@ -39,6 +39,7 @@ Built here from the files above (bsdtar 3.7, `--format 7zip`), so the same licen
 - `cut.7z` — the first 2,000 bytes of `starter-nes.7z`: a damaged archive.
 - `dot-names.7z` — one text file "ゼルダ/01 Überwelt.txt" (the words "not music"), packed as `./…`: UTF-8 names and the ./ prefix.
 - `solid-skip.7z` — three 256 KB files of random nibbles (generated here, no content): a solid 7z where skipping an entry breaks later reads.
+- `ppmd-small-mem.7z` — the first 60,000 bytes of this repo's own docs/HELP.md, packed by 7-Zip (7zz) with PPMd (order 32, 64 KB of model memory, `-mhc=off`): checks the solid RAR reader's PPM model (tools/rar-solid.mjs) under memory pressure.
 
 From libarchive's own test suite (libarchive 3.7.2, BSD 2-Clause, `licenses/libarchive-COPYING.txt`), renamed:
 - `rar4.rar` ← test_read_format_rar.rar · `rar5.rar` ← test_read_format_rar5_compressed.rar · `rar5-stored.rar` ← test_read_format_rar5_stored.rar
@@ -55,6 +56,7 @@ e646d761ad08e0266ee84ab53fba52e2e99dff03cb6db53c3a07636b853ff9ec  dot-names.7z
 6d91af6a1632666d014ea44736074b77a6722c820c8400d14e036f3b6f4538ac  password-header.7z
 84ba9afcf0673aab0d1421d931e76a19294b12117483879c4b58598d3d71e83e  password-rar4.rar
 72b69a1d5f5757511e683a9207166c60e91ce0846ae446b8b332b085f9e0ba48  password-rar5.rar
+6c5307c19208e9427e6f748a3bf261d14f5d00dea36636c9c3be319815210787  ppmd-small-mem.7z
 d421b86f6290aefad61b2a36737253b2b30fe27c156bd95abfc230f24fe0307e  rar4.rar
 35d75e315d164d2e329afc28f7d844f013271b4fcffd4ddd78efcdd114a383a7  rar5-stored.rar
 68f9d7e2662cd5bc5607ba9c6bf1edbf121cf3b08011a7d8643091791750a7c8  rar5.rar

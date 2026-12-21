@@ -16,6 +16,14 @@ What is linked into the .wasm (from the package's lib/tools/docker/Dockerfile an
 | OpenSSL (libcrypto, linked by libarchive for encrypted archives; Night Roll never passes a password) | 1.0.2s | OpenSSL and SSLeay licences (BSD-style) |
 | emscripten runtime (the glue) | | MIT / University of Illinois NCSA |
 
+A solid RAR 4 (the usual .rsn; libarchive refuses every file flagged solid) is read instead by `tools/rar-solid.mjs`,
+plain JavaScript written here and shipped beside the worker, ported from:
+
+| Part | Version | Licence |
+| --- | --- | --- |
+| rardecode (Go; the RAR 3 LZ decoder, its standard filters and the bit reading) | 2.4.6 | BSD 2-Clause, Copyright (c) 2015 Nicholas Waples |
+| PPMd var.H model (Ppmd7.c as in libarchive 3.7.7) | 2010-03-12 | public domain (Dmitry Shkarin, Igor Pavlov) |
+
 None of these is GPL or LGPL, and none carries the unRAR licence: all allow use in an App Store app with the
 notices kept. This file ships beside the .wasm in every bundle, with the full texts below; About names them all and
 carries the OpenSSL acknowledgment (src/import/archive.js ARCHIVE_CREDIT).
@@ -261,3 +269,34 @@ LICENSE ISSUES
 ## xz / liblzma 5.2.11
 
 liblzma is in the public domain (xz's COPYING: "liblzma ... is in the public domain").
+
+## rardecode 2.4.6 (BSD 2-Clause), ported in tools/rar-solid.mjs
+
+Copyright (c) 2015, Nicholas Waples
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## PPMd var.H (public domain), ported in tools/rar-solid.mjs
+
+Ppmd7.c -- PPMdH codec, 2010-03-12 : Igor Pavlov : Public domain. This code is based on PPMd var.H (2001):
+Dmitry Shkarin : Public domain.

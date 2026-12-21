@@ -3,12 +3,15 @@
 // 7z made with bsdtar from the free NSFs, made-up bytes) and stored RAR 5 built in memory (tests/helpers/rar-store.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir, homedir } from "node:os";
+import { crc32 } from "node:zlib";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createArchiveState, handleOpen, handlePiece, handleList, handleExtract, rar5Encrypted, archivePath, archiveErrorCode, ARCHIVE_BLOCK } from "../tools/archive-worker.mjs";
 import { rarStore } from "./helpers/rar-store.mjs";
+import { readRar4Headers, Ppmd7 } from "../tools/rar-solid.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const FX = path.join(ROOT, "tests", "fixtures", "free", "archives");
@@ -115,4 +118,110 @@ test("the glue fails to load: code load", async () => {
   const out = [];
   await handleOpen(createArchiveState(), {size: 10}, m => out.push(m), async () => { throw new Error("404"); });
   assert.deepEqual(out, [{error: "404", code: "load"}]);
+});
+
+// Real solid RAR 4 sets (.rsn, every file after the first continues the one before it): fetched from snesmusic.org
+// into the OS temp folder (the cache tools/real-archives-test.mjs in retro-player shares), or read from
+// $RETRO_SAMPLES; skipped offline. Never committed: game rips are others' music (no-game-data). Each file's bytes are
+// checked against the CRC32 its own RAR header carries, so a wrong decoder cannot pass.
+const REAL_RSN = [
+  ["qbert3.rsn", "https://www.snesmusic.org/v2/download.php?spcNow=qb3", 82394, 19],
+  ["3nkb.rsn", "https://www.snesmusic.org/v2/download.php?spcNow=3nkb", 163109, 17],
+];
+async function realArchive(name, url, size) {
+  const local = path.join(process.env.RETRO_SAMPLES || path.join(homedir(), "Desktop", "Retro Player test archives"), name);
+  const cache = path.join(tmpdir(), "retro-real-archives", name);
+  for (const p of [local, cache]) if (existsSync(p) && statSync(p).size === size) return new Uint8Array(readFileSync(p));
+  try {
+    const res = await fetch(url, {headers: {"User-Agent": "Mozilla/5.0"}, signal: AbortSignal.timeout(30000)});
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length !== size) return null;
+    mkdirSync(path.dirname(cache), {recursive: true});
+    writeFileSync(cache, bytes);
+    return bytes;
+  } catch (err) { return null; } // offline
+}
+// name → CRC32 from each RAR 4 file header (type 0x74), read straight off the bytes
+function rar4Crcs(b) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), out = {};
+  for (let p = 7; p + 7 <= b.length; ) {
+    const type = b[p + 2], flags = dv.getUint16(p + 3, true), size = dv.getUint16(p + 5, true);
+    if (type === 0x7B) break;
+    const add = type === 0x74 || flags & 0x8000 ? dv.getUint32(p + 7, true) : 0;
+    if (type === 0x74) out[new TextDecoder("latin1").decode(b.subarray(p + 32, p + 32 + dv.getUint16(p + 26, true)))] = dv.getUint32(p + 16, true);
+    p += size + add;
+  }
+  return out;
+}
+const isSpc = b => new TextDecoder("latin1").decode(b.subarray(0, 27)) === "SNES-SPC700 Sound File Data";
+
+for (const [name, url, size, count] of REAL_RSN) {
+  test("a real solid RAR 4 set (" + name + ", snesmusic.org) lists and unpacks every file, each matching its CRC32", async t => {
+    const bytes = await realArchive(name, url, size);
+    if (!bytes) return t.skip("offline: " + url);
+    const crcs = rar4Crcs(bytes);
+    assert.equal(Object.keys(crcs).length, count);
+    const r = await run(bytes);
+    assert.ok(r.listed.entries, "listed: " + JSON.stringify(r.listed));
+    assert.deepEqual(r.listed.entries.map(e => e.path), Object.keys(crcs));
+    assert.deepEqual(r.msgs.at(-1), {req: 2, done: true}, JSON.stringify(r.msgs.at(-1)));
+    for (const e of r.listed.entries) {
+      assert.equal(r.files[e.path].length, e.size, e.path + " unpacks to its listed size");
+      assert.equal(crc32(r.files[e.path]), crcs[e.path], e.path + " matches its CRC32");
+      if (e.path.endsWith(".spc")) assert.ok(isSpc(r.files[e.path]), e.path + " is an SPC");
+    }
+  });
+}
+
+test("a real solid RAR 4 set: one late song alone unpacks right (the songs before it are decoded, not skipped)", async t => {
+  const bytes = await realArchive(...REAL_RSN[1]);
+  if (!bytes) return t.skip("offline");
+  const r = await run(bytes, {paths: ["3nkb-v02.spc"]});
+  assert.deepEqual(Object.keys(r.files), ["3nkb-v02.spc"]);
+  assert.equal(crc32(r.files["3nkb-v02.spc"]), rar4Crcs(bytes)["3nkb-v02.spc"]);
+});
+
+test("a solid RAR 4 cut or damaged says damaged (each file's CRC32 is checked), never wrong bytes", async t => {
+  const bytes = await realArchive(...REAL_RSN[0]);
+  if (!bytes) return t.skip("offline");
+  const bad = bytes.slice();
+  bad[bytes.length >> 1] ^= 0x55;
+  const r = await run(bad);
+  assert.equal(r.msgs.at(-1).code, "damaged", JSON.stringify(r.msgs.at(-1)));
+  const cut = await run(bytes.slice(0, bytes.length - 5000));
+  assert.equal((cut.msgs ? cut.msgs.at(-1) : cut.listed).code, "damaged");
+});
+
+test("a RAR 4 that is not solid still goes to libarchive; the solid reader only takes a RAR 4 with a solid file", () => {
+  assert.equal(readRar4Headers(fx("rar4.rar")), null);
+  assert.equal(readRar4Headers(fx("rar5.rar")), null);
+  assert.equal(readRar4Headers(fx("starter-nes.7z")), null);
+});
+
+// The solid reader's PPM model (PPMd var.H) is the one 7-Zip uses for its own PPMd, with a different range coder: a 7z
+// PPMd stream with 64 KB of model memory (made with 7-Zip from the first 60,000 bytes of docs/HELP.md) restarts the
+// model 22 times, glues free blocks 40 times and rescales 62 times; every byte must come back.
+class Ppmd7z extends Ppmd7 {
+  rcInit() { this.readByte(); this.range = 0xFFFFFFFF; this.code = 0; for (let i = 0; i < 4; i++) this.code = (this.code * 256 + this.readByte()) >>> 0; }
+  threshold(total) { this.range = Math.floor(this.range / total) >>> 0; return Math.floor(this.code / this.range); }
+  norm() { while (this.range < 1 << 24) { this.code = ((this.code << 8) | this.readByte()) >>> 0; this.range = (this.range << 8) >>> 0; } }
+  decode(start, size) { this.code = (this.code - start * this.range) >>> 0; this.range = (this.range * size) >>> 0; this.norm(); }
+  decodeBit(size0) {
+    const nb = ((this.range >>> 14) * size0) >>> 0;
+    const bit = this.code < nb ? 0 : 1;
+    if (bit) { this.code = (this.code - nb) >>> 0; this.range = (this.range - nb) >>> 0; } else this.range = nb;
+    this.norm();
+    return bit;
+  }
+}
+test("the PPM model decodes a 7-Zip PPMd stream byte for byte under memory pressure", () => {
+  const b = fx("ppmd-small-mem.7z");
+  const packed = Number(new DataView(b.buffer, b.byteOffset).getBigUint64(12, true)), s = b.subarray(32, 32 + packed);
+  let p = 0;
+  const m = new Ppmd7z(() => p < s.length ? s[p++] : 0);
+  m.alloc(64 * 1024); m.rcInit(); m.init(32);
+  const out = new Uint8Array(60000);
+  for (let i = 0; i < out.length; i++) out[i] = m.decodeSymbol();
+  assert.equal(sha(out), "2e48050e252a150a51c9ab3f0dee43a2f7b5bd8dbac7435881b4b3eb7210de1c");
 });

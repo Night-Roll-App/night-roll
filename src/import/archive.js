@@ -11,7 +11,7 @@ import { chipBuster } from "../audio/chip.js";
 
 // About's line (player.js, and the editor's credits in index.html say the same): the libraries the .wasm links, and the
 // OpenSSL acknowledgment its licence asks every copy to carry. The full texts: vendor/libarchive/LICENSES.md.
-export const ARCHIVE_CREDIT = "Opening .7z, .rar and .rsn files: libarchive (BSD 2-Clause) with zlib, bzip2, liblzma and OpenSSL, built for the web by libarchive.js (Nika Begiashvili, MIT). This product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit (www.openssl.org), and cryptographic software written by Eric Young.";
+export const ARCHIVE_CREDIT = "Opening .7z, .rar and .rsn files: libarchive (BSD 2-Clause) with zlib, bzip2, liblzma and OpenSSL, built for the web by libarchive.js (Nika Begiashvili, MIT); solid RAR sets by a JavaScript port of rardecode (Nicholas Waples, BSD 2-Clause) and PPMd var.H (Dmitry Shkarin and Igor Pavlov, public domain). This product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit (www.openssl.org), and cryptographic software written by Eric Young.";
 export const ARCHIVE_NAME = /\.(7z|rar|rsn)$/i;
 export const PACK_NAME = /\.(zip|7z|rar|rsn)$/i; // what opens as a game of its own: a zip or an archive
 export function archiveName(name) { return ARCHIVE_NAME.test(String(name || "")); }
