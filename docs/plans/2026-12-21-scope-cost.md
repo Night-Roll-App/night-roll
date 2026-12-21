@@ -32,6 +32,16 @@ tests that hold both, and the 3 minute run. Nothing a person sees changes.
   - `tools/scope-bench.mjs`: the 3 minute run on the Mac, `node tools/scope-bench.mjs [--seconds 180]`, headless
     Chromium launched with `--mute-audio --disable-audio-output` (silent: no sound can reach a speaker).
 
-## Measured
+## Measured (2026-12-21, the Mac, headless Chromium 151.0.7922.34, `--mute-audio --disable-audio-output`, 390×844 @2x)
 
-(filled in after the run)
+Lantern Keep "Ambush", 4 voices, all heard at the taps (held peaks 0.29, 0.30, 0.60, 0.62), Scopes on.
+
+| Run | audio s | frames | cost median / p95 / max | underruns | audio clock lag | page frame median / p95 | long tasks | hidden 1 s | shown 1 s |
+|---|---|---|---|---|---|---|---|---|---|
+| `tools/scope-bench.mjs --seconds 180` | 180.2 (playbackStats 179.7) | 5048 | 0.1 / 0.2 / 1.1 ms | 0 events, 0 ms | 0.6 ms | 8.3 / 9.9 ms | 1 | 0 frames, 0 taps, stopped | 29 frames, 4 taps |
+| `tests/e2e/scopes-cost.spec.mjs` (10 s) | 10.0 | 277 | 0.1 / 0.2 / 0.3 ms | 0 events | 1.8 ms | 8.3 / 10.1 ms | 0 | 0 frames, 0 taps, stopped | running |
+| vm `scopes: drawing cost is measured per frame` (8 voices, 300 frames, no canvas) | — | 300 | 1.24 / 1.44 / 2.0 ms | — | — | — | — | — | — |
+
+All inside the budget. The vm figure is the harness's slower realm, not the app's cost in a browser (hence its 4 ms bound).
+
+Not proved here: the oldest iPhone (to-do 1895, a follow-up, not a gate); WebKit has no `playbackStats`.
