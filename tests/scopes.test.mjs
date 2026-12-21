@@ -183,6 +183,58 @@ test("scopes: hidden, paused, sheet open or roll view, nothing draws and no tap 
   assert.deepEqual([app.run(`scope.running`), app.run(`scope.taps.length`)], [false, 0], "roll view: stopped");
 });
 
+test("scopes: pageshow after a pagehide (the app back from the background) draws again", async () => {
+  const app = await createApp({edition: "player"});
+  installSong(app, THREE);
+  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); playing = true; scopesSetView("scopes");`);
+  app.run(`window.dispatchEvent({type: "pagehide"})`);
+  assert.deepEqual([app.run(`scope.running`), app.run(`scope.taps.length`)], [false, 0], "in the background: stopped, no taps");
+  app.run(`scopesFrame(5000)`);
+  assert.equal(app.run(`scope.frames`), 0, "no frame drawn in the background");
+  app.run(`window.dispatchEvent({type: "pageshow"})`);
+  assert.equal(app.run(`scope.running`), true, "back: running");
+  app.run(`scopesFrame(6000)`);
+  assert.deepEqual([app.run(`scope.frames`), app.run(`scope.taps.length`)], [1, 3], "back: drawing, taps rebuilt");
+});
+
+// AC5 (docs/plans/2026-12-21-scope-cost.md): every drawn frame's cost lands in scope.cost, and the work a frame does
+// (8 voices of real waveforms: read, trigger, columns, stroke) stays inside the budget. The vm's clock stands still, so
+// the app's performance.now is the real one for this test; the browser run (tools/scope-bench.mjs) adds the canvas.
+// Budget here 4 ms: code in the vm harness runs several times slower than in a browser (the Mac: p95 about 1.4 ms here,
+// 0.1 ms in Chromium), and a CI runner is slower again; the browser run holds the 2 ms budget.
+test("scopes: drawing cost is measured per frame; 8 voices, 300 frames, p95 inside the budget", async () => {
+  const app = await createApp({edition: "player"});
+  const EIGHT = Array.from({length: 8}, (_, i) => ({name: "voice" + (i + 1), notes: NOTE}));
+  installSong(app, EIGHT);
+  app.run(`ensureAudio(); song.tracks.forEach((t, ti) => trackGain(ti)); playing = true; scopesSetView("scopes");
+    scope.cells.forEach((c, i) => { c.w = 300; c.h = 60; c.x = 0; c.y = i * 100; });`);
+  app.context.performance.now = () => Number(process.hrtime.bigint()) / 1e6;
+  // each voice a different wave at its own pitch: square, saw, triangle, sine, noise, so the trigger does real work.
+  // Made once; a read copies the window at a moving phase, as a real analyser copies its ring (the fake costs a copy)
+  app.run(`scopesEnsureTaps(); scope.taps.forEach((t, i) => {
+    const per = 40 + i * 13, wave = new Float32Array(SCOPE_FFT + per);
+    for (let k = 0; k < wave.length; k++) {
+      const x = (k % per) / per;
+      wave[k] = 0.4 * [x < 0.5 ? 1 : -1, 2 * x - 1, 1 - 4 * Math.abs(x - 0.5), Math.sin(2 * Math.PI * x), Math.random() * 2 - 1][i % 5];
+    }
+    let ph = 0;
+    t.an.getFloatTimeDomainData = buf => { ph = (ph + 17) % per; buf.set(wave.subarray(ph, ph + buf.length)); };
+  });`);
+  for (let f = 0; f < 300; f++) app.run(`scopesFrame(${1000 + f * 34})`);
+  const st = J(app, `({frames: scope.frames, ring: scope.cost.length, stats: scopeCostStats(scope.cost), found: scope.cells.map(c => c.found)})`);
+  assert.equal(st.frames, 300, "every frame drew");
+  assert.equal(st.ring, 300, "every frame's cost recorded");
+  assert.equal(st.stats.n, 300);
+  assert.deepEqual(st.found.slice(0, 4), [true, true, true, true], "the pitched waves triggered (real work, not free-running)");
+  console.log(`scope frame cost (vm, 8 voices, 300 frames): median ${st.stats.median.toFixed(3)} ms, p95 ${st.stats.p95.toFixed(3)} ms, max ${st.stats.max.toFixed(3)} ms`);
+  assert.ok(st.stats.p95 < 4, `p95 ${st.stats.p95} ms under 4 ms`);
+  // the ring keeps the last 600 frames
+  for (let f = 0; f < 400; f++) app.run(`scopesFrame(${20000 + f * 34})`);
+  assert.deepEqual([app.run(`scope.frames`), app.run(`scope.cost.length`)], [700, 600], "a ring of the last 600");
+  assert.deepEqual(J(app, `scopeCostStats([])`), {n: 0, median: null, p95: null, max: null});
+  assert.deepEqual(J(app, `scopeCostStats([3, 1, 2, 4])`), {n: 4, median: 3, p95: 4, max: 4});
+});
+
 test("scopes: the view is remembered on this device; a bad value boots in the roll; other editions never touch it", async () => {
   const app = await createApp({edition: "player"});
   app.run(`scopesSetView("scopes")`);

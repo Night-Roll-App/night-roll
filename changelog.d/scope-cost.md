@@ -1,0 +1,1 @@
+- (no change you can see) Retro Player Scopes: a test now measures what drawing the waves costs each frame, a 3 minute silent run on the Mac checks the music never stutters while they draw, and a test checks the waves stop drawing while the app is in the background and start again when it comes back.
