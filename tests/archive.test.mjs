@@ -348,5 +348,6 @@ test("names: isPack, packBase, the folder list the shell copies, the accept list
   assert.deepEqual(j(app.run("FOLDER_IMPORT_EXTS.slice(0, 4)")), ["zip", "7z", "rar", "rsn"]);
   assert.match(readFileSync(path.join(ROOT, "index.html"), "utf8").match(/id="fileinput"[^>]*/)[0], /\.zip,\.7z,\.rar,\.rsn/);
   assert.match(app.run("FORMATS"), /zip · 7z · rar · rsn$/);
-  assert.match(app.run("ARCHIVE_CREDIT"), /libarchive \(BSD 2-Clause\).*OpenSSL Project/);
+  assert.match(app.run("ARCHIVE_CREDIT"), /libarchive \(BSD 2-Clause\).*rardecode \(Nicholas Waples, BSD 2-Clause\).*PPMd var\.H.*public domain.*OpenSSL Project/);
+  assert.match(readFileSync(path.join(ROOT, "vendor", "libarchive", "LICENSES.md"), "utf8"), /## rardecode 2\.4\.6 \(BSD 2-Clause\)[^]*Copyright \(c\) 2015, Nicholas Waples[^]*## PPMd var\.H \(public domain\)/, "the solid RAR reader's sources keep their notices");
 });

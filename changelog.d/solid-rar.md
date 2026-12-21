@@ -1,0 +1,1 @@
+- Retro Player: real .rsn sets from snesmusic.org (solid RAR archives) now import; before, only the first file in the set came out and the rest failed with "RAR solid archive support unavailable".

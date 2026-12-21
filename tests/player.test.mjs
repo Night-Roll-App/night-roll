@@ -823,7 +823,7 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.equal(build.player, true);
   assert.equal(build.store, true);
   assert.equal(build.edition, "player");
-  for (const f of ["tools/archive-worker.mjs", "vendor/libarchive/libarchive.js", "vendor/libarchive/libarchive.wasm", "vendor/libarchive/LICENSES.md"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the .7z/.rar/.rsn unpacker (retro-player#15)");
+  for (const f of ["tools/archive-worker.mjs", "tools/rar-solid.mjs", "vendor/libarchive/libarchive.js", "vendor/libarchive/libarchive.wasm", "vendor/libarchive/LICENSES.md"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the .7z/.rar/.rsn unpacker (retro-player#15)");
   assert.deepEqual(j(build.albums).sort(), ["Glass Meridian", "Lantern Keep", "Pocket Tides", "Starters"], "the Starters and Night Roll's own three albums");
   for (const f of ["albums/originals/lantern-keep/threnody.mid", "albums/originals/lantern-keep/threnody.rollnotes.json", "albums/originals/pocket-tides/album.json", "albums/originals/glass-meridian/night-black.mid"]) assert.ok(existsSync(path.join(out, f)), f + " ships: the song and the annotations that voice it");
   // the sampled voices: exactly the ones the bundled albums' own track lines name (tools/demo-albums/voices.mjs), with their notice — 6 of 36 files

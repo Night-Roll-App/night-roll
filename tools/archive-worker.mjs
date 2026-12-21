@@ -1,7 +1,8 @@
 // tools/archive-worker.mjs — a .7z, .rar or .rsn unpacked OFF the page's thread (story retro-player#15,
 // docs/plans/2026-12-18-archives.md). libarchive (BSD 2-Clause, built for WebAssembly by libarchive.js 2.0.2, MIT;
 // vendor/libarchive/LICENSES.md) does the reading; only its emscripten glue and .wasm are vendored, driven here
-// through the C wrapper's own exports. The page side is src/import/archive.js: one worker per archive read, ended
+// through the C wrapper's own exports. A solid RAR 4 (the usual .rsn), which libarchive refuses, is read by
+// tools/rar-solid.mjs (plain JS) instead. The page side is src/import/archive.js: one worker per archive read, ended
 // with terminate() (which frees the whole WASM heap).
 //
 //   {open: {size}}                 → {opened: true} | {error, code: "load" | "memory"}
@@ -14,6 +15,8 @@
 // codes: "password" (an entry flagged encrypted, or libarchive asking for a passphrase), "damaged" (any other read
 // error, or an archive with no entry at all), "memory" (no room in the heap, or the WASM aborted), "entries", "load".
 // Nothing here touches IndexedDB, localStorage or the DOM.
+
+import { solidRar4 } from "./rar-solid.mjs";
 
 export function createArchiveState() { return {M: null, fn: null, ptr: 0, size: 0, filled: 0, openError: null}; }
 
@@ -143,11 +146,31 @@ export function rar5Encrypted(b) {
   return false;
 }
 
+// A solid RAR 4 (the usual .rsn) is read by tools/rar-solid.mjs instead: libarchive refuses every file flagged solid.
+// Its bytes are read straight from the heap (nothing in that path calls the WASM, so the heap cannot grow under it).
+const heapBytes = st => st.M.HEAPU8.subarray(st.ptr, st.ptr + st.filled);
+function solidRar(st) {
+  if (!st.ptr || st.filled !== st.size) throw Object.assign(new Error("the archive did not arrive whole"), {code: "damaged"});
+  return solidRar4(heapBytes(st));
+}
+
 // Listing skips each entry's data (names and sizes come back right); extracting never does (below).
 export function handleList(st, l, post) {
-  if (rar5Encrypted(st.M.HEAPU8.subarray(st.ptr, st.ptr + st.filled))) { post({req: l.req, error: "encrypted RAR 5 archive", code: "password"}); return; }
+  if (rar5Encrypted(heapBytes(st))) { post({req: l.req, error: "encrypted RAR 5 archive", code: "password"}); return; }
   const req = l.req, max = l.maxEntries || Infinity, entries = [];
   try {
+    const rar = solidRar(st);
+    if (rar) {
+      for (const en of rar.entries) {
+        if (!en.path) continue;
+        if (entries.length >= max) throw Object.assign(new Error("more than " + max + " entries"), {code: "entries"});
+        entries.push({path: en.path, size: en.size, file: en.file, enc: en.enc});
+      }
+      if (!entries.length) throw Object.assign(new Error("no entries in the archive"), {code: "damaged"});
+      st.list = entries;
+      post({req, entries});
+      return;
+    }
     walk(st, (en, a) => {
       st.fn.skip(a);
       if (!en.path) return true;
@@ -194,7 +217,12 @@ export function handleExtract(st, x, post) {
     if (whole !== shown) { shown = whole; post({req, progress: whole / 100}); }
   };
   try {
-    walk(st, (en, a) => {
+    const rar = solidRar(st);
+    if (rar) {
+      // every file up to the last wanted one is decoded (each continues the one before it), in one pass
+      for (const en of list) if (want.has(en.path) && en.enc) throw Object.assign(new Error("encrypted entry " + en.path), {code: "password"});
+      rar.extract(want, (path, bytes) => { want.delete(path); post({req, file: {path, bytes}}, [bytes.buffer]); }, onBlock);
+    } else walk(st, (en, a) => {
       if (!en.path) { st.fn.skip(a); return true; }
       if (!en.file) { st.fn.skip(a); return want.size > 0; } // a folder or link: no data to read
       const mine = want.has(en.path);
