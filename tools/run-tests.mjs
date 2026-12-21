@@ -18,6 +18,7 @@ const FILES = [
   "migrate-rollnotes", "modules", "controls", "boot-order", "quiz", "theory", "ask-forward", "ask-history",
   "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push", "player", "effects", "replace-real", "capture-golden", "capture-worker", "capwork", "import-freeze", "player-help", "lists", "covers-match", "covers", "listen", "player-view", "player-render", "player-starters", "player-demo-albums", "demo-albums", "changelog-check", "store-declare-check", "changelog", "prepush", "no-game-data", "data-safety", "libname", "credit", "fake-idb", "songstore", "starter-import", "part-writer", "own-beat", "tempo-map", "psx-stream", "lint-tests", "relay", "mac-dictation", "mic-record", "connect", "storage-space", "archive-worker", "archive",
   "mixer-fx", // Mixer effects (night-roll#62)
+  "formats", // one real file per accepted format + the guard (to-do #1993)
   "scopes", // the Retro Player's Scopes view (retro-player#16)
 ];
 // No --test-force-exit: its process.exit() in the test child drops results
