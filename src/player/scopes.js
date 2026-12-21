@@ -61,6 +61,13 @@ export function scopeColumns(buf, at, win, n, mean = 0, out = null) {
 }
 // the peak a wave is scaled to: rises at once, falls by SCOPE_RELEASE a frame
 export function scopeHold(hold, peak) { return Math.max(peak, hold * SCOPE_RELEASE); }
+// the drawing cost of the frames in `cost` (ms each, S.scope.cost): {n, median, p95, max}, nulls when none (AC5:
+// tests/scopes.test.mjs and tools/scope-bench.mjs read it the same way)
+export function scopeCostStats(cost) {
+  const s = Array.from(cost || []).filter(x => typeof x === "number").sort((a, b) => a - b), n = s.length;
+  const q = p => n ? s[Math.min(n - 1, Math.floor(p * n))] : null;
+  return {n, median: q(0.5), p95: q(0.95), max: n ? s[n - 1] : null};
+}
 // cells for `count` voices in a w×h box: 1 column for up to 3 voices, else 2 under 480 px, 3 under 900, then 4;
 // rows share the height, never under SCOPE_MIN_CELL_H (the box scrolls past that)
 export function scopeGrid(count, w, h, gap = 8) {
