@@ -18,8 +18,9 @@ tests that hold both, and the 3 minute run. Nothing a person sees changes.
 ## Budget
 
 - Per frame: p95 under 2 ms, max under 8 ms (half a 60 Hz frame) in headless Chromium on the Mac.
-- vm test (tests/scopes.test.mjs, every `npm test`): 8 voices of real waveforms, 300 frames: every frame recorded,
-  p95 under 2 ms.
+- vm test (tests/scopes.test.mjs, every `npm test`): 8 voices of real waveforms, 300 frames: every frame's cost recorded
+  and logged; asserted with no dependence on machine speed: the same bounded work each frame (8 reads, clears and strokes, one point per
+  column), and no new buffers after the first frame.
 - Audio: 0 underrun events and audio clock lag under 50 ms over the run.
 
 ## Where
@@ -42,6 +43,6 @@ Lantern Keep "Ambush", 4 voices, all heard at the taps (held peaks 0.29, 0.30, 0
 | `tests/e2e/scopes-cost.spec.mjs` (10 s) | 10.0 | 277 | 0.1 / 0.2 / 0.3 ms | 0 events | 1.8 ms | 8.3 / 10.1 ms | 0 | 0 frames, 0 taps, stopped | running |
 | vm `scopes: drawing cost is measured per frame` (8 voices, 300 frames, no canvas) | — | 300 | 1.24 / 1.44 / 2.0 ms | — | — | — | — | — | — |
 
-All inside the budget. The vm figure is the harness's slower realm, not the app's cost in a browser (hence its 4 ms bound).
+All inside the budget. The vm test logs its milliseconds but does not assert them: the vm harness runs code more slowly than a browser, and a CI runner is slower again (4.1 ms p95 on GitHub's runner failed an early 4 ms bound). It asserts work that does not depend on machine speed: each frame does 8 reads, 8 clears, 8 strokes and 8 × 300 points, and no new buffers appear after the first frame. The Playwright check holds the 2 ms bound only off CI and logs it on CI.
 
 Not proved here: the oldest iPhone (to-do 1895, a follow-up, not a gate); WebKit has no `playbackStats`.

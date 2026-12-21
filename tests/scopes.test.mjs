@@ -198,11 +198,12 @@ test("scopes: pageshow after a pagehide (the app back from the background) draws
 });
 
 // AC5 (docs/plans/2026-12-21-scope-cost.md): every drawn frame's cost lands in scope.cost, and the work a frame does
-// (8 voices of real waveforms: read, trigger, columns, stroke) stays inside the budget. The vm's clock stands still, so
-// the app's performance.now is the real one for this test; the browser run (tools/scope-bench.mjs) adds the canvas.
-// Budget here 4 ms: code in the vm harness runs several times slower than in a browser (the Mac: p95 about 1.4 ms here,
-// 0.1 ms in Chromium), and a CI runner is slower again; the browser run holds the 2 ms budget.
-test("scopes: drawing cost is measured per frame; 8 voices, 300 frames, p95 inside the budget", async () => {
+// (8 voices of real waveforms: read, trigger, columns, stroke) is bounded and the same every frame: one read, one clear
+// and one stroke per voice, one point per pixel column, and no new buffers after the first frame. The vm's clock stands
+// still, so the app's performance.now is the real one here; the milliseconds are logged, never asserted (a shared CI
+// runner's speed is not the app's: the Mac read 1.4 ms p95 here, a runner 4.1 ms). The ms budget is the browser
+// runs': tools/scope-bench.mjs (3 minutes, the Mac) and tests/e2e/scopes-cost.spec.mjs.
+test("scopes: drawing cost is measured per frame; 8 voices, 300 frames, the same bounded work each frame", async () => {
   const app = await createApp({edition: "player"});
   const EIGHT = Array.from({length: 8}, (_, i) => ({name: "voice" + (i + 1), notes: NOTE}));
   installSong(app, EIGHT);
@@ -211,23 +212,41 @@ test("scopes: drawing cost is measured per frame; 8 voices, 300 frames, p95 insi
   app.context.performance.now = () => Number(process.hrtime.bigint()) / 1e6;
   // each voice a different wave at its own pitch: square, saw, triangle, sine, noise, so the trigger does real work.
   // Made once; a read copies the window at a moving phase, as a real analyser copies its ring (the fake costs a copy)
-  app.run(`scopesEnsureTaps(); scope.taps.forEach((t, i) => {
+  app.run(`globalThis.__scopeOps = {read: 0, clear: 0, stroke: 0, point: 0};
+  scopesEnsureTaps(); scope.taps.forEach((t, i) => {
+    const ops = globalThis.__scopeOps;
     const per = 40 + i * 13, wave = new Float32Array(SCOPE_FFT + per);
     for (let k = 0; k < wave.length; k++) {
       const x = (k % per) / per;
       wave[k] = 0.4 * [x < 0.5 ? 1 : -1, 2 * x - 1, 1 - 4 * Math.abs(x - 0.5), Math.sin(2 * Math.PI * x), Math.random() * 2 - 1][i % 5];
     }
     let ph = 0;
-    t.an.getFloatTimeDomainData = buf => { ph = (ph + 17) % per; buf.set(wave.subarray(ph, ph + buf.length)); };
+    t.an.getFloatTimeDomainData = buf => { ph = (ph + 17) % per; buf.set(wave.subarray(ph, ph + buf.length)); ops.read++; };
   });`);
-  for (let f = 0; f < 300; f++) app.run(`scopesFrame(${1000 + f * 34})`);
-  const st = J(app, `({frames: scope.frames, ring: scope.cost.length, stats: scopeCostStats(scope.cost), found: scope.cells.map(c => c.found)})`);
+  // a counting 2d context: what each frame asks of the canvas
+  app.run(`(() => {
+    const ops = globalThis.__scopeOps, g = {globalAlpha: 1, strokeStyle: "", lineWidth: 1, lineJoin: "",
+      clearRect() { ops.clear++; }, beginPath() {}, moveTo() { ops.point++; }, lineTo() { ops.point++; }, stroke() { ops.stroke++; }};
+    document.getElementById("pscopecanvas").getContext = () => g;
+  })()`);
+  const snap = () => J(app, `(() => { const o = {...globalThis.__scopeOps}; for (const k in globalThis.__scopeOps) globalThis.__scopeOps[k] = 0; return o; })()`);
+  app.run(`scopesFrame(1000)`); // the first frame makes each cell's column buffer
+  snap();
+  app.run(`globalThis.__scopeKeep = {buf: scope.buf, last: scope.cells.map(c => c.last)}`);
+  const per = [];
+  for (let f = 1; f < 300; f++) { app.run(`scopesFrame(${1000 + f * 34})`); per.push(snap()); }
+  const st = J(app, `({frames: scope.frames, ring: scope.cost.length, stats: scopeCostStats(scope.cost), found: scope.cells.map(c => c.found),
+    sameBuf: scope.buf === __scopeKeep.buf, sameLast: scope.cells.every((c, i) => c.last === __scopeKeep.last[i])})`);
   assert.equal(st.frames, 300, "every frame drew");
   assert.equal(st.ring, 300, "every frame's cost recorded");
   assert.equal(st.stats.n, 300);
+  assert.ok(app.run(`scope.cost.every(x => typeof x === "number" && x >= 0)`), "each a measured figure");
   assert.deepEqual(st.found.slice(0, 4), [true, true, true, true], "the pitched waves triggered (real work, not free-running)");
-  console.log(`scope frame cost (vm, 8 voices, 300 frames): median ${st.stats.median.toFixed(3)} ms, p95 ${st.stats.p95.toFixed(3)} ms, max ${st.stats.max.toFixed(3)} ms`);
-  assert.ok(st.stats.p95 < 4, `p95 ${st.stats.p95} ms under 4 ms`);
+  // the work is bounded and does not grow: 8 reads, 8 clears, 8 strokes and 8 × 300 points, every one of 299 frames
+  const want = {read: 8, clear: 8, stroke: 8, point: 8 * 300};
+  for (const [f, o] of per.entries()) assert.deepEqual(o, want, `frame ${f + 1}: the same work`);
+  assert.ok(st.sameBuf && st.sameLast, "no new buffers after the first frame");
+  console.log(`scope frame cost (vm, 8 voices, 300 frames; logged, not asserted): median ${st.stats.median.toFixed(3)} ms, p95 ${st.stats.p95.toFixed(3)} ms, max ${st.stats.max.toFixed(3)} ms`);
   // the ring keeps the last 600 frames
   for (let f = 0; f < 400; f++) app.run(`scopesFrame(${20000 + f * 34})`);
   assert.deepEqual([app.run(`scope.frames`), app.run(`scope.cost.length`)], [700, 600], "a ring of the last 600");
