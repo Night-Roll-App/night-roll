@@ -187,6 +187,9 @@ Picked (say if you want otherwise): a Grid title shows whole; a Grid cell keeps 
 ## Queue: dictation punctuation cleanup (#1562) (checked 2026-12-12: not built)
 His speech-to-text messages lack punctuation (e.g. 'DAW' heard as 'door'). Idea: NR Chat/bridge offers a cleaned copy (punctuation, known terms such as DAW and Night Roll) beside the raw text; raw stays the record. Also a one-off pass over old bridge messages for readability. Needs a Fable plan.
 
+## Backlog, low priority: Android (to-do #753, Josh #894/#896, 2026-12-16; plan docs/plans/2026-12-16-android.md; nothing built)
+After Steam on Windows (#895, #897). The web DAW and the board already run in Chrome on Android (untested on a device). Order in the plan: Retro Player by Capacitor Android (4-6 days, emulator first), then Tuner on the desktop port's Swift core + Godot (spike decides), Guitar after Steam, Piano last, NR Native not ported. Needs Josh only at the start: a tablet (plan picks Galaxy Tab S10 FE), a Play account ($25, ID), and 12 testers for 14 days before a personal account may publish.
+
 ## JOSH AT THE MAC — next time you sit down (added 2026-12-02, #1521)
 Too many approval cards on the iPad (grep, ls…), most say "Classifier unavailable". Fix, ~5 minutes, only you can do it:
 1. In a Claude Code session at the Mac, type `/fewer-permission-prompts`. It suggests read-only commands to always allow; review and accept.
