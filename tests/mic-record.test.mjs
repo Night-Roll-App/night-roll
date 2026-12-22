@@ -291,7 +291,8 @@ test("mic: status words — the count-in counts down, the take says how to finis
   assert.match(val(`micTickText({ti: null, beatSec: 0.5}, 0, false)`), /onto a new track/);
   assert.match(val(`micReasonText(null)`), /onto a new audio track\./);
   assert.match(val(`micReasonText(1)`), /onto this track\./);
-  assert.match(val(`micBlockedText("app")`), /Settings app › Night Roll/);
+  assert.match(val(`micBlockedText("app")`), /Settings app › Night Roll and/);
+  assert.match(val(`micBlockedText("app", "NR Web Dev")`), /Open the Settings app › NR Web Dev and turn Microphone on/);
   assert.match(val(`micBlockedText("browser")`), /site settings/);
   assert.doesNotMatch(val(`micBlockedText("browser")`), /iPad|tap Record/);
   assert.match(val(`micBlockedText("ios")`), /Safari/);
@@ -364,4 +365,32 @@ test("act: record_audio readies a take on an audio track (never starts it), refu
   assert.ok(await pump(settledTake));
   assert.equal(val(`song.tracks[1].clips.length`), 2);
   await assert.rejects(run(`askAct({do: [{action: "record_audio", stop: true}]})`), /no microphone take is running/);
+});
+
+test("mic: iPad app web view — the input delay comes from the shell when the track gives none; a refusal names the app", async () => {
+  // the track's own figure wins; the shell is asked only in the app; an older shell (no inSec) or a failed call is 0
+  const ask = r => `() => Promise.resolve(${JSON.stringify(r)})`;
+  assert.equal(await run(`micInputLatency(0.004, true, ${ask({sec: 0.03, inSec: 0.012})})`), 0.004);
+  assert.equal(await run(`micInputLatency(undefined, true, ${ask({sec: 0.03, inSec: 0.012})})`), 0.012);
+  assert.equal(await run(`micInputLatency(undefined, false, ${ask({sec: 0.03, inSec: 0.012})})`), 0);
+  assert.equal(await run(`micInputLatency(undefined, true, ${ask({sec: 0.03})})`), 0);
+  assert.equal(await run(`micInputLatency(NaN, true, ${ask({inSec: 3})})`), 0);
+  assert.equal(await run(`micInputLatency(undefined, true, () => Promise.reject(new Error("no plugin")))`), 0);
+  // the shell's Capacitor, as the page sees it: App.getInfo names the app; the notice is in-app (appConfirm), never native
+  run(`globalThis.__calls = []; globalThis.__notes = [];
+    window.Capacitor = {isNativePlatform: () => true, nativePromise: (p, m) => { __calls.push(p + "." + m);
+      return p === "App" ? Promise.resolve({name: "NR Web Dev"}) : Promise.reject(new Error("no " + p)); }};
+    globalThis.__realNotice = micNotice; micNotice = (t, b) => { __notes.push([t, b]); return Promise.resolve(true); };`);
+  try {
+    assert.equal(val(`micDevice()`), "app");
+    await run(`micRefused("blocked")`);
+    assert.deepEqual(val(`__calls`), ["App.getInfo"]);
+    assert.equal(val(`__notes[0][0]`), "Microphone blocked");
+    assert.match(val(`__notes[0][1]`), /Open the Settings app › NR Web Dev and turn Microphone on/);
+    run(`window.Capacitor.nativePromise = () => Promise.reject(new Error("old shell")); __notes = [];`);
+    await run(`micRefused("blocked")`);
+    assert.match(val(`__notes[0][1]`), /Settings app › Night Roll and turn Microphone on/, "no name from the shell: the store name");
+  } finally {
+    run(`delete window.Capacitor; micNotice = __realNotice;`);
+  }
 });
