@@ -1,0 +1,1 @@
+- Download audio: a measured test now checks the downloaded file itself: with the Mixer's limiter on, a hot mix never reaches full scale; EQ and reverb are in the file; untouched effects leave the file byte for byte the same

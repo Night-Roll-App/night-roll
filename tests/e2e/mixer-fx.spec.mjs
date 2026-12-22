@@ -6,6 +6,7 @@
 // Run by exact path: npx playwright test tests/e2e/mixer-fx.spec.mjs --project=chromium --workers=1
 // Each measurement prints one "FX:" line (the numbers in the PR and in src/audio/fx.js's header come from these).
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 const OPFS = "/index.html?folder=opfs";
 
@@ -31,6 +32,22 @@ async function helpers(page) {
         let s = 0, n = 0;
         for (const d of this.chans(b)) for (let i = i0; i < i1; i++) { s += d[i] * d[i]; n++; }
         return n && s > 0 ? 10 * Math.log10(s / n) : -Infinity;
+      },
+      // a 16-bit PCM WAV (base64, the bytes the Download audio button handed over) as a buffer the measures above read,
+      // plus its int16 peak and how many samples sit at full scale
+      fromWav(b64) {
+        const bin = atob(b64), u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        const v = new DataView(u.buffer), nch = v.getUint16(22, true), sr = v.getUint32(24, true), frames = v.getUint32(40, true) / (2 * nch);
+        const ch = Array.from({ length: nch }, () => new Float32Array(frames));
+        let peak16 = 0, full = 0;
+        for (let i = 0; i < frames; i++) for (let c = 0; c < nch; c++) {
+          const s = v.getInt16(44 + (i * nch + c) * 2, true), a = Math.abs(s);
+          if (a > peak16) peak16 = a;
+          if (a >= 32767) full++;
+          ch[c][i] = s / 32768;
+        }
+        return { numberOfChannels: nch, sampleRate: sr, length: frames, getChannelData: c => ch[c], peak16, full };
       },
       wavPeak16(b) { // the exported file's own samples
         const w = audioBufferToWav(b), v = new DataView(w.buffer, 44);
@@ -80,6 +97,15 @@ async function helpers(page) {
   });
 }
 const note = (p, t, d, v = 110) => ({ t, d, p, v });
+// the File → Download audio button's handler (a script click on #filedlaudio, the menu itself is not opened): the file
+// it hands over (a browser download), as base64. A .wav name means the offline bounce made it, not the real-time fallback.
+async function downloadAudio(page) {
+  const [d] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.evaluate(() => document.getElementById("filedlaudio").click())]);
+  expect(d.suggestedFilename()).toMatch(/\.wav$/);
+  const bytes = readFileSync(await d.path());
+  expect(bytes.toString("latin1", 0, 4) + bytes.toString("latin1", 8, 12)).toBe("RIFFWAVE");
+  return bytes.toString("base64");
+}
 
 test.describe("mixer effects: measured", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "tuned on Chromium's compressor; OPFS boot");
@@ -223,6 +249,87 @@ test.describe("mixer effects: measured", () => {
     expect(r.max).toBe(0);
     expect(r.noFx).toBe(true);
     expect(r.fields).toEqual([[null, null], [null, null]]);
+  });
+
+  // AC3: the file itself. Each song is set in the page, then the real button bounces it and the browser downloads the
+  // WAV; node reads the download and the page measures its samples.
+  test("T12 the Download audio file: the limiter keeps a hot mix's file under full scale; EQ and send are in the file; every value at default is the same file byte for byte", async ({ page }) => {
+    await open(page);
+    const set = (tracks, mix, vol) => page.evaluate(([t, m, v]) => { if (v !== undefined) S.masterVol = v; window.__song(t, m); }, [tracks, mix, vol]);
+    const measure = (fn, b64, arg) => page.evaluate(([f, b, a]) => (new Function("w", "a", "return (" + f + ")(w, a)"))(window.__m.fromWav(b), a), [fn.toString(), b64, arg]);
+    const keep = await page.evaluate(() => S.masterVol);
+    try {
+      const hot = Array.from({ length: 6 }, () => ({ notes: [{ t: 0, d: 1920, p: 45, v: 127 }], vol: 1.5 }));
+      const peak = w => ({ peak16: w.peak16, full: w.full, n: w.length * w.numberOfChannels });
+      await set(hot, null, 2); const off = await measure(peak, await downloadAudio(page));
+      await set(hot, { limiter: true }, 2); const on = await measure(peak, await downloadAudio(page));
+      await page.evaluate(() => { S.masterVol = 1; });
+      // one A1 square, 2 s: the low band over the held note, then the tail 0.3-0.8 s after note-off
+      const B = [[20, 200], [500, 2000], [5000, 16000]];
+      const fx = (w, B) => ({ bands: window.__m.bandsDb(w, 0.3, B), tail: window.__m.rmsDb(w, 2.3, 2.8), len: w.length / w.sampleRate });
+      const A1 = { notes: [{ t: 0, d: 1920, p: 33, v: 110 }] };
+      await set([A1], null); const dryB64 = await downloadAudio(page); const dry = await measure(fx, dryB64, B);
+      await set([{ ...A1, eq: [12, 0, 0], rev: 1 }], null); const wet = await measure(fx, await downloadAudio(page), B);
+      await set([{ ...A1, eq: [0, 0, 0], rev: 0 }], { revsize: 1.8, limiter: false }); const dfltB64 = await downloadAudio(page);
+      const f = x => x === -Infinity ? "-inf" : x.toFixed(1);
+      console.log("FX: T12 Download audio file: hot mix limiter off int16 peak " + off.peak16 + " (" + off.full + " samples at full scale), on " + on.peak16 + " (" + on.full +
+        "); A1 low +12 & send 1: under 200 Hz " + f(wet.bands[0] - dry.bands[0]) + " dB, tail " + f(dry.tail) + " → " + f(wet.tail) + " dBFS, length " + dry.len.toFixed(2) + " → " + wet.len.toFixed(2) +
+        " s; default values vs no keys: " + (dfltB64 === dryB64 ? "same bytes" : "DIFFERENT bytes") + " (" + dryB64.length + " base64 chars)");
+      expect(off.full).toBeGreaterThan(0); // it is hot: the file clips with the switch off
+      expect(on.peak16).toBeLessThan(32767);
+      expect(on.full).toBe(0);
+      expect(wet.bands[0] - dry.bands[0]).toBeGreaterThanOrEqual(9);
+      expect(dry.tail).toBeLessThan(-80);
+      expect(wet.tail).toBeGreaterThan(-50);
+      expect(wet.len).toBeGreaterThan(dry.len);
+      expect(dfltB64 === dryB64).toBe(true);
+    } finally { await page.evaluate(k => { S.masterVol = k; }, keep); }
+  });
+
+  test("T13 stems: renderSongOffline({only}) renders one track with its own EQ, send and the limiter; the other track is not in it; default values change nothing; mute and solo stay", async ({ page }) => {
+    await open(page);
+    const r = await page.evaluate(async () => {
+      const keep = S.masterVol;
+      try {
+        const stem = async ti => { const o = await renderSongOffline({ only: ti }); if (!o.ok) throw new Error(o.why); return o.buffer; };
+        const B = [[20, 200], [430, 450]]; // A1 square: odd harmonics only, none at 440; the other track is A4 = 440 Hz
+        const A1 = { notes: [{ t: 0, d: 3840, p: 33, v: 110 }] }, A4 = { notes: [{ t: 0, d: 3840, p: 69, v: 110 }] };
+        window.__song([A1, A4], null);
+        const ts = S.trackState, tsJson = JSON.stringify(ts);
+        const mix = window.__m.bandsDb(await window.__render(), 0.3, B), flat = window.__m.bandsDb(await stem(0), 0.3, B);
+        const same = S.trackState === ts && JSON.stringify(S.trackState) === tsJson;
+        // the song's own mute and solo do not shape a stem: track 1 muted, track 2 soloed, track 1's stem is still track 1
+        S.trackState = [{ muted: true, solo: false }, { muted: false, solo: true }];
+        const live = window.__m.bandsDb(await stem(0), 0.3, B);
+        window.__song([{ ...A1, eq: [12, 0, 0] }, A4], null); const low = window.__m.bandsDb(await stem(0), 0.3, B);
+        window.__song([{ notes: [{ t: 0, d: 240, p: 57, v: 127 }], rev: 1 }, A4], null); const send = window.__m.rmsDb(await stem(0), 0.55, 1.05);
+        window.__song([{ notes: [{ t: 0, d: 240, p: 57, v: 127 }] }, A4], null); const noSend = window.__m.rmsDb(await stem(0), 0.55, 1.05);
+        // default values: the same samples as no keys
+        window.__song([A1, A4], null); const a = await stem(1);
+        window.__song([{ ...A1, rev: 0, eq: [0, 0, 0] }, { ...A4, rev: 0, eq: [0, 0, 0] }], { revsize: 1.8, limiter: false }); const b = await stem(1);
+        let max = 0; for (let c = 0; c < 2; c++) { const x = a.getChannelData(c), y = b.getChannelData(c); for (let i = 0; i < x.length; i++) max = Math.max(max, Math.abs(x[i] - y[i])); }
+        // a hot track by itself
+        S.masterVol = 4;
+        const hot = { notes: [45, 52, 57].map(p => ({ t: 0, d: 1920, p, v: 127 })), vol: 1.5 }; // one note alone sits at the safety compressor (0.997): a chord goes over
+        window.__song([hot, A4], null); const hOff = window.__m.peak(await stem(0));
+        window.__song([hot, A4], { limiter: true }); const hb = await stem(0); const hOn = window.__m.peak(hb), hOn16 = window.__m.wavPeak16(hb);
+        return { liveLow: live[0] - flat[0], liveOther: mix[1] - live[1], other: mix[1] - flat[1], low: low[0] - flat[0], send, noSend, max, len: a.length, hOff, hOn, hOn16, same };
+      } finally { S.masterVol = keep; }
+    });
+    const f = x => x === -Infinity ? "-inf" : x.toFixed(1);
+    console.log("FX: T13 stem of track 1: 440 Hz band " + f(r.other) + " dB below the mix's (the other track left out); low +12 → " + f(r.low) + " dB under 200 Hz; send 1 tail " + f(r.send) +
+      " dBFS (send 0 " + f(r.noSend) + "); default values vs no keys: max sample difference " + r.max + " over " + r.len + " frames; hot stem peak " + r.hOff.toFixed(3) + " off, " + r.hOn.toFixed(4) + " on (int16 " + r.hOn16 + ")");
+    expect(r.same).toBe(true);
+    expect(Math.abs(r.liveLow)).toBeLessThan(0.1);
+    expect(r.liveOther).toBeGreaterThan(20);
+    expect(r.other).toBeGreaterThan(20);
+    expect(r.low).toBeGreaterThanOrEqual(9);
+    expect(r.send).toBeGreaterThan(-50);
+    expect(r.noSend).toBeLessThan(-80);
+    expect(r.max).toBe(0);
+    expect(r.hOff).toBeGreaterThan(1);
+    expect(r.hOn).toBeLessThanOrEqual(1);
+    expect(r.hOn16).toBeLessThan(32767);
   });
 });
 

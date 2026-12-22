@@ -203,8 +203,15 @@ export async function offlineWaitForAssets(capMs) {
 }
 // {ok:true, buffer} | {ok:false, why} — why is shown to Josh when the
 // real-time fallback also can't help (see the click handler)
-export async function renderSongOffline() {
+// only: a track index renders that track by itself, the stem the Stems export (#60) loops over. It goes through the
+// same chain as the mix, so a stem carries its track's EQ, its own reverb send and tail, the song's reverb size and
+// the master limiter when it is on (story #62 AC3: every exported file keeps the peak rule; with the limiter on, the
+// stems do not sum to the mix). Solo does it: mute and solo reach the track's gain, its send and its CC91 send; the
+// track's own mute is ignored. Every stem is the mix's length (the reverb tail pad counts any track's send). On a
+// console capture the dpcm part plays on its host track (CHIP_PART_HOST), so it lands in that track's stem.
+export async function renderSongOffline({only} = {}) {
   if (!S.song) return {ok: false, why: "no song open"};
+  if (only !== undefined && !(Number.isInteger(only) && only >= 0 && only < S.song.tracks.length)) return {ok: false, why: "no track " + only + " to render"};
   const OAC = typeof window !== "undefined" && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
   if (!OAC) return {ok: false, why: "this browser has no OfflineAudioContext"};
   stop(); // export always starts from a clean stop — no live scheduler contends for the globals below
@@ -222,7 +229,7 @@ export async function renderSongOffline() {
   // on every context rebuild), gain/panner nodes belong to one graph, and
   // chip.buffers is cached per context (chipBuffers). Nothing here is
   // awaited until startRendering(), so nothing else can see the swap.
-  const saved = {audio: S.audio, master: S.master, limiter: S.limiter, trackGains: S.trackGains, trackPanners: S.trackPanners, pulse25: S.pulse25, pulse12: S.pulse12, nesTri: S.nesTri, organWave: S.organWave,
+  const saved = {audio: S.audio, master: S.master, limiter: S.limiter, trackGains: S.trackGains, trackPanners: S.trackPanners, pulse25: S.pulse25, pulse12: S.pulse12, nesTri: S.nesTri, organWave: S.organWave, trackState: S.trackState,
                  chipBuffers: chip.buffers, chipBuffersCtx: chip.buffersCtx,
                  playing: S.playing, playT0: S.playT0, playOffset: S.playOffset, loopPass: S.loopPass, loopSeg: S.loopSeg, albumEndAbs: S.albumEndAbs};
   S.audio = oac;
@@ -237,6 +244,7 @@ export async function renderSongOffline() {
   // nulling it here would have thrown away the only copy of the console audio
   // once its Float32 source (chip.pcm) is already freed.
   S.playing = true; S.playT0 = 0; S.playOffset = 0; S.loopPass = 0; S.albumEndAbs = null;
+  if (only !== undefined) S.trackState = S.song.tracks.map((_, ti) => ({...(saved.trackState[ti] || {}), muted: false, solo: ti === only})); // a copy: the song's own mute/solo is put back below
   // the whole song, once, no loop: "Download audio" has always been
   // documented as loop-off regardless of an armed ruler cycle (docs/HELP.md
   // "Download audio" says nothing about cycling), so this ignores rangeSel
@@ -250,6 +258,7 @@ export async function renderSongOffline() {
     if (chipActive() && !(!chip.stream && chipKeepPitch() && chipKpScheduleAll(S.loopSeg.end))) chipStart(0); // keep-pitch: the chunks offlineWaitForAssets prepared, placed on the offline context; a pass not fully prepared bounces whole, tape-style
     for (const e of S.schedEvents) {
       if (e.sec >= S.loopSeg.end) continue;
+      if (only !== undefined && e.ti !== only) continue; // a stem: the other tracks would sit at gain 0, so they are not built at all
       const dur = e.n._clip ? clipClamp(e.dur, S.loopSeg.end - e.sec) : e.dur;
       if (dur > 0) scheduleNote(e.ti, e.n, e.sec, dur);
     }
@@ -258,7 +267,7 @@ export async function renderSongOffline() {
   // already wired into the offline graph, and a note preview, a ▶ tap or the
   // playhead during the render must see the live context, not this one
   ({audio: S.audio, master: S.master, limiter: S.limiter, trackGains: S.trackGains, trackPanners: S.trackPanners, pulse25: S.pulse25, pulse12: S.pulse12, nesTri: S.nesTri, organWave: S.organWave,
-    playing: S.playing, playT0: S.playT0, playOffset: S.playOffset, loopPass: S.loopPass, loopSeg: S.loopSeg, albumEndAbs: S.albumEndAbs} = saved);
+    playing: S.playing, playT0: S.playT0, playOffset: S.playOffset, loopPass: S.loopPass, loopSeg: S.loopSeg, albumEndAbs: S.albumEndAbs, trackState: S.trackState} = saved);
   chip.buffers = saved.chipBuffers; chip.buffersCtx = saved.chipBuffersCtx;
   if (!renderErr) { try { renderedBuffer = await oac.startRendering(); } catch (err) { renderErr = err; } }
   if (renderErr) return {ok: false, why: "the offline render failed (" + (renderErr && renderErr.message || renderErr) + ")"};
