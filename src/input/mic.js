@@ -3,6 +3,7 @@ import { PLAYER } from "../edition.js";
 import { ensureAudio } from "../audio/engine.js";
 import { resumeAudio } from "../audio/engine.js";
 import { audioSessionType } from "../platform/native.js";
+import { nativeCall } from "../platform/native.js";
 import { outputLatencySec } from "../audio/transport.js";
 import { play } from "../audio/transport.js";
 import { stop } from "../audio/transport.js";
@@ -49,8 +50,9 @@ export function micDevice() {
   } catch (err) { /* no window: a browser */ }
   return "browser";
 }
-export function micBlockedText(dev) {
-  const where = dev === "app" ? "Open the Settings app › Night Roll and turn Microphone on"
+// appName: the app's name as the Settings app lists it (the shell's App.getInfo; "NR Web Dev" on a Debug build)
+export function micBlockedText(dev, appName) {
+  const where = dev === "app" ? "Open the Settings app › " + (appName || "Night Roll") + " and turn Microphone on"
     : dev === "ios" ? "Open the Settings app › Apps › Safari › Microphone and choose Allow (or tap ᴀA in the address bar › Website Settings)"
     : "Allow it for this site in the browser's site settings (the icon at the left of the address bar)";
   return "Night Roll isn't allowed to use the microphone. " + where + ", then come back and choose " + MIC_AGAIN + ".";
@@ -70,6 +72,15 @@ export function micLatency(outLat, inLat, trimRaw) {
   const ok = v => Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0;
   const out = ok(outLat), inp = ok(inLat), trim = micTrimMs(trimRaw);
   return {out, in: inp, trim, lat: out + inp + trim / 1000};
+}
+// the input latency a take uses: the track's own figure when it gives one (Chrome, Firefox); else, in the iPad app's
+// web view (WKWebView reports none), the shell's AVAudioSession inputLatency + IO buffer, asked once the stream is open
+// (the session is play-and-record then): ask() → NowPlaying.latency's {sec, inSec}. An older shell answers no inSec: 0.
+export async function micInputLatency(reported, native, ask) {
+  const ok = v => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+  if (ok(reported)) return reported;
+  if (!native) return 0;
+  try { const r = await ask(); return r && ok(r.inSec) ? r.inSec : 0; } catch (err) { return 0; }
 }
 // blocks [{frame, data}] (any order) → one timeline from the first block's frame; a gap between blocks is silence,
 // so the take never shrinks; an overlap keeps the later block
@@ -184,7 +195,14 @@ export async function micPermState() { // "denied" | "granted" | "prompt" | "" �
 export function micNotice(title, body) { return appConfirm(title, body, "Close", "", {single: true, plain: true}); }
 // a refusal's notice and the status line that stays after it (UI review #3)
 export function micRefused(kind) {
-  if (kind === "blocked") { setInfo("microphone blocked — nothing was recorded"); micNotice("Microphone blocked", micBlockedText(micDevice())); }
+  if (kind === "blocked") {
+    setInfo("microphone blocked — nothing was recorded");
+    const dev = micDevice();
+    if (dev !== "app") return micNotice("Microphone blocked", micBlockedText(dev));
+    // the Settings app lists the app by its display name (Night Roll Web; NR Web Dev on a Debug build)
+    return nativeCall("App", "getInfo", {}).then(r => r && r.name, () => "")
+      .then(name => micNotice("Microphone blocked", micBlockedText(dev, name)));
+  }
   else if (kind === "none") { setInfo("no microphone found — nothing was recorded"); micNotice("No microphone", MIC_NONE); }
   else { setInfo("this browser can't record audio — nothing was recorded"); micNotice("Can't record here", MIC_UNSUPPORTED); }
 }
@@ -288,6 +306,10 @@ export async function micOpen(take) {
     src = ctx.createMediaStreamSource(stream);
   }
   audioSessionType("play-and-record"); // iPad web view: "playback" would silence the input (F9)
+  if (!S.micTest) { // after the switch: the shell's input figure is 0 under "playback"
+    take.inLat = await micInputLatency(take.inLat, micDevice() === "app", () => nativeCall("NowPlaying", "latency", {}));
+    if (S.micTake !== take) { micRelease(take); return; }
+  }
   if (src) {
     if (S.micWorkletCtx !== ctx) {
       const url = URL.createObjectURL(new Blob(["(" + nrMicProcessor.toString() + ")();"], {type: "text/javascript"}));

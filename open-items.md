@@ -21,11 +21,12 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 ## Mic record (story night-roll#61, 2026-12-21; branch mic-record, plan docs/plans/2026-12-21-mic-record.md) — built on the web, device checks owed
 - Not proved: a real acoustic loopback (cable from output to input, or speaker to mic) on a real device; the e2e tests
   prove the maths and the capture path, not the browser's latency figures. Do it on the Mac and the iPad once allowed.
-- Not proved: the iPad web view. Native follow-ups (night-roll-app shell, not built): (1) check that
-  `NSMicrophoneUsageDescription` in ios/App/App/Info.plist says what the in-app reason says; (2) no
-  `requestMediaCapturePermissionFor` WKUIDelegate was found, so WKWebView may re-ask every launch; (3) the shell should
-  send `AVAudioSession.inputLatency` the way it sends nr-output-latency — until then the input latency is 0 there and
-  the trim setting is the only correction.
+- iPad web view (AC5, branch mic-ipad here + night-roll-app mic-ipad): plist reason reworded, Capacitor 8 already
+  grants media capture (no re-ask), the shell answers `inSec`, the blocked notice names the app. Proved by vm tests,
+  e2e with a stubbed shell in Chromium, and night-roll-app tools/mic-check.mjs. Not proved on a simulator or the iPad:
+  night-roll-app has no silent simulator runner. Owed on his iPad: one take in NR Web Dev (iOS asks once, the take
+  lands, Settings › NR Web Dev › Microphone off gives the in-app notice). Unknown until then: whether the app's own
+  AVAudioSession reports play-and-record while WebKit captures (if not, `inSec` stays 0 and only the trim corrects).
 - Follow-up: a calibration helper for the trim (play clicks, record them, set the trim), instead of a number typed by hand.
 - NR Native (night-roll-ipad): no mic recording; add a row to its native parity list (not touched from this branch).
 - Parked branch `midi-input` touches the same #recbtn handler (input/record.js): expect a conflict there when it lands.

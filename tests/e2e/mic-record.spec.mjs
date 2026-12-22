@@ -30,8 +30,13 @@ async function wipe(page) {
     for (const k of Object.keys(localStorage)) if (k.includes(n)) localStorage.removeItem(k);
   }, NAME);
 }
-async function open(page, { ok = true, gumReject = null } = {}) {
+async function open(page, { ok = true, gumReject = null, webview = false } = {}) {
   await page.addInitScript(() => { try { localStorage.setItem("ff1roll-mode", "learning"); } catch (e) {} });
+  // the iPad app's WKWebView: its capture track reports no latency (Chromium's does)
+  if (webview) await page.addInitScript(() => {
+    const g = MediaStreamTrack.prototype.getSettings;
+    MediaStreamTrack.prototype.getSettings = function () { const s = g.call(this); delete s.latency; return s; };
+  });
   if (ok) await page.addInitScript(() => { try { localStorage.setItem("ff1roll-mic-ok", "1"); } catch (e) {} });
   if (gumReject) await page.addInitScript(name => {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Permission denied", name));
@@ -96,6 +101,19 @@ async function recordTake(page, sec, before = null) {
   await page.waitForFunction(had => { let ok = false; forEachClip(c => { if (/^take-/.test(c.file) && !had.includes(c.file) && c.status !== "pending" && c.status !== "decoding") ok = true; }); return ok; }, had, { timeout: 20000 });
   t.file = (await takeFiles(page)).find(x => !had.includes(x));
   return t;
+}
+// the Capacitor shell as the page sees it (night-roll-app AppDelegate.swift), put in after boot so only the mic path
+// meets it: App.getInfo → the Settings name, NowPlaying.latency → {sec, inSec}. Calls land on window.__nativeCalls.
+async function asShell(page) {
+  await page.evaluate(() => {
+    window.__nativeCalls = [];
+    window.Capacitor = { isNativePlatform: () => true, nativePromise: (p, m) => {
+      window.__nativeCalls.push(p + "." + m);
+      if (p === "App" && m === "getInfo") return Promise.resolve({ name: "NR Web Dev" });
+      if (p === "NowPlaying" && m === "latency") return Promise.resolve({ sec: 0.03, inSec: 0.012 });
+      return Promise.reject(new Error("no " + p));
+    } };
+  });
 }
 // onsets (|x| > thr, 150 ms refractory) of the newest take's clip, as song seconds
 async function clipOnsets(page, file) {
@@ -237,6 +255,37 @@ test.describe("mic record", () => {
     expect(o.status).toBe("ready");
     expect(await page.evaluate(() => instOpen)).toBe(false);
     expect(net()).toEqual([]);
+  });
+
+  test("iPad app web view: getUserMedia is allowed, a take lands, the input delay is the shell's", async ({ page }) => {
+    test.setTimeout(60000);
+    await open(page, { webview: true });
+    await songWithAudioTrack(page);
+    await realContext(page);
+    await asShell(page);
+    await page.evaluate(() => { met.countIn = false; micTest = null; });
+    const net = watchNet(page);
+    let inLat = null;
+    const t = await recordTake(page, 1.2, async () => { inLat = await page.evaluate(() => micTake.inLat); });
+    expect(inLat).toBe(0.012); // the track gave none: the shell's AVAudioSession figure, asked once the stream was open
+    expect(await page.evaluate(() => window.__nativeCalls)).toContain("NowPlaying.latency");
+    const o = await clipOnsets(page, t.file);
+    expect(o.status).toBe("ready");
+    expect(net()).toEqual([]);
+  });
+
+  test("iPad app web view: a refusal names the app as the Settings app lists it", async ({ page }) => {
+    await open(page, { gumReject: "NotAllowedError", webview: true });
+    await songWithAudioTrack(page);
+    await realContext(page);
+    await asShell(page);
+    await page.evaluate(() => { micTest = null; });
+    await page.click("#recbtn");
+    await expect(page.locator("#confirmsheet")).toHaveClass(/\bon\b/);
+    await expect(page.locator("#cfTitle")).toHaveText("Microphone blocked");
+    await expect(page.locator("#cfBody")).toContainText("Open the Settings app › NR Web Dev and turn Microphone on");
+    await page.click("#cfOk");
+    await expect(page.locator("#noteinfo")).toContainText("microphone blocked — nothing was recorded");
   });
 
   test("take: nudge, trim, one undo, save, reload", async ({ page }) => {

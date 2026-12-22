@@ -10998,8 +10998,13 @@ under 0.2 s adds nothing. Stops that commit: ● / ■ / R, leaving the app (`vi
 
 **iPad web view.** `audioSessionType("play-and-record")` while the take runs: `playInner` asks for it instead of
 `playback` while `S.micTake` is set, and `rebuildAudio` restores it as it restores `playback`; the release hands
-back `playback` (click running) or `ambient`. Native follow-ups (open-items.md): the Info.plist wording, a
-`requestMediaCapturePermissionFor` delegate, the shell sending `AVAudioSession.inputLatency`.
+back `playback` (click running) or `ambient`. The shell (night-roll-app, story #61 AC5): Capacitor 8's
+`WebViewDelegationHandler` answers `requestMediaCapturePermissionFor` with `.grant` (no WebKit prompt; iOS's own
+question comes once, after our reason sheet, with an `NSMicrophoneUsageDescription` worded like `micReasonText`);
+`NowPlaying.latency` answers `inSec` (AVAudioSession inputLatency + IO buffer, 0 unless the session records), which
+`micInputLatency` asks for after the play-and-record switch when the track reports no `latency` (WKWebView never
+does); a blocked notice in the app names it by `App.getInfo().name` (the Settings app lists "Night Roll Web" / "NR
+Web Dev"). night-roll-app tools/mic-check.mjs (CI) holds the plist wording, the grant and `inSec`.
 
 **Test seam.** `S.micTest = {node?, inLat, outLat}`: the recorder takes `node` as its source instead of
 getUserMedia and the given latencies (no node: the vm test feeds `micOnBlock` itself). Tests:

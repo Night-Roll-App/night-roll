@@ -1,0 +1,1 @@
+- Record the microphone works in the iPad app too: after Night Roll's own sheet, iOS asks once; a take lines up using the iPad's own microphone delay (the app tells the page, since the web view reports none); and if the microphone is blocked, the message names the app exactly as the Settings app lists it.
