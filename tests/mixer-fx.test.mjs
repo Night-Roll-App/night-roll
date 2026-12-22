@@ -292,6 +292,25 @@ test("export: the bounce's length grows with the reverb size only when a track s
   } finally { teardown(); }
 });
 
+test("stems (AC3): renderSongOffline({only}) renders one track at the mix's length and leaves the song's mute and solo as they were; a bad index renders nothing", async () => {
+  installSong(OWN, {notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "track: lead rev=0.5"}]});
+  try {
+    run(`S.trackState[1].muted = true; globalThis.__ts = S.trackState; globalThis.__tsJson = JSON.stringify(S.trackState);`);
+    const full = await run(`renderSongOffline()`);
+    const stem = await run(`renderSongOffline({only: 1})`);
+    assert.equal(stem.ok, true, stem.why);
+    assert.equal(stem.buffer.length, full.buffer.length, "a stem is as long as the mix (the send's tail pad included)");
+    assert.equal(val(`S.trackState === __ts`), true, "the same object back");
+    assert.equal(val(`JSON.stringify(S.trackState) === __tsJson`), true, "the same values back");
+    assert.deepEqual(val(`S.trackState.map(s => [s.muted, s.solo])`), [[false, false], [true, false]]);
+    for (const bad of [2, -1, 0.5, "0"]) {
+      const o = await run(`renderSongOffline({only: ${JSON.stringify(bad)}})`);
+      assert.equal(o.ok, false, "only=" + bad);
+    }
+    assert.equal(val(`JSON.stringify(S.trackState) === __tsJson`), true);
+  } finally { run(`delete globalThis.__ts; delete globalThis.__tsJson;`); teardown(); }
+});
+
 test("Versions carry the tombstones (R3): pushVersion stores them raw; an entry without the field leaves them alone", () => {
   installSong();
   try {

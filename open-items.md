@@ -38,7 +38,7 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
   record state now uses `bad`).
 
 ## Mixer effects (story #62, 2026-12-21; branch mixer-fx, plan docs/plans/2026-12-21-mixer-fx.md) — web built and measured, open bits
-- Stems export (#60) does not carry the effects yet: when stems land, each stem needs its track's EQ, and a decision on whether the shared reverb goes in each stem or its own.
+- Stems export (#60): build it on `renderSongOffline({only: ti})` (AC3, 2026-12-22): a stem carries its track's EQ, its own reverb tail and the limiter when on (decided: every exported file keeps the peak rule). #60's "stems sum = mix" check must render with the limiter off. Console recordings' per-voice stems are #60's (`only` solos a track).
 - The Effects and Limiter toggles show "on" as an accent edge and accent words (Secondary buttons); the selected strip's outline is gold (older). Josh may want one of them changed.
 - Seen in the UI review, older than this change, not fixed here: track voice names in the Mixer differ from the chip names; the View menu stays open after picking an item; emoji in menus (style guide); the File menu's New-song form opens below the fold on a phone.
 - The native iPad app's Mixer is not checked (web only, no Swift in this story).
