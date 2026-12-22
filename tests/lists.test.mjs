@@ -190,6 +190,30 @@ test("lists: a playlist across games is the queue: Next, Previous, Shuffle and R
   assert.deepEqual(runPaths(app).sort(), [C, E].sort(), "its game");
 });
 
+test("lists: a lock-screen Next or Previous right after a relaunch, before the lists are read, stays in the playlist (retro-player#14 AC4)", async () => {
+  const idb = makeFakeIdb();
+  const first = await createApp({edition: "player", idb});
+  first.run(CAT); quiet(first);
+  const id = first.run(`const id = listCreate("Trip"); for (const p of ${JSON.stringify([A, C, D, B])}) listAdd(id, p); id`);
+  first.run(`playerPlayList("${id}", 1)`); await settle();
+  assert.equal(await first.run("songLS.flush()"), true);
+  for (const [cmd, want] of [["next", D], ["prev", A]]) {
+    // relaunch: the song it was on (Cave, whose game is Cave Run) and the stored source, the store still opening
+    const app = await createApp({edition: "player", idb, awaitStore: false, storage: Object.fromEntries(first.store)});
+    app.run(CAT); quiet(app);
+    app.run(`S.albumRun = null; S.currentPath = "${C}"`);
+    assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "list", id}, "the stored source");
+    app.winDispatch({type: "nr-remote-command", name: cmd});
+    await app.run("kvOpen()"); await settle(20);
+    assert.deepEqual(runPaths(app), [A, C, D, B], cmd + ": the run is the playlist, never Cave Run");
+    assert.equal(app.run("S.currentPath"), want, cmd + ": the playlist's " + (cmd === "next" ? "next" : "previous") + " song");
+    assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "list", id});
+    app.run("playerSetShuffle(true)");
+    assert.deepEqual(runPaths(app).slice().sort(), [A, B, C, D].sort(), cmd + ": Shuffle stays inside the playlist");
+    app.run("playerSetShuffle(false)");
+  }
+});
+
 test("lists: a one-game playlist is not turned into the whole game by a resync; an edit while it plays follows without a restart", async () => {
   const app = await createApp({edition: "player"});
   app.run(CAT); quiet(app);
