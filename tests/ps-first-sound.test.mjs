@@ -28,13 +28,16 @@ function chipEntry(kind) {
   assert.ok(at > 0, kind + " in CHIPS");
   const body = CHIP.slice(at, CHIP.indexOf("\n  // ", at + 10));
   const list = key => JSON.parse(body.match(new RegExp(key + ": (\\[[^\\]]*\\])"))[1]);
-  return {files: list("files"), shared: list("shared"), own: list("own"), rate: +body.match(/renderRate: (\d+)/)[1], fill: /fill: "clean"/.test(body)};
+  return {files: list("files"), shared: list("shared"), own: list("own"), rate: +body.match(/renderRate: (\d+)/)[1], fill: /fill: "clean"/.test(body), stream: /\n\s+stream: \(M, res, o\) =>/.test(body)};
 }
 const nextTurn = () => new Promise(r => setImmediate(r));
 
 // ▶ to first sound, in ms, for one song at one budget; {mode, ms, ready}
 async function firstSound(kind, bytes, secs, budget) {
   const c = chipEntry(kind), rate = c.rate, C = CHIP_SEC_FRAMES(rate), streams = createStreamState(), msgs = [];
+  // the page's gate (chipStreamOpen: chipFillWanted, CHIPS[kind].stream): without these it waits for the whole render
+  assert.ok(c.fill && c.stream, kind + ": CHIPS entry keeps fill \"clean\" and a stream hook");
+  assert.match(STREAM, /return "auto"; \/\/ default/, "Chip stream defaults to Auto");
   let frontier = 0, tStart = null;
   const t0 = performance.now();
   const post = m => {
@@ -46,19 +49,29 @@ async function firstSound(kind, bytes, secs, budget) {
   assert.ok(!err, kind + ": " + (err && err.stream.error));
   const ready = msgs.find(m => m.ready).ready;
   if (ready.fill) {
-    const need = Math.min(ready.frames, Math.round(CUSHION_SEC * rate));
-    for (let i = 0; i < 1e7 && tStart == null; i++) {
-      const now = performance.now(), rateX = (frontier / rate) / Math.max(1e-3, (now - t0) / 1000);
-      if (frontier >= need && (rateX >= CUSHION_FACTOR || need >= ready.frames)) tStart = now;
-      else await nextTurn();
+    // from the song's lead (chipFillWait: chip.lead + fromSec), the device's smallest cushion (chipFillCushionFor)
+    const need = Math.min(ready.frames, Math.round((ready.leadSec + CUSHION_SEC) * rate));
+    try {
+      while (tStart == null) {
+        const now = performance.now(), rateX = (frontier / rate) / Math.max(1e-3, (now - t0) / 1000);
+        if (frontier >= need && (rateX >= CUSHION_FACTOR || need >= ready.frames)) tStart = now;
+        else if (now - t0 > 2 * LIMIT_MS || frontier >= ready.frames) break;
+        else await nextTurn();
+      }
+      await handleWant(streams, {id: "s", gen: 1, from: 0, to: 0}, post); // behind the frontier: served at once
+    } finally {
+      const st = streams.get("s"); if (st) st.closed = true; // stop the fill: the test is about the start
     }
-    const st = streams.get("s"); if (st) st.closed = true; // stop the fill: the test is about the start
   } else {
     const last = Math.floor(HORIZON / CHUNK_SEC);
     await handleWant(streams, {id: "s", gen: 1, from: 0, to: last}, post);
     assert.equal(msgs.filter(m => m.chunk).length, last + 1, "the horizon's chunks");
     tStart = performance.now();
   }
+  // the song sounds: every channel is in the first chunk (a silent track is dropped from a chunk, and a quiet fixture
+  // would render cheaper than a real song)
+  for (const m of msgs.filter(m => m.chunk)) assert.ok(Object.keys(m.chunk.tracks).length >= 16, kind + " chunk " + m.chunk.idx + ": " + Object.keys(m.chunk.tracks).length + " sounding tracks");
+  assert.ok(msgs.some(m => m.chunk), kind + ": a chunk came");
   assert.ok(tStart != null, kind + ": never ready to start");
   return {mode: ready.fill ? "fill" : "window", ms: tStart - t0, ready};
 }

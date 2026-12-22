@@ -23,6 +23,11 @@ song whose whole render fits fills (`CHIPS.psf/psf2.fill = "clean"`, `startFill`
 streams in windows. What is left of the wait is loading the modules and reading the song (under 0.1 s), then 2-6 s of
 audio rendered at 20-40× real time.
 
+Limits of the fixture: one looped sine, no psflib, SEQ/VAB and SQ/HD/BD only (no AKAO, SMDS or WDS). The render's
+cost is per voice (no reverb is rendered), and 24 busy voices is more than most real songs keep, so it should not
+understate a real rip much. The test starts from the smallest cushion (6 s); a device that was slow before waits for
+up to 24 s of cushion, which is the device's speed, not the start.
+
 ## Plan
 
 No code change to the audio path is needed for AC1 / AC2 on the Mac. Add the measurement:
