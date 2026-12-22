@@ -64,3 +64,29 @@ d421b86f6290aefad61b2a36737253b2b30fe27c156bd95abfc230f24fe0307e  rar4.rar
 0a0d02204390bf03300e0b67b10dc6c0775d20890078bff085f38e99d36a06fb  starter-nes-lzma2.7z
 b95f0142d9e572326c53d6a31a395a25562d8752ea3d44a21aa73594860ac509  starter-nes.7z
 ```
+
+## Format tests (tests/formats.test.mjs; Josh #1935, to-do #1993)
+
+One real-file test per format the Retro Player accepts. Where a file here or in the repo is used:
+- `nsf` Cave.nsf, `zip` starter-nes.zip, `7z` starter-nes.7z: the CC0/MIT files above.
+- `rar` rar4.rar, `rsn` rar5-stored.rar: libarchive's own BSD-licensed test archives (made-up bytes, no music).
+- `nsfe` albums-demo/lantern-keep.nsfe, `gbs` albums-demo/pocket-tides.gbs, `spc` albums-demo/glass-meridian.zip (3 .spc),
+  `m3u8` albums-demo/pocket-tides.m3u: OUR demo albums (tools/demo-albums, Josh's songs, ours to ship).
+- `mid` albums/starters/*.mid (the starter album already in the repo: Bach, Beethoven, Satie), `m3u` tests/fixtures/m3u/ (text of real playlists, no chip bytes).
+- `.rsn` made of real SNES sets: retro-player tools/real-archives-test.mjs (snesmusic.org, fetched).
+
+Game rips are others' music and are NOT committed (tools/no-game-data.mjs). These tests read them from Zophar's Domain
+in HTTP ranges (a zip's end, then only the entries needed), cache them in the OS temp folder, and SKIP when offline.
+No plainly redistributable (public domain / CC) file of these formats was found; none is vendored:
+
+| Format | Set read (Zophar's Domain, "(EMU)" download) | Files |
+|---|---|---|
+| vgm, vgz | sega-mega-drive-genesis/atomic-robo-kid | "01 - Main Theme ~ BGM A.vgm" (.vgz = that file gzipped) |
+| psf, minipsf, psflib | playstation-psf/aoki-ookami-to-shiroki-mejika-genchou-hishi | 01.psf (a mini naming SLPS01579.psflib), SLPS01579.psflib |
+| psf2, minipsf2, psf2lib | playstation2-psf2/atelier-judie-gramnad-no-renkinjutsushi | RPK_00000292.psf2 (a mini), ZZZ_JNA1.psf2lib |
+| usf, miniusf, usflib | nintendo-64-usf/super-mario-64 | 04 Opening.miniusf, NUS-NSME-USA.usflib |
+| spc (extra, beside our own) | nintendo-snes-spc/4-nin-shougi | 01 Title.spc |
+| gbs (extra, beside our own) | gameboy-gbs/alleyway | DMG-AWA.gbs |
+
+.minipsf / .minipsf2 / .m3u8 / .midi / .smf / .kar / .rmi have no files of their own in the wild that differ from the
+base format: the same bytes are tested under the alias name (the importer reads the header, not the name).
