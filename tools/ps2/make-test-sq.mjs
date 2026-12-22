@@ -3,6 +3,7 @@
 // real rip. Mirrors tools/psx/make-test-seq.mjs's role and style.
 import { deflateSync } from "node:zlib";
 import { crc32 } from "../psx/psf.mjs";
+import { encodeAdpcm, sine } from "../psx/make-test-seq.mjs";
 
 const be32 = v => [(v >>> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255];
 const le16 = v => [v & 255, (v >> 8) & 255];
@@ -98,7 +99,8 @@ function offsetChunk(creator, type, paramBlocks) {
 
 // --- HD: one program, one split covering the whole keyboard, one sample,
 // one VAG-info entry pointing at offset 0 in a (synthetic, silent) BD. ---
-export function makeTestHD({baseNote = 60, adsr1 = 0x80FF, adsr2 = 0x1FEE, sampleRate = 0, bendLow = 0, bendHigh = 0, spuAttr = 0} = {}) {
+// vagAttr: the VAG-info attribute byte (0 SCEHD_VAG_1SHOT, 1 SCEHD_VAG_LOOP)
+export function makeTestHD({baseNote = 60, adsr1 = 0x80FF, adsr2 = 0x1FEE, sampleRate = 0, bendLow = 0, bendHigh = 0, spuAttr = 0, vagAttr = 0} = {}) {
   const vers = chunk("IECS", "sreV", [...le32(16), ...le16(0), 1, 1]);
 
   // VAGInfoParam (8 bytes): vagOffsetAddr(u32) + sampleRate(u16) + attribute(u8) + reserved(u8)
@@ -106,7 +108,7 @@ export function makeTestHD({baseNote = 60, adsr1 = 0x80FF, adsr2 = 0x1FEE, sampl
   // callers/tests): tools/ps2/hd.mjs's toBank() carries it through as each
   // vag's `rate`, and tools/psx/spu-render.mjs treats a falsy rate as "use
   // the renderer's own SPU_RATE" — so 0 here is "unspecified", not "silent".
-  const vagInfoParam = [...le32(0), ...le16(sampleRate), 0 /* SCEHD_VAG_1SHOT */, 0];
+  const vagInfoParam = [...le32(0), ...le16(sampleRate), vagAttr, 0];
   // SampleParam (42 bytes) — offsets cross-checked against SonyPS2InstrSet.cpp's addChild calls
   const sampleParam = [
     ...le16(0) /* vagIndex */, 0 /* velRangeLow */, 0 /* velCrossFade */, 127 /* velRangeHigh */,
@@ -210,3 +212,41 @@ export function buildPSF2Fs(tree) {
 
 export function fileNode(name, data) { return {name, data}; }
 export function dirNode(name, children) { return {name, children}; }
+
+// A song the size of a real one, for the time-to-first-sound test (story night-roll#29): `channels` channels each
+// start a 1.5-beat note on every beat at 120 bpm for `seconds` (so about 1.5 voices sound per channel), all on
+// program 0, a looped sine in the BD. One PSF2 holding psf2.ini and the SQ/HD/BD triplet, as a Dark Cloud set merged.
+export function makeDenseTestPSF2({channels = 16, seconds = 180} = {}) {
+  const ppq = 480, beats = Math.round(seconds * 2), ev = [];
+  for (let c = 0; c < channels; c++) ev.push({tick: 0, bytes: [0xC0 | c, 0]});
+  ev.push({tick: 0, bytes: [0xFF, 0x51, 0, 0x07, 0xA1, 0x20]}); // 120 bpm
+  for (let b = 0; b < beats; b++) for (let c = 0; c < channels; c++) {
+    const key = 48 + ((c * 7 + b * 5) % 36);
+    ev.push({tick: b * ppq + 1, bytes: [0x90 | c, key, 90]});
+    ev.push({tick: b * ppq + ppq * 1.5, bytes: [0x90 | c, key, 0]});
+  }
+  const end = beats * ppq + ppq;
+  ev.push({tick: end, bytes: [0xFF, 0x2F]});
+  const order = ev.map((e, i) => i).sort((a, b) => ev[a].tick - ev[b].tick || a - b);
+  const sc = [];
+  let last = 0, status = 0;
+  for (const i of order) {
+    const e = ev[i];
+    let v = e.tick - last; const vl = [v & 0x7F]; while ((v >>= 7)) vl.unshift((v & 0x7F) | 0x80); sc.push(...vl);
+    last = e.tick;
+    const [st, ...rest] = e.bytes;
+    if (st !== status) sc.push(st);
+    if (st !== 0xFF) status = st;
+    sc.push(...rest);
+  }
+  const vers = chunk("IECS", "sreV", [...le32(16), ...le16(0), 1, 0]);
+  const hdr = chunk("IECS", "uqeS", [...le32(32), ...le32(0), ...le32(0xFFFFFFFF), ...le32(48), ...le32(0xFFFFFFFF), ...le32(0xFFFFFFFF)]);
+  const midiHdr = chunk("IECS", "idiM", [...le32(6 + sc.length), ...le32(0), ...le32(20)]);
+  const sq = new Uint8Array([...vers, ...hdr, ...midiHdr, ...le32(6), ...le16(ppq), ...sc]);
+  const hd = makeTestHD({vagAttr: 1, adsr2: 0x5FC0});
+  const bd = encodeAdpcm(sine(261.63, 6748));
+  const ini = "libsd.irx\r\nsq.irx -r=3 -d=4096 -s=DENSE.SQ -h=DENSE.HD -b=DENSE.BD\r\n";
+  const m = Math.floor(seconds / 60), s = Math.round(seconds % 60);
+  return makePSF2(buildPSF2Fs([fileNode("psf2.ini", new TextEncoder().encode(ini)), fileNode("DENSE.SQ", sq), fileNode("DENSE.HD", hd), fileNode("DENSE.BD", bd)]),
+    {game: "Night Roll test", title: "Dense test tune", length: m + ":" + String(s).padStart(2, "0")});
+}
