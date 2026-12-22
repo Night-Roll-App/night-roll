@@ -529,7 +529,18 @@ export function playerCarPlayPlay(id, i) {
   playerQueueStart(g.songs, i);
   return true;
 }
-export function playerNext() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerProgress(); playerBar(); }
+// Prev/Next with no run while the playlist it came from is not read yet (the lock screen's or the car's ⏭ right after
+// a relaunch): wait for the store, then build the run from the playlist — built at once it was the song's game
+// (retro-player#14 AC4). → true when it waits; go runs once, unless another song started meanwhile
+function playerNoRunWait(go) {
+  const kind = (S.player.queueSrc || {}).kind;
+  if (S.albumRun || (kind !== "list" && kind !== "fav") || listsLoaded()) return false;
+  const path = S.currentPath;
+  kvOpen().then(() => {}, () => {}).then(() => { if (!S.albumRun && S.currentPath === path) go(); });
+  return true;
+}
+export function playerNext() { if (!playerNoRunWait(playerNextNow)) playerNextNow(); }
+function playerNextNow() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerProgress(); playerBar(); }
 // ⏮ (the button and the lock screen's previous-track): a music player's rule — past the first 3 s of the song it
 // restarts the song (paused stays paused, at the start); inside them it goes to the previous song (Josh, 2026-11-29:
 // it always went back a song)
@@ -545,6 +556,9 @@ export function playerPrev() {
     playerProgress(); playerBar();
     return;
   }
+  if (!playerNoRunWait(playerPrevNow)) playerPrevNow();
+}
+function playerPrevNow() {
   if (!S.albumRun && playerQueueFromCurrent() === null) return;
   albumPrev(); playerProgress(); playerBar();
 }

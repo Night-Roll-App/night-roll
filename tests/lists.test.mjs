@@ -558,7 +558,7 @@ test("lists (review 1): a row plays the song it shows — the open page and Up n
   assert.equal(app.run("S.currentPath"), C, "the row drawn before still plays Cave, not Title");
 });
 
-test("lists (review 2): Next before the lists load plays the game for now and keeps the stored playlist source", async () => {
+test("lists (review 2, AC4): Next before the lists load waits for them and plays the stored playlist, never the game", async () => {
   const idb = makeFakeIdb();
   const first = await createApp({edition: "player", idb});
   first.run(CAT); quiet(first);
@@ -569,9 +569,11 @@ test("lists (review 2): Next before the lists load plays the game for now and ke
   const app = await createApp({edition: "player", idb, awaitStore: false, storage: Object.fromEntries(first.store)});
   app.run(CAT); quiet(app);
   assert.equal(app.run("listsLoaded()"), false, "the store is still opening");
-  app.run(`S.albumRun = null; S.currentPath = "${A}"; playerNext()`); await settle();
-  assert.deepEqual(runPaths(app), [A, B], "this run: its game");
-  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "game"});
+  app.run(`S.albumRun = null; S.currentPath = "${A}"; playerNext()`);
+  assert.equal(app.run("S.albumRun"), null, "no run built from the game while the lists are unread");
+  await settle();
+  assert.deepEqual(runPaths(app), [C, A], "once they are read: the playlist");
+  assert.deepEqual(j(app.run("S.player.queueSrc")), {kind: "list", id});
   assert.equal(app.store.get("nr-player-qsrc"), JSON.stringify({kind: "list", id}), "the stored source is not overwritten");
   await app.run("kvOpen()"); await settle();
   assert.ok(app.run("listsLoaded()"));
