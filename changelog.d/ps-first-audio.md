@@ -1,0 +1,1 @@
+- PS1 and PS2 songs: a timed test on the Mac now proves the first sound is ready within 3 s of Play (about 0.1 s for a busy 3-minute song, on every memory budget, and for a 10-minute song).

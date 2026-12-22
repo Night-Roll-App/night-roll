@@ -319,3 +319,35 @@ export function makeTestSmdsPSF(smds, banks, {title = "Test Smds", length = "0:1
   text.set(smds, 0x30000);
   return makePSF(makeExe({textStart: 0x80010000, text}), {game: "Test Game", title, length, fade: "2"});
 }
+
+// A song the size of a real one, for the time-to-first-sound test (story night-roll#29): `channels` channels each
+// start a 1.5-beat note on every beat at 120 bpm for `seconds` (about 1.5 voices per channel, the SPU's 24 busy at
+// 16 channels), all on makeTestVAB's program 0 sine. The SEQ and VAB in one PSF, as makeTestPSF.
+export function makeDenseTestPSF({channels = 16, seconds = 180} = {}) {
+  const beats = Math.round(seconds * 2), ev = [];
+  for (let c = 0; c < channels; c++) ev.push({tick: 0, bytes: [0xC0 | c, 0]});
+  for (let b = 0; b < beats; b++) for (let c = 0; c < channels; c++) {
+    const key = 48 + ((c * 7 + b * 5) % 36);
+    ev.push({tick: b * PPQ + 1, bytes: [0x90 | c, key, 90]});
+    ev.push({tick: b * PPQ + PPQ * 1.5, bytes: [0x90 | c, key, 0]});
+  }
+  ev.push({tick: beats * PPQ + PPQ, bytes: [0xFF, 0x2F, 0]});
+  const order = ev.map((e, i) => i).sort((a, b) => ev[a].tick - ev[b].tick || a - b);
+  const sc = [];
+  let last = 0, status = 0;
+  for (const i of order) {
+    const e = ev[i];
+    let v = e.tick - last; const vl = [v & 0x7F]; while ((v >>= 7)) vl.unshift((v & 0x7F) | 0x80); sc.push(...vl);
+    last = e.tick;
+    const [st, ...rest] = e.bytes;
+    if (st !== status) sc.push(st);
+    status = st;
+    sc.push(...rest);
+  }
+  const seq = new Uint8Array([...ID, ...be32(1), ...be16(PPQ), ...be24(500000), 4, 2, ...sc]), {vab} = makeTestVAB();
+  const text = new Uint8Array(Math.ceil((256 + seq.length + 256 + vab.length) / 2048) * 2048);
+  text.set(seq, 256);
+  text.set(vab, 256 + seq.length + 256);
+  const m = Math.floor(seconds / 60), s = Math.round(seconds % 60);
+  return makePSF(makeExe({textStart: 0x80010000, text}), {title: "Dense test tune", artist: "us", length: m + ":" + String(s).padStart(2, "0")});
+}

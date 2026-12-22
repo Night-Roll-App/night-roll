@@ -20,6 +20,7 @@ const FILES = [
   "mixer-fx", // Mixer effects (night-roll#62)
   "formats", // one real file per accepted format + the guard (to-do #1993)
   "scopes", // the Retro Player's Scopes view (retro-player#16)
+  "ps-first-sound", // PS1 / PS2 first sound within 3 s of Play, timed (night-roll#29)
 ];
 // No --test-force-exit: its process.exit() in the test child drops results
 // still buffered for the parent's pipe (async on macOS) — night-roll reported
