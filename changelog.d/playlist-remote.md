@@ -1,0 +1,1 @@
+- Retro Player: Next or Previous on the lock screen, in the car or in the app right after the app reopens now stays in the playlist or Favorites you were playing, instead of jumping into that song's game.
