@@ -97,10 +97,14 @@ async function helpers(page) {
   });
 }
 const note = (p, t, d, v = 110) => ({ t, d, p, v });
-// the real File → Download audio button: the file it hands over (a browser download), as base64
+// the File → Download audio button's handler (a script click on #filedlaudio, the menu itself is not opened): the file
+// it hands over (a browser download), as base64. A .wav name means the offline bounce made it, not the real-time fallback.
 async function downloadAudio(page) {
   const [d] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.evaluate(() => document.getElementById("filedlaudio").click())]);
-  return readFileSync(await d.path()).toString("base64");
+  expect(d.suggestedFilename()).toMatch(/\.wav$/);
+  const bytes = readFileSync(await d.path());
+  expect(bytes.toString("latin1", 0, 4) + bytes.toString("latin1", 8, 12)).toBe("RIFFWAVE");
+  return bytes.toString("base64");
 }
 
 test.describe("mixer effects: measured", () => {
@@ -294,6 +298,9 @@ test.describe("mixer effects: measured", () => {
         const ts = S.trackState, tsJson = JSON.stringify(ts);
         const mix = window.__m.bandsDb(await window.__render(), 0.3, B), flat = window.__m.bandsDb(await stem(0), 0.3, B);
         const same = S.trackState === ts && JSON.stringify(S.trackState) === tsJson;
+        // the song's own mute and solo do not shape a stem: track 1 muted, track 2 soloed, track 1's stem is still track 1
+        S.trackState = [{ muted: true, solo: false }, { muted: false, solo: true }];
+        const live = window.__m.bandsDb(await stem(0), 0.3, B);
         window.__song([{ ...A1, eq: [12, 0, 0] }, A4], null); const low = window.__m.bandsDb(await stem(0), 0.3, B);
         window.__song([{ notes: [{ t: 0, d: 240, p: 57, v: 127 }], rev: 1 }, A4], null); const send = window.__m.rmsDb(await stem(0), 0.55, 1.05);
         window.__song([{ notes: [{ t: 0, d: 240, p: 57, v: 127 }] }, A4], null); const noSend = window.__m.rmsDb(await stem(0), 0.55, 1.05);
@@ -306,13 +313,15 @@ test.describe("mixer effects: measured", () => {
         const hot = { notes: [45, 52, 57].map(p => ({ t: 0, d: 1920, p, v: 127 })), vol: 1.5 }; // one note alone sits at the safety compressor (0.997): a chord goes over
         window.__song([hot, A4], null); const hOff = window.__m.peak(await stem(0));
         window.__song([hot, A4], { limiter: true }); const hb = await stem(0); const hOn = window.__m.peak(hb), hOn16 = window.__m.wavPeak16(hb);
-        return { other: mix[1] - flat[1], low: low[0] - flat[0], send, noSend, max, len: a.length, hOff, hOn, hOn16, same };
+        return { liveLow: live[0] - flat[0], liveOther: mix[1] - live[1], other: mix[1] - flat[1], low: low[0] - flat[0], send, noSend, max, len: a.length, hOff, hOn, hOn16, same };
       } finally { S.masterVol = keep; }
     });
     const f = x => x === -Infinity ? "-inf" : x.toFixed(1);
     console.log("FX: T13 stem of track 1: 440 Hz band " + f(r.other) + " dB below the mix's (the other track left out); low +12 → " + f(r.low) + " dB under 200 Hz; send 1 tail " + f(r.send) +
       " dBFS (send 0 " + f(r.noSend) + "); default values vs no keys: max sample difference " + r.max + " over " + r.len + " frames; hot stem peak " + r.hOff.toFixed(3) + " off, " + r.hOn.toFixed(4) + " on (int16 " + r.hOn16 + ")");
     expect(r.same).toBe(true);
+    expect(Math.abs(r.liveLow)).toBeLessThan(0.1);
+    expect(r.liveOther).toBeGreaterThan(20);
     expect(r.other).toBeGreaterThan(20);
     expect(r.low).toBeGreaterThanOrEqual(9);
     expect(r.send).toBeGreaterThan(-50);

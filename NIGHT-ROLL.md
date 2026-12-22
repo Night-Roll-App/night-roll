@@ -11194,7 +11194,7 @@ track by itself, the render the Stems export (#60) loops: it swaps
 other globals), so a stem carries its EQ, its own reverb tail, the
 room size and the limiter when it is on. With the limiter on the stems
 do not sum to the mix. e2e tests/e2e/mixer-fx.spec.mjs T12 measures the
-file the File → Download audio button hands over (limiter: no sample at
+file the Download audio button's handler hands over (limiter: no sample at
 full scale; every value at default: the same bytes), T13 the stems.
 
 **Readiness.** `offlineWaitForAssets(capMs)` mirrors `play()`'s

@@ -30,7 +30,8 @@ or under full scale.
 
 ## Tests (tests/e2e/mixer-fx.spec.mjs, Chromium, offline renders only)
 
-- T12 the file: the real File → Download audio click, the download read in node as a WAV. Hot mix (T7's), limiter
+- T12 the file: a script click on the Download audio button (#filedlaudio: its real handler and file delivery; the
+  File menu is not opened), the download read in node as a WAV (name .wav, RIFF/WAVE header). Hot mix (T7's), limiter
   on: int16 peak < 32767 and float peak ≤ 1; limiter off: the file clips (peak 32767). A track with EQ and send: the
   file differs from the dry file (measured: low band, tail). Every value at default: the file is byte-identical
   to the no-keys file.

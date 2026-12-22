@@ -206,7 +206,9 @@ export async function offlineWaitForAssets(capMs) {
 // only: a track index renders that track by itself, the stem the Stems export (#60) loops over. It goes through the
 // same chain as the mix, so a stem carries its track's EQ, its own reverb send and tail, the song's reverb size and
 // the master limiter when it is on (story #62 AC3: every exported file keeps the peak rule; with the limiter on, the
-// stems do not sum to the mix). Solo does it: mute and solo reach the track's gain, its send and its CC91 send.
+// stems do not sum to the mix). Solo does it: mute and solo reach the track's gain, its send and its CC91 send; the
+// track's own mute is ignored. Every stem is the mix's length (the reverb tail pad counts any track's send). On a
+// console capture the dpcm part plays on its host track (CHIP_PART_HOST), so it lands in that track's stem.
 export async function renderSongOffline({only} = {}) {
   if (!S.song) return {ok: false, why: "no song open"};
   if (only !== undefined && !(Number.isInteger(only) && only >= 0 && only < S.song.tracks.length)) return {ok: false, why: "no track " + only + " to render"};
@@ -256,6 +258,7 @@ export async function renderSongOffline({only} = {}) {
     if (chipActive() && !(!chip.stream && chipKeepPitch() && chipKpScheduleAll(S.loopSeg.end))) chipStart(0); // keep-pitch: the chunks offlineWaitForAssets prepared, placed on the offline context; a pass not fully prepared bounces whole, tape-style
     for (const e of S.schedEvents) {
       if (e.sec >= S.loopSeg.end) continue;
+      if (only !== undefined && e.ti !== only) continue; // a stem: the other tracks would sit at gain 0, so they are not built at all
       const dur = e.n._clip ? clipClamp(e.dur, S.loopSeg.end - e.sec) : e.dur;
       if (dur > 0) scheduleNote(e.ti, e.n, e.sec, dur);
     }
