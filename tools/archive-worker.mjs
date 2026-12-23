@@ -24,14 +24,19 @@ const PASSWORD_TEXT = /encrypt|passphrase|password|decrypt/i;
 const MEMORY_TEXT = /memory|out of bounds|abort|allocat/i;
 const AE_IFREG = 0o100000, AE_IFMT = 0o170000;
 
-function bind(M) {
+// archive_entry_size returns an int64. This build has no BigInt, so the "number" cwrap carries only its low 32 bits as
+// a signed int: an entry of 2 GB to 4 GB came back negative (read as an empty file, skipped), and one over 4 GB wraps
+// (the high word is not exported, so that cannot be seen here). >>> 0 gives the right size below 4 GB; the listing's
+// limit then refuses what is over the unpacked cap (1 GB) by its real size.
+export const entrySize = n => Number(n) >>> 0;
+export function bind(M) {
   return {
     open: M.cwrap("archive_open", "number", ["number", "number", "string", "string"]),
     next: M.cwrap("get_next_entry", "number", ["number"]),
     data: M.cwrap("get_filedata", "number", ["number", "number"]),
     skip: M.cwrap("archive_read_data_skip", "number", ["number"]),
     close: M.cwrap("archive_close", null, ["number"]),
-    size: M.cwrap("archive_entry_size", "number", ["number"]),
+    size: (cw => e => entrySize(cw(e)))(M.cwrap("archive_entry_size", "number", ["number"])),
     path: M.cwrap("archive_entry_pathname", "string", ["number"]),
     type: M.cwrap("archive_entry_filetype", "number", ["number"]),
     enc: M.cwrap("archive_entry_is_encrypted", "number", ["number"]),
@@ -97,7 +102,7 @@ function walk(st, each) {
       const raw = f.path(e) || "", path = archivePath(raw);
       // a regular file, or an entry with no type at all that is not a folder (an archive made with odd attributes);
       // links, folders and the "./" entry are never kept
-      const en = {path, size: Math.max(0, f.size(e)), file: !!path && (type === AE_IFREG || (type === 0 && !raw.endsWith("/"))), enc: f.enc(e) > 0};
+      const en = {path, size: f.size(e), file: !!path && (type === AE_IFREG || (type === 0 && !raw.endsWith("/"))), enc: f.enc(e) > 0};
       if (each(en, a) === false) return count;
     }
     const why = f.error(a);

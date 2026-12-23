@@ -116,10 +116,12 @@ export async function archiveOpen(src, name, readRange, isAborted) {
     const listed = await ask({list: {req: ++req, maxEntries: lim.entries}}, [], (m, done) => { if (m.entries) done(m.entries); });
     if (listed.some(en => en.enc)) throw archiveError("password", name);
     const entries = listed.map(en => ({path: en.path, size: en.size, file: en.file}));
-    const extract = (paths, onProgress) => {
+    // onFile(file): each file as it arrives (nothing is kept here), so a caller reading several pieces of the archive
+    // asks once and the worker walks the archive once
+    const extract = (paths, onProgress, onFile) => {
       const got = [];
       return ask({extract: {req: ++req, paths}}, [], (m, done) => {
-        if (m.file) got.push(m.file);
+        if (m.file) { if (onFile) onFile(m.file); else got.push(m.file); }
         else if ("progress" in m) { if (onProgress) onProgress(m.progress); }
         else if (m.done) done(got);
       });

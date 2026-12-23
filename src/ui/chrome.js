@@ -349,7 +349,7 @@ export function srAnnounceImpl(text) {
 // #infosheet showed. A small capped ring buffer, ids like appErrors/appDebug
 // so askNewSinceLines can filter "new since a chat's cursor" the same way.
 export const STATUS_HISTORY_CAP = 50;
-export function setInfoImpl(s, copyText) {
+export function setInfoImpl(s, copyText, onStop) { // onStop: a Stop chip on the line that ends what it says is under way
   if (/⚠|failed|error|can't|cannot|unavailable/i.test(s)) logErr(s); // warnings survive being overwritten
   // mode tagged at push time, same reason as logPush above: a Normal-mode
   // status line (a chord/key name the selection strip shows) must never
@@ -361,11 +361,12 @@ export function setInfoImpl(s, copyText) {
   srAnnounce(s);
   S.infoFull = s;
   S.infoCopyText = copyText || null;
-  el.classList.toggle("copyable", !!S.infoCopyText);
-  if (S.infoCopyText) {
+  S.infoStop = onStop || null;
+  el.classList.toggle("copyable", !!S.infoCopyText || !!S.infoStop);
+  if (S.infoCopyText || S.infoStop) {
     const chip = document.createElement("span");
     chip.className = "copychip";
-    chip.textContent = "⧉ copy";
+    chip.textContent = S.infoStop ? "Stop" : "⧉ copy";
     el.appendChild(chip);
   }
 }
@@ -1956,6 +1957,7 @@ export function initChrome3() {
     document.getElementById("errsheet").classList.remove("on");
   });
    document.getElementById("noteinfo").addEventListener("click", async () => {
+    if (S.infoStop) { const stop = S.infoStop; S.infoStop = null; stop(); return; } // Stop on a line that says it is under way
     if (!S.infoCopyText) { // no copy action on this message: the tap reveals it in full instead
       if (S.infoFull) {
         document.getElementById("infosheettext").textContent = S.infoFull;

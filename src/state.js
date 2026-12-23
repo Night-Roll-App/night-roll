@@ -159,6 +159,7 @@ export const S = {
   dupPending: null,
   insUnit: "bars",
   infoCopyText: null,
+  infoStop: null, // a Stop on the info line (chrome.js setInfoImpl onStop): what ends the work the line says is under way
   infoFull: "tap a note",
   jobs: [],
   pubJobShown: null,

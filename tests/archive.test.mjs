@@ -235,6 +235,23 @@ test("AC4: off the page's thread, with Stop — the page only posts; Stop ends t
   assert.ok(!/vendor\/libarchive/.test(src.replace(/^\s*\/\/.*$/gm, "")), "the page side never loads libarchive");
 });
 
+test("Stop on a lone archive being opened (before the import screen): the info line has a Stop, it ends the unpacker, opens nothing and leaves no stale line", async () => {
+  const app = await archiveApp({silent: true, intervals: true}); // a worker that never answers: the listing is still under way
+  app.context.__pick = [blob(free("archives/starter-nes.7z"), "Set.7z")];
+  app.run("S.__r = null; openPickedFileList(__pick).then(() => { S.__r = 'over'; })");
+  for (let i = 0; i < 20 && !app.run("S.infoStop"); i++) { await new Promise(r => setImmediate(r)); app.tick(250); }
+  assert.match(app.run("S.infoFull"), /^Opening Set\.7z…/);
+  assert.equal(app.run("typeof S.infoStop"), "function", "the line carries a Stop");
+  app.run("S.infoStop()");
+  for (let i = 0; i < 20 && app.run("S.__r") !== "over"; i++) { await new Promise(r => setImmediate(r)); app.tick(250); }
+  assert.equal(app.run("S.__r"), "over");
+  assert.ok(app.context.__made.at(-1).terminated, "the unpacker is ended");
+  assert.equal(app.run("S.archWork"), null);
+  assert.equal(app.run("S.infoFull"), "Stopped opening Set.7z.");
+  assert.equal(app.run("S.infoStop"), null);
+  assert.deepEqual(queued(app), [], "nothing was queued");
+});
+
 test("AC4: progress while it unpacks shows on the import screen's line", async () => {
   const app = await archiveApp();
   app.run(`S.impQueue = {albums: [], reading: {at: 0, of: 1}, folderNote: null}; S.__pcts = []; impQueuePaint = () => { if (S.impQueue.unpack != null) S.__pcts.push(S.impQueue.unpack); }`);
@@ -260,6 +277,17 @@ test("a big archive (over a game's cap) is read a piece at a time, each game's t
     zgames.push(...j(await drive(app, `zipPickAlbums(__z, "Set.zip", ${g.chunk}).then(r => r.albums.map(a => a.label + ":" + a.titles.length))`)));
   }
   assert.deepEqual(games, zgames, "each piece holds what the zip's same piece holds"); assert.equal(games.length, ra.length, games.join());
+  app.run("S.impPartBytes = 0");
+});
+
+test("a big archive listed piece by piece asks the unpacker once, not once per piece (each ask walks the archive from its start: quadratic)", async () => {
+  const app = await archiveApp();
+  app.run("S.impPartBytes = 20000");
+  app.context.__a = blob(free("archives/starter-nes.7z"), "Set.7z");
+  const r = j(await drive(app, "zipPickAlbums(__a).then(r => r.albums.map(a => ({label: a.label, chunk: a.chunk})))"));
+  assert.ok(r.length >= 2, "more than one piece: " + JSON.stringify(r));
+  const w = app.context.__made.at(-1);
+  assert.equal(w.sent.filter(k => k === "extract").length, 1, "one extract for all the pieces: " + w.sent.join());
   app.run("S.impPartBytes = 0");
 });
 

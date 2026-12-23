@@ -1,0 +1,1 @@
+- Retro archive import fixes: a big .7z/.rar/.rsn read a game at a time is unpacked in one pass instead of once per game; Stop now works on a lone archive while it is being opened (a Stop on the "Opening …" line); an entry of 2 GB or more is listed at its real size instead of as empty.
