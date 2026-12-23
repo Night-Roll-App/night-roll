@@ -50,3 +50,5 @@ Josh, 2026-12-02: the piano app's mascot is **Keywing** (#4 in `sprites.json`) a
 ## New apps (ear trainer, drums, sprite editor, game maker)
 
 Josh #1656 (2026-12-18): candidates E1–E4, D1–D4, S1–S4, G1–G4, no pick yet. All on one page: `new-apps-overview.png` / `.html`; rules and the list in `new-apps.md`.
+
+Round 2 (Josh #2065, 2026-12-22): he picked D2 (octopus, drums), S1 (chameleon, sprite editor) and G4 (beaver, game maker); variants D2a–d, S1a–d, G4a–d in `round2-overview.png` / `.html`, listed in `new-apps.md`. Ear trainer: no pick yet.

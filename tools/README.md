@@ -63,6 +63,8 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `brand/app-icon-ios.mjs <id> <dir>` | Writes one candidate from `app-icons.json` (e.g. `T1`) as a single-size iOS `AppIcon.appiconset` (1024 px opaque PNG + Contents.json) into `<dir>`. |
 | `brand/{ear,drums,sprite-editor,game-maker}/icons.mjs` | Mascot candidates for the new apps (E, D, S, G; Josh #1656) into `docs/brand/mascots/<app>/`: icons.json, 1024/180/120 px icons, imagesets, contact sheet and pick page. Shared kit `brand/new-apps-kit.mjs`; rules in `docs/brand/mascots/new-apps.md`. |
 | `brand/new-apps-overview.mjs` | All new-app candidates on one page: `docs/brand/mascots/new-apps-overview.png` / `.html`, labelled by app and id. |
+| `brand/{drums,sprite-editor,game-maker}/round2.mjs` | Round 2 of the picked mascots (Josh #2065: D2a-d octopus, S1a-d chameleon, G4a-d beaver) into `docs/brand/mascots/<app>/round2/`, same outputs as round 1. |
+| `brand/round2-overview.mjs` | Round 2 on one page, each row led by the round-1 drawing: `docs/brand/mascots/round2-overview.png` / `.html`. |
 
 ## Console audio
 

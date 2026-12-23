@@ -34,13 +34,15 @@ export const shrink = (src, S, x0, y0, size, cv) => { for (let y = 0; y < size; 
 
 // tiny 3×5 font for ids and app names
 const F = { A: "010101111101101", D: "110101101101110", E: "111100110100111", G: "011100101101011", I: "111010010010111", K: "101101110101101", M: "1000111011101011000110001", N: "110101101101101", O: "010101101101010", P: "110101110100100", R: "110101110101101", S: "011100010001110", T: "111010010010010", U: "101101101101111",
+  a: "000011101101011", b: "100100110101110", c: "000011100100011", d: "001001011101011",
   1: "010110010010111", 2: "111001111100111", 3: "111001111001111", 4: "101101111001001", 5: "111100111001111", 6: "111100111101111", 7: "111001001010010", 8: "111101111101111", 9: "111101111001111", 0: "111101101101111" };
-// glyphs are 3 wide, except M (5)
+// glyphs are 3 wide, except M (5); a–d are the lowercase variant letters (round 2: D2a…)
 export const label = (cv, text, x, y, sc = 3, c = "#E4C36A") => { let at = x; for (const ch of text) { const g = F[ch], w = g ? g.length / 5 : 3; if (g) for (let r = 0; r < 5; r++) for (let q = 0; q < w; q++) if (g[r * w + q] === "1") cv.rect(at + q * sc, y + r * sc, sc, sc, hex(c)); at += (w + 1) * sc; } };
 
 export const icon1024 = s => { const cv = canvas(1024, 1024, BG); draw(cv, s, 0, 0, 1024); return cv; };
 
-export function emit(app, title, lede, list) {
+// rules: link to the family rules from the app's folder (round-2 folders sit one level deeper)
+export function emit(app, title, lede, list, rules = "../new-apps.md") {
   const dir = new URL(app + "/", OUT);
   mkdirSync(dir, { recursive: true });
   writeFileSync(new URL("icons.json", dir), JSON.stringify(list, null, 1) + "\n");
@@ -61,7 +63,7 @@ export function emit(app, title, lede, list) {
     writeFileSync(new URL("Contents.json", set), JSON.stringify({ images: [{ filename: "mascot.png", idiom: "universal" }], info: { author: "xcode", version: 1 }, properties: { "template-rendering-intent": "original" } }, null, 2) + "\n");
   });
   sheet.save(new URL("icons.png", dir));
-  writeFileSync(new URL("icons.html", dir), html(title, lede, list));
+  writeFileSync(new URL("icons.html", dir), html(title, lede, list, rules));
   console.log(list.map(s => s.id).join(" "), `→ docs/brand/mascots/${app}/`);
 }
 
@@ -85,7 +87,7 @@ export const CSS = `:root { color-scheme: dark; --bg:#0D1120; --panel:#161C30; -
   .strip figure { margin:0; display:grid; justify-items:center; gap:4px; font-size:12px; color:var(--dim); }
   .full img { width:100%; max-width:1024px; margin:0 0 6px; border-radius:22.5%; }`;
 export const card = (s, pre = "") => `    <div class="card"><div class="lab">${s.id}<span>${esc(s.name)}</span></div><div class="row"><a href="${pre}${s.id}-1024.png"><img class="big" src="${pre}${s.id}-1024.png" alt="${s.id}: ${esc(s.line)}"></a><img class="small" src="${pre}${s.id}-1024.png" alt=""></div><p>${esc(s.line)}</p></div>`;
-const html = (title, lede, list) => `<!doctype html>
+const html = (title, lede, list, rules) => `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
@@ -94,7 +96,7 @@ const html = (title, lede, list) => `<!doctype html>
 </style>
 <main>
   <h1>${title}</h1>
-  <p class="lede">${lede} Each is shown large and at the 60 px home-screen size; the full 1024 px icons are at the bottom of the page. Rules: <a href="../new-apps.md" style="color:#7D95F0">new-apps.md</a>.</p>
+  <p class="lede">${lede} Each is shown large and at the 60 px home-screen size; the full 1024 px icons are at the bottom of the page. Rules: <a href="${rules}" style="color:#7D95F0">new-apps.md</a>.</p>
   <div class="grid">
 ${list.map(s => card(s)).join("\n")}
   </div>
@@ -118,3 +120,31 @@ function rgba(buf, S) {
   const ih = Buffer.alloc(13); ih.writeUInt32BE(S, 0); ih.writeUInt32BE(S, 4); ih[8] = 8; ih[9] = 6;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", zlib.deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 }
+
+// ---- shapes (round 2) ---------------------------------------------------------------------
+// rows given as [y, x, "letters"] segments, for drawings that are not mirror-symmetric
+export const segs = (l, pal, ss) => { for (const [y, x, s] of ss) l.rows([s], pal, x, y); return l; };
+// filled ellipse; c is a colour or (x, y, u, v) → colour, u/v the offsets scaled to −1…1
+export const ell = (l, cx, cy, rx, ry, c) => {
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+    const u = (x - cx) / rx, v = (y - cy) / ry;
+    if (u * u + v * v <= 1) l.set(x, y, typeof c === "function" ? c(x, y, u, v) : c);
+  }
+  return l;
+};
+// flat shading for a round body lit from the upper left: base, a shade on the lower-right rim, a light spot
+export const lit = (base, shade, light) => (x, y, u, v) => {
+  const d = u * u + v * v;
+  if (shade && d > 0.55 && u + v > 0.55) return shade;
+  if (light && d > 0.12 && d < 0.4 && u < -0.15 && v < -0.25) return light;
+  return base;
+};
+// w×w-pen straight line and polyline
+export const line = (l, x0, y0, x1, y1, c, w = 1) => {
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
+  for (let i = 0; i <= n; i++) l.rect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), w, w, c);
+  return l;
+};
+export const path = (l, pts, c, w = 2) => { for (let i = 1; i < pts.length; i++) line(l, ...pts[i - 1], ...pts[i], c, w); return l; };
+// a drumstick: wood shaft from the grip (x0, y0) to a 2×2 cream bead at (x1, y1)
+export const stick = (l, x0, y0, x1, y1) => line(l, x0, y0, x1, y1, C.wood).rect(x1, y1, 2, 2, C.cream);
