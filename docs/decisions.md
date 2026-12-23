@@ -28,3 +28,13 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #1142 (the To-do tab's Catch up), https://github.com/Night-Roll-App/night-roll/issues/29
 
 <!-- decision 2026-12-21 #1142 -->
+
+## 2026-12-22
+
+### Open the Retro format-test PRs (night-roll first, then retro-player)
+
+- Worth knowing: your to-do, done by Claude
+- Why: the owner #1935: every Retro format now has a real-file test (30/30 pass). The safety check refused to let Claude open the PR; I must not work around it
+- Link back: to-do #1998 (the To-do tab's Catch up), https://github.com/Night-Roll-App/night-roll/pull/new/format-tests
+
+<!-- decision 2026-12-22 #1998 -->
