@@ -500,6 +500,14 @@ export async function droppedFiles(dt) {
   for (const e of entries) await walk(e, e ? e.name : "", 0);
   return out;
 }
+// A lone archive is listed before the import screen: "Opening X…" with a Stop on the info line (a big one is not a dead
+// pause that cannot be ended). Stop ends the unpacker (archive.js isAborted). → whether it holds chip music, or null when stopped.
+async function listedChip(file, name) {
+  let stopped = false;
+  setInfo("Opening " + name + "…", null, () => { stopped = true; });
+  try { return await archiveHasChip(file, name, (a, b) => pickedRange(file, a, b), NOT_CHIP, () => stopped); }
+  catch (err) { if (stopped) { setInfo("Stopped opening " + name + "."); return null; } throw err; }
+}
 // a picked file that opens as a game of its own: a zip, or a .7z/.rar/.rsn (src/import/archive.js), by name or first bytes
 export function isPack(f) { return !!f && (packName(f.name) || (f.bytes ? isZip(f.bytes) || isArchive(f.bytes) : false)); }
 // Stop import ends an unpack in the middle: tied to the queue that started it (a newer pick or a resume taking S.impQueue
@@ -533,8 +541,7 @@ export async function openPickedFileList(files) { // File objects from the picke
   // one .7z/.rar/.rsn picked alone is listed first: chip music goes through the queue, as a zip of it does; an archive
   // of only MIDI, SoundFonts or recordings is read whole (as such a zip is); one that cannot be read gets its ✗ card there
   if (PLAYER && packs && !queue && archiveName(files[0].name)) {
-    setInfo("Opening " + files[0].name + "…"); // the listing before the import screen: a line, so a big one is not a dead pause
-    try { queue = await archiveHasChip(files[0], files[0].name, (a, b) => pickedRange(files[0], a, b), NOT_CHIP); }
+    try { queue = await listedChip(files[0], files[0].name); if (queue === null) return; } // Stop on the line: the unpacker is ended, nothing opens
     catch (err) { if (!err.archive) { setInfo(files[0].name + ": couldn't read it (" + err.message + ")"); return; } queue = true; } // one that cannot be opened gets its card (✗ and why) on the import screen, as in a folder
     if (/^Opening /.test(S.infoFull || "")) setInfo(""); // the listing is over: no stale "Opening …" over the Library
   }
@@ -1002,19 +1009,34 @@ export async function archivePickAlbums(file, name, only) {
     if (total > archiveLimits().unpacked) throw archiveError("unpacked", name);
     const whole = total <= cap;
     const pieces = whole ? [{items: kept, suffix: ""}] : packPieces(kept.filter(k => k.en.usize <= cap || !skipped.push(k.p + " (too big to read at once)")), cap, skipped);
-    const albums = [];
-    for (let c = 0; c < pieces.length; c++) {
-      if (!whole && only != null && c !== only) continue;
-      shown(0);
-      const got = pieces[c].items.length ? await a.extract(pieces[c].items.map(k => k.p), shown) : [];
+    // One walk of the archive for every piece wanted (each extract walks it from the start, so a piece at a time was
+    // quadratic): the files arrive in the archive's order and a piece is built as soon as all of its files are in.
+    const todo = pieces.map((p, c) => c).filter(c => whole || only == null || c === only);
+    const wantBy = new Map(), box = new Map(), built = new Map();
+    for (const c of todo) {
+      box.set(c, {files: [], left: new Set(pieces[c].items.map(k => k.p)).size});
+      for (const k of pieces[c].items) { if (!wantBy.has(k.p)) wantBy.set(k.p, []); wantBy.get(k.p).push(c); }
+    }
+    const build = async (c, got) => {
       const loaded = got.map(f => ({name: f.path.split("/").pop(), bytes: f.bytes, dir: f.path.split("/").slice(0, -1).join("/"), zip: name}));
       const all = await nsfeExpand(loaded);
       const chips = all.filter(x => /\.m3u8?$/i.test(x.name) || chipKindOf(x.bytes, x.name));
       const as = chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [];
-      if (whole) albums.push(...as);
-      else as.forEach((al, k) => { al.chunk = c; al.chunkPart = k; al.label += pieces[c].suffix; albums.push(al); });
+      if (!whole) as.forEach((al, k) => { al.chunk = c; al.chunkPart = k; al.label += pieces[c].suffix; });
+      built.set(c, as);
       await yieldTask();
-    }
+    };
+    let chain = Promise.resolve(), failed = null;
+    const queueBuild = c => { const got = box.get(c).files; box.delete(c); chain = chain.then(() => failed ? null : build(c, got)).catch(err => { failed = failed || err; }); };
+    shown(0);
+    for (const c of todo) if (!box.get(c).left) queueBuild(c);
+    if (wantBy.size) await a.extract([...wantBy.keys()], shown, f => {
+      for (const c of wantBy.get(f.path) || []) { const bx = box.get(c); if (!bx) continue; bx.files.push(f); if (--bx.left === 0) queueBuild(c); }
+    });
+    await chain;
+    if (failed) throw failed;
+    const albums = [];
+    for (const c of todo) albums.push(...(built.get(c) || []));
     return {albums, skipped};
   } finally {
     a.close();
@@ -1430,8 +1452,7 @@ export async function nativeIncoming(batch) {
     const refs = list.length && list.every(e => packName(e.name)) ? list.map(e => folderRef({...e, path: e.name})) : null;
     let chip = false;
     if (refs && refs.length === 1 && archiveName(refs[0].name)) {
-      setInfo("Opening " + refs[0].name + "…");
-      try { chip = await archiveHasChip(refs[0], refs[0].name, (a, b) => pickedRange(refs[0], a, b), NOT_CHIP); }
+      try { chip = await listedChip(refs[0], refs[0].name); if (chip === null) return false; }
       catch (err) { if (!err.archive) { setInfo(refs[0].name + ": couldn't read it (" + err.message + ")"); return false; } chip = true; } // the import screen shows its card, ✗ and why
       if (/^Opening /.test(S.infoFull || "")) setInfo("");
     } else if (refs) chip = refs.length > 1 || await shellZipIsChip(refs[0]);

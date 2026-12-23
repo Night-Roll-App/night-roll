@@ -225,3 +225,22 @@ test("the PPM model decodes a 7-Zip PPMd stream byte for byte under memory press
   for (let i = 0; i < out.length; i++) out[i] = m.decodeSymbol();
   assert.equal(sha(out), "2e48050e252a150a51c9ab3f0dee43a2f7b5bd8dbac7435881b4b3eb7210de1c");
 });
+
+test("an entry of 2 GB or more is listed at its real size (archive_entry_size is an int64; the number cwrap gave it negative, read as empty)", async () => {
+  const three = 3_000_000_000, asInt32 = three | 0; // what the wasm hands back as its low word: negative
+  assert.ok(asInt32 < 0);
+  const st = createArchiveState(), out = [];
+  const fakeM = {
+    HEAPU8: new Uint8Array(64),
+    cwrap: name => ({
+      archive_open: () => 1, get_next_entry: (() => { let n = 0; return () => (n++ ? 0 : 7); })(), archive_read_data_skip: () => 0,
+      archive_close: () => {}, archive_entry_size: () => asInt32, archive_entry_pathname: () => "Set/big.bin", archive_entry_filetype: () => 0o100000,
+      archive_entry_is_encrypted: () => 0, archive_error_string: () => "", malloc: () => 8, free: () => {}, get_filedata: () => 0,
+    })[name],
+  };
+  await handleOpen(st, {size: 4}, m => out.push(m), async () => async () => fakeM);
+  handlePiece(st, {at: 0, bytes: new Uint8Array(4)}, m => out.push(m));
+  handleList(st, {req: 1, maxEntries: 10}, m => out.push(m));
+  const listed = out.at(-1);
+  assert.deepEqual(listed.entries, [{path: "Set/big.bin", size: three, file: true, enc: false}]);
+});
