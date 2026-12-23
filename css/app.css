@@ -1856,6 +1856,11 @@
   #playerlist button.pssys:active { transform: none; filter: none; background: var(--panel2); }
   #playerbody .pssortrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #playerbody .psfoldall { flex: none; min-height: 36px; padding: 4px 12px; background: none; border: 0; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; }
+  /* a touch screen: the Library's controls are full 44 pt targets (style guide; review #2331) */
+  @media (pointer: coarse) {
+    #playertabs button, #playerbody #playersearch, #playerbody .psjumpchip, #playerbody .pssort button, #playerbody .psfoldall { min-height: 44px; }
+  }
+  @media (max-width: 360px) { body #playersheet #playerhead { gap: 4px 6px; } body #playersheet #playerimport { padding: 6px 10px; } } /* 320: Playlists and Settings fit beside search and Import */
   .psrow { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--grid); }
   #playerbody .psrowmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px; background: none; border: 0; border-radius: 0;
                            text-align: left; font-family: var(--sans); color: var(--text); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -2229,8 +2234,3 @@
 #helptabs button.on{background:var(--gold);color:#151520;border-color:var(--gold);font-weight:600}
 .sheet.help .hsec{display:none}
 .sheet.help .hsec.on{display:block}
-  /* a touch screen: the Library's controls are full 44 pt targets (style guide; review #2331) */
-  @media (pointer: coarse) {
-    #playertabs button, #playerbody #playersearch, #playerbody .psjumpchip, #playerbody .pssort button, #playerbody .psfoldall { min-height: 44px; }
-  }
-  @media (max-width: 360px) { #playersheet #playerhead { gap: 4px 6px; } #playersheet #playerimport { padding: 6px 10px; } } /* 320: Playlists and Settings fit beside search and Import */
