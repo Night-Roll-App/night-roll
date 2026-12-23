@@ -1623,6 +1623,7 @@ function renderLibrary(body) {
     jump.innerHTML = ""; chips.clear(); jump.style.display = "none"; jumpAt.lit = null;
     const q = (S.player.search || "").trim();
     list.classList.toggle("psgrid", playerLibView() === "grid" && !(q && !playerSystemQuery(q.toLowerCase().replace(/\s+/g, " ")))); // a text search lists rows: its song hits sit under their game
+    sortRow.style.display = q ? "none" : ""; // a search: its matches right under the field (review #2331: at 320 the order and view rows left room for one result)
     try { renderRows(); } finally { jumpSync(); playerCloudPaint(); }
   };
   const renderRows = () => {

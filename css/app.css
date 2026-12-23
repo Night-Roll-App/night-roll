@@ -1845,7 +1845,7 @@
   /* the jump bar: a chip per system, pinned at the top of the scroller, sideways-scrolling when they do not fit */
   /* the search and the jump bar pin together at the top of the scroller (Josh #2331); opaque, with a hairline under it,
      so no row shows through or runs into it */
-  #playerbody .pspin { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 4px; padding: 3px 0 4px; background: var(--panel); border-bottom: 1px solid var(--grid); }
+  #playerbody .pspin { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 4px; padding: 3px 3px 4px; background: var(--panel); border-bottom: 1px solid var(--grid); }
   #playerbody .psjump { display: flex; gap: 6px; padding: 2px 0 0; background: var(--panel); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   #playerbody .psjump::-webkit-scrollbar { display: none; }
   #playerbody .psjumpchip { flex: none; min-height: 40px; padding: 4px 14px; border-radius: 20px; font-family: var(--sans); font-size: 0.9375rem; white-space: nowrap; color: var(--dim); }
@@ -2129,6 +2129,9 @@
     #playersheet #playerhead { gap: 4px 8px; margin: 0 0 8px; padding-top: 0; padding-bottom: 8px; padding-left: 0; }
     #playersheet #playerimport { padding: 6px 12px; font-size: 0.9375rem; }
     #playertabs button { padding: 4px 10px; }
+    /* the header stays one line at 320 on every tab (review #2331): the tab name gives way (an ellipsis) before Import drops a row; Huge text still wraps */
+    body:not(.psbigtext) #playersheet #playerhead { flex-wrap: nowrap; }
+    body:not(.psbigtext) #playertitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #playersheet #playerhead { padding-right: 5rem; font-size: min(clamp(1.125rem, 5vw, 1.375rem), max(16px, calc((100vw - 24px - 5rem - 150px) / 4.6))); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6), and at Huge text it keeps to what is left beside Close: a word that cannot fit broke one letter to a line (#1173) */
     #playermenu.on { align-items: flex-end; padding: 0; z-index: 75; }
     #playermenu .sheet { width: 100%; max-width: none; max-height: 85dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
@@ -2226,3 +2229,8 @@
 #helptabs button.on{background:var(--gold);color:#151520;border-color:var(--gold);font-weight:600}
 .sheet.help .hsec{display:none}
 .sheet.help .hsec.on{display:block}
+  /* a touch screen: the Library's controls are full 44 pt targets (style guide; review #2331) */
+  @media (pointer: coarse) {
+    #playertabs button, #playerbody #playersearch, #playerbody .psjumpchip, #playerbody .pssort button, #playerbody .psfoldall { min-height: 44px; }
+  }
+  @media (max-width: 360px) { #playersheet #playerhead { gap: 4px 6px; } #playersheet #playerimport { padding: 6px 10px; } } /* 320: Playlists and Settings fit beside search and Import */
