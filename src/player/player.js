@@ -853,6 +853,7 @@ export function playerSheetRender() {
   const body = $("playerbody"); if (!body) return;
   S.player.tab = playerTabOf(S.player.tab);
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
+  playerTabsInView();
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
   body.innerHTML = ""; S.player.jumpSync = null; S.player.cloudBox = null; // the Library's list sets them again
   S.player.hearts = new Map(); // the page's hearts register again as they are made (psHeart)
@@ -864,6 +865,31 @@ export function playerSheetRender() {
   else if (tab === "tracks") renderTracks(body);
   else if (tab === "settings") renderSettings(body);
   else renderHelp(body);
+}
+// The tabs are one line that scrolls sideways on a phone (Josh #2331: two rows of tabs ate the screen). The lit tab is
+// kept in sight, and a fade on an edge says more tabs lie that way (#1135: a scroll row nobody could see scroll hid Help).
+export function playerTabsFade() {
+  const tabs = $("playertabs"); if (!tabs || !tabs.classList) return;
+  const left = tabs.scrollLeft || 0, room = (tabs.scrollWidth || 0) - (tabs.clientWidth || 0);
+  tabs.classList.toggle("psmoreleft", left > 1);
+  tabs.classList.toggle("psmoreright", room - left > 1);
+}
+export function playerTabsInView() {
+  const tabs = $("playertabs"), b = $("ptab-" + S.player.tab);
+  if (tabs && b && tabs.clientWidth) { // never scrollIntoView: it moves the sheet
+    const l = b.offsetLeft - tabs.offsetLeft, r = l + b.offsetWidth;
+    if (l < tabs.scrollLeft) tabs.scrollLeft = Math.max(0, l - 24); else if (r > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = r - tabs.clientWidth + 24;
+  }
+  playerTabsFade();
+}
+// the header's magnifier: from any tab or page, the Library's list with its search field focused (it is pinned at the
+// top of the list, so a long library never has to be scrolled back up or folded to reach it — Josh #2331)
+export function playerSearchTap() {
+  S.player.tab = "library"; S.player.libFrom = null; S.player.mark = null; S.covers.pick = null;
+  if (S.player.libGame) { S.player.libGame = null; playerPrefsSave(); }
+  playerSheetRender();
+  const s = $("playersearch"); if (!s) return;
+  try { s.focus({preventScroll: true}); if (s.value) s.select(); } catch (err) {}
 }
 // the bar's icon shapes (index.html), for buttons this module builds itself
 const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>',
@@ -1479,8 +1505,12 @@ function renderLibrary(body) {
   if (S.player.libGame) { S.player.libGame = null; playerPrefsSave(); } // a game that went (removed, replaced) leaves the list; saved only on a change (a list re-renders on every job change)
   S.player.libFocus = false;
   const search = document.createElement("input"); search.type = "search"; search.id = "playersearch"; search.placeholder = "Games, songs, composers"; search.value = S.player.search || ""; search.setAttribute("aria-label", "Search the library");
-  search.addEventListener("input", () => { S.player.search = search.value; renderList(); });
-  body.appendChild(search);
+  search.addEventListener("input", () => { S.player.search = search.value; renderList(); body.scrollTop = 0; }); // typed deep in the list: the matches start at the top
+  // the search field and the jump bar under it pin together at the top of the scroller (Josh #2331: with a big library
+  // the search was only reached by scrolling all the way up); system headings pin under both (--psjump)
+  const pin = document.createElement("div"); pin.className = "pspin"; pin.id = "playerpin";
+  pin.appendChild(search);
+  body.appendChild(pin);
   const seg = (label, opts, cur, set) => { // a two-way switch: A–Z | By system, List | Grid
     const g = document.createElement("div"); g.className = "seg2 pssort"; g.setAttribute("role", "group"); g.setAttribute("aria-label", label);
     for (const [text, val] of opts) {
@@ -1507,14 +1537,14 @@ function renderLibrary(body) {
   // the list, pinned at the top of the scroller; the chip of the system in view is lit. Under it each system's heading
   // pins too (css, at --psjump = the bar's height), so its fold is always in reach.
   const jump = document.createElement("div"); jump.id = "playerjump"; jump.className = "psjump"; jump.setAttribute("role", "group"); jump.setAttribute("aria-label", "Jump to a system"); jump.style.display = "none";
-  body.appendChild(jump);
+  pin.appendChild(jump); // in the pinned block, under the search
   const chips = new Map(), jumpAt = {id: null, top: 0, lit: null};
-  const pinLine = () => body.getBoundingClientRect().top + (jump.style.display === "none" ? 0 : jump.offsetHeight || 0);
+  const pinLine = () => body.getBoundingClientRect().top + (pin.offsetHeight || 0);
   const natTop = id => sysMarks.get(id).getBoundingClientRect().top; // where the heading sits unpinned: an empty mark before it (a pinned heading reports the line it is held at)
   const headToLine = id => { body.scrollTop = Math.max(0, (body.scrollTop || 0) + natTop(id) - pinLine()); };
   const jumpSync = () => {
     const shown = jump.style.display !== "none";
-    if (list.style.setProperty) list.style.setProperty("--psjump", (shown ? jump.offsetHeight || 0 : 0) + "px");
+    if (list.style.setProperty) list.style.setProperty("--psjump", (pin.offsetHeight || 0) + "px");
     if (!shown) return;
     const line = pinLine() + 1; let cur = null;
     for (const [id, h] of sysHeads) { if (cur === null || h.getBoundingClientRect().top <= line) cur = id; }
@@ -2430,6 +2460,7 @@ export const PLAYER_HELP_ACTIONS = {
   show_up_next: {gloss: "Show Up next", run: () => playerSheetOpen("queue")},
   show_import_folder: {gloss: "Show the Import folder", run: () => { playerHelpShowEntry("import-folder"); inboxScan(false); }}, // the help entry; in the app, a look in the folder too
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
+  search_library: {gloss: "Search the Library", run: () => { playerSheetOpen("library"); playerSearchTap(); }}, // the list with its search field focused (#2331)
   library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); S.player.libGame = null; playerSheetOpen("library"); }}, // the list, not a game's page
   find_covers: {gloss: "Find covers", run: () => { coversScan("find"); playerSheetOpen("settings"); }},
   show_cover_settings: {gloss: "Open Settings › Covers", run: () => playerSheetOpen("settings")},
@@ -2574,6 +2605,9 @@ export function initPlayer1() {
   if (brand) playerBrandPaint(brand);
   $("playerlib").addEventListener("click", () => playerLibraryOpen());
   $("playerimport").addEventListener("click", () => playerImportTap());
+  $("playersearchbtn").addEventListener("click", () => playerSearchTap());
+  $("playertabs").addEventListener("scroll", playerTabsFade, {passive: true});
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerTabsFade);
   $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget && !(e.detail > 0 && playerHoldLifting())) playerMenuClose(); }); // the hold's own lift over the backdrop is not a dismiss (UI review 2)
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
   $("playermenu").addEventListener("keydown", e => { // Tab stays inside the open sheet (the bar's controls sit outside the inert page)

@@ -1784,10 +1784,15 @@
   #playerstatus:empty { display: none; }
   #playersheetstatus { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--grid); white-space: normal; }
   #playersheetstatus:empty { display: none; }
-  /* one quiet strip; at large text it scrolls sideways instead of wrapping */
-  /* the tabs wrap onto a second row when the text is too big for one (Huge text hid Help off the end of a scroll row nobody
-     could see scroll, #1135): every tab, Help included, is always on screen and tappable */
-  #playertabs { display: flex; gap: 2px; flex-wrap: wrap; padding: 3px; border-radius: 10px; background: var(--bg); }
+  /* one line of tabs that scrolls sideways (Josh #2331: on a phone they wrapped to two rows and ate the screen); a fade
+     on an edge says more tabs lie that way, and the lit tab is kept in sight (player.js playerTabsInView). At Huge text
+     (body.psbigtext) they wrap instead, so Help is never off the end of a row (#1135). */
+  #playertabs { display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 3px; border-radius: 10px; background: var(--bg); }
+  #playertabs::-webkit-scrollbar { display: none; }
+  #playertabs.psmoreright { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+  #playertabs.psmoreleft { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+  #playertabs.psmoreleft.psmoreright { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+  body.psbigtext #playertabs { flex-wrap: wrap; overflow-x: visible; -webkit-mask-image: none; mask-image: none; }
   #playertabs button { flex: 1 0 auto; min-height: 40px; padding: 4px 12px; background: none; border: 0; border-radius: 8px; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; white-space: nowrap; }
   #playertabs button.on { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--grid); }
   #playerbody { display: flex; flex-direction: column; gap: 6px; min-height: 40vh; }
@@ -1808,8 +1813,10 @@
   #playerbody > * { flex-shrink: 0; } /* the body scrolls: its rows keep their height (the A–Z switch was crushed at 150% text) */
   #playersheet > .sheet > .sheetx { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 3; }
   #playersheet > .sheet > .sheetx + h2 { margin-top: 0; }
-  #playersheet #playerhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding-right: 54px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
+  #playersheet #playerhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding-right: 72px; font-family: var(--sans); font-size: 1.75rem; font-weight: 700; letter-spacing: 0; color: var(--text); }
   #playertitle { flex: 1 1 auto; min-width: min(100%, min-content); overflow-wrap: break-word; } /* a word stays whole; Import drops to the next line rather than squeeze it (#1135) */
+  #playersheet #playersearchbtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; } /* Secondary: every tab and page reaches the Library search (Josh #2331) */
+  #playersheet #playersearchbtn .pico { width: 22px; height: 22px; }
   #playersheet #playerimport { flex: none; min-height: 44px; padding: 6px 16px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
   #playerbody input[type=search]::placeholder, #playerbody input[type=text]::placeholder { color: var(--dim); opacity: 1; } /* the style guide's dim, not the browser's grey */
   #playerbody p { overflow-wrap: anywhere; } /* a long web address (the licence link in About) wraps instead of scrolling the page sideways */
@@ -1836,7 +1843,10 @@
   #playerlist button.pssys { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 4px 6px; background: var(--panel); border: 0; border-radius: 0; text-align: left; -webkit-user-select: none; user-select: none;
                                position: sticky; top: var(--psjump, 0px); z-index: 1; } /* pinned under the jump bar while its games scroll: the fold stays in reach */
   /* the jump bar: a chip per system, pinned at the top of the scroller, sideways-scrolling when they do not fit */
-  #playerbody .psjump { position: sticky; top: 0; display: flex; z-index: 2; gap: 6px; padding: 4px 0; background: var(--panel); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  /* the search and the jump bar pin together at the top of the scroller (Josh #2331); opaque, with a hairline under it,
+     so no row shows through or runs into it */
+  #playerbody .pspin { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 4px; padding: 3px 0 4px; background: var(--panel); border-bottom: 1px solid var(--grid); }
+  #playerbody .psjump { display: flex; gap: 6px; padding: 2px 0 0; background: var(--panel); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   #playerbody .psjump::-webkit-scrollbar { display: none; }
   #playerbody .psjumpchip { flex: none; min-height: 40px; padding: 4px 14px; border-radius: 20px; font-family: var(--sans); font-size: 0.9375rem; white-space: nowrap; color: var(--dim); }
   #playerbody .psjumpchip.on { color: var(--gold); border-color: var(--gold); }
@@ -1941,7 +1951,7 @@
   #playerbody .pssong.on, #playerbody .pssong.on .psnum { color: var(--gold); font-weight: 600; }
   #playerbody .pssong.pshit { padding-left: 18px; }
   /* the game's page: ‹ Library · "…", the whole title, Play and Shuffle in words, the songs */
-  .psgamebar { display: flex; align-items: center; justify-content: space-between; min-height: var(--psbar, 44px); position: sticky; top: 0; z-index: 1; background: var(--panel); } /* ‹ Library stays in reach while the songs scroll; opaque, so no row shows through */
+  .psgamebar { display: flex; align-items: center; justify-content: space-between; min-height: var(--psbar, 44px); position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--grid); } /* ‹ Library stays in reach while the songs scroll; opaque, so no row shows through */
   #playerbody .psback { min-height: 44px; padding: 6px 2px; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1.0625rem; }
   .psgamepage { display: flex; flex-direction: column; gap: 14px; }
   .psgameside { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
@@ -2115,7 +2125,11 @@
     #playerclose { min-height: 44px; padding: 4px 12px; font-weight: 600; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1rem; }
     #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
     #playersheet > .sheet > .sheetx { top: max(12px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
-    #playersheet #playerhead { padding-right: 5.5rem; font-size: min(clamp(1.25rem, 5.5vw, 1.75rem), max(16px, calc((100vw - 24px - 5.5rem) / 4.6))); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6), and at Huge text it keeps to what is left beside Close: a word that cannot fit broke one letter to a line (#1173) */
+    /* a slim header (Josh #2331): the tab name at headline-ish size, then search and ＋ Import on the same line */
+    #playersheet #playerhead { gap: 4px 8px; margin: 0 0 8px; padding-top: 0; padding-bottom: 8px; padding-left: 0; }
+    #playersheet #playerimport { padding: 6px 12px; font-size: 0.9375rem; }
+    #playertabs button { padding: 4px 10px; }
+    #playersheet #playerhead { padding-right: 5rem; font-size: min(clamp(1.125rem, 5vw, 1.375rem), max(16px, calc((100vw - 24px - 5rem - 150px) / 4.6))); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6), and at Huge text it keeps to what is left beside Close: a word that cannot fit broke one letter to a line (#1173) */
     #playermenu.on { align-items: flex-end; padding: 0; z-index: 75; }
     #playermenu .sheet { width: 100%; max-width: none; max-height: 85dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   }
