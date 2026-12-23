@@ -1,0 +1,1 @@
+- Retro Library on a phone: the search field stays pinned at the top of the list with the system chips, a magnifier beside ＋ Import opens it from any tab or game page, the tabs are one line that swipes sideways, and the header is slimmer (#2331)

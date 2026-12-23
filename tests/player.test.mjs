@@ -191,7 +191,8 @@ test("Library systems fold: a heading is a button (aria-expanded) that folds its
   assert.match(css, /button\.pssys\[aria-expanded="false"\]::before \{ content: "▸"; \}/);
   assert.match(css, /button\.pssys \{[^}]*min-height: 44px/, "a full-size tap target");
   assert.match(css, /button\.pssys \{[^}]*position: sticky; top: var\(--psjump, 0px\)/, "a heading pins under the jump bar while its games scroll");
-  assert.match(css, /\.psjump \{ position: sticky; top: 0;[^}]*overflow-x: auto/, "the bar pins at the top and scrolls sideways");
+  assert.match(css, /\.pspin \{ position: sticky; top: 0;[^}]*background: var\(--panel\); border-bottom: 1px solid var\(--grid\)/, "the search and the bar pin together at the top, opaque (#2331)");
+  assert.match(css, /\.psjump \{ display: flex;[^}]*overflow-x: auto/, "the bar scrolls sideways");
   assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /const h = document.createElement\("button"\); h.className = "pshead pssys"/, "the heading is a real button (the harness has no tagName)");
 });
 
@@ -633,15 +634,37 @@ test("Library … list is one modal with the sheet: inside #playersheet, focus g
   assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), false);
 });
 
+// Josh #2331 (Retro on his iPhone): "I can't get to the search without scrolling all the way up which is difficult with
+// my huge library". The header's magnifier reaches it from any tab or game page; the field is pinned with the jump bar.
+test("Library search from anywhere (#2331): the header's search button leaves a game page or another tab for the list, the field pinned at the top with the jump bar; a search lists every system's matches unfolded", async () => {
+  const cat = 'S.CATALOG = {"Mega Man 2": [["Wily Stage", "albums/nes/mega-man-2/wily.mid"]], "Contra": [["Jungle", "albums/nes/contra/jungle.mid"]], "Final Fantasy VII": [["Prelude", "albums/ps1/ff7/prelude.mid"]], "Chrono Trigger": [["Wind Scene", "albums/snes/ct/wind.mid"]]}';
+  const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
+  const app = await createApp({edition: "player", storage: {"nr-player-libby": "system", "nr-player-folded": '["nes","ps1","snes"]'}});
+  app.run(cat);
+  app.run('S.currentPath = null; S.player.search = ""; S.player.libGame = "pub:Contra"; S.player.tab = "settings"; playerSheetOpen("settings")');
+  assert.equal(app.run("S.player.tab"), "settings");
+  app.run("playerSearchTap()");
+  assert.equal(app.run("S.player.tab"), "library", "the Library tab");
+  assert.equal(app.run("S.player.libGame"), null, "the list, not the game page it was on");
+  const pin = j(app.run(`(() => { ${walk} const p = find(document.getElementById("playerbody"), "pspin")[0]; return p ? p.children.map(c => c.id) : null; })()`));
+  assert.deepEqual(pin, ["playersearch", "playerjump"], "the search and the jump bar share the pinned block");
+  app.run('S.player.search = "e"; playerSheetRender()');
+  const heads = j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssys").map(h => h.textContent); })()`));
+  assert.deepEqual(heads, ["NES · 2 games", "PS1 · 1 game", "SNES · 1 game"], "every folded system's matches, without unfolding them");
+  assert.equal(app.run('localStorage.getItem("nr-player-folded")'), '["nes","ps1","snes"]', "the folds are kept for after the search");
+  const html = readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /<button id="playersearchbtn" aria-label="Search the library">/, "a named button: VoiceOver reads what it does");
+});
 test("Library sheet (retro-ui plan step 1): the header — tab name, ＋ Import, Close — and the tabs never scroll, the body does; Old versions lines wrap; the sliders take our accent", async () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), src = readFileSync(path.join(root, "src/player/player.js"), "utf8");
-  assert.match(html, /<h2 id="playerhead"><span class="wmtitle" id="playertitle">Library<\/span><button id="playerimport" class="primary" aria-label="Import">＋ Import<\/button><\/h2>/);
+  assert.match(html, /<h2 id="playerhead"><span class="wmtitle" id="playertitle">Library<\/span><button id="playersearchbtn" aria-label="Search the library">.*?<\/button><button id="playerimport" class="primary" aria-label="Import">＋ Import<\/button><\/h2>/);
   assert.match(html, /id="playermenu" style="z-index:75"/, "the … list sits over the full-screen Library (70), under the confirm sheet (80)");
   assert.match(css, /body\[data-edition="player"\] #playersheet > \.sheet \{ position: relative; overflow: hidden; overflow: clip; \}/, "the sheet itself does not scroll — clip: not even scrollIntoView can move it");
   assert.match(css, /body\[data-edition="player"\] #playerbody \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/, "its body does");
   assert.match(css, /#playersheet > \.sheet > \.sheetx \{ position: absolute;/, "Close stays put over the header, never over a row");
-  assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: wrap;/, "tabs wrap onto a second row at Huge text, so Help is never off-screen (#1135)");
-  assert.doesNotMatch(css, /#playertabs \{[^}]*overflow-x/, "no hidden sideways scroll");
+  assert.match(css, /#playertabs \{ display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto;/, "one line of tabs that scrolls sideways on a phone (#2331)");
+  assert.match(css, /#playertabs\.psmoreright \{[^}]*mask-image: linear-gradient/, "a fade says more tabs lie that way (#1135: a scroll nobody could see)");
+  assert.match(css, /body\.psbigtext #playertabs \{ flex-wrap: wrap; overflow-x: visible;/, "tabs wrap onto a second row at Huge text, so Help is never off-screen (#1135)");
   assert.match(css, /#confirmsheet \.sheetgrip \{ display: none; \}/, "the confirm question has no resize corner (#1135)");
   assert.match(css, /#playersheet input\[type=range\] \{ accent-color: var\(--accent\); \}/);
   assert.match(src, /t\.className = "meta pstatus psold"/, "Old versions: .pstatus wraps (.meta is nowrap)");
@@ -866,7 +889,7 @@ test("player: Up next lists what follows this song (repeat all wraps, repeat off
   assert.doesNotMatch(src, /" track" \+ \(next\.length/);
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /\.psgamepage\.psgametall > \.psgameside \{ position: static/); // a column taller than the page scrolls (#1173)
-  assert.match(css, /#playersheet #playerhead \{ padding-right: 5\.5rem; font-size: min\(/); // the phone title shrinks to what is left beside Close
+  assert.match(css, /#playersheet #playerhead \{ padding-right: 5rem; font-size: min\(/); // the phone title shrinks to what is left beside Close
   assert.match(src, /Plays after this song\. Starting a song lines up the rest of/);
   assert.match(css, /#playersearch::placeholder \{ font-size: min\(1em, calc\(\(100vw/); // the Library search hint shrinks to the phone's width at Huge text
   assert.match(css, /max-width: min\(280px, 30dvh, var\(--pscoverfit, 280px\)\)/); // a column a little over gives its height back through the cover
