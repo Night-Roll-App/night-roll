@@ -97,10 +97,10 @@ async function helpers(page) {
   });
 }
 const note = (p, t, d, v = 110) => ({ t, d, p, v });
-// the File → Download audio button's handler (a script click on #filedlaudio, the menu itself is not opened): the file
+// File → Download audio… → Full mix → Download (script clicks on the row and the window's button, the menu itself is not opened): the file
 // it hands over (a browser download), as base64. A .wav name means the offline bounce made it, not the real-time fallback.
 async function downloadAudio(page) {
-  const [d] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.evaluate(() => document.getElementById("filedlaudio").click())]);
+  const [d] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.evaluate(() => { document.getElementById("filedlaudio").click(); document.getElementById("daGo").click(); })]);
   expect(d.suggestedFilename()).toMatch(/\.wav$/);
   const bytes = readFileSync(await d.path());
   expect(bytes.toString("latin1", 0, 4) + bytes.toString("latin1", 8, 12)).toBe("RIFFWAVE");

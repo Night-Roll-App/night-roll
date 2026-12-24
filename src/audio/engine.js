@@ -232,7 +232,8 @@ export function pluckBuffer(p) {
   const buf = S.audio.createBuffer(1, Math.ceil(sr * 2), sr);
   const ch = buf.getChannelData(0);
   const dl = new Float32Array(N);
-  for (let i = 0; i < N; i++) dl[i] = Math.random() * 2 - 1;
+  const rnd = reverbNoise(0x9A7C + p); // seeded per pitch: the cache empties past 40 pitches, and a stem's pluck must be the mix's (audio/stems.js)
+  for (let i = 0; i < N; i++) dl[i] = rnd() * 2 - 1;
   let idx = 0;
   for (let i = 0; i < ch.length; i++) {
     const cur = dl[idx], nxt = dl[(idx + 1) % N];

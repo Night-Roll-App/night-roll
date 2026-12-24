@@ -224,12 +224,6 @@ import { ghHeaders } from "../audio/chip.js";
 import { editHereNow } from "../session/files.js";
 import { saveVersion } from "../session/files.js";
 import { openVersionsSheet } from "./sheets.js";
-import { ensureAudio } from "../audio/engine.js";
-import { resumeAudio } from "../audio/engine.js";
-import { renderSongOffline } from "../audio/bounce.js";
-import { audioBufferToWav } from "../audio/bounce.js";
-import { recordRealtimeAudio } from "../audio/bounce.js";
-import { deliverAudioFile } from "../audio/bounce.js";
 import { openSyncSheet } from "./sheets.js";
 import { EDITION } from "../edition.js";
 import { PLAYER } from "../edition.js";
@@ -2578,31 +2572,7 @@ export function initChrome12() {
     closeFileMenus();
     openVersionsSheet();
   });
-  document.getElementById("filedlaudio").addEventListener("click", async () => {
-    if (!S.song) return;
-    closeFileMenus();
-    if (S.exporting) { setInfo("already exporting — it finishes when the song does"); return; }
-    albumClear();
-    S.exporting = true;
-    let result = null, method = "offline";
-    try {
-      ensureAudio();
-      await resumeAudio();
-      const off = await renderSongOffline();
-      if (off.ok) {
-        result = {blob: new Blob([audioBufferToWav(off.buffer)], {type: "audio/wav"}),
-                  name: (S.songKey ? S.songKey.split("/").pop().replace(/\.mid$/, "") : "song") + ".wav"};
-      } else {
-        logDebug("Download audio: offline bounce unavailable (" + off.why + ") — falling back to the real-time recorder");
-        method = "realtime";
-        result = await recordRealtimeAudio();
-      }
-    } finally { S.exporting = false; }
-    if (!result) return; // recordRealtimeAudio already said why (no MediaRecorder either)
-    try { await deliverAudioFile(result.blob, result.name); }
-    catch (err) { logErr("Download audio: " + (err && err.message || err)); return; }
-    setInfo((method === "offline" ? "audio bounced: " : "audio saved: ") + result.name + " (" + Math.round(result.blob.size / 1024) + " KB)");
-  });
+  // File ▾ → Download audio… is session/export-audio.js's (initExportAudio1): the #dlaudiosheet overlay, full mix or stems
   document.getElementById("filedlmid").addEventListener("click", () => {
     if (!S.song) return;
     const a = document.createElement("a");

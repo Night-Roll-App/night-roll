@@ -34,6 +34,7 @@ import { askWriteNotes } from "./tools.js";
 import { askCopyBars } from "./tools.js";
 import { stemsSplitOpenSong, STEMS_MODELS, STEMS_DRUMS, STEMS_PRESETS } from "../import/stems.js";
 import { exportReqFromWords, runExportRequest } from "../session/export-score.js";
+import { audioStemsStart } from "../session/export-audio.js";
 import { askFindTrackIndex } from "./tools.js";
 import { askInsertBars } from "./tools.js";
 import { askDeleteBars } from "./tools.js";
@@ -484,6 +485,11 @@ export const ASK_ACTIONS = [
      if (!out) throw new Error(S.statusHistory.length ? S.statusHistory[S.statusHistory.length - 1].text : "nothing exported"); // the refusal the run put on the status line
      return out.line;
    }},
+  // ---- Stems out (night-roll#60, docs/plans/2026-12-24-stems-export.md): no song edit, so no gate and no undo
+  {name: "export_stems", args: "all?", gloss: "one WAV per track or console voice, as a zip",
+   example: "Export the stems of this song.", say: "Say it; add \"all tracks\" to include the muted and hidden ones.",
+   spec: "export_stems {all?}: exports the open song the way File → Download audio… → Stems does: one WAV per track, or per console voice on a game recording, all as long as the full mix and starting with it, named with the track's number and name, in ONE zip (\"<song> stems.zip\"). The tracks heard now go in: muted, not-soloed and hidden ones are left out unless all is true. Each stem carries its fader, pan, EQ and reverb; together they add up to the full mix. Answers at once: the Download audio window opens with the progress and Cancel, and the zip goes to the share sheet (iPad) or downloads (browser) when it is done; a long song takes a while, and play waits until then. The song is not changed. Not split_stems, which takes a RECORDING apart into notes on the Mac.",
+   run(a) { return audioStemsStart(askActGiven(a.all) && askActTruthy(a.all)); }},
   // ---- import a folder (nr plans/2026-12-04-import-folder.md 4.3): the iPad app's Import › Choose a folder… — the system's
   // folder picker needs his tap, so this only opens it. The web has no folder import in the editor yet: it opens Import….
   {name: "import_folder", args: "", gloss: "open Import a folder… — the user picks the folder", song: false,

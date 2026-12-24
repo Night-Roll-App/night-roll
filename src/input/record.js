@@ -20,6 +20,7 @@ import { stop } from "../audio/transport.js";
 import { editableSong } from "../model/song.js";
 import { applyInst } from "../ui/chrome.js";
 import { play } from "../audio/transport.js";
+import { stemsHold } from "../audio/transport.js";
 import { tickToSec } from "../midi/parse.js";
 import { curTick } from "../render/roll.js";
 import { micRecordTap, micBusyTap, micFinish } from "./mic.js";
@@ -263,6 +264,7 @@ export function initRecord1() {
     if (S.micTake && !S.recording) { micBusyTap(); return; } // a mic take opening (cancel) or still being stored (refuse)
     if (S.recording || S.playing) { stop(); return; } // ● while rolling = stop (commits the take)
     if (!S.song || !editableSong()) { setInfo("recording works on your own songs"); return; }
+    if (stemsHold("Record")) return; // play() refuses too: armed with no transport, the next pass's stop() would write the take into the song
     const sel = S.song.tracks[S.selTrack];
     if (sel && sel.kind === "audio") { await micRecordTap(S.selTrack); return; } // an audio track records the microphone
     if (!S.instOpen) { S.instOpen = true; localStorage.setItem("ff1roll-inst-open", "1"); applyInst(); }

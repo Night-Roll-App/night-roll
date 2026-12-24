@@ -348,7 +348,7 @@
     cursor: pointer;
     min-height: 36px;
   }
-  .chip .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+  .chip .dot, .dafile .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
   .chip.muted { opacity: 0.35; }
   .chip.selected { border-color: var(--gold); }
   .chip .solo {
@@ -1016,6 +1016,23 @@
   #exportsheet label.excheck input { font-size: inherit; accent-color: var(--accent); width: 1.15em; height: 1.15em; flex: none; margin: 0; }
   #exportsheet .excapo { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; } /* the capo label wraps with its select, never alone */
   #exportsheet label.excheck .dim { color: var(--dim); }
+  /* Download audio (#dlaudiosheet): the stems list, one file name a line, and the run's bar */
+  #dlaudiosheet .seg button { min-height: 44px; padding: 8px 14px; }
+  #dlaudiosheet label.excheck { display: flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--mono); font-size: 0.8125rem; }
+  #dlaudiosheet label.excheck input { accent-color: var(--accent); color-scheme: dark; width: 1.15em; height: 1.15em; flex: none; margin: 0; }
+  #daAbout, #daLine, #daEnd { color: var(--text); font-size: 0.8125rem; line-height: 1.45; }
+  #daEnd.ok { color: var(--ok); }
+  #dlaudiosheet .dim, #dlaudiosheet .dawhy { color: var(--dim); }
+  #daList { max-height: 40vh; overflow-y: auto; border: 1px solid var(--grid); border-radius: 6px; padding: 4px 12px; }
+  .dafile { display: flex; align-items: center; gap: 8px; min-height: 32px; font-family: var(--mono); font-size: 0.8125rem; }
+  .dafile .daname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .dafile.off .daname { color: var(--dim); }
+  .dafile.off .dot { opacity: 0.45; }
+  #dlaudiosheet #daGo, #daCancel { min-height: 44px; padding: 8px 14px; border-radius: 10px; }
+  #daGo:disabled { background: var(--panel2); color: var(--dim); }
+  #daRun .row { justify-content: space-between; flex-wrap: nowrap; margin-top: 8px; }
+  #daRun .jobbar { flex: none; width: 100%; }
+  #daRun .jobbar > div { transition: none; background: var(--accent); } /* the render keeps the page busy: an eased bar trailed its own percent */
   #exTuningRow.off select, #exTuningRow.off .lbl { opacity: 0.45; }
   .sheet input[type=number], .sheet input[type=password], .sheet input[type=text], .sheet textarea {
     font-family: var(--mono);

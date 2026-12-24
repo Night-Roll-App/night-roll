@@ -436,6 +436,7 @@ export function chipPartTrack(name) {
 export function chipPartSrc(name, buffer, rate = S.playRate) {
   const ti = chipPartTrack(name);
   if (ti < 0) return null;
+  if (chip.stem && (chip.stem.only ? name !== chip.stem.only : chip.stem.skip.includes(name))) return null; // one stem of a stems export (bounce.js)
   const vv = S.song.tracks[ti].voice;
   if (vv && vv !== "auto") return null; // explicit instrument choice overrides the chip for this track
   const src = S.audio.createBufferSource();
