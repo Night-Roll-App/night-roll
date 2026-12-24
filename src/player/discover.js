@@ -1,0 +1,226 @@
+// src/player/discover.js (layer 4) — the Retro Player's Discover tab (retro-player#28): music that ships in the app, so a
+// fresh install plays something with one tap and no network. The tracks are hand-picked and openly licensed (CC0, CC BY,
+// MIT); albums/discover/catalogue.json names each one's maker, licence and source, and tests/discover-catalogue.test.mjs
+// fails when a track lacks the saved copy of the page its licence is stated on. tools/discover/build.mjs makes the files.
+//
+// Discover sits beside the Library and never changes it: a track is in the Library only once it is kept (Keep: a list of
+// paths on this device), as a game of its system, so By system and search treat it as any other. An unkept track still
+// has a game to belong to (discoverGameOf) for the bar, Up next, hearts and playlists.
+//
+// While a Discover track is open the player shows its credit in a strip (a tap opens the licence, in the app) and, over
+// the roll, one lane of notes per voice (./lanes.js). The user's own songs keep the roll as it was.
+import { S } from "../state.js";
+import { PLAYER } from "../edition.js";
+import { readData } from "../platform/folder.js";
+import { recentSongs } from "../platform/base.js";
+import { setInfoImpl as setInfo } from "../ui/chrome.js";
+import { setControl } from "../ui/controls.js";
+import { PLAYER_SYSTEMS, playerQueueStart, playerSheetOpen, playerSheetRender, playerBar, playerFavSet, coverEl, pico, PICO, head } from "./player.js";
+import { listIsFav } from "./lists.js";
+import { CONSOLE_OF } from "../platform/storage.js";
+import { lanesSync } from "./lanes.js";
+
+export const DISCOVER_DIR = "albums/discover/";
+export const DISCOVER_KEEP_KEY = "nr-player-kept";
+export const DISCOVER_RECENT_MAX = 5;
+
+// ---- the catalogue (no DOM)
+
+export function discoverPath(path) { return String(path || "").startsWith(DISCOVER_DIR); }
+export function discoverCatalogueSet(cat) { // the file's {licences, sets, tracks} → S.discover, or false when it is not one
+  if (!cat || !Array.isArray(cat.sets) || !Array.isArray(cat.tracks) || !cat.licences) return false;
+  S.discover.cat = cat;
+  S.discover.byPath = new Map(cat.tracks.map(t => [t.path, t]));
+  return true;
+}
+export async function discoverLoad() {
+  if (S.discover.cat) return true;
+  try {
+    const r = await readData("songs", DISCOVER_DIR + "catalogue.json");
+    if (!r.ok || !discoverCatalogueSet(await r.json())) throw new Error("no catalogue");
+    return true;
+  } catch (err) { S.discover.failed = true; return false; }
+}
+export function discoverTrack(path) { return S.discover.byPath.get(path) || null; }
+export function discoverTracks() { return S.discover.cat ? S.discover.cat.tracks : []; }
+export function discoverLicence(t) { return (t && S.discover.cat && S.discover.cat.licences[t.licence]) || null; }
+export function discoverMaker(t) { const s = t && S.discover.cat.sets.find(x => x.id === t.set); return (t && t.maker) || (s && s.maker) || ""; }
+function discoverSystem(format) { const s = PLAYER_SYSTEMS.find(x => x.dir === CONSOLE_OF[format]); return s ? s.label : ""; } // the names on screen are the Library's own list, never the catalogue's
+function setGame(set, tracks) { // a set of tracks as a Library game (player.js playerGames' shape)
+  const all = tracks.map(t => [t.title, t.path]);
+  return {id: "disc:" + set.id, title: set.title, system: discoverSystem(set.format), artist: set.maker, local: false, bundled: false, house: false, discover: true, dir: "discover/" + set.id,
+    ordered: false, fxMode: "skip", all, songs: all, effects: [], marked: [], tagged: [], fx: 0};
+}
+const setTracks = set => discoverTracks().filter(t => t.set === set.id);
+export function discoverGames() { return S.discover.cat ? S.discover.cat.sets.map(s => setGame(s, setTracks(s))) : []; }
+export function discoverGameOf(path) { return discoverTrack(path) ? discoverGames().find(g => g.all.some(([, p]) => p === path)) || null : null; }
+export function discoverKeptGames() { // the kept tracks, as the Library lists them
+  if (!S.discover.cat) return [];
+  const kept = new Set(S.discover.kept);
+  return S.discover.cat.sets.map(s => setGame(s, setTracks(s).filter(t => kept.has(t.path)))).filter(g => g.all.length);
+}
+export function discoverBySystem() { // [{label, tracks}] in the Library's order of systems
+  return PLAYER_SYSTEMS.map(sys => ({label: sys.label, tracks: discoverTracks().filter(t => CONSOLE_OF[(S.discover.cat.sets.find(s => s.id === t.set) || {}).format] === sys.dir)}))
+    .filter(x => x.tracks.length).sort((a, b) => (a.label < b.label ? -1 : 1));
+}
+export function discoverByMaker() { // [{maker, tracks}] A–Z
+  const by = new Map();
+  for (const t of discoverTracks()) { const m = discoverMaker(t); if (!by.has(m)) by.set(m, []); by.get(m).push(t); }
+  return [...by].map(([maker, tracks]) => ({maker, tracks})).sort((a, b) => a.maker.localeCompare(b.maker, undefined, {sensitivity: "base"}));
+}
+export function discoverRecent() { // the Discover tracks played last on this device, newest first
+  return recentSongs().map(r => r && r.key).filter(p => discoverTrack(p)).slice(0, DISCOVER_RECENT_MAX).map(discoverTrack);
+}
+
+export function discoverFind(q) { // the tracks a Library search can point to: named so, or by that composer or set, and not in the Library already
+  q = (q || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return q ? discoverTracks().filter(t => !discoverKept(t.path) && [t.title, discoverMaker(t), (discoverGameOf(t.path) || {}).title].some(x => String(x).toLowerCase().includes(q))) : [];
+}
+export function discoverPlays() { // the open song was started in Discover, or is only there: the bar's list button goes back there
+  return !!discoverTrack(S.currentPath) && (!discoverKept(S.currentPath) || (S.player.queueSrc || {}).kind === "one");
+}
+
+// a licence file wraps its lines at 70 columns and rules them off with ====: each paragraph as one line, so it reads at any width
+export function discoverText(s) { return s.split(/\n\s*\n/).map(p => p.split("\n").map(l => l.trim()).join(" ").trim()).filter(p => p && !/^[=_ ]+$/.test(p)).join("\n\n"); }
+
+// ---- Keep
+
+export function discoverKept(path) { return S.discover.kept.includes(path); }
+function keptLoad() { try { const a = JSON.parse(localStorage.getItem(DISCOVER_KEEP_KEY) || "[]"); return Array.isArray(a) ? a.filter(p => typeof p === "string" && discoverPath(p)) : []; } catch (err) { return []; } }
+export function discoverKeep(path, on) { // on: in the Library; → what it is now
+  if (!discoverTrack(path)) return false;
+  S.discover.kept = S.discover.kept.filter(p => p !== path).concat(on ? [path] : []);
+  let saved = true;
+  try { localStorage.setItem(DISCOVER_KEEP_KEY, JSON.stringify(S.discover.kept)); } catch (err) { saved = false; }
+  // no status line when it worked: the button says Kept, and a line would cover the credit (UI review 1)
+  if (!saved) setInfo("This device's storage is full: what you keep now is forgotten when the app closes");
+  if (!on && listIsFav(path)) playerFavSet(path, false); // a favorite is always a kept song (playerFavSet keeps it)
+  delete S.player.credits["disc:" + discoverTrack(path).set]; // read again for the tracks it holds now
+  discoverStrip();
+  const sheet = discEl("playersheet");
+  if (sheet && sheet.classList.contains("on")) playerSheetRender();
+  playerBar();
+  return on;
+}
+
+// ---- playing
+
+export function discoverPlay(tracks, path) { // these tracks are Up next, starting at path; "one": the queue is this row's, not a game's
+  const songs = tracks.map(t => [t.title, t.path]);
+  return playerQueueStart(songs, Math.max(0, songs.findIndex(([, p]) => p === path)), {kind: "one"});
+}
+export function discoverStart() { const c = S.discover.cat, t = c && (discoverTrack(c.start) || c.tracks[0]); return t || null; }
+const startQueue = () => discoverBySystem().flatMap(g => g.tracks); // Start here: the shelves' order, from the start song on
+
+// ---- the tab
+
+const discEl = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+function trackCover(t) { return coverEl({title: t.title, system: (discoverGameOf(t.path) || {}).system}); }
+export function discoverOpenCredit(path) { S.discover.page = path; playerSheetOpen("discover"); }
+
+export function renderDiscover(body) {
+  if (!S.discover.cat) {
+    body.appendChild(el("p", "psabout", S.discover.failed ? "Discover did not load. Close the app and open it again." : "Loading Discover…"));
+    return;
+  }
+  const page = S.discover.page && discoverTrack(S.discover.page);
+  if (page) { renderCredit(body, page); return; }
+  const n = discoverTracks().length;
+  body.appendChild(el("p", "psabout psdintro", n + " songs written for game machines, ready to play. No download, no connection."));
+  const first = discoverStart();
+  const hero = el("div", "psdhero"), tx = el("div", "psdherotx");
+  const play = el("button", "primary psdplay"); play.innerHTML = pico(PICO.play) + "<span>Play</span>"; play.setAttribute("aria-label", "Play " + first.title + ", then the rest of Discover");
+  play.addEventListener("click", () => discoverPlay(startQueue(), first.path));
+  tx.append(el("span", "psdkicker", "Start here"), el("span", "psdherotitle", first.title), el("span", "psrowmeta", "by " + discoverMaker(first)), play);
+  hero.append(trackCover(first), tx);
+  body.appendChild(hero);
+  const recent = discoverRecent();
+  if (recent.length) shelf(body, "RECENTLY PLAYED", recent);
+  for (const g of discoverBySystem()) shelf(body, (g.label + " · " + songs(g.tracks.length)).toUpperCase(), g.tracks);
+  body.appendChild(head("BY COMPOSER"));
+  for (const m of discoverByMaker()) {
+    const row = el("div", "psrow"), b = el("button", "psrowmain"), t = el("span", "psrowtx"), g = discoverGameOf(m.tracks[0].path);
+    t.append(el("span", "psrowtitle", m.maker), el("span", "psrowmeta", [g.title, g.system, songs(m.tracks.length)].join(" · ")));
+    const go = el("span", "psdgo"); go.innerHTML = pico(PICO.play); go.setAttribute("aria-hidden", "true");
+    b.append(coverEl(g), t, go);
+    b.setAttribute("aria-label", "Play " + songs(m.tracks.length) + " by " + m.maker);
+    b.addEventListener("click", () => discoverPlay(m.tracks, m.tracks[0].path));
+    row.appendChild(b); body.appendChild(row);
+  }
+}
+const songs = n => n + (n === 1 ? " song" : " songs");
+function shelf(body, title, tracks) { // a heading and its tracks, one tap each
+  body.appendChild(head(title));
+  const row = el("div", "psdshelf");
+  for (const t of tracks) {
+    const on = t.path === S.currentPath, b = el("button", "psdcard" + (on ? " on" : ""));
+    b.append(trackCover(t), el("span", "psdname", t.title), el("span", "psrowmeta", on ? "Playing" : discoverKept(t.path) ? "In your Library" : discoverMaker(t)));
+    b.setAttribute("aria-label", "Play " + t.title + " by " + discoverMaker(t) + (on ? ", playing" : ""));
+    b.addEventListener("click", () => discoverPlay(tracks, t.path));
+    row.appendChild(b);
+  }
+  body.appendChild(row);
+}
+// the credit page: who made it, what the licence allows, its whole text, and where it is from. All of it is in the app
+function renderCredit(body, t) {
+  const lic = discoverLicence(t), g = discoverGameOf(t.path), maker = discoverMaker(t);
+  const bar = el("div", "psgamebar"), back = el("button", "psback"); back.id = "playerback"; back.innerHTML = '<span aria-hidden="true">‹</span> Discover'; back.setAttribute("aria-label", "Back to Discover");
+  back.addEventListener("click", () => { S.discover.page = null; playerSheetRender(); discEl("playerbody").scrollTop = 0; });
+  bar.appendChild(back);
+  const hero = el("div", "psdhero"), tx = el("div", "psdherotx");
+  tx.append(el("h3", "psdherotitle", t.title), el("span", "psrowmeta", "by " + maker), el("span", "psrowmeta", g.title + " · " + g.system), keepButton(t));
+  hero.append(trackCover(t), tx);
+  body.append(bar, hero, head("LICENCE"), el("p", "psabout psdlic", lic.name), el("p", "psabout", lic.plain));
+  body.append(head("SOURCE"));
+  const p = el("p", "psabout"), a = el("a", "psdsource", t.source.replace(/^https?:\/\//, "")); a.href = t.source; a.target = "_blank"; a.rel = "noopener";
+  p.appendChild(a); body.append(p, el("p", "psrowmeta psdnote", "Taken from there on " + t.got + ". " + t.changes));
+  body.append(head("LICENCE TEXT"));
+  const text = el("p", "psdtext", S.discover.texts[t.notice] || "Loading…"); body.appendChild(text);
+  if (!S.discover.texts[t.notice]) readData("songs", DISCOVER_DIR + t.notice).then(r => r.ok ? r.text() : Promise.reject(new Error("not found")))
+    .then(s => { S.discover.texts[t.notice] = text.textContent = discoverText(s); }, () => { text.textContent = "The text did not load. It is at " + lic.url; });
+}
+function keepButton(t) {
+  const on = discoverKept(t.path), b = el("button", "psdkeep" + (on ? " on" : ""), on ? "Kept" : "Keep");
+  b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", keepLabel(t, on));
+  b.addEventListener("click", () => discoverKeep(t.path, !discoverKept(t.path)));
+  return b;
+}
+const keepLabel = (t, on) => on ? t.title + " is in your Library. Take it out" : "Keep " + t.title + " in your Library";
+
+// ---- the strip under the bar: name, maker, licence and source of the Discover track that is open; nothing for other songs
+
+export function discoverStrip() {
+  const box = discEl("playercredit"); if (!box) return;
+  const t = discoverTrack(S.currentPath);
+  const key = t ? t.path + "|" + discoverKept(t.path) + "|" + discoverPlays() : "";
+  if (S.discover.strip === key) return;
+  S.discover.strip = key;
+  box.hidden = !t;
+  const lib = discEl("playerlib"), to = discoverPlays() ? "Discover" : "Library", lbl = discEl("playerliblbl");
+  if (lib) setControl("playerlib", {aria: to}); if (lbl) lbl.textContent = to;
+  const bar = discEl("playerbar"); if (bar) bar.classList.toggle("psdiscover", !!t);
+  if (!t) return;
+  const lic = discoverLicence(t), src = t.source.replace(/^https?:\/\/(www\.)?/, "");
+  discEl("pcredittitle").textContent = t.title + " by " + discoverMaker(t);
+  discEl("pcreditlic").textContent = lic.short;
+  discEl("pcreditsrc").textContent = " · " + src;
+  setControl("pcreditopen", {aria: t.title + " by " + discoverMaker(t) + ". Licence " + lic.short + ". Source " + src + ". Open the licence"});
+  const on = discoverKept(t.path), k = discEl("pcreditkeep");
+  k.textContent = on ? "Kept" : "Keep";
+  k.classList.toggle("on", on); k.setAttribute("aria-pressed", String(on));
+  setControl("pcreditkeep", {aria: keepLabel(t, on)});
+}
+
+export function initDiscover1() {
+  if (!PLAYER) return;
+  S.discover.kept = keptLoad();
+  discEl("pcreditopen").addEventListener("click", () => { if (discoverTrack(S.currentPath)) discoverOpenCredit(S.currentPath); });
+  discEl("pcreditkeep").addEventListener("click", () => { const p = S.currentPath; if (discoverTrack(p)) discoverKeep(p, !discoverKept(p)); });
+  discoverLoad().then(() => {
+    playerBar(); discoverStrip();
+    const sheet = discEl("playersheet");
+    if (sheet && sheet.classList.contains("on") && (S.player.tab === "discover" || S.player.tab === "library" && S.discover.kept.length)) playerSheetRender(); // kept tracks join the Library's list
+  });
+  setInterval(() => { discoverStrip(); lanesSync(); }, 250);
+}

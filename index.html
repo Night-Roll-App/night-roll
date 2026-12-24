@@ -265,7 +265,7 @@
      prev · play/pause · next · repeat) lives in this bar on an iPad or a landscape phone and moves to #playerdock at
      the bottom on a portrait phone (playerLayout) — the roll gets everything between the two. -->
 <div id="playerbar">
-  <button id="playerlib" aria-label="Library"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h10M3 18h7M20 15V5l-3 1"/><circle cx="17.5" cy="17" r="2.5"/></svg><span class="plbl">Library</span></button>
+  <button id="playerlib" aria-label="Library"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h10M3 18h7M20 15V5l-3 1"/><circle cx="17.5" cy="17" r="2.5"/></svg><span class="plbl" id="playerliblbl">Library</span></button>
   <button id="playernowbtn" aria-label="Now playing — see what is up next">
     <span id="playernow" aria-live="polite">Night Roll Retro Player</span>
     <span class="psub"><svg class="pico pmini" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h8M16 15v6l5-3z"/></svg><span id="playergame"></span><span id="playerpos"></span><span id="playerposlist"></span><span id="playertime"></span></span>
@@ -284,6 +284,8 @@
   <button id="playersettings" aria-label="Player settings"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   <div id="playerstatus" class="meta" aria-live="polite"></div>
 </div>
+<!-- the Retro Player's credit strip (src/player/discover.js): the open Discover track's name, maker, licence and source -->
+<div id="playercredit" hidden><button id="pcreditopen" aria-label="Licence of this song"><span id="pcredittitle"></span><span class="pcreditsub"><span id="pcreditlic"></span><span id="pcreditsrc"></span></span></button><button id="pcreditkeep" aria-label="Keep this song in your Library" aria-pressed="false">Keep</button></div>
 <!-- Compare with repo (Josh, 2026-09-25): the open composition against its last
      save. The bar names what you hear; the roll outlines what differs. -->
 <div id="cmpbar" style="display:none">
@@ -296,6 +298,8 @@
 <div id="rollwrap"><canvas id="roll" role="application" tabindex="0" aria-label="Night Roll — no song open"></canvas>
 <!-- the Retro Player's Scopes view (src/player/scopes.js, retro-player#16): over the roll, which keeps its size underneath -->
 <div id="playerscopes" hidden><p id="pscopehint" class="meta" hidden></p><p id="pscopenote" class="meta" hidden></p><div id="pscopegrid"><canvas id="pscopecanvas" aria-hidden="true"></canvas></div></div>
+<!-- a Discover track's voices, a lane each (src/player/lanes.js), over the roll -->
+<div id="playerlanes" hidden><p id="planehint" class="meta"></p><div id="planegrid"><canvas id="planecanvas" aria-hidden="true"></canvas></div></div>
 <div id="audstrip" class="audstrip" role="toolbar" aria-label="Drummer audition" style="display:none">
   <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:center">
     <button id="audsback" aria-label="Previous take">◀ Back</button><button id="audsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="audsnext">🎲 Next ▸</button><button id="audskeep">✓ Keep</button><button id="audsmine">mine</button><button id="audsclose" class="audsclose" aria-label="Close without keeping — puts back what was there">✕</button>
@@ -778,7 +782,7 @@
       engraved score over one timeline, authentic 2A03 chip audio, and an
       annotation layer that lives with the notes.<span class="webonly"> This
       site is where it was built: by studying the Final Fantasy I soundtrack,
-      captured note-for-note from the actual NES sound chip.</span>
+      captured note-for-note from the actual <span data-systext>{{nes}}</span> sound chip.</span>
     </p>
     <p style="font-family:var(--mono);font-size:0.75rem;line-height:1.7;color:var(--dim);margin:8px 0">
       House rule: keys, meters, and chords are the analyst's discoveries.
@@ -1158,12 +1162,13 @@
   </div>
 </div>
 
-<!-- the Retro Player's one sheet: Library / Playlists / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
+<!-- the Retro Player's one sheet: Discover / Library / Playlists / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
 <div class="overlay" id="playersheet" role="dialog" aria-label="Player">
   <div class="sheet help" id="playerpage">
     <button class="sheetx" id="playerclose" aria-label="Close"><span class="xi" aria-hidden="true">✕</span><span class="xl">Close</span></button>
     <h2 id="playerhead"><span class="wmtitle" id="playertitle">Library</span><button id="playersearchbtn" aria-label="Search the library"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button><button id="playerimport" class="primary" aria-label="Import">＋ Import</button></h2>
     <div id="playertabs" role="tablist" aria-label="Player section">
+      <button id="ptab-discover" role="tab" aria-selected="false">Discover</button>
       <button id="ptab-library" role="tab" aria-selected="true" class="on">Library</button>
       <button id="ptab-playlists" role="tab" aria-selected="false">Playlists</button>
       <button id="ptab-queue" role="tab" aria-selected="false">Up next</button>
@@ -1436,7 +1441,7 @@
     <div class="row" id="fstitlerow" style="display:none"><span class="lbl" id="fstitle" style="font-size:0.9375rem;font-weight:600;color:var(--gold)"></span></div>
     <div class="row"><span class="lbl">folder</span>
       <select id="fsfolder" aria-label="Folder" style="flex:1;min-height:40px"></select></div>
-    <div class="row"><input type="text" id="fsnewfolder" placeholder="new folder name (NES/My Covers nests)" style="flex:1;min-height:40px;display:none" autocapitalize="off"></div>
+    <div class="row"><input type="text" id="fsnewfolder" data-systext placeholder="new folder name ({{nes}}/My Covers nests)" style="flex:1;min-height:40px;display:none" autocapitalize="off"></div>
     <div class="row">
       <input type="text" id="fsname" placeholder="song name" style="flex:1;min-height:40px">
       <button class="primary" id="fsgo">Save</button>
@@ -1560,19 +1565,19 @@
     <dl>
       <dt>MIDI</dt><dd>.mid / .midi / .smf / .kar / .rmi (even RIFF-wrapped) → a song — <b>Keep local</b> (this device only) or <b>Create album</b> for several at once.
         <div class="row"><button class="fitem" id="ihMidi" data-kind="midi">Choose files…</button></div></dd>
-      <dt>NES</dt><dd>The .nsf, plus its .m3u if the rip has one (names the tracks) — or drop the .m3u on its own, later, to name an already-open album's tracks. Not supported: expansion-chip games (VRC6, VRC7, FDS, MMC5, Namco 163, Sunsoft 5B) — refused by name, "expansion sound chip &lt;names&gt; not supported". Captures run in the background (⏳ Jobs) — this window can be closed once one starts.
+      <dt data-systext>{{nes.long}}</dt><dd>The .nsf, plus its .m3u if the rip has one (names the tracks) — or drop the .m3u on its own, later, to name an already-open album's tracks. Not supported: expansion-chip games (<span data-systext>{{expansion}}</span>) — refused by name, "expansion sound chip &lt;names&gt; not supported". Captures run in the background (⏳ Jobs) — this window can be closed once one starts.
         <div class="row"><button class="fitem" id="ihNes" data-kind="nes">Choose files…</button></div></dd>
-      <dt>Game Boy</dt><dd>The .gbs, plus its .m3u, same rule as NES — and the same background capture.
+      <dt data-systext>{{gb.long}}</dt><dd>The .gbs, plus its .m3u, same rule as <span data-systext>{{nes}}</span> — and the same background capture.
         <div class="row"><button class="fitem" id="ihGb" data-kind="gb">Choose files…</button></div></dd>
-      <dt>Super NES</dt><dd>Every .spc of the album, picked together.
+      <dt data-systext>{{snes.long}}</dt><dd>Every .spc of the album, picked together.
         <div class="row"><button class="fitem" id="ihSnes" data-kind="snes">Choose files…</button></div></dd>
-      <dt>Genesis</dt><dd>.vgm / .vgz. Synth voices only — no console-audio render yet.
+      <dt data-systext>{{genesis.long}}</dt><dd>.vgm / .vgz. Synth voices only — no console-audio render yet.
         <div class="row"><button class="fitem" id="ihGenesis" data-kind="genesis">Choose files…</button></div></dd>
-      <dt>PlayStation</dt><dd>Every .minipsf plus the one .psflib, picked together. Reads Sony's standard driver (SEQ/VAB) and Square's AKAO (Final Fantasy VII/VIII/IX, Chrono Cross) — both play the console's own audio.
+      <dt data-systext>{{ps1.long}}</dt><dd>Every .minipsf plus the one .psflib, picked together. Reads <span data-systext>{{sonys}} standard driver (SEQ/VAB) and {{squares}} AKAO (Final Fantasy VII/VIII/IX, Chrono Cross)</span> — both play the console's own audio.
         <div class="row"><button class="fitem" id="ihPs1" data-kind="ps1">Choose files…</button></div></dd>
-      <dt>PlayStation 2</dt><dd>Every .minipsf2/.psf2 plus the one .psf2lib, picked together. Reads Sony's standard driver (SQ/HD/BD) and Square Enix's own (BGM/WD — Final Fantasy X) — both play the console's own audio. Streamed-audio rips (Ico, XIII) are refused: "this is streamed audio, not note data — Night Roll reads sequence data (notes), not pre-rendered streams".
+      <dt data-systext>{{ps2.long}}</dt><dd>Every .minipsf2/.psf2 plus the one .psf2lib, picked together. Reads <span data-systext>{{sonys}} standard driver (SQ/HD/BD) and {{bgmMakers}} own (BGM/WD — Final Fantasy X)</span> — both play the console's own audio. Streamed-audio rips (Ico, XIII) are refused: "this is streamed audio, not note data — Night Roll reads sequence data (notes), not pre-rendered streams".
         <div class="row"><button class="fitem" id="ihPs2" data-kind="ps2">Choose files…</button></div></dd>
-      <dt>Nintendo 64</dt><dd>The .miniusf files plus the one .usflib.
+      <dt data-systext>{{n64.long}}</dt><dd>The .miniusf files plus the one .usflib.
         <div class="row"><button class="fitem" id="ihN64" data-kind="n64">Choose files…</button></div></dd>
       <dt>SoundFont</dt><dd>One .sf2 — its presets become track voices, not tied to a song.
         <div class="row"><button class="fitem" id="ihSf2" data-kind="sf2">Choose files…</button></div></dd>
@@ -2097,6 +2102,7 @@
 
 <link rel="modulepreload" href="src/state.js">
 <link rel="modulepreload" href="src/edition.js">
+<link rel="modulepreload" href="src/systems.js">
 <link rel="modulepreload" href="src/ui/icons.js">
 <link rel="modulepreload" href="src/ui/controls.js">
 <link rel="modulepreload" href="src/hooks.js">
@@ -2169,6 +2175,8 @@
 <link rel="modulepreload" href="src/player/lists.js">
 <link rel="modulepreload" href="src/player/player.js">
 <link rel="modulepreload" href="src/player/scopes.js">
+<link rel="modulepreload" href="src/player/discover.js">
+<link rel="modulepreload" href="src/player/lanes.js">
 <link rel="modulepreload" href="src/import/capwork.js">
 <link rel="modulepreload" href="src/import/capture.js">
 <link rel="modulepreload" href="src/import/stems.js">

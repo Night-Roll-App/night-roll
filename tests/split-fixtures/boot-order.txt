@@ -1,4 +1,6 @@
 installHooks();
+if (typeof document.querySelectorAll !== "function") return;
+for (const el of document.querySelectorAll("[data-systext]")) {
 try {
 try {
 "use strict";
@@ -521,7 +523,7 @@ $("playerclose").addEventListener("click", playerSheetClose);
 $("playerstripmain").addEventListener("click", playerSheetClose);
 $("playerstripplay").addEventListener("click", () => playerToggle());
 $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget && !$("playermenu").classList.contains("on")) playerSheetClose(); });
-for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); });
+for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; S.discover.page = null; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); });
 initPlayerHelpModel();
 initListen1();
 initLists1(() => { playerBar(); if ($("playersheet").classList.contains("on")) playerSheetRender(); });
@@ -542,7 +544,7 @@ songLSOnRemote(libRedraw);
 if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", playerLayout); document.addEventListener("visibilitychange", () => { if (!document.hidden) playerLayout(); }); }
 let firstRun = false;
 try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
-if (firstRun) {
+if (firstRun) { S.discover.fresh = true;
 if (!PLAYER) return;
 const btn = document.getElementById("playerview");
 if (btn) btn.addEventListener("click", () => scopesToggle());
@@ -551,6 +553,12 @@ window.addEventListener("pagehide", () => scopesStop());
 window.addEventListener("pageshow", () => scopesSync());
 window.addEventListener("resize", () => { if (S.scope.view === "scopes") scopesSync(); });
 scopesSetView(scopesPrefLoad(), false);
+if (!PLAYER) return;
+S.discover.kept = keptLoad();
+discEl("pcreditopen").addEventListener("click", () => { if (discoverTrack(S.currentPath)) discoverOpenCredit(S.currentPath); });
+discEl("pcreditkeep").addEventListener("click", () => { const p = S.currentPath; if (discoverTrack(p)) discoverKeep(p, !discoverKept(p)); });
+discoverLoad().then(() => {
+setInterval(() => { discoverStrip(); lanesSync(); }, 250);
 const st = kvState();
 if (st.mode === "off") return;
 const hide = () => { kvFlush(); };

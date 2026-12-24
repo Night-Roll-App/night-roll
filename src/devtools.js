@@ -22,6 +22,7 @@
 // so an un-imported name fails loudly instead of silently resolving through
 // window.
 import * as edition from "./edition.js";
+import * as systems from "./systems.js";
 import * as icons from "./ui/icons.js";
 import * as controls from "./ui/controls.js";
 import * as piano from "./ui/piano.js";
@@ -82,6 +83,8 @@ import * as importZip from "./import/zip.js";
 import * as importArchive from "./import/archive.js";
 import * as playerPlayer from "./player/player.js";
 import * as playerScopes from "./player/scopes.js";
+import * as playerDiscover from "./player/discover.js";
+import * as playerLanes from "./player/lanes.js";
 import * as importCapwork from "./import/capwork.js";
 import * as playerNowplaying from "./player/nowplaying.js";
 import * as playerHelpCorpus from "./player/help-corpus.js";
@@ -171,7 +174,7 @@ export function exposeGlobals() {
   // rule 4): nothing here is evaluation-order-sensitive, but keeping the
   // object literal out of top-level init code is the same discipline §2.2
   // asks of every other module, free to apply here too.
-  const MODULES = { edition, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat,
+  const MODULES = { edition, systems, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat,
                      theoryFactsCommon, theoryFactsPattern, theoryFactsForm, theoryFactsMelody, theoryFactsRhythm, theoryFactsBass, theoryFactsVoices, theoryFactsFormat,
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
@@ -179,7 +182,7 @@ export function exposeGlobals() {
                      audioEngine, audioFx, audioVoices, audioTransport, audioSeam, audioCapcore,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
-                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerScopes, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerLists, syncPublish,
+                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerScopes, playerDiscover, playerLanes, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerLists, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputMic, inputKeyboard,

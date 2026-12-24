@@ -4,6 +4,7 @@ import nodeTest, { after } from "node:test";
 import { readFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createApp, appSource, helpSource, helpBody } from "./harness.mjs";
+import { sysText } from "../src/systems.js";
 import { writeSongMidi, trackBytes } from "../tools/nsf/midi-write.mjs";
 
 // tools/run-tests.mjs compares this count with the tests the runner reported:
@@ -3473,6 +3474,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "three albums of Night Roll's own music", // 2026-12-03: Lantern Keep / Pocket Tides / Glass Meridian in the default library (tools/demo-albums/bundle.mjs, player.js playerGames)
     "Import folder", "new files in your Import folder", // nr plans/2026-12-04-import-folder.md step 7: Retro's Import folder (shell RetroInbox; hub.js nativeInboxIncoming, player.js playerInboxLines)
     "Most played", "Reset listening time…", // 2026-12-14: the Retro Player's listening time and plays (player/listen.js, player.js renderMostPage)
+    "Retro Player: Discover", "Tap a voice to hear it alone", // retro-player#28: the Retro Player's Discover tab (player/discover.js, lanes.js)
     "Retro Player: scopes", "Tap a scope to mute that voice", "silent (solo)", // retro-player#16: the Retro Player's Scopes view (player/scopes.js)
     "Settings › Storage", "Clear caches", // night-roll#25: the Retro Player's storage lines and Clear caches (player/space.js, player.js playerSpaceSettings)
     "zip, 7z, rar or rsn", // retro-player#15: .7z/.rar/.rsn open like a zip (import/archive.js, tools/archive-worker.mjs)
@@ -3533,7 +3535,7 @@ test("Import hub (docs/import-hub-design.md): the File menu opens it, all ten se
   // replaced by a button that opens the hub
   assert.doesNotMatch(html, /<label class="fitem" for="fileinput"/, "the old bare label is gone");
   assert.match(html, /<button class="fitem" id="fileimporthub">Import…<\/button>/);
-  const hub = html.slice(html.indexOf('id="importhub"'), html.indexOf('id="midisheet"'));
+  const hub = sysText(html.slice(html.indexOf('id="importhub"'), html.indexOf('id="midisheet"'))).replace(/ data-systext/g, ""); // {{nes.long}} … → the names on screen (src/systems.js)
   assert.ok(hub.length > 200, "the hub markup is there");
   // ten sections, in the design doc's order
   const order = ["MIDI", "NES", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2",

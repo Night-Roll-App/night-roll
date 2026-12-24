@@ -11,6 +11,7 @@
 //   node tools/package.mjs --check         # guards only, write nothing
 //   node tools/package.mjs --store         # the TestFlight/App Store bundle (see STORE below)
 //   node tools/package.mjs --player        # the Retro Player bundle: --store + EDITION "player"
+//   ... --plain-names                      # with any of these: no game-system or maker name (PLAIN below)
 //
 // --store (Josh #998, 2026-10-24: "not supposed to be shipping any game music
 // and not even the link to my GitHub repo that has the music in it; the
@@ -37,6 +38,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {execSync} from "node:child_process";
 import {voicesUsed} from "./demo-albums/voices.mjs";
+import {scan, packageFiles, namesIn, lineOf} from "./system-names.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
@@ -47,6 +49,11 @@ const CHECK_ONLY = argv.includes("--check");
 // EDITION "player" (src/player/player.js takes over the chrome). The guard below is the same; BUILD.json says player: true.
 const PLAYER = argv.includes("--player");
 const STORE = argv.includes("--store") || PLAYER;
+// The switch for system names is src/edition.js's CONSOLE_NAMES line; --plain-names turns it off for one package without
+// touching the file. Off (PLAIN): src/systems.js ships only its plain half, comments that name a system lose their text, the
+// importers' few messages are reworded (PLAIN_TOOL_REWRITES), and the guard fails on any name left (tools/system-names.mjs).
+const NAMES_LINE = "export const CONSOLE_NAMES = true;", PLAIN_LINE = "export const CONSOLE_NAMES = false;";
+const PLAIN = argv.includes("--plain-names") || readFileSync(path.join(ROOT, "src", "edition.js"), "utf8").includes(PLAIN_LINE);
 // what a store bundle may not mention anywhere (path or text), case-insensitive:
 // the site's GitHub, its Pages address, Josh's chip archive, any concrete
 // owner/repo on GitHub's raw host (a template like .../<owner>/<repo> or a
@@ -58,15 +65,20 @@ const STORE_TEXT =/\.(html|js|mjs|json|md|txt|css|webmanifest|svg|xml)$|^[^.]+$/
 // game-audio files; a .mid is music too unless it is one of the starters
 const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gbs|gsf|minigsf|vgm|vgz|gym|2sf|ncsf|ssf|dsf|hes|kss|ay|sap|mod|xm|it|s3m|vab|seq|psarc|wem|sng|mid|midi|wav|m4a|mp3|ogg|flac|caf|aif|aiff|opus)$/i;
 // the same list is in every store app's tools/check-release.sh; rendered audio (wav m4a ...) ships only at an exact path here
-const ALLOWED_AUDIO_PATHS = []; // none today: Night Roll's own albums are .mid + annotations, played by the app's synth
+// --player: the chip files of Discover (albums/discover/catalogue.json: openly licensed, each with its licence copy; tests/
+// discover-catalogue.test.mjs); no other edition ships them. Night Roll's own albums are .mid + annotations, played by the synth
+const DISCOVER_DIR = "albums/discover";
+const DISCOVER = PLAYER && existsSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json")) ? JSON.parse(readFileSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json"), "utf8")) : {sets: [], tracks: []};
+const DISCOVER_SONGS = new Set(DISCOVER.tracks.map(t => t.path));
+const ALLOWED_AUDIO_PATHS = [...new Set(DISCOVER.tracks.map(t => t.file).filter(Boolean))];
 // Night Roll's own albums (tools/demo-albums/bundle.mjs; Josh, 2026-12-03: his songs ship as the default library)
-const ALLOWED_ALBUM_DIRS = ["albums/starters", "albums/originals/lantern-keep", "albums/originals/pocket-tides", "albums/originals/glass-meridian"]; // = src/platform/folder.js BUNDLED_DIRS
+const ALLOWED_ALBUM_DIRS = ["albums/starters", "albums/originals/lantern-keep", "albums/originals/pocket-tides", "albums/originals/glass-meridian", ...(PLAYER ? [DISCOVER_DIR] : [])]; // = src/platform/folder.js BUNDLED_DIRS
 // --player: of vendor/soundfonts (36 instruments, 83 MB) only the files the bundled albums' own track: annotations
 // name ship (tools/demo-albums/voices.mjs; Josh, 2026-12-03) — the player has no voice menu and an import never uses
 // one. A voice with no file, or a game:/sf2: voice, fails the build there. The editor's bundles keep the whole set.
 const SOUNDFONT_DIR = path.join(ROOT, "vendor", "soundfonts");
 let PLAYER_VOICES = [];
-if (PLAYER) try { PLAYER_VOICES = voicesUsed(ALLOWED_ALBUM_DIRS); } catch (err) { console.error("SHIP GUARD FAILED:\n  " + (err && err.message || err)); process.exit(1); }
+if (PLAYER) try { PLAYER_VOICES = voicesUsed(ALLOWED_ALBUM_DIRS.concat(DISCOVER.sets.map(s => DISCOVER_DIR + "/" + s.id))); } catch (err) { console.error("SHIP GUARD FAILED:\n  " + (err && err.message || err)); process.exit(1); }
 const SOUNDFONT_SKIP = PLAYER ? readdirSync(SOUNDFONT_DIR).filter(f => f.endsWith(".json") && !PLAYER_VOICES.some(v => v.file + ".json" === f)).map(f => path.join(SOUNDFONT_DIR, f)) : [];
 const FORBIDDEN = /final[-_ ]?fantasy|mega[-_ ]?man|tmnt|teenage mutant|nintendo|capcom|konami|square ?enix|castlevania|zelda|metroid/i;
 const TOP_FILES = ["index.html", "sw.js", "app.webmanifest", "404.html", "LICENSE"];
@@ -196,10 +208,13 @@ if (STORE) for (const l of SITE_LINES) appEdition = appEdition.replace(l, l.repl
 const SIMPLE_AI_LINE = "export const SIMPLE_AI = false;";
 if ((srcEdition.match(/^export const SIMPLE_AI = (true|false);$/gm) || []).length !== 1 || !srcEdition.includes(SIMPLE_AI_LINE)) fail("src/edition.js must declare SIMPLE_AI exactly once, as: " + SIMPLE_AI_LINE);
 if (STORE) appEdition = appEdition.replace(SIMPLE_AI_LINE, "export const SIMPLE_AI = true;");
-{ // byte-identical apart from that line (and, for the store, the five SITE_ lines and SIMPLE_AI)
+if ((srcEdition.match(/^export const CONSOLE_NAMES = (true|false);$/gm) || []).length !== 1) fail("src/edition.js must declare CONSOLE_NAMES exactly once, as: " + NAMES_LINE);
+const PLAIN_CHANGES = PLAIN && srcEdition.includes(NAMES_LINE) ? 1 : 0;
+if (PLAIN) appEdition = appEdition.replace(NAMES_LINE, PLAIN_LINE);
+{ // byte-identical apart from that line (and, for the store, the five SITE_ lines and SIMPLE_AI; CONSOLE_NAMES with --plain-names)
   const a = srcEdition.split("\n"), b = appEdition.split("\n");
   const diff = a.map((l, i) => l !== b[i] ? i : -1).filter(i => i >= 0);
-  const want = STORE ? 1 + SITE_LINES.length + 1 : 1;
+  const want = (STORE ? 1 + SITE_LINES.length + 1 : 1) + PLAIN_CHANGES;
   if (a.length !== b.length || diff.length !== want) fail("src/edition.js differs from the repo's in " + diff.length + " lines (expected " + want + ")");
 }
 // --store: the one comment in index.html that names the repo (the license's
@@ -237,22 +252,20 @@ function storeHelp(text) {
 const STORE_NAMES = new RegExp(FORBIDDEN.source + "|(^|[^#$0-9a-z_])ff([0-9]+| ?(i{1,3}|iv|vi{0,3}|ix|x))\\b|\\bchrono\\b|\\bkirby|\\bcontra\\b|ninja gaiden|super mario|\\bff1\\b|tetris|zophar", "i");
 const STORE_HTML_REWRITES = [
   [/by studying the Final Fantasy I soundtrack,/g, "by studying chiptune soundtracks,"],
-  [/Sony's standard driver \(SEQ\/VAB\) and Square's AKAO \(Final Fantasy VII\/VIII\/IX, Chrono Cross\)/g, "the standard SEQ/VAB driver and the AKAO format"],
-  [/Sony's own SEQ\/VAB driver, Square's AKAO \(Final Fantasy VII\/VIII\/IX, Chrono Cross\) and Square's later smds driver \(Final Fantasy Tactics, Xenogears\)/g, "the standard SEQ/VAB driver, the AKAO format and the smds format"],
-  [/Sony's standard driver \(SQ\/HD\/BD\) and Square Enix's own \(BGM\/WD [—-] Final Fantasy X\)/g, "the standard SQ/HD/BD driver and the maker's own BGM/WD one"],
-  [/Sony's stock driver \(SQ\/HD\/BD\) and Square Enix's own \(BGM\/WD [—-] Final Fantasy X\)/g, "the stock SQ/HD/BD driver and the maker's own BGM/WD one"],
-  [/Super Mario Bros\. 3, Castlevania II, Contra, Kirby's Adventure, both Ninja Gaidens/g, "some NES games"],
+  [/\{\{sonys\}\} standard driver \(SEQ\/VAB\) and \{\{squares\}\} AKAO \(Final Fantasy VII\/VIII\/IX, Chrono Cross\)/g, "the standard SEQ/VAB driver and the AKAO format"],
+  [/\{\{sonys\}\} own SEQ\/VAB driver, \{\{squares\}\} AKAO \(Final Fantasy VII\/VIII\/IX, Chrono Cross\) and \{\{squares\}\} later smds driver \(Final Fantasy Tactics, Xenogears\)/g, "the standard SEQ/VAB driver, the AKAO format and the smds format"],
+  [/\{\{sonys\}\} standard driver \(SQ\/HD\/BD\) and \{\{bgmMakers\}\} own \(BGM\/WD [—-] Final Fantasy X\)/g, "the standard SQ/HD/BD driver and the maker's own BGM/WD one"],
+  [/\{\{sonys\}\} stock driver \(SQ\/HD\/BD\) and \{\{bgmMakers\}\} own \(BGM\/WD [—-] Final Fantasy X\)/g, "the stock SQ/HD/BD driver and the maker's own BGM/WD one"],
+  [/Super Mario Bros\. 3, Castlevania II, Contra, Kirby's Adventure, both Ninja Gaidens/g, "some {{nes}} games"],
   [/captures and FF1 songs too/g, "captures and other songs too"],
   [/\(FF1 Shop's pulse 2 swells inside each bar\)/g, "(a pulse channel's swells inside each bar)"],
-  [/ — Zophar's Game Boy Tetris is DMG-TRA-0\.gbs and DMG-TRA-1\.gbs/g, ""],
+  [/ — Zophar's \{\{gb\.mid\}\} Tetris is DMG-TRA-0\.gbs and DMG-TRA-1\.gbs/g, ""],
   [/the same pipeline that dumped the FF1 album runs the track/g, "the same pipeline runs the track"],
   [/ FF1 songs still load from the site — annotate one and the annotations save to your folder\./g, ""],
   [/Play the FF1 album\./g, "Play the Starters album."],
   [/Imports \u203a Mega Man 2/g, "Imports \u203a My album"],
   [/Published \u203a Final Fantasy I \u203a Battle Scene/g, "Published \u203a My album \u203a My song"],
-  [/<b>snes<\/b> or <b>super nintendo<\/b>/g, "<b>snes</b>"],
   [/the whole Final Fantasy album as MusicXML/g, "the whole album as MusicXML"],
-  [/Nintendo 64/g, "N64"],
   [/slowing a Final Fantasy track down/g, "slowing a game track down"],
   // a stranger's own AI server: none of Josh's words (the Mac, Tailscale, Claude Code) in what the store app shows
   [/Mac offline — turn on Tailscale\. Your message will wait\./g, "AI server offline — your message will wait."],
@@ -316,12 +329,33 @@ function scrubGameText(text, rel) {
   } else {
     if (STORE_JS_FILES.test(rel)) out = storeJsStrings(out);
     out = out.replace(/Nintendo 64/g, "N64").replace(/Super Nintendo/g, "Super NES").replace(/Play the FF1 album\./g, "Play the Starters album.");
-    // the Retro Player's search words for a system (player.js PLAYER_SYSTEMS), lower-case string literals: the store
-    // search answers to the short names only, as its help says (STORE_HTML_REWRITES' "<b>snes</b>")
-    out = out.replace(/"nintendo entertainment system"/g, '"nes"').replace(/"super nintendo"/g, '"super nes"').replace(/"nintendo 64"/g, '"n64"');
+    // src/systems.js: the store search answers to the short names only, and its help says so; no maker's full name
+    if (rel === "src/systems.js") out = out.replace(/\|(?:nintendo entertainment system|super nintendo|nintendo 64)\b/g, "").replace(/<b>snes<\/b> or <b>super nintendo<\/b>/g, "<b>snes</b>").replace(/Square Enix's/g, "the maker's");
   }
   const after = out.split("\n");
   after.forEach((l, i) => { if (l !== before[i] && skeleton(l) !== skeleton(before[i])) fail("store scrub changed code (not a string or comment) in " + rel + ":" + (i + 1) + ": " + before[i].trim().slice(0, 80)); });
+  return out;
+}
+
+// PLAIN: the same three steps on every file of the package, after the store's own. Every reworded message must match.
+const PLAIN_TOOL_REWRITES = [
+  ["tools/chip-worker.mjs", "Square's PS2 sequence format (BGM/WD)", "This sequence format (BGM/WD)"],
+  ["tools/nsf/nsf.mjs", '"FDS"', '"disk sound"'], ["tools/nsf/nsf.mjs", '"Namco 163"', '"N163"'], ["tools/nsf/nsf.mjs", '"Sunsoft 5B"', '"5B"'],
+  ["tools/ps2/capture.mjs", "no PS2 sequence data", "no sequence data"],
+  ["tools/n64/rare.mjs", "no Rare music table", "no music table"],
+  ["tools/n64/notes.mjs", "(from N64 sequence,", "(from the sequence,"],
+  ["tools/psx/psf.mjs", "is not PS1", "is not supported"],
+  ["tools/psx/akao.mjs", '"PS1 AKAO"', '"AKAO"'], ["tools/psx/notes.mjs", '"PS1 SEQ"', '"SEQ"'], ["tools/psx/smds.mjs", '"PS1 Square smds"', '"smds"'],
+];
+const PLAIN_TOOL_HITS = PLAIN_TOOL_REWRITES.map(() => 0);
+function plainText(text, rel) {
+  if (/\.html$/.test(rel)) return text.replace(/<!--[\s\S]*?-->/g, m => namesIn(m, true).length ? "<!--" + m.replace(/[^\n]/g, "") + "-->" : m);
+  if (/\.css$/.test(rel)) return text.replace(/\/\*[\s\S]*?\*\//g, m => namesIn(m).length ? "/*" + m.replace(/[^\n]/g, "") + "*/" : m);
+  if (!/\.m?js$/.test(rel)) return text;
+  const before = text.split("\n");
+  let out = before.map(l => { const m = /^\s*(\/\/|\*)/.exec(l); if (m) return namesIn(l).length ? m[0] : l; const t = /\s\/\/\s[^`"]*$/.exec(l); return t && namesIn(t[0]).length ? l.slice(0, t.index) : l; }).join("\n");
+  if (rel === "src/systems.js") out = out.replace(/\["[^"\n]*", ("[^"\n]*")\](?=,?(?:\s*\/\/.*)?$)/gm, '["", $1]');
+  if (rel.startsWith("tools/")) PLAIN_TOOL_REWRITES.forEach(([file, from, to], i) => { if (rel === file && out.includes(from)) { PLAIN_TOOL_HITS[i]++; out = out.split(from).join(to); } });
   return out;
 }
 
@@ -348,13 +382,17 @@ if (!CHECK_ONLY) {
   }
   for (const m of RUNTIME) { const dst = path.join(OUT, "tools", m); mkdirSync(path.dirname(dst), {recursive: true}); copyFileSync(path.join(ROOT, "tools", m), dst); }
   if (STORE) for (const f of walk(OUT)) { const r = rel(f); if (r.startsWith("vendor/") || !/\.(html|m?js)$/.test(r)) continue; const t = readFileSync(f, "utf8"), o = scrubGameText(t, r); if (o !== t) writeFileSync(f, o); }
+  if (PLAIN) {
+    for (const f of walk(OUT)) { const r = rel(f); if (r.startsWith("vendor/") || !/\.(html|css|m?js)$/.test(r)) continue; const t = readFileSync(f, "utf8"), o = plainText(t, r); if (o !== t) writeFileSync(f, o); }
+    PLAIN_TOOL_REWRITES.forEach(([file, from], i) => { if (!PLAIN_TOOL_HITS[i]) fail("plain names: " + file + " no longer says " + JSON.stringify(from) + " (update PLAIN_TOOL_REWRITES)"); });
+  }
   if (STORE) STORE_JS_REWRITES.forEach(([re], i) => { if (!STORE_JS_HITS[i]) fail("store: the src/ wording rewrite " + re + " matched nothing (the string changed? update STORE_JS_REWRITES)"); });
   if (STORE) STORE_HTML_REWRITES.forEach(([re], i) => { if (!HTML_REWRITE_HITS[i]) fail("store: the wording rewrite " + re + " matched nothing (the sentence changed? update STORE_HTML_REWRITES)"); });
   mkdirSync(path.join(OUT, "albums"), {recursive: true});
-  for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)));
+  for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)), [path.join(ROOT, DISCOVER_DIR, "licences")]); // the saved pages stay in the repo; each licence's text ships in notices/
   writeFileSync(path.join(OUT, "albums", "manifest.json"), JSON.stringify(shipManifest, null, 1) + "\n");
   let commit = "unknown"; try { commit = execSync("git rev-parse --short HEAD", {cwd: ROOT}).toString().trim(); } catch (err) { /* no git */ }
-  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
+  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, consoleNames: !PLAIN, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
 }
 
 // 3. the guard, over the OUTPUT (or a dry list in --check mode)
@@ -407,6 +445,8 @@ if (STORE) for (const f of files) {
     });
   }
 }
+// PLAIN: no system or maker name is left in anything a person can read
+if (PLAIN && !CHECK_ONLY) for (const h of scan(packageFiles(OUT), r => readFileSync(path.join(OUT, r), "utf8")).hits) fail("plain names: " + lineOf(h));
 // --player: the sampled voices in the output are exactly the ones its albums name, each with the license notice beside it
 if (PLAYER && !CHECK_ONLY) {
   const got = files.map(rel).filter(r => /^vendor\/soundfonts\/.*\.json$/.test(r)).sort(), want = PLAYER_VOICES.map(v => "vendor/soundfonts/" + v.file + ".json").sort();
@@ -436,7 +476,8 @@ for (const href of STYLESHEETS) {
 if (!CHECK_ONLY) {
   const listed = new Set(shipManifest.flatMap(a => a.songs.map(s => s.path)));
   for (const p of listed) if (!existsSync(path.join(OUT, p))) fail("manifest lists a song that is not in the output: " + p);
-  for (const f of files) { const r = rel(f); if (/^albums\/.*\.midi?$/i.test(r) && !listed.has(r)) fail("song in the output but not in the manifest: " + r); }
+  for (const p of DISCOVER_SONGS) if (!existsSync(path.join(OUT, p))) fail("the Discover catalogue lists a song that is not in the output: " + p);
+  for (const f of files) { const r = rel(f); if (/^albums\/.*\.midi?$/i.test(r) && !listed.has(r) && !DISCOVER_SONGS.has(r)) fail("song in the output but not in the manifest: " + r); }
 }
 for (const a of manifest) for (const s of a.songs || []) if (/^albums\/compositions\//.test(s.path) && shipManifest.includes(a)) fail("Josh's compositions must not ship: " + s.path);
 
@@ -445,5 +486,5 @@ if (problems.length) {
   process.exit(1);
 }
 const size = files.reduce((n, f) => n + statSync(f).size, 0);
-console.log((CHECK_ONLY ? "ship guard: clean (check only)" : "packaged" + (PLAYER ? " (player)" : STORE ? " (store)" : "") + " → " + OUT) + "\n  runtime modules: " + RUNTIME.length + "\n  albums: " + (shipManifest.map(a => a.title).join(", ") || "(none yet — add albums/starters/)") + "\n  songs: " + shipManifest.reduce((n, a) => n + a.songs.length, 0) + (CHECK_ONLY ? "" : "\n  files: " + files.length + ", " + (size / 1048576).toFixed(1) + " MB") +
+console.log((CHECK_ONLY ? "ship guard: clean (check only)" : "packaged" + (PLAYER ? " (player)" : STORE ? " (store)" : "") + (PLAIN ? " (no system names)" : "") + " → " + OUT) + "\n  runtime modules: " + RUNTIME.length + "\n  albums: " + (shipManifest.map(a => a.title).join(", ") || "(none yet — add albums/starters/)") + "\n  songs: " + shipManifest.reduce((n, a) => n + a.songs.length, 0) + (CHECK_ONLY ? "" : "\n  files: " + files.length + ", " + (size / 1048576).toFixed(1) + " MB") +
   (PLAYER ? "\n  sampled voices: " + (PLAYER_VOICES.map(v => v.voice + " " + (statSync(path.join(SOUNDFONT_DIR, v.file + ".json")).size / 1048576).toFixed(1) + " MB").join(", ") || "none") : ""));

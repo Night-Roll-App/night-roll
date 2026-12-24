@@ -29,6 +29,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | Script | Does |
 |---|---|
 | `build_help.mjs` | Generates `docs/HELP.md` from `help/help.html` + the help tabs in index.html. Never edit the output. |
+| `system-names.mjs [package]` | Lists every game-system or maker name a person could read outside src/systems.js (the repo), or in a package made with `package.mjs --plain-names`. |
 | `build_ask_help.mjs` | Writes Help → AI's "AI commands" rows into `help/help.html` (between the ask-commands markers) from the act registry (src/ask/actions.js); run it after adding an action, then `build_help.mjs`. A vm test fails while the rows are stale. |
 | `build_manifest.mjs` | Builds `albums/manifest.json` by scanning `albums/*/` (titles from filenames + each `album.json`). |
 | `dump_notes.mjs [dir ...]` | Writes `<song>.notes.txt` beside every .mid — plain-text dumps analysis sessions can read. Reads the sidecar's `pickup` (#1192): rows then start at `bar 0:`, as the app numbers them. A capture on its own beat (to-do #44) gets the app's own-beat dump: the Learning ruler's bars, byte-identical to the app's .notes.txt. |
@@ -37,6 +38,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 | `album-order.mjs [--write]` | Orders an album's songs by the game's own track order instead of alphabetically. |
 | `credit-audit.mjs [root] [--names]` | Read-only: how many rip files under a folder carry a composer credit, per format, read with the importer's own readers (`credit.mjs`). |
 | `import-set.mjs <zip\|dir\|file> --slug` | The app's Import → Capture all → Publish, headless (the same code the app runs, in the vm harness). |
+| `discover/build.mjs <sources dir>` | Builds `albums/discover/`, the Retro Player's Discover music, from the makers' downloaded files (sha256 checked) through the app's own import; `discover/mmlgb.mjs` turns a .mml score into a .gbs |
 | `demo-albums/build.mjs [outDir]` | Builds the how-to videos' demo albums into `albums-demo/` — our own NES / Game Boy / SNES chip files of Josh's songs (read only from albums/compositions/nightroll), played by our own hand-assembled players (`score.mjs` cuts at his loop marker and maps tracks to voices, `gb.mjs` / `nes.mjs` / `spc.mjs` write each console's file; plan: docs/plans/2026-11-29-demo-albums.md). |
 | `demo-albums/bundle.mjs` | Puts the three demo albums into `albums/<console>/<slug>/` as bundled, read-only albums (the default library beside the Starters): each zip through `import-set.mjs` (the app's own capture), plus the chip files in the album folder, `nsf.local: true`, track order, artist and composer in album.json; then the manifest. Run after `build.mjs`. |
 | `demo-albums/preview.mjs [outDir] [secs]` | 10 s of each demo-album track as a .wav through the chip renderers (default tmp/demo-previews/), with each file's level, for an ear check. |
