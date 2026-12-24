@@ -1945,6 +1945,7 @@
   .pscoverviewslide svg { width: min(80vw, 60vh); height: auto; border-radius: 14px; }
   .pscoverviewx { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 8px); right: 12px; width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--grid); background: var(--panel, #161C30); color: var(--text); font-size: 1.125rem; }
   .pscoverviewfoot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 14px); }
+  #playerstripgo { display: none; } /* an iPad's page says where its bar leads */
   .psgamecover { width: 168px; height: 168px; border-radius: 14px; margin-bottom: 8px; }
   .psmenuid { display: flex; align-items: center; gap: 12px; }
   .psmenuid .pscover { width: 48px; height: 48px; border-radius: 8px; }
@@ -2111,13 +2112,8 @@
   #playerstripgame:empty { display: none; }
   #playersheet #playerstripplay { flex: none; width: 44px; height: 44px; min-width: 44px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
   #playerstripplay .pico { width: 22px; height: 22px; }
-  body[data-edition="player"] #playersheet > .sheet { width: min(640px, 100%); }
-  /* an iPad: the sheet gets wider (plan Q7) and a game's page is two columns — title and buttons stay on the left,
-     the songs scroll on the right */
+  /* an iPad: a game's page is two columns: title and buttons stay on the left, the songs scroll on the right */
   @media (min-width: 700px) and (min-height: 501px) {
-    body[data-edition="player"] #playersheet > .sheet { width: min(900px, 100%); }
-    body[data-edition="player"].psbigtext #playersheet > .sheet { max-height: calc(100dvh - 24px); } /* 150%+ text: the header and tabs are tall, so the sheet takes the window (82dvh left the list a sliver at 200%) */
-    body[data-edition="player"].psbigtext #playerbody { flex-basis: 100dvh; } /* the list's 40vh basis would keep the sheet short; it shrinks to what the max-height leaves */
     .psgamepage { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 28px; align-items: start; }
     /* below the sticky ‹ Library bar (its height + the body's 6 px gap), not under it: the title slid behind the bar
        as the songs scrolled (review M1) */
@@ -2132,21 +2128,10 @@
     .pscoverstrip { height: min(200px, 22dvh); } /* Play and Shuffle stay in the stuck column's reach under the dots and the region line */
     .pscoverslide { justify-content: flex-start; }
     .pscoverwrap.multi .pscoverdots, .pscoverwrap.multi .pscoverline { align-self: flex-start; padding-left: 2px; }
-    body[data-edition="player"] #playerbody { flex: 1 1 40vh; min-height: 0; } /* a floating sheet keeps its height while a search empties the list (review S8; a 40vh basis, not a 40vh minimum, so at Huge text the body shrinks and the Now playing strip is never clipped); a phone is full screen */
   }
-  /* an iPad: By system showed a heading and no cover until you scrolled (Retro review), so the list's basis is taller;
-     on its side the sheet may take the whole window's height for it */
+  /* an iPad walked beside the phone (to-do #2684): Grid stops paying the 18 px row gap four times between Recent and the
+     first system's covers, so the first By system covers show whole. The phone keeps its gaps. */
   @media (min-width: 700px) and (min-height: 501px) {
-    body[data-edition="player"] #playerbody { flex-basis: 60vh; }
-  }
-  @media (min-width: 700px) and (min-height: 501px) and (max-height: 900px) {
-    body[data-edition="player"] #playersheet > .sheet { max-height: calc(100dvh - 24px); }
-  }
-  /* an iPad walked beside the phone (to-do #2684). The sheet takes the height its max-height allows (60vh left a strip of
-     the window unused above and below it), and Grid stops paying the 18 px row gap four times between Recent and the
-     first system's covers: at 1180 x 820 only the top half of the first By system cover showed. The phone keeps its gaps. */
-  @media (min-width: 700px) and (min-height: 501px) {
-    body[data-edition="player"]:not(.psbigtext) #playerbody { flex-basis: 100dvh; }
     #playerlist.psgrid > .pssongrow { margin-top: -12px; }
     #playerlist.psgrid > button.pssys { margin: -18px 0 -8px; } /* -18: the marker before it has no height and cost a whole gap */
   }
@@ -2373,7 +2358,7 @@
     body[data-edition="player"] #playercredit { order: 1; flex: 1 0 100%; margin: 4px 0 0; }
     #playercredit #pcreditopen { padding: 2px; }
   }
-  /* half a screen: no room for the names under the buttons; Tracks is a tab of the Settings sheet, as on a phone */
+  /* half a screen: no room for the names under the buttons; Tracks is a tab of Up next's column */
   @media (min-width: 481px) and (max-width: 819px) and (min-height: 501px) {
     body[data-edition="player"] #playerbar .plbl { display: none; }
     body[data-edition="player"] #playerbar > button:not(#playernowbtn) { min-width: 44px; min-height: 44px; }
@@ -2392,6 +2377,128 @@
     #playerdock #playertrans #playerplay { width: 56px; min-width: 56px; height: 56px; min-height: 56px; }
   }
   body.psbigtext[data-edition="player"] #playerbar .plbl { display: none; }
+  /* ---- the Retro Player's pages on an iPad (retro-player#33 AC2, AC3; player.js playerSheetSync). Discover, Library,
+     Playlists, Settings and Help fill the screen: one head (tabs, search, Import, Close), the page, and along the bottom the
+     song that plays, which leads back to it. What is on the page, covers, rows, List, Grid, orders and system chips, is the
+     phone's own. Up next and Tracks are #playersheet[data-side], a column beside the notes, or under them in a narrow window. */
+  @media (min-width: 481px) and (min-height: 501px) {
+    #playersheet.on { position: fixed; inset: 0; z-index: 70; padding: 0; align-items: stretch; justify-content: stretch; background: var(--panel); }
+    body[data-edition="player"] #playersheet > .sheet { flex: 1 1 auto; width: auto; max-width: none; max-height: none; min-width: 0; border: 0; border-radius: 0; box-sizing: border-box;
+      display: grid; grid-template: "head head" auto "tabs tabs" auto "body body" minmax(0, 1fr) "strip strip" auto / minmax(0, 1fr) auto; gap: 0;
+      --pspad: 16px; padding: max(10px, env(safe-area-inset-top)) 0 0; }
+    #playersheet .sheetgrip { display: none; }
+    #playersheet > .sheet > #playerhead { grid-area: head; margin: 0; padding: 0 84px 8px calc(var(--pspad) + env(safe-area-inset-left)); border-bottom: 0; position: static; background: none; cursor: default; touch-action: auto; flex-wrap: nowrap; min-height: 44px; font-size: 1.375rem; }
+    body.psbigtext #playersheet > .sheet > #playerhead { flex-wrap: wrap; padding-right: 7rem; }
+    #playersheet > .sheet > #playerclose { grid-area: head; position: static; justify-self: end; align-self: start; min-width: 44px; min-height: 44px; margin: 0 calc(var(--pspad) - 8px) 0 0; padding: 4px 12px; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1rem; font-weight: 600; }
+    #playerclose .xi { display: none; }
+    #playerclose .xl { display: inline; }
+    #playersheet > .sheet > #playertabs { grid-area: tabs; margin: 0 var(--pspad) 8px; }
+    #playersheet > .sheet > #playertabs button { min-height: 44px; padding: 4px 14px; font-size: 0.9375rem; }
+    #playersheet:not([data-side]) #ptab-queue, #playersheet:not([data-side]) #ptab-tracks { display: none; } /* a column beside the notes, not a page */
+    body[data-edition="player"] #playersheet > .sheet > #playerbody { grid-area: body; min-height: 0; padding: 0 var(--pspad) 24px; scroll-padding: 8px; border-top: 1px solid var(--grid); }
+    /* a line about what just happened passes over the page's foot, as the player's own passes over the notes */
+    #playersheet > .sheet > #playersheetstatus { grid-area: body; align-self: end; justify-self: center; z-index: 4; margin: 0 16px 16px; padding: 8px 14px; max-width: 560px; border-radius: 10px; background: var(--panel2); color: var(--text); font-family: var(--sans); font-size: 0.875rem; line-height: 1.35; pointer-events: none; }
+    #playersheetstatus::first-letter { text-transform: uppercase; }
+    /* the bar along the bottom: the song, and the way back to it */
+    #playersheet > .sheet > #playerstrip { grid-area: strip; gap: 16px; padding: 8px var(--pspad) max(10px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--grid); border-radius: 0; }
+    #playersheet #playerstripmain { min-height: 52px; gap: 14px; border-radius: 10px; }
+    #playerstripmain .pscover { width: 48px; height: 48px; border-radius: 8px; }
+    #playerstripsong { font-size: 1.0625rem; }
+    #playerstripgo { flex: none; display: flex; align-items: center; gap: 6px; color: var(--accent); font-family: var(--sans); font-size: 1rem; font-weight: 600; }
+    #playerstripgo .pico { width: 20px; height: 20px; }
+    #playersheet #playerstripplay { width: 48px; height: 48px; }
+    /* the Library's head: search, order and view, the systems. The same controls; they stay while the games scroll */
+    #playerbody .pspin { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 calc(-1 * var(--pspad)); padding: 10px var(--pspad); }
+    .pspin #playersearch { flex: 1 1 240px; width: auto; }
+    .pspin .pssortrow { flex: 0 1 auto; justify-content: flex-start; }
+    #playerbody .pspin .psjump { flex: 1 0 100%; min-width: 0; padding: 0; }
+    #playerbody .pspin .psmostbtn { padding: 4px 10px; }
+    #playersheet:has(#playersearch) #playersearchbtn { display: none; } /* the field itself is on the page */
+    .psgamebar { margin: 0 calc(-1 * var(--pspad)); padding: 0 var(--pspad); }
+    #playerbody .pslistacts { max-width: 420px; }
+    #playerbody .pssongsort button { min-height: 44px; }
+    #playerbody p.psempty { padding: 16px 0; font-size: 1rem; line-height: 1.4; }
+    #playerbody .pslistacts.three { max-width: 560px; }
+    #playerlist.psgrid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); } /* the covers' size in the window it was; a wider page has more of them in a row */
+    .psdshelf { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 16px 14px; }
+    /* Settings, Help and a licence read as one column of text */
+    :is(#playersheet[data-tab="settings"], #playersheet[data-tab="help"], #playersheet:has(.psdtext)) #playerbody > :not(.psgamebar) { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+    body[data-edition="player"] #playersheet > .sheet > #playerbody:not(:has(> .pspin, > .psgamebar)) { padding-top: 12px; }
+    #playerbody .psplain { display: flex; flex-direction: column; gap: 2px; padding: 20px 0 4px; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; line-height: 1.3; color: var(--text); }
+    #playerbody > .psplain:first-child { padding-top: 6px; }
+    .psplainnote { font-size: 0.875rem; font-weight: 400; color: var(--dim); }
+    .psplainnote::first-letter { text-transform: uppercase; }
+    :is(#playersheet[data-side], #playersheet[data-tab="settings"], #playersheet[data-tab="help"]) #playerbody :is(button, .meta, .pstatus, .psabout, .psold, .psspacename, .psspacesize, .psname, input) { font-family: var(--sans); letter-spacing: 0; }
+    #playersheet #playerbody :is(.meta, .pstatus, .pshelpfoot) { font-family: var(--sans); font-size: 0.875rem; line-height: 1.4; }
+    #playersheet #playerbody a { color: var(--accent); }
+    :is(#playersheet[data-side], #playersheet[data-tab="settings"], #playersheet[data-tab="help"]) #playerbody :is(button, .psabout, .psspacename, .psspacesize, .psname) { font-size: 1rem; }
+    :is(#playersheet[data-tab="settings"], #playersheet[data-tab="help"]) #playerbody button { min-width: 44px; min-height: 44px; }
+    #playersheet #playerbody :is(input[type=search], input[type=text]) { min-height: 44px; }
+    #playersheet #playerbody input[type=range] { height: 44px; }
+    /* Up next and Tracks: plain rows and words, a hairline between them, like a game's songs */
+    #playersheet[data-side], #playersheet[data-tab="help"] { --row: 1px solid var(--grid); }
+    #playersheet[data-side] #playerbody .fitem, #playersheet[data-tab="help"] #playerhelplist .pshelptitle { min-height: 48px; padding: 10px 4px; background: none; border: 0; border-bottom: var(--row); border-radius: 0; color: var(--text); text-align: left; }
+    #playersheet[data-side] #playerbody .pssongrow .fitem { border-bottom: 0; }
+    #playersheet[data-side] #playerbody .fitem.on { color: var(--gold); font-weight: 600; }
+    #playersheet[data-tab="help"] #playerhelplist { gap: 0; }
+    #playersheet[data-tab="help"] #playerhelplist .psabout { padding: 10px 4px 14px; border-bottom: var(--row); }
+    #playersheet[data-side] .psnext .psplain { padding-top: 14px; }
+    #playersheet[data-side] #playerbody #playerclear { min-height: 44px; border-radius: 10px; }
+    /* the column itself: where playerSideMeasure puts it, with the notes beside it (or above) and the bar and dock in reach */
+    #playerstatus { left: calc((100% - var(--pside, 0px)) / 2); max-width: min(560px, calc(100% - var(--pside, 0px) - 24px)); }
+    #playersheet.on[data-side] { inset: auto; left: var(--psx); top: var(--psy); width: var(--psw); height: var(--psh); z-index: 35; }
+    #playersheet[data-side="beside"] { border-left: 1px solid var(--grid); }
+    #playersheet[data-side="below"] { border-top: 1px solid var(--grid); }
+    #songcenter[data-side="beside"] { padding-right: min(var(--pside, 0px), 50vw); } /* the min: a window that just turned, its column not measured yet, never leaves the notes no room at all */
+    #songcenter[data-side="below"] { padding-bottom: min(var(--pside, 0px), 46dvh); }
+    body[data-edition="player"] #playersheet[data-side] > .sheet { padding: 0; grid-template: "tabs head" auto "body body" minmax(0, 1fr) / minmax(0, 1fr) auto; }
+    #playersheet[data-side] #playersearchbtn, #playersheet[data-side] #playerimport, #playersheet[data-side] #playerstrip, #playersheet[data-side] #playersheetstatus, #playersheet[data-side] #ptab-discover, #playersheet[data-side] #ptab-library, #playersheet[data-side] #ptab-playlists, #playersheet[data-side] #ptab-settings, #playersheet[data-side] #ptab-help { display: none; }
+    #playersheet[data-side] > .sheet > #playerhead { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); } /* the lit tab is the title; the words stay for a screen reader */
+    #playersheet[data-side] > .sheet > #playertabs { margin: 8px 0 8px var(--pspad); }
+    #playersheet[data-side] > .sheet > #playerclose { align-self: center; margin-right: 4px; }
+    /* a voice: its name with Mute and Solo, its volume under them */
+    #playersheet[data-side] .pstrack { flex-wrap: wrap; gap: 0 8px; padding: 8px 0 2px; border-bottom: 1px solid var(--grid); }
+    #playersheet[data-side] .psname { flex: 1 1 0; }
+    #playersheet[data-side] .pstrack button { min-width: 64px; min-height: 44px; padding: 4px 12px; border-radius: 10px; }
+    #playersheet[data-side] .pstrack input[type=range] { flex: 1 0 100%; }
+    /* the "…" list opens at its row (player.js playerMenuPlace): nothing goes dark, the row stays lit */
+    #playermenu.on { position: fixed; z-index: 75; }
+    #playermenu.on[data-at] { display: block; padding: 0; background: none; }
+    #playermenu.on[data-at] .sheet { position: absolute; width: min(340px, calc(100% - 24px)); max-height: calc(100dvh - 24px); box-shadow: 0 6px 24px rgba(0,0,0,.5); background: var(--panel2); }
+    #playermenu.on[data-at] #playermenuclose { background: none; border: 0; }
+    .psmenuat { background: var(--panel2); }
+    #playersheet button:focus-visible, #playersheet input:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  }
+  @media (min-width: 481px) and (max-width: 699px) and (min-height: 501px) { /* half a screen: order and view, then the rest under them, as on a phone */
+    .pspin .pssortrow { flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-start; }
+    .pspin .pssortrow::after { content: ""; order: 1; flex: 0 0 100%; margin-top: -8px; }
+    .pspin .pssortrow > .psmostbtn, .pspin .pssortrow > .psfoldall { order: 2; }
+  }
+  @media (min-width: 700px) and (min-height: 501px) {
+    #playersheet { --pspad: 24px; }
+    body[data-edition="player"] #playersheet > .sheet { --pspad: inherit; }
+    #playersheet[data-side] { --pspad: 16px; }
+    .psgamepage { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 32px; padding-top: 12px; }
+  }
+  @media (min-width: 820px) and (min-height: 501px) { /* room for the head on one line: the lit tab is the title */
+    body:not(.psbigtext)[data-edition="player"] #playersheet:not([data-side]) > .sheet { grid-template: "tabs head close" auto "body body body" minmax(0, 1fr) "strip strip strip" auto / minmax(0, 1fr) auto auto; }
+    body:not(.psbigtext) #playersheet:not([data-side]) > .sheet > #playerhead { padding: 0 0 8px; }
+    body:not(.psbigtext) #playersheet:not([data-side]) > .sheet > #playerclose { grid-area: close; margin-left: 8px; margin-top: 3px; }
+    body:not(.psbigtext) #playersheet:not([data-side]) #playertitle { position: absolute; width: 1px; height: 1px; min-width: 0; overflow: hidden; clip-path: inset(50%); }
+    body:not(.psbigtext) #playersheet:not([data-side]) > .sheet > #playertabs { justify-self: start; margin-right: 16px; }
+    body:not(.psbigtext) #playersheet:not([data-side]) > .sheet > #playertabs button { padding: 4px 18px; }
+  }
+  @media (min-width: 700px) and (min-height: 760px) { /* tall enough for the cover to come first, as on a phone, with Play still in reach */
+    body:not(.psbigtext) .psgameside > .pscoverwrap { order: 0; margin: 0 0 8px; }
+  }
+  @media (min-width: 481px) and (min-height: 501px) and (max-height: 640px) { /* a short window: the head scrolls away with the page */
+    #playerbody .pspin { position: static; }
+    #playersheet > .sheet > #playerstrip { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  }
+  @media (min-width: 481px) and (min-height: 501px) and (any-hover: hover) {
+    #playersheet :is(.psrowmain, .pssong, .psdcard, .psback, .psmore, .pssongmore, .psheart, .pshelptitle, #playerclose):hover, #playersheet[data-side] .fitem:hover, #playermenu .psmenuitem:hover { background: color-mix(in srgb, var(--panel2) 70%, transparent); }
+    #playermenu.on[data-at] .psmenuitem:hover { background: color-mix(in srgb, var(--panel2) 84%, white); }
+  }
   .pscopeempty { padding: 16px; white-space: normal; text-align: left; margin: 0; }
 .hsubtabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .hsubtabs button{min-height:36px;padding:6px 12px;border-radius:8px;background:#242433;color:#cfcfe0;border:1px solid #3a3a4e;font-size:0.8125rem}

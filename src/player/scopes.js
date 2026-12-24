@@ -15,6 +15,7 @@ import { outputLatencySec, OUT_LATENCY_MAX_SEC } from "../audio/transport.js";
 import { chipActive, chipSourceName, chipHas } from "../audio/chip.js";
 import { trackColor } from "../render/roll.js";
 import { playerTrackMute } from "./player.js";
+import { laneName } from "./lanes.js";
 
 export const SCOPE_FFT = 2048, SCOPE_WIN = 1024, SCOPE_HYST = 0.1, SCOPE_SILENCE = 0.002;
 export const SCOPE_RELEASE = 0.97, SCOPE_FLOOR = 0.02; // peak hold per drawn frame (about 1 s to a third); the quietest wave drawn full size
@@ -70,9 +71,9 @@ export function scopeCostStats(cost) {
 }
 // cells for `count` voices in a w×h box: 1 column for up to 3 voices, else 2 under 480 px, 3 under 900, then 4;
 // rows share the height, never under SCOPE_MIN_CELL_H (the box scrolls past that)
-export function scopeGrid(count, w, h, gap = 8) {
+export function scopeGrid(count, w, h, gap = 8, pad = false) { // pad: an iPad, where a column may leave the voices a low box
   const n = Math.max(1, count);
-  const cols = n <= 3 ? 1 : n === 4 && h >= w ? 2 : /* upright: two by two, not three and an orphan */ Math.min(n, w < 480 ? 2 : w < 900 ? 3 : 4);
+  const cols = n <= 3 ? 1 : n === 4 && (h >= w || pad && w < 900) ? 2 : /* upright, or beside a column: two by two, not three and an orphan */ Math.min(n, w < 480 ? 2 : w < 900 ? 3 : 4);
   const rows = Math.ceil(n / cols);
   const cellW = Math.max(1, (w - gap * (cols - 1)) / cols);
   const cellH = Math.max(SCOPE_MIN_CELL_H, (h - gap * (rows - 1)) / rows);
@@ -127,7 +128,7 @@ export function scopesToggle() { scopesSetView(S.scope.view === "scopes" ? "roll
 
 function scopesSheetOpen() {
   const sh = document.getElementById("playersheet");
-  return !!(sh && sh.classList && sh.classList.contains("on"));
+  return !!(sh && sh.classList && sh.classList.contains("on") && !(sh.dataset && sh.dataset.side)); // an iPad's column beside the notes covers nothing
 }
 function scopesStructKey(voices) { return [S.songKey, ...voices.map(v => v.ti + ":" + v.name + ":" + v.color)].join("|"); }
 function scopesSizeKey() { // the box, and the hint's words (a longer line may wrap and take a row from the cells)
@@ -168,7 +169,8 @@ export function scopesRender() {
     sw.style.background = v.color;
     const name = document.createElement("span");
     name.className = "pscopename";
-    name.textContent = v.name;
+    const said = S.player.layout === "tablet" ? laneName(v.name) : v.name; // the words the notes and Tracks use there
+    name.textContent = said;
     lbl.appendChild(sw); lbl.appendChild(name);
     cell.appendChild(lbl);
     if (v.ti >= 0) {
@@ -179,7 +181,7 @@ export function scopesRender() {
       cell.setAttribute("aria-label", "Whole song's wave");
     }
     grid.appendChild(cell);
-    S.scope.cells.push({ti: v.ti, name: v.name, color: v.color, el: cell, nameEl: name, x: 0, y: 0, w: 0, h: 0});
+    S.scope.cells.push({ti: v.ti, name: said, color: v.color, el: cell, nameEl: name, x: 0, y: 0, w: 0, h: 0});
   }
   scopesLayout();
   scopesPaintState();
@@ -192,7 +194,7 @@ export function scopesLayout() {
   scopesHint();
   let noteH = 0;
   for (const id of ["pscopenote", "pscopehint"]) { const n = document.getElementById(id); if (n && !n.hidden) noteH += (n.offsetHeight || 0) + 8; } // + its bottom margin (css/app.css)
-  const g = scopeGrid(cs.length, Math.max(1, box.clientWidth - 2 * pad), Math.max(1, box.clientHeight - 2 * pad - noteH));
+  const g = scopeGrid(cs.length, Math.max(1, box.clientWidth - 2 * pad), Math.max(1, box.clientHeight - 2 * pad - noteH), 8, S.player.layout === "tablet");
   if (grid.style) { grid.style.gridTemplateColumns = "repeat(" + g.cols + ", minmax(0, 1fr))"; grid.style.gridAutoRows = Math.floor(g.cellH) + "px"; }
   const dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
   if (canvas.style) canvas.style.height = "0px"; // the old size must not count in the grid's own height (it would only grow)

@@ -17,7 +17,7 @@ import { songErrRaw, songErrLost, SONG_CANT_PLAY, SONG_NOT_LOADED } from "../ses
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { stop, play, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
-import { clampViewImpl as clampView } from "../ui/chrome.js";
+import { clampViewImpl as clampView, dispPitchExtent, rowHFloor, songFitRowH, ROLL_AIR } from "../ui/chrome.js";
 import { canvas, pxPerTick } from "../render/roll.js";
 import { countUsage } from "../platform/usage.js";
 import { setControl } from "../ui/controls.js";
@@ -35,7 +35,7 @@ import { recentSongs } from "../platform/base.js";
 import { idbDraftDelete, impSrcDelete, idbNsfGet, draftStoreKey } from "../platform/storage.js";
 import { jobsOnChange, jobsFind, jobsSave, jobsNotify } from "../model/jobs.js";
 import { nowPlayingUpdate, nowPlayingHandlers, nowPlayingCarPlayHooks, nowPlayingLatencyWatch } from "./nowplaying.js";
-import { trackColor } from "../render/roll.js";
+import { trackColor, topRow } from "../render/roll.js";
 import { HELP_URL } from "../ui/notes.js";
 import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
@@ -52,11 +52,13 @@ import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
 import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
 import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
+import { laneName } from "./lanes.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
 export const PLAYER_TABS = ["discover", "library", "playlists", "queue", "tracks", "settings", "help"];
 export function playerTabOf(t) { return t === "about" ? "help" : PLAYER_TABS.includes(t) ? t : "library"; } // "about" was this tab's name: anything that still holds it opens Help
+export const PLAYER_SIDE_TABS = ["queue", "tracks"]; // on an iPad these are a column beside the notes, the other tabs a full page
 export const REPEAT_MODES = ["all", "one", "off"];
 export const FORMATS = "NSF · NSFe · GBS · SPC · VGM · VGZ · PSF · PSF2 · USF · MIDI · zip · 7z · rar · rsn";
 
@@ -79,6 +81,7 @@ export function playerPrefsLoad() {
     const q = JSON.parse(localStorage.getItem(PREF + "qsrc") || "null");
     p.queueSrc = q && ["game", "list", "fav", "one"].includes(q.kind) ? {kind: q.kind, ...(typeof q.id === "string" ? {id: q.id} : {})} : {kind: "game"};
     p.plOpen = localStorage.getItem(PREF + "plopen") || null;
+    const side = localStorage.getItem(PREF + "side"); p.side = PLAYER_SIDE_TABS.includes(side) ? side : null;
   } catch (err) { p.queueSrc = {kind: "game"}; }
   try { // its own try: a damaged list costs the folds, never the prefs above
     const f = JSON.parse(localStorage.getItem(PREF + "folded") || "[]");
@@ -637,9 +640,91 @@ export function playerSheetOpen(tab) {
   S.player.libAtFocus = true; // an opening list lands on its game row (once; a redraw while open does not scroll)
   if (S.player.tab === "help") S.player.help.stale = true;
   $("playersheet").classList.add("on");
+  playerSheetSync(); // an iPad: page or column, before anything is measured
   playerSheetRender();
 }
-export function playerSheetClose() { playerMenuClose(); const el = $("playersheet"); if (el) el.classList.remove("on"); } // the "…" list is inside the sheet: it never outlives it
+export function playerSheetClose() { playerMenuClose(); const el = $("playersheet"); if (el) el.classList.remove("on"); playerSheetSync(); } // the "…" list is inside the sheet: it never outlives it
+// ---- the sheet on an iPad (retro-player#33 AC2, AC3): Discover, Library, Playlists, Settings and Help are a page that
+// fills the screen; Up next and Tracks are a column beside the notes while the song goes on. #playersheet[data-side] is the
+// column ("beside" | "below" | "over"), and css/app.css does the rest. A page over an open column gives it back when it
+// closes; ✕, Escape and the bar's own button put the column away. A phone has neither: its sheet is the screen.
+export function playerSidePlace(w, h) { return w >= 740 ? "beside" : h >= 560 ? "below" : "over"; } // the notes' box: wide enough for both, tall enough for both, or neither
+export function playerSideSize(place, w, h, big) { // the column's width, or its height under the notes
+  return place === "beside" ? Math.round(Math.max(big ? 420 : 320, Math.min(big ? 520 : 400, w * 0.3))) : place === "below" ? Math.round(h * 0.52) : 0;
+}
+function playerSideSet(tab) { if (S.player.side === tab) return; S.player.side = tab; try { if (tab) localStorage.setItem(PREF + "side", tab); else localStorage.removeItem(PREF + "side"); } catch (err) { /* private mode */ } }
+export function playerSideToggle(tab) { // the bar's Up next, Tracks and title
+  if (S.player.sheetMode === "side" && S.player.tab === tab) { playerSheetClose(); return; }
+  playerSheetOpen(tab);
+}
+export function playerSheetSync() { // safe to call at any time; an observer calls it too: wm.js's Escape closes the sheet by its class alone
+  const sh = $("playersheet"), box = $("songcenter"); if (!sh || !sh.dataset || !box || !box.dataset) return;
+  const was = S.player.sheetMode, on = sh.classList.contains("on"), tablet = S.player.layout === "tablet";
+  const mode = !on || !tablet ? "" : PLAYER_SIDE_TABS.includes(S.player.tab) ? "side" : "page";
+  S.player.sheetMode = mode;
+  sh.dataset.tab = S.player.tab;
+  if (tablet && mode === "side") playerSideSet(S.player.tab);
+  else if (tablet && !on && was === "side") playerSideSet(null); // put away by hand
+  if (mode === "side") playerSideMeasure();
+  else { delete sh.dataset.side; delete box.dataset.side; if (tablet) playerRollFit(); }
+  if (on && was !== mode) sh.setAttribute("aria-modal", mode === "side" ? "false" : "true"); // a column leaves the player in reach
+  for (const [id, tab] of [["playerqueue", "queue"], ["playertracks", "tracks"]]) {
+    const b = $(id), lit = mode === "side" && (S.player.tab === tab || tab === "queue" && $("playertracks").offsetWidth === 0); if (!b) continue; // a bar too narrow for Tracks: Up next is the way to both
+    b.classList.toggle("on", lit);
+    if (tablet) b.setAttribute("aria-expanded", String(lit)); else b.removeAttribute("aria-expanded");
+  }
+  if (tablet && !on && was === "page" && S.player.side) playerSheetOpen(S.player.side); // the page goes, the column under it is back
+}
+function playerSideMeasure() { // where the column goes: the end of the notes' box, which makes room for it by its padding
+  const sh = $("playersheet"), box = $("songcenter"), r = box.getBoundingClientRect();
+  if (!r.width) return;
+  const place = playerSidePlace(r.width, r.height), n = playerSideSize(place, r.width, r.height, !!(document.body && document.body.classList && document.body.classList.contains("psbigtext")));
+  const at = place === "beside" ? [r.right - n, r.top, n, r.height] : place === "below" ? [r.left, r.bottom - n, r.width, n] : [r.left, r.top, r.width, r.height];
+  ["--psx", "--psy", "--psw", "--psh"].forEach((v, i) => sh.style.setProperty(v, at[i] + "px"));
+  box.style.setProperty("--pside", n + "px");
+  $("playerbar").style.setProperty("--pside", (place === "beside" ? n : 0) + "px"); // its line of news stays over the notes
+  sh.dataset.side = place; box.dataset.side = place;
+  playerRollFit();
+}
+// An iPad's notes box changes height: it is turned, or a column opens under the notes. A song's roll that showed every voice
+// goes on showing every voice (one he zoomed or scrolled into is left alone when turned). The view from before a column
+// under the notes comes back when it goes. A Discover song's voices and Scopes fit themselves.
+export function playerRollAll(v, h, ruler, hiRow, loRow) { return hiRow * v.rowH - v.y >= -1 && (loRow + 1) * v.rowH - v.y <= h - ruler + 1; } // the rows of the highest and lowest note, both in sight
+function playerRollFit() {
+  const wrap = $("rollwrap"), h = (wrap && wrap.clientHeight) || 0, was = S.player.rollFit, seen = S.player.rollSeen;
+  if (S.player.layout !== "tablet" || S.viewMode !== "roll" || !S.song || !h) { S.player.rollFit = S.player.rollSeen = null; return; }
+  const top = topRow(), {lo, hi} = dispPitchExtent(), key = S.songKey, mine = !!was && was.key === key;
+  const all = () => playerRollAll(S.view, h, S.RULER_H, top - hi, top - lo);
+  const fit = max => { S.view.rowH = Math.max(rowHFloor(), Math.min(max, songFitRowH())); S.view.y = (top - hi - ROLL_AIR) * S.view.rowH; };
+  const below = S.player.sheetMode === "side" && $("songcenter").dataset.side === "below", turned = !!seen && seen.key === key && seen.h !== h;
+  if (below) {
+    if (mine && was.h === h) return;
+    const from = mine ? was : {rowH: S.view.rowH, y: S.view.y, full: turned ? seen.h : h, all: turned ? seen.all : all()};
+    S.player.rollFit = {...from, key, h};
+    fit(from.rowH);
+  } else if (mine) {
+    S.player.rollFit = null;
+    if (was.full === h || !was.all) { S.view.rowH = was.rowH; S.view.y = was.y; } else fit(Infinity);
+  } else if (turned && seen.all) fit(Infinity);
+  else { S.player.rollFit = null; S.player.rollSeen = {key, h, all: all()}; return; }
+  clampView(); draw();
+  S.player.rollSeen = {key, h, all: all()};
+}
+// what the column shows, but for a volume being dragged: drawn again when a tap somewhere else changed it (shuffle, a voice
+// muted in Scopes, the song itself)
+function playerSideKey() {
+  const run = S.albumRun, q = S.player.tab === "queue";
+  return S.player.tab + "|" + S.currentPath + "|" + (q ? S.player.repeat + S.player.shuffle + (run ? run.idx + ":" + run.list.map(x => x[1]).join() : "")
+    : S.song ? S.songKey + S.song.tracks.map((t, i) => { const st = S.trackState[i] || {}; return (t.name || "") + (st.muted ? "m" : "") + (st.solo ? "s" : ""); }).join() : "");
+}
+function playerSideRefresh() {
+  playerRollFit(); // another song, or a window that turned
+  if (S.player.sheetMode !== "side" || S.player.menuFrom || S.player.sideKey === playerSideKey()) return;
+  const body = $("playerbody"), top = body.scrollTop, had = body.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+  playerSheetRender();
+  body.scrollTop = top;
+  if (had) { const b = [...body.querySelectorAll("button")].find(x => x.getAttribute("aria-label") === had); if (b) b.focus({preventScroll: true}); }
+}
 export function playerBar() {
   const run = S.albumRun;
   const now = $("playernow"); if (!now) return;
@@ -676,6 +761,7 @@ export function playerBar() {
   setControl("playerplay", {aria: S.playing ? "Pause" : waiting ? "Loading — tap to cancel" : "Play"});
   $("playerplayglyph").setAttribute("d", S.playing || waiting ? PAUSE_D : PLAY_D);
   playerStrip(game, waiting);
+  playerSideRefresh();
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
   const art = game ? coverArtData(game.id, playerBar) : null; // the game's cover on the lock screen, the app's icon until it is ready
@@ -863,14 +949,25 @@ export function playerLayout() {
   // grow to the window (css/app.css body.psbigtext); at 82% of it the header and tabs left the list a sliver at 200%
   if (document.body && document.documentElement && window.getComputedStyle)
     document.body.classList.toggle("psbigtext", parseFloat(window.getComputedStyle(document.documentElement).fontSize) >= 22);
-  if (S.player.layout === layout) return;
+  if (S.player.layout === layout) { if (S.player.sheetMode === "side") playerSideMeasure(); return; }
+  const from = S.player.layout, sheet = $("playersheet"), up = !!sheet && sheet.classList.contains("on");
   S.player.layout = layout;
   playerSpeedClose();
   const had = document.activeElement, credit = $("playercredit");
   if (layout !== "strip") dock.insertBefore(trans, $("playerspeed"));
   if (credit && layout !== "tablet") bar.parentNode.insertBefore(credit, bar.nextSibling);
   for (const id of PLAYER_BAR_ORDER[layout]) { const e = $(id); if (e) bar.appendChild(e); }
+  const page = $("playerpage"), tabs = $("playertabs"), close = $("playerclose"), title = $("playerhead");
+  if (page && tabs && close && title && page.insertBefore) { // an iPad's page reads tabs, search, Import, Close; a phone's Close, title, tabs
+    if (layout === "tablet") { page.insertBefore(tabs, title); page.insertBefore(close, title.nextSibling); }
+    else if (from === "tablet") { page.insertBefore(close, page.firstChild); page.insertBefore(title, close.nextSibling); page.insertBefore(tabs, title.nextSibling); }
+  }
   if (had && had !== document.activeElement && had.focus) had.focus({preventScroll: true}); // a moved element loses focus
+  if (!from || layout !== "tablet" && from !== "tablet") return;
+  // the window crossed between a phone's shape and an iPad's: a column does not turn into a phone's full screen, and comes back
+  if (from === "tablet" && S.player.sheetMode === "side") { S.player.sheetMode = ""; sheet.classList.remove("on"); playerMenuClose(); }
+  playerSheetSync();
+  if (up && sheet.classList.contains("on")) playerSheetRender(); else if (layout === "tablet" && S.player.side) playerSheetOpen(S.player.side);
 }
 // ---- the iPad's speed button (the dock's right end): steps that play at once; Settings has the whole range. Both turn
 // the same hidden slider, #speedsl
@@ -910,11 +1007,20 @@ export function playerKeyFor(e, {tag = "", role = "", sheet = false, modal = fal
   if (["INPUT", "TEXTAREA", "SELECT"].includes(tag) || tag === "EDIT") return "";
   const button = tag === "BUTTON" || tag === "A" || role === "button";
   if (e.key === " " || e.code === "Space") return modal || button && tabbed ? "" : e.repeat ? "eat" : "play";
+  if (/^[a-z]$/i.test(e.key || "")) return modal ? "" : "eat"; // no letter means anything in the player: an editor's would close the page or open a window
   if (sheet || role === "slider") return "";
   if (e.key === "ArrowLeft") return e.repeat ? "eat" : "prev";
   if (e.key === "ArrowRight") return e.repeat ? "eat" : "next";
-  if (e.key === "Enter") return button ? "" : "eat";
-  return /^[kxqrc]$/i.test(e.key || "") ? "eat" : "";
+  return e.key === "Enter" && !button ? "eat" : "";
+}
+// Escape on an iPad's page goes one step back: the search is emptied, then a game's page goes back to its list; from there
+// it closes the page (wm.js). False: nothing to step back from.
+function playerPageBack() {
+  if (S.player.sheetMode !== "page" || document.querySelector(".overlay.on:not(#playersheet)")) return false;
+  const q = document.querySelector("#playerbody input[type=search]"), back = $("playerback");
+  if (q && q.value) { q.value = ""; q.dispatchEvent(new Event("input", {bubbles: true})); return true; }
+  if (!back) return false;
+  back.click(); return true;
 }
 export function initPlayerKeys() {
   let tabbed = false, eatClick = false;
@@ -929,8 +1035,9 @@ export function initPlayerKeys() {
   document.addEventListener("keydown", e => {
     if (e.key === "Tab") tabbed = true;
     if (e.key === "Escape" && !$("playerspeedpop").hidden) { playerSpeedClose(); $("playerspeed").focus({preventScroll: true}); e.stopImmediatePropagation(); return; }
+    if (e.key === "Escape" && playerPageBack()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     const t = e.target, el = t && t.tagName ? t : null;
-    const does = playerKeyFor(e, {tag: el ? (el.isContentEditable ? "EDIT" : el.tagName) : "", role: el && el.getAttribute ? el.getAttribute("role") || "" : "", sheet: !!document.querySelector(".overlay.on") || !$("playerspeedpop").hidden, modal: !!document.querySelector(".overlay.on:not(#playersheet)"), tabbed});
+    const does = playerKeyFor(e, {tag: el ? (el.isContentEditable ? "EDIT" : el.tagName) : "", role: el && el.getAttribute ? el.getAttribute("role") || "" : "", sheet: !!document.querySelector(".overlay.on:not([data-side])") || !$("playerspeedpop").hidden, modal: !!document.querySelector(".overlay.on:not(#playersheet)"), tabbed});
     if (!does) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (does === "play") playerToggle(); else if (does === "prev") playerPrev(); else if (does === "next") playerNext();
@@ -949,7 +1056,9 @@ export function playerSheetRender() {
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
   playerTabsInView();
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
+  playerSheetSync();
   body.innerHTML = ""; S.player.jumpSync = null; S.player.cloudBox = null; // the Library's list sets them again
+  S.player.sideKey = playerSideKey();
   S.player.hearts = new Map(); // the page's hearts register again as they are made (psHeart)
   const tab = S.player.tab;
   if (tab === "discover") renderDiscover(body);
@@ -960,6 +1069,23 @@ export function playerSheetRender() {
   else if (tab === "tracks") renderTracks(body);
   else if (tab === "settings") renderSettings(body);
   else renderHelp(body);
+  playerPlainHeads(body);
+}
+// An iPad's Settings, Help, Up next and Tracks say their headings in plain words (retro-player#33 AC3): "LOOP COUNT · how many
+// times…" is the title "Loop count" with its sentence under it. The words are the ones the phone shows in capitals.
+export function playerPlainHead(text) { // → [title, the line under it or ""]
+  const at = text.indexOf(" · "), a = at < 0 ? text : text.slice(0, at), b = at < 0 ? "" : text.slice(at + 3);
+  if (a === "TRACKS") return [b, ""]; // the column's tab says Tracks already
+  const plain = s => s !== s.toUpperCase() ? s[0].toUpperCase() + s.slice(1) : s === "ICLOUD" ? "iCloud" : s === "NIGHT ROLL RETRO PLAYER" ? "Night Roll Retro Player" : s[0] + s.slice(1).toLowerCase();
+  return [plain(a), b && plain(b)];
+}
+function playerPlainHeads(body) {
+  if (S.player.layout !== "tablet" || !["queue", "tracks", "settings", "help"].includes(S.player.tab) || !body.querySelectorAll) return;
+  for (const h of body.querySelectorAll(".pshead:not(.psplain)")) {
+    const [title, note] = playerPlainHead(h.textContent);
+    h.classList.add("psplain"); h.setAttribute("role", "heading"); h.setAttribute("aria-level", "3"); h.textContent = title;
+    if (note) { const n = document.createElement("span"); n.className = "psplainnote"; n.textContent = note; h.appendChild(n); }
+  }
 }
 // The tabs are one line that scrolls sideways on a phone (Josh #2331: two rows of tabs ate the screen). The lit tab is
 // kept in sight, and a fade on an edge says more tabs lie that way (#1135: a scroll row nobody could see scroll hid Help).
@@ -1492,8 +1618,31 @@ function playerMenuUp(first, from) { // the sheet up, modal, focus on its first 
     S.player.menuFrom = from || (act && act !== document.body ? act : null) || $("playerpage");
   }
   ov.classList.add("on");
+  const at = S.player.menuFrom, row = S.player.layout === "tablet" && at && at.closest ? at.closest(".pssongrow, .psrow, .psfxrow") : null;
+  if (row) row.classList.add("psmenuat"); // the row the list belongs to stays lit while it is open
+  playerMenuPlace();
   playerMenuA11y();
   if (first && typeof first.focus === "function") try { first.focus({preventScroll: true}); } catch (err) {} // VoiceOver and the keyboard start on the first line, not on the list's frame
+}
+// On an iPad the "…" list opens at the control that asked for it: under it, over it when there is no room below, beside it when
+// there is neither; a press and hold opens it at the finger. A form with a field stays in the upper part, clear of the keyboard.
+export function playerMenuSpot(at, w, h, W, H, form) { // at: {left, right, top, bottom} → {x, y}
+  const M = 12, G = 6, end = form ? Math.min(H - M, Math.max(H * 0.55, h + M)) : H - M;
+  let x = Math.max(M, Math.min(W - M - w, at.right - w)), y = at.bottom + G;
+  if (y + h > end) {
+    y = at.top - G - h;
+    if (y < M) { y = Math.max(M, Math.min(at.top, end - h)); if (at.left - G - w >= M) x = at.left - G - w; }
+  }
+  return {x: Math.round(x), y: Math.round(y)};
+}
+export function playerMenuPlace() {
+  const ov = $("playermenu"), sh = $("playermenubox"); if (!ov || !sh || !sh.style || !ov.classList.contains("on")) return;
+  const from = S.player.menuFrom, r = S.player.layout === "tablet" && from && from.isConnected && from !== $("playerpage") ? from.getBoundingClientRect() : null;
+  if (!r || !r.width) { ov.removeAttribute("data-at"); sh.style.left = sh.style.top = ""; return; } // the middle, as before
+  const W = window.innerWidth, H = window.innerHeight, w = sh.offsetWidth, long = r.width > 160 && !from.closest(".pstools"); // a whole row: at the finger, not at its far end
+  const px = Math.max(r.left, Math.min(r.right, S.player.pressX || r.left)) + w / 2;
+  const p = playerMenuSpot(long ? {left: r.left, right: px, top: r.top, bottom: r.bottom} : r, w, sh.offsetHeight, W, H, $("playermenubody").classList.contains("psform"));
+  ov.setAttribute("data-at", "row"); sh.style.left = p.x + "px"; sh.style.top = p.y + "px";
 }
 function playerMenuStops() { // the open sheet's Tab stops, in order: ✕, then its lines or its form
   return [...$("playermenu").querySelectorAll("button, input, select, textarea, [tabindex]")].filter(x => !x.disabled && x.getAttribute("tabindex") !== "-1" && x.offsetParent !== null);
@@ -1510,6 +1659,7 @@ export function playerMenuA11y() {
   const ov = $("playermenu"), page = $("playerpage"); if (!ov || !page) return;
   if (ov.classList.contains("on")) { page.setAttribute("inert", ""); return; }
   page.removeAttribute("inert");
+  if (page.querySelectorAll) for (const r of page.querySelectorAll(".psmenuat")) r.classList.remove("psmenuat");
   const from = S.player.menuFrom; S.player.menuFrom = null;
   if (!from) return; // not open before this call
   const to = from.isConnected === false ? page : from;
@@ -1622,7 +1772,8 @@ function renderLibrary(body) {
     return g;
   };
   const sort = seg("Library order", [["A–Z", false], ["By system", true]], !!S.player.bySystem, playerSetBySystem);
-  const view = seg("Library view", [["List", "list"], ["Grid", "grid"]], playerLibView(), playerSetLibView); view.classList.add("psview");
+  const viewDrawn = playerLibView(); // a window that turns keeps the view the lit button names, till he picks or opens the page again
+  const view = seg("Library view", [["List", "list"], ["Grid", "grid"]], viewDrawn, playerSetLibView); view.classList.add("psview");
   // Fold all / Unfold all beside the order switch: By system only, and not while a search lists its matches
   const foldNow = {ids: [], all: false};
   const foldAll = document.createElement("button"); foldAll.id = "playerfoldall"; foldAll.className = "psfoldall"; foldAll.style.display = "none";
@@ -1637,14 +1788,16 @@ function renderLibrary(body) {
   // the list, pinned at the top of the scroller; the chip of the system in view is lit. Under it each system's heading
   // pins too (css, at --psjump = the bar's height), so its fold is always in reach.
   const jump = document.createElement("div"); jump.id = "playerjump"; jump.className = "psjump"; jump.setAttribute("role", "group"); jump.setAttribute("aria-label", "Jump to a system"); jump.style.display = "none";
+  if (S.player.layout === "tablet") pin.appendChild(sortRow); // an iPad: search, order and view on one line of the head, the systems under it
   pin.appendChild(jump); // in the pinned block, under the search
   const chips = new Map(), jumpAt = {id: null, top: 0, lit: null};
-  const pinLine = () => body.getBoundingClientRect().top + (pin.offsetHeight || 0);
+  const pinH = () => S.player.layout === "tablet" && getComputedStyle(pin).position !== "sticky" ? 0 : pin.offsetHeight || 0; // a very short window lets the head scroll away (css/app.css)
+  const pinLine = () => body.getBoundingClientRect().top + pinH();
   const natTop = id => sysMarks.get(id).getBoundingClientRect().top; // where the heading sits unpinned: an empty mark before it (a pinned heading reports the line it is held at)
   const headToLine = id => { body.scrollTop = Math.max(0, (body.scrollTop || 0) + natTop(id) - pinLine()); };
   const jumpSync = () => {
     const shown = jump.style.display !== "none";
-    if (list.style.setProperty) list.style.setProperty("--psjump", (pin.offsetHeight || 0) + "px");
+    if (list.style.setProperty) list.style.setProperty("--psjump", pinH() + "px");
     if (!shown) return;
     const line = pinLine() + 1; let cur = null;
     for (const [id, h] of sysHeads) { if (cur === null || Math.min(natTop(id), h.getBoundingClientRect().top) <= line) cur = id; } // the mark too: jumpTo puts the mark on the line, and in Grid the heading sits a gap under it (NES tapped lit N64)
@@ -1722,16 +1875,16 @@ function renderLibrary(body) {
     list.innerHTML = ""; sysHeads.clear(); sysMarks.clear(); foldAll.style.display = "none";
     jump.innerHTML = ""; chips.clear(); jump.style.display = "none"; jumpAt.lit = null;
     const q = (S.player.search || "").trim();
-    list.classList.toggle("psgrid", playerLibView() === "grid" && !(q && !playerSystemQuery(q.toLowerCase().replace(/\s+/g, " ")))); // a text search lists rows: its song hits sit under their game
+    list.classList.toggle("psgrid", (["list", "grid"].includes(S.player.libView) ? S.player.libView : viewDrawn) === "grid" && !(q && !playerSystemQuery(q.toLowerCase().replace(/\s+/g, " ")))); // a text search lists rows: its song hits sit under their game
     sortRow.style.display = q ? "none" : ""; // a search: its matches right under the field (review #2331: at 320 the order and view rows left room for one result)
     try { renderRows(); } finally { jumpSync(); playerCloudPaint(); }
   };
   const renderRows = () => {
     const shown = playerFilter(games, S.player.search);
-    if (!games.length) { list.appendChild(head("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
+    if (!games.length) { list.appendChild(playerEmpty("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
     const inDiscover = playerSystemQuery(S.player.search) ? [] : discoverFind(S.player.search); // not in the Library, but one tap away
     const more = () => { if (!inDiscover.length) return; list.appendChild(head("IN DISCOVER")); for (const t of inDiscover) list.appendChild(psSongRow("", t.title, discoverMaker(t), () => discoverPlay(discoverBySystem().find(g => g.tracks.includes(t)).tracks, t.path), t.path === S.currentPath)).classList.add("pshit"); };
-    if (!shown.length) { if (inDiscover.length) more(); else list.appendChild(head(sysWord("list.nomatch"))); return; }
+    if (!shown.length) { if (inDiscover.length) more(); else list.appendChild(playerEmpty(sysWord("list.nomatch"), "No match for “" + S.player.search.trim() + "”. Try part of a game, song or composer’s name.")); return; }
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     if (!S.player.search && recent.length) {
       list.appendChild(head("RECENT"));
@@ -1939,6 +2092,8 @@ function renderGamePage(body, g) {
 export const PLAYER_FAV = "fav"; // S.player.libGame while Library › Favorites is open (reopens after a relaunch, as Most played does)
 export function playerFavOpen() { S.player.libGame = PLAYER_FAV; S.player.libFrom = null; playerPrefsSave(); playerSheetOpen("library"); } // the Library's Favorites button
 function playerListNote(text) { const p = document.createElement("p"); p.className = "pslistnote"; p.textContent = text; return p; } // a grey sentence in the sans meta style
+// a list with nothing in it: a sentence on an iPad's page, where a small heading in a corner reads as a mistake
+function playerEmpty(text, wide) { if (S.player.layout !== "tablet") return head(text); const p = playerListNote(wide || text); p.classList.add("psempty"); return p; }
 function plural(n, one) { return n + " " + one + (n === 1 ? "" : "s"); }
 // Favorites or a playlist ("fav" or its id), from the Library or the Playlists tab (back: where ‹ goes). Rows in the
 // list's order: number, title, its game under it, heart, "…"; a tap plays from that song, the rest of the list after it.
@@ -2236,7 +2391,7 @@ function renderMostPage(body, games) {
   total.textContent = all.sec > 0 ? "All together: " + listenFmt(all.sec) + " · " + listenPlaysWord(all.plays) + ". Counted only while a song plays, on this " + playerDeviceWord() + "." : "";
   body.append(bar, t, total);
   const topGames = listenTopGames(games).slice(0, PLAYER_MOST_GAMES), topSongs = listenTopSongs(games).slice(0, PLAYER_MOST_SONGS);
-  if (!topGames.length) { body.appendChild(head(listenLoaded() ? "Nothing played yet — songs count once they play" : "Loading…")); return; }
+  if (!topGames.length) { body.appendChild(playerEmpty(listenLoaded() ? "Nothing played yet — songs count once they play" : "Loading…")); return; }
   const view = S.player.mostView === "songs" ? "songs" : "games";
   const sw = document.createElement("div"); sw.className = "seg2 pssort"; sw.id = "playermostview"; sw.setAttribute("role", "group"); sw.setAttribute("aria-label", "Most played games or songs");
   for (const [label, val] of [["Games", "games"], ["Songs", "songs"]]) {
@@ -2381,12 +2536,12 @@ function renderQueue(body) {
   why.textContent = from ? "Playing from " + from + ". These play after this song; tap one to jump to it." // a playlist or Favorites: its own order
     : src && src.kind !== "game" ? "These play after this song; tap one to jump to it." // a list that went, or no longer holds this song
     : "Plays after this song. Starting a song lines up the rest of " + (game ? game.title : "its game") + "; tap one to jump to it.";
-  body.appendChild(why);
+  if (next.length || S.player.layout !== "tablet") body.appendChild(why); else clear.disabled = true; // an iPad's column: nothing next is said once
   if (!next.length) body.appendChild(head(S.player.repeat === "one" ? "This song repeats" : "This is the last song"));
   next.forEach((i, n) => { const p = run.list[i][1]; body.appendChild(item((n + 1) + ". " + run.list[i][0], () => { // by path at the tap (the run may have changed since this draw)
     const r = S.albumRun, at = r && r.album === "queue" ? r.list.findIndex(s => s[1] === p) : -1;
     if (at < 0) { playerSheetRender(); return; }
-    albumPlayIdx(at); playerProgress(); playerSheetClose();
+    albumPlayIdx(at); playerProgress(); if (S.player.sheetMode === "side") playerSideRefresh(); else playerSheetClose(); // a column stays: the song changes beside it
   })); });
 }
 // "Game · Composer · 3 of 75": the composer when the song names one (filled in place when its file's read lands)
@@ -2401,16 +2556,17 @@ export function playerQueueLineFill(el, g) {
 function renderTracks(body) {
   if (!S.song) { body.appendChild(head("No song open")); return; }
   body.appendChild(head("TRACKS · " + (S.currentPath ? songTitleOf(S.currentPath) : "this song"))); // named, so it is plainly the song that is playing (Josh #1229)
-  const how = document.createElement("p"); how.className = "meta pstatus"; how.textContent = "M mutes · S solos · the slider is that track's volume. For this listen only — the song is not changed.";
+  const wide = S.player.layout === "tablet"; // an iPad's column: whole words, the slider under them
+  const how = document.createElement("p"); how.className = "meta pstatus"; how.textContent = wide ? "Each voice of this song. What you change here lasts for this listen: the song itself is not changed." : "M mutes · S solos · the slider is that track's volume. For this listen only — the song is not changed.";
   body.appendChild(how);
   S.song.tracks.forEach((tr, ti) => {
     const st = S.trackState[ti] || {muted: false, solo: false};
     const row = document.createElement("div"); row.className = "pstrack";
     const dot = document.createElement("span"); dot.className = "psdot"; dot.style.background = trackColor(ti); // the roll's own color for this track
-    const name = document.createElement("span"); name.className = "psname"; name.textContent = tr.name || ("track " + (ti + 1));
-    const m = document.createElement("button"); m.textContent = "M"; m.className = st.muted ? "on" : ""; m.setAttribute("aria-pressed", String(!!st.muted)); m.setAttribute("aria-label", "Mute " + name.textContent);
+    const name = document.createElement("span"); name.className = "psname"; name.textContent = wide ? laneName(tr.name || "Track " + (ti + 1)) : tr.name || ("track " + (ti + 1)); // an iPad: the words the lanes beside it use
+    const m = document.createElement("button"); m.textContent = wide ? "Mute" : "M"; m.className = st.muted ? "on" : ""; m.setAttribute("aria-pressed", String(!!st.muted)); m.setAttribute("aria-label", "Mute " + name.textContent);
     m.addEventListener("click", () => { playerTrackMute(ti); renderTracksRefresh(body); });
-    const s = document.createElement("button"); s.textContent = "S"; s.className = st.solo ? "on" : ""; s.setAttribute("aria-pressed", String(!!st.solo)); s.setAttribute("aria-label", "Solo " + name.textContent);
+    const s = document.createElement("button"); s.textContent = wide ? "Solo" : "S"; s.className = st.solo ? "on" : ""; s.setAttribute("aria-pressed", String(!!st.solo)); s.setAttribute("aria-label", "Solo " + name.textContent);
     s.addEventListener("click", () => { playerTrackSolo(ti); renderTracksRefresh(body); });
     const vol = document.createElement("input"); vol.type = "range"; vol.min = "0"; vol.max = "1.5"; vol.step = "0.05"; vol.value = String(tr.vol === undefined ? 1 : tr.vol); vol.setAttribute("aria-label", "Volume of " + name.textContent);
     vol.addEventListener("input", () => playerTrackVol(ti, vol.value));
@@ -2418,7 +2574,7 @@ function renderTracks(body) {
     body.appendChild(row);
   });
 }
-function renderTracksRefresh(body) { body.innerHTML = ""; renderTracks(body); }
+function renderTracksRefresh(body) { if (S.player.sheetMode === "side") { playerSideRefresh(); return; } body.innerHTML = ""; renderTracks(body); }
 // ---- the Import folder (Retro shell RetroInbox; hub.js nativeInboxIncoming): what waits there while music plays, with
 // Import (stops the music and starts them), and what the last items did, until OK
 export function playerInboxLines(body) {
@@ -2664,7 +2820,7 @@ function renderHelp(body) {
     if (!h.entries) { list.appendChild(head("Loading Help…")); return; }
     if (!h.entries.length) { list.appendChild(head("Help couldn't be loaded")); return; }
     const shown = playerHelpSearch(h.entries, h.search);
-    if (!shown.length) { list.appendChild(head("No match")); return; }
+    if (!shown.length) { list.appendChild(playerEmpty("No match", "No match for “" + h.search.trim() + "”. Try one word, such as playlist or volume.")); return; }
     for (const e of shown) {
       const t = document.createElement("button"); t.className = "pshelptitle"; t.textContent = playerHelpShownTitle(e.title); t.setAttribute("aria-expanded", String(!!h.search));
       const d = p(e.body); d.style.display = h.search ? "" : "none"; // a search shows its hits
@@ -2730,18 +2886,24 @@ export function initPlayer1() {
   });
   // playerMenuA11y on every open and close: wm.js's backdrop and Escape close the list without playerMenuClose
   if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
+  if (typeof MutationObserver === "function") new MutationObserver(() => playerSheetSync()).observe($("playersheet"), {attributes: true, attributeFilter: ["class"]});
+  if (typeof ResizeObserver === "function") { // the notes' box changes with the bar, the dock and the window; the "…" list with its words
+    new ResizeObserver(() => { if (S.player.sheetMode === "side") playerSideMeasure(); else playerRollFit(); }).observe($("songcenter"));
+    new ResizeObserver(() => playerMenuPlace()).observe($("playermenubox"));
+  }
+  document.addEventListener("pointerdown", e => { S.player.pressX = e.clientX; }, true);
   $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true}); // playerLongPress: a scroll ends any press
   $("imppplay").addEventListener("click", () => { playerPlayImported(); });
   const fxPlay = $("imppfxplay"); if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); }); // the finished import's one line about effects (#1630 §3.5)
-  $("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
+  $("playernowbtn").addEventListener("click", () => playerSideToggle("queue"));
   $("playerfav").addEventListener("click", () => { if (S.currentPath) playerFavTap(S.currentPath, songTitleOf(S.currentPath)); }); // the playing song's heart
   $("playerplay").addEventListener("click", () => playerToggle());
   $("playerprev").addEventListener("click", playerPrev);
   $("playernext").addEventListener("click", playerNext);
   $("playershuffle").addEventListener("click", () => playerSetShuffle(!S.player.shuffle));
   $("playerrepeat").addEventListener("click", playerCycleRepeat);
-  $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
-  $("playerqueue").addEventListener("click", () => playerSheetOpen("queue"));
+  $("playertracks").addEventListener("click", () => playerSideToggle("tracks"));
+  $("playerqueue").addEventListener("click", () => playerSideToggle("queue"));
   $("playerspeed").addEventListener("click", () => { if ($("playerspeedpop").hidden) playerSpeedOpen(); else playerSpeedClose(); });
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
@@ -2786,6 +2948,7 @@ export function initPlayer1() {
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
     if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
+    else playerSideRefresh(); // a voice muted in Scopes or in the notes
     lastWaiting = !!play.waiting;
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
@@ -2807,5 +2970,5 @@ export function initPlayer1() {
     const t0 = Date.now();
     const tryOpen = () => { if ($("playersheet").classList.contains("on")) return; /* he already opened it himself */ if (S.discover.cat) playerSheetOpen("discover"); else if (S.discover.failed || Date.now() - t0 > 4000) playerSheetOpen("library"); else setTimeout(tryOpen, 150); };
     setTimeout(tryOpen, 300);
-  }
+  } else if (S.player.layout === "tablet" && S.player.side) playerSheetOpen(S.player.side); // reopen what was open: the column beside the notes
 }

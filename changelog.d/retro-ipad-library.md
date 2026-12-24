@@ -1,0 +1,3 @@
+- Retro Player on an iPad: Discover, Library, Playlists, Settings and Help fill the screen instead of floating over dimmed notes. The Library is the same library with more covers in a row; search, order and view stay at the top while the games scroll, and the song that plays sits in a bar along the bottom that leads back to the player.
+- Retro Player on an iPad: Up next and Tracks open beside the notes while the song goes on (under them in a narrow window). Settings and Help are one column in normal text.
+- Retro Player on an iPad: a "…" list opens at the row you tapped.

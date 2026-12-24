@@ -69,7 +69,7 @@ export function lanesSync() { // the one place that shows, hides, lays out and r
   if (key !== S.lanes.key) lanesRender(voices, key);
   else if (S.lanes.size !== laneSize()) lanesLayout();
   lanesPaintState();
-  const sheet = laneEl("playersheet"), run = S.playing && !document.hidden && !(sheet && sheet.classList.contains("on"));
+  const sheet = laneEl("playersheet"), run = S.playing && !document.hidden && !(sheet && sheet.classList.contains("on") && !(sheet.dataset && sheet.dataset.side)); // a column beside the notes covers nothing
   if (run && !S.lanes.raf) S.lanes.raf = requestAnimationFrame(lanesFrame);
   else if (!run) { lanesStop(); lanesDraw(); }
 }

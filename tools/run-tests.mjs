@@ -23,7 +23,7 @@ const FILES = [
   "scopes", // the Retro Player's Scopes view (retro-player#16)
   "retro-review", // what a new user's walk through the Retro Player found (to-do #2762)
   "discover", "discover-catalogue", // the Retro Player's Discover tab and the licences of its music (retro-player#28)
-  "retro-ipad", "retro-ipad-player", // the Retro Player at iPad size: its own rules stay in iPad-only queries (to-do #2684)
+  "retro-ipad", "retro-ipad-player", "retro-ipad-library", // the Retro Player at iPad size: its own rules stay in iPad-only queries (to-do #2684)
   "ps-first-sound", // PS1 / PS2 first sound within 3 s of Play, timed (night-roll#29)
   "system-names", // no game-system or maker name outside src/systems.js, and none in a package made with the switch off (to-do #2696)
   "parity-check", // the web version and the iPad app against the one list of what is on screen (parity/list.json, to-do #2638)

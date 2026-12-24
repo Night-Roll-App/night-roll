@@ -280,6 +280,8 @@ export const S = {
     creditLine: null, // the open game page's "Music by" element (a credit read after the page drew fills it in place)
     creditRows: null, // the open game page's song rows {id, rows: [{path, row, listen}]}: their composer lines fill in place too
     queueLine: null, // Up next's "Game · Composer · 3 of 75" line (player.js playerQueueLineFill): filled in place when a credit read lands
+    side: null, sideKey: "", sheetMode: "", rollFit: null, rollSeen: null, // an iPad's column beside the notes: "queue" | "tracks" | null, kept while a page covers it (device pref nr-player-side); what it last drew; how the sheet shows now, "page" | "side" | "" (player.js playerSheetSync); the roll's view from before a column under it, and whether it last showed every voice (playerRollFit)
+    pressX: 0, // clientX of the last pointer down: a list opened by press and hold opens there (playerMenuPlace)
     fx: "skip", // sound effects (#1630): "skip" (the default) or "play" with the songs; device pref nr-player-fx
     fxGame: {}, // a game's own sound-effects choice, game id → "skip" | "play" (only where it differs); device pref nr-player-fxgame
     mark: null, // the game id whose "Mark sound effects…" page is open (memory only)
