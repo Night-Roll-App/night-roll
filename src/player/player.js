@@ -49,6 +49,7 @@ import { songLS, kvOpen, songLSOnRemote } from "../platform/songstore.js";
 import { cloudSettingsBlock, cloudPlugin, initCloud1, cloudForget, cloudRowsShown, cloudRowLine, cloudRowTap, cloudSystemLabel } from "./cloud.js";
 import { cloudStateSoon } from "./cloud-state.js";
 import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
+import { initRating1, ratingTick } from "./rating.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
 import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
 import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverKeepTap, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
@@ -2923,6 +2924,7 @@ export function initPlayer1() {
   initPlayerHelpModel();
   initListen1(); // listening time and plays: read once the song store answers; written on hide (./listen.js)
   initLists1(() => { playerBar(); if ($("playersheet").classList.contains("on")) playerSheetRender(); }); // favorites and playlists (./lists.js): the dock heart and an open page drawn again once they load
+  initRating1(); // the App Store's rating prompt: when he last touched the screen (./rating.js)
   initCloud1(); // Settings › iCloud: wakes the shell 3 s after boot and on each return to the app, never on the launch path
   // the lock screen's, the car's and the headphones' ⏭ ⏮ are the bar's own playerNext / playerPrev: a run is built
   // from a game's songs, never its sound effects (#1629), so a remote ⏭ or shuffle skips them the same way. A song
@@ -2950,6 +2952,7 @@ export function initPlayer1() {
     if (moved) { S.player.np = null; S.player.pausedAt = 0; } // before the bar reads it: the last song's spot is not this one's
     playerProgress();
     listenTick(listenSnap(playerSongLen())); // listening time and plays (./listen.js): only while the song really rolls
+    ratingTick(!!(S.playing || play.waiting)); // the App Store's rating prompt, after a list played to its end (./rating.js)
     listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
     if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)

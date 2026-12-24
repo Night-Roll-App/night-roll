@@ -254,6 +254,9 @@ export const S = {
   lanes: {view: "lanes", over: false, sec: 6, song: null, bar: "", key: null, cells: [], raf: 0, size: "", state: "", dpr: 1, w: 0, h: 0, vh: 0, top: 0},
   scope: {view: "roll", running: false, raf: 0, timer: 0, lastT: 0, frames: 0, taps: [], ctx: null, buf: null, bytes: null, cells: [], key: null, size: "", stateKey: "", dpr: 1, drawn: false, cost: []},
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
+  // the Retro Player's good moment for the App Store's rating prompt (src/player/rating.js), memory only: lists played to
+  // their end and songs that would not open (counted by session/album.js; …Seen = already told), the moment's time (0 = none), the last touch
+  rating: {ended: 0, endedSeen: 0, failed: 0, failedSeen: 0, at: 0, touched: 0, moved: 0, down: false},
   // the Retro Player's favorites and playlists (src/player/lists.js): data = {v, fav: [path], lists: [{id, name, at,
   // songs: [path]}]} once the stored copy ("nr-lists" through songLS) is read, null before; early = the changes made
   // before that, as results (["fav", path, on], ["add", id, path] …), replayed onto it when it loads
