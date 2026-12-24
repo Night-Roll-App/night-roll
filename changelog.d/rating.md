@@ -1,0 +1,1 @@
+- Retro Player: once in a long while, after an album or a playlist has played to its end, Apple's own question asks whether you want to rate the app. Never while music plays, never at launch, and at most once a version and 120 days apart. In the App Store app only.
