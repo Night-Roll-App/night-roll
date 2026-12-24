@@ -2183,6 +2183,8 @@
     #playernowbtn .psub { gap: 4px; }
     #playernowbtn .psub > #playergame:not(:empty) { flex: 0 100000 auto; min-width: 0; }
     #playernowbtn .psub > #playerpos { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    #playerbar.psdiscover #playergame { display: none; } /* the credit line right under says whose song it is; "T…" said nothing */
+    #playerbar.psdiscover #playerpos:not(:empty)::before { content: none; }
     #playergame:not(:empty) ~ #playerpos:not(:empty)::before, #playernowbtn .psub > span:not(:empty) ~ #playertime:not(:empty)::before { margin-right: 4px; }
   }
   /* portrait phone: title bar on top, the transport docked at the bottom over the home indicator */
@@ -2227,7 +2229,7 @@
   #playerbody .psdkeep { min-height: 44px; min-width: 92px; margin-top: 6px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
   .psdlic { font-weight: 600; }
   .psdnote { display: block; margin: 4px 0 0; }
-  .psdsource { color: var(--accent); overflow-wrap: anywhere; }
+  .psdsource { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); overflow-wrap: anywhere; }
   .psdtext { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--sans); font-size: 0.875rem; line-height: 1.45; color: var(--dim); }
   #playercredit { display: none; }
   body[data-edition="player"] #playercredit { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); }

@@ -38,6 +38,17 @@ export function lanePitch(lane, p) { return lane.hi > lane.lo ? (p - lane.lo) / 
 // which voice plays alone, or -1
 export function laneSolo(cells = S.lanes.cells) { const on = cells.filter(c => S.trackState[c.ti] && S.trackState[c.ti].solo); return on.length === 1 ? on[0].ti : -1; }
 
+// "pulse1" → "Pulse 1", "fm3" → "FM 3": the voices as a person reads them, not as the files name them
+export function laneName(name) {
+  const m = /^([a-z]+?)[ _-]?(\d*)$/i.exec(name || ""); if (!m) return name || "";
+  const w = /^(fm|psg|pcm|dac|dmc|dpcm)$/i.test(m[1]) ? m[1].toUpperCase() : m[1][0].toUpperCase() + m[1].slice(1);
+  return w + (m[2] ? " " + m[2] : "");
+}
+export function laneOrder(voices) { // FM 1, FM 2 …: numbered voices of one kind together and in order; the kinds as the song has them
+  const kind = v => String(v.name).replace(/[ _-]?\d+$/, ""), num = v => +(/\d+$/.exec(v.name) || [0])[0], kinds = [...new Set(voices.map(kind))];
+  return voices.slice().sort((a, b) => kinds.indexOf(kind(a)) - kinds.indexOf(kind(b)) || num(a) - num(b));
+}
+
 // ---- the view
 
 const laneEl = id => document.getElementById(id);
@@ -68,14 +79,14 @@ function lanesRender(voices, key) {
   const grid = laneEl("planegrid"), canvas = laneEl("planecanvas");
   for (const e of [...grid.children]) if (e !== canvas) e.remove();
   S.lanes.key = key;
-  S.lanes.cells = voices.map(v => {
+  S.lanes.cells = laneOrder(voices).map(v => {
     const b = document.createElement("button"); b.type = "button"; b.className = "plane";
     const lbl = document.createElement("span"), sw = document.createElement("span"), name = document.createElement("span");
-    lbl.className = "planelbl"; sw.className = "pscopesw"; sw.style.background = v.color; name.textContent = v.name;
+    lbl.className = "planelbl"; sw.className = "pscopesw"; sw.style.background = v.color; name.textContent = laneName(v.name);
     lbl.append(sw, name); b.appendChild(lbl);
     b.addEventListener("click", () => laneTap(v.ti));
     grid.appendChild(b);
-    return {ti: v.ti, name: v.name, color: v.color, el: b, nameEl: name, lane: laneNotes(S.song, v.ti), y: 0, h: 0};
+    return {ti: v.ti, name: laneName(v.name), color: v.color, el: b, nameEl: name, lane: laneNotes(S.song, v.ti), y: 0, h: 0};
   });
   S.lanes.state = "";
   lanesLayout();

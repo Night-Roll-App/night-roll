@@ -81,7 +81,8 @@ export function boot() {
     // drafts aren't in the manifest but are perfectly loadable (draft-wins path)
     // …and on a read-only old copy (the Player's store failed to open) an imported song missing from it is not gone:
     // it is tried, and a song that cannot open falls back below as any dead link does
-    const loadable = p => all.includes(p) || (p && songLS.getItem("ff1roll-draft-" + p)) || (p && !songLS.absentIsGone() && /^albums\//.test(p));
+    // …and a Discover song (the Retro Player's, player/discover.js) is in its own catalogue, not the manifest
+    const loadable = p => all.includes(p) || (PLAYER && /^albums\/discover\//.test(p || "")) || (p && songLS.getItem("ff1roll-draft-" + p)) || (p && !songLS.absentIsGone() && /^albums\//.test(p));
     if (folderOnly() && !qsong && !loadable(last)) { // his list, not Overworld: first of his songs, or a fresh one
       if (all.length) S.currentPath = all[0];
       else {

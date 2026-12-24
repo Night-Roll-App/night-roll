@@ -93,3 +93,38 @@ test("discover: the lanes and the credit show for a Discover track only", async 
   assert.equal(app.run("lanesWanted()"), false);
   assert.equal(app.el("playercredit").hidden, true);
 });
+
+test("discover: a heart keeps the song, taking it out takes the heart; the Library finds it by its composer, and points to Discover for the others", async () => {
+  const app = await page(), maker = CAT.sets.find(s => s.id === A.set).maker, p = JSON.stringify(A.path), q = JSON.stringify(maker.slice(1, 6).toUpperCase());
+  assert.ok(J(app, `discoverFind(${q}).map(t => t.path)`).includes(A.path));
+  app.run(`playerFavSet(${p}, true)`);
+  assert.equal(app.run(`discoverKept(${p})`), true);
+  assert.deepEqual(J(app, `playerFilter(playerGames(), ${q}).map(g => g.songs.map(s => s[1]))`), [[A.path]], "by its composer");
+  assert.ok(!J(app, `discoverFind(${q}).map(t => t.path)`).includes(A.path), "no longer listed under In Discover");
+  app.run(`discoverKeep(${p}, false)`);
+  assert.equal(app.run(`listIsFav(${p})`), false);
+});
+
+test("discover: the bar's list button goes back to Discover for a song started there, to the Library for the Library's own", async () => {
+  const app = await page();
+  app.run(`S.currentPath = ${JSON.stringify(A.path)}; playerLibraryOpen()`);
+  assert.equal(app.run("S.player.tab"), "discover");
+  app.run(`discoverKeep(${JSON.stringify(A.path)}, true); S.player.queueSrc = {kind: "game"}; playerLibraryOpen()`);
+  assert.equal(app.run("S.player.tab"), "library", "kept, and played from the Library");
+  app.run(`S.currentPath = "albums/starters/fur-elise.mid"; S.player.queueSrc = {kind: "one"}; playerLibraryOpen()`);
+  assert.equal(app.run("S.player.tab"), "library");
+});
+
+test("discover: voices read as words, numbered ones in order", async () => {
+  const app = await page();
+  assert.deepEqual(J(app, `["pulse1", "wave", "fm3", "psg2", "Lead guitar"].map(laneName)`), ["Pulse 1", "Wave", "FM 3", "PSG 2", "Lead guitar"]);
+  assert.deepEqual(J(app, `laneOrder(["fm3", "fm5", "psg2", "fm1", "psg1"].map(name => ({name}))).map(v => v.name)`), ["fm1", "fm3", "fm5", "psg1", "psg2"]);
+});
+
+test("discover: a first launch shows no now-playing strip for a song nobody chose", async () => {
+  const app = await page();
+  app.run(`S.currentPath = "albums/starters/fur-elise.mid"; S.albumRun = null; S.discover.fresh = true; playerStrip(null, false)`);
+  assert.equal(app.el("playerstrip").hidden, true);
+  app.run(`playerStrip(null, true)`);
+  assert.equal(app.el("playerstrip").hidden, false, "from the first tap on it shows");
+});

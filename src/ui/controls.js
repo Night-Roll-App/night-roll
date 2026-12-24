@@ -90,6 +90,7 @@ export const CONTROLS = {
   playerview: {aria: "Scopes view: off. Show each voice's wave"}, // the roll or Scopes (player/scopes.js); state is aria-pressed + .on
   playerstripmain: {aria: "Now playing — back to the music"}, // the Library's now-playing strip (player.js playerStrip)
   playerstripplay: {aria: "Play"},
+  playerlib: {aria: "Library"}, // Discover while a song started there is open (player/discover.js discoverStrip): aria only
   playerfav: {aria: "Add the playing song to favorites"}, // the dock's heart (player.js playerBar): aria-pressed + this aria
   pcreditopen: {aria: "Licence of this song"}, pcreditkeep: {aria: "Keep this song in your Library"}, // the Retro Player's credit strip (player/discover.js): aria only
   recbtn: {aria: "Record onto the selected track"}, // an audio track selected: "Record the microphone…" (input/mic.js micRecLabel)
