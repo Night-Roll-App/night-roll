@@ -1,5 +1,8 @@
 # How-to videos for every app (Josh #1339/#1340, 2026-12-01)
 
+> **Replaced on 2026-12-24.** The video lists, the first batch and "How to record" below are out of date: use
+> `2026-12-24-how-to-videos.md`. The tests notes and the acceptance-criteria side note here still stand.
+
 Four Fable advisors, one per app. Question: which videos show each app's main features to users. One video may cover several features. Rules for every video: no real game or song titles, logos or rip sources; demo albums (Lantern Keep / NES, Pocket Tides / Game Boy, Glass Meridian / SNES), the Moonlight Sonata starter, built-in public-domain pieces or made-up songs only. Learning mode: nothing on screen names a key, meter or chord as a finding.
 
 **Total proposed: 49 videos (Night Roll 15, Retro 12, Fretworks 14, Tuner 8). First batch: 20.**
