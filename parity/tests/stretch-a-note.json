@@ -1,0 +1,11 @@
+{"name": "Stretch a note longer, then shorter",
+ "song": "tune",
+ "steps": [
+   ["tap", "Edit row: Select / Pencil / Erase, note values, dot and triplet > select"],
+   ["tap-roll", "1.4 G4"],
+   ["expect", "selected", "=", "1.4 G4"],
+   ["stretch", "1.4 G4", "to", "1/2"],
+   ["expect", "note list", "has", "1.4 G4 1/2"],
+   ["stretch", "1.4 G4", "to", "1/8"],
+   ["expect", "note list", "has", "1.4 G4 1/8"],
+   ["expect", "notes", "=", 6]]}

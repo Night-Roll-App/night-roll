@@ -24,6 +24,8 @@ const FILES = [
   "ps-first-sound", // PS1 / PS2 first sound within 3 s of Play, timed (night-roll#29)
   "system-names", // no game-system or maker name outside src/systems.js, and none in a package made with the switch off (to-do #2696)
   "parity-check", // the web version and the iPad app against the one list of what is on screen (parity/list.json, to-do #2638)
+  "shared-tests-check", // the shared tests' format, and the rule that a change people can see needs its row and test
+  "shared", // the shared tests themselves (parity/tests), the same ones the iPad app plays (to-do #2640)
 ];
 // No --test-force-exit: its process.exit() in the test child drops results
 // still buffered for the parent's pipe (async on macOS) — night-roll reported
@@ -41,7 +43,7 @@ const SHARDED = new Map([["night-roll", 150]]);
 // what turned CI red most (module wiring, snapshots, the vendored AI library,
 // the changelog, the test lint) and stay cheap. CI runs everything.
 const FAST = ["modules", "boot-order", "pwa", "changelog-check", "store-declare-check", "prepush", "no-game-data", "lint-tests", "ai", "controls", "loudness", "player-help",
-  "ask-history", "capture-golden", "package", "parity-check", "system-names"];
+  "ask-history", "capture-golden", "package", "parity-check", "system-names", "shared-tests-check", "shared"];
 for (const f of FAST) if (!FILES.includes(f)) throw new Error("run-tests: FAST names " + f + ", not in FILES");
 
 // A test file on disk that is not in FILES never runs anywhere (psx-stream sat
