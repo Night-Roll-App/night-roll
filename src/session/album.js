@@ -89,6 +89,7 @@ export async function albumPlayIdx(idx) {
     // rate-limited fetch) the skips cascaded through the whole album in a
     // second with nothing playing (Josh, 2026-09-28, Chrono Trigger)
     run.failures = (run.failures || 0) + 1;
+    if (PLAYER) { run.broken = true; S.rating.failed++; }
     (run.skipped = run.skipped || []).push(title);
     if (PLAYER && String(fail.message).includes(SONG_NOT_LOADED)) run.lost = true;
     if (stale()) return;
@@ -135,6 +136,13 @@ export function skippedSay(titles, what, lost) { // lost: one of them was never 
   const q = titles.map(t => "“" + t + "”"), one = q.length === 1;
   return (one ? q[0] : q.slice(0, -1).join(", ") + " and " + q[q.length - 1]) + " " + what + ". " + (lost ? (one ? "It" : "They") + " couldn't be loaded." : (one ? "Its file is" : "Their files are") + " damaged or incomplete.");
 }
+export const RUN_HEARD_MIN = 3; // songs heard through before a list's end is a good moment: a tap on the last song is not an album
+export function albumHeard(run) { // a song of the run was heard to its end; at the last one the list has played out (player/rating.js)
+  run.heard = (run.heard || 0) + 1;
+  if (run.idx + 1 < run.list.length) return;
+  if (run.heard >= RUN_HEARD_MIN && !run.broken) S.rating.ended++;
+  run.heard = 0; run.broken = false; // repeat all: the next time round counts for itself
+}
 export function albumAdvanceImpl() { // from the scheduler timer, once the pass count is spent; idempotent
   const run = S.albumRun;
   if (!run || run.advancing) return;
@@ -145,6 +153,7 @@ export function albumAdvanceImpl() { // from the scheduler timer, once the pass 
   // the Retro Player's repeat switch (S.player.repeat): "one" replays this song, "off" ends the queue at its last song; "all" (and the DAW) wraps
   const rep = S.player && S.player.repeat;
   if (rep === "one") return albumPlayIdx(run.idx);
+  if (PLAYER) albumHeard(run);
   if (rep === "off" && run.idx + 1 >= run.list.length) { albumClear(); setInfo("that was the last song up next"); return; }
   albumPlayIdx(run.idx + 1);
 }
