@@ -94,7 +94,7 @@ for (const r of refs) {
   if (!ZERO.test(r.remoteSha) && ok("cat-file", "-e", `${r.remoteSha}^{commit}`) === null) refuse(`${r.remoteRef} on the remote is at ${r.remoteSha.slice(0, 8)}, which this clone has not fetched — git fetch, merge, then push`);
 }
 const dirty = git("status", "--porcelain", "--untracked-files=all", "--", "src", "vendor", "tests", "tools", "css", "help", "index.html", "sw.js", "app.webmanifest",
-  ".github", ".githooks", "package.json", "package-lock.json", "playwright.config.mjs", "CHANGELOG.md", "changelog.d");
+  ".github", ".githooks", "package.json", "package-lock.json", "playwright.config.mjs", "CHANGELOG.md", "changelog.d", "parity");
 if (dirty) refuse("uncommitted or untracked files the checks would see but the push would not carry:\n    " + dirty.split("\n").join("\n    ") + "\n  commit them (or stash) and push again");
 
 const t0 = Date.now();
