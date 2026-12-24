@@ -1,0 +1,1 @@
+- Learning mode: the AI panel is told when you have not set a meter, so it no longer takes the ruler's 4/4 for the song's own. The key was never shown there, and one rule in the code now keeps it so.

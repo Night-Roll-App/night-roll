@@ -23,7 +23,7 @@ import { songWhereLabel } from "../ask/context.js";
 import { askUnsavedCount } from "../ask/bridge.js";
 import { songUnsaved } from "../model/versions.js";
 import { nativeFs } from "../platform/folder.js";
-import { estimateKey } from "../model/song.js";
+import { keyEstimateShown } from "../model/song.js";
 import { sfShownAt } from "../model/song.js";
 import { curTick } from "../render/roll.js";
 import { degreeOf } from "../render/instrument.js";
@@ -425,9 +425,9 @@ export function keyLabelState(g = ownBeatGrid()) {
   const partials = visibleNotes().filter(n => n.keypartial).map(n => n.keypartial + "?"); // visibleNotes: Learning hides ✦ AI estimates (model/rollnotes.js)
   // Normal, nothing declared or stored: offer the estimate, labelled, with
   // a one-tap way to promote it to a real key: annotation. Learning never
-  // reaches the estimate branch — appMode() gates it, so estimateKey() is
+  // reaches the estimate branch — keyEstimateShown() gates it, so estimateKey() is
   // never called there (see the spy test).
-  const est = !S.keyRegions.length && !partials.length && appMode() === "normal" ? estimateKey() : null;
+  const est = !S.keyRegions.length && !partials.length ? keyEstimateShown() : null;
   const text = S.keyRegions.length
     ? "key: " + S.keyRegions.map(r => { const sb = shownBars(r, g); return r.name + (sb.b2 ? "(" + sb.b1 + "–" + sb.b2 + ")" : ""); }).join(", ") + " ✓"
     : partials.length
@@ -739,8 +739,8 @@ export const songtitleEl = document.getElementById("songcrumb");
 export function keyNameShownAt(tick) { // keyNameAt (declared), else the Normal estimate's name, else null
   const d = keyNameAt(tick);
   if (d !== null) return d;
-  if (appMode() === "normal") { const est = estimateKey(); if (est) return est.name; }
-  return null;
+  const est = keyEstimateShown();
+  return est ? est.name : null;
 }
 export const nmic = document.getElementById("nmic");
 // Songs and chats are two lists (Josh, 2026-10-04, Terminal #111: "don't
@@ -1358,8 +1358,8 @@ export function updateLCD() {
   // same honesty as the meter's "4/4?": undeclared key = the C default, flagged.
   // Normal, nothing declared/stored: "Gm~" — the estimate, tilde flags it as
   // unconfirmed the same way "?" flags an undeclared default. Learning never
-  // reaches the estimate branch (appMode() gates it before estimateKey() runs).
-  const est = !keyNameAt(t) && !partial && appMode() === "normal" ? estimateKey() : null;
+  // reaches the estimate branch (keyEstimateShown() gates it before estimateKey() runs).
+  const est = !keyNameAt(t) && !partial ? keyEstimateShown() : null;
   const key = keyNameAt(t) || (partial ? partial.keypartial + "?" : est ? est.name + "~" : "C?");
   const s = bar + "|" + beat + "|" + pct + "|" + bpm + "|" + meter + "|" + key;
   if (s === S.lcdCache) return;
