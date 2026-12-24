@@ -67,11 +67,11 @@ test("discover: a tap lines up that row, starting at the track", async () => {
 test("discover: a tap on a voice plays it alone, another moves it there, a second tap brings all back", async () => {
   const app = await page();
   app.run(`S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [0, 1, 2].map(i => ({name: "v" + i, notes: [{t: 0, d: 480, p: 60 + i, v: 80}]}))};
-    S.trackState = S.song.tracks.map(() => ({muted: false, solo: false})); S.lanes.cells = [0, 1, 2].map(ti => ({ti, name: "v" + ti, el: document.createElement("button"), lane: laneNotes(S.song, ti), y: 0, h: 60})); S.trackState[1].muted = true;`);
+    S.trackState = S.song.tracks.map(() => ({muted: false, solo: false})); S.lanes.cells = [0, 1, 2].map(ti => ({ti, tis: [ti], name: "v" + ti, el: document.createElement("button"), stateEl: document.createElement("span"), lane: laneNotes(S.song, ti), y: 0, h: 60})); S.trackState[1].muted = true;`);
   const heard = () => J(app, "[0, 1, 2].map(i => trackAudible(i))");
   app.run("laneTap(1)"); assert.deepEqual(heard(), [false, true, false]); assert.equal(app.run("laneSolo()"), 1);
   app.run("laneTap(2)"); assert.deepEqual(heard(), [false, false, true]);
-  app.run("laneTap(2)"); assert.deepEqual(heard(), [true, true, true]); assert.equal(app.run("laneSolo()"), -1);
+  app.run("laneTap(2)"); assert.deepEqual(heard(), [true, false, true], "the one he muted is muted again"); assert.equal(app.run("laneSolo()"), -1);
 });
 
 test("discover: the notes in view are found from a long note's reach back", async () => {
@@ -82,7 +82,7 @@ test("discover: the notes in view are found from a long note's reach back", asyn
   assert.deepEqual(J(app, "[__l.lo, __l.hi, lanePitch(__l, 40), lanePitch(__l, 64)]"), [40, 64, 0, 1]);
 });
 
-test("discover: the lanes and the credit show for a Discover track only", async () => {
+test("discover: the lanes show for every song, the credit for a Discover track only", async () => {
   const app = await page();
   app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: []}; S.songKey = S.currentPath = ${JSON.stringify(A.path)}; discoverStrip()`);
   assert.equal(app.run("lanesWanted()"), true);
@@ -90,7 +90,7 @@ test("discover: the lanes and the credit show for a Discover track only", async 
   const strip = app.el("pcredittitle").textContent + " " + app.el("pcreditlic").textContent + " " + app.el("pcreditsrc").textContent;
   for (const w of [A.title, CAT.sets.find(s => s.id === A.set).maker, CAT.licences[A.licence].short, A.source.replace(/^https?:\/\//, "")]) assert.ok(strip.includes(w), w + " in " + strip);
   app.run(`S.songKey = S.currentPath = "albums/starters/fur-elise.mid"; discoverStrip()`);
-  assert.equal(app.run("lanesWanted()"), false);
+  assert.equal(app.run("lanesWanted()"), true);
   assert.equal(app.el("playercredit").hidden, true);
 });
 

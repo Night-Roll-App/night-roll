@@ -251,7 +251,7 @@ export const S = {
   // the Retro Player's Discover tab (src/player/discover.js): the catalogue once read, the kept paths (device pref
   // nr-player-kept), the credit page open in the tab, the strip's last paint, licence texts read, fresh = a first launch with nothing played yet; and its note lanes (lanes.js)
   discover: {cat: null, byPath: new Map(), failed: false, kept: [], page: null, strip: null, texts: {}, fresh: false},
-  lanes: {key: null, cells: [], raf: 0, size: "", state: "", dpr: 1, w: 0, h: 0},
+  lanes: {view: "lanes", over: false, sec: 6, song: null, bar: "", key: null, cells: [], raf: 0, size: "", state: "", dpr: 1, w: 0, h: 0, vh: 0, top: 0},
   scope: {view: "roll", running: false, raf: 0, timer: 0, lastT: 0, frames: 0, taps: [], ctx: null, buf: null, bytes: null, cells: [], key: null, size: "", stateKey: "", dpr: 1, drawn: false, cost: []},
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
   // the Retro Player's favorites and playlists (src/player/lists.js): data = {v, fav: [path], lists: [{id, name, at,

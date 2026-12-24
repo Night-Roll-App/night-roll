@@ -53,6 +53,7 @@ import { initAlbum1 } from "./session/album.js";
 import { initPlayer1 } from "./player/player.js";
 import { initScopes1 } from "./player/scopes.js";
 import { initDiscover1 } from "./player/discover.js";
+import { initLanes1 } from "./player/lanes.js";
 import { initSongstore1 } from "./platform/songstore.js";
 import { initBoot1, boot } from "./session/boot.js";
 
@@ -142,7 +143,8 @@ initSheets9();
 initAudition1(); // the Drummer audition bar + its strip over the roll (ui/audition.js)
 initPlayer1(); // the Retro Player edition's bar, sheet and lock-screen handlers — a no-op in every other edition (src/player/player.js)
 initScopes1(); // the Retro Player's Scopes view: its button, the remembered view, the pause when hidden (src/player/scopes.js)
-initDiscover1(); // the Retro Player's Discover tab: its catalogue, the credit strip and the note lanes (src/player/discover.js)
+initDiscover1(); // the Retro Player's Discover tab: its catalogue and the credit strip (src/player/discover.js)
+initLanes1(); // the Retro Player's note lanes and the line over the notes: lanes or note grid, Reset zoom (src/player/lanes.js)
 initSongstore1(); // the Player's song store: flush on hide, the two-tab channel — a no-op where the store is off (platform/songstore.js)
 boot();
 

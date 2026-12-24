@@ -655,7 +655,11 @@ export function setSong(parsed, key) {
 }
 export function fitViewImpl() { // on song load: the whole song flush on screen (= the zoom-out floor) — unless this song has a view of its own to come back to
   if (S.viewMode === "score") { S.view.x = -SCORE_INTRO_W; S.view.y = 0; return; }
-  if (viewRestore()) return;
+  if (!viewRestore()) fitViewWhole();
+}
+export function fitViewWhole() { // the whole song on screen: a first open, and the Retro Player's Reset zoom (player/lanes.js)
+  const wrap = document.getElementById("rollwrap");
+  if (wrap) S.player.rollSeen = {key: S.songKey, h: wrap.clientHeight, w: wrap.clientWidth, ruler: S.RULER_H, all: true, wide: true}; // player.js playerRollFit: a box or a ruler that changes size from here is fitted again
   S.view.pxq = pxqFloor();
   S.view.rowH = Math.max(rowHFloor(), songFitRowH()); // the song framed; the player's floor (the whole keyboard) can sit below it
   S.view.x = 0;

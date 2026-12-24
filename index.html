@@ -299,12 +299,14 @@
   <button id="cmpdone" aria-label="Leave compare">✕</button>
 </div>
 <div id="songcenter">
+<!-- the Retro Player's line over the notes (src/player/lanes.js): what a tap does, Reset zoom, and the two ways to see them -->
+<div id="pviewbar"><p id="planehint" class="meta" aria-live="polite"></p><button id="pviewreset" hidden>Reset zoom</button><div class="seg2" role="group" aria-label="How the notes are shown"><button id="pviewlanes" class="on" aria-pressed="true">Lanes</button><button id="pviewgrid" aria-pressed="false">Note grid</button></div></div>
 <div id="dockleftinner"><div id="wmdivider-left-inner" class="wmdivider-x" role="separator" aria-orientation="vertical" aria-label="Resize the docked panel"></div></div>
 <div id="rollwrap"><canvas id="roll" role="application" tabindex="0" aria-label="Night Roll — no song open"></canvas>
 <!-- the Retro Player's Scopes view (src/player/scopes.js, retro-player#16): over the roll, which keeps its size underneath -->
 <div id="playerscopes" hidden><p id="pscopehint" class="meta" hidden></p><p id="pscopenote" class="meta" hidden></p><div id="pscopegrid"><canvas id="pscopecanvas" aria-hidden="true"></canvas></div></div>
-<!-- a Discover track's voices, a lane each (src/player/lanes.js), over the roll -->
-<div id="playerlanes" hidden><p id="planehint" class="meta"></p><div id="planegrid"><canvas id="planecanvas" aria-hidden="true"></canvas></div></div>
+<!-- the song's voices, a lane each (src/player/lanes.js), over the roll -->
+<div id="playerlanes" hidden><div id="planegrid"><canvas id="planecanvas" aria-hidden="true"></canvas></div></div>
 <div id="audstrip" class="audstrip" role="toolbar" aria-label="Drummer audition" style="display:none">
   <div class="row" style="flex-wrap:wrap;gap:8px;justify-content:center">
     <button id="audsback" aria-label="Previous take">◀ Back</button><button id="audsplay" aria-label="Play or stop">▶ / ■</button><button class="primary" id="audsnext">🎲 Next ▸</button><button id="audskeep">✓ Keep</button><button id="audsmine">mine</button><button id="audsclose" class="audsclose" aria-label="Close without keeping — puts back what was there">✕</button>

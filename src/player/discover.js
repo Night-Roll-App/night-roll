@@ -7,13 +7,13 @@
 // paths on this device), as a game of its system, so By system and search treat it as any other. An unkept track still
 // has a game to belong to (discoverGameOf) for the bar, Up next, hearts and playlists.
 //
-// While a Discover track is open the player shows its credit in a strip (a tap opens the licence, in the app) and, over
-// the roll, one lane of notes per voice (./lanes.js). The user's own songs keep the roll as it was.
+// While a Discover track is open the player shows its credit in a strip (a tap opens the licence, in the app). Its notes
+// show as every song's do (./lanes.js).
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { readData } from "../platform/folder.js";
 import { recentSongs } from "../platform/base.js";
-import { setInfoImpl as setInfo } from "../ui/chrome.js";
+import { setInfoImpl as setInfo, appConfirmImpl as appConfirm } from "../ui/chrome.js";
 import { setControl } from "../ui/controls.js";
 import { PLAYER_SYSTEMS, playerQueueStart, playerSheetOpen, playerSheetRender, playerBar, playerFavSet, coverEl, pico, PICO, head } from "./player.js";
 import { listIsFav } from "./lists.js";
@@ -103,6 +103,14 @@ export function discoverKeep(path, on) { // on: in the Library; → what it is n
   return on;
 }
 
+// a tap on Keep, Kept or the "…" list's own line. Taking out a song with a heart takes the heart too, so that asks first
+export async function discoverKeepTap(path) { // → what it is now
+  const t = discoverTrack(path); if (!t) return false;
+  if (!discoverKept(path)) return discoverKeep(path, true);
+  if (listIsFav(path) && !await appConfirm("Take " + t.title + " out of your Library?", "Its heart goes too, so it leaves your Favorites. The song stays in Discover.", "Take it out", "Keep it", {cancelFirst: true, danger: true})) return true;
+  return discoverKeep(path, false);
+}
+
 // ---- playing
 
 export function discoverPlay(tracks, path) { // these tracks are Up next, starting at path; "one": the queue is this row's, not a game's
@@ -183,7 +191,7 @@ function renderCredit(body, t) {
 function keepButton(t) {
   const on = discoverKept(t.path), b = el("button", "psdkeep" + (on ? " on" : ""), on ? "Kept" : "Keep");
   b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", keepLabel(t, on));
-  b.addEventListener("click", () => discoverKeep(t.path, !discoverKept(t.path)));
+  b.addEventListener("click", () => discoverKeepTap(t.path));
   return b;
 }
 const keepLabel = (t, on) => on ? t.title + " is in your Library. Take it out" : "Keep " + t.title + " in your Library";
@@ -216,7 +224,7 @@ export function initDiscover1() {
   if (!PLAYER) return;
   S.discover.kept = keptLoad();
   discEl("pcreditopen").addEventListener("click", () => { if (discoverTrack(S.currentPath)) discoverOpenCredit(S.currentPath); });
-  discEl("pcreditkeep").addEventListener("click", () => { const p = S.currentPath; if (discoverTrack(p)) discoverKeep(p, !discoverKept(p)); });
+  discEl("pcreditkeep").addEventListener("click", () => { discoverKeepTap(S.currentPath); });
   discoverLoad().then(() => {
     playerBar(); discoverStrip();
     const sheet = discEl("playersheet");

@@ -1,4 +1,5 @@
 import { S, prof } from "../state.js";
+import { PLAYER } from "../edition.js";
 import { chordBandText } from "../model/rollnotes.js";
 import { annoInLasso } from "../hooks.js";
 import { trackIsDrums } from "../model/grid.js";
@@ -303,14 +304,16 @@ export function viewPersistSoon() {
   if (sig === viewPersistSoon.last) return;
   viewPersistSoon.last = sig;
   clearTimeout(viewPersistSoon.t);
-  const k = S.songKey, mode = S.viewMode, snap = {pxq: v.pxq, rowH: v.rowH, x: Math.round(v.x), y: Math.round(v.y)};
+  const k = S.songKey, mode = S.viewMode, snap = {pxq: v.pxq, rowH: v.rowH, x: Math.round(v.x), y: Math.round(v.y), ...(PLAYER ? {box: rollBox()} : {})};
   viewPersistSoon.t = setTimeout(() => { try { songLS.setItem(viewKey(k, mode), JSON.stringify(snap)); } catch (err) { /* private mode */ } }, 400);
 }
+function rollBox() { const w = document.getElementById("rollwrap"); return w ? w.clientWidth + "x" + w.clientHeight : ""; }
 export function viewRestore() {
   if (!S.songKey) return false;
   let v = null;
   try { v = JSON.parse(songLS.getItem(viewKey(S.songKey, S.viewMode)) || "null"); } catch (err) { v = null; }
   if (!v || !(v.pxq > 0) || !(v.rowH > 0)) return false;
+  if (PLAYER && v.box !== rollBox()) return false; // the Retro Player on a turned device: the whole song again, not a crop made for the other shape
   S.view.pxq = v.pxq; S.view.rowH = v.rowH; S.view.x = v.x || 0; S.view.y = v.y || 0;
   return true; // clampView (the caller's next step) still enforces the floors and the song's bounds
 }

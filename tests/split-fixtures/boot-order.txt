@@ -59,7 +59,8 @@ document.getElementById("albumnext").addEventListener("click", albumNext);
 document.getElementById("albumleave").addEventListener("click", albumLeave);
 if (S.viewMode === "tracks") S.RULER_W = TRACKS_GUTTER;
 document.getElementById("playbtn").addEventListener("click", () => {
-document.getElementById("seambtn").addEventListener("click", seamTap);
+tapAndHold(document.getElementById("seambtn"), seamTap, openLoopMenu);
+menuArrow(document.getElementById("seammenu"), "loop", openLoopMenu, () => groupPopIs("loop"), closeGroupPop);
 document.getElementById("seamaddbtn").addEventListener("click", seamAddTap);
 document.getElementById("rwbtn").addEventListener("click", () => {
 speedsl.addEventListener("input", () => { speedlbl.textContent = speedsl.value + "%"; });
@@ -80,8 +81,9 @@ keysetBtn.addEventListener("click", () => {
 document.getElementById("keysetest").addEventListener("click", () => {
 met.on = false;
 {
-document.getElementById("metbtn").addEventListener("click", () => met.on ? metHalt() : metStart());
-document.getElementById("metcfg").addEventListener("click", () => {
+const metOpen = () => {
+tapAndHold(document.getElementById("metbtn"), () => met.on ? metHalt() : metStart(), metOpen);
+menuArrow(document.getElementById("metmenu"), "metronome", metOpen,
 document.getElementById("metclose").addEventListener("click", () =>
 document.getElementById("metgo").addEventListener("click", () => met.on ? metHalt() : metStart());
 document.getElementById("metbpm").addEventListener("input", e => {
@@ -562,9 +564,21 @@ scopesSetView(scopesPrefLoad(), false);
 if (!PLAYER) return;
 S.discover.kept = keptLoad();
 discEl("pcreditopen").addEventListener("click", () => { if (discoverTrack(S.currentPath)) discoverOpenCredit(S.currentPath); });
-discEl("pcreditkeep").addEventListener("click", () => { const p = S.currentPath; if (discoverTrack(p)) discoverKeep(p, !discoverKept(p)); });
+discEl("pcreditkeep").addEventListener("click", () => { discoverKeepTap(S.currentPath); });
 discoverLoad().then(() => {
 setInterval(() => { discoverStrip(); lanesSync(); }, 250);
+if (!PLAYER) return;
+let v = null;
+try { v = localStorage.getItem(NOTES_VIEW_KEY); } catch (err) { v = null; }
+S.lanes.view = v === "grid" ? "grid" : "lanes";
+laneEl("pviewlanes").addEventListener("click", () => notesSetView("lanes"));
+laneEl("pviewgrid").addEventListener("click", () => notesSetView("grid"));
+laneEl("pviewreset").addEventListener("click", () => notesZoomReset());
+const box = laneEl("playerlanes");
+box.addEventListener("scroll", () => { S.lanes.top = box.scrollTop; if (!S.lanes.raf) lanesDraw(); }, {passive: true});
+window.addEventListener("resize", () => lanesSync());
+initLanesPinch(box);
+lanesSync();
 const st = kvState();
 if (st.mode === "off") return;
 const hide = () => { kvFlush(); };
