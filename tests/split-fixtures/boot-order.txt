@@ -1,4 +1,6 @@
 installHooks();
+if (typeof document.querySelectorAll !== "function") return;
+for (const el of document.querySelectorAll("[data-systext]")) {
 try {
 try {
 "use strict";

@@ -4,6 +4,7 @@ import nodeTest, { after } from "node:test";
 import { readFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createApp, appSource, helpSource, helpBody } from "./harness.mjs";
+import { sysText } from "../src/systems.js";
 import { writeSongMidi, trackBytes } from "../tools/nsf/midi-write.mjs";
 
 // tools/run-tests.mjs compares this count with the tests the runner reported:
@@ -3533,7 +3534,7 @@ test("Import hub (docs/import-hub-design.md): the File menu opens it, all ten se
   // replaced by a button that opens the hub
   assert.doesNotMatch(html, /<label class="fitem" for="fileinput"/, "the old bare label is gone");
   assert.match(html, /<button class="fitem" id="fileimporthub">Import…<\/button>/);
-  const hub = html.slice(html.indexOf('id="importhub"'), html.indexOf('id="midisheet"'));
+  const hub = sysText(html.slice(html.indexOf('id="importhub"'), html.indexOf('id="midisheet"'))).replace(/ data-systext/g, ""); // {{nes.long}} … → the names on screen (src/systems.js)
   assert.ok(hub.length > 200, "the hub markup is there");
   // ten sections, in the design doc's order
   const order = ["MIDI", "NES", "Game Boy", "Super NES", "Genesis", "PlayStation", "PlayStation 2",

@@ -11,6 +11,7 @@
 // scroll). Every init here is a no-op outside the player edition.
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
+import { SYS_DIRS, sysText, sysWord } from "../systems.js";
 import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { stop, play, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
@@ -103,15 +104,7 @@ export function playerPrefsSave() {
 // A game's system is its console folder (albums/<console>/<game>/): an import lands there by its file's chip
 // (capture.js impDirFor), a published album sits there in the repo. Order = the Library's By system sections (Josh
 // #1391); words = what a search for the system alone matches (a bare "nes" must not also list every SNES game).
-export const PLAYER_SYSTEMS = [
-  {dir: "nes", label: "NES", words: ["nes", "famicom", "nintendo entertainment system"]},
-  {dir: "game-boy", label: "Game Boy", words: ["game boy", "gameboy", "gb", "gbc", "game boy color"]},
-  {dir: "snes", label: "SNES", words: ["snes", "super nes", "super nintendo", "super famicom", "sfc"]},
-  {dir: "genesis", label: "Genesis", words: ["genesis", "mega drive", "megadrive", "sega"]},
-  {dir: "ps1", label: "PS1", words: ["ps1", "psx", "ps one", "playstation", "playstation 1"]},
-  {dir: "ps2", label: "PS2", words: ["ps2", "playstation 2"]},
-  {dir: "n64", label: "N64", words: ["n64", "nintendo 64"]},
-];
+export const PLAYER_SYSTEMS = SYS_DIRS.map(([key, dir]) => ({dir, label: sysWord(key), words: sysWord(key + ".search").split("|")})); // the names: src/systems.js
 export const PLAYER_OTHER_SYSTEM = "Other"; // MIDI imports and the starters: no console
 // The house section (Josh, 2026-12-03: his own albums under NES / Game Boy / SNES "might look sketchy" as fake games):
 // Night Roll's three albums that ship in the app (albums/originals/) list in one section of their own, last; the
@@ -233,7 +226,7 @@ function playerCreditHits(g, cr, q) {
   return paths.size ? {all: paths.size === credited.length, paths} : null;
 }
 export function playerBySystem(games) { // [{id, label, chip, unit, games}] A–Z by name, Other then the house section last; empty ones left out (Josh #1400)
-  const order = PLAYER_SYSTEMS.map(x => x.label).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).concat(PLAYER_OTHER_SYSTEM);
+  const order = PLAYER_SYSTEMS.map(x => x.label).sort((a, b) => a.localeCompare(b, "en", {numeric: true})).concat(PLAYER_OTHER_SYSTEM);
   const groups = new Map(order.map(l => [l, []])), house = [];
   for (const g of games) (g.house ? house : groups.get(g.system || PLAYER_OTHER_SYSTEM)).push(g);
   const out = order.filter(l => groups.get(l).length).map(label => ({id: playerSystemId(label), label, chip: label, unit: "game", games: groups.get(label)}));
@@ -921,7 +914,7 @@ export function playerGameMeta(g, playing, full) { // the grey line under a titl
 // (g.art, ./covers.js) takes the frame when there is one, in its own shape: its width a percent of the square frame
 // (100 % when wider than tall, else 100 × w / h), standing on the frame's bottom edge (css .pscover.hasart), with its
 // width and height so the shape is right before it decodes.
-export const PLAYER_COVER_TINT = {"NES": "#5B78E8", "Game Boy": "#A6D82B", "SNES": "#9B7BEA", "Genesis": "#4DE3F0", "PS1": "#E4C36A", "PS2": "#E0607E", "N64": "#5FD38D", "Other": "#6B77A0"};
+export const PLAYER_COVER_TINT = {nes: "#5B78E8", "game-boy": "#A6D82B", snes: "#9B7BEA", genesis: "#4DE3F0", ps1: "#E4C36A", ps2: "#E0607E", n64: "#5FD38D", other: "#6B77A0"}; // by folder (playerSystemId)
 const COVER_SMALL = new Set(["of", "the", "and", "a", "an", "to", "in", "on", "for"]);
 export function playerCoverInitials(title) { // first letters of up to three words (small words skipped); a number stays whole; at most four characters
   const w = String(title || "").replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(x => x && !COVER_SMALL.has(x.toLowerCase()));
@@ -933,7 +926,7 @@ export function playerCover(g) {
     const w = Math.round(+g.artW || 0), h = Math.round(+g.artH || 0), pct = w > 0 && h > w ? Math.round(10000 * w / h) / 100 : 100;
     return '<img class="pscoverimg" alt="" src="' + String(g.art).replace(/[&"<>]/g, c => "&#" + c.charCodeAt(0) + ";") + '"' + (w > 0 && h > 0 ? ' width="' + w + '" height="' + h + '"' : "") + ' style="width:' + pct + '%">';
   }
-  const sys = g && PLAYER_COVER_TINT[g.system] ? g.system : PLAYER_OTHER_SYSTEM, c = PLAYER_COVER_TINT[sys];
+  const sid = playerSystemId(g && g.system), sys = sid === "other" ? PLAYER_OTHER_SYSTEM : g.system, c = PLAYER_COVER_TINT[sid];
   const h = playerCoverHash(g && g.title || ""), ini = playerCoverInitials(g && g.title), kind = h % 3;
   let pat = ""; // faint: the initials read first
   if (kind === 0) for (let i = -2; i < 8; i++) pat += `<rect x="${i * 20 + (h >> 4) % 12}" y="-20" width="7" height="160" transform="rotate(28 50 50)" fill="${c}" opacity=".12"/>`;
@@ -2489,7 +2482,7 @@ export function playerHelpLoad() { // fetched once; a failed load tries again th
   const h = S.player.help;
   if (h.load) return h.load;
   h.load = (async () => {
-    try { const r = await fetch(HELP_URL); if (!r.ok) throw new Error("HTTP " + r.status); h.entries = playerHelpParse(await r.text()); }
+    try { const r = await fetch(HELP_URL); if (!r.ok) throw new Error("HTTP " + r.status); h.entries = playerHelpParse(sysText(await r.text())); }
     catch (err) { h.load = null; h.entries = []; }
     return h.entries;
   })();

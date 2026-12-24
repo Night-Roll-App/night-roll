@@ -21,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseModule } from "../tools/split/scope.mjs";
 import { makeFakeIdb as makeFakeIdbLocal } from "./fake-idb.mjs";
+import { sysText } from "../src/systems.js";
 
 // local time reads the same on every machine (tools/run-tests.mjs pins it for the
 // child too; this covers a direct `node --test` of a file that loads the app)
@@ -416,6 +417,8 @@ function readSrcFile(abs, opts) {
   if (opts.edition) source = source.replace(/export const EDITION = "[^"]*";/, `export const EDITION = "${opts.edition}";`);
   // the store build's Settings → AI switch (tools/package.mjs --store), on its own: a test may set it with or without an edition
   if (opts.simpleAI !== undefined) source = source.replace(/export const SIMPLE_AI = (true|false);/, `export const SIMPLE_AI = ${!!opts.simpleAI};`);
+  // the system-names switch (src/systems.js, tools/package.mjs --plain-names)
+  if (opts.consoleNames !== undefined) source = source.replace(/export const CONSOLE_NAMES = (true|false);/, `export const CONSOLE_NAMES = ${!!opts.consoleNames};`);
   return source;
 }
 
@@ -532,7 +535,7 @@ export function appCss(root = ROOT) {
  *  Empty string when the file is absent (a fixture tree). */
 export function helpBody(root = ROOT) {
   const p = path.join(root, "help", "help.html");
-  return existsSync(p) ? readFileSync(p, "utf8") : "";
+  return existsSync(p) ? sysText(readFileSync(p, "utf8")) : ""; // {{nes}} … as the reader sees them (src/systems.js)
 }
 
 /** The whole Help sheet as a test should grep it: index.html's frame (the

@@ -6,6 +6,7 @@
 // (§3.4). Nothing else in src/ has a top-level side effect (check.mjs rule 4).
 import { installHooks } from "./wire.js";
 import { exposeGlobals } from "./devtools.js";
+import { initSystemNames } from "./systems.js";
 import { initBase1, initBase2 } from "./platform/base.js";
 import { initMode1 } from "./platform/mode.js";
 import { initSw1 } from "./platform/sw.js";
@@ -55,6 +56,7 @@ import { initSongstore1 } from "./platform/songstore.js";
 import { initBoot1, boot } from "./session/boot.js";
 
 installHooks(); // docs/split-phase2-plan.md §1 M1: before any init*() / top-level effect — every S.hooks port throws if called first
+initSystemNames(); // index.html's own system names, before any window can open
 initBase1();
 initBoot1();
 initMode1();

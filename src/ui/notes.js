@@ -1,5 +1,6 @@
 import { checkKeyVsFile } from "../model/song.js";
 import { SITE_HOME, SITE_HELP } from "../edition.js";
+import { sysText } from "../systems.js";
 import { chordBandText } from "../model/rollnotes.js";
 import { appMode } from "../platform/mode.js";
 import { estimateKey } from "../model/song.js";
@@ -215,7 +216,7 @@ export function ensureHelpLoaded() {
     try {
       const r = await fetch(HELP_URL);
       if (!r.ok) throw new Error("HTTP " + r.status);
-      body.innerHTML = await r.text();
+      body.innerHTML = sysText(await r.text()); // {{nes}} … → src/systems.js
       return true;
     } catch (err) {
       S.helpLoad = null;

@@ -856,7 +856,10 @@ test("package --player: a store bundle with EDITION player, BUILD.json player: t
   assert.ok(existsSync(path.join(out, "src/player/player.js")));
   const pj = readFileSync(path.join(out, "src/player/player.js"), "utf8");
   assert.doesNotMatch(pj, /nintendo/i, "the system search words name no maker in the store bundle (app-player check-release.sh)");
-  assert.match(pj, /words: \["n64", "n64"\]/, "Nintendo 64 is searched as n64");
+  const names = readFileSync(path.join(out, "src/systems.js"), "utf8"); // the names and search words (PLAYER_SYSTEMS reads them)
+  assert.doesNotMatch(names, /nintendo|square ?enix/i, "nor does the list of names");
+  assert.match(names, /"n64\.search": \["n64", /, "Nintendo 64 is searched as n64");
+  assert.match(names, /"nes\.search": \["nes\|famicom", /);
   assert.ok(!existsSync(path.join(out, "vendor", "ai", "README.md")));
   rmSync(out, {recursive: true, force: true});
 });
