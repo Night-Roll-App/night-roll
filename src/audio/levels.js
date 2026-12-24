@@ -21,6 +21,7 @@ import { LOUD_VERSION } from "./loudness.js";
 import { songLS } from "../platform/songstore.js";
 
 export function loudCacheSlot(key) { return "ff1roll-loud:" + LOUD_VERSION + ":" + key; } // a new measurement version never reads an old one
+const BLIND_LIFT_DB = 8; // the Retro Player's blind test plays from the music's first full bars, not a quiet intro: a quiet tune may come up this far on what is in hand, so ten tunes in a row sound even (player/blind.js)
 const LOUD_MEASURE_MAX_SEC = 300; // the in-app fallback reads at most this much of a render (a whole song in practice)
 
 // {console, synth, chipTracks} for the song now open: linear gains
@@ -28,7 +29,7 @@ const LOUD_MEASURE_MAX_SEC = 300; // the in-app fallback reads at most this much
 // turned down only — a quiet intro must not lift a loud song.
 export function songLevels() {
   let loud = chip.key === S.songKey ? chip.loud : null, cap = Infinity;
-  if (!loud || !Number.isFinite(loud.lufs)) { loud = loudStreamSoFar(); cap = 0; }
+  if (!loud || !Number.isFinite(loud.lufs)) { loud = loudStreamSoFar(); cap = S.blind.quiet ? BLIND_LIFT_DB : 0; }
   if (!loud || !Number.isFinite(loud.lufs)) return {console: 1, synth: SYNTH_LEVEL, chipTracks: new Set(), gainDb: null};
   const g = Math.min(cap, songGainDb(loud));
   return {console: dbToLin(g), synth: dbToLin(g + synthMatchDb(chip.kind, loud)), chipTracks: new Set(), gainDb: g};
