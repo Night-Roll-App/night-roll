@@ -1030,6 +1030,7 @@
   #daGo:disabled { background: var(--panel2); color: var(--dim); }
   #daRun .row { justify-content: space-between; flex-wrap: nowrap; margin-top: 8px; }
   #daRun .jobbar { flex: none; width: 100%; }
+  #daRun .jobbar > div { transition: none; } /* the render keeps the page busy: an eased bar trailed its own percent */
   #exTuningRow.off select, #exTuningRow.off .lbl { opacity: 0.45; }
   .sheet input[type=number], .sheet input[type=password], .sheet input[type=text], .sheet textarea {
     font-family: var(--mono);

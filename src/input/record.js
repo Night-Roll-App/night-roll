@@ -263,6 +263,7 @@ export function initRecord1() {
     if (S.micTake && !S.recording) { micBusyTap(); return; } // a mic take opening (cancel) or still being stored (refuse)
     if (S.recording || S.playing) { stop(); return; } // ● while rolling = stop (commits the take)
     if (!S.song || !editableSong()) { setInfo("recording works on your own songs"); return; }
+    if (S.stemsOut) { setInfo("stems are rendering — record again when they are done, or cancel them in File → Download audio"); return; } // play() refuses too: armed with no transport, the next pass's stop() would write the take into the song
     const sel = S.song.tracks[S.selTrack];
     if (sel && sel.kind === "audio") { await micRecordTap(S.selTrack); return; } // an audio track records the microphone
     if (!S.instOpen) { S.instOpen = true; localStorage.setItem("ff1roll-inst-open", "1"); applyInst(); }

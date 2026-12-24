@@ -111,17 +111,45 @@ test("Cancel and an edit mid-run: nothing is shared and no file is left; play is
   try {
     run(`globalThis.__p = audioStemsDownload(false); globalThis.__app = window.Capacitor.nativePromise;
       window.Capacitor.nativePromise = async (p, m, a) => { if (m === "appendFile" && globalThis.__on) { __on(); globalThis.__on = null; } return __app(p, m, a); };
-      globalThis.__on = () => { play(0); globalThis.__playing = S.playing; audioStemsCancel(); };`);
+      globalThis.__on = () => {
+        const said = () => S.statusHistory.at(-1).text;
+        play(0); globalThis.__said = [said()];
+        document.getElementById("recbtn").click(); __said.push(said(), S.recording);
+        audioStemsCancel(); };`);
     let r = await settle(run(`__p`));
     assert.equal(r.line, "stems cancelled — nothing was saved");
-    assert.equal(run(`__playing`), false);
+    const said = val(`__said`);
+    assert.match(said[0], /^stems are rendering — play again/);
+    assert.match(said[1], /^stems are rendering — record again/);
+    assert.equal(said[2], false, "record is not left armed");
     assert.deepEqual(val(`[Object.keys(__files), __shared]`), [[], null]);
     run(`globalThis.__on = () => { S.song.tracks[0].notes[0].p = 61; }; globalThis.__p = audioStemsDownload(false);`);
     r = await settle(run(`__p`));
     assert.match(r.line, /^stems not exported: the song changed while its stems were rendering/);
     assert.deepEqual(val(`[Object.keys(__files), __shared]`), [[], null]);
     assert.equal(run(`S.exporting`), false);
-  } finally { run(`for (const k of ["__p", "__app", "__on", "__playing"]) delete globalThis[k];`); web(); }
+  } finally { run(`for (const k of ["__p", "__app", "__on", "__said"]) delete globalThis[k];`); web(); }
+});
+
+test("a console song at 75%: the synth never doubles the console, pitch kept, or tape-style after a session an earlier play left", async () => {
+  installSong(["pulse1", "noise"]);
+  run(`S.song.tracks.forEach(t => { t.voice = "auto"; }); globalThis.__chip = {...chip};
+    globalThis.__b = () => ({numberOfChannels: 1, length: 44100, duration: 1, sampleRate: 44100, getChannelData: () => new Float32Array(16), copyToChannel() {}}); ensureAudio(); S.playRate = 0.75;
+    chip.key = S.songKey; chip.stream = null; chip.lead = 0; chip.buffers = {pulse1: __b(), noise: __b()};`);
+  try {
+    // every chunk ready: chipKpScheduleAll places them, drops the session, and must leave its sources in chip.srcs
+    run(`globalThis.__kp = live => ({mode: "whole", live, sr: 44100, rate: 0.75, key: S.songKey, srcs: [], scheduled: new Map(), pinnedIdx: new Set(), cache: new Map([...Array(40).keys()].map(i => [i, {status: "ready", buffers: {pulse1: __b(), noise: __b()}}]))});
+      S.synthNotes = 0; chip.kp = __kp(false); S.loopSeg = {start: 0, end: 0.6, looped: false}; chip.srcs = [];`);
+    assert.equal(run(`chipKpScheduleAll(0.6)`), true);
+    assert.ok(run(`chip.srcs.length`) >= 2, "the placed chunks are in chip.srcs");
+    run(`S.playing = true; scheduleNote(0, S.song.tracks[0].notes[0], 0, 0.5); S.playing = false;`);
+    assert.equal(run(`S.synthNotes`), 0);
+    // too big to hold stretched (chipKpPrepareAll refuses): the whole pass goes tape-style, with the old session still there
+    run(`chip.kp = {...__kp(false), cache: new Map()}; S.synthNotes = 0;
+      chip.buffers = {pulse1: {...__b(), length: 1e9}, noise: {...__b(), length: 1e9}};`);
+    assert.equal((await settle(run(`renderSongOffline({assetMs: 1})`))).ok, true);
+    assert.equal(run(`S.synthNotes`), 0, "tape-style: no synth on top");
+  } finally { run(`stop(); Object.assign(chip, __chip); S.playRate = 1; S.loopSeg = null; for (const k of ["__chip", "__b", "__kp"]) delete globalThis[k];`); }
 });
 
 test("the sheet: Full mix first; Stems lists the files, counts them on the button and shows All tracks only when something is left out", () => {

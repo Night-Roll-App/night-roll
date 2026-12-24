@@ -213,6 +213,7 @@ export function micRefused(kind) {
 export async function micRecordTap(ti) {
   if (PLAYER) return;
   if (S.micTake) { micBusyTap(); return; }
+  if (S.stemsOut) { setInfo("stems are rendering — record again when they are done, or cancel them in File → Download audio"); return; }
   S.audioReplaceTi = null; // a cancelled "Replace file…" picker leaves its target behind
   const why = micRefusal();
   if (why) { setInfo(why); return; }

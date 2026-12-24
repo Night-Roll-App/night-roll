@@ -136,7 +136,7 @@ export function stemsLoaded() {
 export async function stemsExportRun({all = false, name = "song", onProgress = () => {}, cancelled = () => false} = {}) {
   if (!S.song) return {ok: false, why: "no song open"};
   const song = S.song, mark = stemsFingerprint(), folder = stemSafeName(name) + " stems";
-  let sink = null, loaded = null, done = 0, passes = 1, line = "the mix";
+  let sink = null, loaded = null, done = 0, passes = stemList().filter(s => all || !s.why).length + 1, line = "the mix";
   const tick = frac => { onProgress((done + frac) / passes, line); return !cancelled(); };
   const stopped = () => cancelled() ? {ok: false, cancelled: true, why: "cancelled"}
     : S.song !== song || stemsFingerprint() !== mark ? {ok: false, why: "the song changed while its stems were rendering — export them again"}
@@ -154,7 +154,7 @@ export async function stemsExportRun({all = false, name = "song", onProgress = (
     const curve = stemGainCurve([ch(0), ch(1)], [ch(2), ch(3)], delay, gain);
     const like = {rate, frames: mix.buffer.length, levels: mix.levels};
     mix.buffer = null;
-    passes = list.length + 1; done = 1;
+    passes = Math.max(passes, list.length + 1); done = 1; // a console part first heard in the mix pass may add one
     sink = exportFileSink(folder + ".zip", "application/zip");
     const zw = zipWriter({deflate: true});
     for (const s of list) {

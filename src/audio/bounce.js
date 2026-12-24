@@ -317,7 +317,7 @@ export async function renderSongOffline({only, tap, part, like, assetMs = 8000, 
     if (like) { S.levels = like.levels; updateTrackGains(); }
     else applyLevels(); // the song gain, as play() sets it (then updateTrackGains)
     S.song.tracks.forEach((_, ti) => trackGain(ti));
-    if (chipActive() && !(!chip.stream && chipKeepPitch() && chipKpScheduleAll(S.loopSeg.end))) chipStart(0); // keep-pitch: the chunks offlineWaitForAssets prepared, placed on the offline context; a pass not fully prepared bounces whole, tape-style
+    if (chipActive() && !(!chip.stream && chipKeepPitch() && chipKpScheduleAll(S.loopSeg.end))) { if (!chip.stream) chip.kp = null; chipStart(0); } // (a session an earlier play left would hide these sources from scheduleNote: the synth on top) keep-pitch: the chunks offlineWaitForAssets prepared, placed on the offline context; a pass not fully prepared bounces whole, tape-style
     for (const e of S.schedEvents) {
       if (e.sec >= S.loopSeg.end) continue;
       if (part && part.only) break; // a console part has no notes of its own
