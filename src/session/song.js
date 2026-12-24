@@ -49,6 +49,7 @@ import { secDepthCap } from "../model/grid.js";
 import { TRACK_COLORS } from "../render/roll.js";
 import { DRUM_SLOTS } from "../render/roll.js";
 import { appMode } from "../platform/mode.js";
+import { PLAYER } from "../edition.js";
 import { BASE_RULER_H } from "../render/roll.js";
 import { LANE_H } from "../render/roll.js";
 import { songHasAudio } from "../model/song.js";
@@ -417,6 +418,13 @@ export function reflectSongURL(path) { // the address bar always holds a shareab
     history.replaceState(null, "", u);
   } catch (e) {}
 }
+// The Retro Player's words for a song that will not open or play (Retro review, 2026-12-24: "Cannot read properties of
+// undefined (reading 'usq')" was on screen, cut off on an iPhone).
+export const SONG_CANT_PLAY = "can't be played. Its file is damaged or incomplete.";
+export function songCantPlay(title) { return "“" + title + "” " + SONG_CANT_PLAY; }
+export const SONG_NOT_LOADED = "couldn't be loaded. Try it again."; // never fetched (offline, no answer): nothing is known about its file
+export function songErrLost(err) { return (typeof navigator !== "undefined" && navigator.onLine === false) || /fetch|load failed|network/i.test(err && err.message || ""); }
+export function songErrRaw(err) { return !!err && /^(Type|Range|Reference|Syntax)Error$/.test(err.name || ""); } // the program's own words, never a sentence for the screen
 export async function loadSong(path) {
   if (S.gridDiv) { S.gridDiv = null; syncDurSeg(); } // a custom grid is per passage, never per session: it must not follow you to the next song
   stop();
@@ -428,6 +436,11 @@ export async function loadSong(path) {
   try {
     await loadSongInner(path);
   } catch (err) { // a failed open must SAY so (Josh, 2026-09-26, airplane mode: "it just hangs")
+    if (PLAYER) { // a listener reads what it means, by the song's name; the program's own words go to the log
+      logDebug("couldn't open " + path + ": " + (err && err.message || err));
+      setInfo(songErrLost(err) ? "“" + songTitleOf(path) + "” " + SONG_NOT_LOADED : songCantPlay(songTitleOf(path)));
+      return false;
+    }
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
     setInfo("couldn't open " + songTitleOf(path) + (offline ? " — you're offline and it isn't on this device yet; songs are kept as you open them (and all of them after one online launch)" : " — " + (err && err.message || "fetch failed")));
     return false; // said in the info strip; not an app error for the ⚠ log
@@ -561,6 +574,7 @@ export async function newerSaveOpen(path, d, repoStamp, rollText) {
 }
 export const NEWER_SAVE_LABEL = "Before the newer save";
 export function setSong(parsed, key) {
+  if (!(parsed && parsed.tracks && parsed.tempos && parsed.tempos.length)) throw new Error("it holds no music that can be read"); // before anything is touched: the open song stays whole
   undoFlush(); // the outgoing song's history reaches disk before its stacks are cleared below
   studyBeforeSongChange(); // FIRST, while S.songKey/S.rollnotes are still the outgoing song's: an open Analysis-sheet answer box is committed to the song it was written on, never the next one
   editorBeforeSongChange(); // likewise first: an unsaved docked annotation draft is dropped by name, never carried to the next song's bars

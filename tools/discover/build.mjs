@@ -30,7 +30,7 @@ const WARLORD = "https://_.tilde.club/~techemporium/warlord/", VGMS = "https://g
 export const CONSOLE = {nsf: "nes", gbs: "game-boy", vgm: "genesis"}; // the importer's folders; the catalogue ships, so it holds the format, never a system's name
 const SETS = [
   {id: "warlords-realm", title: "Warlord's Realm", maker: "TechEmporium", format: "nsf", chip: true, licence: "MIT", notice: "notices/warlords-realm-mit.txt", source: WARLORD,
-   copies: ["licences/warlords-realm-page.html", "licences/warlords-realm-license.txt", "licences/warlords-realm-credits.txt"],
+   copies: ["licences/warlords-realm-page.html", "licences/warlords-realm-license.txt", "licences/warlords-realm-credits.txt", "licences/warlords-realm-about.html", "licences/warlords-realm-note.txt"],
    changes: "The notes on screen were read from the composer's file; the file's container was changed, not its music.", files: [
     {src: "warlords-realm.nsfe", sha256: "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620", tracks: [ // slots of part 1, every song by TechEmporium (parts 2 and 3 need extra sound chips; part 3 has guests)
       {slot: 5, title: "City"}, {slot: 6, title: "Forest"}, {slot: 15, title: "Desert"}, {slot: 20, title: "Ice Citadel"}, {slot: 23, title: "Combat - Major Boss"}, {slot: 27, title: "Closing Credits"}]},

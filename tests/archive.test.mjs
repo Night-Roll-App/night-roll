@@ -187,7 +187,7 @@ test("AC3: one archive picked alone that cannot be read says why in the info lin
   none.context.__pick = [blob(free("archives/starter-nes.7z"), "Set.7z"), blob(free("nsf/Cave.nsf"), "Cave.nsf")];
   await drive(none, "openPickedFileList(__pick)");
   assert.match(none.run("S.infoFull"), /Set\.7z: The unpacker didn't load, so it couldn't be unpacked\. Try again\./);
-  assert.deepEqual(queued(none)[0].map(a => a.label), ["Cave"], "the loose file still imports (whole-read path)");
+  assert.deepEqual(queued(none)[0].map(a => a.label), ["Cave", "Set.7z"], "the loose file still imports (whole-read path), the archive has its card");
 });
 
 test("AC3: a failed card in the real queue: ✗, its line, never opened; the Import folder item goes to Couldn't import with that reason, and keeps it in the kept record", async () => {

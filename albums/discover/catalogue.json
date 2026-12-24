@@ -53,7 +53,9 @@
    "copies": [
     "licences/warlords-realm-page.html",
     "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt"
+    "licences/warlords-realm-credits.txt",
+    "licences/warlords-realm-about.html",
+    "licences/warlords-realm-note.txt"
    ],
    "from": "warlords-realm.nsfe",
    "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
@@ -71,7 +73,9 @@
    "copies": [
     "licences/warlords-realm-page.html",
     "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt"
+    "licences/warlords-realm-credits.txt",
+    "licences/warlords-realm-about.html",
+    "licences/warlords-realm-note.txt"
    ],
    "from": "warlords-realm.nsfe",
    "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
@@ -89,7 +93,9 @@
    "copies": [
     "licences/warlords-realm-page.html",
     "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt"
+    "licences/warlords-realm-credits.txt",
+    "licences/warlords-realm-about.html",
+    "licences/warlords-realm-note.txt"
    ],
    "from": "warlords-realm.nsfe",
    "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
@@ -107,7 +113,9 @@
    "copies": [
     "licences/warlords-realm-page.html",
     "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt"
+    "licences/warlords-realm-credits.txt",
+    "licences/warlords-realm-about.html",
+    "licences/warlords-realm-note.txt"
    ],
    "from": "warlords-realm.nsfe",
    "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
@@ -125,7 +133,9 @@
    "copies": [
     "licences/warlords-realm-page.html",
     "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt"
+    "licences/warlords-realm-credits.txt",
+    "licences/warlords-realm-about.html",
+    "licences/warlords-realm-note.txt"
    ],
    "from": "warlords-realm.nsfe",
    "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
@@ -143,7 +153,9 @@
    "copies": [
     "licences/warlords-realm-page.html",
     "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt"
+    "licences/warlords-realm-credits.txt",
+    "licences/warlords-realm-about.html",
+    "licences/warlords-realm-note.txt"
    ],
    "from": "warlords-realm.nsfe",
    "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
