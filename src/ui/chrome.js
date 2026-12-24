@@ -805,10 +805,11 @@ export function resize() {
   if (PLAYER) clampView(); // a rotation or the bar moving changes the height: the floor and the bottom row follow it
   draw();
 }
-export function drawImpl() { S.sceneValid = false; seamUiUpdate(); rangeSelPersist(); viewPersistSoon(); drawFull(false); }
+export function drawImpl() { S.sceneValid = false; seamUiUpdate(); rangeSelPersist(); viewPersistSoon(); if (!S.lanes.over) drawFull(false); } // the Retro Player's lanes cover the roll (player/lanes.js draws it again when they go)
 drawImpl = prof("draw", drawImpl); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
 export function playbackFrameImpl() {
   if (!S.song) { draw(); return; }
+  if (S.lanes.over || !canvas.width || !canvas.height) { S.sceneValid = false; return; } // covered, or no room for a moment while an iPad's window turns: copying an empty canvas throws
   if (PERF_NOSCENE) { drawFull(false); return; } // ?scene=0: never allocate the cache
   // Fall is a function of time, not of the view: every frame is a new picture,
   // and the roll's playhead means nothing over it. The scene cache below froze

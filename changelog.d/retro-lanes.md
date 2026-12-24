@@ -1,0 +1,5 @@
+- Retro Player: every song shows a lane for each voice, your own songs like Discover's. Tap a voice to hear it alone. The note grid with bar numbers and note names is one tap away: **Note grid**, at the top right of the notes, remembered for every song.
+- Retro Player: pinch to zoom in the lanes too, and **Reset zoom** brings the whole view back, in the lanes and in the note grid.
+- Retro Player: a muted voice says Muted in its lane and its notes are hollow; voices have readable names everywhere (Pulse 1, Voice 1, Samples, Part 10 drums).
+- Retro Player: taking a Discover song out of your Library asks first when it has a heart, because the heart goes too.
+- Retro Player: turning an iPad while a song plays no longer logs a drawing error; the note grid shows the whole song again after a turn.

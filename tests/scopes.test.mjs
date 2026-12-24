@@ -87,7 +87,7 @@ test("scopes: the view button switches roll and Scopes; one cell per sounding vo
   assert.match(app.el("playerview").getAttribute("aria-label"), /Scopes view: on/);
   const cells = J(app, `scope.cells.map(c => ({ti: c.ti, name: c.name, color: c.color, label: c.nameEl.textContent}))`);
   assert.deepEqual(cells.map(c => c.ti), [0, 1, 3], "the empty track has no scope");
-  assert.deepEqual(cells.map(c => c.label), ["pulse1", "pulse2", "triangle"]);
+  assert.deepEqual(cells.map(c => c.label), ["Pulse 1", "Pulse 2", "Triangle"], "the lanes' words");
   for (const c of cells) assert.equal(c.color, app.run(`trackColor(${c.ti})`), "the track's colour");
   app.el("playerview").click();
   assert.equal(app.run(`scope.view`), "roll");
@@ -103,18 +103,19 @@ test("scopes: tapping a scope mutes and unmutes that voice; a solo elsewhere dim
   cell.click();
   assert.equal(app.run(`trackState[1].muted`), true, "the tap muted pulse2");
   assert.equal(cell.getAttribute("aria-pressed"), "true");
-  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "pulse2 · muted");
+  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "Pulse 2 · muted");
   assert.ok(cell.classList.contains("muted"), "dimmed");
   assert.equal(app.run(`trackAudible(1)`), false, "and it is silent");
   cell.click();
   assert.equal(app.run(`trackState[1].muted`), false, "a second tap unmutes it");
   assert.equal(cell.getAttribute("aria-pressed"), "false");
-  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "pulse2");
+  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "Pulse 2");
   assert.ok(!cell.classList.contains("muted"));
   // a solo on pulse1 from the Tracks tab: the next sync dims pulse2 and the triangle, in words too (never dimness alone)
   app.run(`trackState[0].solo = true; scopesSync();`);
   assert.ok(app.run(`scope.cells[1].el.classList.contains("muted")`), "solo elsewhere dims");
-  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "pulse2 · silent (solo)", "not muted: silenced by the solo");
+  assert.equal(app.run(`scope.cells[1].nameEl.textContent`), "Pulse 2 · silent (solo)", "not muted: silenced by the solo");
+  assert.equal(app.run(`scope.cells[0].nameEl.textContent`), "Pulse 1 · alone");
   assert.equal(cell.getAttribute("aria-pressed"), "false");
   assert.ok(!app.run(`scope.cells[0].el.classList.contains("muted")`), "the solo voice is not dimmed");
 });

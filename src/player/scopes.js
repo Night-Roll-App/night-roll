@@ -15,7 +15,7 @@ import { outputLatencySec, OUT_LATENCY_MAX_SEC } from "../audio/transport.js";
 import { chipActive, chipSourceName, chipHas } from "../audio/chip.js";
 import { trackColor } from "../render/roll.js";
 import { playerTrackMute } from "./player.js";
-import { laneName } from "./lanes.js";
+import { laneNames, laneSolo, laneVoices, lanesSync } from "./lanes.js";
 
 export const SCOPE_FFT = 2048, SCOPE_WIN = 1024, SCOPE_HYST = 0.1, SCOPE_SILENCE = 0.002;
 export const SCOPE_RELEASE = 0.97, SCOPE_FLOOR = 0.02; // peak hold per drawn frame (about 1 s to a third); the quietest wave drawn full size
@@ -116,13 +116,14 @@ export function scopesSetView(v, save = true) {
   const box = document.getElementById("playerscopes"), btn = document.getElementById("playerview");
   if (box) box.hidden = !on;
   if (btn) { btn.setAttribute("aria-pressed", String(on)); btn.classList.toggle("on", on); }
-  setControl("playerview", {aria: on ? "Scopes view: on. Back to the roll" : "Scopes view: off. Show each voice's wave"});
+  setControl("playerview", {aria: on ? "Scopes view: on. Back to the notes" : "Scopes view: off. Show each voice's wave"});
   if (S.scope.timer) { clearInterval(S.scope.timer); S.scope.timer = 0; }
   if (on) {
     S.scope.key = null; // lay out again: the box had no size while hidden
     S.scope.timer = setInterval(scopesSync, 250);
   }
   scopesSync();
+  lanesSync(); // the notes under them, and the line over those, change with the button
 }
 export function scopesToggle() { scopesSetView(S.scope.view === "scopes" ? "roll" : "scopes"); }
 
@@ -152,6 +153,7 @@ export function scopesRender() {
   const canvas = document.getElementById("pscopecanvas");
   for (const el of [...grid.children]) if (el !== canvas) el.remove();
   S.scope.cells = [];
+  const names = S.song ? laneNames(S.song) : []; // the words the lanes and Tracks use
   const list = mix ? [{ti: -1, name: "Whole song", color: voices[0].color}] : voices;
   if (!list.length) {
     const empty = document.createElement("div");
@@ -169,7 +171,7 @@ export function scopesRender() {
     sw.style.background = v.color;
     const name = document.createElement("span");
     name.className = "pscopename";
-    const said = S.player.layout === "tablet" ? laneName(v.name) : v.name; // the words the notes and Tracks use there
+    const said = v.ti < 0 ? v.name : names[v.ti];
     name.textContent = said;
     lbl.appendChild(sw); lbl.appendChild(name);
     cell.appendChild(lbl);
@@ -211,14 +213,15 @@ export function scopesLayout() {
 }
 // labels, aria and dimming: a muted voice says so in words; a voice silenced by a solo elsewhere is dimmed only
 export function scopesPaintState() {
+  const alone = laneSolo(laneVoices());
   for (const c of S.scope.cells) {
     if (c.ti < 0) continue;
     const muted = !!(S.trackState[c.ti] && S.trackState[c.ti].muted);
     c.dim = !scopeAudible(c.ti);
     c.el.classList.toggle("muted", c.dim);
     c.el.setAttribute("aria-pressed", String(muted));
-    c.nameEl.textContent = c.name + (muted ? " · muted" : c.dim ? " · silent (solo)" : "");
-    c.el.setAttribute("aria-label", c.name + (muted ? ", muted. Tap to unmute this voice" : c.dim ? ", silent while another voice is solo. Tap to mute" : ". Tap to mute this voice"));
+    c.nameEl.textContent = c.name + (muted ? " · muted" : c.dim ? " · silent (solo)" : c.ti === alone ? " · alone" : "");
+    c.el.setAttribute("aria-label", c.name + (muted ? ", muted. Tap to unmute this voice" : c.dim ? ", silent while another voice is solo. Tap to mute" : (c.ti === alone ? ", playing alone" : "") + ". Tap to mute this voice"));
   }
   S.scope.stateKey = scopesStateKey();
 }

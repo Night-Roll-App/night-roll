@@ -17,7 +17,7 @@ import { songErrRaw, songErrLost, SONG_CANT_PLAY, SONG_NOT_LOADED } from "../ses
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { stop, play, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
-import { clampViewImpl as clampView, dispPitchExtent, rowHFloor, songFitRowH, ROLL_AIR } from "../ui/chrome.js";
+import { clampViewImpl as clampView, dispPitchExtent, pxqFloor, rowHFloor, songFitRowH, ROLL_AIR } from "../ui/chrome.js";
 import { canvas, pxPerTick } from "../render/roll.js";
 import { countUsage } from "../platform/usage.js";
 import { setControl } from "../ui/controls.js";
@@ -51,8 +51,8 @@ import { cloudStateSoon } from "./cloud-state.js";
 import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
 import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
-import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
-import { laneName } from "./lanes.js";
+import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverKeepTap, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
+import { laneNames } from "./lanes.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
@@ -686,19 +686,23 @@ function playerSideMeasure() { // where the column goes: the end of the notes' b
   sh.dataset.side = place; box.dataset.side = place;
   playerRollFit();
 }
-// An iPad's notes box changes height: it is turned, or a column opens under the notes. A song's roll that showed every voice
-// goes on showing every voice (one he zoomed or scrolled into is left alone when turned). The view from before a column
+// The notes box changes size: the device is turned, or a column opens under the notes. A song's roll that showed every voice
+// goes on showing every voice, and one that showed the whole song across goes on showing it (one he zoomed or scrolled into
+// is left alone when turned). The view from before a column
 // under the notes comes back when it goes. A Discover song's voices and Scopes fit themselves.
 export function playerRollAll(v, h, ruler, hiRow, loRow) { return hiRow * v.rowH - v.y >= -1 && (loRow + 1) * v.rowH - v.y <= h - ruler + 1; } // the rows of the highest and lowest note, both in sight
 function playerRollFit() {
-  const wrap = $("rollwrap"), h = (wrap && wrap.clientHeight) || 0, was = S.player.rollFit, seen = S.player.rollSeen;
-  if (S.player.layout !== "tablet" || S.viewMode !== "roll" || !S.song || !h) { S.player.rollFit = S.player.rollSeen = null; return; }
+  const wrap = $("rollwrap"), h = (wrap && wrap.clientHeight) || 0, w = (wrap && wrap.clientWidth) || 0, was = S.player.rollFit, seen = S.player.rollSeen;
+  if (S.viewMode !== "roll" || !S.song || !h || !w) { S.player.rollFit = S.player.rollSeen = null; return; }
   const top = topRow(), {lo, hi} = dispPitchExtent(), key = S.songKey, mine = !!was && was.key === key;
   const all = () => playerRollAll(S.view, h, S.RULER_H, top - hi, top - lo);
+  const across = !!seen && seen.key === key && seen.w !== w && seen.wide;
+  if (across) { S.view.pxq = pxqFloor(); S.view.x = 0; }
+  const note = () => { S.player.rollSeen = {key, h, w, ruler: S.RULER_H, all: all(), wide: S.view.pxq <= pxqFloor() * 1.02}; };
   const fit = max => { S.view.rowH = Math.max(rowHFloor(), Math.min(max, songFitRowH())); S.view.y = (top - hi - ROLL_AIR) * S.view.rowH; };
-  const below = S.player.sheetMode === "side" && $("songcenter").dataset.side === "below", turned = !!seen && seen.key === key && seen.h !== h;
+  const below = S.player.sheetMode === "side" && $("songcenter").dataset.side === "below", turned = !!seen && seen.key === key && (seen.h !== h || seen.ruler !== S.RULER_H); // the ruler's rows are counted after a song's first fit
   if (below) {
-    if (mine && was.h === h) return;
+    if (mine && was.h === h && !(turned && seen.all)) { if (across) { clampView(); draw(); note(); } return; }
     const from = mine ? was : {rowH: S.view.rowH, y: S.view.y, full: turned ? seen.h : h, all: turned ? seen.all : all()};
     S.player.rollFit = {...from, key, h};
     fit(from.rowH);
@@ -706,9 +710,9 @@ function playerRollFit() {
     S.player.rollFit = null;
     if (was.full === h || !was.all) { S.view.rowH = was.rowH; S.view.y = was.y; } else fit(Infinity);
   } else if (turned && seen.all) fit(Infinity);
-  else { S.player.rollFit = null; S.player.rollSeen = {key, h, all: all()}; return; }
+  else { S.player.rollFit = null; if (across) { clampView(); draw(); } note(); return; }
   clampView(); draw();
-  S.player.rollSeen = {key, h, all: all()};
+  note();
 }
 // what the column shows, but for a volume being dragged: drawn again when a tap somewhere else changed it (shuffle, a voice
 // muted in Scopes, the song itself)
@@ -1563,7 +1567,7 @@ export function playerSongMenuItems(g, path, ctx) {
   const items = [{label: fav ? "Remove from favorites" : "Add to favorites", icon: PICO.heart, run: () => playerFavTap(path, title)},
     {label: "Add to playlist…", icon: PICO.plus, run: from => playerAddToListOpen(g, path, from)}];
   if (ctx && ctx.listId && listById(ctx.listId)) items.push({label: "Remove from this playlist", icon: PICO.trash, run: () => { playerListRemove(ctx.listId, path); playerSheetRender(); }}); // nothing is lost: the song stays in the Library
-  if (discoverTrack(path)) items.push({label: discoverKept(path) ? "Take out of your Library" : "Keep in your Library", icon: discoverKept(path) ? PICO.trash : PICO.plus, run: () => discoverKeep(path, !discoverKept(path))},
+  if (discoverTrack(path)) items.push({label: discoverKept(path) ? "Take out of your Library" : "Keep in your Library", icon: discoverKept(path) ? PICO.trash : PICO.plus, run: () => { discoverKeepTap(path); }},
     {label: "Licence and source", icon: PICO.person, run: () => discoverOpenCredit(path)});
   return items.concat(playerTrackMenuItems(g, path));
 }
@@ -2559,11 +2563,12 @@ function renderTracks(body) {
   const wide = S.player.layout === "tablet"; // an iPad's column: whole words, the slider under them
   const how = document.createElement("p"); how.className = "meta pstatus"; how.textContent = wide ? "Each voice of this song. What you change here lasts for this listen: the song itself is not changed." : "M mutes · S solos · the slider is that track's volume. For this listen only — the song is not changed.";
   body.appendChild(how);
+  const names = laneNames(S.song); // the words the lanes and Scopes use
   S.song.tracks.forEach((tr, ti) => {
     const st = S.trackState[ti] || {muted: false, solo: false};
     const row = document.createElement("div"); row.className = "pstrack";
     const dot = document.createElement("span"); dot.className = "psdot"; dot.style.background = trackColor(ti); // the roll's own color for this track
-    const name = document.createElement("span"); name.className = "psname"; name.textContent = wide ? laneName(tr.name || "Track " + (ti + 1)) : tr.name || ("track " + (ti + 1)); // an iPad: the words the lanes beside it use
+    const name = document.createElement("span"); name.className = "psname"; name.textContent = names[ti];
     const m = document.createElement("button"); m.textContent = wide ? "Mute" : "M"; m.className = st.muted ? "on" : ""; m.setAttribute("aria-pressed", String(!!st.muted)); m.setAttribute("aria-label", "Mute " + name.textContent);
     m.addEventListener("click", () => { playerTrackMute(ti); renderTracksRefresh(body); });
     const s = document.createElement("button"); s.textContent = wide ? "Solo" : "S"; s.className = st.solo ? "on" : ""; s.setAttribute("aria-pressed", String(!!st.solo)); s.setAttribute("aria-label", "Solo " + name.textContent);
@@ -2728,6 +2733,7 @@ export const PLAYER_HELP_ACTIONS = {
   show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites
   show_playlists: {gloss: "Show Playlists", run: () => playerPlaylistsOpen(null)}, // the Playlists tab's list
   show_discover: {gloss: "Show Discover", run: () => { S.discover.page = null; playerSheetOpen("discover"); }},
+  show_voices: {gloss: "Show the voices", run: () => { if ($("playerview").getAttribute("aria-pressed") === "true") $("playerview").click(); $("pviewlanes").click(); playerSheetClose(); }}, // clicks, as show_scopes below
   show_scopes: {gloss: "Show Scopes", run: () => { if ($("playerview").getAttribute("aria-pressed") !== "true") $("playerview").click(); playerSheetClose(); }}, // a click, not an import: scopes.js imports this module
 };
 // Help opened on one entry (its title as the search, so its text shows): the Import folder's action
@@ -2889,6 +2895,7 @@ export function initPlayer1() {
   if (typeof MutationObserver === "function") new MutationObserver(() => playerSheetSync()).observe($("playersheet"), {attributes: true, attributeFilter: ["class"]});
   if (typeof ResizeObserver === "function") { // the notes' box changes with the bar, the dock and the window; the "…" list with its words
     new ResizeObserver(() => { if (S.player.sheetMode === "side") playerSideMeasure(); else playerRollFit(); }).observe($("songcenter"));
+    new ResizeObserver(() => playerRollFit()).observe($("rollwrap")); // the line over the notes comes and goes (./lanes.js)
     new ResizeObserver(() => playerMenuPlace()).observe($("playermenubox"));
   }
   document.addEventListener("pointerdown", e => { S.player.pressX = e.clientX; }, true);
