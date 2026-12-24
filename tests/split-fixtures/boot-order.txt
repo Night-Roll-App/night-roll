@@ -534,6 +534,7 @@ for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.
 initPlayerHelpModel();
 initListen1();
 initLists1(() => { playerBar(); if ($("playersheet").classList.contains("on")) playerSheetRender(); });
+initRating1();
 initCloud1();
 nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
 nowPlayingCarPlayHooks({games: playerGames, play: playerCarPlayPlay, lists: playerCarPlayLists});
@@ -567,6 +568,8 @@ discEl("pcreditopen").addEventListener("click", () => { if (discoverTrack(S.curr
 discEl("pcreditkeep").addEventListener("click", () => { discoverKeepTap(S.currentPath); });
 discoverLoad().then(() => {
 setInterval(() => { discoverStrip(); lanesSync(); }, 250);
+if (!PLAYER || typeof window === "undefined" || !window.addEventListener) return;
+window.addEventListener("keydown", e => {
 if (!PLAYER) return;
 let v = null;
 try { v = localStorage.getItem(NOTES_VIEW_KEY); } catch (err) { v = null; }

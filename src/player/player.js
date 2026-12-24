@@ -54,6 +54,7 @@ import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow,
 import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
 import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverKeepTap, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
 import { laneNames } from "./lanes.js";
+import { blindYield, blindOpen } from "./blind.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
@@ -359,6 +360,7 @@ export function shuffled(list, firstPath) { // Fisher–Yates; the song that is 
 // src: where the songs came from — {kind: "game"} (the default: every older caller), {kind: "list", id}, {kind: "fav"}
 export function playerQueueStart(songs, idx, src) {
   if (!songs || !songs[idx]) return;
+  if (S.blind.quiet) blindYield(); // something else plays: the blind test goes, its round kept
   const path = songs[idx][1];
   playerQueueSrcSet(src || {kind: "game"});
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
@@ -611,7 +613,7 @@ function playerNoRunWait(go) {
   kvOpen().then(() => {}, () => {}).then(() => { if (!S.albumRun && S.currentPath === path) go(); });
   return true;
 }
-export function playerNext() { if (!playerNoRunWait(playerNextNow)) playerNextNow(); }
+export function playerNext() { if (S.blind.quiet) return; /* a headphone's or the lock screen's ⏭ does not skip a blind test's tune */ if (!playerNoRunWait(playerNextNow)) playerNextNow(); }
 function playerNextNow() { if (!S.albumRun && playerQueueFromCurrent() === null) return; albumNext(); playerProgress(); playerBar(); }
 // ⏮ (the button and the lock screen's previous-track): a music player's rule — past the first 3 s of the song it
 // restarts the song (paused stays paused, at the start); inside them it goes to the previous song (Josh, 2026-11-29:
@@ -622,6 +624,7 @@ export function playerSongPos() { // seconds into this listen of the song (a loo
   return play.waiting ? 0 : S.player.pausedAt || 0;
 }
 export function playerPrev() {
+  if (S.blind.quiet) return;
   if (S.currentPath && S.song && playerSongPos() > PLAYER_PREV_RESTART_SEC) {
     if (S.playing) { stop(); play(0, {noCountIn: true}).catch(playerPlayFailed); }
     else { S.player.pausedAt = 0; S.playCursor = 0; draw(); }
@@ -799,8 +802,8 @@ function playerSideRefresh() {
 export function playerBar() {
   const run = S.albumRun;
   const now = $("playernow"); if (!now) return;
-  const game = S.currentPath ? playerGameOf(S.currentPath) : null;
-  now.textContent = S.currentPath ? songTitleOf(S.currentPath) : "Night Roll Retro Player";
+  const secret = S.blind.secret, game = S.currentPath && !secret ? playerGameOf(S.currentPath) : null; // a blind test's question: no title, game, maker or cover, here or on the lock screen
+  now.textContent = secret ? "Blind test" : S.currentPath ? songTitleOf(S.currentPath) : "Night Roll Retro Player";
   $("playergame").textContent = game ? game.title : "";
   $("playermaker").textContent = game ? (S.currentPath && discoverTrack(S.currentPath) ? discoverMaker(discoverTrack(S.currentPath)) : playerNowArtist(game, S.currentPath)) : ""; // an iPad's bar: game · maker
   coverOnce($("playernowcover"), game);
@@ -814,10 +817,10 @@ export function playerBar() {
   setControl("playerspeed", {aria: "Speed: " + pct + " percent"});
   const fav = $("playerfav");
   if (fav) { // the playing song's heart; no song open: shown, disabled
-    const on = !!S.currentPath && listIsFav(S.currentPath), t = S.currentPath ? songTitleOf(S.currentPath) : "";
-    fav.disabled = !S.currentPath;
+    const on = !!S.currentPath && !secret && listIsFav(S.currentPath), t = S.currentPath && !secret ? songTitleOf(S.currentPath) : "";
+    fav.disabled = !S.currentPath || secret;
     fav.setAttribute("aria-pressed", String(on));
-    setControl("playerfav", {aria: !S.currentPath ? "Favorite: no song is open" : on ? "Remove " + t + " from favorites" : "Add " + t + " to favorites"});
+    setControl("playerfav", {aria: !S.currentPath || secret ? "Favorite: no song is open" : on ? "Remove " + t + " from favorites" : "Add " + t + " to favorites"});
   }
   $("playershuffle").classList.toggle("on", S.player.shuffle);
   $("playershuffle").setAttribute("aria-pressed", String(S.player.shuffle));
@@ -833,6 +836,7 @@ export function playerBar() {
   $("playerplayglyph").setAttribute("d", S.playing || waiting ? PAUSE_D : PLAY_D);
   playerStrip(game, waiting);
   playerSideRefresh();
+  if (secret) { S.player.np = null; nowPlayingUpdate({...S.blind.np, playing: !!S.playing}); return; } // its length would be a hint nobody paid for
   const times = playerNowTimes();
   S.player.np = {key: S.currentPath, playing: !!S.playing, duration: times ? times.duration : 0, position: times ? times.position : 0, at: Date.now()};
   const art = game ? coverArtData(game.id, playerBar) : null; // the game's cover on the lock screen, the app's icon until it is ready
@@ -861,7 +865,7 @@ function coverOnce(cov, game) {
 export function playerStrip(game, waiting) {
   const strip = $("playerstrip"); if (!strip) return;
   if (S.playing || waiting || S.albumRun) S.discover.fresh = false;
-  if (!S.currentPath) { strip.hidden = true; return; }
+  if (!S.currentPath || S.blind.secret) { strip.hidden = true; return; }
   strip.hidden = S.discover.fresh; // fresh: a first launch, nothing played yet — the song behind the sheet is not one he chose
   const song = songTitleOf(S.currentPath), run = S.albumRun;
   $("playerstripsong").textContent = song;
@@ -890,6 +894,7 @@ export function playerNowTimes() {
 // the system counts the position forward by itself from the last report; a loop wrap, a seek or a length that
 // arrived late (the run's end is set when play really starts) puts it wrong, and only then is it told again
 export function playerNowDrifted() {
+  if (S.blind.secret) return false;
   const np = S.player.np, t = playerNowTimes();
   if (!np || !t) return !!t !== !!(np && np.duration);
   const expected = np.position + (np.playing ? (Date.now() - np.at) / 1000 : 0);
@@ -1123,6 +1128,7 @@ function item(label, onTap, cls) {
 }
 export function playerSheetRender() {
   const body = $("playerbody"); if (!body) return;
+  if (S.blind.on) return; // under the blind test: a list's Playing mark would name the tune. Drawn again when it closes
   S.player.tab = playerTabOf(S.player.tab);
   for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) { b.classList.toggle("on", S.player.tab === t); b.setAttribute("aria-selected", String(S.player.tab === t)); } }
   playerTabsInView();
@@ -2818,6 +2824,7 @@ export const PLAYER_HELP_ACTIONS = {
   show_most_played: {gloss: "Show Most played", run: () => playerMostOpen()},
   show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites
   show_playlists: {gloss: "Show Playlists", run: () => playerPlaylistsOpen(null)}, // the Playlists tab's list
+  show_blind_test: {gloss: "Open the blind test", run: () => blindOpen()},
   show_discover: {gloss: "Show Discover", run: () => { S.discover.page = null; playerSheetOpen("discover"); }},
   show_voices: {gloss: "Show the voices", run: () => { if ($("playerview").getAttribute("aria-pressed") === "true") $("playerview").click(); $("pviewlanes").click(); playerSheetClose(); }}, // clicks, as show_scopes below
   show_scopes: {gloss: "Show Scopes", run: () => { if ($("playerview").getAttribute("aria-pressed") !== "true") $("playerview").click(); playerSheetClose(); }}, // a click, not an import: scopes.js imports this module
@@ -3034,12 +3041,12 @@ export function initPlayer1() {
     const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
     if ($("playersheetstatus").textContent !== sheetLine) $("playersheetstatus").textContent = sheetLine;
     const moved = S.currentPath !== lastKey;
-    if (moved) { S.player.np = null; S.player.pausedAt = 0; } // before the bar reads it: the last song's spot is not this one's
+    if (moved) { const kept = S.blind.at; S.blind.at = null; S.player.np = null; S.player.pausedAt = kept && kept.path === S.currentPath ? kept.sec : 0; } // before the bar reads it: the last song's spot is not this one's
     playerProgress();
-    listenTick(listenSnap(playerSongLen())); // listening time and plays (./listen.js): only while the song really rolls
-    ratingTick(!!(S.playing || play.waiting)); // the App Store's rating prompt, after a list played to its end (./rating.js)
+    const snap = listenSnap(playerSongLen()); listenTick(S.blind.quiet ? {...snap, playing: false} : snap); // listening time and plays (./listen.js): only while the song really rolls; a blind test's tune is a question, not a listen
+    if (!S.blind.on) ratingTick(!!(S.playing || play.waiting)); // the App Store's rating prompt, after a list played to its end (./rating.js)
     listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
-    if (S.impSwap) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
+    if (S.impSwap && !S.blind.quiet) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
     if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();

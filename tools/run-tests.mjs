@@ -22,6 +22,7 @@ const FILES = [
   "formats", // one real file per accepted format + the guard (to-do #1993)
   "scopes", // the Retro Player's Scopes view (retro-player#16)
   "retro-review", // what a new user's walk through the Retro Player found (to-do #2762)
+  "blind-test", // the Retro Player's blind test: the round, the points, and no name given away (retro-player#25)
   "discover", "discover-catalogue", // the Retro Player's Discover tab and the licences of its music (retro-player#28)
   "retro-lanes", // every song's voices as lanes in the Retro Player, or the note grid (retro-player#33, to-do #2829)
   "retro-ipad", "retro-ipad-player", "retro-ipad-library", "retro-wide", // the Retro Player at iPad size: its own rules stay in iPad-only queries (to-do #2684)

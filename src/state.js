@@ -251,6 +251,11 @@ export const S = {
   // the Retro Player's Discover tab (src/player/discover.js): the catalogue once read, the kept paths (device pref
   // nr-player-kept), the credit page open in the tab, the strip's last paint, licence texts read, fresh = a first launch with nothing played yet; and its note lanes (lanes.js)
   discover: {cat: null, byPath: new Map(), failed: false, kept: [], page: null, strip: null, texts: {}, fresh: false},
+  // the Retro Player's blind test (src/player/blind.js): on = its screen is up; quiet = one of its tunes is open, so nothing is
+  // remembered or counted (Recent, last song, address, listening time); secret = the question is open, so nothing names the
+  // tune (the bar, the lock screen, the page's title, the status line). np: what the lock screen says instead; back: the
+  // song that was open before, put back after; at: its place, for player.js's 500 ms tick
+  blind: {on: false, quiet: false, secret: false, np: {}, back: null, at: null, gen: 0, phase: "start", round: null, result: null, store: null, voices: [], from: 0, composer: "", lead: -1, bad: [], raf: 0, drawn: 0, timer: 0, inert: [], focus: null, looks: "", putting: null, opening: null},
   lanes: {view: "lanes", over: false, sec: 6, song: null, bar: "", key: null, cells: [], raf: 0, size: "", state: "", dpr: 1, w: 0, h: 0, vh: 0, top: 0},
   scope: {view: "roll", running: false, raf: 0, timer: 0, lastT: 0, frames: 0, taps: [], ctx: null, buf: null, bytes: null, cells: [], key: null, size: "", stateKey: "", dpr: 1, drawn: false, cost: []},
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
