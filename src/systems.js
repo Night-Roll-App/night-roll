@@ -49,7 +49,7 @@ export const SYS_WORDS = {
   // makers, always as the owner of a driver or a chip
   "sonys": ["Sony's", "the"],
   "squares": ["Square's", "the"],
-  "squareEnixs": ["Square Enix's", "the maker's"],
+  "bgmMakers": ["Square Enix's", "the maker's"],
   "expansion": ["VRC6, VRC7, FDS, MMC5, Namco 163, Sunsoft 5B", "VRC6, VRC7, MMC5 and others"],
 };
 // the systems, in the Library's order: [key above, folder under albums/ (never shown, never changes)]
