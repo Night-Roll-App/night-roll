@@ -248,7 +248,7 @@ export function connectBackend(p, key, model, words) {
     for (const c of calls) {
       let args = {};
       try { args = typeof c.args === "string" ? JSON.parse(c.args || "{}") : (c.args || {}); } catch (err) { args = {_parse_error: String(err.message)}; }
-      if (onStatus) onStatus("⚙ " + c.name + "…");
+      if (onStatus) onStatus("using " + c.name + "…");
       let result;
       try { result = await onTool(c.name, args); } catch (err) { result = {error: String(err && err.message || err)}; }
       const fin = aiToolFinal(result);

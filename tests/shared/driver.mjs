@@ -49,9 +49,16 @@ class Player {
   async wait(ms) { for (let t = 0; t < ms; t += STEP_MS) { this.app.tick(STEP_MS); await new Promise(r => setImmediate(r)); } }
 
   // ---- controls
-  find(name) { const c = controlOn(this.list, name, "web"); return typeof c === "string" ? { id: c, el: this.app.el(c) } : { ...c, id: c.in, el: this.app.el(c.in) }; }
+  find(name) { const c = controlOn(this.list, name, "web"); return typeof c === "string" ? { id: c, el: this.menuRow(c) ?? this.app.el(c) } : { ...c, id: c.in, el: this.app.el(c.in) }; }
+  menuRow(id) { // a row of a control's own menu (groups.js openChipMenu) is made when the menu opens: not in index.html
+    if (this.markup.has(id)) return undefined;
+    const among = el => (el.children || []).flatMap(k => [k, ...among(k)]);
+    return among(this.app.el("grouppop")).find(k => k.id === id);
+  }
   shown(name) {
-    const { id, el } = this.find(name), sheet = this.markup.get(id)?.screen, d = el.style.display;
+    const { id, el } = this.find(name);
+    if (this.menuRow(id)) return this.app.el("grouppop").classList.contains("on");
+    const sheet = this.markup.get(id)?.screen, d = el.style.display;
     if (SHEETS.includes(sheet) && !this.app.el(sheet).classList.contains("on")) return false;
     if (d !== undefined) return d !== "none"; // the app has set it since
     const tag = new RegExp(`<[^>]*\\sid="${id}"[^>]*>`).exec(this.html)?.[0] ?? "";

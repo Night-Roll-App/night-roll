@@ -240,16 +240,19 @@
   .lcdseg.tappable { cursor: pointer; }
   .lcdseg.tappable:active { background: var(--panel); border-radius: 5px; }
   #timectl { display: flex; align-items: center; gap: 10px; padding-right: 12px; flex: none; margin-top: 6px; min-height: 44px; }
-  /* the metronome and its ⚙ read as one control (Josh #198) */
   /* Chip | MIDI (Josh #211): two halves, the one you hear lit */
   .seg2 { display: inline-flex; border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; }
   .seg2 button { border: 0; border-radius: 0; margin: 0; min-height: 40px; padding: 4px 12px; background: none; color: var(--dim); }
   .seg2 button.on { background: var(--accent); color: #fff; }
-  .metgroup { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--grid); border-radius: 10px; }
-  /* ⏱ and ⚙ the same size (Josh #200): both SVG icons in equal boxes */
-  #timectl #metbtn, #timectl #metcfg { min-height: 34px; min-width: 38px; padding: 4px 8px; margin-left: 0; font-size: inherit; }
-  #timectl #metbtn .ico, #timectl #metcfg .ico, #speedbtn .ico, #seambtn .ico { width: 20px; height: 20px; }
-  #timectl #seambtn, #timectl #seamaddbtn { min-height: 34px; min-width: 38px; padding: 4px 8px; margin-left: 0; font-size: inherit; } /* the seam pair (src/audio/seam.js) */
+  /* a control with a menu (nr style guide "Tap, hold and ▾", to-do #2639): the button and its ▾ are one shape, one
+     outline with a hairline between, each half 44px. The ▾ says there is a menu; a gear only ever means the app's Settings */
+  .joined { display: inline-flex; align-items: stretch; border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; }
+  #timectl .joined > button { border: 0; border-radius: 0; min-width: 44px; min-height: 44px; padding: 4px 8px; margin: 0; font-size: inherit; }
+  #timectl .joined > .menuarrow { border-left: 1px solid var(--grid); font-size: 0.875rem; }
+  .joined > button:active:not(:disabled) { transform: none; } /* half of a shape dims, it does not shrink away from the other half */
+  .joined > button:focus-visible { outline-offset: -3px; } /* inside: the shape clips what is outside it */
+  #timectl #metbtn .ico, #speedbtn .ico, #seambtn .ico { width: 20px; height: 20px; }
+  #timectl #seamaddbtn { min-height: 34px; min-width: 38px; padding: 4px 8px; margin-left: 0; font-size: inherit; } /* + span, beside the loop button (src/audio/seam.js) */
   /* Chrome density pass (2026-10-01): the always-visible "Claude Code is
      doing…" header chip crowded the crumb (Josh, screenshot 2026-10-01
      14:37) and is gone — the full status still lives in the AI window's
@@ -351,6 +354,10 @@
   .chip .dot, .dafile .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
   .chip.muted { opacity: 0.35; }
   .chip.selected { border-color: var(--gold); }
+  /* the ▾ of a chip with a menu: joined to the chip (its full height, a hairline before it), a finger wide on a touch screen */
+  .chip .menuarrow { align-self: stretch; display: flex; align-items: center; justify-content: center; width: 28px; margin: -7px -11px -7px 2px; border-left: 1px solid color-mix(in srgb, var(--dim) 55%, var(--grid)); border-radius: 0 15px 15px 0; font-size: 0.875rem; color: var(--text); }
+  .chip.selected .menuarrow { border-left-color: var(--gold); }
+  .chip .menuarrow:active { background: var(--panel); }
   .chip .solo {
     font-size: 0.625rem;
     color: var(--dim);
@@ -359,18 +366,20 @@
     padding: 2px 5px;
   }
   .chip .solo.on { color: var(--gold); border-color: var(--gold); }
+  .joined, .joined > button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
   /* touch screens: M / S / H / O are 44px targets (style guide; to-do #1344). The box shows 32x28; an
      invisible ::after takes the hit area out to 44x44, and the 44px pitch (32 + 5 margin + the chip's 7 gap)
      keeps neighbours' areas from overlapping. The chip grows to 44 tall, so the folded row shows 60px. */
   @media (pointer: coarse) {
-    .chip { min-height: 44px; padding-top: 7px; padding-bottom: 7px; }
+    .chip { min-height: 44px; min-width: 44px; justify-content: center; padding-top: 7px; padding-bottom: 7px; }
     .chip .solo { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 28px; box-sizing: border-box; margin: 0 2.5px; font-size: 0.6875rem; }
     .chip .solo::after { content: ""; position: absolute; inset: -9px -7px; } /* from inside the 1px border: (32-2)+14 by (28-2)+18 = 44x44 */
+    .chip .menuarrow { width: 44px; }
     #trackmore { min-width: 44px; min-height: 44px; }
     #trackbar.collapsed { max-height: 60px; }
   }
   /* track groups (src/ui/groups.js): dashed group chips lead the bar; lit gold when only that group shows */
-  .chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } /* a held chip opens select mode, not the iOS text callout */
+  .chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } /* a held chip opens its menu, not the iOS text callout */
   .chip.grp { border-style: dashed; border-color: color-mix(in srgb, var(--gc, var(--dim)) 40%, var(--dim)); padding-left: 9px; }
   .chip.grp .dia { font-size: 0.6875rem; }
   .chip.grp .n { font-size: 0.625rem; color: var(--dim); border: 1px solid var(--grid); border-radius: 8px; padding: 1px 6px; }
@@ -807,7 +816,7 @@
   /* listener mode (phones default): the app is a PLAYER — roll + transport only */
   body.listener #filesheetbtn, body.listener #editsheetbtn, body.listener #viewsheetbtn,
   body.listener #trackzone, body.listener #editrow, body.listener footer,
-  body.listener #panelshow, body.listener #metbtn, body.listener #metcfg, body.listener #recbtn,
+  body.listener #panelshow, body.listener .metgroup, body.listener #recbtn,
   body.listener #instpanel, body.listener #vellane, body.listener #subtitle, body.listener #askbtn { display: none !important; }
   #fullappbtn { display: none; }
   body.listener #fullappbtn { display: inline-block; }
@@ -856,6 +865,7 @@
   #voicemenu.on { display: block; }
   #voicemenu .fitem { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px; min-height: 40px; padding: 8px 10px; font-family: var(--mono); font-size: 0.8125rem; color: var(--text); cursor: pointer; white-space: pre; }
   #voicemenu .fitem:active { background: var(--panel); }
+  #voicemenu input[type=text] { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-height: 40px; box-sizing: border-box; font-family: var(--mono); font-size: 0.8125rem; }
   /* Note menu (DAW F2): the voice menu's family — a small popover at the
      finger, above the sheets, never docked (src/input/gestures.js openNoteMenu) */
   #notemenu {
@@ -1742,7 +1752,7 @@
   body[data-edition="player"] #makeitminebtn, body[data-edition="player"] #viewsheetbtn, body[data-edition="player"] #askbtn,
   body[data-edition="player"] #fullappbtn, body[data-edition="player"] #trackzone, body[data-edition="player"] #editrow,
   body[data-edition="player"] footer, body[data-edition="player"] #panelshow, body[data-edition="player"] .metgroup,
-  body[data-edition="player"] #recbtn, body[data-edition="player"] #seambtn, body[data-edition="player"] #seamaddbtn,
+  body[data-edition="player"] #recbtn, body[data-edition="player"] #seamgroup, body[data-edition="player"] #seamaddbtn,
   body[data-edition="player"] #vellane, body[data-edition="player"] #subtitle, body[data-edition="player"] #albumstrip,
   body[data-edition="player"] #cmpbar, body[data-edition="player"] #instbar, body[data-edition="player"] #songcrumb,
   body[data-edition="player"] #impcommit, body[data-edition="player"] #importsheet .meta,

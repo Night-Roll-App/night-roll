@@ -28,7 +28,7 @@ import { addTrackUndoable } from "../model/edits.js";
 import { trackIsDrums } from "../model/grid.js";
 import { setInfoImpl as setInfo } from "./chrome.js";
 import { prof } from "../state.js";
-import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, longPress, trackPickStart, trackPickToggle, trackPickJustHeld, openChipMenu } from "./groups.js";
+import { renderGroupFolder, songGroups, followOnlyGroup, renderPickChip, renderPickStrip, tapAndHold, chipArrow, trackPickStart, trackPickToggle, trackPickJustHeld, openChipMenu } from "./groups.js";
 import { micRecordTap, micRecLabel, micChipHint } from "../input/mic.js";
 // a role=button div answers Return and Space like a button (keyboard: the ＋ chips; UI review #15)
 export function chipKeys(el) {
@@ -47,7 +47,7 @@ export function updateTrackMore() {
   // reading scrollHeight forces a fresh layout — measure synchronously
   const overflowing = bar.scrollHeight > bar.clientHeight + 2;
   more.style.display = overflowing || S.trackExpand ? "" : "none";
-  more.textContent = S.trackExpand ? "▴" : "▾";
+  more.textContent = S.trackExpand ? "less" : "more"; // a word: a ▾ is only ever a menu
 }
 // chips too wide to sit beside the transport (the AI window docked wide cut
 // them to "pu…" — Josh, 2026-10-02) move to their own full-width row. The
@@ -250,9 +250,13 @@ export function renderTrackbarImpl() {
       hide.title = "Unhide this track's notes";
       chip.append(hide);
     }
-    longPress(chip, () => { const m = document.getElementById("voicemenu"); m.classList.remove("on"); S.voiceMenuTi = -1; trackPickStart(ti); }); // hold: select mode, this track ticked
-    chip.addEventListener("click", e => {
+    // ▾, a hold or a right-click: this track's menu. Only the selected chip shows its ▾ (chips are small); a hold works on
+    // any chip and leaves the selection where it is (nr style guide "Tap, hold and ▾", to-do #2639)
+    const openMenu = () => openVoiceMenu(ti, chip), vmenu = document.getElementById("voicemenu");
+    if (ti === S.selTrack) chip.append(chipArrow("track:" + ti, "Track menu, " + trName, openMenu, () => S.voiceMenuTi === ti && vmenu.classList.contains("on"), () => vmenu.classList.remove("on")));
+    tapAndHold(chip, e => {
       if (trackPickJustHeld()) return;
+      if (e.shiftKey) { trackPickStart(ti); return; } // Shift-click: select several, this one ticked
       if (ti === S.selTrack) { openVoiceMenu(ti, chip); return; } // second tap: voice & color
       // a first tap on a DIFFERENT track must not leave the old track's voice
       // menu open behind it (Josh, traced 2026-09-29) — the tap-away closer
@@ -264,7 +268,7 @@ export function renderTrackbarImpl() {
       renderTrackbar(); buildScoreModel(); updateTrackGains(); clampView(); draw();
       const hint = micChipHint(ti); // an audio track: ● now records the microphone onto it (UI review #8)
       if (hint) setInfo(hint);
-    });
+    }, openMenu);
     return chip;
   };
   // groups are folders: a group's chip stands where its first member was, its members appear only while it is open

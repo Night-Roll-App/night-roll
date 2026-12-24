@@ -2,7 +2,7 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-16 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+17 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
 
 ## Download the song as a .mid with the same notes
@@ -102,6 +102,26 @@ Start from the song "tune".
    - Then  playing  is  no.
 4. Tap the ruler twice, quickly, at 2.2.
    - Then  loop  is  none.
+
+## The loop button turns the loop off and on, hold and the arrow open the same menu, and the menu loops the whole song and clears it
+
+`loop-menu`
+
+Start from the song "tune".
+
+1. Drag along the ruler from 1.1 to 2.1.
+   - Then  looping  is  yes.
+2. Tap  Transport: Hear the loop seam.
+   - Then  looping  is  no.
+3. Tap  Transport: Hear the loop seam.
+   - Then  looping  is  yes.
+4. Press and hold  Transport: Hear the loop seam.
+   - Then  looping  is  yes.
+5. Tap  Transport: loop menu > clear.
+   - Then  loop  is  none.
+6. Tap  Transport: loop menu > arrow.
+7. Tap  Transport: loop menu > whole song.
+   - Then  looping  is  yes.
 
 ## The metronome turns on and off
 
@@ -240,14 +260,14 @@ Start from the song "tune".
    - Then  metronome  is  off.
 4. Tap  Metronome panel: every control > close.
    - Then  panel  is  none.
-   - Then  Transport: metronome settings (the gear)  is not on screen.
-5. Tap  Header: File menu.
-6. Tap  File menu: Settings.
+5. Tap  Transport: metronome menu.
+   - Then  panel  is  metronome.
+   - Then  metronome  is  off.
+6. Tap  Transport: metronome menu.
+   - Then  panel  is  none.
+7. Tap  Header: File menu.
+8. Tap  File menu: Settings.
    - Then  panel  is  settings.
-
-Known to fail on the web version since 2026-12-24, to-do #2639: the rule is not built: holding does nothing, and the gear is still there.
-
-Known to fail on the iPad app since 2026-12-24, to-do #2639: the rule is not built here either; #2639 builds it here first.
 
 ## Undo and redo a note
 

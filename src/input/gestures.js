@@ -946,7 +946,7 @@ export function tap(pos) {
       // Logic-style: the first tap fades the highlight but it survives; a tap
       // OUTSIDE a faded one removes it (Josh, 2026-09-30: a stray range he
       // couldn't get rid of — it only ever dimmed)
-      if (S.rangeSel.off && pos.y < BASE_RULER_H) { S.rangeSel = null; setInfo("range cleared"); }
+      if (S.rangeSel.off && pos.y < BASE_RULER_H) { S.rangeSel = null; setInfo("loop cleared"); }
       else S.rangeSel.off = true;
     }
     const {tick} = posToTickPitch(pos);
@@ -1098,7 +1098,7 @@ export function initGestures1() {
   }, {passive: false});
   document.addEventListener("touchend", e => {
     const now = Date.now();
-    if (now - S.lastTapEnd < 350 && !e.target.closest("button, select, input, textarea, a"))
+    if (now - S.lastTapEnd < 350 && !e.target.closest("button, [role=button], select, input, textarea, a")) // a chip and its ▾ are role=button spans: a quick tap on them counts
       e.preventDefault();
     S.lastTapEnd = now;
   }, {passive: false, capture: true});
