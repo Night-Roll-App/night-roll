@@ -13482,7 +13482,18 @@ rips (2026-12-17, ../nsf-archive, 59 games: originals 919 MB, 831 MB as zips, ca
   (Stop, bar, beat, tempo); that row and the brand row are hidden at every size now. Do not bring them back.
 - **Order**: `PLAYER_BAR_ORDER` moves the bar's children, so Tab and VoiceOver read them as they look. A Discover song's credit
   strip sits inside the tablet's bar (its title is hidden, the bar has it); below 1100 wide it wraps to the bar's second line.
-- **Widths**: under 820 the buttons lose their names, under 620 Tracks goes (a tab of the Settings sheet).
+- **The roll keeps every voice in sight** (`playerRollFit`): turned, or over a column below, a roll that showed all its
+  notes is fitted again; one he zoomed into is left alone; the view from before a column below comes back when it goes.
+- **Widths**: under 820 the buttons lose their names, under 620 Tracks goes (a tab of Up next's column).
+- **Pages and the column** (tablet only, to-do #2828; `playerSheetSync`): `#playersheet` is a page that fills the screen for
+  Discover, Library, Playlists, Settings and Help: one head, the page, and `#playerstrip` along the bottom, which leads back
+  to the player. Up next and Tracks are `#playersheet[data-side]`, a column that is not modal: `playerSidePlace` puts it
+  beside the notes, below them, or over them in the smallest window, and `#songcenter`'s padding makes the room. A page over an open
+  column gives it back; the column reopens after a relaunch (device pref `nr-player-side`). "The sheet is on" no longer means
+  "the notes are covered": ask for `data-side` too (lanes.js, scopes.js). The page's rows, covers and orders are the phone's;
+  only the frame is an iPad's. `playerPlainHeads` turns "LOOP COUNT · how many…" into a title and a sentence there.
+- **The "…" list** opens at its row on a tablet (`playerMenuPlace`, `playerMenuSpot`), from the bottom on a phone.
+  Tests: tests/retro-ipad-library.test.mjs.
 - **Keys** (`playerKeyFor`, `initPlayerKeys`, before the editor's own): Space plays or pauses, ←/→ previous and next; the
   editor's Return, K, X, Q, R and C do nothing. The scrubber keeps ←/→ for 5 s. Tests: tests/retro-ipad-player.test.mjs.
 

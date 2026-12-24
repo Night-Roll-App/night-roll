@@ -506,19 +506,22 @@ $("playermenuclose").addEventListener("click", () => playerMenuClose());
 $("playermenu").addEventListener("keydown", e => {
 document.addEventListener("focusin", e => {
 if (typeof MutationObserver === "function") new MutationObserver(() => playerMenuA11y()).observe($("playermenu"), {attributes: true, attributeFilter: ["class"]});
+if (typeof MutationObserver === "function") new MutationObserver(() => playerSheetSync()).observe($("playersheet"), {attributes: true, attributeFilter: ["class"]});
+if (typeof ResizeObserver === "function") {
+document.addEventListener("pointerdown", e => { S.player.pressX = e.clientX; }, true);
 $("playerbody").addEventListener("scroll", () => { S.player.libScrolledAt = performance.now(); if (S.player.jumpSync) S.player.jumpSync(); }, {passive: true});
 $("imppplay").addEventListener("click", () => { playerPlayImported(); });
 const fxPlay = $("imppfxplay");
 if (fxPlay) fxPlay.addEventListener("click", () => { playerSetFx("play"); impPlayerPaint(); });
-$("playernowbtn").addEventListener("click", () => playerSheetOpen("queue"));
+$("playernowbtn").addEventListener("click", () => playerSideToggle("queue"));
 $("playerfav").addEventListener("click", () => { if (S.currentPath) playerFavTap(S.currentPath, songTitleOf(S.currentPath)); });
 $("playerplay").addEventListener("click", () => playerToggle());
 $("playerprev").addEventListener("click", playerPrev);
 $("playernext").addEventListener("click", playerNext);
 $("playershuffle").addEventListener("click", () => playerSetShuffle(!S.player.shuffle));
 $("playerrepeat").addEventListener("click", playerCycleRepeat);
-$("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
-$("playerqueue").addEventListener("click", () => playerSheetOpen("queue"));
+$("playertracks").addEventListener("click", () => playerSideToggle("tracks"));
+$("playerqueue").addEventListener("click", () => playerSideToggle("queue"));
 $("playerspeed").addEventListener("click", () => { if ($("playerspeedpop").hidden) playerSpeedOpen(); else playerSpeedClose(); });
 $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
 $("playerclose").addEventListener("click", playerSheetClose);

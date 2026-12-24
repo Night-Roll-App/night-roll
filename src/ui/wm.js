@@ -635,8 +635,9 @@ export const MODAL_KEEP = new Set(["confirmsheet"]);
 
 // the import sheet goes full-screen at the Retro Player's phone breakpoints (css/app.css, same query)
 export function impPhone() { return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(max-width: 480px), (max-height: 500px)").matches; }
-// the Retro Player's Library sheet is full-screen on a phone too: no drag, no grip, no stored spot applied
-const playerSheetPhone = el => !!(el && el.closest && el.closest("#playersheet")) && impPhone();
+// the Retro Player's sheet is the whole screen, or an iPad's column beside the notes, at every size (css/app.css): no drag,
+// no grip, no stored spot applied
+const playerSheetPhone = el => !!(el && el.closest && el.closest("#playersheet"));
 // Drag any sheet by its title line (and the capture panel by its title row).
 // The offset lives in a transform so the overlay's centering still applies;
 // it resets each time the sheet opens. Pointer capture keeps the drag alive
@@ -917,7 +918,7 @@ export function initWm2() {
       // everything else on the page is inert, which is false while docked.
       // Recomputed on every class write (open/close AND dock-side changes all
       // touch the class), so it never goes stale.
-      m.target.setAttribute("aria-modal", m.target.classList.contains("on") && !m.target.classList.contains("docked") ? "true" : "false");
+      m.target.setAttribute("aria-modal", m.target.classList.contains("on") && !m.target.classList.contains("docked") && !(m.target.dataset && m.target.dataset.side) ? "true" : "false"); // data-side: the Retro Player's column beside the notes
       // any migrated, docked window: reserve/free its dock's space alongside
       // its own visibility, however it closes (✕, backdrop, Esc, or
       // reopening) — the one choke point every close path already runs through

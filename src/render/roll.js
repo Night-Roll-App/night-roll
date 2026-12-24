@@ -298,7 +298,7 @@ export function pxPerTick() { return S.view.pxq / S.song.ppq; }
 // redraws every frame. A song never opened here still fits on open.
 export function viewKey(k, mode) { return "ff1roll-view-" + mode + "-" + k; }
 export function viewPersistSoon() {
-  if (!S.songKey || !S.song || S.viewMode === "score") return;
+  if (!S.songKey || !S.song || S.viewMode === "score" || S.player.rollFit) return; // rollFit: squeezed over the Retro Player's column, not his own zoom
   const v = S.view, sig = [S.songKey, S.viewMode, v.pxq, v.rowH, Math.round(v.x), Math.round(v.y)].join("|");
   if (sig === viewPersistSoon.last) return;
   viewPersistSoon.last = sig;

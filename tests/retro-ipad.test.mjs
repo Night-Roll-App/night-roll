@@ -14,9 +14,8 @@ const blocks = query => css.split("\n").reduce((out, line, i, all) => {
 }, "");
 const IPAD = "(min-width: 700px) and (min-height: 501px)";
 
-test("retro ipad: the Library sheet takes the window's height and Grid's first system cover fits, in iPad-only rules", () => {
+test("retro ipad: Grid's first system cover fits, in iPad-only rules", () => {
   const ipad = blocks(IPAD);
-  assert.match(ipad, /body\[data-edition="player"\]:not\(\.psbigtext\) #playerbody \{ flex-basis: 100dvh; \}/, "the list asks for the whole height; the sheet's max-height decides");
   assert.match(ipad, /#playerlist\.psgrid > \.pssongrow \{ margin-top: -12px; \}/);
   assert.match(ipad, /#playerlist\.psgrid > button\.pssys \{ margin: -18px 0 -8px; \}/, "the marker with no height before a system's name costs no gap");
   // none of it outside an iPad query: a phone (max-width: 480px) never matches min-width: 700px
