@@ -136,7 +136,7 @@ export function stemsLoaded() {
 export async function stemsExportRun({all = false, name = "song", onProgress = () => {}, cancelled = () => false} = {}) {
   if (!S.song) return {ok: false, why: "no song open"};
   const song = S.song, mark = stemsFingerprint(), folder = stemSafeName(name) + " stems";
-  let sink = null, loaded = null, done = 0, passes = stemList().filter(s => all || !s.why).length + 1, line = "the mix";
+  let sink = null, loaded = null, done = 0, passes = stemList().filter(s => all || !s.why).length + 1, line = "Measuring the full mix";
   const tick = frac => { onProgress((done + frac) / passes, line); return !cancelled(); };
   const stopped = () => cancelled() ? {ok: false, cancelled: true, why: "cancelled"}
     : S.song !== song || stemsFingerprint() !== mark ? {ok: false, why: "the song changed while its stems were rendering — export them again"}
@@ -148,7 +148,7 @@ export async function stemsExportRun({all = false, name = "song", onProgress = (
     if (!mix.ok) return mix;
     loaded = stemsLoaded();
     const list = stemList().filter(s => all || !s.why); // after the first pass: only now is every console voice in
-    if (!list.length) return {ok: false, why: "no track to export — every track is muted, hidden or empty"};
+    if (!list.length) return {ok: false, why: "every track is muted, hidden or empty"};
     const rate = mix.buffer.sampleRate, {delay, gain} = await masterDelay(rate);
     const ch = c => mix.buffer.getChannelData(c);
     const curve = stemGainCurve([ch(0), ch(1)], [ch(2), ch(3)], delay, gain);
@@ -158,11 +158,12 @@ export async function stemsExportRun({all = false, name = "song", onProgress = (
     sink = exportFileSink(folder + ".zip", "application/zip");
     const zw = zipWriter({deflate: true});
     for (const s of list) {
-      line = s.file.replace(/\.wav$/, "") + " (" + done + " of " + list.length + ")";
+      line = "Rendering " + s.file.replace(/\.wav$/, "") + " (" + done + " of " + list.length + ")";
       const bad = stopped();
       if (bad) return await quit(bad);
       const r = await renderSongOffline({only: s.ti, part: s.part, tap: "pre", like, assetMs: 30000, onTick: tick});
       if (!r.ok) return await quit(r);
+      if (done === list.length) { onProgress((done + 1) / passes, "Making the zip"); await yieldTask(); }
       const wav = stemWav([r.buffer.getChannelData(0), r.buffer.getChannelData(1)], rate, delay, curve);
       await yieldTask();
       await zw.add(folder + "/" + s.file, wav);
@@ -172,7 +173,7 @@ export async function stemsExportRun({all = false, name = "song", onProgress = (
     const bad = stopped();
     if (bad) return await quit(bad);
     await sink.append(zw.parts());
-    onProgress(1, "handing over the zip");
+    onProgress(1, "Handing over the zip");
     await sink.deliver();
     return {ok: true, name: folder + ".zip", count: list.length, size: sink.size};
   } catch (err) { return await quit({ok: false, why: String(err && err.message || err)}); }

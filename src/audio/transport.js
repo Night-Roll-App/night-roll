@@ -230,8 +230,15 @@ export async function playGateWait(capMs) { // album advance: the same gate, awa
   const t0 = Date.now();
   while (playGate() && Date.now() - t0 < capMs) await new Promise(r => setTimeout(r, 200));
 }
+// ▶ and ● while stems render: refused, and the line stays up over the run's own progress (session/export-audio.js)
+export function stemsHold(what) {
+  if (!S.stemsOut) return false;
+  S.stemsOut.note = {text: "Stems are still rendering. " + what + " works again when they are done; to stop them, open File → Download audio and tap Cancel", until: Date.now() + 5000};
+  setInfo(S.stemsOut.note.text);
+  return true;
+}
 export async function play(fromSec = 0, opts = {}) {
-  if (S.stemsOut) { setInfo("stems are rendering — play again when they are done, or cancel them in File → Download audio"); return; } // each pass starts from a clean stop
+  if (stemsHold("Play")) return; // each pass starts from a clean stop
   if (!opts.fillHold) countUsage("transport.play"); // a fill's hold (chip-stream.js) is not a tap
   if (S.songLoading) { // starting a transport against a half-loaded song played
     S.pendingPlay = true; // a couple of chase notes then died (Josh, 2026-08-17)

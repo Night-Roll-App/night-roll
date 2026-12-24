@@ -6,6 +6,7 @@ import { audioSessionType } from "../platform/native.js";
 import { nativeCall } from "../platform/native.js";
 import { outputLatencySec } from "../audio/transport.js";
 import { play } from "../audio/transport.js";
+import { stemsHold } from "../audio/transport.js";
 import { stop } from "../audio/transport.js";
 import { met } from "../audio/metronome.js";
 import { secToTick } from "../midi/parse.js";
@@ -213,7 +214,7 @@ export function micRefused(kind) {
 export async function micRecordTap(ti) {
   if (PLAYER) return;
   if (S.micTake) { micBusyTap(); return; }
-  if (S.stemsOut) { setInfo("stems are rendering — record again when they are done, or cancel them in File → Download audio"); return; }
+  if (stemsHold("Record")) return;
   S.audioReplaceTi = null; // a cancelled "Replace file…" picker leaves its target behind
   const why = micRefusal();
   if (why) { setInfo(why); return; }

@@ -152,14 +152,14 @@ test.describe("stems: the files, measured", () => {
     let got = 0; page.on("download", () => got++);
     await page.evaluate(() => document.getElementById("filedlaudio").click());
     await page.click("#daStems"); await page.click("#daGo");
-    await page.waitForFunction(() => S.stemsOut && S.stemsOut.frac > 0.2 && /^0/.test(S.stemsOut.line));
+    await page.waitForFunction(() => S.stemsOut && S.stemsOut.frac > 0.2 && /^Rendering 0/.test(S.stemsOut.line));
     const seen = await page.evaluate(() => [document.getElementById("daBar").getAttribute("aria-valuenow"), document.getElementById("daLine").textContent]);
     expect(+seen[0]).toBeGreaterThan(19); expect(seen[1]).toMatch(/^Rendering 0\d .* \(\d of 5\) · \d+%$/);
     const t0 = Date.now();
     await page.click("#daCancel");
     await page.waitForFunction(() => !S.exporting && !S.stemsOut, null, { timeout: 20000 });
     console.log("STEMS: cancelled a 320 s song in " + (Date.now() - t0) + " ms");
-    await expect(page.locator("#daEnd")).toHaveText("stems cancelled — nothing was saved");
+    await expect(page.locator("#daEnd")).toHaveText("Cancelled: nothing was saved");
     expect(got).toBe(0);
   });
 });

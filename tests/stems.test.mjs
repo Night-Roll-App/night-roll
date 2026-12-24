@@ -93,14 +93,14 @@ test("on the iPad: one zip written in pieces, one share sheet; All tracks adds t
       globalThis.__before = JSON.stringify([S.song, S.trackState, S.rollnotes]);`);
     let r = await settle(run(`audioStemsDownload(false)`));
     assert.equal(r.ok, true, r.line);
-    assert.deepEqual(zipNames("stems-scratch stems.zip"), ["stems-scratch stems/01 lead.wav", "stems-scratch stems/03 drums.wav"]);
-    assert.deepEqual(val(`__shared`), ["file:///cache/stems-scratch stems.zip"]);
+    assert.deepEqual(zipNames("Stems Scratch stems.zip"), ["Stems Scratch stems/01 lead.wav", "Stems Scratch stems/03 drums.wav"]);
+    assert.deepEqual(val(`__shared`), ["file:///cache/Stems Scratch stems.zip"]);
     const calls = val(`__fs.map(c => c[1])`);
     assert.equal(calls.filter(c => c === "writeFile").length, 1);
     assert.equal(calls.filter(c => c === "share").length, 1);
     assert.ok(calls.includes("appendFile"));
     r = await settle(run(`audioStemsDownload(true)`));
-    assert.equal(zipNames("stems-scratch stems.zip").length, 3);
+    assert.equal(zipNames("Stems Scratch stems.zip").length, 3);
     assert.equal(run(`JSON.stringify([S.song, S.trackState, S.rollnotes])`), run(`__before`), "nothing in the song changed");
     assert.equal(run(`S.exporting || !!S.stemsOut || !!chip.stem`), false);
   } finally { run(`delete globalThis.__before;`); web(); }
@@ -117,15 +117,15 @@ test("Cancel and an edit mid-run: nothing is shared and no file is left; play is
         document.getElementById("recbtn").click(); __said.push(said(), S.recording);
         audioStemsCancel(); };`);
     let r = await settle(run(`__p`));
-    assert.equal(r.line, "stems cancelled — nothing was saved");
+    assert.equal(r.line, "Cancelled: nothing was saved");
     const said = val(`__said`);
-    assert.match(said[0], /^stems are rendering — play again/);
-    assert.match(said[1], /^stems are rendering — record again/);
+    assert.match(said[0], /^Stems are still rendering. Play works again/);
+    assert.match(said[1], /^Stems are still rendering. Record works again/);
     assert.equal(said[2], false, "record is not left armed");
     assert.deepEqual(val(`[Object.keys(__files), __shared]`), [[], null]);
     run(`globalThis.__on = () => { S.song.tracks[0].notes[0].p = 61; }; globalThis.__p = audioStemsDownload(false);`);
     r = await settle(run(`__p`));
-    assert.match(r.line, /^stems not exported: the song changed while its stems were rendering/);
+    assert.match(r.line, /^Stems not downloaded: the song changed while its stems were rendering/);
     assert.deepEqual(val(`[Object.keys(__files), __shared]`), [[], null]);
     assert.equal(run(`S.exporting`), false);
   } finally { run(`for (const k of ["__p", "__app", "__on", "__said"]) delete globalThis[k];`); web(); }
@@ -165,9 +165,13 @@ test("the sheet: Full mix first; Stems lists the files, counts them on the butto
   run(`S.trackState[1].hidden = true; audioSheetRender();`);
   assert.equal(el("daAllRow").style.display, "");
   assert.match(el("daGo").innerHTML, /Download 2 stems/);
-  assert.match(el("daAbout").textContent, /without the hidden tracks/);
+  assert.match(el("daAbout").textContent, /Hidden tracks are left out: tick All tracks/);
   run(`S.trackState.forEach(s => { s.muted = true; }); audioSheetRender();`);
   assert.equal(el("daGo").disabled, true);
+  assert.match(el("daGo").innerHTML, /Download stems/);
+  run(`document.getElementById("daMix").click();`);
+  assert.equal(el("daGo").disabled, true, "a mix of muted tracks would be a silent file");
+  assert.match(el("daEnd").textContent, /^Every track is muted/);
   run(`document.getElementById("dlaudiosheet").classList.remove("on"); S.audioSheet = null;`);
 });
 
@@ -190,7 +194,7 @@ test("Ask: export_stems opens the sheet on Stems and starts; all adds the muted 
     assert.match(JSON.stringify(said), /rendering 3 stems/);
     assert.equal(run(`S.audioSheet.kind`), "stems");
     for (let i = 0; i < 4000 && run(`S.exporting`); i++) { app.tick(50); await new Promise(r => setImmediate(r)); }
-    assert.equal(zipNames("stems-scratch stems.zip").length, 3);
+    assert.equal(zipNames("Stems Scratch stems.zip").length, 3);
     run(`S.trackState.forEach(s => { s.muted = true; });`);
     await assert.rejects(async () => run(`askAct({do: [{action: "export_stems"}]})`), /every track is muted, hidden or empty/);
   } finally { web(); }

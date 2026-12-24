@@ -302,7 +302,7 @@ export const S = {
   viewMode: localStorage.getItem("ff1roll-view") || "roll",
   scoreModel: null,
   audioSheet: null, // Download audio's sheet: {kind: "mix" | "stems", all, end} — reset on open (session/export-audio.js)
-  stemsOut: null, // the stems run while it lasts: {frac, line, cancelled}
+  stemsOut: null, // the stems run while it lasts: {frac, line, cancelled, note (a refused ▶ or ●: {text, until})}
   exportSheet: null, // Export score / tab sheet while open: {parts: Set<ti>, tab: Set<ti>, split} — per song, reset on open (session/export-score.js)
   scoreCache: new Map(),
   scoreZoom: 0,
