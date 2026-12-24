@@ -11,7 +11,8 @@
 //   - a row's `where` (the code that draws a control with no id) names text that is no longer in that file
 //   - the help page's number of entries changed
 //   - a row is malformed (unknown state, a "both" row with one side empty, an id listed twice, a one-version row with no verdict)
-//   - the other repo is on this disk and its copy of the list or of this script differs
+//   - a row's part (a name the shared tests use for one of its controls, tools/shared-tests.mjs) names no control of that row
+//   - the other repo is on this disk and its copy of the list, the shared tests (all of parity/) or either script differs
 // It reads files only: no network, no build, under a second.
 //
 // One file, copied verbatim into both repos' tools/ (like changelog-check.mjs); which side to check is picked by
@@ -27,6 +28,7 @@ import { fileURLToPath } from "node:url";
 
 export const LIST = "parity/list.json";
 export const SELF = "tools/parity-check.mjs";
+export const TESTER = "tools/shared-tests.mjs"; // the shared tests' format and rules (nr docs/plans/2026-12-24-shared-tests.md)
 // "unsorted": in the code of one version, nobody has yet said what the other has. Their number may only go down.
 export const STATES = ["both", "web-only", "ipad-only", "unsorted"];
 export const RIGHT = ["web", "ipad", "neither", "same", "by-design", "open"];
@@ -216,6 +218,20 @@ export function scan(root, side = detectSide(root)) {
 }
 
 // ---------------------------------------------------------------- the check
+/** the list's id that covers `id`: itself, or a template it is one case of ("nv-4" for "nv-\\(nv)") */
+const covers = (listed, id) => listed === id || (listed.includes("\\(") && new RegExp("^" + listed.split(/\\\([^)]*\)/).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+") + "$").test(id));
+/** a row's parts: one name per control, saying which it is on each side. An id the row lists, or on the web
+ *  {in, attr, value}: the control with no id inside the element `in` */
+export function lintParts(r) {
+  const bad = [];
+  for (const [name, p] of Object.entries(r.parts ?? {})) for (const side of ["web", "ipad"]) {
+    const v = p && p[side], at = `part "${name}": ${side}`;
+    if (side === "web" && v && typeof v === "object") { if (![v.in, v.attr, v.value].every(x => typeof x === "string" && x)) bad.push(`${at} must be an id or {in, attr, value}`); }
+    else if (typeof v !== "string" || !v) bad.push(`${at} needs an id`);
+    else if (!(r[side] ?? []).some(id => covers(id, v))) bad.push(`${at} id "${v}" is not one of this row's ${side} ids`);
+  }
+  return bad;
+}
 /** problems with the list itself, whatever the code says */
 export function lintList(list) {
   const bad = [];
@@ -240,6 +256,7 @@ export function lintList(list) {
       if (!want && ids.length) bad.push(`${at}: state ${r.state} but it lists ${side} ids`);
       for (const id of ids) { if (seen[side].has(id)) bad.push(`${at}: ${side} id "${id}" is already in "${seen[side].get(id)}"`); seen[side].set(id, r.name); }
     }
+    for (const b of lintParts(r)) bad.push(`${at}: ${b}`);
     if (r.state === "unsorted" && !((r.web ?? []).length + (r.ipad ?? []).length)) bad.push(`${at}: an unsorted row with no ids: delete it`);
     if ((r.state === "web-only" || r.state === "ipad-only") && !r.right) bad.push(`${at}: only one version has it, so say which is right (right: ${RIGHT.join(" | ")})`);
     if (r.state === "both" && r.differs && !r.right) bad.push(`${at}: the two differ, so say which is right (right: ${RIGHT.join(" | ")})`);
@@ -262,6 +279,10 @@ export function compare(list, found) {
   for (const [id, name] of listed) if (!inCode.has(id)) bad.push(`gone from the code: "${id}" (row "${name}"). If it was removed on purpose, change the row; if renamed, rename it there too.`);
   for (const [id, c] of inCode) if (!listed.has(id)) bad.push(`not in the list: "${id}" in ${c.screen}${c.label ? ` ("${c.label}")` : ""}. Add a row to ${LIST} saying what the other version has.`);
   for (const r of list.rows) { const w = r.where && r.where[side]; if (w && w.file && w.has && found.has && !found.has(w.file, w.has)) bad.push(`row "${r.name}": ${w.file} no longer has "${w.has}". The code that draws it changed: check the row, then its where.`); }
+  if (side === "web" && found.has) for (const r of list.rows) for (const [name, p] of Object.entries(r.parts ?? {})) {
+    const w = p && p.web;
+    if (w && typeof w === "object" && !(found.has("index.html", `id="${w.in}"`) && found.has("index.html", `${w.attr}="${w.value}"`))) bad.push(`row "${r.name}", part "${name}": index.html no longer has ${w.attr}="${w.value}" inside id="${w.in}". Change the part to what the page has now.`);
+  }
   if (found.hidden) {
     const was = new Set((list.startsHidden && list.startsHidden[side]) || []), now = new Set(found.hidden);
     for (const id of now) if (!was.has(id)) bad.push(`"${id}" now starts hidden (display:none). If people can no longer reach it, change its row; then add it to startsHidden.${side}.`);
@@ -275,13 +296,14 @@ export function compare(list, found) {
   return bad;
 }
 
-/** the other repo's copies, when it is on this disk */
+/** the other repo's copies, when it is on this disk: everything under parity/, and the two scripts */
 export function compareCopies(root, other) {
-  const bad = [];
-  for (const f of [LIST, SELF]) {
+  const bad = [], under = r => existsSync(path.join(r, "parity")) ? walk(path.join(r, "parity"), p => !path.basename(p).startsWith(".")).map(p => path.relative(r, p).split(path.sep).join("/")) : [];
+  for (const f of new Set([LIST, SELF, ...[root, other].some(r => existsSync(path.join(r, TESTER))) ? [TESTER] : [], ...under(root), ...under(other)])) {
     const a = path.join(root, f), b = path.join(other, f);
-    if (!existsSync(b)) { bad.push(`${b} is missing: both repos carry the same ${f}`); continue; }
-    if (readFileSync(a, "utf8") !== readFileSync(b, "utf8")) bad.push(`${f} differs from ${b}: copy the newer one over the other, so both repos read the same list`);
+    const gone = [a, b].find(p => !existsSync(p));
+    if (gone) { bad.push(`${gone} is missing: both repos carry the same ${f}`); continue; }
+    if (!readFileSync(a).equals(readFileSync(b))) bad.push(`${f} differs from ${b}: copy the newer one over the other, so both repos read the same list`);
   }
   return bad;
 }

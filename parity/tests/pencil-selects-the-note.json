@@ -1,0 +1,12 @@
+{"name": "A note just written with the pencil is selected",
+ "song": "empty",
+ "fails": {
+  "web": {"todo": 2640, "since": "2026-12-24", "why": "the web leaves nothing selected after a pencil tap; the iPad, which leads, selects the new note"}},
+ "steps": [
+   ["tap", "Edit row: Select / Pencil / Erase, note values, dot and triplet > pencil"],
+   ["tap", "Edit row: Select / Pencil / Erase, note values, dot and triplet > quarter"],
+   ["tap-roll", "1.1 C4"],
+   ["expect", "notes", "=", 1],
+   ["expect", "selected", "=", "1.1 C4"],
+   ["tap-roll", "1.3 E4"],
+   ["expect", "selected", "=", "1.3 E4"]]}

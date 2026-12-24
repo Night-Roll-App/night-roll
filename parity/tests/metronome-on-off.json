@@ -1,0 +1,7 @@
+{"name": "The metronome turns on and off",
+ "song": "tune",
+ "steps": [
+   ["tap", "Transport: Metronome on/off"],
+   ["expect", "metronome", "=", "on"],
+   ["tap", "Transport: Metronome on/off"],
+   ["expect", "metronome", "=", "off"]]}

@@ -1,0 +1,208 @@
+// The web's player for the shared tests (parity/tests, format in tools/shared-tests.mjs, plan: nr
+// docs/plans/2026-12-24-shared-tests.md). It plays the steps on the app's real modules in the vm harness: no browser,
+// no sound card, a fake clock. The harness draws no page, so whether a control is on screen is answered from the markup
+// in index.html, startsHidden in the list, and what the app itself has since done to the control.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createApp, pev } from "../harness.mjs";
+import { webMarkup } from "../../tools/parity-check.mjs";
+import { STEPS, WORDS, PPQ, SIXTEENTH, controlOn, cellOf, tickOf, lengthOf, songNotes, noteName, holds, say, readMidNotes } from "../../tools/shared-tests.mjs";
+
+const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const FOLDER = "albums/compositions/nightroll/"; // the test app's own memory, never a file
+const STEP_MS = 20, SETTLE_MS = 1000, HOLD_MS = 800, GRAB_MS = 200; // GRAB_MS: past the app's hold-to-grab wait (input/gestures.js HOLD_MS)
+const SHEETS = ["filesheet", "metsheet", "settingssheet"]; // on screen only while they carry the class "on"
+const SHOULD = { "=": "be", has: "have", lacks: "not have", past: "be past", before: "be before", between: "be between" };
+const EXPORTS = { "audio/midi": "midi", "audio/wav": "wav", "application/pdf": "pdf" };
+
+/** the app did not do what the step says. Anything else thrown is a broken test or driver, and no `fails` mark excuses it */
+export class StepFailed extends Error {}
+const fail = why => { throw new StepFailed(why); };
+
+/** an app with the test's songs in it, the first one open */
+export async function openApp(test, { songs, list, root = ROOT }) {
+  const app = await createApp({ intervals: true, root }), html = readFileSync(path.join(root, "index.html"), "utf8");
+  const val = code => { const s = app.run(`JSON.stringify(${code})`); return s === undefined ? undefined : JSON.parse(s); };
+  // the harness leaves document.querySelectorAll out so the page-only wiring at boot stays off; some click handlers use it
+  // bare, so from here on it finds nothing. gridchip is then looked into by syncDurSeg.
+  app.run("document.querySelectorAll = () => []");
+  app.el("gridchip").querySelector = () => null;
+  const names = [test.song].flat();
+  for (const name of names) {
+    const s = songs.get(name), [num, den] = s.meter.split("/").map(Number);
+    app.run(`createComposition(${s.tempo}, ${num}, ${den}); renameLocalKeys(S.songKey, ${JSON.stringify(FOLDER + name + ".mid")});`);
+    app.run(`S.song.tracks[0].notes.push(...${JSON.stringify(songNotes(s).map(n => ({ ...n, v: 80 })))}); saveDraft();`);
+  }
+  await app.run(`openDraft(${JSON.stringify(FOLDER + names[0] + ".mid")})`); // as File > Open does it, so the whole song is framed on screen
+  return new Player(app, val, html, list, songs);
+}
+
+class Player {
+  constructor(app, val, html, list, songs) {
+    Object.assign(this, { app, val, html, list, songs, files: [] });
+    this.markup = new Map(webMarkup(html).controls.map(c => [c.id, c]));
+  }
+  /** the seed file of the song that is open now ("seed" in a test means this one) */
+  get song() { return this.songs.get(this.read("song")) ?? [...this.songs.values()][0]; }
+  async wait(ms) { for (let t = 0; t < ms; t += STEP_MS) { this.app.tick(STEP_MS); await new Promise(r => setImmediate(r)); } }
+
+  // ---- controls
+  find(name) { const c = controlOn(this.list, name, "web"); return typeof c === "string" ? { id: c, el: this.app.el(c) } : { ...c, id: c.in, el: this.app.el(c.in) }; }
+  shown(name) {
+    const { id, el } = this.find(name), sheet = this.markup.get(id)?.screen, d = el.style.display;
+    if (SHEETS.includes(sheet) && !this.app.el(sheet).classList.contains("on")) return false;
+    if (d !== undefined) return d !== "none"; // the app has set it since
+    const tag = new RegExp(`<[^>]*\\sid="${id}"[^>]*>`).exec(this.html)?.[0] ?? "";
+    return !/display\s*:\s*none/.test(tag) && !(this.list.startsHidden?.web ?? []).includes(id);
+  }
+  reach(name) { // what a finger could touch: a stub answers a click even when a person could not make it
+    if (!this.shown(name)) fail(`${name} is not on screen`);
+    const c = this.find(name);
+    if (c.el.disabled) fail(`${name} is greyed out`);
+    return c;
+  }
+  click(c) {
+    if (!c.in) return c.el.click();
+    const key = c.attr.replace(/^data-/, "").replace(/-(\w)/g, (_, x) => x.toUpperCase()), button = { dataset: { [key]: c.value } };
+    this.app.dispatch(c.in, { type: "click", target: { closest: () => button } }); // no id of its own: its container hears the click, as in the page
+  }
+  label(name) { const { id, el } = this.find(name); return (el.textContent || this.markup.get(id)?.label || "").trim(); }
+
+  // ---- the roll and the ruler (canvas points; the canvas is 800 by 600 and sits at 0,0)
+  at(tick, pitch) {
+    const p = this.val(`{x: S.RULER_W + (${tick} / S.song.ppq) * S.view.pxq - S.view.x, y: ${pitch === undefined ? "10" : `S.RULER_H + (topRow() - noteRow(0, ${pitch})) * S.view.rowH - S.view.y + S.view.rowH / 2`}, left: S.RULER_W, top: ${pitch === undefined ? 0 : "S.RULER_H"}}`);
+    return { ...p, on: p.x >= p.left && p.x <= 800 && p.y >= p.top && p.y <= 600 };
+  }
+  spot(what, tick, pitch) { const p = this.at(tick, pitch); if (!p.on) fail(`${what} is not on screen`); return p; }
+  finger(type, p) { this.app.dispatch("roll", pev(type, { pointerType: "touch", clientX: p.x, clientY: p.y })); }
+  async drag(from, to, wait) {
+    this.finger("pointerdown", from);
+    await this.wait(wait);
+    for (let i = 1; i <= 8; i++) this.finger("pointermove", { x: from.x + (to.x - from.x) * i / 8, y: from.y + (to.y - from.y) * i / 8 });
+    this.finger("pointerup", to);
+  }
+  note(place) {
+    const c = cellOf(place, this.song), n = this.read("note list").find(x => x.t === c.t && x.p === c.p);
+    return n ?? fail(`there is no note at ${place}`);
+  }
+
+  // ---- what the app says, as the canonical values of WORDS
+  read(word) {
+    const v = this.val;
+    switch (word) {
+      case "song": return v("(S.songKey || '').split('/').pop().replace(/\\.midi?$/i, '')");
+      case "playing": return v("!!S.playing") ? "yes" : "no";
+      case "position": return v("S.playing ? secToTick(S.song, heardSec()) : S.playCursor");
+      case "metronome": return v("!!met.on") ? "on" : "off";
+      case "loop": return v("S.rangeSel ? {a: S.rangeSel.a, b: S.rangeSel.b} : null");
+      case "looping": return v("!!(S.rangeSel && S.rangeSel.cycle && !S.rangeSel.off)") ? "yes" : "no";
+      case "note list": return v(`S.song.tracks.flatMap(tr => tr.notes.filter(n => !n.gone).map(n => ({t: n.t * ${PPQ} / S.song.ppq, p: n.p, d: n.d * ${PPQ} / S.song.ppq})))`);
+      case "notes": return this.read("note list").length;
+      case "selected": return v(`selEditItems().map(({n}) => ({t: n.t * ${PPQ} / S.song.ppq, p: n.p}))`);
+      case "tool": return v("S.mode") ?? "none";
+      case "note value": return v(`4 / S.pencilNV * S.pencilMod * ${PPQ}`);
+      case "can undo": return v("S.editUndo.length > 0") ? "yes" : "no";
+      case "can redo": return v("S.editRedo.length > 0") ? "yes" : "no";
+      case "panel": return [["settingssheet", "settings"], ["filesub", "open"], ["metsheet", "metronome"], ["filesheet", "file menu"]].find(([id]) => this.app.el(id).classList.contains("on"))?.[1] ?? "none";
+      case "audible notes": return v("(S.schedEvents || []).filter(e => trackAudible(e.ti)).length");
+      case "exported": return EXPORTS[this.files.at(-1)?.type] ?? "none";
+      case "exported note list": return this.midNotes ?? [];
+    }
+    throw new Error(`the web driver cannot read "${word}"`);
+  }
+  async readNow(word) { // a file's bytes arrive later than the click
+    if (word === "exported note list") this.midNotes = this.read("exported") === "midi" ? readMidNotes(new Uint8Array(await this.files.at(-1).arrayBuffer())) : [];
+    return this.read(word);
+  }
+  async claim(word, op, want, ms, always) {
+    for (let t = 0; ; t += STEP_MS) {
+      const now = await this.readNow(word), ok = holds(word, now, op, want, this.song);
+      const line = () => `${word} should ${(always ? { ...SHOULD, "=": "stay", past: "stay past", before: "stay before", between: "stay between" } : SHOULD)[op]} ${want === "seed" ? "what the song file says" : Array.isArray(want) ? want.join(" and ") : want}, and it is ${say(word, now, this.song)}`;
+      if (always ? !ok : ok) return always ? fail(line()) : undefined;
+      if (t >= ms) return always ? undefined : fail(line());
+      await this.wait(STEP_MS);
+    }
+  }
+
+  async step([verb, ...a]) {
+    const song = this.song;
+    switch (verb) {
+      case "tap": this.click(this.reach(a[0])); break;
+      case "hold": { // a page sends the click after a long press too: a control with a hold must swallow it
+        const c = this.reach(a[0]);
+        c.el.dispatchEvent(pev("pointerdown", { target: c.el }));
+        await this.wait(HOLD_MS);
+        c.el.dispatchEvent(pev("pointerup", { target: c.el }));
+        this.click(c);
+        break;
+      }
+      case "type": { const { el } = this.reach(a[0]); el.value = a[1]; for (const type of ["input", "change"]) el.dispatchEvent({ type }); break; }
+      case "choose": {
+        if (a[0] !== "File menu: Open") throw new Error(`the web driver cannot pick from "${a[0]}" yet`);
+        const title = this.val(`songTitleOf(${JSON.stringify(FOLDER + a[1] + ".mid")})`); // the list shows a song's title, made from its name
+        const is = b => typeof b.textContent === "string" && b.textContent.replace(/\s+[✓·].*$/, "").trim() === title;
+        const look = b => is(b) ? b : (b.children ?? []).map(look).find(Boolean);
+        (look(this.app.el("filesub")) ?? fail(`"${a[1]}" is not in the list that Open shows`)).click();
+        break;
+      }
+      case "tap-roll": {
+        const c = cellOf(a[0], song), p = this.spot(a[0], c.t + this.read("note value") / 2, c.p);
+        this.finger("pointerdown", p); this.finger("pointerup", p);
+        break;
+      }
+      case "grab": {
+        const n = this.note(a[0]), to = cellOf(a[2], song);
+        await this.drag(this.spot(a[0], n.t + n.d / 2, n.p), this.spot(a[2], to.t + n.d / 2, to.p), GRAB_MS);
+        break;
+      }
+      case "stretch": {
+        const n = this.note(a[0]), edge = n.t + n.d - 10; // just inside the end: the app's edge zone is 8 px
+        await this.drag(this.spot(a[0], edge, n.p), this.spot(a[0], edge + lengthOf(a[2]) - n.d, n.p), GRAB_MS);
+        break;
+      }
+      case "tap-ruler": case "double-tap-ruler": {
+        const p = this.spot(`bar ${a[0]} on the ruler`, tickOf(a[0], song));
+        for (let i = 0; i < (verb === "tap-ruler" ? 1 : 2); i++) { this.finger("pointerdown", p); this.finger("pointerup", p); }
+        break;
+      }
+      case "drag-ruler": await this.drag(this.spot(`bar ${a[0]} on the ruler`, tickOf(a[0], song)), this.spot(`bar ${a[1]} on the ruler`, tickOf(a[1], song)), 0); break;
+      case "act": {
+        const r = await this.app.run(`runActions(${JSON.stringify([{ action: a[0], args: a[1] }])})`);
+        if (r.failed) throw new Error(`the action ${a[0]} did not run: ${r.failed.message}`);
+        break;
+      }
+      case "expect": return this.claim(...a, SETTLE_MS, false);
+      case "until": return this.claim(a[0], a[1], a[2], a[3] * 1000, false);
+      case "stays": return this.claim(a[0], a[1], a[2], a[3] * 1000, true);
+      case "shows": if (!this.shown(a[0])) fail(`${a[0]} is not on screen`); return;
+      case "hides": if (this.shown(a[0])) fail(`${a[0]} is on screen`); return;
+      case "enabled": if (this.find(a[0]).el.disabled) fail(`${a[0]} is greyed out`); return;
+      case "disabled": if (!this.find(a[0]).el.disabled) fail(`${a[0]} can be tapped`); return;
+      case "label": if (this.label(a[0]) !== a[1]) fail(`${a[0]} should say "${a[1]}", and it says "${this.label(a[0])}"`); return;
+      default: throw new Error(`the web driver has no step "${verb}"`);
+    }
+    await this.wait(STEP_MS * 3); // the app's click handlers are async
+  }
+}
+
+/** play one test; throws StepFailed when the app does not do what a step says */
+export async function playTest(test, world) {
+  const p = await openApp(test, world), real = URL.createObjectURL; // the app's URL is Node's own (harness.mjs)
+  URL.createObjectURL = blob => { if (EXPORTS[blob.type]) p.files.push(blob); return real.call(URL, blob); };
+  try {
+    const first = [test.song].flat()[0], got = p.read("note list");
+    if (p.read("song") !== first || !holds("note list", got, "=", "seed", world.songs.get(first))) throw new Error(`the song "${first}" did not open as its file says: it has ${got.map(n => noteName(n, world.songs.get(first))).join(", ") || "no notes"}`);
+    for (const [i, s] of test.steps.entries()) {
+      try { await p.step(s); } catch (e) { e.message = `step ${i + 1} (${STEPS[s[0]].say(s.slice(1))}): ${e.message}`; throw e; }
+    }
+  } finally { URL.createObjectURL = real; }
+}
+
+/** play a test and judge it by its `fails` mark for this version: null when it passed, the mark when it failed as known */
+export async function judge(test, side, play) {
+  const mark = test.fails?.[side];
+  try { await play(); } catch (e) { if (mark && e instanceof StepFailed) return { ...mark, how: e.message }; throw e; }
+  if (mark) throw new Error(`passes now: remove the mark (fails.${side}, #${mark.todo}), then run node tools/shared-tests.mjs make`);
+  return null;
+}

@@ -1,0 +1,11 @@
+{"name": "Grab a note and move it",
+ "song": "tune",
+ "steps": [
+   ["tap", "Edit row: Select / Pencil / Erase, note values, dot and triplet > select"],
+   ["expect", "tool", "=", "select"],
+   ["grab", "1.1 C4", "to", "2.1 E4"],
+   ["expect", "note list", "has", "2.1 E4 1/4"],
+   ["expect", "note list", "lacks", "1.1 C4 1/4"],
+   ["expect", "notes", "=", 6],
+   ["expect", "selected", "=", "2.1 E4"],
+   ["expect", "can undo", "=", "yes"]]}

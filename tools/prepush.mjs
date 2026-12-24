@@ -109,6 +109,8 @@ const step = (name, cmd, args) => {
 for (const r of refs) {
   const range = ZERO.test(r.remoteSha) ? null : `${r.remoteSha}..${r.localSha}`;
   step(`changelog check ${range ? range.replace(/(\w{8})\w*\.\.(\w{8})\w*/, "$1..$2") : "(new branch)"}`, process.execPath, ["tools/changelog-check.mjs", ...(range ? ["--range", range] : [])]);
+  // a change people can see needs its row in parity/list.json and a shared test; a branch's first push has no range here, and its pull request's CI run judges it
+  if (range) step("shared tests (a visible change has its row and test)", process.execPath, ["tools/shared-tests.mjs", "check", "--range", range]);
 }
 // before the songs/docs-only exit below: albums/ pushes are exactly where a ripped file would slip in
 step("no game data (no-game-data.mjs)", process.execPath, ["tools/no-game-data.mjs"]);

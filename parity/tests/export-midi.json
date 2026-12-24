@@ -1,0 +1,9 @@
+{"name": "Download the song as a .mid with the same notes",
+ "song": "tune",
+ "steps": [
+   ["expect", "exported", "=", "none"],
+   ["tap", "Header: File menu"],
+   ["tap", "File menu: Download .mid"],
+   ["expect", "exported", "=", "midi"],
+   ["expect", "exported note list", "=", "seed"],
+   ["expect", "playing", "=", "no"]]}

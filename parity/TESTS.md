@@ -1,0 +1,200 @@
+# The shared tests
+
+Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
+
+11 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
+
+## Download the song as a .mid with the same notes
+
+`export-midi`
+
+Start from the song "tune".
+
+- At the start  exported  is  none.
+
+1. Tap  Header: File menu.
+2. Tap  File menu: Download .mid.
+   - Then  exported  is  midi.
+   - Then  exported note list  is  what the song file says.
+   - Then  playing  is  no.
+
+## Grab a note and move it
+
+`grab-a-note`
+
+Start from the song "tune".
+
+1. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > select.
+   - Then  tool  is  select.
+2. Grab the note 1.1 C4 and drag it to 2.1 E4.
+   - Then  note list  has  2.1 E4 1/4.
+   - Then  note list  does not have  1.1 C4 1/4.
+   - Then  notes  is  6.
+   - Then  selected  is  2.1 E4.
+   - Then  can undo  is  yes.
+
+## Loop one bar, then clear the loop
+
+`loop-a-bar`
+
+Start from the song "tune".
+
+- At the start  loop  is  none.
+
+1. Drag along the ruler from 2.1 to 3.1.
+   - Then  loop  is  2.1-3.1.
+   - Then  looping  is  yes.
+2. Tap  Transport: Play / Stop.
+   - Then  within 6 seconds  position  is between  2.1 and 3.1.
+   - Then  for 5 seconds  position  is between  2.1 and 3.1.
+3. Tap  Transport: Play / Stop.
+   - Then  playing  is  no.
+4. Tap the ruler twice, quickly, at 2.2.
+   - Then  loop  is  none.
+
+## The metronome turns on and off
+
+`metronome-on-off`
+
+Start from the song "tune".
+
+1. Tap  Transport: Metronome on/off.
+   - Then  metronome  is  on.
+2. Tap  Transport: Metronome on/off.
+   - Then  metronome  is  off.
+
+## Open another song
+
+`open-a-song`
+
+Start from the song "empty". Also there: "tune".
+
+- At the start  song  is  empty.
+
+1. Tap  Header: File menu.
+   - Then  panel  is  file menu.
+2. Tap  File menu: Open.
+   - Then  panel  is  open.
+3. Pick "tune" from  File menu: Open.
+   - Then  song  is  tune.
+   - Then  note list  is  what the song file says.
+   - Then  playing  is  no.
+   - Then  position  is before  1.2.
+   - Then  panel  is  none.
+
+## A note just written with the pencil is selected
+
+`pencil-selects-the-note`
+
+Start from the song "empty".
+
+1. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > pencil.
+2. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > quarter.
+3. Tap the roll at 1.1 C4.
+   - Then  notes  is  1.
+   - Then  selected  is  1.1 C4.
+4. Tap the roll at 1.3 E4.
+   - Then  selected  is  1.3 E4.
+
+Known to fail on the web version since 2026-12-24, to-do #2640: the web leaves nothing selected after a pencil tap; the iPad, which leads, selects the new note.
+
+## Play, stop, and back to the start
+
+`play-and-stop`
+
+Start from the song "tune".
+
+- At the start  Transport: Play / Stop  says "Play".
+
+1. Tap  Transport: Play / Stop.
+   - Then  playing  is  yes.
+   - Then  Transport: Play / Stop  says "Stop".
+   - Then  audible notes  is  6.
+   - Then  within 5 seconds  position  is past  1.3.
+2. Tap  Transport: Play / Stop.
+   - Then  playing  is  no.
+   - Then  position  is past  1.3.
+3. Tap  Transport: Back to start.
+   - Then  position  is before  1.2.
+   - Then  note list  is  what the song file says.
+
+## Stretch a note longer, then shorter
+
+`stretch-a-note`
+
+Start from the song "tune".
+
+1. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > select.
+2. Tap the roll at 1.4 G4.
+   - Then  selected  is  1.4 G4.
+3. Drag the right edge of the note 1.4 G4 until it is 1/2 long.
+   - Then  note list  has  1.4 G4 1/2.
+4. Drag the right edge of the note 1.4 G4 until it is 1/8 long.
+   - Then  note list  has  1.4 G4 1/8.
+   - Then  notes  is  6.
+
+## Tap does the main thing, hold opens the menu, the gear is app Settings only
+
+`tap-and-hold`
+
+Start from the song "tune".
+
+1. Tap  Transport: Metronome on/off.
+   - Then  metronome  is  on.
+   - Then  panel  is  none.
+2. Tap  Transport: Metronome on/off.
+   - Then  metronome  is  off.
+3. Press and hold  Transport: Metronome on/off.
+   - Then  panel  is  metronome.
+   - Then  metronome  is  off.
+4. Tap  Metronome panel: every control > close.
+   - Then  panel  is  none.
+   - Then  Transport: metronome settings (the gear)  is not on screen.
+5. Tap  Header: File menu.
+6. Tap  File menu: Settings.
+   - Then  panel  is  settings.
+
+Known to fail on the web version since 2026-12-24, to-do #2639: the rule is not built: holding does nothing, and the gear is still there.
+
+Known to fail on the iPad app since 2026-12-24, to-do #2639: the rule is not built here either; #2639 builds it here first.
+
+## Undo and redo a note
+
+`undo-and-redo`
+
+Start from the song "tune".
+
+- At the start  can undo  is  no.
+- At the start  Edit row: Undo  is greyed out.
+
+1. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > pencil.
+2. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > quarter.
+3. Tap the roll at 2.1 C4.
+   - Then  notes  is  7.
+   - Then  Edit row: Undo  can be tapped.
+4. Tap  Edit row: Undo.
+   - Then  note list  is  what the song file says.
+   - Then  can redo  is  yes.
+5. Tap  Edit row: Redo.
+   - Then  note list  has  2.1 C4 1/4.
+6. Tap  Edit row: Undo.
+   - Then  note list  is  what the song file says.
+   - Then  can undo  is  no.
+
+## Write a short tune with the pencil
+
+`write-a-short-tune`
+
+Start from the song "empty".
+
+1. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > pencil.
+   - Then  tool  is  pencil.
+2. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > quarter.
+   - Then  note value  is  1/4.
+3. Tap the roll at 1.1 C4.
+   - Then  notes  is  1.
+4. Tap the roll at 1.2 D4.
+5. Tap the roll at 1.3 E4.
+   - Then  note list  is  1.1 C4 1/4, 1.2 D4 1/4, 1.3 E4 1/4.
+   - Then  can undo  is  yes.
