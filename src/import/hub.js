@@ -1465,7 +1465,7 @@ export function nativeIncoming(batch) {
 }
 // what was handed over and cannot play: the import screen with ✗, its name and why in plain words
 function handedCard(name, why) { return packFailed(null, name, {archive: true, why}); }
-const HAND_BAD = "Damaged, or not the kind of file its name says, so it can't be played.", HAND_KIND = "Not a kind of game music this app plays.";
+const HAND_BAD = "Damaged, or not the kind of file its name says, so it can't be played. Try getting the file again.", HAND_KIND = "Not a kind of game music this app plays.";
 const handedPlays = f => isPack(f) || (/\.nsfe$/i.test(f.name) ? String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE" : isMusicFile(f)); // an .nsfe goes by its first bytes here: isMusicFile takes the name's word
 export function handedWhy(files) { // files: {name, bytes}. [] = there is something to play, or a MIDI, recording or SoundFont
   const list = files.filter(f => /\.m3u8?$/i.test(f.name)), rest = files.filter(f => !list.includes(f)), libs = rest.filter(f => FOLDER_LIB.test(f.name) && chipKindOf(f.bytes, f.name));

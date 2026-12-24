@@ -86,7 +86,7 @@ test("handed over while something plays: the new one takes over; one that cannot
   await over(app, "nativeIncoming({batch: 'b1-A', handed: true, files: [{name: 'bad.nsf', path: 'bad.nsf', url: 'x/bad.nsf', size: 300}]})");
   assert.equal(app.run("S.playing"), true, "the music plays on");
   assert.equal(screenOn(app), true);
-  assert.equal(app.run("S.impQueue.albums[0].msg"), "Damaged, or not the kind of file its name says, so it can't be played.");
+  assert.equal(app.run("S.impQueue.albums[0].msg"), "Damaged, or not the kind of file its name says, so it can't be played. Try getting the file again.");
   assert.deepEqual(j(app.run("__done")).slice(0, 1), ["b1-A"], "the shell's copy is let go");
   app.run("impSheetClose()");
   await over(app, "__hand(__game('Second Game', ['C']))");

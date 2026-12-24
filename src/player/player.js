@@ -1912,13 +1912,13 @@ function renderLibrary(body) {
   S.player.cloudBox = cloudBox;
   const cur = S.currentPath ? gameOfPath(games, S.currentPath) : null;
   const byId = new Map(games.map(g => [g.id, g]));
-  const gameRow = shown => {
+  const gameRow = (shown, added) => { // added: in JUST ADDED, where "Playing" stands only while it does (opened again tomorrow, it is what to find, not what plays)
     const g = byId.get(shown.id) || shown, isCur = !!cur && g.id === cur.id; // the whole game, not a search's cut of it
     const row = document.createElement("div"); row.className = "psrow" + (isCur ? " now" : "");
     if (g.id === S.player.libAt) atRow = atRow || row; // a game just added is listed twice: the one on top
     const main = document.createElement("button"); main.className = "psrowmain";
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
-    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, metaLine(g, isCur, "psrowmeta"));
+    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, metaLine(g, isCur && (!added || S.playing), "psrowmeta"));
     if (shown.creditAll) { const why = document.createElement("span"); why.className = "psrowmeta psrowwhy"; why.textContent = "Music by " + shown.creditAll; tx.appendChild(why); } // a search found the whole game by its composer
     main.append(coverEl(g), tx);
     const wasLong = playerLongPress(main, () => playerMenuOpen(g, main));
@@ -1962,7 +1962,7 @@ function renderLibrary(body) {
     const added = S.player.search ? [] : ((S.player.added && S.player.added.ids) || []).map(id => byId.get(id)).filter(Boolean);
     if (added.length) {
       const h = head(added.length > PLAYER_ADDED_SHOWN ? "JUST ADDED · " + added.length + " GAMES" : "JUST ADDED"); h.id = "playeradded"; list.appendChild(h);
-      for (const g of added.slice(0, PLAYER_ADDED_SHOWN)) gameRow(g);
+      for (const g of added.slice(0, PLAYER_ADDED_SHOWN)) gameRow(g, true);
       if (!recent.length && !S.player.bySystem) list.appendChild(head("ALL GAMES"));
     }
     if (!S.player.search && recent.length) {
