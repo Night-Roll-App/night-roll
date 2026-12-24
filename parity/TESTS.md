@@ -2,7 +2,7 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-13 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+16 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
 
 ## Download the song as a .mid with the same notes
@@ -18,6 +18,20 @@ Start from the song "tune".
    - Then  exported  is  midi.
    - Then  exported note list  is  what the song file says.
    - Then  playing  is  no.
+
+## The export window offers a tuning, a capo and your own annotations
+
+`export-window`
+
+Start from the song "tune".
+
+1. Tap  Header: File menu.
+   - Then  File menu: Versions  is on screen.
+2. Tap  File menu: Export score / tab.
+   - Then  Export tab: tuning and capo > tuning  is on screen.
+   - Then  Export tab: tuning and capo > capo  is on screen.
+   - Then  Export score: with annotations > box  is on screen.
+   - Then  exported  is  none.
 
 ## Fill one bar with the drum pattern
 
@@ -100,6 +114,32 @@ Start from the song "tune".
 2. Tap  Transport: Metronome on/off.
    - Then  metronome  is  off.
 
+## The note menu copies, cuts, pastes and deletes the note you hold
+
+`note-menu`
+
+Start from the song "tune".
+
+1. Tap  Edit row: Select / Pencil / Erase, note values, dot and triplet > select.
+2. Press the note 1.1 C4 and keep the finger still until its menu opens.
+3. Tap  Note menu: Copy.
+   - Then  note list  is  what the song file says.
+4. Press the note 1.1 C4 and keep the finger still until its menu opens.
+5. Tap  Note menu: Cut.
+   - Then  note list  does not have  1.1 C4 1/4.
+6. Tap the ruler at 2.1.
+7. Press the note 1.2 D4 and keep the finger still until its menu opens.
+8. Tap  Note menu: Paste at cursor.
+   - Then  note list  has  2.1 C4 1/4.
+9. Press the note 1.2 D4 and keep the finger still until its menu opens.
+10. Tap  Note menu: Undo.
+11. Press the note 1.2 D4 and keep the finger still until its menu opens.
+12. Tap  Note menu: Undo.
+   - Then  note list  is  what the song file says.
+13. Press the note 1.2 D4 and keep the finger still until its menu opens.
+14. Tap  Note menu: Delete.
+   - Then  note list  does not have  1.2 D4 1/4.
+
 ## Open another song
 
 `open-a-song`
@@ -154,6 +194,20 @@ Start from the song "tune".
 3. Tap  Transport: Back to start.
    - Then  position  is before  1.2.
    - Then  note list  is  what the song file says.
+
+## Settings, Other has text size, keep pitch and the note tap switch
+
+`settings-other`
+
+Start from the song "tune".
+
+1. Tap  Header: File menu.
+2. Tap  File menu: Settings.
+   - Then  panel  is  settings.
+3. Tap  Settings: tabs > other.
+   - Then  Settings > Other: Text size  is on screen.
+   - Then  Settings > Other: Keep pitch when the speed changes > box  is on screen.
+   - Then  Settings > Other: tap moves the cursor  is on screen.
 
 ## Stretch a note longer, then shorter
 

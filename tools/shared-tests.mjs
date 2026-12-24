@@ -155,6 +155,7 @@ export const STEPS = {
   type: { args: [CONTROL, isText], does: true, say: a => `Type "${a[1]}" in  ${a[0]}.` },
   choose: { args: [CONTROL, isText], does: true, say: a => `Pick "${a[1]}" from  ${a[0]}.` },
   "tap-roll": { args: [isCell], does: true, say: a => `Tap the roll at ${a[0]}.` },
+  "hold-note": { args: [isCell], does: true, say: a => `Press the note ${a[0]} and keep the finger still until its menu opens.` },
   grab: { args: [isCell, isTo, isCell], does: true, say: a => `Grab the note ${a[0]} and drag it to ${a[2]}.` },
   stretch: { args: [isCell, isTo, isLength], does: true, say: a => `Drag the right edge of the note ${a[0]} until it is ${a[2]} long.` },
   "tap-ruler": { args: [isPlace], does: true, say: a => `Tap the ruler at ${a[0]}.` },
