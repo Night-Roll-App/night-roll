@@ -1,0 +1,10 @@
+{"name": "Settings, Other has text size, keep pitch and the note tap switch",
+ "song": "tune",
+ "steps": [
+   ["tap", "Header: File menu"],
+   ["tap", "File menu: Settings"],
+   ["expect", "panel", "=", "settings"],
+   ["tap", "Settings: tabs > other"],
+   ["shows", "Settings > Other: Text size"],
+   ["shows", "Settings > Other: Keep pitch when the speed changes > box"],
+   ["shows", "Settings > Other: tap moves the cursor"]]}

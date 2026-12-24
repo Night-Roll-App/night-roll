@@ -152,6 +152,13 @@ class Player {
         this.finger("pointerdown", p); this.finger("pointerup", p);
         break;
       }
+      case "hold-note": { // the grab first (GRAB_MS), then the app's own wait for the menu (input/gestures.js NOTE_MENU_MS)
+        const n = this.note(a[0]), p = this.spot(a[0], n.t + n.d / 2, n.p);
+        this.finger("pointerdown", p);
+        await this.wait(GRAB_MS + HOLD_MS);
+        this.finger("pointerup", p);
+        break;
+      }
       case "grab": {
         const n = this.note(a[0]), to = cellOf(a[2], song);
         await this.drag(this.spot(a[0], n.t + n.d / 2, n.p), this.spot(a[2], to.t + n.d / 2, to.p), GRAB_MS);

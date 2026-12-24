@@ -1,0 +1,10 @@
+{"name": "The export window offers a tuning, a capo and your own annotations",
+ "song": "tune",
+ "steps": [
+   ["tap", "Header: File menu"],
+   ["shows", "File menu: Versions"],
+   ["tap", "File menu: Export score / tab"],
+   ["shows", "Export tab: tuning and capo > tuning"],
+   ["shows", "Export tab: tuning and capo > capo"],
+   ["shows", "Export score: with annotations > box"],
+   ["expect", "exported", "=", "none"]]}
