@@ -778,7 +778,7 @@
       engraved score over one timeline, authentic 2A03 chip audio, and an
       annotation layer that lives with the notes.<span class="webonly"> This
       site is where it was built: by studying the Final Fantasy I soundtrack,
-      captured note-for-note from the actual NES sound chip.</span>
+      captured note-for-note from the actual <span data-systext>{{nes}}</span> sound chip.</span>
     </p>
     <p style="font-family:var(--mono);font-size:0.75rem;line-height:1.7;color:var(--dim);margin:8px 0">
       House rule: keys, meters, and chords are the analyst's discoveries.
@@ -1436,7 +1436,7 @@
     <div class="row" id="fstitlerow" style="display:none"><span class="lbl" id="fstitle" style="font-size:0.9375rem;font-weight:600;color:var(--gold)"></span></div>
     <div class="row"><span class="lbl">folder</span>
       <select id="fsfolder" aria-label="Folder" style="flex:1;min-height:40px"></select></div>
-    <div class="row"><input type="text" id="fsnewfolder" placeholder="new folder name (NES/My Covers nests)" style="flex:1;min-height:40px;display:none" autocapitalize="off"></div>
+    <div class="row"><input type="text" id="fsnewfolder" data-systext placeholder="new folder name ({{nes}}/My Covers nests)" style="flex:1;min-height:40px;display:none" autocapitalize="off"></div>
     <div class="row">
       <input type="text" id="fsname" placeholder="song name" style="flex:1;min-height:40px">
       <button class="primary" id="fsgo">Save</button>
@@ -1560,19 +1560,19 @@
     <dl>
       <dt>MIDI</dt><dd>.mid / .midi / .smf / .kar / .rmi (even RIFF-wrapped) → a song — <b>Keep local</b> (this device only) or <b>Create album</b> for several at once.
         <div class="row"><button class="fitem" id="ihMidi" data-kind="midi">Choose files…</button></div></dd>
-      <dt>NES</dt><dd>The .nsf, plus its .m3u if the rip has one (names the tracks) — or drop the .m3u on its own, later, to name an already-open album's tracks. Not supported: expansion-chip games (VRC6, VRC7, FDS, MMC5, Namco 163, Sunsoft 5B) — refused by name, "expansion sound chip &lt;names&gt; not supported". Captures run in the background (⏳ Jobs) — this window can be closed once one starts.
+      <dt data-systext>{{nes.long}}</dt><dd>The .nsf, plus its .m3u if the rip has one (names the tracks) — or drop the .m3u on its own, later, to name an already-open album's tracks. Not supported: expansion-chip games (<span data-systext>{{expansion}}</span>) — refused by name, "expansion sound chip &lt;names&gt; not supported". Captures run in the background (⏳ Jobs) — this window can be closed once one starts.
         <div class="row"><button class="fitem" id="ihNes" data-kind="nes">Choose files…</button></div></dd>
-      <dt>Game Boy</dt><dd>The .gbs, plus its .m3u, same rule as NES — and the same background capture.
+      <dt data-systext>{{gb.long}}</dt><dd>The .gbs, plus its .m3u, same rule as <span data-systext>{{nes}}</span> — and the same background capture.
         <div class="row"><button class="fitem" id="ihGb" data-kind="gb">Choose files…</button></div></dd>
-      <dt>Super NES</dt><dd>Every .spc of the album, picked together.
+      <dt data-systext>{{snes.long}}</dt><dd>Every .spc of the album, picked together.
         <div class="row"><button class="fitem" id="ihSnes" data-kind="snes">Choose files…</button></div></dd>
-      <dt>Genesis</dt><dd>.vgm / .vgz. Synth voices only — no console-audio render yet.
+      <dt data-systext>{{genesis.long}}</dt><dd>.vgm / .vgz. Synth voices only — no console-audio render yet.
         <div class="row"><button class="fitem" id="ihGenesis" data-kind="genesis">Choose files…</button></div></dd>
-      <dt>PlayStation</dt><dd>Every .minipsf plus the one .psflib, picked together. Reads Sony's standard driver (SEQ/VAB) and Square's AKAO (Final Fantasy VII/VIII/IX, Chrono Cross) — both play the console's own audio.
+      <dt data-systext>{{ps1.long}}</dt><dd>Every .minipsf plus the one .psflib, picked together. Reads <span data-systext>{{sonys}} standard driver (SEQ/VAB) and {{squares}} AKAO (Final Fantasy VII/VIII/IX, Chrono Cross)</span> — both play the console's own audio.
         <div class="row"><button class="fitem" id="ihPs1" data-kind="ps1">Choose files…</button></div></dd>
-      <dt>PlayStation 2</dt><dd>Every .minipsf2/.psf2 plus the one .psf2lib, picked together. Reads Sony's standard driver (SQ/HD/BD) and Square Enix's own (BGM/WD — Final Fantasy X) — both play the console's own audio. Streamed-audio rips (Ico, XIII) are refused: "this is streamed audio, not note data — Night Roll reads sequence data (notes), not pre-rendered streams".
+      <dt data-systext>{{ps2.long}}</dt><dd>Every .minipsf2/.psf2 plus the one .psf2lib, picked together. Reads <span data-systext>{{sonys}} standard driver (SQ/HD/BD) and {{bgmMakers}} own (BGM/WD — Final Fantasy X)</span> — both play the console's own audio. Streamed-audio rips (Ico, XIII) are refused: "this is streamed audio, not note data — Night Roll reads sequence data (notes), not pre-rendered streams".
         <div class="row"><button class="fitem" id="ihPs2" data-kind="ps2">Choose files…</button></div></dd>
-      <dt>Nintendo 64</dt><dd>The .miniusf files plus the one .usflib.
+      <dt data-systext>{{n64.long}}</dt><dd>The .miniusf files plus the one .usflib.
         <div class="row"><button class="fitem" id="ihN64" data-kind="n64">Choose files…</button></div></dd>
       <dt>SoundFont</dt><dd>One .sf2 — its presets become track voices, not tied to a song.
         <div class="row"><button class="fitem" id="ihSf2" data-kind="sf2">Choose files…</button></div></dd>
@@ -2097,6 +2097,7 @@
 
 <link rel="modulepreload" href="src/state.js">
 <link rel="modulepreload" href="src/edition.js">
+<link rel="modulepreload" href="src/systems.js">
 <link rel="modulepreload" href="src/ui/icons.js">
 <link rel="modulepreload" href="src/ui/controls.js">
 <link rel="modulepreload" href="src/hooks.js">

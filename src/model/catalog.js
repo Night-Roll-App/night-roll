@@ -2,6 +2,7 @@ import { S } from "../state.js";
 import { folderOnly } from "../platform/folder.js";
 import { songsURL } from "../platform/storage.js";
 import { BUNDLED } from "../edition.js";
+import { SYS_DIRS, sysWord } from "../systems.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { albumMetaFor } from "./provenance.js";
 import { folderActive } from "../platform/folder.js";
@@ -45,8 +46,7 @@ export function slugTitle(slug) {
 // or sketches or my compositions"). Nothing moves on disk here: the tree is
 // derived from the paths songs already have. Album titles from the catalog
 // name the leaf folder; parents fall back to their segment.
-export const FOLDER_NAMES = {nes: "NES", snes: "Super NES", n64: "Nintendo 64", "game-boy": "Game Boy", genesis: "Genesis",
-                      ps1: "PlayStation", ps2: "PlayStation 2", imports: "Imports", local: "Not saved yet"};
+export const FOLDER_NAMES = {...Object.fromEntries(SYS_DIRS.map(([key, dir]) => [dir, sysWord(key + ".long")])), imports: "Imports", local: "Not saved yet"};
 export function folderOf(path) { // "albums/compositions/nightroll/x.mid" → "compositions/nightroll"; FF1's songs/ level collapses
   const parts = path.split("/"); parts.pop();
   if (parts[0] === "albums") parts.shift();

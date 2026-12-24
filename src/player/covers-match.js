@@ -4,6 +4,8 @@
 // one refuses a guess. No game or maker name may appear in src/ (the store's bundle scan): the system → list rule reads
 // only the part of a list's name after its maker, and the names the tests use live in tests/.
 
+import { SYS_DIRS, sysWord } from "../systems.js";
+
 // Title → key: lower case, no accents, no (…)/[…] tags, no "the" and no "and" (a file name writes "&" as "_"), no
 // punctuation, Roman numerals as digits. A title an import made from its folder slug lost its marks ("Name S Quest",
 // "A B C D", "Mr O Name" — Josh #577), so the words are joined back by rule, the same on both sides: a run of single
@@ -53,19 +55,23 @@ export function coverTreeNames(tree) {
   return t.filter(e => e && e.type === "blob" && e.mode === "100644" && /\.png$/i.test(e.path || "")).map(e => e.path);
 }
 
-// System → the database's list(s) for it, by the part of the list's name after its last "_-_" (that part holds no
+// System (its folder) → the database's list(s) for it, by the part of the list's name after its last "_-_" (that part holds no
 // maker name). A rule that finds no list, or more than it expects, finds none: no guess.
 export const COVER_SYSTEM_RULES = {
-  "NES": {n: 1, test: (sys) => /Entertainment_System$/.test(sys) && !/Super/.test(sys)},
-  "SNES": {n: 1, test: (sys) => /Entertainment_System$/.test(sys) && /Super/.test(sys)},
-  "Game Boy": {n: 2, test: (sys) => sys === "Game_Boy" || sys === "Game_Boy_Color", order: sys => sys === "Game_Boy" ? 0 : 1}, // a Color game's box is only in the Color list; on a tie the plain one wins
-  "N64": {n: 1, test: (sys) => /._64$/.test(sys)}, // never a bare "64" (a home computer's list)
-  "Genesis": {n: 1, test: (sys, name) => /Mega_Drive_-_Genesis$/.test(name)},
-  "PS1": {n: 1, test: (sys) => sys === "PlayStation"},
-  "PS2": {n: 1, test: (sys) => sys === "PlayStation_2"},
+  nes: {n: 1, test: (sys) => /Entertainment_System$/.test(sys) && !/Super/.test(sys)},
+  snes: {n: 1, test: (sys) => /Entertainment_System$/.test(sys) && /Super/.test(sys)},
+  "game-boy": {n: 2, test: (sys) => sys === "Game_Boy" || sys === "Game_Boy_Color", order: sys => sys === "Game_Boy" ? 0 : 1}, // a Color game's box is only in the Color list; on a tie the plain one wins
+  n64: {n: 1, test: (sys) => /._64$/.test(sys)}, // never a bare "64" (a home computer's list)
+  genesis: {n: 1, test: (sys, name) => /Mega_Drive_-_Genesis$/.test(name)},
+  ps1: {n: 1, test: (sys) => sys === "PlayStation"},
+  ps2: {n: 1, test: (sys) => sys === "PlayStation_2"},
 };
+export function coverRuleOf(system) { // a game's system as the Library shows it (g.system, whatever the names are) → its rule
+  const s = SYS_DIRS.find(([key]) => sysWord(key) === system);
+  return s ? COVER_SYSTEM_RULES[s[1]] : undefined;
+}
 export function coverReposFor(system, repos) { // → [{name, branch}] or [] (no rule, none found, or more than expected)
-  const rule = COVER_SYSTEM_RULES[system];
+  const rule = coverRuleOf(system);
   if (!rule || !Array.isArray(repos)) return [];
   const sysOf = name => String(name).split("_-_").pop();
   const hit = repos.filter(r => r && r.name && rule.test(sysOf(r.name), r.name)).map(r => ({name: r.name, branch: r.default_branch || r.branch || ""}));

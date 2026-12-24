@@ -24,6 +24,7 @@
 // No Cloud plugin (the web, the DAW, a Retro build without sync): nothing here shows or runs. The switch itself lives in
 // the shell (Application Support), so it is a device setting, never song state.
 import { S } from "../state.js";
+import { sysWord } from "../systems.js";
 import { CONSOLE_OF, idbNsfGet, draftStoreKey } from "../platform/storage.js";
 import { b64, sha256Hex } from "../platform/export-core.js";
 import { songLS } from "../platform/songstore.js";
@@ -358,7 +359,7 @@ function cloudLineNow() { const c = S.cloud; return cloudStatusLine(c.status, c.
 // the page's own lines under the shell's report: the backfill's counts, never a game's name
 export function cloudBackfillReport(b) {
   if (!b) return "Library backup: not started on this launch";
-  return "Library backup: " + b.done + " of " + b.total + " handled this launch, " + b.sent + " sent, " + b.noFiles + " with no files kept on this device (MIDI or Genesis), " + b.failed + " failed" +
+  return "Library backup: " + b.done + " of " + b.total + " handled this launch, " + b.sent + " sent, " + b.noFiles + " with no files kept on this device (MIDI or " + sysWord("genesis.long") + "), " + b.failed + " failed" +
     (b.notTheirs ? "\nkept files not that game's (another game of the same name wrote them; not sent): " + b.notTheirs : "") +
     (b.refused ? "\nrefused by iCloud as written (not sent again until the game changes): " + b.refused : "") +
     (b.setAside ? "\nset aside after " + CLOUD_TRIES + " tries (they go up when imported again): " + b.setAside : "");
