@@ -15,7 +15,7 @@ import { pxPerTick } from "../render/roll.js";
 import { sfDeclaredAtRaw } from "../model/song.js";
 import { pitchNameAt } from "../model/song.js";
 import { spellPcAt } from "../model/song.js";
-import { estimateKey } from "../model/song.js";
+import { keyEstimateShown } from "../model/song.js";
 import { keyNameAt } from "../model/song.js";
 import { askGrid, askAt, askEdge, askNoteBar, askBQ, askBarLen, askBeatLen, askBeatsPerBar, askBeatIn, askPosText, askBpm, askFrameId, askBarsCount, askTs, shownBars } from "../model/grid.js";
 import { trackIsDrums } from "../model/grid.js";
@@ -149,7 +149,7 @@ export function askKeySpellComment(t0, t1) {
   // for BOTH the header comment and the spelling — stated, never silent
   // (P4). Learning never reaches this (appMode() gates it, same convention
   // as sfShownAt/keyNameShownAt — see the spy test).
-  const est = !declared && appMode() === "normal" ? estimateKey() : null;
+  const est = !declared ? keyEstimateShown() : null;
   const line = declared ? "# Pitches are spelled by the user's declared key (" + (keyNameAt(t0) || "declared") + ")."
         : est ? "# Pitches are spelled by the Normal-mode key ESTIMATE (" + est.name + ", Krumhansl — unconfirmed)."
         : "# Pitches use sharp spelling; the true key is the user's to discover — this block states no key.";
@@ -160,7 +160,7 @@ export function askSpanNotes(t0, t1, maxChars) { // notesTxtFor's shape, three d
   const fmt = x => String(Math.round(x * 100) / 100);
   const {est, line} = askKeySpellComment(t0, t1);
   const L = [];
-  L.push("# Format: bar N: beat pitch duration, … — beat = the counted beat of the declared meter (" + ts[0] + "/" + ts[1] + ": " + ts[0] + " beats per bar, 1 = the downbeat); duration in the same unit.");
+  L.push("# Format: bar N: beat pitch duration, … — beat = the counted beat of the " + (askMeterStateLine() ? "ruler's own count, not a meter" : "declared meter") + " (" + ts[0] + "/" + ts[1] + ": " + ts[0] + " beats per bar, 1 = the downbeat); duration in the same unit.");
   L.push("# duration is GATE TIME (how long the note was held), NOT a notated value; RHYTHM comes from ONSET SPACING (the beat column): staccato notes gating at 0.33 are still eighths, not triplets.");
   L.push(line);
   const k0 = askNoteBar(t0), k1 = askLastBar(t1) + 1; // bar NUMBERS of the ruler's frame: a span over the pickup starts at "bar 0:" (#1192)
@@ -536,9 +536,16 @@ export function askTerminalContext() {
 export function askKeyStateLine() {
   if (appMode() !== "normal") return "key state: " + keyLabelState(askGrid()).text.replace(/\((\d+)–(\d+)\)/g, " (bars $1 through $2)") + " — 'not set' means the user has NOT discovered the key; do not reveal it";
   if (S.keyRegions.length) return "key state: declared " + S.keyRegions.map(r => { const b = shownBars(r, askGrid()); return r.name + (r.b2 ? " (bars " + b.b1 + " through " + b.b2 + ")" : ""); }).join(", "); // never a dash (Josh #1137)
-  const est = estimateKey();
+  const est = keyEstimateShown();
   return est ? "key state: estimated " + est.name + " (Krumhansl, confidence " + (Math.round(est.conf * 100) / 100) + ")"
              : "key state: undetermined — not enough notes yet to estimate";
+}
+// Learning with no meter set: the "meter:" line above it is the ruler's own
+// four, not the music's (native LearningRule.meterState, the same words). Null
+// once he set one, and in Normal mode.
+export function askMeterStateLine() {
+  return appMode() === "normal" || S.declaredTs ? null
+    : "meter state: not set — the bars above are the ruler's own count, not the music's; the user has NOT discovered the meter; do not reveal it";
 }
 // A connected AI company (src/ask/connect.js) remembers nothing between requests: its context is built as
 // for any server without a session (full text, no "unchanged since" stand-ins), and nothing it was sent is
@@ -570,6 +577,7 @@ export function askContextBuild(sp, budget) { // the ONE block per request; neve
          (own ? " — the user's own composition (editable)" : " — a locked capture the user is studying"));
   L.push("meter: " + ts[0] + "/" + ts[1] + " (beat = " + (ts[1] === 8 ? "eighth" : ts[1] === 16 ? "sixteenth" : ts[1] === 2 ? "half note" : "quarter") + "), tempo: " +
          Math.round(askBpm(6e7 / tempo.usq)) + " bpm, " + askBarsCount() + " bars" + (askPickupBeats() ? " and a pickup" : ""));
+  { const ms = askMeterStateLine(); if (ms) L.push(ms); }
   const fid = askFrameId(); // a capture whose notes keep their own beat off the file's grid: the ruler stands on it (to-do #44)
   if (fid) L.push("ruler: the music's own beat (frame " + fid + ") — every bar, beat, length and tempo here and in your actions counts it (the app's tempo readout and tempo field show the same bpm); if this frame id differs from an earlier turn's, re-read bar numbers from this context");
   const pb = askPickupBeats(); // in the ruler's beats (step 5 review 2)

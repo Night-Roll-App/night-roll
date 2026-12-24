@@ -6,7 +6,7 @@ import { barTicks } from "../model/rollnotes.js";
 import { bsInferTimeline } from "./bassist.js";
 import { nameChord } from "../theory/chords.js";
 import { sfShownAt } from "../model/song.js";
-import { estimateKey } from "../model/song.js";
+import { keyEstimateShown } from "../model/song.js";
 import { finalizeNotes } from "../hooks.js";
 import { draw } from "../hooks.js";
 import { LINK_SONGS } from "../platform/base.js";
@@ -69,12 +69,12 @@ export function computeAnalysisLayer() { // called on toggle-on and (debounced) 
   }
   // Key: one region for the whole song (the documented "cheap" fallback —
   // a true per-8-bar window would need its own duration-weighted census per
-  // window; one call reuses estimateKey() exactly as every other Normal
+  // window; one call reuses keyEstimateShown() exactly as every other Normal
   // display site does, with its own cache, instead of a second K-S
   // implementation). estimateKey() is Normal-only by construction; this
   // function's own analysisAvailable() gate above means Learning never
   // reaches this line either (spy-tested alongside bsInferTimeline).
-  const est = estimateKey();
+  const est = keyEstimateShown();
   S.analysisBands = {chords, key: est ? {start: 0, end, name: est.name, sf: est.sf, conf: est.conf} : null};
 }
 

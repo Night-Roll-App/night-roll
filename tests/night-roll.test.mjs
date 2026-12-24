@@ -12477,11 +12477,12 @@ test("P4: askSys() shares the BASE text and picks RULE_LEARNING or RULE_NORMAL b
   assert.match(normalSys, /the resident music-theory tutor inside Night Roll/, "same shared BASE");
 });
 
-test("P4: askContext (Learning) is BYTE-IDENTICAL to before the ASK_SYS/askContext split (golden snapshot, fixed song)", async () => {
+test("P4: askContext (Learning) is a golden snapshot of a fixed song (the meter state line and the ruler's count: to-do #2934)", async () => {
   const a = await mkAsk("learning");
   const ctx = a.run(`askContext(askSpan(), askBudget())`);
   assert.equal(ctx, `song: test — a locked capture the user is studying
 meter: 4/4 (beat = quarter), tempo: 120 bpm, 1 bars
+meter state: not set — the bars above are the ruler's own count, not the music's; the user has NOT discovered the meter; do not reveal it
 tracks: melody
 view: roll, paused; cursor: bar 1 beat 1
 key state: key: not set (C) — 'not set' means the user has NOT discovered the key; do not reveal it
@@ -12492,7 +12493,7 @@ the user's annotations (.rollnotes) — each entry's "id" is this turn's handle 
 ] }
 
 notes in bars 1 through 1:
-# Format: bar N: beat pitch duration, … — beat = the counted beat of the declared meter (4/4: 4 beats per bar, 1 = the downbeat); duration in the same unit.
+# Format: bar N: beat pitch duration, … — beat = the counted beat of the ruler's own count, not a meter (4/4: 4 beats per bar, 1 = the downbeat); duration in the same unit.
 # duration is GATE TIME (how long the note was held), NOT a notated value; RHYTHM comes from ONSET SPACING (the beat column): staccato notes gating at 0.33 are still eighths, not triplets.
 # Pitches use sharp spelling; the true key is the user's to discover — this block states no key.
 

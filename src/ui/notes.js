@@ -3,7 +3,7 @@ import { SITE_HOME, SITE_HELP } from "../edition.js";
 import { sysText } from "../systems.js";
 import { chordBandText } from "../model/rollnotes.js";
 import { appMode } from "../platform/mode.js";
-import { estimateKey } from "../model/song.js";
+import { keyEstimateShown } from "../model/song.js";
 import { checkMeterVsFile } from "../theory/key.js";
 import { openEditor } from "./note-editor.js";
 import { setLassoMode } from "./note-editor.js";
@@ -95,7 +95,7 @@ export function runKeyCheck() {
   let text = fileCheckLine(r, "key");
   if (appMode() === "normal" && r.file) {
     text += " The file says: " + r.file.name + ".";
-    const est = estimateKey();
+    const est = keyEstimateShown();
     if (est) text += " Estimate from the notes: " + est.name + " (confidence " + (Math.round(est.conf * 100) / 100) + ").";
   }
   const status = document.getElementById("notelistStatus");
@@ -692,7 +692,7 @@ export function initNotes1() {
     // still only on a tap, same as any other key declaration (never written
     // just because Normal mode is on)
     if (!S.song || !S.songKey) return;
-    const est = estimateKey();
+    const est = keyEstimateShown();
     if (!est) return;
     const bar = barAtTick(S.playCursor); // the pickup frame (#1192): a key set over the pickup is bar 0
     dropLocalKeyAt(bar);

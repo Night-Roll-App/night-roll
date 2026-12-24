@@ -93,6 +93,11 @@ export function estimateKey() {
   S._keyEstCache = {songKey: S.songKey, sig, result};
   return result;
 }
+// The one place that asks for the estimate (to-do #2934, native LearningRule):
+// null in Learning, where the key is the user's to find and is not even worked
+// out. Every screen, page, file and AI text calls this, never estimateKey()
+// itself (tests/learning-rule.test.mjs scans src/ for it).
+export function keyEstimateShown() { return appMode() === "normal" ? estimateKey() : null; }
 export function tonicPcFromName(name) { // reverses tonicLabel()/partialNameOf()'s stored string back to a pitch class
   for (let pc = 0; pc < 12; pc++) if (TONIC_SPELL[pc].join("/") === name || TONIC_SPELL[pc].includes(name)) return pc;
   return null;
@@ -134,8 +139,8 @@ export function checkKeyVsFile() {
 export function sfShownAt(tick) { // declared (or key-dial preview), else the Normal estimate, else null
   const d = sfDeclaredAt(tick);
   if (d !== null) return d;
-  if (appMode() === "normal") { const est = estimateKey(); if (est) return est.sf; }
-  return null;
+  const est = keyEstimateShown();
+  return est ? est.sf : null;
 }
 export function sfAt(tick) { const s = sfShownAt(tick); return s === null ? 0 : s; }
 export function sfDeclaredAt(tick) { // sf if the user has declared a key governing this tick, else null
