@@ -1,0 +1,1 @@
+- Drum pattern, Bassist and Drummer: in a song with a pickup, the from and to bars you type are the bars on the ruler (they landed a pickup too early). In a captured song on its own beat, the drum pattern follows the ruler's bars and beats.
