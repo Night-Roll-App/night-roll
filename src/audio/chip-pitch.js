@@ -364,6 +364,7 @@ export function chipKpScheduleAll(endSec) { // true when every chunk of the pass
       const src = chipPartSrc(name, buffer, 1);
       if (!src) continue;
       src.start(Math.max(0, anchor), offset, dur);
+      chip.srcs.push(src); // what tells scheduleNote the console sounds, so the synth does not double it (chip.kp goes below)
     }
   }
   chip.kp = null; // the whole song's chunks were pinned for the bounce: the next play rebuilds the lean cache

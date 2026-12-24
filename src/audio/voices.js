@@ -742,14 +742,14 @@ export function scheduleGameNote(ti, n, when, durSec, voice) {
   const {velB, durB} = gameNoteBucket(n.v, durSec);
   const key = voice + "|" + n.p + "|" + velB + "|" + durB;
   const hit = gameNoteCache.get(key);
-  let buf = hit && hit.ctx === S.audio ? hit.buf : null;
+  let buf = hit && hit.rate === S.audio.sampleRate ? hit.buf : null;
   if (!buf) {
     const pcm = P.playNote(inst, samples, {key: n.p, vel: velB, hold: durB / 1000, sampleRate: S.audio.sampleRate, tail: 3});
     if (!pcm.length) { gameVoiceWarn(voice, "has no sample for that note"); playSynthVoice(ti, n, when, durSec, voiceType(ti)); return; }
     buf = S.audio.createBuffer(1, pcm.length, S.audio.sampleRate);
     buf.copyToChannel(pcm, 0);
     if (gameNoteCache.size > 300) gameNoteCache.clear();
-    gameNoteCache.set(key, {ctx: S.audio, buf});
+    gameNoteCache.set(key, {rate: S.audio.sampleRate, buf}); // a buffer plays in any context; holding the context itself kept every export's whole render in memory
   }
   const src = S.audio.createBufferSource();
   src.buffer = buf;

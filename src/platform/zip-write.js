@@ -64,6 +64,7 @@ export function zipWriter(opts = {}) {
       central.push({name, crc, csize: body.length, usize: bytes.length, offset, method});
       offset += 30 + name.length + body.length;
     },
+    take() { return parts.splice(0); }, // the bytes so far, handed over (a big zip written as it is made); parts() is then what is left plus the directory
     parts() { return [...parts, ...end()]; },
     bytes() {
       const all = this.parts(), out = new Uint8Array(all.reduce((a, p) => a + p.length, 0));

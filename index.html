@@ -1418,7 +1418,7 @@
   <div class="fdiv"></div>
   <button class="fitem" id="fileshare">🔗 Share link…</button>
   <button class="fitem" id="filedlmid">Download .mid</button>
-  <button class="fitem" id="filedlaudio">Download audio</button>
+  <button class="fitem" id="filedlaudio">Download audio…</button>
   <button class="fitem" id="filedlscore">Export score / tab…</button>
   <button class="fitem" id="fileexportall">Export everything…</button>
   <div id="fileexportstatus" style="display:none;padding:4px 14px;font-size:0.8125rem;color:var(--gold)" aria-live="polite"></div>
@@ -1648,6 +1648,26 @@
       <select id="exPaper" aria-label="Paper size"><option value="letter">Letter</option><option value="a4">A4</option></select>
       <button class="primary" id="exGo">Export</button></div>
     <div class="status">One file goes out as itself; more than one comes as one zip (the share sheet, or a download). An album or folder runs as a ⏳ job — the app opens each song in turn, then comes back to this one.</div>
+  </div>
+</div>
+
+<div class="overlay" id="dlaudiosheet"><!-- File ▾ → Download audio… (docs/plans/2026-12-24-stems-export.md): src/session/export-audio.js -->
+  <div class="sheet">
+    <h2 id="dlaudiosheet-h2">DOWNLOAD AUDIO</h2>
+    <div class="status" id="daTitle"></div>
+    <div class="row">
+      <div class="seg" role="radiogroup" aria-label="What to download">
+        <button id="daMix" role="radio" class="active" aria-checked="true">Full mix</button>
+        <button id="daStems" role="radio" aria-checked="false">Stems</button></div></div>
+    <div class="status" id="daAbout"></div>
+    <div id="daList" style="display:none"></div>
+    <div class="row" id="daAllRow" style="display:none"><label class="excheck"><input type="checkbox" id="daAll"><span>All tracks <span class="dim">(muted and hidden ones too)</span></span></label></div>
+    <div class="row" id="daGoRow"><button class="primary" id="daGo">Download full mix</button></div>
+    <div id="daRun" style="display:none">
+      <div class="jobbar" id="daBar" role="progressbar" aria-label="Stems" aria-valuemin="0" aria-valuemax="100"></div>
+      <div class="row"><span class="status" id="daLine"></span><button id="daCancel">Cancel</button></div>
+    </div>
+    <div class="status" id="daEnd" aria-live="polite"></div>
   </div>
 </div>
 
@@ -2229,6 +2249,8 @@
 <link rel="modulepreload" href="src/export/tab.js">
 <link rel="modulepreload" href="src/platform/export-core.js">
 <link rel="modulepreload" href="src/platform/zip-write.js">
+<link rel="modulepreload" href="src/audio/stems.js">
+<link rel="modulepreload" href="src/session/export-audio.js">
 <link rel="modulepreload" href="src/ui/perf.js">
 <link rel="modulepreload" href="src/platform/sw.js">
 <link rel="modulepreload" href="src/wire.js">

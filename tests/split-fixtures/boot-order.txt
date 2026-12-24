@@ -252,7 +252,6 @@ document.getElementById("editherebtn").addEventListener("click", () => editHereN
 document.getElementById("makeitminebtn").addEventListener("click", () => openSaveForm("editcopy"));
 document.getElementById("filesavelocal").addEventListener("click", () => { if (S.song && isUnsaved(S.songKey)) { openSaveForm("save"); return; } closeFileMenus(); saveVersion(); });
 document.getElementById("filerevert").addEventListener("click", () => {
-document.getElementById("filedlaudio").addEventListener("click", async () => {
 document.getElementById("filedlmid").addEventListener("click", () => {
 document.getElementById("fileexportall").addEventListener("click", () => exportEverythingUI(document.getElementById("fileexportstatus")).then(msg => { if (msg) setInfo(msg); }));
 JOB_KINDS.capture = {
@@ -294,6 +293,11 @@ document.getElementById("exSplit").addEventListener("click", () => {
 for (const id of ["exTuning", "exCapo"]) document.getElementById(id).addEventListener("change", () => {
 for (const id of ["exFmtTab", "exFmtMusicxml", "exFmtPages", "exInStaff"]) document.getElementById(id).addEventListener("change", () => exportSheetRender());
 document.getElementById("exGo").addEventListener("click", async () => {
+daEl("filedlaudio").addEventListener("click", () => { if (!S.song) return; closeFileMenus(); audioSheetOpen(); });
+for (const [id, kind] of [["daMix", "mix"], ["daStems", "stems"]]) daEl(id).addEventListener("click", () => {
+daEl("daAll").addEventListener("change", () => { if (!S.audioSheet) return; S.audioSheet.all = daEl("daAll").checked; S.audioSheet.end = ""; audioSheetRender(); });
+daEl("daGo").addEventListener("click", async () => {
+daEl("daCancel").addEventListener("click", audioStemsCancel);
 document.getElementById("filesave").addEventListener("click", () => {
 {
 document.getElementById("copybtn").addEventListener("click", () => {

@@ -2682,6 +2682,7 @@ sections are these modules now.
 - `audio/chip-pitch.js` — console audio keeps its pitch off 100 % (2026-11-27, "Console audio keeps its pitch" below): `chipKeepPitch`/`setKeepPitch` (the one device switch, with clips.js's `keepPitch`), the pure geometry `kpM`/`kpRawRange`/`chipKpPlace`, the session `chip.kp` (`chipKpOpen`), the raw-window readers `kpWindowOf`/`kpStreamWindowOf`, the chained worker jobs `chipKpPost`/`chipKpWant`/`chipKpCoherence`, the cache `chipKpBuffers`/`chipKpEvict`, the whole-render pump `chipKpStart`/`chipKpWaitFirst`/`chipKpPump`, stream mode's `chipKpStreamBuffers`/`chipKpStreamWant`, and the bounce's `chipKpPrepareAll`/`chipKpScheduleAll`. Imports chip.js, chip-stream.js, clips.js and transport.js (same layer; the cycle is import-only).
 - `audio/clips.js` — audio tracks (clips) + the WSOLA pitch-preserving slowdown ALGORITHM (step 8, 2026-10-03): the file/peak cache (`audioBufCache`/`PEAK_BUCKET`/`audioDirFor`/`audioCacheKey`/`songHasAudio`), the pure clip-geometry leaves (`clipLen`/`clipEndTick`/`clipClamp`/`forEachClip`), the decode path (`audioBytesFor`/`decodeAudioBytes`/`peaksOf`), the tempo-from-a-take math (`clipOnsetSec`/`tempoFromPeaks`/`onsetCurve`/`beatTrack`/`clipBeatMap`/`clipTempo`), `audioReady`, and the WSOLA machinery itself (`wsolaStretch` — still `SERIALIZED`, rule 7 unaffected by which module defines it — `stretchJobs`/`stretchInWorker`/`stretchCache`/`keepPitch`/`stretchKey`/`stretchPending`). **The functions that actually APPLY a clip or a stretched buffer to the live song — `applyAudioDirs`, `audioEnsureFile`, `applyBeatMap`, `setSongTempo`, `stretchEnsure`, `stretchEnsureAll`, `scheduleClip`, `audioChaseNow` — did NOT move.** Each reaches `draw`/`setInfo`/`computeSongEnd`/`finalizeNotes`/`buildSchedule`/`isComposition`/`isLocalDraft`/`stop`/`play`/`playGateKick` (render/model/UI/transport, none yet split) — `stretchEnsure`'s own blocker is just `draw()` at the end of its decode callback, but that one call is enough, the same single-`logErr`-call shape step 6/8 both found elsewhere. This has a real knock-on effect noted under `audio/voices.js` below: `scheduleNote`'s `n._clip` branch calls `scheduleClip`, so `scheduleNote` stays blocked by THIS, not (only) by `chip`. All eight stay bit-for-bit in app.js, importing `clipLen`/`forEachClip`/`keepPitch`/`stretchCache`/`stretchKey`/`audioBufCache`/`audioCacheKey`/`clipOnsetSec` back from clips.js.
 - `audio/metronome.js` — `met*` (step 8, 2026-10-03): the `met` state object + its persistence (`metSave`), `metDefaultAccents`, `metBuildCells`, the click synth `metClick`, follow/trial-mode math (`metFollowBeatTicks`/`metFollowNum`/`metPumpFollow` — `metPumpFollow` needed `playSec`, see chip-stream.js above), the free-run pump `metPump`, `ensureMetGain`, `metHalt`, and `applyMetMode`. **`metStart` did NOT move** — it calls `ensureAudio()`/`resumeAudio()` directly, and those two (see `audio/engine.js`'s own entry, step 7) are permanently blocked by their own `logErr`/`logDebug`/`setInfo` calls; no other function in this file touches them. The initial `#metnum`-populating IIFE and all 13 `addEventListener` wiring statements (`#metbtn`/`#metcfg`/`#metclose`/`#metgo`/`#metbpm`/`#metnum`/`#metden`/`#metsub`/`#metfollow`/`#metnudgeL`/`#metnudgeR`/`#metcountin`/`#mettap`) also stay in app.js, unmoved — two of them (`#metbtn`, `#metgo`) call the still-blocked `metStart`, and rather than split otherwise-identical UI wiring across two files by which handler happens to be movable, all of it stays together as one block, now calling `metHalt`/`metSave`/`metBuildCells`/`applyMetMode`/`metDefaultAccents` back from metronome.js. **RESOLVED 2026-10-04 (docs/split-phase2-plan.md step 1/2): `metStart` DID move** — `ensureAudio`/`resumeAudio` (moved to `audio/engine.js` the same step) are now a plain same-layer import. The 13 `addEventListener` statements and the `#metnum` IIFE stay in app.js regardless (§2.2's `init<Module><N>()` wrapping wasn't attempted this step — not this step's own move list), now calling `metStart` back from metronome.js too.
+- `audio/stems.js` (layer 3, 2026-12-24) — the Stems export (#60): `stemList`, `stemGainCurve`, `stemWav`, `stemsExportRun`; its sheet, and Download audio's own handler (from ui/chrome.js), is `session/export-audio.js` (layer 4). See "Audio export".
 - `audio/bounce.js` — Download audio: wav encode, offline render (step 8, 2026-10-03): `wavEncode`, `audioBufferToWav`, and `deliverAudioFile` (the native-share/browser-download dispatcher) — plus `midiBase64` (unlisted by the plan; it's a general chunked-base64 helper, not MIDI-specific per its own comment, but `deliverAudioFile` needed it and its OTHER callers, scattered across MIDI/SF2/audio-clip code still in app.js, can import it back down from audio/, same safe direction as `ghHeaders` above). **`offlineWaitForAssets`, `renderSongOffline`, and `recordRealtimeAudio` — the actual offline-bounce and real-time-fallback entry points — did NOT move**: `offlineWaitForAssets` calls `audioEnsureFile`/`stretchEnsureAll` (clips.js's own blocked pair, above); `renderSongOffline` calls `stop()` and `scheduleNote()` (both still blocked, audio/transport.js step 7 + audio/voices.js above); `recordRealtimeAudio` calls `setInfo`/`stop`/`play` directly. All three stay in app.js, along with the `#filedlaudio` click handler (which also calls `closeFileMenus`/`albumClear`/`logDebug`/`logErr`, all still UI/transport-layer) — it now imports `audioBufferToWav`/`deliverAudioFile` back from audio/bounce.js.
 - `audio/loudness.js` — the loudness model (2026-10-07, "Audio gain stages" below): pure, no imports — BS.1770 `measureLoudness`, `loudMix` (a render mixed the way the graph mixes it), `songGainDb`, `synthMatchDb`/`SYNTH_MATCH_DB`, `SYNTH_LEVEL`/`AUDITION_LEVEL`, `migrateMasterVol`, `loudFileHash`. tools/measure-loudness.mjs imports it straight from Node, so a stored measurement and an in-app one are the same function.
 - `audio/fx.js` — Mixer effects (night-roll#62, docs/plans/2026-12-21-mixer-fx.md): per-track 3-band EQ and reverb send (`fxTrackWire`, nodes on `tg._fx`), the master limiter stage (`fxMasterWire`, `S.fxMaster`), `fxSync` (updateTrackGains' last line), `fxOut` (the recorder's tap), `bounceTailSec`, `fxApplies` (a song you own). Nothing is built while every value is at its default.
@@ -11154,7 +11155,7 @@ and a seek, at 50 / 75 / 125 %.
 DAW convention (GarageBand, Cubasis, BandLab): bounce OFFLINE — faster
 than real time, to a file, handed to the share sheet — not a real-time
 recording of the speaker output. `renderSongOffline()` (index.html,
-just above the `filedlaudio` click handler) drives the exact same
+src/audio/bounce.js) drives the exact same
 voice code live playback does: `buildSchedule`, `scheduleNote`,
 `chipStart`, `drumHit`, `scheduleClip`, `scheduleGameNote` all read
 `audio`/`master`/`trackGains`/`trackPanners` as module globals rather
@@ -11188,6 +11189,9 @@ DOES still consult `rangeSel.cycle`, an inherited quirk of reusing
 inherit it). Duration = `tickToSec(song, songEndTick) / playRate + 1`,
 the same tail pad (`+1`) the real-time capture has always used so a
 release isn't chopped.
+(`tickToSec` already divides by the speed, so the length is
+`tickToSec(song, songEndTick)` plus the tail; until 2026-12-24 it was
+divided twice.)
 
 **Mixer effects and stems (story #62 AC3, 2026-12-22).** The pass runs
 the Mixer's effects through the same calls playback makes: `applyLevels`
@@ -11196,11 +11200,31 @@ the Mixer's effects through the same calls playback makes: `applyLevels`
 made at the song's size. `renderSongOffline({only: ti})` renders one
 track by itself, the render the Stems export (#60) loops: it swaps
 `trackState` for a copy with only that track soloed (put back with the
-other globals), so a stem carries its EQ, its own reverb tail, the
-room size and the limiter when it is on. With the limiter on the stems
-do not sum to the mix. e2e tests/e2e/mixer-fx.spec.mjs T12 measures the
-file the Download audio button's handler hands over (limiter: no sample at
-full scale; every value at default: the same bytes), T13 the stems.
+other globals), so it carries its EQ, its own reverb tail and the room
+size. e2e tests/e2e/mixer-fx.spec.mjs T12 measures the file the
+Download button hands over (limiter: no sample at full scale; every
+value at default: the same bytes), T13 the single-track render.
+
+**Stems (story #60, 2026-12-24, docs/plans/2026-12-24-stems-export.md).**
+File → Download audio… opens `#dlaudiosheet` (session/export-audio.js):
+Full mix, or Stems, one WAV per track or console voice in one zip
+(audio/stems.js `stemsExportRun`). The stems add up to the mix FILE within
+16-bit rounding, limiter on or not: the master's compressor and limiter
+act on the sum, so the mix is rendered once with 4 channels
+(`tap: "both"`: the export, and the master before those stages),
+`stemGainCurve` takes the gain they gave it per frame, and each stem,
+rendered before them (`tap: "pre"`), is multiplied by that curve. The
+stages' look-ahead is measured per browser (`masterDelay`). Rules a
+change must keep: every pass of a run uses the first pass's rate, length
+and levels (`like`); nothing on a track may be random per pass (seed it,
+as `pluckBuffer` and the reverb do) or react to other tracks; a pass's
+sources stay out of the live `chip.srcs`. `stemsFingerprint` and
+`stemsLoaded` end a run whose song or loaded instruments change. ▶ is
+refused while a run lasts (`S.stemsOut`). A console part with no track
+(older NES captures' `dpcm`, CHIP_PART_HOST) gets its own file through
+its host's fader (`chip.stem`, read in `chipPartSrc`). Finished stems go
+to the zip in Caches in 1 MB pieces (`exportFileSink`), so memory does
+not grow with the track count. Measured: tests/e2e/stems.spec.mjs.
 
 **Readiness.** `offlineWaitForAssets(capMs)` mirrors `play()`'s
 preflight (the chip resolve/render wait, `sfWaitForSong`,

@@ -231,6 +231,7 @@ export async function playGateWait(capMs) { // album advance: the same gate, awa
   while (playGate() && Date.now() - t0 < capMs) await new Promise(r => setTimeout(r, 200));
 }
 export async function play(fromSec = 0, opts = {}) {
+  if (S.stemsOut) { setInfo("stems are rendering — play again when they are done, or cancel them in File → Download audio"); return; } // each pass starts from a clean stop
   if (!opts.fillHold) countUsage("transport.play"); // a fill's hold (chip-stream.js) is not a tap
   if (S.songLoading) { // starting a transport against a half-loaded song played
     S.pendingPlay = true; // a couple of chase notes then died (Josh, 2026-08-17)
