@@ -262,16 +262,19 @@
 <!-- Night Roll Retro Player (src/player/player.js, docs/plans/2026-11-28-retro-player.md): shown only when
      body[data-edition="player"]; the DAW never renders it. One icon set (.pico: 24-unit stroke icons, shapes after
      Lucide, ISC) so no button is a bare text glyph (Josh: "two of them are just squares"). #playertrans (shuffle ·
-     prev · play/pause · next · repeat) lives in this bar on an iPad or a landscape phone and moves to #playerdock at
-     the bottom on a portrait phone (playerLayout) — the roll gets everything between the two. -->
+     prev · play/pause · next · repeat) lives in #playerdock at the bottom, under the scrubber; only a landscape phone
+     has it in this bar (playerLayout) — the roll gets everything between the two. On an iPad playerLayout also puts the
+     cover and title first and the buttons after them, and takes #playercredit into this bar; the parts only an iPad
+     shows (cover, maker, Up next, the captions, "2 of 5" and speed in the dock) are hidden on a phone by css/app.css. -->
 <div id="playerbar">
   <button id="playerlib" aria-label="Library"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h10M3 18h7M20 15V5l-3 1"/><circle cx="17.5" cy="17" r="2.5"/></svg><span class="plbl" id="playerliblbl">Library</span></button>
   <button id="playernowbtn" aria-label="Now playing — see what is up next">
+    <span id="playernowcover" class="pscover" aria-hidden="true"></span>
     <span id="playernow" aria-live="polite">Night Roll Retro Player</span>
-    <span class="psub"><svg class="pico pmini" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h8M16 15v6l5-3z"/></svg><span id="playergame"></span><span id="playerpos"></span><span id="playerposlist"></span><span id="playertime"></span></span>
+    <span class="psub"><svg class="pico pmini" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h8M16 15v6l5-3z"/></svg><span id="playergame"></span><span id="playermaker"></span><span id="playerpos"></span><span id="playerposlist"></span><span id="playertime"></span></span>
   </button>
   <!-- the playing song's heart (retro-player#14): Favorites; shown while no song is open, disabled -->
-  <button id="playerfav" class="psheart" aria-label="Add the playing song to favorites" aria-pressed="false" disabled><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/></svg></button>
+  <button id="playerfav" class="psheart" aria-label="Add the playing song to favorites" aria-pressed="false" disabled><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/></svg><span class="plbl">Favorite</span></button>
   <div id="playertrans">
     <button id="playershuffle" aria-label="Shuffle" aria-pressed="false"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/></svg></button>
     <button id="playerprev" aria-label="Previous song"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path class="pfill" d="M19 5v14L8 12z"/><path d="M5 5v14"/></svg></button>
@@ -281,7 +284,8 @@
   </div>
   <button id="playerview" aria-label="Scopes view: off. Show each voice's wave" aria-pressed="false"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2.5-7 4.5-7 6.5 0s4.5 7 6.5 0 4.5-7 6.5 0"/></svg><span class="plbl">Scopes</span></button>
   <button id="playertracks" aria-label="Tracks of this song: mute, solo, volume"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1.5 14h5M9.5 8h5M17.5 16h5"/></svg><span class="plbl">Tracks</span></button>
-  <button id="playersettings" aria-label="Player settings"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  <button id="playerqueue" aria-label="Up next: what plays after this song"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13M3 12h13M3 18h8M16 15v6l5-3z"/></svg><span class="plbl">Up next</span></button>
+  <button id="playersettings" aria-label="Player settings"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span class="plbl">Settings</span></button>
   <div id="playerstatus" class="meta" aria-live="polite"></div>
 </div>
 <!-- the Retro Player's credit strip (src/player/discover.js): the open Discover track's name, maker, licence and source -->
@@ -502,7 +506,7 @@
   <span id="pscrubpos" aria-hidden="true">0:00</span>
   <div id="playerprog" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div id="pscrubtrack"><div id="playerprogfill"></div><div id="pscrubthumb"></div></div></div>
   <span id="pscrubrem" aria-hidden="true"></span>
-</div></div>
+</div><span id="playerdockpos"></span><button id="playerspeed" aria-label="Speed: 100 percent" aria-haspopup="true" aria-expanded="false" aria-controls="playerspeedpop"><svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18a9 9 0 1 1 15 0M12 14l4-5"/></svg><span id="playerspeedlbl">100%</span></button><div id="playerspeedpop" role="group" aria-label="Speed" hidden></div></div>
 </div><!-- /songregion -->
 <!-- AI window attachments: ONE ＋ that drops up a two-item menu — the
      iMessage/ChatGPT/Claude-app pattern (Josh, 2026-10-02: "I don't need two
