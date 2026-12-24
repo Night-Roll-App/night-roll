@@ -14,7 +14,8 @@ import { albumPrevIdx } from "../audio/transport.js";
 import { albumNextIdx } from "../audio/transport.js";
 import { rememberLastSong } from "../platform/base.js";
 import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
-import { loadSong } from "./song.js";
+import { loadSong, SONG_NOT_LOADED } from "./song.js";
+import { PLAYER } from "../edition.js";
 import { ALBUM_MAX_FAILS } from "../audio/transport.js";
 import { updateChipBtnImpl as updateChipBtn } from "../ui/chrome.js";
 import { chip } from "../audio/chip.js";
@@ -88,20 +89,24 @@ export async function albumPlayIdx(idx) {
     // rate-limited fetch) the skips cascaded through the whole album in a
     // second with nothing playing (Josh, 2026-09-28, Chrono Trigger)
     run.failures = (run.failures || 0) + 1;
+    (run.skipped = run.skipped || []).push(title);
+    if (PLAYER && String(fail.message).includes(SONG_NOT_LOADED)) run.lost = true;
     if (stale()) return;
     const last = run.failures >= ALBUM_MAX_FAILS || run.failures >= run.list.length; // a short list: once round, never the song before again by another name
     if (last) {
       albumClear();
       // nothing opened: the name on screen goes back to the song that IS open, so ▶ plays what it says
       if (S.songKey && S.currentPath !== S.songKey) { S.currentPath = S.songKey; rememberLastSong(S.songKey); reflectSongURL(S.songKey); updateSongBtn(); }
-      setInfo(run.failures > 1 ? "⚠ album stopped: " + run.failures + " songs in a row wouldn't load — last: " + title + ": " + fail.message : "couldn't open " + title + " — " + fail.message);
+      if (PLAYER) setInfo(run.failures > 1 ? "Stopped. " + skippedSay(run.skipped, "can't be played", run.lost) : skippedSay([title], "can't be played", run.lost));
+      else setInfo(run.failures > 1 ? "⚠ album stopped: " + run.failures + " songs in a row wouldn't load — last: " + title + ": " + fail.message : "couldn't open " + title + " — " + fail.message);
       return;
     }
-    setInfo("couldn't load " + title + " — skipping: " + fail.message);
+    setInfo(PLAYER ? skippedSay(run.skipped, "skipped", run.lost) : "couldn't load " + title + " — skipping: " + fail.message);
     return albumPlayIdx(idx + 1);
   }
   if (stale()) return;
   run.failures = 0;
+  const skipped = PLAYER && run.skipped, lost = run.lost; run.skipped = null; run.lost = false; // said again once the next song plays: opening it wrote over the line
   if (S.song && S.song.notesReady) await S.song.notesReady; // the loop: directive must be in before play() reads it
   if (stale()) return;
   await updateChipBtn(); // kicks the console render when there is one
@@ -123,6 +128,12 @@ export async function albumPlayIdx(idx) {
   await playGateWait(left()); // instruments too: the same gate ▶ shows
   if (stale()) return;
   await play(0, {noCountIn: true, renderWaitMs: left()});
+  if (skipped && !stale()) setInfo(skippedSay(skipped, "skipped", lost));
+}
+// "“A” and “B” skipped. Their files are damaged or incomplete." (the Retro Player's list, playing past songs that won't open)
+export function skippedSay(titles, what, lost) { // lost: one of them was never fetched, so nothing is said about the files
+  const q = titles.map(t => "“" + t + "”"), one = q.length === 1;
+  return (one ? q[0] : q.slice(0, -1).join(", ") + " and " + q[q.length - 1]) + " " + what + ". " + (lost ? (one ? "It" : "They") + " couldn't be loaded." : (one ? "Its file is" : "Their files are") + " damaged or incomplete.");
 }
 export function albumAdvanceImpl() { // from the scheduler timer, once the pass count is spent; idempotent
   const run = S.albumRun;

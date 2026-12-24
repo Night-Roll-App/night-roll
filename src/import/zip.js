@@ -87,11 +87,11 @@ export async function unzip(bytes, inflater) {
 }
 // the hub's picked list with every zip replaced by its contents, each tagged with its zip (a zip inside a zip is left alone)
 export async function expandZips(loaded, inflater) {
-  const out = [], skipped = [];
+  const out = [], skipped = [], shut = []; // shut: the zips none of whose files could be read
   for (const f of loaded) {
     if (!(isZip(f.bytes) || zipName(f.name))) { out.push(f); continue; }
-    try { const r = await unzip(f.bytes, inflater); for (const x of r.files) out.push({...x, zip: f.name}); skipped.push(...r.skipped); }
-    catch (err) { skipped.push(f.name + " (" + err.message + ")"); }
+    try { const r = await unzip(f.bytes, inflater); for (const x of r.files) out.push({...x, zip: f.name}); skipped.push(...r.skipped); if (r.skipped.length && !r.files.length) shut.push(f.name); }
+    catch (err) { skipped.push(f.name + " (" + err.message + ")"); shut.push(f.name); }
   }
-  return {files: out, skipped};
+  return {files: out, skipped, shut};
 }
