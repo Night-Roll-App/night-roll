@@ -2450,7 +2450,7 @@ function playerListenSettings(body) {
   const n = listenTotal();
   const row = document.createElement("div"); row.className = "row";
   const t = document.createElement("span"); t.className = "meta pstatus"; t.id = "playerlistentotal"; t.style.flex = "1";
-  t.textContent = n.sec > 0 ? listenFmt(n.sec) + " · " + listenPlaysWord(n.plays) + ". One game: its … list › Reset listening time…" : "Nothing played yet. Time counts only while a song plays.";
+  t.textContent = n.sec > 0 ? listenFmt(n.sec) + " · " + listenPlaysWord(n.plays) + ". To reset one game, open its … list in the Library." : "Nothing played yet. Time counts only while a song plays.";
   row.appendChild(t);
   if (n.sec > 0 && listenLoaded()) {
     const b = document.createElement("button"); b.type = "button"; b.id = "playerlistenreset"; b.className = "danger"; b.textContent = "Reset all…";
@@ -2576,6 +2576,7 @@ function renderTracks(body) {
     s.addEventListener("click", () => { playerTrackSolo(ti); renderTracksRefresh(body); });
     const vol = document.createElement("input"); vol.type = "range"; vol.min = "0"; vol.max = "1.5"; vol.step = "0.05"; vol.value = String(tr.vol === undefined ? 1 : tr.vol); vol.setAttribute("aria-label", "Volume of " + name.textContent);
     vol.addEventListener("input", () => playerTrackVol(ti, vol.value));
+    playerRange(vol);
     row.append(dot, name, m, s, vol);
     body.appendChild(row);
   });
@@ -2617,12 +2618,13 @@ function renderSettings(body) {
   const fade = document.createElement("input"); fade.type = "range"; fade.min = "0"; fade.max = "10"; fade.step = "0.5"; fade.value = String(S.player.fade); fade.setAttribute("aria-label", "Fade-out seconds"); fade.style.flex = "1";
   const fl = document.createElement("span"); fl.className = "meta"; fl.textContent = S.player.fade + " s";
   fade.addEventListener("input", () => { playerSetFade(fade.value); fl.textContent = S.player.fade + " s"; });
+  playerRange(fade);
   fr.append(fade, fl);
   body.appendChild(fr);
   // speed and volume drive the transport's own sliders (the player hides that row at every size)
   body.appendChild(head("SPEED · 25–200 %, pitch kept"));
   body.appendChild(proxySlider("speedsl", "change", "Playback speed", v => v + " %"));
-  body.appendChild(head("VOLUME"));
+  body.appendChild(head("VOLUME · 10–200 %"));
   body.appendChild(proxySlider("volsl", "input", "Master volume", v => v + " %"));
   body.appendChild(head("SOUND EFFECTS · a game's noises, not its music")); // #1630: every game without its own choice
   const fxr = document.createElement("div"); fxr.className = "seg2 psfxset"; fxr.setAttribute("role", "group"); fxr.setAttribute("aria-label", "Sound effects");
@@ -2634,7 +2636,7 @@ function renderSettings(body) {
   }
   body.appendChild(fxr);
   const fxHow = document.createElement("p"); fxHow.className = "meta pstatus";
-  fxHow.textContent = S.player.fx === "play" ? "Sound effects sit among the songs, tagged EFFECT, and Play, Next and Shuffle play them." : "Sound effects wait at the bottom of each game; Play, Next and Shuffle skip them, and a tap still plays one. A game's own choice is in its … list.";
+  fxHow.textContent = S.player.fx === "play" ? "Sound effects sit among the songs, tagged EFFECT, and Play, Next and Shuffle play them." : "Sound effects wait at the bottom of each game; Play, Next and Shuffle skip them, and a tap still plays one. To choose for one game, open its … list in the Library.";
   body.appendChild(fxHow);
   playerListenSettings(body);
   coversSettingsBlock(body, playerSheetRender); // Settings › COVERS (./covers.js)
@@ -2714,8 +2716,17 @@ function proxySlider(id, evt, label, fmt) {
   const lbl = document.createElement("span"); lbl.className = "meta"; lbl.textContent = fmt(src.value);
   sl.addEventListener("input", () => { lbl.textContent = fmt(sl.value); if (evt === "input") { src.value = sl.value; src.dispatchEvent(new Event("input")); } });
   sl.addEventListener("change", () => { src.value = sl.value; src.dispatchEvent(new Event(evt)); });
+  playerRange(sl);
   r.append(sl, lbl);
   return r;
+}
+// a slider in the app's own colours (css/app.css .psrange): WebKit has no way to colour the part before the thumb, so
+// the slider carries where the thumb is as --pval (0 to 1), kept up as it moves
+export function playerRangeAt(min, max, value) { const span = max - min; return span > 0 ? Math.max(0, Math.min(1, (value - min) / span)) : 0; }
+export function playerRange(sl) {
+  const paint = () => { if (sl.style && sl.style.setProperty) sl.style.setProperty("--pval", String(playerRangeAt(+sl.min, +sl.max, +sl.value))); };
+  sl.classList.add("psrange"); sl.addEventListener("input", paint); sl.addEventListener("change", paint); paint();
+  return sl;
 }
 // ---- Help (was About): ask the model built into the device when it has one (./help-model.js), search the player's
 // help entries (help/help.html's data-player-help ones) always, About at the bottom. The model only talks; what it
@@ -2728,7 +2739,7 @@ export const PLAYER_HELP_ACTIONS = {
   show_settings: {gloss: "Open Settings", run: () => playerSheetOpen("settings")},
   search_library: {gloss: "Search the Library", run: () => { playerSheetOpen("library"); playerSearchTap(); }}, // the list with its search field focused (#2331)
   library_by_system: {gloss: "Show the Library by system", run: () => { playerSetBySystem(true); S.player.libGame = null; playerSheetOpen("library"); }}, // the list, not a game's page
-  find_covers: {gloss: "Find covers", run: () => { coversScan("find"); playerSheetOpen("settings"); }},
+  find_covers: {gloss: "Find missing covers", run: () => { coversScan("find"); playerSheetOpen("settings"); }},
   show_cover_settings: {gloss: "Open Settings › Covers", run: () => playerSheetOpen("settings")},
   show_most_played: {gloss: "Show Most played", run: () => playerMostOpen()},
   show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites

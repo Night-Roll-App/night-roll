@@ -13528,6 +13528,11 @@ Module `src/player/discover.js` (catalogue, tab, Keep, credit strip).
   it out drops the heart, so `discoverKeepTap` (every button that takes a track out) asks first when it has one. The bar's list button returns to Discover for a track started there (`discoverPlays`).
 - **System names** come from `PLAYER_SYSTEMS` (src/systems.js) by a set's file format; the catalogue and the
   notices ship, so they name no system (tested).
+- **Layout** (to-do #2848): `renderDiscover` makes three parts, `.psdstart`, `.psdshelves`, `.psdmakers`. On a phone they are
+  `display: contents` (one column, as before). On an iPad a shelf is six covers across at every width; the start card and the
+  composers are a column at the left from 1100 px, side by side over the shelves below that.
+  Tests: tests/retro-wide.test.mjs, tests/e2e/retro-wide.spec.mjs.
+- **Sliders** in the player go through `playerRange` (`.psrange`): our colours in light and dark, 44 px to touch.
 - **First launch** opens Discover, not the Library. If the catalogue does not load, the Library opens as before.
 - **Game Boy songs** from .mml scores: `tools/discover/mmlgb.mjs`, a port of the maker's own converter and driver (MIT).
 

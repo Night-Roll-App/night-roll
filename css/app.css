@@ -2019,8 +2019,24 @@
   .psrowwhy { overflow-wrap: anywhere; } /* a search that found the whole game by its composer says so under its line */
   #playerbody .psqnow { margin: 2px 0 10px; overflow-wrap: anywhere; font-family: var(--sans); font-size: 0.875rem; } /* the style guide's dim only at 13 px and up */
   #playermenu #playermenuclose { min-width: 44px; min-height: 44px; } /* Up next: "Game · Composer · 3 of 75" under the playing song */
-  /* our colours on the player's sliders (Settings, Tracks), not the system's white and blue */
-  body[data-edition="player"] #playersheet input[type=range] { accent-color: var(--accent); }
+  /* the player's sliders (Settings, Tracks; player.js playerRange) in our colours whether the device is set to light or
+     dark: the system's own track is white in light. 44 px to touch around a 6 px track; the margin gives back the height
+     that takes, so nothing on a phone moves */
+  #playersheet input.psrange { -webkit-appearance: none; appearance: none; height: 44px; margin: -14px 2px; background: transparent; cursor: pointer; touch-action: pan-y; }
+  #playersheet input.psrange::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) calc(var(--pval, 0) * 100%), var(--psrail) 0); }
+  #playersheet input.psrange::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; border: 2px solid var(--panel); background: var(--accent); }
+  #playersheet input.psrange::-moz-range-track { height: 6px; border-radius: 3px; background: var(--psrail); }
+  #playersheet input.psrange::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+  #playersheet input.psrange::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--panel); background: var(--accent); }
+  #playersheet { --psrail: color-mix(in srgb, var(--dim) 55%, var(--panel)); }
+  #playersheet .pscovercredit a { color: var(--accent); } /* the browser's own link blue cannot be read on the panel */
+  #playersheet .pscoverhow > summary { min-height: 44px; color: var(--accent); font-family: var(--sans); font-size: 0.9375rem; }
+  #playersheet .pscoverhow > summary::-webkit-details-marker { display: none; }
+  #playersheet .pscoverhow > summary::after { content: "›"; margin-left: 6px; }
+  #playersheet .pscoverhow[open] > summary::after { transform: rotate(90deg); }
+  /* Settings: a two- or four-way switch fills its line, each side the same width */
+  #playersheet[data-tab="settings"] .seg2 > button { flex: 1 1 auto; }
+  #playersheet[data-tab="settings"] :is(.pscoverset, .pscoverbtns, .pscoverregion) > button { min-height: 44px; }
   /* a game's sound effects (Josh #1629): folded at the end of its page */
   /* #1630: one closed line (heading · count, what Skip means, a chevron); open, each effect with its reason and a Song button */
   #playerbody .pseffectshead { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px; width: 100%; min-height: 56px; margin-top: 10px; padding: 10px 4px; background: none; border: 0; border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); border-radius: 0; text-align: left; cursor: pointer; }
@@ -2232,6 +2248,7 @@
      voice, a button that mutes it; the waves are one canvas over the cells, drawn below each cell's label row */
   /* Discover (src/player/discover.js, retro-player#28): the tab's parts, the credit strip under the bar, the note lanes */
   .psdintro { margin: 4px 0 10px; color: var(--dim); }
+  .psdpage, .psdpage > div { display: contents; } /* a phone: one column, as if the parts were not there */
   .psdhero { display: flex; align-items: center; gap: 14px; padding: 12px; background: var(--panel2); border-radius: 12px; }
   .psdhero .pscover { width: 112px; height: 112px; border-radius: 12px; }
   .psdherotx { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; flex: 1; }
@@ -2459,7 +2476,9 @@
     #playerbody p.psempty { padding: 16px 0; font-size: 1rem; line-height: 1.4; }
     #playerbody .pslistacts.three { max-width: 560px; }
     #playerlist.psgrid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); } /* the covers' size in the window it was; a wider page has more of them in a row */
-    .psdshelf { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 16px 14px; }
+    /* Discover: one rule at every width. A shelf is six covers across and fills its line; a cover is never under 5.75rem
+       (then fewer fit), so a catalogue that grows, or bigger text, goes on in a second row */
+    #playerbody .psdshelf { --gap: 14px; grid-template-columns: repeat(auto-fill, minmax(max(5.75rem, calc((100% - 5 * var(--gap) - 1px) / 6)), 1fr)); gap: 16px var(--gap); }
     /* Settings, Help and a licence read as one column of text */
     :is(#playersheet[data-tab="settings"], #playersheet[data-tab="help"], #playersheet:has(.psdtext)) #playerbody > :not(.psgamebar) { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
     body[data-edition="player"] #playersheet > .sheet > #playerbody:not(:has(> .pspin, > .psgamebar)) { padding-top: 12px; }
@@ -2499,7 +2518,7 @@
     #playersheet[data-side] .pstrack { flex-wrap: wrap; gap: 0 8px; padding: 8px 0 2px; border-bottom: 1px solid var(--grid); }
     #playersheet[data-side] .psname { flex: 1 1 0; }
     #playersheet[data-side] .pstrack button { min-width: 64px; min-height: 44px; padding: 4px 12px; border-radius: 10px; }
-    #playersheet[data-side] .pstrack input[type=range] { flex: 1 0 100%; }
+    #playersheet[data-side] .pstrack input[type=range] { flex: 1 0 100%; margin: 0; } /* its whole 44 px under Mute and Solo, never over them */
     /* the "…" list opens at its row (player.js playerMenuPlace): nothing goes dark, the row stays lit */
     #playermenu.on { position: fixed; z-index: 75; }
     #playermenu.on[data-at] { display: block; padding: 0; background: none; }
@@ -2518,6 +2537,21 @@
     body[data-edition="player"] #playersheet > .sheet { --pspad: inherit; }
     #playersheet[data-side] { --pspad: 16px; }
     .psgamepage { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 32px; padding-top: 12px; }
+    /* Discover's three parts: Start here and the composers side by side over the shelves (upright, or a small iPad) … */
+    .psdpage { display: grid; grid-template: "start makers" auto "shelves shelves" auto / minmax(0, 1fr) minmax(0, 1fr); gap: 16px 28px; align-items: start; }
+    .psdpage > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .psdstart { grid-area: start; align-self: stretch; }
+    .psdstart > .psdhero { flex: 1 1 auto; } /* as tall as the composers beside it */
+    .psdhero .pscover { width: 45%; max-width: 184px; height: auto; aspect-ratio: 1; }
+    .psdshelves { grid-area: shelves; }
+    .psdmakers { grid-area: makers; }
+    #playerbody .psdpage > div > .pshead:first-child { padding-top: 0; }
+  }
+  @media (min-width: 1100px) and (min-height: 501px) { /* … or in a column at the left, the shelves beside them, as a game's page is */
+    body:not(.psbigtext) .psdpage { grid-template: "start shelves" auto "makers shelves" 1fr / minmax(280px, 25%) minmax(0, 1fr); gap: 16px 32px; }
+    body:not(.psbigtext) .psdstart > .psdhero { flex-direction: column; align-items: stretch; padding: 16px; }
+    body:not(.psbigtext) .psdhero .pscover { width: 100%; max-width: none; }
+    body:not(.psbigtext) .psdherotx { align-items: stretch; }
   }
   @media (min-width: 820px) and (min-height: 501px) { /* room for the head on one line: the lit tab is the title */
     body:not(.psbigtext)[data-edition="player"] #playersheet:not([data-side]) > .sheet { grid-template: "tabs head close" auto "body body body" minmax(0, 1fr) "strip strip strip" auto / minmax(0, 1fr) auto auto; }

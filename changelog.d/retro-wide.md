@@ -1,0 +1,4 @@
+- Retro Player: Discover uses the whole width of an iPad: Start here and the composers at the left (or side by side on top when upright), the songs six across beside them. The iPhone's Discover is as it was.
+- Retro Player: the sliders in Settings and Tracks are in the app's own colours, with more room to touch them; the switches in Settings fill their line.
+- Settings › Covers (the Retro Player and Night Roll): the switch says On and Off, and the one button says what it does: **Find missing covers**.
+- Settings › Covers: how a look-up works is folded under **How covers work**, and the link to the box-art project can be read on an iPhone.
