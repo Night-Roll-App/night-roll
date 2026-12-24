@@ -32,7 +32,7 @@ test("discover: the Library holds only what is kept, under its system; taken out
   const before = lib();
   assert.deepEqual(before, [["Starters", "", ["albums/starters/fur-elise.mid"]]]);
   app.run(`discoverKeep(${JSON.stringify(A.path)}, true)`);
-  const set = CAT.sets.find(s => s.id === A.set), label = J(app, "PLAYER_SYSTEMS").find(s => s.dir === set.system).label;
+  const set = CAT.sets.find(s => s.id === A.set), label = J(app, "PLAYER_SYSTEMS").find(s => s.dir === J(app, "CONSOLE_OF")[set.format]).label;
   assert.deepEqual(lib().find(g => g[0] === set.title), [set.title, label, [A.path]]);
   assert.ok(J(app, `playerFilter(playerGames(), ${JSON.stringify(label)}).map(g => g.title)`).includes(set.title), "the system's name finds it");
   assert.deepEqual(J(app, "JSON.parse(localStorage.getItem(DISCOVER_KEEP_KEY))"), [A.path]);

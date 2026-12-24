@@ -22,6 +22,7 @@
 // so an un-imported name fails loudly instead of silently resolving through
 // window.
 import * as edition from "./edition.js";
+import * as systems from "./systems.js";
 import * as icons from "./ui/icons.js";
 import * as controls from "./ui/controls.js";
 import * as piano from "./ui/piano.js";
@@ -173,7 +174,7 @@ export function exposeGlobals() {
   // rule 4): nothing here is evaluation-order-sensitive, but keeping the
   // object literal out of top-level init code is the same discipline §2.2
   // asks of every other module, free to apply here too.
-  const MODULES = { edition, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat,
+  const MODULES = { edition, systems, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat,
                      theoryFactsCommon, theoryFactsPattern, theoryFactsForm, theoryFactsMelody, theoryFactsRhythm, theoryFactsBass, theoryFactsVoices, theoryFactsFormat,
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,

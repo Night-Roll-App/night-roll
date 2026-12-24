@@ -8,11 +8,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createApp } from "./harness.mjs";
 import { buildHelp } from "../tools/build_help.mjs";
+import { sysText } from "../src/systems.js";
 
 const root = path.dirname(new URL("./", import.meta.url).pathname.replace(/\/$/, ""));
 const j = x => JSON.parse(JSON.stringify(x));
 const read = f => readFileSync(path.join(root, f), "utf8");
-const helpHtml = read("help/help.html");
+const helpHtml = sysText(read("help/help.html")); // as the reader sees it: {{nes}} … filled in (src/systems.js)
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)); };
 const MODULES = ["src/player/help-corpus.js", "src/player/help-prompt.js", "src/player/help-model.js"];
 const VENDORS = /claude|anthropic|openai|chatgpt|gemini|\bgpt\b|\bsiri\b/i;

@@ -17,6 +17,7 @@ import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { setControl } from "../ui/controls.js";
 import { PLAYER_SYSTEMS, playerQueueStart, playerSheetOpen, playerSheetRender, playerBar, playerFavSet, coverEl, pico, PICO, head } from "./player.js";
 import { listIsFav } from "./lists.js";
+import { CONSOLE_OF } from "../platform/storage.js";
 import { lanesSync } from "./lanes.js";
 
 export const DISCOVER_DIR = "albums/discover/";
@@ -44,10 +45,10 @@ export function discoverTrack(path) { return S.discover.byPath.get(path) || null
 export function discoverTracks() { return S.discover.cat ? S.discover.cat.tracks : []; }
 export function discoverLicence(t) { return (t && S.discover.cat && S.discover.cat.licences[t.licence]) || null; }
 export function discoverMaker(t) { const s = t && S.discover.cat.sets.find(x => x.id === t.set); return (t && t.maker) || (s && s.maker) || ""; }
-function discoverSystem(dir) { const s = PLAYER_SYSTEMS.find(x => x.dir === dir); return s ? s.label : ""; } // the names on screen are the Library's own list, never the catalogue's
+function discoverSystem(format) { const s = PLAYER_SYSTEMS.find(x => x.dir === CONSOLE_OF[format]); return s ? s.label : ""; } // the names on screen are the Library's own list, never the catalogue's
 function setGame(set, tracks) { // a set of tracks as a Library game (player.js playerGames' shape)
   const all = tracks.map(t => [t.title, t.path]);
-  return {id: "disc:" + set.id, title: set.title, system: discoverSystem(set.system), artist: set.maker, local: false, bundled: false, house: false, discover: true, dir: "discover/" + set.id,
+  return {id: "disc:" + set.id, title: set.title, system: discoverSystem(set.format), artist: set.maker, local: false, bundled: false, house: false, discover: true, dir: "discover/" + set.id,
     ordered: false, fxMode: "skip", all, songs: all, effects: [], marked: [], tagged: [], fx: 0};
 }
 const setTracks = set => discoverTracks().filter(t => t.set === set.id);
@@ -59,7 +60,7 @@ export function discoverKeptGames() { // the kept tracks, as the Library lists t
   return S.discover.cat.sets.map(s => setGame(s, setTracks(s).filter(t => kept.has(t.path)))).filter(g => g.all.length);
 }
 export function discoverBySystem() { // [{label, tracks}] in the Library's order of systems
-  return PLAYER_SYSTEMS.map(sys => ({label: sys.label, tracks: discoverTracks().filter(t => (S.discover.cat.sets.find(s => s.id === t.set) || {}).system === sys.dir)}))
+  return PLAYER_SYSTEMS.map(sys => ({label: sys.label, tracks: discoverTracks().filter(t => CONSOLE_OF[(S.discover.cat.sets.find(s => s.id === t.set) || {}).format] === sys.dir)}))
     .filter(x => x.tracks.length).sort((a, b) => (a.label < b.label ? -1 : 1));
 }
 export function discoverByMaker() { // [{maker, tracks}] A–Z

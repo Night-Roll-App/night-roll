@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import path from "node:path";
+import { namesIn } from "../tools/system-names.mjs";
 
 const DIR = "albums/discover/";
 const ALLOWED = ["CC0-1.0", "CC-BY-4.0", "MIT"]; // never NC, ND or SA
@@ -68,4 +69,9 @@ test("discover: the files are the ones the catalogue names, and every song can s
   assert.deepEqual(extra, []);
   const list = JSON.parse(readFileSync("albums/manifest.json", "utf8")).flatMap(a => a.songs.map(s => s.path));
   assert.ok(!list.some(p => p.startsWith(DIR)), "Night Roll's own song list has none of them");
+});
+
+test("discover: what ships names no game system or maker (src/systems.js holds the names)", () => {
+  const files = ["catalogue.json", ...new Set(cat().tracks.map(t => t.notice)), ...cat().sets.map(s => s.id + "/album.json")];
+  for (const f of files) assert.deepEqual(namesIn(readFileSync(DIR + f, "utf8"), false), [], f);
 });

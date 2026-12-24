@@ -18,7 +18,7 @@ import { impRunning, IMP_ZIPS } from "../import/capture.js";
 import { draftStoreKey } from "../platform/storage.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { playerGames, playerCover, playerSheetRender, playerBar, playerSheetOpen } from "./player.js";
-import { coverTreeNames, coverReposFor, coverIndex, coverCandidatesAny, coverCandidatesAll, coverRegionFirst, coverRegionFit, coverRegionLabel, coverAltPick, coverNearest, COVER_SYSTEM_RULES, COVER_REGION_PICKS } from "./covers-match.js";
+import { coverTreeNames, coverReposFor, coverIndex, coverCandidatesAny, coverCandidatesAll, coverRegionFirst, coverRegionFit, coverRegionLabel, coverAltPick, coverNearest, coverRuleOf, COVER_REGION_PICKS } from "./covers-match.js";
 
 export const COVER_DB = "nr-covers", COVER_DB_V = 1;
 export const COVER_PREF = "nr-player-covers"; // "off" = no request at all; absent = on (plan Q2: on by default)
@@ -554,7 +554,7 @@ export function coversSettingsBlock(body, rerender) {
 
 // ---- a game's "…" › Cover: Choose a cover…, Use the drawn cover, Find again
 export function coverMenuItems(g) {
-  if (!g || !g.system || g.house || !COVER_SYSTEM_RULES[g.system]) return [];
+  if (!g || !g.system || g.house || !coverRuleOf(g.system)) return [];
   coverArtSet(g); // as it is now, not as the page that opened this list saw it
   const st = coverState(g.id), items = [{heading: "Cover"}];
   items.push({label: "Choose a cover…", icon: COVER_ICON, run: () => coverPickOpen(g.id)});
@@ -710,7 +710,7 @@ function coverAltFile(file) { const i = String(file).indexOf("/"); return {repo:
 // on) the list again when it is missing, 30 days old or the game's names changed, then each missing picture
 export async function coverAltsOpen(g) {
   const c = S.covers;
-  if (!g || !g.system || g.house || !COVER_SYSTEM_RULES[g.system] || c.off || !c.loaded) return;
+  if (!g || !g.system || g.house || !coverRuleOf(g.system) || c.off || !c.loaded) return;
   if (c.alts && c.alts.id === g.id) { if (!c.alts.busy && !c.alts.done && Date.now() - c.alts.failAt > COVER_ALT_AGAIN_MS) coverAltsFill(g); return; } // a failure waits a minute
   coverAltsDrop();
   const r = c.rows.get(g.id);
@@ -1026,7 +1026,7 @@ export function coversStart() {
 // path, so playerGames lists it as pub: and loc: alike) is one game, the published one
 export function coverGames(games = playerGames()) {
   const dirs = new Set(games.filter(g => !g.local && g.dir).map(g => g.dir));
-  return games.filter(g => g.system && !g.house && !g.discover && COVER_SYSTEM_RULES[g.system] && !(g.local && dirs.has(g.folder)));
+  return games.filter(g => g.system && !g.house && !g.discover && coverRuleOf(g.system) && !(g.local && dirs.has(g.folder)));
 }
 export function coverGameOfFolder(folder, games = playerGames()) { // the game this folder is (an import: its folder; a published album: its dir)
   return coverGames(games).find(g => (g.local ? g.folder : g.dir) === folder) || null;

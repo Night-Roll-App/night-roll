@@ -2,6 +2,7 @@ import { CONSOLE_OF } from "../platform/storage.js";
 import { draftKeys } from "../model/versions.js";
 import { isCaptureKey } from "../model/provenance.js";
 import { S } from "../state.js";
+import { sysWord } from "../systems.js";
 import { titleCaseSlug, folderOf, slugTitle } from "../model/catalog.js";
 import { sf2Module } from "../audio/voices.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
@@ -572,7 +573,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files, playlist
   // a timer-driven GBS runs PLAY at up to 4 kHz: same seconds, a longer emulation
   const libNames = set ? [...new Set(set.flatMap(f => f.parsed.libs || []))] : [];
   const missingLibs = libNames.filter(n => !(S.nsfSess.libs && M.libLookup && M.libLookup(S.nsfSess.libs, n)));
-  const pace = kind === "gbs" ? (nsf.timerMode ? " · Game Boy, timer " + Math.round(nsf.playRateHz) + " Hz" : " · Game Boy") : kind === "spc" ? " · Super Nintendo (synth voices; no console audio yet)" : kind === "vgm" ? " · Genesis (synth voices; no console audio yet)" : kind === "psf" ? " · PlayStation (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "psf2" ? " · PlayStation 2 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "usf" ? " · Nintendo 64 (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : "";
+  const pace = kind === "gbs" ? (nsf.timerMode ? " · " + sysWord("gb.long") + ", timer " + Math.round(nsf.playRateHz) + " Hz" : " · " + sysWord("gb.long")) : kind === "spc" ? " · " + sysWord("snes.full") + " (synth voices; no console audio yet)" : kind === "vgm" ? " · " + sysWord("genesis.long") + " (synth voices; no console audio yet)" : kind === "psf" ? " · " + sysWord("ps1.long") + " (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "psf2" ? " · " + sysWord("ps2.long") + " (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "usf" ? " · " + sysWord("n64.long") + " (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : "";
   { const b = document.getElementById("impcommit"); b.textContent = publishLabel("kept tracks"); b.disabled = !publishDest(); }
   impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + (PLAYER ? "" : " — Capture all, audition, then publish the keepers."));
   return true;

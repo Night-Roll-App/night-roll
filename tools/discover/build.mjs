@@ -27,14 +27,15 @@ export const LICENCES = {
   "MIT": {name: "MIT License", short: "MIT", url: "https://opensource.org/license/mit", plain: "Anyone may use and share this music, as long as the notice below stays with it."},
 };
 const WARLORD = "https://_.tilde.club/~techemporium/warlord/", VGMS = "https://github.com/jerellsworth/free_vgms", TOBU = "https://github.com/SimonLarsen/tobutobugirl";
-export const SETS = [
-  {id: "warlords-realm", title: "Warlord's Realm", maker: "TechEmporium", system: "nes", chip: true, licence: "MIT", notice: "notices/warlords-realm-mit.txt", source: WARLORD,
+export const CONSOLE = {nsf: "nes", gbs: "game-boy", vgm: "genesis"}; // the importer's folders; the catalogue ships, so it holds the format, never a system's name
+const SETS = [
+  {id: "warlords-realm", title: "Warlord's Realm", maker: "TechEmporium", format: "nsf", chip: true, licence: "MIT", notice: "notices/warlords-realm-mit.txt", source: WARLORD,
    copies: ["licences/warlords-realm-page.html", "licences/warlords-realm-license.txt", "licences/warlords-realm-credits.txt"],
    changes: "The notes on screen were read from the composer's file; the file's container was changed, not its music.", files: [
     {src: "warlords-realm.nsfe", sha256: "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620", tracks: [ // slots of part 1, every song by TechEmporium (parts 2 and 3 need extra sound chips; part 3 has guests)
       {slot: 5, title: "City"}, {slot: 6, title: "Forest"}, {slot: 15, title: "Desert"}, {slot: 20, title: "Ice Citadel"}, {slot: 23, title: "Combat - Major Boss"}, {slot: 27, title: "Closing Credits"}]},
   ]},
-  {id: "tobu-tobu-girl", title: "Tobu Tobu Girl", maker: "potato-tan", system: "game-boy", chip: true, licence: "CC-BY-4.0", notice: "notices/cc-by-4.0.txt", source: TOBU,
+  {id: "tobu-tobu-girl", title: "Tobu Tobu Girl", maker: "potato-tan", format: "gbs", chip: true, licence: "CC-BY-4.0", notice: "notices/cc-by-4.0.txt", source: TOBU,
    copies: ["licences/tobutobugirl-readme.txt", "licences/tobutobugirl-page.html"],
    changes: "Converted from the composer's own score file for the game to a file this app plays; no note was changed.", files: [
     {src: "plains.mml", sha256: "3074e0f8f2a2cb6081e404f34a056a2f7fc44788991e6bdd6333780826704319", tracks: [{title: "Plains"}]},
@@ -43,7 +44,7 @@ export const SETS = [
     {src: "mainmenu.mml", sha256: "ddbb25f58101b2482fafd46f795086ed0dd2619b7e5e64a5af2dfc5a5b867bc1", tracks: [{title: "Main Menu"}]},
     {src: "minigame.mml", sha256: "5ba7be412d68faa76910a5a85dbbd30076ff86b11db605bc19ded2a97734bd56", tracks: [{title: "Minigame"}]},
   ]},
-  {id: "free-vgms", title: "Free VGMs", maker: "Safety Stoat Studios", system: "genesis", licence: "CC0-1.0", notice: "notices/cc0-1.0.txt", source: VGMS,
+  {id: "free-vgms", title: "Free VGMs", maker: "Safety Stoat Studios", format: "vgm", licence: "CC0-1.0", notice: "notices/cc0-1.0.txt", source: VGMS,
    copies: ["licences/free-vgms-license.txt", "licences/free-vgms-page.html"],
    changes: "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.", files: [
     {src: "level_4_the_boneyards.vgm", sha256: "4cc12ce8d966f83ec1241cc08d17c0a63573d991e749fc527f8b98d8cd88a6bc", tracks: [{title: "The Boneyards"}]},
@@ -77,8 +78,8 @@ async function build(src) {
         chipName = slug(t.title) + ".gbs"; chip = path.join(tmp, chipName); writeFileSync(chip, gbs);
       } else if (f.src.endsWith(".nsfe")) { chipName = set.id + ".nsf"; chip = path.join(tmp, chipName); writeFileSync(chip, nsfeToNsf(bytes).bytes); // the same program and data in the older container
       } else if (set.chip) chipName = set.id + path.extname(f.src);
-      const res = await importSet({src: chip, slug: id, title: set.title, console: set.system, out: tmp, publish: false, secs: null}, () => {});
-      const at = path.join(tmp, "albums", set.system, id), meta = JSON.parse(readFileSync(path.join(at, "album.json"), "utf8"));
+      const res = await importSet({src: chip, slug: id, title: set.title, console: CONSOLE[set.format], out: tmp, publish: false, secs: null}, () => {});
+      const at = path.join(tmp, "albums", CONSOLE[set.format], id), meta = JSON.parse(readFileSync(path.join(at, "album.json"), "utf8"));
       if (chipName) { copyFileSync(chip, path.join(dir, chipName)); nsf.vault = nsf.vault || "discover/" + set.id + "/" + chipName; }
       for (const t of f.tracks) {
         const row = res.rows.find(r => t.slot ? r.slot === t.slot : true);
@@ -99,7 +100,7 @@ async function build(src) {
   }
   const start = tracks.find(t => t.path === START);
   if (!start) throw new Error("START is not a track: " + START);
-  writeFileSync(path.join(OUT, "catalogue.json"), JSON.stringify({v: 1, start: START, licences: LICENCES, sets: SETS.map(({id, title, maker, system}) => ({id, title, maker, system})), tracks}, null, 1) + "\n");
+  writeFileSync(path.join(OUT, "catalogue.json"), JSON.stringify({v: 1, start: START, licences: LICENCES, sets: SETS.map(({id, title, maker, format}) => ({id, title, maker, format})), tracks}, null, 1) + "\n");
   rmSync(tmp, {recursive: true, force: true});
   return report;
 }

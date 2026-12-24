@@ -26,19 +26,19 @@
    "id": "warlords-realm",
    "title": "Warlord's Realm",
    "maker": "TechEmporium",
-   "system": "nes"
+   "format": "nsf"
   },
   {
    "id": "tobu-tobu-girl",
    "title": "Tobu Tobu Girl",
    "maker": "potato-tan",
-   "system": "game-boy"
+   "format": "gbs"
   },
   {
    "id": "free-vgms",
    "title": "Free VGMs",
    "maker": "Safety Stoat Studios",
-   "system": "genesis"
+   "format": "vgm"
   }
  ],
  "tracks": [

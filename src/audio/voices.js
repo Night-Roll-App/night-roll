@@ -1,4 +1,5 @@
 import { S } from "../state.js";
+import { sysWord } from "../systems.js";
 import { trackGain } from "./engine.js";
 import { pluckBuffer } from "./engine.js";
 import { makeOsc } from "./engine.js";
@@ -98,8 +99,8 @@ export function sfPick(ids) {
 // the menu shows FAMILIES first (Josh 2026-08-15: one flat list got too long),
 // each opening its instruments; the flat VOICES list keeps every lookup working
 export const VOICE_GROUPS = [
-  ["NES / waves", [["auto", "auto (NES)"], ["square", "pulse 50%"], ["square25", "pulse 25%"],
-                   ["square12", "pulse 12.5%"], ["triangle", "triangle"], ["nesTri", "triangle (NES)"], ["sine", "sine"], ["sawtooth", "saw"]]],
+  [sysWord("nes") + " / waves", [["auto", "auto (" + sysWord("nes") + ")"], ["square", "pulse 50%"], ["square25", "pulse 25%"],
+                   ["square12", "pulse 12.5%"], ["triangle", "triangle"], ["nesTri", "triangle (" + sysWord("nes") + ")"], ["sine", "sine"], ["sawtooth", "saw"]]],
   ["Keys & mallets", sfPick(["sf-piano", "sf-rhodes", "sf-harpsichord", "sf-celesta", "sf-musicbox", "sf-vibes", "sf-marimba", "sf-glock"])],
   ["Guitar & bass", sfPick(["sf-guitar", "sf-steel", "sf-eguitar", "sf-banjo", "sf-abass", "sf-ebass"])],
   ["Strings", sfPick(["sf-violin", "sf-viola", "sf-cello", "sf-contrabass", "sf-strings", "sf-pizz", "sf-harp"])],
