@@ -4149,6 +4149,22 @@ plumbing). The script is copied verbatim into every app repo's `tools/`
 (profile picked by marker files, `--profile` overrides) — change it here, then
 re-copy.
 
+## Shared tests: one set for the web version and the iPad app (to-do #2640, 2026-12-24)
+
+`parity/tests/*.json` are tests both versions must pass, the same bytes in night-roll-ipad; read them in
+`parity/TESTS.md` (made). A step names a control by its row in `parity/list.json`, never by an id. The format, the state
+words and the rules are `tools/shared-tests.mjs` (also the same file in both repos). `tests/shared/driver.mjs` plays them
+here, in the vm harness: `node tools/run-tests.mjs shared`.
+
+**Rule:** a change people can see needs its row in the list and a test that names the row. `check --range` (the pre-push
+hook on main, CI on a pull request) fails when `src/`, `css/` or `index.html` changed and nothing under `parity/` did.
+
+**Escape hatch:** a commit-message line `Parity: same - <reason>`, for a change that looks the same to people.
+
+A test one version cannot pass yet carries `"fails": {"web": {"todo": n, "since": "date", "why": "..."}}`. It still
+runs, and the run goes red when it passes, so the mark comes out with the fix. After any change in `parity/tests`:
+`node tools/shared-tests.mjs make`, then copy `parity/` to the iPad repo; merge the web's pull request first.
+
 ## Keeping CI green: generated lists, one update command, a pre-push gate (2026-12-11)
 
 327 red CI runs (2026-08..12) came mostly from a few repeat causes: the boot-order

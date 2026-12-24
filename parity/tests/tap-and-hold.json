@@ -1,0 +1,20 @@
+{"name": "Tap does the main thing, hold opens the menu, the gear is app Settings only",
+ "song": "tune",
+ "fails": {
+  "web": {"todo": 2639, "since": "2026-12-24", "why": "the rule is not built: holding does nothing, and the gear is still there"},
+  "ipad": {"todo": 2639, "since": "2026-12-24", "why": "the rule is not built here either; #2639 builds it here first"}},
+ "steps": [
+   ["tap", "Transport: Metronome on/off"],
+   ["expect", "metronome", "=", "on"],
+   ["expect", "panel", "=", "none"],
+   ["tap", "Transport: Metronome on/off"],
+   ["expect", "metronome", "=", "off"],
+   ["hold", "Transport: Metronome on/off"],
+   ["expect", "panel", "=", "metronome"],
+   ["expect", "metronome", "=", "off"],
+   ["tap", "Metronome panel: every control > close"],
+   ["expect", "panel", "=", "none"],
+   ["hides", "Transport: metronome settings (the gear)"],
+   ["tap", "Header: File menu"],
+   ["tap", "File menu: Settings"],
+   ["expect", "panel", "=", "settings"]]}

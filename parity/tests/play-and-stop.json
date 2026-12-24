@@ -1,0 +1,15 @@
+{"name": "Play, stop, and back to the start",
+ "song": "tune",
+ "steps": [
+   ["label", "Transport: Play / Stop", "Play"],
+   ["tap", "Transport: Play / Stop"],
+   ["expect", "playing", "=", "yes"],
+   ["label", "Transport: Play / Stop", "Stop"],
+   ["expect", "audible notes", "=", 6],
+   ["until", "position", "past", "1.3", 5],
+   ["tap", "Transport: Play / Stop"],
+   ["expect", "playing", "=", "no"],
+   ["expect", "position", "past", "1.3"],
+   ["tap", "Transport: Back to start"],
+   ["expect", "position", "before", "1.2"],
+   ["expect", "note list", "=", "seed"]]}
