@@ -2142,6 +2142,18 @@
   @media (min-width: 700px) and (min-height: 501px) and (max-height: 900px) {
     body[data-edition="player"] #playersheet > .sheet { max-height: calc(100dvh - 24px); }
   }
+  /* an iPad walked beside the phone (to-do #2684). The sheet takes the height its max-height allows (60vh left a strip of
+     the window unused above and below it), and Grid stops paying the 18 px row gap four times between Recent and the
+     first system's covers: at 1180 x 820 only the top half of the first By system cover showed. The phone keeps its gaps. */
+  @media (min-width: 700px) and (min-height: 501px) {
+    body[data-edition="player"]:not(.psbigtext) #playerbody { flex-basis: 100dvh; }
+    #playerlist.psgrid > .pssongrow { margin-top: -12px; }
+    #playerlist.psgrid > button.pssys { margin: -18px 0 -8px; } /* -18: the marker before it has no height and cost a whole gap */
+  }
+  /* a finger on an iPad: the bar's buttons are 44 pt like the phone's dock (they were 40) */
+  @media (min-width: 700px) and (min-height: 501px) and (pointer: coarse) {
+    body[data-edition="player"] #playerbar button, body[data-edition="player"] #transport button { min-height: 44px; }
+  }
   #playerclose .xl { display: none; }
   /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
      (wm.js skips drag/grip/restore there), safe-area padding, a labelled Close */
