@@ -1,0 +1,3 @@
+- Retro Player on an iPad: the Library window uses the height the screen gives it, and in Grid the first system's covers show whole without scrolling (the gaps between Recent, the system's name and its covers were counted several times). The iPhone is unchanged.
+- Retro Player on an iPad: the buttons in the bar over the music are full finger size.
+- Retro Player: the line after removing a game starts with a capital ("Removed Spring OST from this device").
