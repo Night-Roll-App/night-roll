@@ -12,7 +12,8 @@
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { SYS_DIRS, sysText, sysWord } from "../systems.js";
-import { setInfoImpl as setInfo, drawImpl as draw } from "../ui/chrome.js";
+import { setInfoImpl as setInfo, drawImpl as draw, logDebugImpl as logDebug } from "../ui/chrome.js";
+import { songErrRaw, songErrLost, SONG_CANT_PLAY, SONG_NOT_LOADED } from "../session/song.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { stop, play, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
@@ -24,7 +25,7 @@ import { updateTrackGains } from "../audio/engine.js";
 import { CHIPS, chipModules, vaultFetch, chipVaultFile } from "../audio/chip.js";
 import { albumPlayIdx, albumClear, albumNext, albumPrev } from "../session/album.js";
 import { localFolders } from "../session/files.js";
-import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf, draftIsEffect, draftEffectUserOf, draftSetEffectUser, draftComposerUserOf, draftSetComposerUser } from "../model/album-order.js";
+import { albumEffectiveOrder, albumHasTrackData, setAlbumOrderPref, draftOrderOf, localAlbumOrder, localHasOrder, splitEffects, draftEffectOf, albumEffectOf, draftIsEffect, draftEffectUserOf, draftSetEffectUser, draftComposerUserOf, draftSetComposerUser, draftAlbumOf } from "../model/album-order.js";
 import { appConfirmImpl as appConfirm, softFocus } from "../ui/chrome.js"; // same layer: the body, not the hooks.js port
 import { segTitle, titleCaseSlug, folderOf, slugTitle } from "../model/catalog.js";
 import { isCaptureKey, albumMetaCache, albumMetaFor } from "../model/provenance.js";
@@ -154,7 +155,7 @@ export function playerGames() {
     const id = "loc:" + folder, fxMode = playerFxMode(id);
     const split = playerFxSplit(playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]), draftIsEffect, fxMode); // his mark, else the import's verdict
     const seg = folder.split("/").pop(), named = segTitle(folder);
-    out.push({id, folder, title: named && named !== titleCaseSlug(seg) ? named : playerDisplayTitle(seg), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
+    out.push({id, folder, title: named && named !== titleCaseSlug(seg) ? named : draftAlbumOf(keys[0]) || playerDisplayTitle(seg), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
   }
   out.push(...discoverKeptGames()); // Discover tracks he kept, a game per set
   // a bundled console album the user also imported (the same zip: same folder, or the same title on the same system)
@@ -377,7 +378,10 @@ export function playerPlayImported() {
   playerQueueStart(g.songs, 0);
   return true;
 }
-export function playerPlayFailed(err) { setInfo("couldn't play: " + (err && err.message || err)); }
+export function playerPlayFailed(err) {
+  if (songErrRaw(err)) { logDebug("play failed: " + err.message); setInfo("This song " + (songErrLost(err) ? SONG_NOT_LOADED : SONG_CANT_PLAY)); return; }
+  setInfo("couldn't play: " + (err && err.message || err));
+}
 export function playerQueueFromCurrent() { // Prev/Next with no run (after a relaunch): the playlist it came from when that still holds the song, else its game
   const g = playerGameOf(S.currentPath);
   if (!g) return null;
@@ -1423,7 +1427,7 @@ export function playerMenuA11y() {
 export function playerMenuRemove(g) { // asked in an in-app sheet; nothing goes until Remove is tapped
   const n = g.songs.length, fx = (g.effects || []).length, dev = playerDeviceWord(); // it removes both: the confirm counts both (review S2)
   const what = n + (n === 1 ? " song" : " songs") + (fx ? " and " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
-  return appConfirm("Remove this game?", g.title + " and its " + what + " leave this " + dev + ". Your files are not touched — import them again to bring it back." + (S.cloud.status && S.cloud.status.on ? " Its copy in your iCloud stays." : ""), "Remove", "Keep").then(ok => {
+  return appConfirm("Remove this game?", g.title + " and its " + what + " leave this " + dev + ". Your files are not touched — import them again to bring it back." + (S.cloud.status && S.cloud.status.on ? " Its copy in your iCloud stays." : ""), "Remove", "Keep", {cancelFirst: true, danger: true}).then(ok => {
     if (!ok) return false;
     playerRemoveGame(g);
     if (S.player.libGame === g.id) S.player.libGame = null;
@@ -1552,7 +1556,7 @@ function renderLibrary(body) {
     if (list.style.setProperty) list.style.setProperty("--psjump", (pin.offsetHeight || 0) + "px");
     if (!shown) return;
     const line = pinLine() + 1; let cur = null;
-    for (const [id, h] of sysHeads) { if (cur === null || h.getBoundingClientRect().top <= line) cur = id; }
+    for (const [id, h] of sysHeads) { if (cur === null || Math.min(natTop(id), h.getBoundingClientRect().top) <= line) cur = id; } // the mark too: jumpTo puts the mark on the line, and in Grid the heading sits a gap under it (NES tapped lit N64)
     if (jumpAt.id && chips.has(jumpAt.id) && Math.abs((body.scrollTop || 0) - jumpAt.top) < 2) cur = jumpAt.id; else jumpAt.id = null; // a last system too short to reach the line is still the one he picked
     for (const [id, c] of chips) { c.classList.toggle("on", id === cur); c.setAttribute("aria-current", String(id === cur)); }
     const c = chips.get(cur);

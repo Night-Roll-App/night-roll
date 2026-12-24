@@ -1,0 +1,40 @@
+Warlord's Realm: what the MIT licence covers, and why the six songs stay
+Read again 2026-12-24.
+
+The question
+  Every page of the maker's site ends with "Copyright (c) 2008-2019 TechEmporium. All Rights Reserved.", while the page
+  of this soundtrack says it is released under the MIT licence. Is the music itself licensed?
+
+What was read
+  - The page: https://_.tilde.club/~techemporium/warlord/ (warlords-realm-page.html; unchanged since it was saved)
+  - The site's About page: https://_.tilde.club/~techemporium/about/ (warlords-realm-about.html)
+  - All three downloads the page links to (nsf, nsfe and project files). Each holds the same license.txt and credits.txt
+    (warlords-realm-license.txt, sha256 338ee7d1...; warlords-realm-credits.txt, sha256 f863a6cb...).
+
+What the licence covers: the music
+  - license.txt opens with "Warlord's Realm Soundtrack (C) 2009-2013 by TechEmporium." It names the soundtrack, not a
+    program or a player. The downloads hold nothing but the soundtrack, license.txt and credits.txt.
+  - The page: "Warlord's Realm has been released to the public under the MIT license [...] to grant permission to profit
+    monetarily from whatever video games may be produced using this project", and it "can be included as part of any
+    proprietary package & project, as long as due credit is given."
+  - The source of the music is in the licensed project files: "Warlord's Realm.ftm" (sha256 03c9d85d...), the FamiTracker
+    score of part 1. Its own fields read "Warlord's Realm", "TechEmporium", "2009", and it lists our six songs by name.
+    The file we use, "Warlord's Realm.nsfe" (sha256 3076ad54...), names the same maker.
+  - credits.txt names two guests, both on part 3 only (tracks 3, 4 and 18). We use part 1 only.
+
+The footer
+  It is the site's general notice, the same line on every page read. The About page itself sets it aside where a licence
+  says otherwise: what is on the Downloads page "may not be modified unless otherwise indicated through a license". The
+  MIT licence in the download is that licence, given by the same copyright holder; keeping a copyright and granting a
+  licence are not in conflict.
+
+Our six songs (slots 5, 6, 15, 20, 23 and 27 of part 1)
+  City, Forest, Desert, Ice Citadel, Combat - Major Boss, Closing Credits.
+  Part 1 also has arrangements of older pieces, and names their composers in the titles (A. Barrios, F. Chopin). None of
+  ours is one of those. The full title of the last is "Closing Credits (Once Upon a Castle Time Remix)": a remix of song 2
+  of the same file, "Save Screen (Once Upon a Castle Time)". No other composer is named for either, in the titles or in
+  credits.txt, and a web search for that name found no other piece.
+
+Decision
+  Clearly covered: the set stays. What the licence asks is that its notice travels with the music: notices/warlords-realm-mit.txt
+  ships in the app and is shown with each song. This is our reading of the documents, not legal advice.

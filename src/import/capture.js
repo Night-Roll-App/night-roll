@@ -25,7 +25,7 @@ import { capWorkerCapture, capWorkerStop } from "./capwork.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey, storageReportLine } from "../platform/storage.js";
-import { effectOf, effectStub, EFFECT_V, draftEffectUserOf, draftSetEffectUser, draftIsEffect, draftComposerUserOf, draftSetComposerUser } from "../model/album-order.js";
+import { effectOf, effectStub, EFFECT_V, draftEffectUserOf, draftSetEffectUser, draftIsEffect, draftComposerUserOf, draftSetComposerUser, draftAlbumOf } from "../model/album-order.js";
 import { idbDraftMove } from "../platform/storage.js";
 import { rememberLastSong } from "../platform/base.js";
 import { reflectSongURL, loadSong } from "../session/song.js";
@@ -472,7 +472,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files, playlist
   S.nsfSess = {chip: kind, M, nsf, bytes: perFile ? null : bytes, set, files: fileSet, libs: perFile ? libFiles : null, musicBy, rows: []};
   document.getElementById("imptitle").textContent =
     ((nsf.name || name) + (nsf.artist && nsf.artist !== "<?>" ? " — " + nsf.artist : "")).toUpperCase();
-  document.getElementById("impslug").value = slugTitle(slugify(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, ""))); // the title the library shows ("Name's Quest", "A.B.C.D.", not "Name S Quest", "A B C D"); slugify() of it gives the folder slug back
+  document.getElementById("impslug").value = impNameCaps(nsf.name || name.replace(/\.(nsf|gbs|spc)$/i, "")); // the title the library shows ("Name's Quest", "A.B.C.D.", not "Name S Quest", "A B C D"); slugify() of it gives the folder slug back
   impSummary("");
   if (!S.impQueue || S.impQueue.done) impKeepDrop(); // a fresh import outside a queue: nothing is held
   const list = document.getElementById("implist");
@@ -560,7 +560,8 @@ export async function openChipImport(kind, bytes, name, m3uList, files, playlist
   all.textContent = "Capture all"; // fresh import, fresh verb
   all.disabled = false;
   const slotsOf = fileSet && fileSet.length > 1 ? fileSet.map(f => f.name + " (" + f.parsed.songs + ")").join(" + ") : nsf.songs + " NSF slots";
-  if (m3uList && m3uList.length) setInfo(S.nsfSess.trackList.length + " songs listed from the playlist (of " + slotsOf + ") — names loaded." +
+  if (PLAYER && !(m3uList && m3uList.length && strays.size)) {} // the import screen says it all; only a playlist naming files that are not there is worth a line
+  else if (m3uList && m3uList.length) setInfo(S.nsfSess.trackList.length + " songs listed from the playlist (of " + slotsOf + ") — names loaded." +
     (strays.size ? " ⚠ the playlist also names " + [...strays].join(", ") + ", not among the picked files — those lines were skipped (pick that file too to import its songs)." : ""));
   else if (fileSet && fileSet.length > 1) setInfo(fileSet.length + " " + CHIPS[kind].label + " files, no playlist: every slot of each is listed on its own (" + slotsOf + ").");
   const sheet = document.getElementById("importsheet");
@@ -772,7 +773,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     const userComposer = draftComposerUserOf(key); // and so does his own composer text (Composer…, plan §4.5)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impAlbumStub(slug), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -1554,6 +1555,23 @@ export function impProgress(job) {
   if (q && q.albums[q.cur]) { q.albums[q.cur].ok = job.items.filter(x => x.st === "done").length; impQueuePaint(); }
   else impPlayerPaint();
 }
+// The title a game imports under: its folder slug spelled out (slugTitle), with the capitals the file itself wrote put
+// back in a word that has its own ("Spring OST", not "Spring Ost"). A name all in capitals says nothing about its words.
+export function impNameCaps(name) {
+  const title = slugTitle(slugify(name)), raw = String(name || "");
+  if (!PLAYER || !/[a-z]/.test(raw)) return title;
+  const own = new Map((raw.match(/[A-Za-z0-9]+/g) || []).filter(w => /^[A-Z][A-Z0-9]*[A-Z][A-Z0-9]*$|[a-z][A-Z]/.test(w)).map(w => [w.toLowerCase(), w]));
+  return title.split(" ").map(w => own.get(w.toLowerCase()) || w).join(" ");
+}
+// what the album's songs keep of its title when the folder slug alone would not give it back (the draft's `album`)
+export function impAlbumStub(slug) {
+  const t = (document.getElementById("impslug").value || "").trim();
+  return PLAYER && t && slugify(t) === slug && t !== slugTitle(slug) ? {album: t} : {};
+}
+export function impDirTitle(dir) { // an album that is already in, by its folder
+  const at = String(dir).replace(/\/$/, "") + "/", key = importDraftKeys().find(k => k.startsWith(at));
+  return (key && draftAlbumOf(key)) || slugTitle(at.split("/").slice(-2)[0]);
+}
 // Several albums in one pick (hub.js importAlbums): each opens in the sheet and
 // captures in turn; the list above the tracks shows every album — waiting,
 // importing, done or failed — so a listener is never left looking at one of them.
@@ -1757,7 +1775,7 @@ export function impSrcAlbum(a) { // one album of the pick as kept: its own bytes
   // a game of a folder pick: its files as picked (Files), or the Retro shell's copy by address — that copy stays until
   // the import is over (hub.js nativeIncoming), so a launch that carries on reads it again
   const folder = a.folderFiles ? {folderFiles: a.folderFiles, folder: a.folder, part: a.part || 0} : {};
-  return {kind: a.kind, label: a.label, count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...folder, ...(a.already ? {already: true} : {}), ...(a.failed ? {failed: a.failed} : {}), ...(a.inboxItems ? {inboxItems: a.inboxItems} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
+  return {kind: a.kind, label: a.label, ...(a.named ? {named: true} : {}), count: a.count || 0, titles: a.titles || null, note: a.note || "", files: (a.files || []).map(own), m3us: (a.m3us || []).map(own), ...zip, ...folder, ...(a.already ? {already: true} : {}), ...(a.failed ? {failed: a.failed} : {}), ...(a.empty ? {empty: true} : {}), ...(a.inboxItems ? {inboxItems: a.inboxItems} : {}), ...(a.zipKey ? {zipKey: a.zipKey} : {})};
 }
 // The albums of a kept pick that are over, as they ended: {id, albums: {i: {ok, bad}}} in localStorage. A finished
 // job leaves the jobs list after 10 s (jobsAutoClear), so it cannot be what says album 1 is in when album 2 is cut off.
@@ -2289,7 +2307,7 @@ export function impPlayerPaint() {
   const stopped = !!q.stop || q.albums.some(a => a.st === "cancelled");
   const lead = cur && n > 1 ? "Album " + (q.cur + 1) + " of " + n + " · " : "";
   impPut(document.getElementById("impptitle"), q.done ? (stopped ? "Import stopped" : ok ? "Import finished"
-    : q.albums.length && q.albums.every(a => a.src && a.src.failed) ? (n === 1 ? "Couldn't open it" : "Couldn't open any of them") // archives or zips that could not be read
+    : q.albums.length && q.albums.every(a => a.src && a.src.failed && !a.src.empty) ? (n === 1 ? "Couldn't open it" : "Couldn't open any of them") // archives or zips that could not be read
     : q.albums.length && q.albums.every(a => a.st === "already") ? "Everything was already in" : "Nothing was imported")
     : q.stop ? "Stopping…"
     : cur && cur.resumed && cur.job ? lead + "Resuming " + cur.label + " import — " + impResumeAt(cur) // the album the app closed in, carrying on (impResumeBoot)
@@ -2362,8 +2380,8 @@ export function impReplaceNote(a, r) { // what a finished replace tells the tall
 }
 // the finished pick's archives or zips that could not be opened (hub.js packFailed), counted in the summary line
 export function impUnopened(q) {
-  const n = q.albums.filter(a => a.src && a.src.failed).length;
-  return n ? n + (n === 1 ? " file" : " files") + " couldn't be opened" : "";
+  const n = q.albums.filter(a => a.src && a.src.failed && !a.src.empty).length, none = q.albums.filter(a => a.src && a.src.empty).length;
+  return [n ? n + (n === 1 ? " file" : " files") + " couldn't be opened" : "", none ? none + (none === 1 ? " file has" : " files have") + " no game music" : ""].filter(Boolean).join(" · ");
 }
 // the finished pick in games (Josh #1584, a whole library picked again): "38 updated, 359 unchanged", new games first
 export function impTally(q) {

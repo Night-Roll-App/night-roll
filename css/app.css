@@ -2134,6 +2134,14 @@
     .pscoverwrap.multi .pscoverdots, .pscoverwrap.multi .pscoverline { align-self: flex-start; padding-left: 2px; }
     body[data-edition="player"] #playerbody { flex: 1 1 40vh; min-height: 0; } /* a floating sheet keeps its height while a search empties the list (review S8; a 40vh basis, not a 40vh minimum, so at Huge text the body shrinks and the Now playing strip is never clipped); a phone is full screen */
   }
+  /* an iPad: By system showed a heading and no cover until you scrolled (Retro review), so the list's basis is taller;
+     on its side the sheet may take the whole window's height for it */
+  @media (min-width: 700px) and (min-height: 501px) {
+    body[data-edition="player"] #playerbody { flex-basis: 60vh; }
+  }
+  @media (min-width: 700px) and (min-height: 501px) and (max-height: 900px) {
+    body[data-edition="player"] #playersheet > .sheet { max-height: calc(100dvh - 24px); }
+  }
   #playerclose .xl { display: none; }
   /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
      (wm.js skips drag/grip/restore there), safe-area padding, a labelled Close */
@@ -2172,7 +2180,7 @@
     body[data-edition="player"] #playerplay { display: inline-flex; border-radius: 50%; background: var(--accent); color: #fff; border-color: var(--accent); }
     #playerplay .pico { width: 22px; height: 22px; }
     body[data-edition="player"] #playerbar #playerplay.on, body[data-edition="player"] #playerdock #playerplay.on { background: var(--accent); color: #fff; }
-    #playerstatus { position: absolute; top: calc(100% + 6px); left: 8px; right: 8px; z-index: 30; width: auto; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--grid); pointer-events: none; transition: opacity .4s; }
+    #playerstatus { position: absolute; top: calc(100% + 6px); left: 8px; right: 8px; z-index: 30; width: auto; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--grid); pointer-events: none; transition: opacity .4s; white-space: normal; overflow-wrap: break-word; } /* a line about a song wraps: cut at the edge it lost its reason */
     #playerstatus.stale { opacity: 0; }
     body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
     body[data-edition="player"] #playertabs button { flex: 1 0 auto; padding: 4px 6px; font-size: 0.8125rem; } /* six tabs on one line at 375-390 pt (Playlists joined, retro-player#14) */
@@ -2189,6 +2197,10 @@
   }
   /* portrait phone: title bar on top, the transport docked at the bottom over the home indicator */
   @media (max-width: 480px) and (min-height: 501px) {
+    /* the line under the title is the game's name first ("W…" said nothing); the time is on the scrubber right below */
+    #playerbar:not(.psdiscover) #playernowbtn .psub > #playergame:not(:empty) { flex: 0 1 auto; }
+    #playerbar:not(.psdiscover) #playernowbtn .psub > #playerpos { flex: none; }
+    #playerbar:not(.psdiscover) #playernowbtn .psub > #playergame:not(:empty) ~ #playertime, #playerbar:not(.psdiscover) #playernowbtn .psub > .pmini { display: none; }
     body[data-edition="player"] #playerbar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
     body[data-edition="player"] #playertracks { display: none; } /* the title gets the room; Tracks is a tab of the Settings sheet */
     body[data-edition="player"] #playerdock { padding-bottom: max(6px, env(safe-area-inset-bottom)); }

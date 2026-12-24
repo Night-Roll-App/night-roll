@@ -1,0 +1,5 @@
+- Retro Player: a zip with no music in it now gets its own card on the import screen, with its name and the reason, instead of disappearing from the pick. A zip of only MIDI files says so and what to do.
+- Retro Player: a song that can't be played is named in plain words and the list goes on to the next one, instead of showing a program error cut off at the edge of an iPhone.
+- Retro Player: a game keeps the capitals its file gives it (Spring OST, not Spring Ost), and a zip folder holding several games keeps the zip's name instead of the first file's.
+- Retro Player: on an iPhone the line under the song shows the game's name in full where it fits (the time is on the scrubber below); on an iPad, By system shows covers without scrolling first; Help's words match the screen, and searching it for "filter" finds the system chips.
+- Retro Player: tapping a system in By system lights that system in Grid too, and "Remove this game?" asks with Keep first and a red Remove. The technical line about files and slots no longer stays on screen after an import.

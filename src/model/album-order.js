@@ -132,6 +132,9 @@ export function effectRule(verdict, user) { return user === true || user === fal
 export function draftIsEffect(key) { // one read of the stub: both fields
   try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return !!d && effectRule(d.effect, d.effectUser); } catch (err) { return false; }
 }
+export function draftAlbumOf(key) { // the game's own title, kept with its songs when the folder's slug cannot spell it (import/capture.js impAlbumStub)
+  try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return d && typeof d.album === "string" ? d.album : ""; } catch (err) { return ""; }
+}
 export function draftEffectUserOf(key) {
   try { const d = JSON.parse(songLS.getItem(draftStoreKey(key)) || "null"); return d && (d.effectUser === true || d.effectUser === false) ? d.effectUser : null; } catch (err) { return null; }
 }

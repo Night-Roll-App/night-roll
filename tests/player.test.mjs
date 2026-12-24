@@ -2298,12 +2298,11 @@ test("player: a zip handed over by another app (share sheet / Open in) imports l
   q = j(app.run("S.__queued"));
   assert.equal(q.length, 1, "one pick — a second queue would take the first over");
   assert.deepEqual(q[0].map(a => [a.label, a.count]), [["Alpha Quest", 2], ["Beta Saga", 1]]);
-  // a zip with no music: a plain message, no import, no MIDI sheet
+  // a zip with no music: a card that names it (tests/retro-review.test.mjs), nothing imported, no MIDI sheet
   app.run("S.__queued = []");
   assert.equal(await opened(`nativeOpenUrl(${JSON.stringify(inbox + "notes.zip")})`), true);
-  assert.deepEqual(j(app.run("S.__queued")), []);
+  assert.deepEqual(j(app.run("S.__queued")), [[{kind: null, label: "notes.zip", count: 0, files: []}]], "was: could not import notes.zip: not a MIDI file");
   assert.equal(app.run(`document.getElementById("midisheet").classList.contains("on")`), false);
-  assert.equal(app.run("S.infoFull"), "nothing to import in that archive — no music files in it", "was: could not import notes.zip: not a MIDI file");
   app.run("delete window.Capacitor");
 });
 

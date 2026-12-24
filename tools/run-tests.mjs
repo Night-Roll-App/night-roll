@@ -21,6 +21,7 @@ const FILES = [
   "stems", // Stems export (night-roll#60)
   "formats", // one real file per accepted format + the guard (to-do #1993)
   "scopes", // the Retro Player's Scopes view (retro-player#16)
+  "retro-review", // what a new user's walk through the Retro Player found (to-do #2762)
   "discover", "discover-catalogue", // the Retro Player's Discover tab and the licences of its music (retro-player#28)
   "ps-first-sound", // PS1 / PS2 first sound within 3 s of Play, timed (night-roll#29)
   "system-names", // no game-system or maker name outside src/systems.js, and none in a package made with the switch off (to-do #2696)
