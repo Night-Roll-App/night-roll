@@ -1,0 +1,14 @@
+{"name": "Open another song",
+ "song": ["empty", "tune"],
+ "steps": [
+   ["expect", "song", "=", "empty"],
+   ["tap", "Header: File menu"],
+   ["expect", "panel", "=", "file menu"],
+   ["tap", "File menu: Open"],
+   ["expect", "panel", "=", "open"],
+   ["choose", "File menu: Open", "tune"],
+   ["expect", "song", "=", "tune"],
+   ["expect", "note list", "=", "seed"],
+   ["expect", "playing", "=", "no"],
+   ["expect", "position", "before", "1.2"],
+   ["expect", "panel", "=", "none"]]}

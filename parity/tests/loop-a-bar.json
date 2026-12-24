@@ -1,0 +1,14 @@
+{"name": "Loop one bar, then clear the loop",
+ "song": "tune",
+ "steps": [
+   ["expect", "loop", "=", "none"],
+   ["drag-ruler", "2.1", "3.1"],
+   ["expect", "loop", "=", "2.1-3.1"],
+   ["expect", "looping", "=", "yes"],
+   ["tap", "Transport: Play / Stop"],
+   ["until", "position", "between", ["2.1", "3.1"], 6],
+   ["stays", "position", "between", ["2.1", "3.1"], 5],
+   ["tap", "Transport: Play / Stop"],
+   ["expect", "playing", "=", "no"],
+   ["double-tap-ruler", "2.2"],
+   ["expect", "loop", "=", "none"]]}
