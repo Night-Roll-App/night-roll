@@ -3475,6 +3475,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Import folder", "new files in your Import folder", // nr plans/2026-12-04-import-folder.md step 7: Retro's Import folder (shell RetroInbox; hub.js nativeInboxIncoming, player.js playerInboxLines)
     "Most played", "Reset listening time…", // 2026-12-14: the Retro Player's listening time and plays (player/listen.js, player.js renderMostPage)
     "Retro Player: on an iPad", // retro-player#33: the player's own screen on an iPad (player.js playerLayout, PLAYER_TABLET)
+    "Retro Player: the blind test", // retro-player#25: hear a tune, name the game (player/blind.js)
     "Retro Player: Discover", // retro-player#28: the Retro Player's Discover tab (player/discover.js)
     "Tap a voice to hear it alone", "Reset zoom", // retro-player#33: every song's voices as lanes, or the note grid (player/lanes.js)
     "Retro Player: scopes", "Tap a scope to mute that voice", "silent (solo)", // retro-player#16: the Retro Player's Scopes view (player/scopes.js)

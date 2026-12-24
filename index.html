@@ -1169,6 +1169,9 @@
   </div>
 </div>
 
+<!-- the Retro Player's blind test (src/player/blind.js draws it): hear a tune, guess the game. Not an .overlay: a tap beside
+     it or a window's own Escape must not end a round -->
+<div id="playerblind" role="dialog" aria-modal="true" aria-label="Blind test" hidden><div id="pblindpage"></div><div id="pblindsay" class="sr-only" aria-live="polite"></div></div>
 <!-- the Retro Player's one sheet: Discover / Library / Playlists / Up next / Tracks / Settings / Help (src/player/player.js renders the body) -->
 <div class="overlay" id="playersheet" role="dialog" aria-label="Player">
   <div class="sheet help" id="playerpage">
@@ -2186,6 +2189,8 @@
 <link rel="modulepreload" href="src/player/scopes.js">
 <link rel="modulepreload" href="src/player/discover.js">
 <link rel="modulepreload" href="src/player/lanes.js">
+<link rel="modulepreload" href="src/player/blind-game.js">
+<link rel="modulepreload" href="src/player/blind.js">
 <link rel="modulepreload" href="src/import/capwork.js">
 <link rel="modulepreload" href="src/import/capture.js">
 <link rel="modulepreload" href="src/import/stems.js">

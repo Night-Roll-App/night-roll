@@ -46,7 +46,7 @@ export function linkRepoLabel(base) { const m = /^https:\/\/raw\.githubuserconte
 // Where-you-left-off and the Recent list are conveniences: a full store (QuotaExceededError) must never stop the song
 // from opening — setSong and albumPlayIdx call these mid-open (Josh, Retro Dev, 2026-12-03: every open failed with
 // "couldn't open …" on a phone whose localStorage had 20 KB left of its 10 MB).
-export function rememberLastSong(key) { if (LINK_SONGS) return; try { localStorage.setItem("ff1roll-lastsong", key); } catch (err) { /* full or private: this launch only */ } }
+export function rememberLastSong(key) { if (LINK_SONGS || S.blind.quiet) return; try { localStorage.setItem("ff1roll-lastsong", key); } catch (err) { /* full or private: this launch only */ } }
 // a linked song is not "where you left off"
 // File ▾ → Open Recent (2026-10-01): a device-local "songs you've had open"
 // list — {key, title} so the menu never needs the catalog just to show a

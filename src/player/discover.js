@@ -19,6 +19,7 @@ import { PLAYER_SYSTEMS, playerQueueStart, playerSheetOpen, playerSheetRender, p
 import { listIsFav } from "./lists.js";
 import { CONSOLE_OF } from "../platform/storage.js";
 import { lanesSync } from "./lanes.js";
+import { blindCard } from "./blind.js";
 
 export const DISCOVER_DIR = "albums/discover/";
 export const DISCOVER_KEEP_KEY = "nr-player-kept";
@@ -146,7 +147,7 @@ export function renderDiscover(body) {
   play.addEventListener("click", () => discoverPlay(startQueue(), first.path));
   tx.append(el("span", "psdkicker", "Start here"), el("span", "psdherotitle", first.title), el("span", "psrowmeta", "by " + discoverMaker(first)), play);
   hero.append(trackCover(first), tx);
-  start.appendChild(hero);
+  start.append(hero, blindCard());
   body.appendChild(parts);
   const recent = discoverRecent();
   // on an iPad a shelf whose one cover is the song that plays would say it a third time (its own shelf and the bar do)
@@ -206,7 +207,7 @@ const keepLabel = (t, on) => on ? t.title + " is in your Library. Take it out" :
 
 export function discoverStrip() {
   const box = discEl("playercredit"); if (!box) return;
-  const t = discoverTrack(S.currentPath);
+  const t = S.blind.secret ? null : discoverTrack(S.currentPath); // a blind test's question is not named here either
   const key = t ? t.path + "|" + discoverKept(t.path) + "|" + discoverPlays() : "";
   if (S.discover.strip === key) return;
   S.discover.strip = key;
