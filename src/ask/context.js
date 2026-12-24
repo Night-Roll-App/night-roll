@@ -57,6 +57,8 @@ export function songTitleOfImpl(path) {
     const hit = songs.find(([, p]) => p === path);
     if (hit) return hit[0];
   }
+  const disc = S.discover.byPath.get(path); // a Discover track (player/discover.js) is in no catalog
+  if (disc) return disc.title;
   const base = path.split("/").pop().replace(/\.midi?$/i, "");
   try { // a draft may carry a typed title (rename / import naming)
     const d = JSON.parse(songLS.getItem("ff1roll-draft-" + path) || "null");

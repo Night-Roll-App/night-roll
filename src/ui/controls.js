@@ -91,6 +91,7 @@ export const CONTROLS = {
   playerstripmain: {aria: "Now playing — back to the music"}, // the Library's now-playing strip (player.js playerStrip)
   playerstripplay: {aria: "Play"},
   playerfav: {aria: "Add the playing song to favorites"}, // the dock's heart (player.js playerBar): aria-pressed + this aria
+  pcreditopen: {aria: "Licence of this song"}, pcreditkeep: {aria: "Keep this song in your Library"}, // the Retro Player's credit strip (player/discover.js): aria only
   recbtn: {aria: "Record onto the selected track"}, // an audio track selected: "Record the microphone…" (input/mic.js micRecLabel)
   // Export score / tab's sheet (session/export-score.js): the What row names the album/folder and its count; the button counts songs
   daGo: {label: "Download full mix", aria: null}, // Download audio's sheet (session/export-audio.js): the button says what and how many

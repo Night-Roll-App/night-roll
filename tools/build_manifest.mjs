@@ -32,7 +32,7 @@ function addAlbum(full, dirName) {
 function walk(dir) {
   for (const sub of readdirSync(dir).sort()) {
     const full = path.join(dir, sub);
-    if (!statSync(full).isDirectory() || sub === "songs") continue;
+    if (!statSync(full).isDirectory() || sub === "songs" || full === path.join(ALBUMS, "discover")) continue; // albums/discover: the Retro Player's own catalogue (tools/discover/build.mjs), never the song picker's
     addAlbum(full, sub);
     walk(full);
   }

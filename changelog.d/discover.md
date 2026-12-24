@@ -1,0 +1,2 @@
+- Retro Player: a new Discover tab holds songs that come with the app, picked by hand from composers who share their music freely. A fresh install opens there, and one tap plays with no connection. Songs are listed by system and by composer, with the ones played last on top.
+- Retro Player: while a Discover song plays, every voice has its own lane of notes on one screen; tap a voice to hear it alone. The song's name, composer, licence and source are always shown, a tap opens the licence, and Keep puts the song in the Library. The Library itself looks and works as before.

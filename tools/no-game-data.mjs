@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = process.env.NO_GAME_DATA_ROOT || path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 /** the repo's own, tiny, generated or free game-format files */
-export const ALLOW_PREFIXES = ["albums-demo/", "tests/fixtures/free/"];
+export const ALLOW_PREFIXES = ["albums-demo/", "tests/fixtures/free/", "albums/discover/"]; // albums/discover/: openly licensed, each file named in its catalogue.json (tests/discover-catalogue.test.mjs)
 export const MAX_BINARY = 1024 * 1024;
 
 const BANNED_EXT = new Set([

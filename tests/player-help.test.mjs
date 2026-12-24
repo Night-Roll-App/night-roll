@@ -54,7 +54,7 @@ test("help corpus: every tagged entry, parsed from help/help.html; import names 
   const by = Object.fromEntries(entries.map(e => [e.id, e]));
   for (const f of app.run("FORMATS").split(" · ")) assert.ok(by.import.body.includes(f), "the import entry names " + f);
   const actions = j(app.run("Object.keys(PLAYER_HELP_ACTIONS)"));
-  assert.deepEqual(actions, ["open_import", "open_folder_import", "show_up_next", "show_import_folder", "show_settings", "search_library", "library_by_system", "find_covers", "show_cover_settings", "show_most_played", "show_favorites", "show_playlists", "show_scopes"]);
+  assert.deepEqual(actions, ["open_import", "open_folder_import", "show_up_next", "show_import_folder", "show_settings", "search_library", "library_by_system", "find_covers", "show_cover_settings", "show_most_played", "show_favorites", "show_playlists", "show_discover", "show_scopes"]);
   for (const e of entries) {
     assert.ok(e.title.startsWith("Retro Player"), e.id);
     assert.ok(e.body.length > 80 && e.body.length < 1600, e.id + " is " + e.body.length + " chars");
@@ -253,7 +253,7 @@ test("help model: snapshots are the whole text so far; stale ids are ignored; a 
 
 test("Help tab: replaces About (anything still holding \"about\" opens Help); asking shows the answer with the entry's chip; a source question gets the fixed answer without the model", async () => {
   const {app, asks, snapshot, of} = await shellApp();
-  assert.deepEqual(j(app.run("PLAYER_TABS")), ["library", "playlists", "queue", "tracks", "settings", "help"]);
+  assert.deepEqual(j(app.run("PLAYER_TABS")), ["discover", "library", "playlists", "queue", "tracks", "settings", "help"]);
   app.run('S.player.tab = "about"; playerSheetRender()');
   assert.equal(app.run("S.player.tab"), "help", "a stored \"about\" is Help now");
   app.run('playerSheetOpen("about")');

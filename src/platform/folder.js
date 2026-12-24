@@ -202,7 +202,7 @@ export function repoRefresh(key, net, had) {
 // What the packaged app carries under albums/ (tools/package.mjs ALLOWED_ALBUM_DIRS): the Starters, and Night Roll's
 // own three albums (tools/demo-albums/bundle.mjs: his songs and the annotations that voice them, played by the synth
 // as Night Roll plays them) — read-only, listed from the bundle's manifest, never a draft.
-export const BUNDLED_DIRS = ["albums/starters/", "albums/originals/lantern-keep/", "albums/originals/pocket-tides/", "albums/originals/glass-meridian/"];
+export const BUNDLED_DIRS = ["albums/starters/", "albums/originals/lantern-keep/", "albums/originals/pocket-tides/", "albums/originals/glass-meridian/", "albums/discover/"]; // albums/discover/: the Retro Player's bundle only (player/discover.js)
 export function bundledPath(path) { return BUNDLED_DIRS.some(d => String(path || "").startsWith(d)); }
 export async function restoreFolder() { // boot: the remembered folder, or the OPFS sandbox on request
   try {

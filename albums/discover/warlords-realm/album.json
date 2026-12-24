@@ -1,0 +1,55 @@
+{
+ "title": "Warlord's Realm",
+ "artist": "TechEmporium",
+ "composer": "TechEmporium",
+ "songs": {
+  "city": "City",
+  "forest": "Forest",
+  "desert": "Desert",
+  "ice-citadel": "Ice Citadel",
+  "combat-major-boss": "Combat - Major Boss",
+  "closing-credits": "Closing Credits"
+ },
+ "nsf": {
+  "local": true,
+  "vault": "discover/warlords-realm/warlords-realm.nsf",
+  "tracks": {
+   "city": {
+    "n": 5,
+    "secs": 38.336256000000006,
+    "track": 1,
+    "vault": "discover/warlords-realm/warlords-realm.nsf"
+   },
+   "forest": {
+    "n": 6,
+    "secs": 38.868704,
+    "track": 2,
+    "vault": "discover/warlords-realm/warlords-realm.nsf"
+   },
+   "desert": {
+    "n": 15,
+    "secs": 23.960160000000002,
+    "track": 3,
+    "vault": "discover/warlords-realm/warlords-realm.nsf"
+   },
+   "ice-citadel": {
+    "n": 20,
+    "secs": 47.920320000000004,
+    "track": 4,
+    "vault": "discover/warlords-realm/warlords-realm.nsf"
+   },
+   "combat-major-boss": {
+    "n": 23,
+    "secs": 19.168128000000003,
+    "track": 5,
+    "vault": "discover/warlords-realm/warlords-realm.nsf"
+   },
+   "closing-credits": {
+    "n": 27,
+    "secs": 69.71741,
+    "track": 6,
+    "vault": "discover/warlords-realm/warlords-realm.nsf"
+   }
+  }
+ }
+}

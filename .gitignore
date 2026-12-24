@@ -13,3 +13,6 @@ scratch/
 !albums-demo/*
 # free fixtures (CC0/MIT, tests/fixtures/free/LICENSES.md): the import tests need them in CI
 !tests/fixtures/free/**
+# Discover's songs: openly licensed, each named in albums/discover/catalogue.json (tools/discover/build.mjs writes them)
+!albums/discover/**/*.nsf
+!albums/discover/**/*.gbs

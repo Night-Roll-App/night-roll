@@ -1026,7 +1026,7 @@ export function coversStart() {
 // path, so playerGames lists it as pub: and loc: alike) is one game, the published one
 export function coverGames(games = playerGames()) {
   const dirs = new Set(games.filter(g => !g.local && g.dir).map(g => g.dir));
-  return games.filter(g => g.system && !g.house && COVER_SYSTEM_RULES[g.system] && !(g.local && dirs.has(g.folder)));
+  return games.filter(g => g.system && !g.house && !g.discover && COVER_SYSTEM_RULES[g.system] && !(g.local && dirs.has(g.folder)));
 }
 export function coverGameOfFolder(folder, games = playerGames()) { // the game this folder is (an import: its folder; a published album: its dir)
   return coverGames(games).find(g => (g.local ? g.folder : g.dir) === folder) || null;

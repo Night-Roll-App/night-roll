@@ -1,0 +1,335 @@
+{
+ "v": 1,
+ "start": "albums/discover/tobu-tobu-girl/plains.mid",
+ "licences": {
+  "CC0-1.0": {
+   "name": "CC0 1.0 Universal",
+   "short": "CC0 1.0",
+   "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "plain": "The composer gave up their rights to this music. Anyone may use it for anything."
+  },
+  "CC-BY-4.0": {
+   "name": "Creative Commons Attribution 4.0 International",
+   "short": "CC BY 4.0",
+   "url": "https://creativecommons.org/licenses/by/4.0/",
+   "plain": "Anyone may use and share this music, as long as they name the composer and the licence and say what they changed."
+  },
+  "MIT": {
+   "name": "MIT License",
+   "short": "MIT",
+   "url": "https://opensource.org/license/mit",
+   "plain": "Anyone may use and share this music, as long as the notice below stays with it."
+  }
+ },
+ "sets": [
+  {
+   "id": "warlords-realm",
+   "title": "Warlord's Realm",
+   "maker": "TechEmporium",
+   "system": "nes"
+  },
+  {
+   "id": "tobu-tobu-girl",
+   "title": "Tobu Tobu Girl",
+   "maker": "potato-tan",
+   "system": "game-boy"
+  },
+  {
+   "id": "free-vgms",
+   "title": "Free VGMs",
+   "maker": "Safety Stoat Studios",
+   "system": "genesis"
+  }
+ ],
+ "tracks": [
+  {
+   "path": "albums/discover/warlords-realm/city.mid",
+   "title": "City",
+   "set": "warlords-realm",
+   "licence": "MIT",
+   "notice": "notices/warlords-realm-mit.txt",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/warlords-realm-page.html",
+    "licences/warlords-realm-license.txt",
+    "licences/warlords-realm-credits.txt"
+   ],
+   "from": "warlords-realm.nsfe",
+   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
+   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
+   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+  },
+  {
+   "path": "albums/discover/warlords-realm/forest.mid",
+   "title": "Forest",
+   "set": "warlords-realm",
+   "licence": "MIT",
+   "notice": "notices/warlords-realm-mit.txt",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/warlords-realm-page.html",
+    "licences/warlords-realm-license.txt",
+    "licences/warlords-realm-credits.txt"
+   ],
+   "from": "warlords-realm.nsfe",
+   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
+   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
+   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+  },
+  {
+   "path": "albums/discover/warlords-realm/desert.mid",
+   "title": "Desert",
+   "set": "warlords-realm",
+   "licence": "MIT",
+   "notice": "notices/warlords-realm-mit.txt",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/warlords-realm-page.html",
+    "licences/warlords-realm-license.txt",
+    "licences/warlords-realm-credits.txt"
+   ],
+   "from": "warlords-realm.nsfe",
+   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
+   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
+   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+  },
+  {
+   "path": "albums/discover/warlords-realm/ice-citadel.mid",
+   "title": "Ice Citadel",
+   "set": "warlords-realm",
+   "licence": "MIT",
+   "notice": "notices/warlords-realm-mit.txt",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/warlords-realm-page.html",
+    "licences/warlords-realm-license.txt",
+    "licences/warlords-realm-credits.txt"
+   ],
+   "from": "warlords-realm.nsfe",
+   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
+   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
+   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+  },
+  {
+   "path": "albums/discover/warlords-realm/combat-major-boss.mid",
+   "title": "Combat - Major Boss",
+   "set": "warlords-realm",
+   "licence": "MIT",
+   "notice": "notices/warlords-realm-mit.txt",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/warlords-realm-page.html",
+    "licences/warlords-realm-license.txt",
+    "licences/warlords-realm-credits.txt"
+   ],
+   "from": "warlords-realm.nsfe",
+   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
+   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
+   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+  },
+  {
+   "path": "albums/discover/warlords-realm/closing-credits.mid",
+   "title": "Closing Credits",
+   "set": "warlords-realm",
+   "licence": "MIT",
+   "notice": "notices/warlords-realm-mit.txt",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/warlords-realm-page.html",
+    "licences/warlords-realm-license.txt",
+    "licences/warlords-realm-credits.txt"
+   ],
+   "from": "warlords-realm.nsfe",
+   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
+   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
+   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+  },
+  {
+   "path": "albums/discover/tobu-tobu-girl/plains.mid",
+   "title": "Plains",
+   "set": "tobu-tobu-girl",
+   "licence": "CC-BY-4.0",
+   "notice": "notices/cc-by-4.0.txt",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/tobutobugirl-readme.txt",
+    "licences/tobutobugirl-page.html"
+   ],
+   "from": "plains.mml",
+   "sha256": "3074e0f8f2a2cb6081e404f34a056a2f7fc44788991e6bdd6333780826704319",
+   "file": "albums/discover/tobu-tobu-girl/plains.gbs",
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+  },
+  {
+   "path": "albums/discover/tobu-tobu-girl/clouds.mid",
+   "title": "Clouds",
+   "set": "tobu-tobu-girl",
+   "licence": "CC-BY-4.0",
+   "notice": "notices/cc-by-4.0.txt",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/tobutobugirl-readme.txt",
+    "licences/tobutobugirl-page.html"
+   ],
+   "from": "clouds.mml",
+   "sha256": "69a716f71ea63762fb303c3972a8338cfdc67ec40a0accc2c81f787fc292b4de",
+   "file": "albums/discover/tobu-tobu-girl/clouds.gbs",
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+  },
+  {
+   "path": "albums/discover/tobu-tobu-girl/space.mid",
+   "title": "Space",
+   "set": "tobu-tobu-girl",
+   "licence": "CC-BY-4.0",
+   "notice": "notices/cc-by-4.0.txt",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/tobutobugirl-readme.txt",
+    "licences/tobutobugirl-page.html"
+   ],
+   "from": "space.mml",
+   "sha256": "e97fcc25ffb61ed27d3d9ce3edcb8a8b652a487a432a79dcb2dd88aafbcba408",
+   "file": "albums/discover/tobu-tobu-girl/space.gbs",
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+  },
+  {
+   "path": "albums/discover/tobu-tobu-girl/main-menu.mid",
+   "title": "Main Menu",
+   "set": "tobu-tobu-girl",
+   "licence": "CC-BY-4.0",
+   "notice": "notices/cc-by-4.0.txt",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/tobutobugirl-readme.txt",
+    "licences/tobutobugirl-page.html"
+   ],
+   "from": "mainmenu.mml",
+   "sha256": "ddbb25f58101b2482fafd46f795086ed0dd2619b7e5e64a5af2dfc5a5b867bc1",
+   "file": "albums/discover/tobu-tobu-girl/main-menu.gbs",
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+  },
+  {
+   "path": "albums/discover/tobu-tobu-girl/minigame.mid",
+   "title": "Minigame",
+   "set": "tobu-tobu-girl",
+   "licence": "CC-BY-4.0",
+   "notice": "notices/cc-by-4.0.txt",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/tobutobugirl-readme.txt",
+    "licences/tobutobugirl-page.html"
+   ],
+   "from": "minigame.mml",
+   "sha256": "5ba7be412d68faa76910a5a85dbbd30076ff86b11db605bc19ded2a97734bd56",
+   "file": "albums/discover/tobu-tobu-girl/minigame.gbs",
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+  },
+  {
+   "path": "albums/discover/free-vgms/the-boneyards.mid",
+   "title": "The Boneyards",
+   "set": "free-vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/free-vgms-license.txt",
+    "licences/free-vgms-page.html"
+   ],
+   "from": "level_4_the_boneyards.vgm",
+   "sha256": "4cc12ce8d966f83ec1241cc08d17c0a63573d991e749fc527f8b98d8cd88a6bc",
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+  },
+  {
+   "path": "albums/discover/free-vgms/body-beats.mid",
+   "title": "Body Beats",
+   "set": "free-vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/free-vgms-license.txt",
+    "licences/free-vgms-page.html"
+   ],
+   "from": "level_5_body_beats.vgm",
+   "sha256": "3bc246b508ccfc64b9d2263b35bd69cfbcc9c835899e186c19c11ddc1121932e",
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+  },
+  {
+   "path": "albums/discover/free-vgms/no-kind-of-silence.mid",
+   "title": "No Kind of Silence",
+   "set": "free-vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/free-vgms-license.txt",
+    "licences/free-vgms-page.html"
+   ],
+   "from": "level_6_no_kind_of_silence.vgm",
+   "sha256": "0e7f818d5bb1229f9862697e11a0543435a16091ce492286decda00d502ff73f",
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+  },
+  {
+   "path": "albums/discover/free-vgms/disco-farm.mid",
+   "title": "Disco Farm",
+   "set": "free-vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/free-vgms-license.txt",
+    "licences/free-vgms-page.html"
+   ],
+   "from": "level_2_disco_farm.vgm",
+   "sha256": "d2ff1352e91bb4d264b55792bc84b5bb94b6e2edd63a2ed73dd405d0638af1c9",
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+  },
+  {
+   "path": "albums/discover/free-vgms/salsa-in-space.mid",
+   "title": "Salsa in Space",
+   "set": "free-vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/free-vgms-license.txt",
+    "licences/free-vgms-page.html"
+   ],
+   "from": "salsa_in_space.vgm",
+   "sha256": "39b4da3a3bf6f8a5b527ce690cadba866e2acee0ad2cdf323806c1b57bd43540",
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+  },
+  {
+   "path": "albums/discover/free-vgms/town.mid",
+   "title": "Town",
+   "set": "free-vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "got": "2026-12-24",
+   "copies": [
+    "licences/free-vgms-license.txt",
+    "licences/free-vgms-page.html"
+   ],
+   "from": "town.vgm",
+   "sha256": "a273ab9264ac092748d71c095c422cadd2bb09f6eacfdf64b16d120941c75061",
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+  }
+ ]
+}

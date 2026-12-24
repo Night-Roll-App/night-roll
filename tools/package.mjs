@@ -58,15 +58,20 @@ const STORE_TEXT =/\.(html|js|mjs|json|md|txt|css|webmanifest|svg|xml)$|^[^.]+$/
 // game-audio files; a .mid is music too unless it is one of the starters
 const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gbs|gsf|minigsf|vgm|vgz|gym|2sf|ncsf|ssf|dsf|hes|kss|ay|sap|mod|xm|it|s3m|vab|seq|psarc|wem|sng|mid|midi|wav|m4a|mp3|ogg|flac|caf|aif|aiff|opus)$/i;
 // the same list is in every store app's tools/check-release.sh; rendered audio (wav m4a ...) ships only at an exact path here
-const ALLOWED_AUDIO_PATHS = []; // none today: Night Roll's own albums are .mid + annotations, played by the app's synth
+// --player: the chip files of Discover (albums/discover/catalogue.json: openly licensed, each with its licence copy; tests/
+// discover-catalogue.test.mjs); no other edition ships them. Night Roll's own albums are .mid + annotations, played by the synth
+const DISCOVER_DIR = "albums/discover";
+const DISCOVER = PLAYER && existsSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json")) ? JSON.parse(readFileSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json"), "utf8")) : {sets: [], tracks: []};
+const DISCOVER_SONGS = new Set(DISCOVER.tracks.map(t => t.path));
+const ALLOWED_AUDIO_PATHS = [...new Set(DISCOVER.tracks.map(t => t.file).filter(Boolean))];
 // Night Roll's own albums (tools/demo-albums/bundle.mjs; Josh, 2026-12-03: his songs ship as the default library)
-const ALLOWED_ALBUM_DIRS = ["albums/starters", "albums/originals/lantern-keep", "albums/originals/pocket-tides", "albums/originals/glass-meridian"]; // = src/platform/folder.js BUNDLED_DIRS
+const ALLOWED_ALBUM_DIRS = ["albums/starters", "albums/originals/lantern-keep", "albums/originals/pocket-tides", "albums/originals/glass-meridian", ...(PLAYER ? [DISCOVER_DIR] : [])]; // = src/platform/folder.js BUNDLED_DIRS
 // --player: of vendor/soundfonts (36 instruments, 83 MB) only the files the bundled albums' own track: annotations
 // name ship (tools/demo-albums/voices.mjs; Josh, 2026-12-03) — the player has no voice menu and an import never uses
 // one. A voice with no file, or a game:/sf2: voice, fails the build there. The editor's bundles keep the whole set.
 const SOUNDFONT_DIR = path.join(ROOT, "vendor", "soundfonts");
 let PLAYER_VOICES = [];
-if (PLAYER) try { PLAYER_VOICES = voicesUsed(ALLOWED_ALBUM_DIRS); } catch (err) { console.error("SHIP GUARD FAILED:\n  " + (err && err.message || err)); process.exit(1); }
+if (PLAYER) try { PLAYER_VOICES = voicesUsed(ALLOWED_ALBUM_DIRS.concat(DISCOVER.sets.map(s => DISCOVER_DIR + "/" + s.id))); } catch (err) { console.error("SHIP GUARD FAILED:\n  " + (err && err.message || err)); process.exit(1); }
 const SOUNDFONT_SKIP = PLAYER ? readdirSync(SOUNDFONT_DIR).filter(f => f.endsWith(".json") && !PLAYER_VOICES.some(v => v.file + ".json" === f)).map(f => path.join(SOUNDFONT_DIR, f)) : [];
 const FORBIDDEN = /final[-_ ]?fantasy|mega[-_ ]?man|tmnt|teenage mutant|nintendo|capcom|konami|square ?enix|castlevania|zelda|metroid/i;
 const TOP_FILES = ["index.html", "sw.js", "app.webmanifest", "404.html", "LICENSE"];
@@ -351,7 +356,7 @@ if (!CHECK_ONLY) {
   if (STORE) STORE_JS_REWRITES.forEach(([re], i) => { if (!STORE_JS_HITS[i]) fail("store: the src/ wording rewrite " + re + " matched nothing (the string changed? update STORE_JS_REWRITES)"); });
   if (STORE) STORE_HTML_REWRITES.forEach(([re], i) => { if (!HTML_REWRITE_HITS[i]) fail("store: the wording rewrite " + re + " matched nothing (the sentence changed? update STORE_HTML_REWRITES)"); });
   mkdirSync(path.join(OUT, "albums"), {recursive: true});
-  for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)));
+  for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)), [path.join(ROOT, DISCOVER_DIR, "licences")]); // the saved pages stay in the repo; each licence's text ships in notices/
   writeFileSync(path.join(OUT, "albums", "manifest.json"), JSON.stringify(shipManifest, null, 1) + "\n");
   let commit = "unknown"; try { commit = execSync("git rev-parse --short HEAD", {cwd: ROOT}).toString().trim(); } catch (err) { /* no git */ }
   writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
@@ -436,7 +441,8 @@ for (const href of STYLESHEETS) {
 if (!CHECK_ONLY) {
   const listed = new Set(shipManifest.flatMap(a => a.songs.map(s => s.path)));
   for (const p of listed) if (!existsSync(path.join(OUT, p))) fail("manifest lists a song that is not in the output: " + p);
-  for (const f of files) { const r = rel(f); if (/^albums\/.*\.midi?$/i.test(r) && !listed.has(r)) fail("song in the output but not in the manifest: " + r); }
+  for (const p of DISCOVER_SONGS) if (!existsSync(path.join(OUT, p))) fail("the Discover catalogue lists a song that is not in the output: " + p);
+  for (const f of files) { const r = rel(f); if (/^albums\/.*\.midi?$/i.test(r) && !listed.has(r) && !DISCOVER_SONGS.has(r)) fail("song in the output but not in the manifest: " + r); }
 }
 for (const a of manifest) for (const s of a.songs || []) if (/^albums\/compositions\//.test(s.path) && shipManifest.includes(a)) fail("Josh's compositions must not ship: " + s.path);
 

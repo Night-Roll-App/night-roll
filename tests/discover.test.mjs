@@ -1,0 +1,95 @@
+// tests/discover.test.mjs — the Retro Player's Discover tab (retro-player#28, src/player/discover.js, lanes.js): rows by
+// system and by composer, Keep (the Library changes only by it), Recently played, one tap to play, the credit strip, one
+// voice alone, and that a page with nothing imported opens there.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createApp } from "./harness.mjs";
+
+const CAT = JSON.parse(readFileSync("albums/discover/catalogue.json", "utf8"));
+const J = (app, expr) => JSON.parse(app.run("JSON.stringify(" + expr + ")"));
+async function page(opts = {}) {
+  const app = await createApp({edition: "player", ...opts});
+  app.context.__cat = JSON.stringify(CAT);
+  app.run(`discoverCatalogueSet(JSON.parse(__cat)); S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`);
+  return app;
+}
+const A = CAT.tracks[0], B = CAT.tracks.find(t => t.set !== A.set);
+
+test("discover: rows by system and by composer hold every track once", async () => {
+  const app = await page();
+  for (const f of ["discoverBySystem()", "discoverByMaker()"]) {
+    const rows = J(app, f);
+    assert.ok(rows.length >= 2, f);
+    assert.deepEqual(rows.flatMap(r => r.tracks.map(t => t.path)).sort(), CAT.tracks.map(t => t.path).sort(), f);
+  }
+  assert.ok(J(app, "discoverBySystem()").every(r => J(app, "PLAYER_SYSTEMS.map(s => s.label)").includes(r.label)), "the Library's own names");
+});
+
+test("discover: the Library holds only what is kept, under its system; taken out again it is gone; a relaunch keeps it", async () => {
+  const app = await page();
+  const lib = () => J(app, "playerGames().map(g => [g.title, g.system, g.songs.map(s => s[1])])");
+  const before = lib();
+  assert.deepEqual(before, [["Starters", "", ["albums/starters/fur-elise.mid"]]]);
+  app.run(`discoverKeep(${JSON.stringify(A.path)}, true)`);
+  const set = CAT.sets.find(s => s.id === A.set), label = J(app, "PLAYER_SYSTEMS").find(s => s.dir === set.system).label;
+  assert.deepEqual(lib().find(g => g[0] === set.title), [set.title, label, [A.path]]);
+  assert.ok(J(app, `playerFilter(playerGames(), ${JSON.stringify(label)}).map(g => g.title)`).includes(set.title), "the system's name finds it");
+  assert.deepEqual(J(app, "JSON.parse(localStorage.getItem(DISCOVER_KEEP_KEY))"), [A.path]);
+  app.run(`discoverKeep(${JSON.stringify(A.path)}, false)`);
+  assert.deepEqual(lib(), before);
+  assert.equal(app.run(`discoverKeep("albums/starters/fur-elise.mid", true)`), false, "only Discover tracks");
+});
+
+test("discover: a track not kept still has its set in the bar and in Up next, and its title", async () => {
+  const app = await page();
+  assert.equal(app.run(`playerGameOf(${JSON.stringify(A.path)}).title`), CAT.sets.find(s => s.id === A.set).title);
+  assert.equal(app.run(`songTitleOfImpl(${JSON.stringify(A.path)})`), A.title);
+  assert.equal(app.run(`gameOfPath(playerGames(), ${JSON.stringify(A.path)})`), null);
+  assert.equal(app.run(`listsResolve(playerAllGames(), [${JSON.stringify(A.path)}]).length`), 1, "a heart or a playlist keeps showing it");
+});
+
+test("discover: Recently played is Discover's own, newest first; the Library's Recent is not touched", async () => {
+  const app = await page();
+  app.run(`songLS.setItem("ff1roll-recent", JSON.stringify([{key: ${JSON.stringify(B.path)}}, {key: "albums/starters/fur-elise.mid"}, {key: ${JSON.stringify(A.path)}}]))`);
+  assert.deepEqual(J(app, "discoverRecent().map(t => t.path)"), [B.path, A.path]);
+});
+
+test("discover: a tap lines up that row, starting at the track", async () => {
+  const app = await page();
+  const row = CAT.tracks.filter(t => t.set === A.set), at = row[1];
+  app.run(`discoverPlay(discoverTracks().filter(t => t.set === ${JSON.stringify(A.set)}), ${JSON.stringify(at.path)}); 0`);
+  assert.deepEqual(J(app, "S.albumRun.list.map(s => s[1])"), row.map(t => t.path));
+  assert.equal(app.run("S.albumRun.idx"), 1);
+  assert.equal(app.run("S.player.queueSrc.kind"), "one");
+});
+
+test("discover: a tap on a voice plays it alone, another moves it there, a second tap brings all back", async () => {
+  const app = await page();
+  app.run(`S.song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [0, 1, 2].map(i => ({name: "v" + i, notes: [{t: 0, d: 480, p: 60 + i, v: 80}]}))};
+    S.trackState = S.song.tracks.map(() => ({muted: false, solo: false})); S.lanes.cells = [0, 1, 2].map(ti => ({ti, name: "v" + ti, el: document.createElement("button"), lane: laneNotes(S.song, ti), y: 0, h: 60})); S.trackState[1].muted = true;`);
+  const heard = () => J(app, "[0, 1, 2].map(i => trackAudible(i))");
+  app.run("laneTap(1)"); assert.deepEqual(heard(), [false, true, false]); assert.equal(app.run("laneSolo()"), 1);
+  app.run("laneTap(2)"); assert.deepEqual(heard(), [false, false, true]);
+  app.run("laneTap(2)"); assert.deepEqual(heard(), [true, true, true]); assert.equal(app.run("laneSolo()"), -1);
+});
+
+test("discover: the notes in view are found from a long note's reach back", async () => {
+  const app = await page();
+  app.run(`globalThis.__l = laneNotes({ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{notes: [{t: 0, d: 9600, p: 40}, {t: 960, d: 480, p: 60}, {t: 9600, d: 480, p: 64}, {t: 1920, d: 1, p: 1, gone: true}]}]}, 0)`);
+  assert.deepEqual(J(app, "laneInView(__l, 5, 9).map(n => n.p)"), [40]);
+  assert.deepEqual(J(app, "laneInView(__l, 0, 2).map(n => n.p)"), [40, 60]);
+  assert.deepEqual(J(app, "[__l.lo, __l.hi, lanePitch(__l, 40), lanePitch(__l, 64)]"), [40, 64, 0, 1]);
+});
+
+test("discover: the lanes and the credit show for a Discover track only", async () => {
+  const app = await page();
+  app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: []}; S.songKey = S.currentPath = ${JSON.stringify(A.path)}; discoverStrip()`);
+  assert.equal(app.run("lanesWanted()"), true);
+  assert.equal(app.el("playercredit").hidden, false);
+  const strip = app.el("pcredittitle").textContent + " " + app.el("pcreditlic").textContent + " " + app.el("pcreditsrc").textContent;
+  for (const w of [A.title, CAT.sets.find(s => s.id === A.set).maker, CAT.licences[A.licence].short, A.source.replace(/^https?:\/\//, "")]) assert.ok(strip.includes(w), w + " in " + strip);
+  app.run(`S.songKey = S.currentPath = "albums/starters/fur-elise.mid"; discoverStrip()`);
+  assert.equal(app.run("lanesWanted()"), false);
+  assert.equal(app.el("playercredit").hidden, true);
+});
