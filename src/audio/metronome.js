@@ -160,10 +160,13 @@ export function metHalt() {
   document.getElementById("metbtn").classList.remove("active");
   document.querySelectorAll("#metbeats .metbeat").forEach(el => el.classList.remove("now"));
 }
+// with the song the clicks take its tempo: the panel's own number would be a wrong one there
+export function metBpmLabel() { document.getElementById("metbpmlbl").textContent = met.follow === "free" ? met.bpm + " bpm" : "the song's tempo"; }
 export function applyMetMode() {
   const f = met.follow;
   document.getElementById("metnudgewrap").style.display = f === "trial" ? "" : "none";
   document.getElementById("metbpm").disabled = f !== "free";
+  metBpmLabel();
   document.getElementById("metnum").disabled = f === "follow";
   document.getElementById("metden").disabled = f === "follow";
   document.getElementById("metsub").disabled = f !== "free"; // subs are free-run only

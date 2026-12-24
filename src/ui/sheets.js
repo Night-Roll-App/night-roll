@@ -147,7 +147,7 @@ import { drAutoBackbone, drBackboneKeys } from "../gen/drummer.js";
 import { AROUND_LAYERS } from "../gen/around.js";
 import { MARCH_BOOK, marchFitsMeter } from "../gen/march.js";
 import { audNext, audReplay, audLabel, audUi, audRemove } from "./audition.js";
-import { longPress, trackPickJustHeld } from "./groups.js";
+import { longPress, trackPickJustHeld, tapAndHold, menuArrow } from "./groups.js";
 import { fingerprintOldDrafts } from "../sync/publish.js";
 import { askCommitLog } from "../ask/bridge.js";
 import { openDraft } from "../session/song.js";
@@ -176,6 +176,7 @@ import { jobsOnChange } from "../model/jobs.js";
 import { met } from "../audio/metronome.js";
 import { metBuildCells } from "../audio/metronome.js";
 import { applyMetMode } from "../audio/metronome.js";
+import { metBpmLabel } from "../audio/metronome.js";
 import { metHalt } from "../audio/metronome.js";
 import { metStart } from "../audio/metronome.js";
 import { songRegionRight } from "./chrome.js";
@@ -1699,18 +1700,18 @@ export function initSheets2() {
     document.getElementById("metden").value = String(met.den);
     document.getElementById("metsub").value = String(met.sub);
     document.getElementById("metbpm").value = String(met.bpm);
-    document.getElementById("metbpmlbl").textContent = met.bpm + " bpm";
+    metBpmLabel();
     document.getElementById("metfollow").value = met.follow;
     document.getElementById("metcountin").checked = !!met.countIn;
     metBuildCells();
     applyMetMode();
   }
-  // ⏱ is a one-tap click toggle, the DAW habit (Logic's K); ⚙ beside it opens
-  // the settings (Josh, 2026-09-29: three taps to turn the click on was too many)
-  document.getElementById("metbtn").addEventListener("click", () => met.on ? metHalt() : metStart());
-  document.getElementById("metcfg").addEventListener("click", () => {
+  // ⏱ is a one-tap click toggle, the DAW habit (Logic's K; Josh, 2026-09-29:
+  // three taps to turn the click on was too many); the ▾ joined to it, a hold
+  // or a right-click opens its panel (to-do #2639: a gear there read as the app's Settings)
+  const metOpen = () => {
     const sheet = document.getElementById("metsheet");
-    if (sheet.classList.contains("on")) { sheet.classList.remove("on"); return; }
+    if (sheet.classList.contains("on")) return;
     const r = document.getElementById("metbtn").getBoundingClientRect();
     sheet.style.top = (r.bottom + 6) + "px";
     metMirrorSong();
@@ -1720,13 +1721,16 @@ export function initSheets2() {
       const w = sheet.offsetWidth;
       sheet.style.left = Math.max(6, Math.min(r.right - w, songRegionRight() - w - 6)) + "px";
     });
-  });
+  };
+  tapAndHold(document.getElementById("metbtn"), () => met.on ? metHalt() : metStart(), metOpen);
+  menuArrow(document.getElementById("metmenu"), "metronome", metOpen,
+    () => document.getElementById("metsheet").classList.contains("on"), () => document.getElementById("metsheet").classList.remove("on"));
   document.getElementById("metclose").addEventListener("click", () =>
     document.getElementById("metsheet").classList.remove("on")); // panel closes; the click keeps going
   document.getElementById("metgo").addEventListener("click", () => met.on ? metHalt() : metStart());
   document.getElementById("metbpm").addEventListener("input", e => {
     met.bpm = +e.target.value;
-    document.getElementById("metbpmlbl").textContent = met.bpm + " bpm";
+    metBpmLabel();
     metSave();
   });
   document.getElementById("metnum").addEventListener("change", e => {
@@ -1770,7 +1774,7 @@ export function initSheets2() {
       const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
       met.bpm = Math.max(30, Math.min(260, Math.round(60000 / avg)));
       document.getElementById("metbpm").value = String(met.bpm);
-      document.getElementById("metbpmlbl").textContent = met.bpm + " bpm";
+      metBpmLabel();
       metSave();
     }
   });

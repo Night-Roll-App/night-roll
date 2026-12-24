@@ -11209,15 +11209,15 @@ test("✦ AI: a stream cut before the first byte is not 'not delivered' — the 
   }
 });
 
-test("⏱ toggles the click in one tap; ⚙ opens the settings", async () => {
+test("⏱ toggles the click in one tap; its ▾ opens the panel", async () => {
   run(`globalThis.__realStart = metStart; globalThis.__realHalt = metHalt; metStart = async () => { met.on = true; }; metHalt = () => { met.on = false; }; met.on = false;`);
   try {
     run(`document.getElementById("metbtn").dispatchEvent({type: "click"});`);
     assert.equal(val(`met.on`), true, "one tap: on");
     run(`document.getElementById("metbtn").dispatchEvent({type: "click"});`);
     assert.equal(val(`met.on`), false, "second tap: off");
-    run(`document.getElementById("metcfg").dispatchEvent({type: "click"});`);
-    assert.equal(val(`document.getElementById("metsheet").classList.contains("on")`), true, "⚙ opens the settings");
+    run(`document.getElementById("metmenu").dispatchEvent({type: "click"});`);
+    assert.equal(val(`document.getElementById("metsheet").classList.contains("on")`), true, "▾ opens the panel");
   } finally { run(`metStart = __realStart; metHalt = __realHalt; document.getElementById("metsheet").classList.remove("on"); met.on = false;`); }
 });
 
@@ -18393,9 +18393,9 @@ test("loop seam controls: ⟲ sets the seam without playing, ■ keeps it, ⟲ a
   const t = await seamApp();
   const { a, arun } = t, aval = c => t.aval(c);
   const ask = async c => JSON.parse(JSON.stringify(await a.run(c)));
-  // no loop: annotation — ⟲ is hidden; an armed ruler span shows + span
+  // no loop: annotation — ⟲ is the ruler loop's on / off; an armed ruler span shows + span
   arun(`seamUiUpdate();`);
-  assert.equal(a.el("seambtn").style.display, "none", "no loop: no ⟲");
+  assert.equal(a.el("seambtn").style.display, "", "⟲ and its menu are on every song (to-do #2639)");
   assert.equal(a.el("seamaddbtn").style.display, "", "+ span keeps its place with no span armed (#1158: a ruler tap must not move the transport)");
   assert.equal(a.el("seamaddbtn").style.visibility, "hidden", "…but is hidden and inert");
   assert.equal(a.el("seamaddbtn").disabled, true);

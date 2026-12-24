@@ -1,7 +1,7 @@
 // Track groups (Josh #1181/#1183/#1345; option B of the 2026-11-27 mockups,
 // docs/plans/2026-12-01-track-groups.md). A group is a name on each member's
 // track: annotation (`group=Melody`, or `group="Lead Guitar"` when it has spaces), so it syncs, publishes and undoes like H.
-// One group per track. Select mode (hold a chip, or the ☐ chip) ticks several
+// One group per track. Select mode (the ☐ chip, or Select several in a chip's menu) ticks several
 // tracks; its strip groups them or hides / mutes / solos them together.
 // "Show only" is a VIEW (S.viewOnly): this session, never a track: annotation,
 // cleared when a song opens (Josh, 2026-12-01: it used to write hide=1 on every
@@ -310,6 +310,52 @@ export function longPress(el, fn) {
   el.addEventListener("contextmenu", e => { e.preventDefault(); cancel(); S.trackPickLpAt = Date.now(); fn(); });
 }
 
+// Every control with a menu works one way (nr style guide "Tap, hold and ▾",
+// to-do #2639): a tap does its one main thing; a hold, a right-click or the ▾
+// joined to it opens its menu, the same one. `menu` must open, never toggle: a
+// touch screen can report one hold as both a long press and a contextmenu.
+// The click that ends a hold is swallowed however long the hold was, also when
+// it lands on a button inside el (a chip's M / S).
+export function tapAndHold(el, tap, menu) {
+  let held = false, was = false;
+  const swallow = e => {
+    if (e.heldClick) return true;
+    if (!held) return false;
+    held = false; e.heldClick = true;
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    if (e.preventDefault) e.preventDefault();
+    return true;
+  };
+  el.addEventListener("pointerdown", () => { held = false; }, {capture: true});
+  el.addEventListener("click", swallow, {capture: true});
+  // only a hold has a click to swallow: a right-click (or the menu key) sends none, and the next Enter must still count
+  el.addEventListener("contextmenu", () => { was = held; }, {capture: true});
+  longPress(el, () => { held = true; menu(); });
+  el.addEventListener("contextmenu", () => { held = was; });
+  el.addEventListener("click", e => { if (!swallow(e)) tap(e); });
+}
+// the ▾ half: opens the menu, or closes it when it is the open one
+export function menuArrow(el, name, menu, isOpen, close) {
+  el.dataset.menu = name;
+  el.addEventListener("pointerdown", e => e.stopPropagation()); // its press is not a hold of the chip it sits in
+  el.addEventListener("click", e => { e.stopPropagation(); if (isOpen()) close(); else menu(); });
+  el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); menu(); });
+  return el;
+}
+// a chip's ▾ is a span: a <button> cannot sit in a role=button chip
+export function chipArrow(name, label, menu, isOpen, close) {
+  const a = document.createElement("span");
+  a.className = "menuarrow";
+  a.textContent = "▾";
+  a.setAttribute("role", "button");
+  a.setAttribute("aria-haspopup", "menu");
+  a.setAttribute("aria-label", label);
+  a.title = label;
+  a.tabIndex = 0;
+  return menuArrow(a, name, menu, isOpen, close);
+}
+export const groupPopIs = name => !!S.groupPop && S.groupPop.name === name;
+
 function mkBtn(text, fn, cls) {
   const b = document.createElement("button");
   b.textContent = text;
@@ -336,11 +382,11 @@ export function renderGroupFolder(bar, g, chipFor) {
   chip.setAttribute("role", "button");
   chip.tabIndex = 0;
   chip.setAttribute("aria-expanded", String(open));
-  chip.setAttribute("aria-label", "Group " + g.name + ", " + g.tis.length + " tracks — " + (open ? "open; activate to close" : "closed; activate to open") + "; hold for more");
-  chip.title = (g.auto ? autoGroupNote(g) + " Saved with the song only once you change it. " : "") + "Tap: " + (open ? "close" : "open") + " the group · hold: Show only, hide, hear only…";
+  chip.setAttribute("aria-label", "Group " + g.name + ", " + g.tis.length + " tracks — " + (open ? "open; activate to close" : "closed; activate to open"));
+  chip.title = (g.auto ? autoGroupNote(g) + " Saved with the song only once you change it. " : "") + "Tap: " + (open ? "close" : "open") + " the group · ▾ or hold: Show only, hide, hear only…";
   const car = document.createElement("span");
   car.className = "car";
-  car.textContent = open ? "▾" : "▸";
+  car.textContent = open ? "◂" : "▸"; // opens to the right, folds back to the left; a ▾ is only ever a menu
   const dia = document.createElement("span");
   dia.className = "dia";
   dia.textContent = "◆";
@@ -376,7 +422,9 @@ export function renderGroupFolder(bar, g, chipFor) {
   o.dataset.gkey = "only";
   o.addEventListener("click", e => { e.stopPropagation(); groupOnlyTap(g); });
   chip.append(car, dia, label, n, mk("M", "muted", "Mute"), mk("S", "solo", "Solo"), o);
-  chip.addEventListener("click", () => {
+  const openMenu = () => { if (!S.trackPick) openGroupMenu(g.name, chip); }; // while picking, a chip only ticks
+  if (!S.trackPick) chip.append(chipArrow("group:" + g.name, "Group menu, " + g.name, openMenu, () => groupPopIs("group:" + g.name), closeGroupPop));
+  tapAndHold(chip, () => {
     if (trackPickJustHeld()) return;
     if (S.trackPick) { // select mode: a group chip ticks its tracks
       const all = g.tis.every(ti => S.trackPick.includes(ti));
@@ -389,8 +437,7 @@ export function renderGroupFolder(bar, g, chipFor) {
     // tinted band (to-do #1344)
     if (S.groupOpen.has(k)) S.groupOpen.delete(k); else { S.groupOpen.add(k); S.trackExpand = true; }
     renderTrackbar();
-  });
-  longPress(chip, () => openGroupMenu(g.name, chip));
+  }, openMenu);
   const color = trackColor(g.tis[0]);
   chip.style.setProperty("--gc", color); // closed chip: a faint tint of the group colour
   if (!open) { bar.appendChild(chip); return; }
@@ -406,14 +453,14 @@ export function renderGroupFolder(bar, g, chipFor) {
   frame.append(chip, box);
   bar.appendChild(frame);
 }
-// the ☐ chip at the end of the bar: select mode without a long press
+// the ☐ chip at the end of the bar: select mode in one tap
 export function renderPickChip(bar) {
   const c = document.createElement("div");
   c.className = "chip pickchip" + (S.trackPick ? " selected" : "");
   c.setAttribute("role", "button");
   c.tabIndex = 0;
   c.textContent = "☐";
-  c.title = S.trackPick ? "Done selecting" : "Select several tracks (or hold any chip)";
+  c.title = S.trackPick ? "Done selecting" : "Select several tracks";
   c.setAttribute("aria-label", c.title);
   c.addEventListener("click", () => { if (S.trackPick) trackPickEnd(); else trackPickStart(null); });
   bar.appendChild(c);
@@ -508,10 +555,10 @@ export function openGroupName(tis, rename, anchor) {
   softFocus(input, !!rename);
 }
 // a small menu in the same popover: [{text, fn, hint?}] rows under a title (＋∿'s "file or microphone", mic record Q1)
-export function openChipMenu(title, rows, anchor, aria) {
+export function openChipMenu(title, rows, anchor, aria, name) {
   const pop = document.getElementById("grouppop");
   pop.innerHTML = "";
-  S.groupPop = {kind: "menu", group: null};
+  S.groupPop = {kind: "menu", group: null, name};
   pop.setAttribute("aria-label", aria || title);
   popHead(pop, title);
   for (const r of rows) {
@@ -525,13 +572,13 @@ export function openChipMenu(title, rows, anchor, aria) {
   const el = pop.querySelector && pop.querySelector(".fitem");
   if (el && typeof el.focus === "function") el.focus();
 }
-// a held group chip: hide / hear only / rename / ungroup / select these
+// a group chip's menu (▾, hold, right-click): hide / hear only / rename / ungroup / select these
 export function openGroupMenu(name, anchor) {
   const g = groupNamed(name);
   if (!g) return;
   const pop = document.getElementById("grouppop");
   pop.innerHTML = "";
-  S.groupPop = {kind: "menu", group: g.name};
+  S.groupPop = {kind: "menu", group: g.name, name: "group:" + g.name};
   pop.setAttribute("aria-label", "Track group");
   popHead(pop, g.name + " · " + g.tis.length + " tracks" + (g.auto ? " · made for you" : ""));
   const hidden = g.tis.every(ti => !!trackSt(ti).hidden);
@@ -552,11 +599,15 @@ export function initGroups1() {
   document.addEventListener("pointerdown", e => { // tap-away closes the group popover
     const pop = document.getElementById("grouppop");
     if (!pop || !pop.classList.contains("on") || pop.contains(e.target)) return;
+    const arrow = e.target.closest && e.target.closest("[data-menu]");
+    if (arrow && groupPopIs(arrow.dataset.menu)) return; // its own ▾ closes it (menuArrow); closed here, that click would open it again
     closeGroupPop();
   }, {capture: true});
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
-    if ((document.getElementById("grouppop") || {}).classList?.contains("on")) closeGroupPop();
+    // an open menu takes the key and only closes: passed on, it would also clear the ruler's loop (chrome.js)
+    const open = ["grouppop", "voicemenu", "metsheet"].map(id => document.getElementById(id)).find(m => m && m.classList.contains("on"));
+    if (open) { if (open.id === "grouppop") closeGroupPop(); else open.classList.remove("on"); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
     else if (S.trackPick) trackPickEnd();
-  });
+  }, {capture: true});
 }

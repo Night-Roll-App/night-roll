@@ -50,7 +50,8 @@ import { wrap } from "../render/roll.js";
 import { ctx } from "../render/roll.js";
 import { updateTrackMore } from "./trackbar.js";
 import { setHideDrumTracks } from "./trackbar.js";
-import { setAutoGroups } from "./groups.js";
+import { setAutoGroups, tapAndHold, menuArrow, openChipMenu, groupPopIs, closeGroupPop } from "./groups.js";
+import { drDeepestSection } from "../gen/drummer.js";
 import { rangeSelPersist } from "../render/roll.js";
 import { viewPersistSoon } from "../render/roll.js";
 import { PERF_NOSCENE } from "../platform/base.js";
@@ -136,7 +137,7 @@ import { folderActive } from "../platform/folder.js";
 import { parseMidi } from "../midi/parse.js";
 import { cmpDiff } from "../render/compare.js";
 import { stop } from "../audio/transport.js";
-import { seamTap, seamAddTap, seamLeave, seamUiUpdate } from "../audio/transport.js";
+import { seamTap, seamAddTap, seamLeave, seamUiUpdate, loopSpanSet, loopHasSeam } from "../audio/transport.js";
 import { cmpTrackKey } from "../render/compare.js";
 import { computeSongEnd } from "../model/song.js";
 import { play } from "../audio/transport.js";
@@ -1991,6 +1992,19 @@ export function initChrome4() {
   }, {capture: true});
 }
 
+// The loop button's menu (▾, a hold, a right-click; to-do #2639): what the ruler loop can do, and the seam where the song has one.
+export function openLoopMenu() {
+  if (!S.song) return;
+  const r = S.rangeSel, sec = drDeepestSection(barAtTick(S.playCursor)), rows = [];
+  const set = r && r.cycle && r.b > r.a && !S.seam;
+  if (set) rows.push({text: r.off ? "Turn the loop on" : "Turn the loop off", id: "looponoff", fn: () => { r.off = !r.off; setInfo(r.off ? "loop off" : "loop on"); seamUiUpdate(); draw(); }});
+  if (set) rows.push({text: "Clear the loop", id: "loopclear", fn: () => { S.rangeSel = null; setInfo("loop cleared"); editorFollowSelection(); seamUiUpdate(); draw(); }});
+  rows.push({text: "Loop the whole song", id: "loopsong", fn: () => loopSpanSet(0, S.songEndTick, "the whole song")});
+  if (sec) rows.push({text: "Loop this section", id: "loopsection", fn: () => loopSpanSet(sec.start, sec.end, "this section")});
+  if (loopHasSeam()) rows.push({text: S.seam ? "Clear the loop seam" : "Hear the loop seam (where it jumps back)", id: "loopseam", fn: () => { if (!S.seam && !S.seamPending) S.rangeSel = null; seamTap(); }});
+  openChipMenu("Loop", rows, document.getElementById("seambtn"), "Loop menu", "loop");
+}
+
 export function initChrome5() {
   if (S.viewMode === "tracks") S.RULER_W = TRACKS_GUTTER;                         
 
@@ -2004,7 +2018,8 @@ export function initChrome5() {
     if (!S.playing && S.playGateShown) { playGateTick.queued = !playGateTick.queued; playGateTick(); return; } // loading: the tap queues (or cancels) the play; it starts when the sound is ready
     if (S.playing) stop(); else play(S.playCursor > 0 ? tickToSec(S.song, S.playCursor) : 0); // in an album run this is pause/resume — the run stays; a loop seam stays set too (only ⟲ / Esc clear it, Josh #1241)
   });
-  document.getElementById("seambtn").addEventListener("click", seamTap);
+  tapAndHold(document.getElementById("seambtn"), seamTap, openLoopMenu);
+  menuArrow(document.getElementById("seammenu"), "loop", openLoopMenu, () => groupPopIs("loop"), closeGroupPop);
   document.getElementById("seamaddbtn").addEventListener("click", seamAddTap);
   document.getElementById("rwbtn").addEventListener("click", () => {
     const startX = S.viewMode === "score" ? -SCORE_INTRO_W : 0;
@@ -2201,8 +2216,8 @@ export function initChrome11() {
     if (k === "k") { document.getElementById("metbtn").click(); e.preventDefault(); return; }
     if (k === "x") { toggleMixer(); e.preventDefault(); return; } // Logic's mixer key
     if (e.key === "Escape" && (S.seam || S.seamPending)) { seamLeave(!!S.seam); setInfo(S.seam ? "seam off" : "span 1 dropped"); return; }
-    if (e.key === "Escape" && S.rangeSel) { S.rangeSel = null; setInfo("range cleared"); editorFollowSelection(); draw(); return; }
-    if (k === "c" && S.rangeSel && S.rangeSel.cycle && S.rangeSel.b > S.rangeSel.a) { S.rangeSel.off = !S.rangeSel.off; setInfo(S.rangeSel.off ? "cycle off" : "cycle on"); draw(); e.preventDefault(); return; }
+    if (e.key === "Escape" && S.rangeSel) { S.rangeSel = null; setInfo("loop cleared"); editorFollowSelection(); draw(); return; }
+    if (k === "c" && S.rangeSel && S.rangeSel.cycle && S.rangeSel.b > S.rangeSel.a) { S.rangeSel.off = !S.rangeSel.off; setInfo(S.rangeSel.off ? "loop off" : "loop on"); draw(); e.preventDefault(); return; }
     if (k === "r") { const rb = document.getElementById("recbtn"); if (rb && rb.offsetParent !== null) { rb.click(); e.preventDefault(); } return; }
     if (k === "q") { // Logic's Q: quantize the selection — only on your own songs
       if (editableSong()) document.getElementById("quantbtn").click(); else setInfo("Quantize works on your own songs");

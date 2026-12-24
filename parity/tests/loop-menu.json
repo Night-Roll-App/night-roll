@@ -1,0 +1,16 @@
+{"name": "The loop button turns the loop off and on, hold and the arrow open the same menu, and the menu loops the whole song and clears it",
+ "song": "tune",
+ "steps": [
+   ["drag-ruler", "1.1", "2.1"],
+   ["expect", "looping", "=", "yes"],
+   ["tap", "Transport: Hear the loop seam"],
+   ["expect", "looping", "=", "no"],
+   ["tap", "Transport: Hear the loop seam"],
+   ["expect", "looping", "=", "yes"],
+   ["hold", "Transport: Hear the loop seam"],
+   ["expect", "looping", "=", "yes"],
+   ["tap", "Transport: loop menu > clear"],
+   ["expect", "loop", "=", "none"],
+   ["tap", "Transport: loop menu > arrow"],
+   ["tap", "Transport: loop menu > whole song"],
+   ["expect", "looping", "=", "yes"]]}

@@ -669,13 +669,33 @@ export function seamLeave(alsoStop) {
   if (!S.playing && S.loopSeg && S.loopSeg.spans) S.loopSeg = null; // nothing sounds: drop the seam's spans (a playing one is dropped by stop())
   draw();
 }
+// the loop menu's "whole song" / "this section": the same ruler span a drag makes, armed
+export function loopSpanSet(a, b, what) {
+  if (!S.song || S.recording || !(b > a)) return;
+  seamLeave(true);
+  S.rangeSel = {a, b, cycle: true};
+  setInfo("looping " + what + " — ▶ plays it over and over");
+  seamUiUpdate();
+  draw();
+}
+// ⟲ is the on / off of the loop on the ruler while there is one (lit = a tap ends it), and in a song with no seam to
+// hear: no loop: point, nothing kept (to-do #2639). Otherwise it is the seam's.
+export function loopHasSeam() { return !!(S.seam || S.seamPending || loopSeamSpans()); }
+export function loopIsPlain() { const r = S.rangeSel; return !S.seam && !S.seamPending && (!!(r && r.cycle && r.b > r.a) || !loopSeamSpans()); }
 export function seamTap() { // #seambtn
   if (!S.song) return;
   if (S.seam) { seamLeave(true); setInfo("seam off"); return; }
-  const armed = seamArmedSpan(), loop = loopSeamSpans();
+  const armed = seamArmedSpan();
   if (S.seamPending && armed) { seamArm([S.seamPending, armed], "pair"); return; }
-  if (loop) { seamArm(loop, "loop"); return; }
-  setInfo(S.seamPending ? "span 1 is kept — drag the second span on the ruler, then tap ⟲" : "this song has no loop: point — drag a span on the ruler, tap + span, drag another, tap ⟲");
+  const loop = loopSeamSpans();
+  if (loop && !loopIsPlain()) { seamArm(loop, "loop"); return; }
+  if (S.seamPending) { setInfo("span 1 is kept — drag the second span on the ruler, then tap ⟲"); return; }
+  const r = S.rangeSel;
+  if (!r || !r.cycle || !(r.b > r.a)) { loopSpanSet(0, S.songEndTick, "the whole song"); return; }
+  r.off = !r.off;
+  setInfo(r.off ? "loop off" : "loop on");
+  seamUiUpdate();
+  draw();
 }
 export function seamAddTap() { // #seamaddbtn
   const armed = seamArmedSpan();
@@ -685,22 +705,25 @@ export function seamAddTap() { // #seamaddbtn
   seamUiUpdate();
   draw();
 }
-// the two buttons follow the state: ⟲ for a song with a loop (or a banked
-// span, or a seam running); + span while a cycle span waits on the ruler
+// the buttons follow the state: ⟲ and its ▾ on every song (in Listener only
+// where there is a seam to hear); + span while a cycle span waits on the ruler
 export function seamUiUpdate() {
   if (typeof document === "undefined") return;
   const b = document.getElementById("seambtn"), a = document.getElementById("seamaddbtn");
   if (!b || !a) return;
   const armed = !!seamArmedSpan(), banked = !!S.seamPending, on = !!S.seam;
-  const showB = !!S.song && (on || banked || !!loopSeamSpans());
+  const plain = !!S.song && loopIsPlain();
+  const showB = !!S.song && !(S.listenerMode && !loopHasSeam());
   const showA = !!S.song && !on && (armed || banked);
-  b.style.display = showB ? "" : "none";
+  for (const id of ["seamgroup", "seambtn", "seammenu"]) document.getElementById(id).style.display = showB ? "" : "none"; // ⟲ and its ▾ are one control
   // + span keeps its place while a song is open and only hides (Josh #1158): a ruler tap arms/parks the span, and a button that came and
   // went re-centred the transport and flipped the track row's stacking under his finger
   a.style.display = S.song ? "" : "none";
   a.style.visibility = showA ? "" : "hidden";
   a.disabled = !showA; a.setAttribute("aria-hidden", String(!showA));
-  b.classList.toggle("active", on);
+  b.classList.toggle("active", on || (plain && armed));
+  const name = plain ? "Loop on/off" : "Hear the loop seam";
+  if (b.title !== name) { b.title = name; b.setAttribute("aria-label", name); }
   const dropLabel = banked && !armed;
   if (showA && a.dataset.drop !== String(dropLabel)) { a.dataset.drop = String(dropLabel); setControl("seamaddbtn", {glyph: dropLabel ? "✕" : "+", label: dropLabel ? " span 1" : " span"}); }
 }
