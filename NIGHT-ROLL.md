@@ -13471,6 +13471,21 @@ rips (2026-12-17, ../nsf-archive, 59 games: originals 919 MB, 831 MB as zips, ca
   nr-kv, songLS notes, "covers" or an import's copies — tests/storage-space.test.mjs snapshots them around a clear.
 - Renders are memory-only (audio/chip.js, chip-stream's chunk cache), so there is no rendered-audio store to cap.
 
+## The player's screen: three layouts (Retro Player, retro-player#33, 2026-12-24)
+
+`playerLayout()` (src/player/player.js) picks one from the window's size; css/app.css has a media query for each.
+- **phone** (`PLAYER_PORTRAIT_PHONE`, at most 480 wide; the narrowest iPad window too): title bar, notes, `#playerdock` with the
+  scrubber and the transport. **strip** (at most 500 tall, a phone on its side): everything in the one bar.
+- **tablet** (`PLAYER_TABLET`, from 481 x 501): cover, title, game · maker, then Favorite, Scopes, Tracks, Up next, Library,
+  Settings; the dock has a 48 pt scrubber, the transport round a 68 pt ▶, "2 of 5" at the left and speed at the right
+  (`#playerspeed`: `PLAYER_SPEEDS` through the hidden `#speedsl`). Until this an iPad played from Night Roll's transport row
+  (Stop, bar, beat, tempo); that row and the brand row are hidden at every size now. Do not bring them back.
+- **Order**: `PLAYER_BAR_ORDER` moves the bar's children, so Tab and VoiceOver read them as they look. A Discover song's credit
+  strip sits inside the tablet's bar (its title is hidden, the bar has it); below 1100 wide it wraps to the bar's second line.
+- **Widths**: under 820 the buttons lose their names, under 620 Tracks goes (a tab of the Settings sheet).
+- **Keys** (`playerKeyFor`, `initPlayerKeys`, before the editor's own): Space plays or pauses, ←/→ previous and next; the
+  editor's Return, K, X, Q, R and C do nothing. The scrubber keeps ←/→ for 5 s. Tests: tests/retro-ipad-player.test.mjs.
+
 ## Discover: music in the app (Retro Player, retro-player#28, 2026-12-24)
 
 Modules `src/player/discover.js` (catalogue, tab, Keep, credit strip) and `src/player/lanes.js` (the note lanes).

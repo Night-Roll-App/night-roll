@@ -72,7 +72,7 @@ export function scopeCostStats(cost) {
 // rows share the height, never under SCOPE_MIN_CELL_H (the box scrolls past that)
 export function scopeGrid(count, w, h, gap = 8) {
   const n = Math.max(1, count);
-  const cols = n <= 3 ? 1 : Math.min(n, w < 480 ? 2 : w < 900 ? 3 : 4);
+  const cols = n <= 3 ? 1 : n === 4 && h >= w ? 2 : /* upright: two by two, not three and an orphan */ Math.min(n, w < 480 ? 2 : w < 900 ? 3 : 4);
   const rows = Math.ceil(n / cols);
   const cellW = Math.max(1, (w - gap * (cols - 1)) / cols);
   const cellH = Math.max(SCOPE_MIN_CELL_H, (h - gap * (rows - 1)) / rows);

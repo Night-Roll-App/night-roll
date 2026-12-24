@@ -1,0 +1,3 @@
+- Retro Player on an iPad has its own player screen: the cover, title, game and maker at the top with Favorite, Scopes, Tracks, Up next, Library and Settings; the notes; and at the bottom a wide bar to drag through the song with a big play button between shuffle, previous, next and repeat. The row with Stop, bar, beat and tempo is gone. The iPhone is unchanged.
+- Retro Player on an iPad: a speed button beside the play controls (50 to 150 %); a paused song keeps its place when the speed changes.
+- Retro Player with a keyboard: Space plays and pauses where it was, the arrows go to the next and previous song.

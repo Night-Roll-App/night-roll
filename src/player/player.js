@@ -646,9 +646,16 @@ export function playerBar() {
   const game = S.currentPath ? playerGameOf(S.currentPath) : null;
   now.textContent = S.currentPath ? songTitleOf(S.currentPath) : "Night Roll Retro Player";
   $("playergame").textContent = game ? game.title : "";
+  $("playermaker").textContent = game ? (S.currentPath && discoverTrack(S.currentPath) ? discoverMaker(discoverTrack(S.currentPath)) : playerNowArtist(game, S.currentPath)) : ""; // an iPad's bar: game · maker
+  coverOnce($("playernowcover"), game);
   $("playerpos").textContent = run ? (run.idx + 1) + " of " + run.list.length : ""; // never shrinks (UI review 2)
   const inName = run ? playerPosLine(run).slice(String($("playerpos").textContent).length) : "";
   $("playerposlist").textContent = inName.trim(); // "in Road trip": shrinks with the game name
+  $("playerdockpos").textContent = run ? playerPosLine(run) : ""; // an iPad says it beside the transport
+  const pct = playerSpeed();
+  $("playerspeedlbl").textContent = pct + "%";
+  $("playerspeed").classList.toggle("on", pct !== 100);
+  setControl("playerspeed", {aria: "Speed: " + pct + " percent"});
   const fav = $("playerfav");
   if (fav) { // the playing song's heart; no song open: shown, disabled
     const on = !!S.currentPath && listIsFav(S.currentPath), t = S.currentPath ? songTitleOf(S.currentPath) : "";
@@ -685,6 +692,11 @@ export function playerSrcHolds(src, path) {
   if (src.kind === "fav") return listIsFav(path);
   return src.kind === "list" && listHas(src.id, path);
 }
+// a cover that stays on screen (the strip's, an iPad's bar): drawn again only when the game or its picture changes
+function coverOnce(cov, game) {
+  const key = game ? game.id + "|" + game.title + "|" + game.system + "|" + (game.art || "") : "";
+  if (cov && cov.dataset && cov.dataset.game !== key) { cov.dataset.game = key; coverFill(cov, game); }
+}
 // the Library's now-playing strip (plan §3.1, step 6): small cover, song, game, play/pause — the sheet covers the
 // whole phone, bar and all, so this is the only pause in reach while he browses. Hidden when no song is open. The
 // cover is redrawn only when the game or its picture changes (playerBar runs on every state change); a picture that
@@ -697,8 +709,7 @@ export function playerStrip(game, waiting) {
   const song = songTitleOf(S.currentPath), run = S.albumRun;
   $("playerstripsong").textContent = song;
   $("playerstripgame").textContent = [game ? game.title : "", run ? playerPosLine(run) : ""].filter(Boolean).join(" · ");
-  const cov = $("playerstripcover"), key = game ? game.id + "|" + game.title + "|" + game.system + "|" + (game.art || "") : "";
-  if (cov && cov.dataset && cov.dataset.game !== key) { cov.dataset.game = key; coverFill(cov, game); }
+  coverOnce($("playerstripcover"), game);
   const on = !!S.playing || !!waiting;
   $("playerstripglyph").setAttribute("d", on ? PAUSE_D : PLAY_D);
   setControl("playerstripplay", {aria: S.playing ? "Pause" : waiting ? "Loading — tap to cancel" : "Play"});
@@ -831,19 +842,99 @@ export function initPlayerScrub() {
     playerSeek(e.key === "Home" ? 0 : Math.min(now, playerSongLen()) + step);
   });
 }
-// a portrait phone keeps the transport at the bottom like a music app; an iPad or a landscape phone keeps it in the
-// one bar (decided from the window's size against fixed limits — moving it never changes that size, so no loop)
+// the transport is at the bottom like a music app's, near the thumb; only a landscape phone keeps it in the one bar
+// (decided from the window's size against fixed limits — moving it never changes that size, so no loop). Until
+// retro-player#33 an iPad played from Night Roll's own transport row (Stop, bar, beat, tempo), an editor's controls over
+// a player: that row is gone from the player at every size, and an iPad has its own bar and dock (css/app.css, the same
+// query). A window of an iPad narrower than that is a phone's portrait layout.
 export const PLAYER_PORTRAIT_PHONE = "(max-width: 480px) and (min-height: 501px)";
+export const PLAYER_TABLET = "(min-width: 481px) and (min-height: 501px)";
+// the bar's children in the order they are read and tabbed through, per layout
+export const PLAYER_BAR_ORDER = {
+  tablet: ["playernowbtn", "playercredit", "playerfav", "playerview", "playertracks", "playerqueue", "playerlib", "playersettings", "playerstatus"],
+  phone: ["playerlib", "playernowbtn", "playerfav", "playerview", "playertracks", "playerqueue", "playersettings", "playerstatus"],
+  strip: ["playerlib", "playernowbtn", "playerfav", "playertrans", "playerview", "playertracks", "playerqueue", "playersettings", "playerstatus"],
+};
 export function playerLayout() {
   const trans = $("playertrans"), dock = $("playerdock"), bar = $("playerbar");
   if (!trans || !dock || !bar || typeof window === "undefined" || !window.matchMedia) return;
-  const bottom = window.matchMedia(PLAYER_PORTRAIT_PHONE).matches;
+  const layout = window.matchMedia(PLAYER_TABLET).matches ? "tablet" : window.matchMedia(PLAYER_PORTRAIT_PHONE).matches ? "phone" : "strip";
   // big text (the root size from Settings → Text size, or the system's 150%+ font scale): the floating Library sheet may
   // grow to the window (css/app.css body.psbigtext); at 82% of it the header and tabs left the list a sliver at 200%
   if (document.body && document.documentElement && window.getComputedStyle)
     document.body.classList.toggle("psbigtext", parseFloat(window.getComputedStyle(document.documentElement).fontSize) >= 22);
-  if (bottom && trans.parentNode !== dock) dock.appendChild(trans);
-  else if (!bottom && trans.parentNode !== bar) bar.insertBefore(trans, $("playerview"));
+  if (S.player.layout === layout) return;
+  S.player.layout = layout;
+  playerSpeedClose();
+  const had = document.activeElement, credit = $("playercredit");
+  if (layout !== "strip") dock.insertBefore(trans, $("playerspeed"));
+  if (credit && layout !== "tablet") bar.parentNode.insertBefore(credit, bar.nextSibling);
+  for (const id of PLAYER_BAR_ORDER[layout]) { const e = $(id); if (e) bar.appendChild(e); }
+  if (had && had !== document.activeElement && had.focus) had.focus({preventScroll: true}); // a moved element loses focus
+}
+// ---- the iPad's speed button (the dock's right end): steps that play at once; Settings has the whole range. Both turn
+// the same hidden slider, #speedsl
+export const PLAYER_SPEEDS = [50, 75, 100, 125, 150];
+export function playerSpeed() { const s = $("speedsl"); return (s && Math.round(+s.value)) || 100; }
+export function playerSpeedSet(pct) {
+  const s = $("speedsl"); if (!s) return;
+  const rest = S.song && !S.playing && S.player.pausedAt ? secToTick(S.song, S.player.pausedAt) : null; // a speed rescales the song's seconds: a paused song keeps its place in the music
+  s.value = String(pct); s.dispatchEvent(new Event("change"));
+  if (rest !== null) S.player.pausedAt = tickToSec(S.song, rest);
+  playerProgress();
+  playerBar();
+}
+export function playerSpeedClose() {
+  const pop = $("playerspeedpop"); if (!pop || pop.hidden) return;
+  pop.hidden = true; $("playerspeed").setAttribute("aria-expanded", "false");
+}
+function playerSpeedOpen() {
+  const pop = $("playerspeedpop");
+  pop.innerHTML = "";
+  for (const v of PLAYER_SPEEDS) {
+    const b = document.createElement("button"), on = v === playerSpeed();
+    b.type = "button"; b.textContent = v + "%"; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", v === 100 ? "100 percent, the song's own speed" : v + " percent");
+    b.addEventListener("click", () => { playerSpeedSet(v); playerSpeedClose(); $("playerspeed").focus({preventScroll: true}); });
+    pop.appendChild(b);
+  }
+  pop.hidden = false; $("playerspeed").setAttribute("aria-expanded", "true");
+}
+// ---- a keyboard: Space plays or pauses, ← and → are the bar's own previous and next. It runs before the editor's keys
+// (chrome.js), whose Space stops without keeping the place, and whose Return, K, X, Q, R and C have no meaning here.
+// What the key does: "play" | "prev" | "next" | "eat" (an editor's key: nothing) | "" (not ours, leave it alone).
+// Space on a button the keyboard reached presses that button; on one a finger or pointer last touched it plays. Under an
+// open sheet the arrows belong to the sheet; over a list or a question on top of it, every key does.
+export function playerKeyFor(e, {tag = "", role = "", sheet = false, modal = false, tabbed = false} = {}) {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return "";
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(tag) || tag === "EDIT") return "";
+  const button = tag === "BUTTON" || tag === "A" || role === "button";
+  if (e.key === " " || e.code === "Space") return modal || button && tabbed ? "" : e.repeat ? "eat" : "play";
+  if (sheet || role === "slider") return "";
+  if (e.key === "ArrowLeft") return e.repeat ? "eat" : "prev";
+  if (e.key === "ArrowRight") return e.repeat ? "eat" : "next";
+  if (e.key === "Enter") return button ? "" : "eat";
+  return /^[kxqrc]$/i.test(e.key || "") ? "eat" : "";
+}
+export function initPlayerKeys() {
+  let tabbed = false, eatClick = false;
+  document.addEventListener("pointerdown", e => {
+    tabbed = false; eatClick = false;
+    const on = s => !!(e.target.closest && e.target.closest(s));
+    if ($("playerspeedpop").hidden || on("#playerspeedpop, #playerspeed")) return;
+    playerSpeedClose();
+    if (on("#rollwrap")) { eatClick = true; e.preventDefault(); e.stopImmediatePropagation(); } // a tap on the notes only closes the list: it does not also solo the voice under it
+  }, true);
+  document.addEventListener("click", e => { if (!eatClick) return; eatClick = false; e.preventDefault(); e.stopImmediatePropagation(); }, true);
+  document.addEventListener("keydown", e => {
+    if (e.key === "Tab") tabbed = true;
+    if (e.key === "Escape" && !$("playerspeedpop").hidden) { playerSpeedClose(); $("playerspeed").focus({preventScroll: true}); e.stopImmediatePropagation(); return; }
+    const t = e.target, el = t && t.tagName ? t : null;
+    const does = playerKeyFor(e, {tag: el ? (el.isContentEditable ? "EDIT" : el.tagName) : "", role: el && el.getAttribute ? el.getAttribute("role") || "" : "", sheet: !!document.querySelector(".overlay.on") || !$("playerspeedpop").hidden, modal: !!document.querySelector(".overlay.on:not(#playersheet)"), tabbed});
+    if (!does) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (does === "play") playerToggle(); else if (does === "prev") playerPrev(); else if (does === "next") playerNext();
+  }, true);
 }
 function item(label, onTap, cls) {
   const b = document.createElement("button");
@@ -2366,7 +2457,7 @@ function renderSettings(body) {
   fade.addEventListener("input", () => { playerSetFade(fade.value); fl.textContent = S.player.fade + " s"; });
   fr.append(fade, fl);
   body.appendChild(fr);
-  // speed and volume drive the transport's own sliders (a phone hides the transport row; the iPad keeps both)
+  // speed and volume drive the transport's own sliders (the player hides that row at every size)
   body.appendChild(head("SPEED · 25–200 %, pitch kept"));
   body.appendChild(proxySlider("speedsl", "change", "Playback speed", v => v + " %"));
   body.appendChild(head("VOLUME"));
@@ -2650,6 +2741,8 @@ export function initPlayer1() {
   $("playershuffle").addEventListener("click", () => playerSetShuffle(!S.player.shuffle));
   $("playerrepeat").addEventListener("click", playerCycleRepeat);
   $("playertracks").addEventListener("click", () => playerSheetOpen("tracks"));
+  $("playerqueue").addEventListener("click", () => playerSheetOpen("queue"));
+  $("playerspeed").addEventListener("click", () => { if ($("playerspeedpop").hidden) playerSpeedOpen(); else playerSpeedClose(); });
   $("playersettings").addEventListener("click", () => playerSheetOpen("settings"));
   $("playerclose").addEventListener("click", playerSheetClose);
   $("playerstripmain").addEventListener("click", playerSheetClose); // the strip: back to the roll
@@ -2675,7 +2768,7 @@ export function initPlayer1() {
   window.addEventListener("nr-inbox-changed", () => { if ((!S.impQueue || S.impQueue.done) && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }); // the Import folder's lines
   // the footer (where setInfo writes) is hidden here: its line shows under the bar instead; the same tick keeps the
   // bar and the lock screen current and starts "Capture all" the moment a chip import opens (one tap from Files to music)
-  // a phone shows the line as a passing toast over the roll (.stale hides it after 4 s); an iPad keeps it under the bar
+  // the line is a passing toast over the roll (.stale hides it after 4 s)
   let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, infoAt = 0;
   setInterval(() => {
     if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; infoAt = Date.now(); $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
@@ -2697,6 +2790,7 @@ export function initPlayer1() {
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
   initPlayerScrub();
+  initPlayerKeys();
   playerLayout();
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
   setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})

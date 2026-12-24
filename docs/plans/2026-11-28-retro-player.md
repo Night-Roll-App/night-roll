@@ -33,7 +33,10 @@ The player boots the same src/ with one new module, `src/player/player.js`
   volume live in Settings. Landscape (max-height 500px) = ONE 44 px strip;
   portrait (max-width 480px) = a title bar on top and `#playerdock` at the
   bottom (progress line + `#playertrans`, moved there by `playerLayout()`).
-  The iPad keeps the transport row and plays from its own ▶. Safe areas via
+  The iPad kept the transport row and played from its own ▶ until 2026-12-24
+  (retro-player#33, to-do #2804): on purpose that row is gone there too, and an
+  iPad has its own bar (cover, title, buttons with names) and `#playerdock` with
+  a big ▶ (`PLAYER_TABLET`; NIGHT-ROLL.md "The player's screen"). Safe areas via
   env(safe-area-inset-*); the iPhone shell already allows landscape.
 - `#playersheet` (an `.overlay > .sheet.help`): Library (search, Import
   files…, Recent, games → tracks, Play / Shuffle per game, Remove with a
