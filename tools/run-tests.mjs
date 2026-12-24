@@ -28,6 +28,7 @@ const FILES = [
   "ps-first-sound", // PS1 / PS2 first sound within 3 s of Play, timed (night-roll#29)
   "system-names", // no game-system or maker name outside src/systems.js, and none in a package made with the switch off (to-do #2696)
   "learning-rule", // Learning mode never prints, exports or tells the AI a key or meter he did not set (to-do #2934)
+  "score-read", // the page reads as a musician writes it: triplets, beams, bar lines, staff names (to-do #2939)
   "tap-hold", // a tap, a hold and the ▾ of every control with a menu; one gear (to-do #2639)
   "parity-check", // the web version and the iPad app against the one list of what is on screen (parity/list.json, to-do #2638)
   "shared-tests-check", // the shared tests' format, and the rule that a change people can see needs its row and test

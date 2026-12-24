@@ -62,8 +62,17 @@ export function scorePageLayout(model, ppq, paper, tabTracks = null) {
   const bodyH = p.h - 2 * PRINT_MARGIN;
   const firstPageSystems = Math.max(1, Math.floor((bodyH - PRINT_HEADER_H) / systemH));
   const nextPageSystems = Math.max(1, Math.floor((bodyH - PRINT_HEADER_H_NEXT) / systemH));
-  return {paper: paper in PAPER ? paper : "letter", contentW, pxq, measureW, measuresPerSystem, systemH,
+  return {paper: paper in PAPER ? paper : "letter", contentW, svgW: contentW + 2, // the closing bar line of a full system stands ON the right edge
+          pxq, measureW, measuresPerSystem, systemH,
           pages: paginateScore(model.nMeasures, measuresPerSystem, firstPageSystems, nextPageSystems)};
+}
+
+// A staff's name no wider than the clef column, whole words where it can.
+export function fitScoreName(name, widthOf, max = SCORE_INTRO_W) {
+  if (widthOf(name) <= max) return name;
+  let cut = name;
+  while (cut.length > 1 && widthOf(cut + "…") > max) cut = cut.includes(" ") ? cut.slice(0, cut.lastIndexOf(" ")) : cut.slice(0, -1);
+  return cut + "…";
 }
 
 // One <svg> per page, as markup. VexFlow's SVG backend engraves into a host
@@ -84,17 +93,21 @@ export function engraveScorePages(layout, model = S.scoreModel, tab = null, anno
     return layout.pages.map(systems => {
       const h = systems.length * layout.systemH;
       const renderer = new VF.Renderer(host, VF.Renderer.Backends.SVG);
-      renderer.resize(layout.contentW, h);
+      renderer.resize(layout.svgW, h);
       const ctx2 = renderer.getContext();
       ctx2.setFillStyle("#000");
       ctx2.setStrokeStyle("#000");
+      // a low note of the staff above reaches down to a staff's name: the notes of that system start right of the names
+      ctx2.setFont("Helvetica, Arial, sans-serif", 9, "");
+      const names = model.staves.map(st => fitScoreName((S.song.tracks[st.ti] && S.song.tracks[st.ti].name) || "Track " + (st.ti + 1), t => ctx2.measureText(t).width));
+      const nameRoom = Math.max(...names.map(n => ctx2.measureText(n).width)) + 10;
       systems.forEach((sys, k) => {
         const y0 = k * layout.systemH;
         let x = 0;
         for (let mi = sys.from; mi < sys.to; mi++) {
           const first = mi === sys.from;
           const mw = first ? layout.measureW + SCORE_INTRO_W : layout.measureW;
-          const r = engraveMeasure(ctx2, mi, x, y0, mw, {ink: "#000", intro: first ? {time: mi === 0} : null, model, tab});
+          const r = engraveMeasure(ctx2, mi, x, y0, mw, {ink: "#000", intro: first ? {time: mi === 0} : null, model, tab, noteStart: k === 0 && first ? nameRoom : 0});
           if (annotations && annotations.length) {
             const m0 = model.mStart(mi), len = model.mLen(mi), nx = Math.max(x, (r && r.noteStartX) || x);
             let lastEnd = -Infinity;
@@ -112,16 +125,13 @@ export function engraveScorePages(layout, model = S.scoreModel, tab = null, anno
         }
         if (k === 0) {
           ctx2.setFont("Helvetica, Arial, sans-serif", 9, "");
-          model.staves.forEach((st, si) => {
-            const tr = S.song.tracks[st.ti];
-            // baseline 12 px into the stave's 40 px headroom: above the treble clef's reach
-            ctx2.fillText((tr && tr.name) || "Track " + (st.ti + 1), 2, y0 + SCORE_TOP + offs[si] + 12);
-          });
+          // baseline 12 px into the stave's 40 px headroom: above the treble clef's reach
+          names.forEach((name, si) => ctx2.fillText(name, 2, y0 + SCORE_TOP + offs[si] + 12));
         }
       });
       const svg = host.querySelector ? host.querySelector("svg") : host.firstChild;
-      svg.setAttribute("viewBox", "0 0 " + layout.contentW + " " + h);
-      svg.setAttribute("width", layout.contentW);
+      svg.setAttribute("viewBox", "0 0 " + layout.svgW + " " + h);
+      svg.setAttribute("width", layout.svgW);
       svg.setAttribute("height", h);
       const markup = typeof XMLSerializer === "function" ? new XMLSerializer().serializeToString(svg) : svg.outerHTML;
       host.innerHTML = "";

@@ -201,11 +201,13 @@ export function asciiTab({title, track, measures, bt, ppq, positions, tempoBpm, 
   let folded = 0, dropped = 0;
   const bars = measures.map((bar, mi) => {
     const cols = mCols(mi);
-    const cells = Array.from({length: cols}, () => tun.map(() => ""));
+    // a bar with triplets gets their places too, between the 16ths, or two of them would land in one column
+    const at = [...new Set([...Array(cols).keys()].concat(bar.filter(e => e.tup && !e.rest && !e.tieFrom).map(e => Math.round((e.start - mStart(mi)) / grid * 12) / 12)))].sort((a, b) => a - b);
+    const cells = at.map(() => tun.map(() => ""));
     for (const e of bar) {
       if (e.rest || e.tieFrom) continue; // a tied continuation is not re-struck
-      const k = Math.round((e.start - mStart(mi)) / grid);
-      if (k < 0 || k >= cols) continue;
+      const place = (e.start - mStart(mi)) / grid, k = at.indexOf(e.tup ? Math.round(place * 12) / 12 : Math.round(place));
+      if (k < 0) continue;
       const ps = pos.get(e) || [];
       e.pitches.forEach((p, i) => {
         const c = ps[i];
@@ -221,7 +223,7 @@ export function asciiTab({title, track, measures, bt, ppq, positions, tempoBpm, 
     const colX = [];
     widths.reduce((x, w) => { colX.push(x); return x + w; }, 0);
     const rows = tun.map((_, si) => cells.map((col, k) => col[si].padEnd(widths[k], "-")).join(""));
-    rows.colX = colX;
+    rows.colX = colX.filter((_, k) => Number.isInteger(at[k])); // by 16th, for the names printed above
     return rows;
   });
   const annos = (annotations || []).filter(a => a && a.text).slice().sort((a, b) => a.v - b.v);

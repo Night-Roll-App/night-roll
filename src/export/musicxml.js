@@ -17,6 +17,7 @@ import { tabAssign, tabCapoOf, TAB_TUNING, TAB_FRETS } from "./tab.js";
 // Divisions per quarter. The model is a 16th grid with dotted pieces, so 8
 // (16th = 2, dotted 16th = 3, whole = 32) is integral for ANY ppq; ppq
 // itself would make a dotted 16th 0.375·ppq — fractional unless ppq % 8 = 0.
+// A song with triplets counts in 24 (a triplet 16th = 4): a third of 8 is no whole number.
 export const MXL_DIVISIONS = 8;
 export const MXL_TYPE_DIV = {w: 32, h: 16, q: 8, "8": 4, "16": 2};
 export const MXL_TYPE_NAME = {w: "whole", h: "half", q: "quarter", "8": "eighth", "16": "16th"};
@@ -96,6 +97,7 @@ export function musicXmlDocument(o) {
   const tuning = (o.tab && o.tab.tuning) || TAB_TUNING, frets = o.tab && o.tab.frets !== undefined ? o.tab.frets : TAB_FRETS;
   const capo = tabCapoOf((o.tab && o.tab.capo) || 0); // frets in <fret> count from the capo (as the tab reads); <staff-tuning> stays the open strings, <capo> says where it sits
   const annos = (o.annotations || []).filter(a => a && a.text).slice().sort((a, b) => a.v - b.v);
+  const K = staves.some(st => st.measures.some(bar => bar.some(e => e.tup))) ? 3 : 1, DIV = MXL_DIVISIONS * K;
   const L = [];
   L.push('<?xml version="1.0" encoding="UTF-8"?>');
   L.push('<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">');
@@ -114,14 +116,14 @@ export function musicXmlDocument(o) {
     for (const bar of st.measures) for (const e of bar) if (e.tieFrom) tieNext.add(e.tieFrom);
     L.push('  <part id="P' + (si + 1) + '">');
     for (let mi = 0; mi < nMeasures; mi++) {
-      const tick0 = mStart(mi), mTicks = mLen(mi), btDiv = Math.round(mTicks / ppq * MXL_DIVISIONS); // the guard below uses the measure's own length
+      const tick0 = mStart(mi), mTicks = mLen(mi), btDiv = Math.round(mTicks / ppq * DIV); // the guard below uses the measure's own length
       const sfNow = o.keyAt(tick0), sfPrev = mi > 0 ? o.keyAt(mStart(mi - 1)) : undefined;
       const spell = o.spellAt(tick0);
       // o.first: the number of measure 0 when music before bar 1 spans more than a bar (−1, 0, 1, … as the ruler counts); default 0
       const f0 = T > 0 ? (o.first || 0) : 1;
       L.push(T > 0 && mi === 0 ? '    <measure number="' + f0 + '" implicit="yes">' : '    <measure number="' + (mi + f0) + '"' + (mi + f0 < 1 ? ' implicit="yes"' : "") + ">");
       if (mi === 0) {
-        const a = ["<divisions>" + MXL_DIVISIONS + "</divisions>"];
+        const a = ["<divisions>" + DIV + "</divisions>"];
         if (sfNow !== null && sfNow !== undefined) a.push("<key><fifths>" + sfNow + "</fifths></key>");
         a.push("<time" + (o.declaredTs ? "" : ' print-object="no"') + "><beats>" + ts[0] + "</beats><beat-type>" + ts[1] + "</beat-type></time>");
         if (isTab) a.push("<staves>2</staves>");
@@ -143,14 +145,14 @@ export function musicXmlDocument(o) {
         for (const tp of o.tempos) if (tp.tick >= tick0 && tp.tick < tick0 + mTicks) byTick.set(tp.tick, tp); // two at one tick: the later entry wins, as playback does
         for (const tp of byTick.values()) {
           const bpm = Math.round(6e7 / tp.usq * 100) / 100;
-          const off = Math.round((tp.tick - tick0) / ppq * MXL_DIVISIONS);
+          const off = Math.round((tp.tick - tick0) / ppq * DIV);
           L.push('      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>' + bpm + "</per-minute></metronome></direction-type>" + (off ? "<offset>" + off + "</offset>" : "") + '<sound tempo="' + bpm + '"/></direction>');
         }
       }
       if (si === 0) { // his sections and chords (the switch), on the top part as a reader prints them: above the staff, at their offset in the bar
         for (const an of annos) {
           if (an.v < tick0 || an.v >= tick0 + mTicks) continue;
-          const off = Math.round((an.v - tick0) / ppq * MXL_DIVISIONS);
+          const off = Math.round((an.v - tick0) / ppq * DIV);
           const offTag = off ? "<offset>" + off + "</offset>" : "";
           const staffTag = isTab ? "<staff>1</staff>" : "";
           const h = an.kind === "chord" ? mxlHarmony(an.text) : null;
@@ -163,15 +165,18 @@ export function musicXmlDocument(o) {
         const out = [];
         let divs = 0;
         const staffTag = staffNo ? "<staff>" + staffNo + "</staff>" : "";
-        const rest = (dur, dots, measureRest) => {
-          out.push("      <note" + (hidden ? ' print-object="no"' : "") + ">" + (measureRest ? '<rest measure="yes"/>' : "<rest/>") + "<duration>" + (measureRest ? btDiv : mxlPieceDivisions(dur, dots)) + "</duration><voice>" + v + "</voice>" + (measureRest ? "" : "<type>" + MXL_TYPE_NAME[dur] + "</type>" + (dots ? "<dot/>" : "")) + staffTag + "</note>");
+        const rest = (dur, dots, measureRest, three, inThree = "", mark = "") => {
+          out.push("      <note" + (hidden ? ' print-object="no"' : "") + ">" + (measureRest ? '<rest measure="yes"/>' : "<rest/>") + "<duration>" + (measureRest ? btDiv : three || mxlPieceDivisions(dur, dots) * K) + "</duration><voice>" + v + "</voice>" + (measureRest ? "" : "<type>" + MXL_TYPE_NAME[dur] + "</type>" + (dots ? "<dot/>" : "") + inThree) + staffTag + (mark ? "<notations>" + mark + "</notations>" : "") + "</note>");
         };
-        for (const e of events) {
-          const d = mxlPieceDivisions(e.dur, e.dots);
+        for (const [ei, e] of events.entries()) {
+          const d = mxlPieceDivisions(e.dur, e.dots) * K * (e.tup ? 2 / 3 : 1);
+          const inThree = e.tup ? "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" : "";
+          const prev = events[ei - 1], next = events[ei + 1];
+          const mark = !e.tup ? "" : (!prev || prev.tup !== e.tup ? '<tuplet type="start"/>' : "") + (!next || next.tup !== e.tup ? '<tuplet type="stop"/>' : "");
           if (divs + d > btDiv + 0.001) break; // never past the bar (the model cuts at barlines; this is the guard)
           divs += d;
-          if (e.rest) { rest(e.dur, e.dots, false); continue; }
-          const typeDots = "<type>" + MXL_TYPE_NAME[e.dur] + "</type>" + (e.dots ? "<dot/>" : "");
+          if (e.rest) { rest(e.dur, e.dots, false, d, inThree, mark); continue; }
+          const typeDots = "<type>" + MXL_TYPE_NAME[e.dur] + "</type>" + (e.dots ? "<dot/>" : "") + inThree;
           if (st.drums) {
             e.keys.forEach((k, j) => {
               const dk = mxlDrumKey(k);
@@ -186,12 +191,13 @@ export function musicXmlDocument(o) {
           e.pitches.forEach((p, j) => {
             const pt = mxlPitch(p, spell);
             const tech = pos && pos[j] ? "<technical><string>" + pos[j].string + "</string><fret>" + pos[j].fret + "</fret></technical>" : "";
-            const notations = tied || tech ? "<notations>" + tied + tech + "</notations>" : "";
+            const three = j ? "" : mark; // once a chord
+            const notations = tied || three || tech ? "<notations>" + tied + three + tech + "</notations>" : "";
             out.push("      <note>" + (j ? "<chord/>" : "") + "<pitch><step>" + pt.step + "</step>" + (pt.alter ? "<alter>" + pt.alter + "</alter>" : "") + "<octave>" + pt.octave + "</octave></pitch><duration>" + d + "</duration>" + ties + "<voice>" + v + "</voice>" + typeDots + staffTag + notations + "</note>");
           });
         }
         if (!divs) { rest(null, 0, true); divs = btDiv; }
-        else for (const p of mxlRestPieces(btDiv - divs)) { rest(p.dur, p.dots, false); divs += p.divs; }
+        else for (const p of mxlRestPieces(Math.round(btDiv - divs) / K)) { rest(p.dur, p.dots, false); divs += p.divs * K; }
         return {xml: out, divs};
       };
       if (st.drums) {
