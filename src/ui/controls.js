@@ -87,6 +87,7 @@ export const CONTROLS = {
   // the Retro Player's bar (src/player/player.js): stroke icons in the markup; state is a class + this aria only
   playerplay: {aria: "Play"},
   playerrepeat: {aria: "Repeat: all"},
+  playerspeed: {aria: "Speed: 100 percent"},
   playerview: {aria: "Scopes view: off. Show each voice's wave"}, // the roll or Scopes (player/scopes.js); state is aria-pressed + .on
   playerstripmain: {aria: "Now playing — back to the music"}, // the Library's now-playing strip (player.js playerStrip)
   playerstripplay: {aria: "Play"},
