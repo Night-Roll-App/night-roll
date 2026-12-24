@@ -1,0 +1,3 @@
+- Score view, the printed score, MusicXML and the text tab: triplets read as triplets, eighths, sixteenths and quarters, with their 3, their beams and a rest where one is silent. They used to print as two sixteenths, a rest and a sixteenth. Swing stays written as it was.
+- Score view and the printed score: a note under a beam no longer has a flag or a second stem as well.
+- The printed score: every line of music ends with its bar line, and a part's name no longer runs into a low note's sharp.

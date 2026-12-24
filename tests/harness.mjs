@@ -347,6 +347,7 @@ function buildRuntime(opts = {}) {
   };
   // opts.idb: a fake IndexedDB (tests/fake-idb.mjs makeFakeIdb()) — pass the same one to the next createApp for a
   // relaunch on the same device. Without it the app has no indexedDB at all, as before.
+  if (opts.vex) sandbox.Vex = opts.vex; // the real VexFlow, for a test that draws the score (without it the app has none, as before)
   if (opts.idb) { sandbox.indexedDB = opts.idb.indexedDB; sandbox.IDBKeyRange = opts.idb.IDBKeyRange; }
   return {
     sandbox,
