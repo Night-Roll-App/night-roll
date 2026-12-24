@@ -1,7 +1,7 @@
 import { FOLDER_NAMES } from "../model/catalog.js";
 import { S } from "../state.js";
-import { expandZips, isZip, zipName, zipEocdOf, zipCdEntries, zipLocalHeaderLength, zipJunk, inflateRaw, ZIP_TAIL } from "./zip.js";
-import { archiveName, packName, packBase, isArchive, archiveOpen, archiveJunk, archiveLimits, archiveHasChip, unarchive, archiveError } from "./archive.js";
+import { expandZips, isZip, zipName, zipEntries, zipEocdOf, zipCdEntries, zipLocalHeaderLength, zipJunk, zipTrap, zipUnpacked, inflateRaw, ZIP_TAIL } from "./zip.js";
+import { archiveName, packName, packBase, isArchive, archiveOpen, archiveJunk, archiveLimits, archiveSize, archiveHasChip, unarchive, archiveError } from "./archive.js";
 import { renameImportDraft, impDirTitle } from "./capture.js";
 import { impRowId } from "./capture.js";
 import { chipVaultFileSlug } from "../audio/chip.js";
@@ -27,7 +27,7 @@ import { createComposition } from "../session/files.js";
 import { CHIPS } from "../audio/chip.js";
 import { openChipImport } from "./capture.js";
 import { impQueuePaint } from "./capture.js";
-import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld } from "./capture.js";
+import { impQueueRun, impTrackPlan, impTrackLabel, chipTrackOrder, impResumeBoot, impZipKey, impZipHash, impZipKnown, impNotesRefresh, impTrashPurge, impBatchHeld, impQueueName } from "./capture.js";
 import { impRunning, impBatchDone, impInboxResults, impInboxItemsOf } from "./capture.js";
 import { cloudImported, cloudHolding } from "../player/cloud.js";
 import { chipModules } from "../audio/chip.js";
@@ -68,7 +68,7 @@ import { draftWrite, draftKeys } from "../model/versions.js";
 import { openDraft } from "../session/song.js";
 import { iconSvg } from "../ui/icons.js";
 import { filesub } from "../ui/chrome.js";
-import { playerGames } from "../player/player.js";
+import { playerGames, playerHandMidi, playerDeviceWord } from "../player/player.js";
 import { coverGames, coverGameOfFolder, coversSeen, coverStripEl, coverAltsOpen, coverFill } from "../player/covers.js";
 import { subfolderKeys } from "../model/catalog.js";
 import { segTitle } from "../model/catalog.js";
@@ -945,7 +945,13 @@ async function folderEnd(fg, notes) { // no game in the pick: its MIDI files the
 export async function zipPickAlbums(file, name, chunk) {
   if (archiveName(name || file.name)) return archivePickAlbums(file, name || file.name, chunk);
   if ((file.size || 0) >= importPartBytes()) return zipStreamAlbums(file, name || file.name, chunk);
-  const z = await expandZips([{name: name || file.name, bytes: await pickedBytes(file)}]);
+  const bytes = await pickedBytes(file);
+  // a small zip can hold a lot: over a game's share it is read a piece at a time as a big zip is, and one that states
+  // gigabytes out of nearly nothing is not unpacked at all
+  let entries = []; try { entries = isZip(bytes) ? zipEntries(bytes) : []; } catch (err) { /* no directory: expandZips says so */ }
+  if (zipTrap(entries, bytes.length)) throw archiveError("unpacked", name || file.name);
+  if (zipUnpacked(entries) > importPartBytes()) return zipStreamAlbums(file, name || file.name, chunk);
+  const z = await expandZips([{name: name || file.name, bytes}]);
   const files = await nsfeExpand(z.files);
   const chips = files.filter(x => /\.m3u8?$/i.test(x.name) || chipKindOf(x.bytes, x.name));
   return {albums: chips.some(x => chipKindOf(x.bytes, x.name)) ? importAlbums(await importTagged(chips)) : [], skipped: z.skipped, names: files.map(f => f.name)};
@@ -958,6 +964,7 @@ export async function zipStreamAlbums(file, name, only) {
   const cap = importPartBytes(), size = file.size || 0;
   const eo = zipEocdOf(await pickedRange(file, Math.max(0, size - ZIP_TAIL), size));
   const entries = zipCdEntries(await pickedRange(file, eo.cdOff, eo.cdOff + eo.cdSize), 0, eo.count);
+  if (zipTrap(entries, size)) throw archiveError("unpacked", name);
   const skipped = [], kept = [];
   for (const en of entries) {
     if (zipJunk(en)) { if (!en.dir && en.usize) skipped.push(en.name); continue; }
@@ -974,7 +981,7 @@ export async function zipStreamAlbums(file, name, only) {
       try {
         const head = await pickedRange(file, k.en.offset, k.en.offset + 30), at = k.en.offset + zipLocalHeaderLength(head);
         const raw = await pickedRange(file, at, at + k.en.csize);
-        loaded.push({name: k.p.split("/").pop(), bytes: k.en.method === 0 ? raw : await inflateRaw(raw), dir: k.dir, zip: name});
+        loaded.push({name: k.p.split("/").pop(), bytes: k.en.method === 0 ? raw : await inflateRaw(raw, null, k.en.usize), dir: k.dir, zip: name});
       } catch (err) { skipped.push(k.p); }
     }
     const all = await nsfeExpand(loaded);
@@ -1126,6 +1133,7 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
       await importAudioFiles(audios.map(x => ({name: x.name, bytes: x.bytes, type: ""})));
       if (freshSong) setInfo("new song — Edit → Pencil to write notes against the recording. It lives on this device until Save.");
     } else if (nsfs.length) { // chip music: every album the pick holds (importAlbums), one after another
+      if (PLAYER && S.impPlayIn) cards = cards.concat(rest.filter(f => !f.zip && !isMusicFile(f)).map(f => handedCard(f.name, HAND_BAD))); // handed over beside music: said, not dropped
       const albums = importAlbums(await importTagged(loaded.filter(x => isM3u(x) || chipKindOf(x.bytes, x.name))));
       await impNotesRefresh(); // impZipKnown: a zip whose songs lost their notes imports again
       for (const a of albums) { // a zip imported before, unchanged, with its songs still here: "already in, skipped"
@@ -1203,7 +1211,7 @@ export function nativeOpenHook() { // boot, after the first song: the cold-start
     const imp = nativeImport();
     if (imp) { // the Retro Player shell's own path (1.1): files come as nr-incoming batches, file: URLs on appUrlOpen are the same files again
       // Capacitor's triggerEvent copies the batch's fields onto the event itself (e.batch, e.files), not e.detail
-      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files, cloud: e.cloud, folder: e.folder, other: e.other, cut: e.cut, stopped: e.stopped, failed: e.failed, space: e.space, tooBig: e.tooBig, offline: e.offline, inbox: e.inbox, items: e.items}); });
+      window.addEventListener("nr-incoming", e => { nativeIncoming(e && {batch: e.batch, files: e.files, cloud: e.cloud, folder: e.folder, other: e.other, cut: e.cut, stopped: e.stopped, failed: e.failed, space: e.space, tooBig: e.tooBig, offline: e.offline, inbox: e.inbox, items: e.items, handed: e.handed}); });
       window.addEventListener("nr-incoming-progress", e => { nativeProgress(e); });
       // the Import folder (shell RetroInbox): the waiting line, and the line of what the last items did
       window.addEventListener("nr-inbox-waiting", e => { inboxWaitingSet(e && e.n, e && e.line); });
@@ -1435,7 +1443,50 @@ export async function nativeInboxIncoming(batch, list) {
     if (!inbox.said) { inbox.said = true; impBatchDone(id, impInboxResults(inbox, [], [], inbox.ran)); }
   }
 }
-export async function nativeIncoming(batch) {
+// Files tapped in Files or Safari, or sent from a share sheet (batch.handed): the first song plays as soon as it is in
+// (player.js playerImportArrived). One hand-over at a time, and never on top of an import that is running: that one's
+// games would be lost. The music goes on until the new song takes its place, so a file that cannot be read stops nothing.
+export function nativeIncoming(batch) {
+  if (!batch || !batch.handed || !PLAYER) return nativeTake(batch);
+  const before = S.impHand;
+  const mine = (async () => {
+    if (before) await before;
+    for (let said = false; (impRunning() || S.impResumeCheck) && !S.impHeld; said = true) {
+      const f = (batch.files || [])[0];
+      if (!said && f && impRunning()) setInfo(f.name + " plays when " + impQueueName(S.impQueue) + " is in");
+      await new Promise(r => setTimeout(r, 300));
+    }
+    S.impPlayIn = true;
+    try { return await nativeTake(batch); } finally { S.impPlayIn = false; }
+  })();
+  const over = S.impHand = mine.catch(() => {});
+  over.then(() => { if (S.impHand === over) S.impHand = null; });
+  return mine;
+}
+// what was handed over and cannot play: the import screen with ✗, its name and why in plain words
+function handedCard(name, why) { return packFailed(null, name, {archive: true, why}); }
+const HAND_BAD = "Damaged, or not the kind of file its name says, so it can't be played.", HAND_KIND = "Not a kind of game music this app plays.";
+const handedPlays = f => isPack(f) || (/\.nsfe$/i.test(f.name) ? String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE" : isMusicFile(f)); // an .nsfe goes by its first bytes here: isMusicFile takes the name's word
+export function handedWhy(files) { // files: {name, bytes}. [] = there is something to play, or a MIDI, recording or SoundFont
+  const list = files.filter(f => /\.m3u8?$/i.test(f.name)), rest = files.filter(f => !list.includes(f)), libs = rest.filter(f => FOLDER_LIB.test(f.name) && chipKindOf(f.bytes, f.name));
+  if (rest.some(f => !libs.includes(f) && handedPlays(f))) return [];
+  return files.map(f => handedCard(f.name, list.includes(f) ? "This is only the list of song names. Select the music file with it, then share both."
+    : libs.includes(f) ? "This only holds the sounds its songs share. Select the songs with it, then share them all."
+    : FOLDER_IMPORT_EXTS.includes((/\.([a-z0-9]+)$/i.exec(f.name) || [])[1]?.toLowerCase()) ? HAND_BAD : HAND_KIND));
+}
+const HAND_MIDI = "nr-hand-midi"; // {draft key: hash of the MIDI file it came from}: the same file again makes no double, another of that name gets " 2"
+function handMidiKey(name, bytes) { // → {key, name, had}
+  let was = {}; try { was = JSON.parse(localStorage.getItem(HAND_MIDI) || "{}") || {}; } catch (err) { /* damaged: nothing known */ }
+  const hash = impZipHash(bytes, new Uint8Array(0)), stem = name.replace(/\.[^.]*$/, ""), have = draftKeys();
+  for (let i = 1; ; i++) {
+    const n = i > 1 ? stem + " " + i + ".mid" : name, key = localMidiKey(n), had = have.includes(key);
+    if (had && was[key] && was[key] !== hash) continue;
+    if (!had) try { localStorage.setItem(HAND_MIDI, JSON.stringify({...was, [key]: hash})); } catch (err) { /* private mode */ }
+    return {key, name: n, had};
+  }
+}
+async function nativeTake(batch) {
+  const handed = !!(batch && batch.handed) && PLAYER;
   const imp = nativeImport(), list = batch && Array.isArray(batch.files) ? batch.files : [];
   const files = [], bad = [], tooBig = [];
   // the shell sends a batch again after a page reload until the page says done (code review 3): one the kept import
@@ -1449,7 +1500,7 @@ export async function nativeIncoming(batch) {
     try {
       const c = S.impCopy;
       if (c && c.batch === batch.batch && !c.over) { c.arrive({files: refs, info}); await c.finished; }
-      else { stop(); closeFileMenus(); await openFolderPick(refs, info, null, {batch: batch.batch}); }
+      else { if (!handed) stop(); closeFileMenus(); await openFolderPick(refs, info, null, {batch: batch.batch}); }
       return true;
     } catch (err) { setInfo("could not import: " + err.message); return false; }
     finally {
@@ -1481,7 +1532,7 @@ export async function nativeIncoming(batch) {
       if (/^Opening /.test(S.infoFull || "")) setInfo("");
     } else if (refs) chip = refs.length > 1 || await shellZipIsChip(refs[0]);
     if (chip) {
-      stop();
+      if (!handed) stop();
       closeFileMenus();
       S.impBatchIn = batch && batch.batch || null;
       try { await openPickedFileList(refs); } finally { S.impBatchIn = null; }
@@ -1497,11 +1548,26 @@ export async function nativeIncoming(batch) {
       } catch (err) { bad.push(String(e.name || "a file")); }
     }
     const badLine = [bad.length ? "couldn't read " + bad.slice(0, 3).join(", ") + (bad.length > 3 ? " and " + (bad.length - 3) + " more" : "") : "", ...tooBig].filter(Boolean).join(" · ");
+    const cards = !handed ? [] : [...bad, ...(batch.failed || []).map(f => String((f && f.name) || f))].map(n => handedCard(n, "Couldn't be copied from where it is. Try again when it has downloaded."))
+      .concat((batch.tooBig || []).map(n => handedCard(String(n), "Too big to be a song (over " + archiveSize(importPartBytes()) + ").")), batch.space ? [handedCard("Not enough room", "This needs " + archiveSize(batch.space) + " free on this " + playerDeviceWord() + ".")] : []);
+    if (!files.length && cards.length) { closeFileMenus(); await impQueueRun(cards, openChipAlbum); return false; }
     if (!files.length) { setInfo(badLine || "nothing came in — no files in what was shared"); return false; }
-    stop();
+    if (!handed) stop();
     closeFileMenus();
+    if (handed) {
+      const held = [];
+      for (const f of files) held.push({name: f.name, bytes: new Uint8Array(await f.arrayBuffer())});
+      const why = handedWhy(held);
+      if (why.length) { await impQueueRun(why.concat(cards), openChipAlbum); return false; }
+    }
     if (files.length === 1 && !files[0].nrPath && !packName(files[0].name)) {
       const bytes = new Uint8Array(await files[0].arrayBuffer());
+      if (handed && handedOverMidi(bytes, files[0].name)) { // a MIDI plays too; one that is in already is not written over
+        const m = handMidiKey(files[0].name, bytes);
+        if (!m.had) localMidiKeep(parseMidi(bytes.buffer, {trust: true, foreign: true}), m.name);
+        playerHandMidi(m.key, m.had);
+        return true;
+      }
       if (handedOverMidi(bytes, files[0].name)) { localMidiOpen(parseMidi(bytes.buffer, {trust: true, foreign: true}), files[0].name); return true; }
     }
     S.impBatchIn = batch && batch.batch || null; // the queue keeps it with the pick (impQueueRun), so a resume lets the copy go

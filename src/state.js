@@ -273,6 +273,7 @@ export const S = {
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
     space: null, spaceSaid: "", // Settings › STORAGE: the last measure {res, busy} (player/space.js spaceRefresh) and what Clear caches did
     cloudBox: null, // the Library's "IN ICLOUD" section on screen (player.js playerCloudPaint redraws only it)
+    added: null, // what was imported last, on top of the Library until something newer comes: {q: its import's id, ids: [game ids]}; device pref nr-player-added
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
     folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other", "originals"); device pref nr-player-folded
     jumpSync: null, // the Library list's own function that lights the jump bar's chip for the system in view (#playerbody's scroll calls it); null on other pages
@@ -398,6 +399,8 @@ export const S = {
   impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
   impCloudIn: null, // import/hub.js cloudGameImport: {id, batch} of the game from iCloud being opened now, until capture.js impQueueRun claims it (imports it quietly and answers the shell)
   impBatchIn: null, // import/hub.js nativeIncoming: the shell batch being opened now (impQueueRun keeps its id with the pick, so a resume lets the shell's copy go)
+  impPlayIn: false, // import/hub.js nativeIncoming: the files being opened now were handed over (tapped in Files, shared): the queue plays its first song by itself
+  impHand: null, // import/hub.js nativeIncoming: the hand-overs before this one, a promise (they go one at a time)
   impInboxIn: null, // import/hub.js nativeInboxIncoming: the Import-folder batch being opened now ({batch, items, pre}), until impQueueRun takes it
   impWorkingBase: "", // the shell's Import/.working folder as this page addresses it (Import.ready): a claimed file is served there
   inboxWaiting: null, inboxNote: null, // the Import folder: {n, line} waiting (nr-inbox-waiting), the line of what the last items did (nr-inbox-note)
