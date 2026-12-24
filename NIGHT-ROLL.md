@@ -13483,6 +13483,9 @@ Modules `src/player/discover.js` (catalogue, tab, Keep, credit strip) and `src/p
   skips it), so Night Roll's song picker never lists it.
 - **The Library is unchanged**: `playerGames()` adds only kept tracks (`S.discover.kept`, localStorage `nr-player-kept`), a
   game per set with its system. `playerGameOf(path)` also knows an unkept track's set (bar, Up next, hearts, playlists).
+- **Search**: the Library's search lists unkept matches under IN DISCOVER (`discoverFind`). A heart keeps the track, taking
+  it out drops the heart. The bar's list button returns to Discover for a track started there (`discoverPlays`).
+- **System names** come from `PLAYER_SYSTEMS` (src/systems.js) by folder key; the catalogue holds keys, never names.
 - **First launch** opens Discover, not the Library. If the catalogue does not load, the Library opens as before.
 - **Lanes** show over the roll for a Discover track unless the view is Scopes; the user's own songs keep the roll. A tap
   makes one voice solo; it draws only while playing, visible and not under the sheet.

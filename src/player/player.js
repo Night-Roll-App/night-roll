@@ -49,7 +49,7 @@ import { cloudStateSoon } from "./cloud-state.js";
 import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
 import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
-import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverOpenCredit, discoverPlays, discoverFind, discoverMaker, discoverPlay } from "./discover.js";
+import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
@@ -695,8 +695,8 @@ export function playerSrcHolds(src, path) {
 export function playerStrip(game, waiting) {
   const strip = $("playerstrip"); if (!strip) return;
   if (S.playing || waiting || S.albumRun) S.discover.fresh = false;
-  if (!S.currentPath || S.discover.fresh) { strip.hidden = true; return; } // fresh: a first launch, nothing played yet — the song behind the sheet is not one he chose
-  strip.hidden = false;
+  if (!S.currentPath) { strip.hidden = true; return; }
+  strip.hidden = S.discover.fresh; // fresh: a first launch, nothing played yet — the song behind the sheet is not one he chose
   const song = songTitleOf(S.currentPath), run = S.albumRun;
   $("playerstripsong").textContent = song;
   $("playerstripgame").textContent = [game ? game.title : "", run ? playerPosLine(run) : ""].filter(Boolean).join(" · ");
@@ -1642,7 +1642,7 @@ function renderLibrary(body) {
     const shown = playerFilter(games, S.player.search);
     if (!games.length) { list.appendChild(head("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
     const inDiscover = playerSystemQuery(S.player.search) ? [] : discoverFind(S.player.search); // not in the Library, but one tap away
-    const more = () => { if (!inDiscover.length) return; list.appendChild(head("IN DISCOVER")); for (const t of inDiscover) list.appendChild(psSongRow("", t.title, discoverMaker(t), () => discoverPlay(inDiscover, t.path), t.path === S.currentPath)).classList.add("pshit"); };
+    const more = () => { if (!inDiscover.length) return; list.appendChild(head("IN DISCOVER")); for (const t of inDiscover) list.appendChild(psSongRow("", t.title, discoverMaker(t), () => discoverPlay(discoverBySystem().find(g => g.tracks.includes(t)).tracks, t.path), t.path === S.currentPath)).classList.add("pshit"); };
     if (!shown.length) { if (inDiscover.length) more(); else list.appendChild(head("No match")); return; }
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     if (!S.player.search && recent.length) {
