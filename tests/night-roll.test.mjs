@@ -3364,7 +3364,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "which analysis sessions read) counts the same Learning bars",
     "the same number ✦ Ask says",
     "Pictures from Claude",
-    "restarts the song once it has played more than 3 seconds",
+    "in its first 3 seconds it goes to the previous one",
     "the game's own order", "the import stopped at 44 of 92", "tap <b>By system</b>", "it then reads <b>Unfold all</b>", "last under <b>Night Roll Originals</b>", "row of <b>system chips</b>", "tap the <b>magnifier</b> beside ＋ Import", "<b>swipe the tabs sideways</b>", "the import carries on by itself from the next song", "couldn't import — the app closed while reading its files", "shows <b>Music by</b> and the composer under the song count", "Type a composer's name in the Library's search", "<b>To set or fix a composer</b>",
     "Hide drum tracks",
     "Instrument groups",
@@ -3470,7 +3470,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "replaces its game", // Josh #1581: a changed zip replaces its album (capture.js impReplacePlan / impReplaceFinish)
     "Copying game 3 of 40", "other files left alone", "pick several folders at once", // nr plans/2026-12-04-import-folder.md Retro slice: the shell's copy + Stop (hub.js nativeProgress, capture.js impCopyLine), the filter's count (hub.js folderNotes), several folders per pick
     "▶ Play", "Import a folder…", // 2026-12-02 Retro import plan steps 2-3: Play after an import (player.js playerPlayImported), folders (hub.js pickFolder; ＋ Import's second line since #1621)
-    "Remove from this iPhone…", "‹ Library", "long press", // #1621 retro-ui plan steps 1-3: Library rows with one …, a game's own page (player.js renderLibrary / renderGamePage / playerMenuItems)
+    "Remove from this device…", "‹ Library", "long press", // #1621 retro-ui plan steps 1-3: Library rows with one …, a game's own page (player.js renderLibrary / renderGamePage / playerMenuItems)
     "three albums of Night Roll's own music", // 2026-12-03: Lantern Keep / Pocket Tides / Glass Meridian in the default library (tools/demo-albums/bundle.mjs, player.js playerGames)
     "two taps from Files", "Just added", // to-do #2970: a file handed over plays by itself (hub.js nativeIncoming, player.js playerImportArrived), the top of the Library
     "Import folder", "new files in your Import folder", // nr plans/2026-12-04-import-folder.md step 7: Retro's Import folder (shell RetroInbox; hub.js nativeInboxIncoming, player.js playerInboxLines)
