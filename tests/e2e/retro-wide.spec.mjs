@@ -28,6 +28,17 @@ const look = page => page.evaluate(() => {
     hero: rect(document.querySelector(".psdhero") || b), maker: rect(document.querySelector(".psdmakers .psrow") || b), shelf: rect(document.querySelector(".psdshelf") || b) };
 });
 
+for (const [w, h] of [[1366, 1024], [390, 844]]) test(`Tracks ${w}×${h}: a voice's slider never lies over its Mute and Solo`, async ({ page }) => {
+  await openTab(page, w, h, "discover");
+  await page.locator(".psdcard").first().click();
+  if (w > 480) await page.click("#playerqueue"); else await page.click("#playerlib");
+  await page.click("#ptab-tracks");
+  await expect(page.locator(".pstrack").first()).toBeVisible();
+  const hits = await page.evaluate(() => [...document.querySelectorAll(".pstrack button")].map(b => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.bottom - 3) === b; }));
+  expect(hits.length).toBeGreaterThan(0);
+  expect(hits.every(Boolean), "the lower edge of Mute or Solo belongs to the slider").toBe(true);
+});
+
 for (const [w, h] of [[1366, 1024], [1024, 1366], [820, 1180], [390, 844]]) {
   test(`Discover ${w}×${h}: the width is used, nothing cut off, no sideways scroll`, async ({ page }) => {
     await openTab(page, w, h, "discover");

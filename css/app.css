@@ -2518,7 +2518,7 @@
     #playersheet[data-side] .pstrack { flex-wrap: wrap; gap: 0 8px; padding: 8px 0 2px; border-bottom: 1px solid var(--grid); }
     #playersheet[data-side] .psname { flex: 1 1 0; }
     #playersheet[data-side] .pstrack button { min-width: 64px; min-height: 44px; padding: 4px 12px; border-radius: 10px; }
-    #playersheet[data-side] .pstrack input[type=range] { flex: 1 0 100%; }
+    #playersheet[data-side] .pstrack input[type=range] { flex: 1 0 100%; margin: 0; } /* its whole 44 px under Mute and Solo, never over them */
     /* the "…" list opens at its row (player.js playerMenuPlace): nothing goes dark, the row stays lit */
     #playermenu.on { position: fixed; z-index: 75; }
     #playermenu.on[data-at] { display: block; padding: 0; background: none; }
