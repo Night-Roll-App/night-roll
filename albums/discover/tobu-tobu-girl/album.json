@@ -1,0 +1,49 @@
+{
+ "title": "Tobu Tobu Girl",
+ "artist": "potato-tan",
+ "composer": "potato-tan",
+ "songs": {
+  "plains": "Plains",
+  "clouds": "Clouds",
+  "space": "Space",
+  "main-menu": "Main Menu",
+  "minigame": "Minigame"
+ },
+ "nsf": {
+  "local": true,
+  "vault": "discover/tobu-tobu-girl/plains.gbs",
+  "tracks": {
+   "plains": {
+    "n": 1,
+    "secs": 59.8125,
+    "track": 1,
+    "vault": "discover/tobu-tobu-girl/plains.gbs"
+   },
+   "clouds": {
+    "n": 1,
+    "secs": 62.7890625,
+    "track": 2,
+    "vault": "discover/tobu-tobu-girl/clouds.gbs"
+   },
+   "space": {
+    "n": 1,
+    "secs": 35.26171875,
+    "track": 3,
+    "vault": "discover/tobu-tobu-girl/space.gbs"
+   },
+   "main-menu": {
+    "n": 1,
+    "secs": 56.25,
+    "track": 4,
+    "vault": "discover/tobu-tobu-girl/main-menu.gbs"
+   },
+   "minigame": {
+    "n": 1,
+    "secs": 32.625,
+    "track": 5,
+    "vault": "discover/tobu-tobu-girl/minigame.gbs"
+   }
+  },
+  "chip": "gbs"
+ }
+}

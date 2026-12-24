@@ -128,26 +128,33 @@ function player(LOAD, tableAddr) {
 
 const ascii = (h, off, s, max = 32) => { for (let i = 0; i < Math.min(max, s.length); i++) h[off + i] = s.charCodeAt(i) & 0x7F; };
 
-export function buildGbs(dir) {
+// streams ({bytes, loopOff}, stream.mjs encodeStream) as one .gbs, a song each; tma/tac: the PLAY rate (0/0 = v-blank).
+// tools/discover/mmlgb.mjs builds its songs with it too
+export function gbStreamPlayer(streams, {title, artist, copyright, tma = 0, tac = 0}) {
   const LOAD = 0x0400;
-  const songs = GB_ALBUM.songs.map(s => gbSong(s.id, dir));
   const probe = player(LOAD, 0);
   const tableAddr = LOAD + probe.code.length;
   const {code, play} = player(LOAD, tableAddr);
-  const data = [...code, ...new Array(4 * songs.length).fill(0)];
-  songs.forEach((s, i) => {
+  const data = [...code, ...new Array(4 * streams.length).fill(0)];
+  streams.forEach((s, i) => {
     const start = LOAD + data.length, loop = start + s.loopOff;
     data.splice(code.length + 4 * i, 4, start & 0xFF, start >> 8, loop & 0xFF, loop >> 8);
-    data.push(...s.bytes);
+    for (const b of s.bytes) data.push(b);
   });
   if (LOAD + data.length > 0x8000) throw new Error("GBS data passes $8000: " + data.length + " bytes");
   const h = new Uint8Array(0x70);
-  h.set([0x47, 0x42, 0x53, 1, songs.length, 1]);
+  h.set([0x47, 0x42, 0x53, 1, streams.length, 1]);
   h[0x06] = LOAD & 0xFF; h[0x07] = LOAD >> 8; h[0x08] = LOAD & 0xFF; h[0x09] = LOAD >> 8;
-  h[0x0A] = play & 0xFF; h[0x0B] = play >> 8; h[0x0C] = 0xFE; h[0x0D] = 0xFF;
-  ascii(h, 0x10, GB_ALBUM.game); ascii(h, 0x30, GB_ALBUM.artist); ascii(h, 0x50, GB_ALBUM.copyright);
+  h[0x0A] = play & 0xFF; h[0x0B] = play >> 8; h[0x0C] = 0xFE; h[0x0D] = 0xFF; h[0x0E] = tma; h[0x0F] = tac;
+  ascii(h, 0x10, title); ascii(h, 0x30, artist); ascii(h, 0x50, copyright);
   const gbs = new Uint8Array(0x70 + data.length);
   gbs.set(h); gbs.set(data, 0x70);
+  return gbs;
+}
+
+export function buildGbs(dir) {
+  const songs = GB_ALBUM.songs.map(s => gbSong(s.id, dir));
+  const gbs = gbStreamPlayer(songs, {title: GB_ALBUM.game, artist: GB_ALBUM.artist, copyright: GB_ALBUM.copyright});
   // the Zophar Game Boy line: title - artist - game - copyright, 0-based track, one pass's length
   const m3u = songs.map((s, i) => GB_ALBUM.file + ".gbs::GBS," + i + "," +
     [GB_ALBUM.titles[i], GB_ALBUM.artist, GB_ALBUM.game, GB_ALBUM.copyright].map(m3uField).join(" - ") + "," + m3uTime(s.cutSec) + ",,10,").join("\r\n") + "\r\n";
