@@ -626,7 +626,7 @@ export function playerRemoveGame(game) {
   cloudForget(game.folder); // Settings › iCloud: nothing of it starts going up now (what is already in iCloud stays)
   coverForget(game.id); // its picture and its object URL go with it
   listQueueResync(); // a playlist playing: its songs from this game are hidden now (they come back with the game)
-  setInfo("removed " + game.title + " from this device");
+  setInfo("Removed " + game.title + " from this device");
 }
 
 // ---- the bar under the transport and the sheet
