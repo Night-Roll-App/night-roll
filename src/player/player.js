@@ -1622,7 +1622,7 @@ function renderLibrary(body) {
   const renderRows = () => {
     const shown = playerFilter(games, S.player.search);
     if (!games.length) { list.appendChild(head("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
-    if (!shown.length) { list.appendChild(head("No match")); return; }
+    if (!shown.length) { list.appendChild(head(sysWord("list.nomatch"))); return; }
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     if (!S.player.search && recent.length) {
       list.appendChild(head("RECENT"));

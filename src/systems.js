@@ -44,6 +44,8 @@ export const SYS_WORDS = {
   "ps2.search": ["ps2|playstation 2", "128-bit|128 bit|128bit|128-bit console|psf2"],
   "n64.search": ["n64|nintendo 64", "64-bit|64 bit|64bit|64-bit console|usf"],
   // Help's list of the headings, in the order the Library shows them, and its examples of such a search
+  "list.sorted": ["listed A–Z", "listed by their bits, then Handheld"],
+  "list.nomatch": ["No match", "No match. To see one system, type its bits or a file type: NSF, SPC, VGM, GBS, PSF, PSF2, USF"], // plain: a system's usual name finds nothing, so the line says what does
   "list.order": ["<b>Game Boy</b>, <b>Genesis</b>, <b>N64</b>, <b>NES</b>, <b>PS1</b>, <b>PS2</b>, <b>SNES</b>", "<b>8-bit</b>, <b>16-bit</b>, <b>16-bit FM</b>, <b>32-bit</b>, <b>64-bit</b>, <b>128-bit</b>, <b>Handheld</b>"],
   "list.search": ["type <b>snes</b> or <b>super nintendo</b>, <b>nes</b>, <b>gb</b> or <b>game boy</b>, <b>ps1</b> or <b>playstation</b>, <b>ps2</b>, <b>n64</b> and only that system's games are listed (<b>nes</b> lists NES games, not SNES ones)", "type <b>16-bit</b> or <b>spc</b>, <b>8-bit</b>, <b>handheld</b> or <b>gbs</b>, <b>32-bit</b> or <b>psf</b>, <b>128-bit</b>, <b>64-bit</b> and only that system's games are listed (<b>16-bit</b> lists the .spc games, not the .vgm ones)"],
   // makers, always as the owner of a driver or a chip
