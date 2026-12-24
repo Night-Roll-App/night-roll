@@ -106,7 +106,7 @@ import { idbDraftOp } from "../platform/storage.js";
 import { idbOpen } from "../platform/storage.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { barAtTick, barBeatAt, barStartTick, fullBarsCount } from "../model/grid.js";
-import { ownBeatGrid, shownBarAtTick, shownBQ, shownToTick, noteEdgeTick, gridStamp } from "../model/grid.js";
+import { ownBeatGrid, shownBarAtTick, shownBQ, shownToTick, shownBarLen, shownBeatLen, shownBeatsPerBar, noteEdgeTick, gridStamp } from "../model/grid.js";
 import { addTrackUndoable } from "../model/edits.js";
 import { saveDraft } from "../model/versions.js";
 import { sectionLane } from "../gen/drummer.js";
@@ -577,10 +577,13 @@ export function drPartsSync() { // fills chip off = the fills knob is inert (sco
   drStyleSync();
 }
 
-export function dpTick(barId, qId, sId) {
+// A sheet's bar / beat / sub fields → the tick the ruler draws them at (bar 1 starts after a
+// pickup). g = the own-beat grid the fields count on (Drum pattern); null = the file's bars,
+// which the Bassist and Drummer write in.
+export function dpTick(barId, qId, sId, g = null) {
   const bar = Math.max(1, parseInt(document.getElementById(barId).value, 10) || 1);
   const q = (+document.getElementById(qId).value || 1) + (+document.getElementById(sId).value || 0);
-  return (bar - 1) * barTicks() + (q - 1) * beatTicks();
+  return Math.round(shownToTick(bar, q, g));
 }
 
 // the systems list's order: console generations, the albums/ folder keys
@@ -918,7 +921,7 @@ export function bsRefresh() {
   let replaces = 0;
   if (ti >= 0 && S.song.tracks[ti]) S.song.tracks[ti].notes.forEach(n => { if (!n.gone && n.t >= r.t0 && n.t < r.t1) replaces++; });
   const chordBars = new Set(bsChordTimeline(r.t0, r.t1).filter(e => !e.lookahead)
-    .flatMap(e => { const out = []; for (let b = Math.floor(Math.max(e.t, r.t0) / barTicks()); b < Math.ceil(Math.min(e.end, r.t1) / barTicks()); b++) out.push(b); return out; })).size;
+    .flatMap(e => { const out = []; for (let b = barAtTick(Math.max(e.t, r.t0)); barStartTick(b) < Math.min(e.end, r.t1); b++) out.push(b); return out; })).size;
   const totBars = r.to - r.from + 1;
   document.getElementById("bsstatus").textContent =
     "replaces " + replaces + " note(s) on " + (ti >= 0 && S.song.tracks[ti] ? (S.song.tracks[ti].name || "track " + (ti + 1)) : "a new bass track") +
@@ -1346,10 +1349,10 @@ export function openDeleteBars() {
 // Review C7: a bar sheet held across a ruler he can see change (Learning ↔ Normal, a re-found
 // beat, a custom grid) must not cut in the frame it opened in: Go refuses once, says so,
 // and takes the new ruler for the next Go
-export function barSheetRulerMoved() {
+export function barSheetRulerMoved(held = "barSheetGrid") { // held: which sheet's grid (Drum pattern keeps its own, dpGrid)
   const now = ownBeatGrid();
-  if (gridStamp(S.barSheetGrid || null) === gridStamp(now || null)) return false;
-  S.barSheetGrid = now;
+  if (gridStamp(S[held] || null) === gridStamp(now || null)) return false;
+  S[held] = now;
   setInfo("the ruler changed since this sheet opened — check the bar numbers against it and tap Go again");
   return true;
 }
@@ -1461,9 +1464,10 @@ export function openGridSheet() {
   document.getElementById("gridsheet").classList.add("on");
 }
 export const DP_PIECES = [["hat", 42], ["snare", 38], ["kick", 36]];  // [piece][step] booleans, rebuilt when meter/grid changes
-export function dpSteps() { return effTs()[0] * parseInt(document.getElementById("dpdiv").value, 10); }
+export function dpBeats() { return shownBeatsPerBar(S.dpGrid || null); } // beats in the bar the sheet was opened on
+export function dpSteps() { return dpBeats() * parseInt(document.getElementById("dpdiv").value, 10); }
 export function dpDefault() { // a sane backbeat for the current meter: kick on 1 (+mid), snare on the even beats, hat everywhere
-  const beats = effTs()[0], div = parseInt(document.getElementById("dpdiv").value, 10), n = beats * div;
+  const beats = dpBeats(), div = parseInt(document.getElementById("dpdiv").value, 10), n = beats * div;
   const kick = Array(n).fill(false), snare = Array(n).fill(false), hat = Array(n).fill(true);
   kick[0] = true;
   if (beats >= 4) kick[Math.floor(beats / 2) * div] = true;
@@ -1496,7 +1500,7 @@ export function dpRender() {
   });
 }
 export function dpBuildBeatSelects() { // bar typed (fills extend past the song's end), beat+sub picked
-  const beats = effTs()[0];
+  const beats = dpBeats();
   for (const id of ["dpfromq", "dptoq"]) {
     const sel = document.getElementById(id);
     sel.innerHTML = "";
@@ -1940,11 +1944,12 @@ export function initSheets5() {
   document.getElementById("dpdiv").addEventListener("change", dpRender);
   document.getElementById("drumfillbtn").addEventListener("click", () => {
     if (!editableSong()) { setInfo("drum fills work on your own songs — captures are locked"); return; }
+    const g = S.dpGrid = ownBeatGrid();
     dpBuildBeatSelects();
-    const bt = barTicks(), qt = beatTicks();
-    const [cb, cq] = barBeatAt(Math.max(S.playCursor, barStartTick(1))); // cursor's exact spot, bar 1 at the earliest (#1192 Q6)
+    let [cb, cq] = shownBQ(Math.max(S.playCursor, shownToTick(1, 1, g)), g); // cursor's exact spot on the ruler, bar 1 at the earliest (#1192 Q6)
+    let q = snapBeat(cq);
+    if (q >= dpBeats() + 1) { cb++; q = 1; } // a cursor parked a hair before a bar line is on it
     document.getElementById("dpfromb").value = cb;
-    const q = snapBeat(cq);
     document.getElementById("dpfromq").value = String(Math.floor(q + 0.03));
     document.getElementById("dpfroms").value = String(Math.round((q - Math.floor(q + 0.03)) * 4) / 4);
     document.getElementById("dptob").value = cb + 4;
@@ -1954,6 +1959,8 @@ export function initSheets5() {
     document.getElementById("drumsheet").classList.add("on");
   });
   document.getElementById("dpfill").addEventListener("click", () => {
+    if (barSheetRulerMoved("dpGrid")) { dpBuildBeatSelects(); dpRender(); return; }
+    const g = S.dpGrid;
     let di = S.song.tracks.findIndex((_, ti) => trackIsDrums(ti));
     const madeTrack = di < 0, undoLen = S.editUndo.length;
     if (madeTrack) { // no kit yet: create one
@@ -1961,18 +1968,19 @@ export function initSheets5() {
       saveDraft(); // the chip path saves; this path silently lost the track on reload
       renderTrackbar();
     }
-    const startTick = dpTick("dpfromb", "dpfromq", "dpfroms");
-    const endTick = Math.max(startTick + barTicks(), dpTick("dptob", "dptoq", "dptos"));
+    const bt = shownBarLen(g), qt = shownBeatLen(g);
+    const startTick = dpTick("dpfromb", "dpfromq", "dpfroms", g);
+    const endTick = Math.max(startTick + Math.round(bt), dpTick("dptob", "dptoq", "dptos", g));
     const div = parseInt(document.getElementById("dpdiv").value, 10);
-    const step = Math.round(beatTicks() / div), bt = barTicks();
+    const step = Math.round(qt / div), stepLen = g ? qt / div : step;
     const tr = S.song.tracks[di], isAdd = !isComposition();
     const added = [];
-    const passes = Math.ceil((endTick - startTick) / bt); // pattern phase starts AT the from point
+    const passes = Math.ceil((endTick - startTick) / bt - 0.01); // pattern phase starts AT the from point; both ends are whole ticks: a sliver is no extra bar
     for (let pass = 0; pass < passes; pass++) {
       for (let pi = 0; pi < DP_PIECES.length; pi++) {
         for (let i = 0; i < S.dpPattern[pi].length; i++) {
           if (!S.dpPattern[pi][i]) continue;
-          const t = startTick + pass * bt + i * step;
+          const t = startTick + Math.round(pass * bt + i * stepLen);
           if (t >= endTick) continue;
           const p = DP_PIECES[pi][1];
           if (tr.notes.some(n => !n.gone && n.t === t && n.p === p)) continue; // don't stack over an existing hit
@@ -1992,7 +2000,7 @@ export function initSheets5() {
       draw();
     }
     document.getElementById("drumsheet").classList.remove("on");
-    setInfo(added.length ? "filled " + added.length + " drum hits from bar " + barAtTick(startTick) + " (one undo undoes the fill)"
+    setInfo(added.length ? "filled " + added.length + " drum hits from bar " + shownBarAtTick(startTick + (g ? 1 : 0), g) + " (one undo undoes the fill)"
                          : "nothing to fill — pattern is empty or those hits already exist");
   });
 

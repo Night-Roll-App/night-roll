@@ -171,7 +171,7 @@ export function drPickFill(frng, fillAmt, pool, prevName) { // weighted at the t
   return fill;
 }
 export function drDeepestSection(bar) { // the shortest declared section holding the bar's downbeat, or null
-  const t = (bar - 1) * barTicks();
+  const t = barStartTick(bar);
   let best = null;
   for (const n of visibleNotes()) { // visibleNotes: the Drummer keys on no Learning-hidden ✦ AI section (model/rollnotes.js)
     if (!n.section || !(n.end > n.start)) continue;
@@ -182,7 +182,7 @@ export function drDeepestSection(bar) { // the shortest declared section holding
 export function drSectionPos(bar) { // {base, k}: the section's label hash (one constant when unsectioned) + the bar's 1-based offset in it
   const best = drDeepestSection(bar);
   if (!best) return {base: 0x2545F491, k: bar};
-  return {base: fnv1a32(best.text), k: bar - Math.floor(best.start / barTicks())};
+  return {base: fnv1a32(best.text), k: bar - (barAtTick(best.start) - 1)};
 }
 export function sectionLane(bar) { // same label = same substream, bar-for-bar (Drummer + Bassist)
   const best = drDeepestSection(bar);

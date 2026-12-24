@@ -415,6 +415,7 @@ export const S = {
   capWorkerLoadFails: 0, // capwork.js: worker loads that failed in a row; two latch capWorkerOff
   impOpenSeq: 0, // capture.js openChipImport: a newer open wins over one still listing its rows
   dpPattern: null,
+  dpGrid: null, // ui/sheets.js: the ruler the Drum pattern sheet opened on, held to Fill (as barSheetGrid)
   drTakes: [], // the Drummer's take history (16, the audition list; ui/audition.js)
   drAud: null, // an open Drummer audition: {entry (its own undo step), cur, loopWas, seed, n} — ui/audition.js
   drLast: null, // the last Drummer take's words: {style, names, kept, piece, hits}

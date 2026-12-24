@@ -2,7 +2,7 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-11 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+13 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
 
 ## Download the song as a .mid with the same notes
@@ -19,6 +19,23 @@ Start from the song "tune".
    - Then  exported note list  is  what the song file says.
    - Then  playing  is  no.
 
+## Fill one bar with the drum pattern
+
+`fill-a-bar-with-drums`
+
+Start from the song "tune".
+
+1. Tap the ruler at 2.1.
+2. Tap  Header: Edit menu.
+3. Tap  Edit menu: Drum pattern.
+4. Type "2" in  Drum pattern sheet: from, to, squares > from bar.
+5. Type "3" in  Drum pattern sheet: from, to, squares > to bar.
+6. Tap  drumsheet: Fill (dpfill).
+   - Then  note list  has  2.1 C2 1/16, 2.1 F#2 1/16, 2.2 D2 1/16, 2.3 C2 1/16, 2.4 D2 1/16.
+   - Then  note list  does not have  1.1 C2 1/16, 3.1 C2 1/16.
+7. Tap  Edit row: Undo.
+   - Then  note list  is  what the song file says.
+
 ## Grab a note and move it
 
 `grab-a-note`
@@ -33,6 +50,25 @@ Start from the song "tune".
    - Then  notes  is  6.
    - Then  selected  is  2.1 E4.
    - Then  can undo  is  yes.
+
+## Insert a bar at the cursor, then delete it
+
+`insert-and-delete-a-bar`
+
+Start from the song "tune".
+
+1. Tap the ruler at 2.2.
+2. Tap  Header: Edit menu.
+3. Tap  Edit menu: Insert bars.
+4. Tap  Insert bars sheet > go.
+   - Then  note list  is  1.1 C4 1/4, 1.2 D4 1/4, 1.3 E4 1/4, 1.4 G4 1/4, 4.1 C4 1/2, 4.3 G4 1/2.
+5. Tap the ruler at 2.2.
+6. Tap  Header: Edit menu.
+7. Tap  Edit menu: Delete bars.
+8. Tap  Delete bars sheet > go.
+   - Then  note list  is  what the song file says.
+9. Tap  Edit row: Undo.
+   - Then  note list  has  4.1 C4 1/2, 4.3 G4 1/2.
 
 ## Loop one bar, then clear the loop
 

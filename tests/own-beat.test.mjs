@@ -451,6 +451,26 @@ test("own beat, bar sheets: delete ruler bar 9 removes exactly the notes that be
   } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0; songLS.removeItem(draftStoreKey(${JSON.stringify(KEY)})); RULES.capture.editNotes = false;`); closeWaltz(); }
 });
 
+// #2750: Drum pattern counts the ruler's bars and beats as Insert / Delete bars do.
+test("own beat, Drum pattern: the sheet offers the ruler's beats, and the pattern lands on the ruler's bars and beats, not the file's", () => {
+  for (const mode of ["normal", "learning"]) {
+    openWaltz(mode);
+    try {
+      run(`songLS.setItem(draftStoreKey(S.songKey), "{}"); RULES.capture.editNotes = true; document.getElementById("dpdiv").value = "2"; S.dpPattern = null;
+           S.playCursor = Math.round(shownToTick(4)); document.getElementById("drumfillbtn").dispatchEvent(new Event("click"));`);
+      const beats = val(`shownBeatsPerBar(ownBeatGrid())`);
+      assert.equal(val(`+document.getElementById("dpfromb").value`), 4, mode + ": opens on the ruler's bar");
+      assert.equal(val(`S.dpPattern[0].length`), beats * 2, mode + ": one square per half beat of the ruler's bar");
+      const want = val(`[4, 5].flatMap(b => [Math.round(shownToTick(b)), Math.round(shownToTick(b, 2))])`);
+      run(`globalThis._dpn = S.song.tracks.map(t => t.notes.length); S.dpPattern = S.dpPattern.map(r => r.map(() => false)); S.dpPattern[2][0] = S.dpPattern[2][2] = true;
+           document.getElementById("dptob").value = "6"; document.getElementById("dpfill").dispatchEvent(new Event("click"));`);
+      const got = val(`S.song.tracks.flatMap((t, ti) => t.notes.slice(_dpn[ti] || 0)).map(n => n.t).sort((a, b) => a - b)`);
+      assert.equal(got.length, want.length, mode);
+      got.forEach((t, i) => assert.ok(Math.abs(t - want[i]) <= 1, mode + ": " + got + " on the lines " + want));
+    } finally { run(`S.rollnotes = []; finalizeNotes(); S.playCursor = 0; S.dpPattern = null; S.dpGrid = null; songLS.removeItem(draftStoreKey(${JSON.stringify(KEY)})); RULES.capture.editNotes = false;`); closeWaltz(); }
+  }
+});
+
 // Code review of steps 1-4 (docs/plans/2026-12-04-own-beat-everywhere.md), must-fix 1:
 // a kept end is checked against a moved start, on every song.
 function plainScratch(key) {

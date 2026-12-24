@@ -1,0 +1,13 @@
+{"name": "Fill one bar with the drum pattern",
+ "song": "tune",
+ "steps": [
+   ["tap-ruler", "2.1"],
+   ["tap", "Header: Edit menu"],
+   ["tap", "Edit menu: Drum pattern"],
+   ["type", "Drum pattern sheet: from, to, squares > from bar", "2"],
+   ["type", "Drum pattern sheet: from, to, squares > to bar", "3"],
+   ["tap", "drumsheet: Fill (dpfill)"],
+   ["expect", "note list", "has", "2.1 C2 1/16, 2.1 F#2 1/16, 2.2 D2 1/16, 2.3 C2 1/16, 2.4 D2 1/16"],
+   ["expect", "note list", "lacks", "1.1 C2 1/16, 3.1 C2 1/16"],
+   ["tap", "Edit row: Undo"],
+   ["expect", "note list", "=", "seed"]]}

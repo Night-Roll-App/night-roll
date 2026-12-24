@@ -28,6 +28,7 @@ export async function openApp(test, { songs, list, root = ROOT }) {
   // bare, so from here on it finds nothing. gridchip is then looked into by syncDurSeg.
   app.run("document.querySelectorAll = () => []");
   app.el("gridchip").querySelector = () => null;
+  app.el("dpdiv").value = "2"; // the squares per beat index.html marks as selected (8ths)
   const names = [test.song].flat();
   for (const name of names) {
     const s = songs.get(name), [num, den] = s.meter.split("/").map(Number);

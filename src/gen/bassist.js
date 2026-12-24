@@ -10,7 +10,7 @@ import { keyNameAt } from "../model/song.js";
 import { modeOfName, tonicPcOfName } from "../theory/chords.js";
 import { S } from "../state.js";
 import { beatsPerBarDisp } from "../model/grid.js";
-import { barStartTick } from "../model/grid.js";
+import { barAtTick, barStartTick } from "../model/grid.js";
 import { editableSong } from "../model/song.js";
 import { setInfo } from "../hooks.js";
 import { trackIsDrums } from "../model/grid.js";
@@ -84,7 +84,7 @@ export function bsInferTimeline(t0, t1, melodyTis, seedRng) { // INTERNAL sketch
   const tis = Array.isArray(melodyTis) ? melodyTis : [melodyTis];
   const out = [];
   let prevRoot = null;
-  for (let bs = Math.floor(t0 / bt) * bt; bs < t1; bs += bt) {
+  for (let bs = barStartTick(barAtTick(t0)); bs < t1; bs += bt) {
     const w = new Map(); // duration + metric weighted PC census (his own method)
     for (const ti of tis) for (const n of S.song.tracks[ti].notes) {
       if (n.gone || n.t + n.d <= bs || n.t >= bs + bt) continue;

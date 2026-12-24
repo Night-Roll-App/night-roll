@@ -506,3 +506,55 @@ test("generators and the count-in: the Drummer's first kick lands on T (bar 1's 
     assert.ok(Math.abs(plain - 2) < 0.3, "no pickup: one bar of clicks (" + plain + ")");
   } finally { run2(`met.countIn = false;`); }
 });
+
+test("bars typed in the Drum pattern, Bassist and Drummer sheets start where the ruler draws them (#2750): bar 1 beat 1 is T, not the start of the pickup", () => {
+  installSong();
+  const setF = (pre, bar, q, sub, bar2) => run(`for (const [id, v] of [["from${pre === "dp" ? "b" : ""}", ${bar}], ["fromq", ${q}], ["froms", ${sub}], ["to${pre === "dp" ? "b" : ""}", ${bar2}], ["toq", 1], ["tos", 0]]) document.getElementById("${pre}" + id).value = String(v);`);
+  try {
+    loadList([{b1: 1, q1: 1, text: "pickup: 1"}]);
+    setF("dp", 1, 1, 0, 3);
+    assert.equal(val(`dpTick("dpfromb", "dpfromq", "dpfroms")`), 480, "bar 1 beat 1 = T");
+    setF("dp", 2, 2, 0.5, 3);
+    assert.equal(val(`dpTick("dpfromb", "dpfromq", "dpfroms")`), 480 + 1920 + 480 + 240);
+    setF("bs", 1, 1, 0, 3); setF("dr", 2, 1, 0, 4);
+    assert.deepEqual(val(`bsRange()`), {t0: 480, t1: 480 + 2 * 1920, from: 1, to: 2});
+    assert.deepEqual(val(`drRange()`), {t0: 480 + 1920, t1: 480 + 3 * 1920, from: 2, to: 3});
+    // the fill itself: a kick on beat 1, bars 2 and 3
+    run(`document.getElementById("dpdiv").value = "2"; S.dpPattern = [Array(8).fill(false), Array(8).fill(false), [true, ...Array(7).fill(false)]];`);
+    setF("dp", 2, 1, 0, 4);
+    run(`document.getElementById("dpfill").dispatchEvent(new Event("click"));`);
+    assert.deepEqual(val(`S.song.tracks[S.song.tracks.findIndex((_, ti) => trackIsDrums(ti))].notes.filter(n => !n.gone).map(n => n.t)`), [480 + 1920, 480 + 2 * 1920]);
+  } finally { teardown(); }
+});
+
+test("the Bassist's sketched harmony and the Drummer's section places are counted from T too (#2750)", () => {
+  installSong();
+  try {
+    loadList([{b1: 1, q1: 1, text: "pickup: 1"}, {b1: 1, q1: 1, b2: 2, q2: 4, text: "section: A"}, {b1: 3, q1: 1, b2: 4, q2: 4, text: "section: B"}]);
+    assert.deepEqual(val(`bsInferTimeline(480, 480 + 2 * 1920, [0], () => 0).map(e => [e.t, e.end])`), [[480, 2400], [2400, 4320]], "one chord per bar of the ruler");
+    assert.deepEqual(val(`[1, 2, 3, 4].map(b => drSectionPos(b).k)`), [1, 2, 1, 2]);
+    assert.equal(val(`drDeepestSection(3).start`), 480 + 2 * 1920);
+  } finally { teardown(); }
+});
+
+test("Insert and Delete bars in a song with a pickup: a note across the cut, a meter and a tempo entry, annotations, the cursor and the loop (#2750)", () => {
+  installSong();
+  const notes = () => val(`S.song.tracks[0].notes.filter(n => !n.gone).map(n => [n.t, n.d, n.p])`);
+  const at = () => val(`S.rollnotes.map(n => [n.text, n.b1, n.q1, n.b2])`);
+  try {
+    run(`S.song.tracks[0].notes = [{t: 0, d: 400, p: 60, v: 90}, {t: 2000, d: 1000, p: 61, v: 90}, {t: 2400, d: 400, p: 62, v: 90}, {t: 4320, d: 400, p: 63, v: 90}];`);
+    loadList([{b1: 1, q1: 1, text: "pickup: 1"}, {b1: 1, q1: 1, b2: 3, q2: 4, text: "section: A"}, {b1: 2, q1: 3, text: "inside"}, {b1: 3, q1: 1, text: "tempo: 90"}, {b1: 4, q1: 1, text: "timesig: 4/4"}]);
+    run(`computeSongEnd(); S.playCursor = 4320; S.rangeSel = {a: 2400, b: 4320};`);
+    const n0 = notes(), a0 = at();
+    run(`openDeleteBars(); document.getElementById("delb").value = "2"; document.getElementById("deln").value = "1"; document.getElementById("delgo").dispatchEvent(new Event("click"));`);
+    assert.deepEqual(notes(), [[0, 400, 60], [2000, 400, 61], [2400, 400, 63]], "bar 2's note out, the one across the line cut at it, bar 3 now bar 2");
+    assert.deepEqual(at().map(x => x.slice(0, 3)), [["pickup: 1", 1, 1], ["A", 1, 1], ["inside", 2, 1], ["tempo: 90", 2, 1], ["timesig: 4/4", 3, 1]]);
+    assert.equal(at()[1][3], 2, "the section across the cut is one bar shorter");
+    assert.deepEqual(val(`[S.playCursor, S.rangeSel.a, S.rangeSel.b]`), [4320, 2400, 4320], "the cursor and the loop stay where they are");
+    run(`editUndoPop();`);
+    assert.deepEqual([notes(), at()], [n0, a0], "one undo: everything back");
+    run(`S.insUnit = "bars"; openInsertBars(); document.getElementById("insb").value = "1"; document.getElementById("insq").value = "1"; document.getElementById("insn").value = "1"; document.getElementById("insgo").dispatchEvent(new Event("click"));`);
+    assert.deepEqual(notes().map(n => n[0]), [0, 3920, 4320, 6240], "the pickup's own note stays, bar 1 moves");
+    assert.deepEqual(at().map(x => x.slice(0, 3)), [["pickup: 1", 1, 1], ["A", 2, 1], ["inside", 3, 3], ["tempo: 90", 4, 1], ["timesig: 4/4", 5, 1]], "the pickup entry is the frame: it never moves");
+  } finally { run(`S.rangeSel = null; S.playCursor = 0;`); teardown(); }
+});
