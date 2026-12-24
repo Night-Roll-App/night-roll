@@ -135,6 +135,10 @@ export function renderDiscover(body) {
   const page = S.discover.page && discoverTrack(S.discover.page);
   if (page) { renderCredit(body, page); return; }
   const n = discoverTracks().length;
+  // three parts: what to start with, the shelves, the composers. A phone stacks them (the wrappers take no part in its
+  // layout); an iPad's page sets them side by side so its whole width is used (css/app.css .psdpage)
+  const parts = el("div", "psdpage"), start = el("div", "psdstart"), shelves = el("div", "psdshelves"), makers = el("div", "psdmakers");
+  parts.append(start, shelves, makers);
   body.appendChild(el("p", "psabout psdintro", n + " songs written for game machines, ready to play. No download, no connection."));
   const first = discoverStart();
   const hero = el("div", "psdhero"), tx = el("div", "psdherotx");
@@ -142,19 +146,21 @@ export function renderDiscover(body) {
   play.addEventListener("click", () => discoverPlay(startQueue(), first.path));
   tx.append(el("span", "psdkicker", "Start here"), el("span", "psdherotitle", first.title), el("span", "psrowmeta", "by " + discoverMaker(first)), play);
   hero.append(trackCover(first), tx);
-  body.appendChild(hero);
+  start.appendChild(hero);
+  body.appendChild(parts);
   const recent = discoverRecent();
-  if (recent.length) shelf(body, "RECENTLY PLAYED", recent);
-  for (const g of discoverBySystem()) shelf(body, (g.label + " · " + songs(g.tracks.length)).toUpperCase(), g.tracks);
-  body.appendChild(head("BY COMPOSER"));
+  // on an iPad a shelf whose one cover is the song that plays would say it a third time (its own shelf and the bar do)
+  if (recent.length && !(S.player.layout === "tablet" && recent.length === 1 && recent[0].path === S.currentPath)) shelf(shelves, "RECENTLY PLAYED", recent);
+  for (const g of discoverBySystem()) shelf(shelves, (g.label + " · " + songs(g.tracks.length)).toUpperCase(), g.tracks);
+  makers.appendChild(head("BY COMPOSER"));
   for (const m of discoverByMaker()) {
     const row = el("div", "psrow"), b = el("button", "psrowmain"), t = el("span", "psrowtx"), g = discoverGameOf(m.tracks[0].path);
-    t.append(el("span", "psrowtitle", m.maker), el("span", "psrowmeta", [g.title, g.system, songs(m.tracks.length)].join(" · ")));
+    t.append(el("span", "psrowtitle", m.maker), el("span", "psrowmeta", [g.title, g.system, songs(m.tracks.length).replace(" ", "\u00a0")].join(" · ")));
     const go = el("span", "psdgo"); go.innerHTML = pico(PICO.play); go.setAttribute("aria-hidden", "true");
     b.append(coverEl(g), t, go);
     b.setAttribute("aria-label", "Play " + songs(m.tracks.length) + " by " + m.maker);
     b.addEventListener("click", () => discoverPlay(m.tracks, m.tracks[0].path));
-    row.appendChild(b); body.appendChild(row);
+    row.appendChild(b); makers.appendChild(row);
   }
 }
 const songs = n => n + (n === 1 ? " song" : " songs");

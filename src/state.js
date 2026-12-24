@@ -239,7 +239,7 @@ export const S = {
   listenerMode: false,
   // the Retro Player's box art (src/player/covers.js): rows by game id from IndexedDB "nr-covers", the lookup queue, the
   // Choose a cover page. Memory only; the store is the truth
-  covers: {rows: new Map(), loaded: false, loadP: null, off: false, dbp: null, queue: [], busy: false, sleeping: false, passDone: 0, passOf: 0,
+  covers: {rows: new Map(), howOpen: false, loaded: false, loadP: null, off: false, dbp: null, queue: [], busy: false, sleeping: false, passDone: 0, passOf: 0,
     until: 0, untilTimer: null, retryMs: 0, retryAt: 0, repos: null, index: new Map(), gapMs: 0, shrink: null, pick: null,
     // the open album's region boxes (to-do #408): {id, at, q, items, orig, seq, busy} for one game at a time; view = the full-screen viewer
     alts: null, view: null,

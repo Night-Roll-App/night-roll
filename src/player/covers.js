@@ -507,8 +507,8 @@ export function coversSettingsBlock(body, rerender) {
   const hd = document.createElement("div"); hd.className = "pshead"; hd.textContent = "COVERS · box art for your games, found on the internet";
   body.appendChild(hd);
   const on = coversOn() && !S.covers.off;
-  const sw = document.createElement("div"); sw.className = "seg2 pscoverset"; sw.setAttribute("role", "group"); sw.setAttribute("aria-label", "Find covers on the internet");
-  for (const [val, label] of [[true, "Find covers"], [false, "Off"]]) {
+  const sw = document.createElement("div"); sw.className = "seg2 pscoverset"; sw.setAttribute("role", "group"); sw.setAttribute("aria-label", "Covers from the internet");
+  for (const [val, label] of [[true, "On"], [false, "Off"]]) {
     const b = document.createElement("button"); b.textContent = label; b.classList.toggle("on", on === val); b.setAttribute("aria-pressed", String(on === val));
     b.id = val ? "pcoveron" : "pcoveroff";
     b.addEventListener("click", () => { if (on !== val) { coversSetOn(val); rerender(); } });
@@ -516,7 +516,7 @@ export function coversSettingsBlock(body, rerender) {
   }
   body.appendChild(sw);
   const row = document.createElement("div"); row.className = "row pscoverbtns";
-  const find = document.createElement("button"); find.type = "button"; find.id = "pcoverfind"; find.textContent = "Find covers";
+  const find = document.createElement("button"); find.type = "button"; find.id = "pcoverfind"; find.textContent = "Find missing covers"; // the one button of that name: the switch above says On and Off
   find.addEventListener("click", () => { const n = coversScan("find"); setInfo(n ? "looking for " + n + (n === 1 ? " cover" : " covers") : "every game has been looked up"); });
   const again = document.createElement("button"); again.type = "button"; again.id = "pcoveragain"; again.textContent = "Look again for all";
   again.addEventListener("click", () => { const n = coversScan("again"); setInfo(n ? "looking again for " + n + (n === 1 ? " game" : " games") + " — your own picks stay" : "nothing to look up"); });
@@ -540,10 +540,14 @@ export function coversSettingsBlock(body, rerender) {
   body.append(rl, rg);
   const line = document.createElement("p"); line.className = "meta pstatus"; line.id = "pcoverline"; line.setAttribute("aria-live", "polite"); line.textContent = coversLine();
   body.appendChild(line);
+  // folded: the page is for the choices above; what a look-up asks and keeps is one tap away
+  const more = document.createElement("details"); more.className = "pscoverhow"; more.open = !!S.covers.howOpen;
+  more.addEventListener("toggle", () => { S.covers.howOpen = more.open; });
+  const sum = document.createElement("summary"); sum.textContent = "How covers work"; more.appendChild(sum);
   const how = document.createElement("p"); how.className = "meta pstatus";
   how.textContent = on ? (PLAYER ? "Each game you import is looked up" : "Each game is looked up when File → Open first shows it,") + " by its name and system in a free public box-art database, about 0.5 MB of data per game, once; a small copy stays on this device. Nothing about you is sent. " + (PLAYER ? "Your own picks (a game's … › Choose a cover) are never replaced. " : "A box you swiped to stays until Covers for all games changes it. ") + "Covers for all games puts that country's box on every game that has one (Default: the usual box); pictures from your own files and drawn covers stay."
     : "Covers are off: nothing is asked of the internet. Pictures already found stay.";
-  body.appendChild(how);
+  if (on) { more.appendChild(how); body.appendChild(more); } else body.appendChild(how);
   const credit = document.createElement("p"); credit.className = "meta pstatus pscovercredit";
   const pre = document.createElement("span"); pre.textContent = "Box art from ";
   const a = document.createElement("a"); a.href = "https://github.com/" + COVER_ORG; a.target = "_blank"; a.rel = "noopener"; a.textContent = "the libretro-thumbnails project";
