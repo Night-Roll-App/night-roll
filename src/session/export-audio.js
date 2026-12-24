@@ -27,6 +27,7 @@ export async function audioMixDownload() {
   if (S.exporting) { setInfo(BUSY); return; }
   albumClear();
   S.exporting = true;
+  setInfo("Making the full mix…");
   let result = null, method = "offline";
   try {
     ensureAudio();
@@ -145,7 +146,7 @@ export function audioSheetRender() {
   daEl("daGoRow").style.display = run ? "none" : "";
   setControl("daGo", {label: !stems ? "Download full mix" : "Download " + (take.length ? take.length + " " : "") + (take.length === 1 ? "stem" : "stems")});
   daEl("daGo").disabled = stems ? !take.length || !!long : silent;
-  daEl("daEnd").textContent = long || (stems && !take.length ? (list.length ? "Every track is muted or hidden: tick All tracks to export them." : "This song has nothing to export yet.") : silent ? "Every track is muted: unmute one to download the mix." : sh.end);
+  daEl("daEnd").textContent = long || (stems && !take.length ? (list.length ? "Every track is muted or hidden: tick All tracks to include them." : "This song has nothing to export yet.") : silent ? "Every track is muted: unmute one to download the mix." : sh.end);
   daEl("daEnd").classList.toggle("ok", daEl("daEnd").textContent.startsWith("✓"));
   if (run) audioSheetProgress();
 }
