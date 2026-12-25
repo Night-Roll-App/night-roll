@@ -64,21 +64,40 @@ export function zipLocalData(bytes, entry) { // the entry's compressed bytes, pa
   const start = p + 30 + nlen + xlen;
   return bytes.subarray(start, start + entry.csize);
 }
-export async function inflateRaw(data, inflater) { // inflater: a test override (node:zlib); the browser's DecompressionStream otherwise
-  if (inflater) return inflater(data);
+// max: the entry's own stated size. A zip can state 40 KB and unpack to gigabytes: what comes out is counted as it
+// comes and the entry is given up the moment it passes what it stated, never held whole first.
+export async function inflateRaw(data, inflater, max = Infinity) { // inflater: a test override (node:zlib); the browser's DecompressionStream otherwise
+  if (inflater) { const out = await inflater(data); if (out.length > max) throw new Error("unpacks to more than it says"); return out; }
   if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot inflate zip entries");
-  const ds = new DecompressionStream("deflate-raw");
-  return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer());
+  const rd = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const {done, value} = await rd.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { rd.cancel().catch(() => {}); throw new Error("unpacks to more than it says"); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
+// what a zip's directory says it unpacks to, and whether that is a trap: over 1 GB out of less than a hundredth of it.
+// Chip music is small and packs badly (a real set is 2 to 20 times its zip), so a big honest set passes.
+export const ZIP_TRAP_BYTES = 1024 * 1024 * 1024, ZIP_TRAP_RATIO = 100;
+export function zipUnpacked(entries) { return entries.reduce((t, en) => t + (zipJunk(en) ? 0 : en.usize), 0); }
+export function zipTrap(entries, size) { const n = zipUnpacked(entries); return n > ZIP_TRAP_BYTES && n > size * ZIP_TRAP_RATIO; }
 export function zipJunk(en) { return en.dir || !en.usize || /(^|\/)(__MACOSX\/|\.)/.test(en.name); } // folders, empty entries, the system's files
 // [{name, bytes}] for every readable file in the archive (basenames only), plus `skipped` names
 export async function unzip(bytes, inflater) {
-  const files = [], skipped = [];
-  for (const en of zipEntries(bytes)) {
+  const files = [], skipped = [], entries = zipEntries(bytes);
+  if (zipTrap(entries, bytes.length)) throw new Error("unpacks to too much");
+  for (const en of entries) {
     if (zipJunk(en)) { if (!en.dir && en.usize) skipped.push(en.name); continue; }
     try {
       const raw = zipLocalData(bytes, en);
-      const out = en.method === 0 ? raw.slice() : en.method === 8 ? await inflateRaw(raw, inflater) : null;
+      const out = en.method === 0 ? raw.slice() : en.method === 8 ? await inflateRaw(raw, inflater, en.usize) : null;
       if (!out) { skipped.push(en.name); continue; }
       files.push({name: en.name.split("/").pop(), bytes: out, dir: en.name.split("/").slice(0, -1).join("/")});
     } catch (err) { skipped.push(en.name); }

@@ -80,6 +80,7 @@ import { setControl } from "../ui/controls.js";
 import { songLS, kvState, kvOpen } from "../platform/songstore.js";
 import { cloudAfterImport, cloudImported, cloudHolding } from "../player/cloud.js";
 import { coversScan } from "../player/covers.js";
+import { playerImportArrived } from "../player/player.js";
 
 // "Replace file…" from a clip sheet targets this track
 // Streamed-audio containers Night Roll cannot read as notes, by name only —
@@ -252,8 +253,12 @@ export function chipPlaylistRank(names, playlist) {
 export function chipTrackOrder(files, playlist) { // a set's files in disc/track/part order (the name's number, else the tag's), unlisted (99/999) last; anything unnumbered by name
   const M = chipModules.cache && chipModules.cache.spc;
   const rank = chipPlaylistRank(files.map(f => f.name), playlist);
+  // "1 Opening", "2 Town", "10 Boss": the set-name grammar wants two digits, so 10 would stand before 1. A set whose every
+  // name starts with a number is in the order of those numbers (every name: "3 AM" in an unnumbered set is a title)
+  const base = f => f.name.split("/").pop(), plain = files.every(f => /^\d{1,3}[ ._-]/.test(base(f))) && files.some(f => /^\d[ ._-]/.test(base(f)));
   const key = f => {
     if (rank.has(f.name)) return [-1, 0, rank.get(f.name), ""];
+    if (plain) return [0, 0, parseInt(base(f), 10), ""];
     const t = M && M.parseTrackName ? M.parseTrackName(f.name) : null;
     if (t) return [t.unlisted ? 1 : 0, t.disc || 0, t.track, t.part || ""];
     const g = chipTagTrack(f.parsed);
@@ -1586,6 +1591,7 @@ export function impLabelCmp(a, b) { // game names A–Z, "The " ignored, numbers
   return k(a).localeCompare(k(b), undefined, {numeric: true, sensitivity: "base"});
 }
 export async function impQueueRun(albums, openAlbum, resume, feed) {
+  const batchIn = S.impBatchIn, playIn = !resume && S.impPlayIn; // read before any wait: the next pick sets its own
   if (!songLS.ready()) await kvOpen(); // every import path ends here: none starts before the song store answers
   // A game coming down from iCloud (hub.js nativeIncoming, a batch with cloud: <set id>; player/cloud.js) imports quietly:
   // no screen, nothing made inert, no wake lock, the music plays on. His own pick never takes its place mid-way (the
@@ -1603,13 +1609,19 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     if (impRunning() || S.impHeld || (kept && !kept.cloud)) { await new Promise(r => setTimeout(r, 500)); continue; }
     break;
   }
-  else while (S.impQueue && !S.impQueue.done && S.impQueue.quiet) await new Promise(r => setTimeout(r, 500));
+  else for (let said = false; S.impQueue && !S.impQueue.done && S.impQueue.quiet; said = true) {
+    if (!said && S.impQueue.play) setInfo("Your import starts when " + impQueueName(S.impQueue) + " is in"); // that one shows no screen: say why nothing opens
+    await new Promise(r => setTimeout(r, 500));
+  }
   // a.failed: a zip or archive that could not be read (hub.js packFailed): a card with ✗ and why, never opened
   const entry = a => ({label: a.label, count: (a.titles && a.titles.length) || a.count || 0, titles: a.titles || null, note: a.note || "", st: a.already ? "already" : a.failed ? "failed" : "waiting", ok: 0, bad: [], msg: a.failed || "", src: a});
   const q = {albums: albums.map(entry), cur: -1, done: false,
     id: resume ? resume.id : PLAYER ? "imp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : null, resumed: !!resume,
-    batch: (resume && resume.batch) || (claim ? claim.batch : S.impBatchIn) || null, // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
-    cloud, quiet: !!cloud, cloudSaid: false};
+    batch: (resume && resume.batch) || (claim ? claim.batch : batchIn) || null, // the Retro shell's batch this pick came in: let go when the queue ends (impBatchDone)
+    cloud, quiet: !!cloud, cloudSaid: false,
+    // play: handed over from Files, Safari or a share sheet. Its first song starts as soon as it is in
+    // (player.js playerImportArrived); then the queue goes on quietly, as a game from iCloud does
+    play: PLAYER && !!playIn && !claim, run: null};
   // an Import-folder batch (hub.js nativeInboxIncoming): answered item by item when the queue ends (impInboxSay)
   const inbox = (resume && resume.inbox) || (!claim && feed && S.impInboxIn) || null;
   if (inbox) { q.inbox = inbox; inbox.ran = true; }
@@ -1715,11 +1727,16 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
     const job = impCaptureAll(a.resumed ? impResumePlan(before, pa, S.nsfSess, q.id, i) : null, !!replace); // replacing: every song captured again under its new title
     if (!job) { a.st = "failed"; a.msg = "another capture was running"; impQueuePaint(); continue; }
     if (before) impResumeRetire(q.id, i, job);
+    a.had = job.items.filter(x => x.st === "done").length; // songs that were in the Library before this import
+    const arrived = over => { if (PLAYER && !q.cloud && S.impQueue === q) playerImportArrived(q, a, job, over); };
+    const offArrived = jobsOnChange(() => arrived(false));
     if (q.stop) jobCancel(job.id);
     await new Promise(res => {
       if (job.state !== "running" && job.state !== "queued") { res(); return; }
       const off = jobsOnChange(() => { if (job.state === "running" || job.state === "queued") return; off(); res(); });
     });
+    offArrived();
+    arrived(true);
     a.ok = job.items.filter(x => x.st === "done").length;
     a.bad = job.items.filter(x => x.st === "failed").map(x => x.label + ": " + (x.msg || "failed"));
     if (job.state === "cancelled" || job.state === "interrupted") { if (replace && job.state === "cancelled") impPlanDrop(q.id, i); a.st = "cancelled"; for (const b of q.albums.slice(i + 1)) if (!b.src.failed) b.st = "skipped"; break; }
@@ -1755,6 +1772,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
   const albumsOk = q.albums.filter(a => a.st === "done").length, songs = q.albums.reduce((t, a) => t + a.ok, 0);
   const lost = q.albums.filter(a => a.st !== "done" && a.st !== "already").length, already = q.albums.filter(a => a.st === "already").length;
   const fails = q.albums.filter(a => a.st !== "already").flatMap(a => a.st === "done" ? a.bad.map(b => a.label + " — " + b) : [a.label + ": " + (a.st === "skipped" ? "not imported (cancelled)" : a.st === "cancelled" ? "cancelled" : a.msg)]);
+  if (PLAYER && q.play) playerImportArrived(q, null, null, true); // everything was in already: it plays; and what did not come in is said (the screen has gone)
   impSummary("Done — " + albumsOk + " album" + (albumsOk === 1 ? "" : "s") + ", " + songs + " song" + (songs === 1 ? "" : "s") + (lost ? " · " + lost + " not imported" : "") + (already ? " · " + already + " already in, skipped" : ""), fails);
   impBar(1);
   document.getElementById("imptitle").textContent = "IMPORT — " + q.albums.length + " ALBUMS";
@@ -1987,6 +2005,18 @@ const IMPQ_WORD = {waiting: "waiting", importing: "importing", done: "done", fai
 // error importing a song, we should just get rid of all this").
 // the Library folder a capture job made ("nes/castlevania"), for the shell's record of a game from iCloud; "" unknown
 function impCloudFolder(job) { return job && job.chip && job.slug ? (impDirFor(job.chip) + job.slug).replace(/^albums\//, "") : ""; }
+export function impQueueName(q) { // "Chrono Trigger", "3 games", or "the other import" while its files are still being read
+  const n = q ? q.albums.length : 0;
+  return n === 1 ? q.albums[0].label : n ? n + " games" : "the other import";
+}
+// The import screen goes while songs still come in (a hand-over whose first song is in: it plays): from here on the
+// queue is quiet, the Library's own line says it is importing
+export function impScreenLeave(q) {
+  if (!q || S.impQueue !== q) return;
+  q.quiet = true;
+  document.getElementById("importsheet").classList.remove("on");
+  impModal(false);
+}
 export function impRunning() { const q = S.impQueue; return !!(q && !q.done); }
 // The Retro shell's copy of a batch (Caches/incoming/<batch>) goes once its import is over, resumed or not
 // inbox: an Import-folder batch's answers (impInboxResults), sent first: a done with none first sends its items to
