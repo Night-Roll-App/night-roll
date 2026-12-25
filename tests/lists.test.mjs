@@ -382,7 +382,7 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
   // a song's … › Add to playlist…: a tick per playlist, then New playlist…
   const g = `playerGames().find(g => g.title === "Sky Quest")`;
   app.run(`playerTrackMenu(${g}, "${A}", null)`);
-  assert.deepEqual(menuItems().map(x => x[0]), ["Add to favorites", "Add to playlist…"], "a bundled song: Favorites and playlists");
+  assert.deepEqual(menuItems().map(x => x[0]), ["Add to favorites", "Add to playlist…", "Open in Night Roll"], "a bundled song: Favorites, playlists and Night Roll");
   tapItem(1);
   assert.deepEqual(menuItems(), [["Road trip", "false"], ["New playlist…", null]]);
   assert.equal(app.run(`__byCls("psmimeta", document.getElementById("playermenubody"))[0].textContent`), "0 songs");

@@ -3484,6 +3484,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "Settings › Storage", "Clear caches", // night-roll#25: the Retro Player's storage lines and Clear caches (player/space.js, player.js playerSpaceSettings)
     "zip, 7z, rar or rsn", // retro-player#15: .7z/.rar/.rsn open like a zip (import/archive.js, tools/archive-worker.mjs)
     "Favorites", "Add to playlist…", // retro-player#14: the Retro Player's favorites and playlists (player/lists.js, player.js renderListPage / renderPlaylists)
+    "Open in Night Roll", // retro-player#31: a song handed over to Night Roll (player/open-in.js)
     "spelled by your chord", // #1171: a note under his chord band is named by its degree there (C7#9 → D#); theory/chords.js spellInChord
   ];
   const missing = FEATURES.filter(k => !help.includes(k));
