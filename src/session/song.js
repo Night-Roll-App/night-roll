@@ -112,7 +112,7 @@ import { songLS } from "../platform/songstore.js";
 import { metMirrorSong } from "../audio/metronome.js";
 
 export function rememberRecentSong(key) {
-  if (LINK_SONGS || !key || isUnsaved(key)) return;
+  if (LINK_SONGS || S.blind.quiet || !key || isUnsaved(key)) return; // a blind test's tune is not one he opened, and Recent would name it
   const list = recentSongs().filter(r => r.key !== key); // dedupe: reopening moves it to the front, not a second row
   list.unshift({key, title: songTitleOf(key)});
   saveRecentSongsRaw(list.slice(0, RECENT_MAX));
@@ -404,6 +404,7 @@ export async function adoptRepoStamp(song, key, text, gen) {
   return true;
 }
 export function reflectSongURL(path) { // the address bar always holds a shareable link: the song's path, no extension
+  if (S.blind.quiet) return; // a blind test's tune: the address would say which (player/blind.js)
   try {
     // the iPad app (Capacitor) has no address bar and no 404.html redirect: a
     // path-form URL there made a resumed WebView reload at …/albums/…/song,

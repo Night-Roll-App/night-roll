@@ -345,6 +345,7 @@ export function srAnnounceImpl(text) {
 // so askNewSinceLines can filter "new since a chat's cursor" the same way.
 export const STATUS_HISTORY_CAP = 50;
 export function setInfoImpl(s, copyText, onStop) { // onStop: a Stop chip on the line that ends what it says is under way
+  if (S.blind.secret) return; // the Retro Player's blind test: a line here can name the song, and VoiceOver reads it out (player/blind.js)
   if (/⚠|failed|error|can't|cannot|unavailable/i.test(s)) logErr(s); // warnings survive being overwritten
   // mode tagged at push time, same reason as logPush above: a Normal-mode
   // status line (a chord/key name the selection strip shows) must never
@@ -367,8 +368,9 @@ export function setInfoImpl(s, copyText, onStop) { // onStop: a Stop chip on the
 }
 export function updateSongBtnImpl() { // breadcrumb: Album › Title, with the real path dimmed after
   songtitleEl.innerHTML = "";
-  setDocTitle(S.currentPath ? songTitleOf(S.currentPath) : null);
-  if (!S.currentPath) return;
+  const none = !S.currentPath || S.blind.secret; // a blind test's question: neither the page's title nor this line names it
+  setDocTitle(none ? null : songTitleOf(S.currentPath));
+  if (none) return;
   const group = Object.entries(S.CATALOG).find(([, songs]) => songs.some(([, p]) => p === S.currentPath));
   const local = songLS.getItem("ff1roll-draft-" + S.currentPath) !== null;
   const folder = group ? group[0] : local ? folderTitle(folderOf(S.currentPath)) : null;
@@ -867,7 +869,7 @@ export function updateCanvasA11y() {
   el.setAttribute("role", "application");
   el.tabIndex = 0;
   if (!S.song) { el.setAttribute("aria-label", "Night Roll — no song open"); return; }
-  const title = S.currentPath ? songTitleOf(S.currentPath) : "untitled song";
+  const title = S.blind.secret ? "Blind test" : S.currentPath ? songTitleOf(S.currentPath) : "untitled song"; // an open question's tune has no name anywhere (player/blind.js)
   const viewName = S.viewMode === "score" ? "Score" : S.viewMode === "tracks" ? "Tracks" : "Roll";
   const ppt = pxPerTick(), bt = barTicks();
   const W = Math.max(0, ((wrap && wrap.clientWidth) || 0) - S.RULER_W);
