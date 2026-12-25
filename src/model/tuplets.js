@@ -16,8 +16,19 @@ const TUPLET_NEAR = 0.04, TUPLET_EXACT = 0.01; // quarters: the most an onset ma
 
 // parts: [[onset, …], …], one list per melodic track; T = where bar 1 starts,
 // bt = a bar, all in notation ticks. → one ascending window list per part.
-export function findTuplets(parts, {ppq, T, bt, ts}) {
+// like: other parts of the song: a long-short pair is a triplet here too where they write theirs so (a kit goes with the tune over it).
+export function findTuplets(parts, {ppq, T, bt, ts, like = []}) {
   if (ts[1] > 4) return parts.map(() => []);
+  const mine = scanTuplets(parts, {ppq, T, bt}), a = tupletSwings(mine.count), b = tupletSwings(scanTuplets(like, {ppq, T, bt}).count);
+  return mine.found.map(ws => ws.filter(w => !a[w.kind] || !b[w.kind]).map(({start, span}) => ({start, span})));
+}
+function tupletSwings(count) {
+  return {
+    clear8: false, pair8: count.pair8 > count.clear8 || !count.clear8, part8: count.pair16 > count.clear8 || !count.clear8,
+    clear16: false, pair16: count.pair16 > count.clear16 || !count.clear16, part16: !count.clear16,
+  };
+}
+function scanTuplets(parts, {ppq, T, bt}) {
   const perBar = Math.round(bt / ppq);
   const count = {clear8: 0, pair8: 0, clear16: 0, pair16: 0};
   const found = parts.map(onsets => {
@@ -50,11 +61,7 @@ export function findTuplets(parts, {ppq, T, bt, ts}) {
     }
     return out;
   });
-  const swings = {
-    clear8: false, pair8: count.pair8 > count.clear8 || !count.clear8, part8: count.pair16 > count.clear8 || !count.clear8,
-    clear16: false, pair16: count.pair16 > count.clear16 || !count.clear16, part16: !count.clear16,
-  };
-  return found.map(ws => ws.filter(w => !swings[w.kind]).map(({start, span}) => ({start, span})));
+  return {found, count};
 }
 
 // The window an onset belongs to (a hair before its line still counts), and the tick it is written at; null = the 16th grid.

@@ -20,6 +20,7 @@ import { secToTick } from "../midi/parse.js";
 import { heardSec } from "../audio/transport.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { findTuplets, tupletOnset, tupletEnd, tupletPieces } from "../model/tuplets.js";
+import { kitBar, kitWindows } from "../model/kit-notes.js";
 import { pickupTicks, beatTicks, ownBeatGrid, gridStamp } from "../model/grid.js";
 
 // ---------------------------------------------------------------- score view
@@ -190,6 +191,8 @@ export function buildScoreModelFor(trackSet, g = ownBeatGrid()) {
   });
   // the kit staff — ALWAYS at the bottom (Josh's ruling), percussion clef,
   // hands and feet as separate voices so stems read up/down at a glance
+  const onsets = kit => S.song.tracks.map((tr, ti) => trackIsDrums(ti) !== kit || tr.kind === "audio" ? [] : tr.notes.filter(n => !n.gone).map(n => toV(n.t)));
+  const kitTuplets = findTuplets(onsets(true), {ppq: S.song.ppq, T, bt, ts: g ? g.ts : effTs(), like: onsets(false)});
   S.song.tracks.forEach((tr, ti) => {
     if (!trackIsDrums(ti) || !inSet(ti)) return;
     if (!tr.notes.length) return;
@@ -197,49 +200,40 @@ export function buildScoreModelFor(trackSet, g = ownBeatGrid()) {
     for (let ni = 0; ni < tr.notes.length; ni++) {
       const n = tr.notes[ni];
       if (n.gone) continue;
-      const role = drumScoreRole(n.p);
-      const qt = Math.max(0, Math.round(toV(n.t) / grid) * grid);
+      const role = drumScoreRole(n.p), v = toV(n.t), on = tupletOnset(kitTuplets[ti], v, S.song.ppq);
+      const qt = on ? on.tick : Math.max(0, Math.round(v / grid) * grid);
       const lane = role.hand ? streams.hands : streams.feet;
       const cur = lane.get(qt);
       const key = role.key + (role.x ? "/x2" : "");
       if (cur) { if (!cur.keys.includes(key)) { cur.keys.push(key); cur.refs.push({ti, ni}); } }
-      else lane.set(qt, {start: qt, dur: grid, keys: [key], refs: [{ti, ni}]});
+      else lane.set(qt, {start: qt, keys: [key], refs: [{ti, ni}]});
     }
-    const toMeasures = (lane, fillRests) => {
-      const evs = [...lane.values()].sort((a, b) => a.start - b.start);
-      for (let k = 0; k + 1 < evs.length; k++)
-        if (evs[k].start + evs[k].dur > evs[k + 1].start) evs[k].dur = evs[k + 1].start - evs[k].start;
+    // written by model/kit-notes.js: a hit lasts to the next one in its beat
+    const above = kitWindows(kitTuplets[ti], [...streams.hands.keys()]); // the triplets the hands play in
+    const last = Math.min(nMeasures, 1 + vIndex(Math.max(...streams.hands.keys(), ...streams.feet.keys()))); // the bars up to the last hit
+    const toMeasures = (lane, low) => {
+      const evs = [...lane.values()].sort((a, b) => a.start - b.start), windows = kitWindows(kitTuplets[ti], evs.map(e => e.start));
       const ms = Array.from({length: nMeasures}, () => []);
-      let pos = 0;
-      for (const e of evs) {
-        const mi = vIndex(e.start);
+      for (let at = 0; at < evs.length;) {
+        const mi = vIndex(evs[at].start);
         if (mi >= nMeasures) break;
-        if (fillRests && e.start > pos) { // rests in the hands voice keep the meter legible
-          let f = pos;
-          while (f < e.start - 1) {
-            const rmi = vIndex(f);
-            if (rmi >= nMeasures) break;
-            const rEnd = Math.min(e.start, vStart(rmi) + vLen(rmi));
-            for (const p of durationPieces(rEnd - f, S.song.ppq)) {
-              ms[rmi].push({rest: true, start: f, dur: p.dur, dots: p.dots});
-              f += p.ticks;
-              if (f >= rEnd - 1) break;
-            }
-            f = Math.max(f, rEnd);
-          }
+        const bar = evs.slice(at).filter(e => vIndex(e.start) === mi);
+        for (const p of kitBar(bar.map(e => e.start), vStart(mi), vStart(mi) + vLen(mi), {ppq: S.song.ppq, ts: g ? g.ts : effTs(), windows, short: P > 0 && mi === 0})) {
+          const ev = {rest: p.hit === null, start: p.start, dur: p.dur, dots: p.dots, tup: p.tup};
+          if (p.hit !== null) { ev.keys = bar[p.hit].keys; ev.refs = bar[p.hit].refs; }
+          if (low && p.tup && above.includes(p.tup)) ev.threeAbove = true; // the hands' triplet has the 3, the feet's is not printed again
+          if (low && ev.rest && (!p.tup || ev.threeAbove)) ev.hidden = true; // the feet's rests only space the voice, but in a triplet of their own they show
+          ms[mi].push(ev);
         }
-        const cap = Math.min(e.dur, vStart(mi) + vLen(mi) - e.start); // hits never tie across barlines
-        for (const p of durationPieces(cap, S.song.ppq)) {
-          ms[mi].push({rest: false, start: e.start, dur: p.dur, dots: p.dots, keys: e.keys, refs: e.refs});
-          break; // one engraved piece per hit
-        }
-        pos = Math.max(pos, e.start + e.dur);
+        at += bar.length;
       }
+      for (let mi = 0; mi < last; mi++) // a bar where this voice has no hit
+        if (!ms[mi].length) { let f = vStart(mi); for (const p of durationPieces(vLen(mi), S.song.ppq)) { ms[mi].push({rest: true, start: f, dur: p.dur, dots: p.dots, hidden: low}); f += p.ticks; } }
       return ms;
     };
     staves.push({ti, clef: "percussion", drums: true, color: trackColor(ti),
-                 measures: toMeasures(streams.hands, true),
-                 measuresFeet: toMeasures(streams.feet, true)}); // feet rests engrave invisibly — they only space the voice
+                 measures: toMeasures(streams.hands, false),
+                 measuresFeet: toMeasures(streams.feet, true)});
   });
   // zoom floor from the densest measure: VexFlow treats the justify width as
   // a suggestion, so a bar needs ~20px per glyph or it spills past its barline
@@ -316,8 +310,9 @@ export function scoreStaffOffsets(model, tabTracks) {
 // What stands under one beam and what is one triplet, by event index. Beams: 8ths and 16ths next to each other in one
 // beat (three eighths in 3/8, 6/8 and their like), a rest between them ends it — the iPad's rule (ScoreEngraver.voices).
 // A triplet needs its bracket unless one beam holds all of its notes and no straight one: under a beam with a straight
-// eighth beside them the 3 would read as a triplet of four.
-export function scoreGroups(events, mStart, ppq, ts) {
+// eighth beside them the 3 would read as a triplet of four. quiet: a kit's hands have the 3 of it, it is for the time only.
+// lead: what a kit's pickup bar lacks of its first beat (its beats are counted back from bar 1).
+export function scoreGroups(events, mStart, ppq, ts, lead = 0) {
   const beat = ppq * 4 / ts[1] * (ts[1] === 8 ? (ts[0] % 3 === 0 ? 3 : 2) : 1);
   const beams = [], tuplets = [];
   let cur = [], curBeat = null;
@@ -325,15 +320,15 @@ export function scoreGroups(events, mStart, ppq, ts) {
   events.forEach((e, i) => {
     if (e.tup) {
       const last = tuplets[tuplets.length - 1];
-      if (last && last.tup === e.tup) last.idx.push(i); else tuplets.push({tup: e.tup, idx: [i]});
+      if (last && last.tup === e.tup) last.idx.push(i); else tuplets.push({tup: e.tup, idx: [i], quiet: e.threeAbove});
     }
     if (e.rest || (e.dur !== "8" && e.dur !== "16")) { flush(); return; }
-    const b = Math.floor((e.start - mStart) / beat + 1e-6);
+    const b = Math.floor((e.start - mStart + lead) / beat + 1e-6);
     if (b !== curBeat) { flush(); curBeat = b; }
     cur.push(i);
   });
   flush();
-  return {beams, tuplets: tuplets.map(({idx}) => ({idx, bracket: !beams.some(bm => idx.every(i => bm.includes(i)) && bm.every(i => events[i].tup))}))};
+  return {beams, tuplets: tuplets.map(({idx, quiet}) => ({idx, ...(quiet ? {quiet} : {}), bracket: !beams.some(bm => idx.every(i => bm.includes(i)) && bm.every(i => events[i].tup))}))};
 }
 export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
   const m = opts.model || S.scoreModel;
@@ -376,7 +371,8 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
     const tabStave = tabStaves.get(si) || null;
     if (tabStave) tabStave.setContext(ctx2).draw();
     if (si === 0) noteStartXc = stave.getNoteStartX();
-    const mkVoice = (events, stemDir, hideRests) => { // stemDir null = melodic auto
+    const both = st.drums && (st.measuresFeet[mi] || []).some(e => !e.rest); // a kit's hands and feet: the rests of each keep clear of the other's notes
+    const mkVoice = (events, stemDir) => { // stemDir null = melodic auto
       const vnotes = [];
       for (const e of events) {
         let vn;
@@ -385,9 +381,9 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
         // mates and the playhead (Josh: notes engraved well before 2.4)
         if (e.rest) {
           vn = new VF.StaveNote({clef: st.clef === "percussion" ? "percussion" : st.clef,
-                                 keys: [st.clef === "bass" ? "d/3" : st.clef === "percussion" ? "f/4" : "b/4"],
+                                 keys: [st.clef === "bass" ? "d/3" : st.drums && e.dur === "w" ? (both ? "f/5" : "d/5") : both ? (stemDir > 0 ? "d/5" : "c/4") : "b/4"],
                                  duration: e.dur + "r", dots: e.dots || 0});
-          if (hideRests) { vn.setStyle({fillStyle: "rgba(0,0,0,0)", strokeStyle: "rgba(0,0,0,0)"}); e.hidden = true; }
+          if (e.hidden) vn.setStyle({fillStyle: "rgba(0,0,0,0)", strokeStyle: "rgba(0,0,0,0)"});
         } else if (st.drums) {
           vn = new VF.StaveNote({clef: "percussion", keys: e.keys, duration: e.dur, stem_direction: stemDir, dots: e.dots || 0});
         } else {
@@ -400,18 +396,21 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
       }
       // Beams and triplets before anything is laid out or drawn: a note that knows its beam draws no flag and no stem of
       // its own (the beam draws the stems), and a triplet's notes take two thirds of their written time.
-      const {beams, tuplets} = scoreGroups(events, m.vStart(mi), S.song.ppq, m.ts);
+      const beat = S.song.ppq * 4 / m.ts[1] * (m.ts[1] === 8 ? (m.ts[0] % 3 ? 2 : 3) : 1), over = m.vHead % beat;
+      const {beams, tuplets} = scoreGroups(events, m.vStart(mi), S.song.ppq, m.ts, st.drums && mi === 0 && over > 1 ? beat - over : 0);
       const vfBeams = beams.map(idx => {
         const b = new VF.Beam(idx.map(i => vnotes[i]), !stemDir); // the kit's hands and feet keep their own direction
         b.breakSecondaryAt(idx.map((i, k) => k && events[i].tup !== events[idx[k - 1]].tup ? k - 1 : -1).filter(k => k >= 0)); // VexFlow breaks after the note it is given
         b.setStyle({fillStyle: opts.ink || st.color, strokeStyle: opts.ink || st.color});
         return b;
       });
-      const vfTuplets = tuplets.map(({idx, bracket}) => {
-        const ns = idx.map(i => vnotes[i]), up = ns.filter((n, k) => !events[idx[k]].rest && n.getStemDirection() > 0).length * 2 >= idx.filter(i => !events[i].rest).length;
+      const vfTuplets = tuplets.flatMap(({idx, bracket, quiet}) => {
+        const ns = idx.map(i => vnotes[i]);
+        if (quiet) { new VF.Tuplet(ns, {num_notes: 3, notes_occupied: 2}); return []; }
+        const up = ns.filter((n, k) => !events[idx[k]].rest && n.getStemDirection() > 0).length * 2 >= idx.filter(i => !events[i].rest).length;
         const t = new VF.Tuplet(ns, {num_notes: 3, notes_occupied: 2, ratioed: false, bracketed: bracket,
           y_offset: bracket && ns[ns.length - 1].hasBeam() && ns[0].hasBeam() ? (up ? -6 : 6) : 0}); // a slanting beam that goes on past the triplet: the hooks stay clear of it
-        return t.setTupletLocation(up ? VF.Tuplet.LOCATION_TOP : VF.Tuplet.LOCATION_BOTTOM);
+        return [t.setTupletLocation(up ? VF.Tuplet.LOCATION_TOP : VF.Tuplet.LOCATION_BOTTOM)];
       });
       const voice = new VF.Voice({num_beats: m.ts[0], beat_value: m.ts[1]});
       voice.setMode(VF.Voice.Mode.SOFT);
@@ -421,7 +420,7 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
     if (st.drums) { // hands (stems up) + feet (stems down), two voices, one staff
       const hands = st.measures[mi] || [], feet = (st.measuresFeet && st.measuresFeet[mi]) || [];
       if (!hands.length && !feet.length) { timeMap.push({tick: m.mStart(mi), x: x0}); return; }
-      const vH = mkVoice(hands, 1), vF = mkVoice(feet, -1, true);
+      const vH = mkVoice(hands, 1), vF = mkVoice(feet, -1);
       built.push({st, si, stave, voice: vH.voice, voice2: vF.voice,
                   marks: vH.marks.concat(vF.marks), events: hands.concat(feet)});
       return;

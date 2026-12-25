@@ -1,0 +1,1 @@
+- Score view, the printed score and MusicXML: a drum part reads like a printed one. A hit is a plain note up to the next one in its beat, where it used to be a sixteenth followed by rests. Eighth hi-hats are beamed eighths, drum triplets have their 3, and a rest stands only where nothing is hit. The notes in the piano roll keep their lengths.
