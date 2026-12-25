@@ -35,6 +35,7 @@ const FILES = [
   "learning-rule", // Learning mode never prints, exports or tells the AI a key or meter he did not set (to-do #2934)
   "score-read", // the page reads as a musician writes it: triplets, beams, bar lines, staff names (to-do #2939)
   "score-drums", // a drum hit is written up to the next one in its beat (to-do #3152)
+  "score-clefs", // a part has the clef its player reads (to-do #3179)
   "tap-hold", // a tap, a hold and the ▾ of every control with a menu; one gear (to-do #2639)
   "parity-check", // the web version and the iPad app against the one list of what is on screen (parity/list.json, to-do #2638)
   "shared-tests-check", // the shared tests' format, and the rule that a change people can see needs its row and test

@@ -19251,7 +19251,7 @@ test("MusicXML: one <part> per staff, divisions 8, every measure of every voice 
   assert.match(lead3[0], /<step>F<\/step>/); assert.ok(lead3.slice(1).every(n => n.includes("<rest/>")), "rests after the last note");
   for (const m of parts[2].measures) assert.match(m, /<note><rest measure="yes"\/><duration>32<\/duration><voice>1<\/voice><staff>1<\/staff><\/note>/, "an all-empty bar is one measure rest (on the notation staff; the TAB staff repeats it)");
   assert.match(parts[1].measures[2], /<rest measure="yes"\/>/);
-  assert.match(parts[1].measures[0], /<sign>F<\/sign><line>4<\/line><\/clef>/, "the bass staff's clef");
+  assert.match(parts[1].measures[0], /<sign>F<\/sign><line>4<\/line><clef-octave-change>-1<\/clef-octave-change><\/clef>/, "the bass staff's clef, an octave down (to-do #3179)");
   // the kit: hands voice 1 stems up (hat x-head + snare), feet voice 2 stems down (kicks), feet rests hidden
   const kit1 = parts[3].measures[0];
   assert.match(kit1, /<clef><sign>percussion<\/sign><line>2<\/line><\/clef>/);

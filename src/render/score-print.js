@@ -125,8 +125,10 @@ export function engraveScorePages(layout, model = S.scoreModel, tab = null, anno
         }
         if (k === 0) {
           ctx2.setFont("Helvetica, Arial, sans-serif", 9, "");
-          // baseline 12 px into the stave's 40 px headroom: above the treble clef's reach
-          names.forEach((name, si) => ctx2.fillText(name, 2, y0 + SCORE_TOP + offs[si] + 12));
+          // baseline 12 px into the stave's 40 px headroom: above the treble clef's reach; between that and the 8 of a
+          // guitar's clef right over it, 8 px lower
+          const under8 = si => si > 0 && model.staves[si - 1].clef === "treble8" && model.staves[si].lift < 16 && !(tab && tab.tracks.has(model.staves[si - 1].ti));
+          names.forEach((name, si) => ctx2.fillText(name, 2, y0 + SCORE_TOP + offs[si] + (under8(si) ? 20 : 12)));
         }
       });
       const svg = host.querySelector ? host.querySelector("svg") : host.firstChild;
