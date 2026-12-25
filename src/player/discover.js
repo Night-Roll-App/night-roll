@@ -25,7 +25,7 @@ import { renderFront, frontBring, frontRecentSays } from "./front.js";
 export const DISCOVER_DIR = CATALOGUE_DIR;
 export const DISCOVER_KEEP_KEY = "nr-player-kept";
 export const DISCOVER_RECENT_MAX = 5;
-export const DISCOVER_SHELF_MAX = 6; // covers on a system's shelf until "All n songs" is tapped: one line on an iPad, two on a phone
+export const DISCOVER_SHELF_MAX = 6; // covers on a system's shelf until "Show all n songs" is tapped: one line on an iPad, two on a phone
 
 // ---- the catalogue (no DOM)
 
@@ -181,7 +181,7 @@ function shelf(body, title, tracks, label) { // a heading and its tracks, one ta
   body.appendChild(head(title));
   const row = el("div", "psdshelf"), all = !label || tracks.length <= DISCOVER_SHELF_MAX || S.discover.shelves.includes(label);
   for (const t of all ? tracks : tracks.slice(0, DISCOVER_SHELF_MAX)) {
-    const b = el("button", "psdcard"), meta = el("span", "psrowmeta");
+    const b = el("button", "psdcard"), meta = el("span", "psrowmeta"); b.dataset.path = t.path;
     b.append(trackCover(t), el("span", "psdname", t.title), meta);
     playerMark(now => {
       const st = now.path === t.path ? now.state : "";
@@ -194,7 +194,7 @@ function shelf(body, title, tracks, label) { // a heading and its tracks, one ta
   }
   body.appendChild(row);
   if (!label || tracks.length <= DISCOVER_SHELF_MAX) return;
-  const more = el("button", "psflib psdmore", all ? "Show fewer" : "All " + songs(tracks.length)); more.setAttribute("aria-expanded", String(all)); more.setAttribute("aria-label", all ? "Show fewer " + label + " songs" : "Show all " + tracks.length + " " + label + " songs");
+  const more = el("button", "psflib psdmore", all ? "Show fewer" : "Show all " + songs(tracks.length)); more.setAttribute("aria-expanded", String(all)); more.setAttribute("aria-label", all ? "Show fewer " + label + " songs" : "Show all " + tracks.length + " " + label + " songs");
   more.addEventListener("click", () => {
     S.discover.shelves = S.discover.shelves.filter(x => x !== label).concat(all ? [] : [label]);
     playerSheetRender();
@@ -203,17 +203,29 @@ function shelf(body, title, tracks, label) { // a heading and its tracks, one ta
   });
   body.appendChild(more);
 }
+function creditLine(text) { // an address in it is a link, the words stay as they are
+  const p = el("p", "psabout psdcredit");
+  for (const part of text.split(/(https?:\/\/\S+)/).filter(Boolean)) {
+    if (!/^https?:/.test(part)) { p.appendChild(document.createTextNode(part)); continue; }
+    const a = el("a", "", part); a.href = part; a.target = "_blank"; a.rel = "noopener"; p.appendChild(a);
+  }
+  return p;
+}
 // the credit page: who made it, what the licence allows, its whole text, and where it is from. All of it is in the app
 function renderCredit(body, t) {
   const lic = discoverLicence(t), g = discoverGameOf(t.path), maker = discoverMaker(t);
   const bar = el("div", "psgamebar"), back = el("button", "psback"); back.id = "playerback"; back.innerHTML = '<span aria-hidden="true">‹</span> Discover'; back.setAttribute("aria-label", "Back to Discover");
-  back.addEventListener("click", () => { S.discover.page = null; playerSheetRender(); discEl("playerbody").scrollTop = 0; });
+  back.addEventListener("click", () => {
+    S.discover.page = null; playerSheetRender();
+    const box = discEl("playerbody"), card = [...box.querySelectorAll(".psdcard")].filter(c => c.dataset.path === t.path).pop(); // back at the song, not at the top of a long page
+    box.scrollTop = 0; if (card) card.scrollIntoView({block: "center"});
+  });
   bar.appendChild(back);
   const hero = el("div", "psdhero psdcredithero"), tx = el("div", "psdherotx");
   tx.append(el("h3", "psdherotitle", t.title), el("span", "psrowmeta", "by " + maker), el("span", "psrowmeta", g.title + " · " + g.system), keepButton(t));
   hero.append(trackCover(t), tx);
   body.append(bar, hero, head("LICENCE"), el("p", "psabout psdlic", lic.name), el("p", "psabout", lic.plain));
-  if (t.creditAsked) body.append(head("CREDIT"), el("p", "psabout psdcredit", t.credit)); // the composer's own words, as asked for
+  if (t.creditAsked) body.append(head("CREDIT"), creditLine(t.credit)); // the composer's own words, as asked for
   body.append(head("SOURCE"));
   const p = el("p", "psabout"), a = el("a", "psdsource", t.source.replace(/^https?:\/\//, "")); a.href = t.source; a.target = "_blank"; a.rel = "noopener";
   p.appendChild(a); body.append(p, el("p", "psrowmeta psdnote", "Taken from there on " + t.got + ". " + t.changes));
@@ -245,9 +257,9 @@ export function discoverStrip() {
   if (lib) setControl("playerlib", {aria: to}); if (lbl) lbl.textContent = to;
   const bar = discEl("playerbar"); if (bar) bar.classList.toggle("psdiscover", !!t);
   if (!t) return;
-  const lic = discoverLicence(t), src = t.source.replace(/^https?:\/\/(www\.)?/, "");
+  const lic = discoverLicence(t), src = t.source.replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, ""); // the site alone: a whole address is cut off on a phone, and stands on the page behind this line
   discEl("pcredittitle").textContent = [(discoverGameOf(t.path) || {}).title, discoverMaker(t)].filter(Boolean).join(" · "); // the title is in the bar right over it; the game is the name the Library files it under
-  discEl("pcreditlic").textContent = lic.short;
+  discEl("pcreditlic").textContent = lic.short + " licence ›";
   discEl("pcreditsrc").textContent = " · " + src;
   setControl("pcreditopen", {aria: t.title + " by " + discoverMaker(t) + ". Licence " + lic.short + ". Source " + src + ". Open the licence"});
   const on = discoverKept(t.path), k = discEl("pcreditkeep");

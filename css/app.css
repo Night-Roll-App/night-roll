@@ -2369,6 +2369,7 @@
   .psdlic { font-weight: 600; }
   .psdnote { display: block; margin: 4px 0 0; }
   .psdsource { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); overflow-wrap: anywhere; }
+  .psdcredit a { color: var(--accent); overflow-wrap: anywhere; }
   .psdtext { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--sans); font-size: 0.875rem; line-height: 1.45; color: var(--dim); }
   #playercredit { display: none; }
   body[data-edition="player"] #playercredit { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); }

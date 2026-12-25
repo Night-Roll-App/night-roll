@@ -102,7 +102,7 @@ export async function creditScreens(c) {
   const app = await createApp({edition: "player"}), out = new Map();
   app.context.__cat = JSON.stringify(c);
   app.run("discoverCatalogueSet(JSON.parse(__cat))");
-  const words = e => typeof e === "string" ? e : e ? [e.textContent, ...(e.children || []).map(words)].filter(Boolean).join("\n") : "";
+  const words = e => typeof e === "string" ? e : e ? [e.textContent || e.text, ...(e.children || []).map(words)].filter(Boolean).join("\n") : "";
   for (const t of JSON.parse(app.run("JSON.stringify(discoverTracks().map(t => [t.id, t.path]))"))) {
     app.context.__path = t[1];
     app.context.__box = app.run("document.createElement('div')");

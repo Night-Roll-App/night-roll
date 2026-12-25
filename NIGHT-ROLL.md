@@ -13599,7 +13599,7 @@ Module `src/player/discover.js` (catalogue, tab, Keep, credit strip).
 - **"No changes"** (retro-player#29 AC3): Night Roll's `loadSong` asks `songNoEdit` for any path under `albums/discover/` and
   opens it only when its licence allows changes; else one sentence, and the open song stays. A link
   (`?song=albums/discover/…`) is the only way there today. Tests: tests/catalogue-no-changes.test.mjs.
-- **Shelves**: a system shows six songs (`DISCOVER_SHELF_MAX`), the composers in turn (`discoverMixed`); **All n songs** opens
+- **Shelves**: a system shows six songs (`DISCOVER_SHELF_MAX`), the composers in turn (`discoverMixed`); **Show all n songs** opens
   the rest in place (`S.discover.shelves`, until the app closes). A tap lines up the whole shelf either way.
 - **Editions**: only `tools/package.mjs --player` ships the folder. It is not in albums/manifest.json (build_manifest.mjs
   skips it), so Night Roll's song picker never lists it.

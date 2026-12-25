@@ -40,12 +40,14 @@ export const LICENCES = {
 const OGA = "https://opengameart.org/content/", PENTLY = "https://github.com/pinobatch/pently";
 const WARLORD = "https://_.tilde.club/~techemporium/warlord/", VGMS = "https://github.com/jerellsworth/free_vgms", TOBU = "https://github.com/SimonLarsen/tobutobugirl";
 export const MACHINE = {nsf: "8-bit", gbs: "handheld", vgm: "16-bit-fm"}; // the catalogue ships, so it names a kind of machine, never a maker's name
-const NO_CHANGE = "The notes on screen were read from the composer's file; the file itself was not changed.";
+const NO_CHANGE = "The music is as the composer made it. The moving notes the player shows were read from it.";
+// zlib asks that an altered file is plainly marked: this is the mark, so keep the word "changed"
+const REPACKED = "We changed the file's format, not its music. The moving notes the player shows were read from it.";
 const OWN_VOICES = "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.";
 const SETS = [
   {id: "warlords-realm", title: "Warlord's Realm", maker: "TechEmporium", format: "nsf", chip: true, licence: "MIT", notice: "notices/warlords-realm-mit.txt", source: WARLORD,
    proof: {quote: "Permission is hereby granted, free of charge, to any person obtaining a copy of this software", read: "2026-12-24", pages: ["licences/warlords-realm-page.html", "licences/warlords-realm-license.txt", "licences/warlords-realm-credits.txt", "licences/warlords-realm-about.html", "licences/warlords-realm-note.txt"]},
-   changes: "The notes on screen were read from the composer's file; the file's container was changed, not its music.", files: [
+   changes: REPACKED, files: [
     {src: "warlords-realm.nsfe", sha256: "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620", tracks: [ // slots of part 1, every song by TechEmporium (parts 2 and 3 need extra sound chips; part 3 has guests)
       {slot: 5, title: "City"}, {slot: 6, title: "Forest"}, {slot: 15, title: "Desert"}, {slot: 20, title: "Ice Citadel"}, {slot: 23, title: "Combat - Major Boss"}, {slot: 27, title: "Closing Credits"}]},
   ]},
@@ -92,7 +94,7 @@ const SETS = [
   ]},
   {id: "pently", title: "Pently", maker: "Damian Yerrick", format: "nsf", chip: true, licence: "Zlib", notice: "notices/pently-zlib.txt", source: PENTLY,
    proof: {quote: "Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely", read: "2026-12-25", pages: ["licences/pently-license.txt", "licences/pently-readme.txt", "licences/pently-songs.txt"], note: "The same words stand at the head of the composer's own score file, which names who wrote each song."},
-   changes: "The notes on screen were read from the composer's file; the file's container was changed, not its music.", files: [
+   changes: REPACKED, files: [
     {src: "pently.nsfe", sha256: "f3214297ecc28fc939c86c54adad66642138913372bdb1dfc6d5a3e09e3b190a", tracks: [{slot: 2, title: "Isometry"}, {slot: 3, title: "Sticks"}, {slot: 7, title: "Arpeggio Waltz"}]}, // his own pieces only; the file also holds arrangements and a remix
   ]},
 ];

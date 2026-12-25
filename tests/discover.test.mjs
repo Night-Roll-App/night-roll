@@ -89,7 +89,8 @@ test("discover: the lanes show for every song, the credit for a Discover track o
   assert.equal(app.run("lanesWanted()"), true);
   assert.equal(app.el("playercredit").hidden, false);
   const strip = app.el("pcredittitle").textContent + " " + app.el("pcreditlic").textContent + " " + app.el("pcreditsrc").textContent;
-  for (const w of [app.run("discoverGameOf(S.currentPath).title"), CAT.sets.find(s => s.id === A.set).maker, CAT.licences[A.licence].short, A.source.replace(/^https?:\/\//, "")]) assert.ok(strip.includes(w), w + " in " + strip);
+  for (const w of [app.run("discoverGameOf(S.currentPath).title"), CAT.sets.find(s => s.id === A.set).maker, CAT.licences[A.licence].short, new URL(A.source).hostname]) assert.ok(strip.includes(w), w + " in " + strip);
+  assert.match(app.el("pcreditlic").textContent, /licence ›$/, "says what it opens");
   app.run(`S.songKey = S.currentPath = "albums/starters/fur-elise.mid"; discoverStrip()`);
   assert.equal(app.run("lanesWanted()"), true);
   assert.equal(app.el("playercredit").hidden, true);
@@ -141,7 +142,7 @@ test("discover: a system's shelf shows six covers, every composer's among them; 
     return {n: els.filter(e => /^psdcard/.test(e.className || "")).length, more: els.filter(e => /psdmore/.test(e.className || "")).map(e => e.textContent)}; })()`);
   const folded = look(), short = rows.reduce((n, r) => n + Math.min(6, r.tracks.length), 0);
   assert.equal(folded.n, short);
-  assert.deepEqual(folded.more, rows.filter(r => r.tracks.length > 6).map(r => "All " + r.tracks.length + " songs"));
+  assert.deepEqual(folded.more, rows.filter(r => r.tracks.length > 6).map(r => "Show all " + r.tracks.length + " songs"));
   app.run("S.discover.shelves = [__label]");
   const open = look();
   assert.equal(open.n, short - 6 + long.tracks.length);
