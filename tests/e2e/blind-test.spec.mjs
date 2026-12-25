@@ -47,7 +47,8 @@ for (const [w, h] of [[390, 844], [820, 1180], [1366, 1024]]) test(`a round of t
   await page.click("#pblindhint"); await expect(page.locator(".pbworth")).toHaveText("Worth 4 points");
   await page.click("#pblindhint"); await expect(page.locator(".pbworth")).toHaveText("Worth 2 points"); await expect(page.locator(".pbhints")).toContainText("Music by Ada Lark");
   expect(await picksAt()).toBe(at);
-  const inked = await page.locator("#pblindcanvas").evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(x => x)); expect(inked, "notes are drawn").toBe(true);
+  // each hint makes a new canvas, drawn in the frame that shows it: WebKit was asked before that frame
+  await expect.poll(() => page.locator("#pblindcanvas").evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(x => x)), "notes are drawn").toBe(true);
   await answer(page, true); await expect(page.locator("#pblindq")).toHaveText("Right, 2 points"); expect(await look()).toEqual(fine);
   await next(page); await answer(page, false); await expect(page.locator("#pblindq")).toHaveText("Not this one"); await expect(page.locator(".pbpick.good")).toHaveCount(1); expect(await look()).toEqual(fine);
   for (let i = 2; i < 10; i++) { await next(page); await answer(page, true); }
@@ -89,7 +90,7 @@ test("left in the middle: the song from before is back, and the round goes on wh
 test("left while the tune is still opening: the song from before is what is open", async ({ page }) => {
   await openDiscover(page, 390, 844); const before = await page.evaluate(() => S.currentPath);
   await page.click(".psblindcard"); await page.evaluate(() => { blindBegin("day"); blindClose(); });
-  await page.waitForTimeout(1500);
+  await page.evaluate(() => S.blind.putting.then(() => {})); // the tune has landed and the song from before is open again over it
   expect(await page.evaluate(() => [S.currentPath, S.songKey, S.playing, S.blind.on, S.blind.secret])).toEqual([before, before, false, false, false]);
 });
 
@@ -113,7 +114,9 @@ test("the keyboard alone: 1 to 4, H, Space, Return, Escape; the focus stays in t
 test("reduced motion: the bars and the notes hold still", async ({ page }) => {
   await openDiscover(page, 390, 844, { motion: "reduce" }); await start(page);
   expect(await page.locator(".pbeq i").first().evaluate(e => getComputedStyle(e).animationName)).toBe("none");
-  await page.click("#pblindhint"); await page.waitForTimeout(600); expect(await page.evaluate(() => S.blind.raf)).toBe(0);
+  await page.click("#pblindhint"); // looked at on every frame, over two of the test's own 250 ms ticks: none of them asks for another frame
+  const moved = await page.evaluate(async () => { let n = 0; for (const t = performance.now(); performance.now() - t < 600;) { await new Promise(r => requestAnimationFrame(r)); if (S.blind.raf) n++; } return n; });
+  expect(moved).toBe(0);
 });
 
 test("too few games: it says how many are missing, and does not start", async ({ page }) => {

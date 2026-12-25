@@ -193,7 +193,7 @@ export function exposeGlobals() {
                      audioEngine, audioFx, audioVoices, audioTransport, audioSeam, audioCapcore,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
-                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerScopes, playerDiscover, playerLanes, playerBlindGame, playerBlind, playerFront, playerFindMatch, playerFind, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerRating, playerLists, syncPublish,
+                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerScopes, playerDiscover, playerLanes, playerBlindGame, playerBlind, playerFront, playerFindNicks, playerFindMatch, playerFind, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerRating, playerLists, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputMic, inputKeyboard,

@@ -102,9 +102,10 @@ test("Clear caches: a game, its songs' notes, a mark and a cover he picked all s
 
 test("Settings › Storage: a line for each kind with its size, and Clear caches asks first", async () => {
   const app = await nativeApp([{name: "shared.wav", size: 12 * MB, mtime: 5}]);
-  app.run(`playerSheetOpen("settings")`);
-  await app.run(`spaceRefresh(true)`);
-  app.run(`playerSheetRender()`);
+  app.run(`playerSheetOpen("settings"); __first = document.getElementById("playerbody").children[0]`);
+  await app.run(`S.player.space.busy`);
+  // the sizes land in their own lines: a slider he holds is not taken away by a redraw of the whole page
+  assert.equal(app.run(`document.getElementById("playerbody").children[0] === __first`), true, "the page was not drawn again");
   const text = id => app.run(`(() => { let hit = null; const w = el => { if (hit || !el) return; if (el.id === ${JSON.stringify(id)}) { hit = el; return; } for (const c of el.children || []) w(c); }; w(document.getElementById("playerbody")); const all = el => (el.textContent || "") + [...(el.children || [])].map(all).join(" "); return hit ? all(hit) : null; })()`);
   for (const k of ["games", "songs", "covers", "caches"]) assert.ok(text("pspace-" + k), "a line for " + k);
   assert.match(text("pspace-caches"), /Caches.*12\.0 MB|Caches.*12 MB/);

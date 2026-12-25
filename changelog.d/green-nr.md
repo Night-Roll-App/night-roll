@@ -1,0 +1,4 @@
+- Retro Player on an iPad with a keyboard: Escape while you drag a song in a playlist puts the song back and the playlist stays open; it used to jump back to all playlists.
+- Retro Player: ✕ in Find a game keeps the keyboard while you type, and no longer brings it up when it was away.
+- Retro Player on an iPhone with larger text: the line under a song that names its licence and the site it came from is never cut off; it takes a second line.
+- Retro Player: a slider in Settings no longer slips away from your finger just after the page opens (the page was drawn again when the storage sizes came in).

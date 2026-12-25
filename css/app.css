@@ -2288,13 +2288,12 @@
     body.pslargetext #playerclose .xp::after { content: none; }
     body.pslargetext .planelbl { line-height: 1.25; }
     body.pslargetext #pviewbar #planehint { display: block; }
-    body #pcredittitle, body.psbigtext .pcreditsub { white-space: normal; }
+    body :is(#pcredittitle, .pcreditsub) { white-space: normal; overflow-wrap: anywhere; } /* a licence and its site too long for one line take two: at larger text the site was cut off */
     /* the largest text: who made the song has the whole width and "Keep in Library" goes under it; beside it the names had room for half a word */
     body.psbigtext[data-edition="player"] #playercredit { flex-wrap: wrap; gap: 4px 8px; }
     body.psbigtext #playercredit #pcreditopen { flex: 1 0 100%; }
     body.psbigtext #playercredit #pcreditkeep { flex: 1 0 auto; }
-    body.psbigtext :is(#pcredittitle, .pcreditsub) { overflow-wrap: anywhere; }
-    body.pslargetext #playersheet #playerhead { padding-right: 4.25rem; }
+    body.pslargetext #playersheet #playerhead { flex-wrap: wrap; padding-right: 4.25rem; } /* where the page's name does not fit beside Import, Import goes under it: the name is never cut */
     body.pslargetext:not(.psbigtext) #playersheet #playerhead { font-size: 1.0625rem; }
     /* large text: the song's name on its own line over the buttons, or it would be three letters long */
     body.pslargetext[data-edition="player"] #playerbar { flex-wrap: wrap; justify-content: space-between; gap: 0 4px; }

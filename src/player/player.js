@@ -1136,7 +1136,7 @@ export function playerKeyFor(e, {tag = "", role = "", sheet = false, modal = fal
 // Escape on an iPad's page goes one step back: the search is emptied, then a game's page goes back to its list; from there
 // it closes the page (wm.js). False: nothing to step back from.
 function playerPageBack() {
-  if (S.player.sheetMode !== "page" || document.querySelector(".overlay.on:not(#playersheet)")) return false;
+  if (S.player.sheetMode !== "page" || S.player.plDrag || document.querySelector(".overlay.on:not(#playersheet)")) return false; // plDrag: Escape puts the held row back (playerListDrag), the page stays
   const q = document.querySelector("#playerbody input[type=search]"), back = $("playerback");
   if (q && q.value) { q.value = ""; q.dispatchEvent(new Event("input", {bubbles: true})); return true; }
   if (!back) return false;
@@ -2440,7 +2440,7 @@ function playerListDrag(grip, row, rows, from, body, drop) {
     for (const r of rows) { r.style.transform = ""; r.classList.remove("psdragging", "psshift"); }
     if (d.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(d.raf);
     document.removeEventListener("keydown", d.esc, true);
-    d = null;
+    d = null; S.player.plDrag = false;
     if (commit) drop(to);
   };
   const place = () => {
@@ -2468,6 +2468,7 @@ function playerListDrag(grip, row, rows, from, body, drop) {
     const tops = rows.map(r => r.getBoundingClientRect().top + s0), hs = rows.map(r => r.getBoundingClientRect().height);
     d = {id: e.pointerId, y0: e.clientY, y: e.clientY, s0, tops, hs, c0: tops[from] + hs[from] / 2, to: from, raf: 0,
       esc: ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }};
+    S.player.plDrag = true;
     document.addEventListener("keydown", d.esc, true);
     row.classList.add("psdragging");
     for (const r of rows) if (r !== row) r.classList.add("psshift");
@@ -2827,30 +2828,34 @@ export const PLAYER_SPACE_ROWS = [["games", "Games", "The game music files you i
   ["caches", "Caches", "Copies of audio you shared from the app, and box-art look-ups"]];
 function playerSpaceSettings(body) {
   body.appendChild(head("STORAGE · what the app keeps on this " + playerDeviceWord()));
-  const sp = S.player.space;
-  const res = sp && sp.res;
-  if (!impRunning()) spaceRefresh(false, () => { if (S.player.tab === "settings" && (!res || S.player.space.res !== res)) playerSheetRender(); });
   const list = document.createElement("div"); list.className = "psspace"; list.id = "pspace"; list.setAttribute("role", "list");
-  for (const [k, name, what] of PLAYER_SPACE_ROWS) {
-    if (k === "imports" && !(res && res.imports > 0)) continue; // only while there is one
-    const r = document.createElement("div"); r.className = "psspacerow"; r.setAttribute("role", "listitem"); r.id = "pspace-" + k;
-    const l = document.createElement("span"); l.className = "psspacename";
-    const n = document.createElement("span"); n.textContent = name;
-    const w = document.createElement("span"); w.className = "meta"; w.textContent = what;
-    l.append(n, w);
-    const v = document.createElement("span"); v.className = "psspacesize"; v.textContent = res ? spaceFmt(res[k]) : "…";
-    r.append(l, v);
-    list.appendChild(r);
-  }
   body.appendChild(list);
   const row = document.createElement("div"); row.className = "row psspacefoot"; // the hint wraps above the button at Huge text
   const t = document.createElement("p"); t.className = "meta pstatus"; t.id = "pspaceline"; t.setAttribute("aria-live", "polite");
-  t.textContent = S.player.spaceSaid || (res ? "Clear caches never removes your games, songs or covers." : impRunning() ? "Measured when the import ends." : "Measuring…");
   const b = document.createElement("button"); b.type = "button"; b.id = "pspaceclear"; b.textContent = "Clear caches";
-  b.disabled = !res || !(res.caches > 0);
   b.addEventListener("click", () => playerClearCachesAsk());
   row.append(t, b);
   body.appendChild(row);
+  const fill = res => {
+    list.innerHTML = "";
+    for (const [k, name, what] of PLAYER_SPACE_ROWS) {
+      if (k === "imports" && !(res && res.imports > 0)) continue; // only while there is one
+      const r = document.createElement("div"); r.className = "psspacerow"; r.setAttribute("role", "listitem"); r.id = "pspace-" + k;
+      const l = document.createElement("span"); l.className = "psspacename";
+      const n = document.createElement("span"); n.textContent = name;
+      const w = document.createElement("span"); w.className = "meta"; w.textContent = what;
+      l.append(n, w);
+      const v = document.createElement("span"); v.className = "psspacesize"; v.textContent = res ? spaceFmt(res[k]) : "…";
+      r.append(l, v);
+      list.appendChild(r);
+    }
+    t.textContent = S.player.spaceSaid || (res ? "Clear caches never removes your games, songs or covers." : impRunning() ? "Measured when the import ends." : "Measuring…");
+    b.disabled = !res || !(res.caches > 0);
+  };
+  fill(S.player.space && S.player.space.res);
+  // the sizes come in a moment later: only these lines change. Drawn again whole, the page took a slider away from under his finger
+  S.player.spaceFill = res => { if (body.contains(list)) fill(res); }; // the page as it is then: it may be drawn again while they are measured
+  if (!impRunning()) spaceRefresh(false, () => { if (S.player.tab === "settings" && S.player.space.res) S.player.spaceFill(S.player.space.res); });
   discoverSettingsBlock(body); // the free songs' composers and licences (./discover.js)
 }
 export function playerClearCachesAsk() { // a question first: the words say what goes and what stays

@@ -723,7 +723,7 @@ export function seamUiUpdate() {
   a.disabled = !showA; a.setAttribute("aria-hidden", String(!showA));
   b.classList.toggle("active", on || (plain && armed));
   const name = plain ? "Loop on/off" : "Hear the loop seam";
-  if (b.title !== name) { b.title = name; b.setAttribute("aria-label", name); }
+  if (b.title !== name) { b.title = name; setControl("seambtn", {aria: name}); }
   const dropLabel = banked && !armed;
   if (showA && a.dataset.drop !== String(dropLabel)) { a.dataset.drop = String(dropLabel); setControl("seamaddbtn", {glyph: dropLabel ? "✕" : "+", label: dropLabel ? " span 1" : " span"}); }
 }

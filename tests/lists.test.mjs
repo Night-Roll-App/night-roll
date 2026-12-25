@@ -12,6 +12,9 @@ const settle = (ms = 5) => new Promise(r => setTimeout(r, ms));
 const stored = app => j(JSON.parse(app.run(`songLS.getItem("nr-lists")`) || "null"));
 // a player whose songs "load" and "play" at once (nothing to decode in the vm)
 const quiet = app => app.run("S.loadCalls = []; loadSong = async p => { S.loadCalls.push(p); S.currentPath = p; }; play = async () => {}; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}");
+// boot() goes on after createApp and ends by saying that there is no catalog (no network here). On a slow machine that line
+// came late, over the one a test was reading: a test that reads S.infoFull after a wait lets boot end first.
+const booted = async app => { for (let k = 0; k < 500 && !/^catalog failed to load/.test(app.run("S.infoFull") || ""); k++) await settle(); assert.match(app.run("S.infoFull"), /^catalog failed to load/, "boot has ended"); };
 
 test("lists: the model — favorites newest first, a playlist holds a song once, names are checked, reorder and drop index, entries resolve to the Library's titles", async () => {
   const app = await createApp({edition: "player"});
@@ -427,7 +430,9 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
 
 test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a song; delete asks first in an in-app sheet and no song leaves the Library", async () => {
   const app = await createApp({edition: "player"});
+  await booted(app);
   app.run(CAT); quiet(app); app.run(FIND);
+  app.run("document.querySelector = () => null"); // no other sheet is open (the harness has none, on purpose); the player's own key handler asks
   const X = "albums/nes/not-here/x.mid";
   const id = app.run(`const id = listCreate("Mix"); for (const p of ${JSON.stringify([A, C, D, B, X])}) listAdd(id, p); id`);
   const menuTexts = () => j(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody")).map(b => b.textContent)`));
@@ -471,6 +476,16 @@ test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a so
   app.docDispatch({type: "keydown", key: "Escape"});
   app.run(`__byId("plgrip-0").dispatchEvent({type: "pointerup", pointerId: 2, clientY: 180})`);
   assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "Escape puts it back");
+  // an iPad's page: Escape goes one step back (‹ Playlists), but never while a row is held: it puts the row back and the page stays
+  app.run(lay);
+  app.run(`S.player.sheetMode = "page"; S.__backs = 0; document.getElementById("playerback").click = () => S.__backs++; const g = __byId("plgrip-0"); g.dispatchEvent({type: "pointerdown", pointerId: 4, clientY: 25, button: 0}); g.dispatchEvent({type: "pointermove", pointerId: 4, clientY: 180})`);
+  app.docDispatch({type: "keydown", key: "Escape"});
+  assert.equal(app.run("S.__backs"), 0, "the page stays");
+  app.run(`__byId("plgrip-0").dispatchEvent({type: "pointerup", pointerId: 4, clientY: 180})`);
+  assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "and the row is back");
+  app.docDispatch({type: "keydown", key: "Escape"});
+  assert.equal(app.run("S.__backs"), 1, "with nothing held, Escape goes back");
+  app.run(`S.player.sheetMode = ""`);
   app.run(lay);
   app.run(`const g = __byId("plgrip-1"); g.dispatchEvent({type: "pointerdown", pointerId: 3, clientY: 75, button: 0}); g.dispatchEvent({type: "pointermove", pointerId: 3, clientY: 180}); g.dispatchEvent({type: "pointercancel", pointerId: 3})`);
   assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "a cancelled touch puts it back");

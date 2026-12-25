@@ -456,7 +456,7 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   app.run("S.asks = []; appConfirm = (...a) => new Promise(res => S.asks.push({a, res}))");
   app.run(`${row(0)}.children[1].click()`);
   app.run(`(() => { const b = document.getElementById("playermenubody"); b.children.find(c => c.textContent.startsWith("Remove")).click(); })()`);
-  assert.deepEqual(j(app.run("S.asks.map(x => x.a)")), [["Remove this game?", "Sky Quest and its 2 songs leave this iPhone. Your files are not touched — import them again to bring it back.", "Remove", "Keep"]]);
+  assert.deepEqual(j(app.run("S.asks.map(x => x.a)")), [["Remove this game?", "Sky Quest and its 2 songs leave this iPhone. Your files are not touched — import them again to bring it back.", "Remove", "Keep", {cancelFirst: true, danger: true}]], "Keep stands first, and Remove is drawn as an answer that deletes (#92)");
   assert.equal(app.run('playerGames().length'), 2, "nothing removed before the answer");
   app.run("S.asks[0].res(false)");
   await new Promise(r => setTimeout(r, 0));
@@ -531,14 +531,14 @@ test("player: the bar's Library opens the playing song's game page, scrolled to 
   app.run('S.CATALOG = {"Mega Man 2": [["Air", "albums/nes/mega-man-2/air.mid"], ["Wily", "albums/nes/mega-man-2/wily.mid"]], "Sky Quest": [["Sky", "albums/snes/sky-quest/sky.mid"]]}');
   // the playing song's row sits 900 px down a 600 px body: centred = scrollTop 900 - (600 - 48) / 2 = 624. The body
   // scrolls itself — scrollIntoView also scrolled the sheet around it and slid the header off the screen
-  app.run('S.sivs = 0; { const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.scrollIntoView = () => S.sivs++; e.getBoundingClientRect = () => ({top: String(e.className).split(" ").includes("on") ? 900 : 0, height: 48}); return e; }; }');
+  app.run('S.sivs = 0; { const o = document.createElement; document.createElement = t => { const e = o.call(document, t); e.scrollIntoView = () => S.sivs++; e.getBoundingClientRect = () => ({top: e.classList.contains("on") ? 900 : 0, height: 48}); return e; }; }');
   app.run('{ const b = document.getElementById("playerbody"); b.getBoundingClientRect = () => ({top: 0, height: 600}); b.scrollTop = 0; }');
   app.run('S.raf = []; globalThis.requestAnimationFrame = f => S.raf.push(f); S.flush = () => { while (S.raf.length) S.raf.shift()(); }');
   const top = () => app.run('document.getElementById("playerbody").scrollTop');
   app.run('S.player.libGame = null; S.currentPath = null; playerLibraryOpen(); S.flush()');
   assert.equal(app.run("S.player.libGame"), null, "nothing playing: the list");
   assert.equal(top(), 0);
-  app.run('document.getElementById("playersheet").classList.remove("on"); S.currentPath = "albums/nes/mega-man-2/wily.mid"; playerLibraryOpen()');
+  app.run('document.getElementById("playersheet").classList.remove("on"); S.currentPath = "albums/nes/mega-man-2/wily.mid"; S.playing = true; playerLibraryOpen()'); // playing: a song that is only open is not lit (#2969)
   assert.equal(app.run("S.player.libGame"), "pub:Mega Man 2");
   assert.equal(top(), 0, "not synchronously: wm.js's open observer zeroes the scroll after this render (#1454)");
   app.run("S.raf.shift()()");
@@ -666,7 +666,10 @@ test("Library sheet (retro-ui plan step 1): the header — tab name, ＋ Import,
   assert.match(css, /#playertabs\.psmoreright \{[^}]*mask-image: linear-gradient/, "a fade says more tabs lie that way (#1135: a scroll nobody could see)");
   assert.match(css, /body\.psbigtext #playertabs \{ flex-wrap: wrap; overflow-x: visible;/, "tabs wrap onto a second row at Huge text, so Help is never off-screen (#1135)");
   assert.match(css, /#confirmsheet \.sheetgrip \{ display: none; \}/, "the confirm question has no resize corner (#1135)");
-  assert.match(css, /#playersheet input\[type=range\] \{ accent-color: var\(--accent\); \}/);
+  assert.match(css, /#playersheet input\.psrange::-webkit-slider-runnable-track \{[^}]*var\(--accent\) calc\(var\(--pval, 0\) \* 100%\)/, "the lit part of a slider is our accent, drawn by us: the same in light and dark (#2848)");
+  assert.match(css, /#playersheet input\.psrange::-webkit-slider-thumb \{[^}]*background: var\(--accent\)/, "and its thumb");
+  assert.match(src, /function playerRange\([\s\S]*?classList\.add\("psrange"\)/);
+  assert.equal((src.match(/type = "range"/g) || []).length, (src.match(/(?<!function )playerRange\(/g) || []).length, "every slider of the player goes through playerRange");
   assert.match(src, /t\.className = "meta pstatus psold"/, "Old versions: .pstatus wraps (.meta is nowrap)");
   assert.match(css, /#playersearch \{ width: 100%;[^}]*font-size: 1rem/, "the search gets the full width, 16 px (no iOS zoom)");
   // ＋ Import: a lone choice opens the file picker at once; with folders, a two-line list
@@ -799,7 +802,7 @@ test("zip: entries, stored and deflated, basenames only, junk skipped; openPicke
   assert.deepEqual(j(out.skipped), ["__MACOSX/._game.nsf"]);
   const ex = await app.run('expandZips([{name: "notes.txt", bytes: new Uint8Array([1,2,3])}, {name: "rip.zip", bytes: new Uint8Array(S.zipBytes)}], __inflate)');
   assert.deepEqual(j(ex.files.map(f => f.name)), ["notes.txt", "game.m3u", "game.nsf"]);
-  assert.match(readFileSync(path.join(root, "src/import/hub.js"), "utf8"), /const z = await expandPacks\(loaded\)/); // zips and, since retro-player#15, .7z/.rar/.rsn
+  assert.match(readFileSync(path.join(root, "src/import/hub.js"), "utf8"), /if \(loaded\.some\(isPack\)\) \{[\s\S]*?z = await expandPacks\(loaded\);\n\s*loaded = z\.files;/); // zips and, since retro-player#15, .7z/.rar/.rsn
   assert.match(readFileSync(path.join(root, "index.html"), "utf8"), /\.sf2,\.zip,\.7z,\.rar,\.rsn,\.m3u/, "the picker offers .zip");
 });
 
@@ -892,7 +895,7 @@ test("player: Up next lists what follows this song (repeat all wraps, repeat off
   assert.doesNotMatch(src, /" track" \+ \(next\.length/);
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
   assert.match(css, /\.psgamepage\.psgametall > \.psgameside \{ position: static/); // a column taller than the page scrolls (#1173)
-  assert.match(css, /#playersheet #playerhead \{ padding-right: 5rem; font-size: min\(/); // the phone title shrinks to what is left beside Close
+  assert.match(css, /#playersheet #playerhead \{ padding-right: 5\.5rem; font-size: min\(/); // the phone title shrinks to what is left beside Close
   assert.match(src, /Plays after this song\. Starting a song lines up the rest of/);
   assert.match(css, /#playersearch::placeholder \{ font-size: min\(1em, calc\(\(100vw/); // the Library search hint shrinks to the phone's width at Huge text
   assert.match(css, /max-width: min\(280px, 30dvh, var\(--pscoverfit, 280px\)\)/); // a column a little over gives its height back through the cover
@@ -1051,13 +1054,16 @@ test("import: many zips (Josh #1383, 58 zips on the iPhone) — the screen opens
   assert.equal(app.context.__maxBusy, 1, "never two zips in memory at once");
   const q = j(app.run("S.impQueue.albums.map(a => [a.label, a.count, a.titles])"));
   assert.deepEqual(q, j(app.run("S.__single")), "the same games, counts and song names as one pick of the same files");
-  assert.deepEqual(q.map(a => a[0]), ["Alpha Quest", "Beta Saga", "Gamma Tune"], "a zip of two games is two; a zip with no music adds none");
-  assert.equal(app.run("S.impQueue.albums.every(a => a.src.files.length === 0 && a.src.zipFile && !a.src.bytes)"), true, "the queue holds Files, no bytes");
-  assert.deepEqual(j(app.run("S.impQueue.albums.map(a => [a.src.zipName, a.src.part])")), [["Alpha Quest (SNES).zip", 0], ["pack.zip", 0], ["pack.zip", 1]]);
+  assert.deepEqual(q.map(a => a[0]), ["Alpha Quest", "Beta Saga", "Gamma Tune", "notes.zip"], "a zip of two games is two; a zip with no music is a card that says so, never left out in silence (Retro review, 2026-12-24)");
+  assert.deepEqual(j(app.run("(a => [a.count, a.src.empty, a.src.failed, a.src.files.length, !!a.src.zipFile])(S.impQueue.albums[3])")), [0, true, "No music files in it.", 0, false]);
+  assert.equal(app.run("S.impQueue.albums.every(a => a.src.files.length === 0 && (a.src.zipFile || a.src.empty) && !a.src.bytes)"), true, "the queue holds Files, no bytes");
+  assert.deepEqual(j(app.run("S.impQueue.albums.slice(0, 3).map(a => [a.src.zipName, a.src.part])")), [["Alpha Quest (SNES).zip", 0], ["pack.zip", 0], ["pack.zip", 1]]);
   assert.deepEqual(j(app.run("__opened")), [["spc", ["01 Opening.spc", "02 Field.spc"]], ["spc", ["01.spc"]], ["spc", ["01.spc"]]], "each game opens from its own zip, read again on its turn");
   assert.deepEqual(j(app.context.__reads), ["Alpha Quest (SNES).zip", "pack.zip", "notes.zip", "Alpha Quest (SNES).zip", "pack.zip", "pack.zip"]);
-  assert.equal(app.run("S.infoFull"), "no music in notes.zip");
-  assert.deepEqual(j(app.run("S.__kept.albums.map(a => [a.zipName, a.part, a.files.length])")), [["Alpha Quest (SNES).zip", 0, 0], ["pack.zip", 0, 0], ["pack.zip", 1, 0]], "the kept pick (resume) holds each game's zip File and its place in it, no bytes");
+  assert.deepEqual(j(app.run("(a => [a.label, a.st, a.msg])(S.impQueue.albums[3])")), ["notes.zip", "failed", "No music files in it."], "still so when the queue is over: its card names the zip and says why (it was one line of news before #92)");
+  assert.deepEqual(j(app.run("(a => [a.label, a.failed, a.empty, a.files.length, !!a.zipFile])(S.__kept.albums[3])")), ["notes.zip", "No music files in it.", true, 0, false], "a resume shows the same card and opens nothing for it");
+  assert.equal(app.run("S.__kept.albums.length"), 4);
+  assert.deepEqual(j(app.run("S.__kept.albums.slice(0, 3).map(a => [a.zipName, a.part, a.files.length])")), [["Alpha Quest (SNES).zip", 0, 0], ["pack.zip", 0, 0], ["pack.zip", 1, 0]], "the kept pick (resume) holds each game's zip File and its place in it, no bytes");
 });
 
 test("import: loose single-song files group by their game tag — five SPCs of one game are one album, two games are two", async () => {
@@ -2046,7 +2052,7 @@ test("web and app editions: the import panel is the editor's — no player scree
     assert.equal(app.run("__ctl[0].api.aborted"), false);
   }
   const src = readFileSync(path.join(root, "src/import/hub.js"), "utf8");
-  assert.match(src, /if \(albums\.length > 1 \|\| PLAYER\) await impQueueRun\(albums, openChipAlbum\);\n\s*else \{ S\.impQueue = null; await openChipAlbum\(albums\[0\]\); \}/, "only the player sends a lone album through the queue (its screen is the queue's)");
+  assert.match(src, /if \(albums\.length > 1 \|\| PLAYER\) await impQueueRun\(albums\.concat\(cards\), openChipAlbum\);\n\s*else \{ S\.impQueue = null; await openChipAlbum\(albums\[0\]\); \}/, "only the player sends a lone album through the queue (its screen is the queue's)");
 });
 
 test("player: removing the album that holds the open song stops it and leaves nothing playing; removing another album only trims Up next (Josh, FF4/FF5)", async () => {
@@ -4598,6 +4604,6 @@ test("player: the roll redraws whole when the page is visible again (visibilityc
   app.docDispatch({type: "visibilitychange"});
   assert.notEqual(app.run("canvas.width"), 3, "a resume with no resize event still rebuilds the canvas");
   const css = readFileSync(path.join(root, "css/app.css"), "utf8");
-  assert.match(css, /\.psbigtext #playersheet > \.sheet \{ max-height: calc\(100dvh - 24px\)/, "150%+ text: the floating Library sheet takes the window");
+  assert.match(css, /@media \(min-width: 481px\) and \(min-height: 501px\) \{\s*#playersheet\.on \{ position: fixed; inset: 0;[^}]*\}\s*body\[data-edition="player"\] #playersheet > \.sheet \{ flex: 1 1 auto; width: auto; max-width: none; max-height: none;/, "an iPad's Library fills the screen at every text size (retro-player#33; it floated, and 150%+ text gave it the window)");
   assert.match(readFileSync(path.join(root, "src/player/player.js"), "utf8"), /classList\.toggle\("psbigtext"/);
 });
