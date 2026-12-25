@@ -91,6 +91,7 @@ import * as playerDiscover from "./player/discover.js";
 import * as playerLanes from "./player/lanes.js";
 import * as playerBlindGame from "./player/blind-game.js";
 import * as playerFront from "./player/front.js";
+import * as playerFindNicks from "./player/find-nicks.js";
 import * as playerFindMatch from "./player/find-match.js";
 import * as playerFind from "./player/find.js";
 import * as playerBlind from "./player/blind.js";

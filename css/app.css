@@ -2289,6 +2289,11 @@
     body.pslargetext .planelbl { line-height: 1.25; }
     body.pslargetext #pviewbar #planehint { display: block; }
     body #pcredittitle, body.psbigtext .pcreditsub { white-space: normal; }
+    /* the largest text: who made the song has the whole width and "Keep in Library" goes under it; beside it the names had room for half a word */
+    body.psbigtext[data-edition="player"] #playercredit { flex-wrap: wrap; gap: 4px 8px; }
+    body.psbigtext #playercredit #pcreditopen { flex: 1 0 100%; }
+    body.psbigtext #playercredit #pcreditkeep { flex: 1 0 auto; }
+    body.psbigtext :is(#pcredittitle, .pcreditsub) { overflow-wrap: anywhere; }
     body.pslargetext #playersheet #playerhead { padding-right: 4.25rem; }
     body.pslargetext:not(.psbigtext) #playersheet #playerhead { font-size: 1.0625rem; }
     /* large text: the song's name on its own line over the buttons, or it would be three letters long */
@@ -2302,6 +2307,9 @@
     body.psbigtext[data-edition="player"] #playerbar .plbl { font-size: 0.5625rem; }
     body.psbigtext :is(#pcredittitle, .pcreditsub) { white-space: nowrap; }
     body.psbigtext #pcreditkeep { font-size: 0.75rem; }
+    body.psbigtext[data-edition="player"] #playercredit { flex-wrap: nowrap; }
+    body.psbigtext #playercredit #pcreditopen { flex: 1 1 0; }
+    body.psbigtext #playercredit #pcreditkeep { flex: none; }
   }
   @media (max-width: 360px) and (min-height: 501px) { /* and on a small phone */
     body[data-edition="player"] #playerbar { flex-wrap: wrap; justify-content: space-between; gap: 0 4px; }

@@ -1,0 +1,361 @@
+# What players call games, and the games that were sold under two names: for the Retro Player's Find a game.
+# After a change: node tools/find-names/build.mjs (writes src/player/find-nicks.js; tests/find-nicks.test.mjs fails when it is behind)
+#
+# Written from general knowledge. A name is a game's title as the box-art lists have it, without its (tags); marks, capitals,
+# "The" and roman or plain numbers make no difference. A name the lists do not hold does no harm: it finds nothing.
+# No game may be linked, fetched or offered from here: this file only sorts names.
+#
+# system = title = other title = …     one game; the first title is the best known, and leads
+# nick … : system title; system title  what the nickname means, the most famous first
+# nick* : …                            it also stands for the series: "ff* : nes Final Fantasy" makes "ff 9" and "ff tactics" work.
+#                                      *2: only the first two words of that title are the series
+
+# ---- one game, two names
+nes = Contra = Probotector
+nes = Super C = Probotector II: Return of the Evil Forces = Super Contra
+nes = Mega Man = Rockman
+nes = Mega Man 2 = Rockman 2: Dr. Wily no Nazo = Rockman 2
+nes = Mega Man 3 = Rockman 3: Dr. Wily no Saigo!
+nes = Mega Man 4 = Rockman 4: Aratanaru Yabou!!
+nes = Mega Man 5 = Rockman 5: Blues no Wana!
+nes = Mega Man 6 = Rockman 6: Shijou Saidai no Tatakai!!
+nes = Castlevania = Akumajou Dracula
+nes = Castlevania III: Dracula's Curse = Akumajou Densetsu
+nes = Dragon Warrior = Dragon Quest
+nes = Dragon Warrior II = Dragon Quest II: Akuryou no Kamigami = Dragon Quest II
+nes = Dragon Warrior III = Dragon Quest III: Soshite Densetsu e... = Dragon Quest III
+nes = Dragon Warrior IV = Dragon Quest IV: Michibikareshi Monotachi = Dragon Quest IV
+nes = EarthBound Beginnings = Mother
+nes = Ninja Gaiden = Shadow Warriors = Shadow Warriors: Ninja Gaiden = Ninja Ryuuken Den = Ninja Ryukenden
+nes = Ninja Gaiden II: The Dark Sword of Chaos = Shadow Warriors II: Ninja Gaiden II = Shadow Warriors II = Ninja Ryuuken Den II: Ankoku no Jashin Ken = Ninja Ryukenden II: Ankoku no Jashin Ken = Ninja Gaiden: Episode II - The Dark Sword of Chaos
+nes = Ninja Gaiden III: The Ancient Ship of Doom = Ninja Ryuuken Den III: Yomi no Hakobune = Ninja Ryukenden III: Yomi no Hakobune
+nes = Shadow of the Ninja = Blue Shadow = Kage
+nes = Punch-Out!! = Mike Tyson's Punch-Out!!
+nes = Teenage Mutant Ninja Turtles = Teenage Mutant Hero Turtles
+nes = Teenage Mutant Ninja Turtles II: The Arcade Game = Teenage Mutant Hero Turtles II: The Arcade Game
+nes = Teenage Mutant Ninja Turtles III: The Manhattan Project = Teenage Mutant Ninja Turtles 2: The Manhattan Project
+nes = Ghosts 'N Goblins = Ghost 'N Goblins = Makaimura
+nes = Life Force = Salamander = Life Force: Salamander
+nes = River City Ransom = Street Gangs = Downtown Nekketsu Monogatari
+nes = Street Fighter 2010: The Final Fight = Street Fighter 2010
+nes = Super Mario Bros. 2 = Super Mario USA
+nes = Kirby's Adventure = Hoshi no Kirby: Yume no Izumi no Monogatari
+nes = Yoshi = Mario & Yoshi = Yoshi no Tamago
+nes = Yoshi's Cookie = Yoshi no Cookie
+nes = Bionic Commando = Hitler no Fukkatsu: Top Secret
+nes = The Legend of Zelda = Zelda no Densetsu 1: The Hyrule Fantasy
+
+snes = Final Fantasy IV = Final Fantasy II
+snes = Final Fantasy VI = Final Fantasy III
+snes = Final Fantasy: Mystic Quest = Mystic Quest Legend = Final Fantasy USA: Mystic Quest
+snes = Secret of Mana = Seiken Densetsu 2
+snes = EarthBound = Mother 2: Gyiyg no Gyakushuu = Mother 2
+snes = Super Castlevania IV = Akumajou Dracula
+snes = Castlevania: Dracula X = Castlevania: Vampire's Kiss = Akumajou Dracula XX
+snes = Contra III: The Alien Wars = Super Probotector: Alien Rebels = Contra Spirits
+snes = Mega Man 7 = Rockman 7: Shukumei no Taiketsu!
+snes = Mega Man X = Rockman X
+snes = Mega Man X2 = Rockman X2
+snes = Mega Man X3 = Rockman X3
+snes = Mega Man Soccer = Rockman's Soccer
+snes = Mega Man & Bass = Rockman & Forte
+snes = Star Fox = Starwing
+snes = The Legend of Zelda: A Link to the Past = Zelda no Densetsu: Kamigami no Triforce
+snes = Super Mario World = Super Mario World: Super Mario Bros. 4
+snes = Super Mario World 2: Yoshi's Island = Super Mario: Yoshi Island
+snes = Super Mario All-Stars = Super Mario Collection
+snes = Super Mario RPG: Legend of the Seven Stars = Super Mario RPG
+snes = Donkey Kong Country = Super Donkey Kong
+snes = Donkey Kong Country 2: Diddy's Kong Quest = Super Donkey Kong 2: Dixie & Diddy
+snes = Donkey Kong Country 3: Dixie Kong's Double Trouble! = Super Donkey Kong 3: Nazo no Kremis-tou
+snes = Kirby Super Star = Kirby's Fun Pak = Hoshi no Kirby Super Deluxe
+snes = Kirby's Dream Land 3 = Hoshi no Kirby 3
+snes = Kirby's Dream Course = Kirby Bowl
+snes = Kirby's Avalanche = Kirby's Ghost Trap
+snes = Teenage Mutant Ninja Turtles IV: Turtles in Time = Teenage Mutant Hero Turtles IV: Turtles in Time = Teenage Mutant Ninja Turtles: Turtles in Time
+snes = Teenage Mutant Ninja Turtles: Tournament Fighters = Teenage Mutant Hero Turtles: Tournament Fighters = Teenage Mutant Ninja Turtles: Mutant Warriors
+snes = Illusion of Gaia = Illusion of Time = Gaia Gensouki
+snes = Soul Blazer = Soul Blader
+snes = Lufia & the Fortress of Doom = Estpolis Denki
+snes = Lufia II: Rise of the Sinistrals = Lufia = Estpolis Denki II
+snes = Breath of Fire = Breath of Fire: Ryuu no Senshi
+snes = Final Fight 3 = Final Fight Tough
+snes = Street Fighter Alpha 2 = Street Fighter Zero 2
+snes = Super Street Fighter II = Super Street Fighter II: The New Challengers
+snes = Super Ghouls 'N Ghosts = Chou Makaimura
+snes = Demon's Crest = Demon's Blazon: Makaimura Monshou Hen
+snes = The Legend of the Mystical Ninja = Ganbare Goemon: Yuki Hime Kyuushutsu Emaki
+snes = Ogre Battle: The March of the Black Queen = Densetsu no Ogre Battle: The March of the Black Queen
+
+game-boy = Final Fantasy Adventure = Mystic Quest = Seiken Densetsu: Final Fantasy Gaiden
+game-boy = The Final Fantasy Legend = Makai Toushi Sa-Ga
+game-boy = Castlevania: The Adventure = Dracula Densetsu
+game-boy = Castlevania II: Belmont's Revenge = Dracula Densetsu II
+game-boy = Castlevania Legends = Akumajou Dracula: Shikkoku Taru Zensoukyoku - Dark Night Prelude
+game-boy = Kid Dracula = Akumajou Special: Boku Dracula-kun
+game-boy = Mega Man: Dr. Wily's Revenge = Rockman World
+game-boy = Mega Man II = Rockman World 2
+game-boy = Mega Man III = Rockman World 3
+game-boy = Mega Man IV = Rockman World 4
+game-boy = Mega Man V = Rockman World 5
+game-boy = Mega Man Xtreme = Rockman X: Cyber Mission
+game-boy = Mega Man Xtreme 2 = Rockman X2: Soul Eraser
+game-boy = Operation C = Probotector = Contra
+game-boy = Contra: The Alien Wars = Probotector 2 = Contra Spirits
+game-boy = Kirby's Dream Land = Hoshi no Kirby
+game-boy = Kirby's Dream Land 2 = Hoshi no Kirby 2
+game-boy = Kirby's Pinball Land = Kirby no Pinball
+game-boy = Kirby's Block Ball = Kirby no Block Ball
+game-boy = Kirby's Star Stacker = Kirby no Kirakira Kids
+game-boy = Teenage Mutant Ninja Turtles: Fall of the Foot Clan = Teenage Mutant Hero Turtles: Fall of the Foot Clan = Teenage Mutant Ninja Turtles
+game-boy = Teenage Mutant Ninja Turtles II: Back from the Sewers = Teenage Mutant Hero Turtles II: Back from the Sewers = Teenage Mutant Ninja Turtles 2
+game-boy = Teenage Mutant Ninja Turtles III: Radical Rescue = Teenage Mutant Hero Turtles III: Radical Rescue = Teenage Mutant Ninja Turtles 3: Turtles Kikiippatsu
+game-boy = The Legend of Zelda: Link's Awakening = Zelda no Densetsu: Yume o Miru Shima
+game-boy = The Legend of Zelda: Link's Awakening DX = Zelda no Densetsu: Yume o Miru Shima DX
+game-boy = The Legend of Zelda: Oracle of Ages = Zelda no Densetsu: Fushigi no Kinomi - Jikuu no Shou
+game-boy = The Legend of Zelda: Oracle of Seasons = Zelda no Densetsu: Fushigi no Kinomi - Daichi no Shou
+game-boy = Super Mario Land 2: 6 Golden Coins = Super Mario Land 2: 6-tsu no Kinka
+game-boy = Ninja Gaiden Shadow = Shadow Warriors = Ninja Ryuuken Den: Matenrou Kessen
+game-boy = Gargoyle's Quest = Red Arremer: Makaimura Gaiden
+game-boy = Resident Evil Gaiden = Biohazard Gaiden
+game-boy = Metal Gear Solid = Metal Gear: Ghost Babel
+game-boy = Dragon Warrior I & II = Dragon Quest I & II
+game-boy = Dragon Warrior III = Dragon Quest III: Soshite Densetsu e...
+game-boy = Dragon Warrior Monsters = Dragon Quest Monsters: Terry no Wonderland = Dragon Quest Monsters
+game-boy = Dragon Warrior Monsters 2: Cobi's Journey = Dragon Quest Monsters 2: Maruta no Fushigi na Kagi - Ruka no Tabidachi
+game-boy = Dragon Warrior Monsters 2: Tara's Adventure = Dragon Quest Monsters 2: Maruta no Fushigi na Kagi - Iru no Bouken
+game-boy = Pokemon: Red Version = Pocket Monsters: Aka = Pokemon: Rote Edition = Pokemon: Version Rouge = Pokemon: Versione Rossa = Pokemon: Edicion Roja
+game-boy = Pokemon: Blue Version = Pocket Monsters: Ao = Pokemon: Blaue Edition = Pokemon: Version Bleue = Pokemon: Versione Blu = Pokemon: Edicion Azul
+game-boy = Pokemon: Yellow Version - Special Pikachu Edition = Pocket Monsters: Pikachu = Pokemon: Gelbe Edition - Special Pikachu Edition = Pokemon: Version Jaune - Edition Speciale Pikachu = Pokemon: Versione Gialla - Speciale Edizione Pikachu = Pokemon: Edicion Amarilla - Edicion Especial Pikachu
+game-boy = Pokemon: Gold Version = Pocket Monsters Kin = Pocket Monsters Geum = Pokemon: Goldene Edition = Pokemon: Version Or = Pokemon: Versione Oro = Pokemon: Edicion Oro
+game-boy = Pokemon: Silver Version = Pocket Monsters Gin = Pocket Monsters Eun = Pokemon: Silberne Edition = Pokemon: Version Argent = Pokemon: Versione Argento = Pokemon: Edicion Plata
+game-boy = Pokemon: Crystal Version = Pocket Monsters: Crystal Version = Pokemon: Kristall-Edition = Pokemon: Version Cristal = Pokemon: Versione Cristallo = Pokemon: Edicion Cristal
+
+genesis = Castlevania: Bloodlines = Castlevania: The New Generation = Vampire Killer
+genesis = Contra: Hard Corps = Probotector
+genesis = Mega Man: The Wily Wars = Rockman: Mega World
+genesis = Streets of Rage = Bare Knuckle: Ikari no Tetsuken ~ Streets of Rage
+genesis = Streets of Rage 2 = Bare Knuckle II: Shitou e no Chinkonka = Bare Knuckle II
+genesis = Streets of Rage 3 = Bare Knuckle III
+genesis = Beyond Oasis = The Story of Thor = Legende de Thor, La = The Story of Thor: Hikari o Tsugumono
+genesis = Landstalker: The Treasures of King Nole = Landstalker = Landstalker: Koutei no Zaihou = Landstalker: Die Schatze von Konig Nolo = Landstalker: Le Tresor du Roi Nole
+genesis = Phantasy Star II = Phantasy Star II: Kaerazaru Toki no Owari ni
+genesis = Phantasy Star III: Generations of Doom = Phantasy Star III: Toki no Keishousha = Toki no Keishousha: Phantasy Star III
+genesis = Phantasy Star IV = Phantasy Star: Sennenki no Owari ni
+genesis = Shinobi III: Return of the Ninja Master = The Super Shinobi II
+genesis = The Revenge of Shinobi = The Super Shinobi
+genesis = Shining Force = Shining Force: Kamigami no Isan
+genesis = Shining Force II = Shining Force II: Inishie no Fuuin
+genesis = Shining in the Darkness = Shining and the Darkness
+genesis = Sonic The Hedgehog 3 = Sonic 3
+genesis = Sonic & Knuckles + Sonic The Hedgehog 3 = Sonic & Knuckles + Sonic 3
+genesis = Super Street Fighter II: The New Challengers = Super Street Fighter II
+genesis = Street Fighter II': Special Champion Edition = Street Fighter II' Plus: Champion Edition
+genesis = Teenage Mutant Ninja Turtles: The Hyperstone Heist = Teenage Mutant Hero Turtles: The Hyperstone Heist = Teenage Mutant Ninja Turtles: Return of the Shredder
+genesis = Teenage Mutant Ninja Turtles: Tournament Fighters = Teenage Mutant Hero Turtles: Tournament Fighters
+genesis = ToeJam & Earl in Panic on Funkotron = ToeJam & Earl in Panic auf Funkotron = ToeJam & Earl in Panik auf Funkotron
+genesis = Ecco: The Tides of Time = Ecco the Dolphin II
+
+n64 = Star Fox 64 = Lylatwars = Lylat Wars
+n64 = The Legend of Zelda: Ocarina of Time = Zelda no Densetsu: Toki no Ocarina
+n64 = The Legend of Zelda: Majora's Mask = Zelda no Densetsu: Mujura no Kamen
+n64 = Mega Man 64 = Rockman Dash: Hagane no Boukenshin
+n64 = Resident Evil 2 = Biohazard 2
+n64 = Castlevania = Akumajou Dracula Mokushiroku: Real Action Adventure
+n64 = Castlevania: Legacy of Darkness = Akumajou Dracula Mokushiroku Gaiden: Legend of Cornell
+n64 = Kirby 64: The Crystal Shards = Hoshi no Kirby 64
+n64 = Paper Mario = Mario Story
+n64 = Super Smash Bros. = Nintendo All-Star! Dairantou Smash Brothers
+n64 = Banjo-Kazooie = Banjo to Kazooie no Daibouken
+n64 = Banjo-Tooie = Banjo to Kazooie no Daibouken 2
+n64 = Mario Golf = Mario Golf 64
+n64 = Mario Tennis = Mario Tennis 64
+
+ps1 = Castlevania: Symphony of the Night = Akumajou Dracula X: Gekka no Yasoukyoku
+ps1 = Castlevania Chronicles = Castlevania Chronicle: Akumajou Dracula
+ps1 = Resident Evil = Biohazard
+ps1 = Resident Evil 2 = Biohazard 2
+ps1 = Resident Evil 2: Dual Shock Ver. = Biohazard 2: Dual Shock Ver.
+ps1 = Resident Evil 3: Nemesis = Biohazard 3: Last Escape
+ps1 = Resident Evil: Survivor = Biohazard: Gun Survivor
+ps1 = Final Fantasy IV = Final Fantasy Chronicles: Final Fantasy IV = Final Fantasy Anthology: European Edition - Final Fantasy IV
+ps1 = Final Fantasy V = Final Fantasy Anthology: Final Fantasy V = Final Fantasy Anthology: European Edition - Final Fantasy V
+ps1 = Final Fantasy VI = Final Fantasy Anthology: Final Fantasy VI
+ps1 = Final Fantasy = Final Fantasy Origins: Final Fantasy
+ps1 = Final Fantasy II = Final Fantasy Origins: Final Fantasy II
+ps1 = Chrono Trigger = Final Fantasy Chronicles: Chrono Trigger
+ps1 = Dragon Warrior VII = Dragon Quest VII: Eden no Senshitachi
+ps1 = Mega Man 8 = Rockman 8: Metal Heroes
+ps1 = Mega Man X3 = Rockman X3
+ps1 = Mega Man X4 = Rockman X4
+ps1 = Mega Man X5 = Rockman X5
+ps1 = Mega Man X6 = Rockman X6
+ps1 = Mega Man Legends = Rockman Dash: Hagane no Boukenshin
+ps1 = Mega Man Legends 2 = Rockman Dash 2: Episode 2 - Ooinaru Isan
+ps1 = Mega Man: Battle & Chase = Rockman: Battle & Chase
+ps1 = Legend of Mana = Seiken Densetsu: Legend of Mana
+ps1 = Crash Bandicoot 2: Cortex Strikes Back = Crash Bandicoot 2: Cortex no Gyakushuu!
+ps1 = Crash Bandicoot: Warped = Crash Bandicoot 3: Warped = Crash Bandicoot 3: Buttobi! Sekai Isshuu
+ps1 = CTR: Crash Team Racing = Crash Bandicoot Racing
+ps1 = Suikoden = Gensou Suikoden
+ps1 = Suikoden II = Gensou Suikoden II
+ps1 = Wild Arms 2 = Wild Arms: 2nd Ignition
+ps1 = R4: Ridge Racer Type 4 = Ridge Racer Type 4
+ps1 = Soul Blade = Soul Edge
+ps1 = Street Fighter Alpha: Warriors' Dreams = Street Fighter Zero
+ps1 = Street Fighter Alpha 2 = Street Fighter Zero 2
+ps1 = Street Fighter Alpha 3 = Street Fighter Zero 3
+ps1 = Tales of Destiny II = Tales of Eternia
+ps1 = Persona = Megami Ibunroku: Persona - Be Your True Mind
+ps1 = Grand Theft Auto = G.T.A: Grand Theft Auto
+
+ps2 = Resident Evil 4 = Biohazard 4
+ps2 = Resident Evil: Code - Veronica X = Biohazard: Code - Veronica - Kanzenban
+ps2 = Resident Evil: Outbreak = Biohazard: Outbreak
+ps2 = Resident Evil: Outbreak - File #2 = Biohazard: Outbreak - File 2
+ps2 = Castlevania: Lament of Innocence = Castlevania
+ps2 = Castlevania: Curse of Darkness = Akumajou Dracula: Yami no Juin
+ps2 = Contra: Shattered Soldier = Shin Contra
+ps2 = Dragon Quest VIII: Journey of the Cursed King = Dragon Quest: The Journey of the Cursed King = Dragon Quest VIII: Sora to Umi to Daichi to Norowareshi Himegimi
+ps2 = Mega Man X7 = Rockman X7
+ps2 = Mega Man X8 = Rockman X8
+ps2 = Mega Man X: Command Mission = Rockman X: Command Mission
+ps2 = Shadow of the Colossus = Wander to Kyozou
+ps2 = Shin Megami Tensei: Nocturne = Shin Megami Tensei: Lucifer's Call = Shin Megami Tensei III: Nocturne
+ps2 = Shin Megami Tensei: Persona 3 = Persona 3 = P3: Persona 3
+ps2 = Shin Megami Tensei: Persona 3 FES = Persona 3 FES
+ps2 = Shin Megami Tensei: Persona 4 = Persona 4
+ps2 = Shin Megami Tensei: Digital Devil Saga = Digital Devil Saga: Avatar Tuner
+ps2 = Shin Megami Tensei: Digital Devil Saga 2 = Digital Devil Saga: Avatar Tuner 2 = Digital Devil Saga 2: Avatar Tuner
+ps2 = Suikoden III = Gensou Suikoden III
+ps2 = Suikoden IV = Gensou Suikoden IV
+ps2 = Suikoden V = Gensou Suikoden V
+ps2 = Ratchet: Deadlocked = Ratchet: Gladiator
+ps2 = Ratchet & Clank: Going Commando = Ratchet & Clank 2
+ps2 = Ratchet & Clank: Up Your Arsenal = Ratchet & Clank 3
+ps2 = Sly Cooper and the Thievius Raccoonus = Sly Raccoon = Kaitou Sly Cooper
+ps2 = Jak II = Jak II: Renegade = Jak II: Jak x Daxter 2
+ps2 = Jak X = Jak X: Combat Racing
+
+# ---- what players call them
+ff* : nes Final Fantasy; ps1 Final Fantasy VII; snes Final Fantasy VI; ps2 Final Fantasy X
+ff2 : snes Final Fantasy II; nes Final Fantasy II
+ff3 : snes Final Fantasy III; nes Final Fantasy III
+ff4 : snes Final Fantasy IV
+ff5 : snes Final Fantasy V
+ff6 : snes Final Fantasy VI
+fft : ps1 Final Fantasy Tactics
+ffa : game-boy Final Fantasy Adventure
+mq ffmq : snes Final Fantasy: Mystic Quest
+ffl : game-boy The Final Fantasy Legend
+ct : snes Chrono Trigger
+cc : ps1 Chrono Cross
+som : snes Secret of Mana
+som2 sd3 : snes Seiken Densetsu 3
+soe : snes Secret of Evermore
+lom : ps1 Legend of Mana
+dq* : nes Dragon Quest; ps2 Dragon Quest VIII: Journey of the Cursed King
+dw* : nes Dragon Warrior
+eb : snes EarthBound
+bof* : snes Breath of Fire
+iog : snes Illusion of Gaia
+xg : ps1 Xenogears
+vp : ps1 Valkyrie Profile
+pe : ps1 Parasite Eve
+wa* : ps1 Wild Arms
+lod : ps1 The Legend of Dragoon
+ps* psii : genesis Phantasy Star II; genesis Phantasy Star IV
+smt* : snes Shin Megami Tensei; ps2 Shin Megami Tensei: Nocturne
+smt3 : ps2 Shin Megami Tensei: Nocturne
+p3 : ps2 Shin Megami Tensei: Persona 3
+p4 : ps2 Shin Megami Tensei: Persona 4
+kh* : ps2 Kingdom Hearts
+mm* : nes Mega Man; nes Mega Man 2; snes Mega Man X; n64 The Legend of Zelda: Majora's Mask
+mmx : snes Mega Man X
+mml : ps1 Mega Man Legends
+smb* : nes Super Mario Bros.
+smb4 : snes Super Mario World
+smw* : snes Super Mario World
+probotector : nes Contra
+yi smw2 : snes Super Mario World 2: Yoshi's Island
+smas : snes Super Mario All-Stars
+smk : snes Super Mario Kart
+smrpg : snes Super Mario RPG: Legend of the Seven Stars
+sml : game-boy Super Mario Land
+sml3 : game-boy Wario Land: Super Mario Land 3
+sm : snes Super Metroid; n64 Super Mario 64
+pm : n64 Paper Mario
+mp* : n64 Mario Party
+mk* : snes Mortal Kombat; genesis Mortal Kombat; snes Super Mario Kart; n64 Mario Kart 64
+mk64 : n64 Mario Kart 64
+dk : nes Donkey Kong; snes Donkey Kong Country
+dkc : snes Donkey Kong Country
+dkr : n64 Diddy Kong Racing
+ssb ssb64 : n64 Super Smash Bros.
+loz : nes The Legend of Zelda
+loz2 z2 aol : nes Zelda II: The Adventure of Link
+lttp alttp loz3 zelda3 : snes The Legend of Zelda: A Link to the Past
+ladx : game-boy The Legend of Zelda: Link's Awakening DX
+wl : game-boy Wario Land: Super Mario Land 3
+mmbass : snes Mega Man & Bass
+tm* : ps1 Twisted Metal
+rc* : ps2 Ratchet & Clank
+la : game-boy The Legend of Zelda: Link's Awakening
+oot zelda64 : n64 The Legend of Zelda: Ocarina of Time
+sf64 : n64 Star Fox 64
+ge 007 : n64 GoldenEye 007
+pd : n64 Perfect Dark
+bk : n64 Banjo-Kazooie
+bt : n64 Banjo-Tooie
+cv* : nes Castlevania; ps1 Castlevania: Symphony of the Night; snes Super Castlevania IV
+sotn : ps1 Castlevania: Symphony of the Night
+cv4 scv4 : snes Super Castlevania IV
+cv64 : n64 Castlevania
+tmnt* : nes Teenage Mutant Ninja Turtles; nes Teenage Mutant Ninja Turtles II: The Arcade Game; snes Teenage Mutant Ninja Turtles IV: Turtles in Time
+ng* : nes Ninja Gaiden
+dd* : nes Double Dragon
+dd2 : nes Double Dragon II: The Revenge
+gng : nes Ghosts 'N Goblins
+sgng sgg : snes Super Ghouls 'N Ghosts
+rcr : nes River City Ransom
+mtpo : nes Punch-Out!!
+sf*2 : snes Street Fighter II; genesis Street Fighter II': Special Champion Edition; snes Star Fox
+sf2 : snes Street Fighter II; genesis Street Fighter II': Special Champion Edition
+sfa*3 : ps1 Street Fighter Alpha: Warriors' Dreams
+sor* : genesis Streets of Rage
+sonic : genesis Sonic The Hedgehog
+sk : genesis Sonic & Knuckles
+s3k : genesis Sonic & Knuckles + Sonic The Hedgehog 3
+ga* : genesis Golden Axe
+ewj* : genesis Earthworm Jim
+tje : genesis ToeJam & Earl
+ki : snes Killer Instinct
+mvc*3 : ps1 Marvel vs. Capcom: Clash of Super Heroes; ps2 Marvel vs. Capcom 2: New Age of Heroes
+mg : nes Metal Gear
+mgs* : ps1 Metal Gear Solid
+re* : ps1 Resident Evil; ps1 Resident Evil 2; ps2 Resident Evil 4
+sh* : ps1 Silent Hill; ps2 Silent Hill 2
+dmc* : ps2 Devil May Cry
+gow* : ps2 God of War
+sotc : ps2 Shadow of the Colossus
+gta*3 : ps2 Grand Theft Auto: San Andreas; ps2 Grand Theft Auto: Vice City; ps2 Grand Theft Auto III
+gt* : ps1 Gran Turismo
+tk* : ps1 Tekken
+t3 : ps1 Tekken 3
+sc*1 : ps2 Soulcalibur II
+ttt : ps2 Tekken Tag Tournament
+rr* : ps1 Ridge Racer
+tr* : ps1 Tomb Raider
+thps* : ps1 Tony Hawk's Pro Skater
+thug* : ps2 Tony Hawk's Underground
+moh* : ps1 Medal of Honor
+nfs*3 : ps2 Need for Speed: Most Wanted; ps2 Need for Speed: Underground
+cod*3 : ps2 Call of Duty: Finest Hour
+gh* : ps2 Guitar Hero
+pop*3 : ps2 Prince of Persia: The Sands of Time; nes Prince of Persia
+cb* : ps1 Crash Bandicoot
+crash : ps1 Crash Bandicoot; ps1 Crash Bandicoot 2: Cortex Strikes Back; ps1 Crash Bandicoot: Warped; ps1 CTR: Crash Team Racing
+ctr : ps1 CTR: Crash Team Racing
+pokemon*1 pkmn*1 : game-boy Pokemon: Red Version; game-boy Pokemon: Blue Version; game-boy Pokemon: Yellow Version - Special Pikachu Edition; game-boy Pokemon: Gold Version
+rby : game-boy Pokemon: Red Version; game-boy Pokemon: Blue Version; game-boy Pokemon: Yellow Version - Special Pikachu Edition
+gsc : game-boy Pokemon: Gold Version; game-boy Pokemon: Silver Version; game-boy Pokemon: Crystal Version
