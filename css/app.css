@@ -2203,7 +2203,7 @@
     body[data-edition="player"] #playerplay { display: inline-flex; border-radius: 50%; background: var(--accent); color: #fff; border-color: var(--accent); }
     #playerplay .pico { width: 22px; height: 22px; }
     body[data-edition="player"] #playerbar #playerplay.on, body[data-edition="player"] #playerdock #playerplay.on { background: var(--accent); color: #fff; }
-    #playerstatus { position: absolute; top: calc(100% + 50px); left: 8px; right: 8px; z-index: 30; width: auto; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--grid); pointer-events: none; transition: opacity .4s; white-space: normal; overflow-wrap: break-word; } /* a line about a song wraps: cut at the edge it lost its reason */
+    #playerstatus { position: absolute; top: calc(100% + 50px); left: 8px; right: 8px; z-index: 30; width: auto; padding: 8px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--grid); color: var(--text); font-family: var(--sans); font-size: 0.875rem; line-height: 1.35; pointer-events: none; transition: opacity .4s; white-space: normal; overflow-wrap: break-word; } /* a line about a song wraps: cut at the edge it lost its reason */
     #playerstatus.stale { opacity: 0; }
     body[data-edition="player"] .lcdseg { padding: 1px 6px; min-width: 36px; }
     body[data-edition="player"] #playertabs button { flex: 1 0 auto; padding: 4px 6px; font-size: 0.8125rem; } /* six tabs on one line at 375-390 pt (Playlists joined, retro-player#14) */

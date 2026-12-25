@@ -4762,6 +4762,19 @@ vm tests: tests/player.test.mjs "hand-over (ImportPlugin)", "folders",
 "import screen ▶ Play" — the folder/zip comparison runs on the free CC0/MIT
 fixtures in tests/fixtures/free/ (LICENSES.md there).
 
+**A file handed over plays by itself (retro-player#30, to-do #2970, 2026-12-25).** A batch with `handed: true` (the
+shell sets it for "Open in" and the share sheet, never for ＋ Import or the Import folder) runs with `S.impPlayIn`, so
+its queue is a `q.play` one: `playerImportArrived` (player.js, called by `impQueueRun` for every song that comes in)
+starts the first song that is no sound effect in place of what played, closes the import screen (`impScreenLeave`) and
+grows Up next in place as the rest come in. Nothing is stopped before that song, so a file that cannot be read leaves
+the music on. Hand-overs go one at a time (`S.impHand`) and wait for a running import. The same file again plays what
+is there; a MIDI is known by its hash (`nr-hand-midi`). What cannot play gets the import screen's ✗ card
+(`handedWhy`, `handedCard`; the shell's `failed`, `tooBig`, `space`). Every import of his also writes
+`S.player.added` (pref `nr-player-added`), the Library's JUST ADDED part above Recent.
+Harmful files: `zipTrap` refuses a zip that states over 1 GB and over 100 times its own size; `inflateRaw(data,
+inflater, max)` gives up as soon as an entry passes the size the zip states; a .vgz stops at 256 MB, a PSF's program at
+64 MB. Tests: tests/two-taps.test.mjs, and every file kind in a browser in tests/e2e/two-taps.spec.mjs.
+
 **Import a folder, a game at a time (nr plans/2026-12-04-import-folder.md, the
 Retro slice of its review).** A pick holding folder paths no longer goes
 through `openPickedFiles` whole: `openPickedFileList` → `openFolderPick` →

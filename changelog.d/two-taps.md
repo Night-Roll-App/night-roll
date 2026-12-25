@@ -1,0 +1,4 @@
+- Retro Player: a music file tapped in Files or a browser's downloads and opened in the app, or a file or zip shared to it, now plays by itself as soon as its first song is in, in place of whatever was playing, and its other songs join Up next while they come in. The same file again makes no second copy: it plays the one you have. A file that is damaged, too big or not game music says so in plain words, and the music that was on goes on.
+- Retro Player: what you added last stands on top of the Library under **Just added** until you add something newer. Everything else keeps its place.
+- Retro Player: a set whose files are numbered 1, 2, … 10 comes in that order (10 stood first).
+- Retro Player: a zip built to fill the device (gigabytes out of a small file, or more than it says it holds) is refused instead of unpacked.

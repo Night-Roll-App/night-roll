@@ -33,9 +33,24 @@ export async function sonySeqCapture(M, kind, result, rate, renderOne, onProgres
           loopAnchor: loops && sq.loop.start > 0 ? bq(sq.loop.end) : null, loopTarget: loops && sq.loop.start > 0 ? bq(sq.loop.start) : null,
           warnings: [...(sq.warnings || []), ...shiftWarnings, ...extraWarnings]};
 }
+export const PSF_MAX_BYTES = 64 * 1024 * 1024; // far over any console's memory: a damaged or planted file that unpacks without end stops here
 export function psfInflater() { // a PSF program is zlib-deflated: the browser's inflater, or null (node:zlib in the vm tests)
   return typeof DecompressionStream !== "undefined" && typeof Response !== "undefined" && typeof Blob !== "undefined"
-    ? async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer())
+    ? async b => {
+      const rd = new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate")).getReader(), parts = [];
+      let n = 0;
+      for (;;) {
+        const {done, value} = await rd.read();
+        if (done) break;
+        n += value.length;
+        if (n > PSF_MAX_BYTES) { rd.cancel().catch(() => {}); throw new Error("unpacks to more than a song can hold"); }
+        parts.push(value);
+      }
+      const out = new Uint8Array(n);
+      let at = 0;
+      for (const p of parts) { out.set(p, at); at += p.length; }
+      return out;
+    }
     : null;
 }
 export const NO_LOOP_CAP_SEC = 150; // a capture that found no loop and whose file states no length ends here (game-music-emu's default play length)

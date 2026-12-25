@@ -26,6 +26,7 @@ const FILES = [
   "discover", "discover-catalogue", // the Retro Player's Discover tab and the licences of its music (retro-player#28)
   "retro-lanes", // every song's voices as lanes in the Retro Player, or the note grid (retro-player#33, to-do #2829)
   "retro-ipad", "retro-ipad-player", "retro-ipad-library", "retro-wide", // the Retro Player at iPad size: its own rules stay in iPad-only queries (to-do #2684)
+  "two-taps", // a file tapped in Files or shared plays by itself, harmful zips, the top of the Library (retro-player#30, to-do #2970)
   "rating", // the Retro Player's good moment for the App Store's rating prompt (to-do #2655)
   "ps-first-sound", // PS1 / PS2 first sound within 3 s of Play, timed (night-roll#29)
   "system-names", // no game-system or maker name outside src/systems.js, and none in a package made with the switch off (to-do #2696)
