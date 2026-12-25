@@ -722,6 +722,128 @@ function* fitBpmSteps(events, frameSec, seedBpm) {
     .sort((a, b) => Math.abs(a.bpm - seedBpm) - Math.abs(b.bpm - seedBpm))[0].bpm;
 }
 
+// A cold capture's tempo (to-do #2861; nr docs/plans/2026-12-24-find-the-beat.md, whose prototype this joins to the
+// fit). fitBpm above stays near a tempo that is KNOWN (a transcription's): seeded with a guess of 120 it wrote a song
+// at 80 as 120, and where nothing fitted it wrote a made-up 300: any whole-frame starts miss 16ths of 3 frames by 2/9
+// of a 16th on average and every other grid by 1/4, so "3 frames" won, and the snap gate cannot fail a grid whose
+// lines lie within 1.5 frames of any note. findBeat has no seed: it reads the step the notes keep, then the
+// quarter as 1, 2, 3, 4 or 6 of those steps between BEAT_MIN and BEAT_MAX bpm.
+// The step: the longest one whose lines (from frame 0, the first note) hold BEAT_COVER of the note weight within
+// BEAT_SLACK seconds — a fixed time, a driver's rounding, not a share of the step — and BEAT_MARGIN more of it than
+// scattered notes would reach, so a step too short to be told from chance is never an answer. A note weighs its
+// length, up to a second, the lowest voice double; starts of one voice within BEAT_RUN of the one before are one
+// effect run and only its first counts; drums do not.
+// The quarter: twos (1, 2, 4 steps) or threes (3, 6), by how well the music repeats one, two and four quarters later,
+// how much of the weight one place in the quarter holds against chance, and a pull to ordinary tempos, weighted as
+// the study's tune half fitted them; then, of the winner's kin, the tempo nearest 120. Half and double are the same
+// lines with other note values, and that rule is fitBpm's: a song keeps the count it had.
+// → {bpm, step (seconds), steps (per quarter), sure} or null when no step holds the notes. sure is false when the
+// step holds but two readings that share no beat (3 steps against 4) are near a draw.
+const BEAT_MIN = 60, BEAT_MAX = 200, BEAT_COVER = 0.8, BEAT_MARGIN = 0.4, BEAT_SLACK = 0.021, BEAT_RUN = 0.045, BEAT_SURE = 0.6;
+const BEAT_MAX_SEC = 150, BEAT_MIN_STARTS = 8;
+export function findBeat(events, frameSec) {
+  const g = findBeatSteps(events, frameSec);
+  let r; while (!(r = g.next()).done);
+  return r.value;
+}
+function* findBeatSteps(events, frameSec) {
+  const byVoice = new Map();
+  for (const e of events) {
+    if (e.channel === "noise" || e.drum != null || e.kit || e.startFrame * frameSec > BEAT_MAX_SEC) continue;
+    if (!byVoice.has(e.channel)) byVoice.set(e.channel, []);
+    byVoice.get(e.channel).push(e);
+  }
+  let bass = null, low = Infinity;
+  if (byVoice.size > 1) for (const [v, l] of byVoice) { const m = l.map(e => e.midi).sort((a, b) => a - b)[l.length >> 1]; if (m < low) { low = m; bass = v; } }
+  const at = new Map(); // second -> weight
+  for (const [v, l] of byVoice) {
+    let last = -Infinity;
+    for (const e of l.sort((a, b) => a.startFrame - b.startFrame)) {
+      const t = e.startFrame * frameSec;
+      if (t - last > BEAT_RUN) at.set(t, (at.get(t) || 0) + Math.min(1, (e.endFrame - e.startFrame) * frameSec) * (v === bass ? 2 : 1));
+      last = t;
+    }
+  }
+  const on = [...at.keys()].sort((a, b) => a - b), n = on.length;
+  if (n < BEAT_MIN_STARTS) return null;
+  const w = on.map(t => at.get(t)), first = Math.min(n, 60);
+  const cover = (u, upTo) => { let c = 0, all = 0; for (let i = 0; i < upTo; i++) { const x = on[i] / u; all += w[i]; if (Math.abs(x - Math.round(x)) * u <= BEAT_SLACK) c += w[i]; } return c / all; };
+  // each try moves the last note's line by half the slack, so no step is skipped; the first notes alone rule most out
+  const shrink = 1 - 0.5 * BEAT_SLACK / Math.max(2, on[n - 1]);
+  let step = 0, best = 0, tried = 0;
+  for (let u = 60 / BEAT_MIN; ; u *= shrink) {
+    if ((++tried & 255) === 0) yield;
+    if (step && u < step * 0.99) break;
+    const need = Math.max(BEAT_COVER, BEAT_MARGIN + 2 * BEAT_SLACK / u);
+    if (need >= 1) break;
+    if (first < n && cover(u, first) < need - 0.2) continue;
+    const c = cover(u, n);
+    if (c >= need && c > best) { best = c; step = u; }
+  }
+  if (!step) return null;
+  for (let k = 0; k < 4; k++) { // one straight line through the notes the step holds
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i++) { const m = Math.round(on[i] / step); if (Math.abs(on[i] - m * step) <= BEAT_SLACK) { a += w[i] * m * on[i]; b += w[i] * m * m; } }
+    if (b > 0) step = a / b;
+  }
+  const whole = Math.round(step / frameSec) * frameSec; // most drivers count whole frames: exact, when it holds as much
+  if (whole && cover(whole, n) >= cover(step, n)) step = whole;
+  yield;
+  const x = new Float64Array(Math.round(on[n - 1] / step) + 1);
+  for (let i = 0; i < n; i++) x[Math.round(on[i] / step)] += w[i];
+  let sum = 0, spread = 0;
+  for (const v of x) sum += v;
+  const mean = sum / x.length;
+  for (const v of x) spread += (v - mean) * (v - mean);
+  if (!(spread > 0)) spread = 1; // the same weight on every step
+  const alike = lag => { let s = 0; for (let i = 0; i + lag < x.length; i++) s += (x[i] - mean) * (x[i + lag] - mean); return s / spread; };
+  const reads = [];
+  for (const k of [1, 2, 3, 4, 6]) {
+    const bpm = 60 / (k * step);
+    if (bpm < BEAT_MIN || bpm > BEAT_MAX) continue;
+    const places = new Float64Array(k);
+    for (let i = 0; i < x.length; i++) places[i % k] += x[i];
+    const far = Math.log(bpm / 105);
+    reads.push({bpm: +bpm.toFixed(2), steps: k,
+      score: alike(k) + 0.5 * alike(2 * k) + 1.75 * alike(4 * k) + 0.75 * Math.log(Math.max(...places) / sum * k) - 0.85 * far * far + 1.5 * far - (k % 3 ? 0 : 1)});
+    yield;
+  }
+  if (!reads.length) return null;
+  const top = reads.reduce((a, r) => r.score > a.score ? r : a);
+  const kin = reads.filter(r => (r.steps % 3 === 0) === (top.steps % 3 === 0)), chance = l => l.reduce((a, r) => a + Math.exp(r.score - top.score), 0);
+  const pick = kin.reduce((a, r) => Math.abs(r.bpm - 120) < Math.abs(a.bpm - 120) ? r : a);
+  return {bpm: pick.bpm, step, steps: pick.steps, sure: chance(kin) / chance(reads) >= BEAT_SURE};
+}
+
+// What a capture writes its notes with, the one place it is decided: {bpm, sure, snap, tempoMap}.
+// sure: the music has a beat and bpm is it. Not sure: either the notes keep a step but the count of it is a draw (bpm
+// is the likelier one, the lines hold), or nothing repeats and bpm is the neutral 120 a file needs, never a made-up number.
+// snap: the notes sit on the beat's lines and are written on them. A through-composed track with a mid-song tempo
+// change fits ONE grid, and snapping the off-grid section audibly warps it ("slows down at the end", MM2 title): when
+// too many starts sit far from the lines the notes keep the chip's timing. Bar labels stay approximate, the music true.
+// tempoMap: a driver that changes its own speed (fitTempoMap), asked only when no one grid holds.
+export async function fitTiming(events, frameSec, budgetMs = 12) {
+  const found = await drainYielding(findBeatSteps(events, frameSec), budgetMs);
+  const onLines = step => { // the snap gate: under 12% of the notes more than 1.6 frames from a line
+    const grid = step / frameSec;
+    let far = 0, timed = 0;
+    for (const e of events) {
+      if (e.channel === "noise" || e.drum != null) continue;
+      timed++;
+      const ph = e.startFrame % grid;
+      if (Math.min(ph, grid - ph) > 1.6) far++;
+    }
+    return far / Math.max(1, timed) < 0.12;
+  };
+  let bpm = found ? found.bpm : 120;
+  const triplets = !!found && found.steps % 3 === 0;
+  let snap = onLines(triplets ? found.step : 15 / bpm);
+  // half the notes' tempo leaves its 32nds off the 16ths: when twice as fast holds them, that is the count
+  if (!snap && found && !triplets && bpm * 2 <= BEAT_MAX + 0.5 && onLines(7.5 / bpm)) { snap = true; bpm = +(bpm * 2).toFixed(2); }
+  const tempoMap = snap ? null : fitTempoMap(events, frameSec, bpm);
+  return {bpm, sure: !!(tempoMap || found && found.sure), snap: snap || !!tempoMap, tempoMap};
+}
+
 // A driver that changes its own speed mid-song (Metal Storm's final boss, Josh #1931: a row every 15 frames,
 // then 12, 10, 9, 8, 7 — the same rows, played faster) fits no single grid: one tempo crams the later rows
 // into each bar. fitTempoMap follows the speed instead, read from the onsets alone (no driver or game table).
