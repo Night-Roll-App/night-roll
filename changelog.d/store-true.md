@@ -1,0 +1,1 @@
+- Retro Player: the App Store version leaves out five Discover songs (Tobu Tobu Girl) until their licence is sure to fit the store: 33 songs there. The songs stay in our own list, and Discover starts with City.

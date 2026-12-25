@@ -13602,6 +13602,8 @@ Module `src/player/discover.js` (catalogue, tab, Keep, credit strip).
   (`?song=albums/discover/…`) is the only way there today. Tests: tests/catalogue-no-changes.test.mjs.
 - **Shelves**: a system shows six songs (`DISCOVER_SHELF_MAX`), the composers in turn (`discoverMixed`); **Show all n songs** opens
   the rest in place (`S.discover.shelves`, until the app closes). A tap lines up the whole shelf either way.
+- **Store builds** leave out a song whose `store.ships` is false (the five Tobu Tobu Girl songs, CC BY 4.0: 33 of 38 ship); the
+  owner's dev install keeps it (`--player --held-songs`). One field decides: tools/discover/store.mjs, docs/design/music-catalogue.md.
 - **Editions**: only `tools/package.mjs --player` ships the folder. It is not in albums/manifest.json (build_manifest.mjs
   skips it), so Night Roll's song picker never lists it.
 - **The Library is unchanged**: `playerGames()` adds only kept tracks (`S.discover.kept`, localStorage `nr-player-kept`), a
