@@ -6685,7 +6685,7 @@ skips).
 NES, Game Boy, SNES and FM files hold no tempo, so the capture reads it from
 the note starts (to-do #2861; the study is nr
 `docs/plans/2026-12-24-find-the-beat.md`). `fitTiming(events, frameSec)` is the
-one place it is decided: `{bpm, sure, snap, tempoMap}`; the capture returns
+one place it is decided: `{bpm, sure, snap, tempoMap, shifts}`; the capture returns
 `sure` as `tempoSure`. Sequence consoles (N64, PS1, PS2) never come here.
 
 - `findBeat` finds the step the notes keep (the longest one whose lines hold 80%
@@ -6696,6 +6696,9 @@ one place it is decided: `{bpm, sure, snap, tempoMap}`; the capture returns
   and of those the tempo nearest 120 is written. No per-game table.
 - Not sure: no step holds, so the file says a neutral 120 and the notes keep the
   chip's timing; or 3 steps against 4 is a draw, and the likelier one is written.
+- `shifts` (`tempoShifts` in the capture): two 12 s stretches keep clear but unrelated
+  beats. The import row then says "raw timing (tempo shifts)";
+  any other raw song says "raw timing (no clear beat)".
 - `fitBpm` is only for a tempo that is already known (a transcription's, in
   `dump-all.mjs`). As a cold guess it could not leave 102 to 138 bpm, and it
   wrote about 300 wherever nothing fitted: whole-frame starts miss a 3-frame

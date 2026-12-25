@@ -105,7 +105,7 @@ export async function captureTrackCore(spec, M, nsf, track, seconds, onProgress,
   }
   // tempo, snap or raw timing, and a tempo map for a driver that changes its own speed: decided in one place
   // (tools/nsf/notes.mjs fitTiming, which hands the thread back on a time budget)
-  const {bpm, sure, snap, tempoMap} = await stage("fit", () => M.fitTiming(events, frameSec));
+  const {bpm, sure, snap, tempoMap, shifts} = await stage("fit", () => M.fitTiming(events, frameSec));
   const statedLoop = !loop && res.loopFrame != null && res.loopFrame > t0 ? res.loopFrame - t0 : null; // a log format (VGM) states its loop point; no scan needed
   // the runner's own warnings (SPC: a root that fell back to the default) and any note the MIDI could not hold
   const warnings = [...(res.warnings || [])];
@@ -117,7 +117,7 @@ export async function captureTrackCore(spec, M, nsf, track, seconds, onProgress,
     return [Math.floor(qb / 4) + 1, qb - Math.floor(qb / 4) * 4 + 1];
   };
   const loops = !!loop || statedLoop != null;
-  return {bytes, bpm: tempoMap ? +tempoMap[0].bpm.toFixed(2) : bpm, secs: keptFrames * frameSec, looped: loops, snapped: snap, tempoSure: sure, // false: the music did not say its tempo (fitTiming)
+  return {bytes, bpm: tempoMap ? +tempoMap[0].bpm.toFixed(2) : bpm, secs: keptFrames * frameSec, looped: loops, snapped: snap, tempoSure: sure, tempoShifts: shifts, // sure false: the music did not say its tempo; shifts: it changes on the way (fitTiming)
           ...(tempoMap ? {tempoMap: tempoMap.map(k => +k.bpm.toFixed(2))} : {}),
           loopAnchor: loops && backBeats > 0.4 ? bq(beatsAt(keptFrames)) : null,
           loopTarget: loops && backBeats > 0.4 ? bq(backBeats) : null, ...(warnings.length ? {warnings} : {})};

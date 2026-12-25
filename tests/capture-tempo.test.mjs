@@ -42,7 +42,7 @@ test("the made-up 300: where nothing repeats the old cold fit takes 16ths of 3 f
   assert.ok(old > 290, "so the guess was " + old);
   assert.ok(ev.every(e => Math.min(e.startFrame % grid, grid - e.startFrame % grid) <= 1.6), "no start can miss such a grid, so the snap gate passed it");
   assert.equal(M.findBeat(ev, FRAME), null);
-  assert.deepEqual(await M.fitTiming(ev, FRAME), {bpm: 120, sure: false, snap: false, tempoMap: null});
+  assert.deepEqual(await M.fitTiming(ev, FRAME), {bpm: 120, sure: false, snap: false, tempoMap: null, shifts: false});
 });
 
 test("a tempo far from 120 is written as it is: the old fit could not leave 102 to 138", async () => {
@@ -88,6 +88,20 @@ test("captureChipTrack: a tune at 80 is written at 80 or its double, never 120, 
   assert.deepEqual(s.t, beats.map(b => b * times * s.ppq).slice(0, s.t.length));
   const odd = await capture(scattered(60).map(e => e.startFrame));
   assert.deepEqual([odd.bpm, odd.tempoSure, odd.snapped], [120, false, false]);
+});
+
+test("the import row's words: raw timing says the tempo shifts only when it does, else no clear beat", async () => {
+  const a = tune(92), at = a[a.length - 1].startFrame + 40, b = tune(101).map(e => ({...e, startFrame: e.startFrame + at, endFrame: e.endFrame + at}));
+  assert.ok((await M.fitTiming(a.concat(b), FRAME)).tempoMap, "a clean change gets a tempo map, so no words");
+  const fx = l => { const out = l.slice(), end = l[l.length - 1].startFrame; for (let f = l[0].startFrame; f < end; f++) if (f % 40 < 30) out.push({channel: "pulse2", startFrame: f, endFrame: f + 1, midi: 80 + f % 3}); return out; };
+  const steady = await M.fitTiming(fx(a), FRAME), changed = await M.fitTiming(fx(a).concat(fx(b)), FRAME); // an effect's notes keep both off the lines
+  assert.deepEqual([steady.snap, steady.shifts, changed.snap, changed.shifts], [false, false, false, true], "92 all through, and 92 then 101 bpm");
+  const words = c => app.run(`impTimingWords(${JSON.stringify(c)})`);
+  assert.equal(words({snapped: false, tempoShifts: true}), " · raw timing (tempo shifts)");
+  assert.equal(words({snapped: false, tempoShifts: false}), " · raw timing (no clear beat)");
+  assert.equal(words({snapped: true, tempoShifts: false}), "");
+  const odd = await capture(scattered(60).map(e => e.startFrame));
+  assert.equal(words({snapped: odd.snapped, tempoShifts: odd.tempoShifts}), " · raw timing (no clear beat)", "through the capture");
 });
 
 test("a song captured before, and one whose tempo a person set, keep their tempo: only a capture asks for one", () => {

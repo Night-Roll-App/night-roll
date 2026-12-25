@@ -815,7 +815,25 @@ function* findBeatSteps(events, frameSec) {
   return {bpm: pick.bpm, step, steps: pick.steps, sure: chance(kin) / chance(reads) >= BEAT_SURE};
 }
 
-// What a capture writes its notes with, the one place it is decided: {bpm, sure, snap, tempoMap}.
+// Does the tempo really change on the way? Two stretches of BEAT_PART seconds, one after the other, that each keep a
+// beat for sure at steps no note values relate (1% off every ratio in TM_SAME); a stretch with no beat between them,
+// as the one the change falls in, is passed over. For the import row's words only.
+const BEAT_PART = 12;
+function* tempoShiftSteps(events, frameSec) {
+  const len = BEAT_PART / frameSec, end = events.reduce((a, e) => Math.max(a, e.startFrame), 0);
+  let last = null;
+  for (let from = 0; from < end && from * frameSec < BEAT_MAX_SEC; from += len) {
+    const part = events.filter(e => e.startFrame >= from && e.startFrame < from + len), first = part.reduce((a, e) => Math.min(a, e.startFrame), Infinity);
+    const b = findBeat(part.map(e => ({...e, startFrame: e.startFrame - first, endFrame: e.endFrame - first})), frameSec), step = b && b.sure ? b.step : null;
+    if (step && last && !TM_SAME.some(r => Math.abs(step / last / r - 1) < 0.01)) return true;
+    if (step) last = step;
+    yield;
+  }
+  return false;
+}
+
+// What a capture writes its notes with, the one place it is decided: {bpm, sure, snap, tempoMap, shifts}.
+// shifts: the notes keep the chip's timing because the tempo changes on the way (tempoShiftSteps), not for want of a beat.
 // sure: the music has a beat and bpm is it. Not sure: either the notes keep a step but the count of it is a draw (bpm
 // is the likelier one, the lines hold), or nothing repeats and bpm is the neutral 120 a file needs, never a made-up number.
 // snap: the notes sit on the beat's lines and are written on them. A through-composed track with a mid-song tempo
@@ -841,7 +859,8 @@ export async function fitTiming(events, frameSec, budgetMs = 12) {
   // half the notes' tempo leaves its 32nds off the 16ths: when twice as fast holds them, that is the count
   if (!snap && found && !triplets && bpm * 2 <= BEAT_MAX + 0.5 && onLines(7.5 / bpm)) { snap = true; bpm = +(bpm * 2).toFixed(2); }
   const tempoMap = snap ? null : fitTempoMap(events, frameSec, bpm);
-  return {bpm, sure: !!(tempoMap || found && found.sure), snap: snap || !!tempoMap, tempoMap};
+  const raw = !snap && !tempoMap;
+  return {bpm, sure: !!(tempoMap || found && found.sure), snap: !raw, tempoMap, shifts: raw && await drainYielding(tempoShiftSteps(events, frameSec), budgetMs)};
 }
 
 // A driver that changes its own speed mid-song (Metal Storm's final boss, Josh #1931: a row every 15 frames,

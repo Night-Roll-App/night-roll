@@ -620,6 +620,8 @@ export function impRowToggle(row) {
   if (row.impMore) row.impMore.setAttribute("aria-expanded", on ? "true" : "false");
 }
 // a row's one-glance state: the icon a phone shows (data-st drives its colour and the spinner)
+// A captured row's words when its notes keep the console's own timing: why they do.
+export function impTimingWords(cap) { return cap.snapped ? "" : cap.tempoShifts ? " · raw timing (tempo shifts)" : " · raw timing (no clear beat)"; }
 export function impRowState(row, st, icon) {
   if (row.el) row.el.dataset.st = st;
   if (row.ic) row.ic.textContent = icon;
@@ -818,7 +820,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     if (!(await songLS.flush())) throw new Error("its entry in the song list could not be saved on this device");
     row.st.textContent = "✓ saved · " + cap.secs.toFixed(1) + "s · " + (cap.tempoMap ? cap.tempoMap[0] + "→" + cap.tempoMap[cap.tempoMap.length - 1] : cap.bpm) + "bpm · " +
                          (cap.looped ? "loop" : tagged ? "tagged length" : "no loop ≤" + secs + "s") +
-                         (cap.snapped ? "" : " · raw timing (tempo shifts)") +
+                         impTimingWords(cap) +
                          (cap.warnings && cap.warnings.length ? " · " + cap.warnings.length + " warning" + (cap.warnings.length === 1 ? "" : "s") + (PLAYER ? "" : " (tap to read)") : ""); // the player shows no capture words at all: nothing there to tap // "1 note" read as one musical note (Josh, 2026-09-27)
     if (cap.warnings && cap.warnings.length) { row.st.title = cap.warnings.join("\n"); console.log("[import] " + raw + ":\n" + cap.warnings.join("\n")); }
     impRowState(row, cap.warnings && cap.warnings.length ? "warn" : "done", cap.warnings && cap.warnings.length ? "⚠ " + cap.warnings.length : "✓");
