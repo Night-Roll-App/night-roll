@@ -13,6 +13,7 @@
 // switch is on (o.annotations; off by default, never an ✦ estimate). Tempo is
 // the file's own.
 import { tabAssign, tabCapoOf, TAB_TUNING, TAB_FRETS } from "./tab.js";
+import { CLEFS } from "../model/part-clef.js";
 
 // Divisions per quarter. The model is a 16th grid with dotted pieces, so 8
 // (16th = 2, dotted 16th = 3, whole = 32) is integral for ANY ppq; ppq
@@ -53,7 +54,6 @@ export function mxlDrumKey(key) {
   const [step, oct, head] = key.split("/");
   return {step: step.toUpperCase(), octave: +oct, x: head === "x2"};
 }
-const CLEF = {treble: "<sign>G</sign><line>2</line>", bass: "<sign>F</sign><line>4</line>", percussion: "<sign>percussion</sign><line>2</line>"};
 const NOTE_NAMES = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"];
 const NOTE_ALTER = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
 
@@ -127,7 +127,7 @@ export function musicXmlDocument(o) {
         if (sfNow !== null && sfNow !== undefined) a.push("<key><fifths>" + sfNow + "</fifths></key>");
         a.push("<time" + (o.declaredTs ? "" : ' print-object="no"') + "><beats>" + ts[0] + "</beats><beat-type>" + ts[1] + "</beat-type></time>");
         if (isTab) a.push("<staves>2</staves>");
-        a.push(isTab ? '<clef number="1">' + CLEF[st.clef] + "</clef>" : "<clef>" + (CLEF[st.clef] || CLEF.treble) + "</clef>");
+        a.push((isTab ? '<clef number="1">' : "<clef>") + (CLEFS[st.clef] || CLEFS.treble).xml + "</clef>");
         if (isTab) {
           a.push('<clef number="2"><sign>TAB</sign><line>5</line></clef>');
           const lines = tuning.slice().reverse().map((p, i) => {

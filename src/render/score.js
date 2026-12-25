@@ -21,6 +21,7 @@ import { heardSec } from "../audio/transport.js";
 import { beatsPerBarDisp } from "../model/grid.js";
 import { findTuplets, tupletOnset, tupletEnd, tupletPieces } from "../model/tuplets.js";
 import { kitBar, kitWindows } from "../model/kit-notes.js";
+import { CLEFS, partClef } from "../model/part-clef.js";
 import { pickupTicks, beatTicks, ownBeatGrid, gridStamp } from "../model/grid.js";
 
 // ---------------------------------------------------------------- score view
@@ -45,6 +46,8 @@ export const DRUM_SCORE = {
   51: {key: "f/5", x: true,  hand: true},                                           // ride
 };
 export function drumScoreRole(gm) { return DRUM_SCORE[gm] || {key: "c/5", x: true, hand: true}; }
+// The 8 below a clef is small and stands under it, clear of the staff.
+function addClef(stave, clef) { stave.addClef(CLEFS[clef].vex, "default", CLEFS[clef].octave ? "8vb" : undefined); }
 export function vexKey(pitch, spell) {
   const s = spell[pitch % 12];
   const naturalPc = LETTER_PC[s.letter];
@@ -148,10 +151,8 @@ export function buildScoreModelFor(trackSet, g = ownBeatGrid()) {
       if (evs[k].start + evs[k].dur > evs[k+1].start) evs[k].dur = evs[k+1].start - evs[k].start;
     }
     const clean = evs.filter(e => e.dur > 0);
-    // avg pitch -> clef (empty track: guess from the voice name)
-    const avg = clean.reduce((a, e) => a + e.pitches[0], 0) / (clean.length || 1);
-    const clef = clean.length ? (avg < 58 ? "bass" : "treble")
-               : (/tri|bass/i.test(tr.name || "") ? "bass" : "treble");
+    // the clef its player reads (model/part-clef.js); an unknown instrument's by how high it is
+    const clef = partClef(tr, clean.length ? clean.reduce((a, e) => a + e.pitches[0], 0) / clean.length : null);
     // split into measures, fragments tied across barlines, gaps become rests
     const measures = Array.from({length: nMeasures}, () => []);
     let pos = 0; // rest-fill position
@@ -235,6 +236,7 @@ export function buildScoreModelFor(trackSet, g = ownBeatGrid()) {
                  measures: toMeasures(streams.hands, false),
                  measuresFeet: toMeasures(streams.feet, true)});
   });
+  staves.forEach((st, si) => { st.lift = staveLift(staves[si - 1], st); });
   // zoom floor from the densest measure: VexFlow treats the justify width as
   // a suggestion, so a bar needs ~20px per glyph or it spills past its barline
   let maxEv = 1;
@@ -258,7 +260,7 @@ buildScoreModelImpl = prof("buildScoreModel", buildScoreModelImpl); // ?perf=1 a
 // meter): its measures no longer stand on the bars drawn above them
 export function scoreModelStale() { return !!S.scoreModel && S.scoreModel.stamp !== gridStamp(); }
 export function scoreContentH() {
-  return S.scoreModel ? SCORE_TOP + S.scoreModel.staves.length * STAVE_H + 30 : 0;
+  return S.scoreModel ? SCORE_TOP + scoreStaffOffsets(S.scoreModel).height + 30 : 0;
 }
 export function renderMeasure(mi) {
   const key = mi;
@@ -296,12 +298,31 @@ export function renderMeasure(mi) {
 // TAB under the staff (Export score / tab phase 2, pages only — the view never
 // passes opts.tab): a staff with tab is STAVE_H + TAB_STAVE_H tall. Offsets of
 // each staff's top from the system's SCORE_TOP, and the stack's height; with
-// no tab set they are si·STAVE_H, the view's own spacing.
+// no tab set they are the view's own: si·STAVE_H, and more over a high guitar
+// (st.lift, staveLift below).
 export const TAB_STAVE_H = 90, TAB_STAVE_DY = 88; // the 6-line tab stave's y, under its notation stave's bottom line (y + 80)
+// A guitar is written an octave above its sound, so a high solo stands far over
+// its staff: the px it needs beyond STAVE_H so that no note, stem and all,
+// meets one of the staff over it in the same bar (the iPad's ScoreEngraver.lift).
+// And any staff under a guitar's keeps 8 px for the 8 below that clef: the printed names stand there.
+export function staveLift(over, st) {
+  const least = over && over.clef === "treble8" ? 8 : 0;
+  if (!over || over.drums || st.clef !== "treble8") return least;
+  const steps = (s, p) => { const [l, o] = vexKey(p, SHARP_SPELL).split("/"); return +o * 7 + "cdefgab".indexOf(l[0]) - CLEFS[s.clef].top; }; // from the top line
+  const reach = (s, bar, up) => Math.max(0, ...bar.filter(e => !e.rest).map(e => {
+    const at = e.pitches.map(p => steps(s, p)), lo = Math.min(...at), hi = Math.max(...at);
+    const stem = e.dur !== "w" && (lo + hi < -8) === up ? 7 : 0;
+    return up ? hi + stem : stem - lo - 8;
+  }));
+  let most = 0;
+  st.measures.forEach((bar, mi) => { if (bar.some(e => !e.rest)) most = Math.max(most, reach(over, over.measures[mi] || [], false) + reach(st, bar, true) + 2); });
+  return Math.min(70, Math.max(least, most * 5 + 12 - 60)); // 5 px a step, 60 between two staves, a staff space and a bit between the notes
+}
 export function scoreStaffOffsets(model, tabTracks) {
   const offs = [];
   let y = 0;
   for (const st of model.staves) {
+    y += st.lift || 0;
     offs.push(y);
     y += STAVE_H + (tabTracks && !st.drums && tabTracks.has(st.ti) ? TAB_STAVE_H : 0);
   }
@@ -341,14 +362,14 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
   const built = []; // per-stave build products, formatted together below
   // opts.tab = {tracks: Set ti, positions: Map ti → tabAssign's Map}: those staves get a TabStave under them
   const tab = opts.tab || null;
-  const offs = tab ? scoreStaffOffsets(m, tab.tracks).offs : null;
+  const {offs} = scoreStaffOffsets(m, tab && tab.tracks);
   const staveOf = [], tabStaves = new Map(); // si → VF.TabStave
   // every stave with its modifiers first, drawn after: with tab staves the note
   // columns must be aligned (formatBegModifiers) before anything is drawn
   m.staves.forEach((st, si) => {
-    const y = y0 + SCORE_TOP + (offs ? offs[si] : si * STAVE_H);
+    const y = y0 + SCORE_TOP + offs[si];
     const stave = new VF.Stave(x0, y, mw, {fill_style: opts.ink || "#3A4569"});
-    if (opts.intro) stave.addClef(st.clef);
+    if (opts.intro) addClef(stave, st.clef);
     if (keyChanged && !st.drums) {
       // cancelKey draws naturals for the outgoing signature (essential when
       // the new key is C, whose own signature is empty)
@@ -380,14 +401,14 @@ export function engraveMeasure(ctx2, mi, x0, y0, mw, opts = {}) {
         // adds NO ticks, so every dotted figure ran a beat ahead of its stave-
         // mates and the playhead (Josh: notes engraved well before 2.4)
         if (e.rest) {
-          vn = new VF.StaveNote({clef: st.clef === "percussion" ? "percussion" : st.clef,
-                                 keys: [st.clef === "bass" ? "d/3" : st.drums && e.dur === "w" ? (both ? "f/5" : "d/5") : both ? (stemDir > 0 ? "d/5" : "c/4") : "b/4"],
+          vn = new VF.StaveNote({clef: CLEFS[st.clef].vex,
+                                 keys: [st.drums && e.dur === "w" ? (both ? "f/5" : "d/5") : both ? (stemDir > 0 ? "d/5" : "c/4") : CLEFS[st.clef].rest],
                                  duration: e.dur + "r", dots: e.dots || 0});
           if (e.hidden) vn.setStyle({fillStyle: "rgba(0,0,0,0)", strokeStyle: "rgba(0,0,0,0)"});
         } else if (st.drums) {
           vn = new VF.StaveNote({clef: "percussion", keys: e.keys, duration: e.dur, stem_direction: stemDir, dots: e.dots || 0});
         } else {
-          vn = new VF.StaveNote({clef: st.clef, keys: e.pitches.map(p => vexKey(p, spell)), duration: e.dur, auto_stem: true, dots: e.dots || 0});
+          vn = new VF.StaveNote({clef: CLEFS[st.clef].vex, octave_shift: CLEFS[st.clef].octave, keys: e.pitches.map(p => vexKey(p, spell)), duration: e.dur, auto_stem: true, dots: e.dots || 0});
         }
         if (!e.hidden) vn.setStyle({fillStyle: opts.ink || st.color, strokeStyle: opts.ink || st.color});
         for (let dd = 0; dd < e.dots; dd++) VF.Dot.buildAndAttach([vn], {all: true});
@@ -522,10 +543,11 @@ export function renderIntro() { // pinned-at-start clef / key / time column
   ctx2.scale(dpr, dpr);
   ctx2.setFillStyle("#C7D0E8");
   ctx2.setStrokeStyle("#C7D0E8");
+  const {offs} = scoreStaffOffsets(m);
   m.staves.forEach((st, si) => {
-    const y = SCORE_TOP + si * STAVE_H;
+    const y = SCORE_TOP + offs[si];
     const stave = new VF.Stave(0, y, SCORE_INTRO_W, {fill_style: "#3A4569"});
-    stave.addClef(st.clef);
+    addClef(stave, st.clef);
     if (m.sf !== 0 && !st.drums) stave.addKeySignature(m.keyName); // roles, not pitches
     if (S.declaredTs) stave.addTimeSignature(S.declaredTs[0] + "/" + S.declaredTs[1]);
     stave.setContext(ctx2).draw();

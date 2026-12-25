@@ -23,7 +23,7 @@ import { renderMeasure } from "../render/score.js";
 import { scoreXToTick } from "../render/score.js";
 import { SCORE_PAD } from "../render/score.js";
 import { SCORE_TOP } from "../render/score.js";
-import { STAVE_H } from "../render/score.js";
+import { scoreStaffOffsets } from "../render/score.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { VF } from "../render/score.js";
 import { LETTER_PC } from "../theory/chords.js";
@@ -131,6 +131,7 @@ import { drumStepImpl as drumStep } from "../render/roll.js";
 import { sfShownAt } from "../model/song.js";
 import { curTick } from "../render/roll.js";
 import { countUsage } from "../platform/usage.js";
+import { CLEFS } from "../model/part-clef.js";
 
 // ---------------------------------------------------------------- hit test / coords
 export function evtPos(e) {
@@ -240,9 +241,9 @@ export function scorePencilTick(x) {
 }
 export function scoreStaveAt(pos) {
   const localY = pos.y - (S.RULER_H + 4 - (S.view.y || 0));
-  const si = Math.max(0, Math.min(S.scoreModel.staves.length - 1,
-    Math.floor((localY - SCORE_TOP) / STAVE_H)));
-  return {si, sy: localY - (SCORE_TOP + si * STAVE_H)};
+  const {offs} = scoreStaffOffsets(S.scoreModel), y = localY - SCORE_TOP;
+  const si = Math.max(0, offs.findLastIndex((o, i) => y >= o - (S.scoreModel.staves[i].lift || 0))); // the room over a high guitar is its own
+  return {si, sy: y - offs[si]};
 }
 export function scorePencil(pos) {
   if (!S.scoreModel || !S.scoreModel.staves.length) return;
@@ -254,8 +255,7 @@ export function scorePencil(pos) {
   const step = (probe.getYForLine(1) - topLineY) / 2; // line-to-space distance
   const k = Math.round((sy - topLineY) / step); // diatonic steps below the top line
   if (k < -9 || k > 17) return; // past ~4 ledger lines: not a note tap
-  const nTop = st.clef === "bass" ? 26 : 38; // diatonic index of the top line: A3 / F5
-  const n = nTop - k;
+  const n = CLEFS[st.clef].top - k; // diatonic steps from C-1
   const letter = "CDEFGAB"[((n % 7) + 7) % 7];
   const octave = Math.floor(n / 7);
   const sf = sfAt(S.playCursor);

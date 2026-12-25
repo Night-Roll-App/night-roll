@@ -33,6 +33,7 @@ import * as theoryKey from "./theory/key.js";
 import * as theoryOwnBeat from "./theory/own-beat.js";
 import * as modelTuplets from "./model/tuplets.js";
 import * as modelKitNotes from "./model/kit-notes.js";
+import * as modelPartClef from "./model/part-clef.js";
 import * as theoryFactsCommon from "./theory/facts/common.js";
 import * as theoryFactsPattern from "./theory/facts/pattern.js";
 import * as theoryFactsForm from "./theory/facts/form.js";
@@ -183,7 +184,7 @@ export function exposeGlobals() {
   // rule 4): nothing here is evaluation-order-sensitive, but keeping the
   // object literal out of top-level init code is the same discipline §2.2
   // asks of every other module, free to apply here too.
-  const MODULES = { edition, systems, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat, modelTuplets, modelKitNotes,
+  const MODULES = { edition, systems, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat, modelTuplets, modelKitNotes, modelPartClef,
                      theoryFactsCommon, theoryFactsPattern, theoryFactsForm, theoryFactsMelody, theoryFactsRhythm, theoryFactsBass, theoryFactsVoices, theoryFactsFormat,
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
