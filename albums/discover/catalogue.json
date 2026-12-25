@@ -1,8 +1,8 @@
 {
  "format": 2,
- "version": 2,
+ "version": 3,
  "date": "2026-12-25",
- "start": "tobu-tobu-girl/plains",
+ "start": "warlords-realm/city",
  "licences": {
   "CC0-1.0": {
    "name": "CC0 1.0 Universal",
@@ -351,6 +351,10 @@
    "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
+   "store": {
+    "ships": false,
+    "why": "CC BY 4.0 forbids copy protection that restricts the listener, and Apple puts its own on every app. Whether that breaks the licence is not settled, and we do not have the composer's written permission."
+   },
    "credit": "Plains by potato-tan",
    "seconds": 59.8,
    "files": {
@@ -393,6 +397,10 @@
    "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
+   "store": {
+    "ships": false,
+    "why": "CC BY 4.0 forbids copy protection that restricts the listener, and Apple puts its own on every app. Whether that breaks the licence is not settled, and we do not have the composer's written permission."
+   },
    "credit": "Clouds by potato-tan",
    "seconds": 62.8,
    "files": {
@@ -435,6 +443,10 @@
    "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
+   "store": {
+    "ships": false,
+    "why": "CC BY 4.0 forbids copy protection that restricts the listener, and Apple puts its own on every app. Whether that breaks the licence is not settled, and we do not have the composer's written permission."
+   },
    "credit": "Space by potato-tan",
    "seconds": 35.3,
    "files": {
@@ -477,6 +489,10 @@
    "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
+   "store": {
+    "ships": false,
+    "why": "CC BY 4.0 forbids copy protection that restricts the listener, and Apple puts its own on every app. Whether that breaks the licence is not settled, and we do not have the composer's written permission."
+   },
    "credit": "Main Menu by potato-tan",
    "seconds": 56.3,
    "files": {
@@ -519,6 +535,10 @@
    "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
+   "store": {
+    "ships": false,
+    "why": "CC BY 4.0 forbids copy protection that restricts the listener, and Apple puts its own on every app. Whether that breaks the licence is not settled, and we do not have the composer's written permission."
+   },
    "credit": "Minigame by potato-tan",
    "seconds": 32.6,
    "files": {

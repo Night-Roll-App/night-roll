@@ -27,10 +27,12 @@ const { parseMidi, tickToSec } = await import("../../src/midi/parse.js");
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const OUT = path.join(ROOT, "albums", "discover");
 const AT = "2026-12-24T00:00:00.000Z", STAMP = Date.parse(AT); // fixed: a rebuild writes the same bytes
-const VERSION = 2, DATE = "2026-12-25"; // the edition of the list: up by one with every change to the music. An app takes the higher one
-const START = "tobu-tobu-girl/plains";
+const VERSION = 3, DATE = "2026-12-25"; // the edition of the list: up by one with every change to the music. An app takes the higher one
+const START = "warlords-realm/city"; // one that every build ships (never a held one: check.mjs)
 const CONSOLE_OF_FORMAT = {nsf: "nes", gbs: "game-boy", vgm: "genesis"}; // the importer's folders
 // what each licence we take allows, in our words: the check (check.mjs) holds the same table's twin and refuses any other
+// A set's `store` says whether a store build may carry it (docs/design/music-catalogue.md, "Store builds"). A licence that
+// check.mjs marks `asksStore` can not stand here without it. ships: true needs its reason too, such as the composer's written yes
 export const LICENCES = {
   "CC0-1.0": {name: "CC0 1.0 Universal", short: "CC0 1.0", version: "1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/", allows: {share: true, sell: true, change: true}, plain: "The composer gave up their rights to this music. Anyone may use it for anything."},
   "CC-BY-4.0": {name: "Creative Commons Attribution 4.0 International", short: "CC BY 4.0", version: "4.0", url: "https://creativecommons.org/licenses/by/4.0/", allows: {share: true, sell: true, change: true}, plain: "Anyone may use and share this music, as long as they name the composer and the licence and say what they changed."},
@@ -53,6 +55,7 @@ const SETS = [
   ]},
   {id: "tobu-tobu-girl", title: "Tobu Tobu Girl", maker: "potato-tan", format: "gbs", chip: true, licence: "CC-BY-4.0", notice: "notices/cc-by-4.0.txt", source: TOBU,
    proof: {quote: "All assets (images, text, sound and music) are licensed under the [Creative Commons Attribution 4.0 International License]", read: "2026-12-24", pages: ["licences/tobutobugirl-readme.txt", "licences/tobutobugirl-page.html"]},
+   store: {ships: false, why: "CC BY 4.0 forbids copy protection that restricts the listener, and Apple puts its own on every app. Whether that breaks the licence is not settled, and we do not have the composer's written permission."},
    changes: "Converted from the composer's own score file for the game to a file this app plays; no note was changed.", files: [
     {src: "plains.mml", sha256: "3074e0f8f2a2cb6081e404f34a056a2f7fc44788991e6bdd6333780826704319", tracks: [{title: "Plains"}]},
     {src: "clouds.mml", sha256: "69a716f71ea63762fb303c3972a8338cfdc67ec40a0accc2c81f787fc292b4de", tracks: [{title: "Clouds"}]},
@@ -163,7 +166,7 @@ function catalogueOf() {
   const tracks = SETS.flatMap(set => set.files.flatMap(f => f.tracks.map(t => {
     const id = set.id + "/" + slug(t.title), chip = chipOf(set, f), credit = f.credit || set.credit, marks = id + ".rollnotes.json";
     const nsf = chip && JSON.parse(readFileSync(path.join(OUT, set.id, "album.json"), "utf8")).nsf.tracks[slug(t.title)];
-    return {id, title: t.title, composer: set.maker, set: set.id, machine: MACHINE[set.format], source: f.source || set.source, licence: set.licence, notice: set.notice,
+    return {id, title: t.title, composer: set.maker, set: set.id, machine: MACHINE[set.format], source: f.source || set.source, licence: set.licence, notice: set.notice, ...(set.store ? {store: set.store} : {}),
       credit: credit || t.title + " by " + set.maker, ...(credit ? {creditAsked: true} : {}),
       seconds: secondsOf(path.join(OUT, id + ".mid")),
       files: {notes: file(id + ".mid"), ...(existsSync(path.join(OUT, marks)) ? {marks: file(marks)} : {}), ...(chip ? {chip: {...file(set.id + "/" + chip), kind: set.format, song: nsf.n}} : {})},

@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CATALOGUE_FORMAT, catalogueRead } from "../../src/platform/catalogue.js";
+import { heldBack } from "./store.mjs";
 
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 export const DISCOVER_AT = path.join(ROOT, "albums", "discover");
@@ -20,10 +21,12 @@ export const DISCOVER_AT = path.join(ROOT, "albums", "discover");
 // What the licences themselves say, kept apart from the list on purpose: the file cannot vouch for itself.
 // says: words that must stand on a saved page. No-change licences may be offered: such a track plays and is not opened for
 // editing. Share-alike ones may not: they forbid the store's copy protection, and what we make from the file would fall under them.
+// asksStore: the licence forbids copy protection that restricts whoever gets the music, so each track must say in `store` whether
+// a store build may carry it, and why (docs/design/music-catalogue.md, "Store builds").
 export const LICENCE_RULES = {
   "CC0-1.0": {says: /CC0/i, version: "1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/", change: true},
-  "CC-BY-4.0": {says: /creative commons attribution 4\.0|CC[- ]BY 4/i, version: "4.0", url: "https://creativecommons.org/licenses/by/4.0/", change: true},
-  "CC-BY-ND-4.0": {says: /attribution[-_ ]no ?deriv\w* 4\.0|CC[- ]BY-ND 4/i, version: "4.0", url: "https://creativecommons.org/licenses/by-nd/4.0/", change: false},
+  "CC-BY-4.0": {says: /creative commons attribution 4\.0|CC[- ]BY 4/i, version: "4.0", url: "https://creativecommons.org/licenses/by/4.0/", change: true, asksStore: true},
+  "CC-BY-ND-4.0": {says: /attribution[-_ ]no ?deriv\w* 4\.0|CC[- ]BY-ND 4/i, version: "4.0", url: "https://creativecommons.org/licenses/by-nd/4.0/", change: false, asksStore: true},
   "MIT": {says: /permission is hereby granted, free of charge/i, version: "MIT", url: "https://opensource.org/license/mit", change: true},
   "Zlib": {says: /permission is granted to anyone to use this software for any purpose/i, version: "zlib", url: "https://opensource.org/license/zlib", change: true},
 };
@@ -64,6 +67,8 @@ export function checkCatalogue(c, {read = readAt(DISCOVER_AT), screen, seconds} 
     if (!filled(t.licence)) say("no licence");
     else if (!rule) say(licenceRefused(t.licence));
     else if (!c.licences || !c.licences[t.licence]) say("licence not described in this file: " + t.licence);
+    if (t.store ? typeof t.store.ships !== "boolean" || !filled(t.store.why) : rule && rule.asksStore) say("does not say whether a store build may carry it, and why: " + t.licence);
+    if (heldBack(t) && c.tracks.some(x => x.set === t.set && !heldBack(x))) say("only a part of its set is held back from store builds: hold the set, or give it one of its own");
     if (!filled(t.changes)) say("does not say what we changed");
     if (!filled(t.notice) || !(read(t.notice) || "").length) say("no licence text");
     // the page it is stated on, and the words
@@ -91,6 +96,7 @@ export function checkCatalogue(c, {read = readAt(DISCOVER_AT), screen, seconds} 
     if (shown && !shown.tracks.some(x => x.id === t.id)) say("this app would skip it: " + (shown.skipped.find(x => x.id === t.id) || {}).why);
   }
   if (!(c.tracks || []).some(t => t.id === c.start)) bad.push("the start track is not in the list: " + c.start);
+  if ((c.tracks || []).some(t => t.id === c.start && heldBack(t))) bad.push("the start track is held back from store builds: " + c.start);
   return bad;
 }
 export function readAt(dir) { return f => { const at = path.join(dir, String(f)); return existsSync(at) ? readFileSync(at) : null; }; }

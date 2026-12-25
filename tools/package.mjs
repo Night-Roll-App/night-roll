@@ -11,6 +11,7 @@
 //   node tools/package.mjs --check         # guards only, write nothing
 //   node tools/package.mjs --store         # the TestFlight/App Store bundle (see STORE below)
 //   node tools/package.mjs --player        # the Retro Player bundle: --store + EDITION "player"
+//   ... --held-songs                      # with --player: keep the Discover songs held back from store builds (our own dev installs)
 //   ... --plain-names                      # with any of these: no game-system or maker name (PLAIN below)
 //
 // --store (Josh #998, 2026-10-24: "not supposed to be shipping any game music
@@ -34,6 +35,7 @@
 // The same shape is the Capacitor webDir later.
 
 import { catalogueRead } from "../src/platform/catalogue.js";
+import { catalogueForStore, heldPaths } from "./discover/store.mjs";
 import {readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, statSync, copyFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -69,7 +71,12 @@ const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gb
 // --player: the chip files of Discover (albums/discover/catalogue.json: openly licensed, each with its licence copy; tests/
 // discover-catalogue.test.mjs); no other edition ships them. Night Roll's own albums are .mid + annotations, played by the synth
 const DISCOVER_DIR = "albums/discover";
-const DISCOVER_FILE = PLAYER && existsSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json")) ? JSON.parse(readFileSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json"), "utf8")) : null;
+// A song whose `store` field says it does not ship (its licence may not fit an app store: docs/design/music-catalogue.md, "Store
+// builds") is left out with its set, its licence and its notice. --held-songs keeps them: the owner's own dev install, never a store build
+const HELD_SONGS = PLAYER && argv.includes("--held-songs");
+const DISCOVER_ALL = PLAYER && existsSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json")) ? JSON.parse(readFileSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json"), "utf8")) : null;
+const DISCOVER_FILE = DISCOVER_ALL && (HELD_SONGS ? DISCOVER_ALL : catalogueForStore(DISCOVER_ALL));
+const DISCOVER_SKIP = DISCOVER_ALL && !HELD_SONGS ? heldPaths(DISCOVER_ALL) : [];
 const DISCOVER = catalogueRead(DISCOVER_FILE, DISCOVER_DIR + "/") || {sets: [], tracks: []};
 const DISCOVER_SONGS = new Set(DISCOVER.tracks.map(t => t.path));
 const ALLOWED_AUDIO_PATHS = [...new Set(DISCOVER.tracks.map(t => t.file).filter(Boolean))];
@@ -391,10 +398,11 @@ if (!CHECK_ONLY) {
   if (STORE) STORE_JS_REWRITES.forEach(([re], i) => { if (!STORE_JS_HITS[i]) fail("store: the src/ wording rewrite " + re + " matched nothing (the string changed? update STORE_JS_REWRITES)"); });
   if (STORE) STORE_HTML_REWRITES.forEach(([re], i) => { if (!HTML_REWRITE_HITS[i]) fail("store: the wording rewrite " + re + " matched nothing (the sentence changed? update STORE_HTML_REWRITES)"); });
   mkdirSync(path.join(OUT, "albums"), {recursive: true});
-  for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)), [path.join(ROOT, DISCOVER_DIR, "licences")]); // the saved pages stay in the repo; each licence's text ships in notices/
+  for (const d of shipAlbums) copyDir(d, path.join(OUT, path.relative(ROOT, d)), ["licences", ...DISCOVER_SKIP].map(p => path.join(ROOT, DISCOVER_DIR, p))); // the saved pages stay in the repo; each licence's text ships in notices/
+  if (DISCOVER_SKIP.length) writeFileSync(path.join(OUT, DISCOVER_DIR, "catalogue.json"), JSON.stringify(DISCOVER_FILE, null, 1) + "\n");
   writeFileSync(path.join(OUT, "albums", "manifest.json"), JSON.stringify(shipManifest, null, 1) + "\n");
   let commit = "unknown"; try { commit = execSync("git rev-parse --short HEAD", {cwd: ROOT}).toString().trim(); } catch (err) { /* no git */ }
-  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, consoleNames: !PLAIN, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
+  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, ...(PLAYER ? {heldSongs: HELD_SONGS} : {}), consoleNames: !PLAIN, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
 }
 
 // 3. the guard, over the OUTPUT (or a dry list in --check mode)
