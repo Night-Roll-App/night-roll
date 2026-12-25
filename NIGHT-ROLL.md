@@ -2643,6 +2643,7 @@ sections are these modules now.
 - `player/cloud-state.js` (layer 4, 2026-12-05) — Settings › iCloud slice 8 (nr docs/plans/2026-12-04-icloud-sync.md §4.5): loop points, Song/Effect marks, a game's sound-effects choice and the prefs that follow him, kept in step through each device's own state journal (the shell's `Cloud.state` → CloudLibrary.stateSync: CloudSync DeviceJournal `state-NNNN-*.jsonl` `set` lines in `Library/devices/<device>/`, written only as this device; every device's read; newest per key wins = CloudSync `Merge.newer`: later `at`, then the larger line id). Keys: `pref|passes|fade|fx|libby`, `fx|<set id>`, `mark|<set id>|<source>`, `loop|<set id>|<source>`; set id from `Cloud.known`'s `ids` (Library folder → set id, the shell's `sent` map), source = `cloudSongSrc(draft.src)` (the file's own name, `cloudName`d, lower-case, `#slot` kept); a song with no `src`, or two songs of one game with one source, is not synced. Device-local (never sent): repeat, shuffle, List/Grid, folded systems, the open game page and list place, Recent, the queue. One `cloudStateSync`: `cloudStateLocal` (this device's values) → `cloudStatePlan` (sends every own value with a date, again each time — the shell writes a line once, by line id — so iCloud data deleted in Settings is rewritten; a change since the last sync is stamped now, his values from before the device joined — or first seen as their game went up (`sets`: set ids an earlier sync saw) — `CLOUD_STATE_UNDATED` = 1, a default pref never changed is not sent) → `Cloud.state({lines})` → `cloudStateDecide` (a winner that differs is applied unless this device's value is its own and the shell's `own` answer does not show it in the journal — waiting, never replaced unlogged; his same value under another time adopts that line's time, an older own line of another value bumps his stamp past it; a winner older than the value known here is never applied — a journal file not down yet; a change he made while the shell answered is left alone and synced next). Loop points: the capture's own `loop:` note never travels (each device's capture is its own reading; bars are that reading's); the first sync that sees a song records its loop as the base (never sent); a loop changed after that goes up as `{loop: "b1:q1>B.Q", base}` (colon: a quarter can be fractional) (base = the capture reading it was changed from) and is applied only onto the same reading (local loop = base, or a line of that base taken before), never on the open song (`S.songKey`), never from a dateless line; `kept` counts the others. Retro has no loop editor: if one is added, an edit before the first sync saw the song has no base and is not sent. Bookkeeping: songLS (IndexedDB `nr-kv` in the Player, not localStorage) `nr-cloud-state` `{v:1, keys: {key: {v, at, own, base?}}, sets}` (device-local; one entry per pref, mark, choice and song with a loop); entries of a game no longer here are dropped, so a re-import takes his marks back from the journal. Runs `CLOUD_STATE_SOON_MS` (2 s) after `cloudStateSoon()`: playerPrefsSave (only when a synced pref or fxGame changed: `S.cloud.statePrefs`), playerMoveTrack, cloudWake, a game answered in, and the 60 s tick; never while it applies (`S.cloud.stateApplying`); only with `S.cloud.status` on + ready and `songLS.ready()`. Report: `cloudStateReport` (counts) under the shell's own line (lines from this device / others).
 - `player/blind-game.js` (layer 4, pure, 2026-12-25) and `player/blind.js` — the Retro Player's **blind test** (retro-player#25): its rules, and its screen, sound and store: see "The blind test".
 - `player/discover.js` (layer 4, 2026-12-24) — the Retro Player's **Discover** tab and credit strip (retro-player#28): see "Discover".
+- `player/front.js` (layer 4, 2026-12-25) — the Retro Player's **front page** (retro-player#24): see "The front page".
 - `player/lanes.js` (layer 4, 2026-12-24) — the Retro Player's note lanes, one per voice, for every song, and the switch to the note grid (retro-player#28, #33): see "Lanes".
 - `player/scopes.js` (layer 4, 2026-12-21) — the Retro Player's **Scopes view** (retro-player#16, docs/plans/2026-12-21-retro-scope.md): see "Scopes".
 - `player/listen.js` (layer 4, 2026-12-14) — the Retro Player's **listening time and plays** (docs/plans/2026-12-14-retro-listening.md): see "Listening time and plays".
@@ -13481,6 +13482,27 @@ Plan and review: docs/plans/2026-12-14-retro-listening.md. Module `src/player/li
   A reset keeps the listen's clock (no re-credit of the play in progress).
 - **Ask**: not applicable — the Ask panel is not in the Retro Player and the numbers are device-private (no action returns them; the act menu's size cap is also full). The player's Help has a `show_most_played` chip.
 - **Tests**: tests/listen.test.mjs.
+
+## The front page (Retro Player, retro-player#24, 2026-12-25)
+
+Module `src/player/front.js`; it draws above Discover's own rows, in Discover's tab (no eighth tab), once the person has
+imported a game (`frontOwn`). Without one Discover stands alone, with "Bring your own game music" under its free tune.
+The Library is only read, never changed.
+
+- **Rows** (`frontHeard` → `frontRows`, pure): Recently played, Most played (plays, then time), Newly added; 12 covers each.
+  An empty row is left out, and so is one whose every game stands in a row above, or a Recently played of the open game alone. Plays and times are `listen.js`'s; where
+  nothing was ever counted the order of the old Recent list stands in. Newly added: `nr-player-new` ({id: ms}, written by
+  `playerAdded`), and the date beside each zip in `nr-imported-zips` for games imported before it.
+- **Today's pick** (`frontPick`): each game draws a number from the day and its id, the lowest wins; kept in
+  `nr-player-today` for the day, and never yesterday's while there is another. Imported games only.
+- **A tap** plays from the song heard last in that game, else its first (`frontPlay`); the open game goes on where it is.
+  The queue source carries `home: true`, so the bar's list button leads back here (`discoverPlays`).
+- **A start** (`frontStart`, player.js `tryOpen`) shows the front page, or the Library or Playlists when that page was open as
+  the app was left (`nr-player-at`, written by `playerSheetSync`). It waits for the song store and the catalog (4 s at most)
+  and stays away when music, a hand-over or an import was first.
+- **Search** is the Library's own (`playerSearchTap`). **Covers** are drawn as they come near the screen (`coverSoon`).
+- **On the device only**: none of the three keys is in cloud-state.js or Export all.
+- **Ask**: not applicable (no Ask panel in the Retro Player). **Tests**: tests/retro-front.test.mjs.
 
 ## Favorites and playlists (Retro Player, retro-player#14, 2026-12-21)
 
