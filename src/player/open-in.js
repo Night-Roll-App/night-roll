@@ -19,14 +19,14 @@ import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { folderOf } from "../model/catalog.js";
 import { nowPlayingNative } from "./nowplaying.js";
 import { discoverTrack } from "./discover.js";
-import { PICO, playerGameOf, playerSongTitle, playerMenuShow, playerMenuClose, playerSheetOpen } from "./player.js";
+import { PICO, playerGameOf, playerSongTitle, playerMenuShow, playerMenuPlace, playerMenuClose, playerSheetOpen } from "./player.js";
 
 export const OPENIN_LABEL = "Open in Night Roll";
 export const OPENIN_FROM = "Retro Player", OPENIN_FORMAT = 1; // NightRollHandover.format
 export const OPENIN_MAX_BYTES = 4000000, OPENIN_MAX_TITLE = 120; // its maxBytes and maxTitle
 export const OPENIN_WHAT = "Night Roll, our music studio app for iPad, turns a game's song into sheet music, guitar tab or a MIDI file.";
 const OPENIN_AFTER = {
-  pad: "Once it is installed, come back here to open the song. Have it already? Then it needs an update.",
+  pad: "Once it is installed, come back here to open the song. Have it already? Then update it in the App Store.",
   phone: "It runs on an iPad only. If you have this game in Retro Player on an iPad, open the song from there.",
   web: "A web page can't hand it a song. The Retro Player app on an iPad can."};
 const OPENIN_READY = "Night Roll is on this iPad now.";
@@ -97,7 +97,7 @@ export async function openInSend(g, path) { // → "" when Night Roll has it, el
 const openInEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 function openInPick(g, from) { // a game's list: which of its songs
   playerMenuShow([openInEl("div", "psmenutitle", OPENIN_LABEL), openInEl("span", "psmenumeta", "Which song of " + g.title + "?")],
-    g.songs.map(([title, p]) => ({text: title, meta: p === S.currentPath ? (S.playing ? "Playing" : "Open") : "", why: openInWhyNot(g, p), run: () => openInSend(g, p)})),
+    g.songs.map(([title, p]) => ({text: title, meta: p === S.currentPath && S.playing ? "Playing" : "", why: openInWhyNot(g, p), run: () => openInSend(g, p)})),
     "Which song to open in Night Roll", from);
 }
 export function openInStore() { // Apple's own page, over the app; in a browser its web page
@@ -107,9 +107,9 @@ export function openInStore() { // Apple's own page, over the app; in a browser 
 }
 export function openInNeeded(where, g, path, from) {
   playerMenuShow([openInEl("div", "psmenutitle", OPENIN_LABEL)], [], OPENIN_LABEL, from);
-  const body = document.getElementById("playermenubody"); body.removeAttribute("role"); body.classList.add("psform");
+  const body = document.getElementById("playermenubody"); body.removeAttribute("role"); body.classList.add("psform", "psnofield");
   const what = openInEl("p", "psformlabel psopenin", OPENIN_WHAT), after = openInEl("p", "psmenumeta psformhint", OPENIN_AFTER[where]); after.id = "playeropeninafter"; after.setAttribute("aria-live", "polite");
-  const row = openInEl("div", "psformbtns"), go = openInEl("button", "primary", "See it in the App Store"), no = openInEl("button", "", "Not now");
+  const row = openInEl("div", "psformbtns"), go = openInEl("button", "primary", where === "pad" ? "See it in the App Store" : "See Night Roll in the App Store"), no = openInEl("button", "", "Not now");
   go.id = "playeropeningo"; no.id = "playeropeninno";
   go.setAttribute("aria-describedby", "playeropeninafter");
   let here = false;
@@ -117,6 +117,7 @@ export function openInNeeded(where, g, path, from) {
   no.addEventListener("click", () => playerMenuClose());
   row.append(go, no);
   body.append(what, after, row);
+  playerMenuPlace(); // at the "…" that was tapped, now that it has its height
   try { go.focus({preventScroll: true}); } catch (err) {}
   if (where !== "pad" || !nowPlayingNative()) return;
   const look = async () => { // installed from the store page over this sheet, or outside the app: one tap goes on with the song

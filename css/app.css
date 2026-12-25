@@ -2019,6 +2019,8 @@
   #playercomposer { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 1rem; } /* 16 px: iOS zooms the page into a smaller field */
   #playercomposer:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .psopenin { margin: 0; line-height: 1.4; }
+  .psnofield .psformbtns button { flex: 1 0 auto; } /* one row, or full width under each other */
+  #playermenu .psnofield .psformbtns button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   .psformhint { margin: 0; overflow-wrap: anywhere; }
   .psformbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .psformbtns button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
@@ -2097,7 +2099,7 @@
   #playermenu .psfield { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 1rem; }
   #playermenu .psfield:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   #playermenu .psformbtns button.primary:disabled { background: var(--panel2); color: var(--dim); border-color: transparent; opacity: 1; }
-  .psformbtns #playerplnamecancel, .psformbtns #playeropeninno { margin-left: auto; }
+  .psformbtns #playerplnamecancel { margin-left: auto; }
   #playerbody .psmarkbar .psmarktitle { margin: 0; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
   #imppfx { font-size: 0.875rem; color: var(--dim); white-space: normal; line-height: 1.4; }
   #imppfx button { margin-top: 6px; min-height: 44px; }

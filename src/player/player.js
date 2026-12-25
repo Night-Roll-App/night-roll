@@ -1747,7 +1747,7 @@ export function playerMenuShow(headEls, items, label, from) {
   if (!ov || !head || !body) return;
   head.innerHTML = ""; for (const el of headEls) head.appendChild(el);
   $("playermenulabel").textContent = label;
-  body.innerHTML = ""; body.setAttribute("role", "menu"); body.classList.remove("psform");
+  body.innerHTML = ""; body.setAttribute("role", "menu"); body.classList.remove("psform", "psnofield");
   let first = null;
   for (const it of items) {
     if (it.heading) { const h = document.createElement("div"); h.className = "psmenuhd"; h.textContent = it.heading; body.appendChild(h); continue; }
@@ -1800,7 +1800,7 @@ export function playerMenuPlace() {
   if (!r || !r.width) { ov.removeAttribute("data-at"); sh.style.left = sh.style.top = ""; return; } // the middle, as before
   const W = window.innerWidth, H = window.innerHeight, w = sh.offsetWidth, long = r.width > 160 && !from.closest(".pstools"); // a whole row: at the finger, not at its far end
   const px = Math.max(r.left, Math.min(r.right, S.player.pressX || r.left)) + w / 2;
-  const p = playerMenuSpot(long ? {left: r.left, right: px, top: r.top, bottom: r.bottom} : r, w, sh.offsetHeight, W, H, $("playermenubody").classList.contains("psform"));
+  const p = playerMenuSpot(long ? {left: r.left, right: px, top: r.top, bottom: r.bottom} : r, w, sh.offsetHeight, W, H, $("playermenubody").classList.contains("psform") && !$("playermenubody").classList.contains("psnofield")); // no field, no keyboard to stay clear of
   ov.setAttribute("data-at", "row"); sh.style.left = p.x + "px"; sh.style.top = p.y + "px";
 }
 function playerMenuStops() { // the open sheet's Tab stops, in order: ✕, then its lines or its form
