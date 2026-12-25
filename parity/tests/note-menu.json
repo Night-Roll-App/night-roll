@@ -1,5 +1,10 @@
 {"name": "The note menu copies, cuts, pastes and deletes the note you hold",
  "song": "tune",
+ "fails": {
+   "ipad": {
+     "todo": 2715,
+     "since": "2026-12-25",
+     "why": "the note menu opens at the top of the screen instead of at the note, and Cut, Copy and Paste are off the screen"}},
  "steps": [
    ["tap", "Edit row: Select / Pencil / Erase, note values, dot and triplet > select"],
    ["hold-note", "1.1 C4"],
