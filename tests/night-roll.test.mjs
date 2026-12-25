@@ -3451,6 +3451,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "on pulse 1 in bars 5 and 6", // act: edit_notes (docs/ai-parity.md §5 batch 5)
     "to pulse 2, an octave down", // act: edit_notes transpose/move/copy/to_track (docs/ai-parity.md §5 batch 6)
     "Mute the noise channel", // act: set_track/add_track/delete_track/keep_that/album (docs/ai-parity.md §5 batch 7)
+    "(act: view as? part?", "Show me just the guitar in the score", // act: view (nr#97 job 12)
     "Turn the debug log on", // act: song_file/set_pref (docs/ai-parity.md §5 batch 8)
     "Connect your AI", "(act: connect_ai", // paste a key from Anthropic, OpenAI, Google or OpenRouter: the sheet + the Ask action (src/ask/connect.js)
     "Stems + notes from a recording", "(act: split_stems", // Stems + notes on the Mac (docs/plans/stem-splitter.md §5): the hub row + the Ask action
@@ -8830,8 +8831,8 @@ test("batch 3: the menu is act alone (ASK_TOOLS empty, every former tool one ind
   const all = menuOf(val(`askToolsNow()`)).length, act = menuOf([val(`askActTool(false)`)]).length;
   assert.equal(all, act, "the whole song-chat menu IS the act tool");
   console.log(`batch 3 menu: ${all} chars (~${Math.round(all / 3.7)} tokens) for ${index.length} actions — was 12,199 chars (~3,297 tokens) with the twelve tools beside act, 10,919 (~2,950) before act existed`);
-  // export_stems (night-roll#60) is the 48th: its one line took it past 5,750
-  assert.ok(all < 5820, "the menu stays near half of the twelve-tool menu (10,919 chars): " + all); // was `< 10919 / 2` (5,459); connect_ai (Connect your AI, 2026-12-16) is the 46th action and took it to ~5,516 with the shortest gloss that still says what it does. set_effects (Mixer effects, night-roll#62) is the 47th: its seven optional args alone are 60 chars, ~5,670 with a 48-char gloss; 5,700 leaves no room for a long-winded one. record_audio (mic record, night-roll#61) is the 48th: 5,722 with a 24-char gloss and two args; 5,750.
+  // export_stems (night-roll#60) is the 48th: its one line took it past 5,750; view (the score pages, nr#97) makes 50 and took it to 5,858
+  assert.ok(all < 5880, "the menu stays near half of the twelve-tool menu (10,919 chars): " + all); // was `< 10919 / 2` (5,459); connect_ai (Connect your AI, 2026-12-16) is the 46th action and took it to ~5,516 with the shortest gloss that still says what it does. set_effects (Mixer effects, night-roll#62) is the 47th: its seven optional args alone are 60 chars, ~5,670 with a 48-char gloss; 5,700 leaves no room for a long-winded one. record_audio (mic record, night-roll#61) is the 48th: 5,722 with a 24-char gloss and two args; 5,750.
   // the system prompt names no tool that no longer exists as one, and keeps the law
   const sys = val(`askSys()`);
   assert.match(sys, /ONE app tool, act/);
@@ -8944,6 +8945,22 @@ test("read_song: a song split into parts names its other parts; a cut reply says
   assert.match(txt, new RegExp("bar " + (+m[1] - 1) + ":"), "the bar before it was sent");
 });
 
+test("act: view shows the roll, the tracks or the score and one instrument or all; a wrong name lists what there is and moves nothing; no undo step, no edit; pages are said to be the iPad app's (nr#97)", async () => {
+  installActSong();
+  const names = val(`song.tracks.filter(t => t.notes.length).map(t => t.name)`), first = names[0];
+  const before = run(`JSON.stringify([song.tracks, editUndo.length])`), ask = async o => { try { return await aval(`askAct(${JSON.stringify({do: [{action: "view", ...o}]})})`); } catch (e) { return String(e.message || e); } }, said = async p => { const r = await p; return r.final || r; };
+  assert.deepEqual(await ask({as: "tracks"}), {final: "Tracks view: every instrument"}, "quiet: the line is the reply");
+  assert.equal(run("viewMode"), "tracks");
+  assert.equal(await said(ask({as: "roll", part: first})), "Roll: only " + first + "; the others still play");
+  assert.match(run("askViewCursorLine(barTicks(), 480, 0)"), new RegExp("^view: roll, showing only " + first));
+  assert.match(await said(ask({as: "tracks", part: "tuba"})), /no instrument named "tuba" — this song has: /);
+  assert.equal(run("viewMode"), "roll", "a wrong name moves nothing");
+  assert.match(await said(ask({page: 2})), /the web version has no score pages/);
+  assert.match(await said(ask({as: "sideways"})), /as must be roll, tracks or score/);
+  assert.equal(await said(ask({part: "full score"})), "Roll: every instrument");
+  assert.equal(run("viewOnly"), null);
+  assert.equal(run(`JSON.stringify([song.tracks, editUndo.length])`), before, "the song and its undo are as they were");
+});
 test("act: the Help sheet's AI commands rows are generated from the registry (node tools/build_ask_help.mjs) and the file matches it; every action and every standalone tool has a row with an example phrase", () => {
   const html = helpSource();
   const m = html.match(/<!-- ask-commands:begin[^>]*-->\n\s*([\s\S]*?)\n\s*<!-- ask-commands:end -->/);

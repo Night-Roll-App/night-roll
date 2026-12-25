@@ -7,7 +7,7 @@
   "counts": {
     "web": {
       "help/help.html": 8,
-      "help/help.html entries":272,
+      "help/help.html entries":273,
       "index.html": 28,
       "src/ask/connect.js": 1,
       "src/ask/forward.js": 2,
@@ -105,7 +105,7 @@
       "Player+Clips.swift": 2,
       "ProgressionTab.swift": 11,
       "PublishViews.swift": 19,
-      "Resources/help.html entries": 227,
+      "Resources/help.html entries": 228,
       "RollGutter.swift": 2,
       "RollView.swift": 10,
       "ScoreGestures.swift": 3,
@@ -517,6 +517,7 @@
     {"name":"Settings: AI key and test","state":"both","web":["cfgaikey","cfgaitestb"],"ipad":["cfg-ai-ways","cfg-ai-out","cfg-ai-model-menu","cfg-ai-connect-state"],"by":"read"},
     {"name":"Settings: AI on this device","state":"both","web":["cfgaibackend","cfgaibrowsermodel"],"ipad":["cfg-ai-model-ondevice"],"differs":"Each uses what its device has: the web downloads a model into the browser, the iPad uses Apple's.","right":"by-design","by":"read"},
     {"name":"Settings: connection to the Mac","state":"both","web":["cfgairelaypair","cfgairelayforget","cfgairelaytext","cfgairelayvia","cfgairelaygo","cfgairelaycancel","cfgairoad"],"ipad":["cfg-ai-bridge"],"differs":"Web: paste the pairing text. iPad: scan the code; it can also keep several servers. Not shown in the store version.","right":"by-design","by":"read"},
+    {"name":"AI: what the screen shows (roll, tracks, score, one instrument, the score pages)","state":"both","by":"read","where":{"web":{"file":"src/ask/tools.js","has":"export function askView"},"ipad":{"file":"Sources/AI/Tools/AppActions+View.swift","has":"func view("}},"differs":"The same view action, and both tell the AI what is on the screen. iPad: also the score as pages: turn to a page or a bar, staff size, Full screen, Hide empty staves, Page colours. Web: the score only scrolls, and the AI says so when asked for pages.","right":"ipad"},
     {"name":"AI: This song / Claude","state":"both","web":["askmodesong","askmodeterm"],"ipad":["ai.chat.song","ai.chat.claude"],"by":"read"},
     {"name":"AI: write, speak, paste, attach, send, stop","state":"both","web":["asksend","askstop","askinput","askmic","askpaste","askattach","askshot","askpick","askpickfile","askshotx"],"by":"read","where":{"ipad":{"file":"vendor/BridgeChat/Sources/BridgeChat/AIWindow.swift","has":"BridgeChatID.send"}}},
     {"name":"AI: clear, compact, jump to latest, more, recent, models","state":"both","web":["askclear","askcompact","askjump","askmore","askrecentbtn","asktermadvisor","asktermbuilder"],"by":"read","where":{"ipad":{"file":"vendor/BridgeChat/Sources/BridgeChat/AIWindow.swift","has":"BridgeChatID.latest"}}},
