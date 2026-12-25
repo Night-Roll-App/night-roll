@@ -27,16 +27,29 @@ export function isGzip(bytes) {
   return d.length > 2 && d[0] === 0x1F && d[1] === 0x8B;
 }
 
-export async function inflateVGM(bytes) {
+// Unpacked size cap: the longest real logs are a few tens of MB; a .vgz that goes on unpacking past this is a trap
+// (a few KB that become gigabytes) and is refused while it is still small.
+export const VGM_MAX_BYTES = 256 * 1024 * 1024;
+export async function inflateVGM(bytes, max = VGM_MAX_BYTES) {
   const d = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (!isGzip(d)) return d;
   if (typeof DecompressionStream !== "undefined") {
-    const ds = new DecompressionStream("gzip");
-    const buf = await new Response(new Blob([d]).stream().pipeThrough(ds)).arrayBuffer();
-    return new Uint8Array(buf);
+    const rd = new Blob([d]).stream().pipeThrough(new DecompressionStream("gzip")).getReader(), parts = [];
+    let n = 0;
+    for (;;) {
+      const {done, value} = await rd.read();
+      if (done) break;
+      n += value.length;
+      if (n > max) { rd.cancel().catch(() => {}); throw new Error("unpacks to more than a song can hold"); }
+      parts.push(value);
+    }
+    const out = new Uint8Array(n);
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
   }
   const zlib = await import("node:zlib");
-  return new Uint8Array(zlib.gunzipSync(d));
+  return new Uint8Array(zlib.gunzipSync(d, {maxOutputLength: max}));
 }
 
 // "NN - Title.vgm" (the vgmrips/Zophar pack convention: 1-based, zero-padded,

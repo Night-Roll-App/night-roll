@@ -33,9 +33,24 @@ export async function sonySeqCapture(M, kind, result, rate, renderOne, onProgres
           loopAnchor: loops && sq.loop.start > 0 ? bq(sq.loop.end) : null, loopTarget: loops && sq.loop.start > 0 ? bq(sq.loop.start) : null,
           warnings: [...(sq.warnings || []), ...shiftWarnings, ...extraWarnings]};
 }
+export const PSF_MAX_BYTES = 64 * 1024 * 1024; // far over any console's memory: a damaged or planted file that unpacks without end stops here
 export function psfInflater() { // a PSF program is zlib-deflated: the browser's inflater, or null (node:zlib in the vm tests)
   return typeof DecompressionStream !== "undefined" && typeof Response !== "undefined" && typeof Blob !== "undefined"
-    ? async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer())
+    ? async b => {
+      const rd = new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate")).getReader(), parts = [];
+      let n = 0;
+      for (;;) {
+        const {done, value} = await rd.read();
+        if (done) break;
+        n += value.length;
+        if (n > PSF_MAX_BYTES) { rd.cancel().catch(() => {}); throw new Error("unpacks to more than a song can hold"); }
+        parts.push(value);
+      }
+      const out = new Uint8Array(n);
+      let at = 0;
+      for (const p of parts) { out.set(p, at); at += p.length; }
+      return out;
+    }
     : null;
 }
 export const NO_LOOP_CAP_SEC = 150; // a capture that found no loop and whose file states no length ends here (game-music-emu's default play length)
@@ -103,28 +118,10 @@ export async function captureTrackCore(spec, M, nsf, track, seconds, onProgress,
     const until = loop ? loop.keep - 3 : keptFrames;
     hits = hits.filter(h => h.startFrame < until).map(h => ({...h, endFrame: Math.min(h.endFrame, keptFrames)})).filter(h => h.endFrame > h.startFrame);
   }
-  const bpm = await stage("fit", () => M.fitBpmAsync ? M.fitBpmAsync(events, frameSec, 120) : M.fitBpm(events, frameSec, 120)); // the yielding twin (tools/nsf/notes.mjs)
+  // tempo, snap or raw timing, and a tempo map for a driver that changes its own speed: decided in one place
+  // (tools/nsf/notes.mjs fitTiming, which hands the thread back on a time budget)
+  const {bpm, sure, snap, tempoMap, shifts} = await stage("fit", () => M.fitTiming(events, frameSec));
   const statedLoop = !loop && res.loopFrame != null && res.loopFrame > t0 ? res.loopFrame - t0 : null; // a log format (VGM) states its loop point; no scan needed
-  // snap-residual gate: a through-composed track with a mid-song tempo
-  // change fits ONE grid — snapping the off-grid section audibly warps it
-  // ("slows down at the end", MM2 title). If too many onsets sit far from
-  // the fitted grid, keep raw chip timing (the offline dumper's NO_SNAP,
-  // automated). Bar labels stay approximate; the music stays true.
-  const grid = 60 / bpm / 4 / frameSec; // frames per 16th
-  let far = 0, timed = 0;
-  for (const ev of events) {
-    if (ev.channel === "noise" || ev.drum != null) continue;
-    timed++;
-    const ph = ev.startFrame % grid;
-    if (Math.min(ph, grid - ph) > 1.6) far++;
-  }
-  let snap = far / Math.max(1, timed) < 0.12;
-  // A driver that changes its own speed (Metal Storm's final boss, Josh #1931) fits no one grid — or fits only a
-  // 16th of 4.5 frames or less, which the gate's 1.6 frames holds whatever the onsets (a "300 bpm" fit): a tempo
-  // map that follows its speed puts every section on the grid, and the bars pass faster instead of filling up
-  // (notes.mjs fitTempoMap; null when one tempo holds). A capture that snaps on a coarser grid is never touched.
-  const tempoMap = M.fitTempoMap && (!snap || grid <= 4.5) ? await stage("fit", () => M.fitTempoMap(events, frameSec, bpm)) : null;
-  if (tempoMap) snap = true;
   // the runner's own warnings (SPC: a root that fell back to the default) and any note the MIDI could not hold
   const warnings = [...(res.warnings || [])];
   const bytes = await stage("midi", () => (M.makeMidi.yielding || M.makeMidi)(hits.length ? events.concat(hits) : events, {bpm, tempoMap, tsNum: 4, tsDen: 4, frameSec, snap, ...spec.midiOpts(M), warnings})); // the yielding twin (tools/nsf/midi-write.mjs)
@@ -135,7 +132,7 @@ export async function captureTrackCore(spec, M, nsf, track, seconds, onProgress,
     return [Math.floor(qb / 4) + 1, qb - Math.floor(qb / 4) * 4 + 1];
   };
   const loops = !!loop || statedLoop != null;
-  return {bytes, bpm: tempoMap ? +tempoMap[0].bpm.toFixed(2) : bpm, secs: keptFrames * frameSec, looped: loops, snapped: snap,
+  return {bytes, bpm: tempoMap ? +tempoMap[0].bpm.toFixed(2) : bpm, secs: keptFrames * frameSec, looped: loops, snapped: snap, tempoSure: sure, tempoShifts: shifts, // sure false: the music did not say its tempo; shifts: it changes on the way (fitTiming)
           ...(tempoMap ? {tempoMap: tempoMap.map(k => +k.bpm.toFixed(2))} : {}),
           loopAnchor: loops && backBeats > 0.4 ? bq(beatsAt(keptFrames)) : null,
           loopTarget: loops && backBeats > 0.4 ? bq(backBeats) : null, ...(warnings.length ? {warnings} : {})};

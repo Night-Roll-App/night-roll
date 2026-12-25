@@ -256,6 +256,9 @@ export const S = {
   // tune (the bar, the lock screen, the page's title, the status line). np: what the lock screen says instead; back: the
   // song that was open before, put back after; at: its place, for player.js's 500 ms tick
   blind: {on: false, quiet: false, secret: false, np: {}, back: null, at: null, gen: 0, phase: "start", round: null, result: null, store: null, voices: [], from: 0, composer: "", lead: -1, bad: [], raf: 0, drawn: 0, timer: 0, inert: [], focus: null, looks: "", putting: null, opening: null},
+  // the Retro Player's front page (src/player/front.js): the covers drawn now, the observer that draws one as it comes into
+  // view, and the page last written as open
+  front: {cards: [], eye: null, at: null},
   lanes: {view: "lanes", over: false, sec: 6, song: null, bar: "", key: null, cells: [], raf: 0, size: "", state: "", dpr: 1, w: 0, h: 0, vh: 0, top: 0},
   scope: {view: "roll", running: false, raf: 0, timer: 0, lastT: 0, frames: 0, taps: [], ctx: null, buf: null, bytes: null, cells: [], key: null, size: "", stateKey: "", dpr: 1, drawn: false, cost: []},
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},
@@ -278,6 +281,7 @@ export const S = {
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
     space: null, spaceSaid: "", // Settings › STORAGE: the last measure {res, busy} (player/space.js spaceRefresh) and what Clear caches did
     cloudBox: null, // the Library's "IN ICLOUD" section on screen (player.js playerCloudPaint redraws only it)
+    added: null, // what was imported last, on top of the Library until something newer comes: {q: its import's id, ids: [game ids]}; device pref nr-player-added
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat
     folded: [], // By system: the folded systems' ids (PLAYER_SYSTEMS dir, "other", "originals"); device pref nr-player-folded
     jumpSync: null, // the Library list's own function that lights the jump bar's chip for the system in view (#playerbody's scroll calls it); null on other pages
@@ -403,6 +407,8 @@ export const S = {
   impCopy: null, // import/hub.js nativeProgress: the Retro shell copying a folder {batch, phase, game, games, copied, of, name, stop, arrived}
   impCloudIn: null, // import/hub.js cloudGameImport: {id, batch} of the game from iCloud being opened now, until capture.js impQueueRun claims it (imports it quietly and answers the shell)
   impBatchIn: null, // import/hub.js nativeIncoming: the shell batch being opened now (impQueueRun keeps its id with the pick, so a resume lets the shell's copy go)
+  impPlayIn: false, // import/hub.js nativeIncoming: the files being opened now were handed over (tapped in Files, shared): the queue plays its first song by itself
+  impHand: null, // import/hub.js nativeIncoming: the hand-overs before this one, a promise (they go one at a time)
   impInboxIn: null, // import/hub.js nativeInboxIncoming: the Import-folder batch being opened now ({batch, items, pre}), until impQueueRun takes it
   impWorkingBase: "", // the shell's Import/.working folder as this page addresses it (Import.ready): a claimed file is served there
   inboxWaiting: null, inboxNote: null, // the Import folder: {n, line} waiting (nr-inbox-waiting), the line of what the last items did (nr-inbox-note)

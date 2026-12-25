@@ -41,7 +41,7 @@ import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
 import { ARCHIVE_CREDIT } from "../import/archive.js";
-import { impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
+import { impScreenLeave, impPlainGame, impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -55,6 +55,7 @@ import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFav
 import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverKeepTap, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
 import { laneNames } from "./lanes.js";
 import { blindYield, blindOpen } from "./blind.js";
+import { frontAddedNote, frontStart, frontLeft, frontLeave, frontMark } from "./front.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
 const PREF = "nr-player-"; // device-local prefs: loop count, fade, repeat, shuffle (UI toggles, never song state)
@@ -81,10 +82,14 @@ export function playerPrefsLoad() {
   } catch (err) { /* private mode: defaults */ }
   try { // where Up next came from, and the Playlists tab's open page (reopen what was open): their own try, a damaged one costs only itself
     const q = JSON.parse(localStorage.getItem(PREF + "qsrc") || "null");
-    p.queueSrc = q && ["game", "list", "fav", "one"].includes(q.kind) ? {kind: q.kind, ...(typeof q.id === "string" ? {id: q.id} : {})} : {kind: "game"};
+    p.queueSrc = q && ["game", "list", "fav", "one"].includes(q.kind) ? {kind: q.kind, ...(typeof q.id === "string" ? {id: q.id} : {}), ...(q.home === true ? {home: true} : {})} : {kind: "game"};
     p.plOpen = localStorage.getItem(PREF + "plopen") || null;
     const side = localStorage.getItem(PREF + "side"); p.side = PLAYER_SIDE_TABS.includes(side) ? side : null;
   } catch (err) { p.queueSrc = {kind: "game"}; }
+  try { // what was imported last (playerAdded)
+    const a = JSON.parse(localStorage.getItem(PREF + "added") || "null");
+    p.added = a && Array.isArray(a.ids) ? {q: String(a.q), ids: a.ids.map(String)} : null;
+  } catch (err) { p.added = null; }
   try { // its own try: a damaged list costs the folds, never the prefs above
     const f = JSON.parse(localStorage.getItem(PREF + "folded") || "[]");
     p.folded = Array.isArray(f) ? playerSystemIds().filter(id => f.includes(id)) : [];
@@ -384,6 +389,69 @@ export function playerPlayImported() {
   playerQueueStart(g.songs, 0);
   return true;
 }
+// ---- A file handed over (tapped in Files, sent from Safari or a share sheet; to-do #2970) plays by itself: he chose the
+// app for that file, so that tap is the play tap. The import queue (capture.js impQueueRun) calls this for every song
+// that comes in, once more when an album is over, and with no album when the queue is. The first song that is music
+// starts at once in place of whatever played, the import screen goes, and the game's other songs join Up next as they
+// come in. Every import of his (not a game from iCloud) also puts its new games on top of the Library.
+export function playerImportArrived(q, a, job, over) {
+  if (!a) { playerHandOver(q); return; }
+  const done = job.items.filter(x => x.st === "done" && x.key);
+  if (!done.length || (!over && done.length === a.arrived)) return; // a job changes a hundred times a song
+  a.arrived = done.length;
+  const folder = folderOf(done[0].key);
+  if (done.length > (a.had || 0)) playerAdded(q.id, "loc:" + folder);
+  if (!q.play) return;
+  if (q.run) { if (q.runFolder === folder) playerRunGrow(q.run, folder); return; }
+  const first = done.find(x => !draftIsEffect(x.key)) || (over ? done[0] : null); // a set can open with a one-second noise
+  if (first) playerHandPlay(q, folder, first.key);
+}
+function playerHandPlay(q, folder, path) {
+  const g = playerGames().find(x => x.local && x.folder === folder);
+  const list = g ? playerListOf(g, path) : [], i = list.findIndex(([, p]) => p === path);
+  if (i < 0) return false;
+  if (q) impScreenLeave(q);
+  const started = playerQueueStart(list, i);
+  if (q) { q.run = S.albumRun; q.runFolder = folder; q.title = g.title; q.started = Promise.resolve(started).catch(() => {}); }
+  return true;
+}
+function playerRunGrow(run, folder) { // the songs that came in since: Up next is the whole game again, the playing song where it was
+  if (S.albumRun !== run) return; // he plays something else by now
+  const cur = run.list[run.idx] && run.list[run.idx][1], g = playerGames().find(x => x.local && x.folder === folder);
+  const orig = g && cur ? playerListOf(g, cur).map(s => [s[0], s[1]]) : [];
+  if (!orig.some(([, p]) => p === cur)) return;
+  S.player.queueOrig = orig;
+  const have = new Set(run.list.map(([, p]) => p));
+  run.list = S.player.shuffle ? run.list.concat(shuffled(orig.filter(([, p]) => !have.has(p)))) : orig.slice();
+  run.idx = run.list.findIndex(([, p]) => p === cur);
+  albumStrip(); playerBar();
+}
+function playerHandOver(q) { // the queue of a hand-over is through: what was in already plays, and what did not come in is said
+  if (!q.run) {
+    const folder = String(impPlayTarget(q) || "").replace(/^albums\//, ""), g = folder && playerGames().find(x => x.local && x.folder === folder);
+    if (!g || !g.songs.length || !playerHandPlay(q, folder, g.songs[0][1])) return; // nothing came in: the import screen stays and says why
+  }
+  const line = playerHandLine(q);
+  if (line) q.started.then(() => { if (S.impQueue === q) setInfo(line); }); // after the song's own opening line
+}
+export function playerHandLine(q) {
+  const came = q.albums.filter(a => a.st === "already" || a.ok > 0), fresh = came.filter(a => a.st !== "already" && a.ok > (a.had || 0));
+  const lost = q.albums.filter(a => a.st === "failed" && !(a.ok > 0)), bad = came.reduce((n, a) => n + (a.bad || []).length, 0);
+  const s = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+  return [!fresh.length ? (q.title || "It") + " was already in your Library" : came.length === 1 ? (q.title || came[0].label) + " is in your Library" : s(came.length, "game") + " are in your Library",
+    bad ? s(bad, "song") + " couldn't be read" : "",
+    lost.length === 1 ? lost[0].label + ": " + impPlainGame(lost[0]) : lost.length ? s(lost.length, "file") + " couldn't be read" : "",
+    q.trash && q.trash.length ? "the old version is in Settings" : ""].filter(Boolean).join(" · ");
+}
+// a MIDI handed over: it is kept already (hub.js localMidiKeep), so it plays. had: it was in the Library before
+export function playerHandMidi(key, had) { if (!had) playerAdded("midi " + key, "loc:" + folderOf(key)); return playerHandPlay(null, folderOf(key), key); }
+function playerAdded(q, id) { // the Library's JUST ADDED: this import's games, in place of the last one's
+  const was = S.player.added;
+  if (was && was.q === q && was.ids.includes(id)) return;
+  frontAddedNote(id); // the front page's Newly added
+  S.player.added = was && was.q === q ? {q, ids: was.ids.concat(id)} : {q, ids: [id]};
+  try { localStorage.setItem(PREF + "added", JSON.stringify(S.player.added)); } catch (err) { /* private mode: until the app closes */ }
+}
 export function playerPlayFailed(err) {
   if (songErrRaw(err)) { logDebug("play failed: " + err.message); setInfo("This song " + (songErrLost(err) ? SONG_NOT_LOADED : SONG_CANT_PLAY)); return; }
   setInfo("couldn't play: " + (err && err.message || err));
@@ -395,7 +463,7 @@ export function playerQueueFromCurrent() { // Prev/Next with no run (after a rel
   const listed = !!fromList && fromList.some(([, p]) => p === S.currentPath);
   // the lists not read yet (Next right after a relaunch): this run is the game's, but the stored source stays — the
   // playlist is still his once the store answers (review: a Next before kvOpen forgot it for good)
-  if (!listed) { if (listsLoaded()) playerQueueSrcSet({kind: "game"}); else S.player.queueSrc = {kind: "game"}; }
+  if (!listed) { const src = {kind: "game", ...((S.player.queueSrc || {}).home ? {home: true} : {})}; if (listsLoaded()) playerQueueSrcSet(src); else S.player.queueSrc = src; }
   const songs = listed ? fromList : playerListOf(g, S.currentPath); // an effect: the effects (from song 1 skipped song 1, review S3)
   const at = songs.findIndex(([, p]) => p === S.currentPath);
   S.player.queueOrig = songs.map(s => [s[0], s[1]]);
@@ -406,7 +474,7 @@ export function playerQueueFromCurrent() { // Prev/Next with no run (after a rel
 }
 // ---- a playlist or Favorites as the queue (retro-player#14; the store is ./lists.js)
 export function playerQueueSrcSet(src) {
-  S.player.queueSrc = src && ["game", "list", "fav", "one"].includes(src.kind) ? {kind: src.kind, ...(src.id ? {id: src.id} : {})} : {kind: "game"};
+  S.player.queueSrc = src && ["game", "list", "fav", "one"].includes(src.kind) ? {kind: src.kind, ...(src.id ? {id: src.id} : {}), ...(src.home ? {home: true} : {})} : {kind: "game"}; // home: started from the front page (./front.js), where the bar's list button goes back to
   try { localStorage.setItem(PREF + "qsrc", JSON.stringify(S.player.queueSrc)); } catch (err) { /* full or private: this launch only */ }
 }
 // the songs a source plays now, [[title, path]] in its order (hidden entries left out); null for a game, or a playlist that went
@@ -666,6 +734,7 @@ export function playerSheetSync() { // safe to call at any time; an observer cal
   const was = S.player.sheetMode, on = sh.classList.contains("on"), tablet = S.player.layout === "tablet";
   const mode = !on || !tablet ? "" : PLAYER_SIDE_TABS.includes(S.player.tab) ? "side" : "page";
   S.player.sheetMode = mode;
+  if (S.player.started && mode !== "side") frontLeave(on ? S.player.tab : ""); // the next start comes back to the Library when he left it open
   sh.dataset.tab = S.player.tab;
   if (tablet && mode === "side") playerSideSet(S.player.tab);
   else if (tablet && !on && was === "side") playerSideSet(null); // put away by hand
@@ -1538,6 +1607,8 @@ export function playerLibraryOpen() { // the bar's Library: a song playing opens
   playerPrefsSave();
   playerSheetOpen("library");
 }
+export function playerLibraryAll() { S.player.libGame = null; S.player.libFrom = null; S.player.search = ""; playerPrefsSave(); playerSheetOpen("library"); } // the front page's "All … games in your Library"
+export function playerGameMenuHold(el, g) { return playerLongPress(el, () => playerMenuOpen(g, el)); } // a cover on the front page: the same list a Library row opens
 export function playerShuffleGame(g) { playerSetShuffle(true); return playerQueueStart(g.songs, Math.floor(Math.random() * g.songs.length)); }
 // ---- the "…" list: an in-app sheet (never a system dialog) — from the bottom on a phone, a small panel on an iPad
 export function playerMenuItems(g) {
@@ -1753,6 +1824,7 @@ export function playerImportTap() { // ＋ Import: files, or a folder where one 
     {label: "Import a folder…", icon: PICO.folder, run: () => pickFolder()},
   ], "Import", $("playerimport"));
 }
+export const PLAYER_ADDED_SHOWN = 4; // JUST ADDED's rows: a folder of forty games must not push the Library off the screen
 function renderLibrary(body) {
   const games = playerGames();
   if (S.player.libGame === PLAYER_MOST) { S.covers.pick = null; S.player.mark = null; renderMostPage(body, games); return; } // Library › Most played
@@ -1851,13 +1923,13 @@ function renderLibrary(body) {
   S.player.cloudBox = cloudBox;
   const cur = S.currentPath ? gameOfPath(games, S.currentPath) : null;
   const byId = new Map(games.map(g => [g.id, g]));
-  const gameRow = shown => {
+  const gameRow = (shown, added) => { // added: in JUST ADDED, where "Playing" stands only while it does (opened again tomorrow, it is what to find, not what plays)
     const g = byId.get(shown.id) || shown, isCur = !!cur && g.id === cur.id; // the whole game, not a search's cut of it
     const row = document.createElement("div"); row.className = "psrow" + (isCur ? " now" : "");
-    if (g.id === S.player.libAt) atRow = row;
+    if (g.id === S.player.libAt) atRow = atRow || row; // a game just added is listed twice: the one on top
     const main = document.createElement("button"); main.className = "psrowmain";
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
-    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, metaLine(g, isCur, "psrowmeta"));
+    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, metaLine(g, isCur && (!added || S.playing), "psrowmeta"));
     if (shown.creditAll) { const why = document.createElement("span"); why.className = "psrowmeta psrowwhy"; why.textContent = "Music by " + shown.creditAll; tx.appendChild(why); } // a search found the whole game by its composer
     main.append(coverEl(g), tx);
     const wasLong = playerLongPress(main, () => playerMenuOpen(g, main));
@@ -1883,7 +1955,7 @@ function renderLibrary(body) {
     }
   };
   const renderList = () => {
-    list.innerHTML = ""; sysHeads.clear(); sysMarks.clear(); foldAll.style.display = "none";
+    list.innerHTML = ""; atRow = null; sysHeads.clear(); sysMarks.clear(); foldAll.style.display = "none";
     jump.innerHTML = ""; chips.clear(); jump.style.display = "none"; jumpAt.lit = null;
     const q = (S.player.search || "").trim();
     list.classList.toggle("psgrid", (["list", "grid"].includes(S.player.libView) ? S.player.libView : viewDrawn) === "grid" && !(q && !playerSystemQuery(q.toLowerCase().replace(/\s+/g, " ")))); // a text search lists rows: its song hits sit under their game
@@ -1897,6 +1969,13 @@ function renderLibrary(body) {
     const more = () => { if (!inDiscover.length) return; list.appendChild(head("IN DISCOVER")); for (const t of inDiscover) list.appendChild(psSongRow("", t.title, discoverMaker(t), () => discoverPlay(discoverBySystem().find(g => g.tracks.includes(t)).tracks, t.path), t.path === S.currentPath)).classList.add("pshit"); };
     if (!shown.length) { if (inDiscover.length) more(); else list.appendChild(playerEmpty(sysWord("list.nomatch"), "No match for “" + S.player.search.trim() + "”. Try part of a game, song or composer’s name.")); return; }
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
+    // what he brought in last stands on top until something newer comes; it is in its own place below as well
+    const added = S.player.search ? [] : ((S.player.added && S.player.added.ids) || []).map(id => byId.get(id)).filter(Boolean);
+    if (added.length) {
+      const h = head(added.length > PLAYER_ADDED_SHOWN ? "JUST ADDED · " + added.length + " GAMES" : "JUST ADDED"); h.id = "playeradded"; list.appendChild(h);
+      for (const g of added.slice(0, PLAYER_ADDED_SHOWN)) gameRow(g, true);
+      if (!recent.length && !S.player.bySystem) list.appendChild(head("ALL GAMES"));
+    }
     if (!S.player.search && recent.length) {
       list.appendChild(head("RECENT"));
       for (const p of recent) { // an effect plays in its effects
@@ -2953,7 +3032,8 @@ export function initPlayer1() {
   // every game and song button of a sheet nobody could see — the thread was busy and WebKit dropped taps on the
   // import screen as hovers over changing content (Josh, iPad, 2026-11-29: "every fifth or tenth click"). Done
   // opens the Library, which draws it then.
-  jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
+  const libShown = () => $("playersheet").classList.contains("on") && (S.player.tab === "library" || S.player.tab === "discover" && !S.discover.page); // the front page lists the same games
+  jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if (libShown()) playerSheetRender(); });
   window.addEventListener("nr-inbox-changed", () => { if ((!S.impQueue || S.impQueue.done) && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }); // the Import folder's lines
   // the footer (where setInfo writes) is hidden here: its line shows under the bar instead; the same tick keeps the
   // bar and the lock screen current and starts "Capture all" the moment a chip import opens (one tap from Files to music)
@@ -2974,7 +3054,7 @@ export function initPlayer1() {
     listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
     if (S.impSwap && !S.blind.quiet) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
-    if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
+    if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (S.player.tab === "discover") frontMark(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
     else playerSideRefresh(); // a voice muted in Scopes or in the notes
     lastWaiting = !!play.waiting;
@@ -2988,15 +3068,26 @@ export function initPlayer1() {
     .then(() => impCreditsBackfill()).then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}); }), 3000); // then the composer credits (capture.js impCreditsBackfill: only while the song store is live)
   // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
   // and when another tab of the web player changed the list
-  const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
+  const libRedraw = () => { if (libShown() && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
   kvOpen().then(libRedraw);
   initCovers1(kvOpen()); // box art: the rows load once the song store answers, then one scan (./covers.js)
   songLSOnRemote(libRedraw);
   if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", playerLayout); document.addEventListener("visibilitychange", () => { if (!document.hidden) playerLayout(); }); }
-  let firstRun = false; try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
-  if (firstRun) { S.discover.fresh = true; // a fresh device: Discover is the first screen, music one tap away (retro-player#28); the Library when it did not load
-    const t0 = Date.now();
-    const tryOpen = () => { if ($("playersheet").classList.contains("on")) return; /* he already opened it himself */ if (S.discover.cat) playerSheetOpen("discover"); else if (S.discover.failed || Date.now() - t0 > 4000) playerSheetOpen("library"); else setTimeout(tryOpen, 150); };
-    setTimeout(tryOpen, 300);
-  } else if (S.player.layout === "tablet" && S.player.side) playerSheetOpen(S.player.side); // reopen what was open: the column beside the notes
+  // A start plays nothing, so it shows covers (retro-player#24): the front page (Discover's tab), or the Library or
+  // Playlists when that was open as the app was left. The last song waits in the strip under it, and on an iPad the column
+  // beside the notes comes back as the page closes. It opens once, with the Library known (the song store and the
+  // catalog), so nothing jumps; not over music that started meanwhile or over an import
+  try { S.discover.fresh = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { S.discover.fresh = true; } // private mode; fresh: the open song is not one he chose
+  const t0 = Date.now(), first = frontStart(S.discover.fresh ? "" : frontLeft());
+  const tryOpen = () => {
+    const late = Date.now() - t0 > 4000, known = songLS.ready() && S.bootMarks.catalog != null && (S.discover.cat || S.discover.failed);
+    if (!known && !late) { setTimeout(tryOpen, 60); return; }
+    S.player.started = true;
+    const cur = S.currentPath ? playerGameOf(S.currentPath) : null;
+    if (cur && !cur.local && !listenRow(S.currentPath)) S.discover.fresh = true; // the app's own song, never heard: it was opened by an earlier start, not by him, so the strip does not offer it
+    playerBar();
+    if ($("playersheet").classList.contains("on") || S.playing || play.waiting || (S.albumRun && S.albumRun.album === "queue") || impRunning()) return; // he, or a file handed over, was first ("queue": a run started here, not one the boot armed again)
+    playerSheetOpen(first === "discover" && !S.discover.cat ? "library" : first);
+  };
+  setTimeout(tryOpen, 60);
 }
