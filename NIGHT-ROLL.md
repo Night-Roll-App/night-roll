@@ -6693,6 +6693,38 @@ tests/spc-render.test.mjs "KON wins over a KOFF bit…", tests/import-audit.test
 (scoring on synthetic signals; the real DQ/Dracula X rips when present, CI
 skips).
 
+## The tempo a capture writes (tools/nsf/notes.mjs findBeat, fitTiming) — 2026-12-25
+
+NES, Game Boy, SNES and FM files hold no tempo, so the capture reads it from
+the note starts (to-do #2861; the study is nr
+`docs/plans/2026-12-24-find-the-beat.md`). `fitTiming(events, frameSec)` is the
+one place it is decided: `{bpm, sure, snap, tempoMap, shifts}`; the capture returns
+`sure` as `tempoSure`. Sequence consoles (N64, PS1, PS2) never come here.
+
+- `findBeat` finds the step the notes keep (the longest one whose lines hold 80%
+  of the note weight within 21 ms and 40 points more than scattered notes would
+  reach; runs of tiny notes in one voice count once, drums not at all; a whole
+  number of frames when that holds as much). How well the music repeats then
+  says twos (1, 2, 4 steps a quarter) or threes (3, 6), between 60 and 200 bpm,
+  and of those the tempo nearest 120 is written. No per-game table.
+- Not sure: no step holds, so the file says a neutral 120 and the notes keep the
+  chip's timing; or 3 steps against 4 is a draw, and the likelier one is written.
+- `shifts` (`tempoShifts` in the capture): two 12 s stretches keep clear but unrelated
+  beats. The import row then says "raw timing (tempo shifts)";
+  any other raw song says "raw timing (no clear beat)".
+- `fitBpm` is only for a tempo that is already known (a transcription's, in
+  `dump-all.mjs`). As a cold guess it could not leave 102 to 138 bpm, and it
+  wrote about 300 wherever nothing fitted: whole-frame starts miss a 3-frame
+  grid by 2/9 of a step on average and every other grid by 1/4.
+
+Measured on driver-timed songs with the tempo hidden (songs not used for tuning,
+278): right 73 before, 180 after; wrong 72 before, 9 after; half or double 25
+before, 79 after; not sure 108 before, 10 after. The same songs moved to
+whole-frame tempos, as most NES drivers play (265): right 136 before, 194
+after; wrong 61 before, 10 after. Twice or half is the usual miss and keeps
+every line. A stored capture changes only when it is imported
+again. Tests: tests/capture-tempo.test.mjs.
+
 ## Tempo maps for drivers that change speed (tools/nsf/notes.mjs fitTempoMap) — 2026-12-05
 
 Josh #1931 (Retro Player): Metal Storm's final boss "gets faster and faster …
@@ -6703,10 +6735,8 @@ same rows, played faster. The capture wrote ONE tempo (128.68 bpm, the 7-frame
 section's) with raw timing, so the bass went from 8 notes a bar to 16 while
 every bar lasted 1.87 s.
 
-`captureChipTrack` now asks `fitTempoMap(events, frameSec, bpm)` whenever the
-snap gate fails or the fitted 16th is 4.5 frames or less (the gate's 1.6 frames
-holds anything there; a script that sped up 15/12/10 frames fitted "300 bpm"
-and snapped). From the onsets alone (no driver or game table) it walks runs:
+The capture (`fitTiming`, below) asks `fitTempoMap(events, frameSec, bpm)`
+whenever the snap gate fails: no one grid holds the notes. From the onsets alone (no driver or game table) it walks runs:
 a run's grid is the subdivision of its 16-onset window's coarsest grid nearest
 the current 16th, held while the onsets sit on it (tolerance 0.13 × the grid,
 0.75–1.6 frames). A run whose grid is the current 16th × 1, 2, 3, 4, 3/2, 4/3

@@ -1,0 +1,2 @@
+- Importing a NES, Game Boy, SNES or FM song: its tempo is read from the notes, so a song at 80 or 150 bpm is no longer written near 120, and none gets a made-up 300. Where no beat can be found the song says 120 and its notes keep the console's timing. Songs you already have keep their tempo until you import them again.
+- The import list says why a song kept the console's own timing: the tempo shifts, or there is no clear beat.
