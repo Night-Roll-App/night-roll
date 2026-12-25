@@ -381,12 +381,12 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   const row = n => `(() => { ${walk} return find(document.getElementById("playerbody"), "psrow")[${n}]; })()`;
   app.run(`${row(0)}.children[1].click()`); // the … of Sky Quest
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true);
-  assert.deepEqual(menu(), ["Play", "Shuffle", "Composer…", "# Song order", "Game order✓ [true]", "A–Z [false]", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this iPhone…"]);
+  assert.deepEqual(menu(), ["Play", "Shuffle", "Open in Night Roll…", "Composer…", "# Song order", "Game order✓ [true]", "A–Z [false]", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this iPhone…"]);
   assert.equal(app.run('document.getElementById("playermenulabel").textContent'), "More for Sky Quest");
   app.run('playerMenuClose()');
-  // the starters (not imported, no game order): Play and Shuffle only
+  // the starters (not imported, no game order): Play, Shuffle and Open in Night Roll only
   app.run(`${row(1)}.children[1].click()`);
-  assert.deepEqual(menu(), ["Play", "Shuffle"]);
+  assert.deepEqual(menu(), ["Play", "Shuffle", "Open in Night Roll"]);
   assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), true, "the page under the … list is inert while it is open");
   assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "the dialog that holds the list is never hidden from VoiceOver");
   app.run('playerMenuClose()');
@@ -450,7 +450,7 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   assert.equal(app.run("S.albumOrderPref"), "az");
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "a choice closes the list");
   app.run(`${row(0)}.children[1].click()`);
-  assert.deepEqual(menu().slice(4, 6), ["Game order [false]", "A–Z✓ [true]"]);
+  assert.deepEqual(menu().slice(5, 7), ["Game order [false]", "A–Z✓ [true]"]);
   app.run('setAlbumOrderPref("game"); playerMenuClose()');
   // Remove: an appConfirm first; Keep leaves the game, Remove takes it
   app.run("S.asks = []; appConfirm = (...a) => new Promise(res => S.asks.push({a, res}))");
@@ -595,7 +595,7 @@ test("Library … list is one modal with the sheet: inside #playersheet, focus g
   assert.equal(app.run('document.getElementById("playerpage").hasAttribute("inert")'), true, "the page under the list is inert");
   assert.equal(app.run('document.getElementById("playersheet").getAttribute("aria-hidden")'), null, "the dialog is not hidden");
   assert.equal(app.run('document.getElementById("playermenu").getAttribute("aria-hidden")'), null);
-  assert.deepEqual(j(app.run('document.getElementById("playermenubody").children.map(c => [c.getAttribute("role"), c.getAttribute("aria-hidden"), c.hasAttribute("inert")])')), [["menuitem", null, false], ["menuitem", null, false]], "its lines are menu items, none hidden");
+  assert.deepEqual(j(app.run('document.getElementById("playermenubody").children.map(c => [c.getAttribute("role"), c.getAttribute("aria-hidden"), c.hasAttribute("inert")])')), [["menuitem", null, false], ["menuitem", null, false], ["menuitem", null, false]], "its lines are menu items, none hidden");
   assert.equal(app.run(`S.player.menuFrom === ${more}`), true, "it remembers the … button");
   // ✕ / a choice (playerMenuClose): inert off first, then focus back on the … button
   app.run('playerMenuClose()');
