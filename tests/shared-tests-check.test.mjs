@@ -132,6 +132,20 @@ test("shared check: a good repo passes; a misspelt row, a stale page or song, a 
   } finally { r.done(); }
 });
 
+test("shared check: once the iPad has a driver, its test class has a line for every test", () => {
+  const r = repo("ipad"), swift = join(r.d, "Tests/UI/SharedUITests.swift");
+  try {
+    assert.equal(existsSync(swift), false);
+    put(r.d, "Tests/UI/SharedDriver.swift", "class SharedDriver {}");
+    assert.match(r.bad(), /Tests\/UI\/SharedUITests\.swift is out of date: run node tools\/shared-tests\.mjs make/);
+    T.make(r.d);
+    assert.equal(r.bad(), "");
+    assert.match(readFileSync(swift, "utf8"), /func test_it_plays\(\) throws \{ try play\("it-plays"\) \}/);
+    put(r.d, "parity/tests/it-stops.json", { ...PLAY, name: "It stops" });
+    assert.match(r.bad(), /SharedUITests\.swift is out of date/);
+  } finally { r.done(); }
+});
+
 test("shared check: the two repos' copies are compared, every file under parity/", () => {
   const w = repo("web"), i = repo("ipad");
   try {
