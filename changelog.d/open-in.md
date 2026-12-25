@@ -1,0 +1,1 @@
+- Retro Player: want the notes of a tune? **Open in Night Roll** is in every song's … list, and in a game's, which asks which song. On an iPad with Night Roll the song opens there, ready to export as sheet music, tab or MIDI; the song here stays as it is. Without Night Roll one short note says what it does, with its App Store page.

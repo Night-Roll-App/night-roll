@@ -1,0 +1,589 @@
+{
+ "about": "What Retro Player hands to Night Roll (retro-player#31), made-up tunes. night-roll tests/open-in.test.mjs makes note and midi from draft; night-roll-ipad Tests/HandedOverRetroTests.swift keeps them as kept says. The same bytes in both repos: change both or neither.",
+ "link": "nightroll://song/<number>",
+ "songs": [
+  {
+   "is": "a song of an imported game",
+   "key": "albums/nes/paper-lantern/market-morning.mid",
+   "title": "Market Morning",
+   "gameTitle": "Paper Lantern",
+   "draft": {
+    "ppq": 480,
+    "timesig": [
+     4,
+     4
+    ],
+    "tempos": [
+     {
+      "tick": 0,
+      "usq": 500000
+     }
+    ],
+    "tracks": [
+     {
+      "name": "pulse1",
+      "notes": [
+       {
+        "t": 0,
+        "d": 180,
+        "p": 64,
+        "v": 90,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 240,
+        "d": 180,
+        "p": 66,
+        "v": 89,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 480,
+        "d": 180,
+        "p": 68,
+        "v": 88,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 720,
+        "d": 180,
+        "p": 71,
+        "v": 90,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 960,
+        "d": 180,
+        "p": 68,
+        "v": 89,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 1200,
+        "d": 180,
+        "p": 66,
+        "v": 88,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 1440,
+        "d": 180,
+        "p": 64,
+        "v": 90,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 1680,
+        "d": 180,
+        "p": 59,
+        "v": 89,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 1920,
+        "d": 180,
+        "p": 64,
+        "v": 88,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 2160,
+        "d": 180,
+        "p": 66,
+        "v": 90,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 2400,
+        "d": 180,
+        "p": 68,
+        "v": 89,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 2640,
+        "d": 180,
+        "p": 71,
+        "v": 88,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 2880,
+        "d": 180,
+        "p": 68,
+        "v": 90,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 3120,
+        "d": 180,
+        "p": 66,
+        "v": 89,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 3360,
+        "d": 180,
+        "p": 64,
+        "v": 88,
+        "ch": 0,
+        "duty": 2
+       },
+       {
+        "t": 3600,
+        "d": 180,
+        "p": 59,
+        "v": 90,
+        "ch": 0,
+        "duty": 2
+       }
+      ]
+     },
+     {
+      "name": "pulse2",
+      "notes": [
+       {
+        "t": 0,
+        "d": 360,
+        "p": 60,
+        "v": 90,
+        "ch": 1
+       },
+       {
+        "t": 480,
+        "d": 360,
+        "p": 62,
+        "v": 89,
+        "ch": 1
+       },
+       {
+        "t": 960,
+        "d": 360,
+        "p": 64,
+        "v": 88,
+        "ch": 1
+       },
+       {
+        "t": 1440,
+        "d": 360,
+        "p": 67,
+        "v": 90,
+        "ch": 1
+       },
+       {
+        "t": 1920,
+        "d": 360,
+        "p": 64,
+        "v": 89,
+        "ch": 1
+       },
+       {
+        "t": 2400,
+        "d": 360,
+        "p": 62,
+        "v": 88,
+        "ch": 1
+       },
+       {
+        "t": 2880,
+        "d": 360,
+        "p": 60,
+        "v": 90,
+        "ch": 1
+       },
+       {
+        "t": 3360,
+        "d": 360,
+        "p": 55,
+        "v": 89,
+        "ch": 1
+       }
+      ]
+     },
+     {
+      "name": "triangle",
+      "notes": [
+       {
+        "t": 0,
+        "d": 360,
+        "p": 40,
+        "v": 90,
+        "ch": 2
+       },
+       {
+        "t": 480,
+        "d": 360,
+        "p": 42,
+        "v": 89,
+        "ch": 2
+       },
+       {
+        "t": 960,
+        "d": 360,
+        "p": 44,
+        "v": 88,
+        "ch": 2
+       },
+       {
+        "t": 1440,
+        "d": 360,
+        "p": 47,
+        "v": 90,
+        "ch": 2
+       },
+       {
+        "t": 1920,
+        "d": 360,
+        "p": 44,
+        "v": 89,
+        "ch": 2
+       },
+       {
+        "t": 2400,
+        "d": 360,
+        "p": 42,
+        "v": 88,
+        "ch": 2
+       },
+       {
+        "t": 2880,
+        "d": 360,
+        "p": 40,
+        "v": 90,
+        "ch": 2
+       },
+       {
+        "t": 3360,
+        "d": 360,
+        "p": 35,
+        "v": 89,
+        "ch": 2
+       }
+      ]
+     }
+    ]
+   },
+   "note": {
+    "format": 1,
+    "from": "Retro Player",
+    "title": "Market Morning",
+    "game": {
+     "title": "Paper Lantern",
+     "kind": "nsf"
+    }
+   },
+   "kept": {
+    "path": "albums/nes/paper-lantern/market-morning.mid",
+    "under": "Paper Lantern",
+    "tracks": [
+     [
+      "pulse1",
+      16
+     ],
+     [
+      "pulse2",
+      8
+     ],
+     [
+      "triangle",
+      8
+     ]
+    ]
+   },
+   "midi": "TVRoZAAAAAYAAQAEAeBNVHJrAAAAEwD/UQMHoSAA/1gEBAIYCAD/LwBNVHJrAAAAogD/AwZwdWxzZTEAsEYCAJBAWoE0gEBAPJBCWYE0gEJAPJBEWIE0gERAPJBHWoE0gEdAPJBEWYE0gERAPJBCWIE0gEJAPJBAWoE0gEBAPJA7WYE0gDtAPJBAWIE0gEBAPJBCWoE0gEJAPJBEWYE0gERAPJBHWIE0gEdAPJBEWoE0gERAPJBCWYE0gEJAPJBAWIE0gEBAPJA7WoE0gDtAAP8vAE1UcmsAAABWAP8DBnB1bHNlMgCRPFqCaIE8QHiRPlmCaIE+QHiRQFiCaIFAQHiRQ1qCaIFDQHiRQFmCaIFAQHiRPliCaIE+QHiRPFqCaIE8QHiRN1mCaIE3QAD/LwBNVHJrAAAAWAD/Awh0cmlhbmdsZQCSKFqCaIIoQHiSKlmCaIIqQHiSLFiCaIIsQHiSL1qCaIIvQHiSLFmCaIIsQHiSKliCaIIqQHiSKFqCaIIoQHiSI1mCaIIjQAD/LwA="
+  },
+  {
+   "is": "one of the FM kind",
+   "key": "albums/genesis/tide-runner/harbor.mid",
+   "title": "Harbor",
+   "gameTitle": "Tide Runner",
+   "draft": {
+    "ppq": 480,
+    "timesig": [
+     4,
+     4
+    ],
+    "tempos": [
+     {
+      "tick": 0,
+      "usq": 500000
+     }
+    ],
+    "tracks": [
+     {
+      "name": "FM1",
+      "notes": [
+       {
+        "t": 0,
+        "d": 180,
+        "p": 62,
+        "v": 90,
+        "ch": 0
+       },
+       {
+        "t": 240,
+        "d": 180,
+        "p": 64,
+        "v": 89,
+        "ch": 0
+       },
+       {
+        "t": 480,
+        "d": 180,
+        "p": 66,
+        "v": 88,
+        "ch": 0
+       },
+       {
+        "t": 720,
+        "d": 180,
+        "p": 69,
+        "v": 90,
+        "ch": 0
+       },
+       {
+        "t": 960,
+        "d": 180,
+        "p": 66,
+        "v": 89,
+        "ch": 0
+       },
+       {
+        "t": 1200,
+        "d": 180,
+        "p": 64,
+        "v": 88,
+        "ch": 0
+       },
+       {
+        "t": 1440,
+        "d": 180,
+        "p": 62,
+        "v": 90,
+        "ch": 0
+       },
+       {
+        "t": 1680,
+        "d": 180,
+        "p": 57,
+        "v": 89,
+        "ch": 0
+       },
+       {
+        "t": 1920,
+        "d": 180,
+        "p": 62,
+        "v": 88,
+        "ch": 0
+       },
+       {
+        "t": 2160,
+        "d": 180,
+        "p": 64,
+        "v": 90,
+        "ch": 0
+       },
+       {
+        "t": 2400,
+        "d": 180,
+        "p": 66,
+        "v": 89,
+        "ch": 0
+       },
+       {
+        "t": 2640,
+        "d": 180,
+        "p": 69,
+        "v": 88,
+        "ch": 0
+       }
+      ]
+     },
+     {
+      "name": "FM2",
+      "notes": [
+       {
+        "t": 0,
+        "d": 360,
+        "p": 45,
+        "v": 90,
+        "ch": 1
+       },
+       {
+        "t": 480,
+        "d": 360,
+        "p": 47,
+        "v": 89,
+        "ch": 1
+       },
+       {
+        "t": 960,
+        "d": 360,
+        "p": 49,
+        "v": 88,
+        "ch": 1
+       },
+       {
+        "t": 1440,
+        "d": 360,
+        "p": 52,
+        "v": 90,
+        "ch": 1
+       },
+       {
+        "t": 1920,
+        "d": 360,
+        "p": 49,
+        "v": 89,
+        "ch": 1
+       },
+       {
+        "t": 2400,
+        "d": 360,
+        "p": 47,
+        "v": 88,
+        "ch": 1
+       }
+      ]
+     }
+    ]
+   },
+   "note": {
+    "format": 1,
+    "from": "Retro Player",
+    "title": "Harbor",
+    "game": {
+     "title": "Tide Runner",
+     "kind": "vgm"
+    }
+   },
+   "kept": {
+    "path": "albums/genesis/tide-runner/harbor.mid",
+    "under": "Tide Runner",
+    "tracks": [
+     [
+      "FM1",
+      12
+     ],
+     [
+      "FM2",
+      6
+     ]
+    ]
+   },
+   "midi": "TVRoZAAAAAYAAQADAeBNVHJrAAAAEwD/UQMHoSAA/1gEBAIYCAD/LwBNVHJrAAAAdwD/AwNGTTEAkD5agTSAPkA8kEBZgTSAQEA8kEJYgTSAQkA8kEVagTSARUA8kEJZgTSAQkA8kEBYgTSAQEA8kD5agTSAPkA8kDlZgTSAOUA8kD5YgTSAPkA8kEBagTSAQEA8kEJZgTSAQkA8kEVYgTSARUAA/y8ATVRyawAAAEEA/wMDRk0yAJEtWoJogS1AeJEvWYJogS9AeJExWIJogTFAeJE0WoJogTRAeJExWYJogTFAeJEvWIJogS9AAP8vAA=="
+  },
+  {
+   "is": "a MIDI file he imported: from no game's own file",
+   "key": "albums/imports/evening-set/first-snow.mid",
+   "title": "First Snow",
+   "gameTitle": "Evening Set",
+   "draft": {
+    "ppq": 480,
+    "timesig": [
+     4,
+     4
+    ],
+    "tempos": [
+     {
+      "tick": 0,
+      "usq": 500000
+     }
+    ],
+    "tracks": [
+     {
+      "name": "Piano",
+      "notes": [
+       {
+        "t": 0,
+        "d": 360,
+        "p": 60,
+        "v": 90,
+        "ch": 0
+       },
+       {
+        "t": 480,
+        "d": 360,
+        "p": 62,
+        "v": 89,
+        "ch": 0
+       },
+       {
+        "t": 960,
+        "d": 360,
+        "p": 64,
+        "v": 88,
+        "ch": 0
+       },
+       {
+        "t": 1440,
+        "d": 360,
+        "p": 67,
+        "v": 90,
+        "ch": 0
+       },
+       {
+        "t": 1920,
+        "d": 360,
+        "p": 64,
+        "v": 89,
+        "ch": 0
+       },
+       {
+        "t": 2400,
+        "d": 360,
+        "p": 62,
+        "v": 88,
+        "ch": 0
+       },
+       {
+        "t": 2880,
+        "d": 360,
+        "p": 60,
+        "v": 90,
+        "ch": 0
+       },
+       {
+        "t": 3360,
+        "d": 360,
+        "p": 55,
+        "v": 89,
+        "ch": 0
+       }
+      ]
+     }
+    ]
+   },
+   "note": {
+    "format": 1,
+    "from": "Retro Player",
+    "title": "First Snow"
+   },
+   "kept": {
+    "path": "albums/from-retro-player/first-snow.mid",
+    "under": "From Retro Player",
+    "tracks": [
+     [
+      "Piano",
+      8
+     ]
+    ]
+   },
+   "midi": "TVRoZAAAAAYAAQACAeBNVHJrAAAAEwD/UQMHoSAA/1gEBAIYCAD/LwBNVHJrAAAAVQD/AwVQaWFubwCQPFqCaIA8QHiQPlmCaIA+QHiQQFiCaIBAQHiQQ1qCaIBDQHiQQFmCaIBAQHiQPliCaIA+QHiQPFqCaIA8QHiQN1mCaIA3QAD/LwA="
+  }
+ ]
+}

@@ -154,6 +154,7 @@ import * as uiMixer from "./ui/mixer.js";
 import * as uiVoiceMenu from "./ui/voice-menu.js";
 import * as uiNotes from "./ui/notes.js";
 import * as uiMoreApps from "./ui/more-apps.js";
+import * as playerOpenIn from "./player/open-in.js";
 import * as uiNoteEditor from "./ui/note-editor.js";
 import * as uiStudySheet from "./ui/study-sheet.js";
 import * as uiCoachSheet from "./ui/coach-sheet.js";
@@ -198,7 +199,7 @@ export function exposeGlobals() {
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputMic, inputKeyboard,
                      askBackend, askRelay, askConnect, askConnectProviders, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory, askPush, uiMacDictation,
-                     uiChrome, uiTrackbar, uiMixer, uiVoiceMenu, uiNotes, uiMoreApps, uiNoteEditor, uiStudySheet, uiCoachSheet, modelCoachComments, uiSheets, uiWm, uiVellane,
+                     uiChrome, uiTrackbar, uiMixer, uiVoiceMenu, uiNotes, uiMoreApps, playerOpenIn, uiNoteEditor, uiStudySheet, uiCoachSheet, modelCoachComments, uiSheets, uiWm, uiVellane,
                      sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionSaveAudit, sessionExportScore, exportMusicxml, exportTab, platformExportCore, platformZipWrite, audioStems, sessionExportAudio, uiPerf, platformSw,
                      hooks, wire };
   for (const ns of Object.values(MODULES)) {

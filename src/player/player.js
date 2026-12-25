@@ -56,6 +56,7 @@ import { discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discov
 import { renderFind, findRedraw, findTyping, findClose, findArrived, findTitleOf, findUnlink, findMenuItem, findLandedLine } from "./find.js";
 import { laneNames } from "./lanes.js";
 import { blindYield, blindOpen } from "./blind.js";
+import { openInMenuItem, openInCurrent } from "./open-in.js";
 import { frontAddedNote, frontStart, frontLeft, frontLeave } from "./front.js";
 import { coverArtSet, coverFill, coverForget, coverMenuItems, coversSettingsBlock, coversScan, coverPickRender, initCovers1, coversRetryDue, coverStripEl, coverAltsOpen, coverArtData } from "./covers.js";
 
@@ -1254,6 +1255,7 @@ export function playerSearchTap() {
 // the bar's icon shapes (index.html), for buttons this module builds itself
 export const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>', up: '<path d="M12 20V5M6 11l6-6 6 6"/>', down: '<path d="M12 4v15M6 13l6 6 6-6"/>', mark: '<path d="M4 6h10M4 12h10M4 18h7M16 16l2 2 4-4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/>', pause: '<path class="pfill" d="M7 5h3v14H7zM14 5h3v14h-3z"/>', plus: '<path d="M12 5v14M5 12h14"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>', pencil: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>'};
 export function pico(paths) { return '<svg class="pico" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>"; }
 export function head(text) { const h = document.createElement("div"); h.className = "pshead"; h.textContent = text; return h; }
@@ -1686,6 +1688,7 @@ export function playerMenuItems(g) {
   const items = [
     {label: "Play", icon: PICO.play, run: () => playerQueueStart(g.songs, 0)},
     {label: "Shuffle", icon: PICO.shuffle, run: () => playerShuffleGame(g)},
+    ...openInMenuItem(g, null), // Open in Night Roll…: the notes, sheet music or MIDI of one of its songs (./open-in.js)
   ];
   if (g.local) items.push({label: "Composer…", icon: PICO.person, run: from => playerComposerOpen(g, null, from)}); // before the headed groups: it is none of them
   if (g.ordered) { // Game order | A–Z: one device-wide pref (Josh #1408), as the old switch inside each game was
@@ -1715,7 +1718,7 @@ export function playerTrackMenuItems(g, path) {
 export function playerSongMenuItems(g, path, ctx) {
   const fav = listIsFav(path), title = playerSongTitle(g, path);
   const items = [{label: fav ? "Remove from favorites" : "Add to favorites", icon: PICO.heart, run: () => playerFavTap(path, title)},
-    {label: "Add to playlist…", icon: PICO.plus, run: from => playerAddToListOpen(g, path, from)}];
+    {label: "Add to playlist…", icon: PICO.plus, run: from => playerAddToListOpen(g, path, from)}, ...openInMenuItem(g, path)];
   if (ctx && ctx.listId && listById(ctx.listId)) items.push({label: "Remove from this playlist", icon: PICO.trash, run: () => { playerListRemove(ctx.listId, path); playerSheetRender(); }}); // nothing is lost: the song stays in the Library
   if (discoverTrack(path)) items.push({label: discoverKept(path) ? "Take out of your Library" : "Keep in your Library", icon: discoverKept(path) ? PICO.trash : PICO.plus, run: () => { discoverKeepTap(path); }},
     {label: "Licence and source", icon: PICO.person, run: () => discoverOpenCredit(path)});
@@ -1744,13 +1747,14 @@ export function playerMenuShow(headEls, items, label, from) {
   if (!ov || !head || !body) return;
   head.innerHTML = ""; for (const el of headEls) head.appendChild(el);
   $("playermenulabel").textContent = label;
-  body.innerHTML = ""; body.setAttribute("role", "menu"); body.classList.remove("psform");
+  body.innerHTML = ""; body.setAttribute("role", "menu"); body.classList.remove("psform", "psnofield");
   let first = null;
   for (const it of items) {
     if (it.heading) { const h = document.createElement("div"); h.className = "psmenuhd"; h.textContent = it.heading; body.appendChild(h); continue; }
     const b = document.createElement("button"); b.className = "psmenuitem" + (it.cls ? " " + it.cls : "");
     b.setAttribute("role", it.checked === undefined ? "menuitem" : it.box ? "menuitemcheckbox" : "menuitemradio"); // box: a tick that turns on and off on its own (Add to playlist)
     if (it.checked !== undefined) b.setAttribute("aria-checked", String(it.checked));
+    if (it.why) b.disabled = true; // shown grey, with the reason under it
     if (it.text === undefined) b.innerHTML = (it.icon ? pico(it.icon) : "") + '<span class="psmilbl">' + it.label + "</span>" + (it.checked ? '<span class="pstick" aria-hidden="true">✓</span>' : ""); // labels are this module's own words, never a title
     else { // it.text, it.meta: words that are not ours (a playlist's name), set as text, never markup
       b.innerHTML = it.icon ? pico(it.icon) : "";
@@ -1759,9 +1763,10 @@ export function playerMenuShow(headEls, items, label, from) {
       if (it.checked) { const t = document.createElement("span"); t.className = "pstick"; t.setAttribute("aria-hidden", "true"); t.textContent = "✓"; b.appendChild(t); }
       b.setAttribute("aria-label", it.text + (it.meta ? ", " + it.meta : ""));
     }
+    if (it.why) { const w = document.createElement("span"); w.className = "psmiwhy"; w.textContent = it.why; b.appendChild(w); b.setAttribute("aria-label", (it.text || it.label) + ". " + it.why); }
     b.addEventListener("click", e => { if (e && e.detail > 0 && playerHoldLifting()) return; const from = S.player.menuFrom; playerMenuClose(); it.run(from); }); // the hold's own lift is not a choice (only a pointer's click, detail ≥ 1: Return, VoiceOver and a script's click() always choose) // from: a line that opens another sheet hands focus back to the same control
     body.appendChild(b);
-    if (!first) first = b;
+    if (!first && !it.why) first = b;
   }
   playerMenuUp(first, from);
 }
@@ -1795,7 +1800,7 @@ export function playerMenuPlace() {
   if (!r || !r.width) { ov.removeAttribute("data-at"); sh.style.left = sh.style.top = ""; return; } // the middle, as before
   const W = window.innerWidth, H = window.innerHeight, w = sh.offsetWidth, long = r.width > 160 && !from.closest(".pstools"); // a whole row: at the finger, not at its far end
   const px = Math.max(r.left, Math.min(r.right, S.player.pressX || r.left)) + w / 2;
-  const p = playerMenuSpot(long ? {left: r.left, right: px, top: r.top, bottom: r.bottom} : r, w, sh.offsetHeight, W, H, $("playermenubody").classList.contains("psform"));
+  const p = playerMenuSpot(long ? {left: r.left, right: px, top: r.top, bottom: r.bottom} : r, w, sh.offsetHeight, W, H, $("playermenubody").classList.contains("psform") && !$("playermenubody").classList.contains("psnofield")); // no field, no keyboard to stay clear of
   ov.setAttribute("data-at", "row"); sh.style.left = p.x + "px"; sh.style.top = p.y + "px";
 }
 function playerMenuStops() { // the open sheet's Tab stops, in order: ✕, then its lines or its form
@@ -2906,6 +2911,7 @@ export const PLAYER_HELP_ACTIONS = {
   show_most_played: {gloss: "Show Most played", run: () => playerMostOpen()},
   show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites
   show_playlists: {gloss: "Show Playlists", run: () => playerPlaylistsOpen(null)}, // the Playlists tab's list
+  open_in_night_roll: {gloss: "Open this song in Night Roll", run: () => openInCurrent()},
   show_blind_test: {gloss: "Open the blind test", run: () => blindOpen()},
   show_discover: {gloss: "Find a game", run: () => { S.discover.page = null; findClose(); playerSheetOpen("discover"); }},
   show_free_songs: {gloss: "Songs that come with the app", run: () => { S.discover.page = "list"; playerSheetOpen("settings"); }},

@@ -2006,6 +2006,11 @@
   .psmilbl { flex: 1 1 auto; overflow-wrap: anywhere; }
   .psmimeta { flex: none; font-size: 0.8125rem; color: var(--dim); } /* a line's grey count ("12 songs") beside its name */
   .pstick { color: var(--accent); font-size: 1.125rem; }
+  /* a line that cannot act (Open in Night Roll for a song that stays here): grey, the reason under it */
+  #playermenu .psmenuitem:disabled { flex-wrap: wrap; row-gap: 0; color: var(--dim); opacity: 1; }
+  .psmenuitem:disabled .psmilbl { flex-basis: calc(100% - 36px); }
+  .psmiwhy { flex: 0 0 100%; font-size: 0.875rem; color: var(--dim); }
+  .psmenuitem:disabled .pico + .psmilbl + .psmiwhy { padding-left: 36px; }
   #playermenu .psmenuitem.danger { color: #e66767; }
   .psmenuhd { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); padding: 14px 4px 4px; }
   /* "Composer…" (plan §4.5): a form in the "…" list's sheet — label, field, what the file says, Save | Use the file's | Cancel */
@@ -2013,6 +2018,9 @@
   .psformlabel { font-size: 0.9375rem; color: var(--text); }
   #playercomposer { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 1rem; } /* 16 px: iOS zooms the page into a smaller field */
   #playercomposer:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .psopenin { margin: 0; line-height: 1.4; }
+  .psnofield .psformbtns button { flex: 1 0 auto; } /* one row, or full width under each other */
+  #playermenu .psnofield .psformbtns button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   .psformhint { margin: 0; overflow-wrap: anywhere; }
   .psformbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .psformbtns button { min-height: 44px; padding: 8px 14px; border-radius: 10px; font-family: var(--sans); font-size: 1rem; }
