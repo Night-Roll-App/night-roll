@@ -1,0 +1,3 @@
+- Retro Player: a game says **Playing** only while its song plays. Paused says **Paused**, and a song that is only open says nothing. It follows the music while the page is open.
+- Retro Player on an iPhone: Settings, Help, Up next and Tracks in normal text with plain headings; no tab is cut off, and an arrow leads to the rest; the way back says **Player**; the buttons have names under them; **Keep in Library** says where a song goes.
+- Retro Player on an iPhone: Recent shows each song's cover, a message in Settings no longer pushes the page down, and large text no longer cuts words.

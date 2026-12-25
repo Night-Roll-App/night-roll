@@ -204,7 +204,7 @@ test("Library rows (retro-ui plan step 2, Josh #1621): the whole title, a grey s
     "ff1roll-draft-albums/snes/starfall/track-02.mid": draft("Boss Battle", 2),
   }});
   app.run(`S.CATALOG = {${JSON.stringify(long)}: [["Wily", "albums/nes/long/wily.mid"], ["Boss Rush", "albums/nes/long/boss.mid"]], Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`);
-  app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = "albums/starters/fur-elise.mid"; playerSheetOpen("library")');
+  app.run('S.player.bySystem = false; S.player.search = ""; S.currentPath = "albums/starters/fur-elise.mid"; S.playing = true; playerSheetOpen("library")');
   const walk = `const find = (root, cls) => { const out = []; const w = el => { if (!el || !el.classList) return; if (String(el.className || "").split(" ").includes(cls) || el.classList.contains(cls)) out.push(el); for (const c of el.children || []) w(c); }; w(root); return out; };`;
   const rows = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psrow").map(r => {
     const main = r.children[0], more = r.children[1], tx = main.children[1], meta = tx.children[1];
@@ -480,7 +480,7 @@ test("Library game page (retro-ui plan step 3): a row opens it — the full titl
   assert.equal(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psgamename")[0].textContent; })()`), long, "the whole title");
   const btns = j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "psgameacts")[0].children.map(b => [b.textContent, b.getAttribute("aria-label")]); })()`));
   assert.deepEqual(btns, [["Play", "Play " + long], ["Shuffle", "Shuffle " + long]], "Play and Shuffle with words");
-  const songs = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssong").map(b => [b.children[0].textContent, b.children[1].textContent, b.className.split(" ").includes("on")]); })()`));
+  const songs = () => j(app.run(`(() => { ${walk} return find(document.getElementById("playerbody"), "pssong").map(b => [b.children[0].textContent, b.children[1].textContent, b.classList.contains("on")]); })()`));
   assert.deepEqual(songs(), [["1", "Title", false], ["2", "Town", false], ["3", "World Map", false]]);
   app.run("S.starts = []; playerQueueStart = (songs, i) => S.starts.push([songs.map(s => s[0]), i])");
   app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "pssong")[1].click(); })()`);
@@ -488,7 +488,7 @@ test("Library game page (retro-ui plan step 3): a row opens it — the full titl
   app.run(`(() => { ${walk} find(document.getElementById("playerbody"), "psgameacts")[0].children[0].click(); })()`);
   assert.deepEqual(j(app.run("S.starts"))[1], [["Title", "Town", "World Map"], 0], "Play: from the first song");
   // the playing song: gold, ▶ in the number's place
-  app.run('S.currentPath = "albums/snes/csc/town.mid"; playerSheetRender()');
+  app.run('S.currentPath = "albums/snes/csc/town.mid"; S.playing = true; playerSheetRender()');
   assert.deepEqual(songs()[1], ["▶", "Town", true]);
   // back: the list, at the game's own row (not a pixel offset — rows change height), lit for a moment
   assert.equal(app.run("S.player.libAt"), "pub:" + long);
@@ -1633,7 +1633,7 @@ test("import sheet: phone full-screen rules, compact rows, the album queue's mar
 
 test("library sheet: full-screen on a phone — no grip, no drag, no stored spot, labelled Close", () => {
   const html = readFileSync(path.join(root, "index.html"), "utf8"), css = readFileSync(path.join(root, "css/app.css"), "utf8"), wm = readFileSync(path.join(root, "src/ui/wm.js"), "utf8");
-  assert.match(html, /id="playerclose"[^>]*><span class="xi"[^>]*>✕<\/span><span class="xl">Close<\/span>/, "Close has a text label for phones");
+  assert.match(html, /id="playerclose"[^>]*><span class="xi"[^>]*>✕<\/span><span class="xl">Close<\/span><span class="xp">Player<\/span>/, "a phone's says where it leads (to-do #2969)");
   assert.match(css, /@media \(max-width: 480px\), \(max-height: 500px\) \{\n\s*#playersheet\.on \{[^}]*\}\n\s*#playersheet > \.sheet \{ position: fixed !important; inset: 0;[^}]*env\(safe-area-inset-top\)/, "same breakpoints as the import sheet; safe-area padding");
   assert.match(css, /#playersheet \.sheetgrip \{ display: none; \}/, "no grip on a phone");
   assert.match(wm, /if \(playerSheetPhone\(t\)\) return null;/, "no drag on a phone");

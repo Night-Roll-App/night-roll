@@ -15,7 +15,7 @@ import { listenRows, listenPlaysWord } from "./listen.js";
 import { blindDay, blindRng } from "./blind-game.js";
 import { discoverGames } from "./discover.js";
 import { coverZips } from "./covers.js";
-import { playerGames, playerQueueStart, playerQueueSrcSet, playerSheetClose, playerToggle, playerSearchTap, playerImportTap, playerMostOpen, playerLibraryAll, playerGameMenuHold, playerCreditPeek, coverEl, pico, PICO, head } from "./player.js";
+import { playerGames, playerQueueStart, playerQueueSrcSet, playerSheetClose, playerToggle, playerSearchTap, playerImportTap, playerMostOpen, playerLibraryAll, playerGameMenuHold, playerCreditPeek, playerSongState, playerMark, PLAYER_STATE_WORD, coverEl, pico, PICO, head } from "./player.js";
 
 export const FRONT_TODAY_KEY = "nr-player-today", FRONT_NEW_KEY = "nr-player-new", FRONT_AT_KEY = "nr-player-at";
 export const FRONT_ROW_MAX = 12; // covers in a row: the whole list is the Library's
@@ -43,6 +43,9 @@ const byTitle = (a, b) => a.g.title.localeCompare(b.g.title, undefined, {numeric
 export function frontRecent(xs) { return xs.filter(x => x.last > 0).sort((a, b) => b.last - a.last || byTitle(a, b)); }
 export function frontMost(xs) { return xs.filter(x => x.plays > 0).sort((a, b) => b.plays - a.plays || b.sec - a.sec || byTitle(a, b)); }
 export function frontNew(xs, added) { return xs.filter(x => added[x.g.id] > 0).sort((a, b) => added[b.g.id] - added[a.g.id] || byTitle(a, b)); }
+// The one rule for a Recently played row, here and on Discover's own page (./discover.js): a single cover is worth a row
+// only when it does not already stand right beside it (shown: in the strip under the page, or in the row below)
+export function frontRecentSays(n, shown) { return n > 1 || n === 1 && !shown; }
 // → [{id, title, items}]. An empty row is left out, and so is one whose every game already stands in a row above it: with
 // three games in the Library the same three covers three times over say nothing. open: the id of the game that is open; a
 // Recently played with that one cover alone would only repeat the strip under the page
@@ -50,7 +53,7 @@ export function frontRows(xs, added, open = null, max = FRONT_ROW_MAX) {
   const seen = new Set(), out = [];
   for (const [id, title, list] of [["recent", "RECENTLY PLAYED", frontRecent(xs)], ["most", "MOST PLAYED", frontMost(xs)], ["new", "NEWLY ADDED", frontNew(xs, added)]]) {
     const items = list.slice(0, max);
-    if (items.every(x => seen.has(x.g.id)) || id === "recent" && items.length === 1 && items[0].g.id === open) continue;
+    if (items.every(x => seen.has(x.g.id)) || id === "recent" && !frontRecentSays(items.length, items[0].g.id === open)) continue;
     for (const x of items) seen.add(x.g.id);
     out.push({id, title, items});
   }
@@ -108,8 +111,9 @@ export function frontPlay(x) {
 // ---- the page
 const frontEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const frontSongs = n => n + (n === 1 ? " song" : " songs");
+const frontState = g => frontIsOpen(g) ? playerSongState(S.currentPath) : ""; // "" also for a game that is only open: nothing plays and nothing is paused
 function frontLine(x, row) { // the grey line under a cover: what a tap plays, how often, or how much there is
-  if (frontIsOpen(x.g)) return S.playing ? "Playing" : "Paused";
+  if (frontState(x.g)) return PLAYER_STATE_WORD[frontState(x.g)];
   if (row === "most") return listenPlaysWord(x.plays);
   return row === "recent" && x.at >= 0 ? x.g.songs[x.at][0] : frontSongs(x.g.songs.length);
 }
@@ -130,18 +134,17 @@ function card(x, row) {
   const b = frontEl("button", "psfcard"), name = frontEl("span", "psdname", x.g.title), line = frontEl("span", "psrowmeta");
   b.append(coverSoon(x.g), name, line);
   const c = {b, x, line, row};
-  S.front.cards.push(c); paint(c);
+  S.front.cards.push(c); playerMark(() => paint(c)); // another song plays: the marks move, the page stays where it is
   const held = playerGameMenuHold(b, x.g); // press and hold: the game's "…" list, as in the Library
   b.addEventListener("click", e => { if (!held(e)) frontPlay(x); });
   return b;
 }
 function paint(c) {
-  const on = frontIsOpen(c.x.g), line = frontLine(c.x, c.row);
+  const st = frontState(c.x.g), on = !!st, line = frontLine(c.x, c.row);
   c.b.classList.toggle("on", on);
   if (c.line.textContent !== line) c.line.textContent = line;
-  c.b.setAttribute("aria-label", (on && S.playing ? "Playing: " : "Play ") + c.x.g.title + (on ? "" : ", " + line));
+  c.b.setAttribute("aria-label", (st === "playing" ? "Playing: " : "Play ") + c.x.g.title + (st === "playing" ? "" : ", " + line));
 }
-export function frontMark() { for (const c of S.front.cards) paint(c); } // another song plays: the marks move, the page stays where it is
 
 function hero(x) {
   const box = frontEl("div", "psdhero psftoday"), tx = frontEl("div", "psdherotx"), go = frontEl("button", "primary psdplay"), cr = playerCreditPeek(x.g);

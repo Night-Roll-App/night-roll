@@ -88,7 +88,7 @@ test("discover: the lanes show for every song, the credit for a Discover track o
   assert.equal(app.run("lanesWanted()"), true);
   assert.equal(app.el("playercredit").hidden, false);
   const strip = app.el("pcredittitle").textContent + " " + app.el("pcreditlic").textContent + " " + app.el("pcreditsrc").textContent;
-  for (const w of [A.title, CAT.sets.find(s => s.id === A.set).maker, CAT.licences[A.licence].short, A.source.replace(/^https?:\/\//, "")]) assert.ok(strip.includes(w), w + " in " + strip);
+  for (const w of [app.run("discoverGameOf(S.currentPath).title"), CAT.sets.find(s => s.id === A.set).maker, CAT.licences[A.licence].short, A.source.replace(/^https?:\/\//, "")]) assert.ok(strip.includes(w), w + " in " + strip);
   app.run(`S.songKey = S.currentPath = "albums/starters/fur-elise.mid"; discoverStrip()`);
   assert.equal(app.run("lanesWanted()"), true);
   assert.equal(app.el("playercredit").hidden, true);

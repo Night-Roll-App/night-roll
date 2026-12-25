@@ -44,7 +44,7 @@ test("ipad pages: Settings, Help and the column say their headings in plain word
   assert.deepEqual(h("No match"), ["No match", ""]);
 });
 
-test("ipad pages: a phone's sheet is never a page or a column, and its headings are not touched", async () => {
+test("ipad pages: a phone's sheet is never a page or a column", async () => {
   const app = await player();
   for (const layout of ["phone", "strip"]) {
     app.run('S.player.layout = "' + layout + '"; playerSheetOpen("queue")');
@@ -56,7 +56,7 @@ test("ipad pages: a phone's sheet is never a page or a column, and its headings 
   const lines = css.split("\n"); let q = "";
   for (const l of lines) {
     if (/^  @media /.test(l)) q = l; else if (l === "  }") q = "";
-    if (/\[data-side|psplain|#playermenu\.on\[data-at\]|psmenuat/.test(l) && /\{/.test(l)) assert.match(q, /min-width: (481|700|820)px\) and \(min-height: (501|760)px/, l.trim().slice(0, 90));
+    if (/\[data-side|#playermenu\.on\[data-at\]|psmenuat/.test(l) && /\{/.test(l)) assert.match(q, /min-width: (481|700|820)px\) and \(min-height: (501|760)px/, l.trim().slice(0, 90));
   }
 });
 
