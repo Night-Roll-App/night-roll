@@ -112,7 +112,7 @@ export async function creditScreens(c) {
   for (const t of JSON.parse(app.run("JSON.stringify(discoverTracks().map(t => [t.id, t.path]))"))) {
     app.context.__path = t[1];
     app.context.__box = app.run("document.createElement('div')");
-    app.run("S.currentPath = __path; discoverStrip(); S.discover.page = __path; renderDiscover(__box); S.discover.page = null");
+    app.run("S.currentPath = __path; discoverStrip(); S.discover.page = __path; renderCredits(__box); S.discover.page = null");
     out.set(t[0], [words(app.el("playercredit")), ...["pcredittitle", "pcreditlic", "pcreditsrc"].map(i => app.el(i).textContent), words(app.context.__box)].join("\n").replace(/\s+/g, " ")); // as it reads: a name over "by …" is one line of credit
   }
   return id => out.get(id);

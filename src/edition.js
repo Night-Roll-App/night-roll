@@ -12,6 +12,10 @@ export const SIMPLE_AI = false;
 // (8-bit, Handheld, 16-bit…) on every screen, in Help and in every message, and no system or maker name in the package.
 // To ship without the names, change this line and package as usual; `tools/package.mjs --plain-names` does it for one package.
 export const CONSOLE_NAMES = true;
+// The one switch for the Retro Player's web search (src/player/find.js, to-do #3075): true = the page of a game he does not have
+// carries one button that opens a web search in the system's browser; false = that page says only how to add a file he has.
+// Every store package has it false until the owner decides (tools/package.mjs --player; --held-songs, his own dev install, keeps it).
+export const WEB_FIND = true;
 // The site's own home: its repos, its public address, its manual. Every
 // mention of them in src/ goes through these names so that the STORE build
 // (tools/package.mjs --store, the TestFlight/App Store bundle) can blank

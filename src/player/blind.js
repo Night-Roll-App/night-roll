@@ -105,7 +105,7 @@ export function blindClose() { // Leave, Done or Escape. A round in the middle i
 export function blindYield() { // something else is about to play (CarPlay, a list): the test goes, and says where it is
   S.blind.back = null;
   blindHide();
-  setInfo("Your blind test is kept. Go on with it in Discover.");
+  setInfo("Your blind test is kept. Go on with it under Find a game.");
 }
 function blindBorrow() { // the open song steps aside for the round
   if (S.blind.back) return;

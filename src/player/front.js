@@ -1,5 +1,5 @@
 // src/player/front.js (layer 4) — the Retro Player's front page (retro-player#24): rows of big covers from the music the
-// person brought, above Discover's own rows in the Discover tab. The Library is not touched: the page only reads it.
+// person brought, under the search box of the first tab (./find.js) while nothing is typed. The Library is not touched: the page only reads it.
 //
 // What it knows is on this device only and never sent: the plays are ./listen.js's (a play counts at 30 s or half the
 // song; the blind test's tunes never do), the day's pick is FRONT_TODAY_KEY, when a game came in is FRONT_NEW_KEY (and,
@@ -13,9 +13,8 @@ import { recentSongs } from "../platform/base.js";
 import { play } from "../audio/transport.js";
 import { listenRows, listenPlaysWord } from "./listen.js";
 import { blindDay, blindRng } from "./blind-game.js";
-import { discoverGames } from "./discover.js";
 import { coverZips } from "./covers.js";
-import { playerGames, playerQueueStart, playerQueueSrcSet, playerSheetClose, playerToggle, playerSearchTap, playerImportTap, playerMostOpen, playerLibraryAll, playerGameMenuHold, playerCreditPeek, playerSongState, playerMark, PLAYER_STATE_WORD, coverEl, pico, PICO, head } from "./player.js";
+import { playerGames, playerQueueStart, playerQueueSrcSet, playerSheetClose, playerToggle, playerImportTap, playerMostOpen, playerLibraryAll, playerGameMenuHold, playerCreditPeek, playerSongState, playerMark, PLAYER_STATE_WORD, coverEl, pico, PICO, head } from "./player.js";
 
 export const FRONT_TODAY_KEY = "nr-player-today", FRONT_NEW_KEY = "nr-player-new", FRONT_AT_KEY = "nr-player-at";
 export const FRONT_ROW_MAX = 12; // covers in a row: the whole list is the Library's
@@ -43,8 +42,7 @@ const byTitle = (a, b) => a.g.title.localeCompare(b.g.title, undefined, {numeric
 export function frontRecent(xs) { return xs.filter(x => x.last > 0).sort((a, b) => b.last - a.last || byTitle(a, b)); }
 export function frontMost(xs) { return xs.filter(x => x.plays > 0).sort((a, b) => b.plays - a.plays || b.sec - a.sec || byTitle(a, b)); }
 export function frontNew(xs, added) { return xs.filter(x => added[x.g.id] > 0).sort((a, b) => added[b.g.id] - added[a.g.id] || byTitle(a, b)); }
-// The one rule for a Recently played row, here and on Discover's own page (./discover.js): a single cover is worth a row
-// only when it does not already stand right beside it (shown: in the strip under the page, or in the row below)
+// a Recently played row with a single cover says something only when that cover does not already stand in the strip under the page (shown)
 export function frontRecentSays(n, shown) { return n > 1 || n === 1 && !shown; }
 // → [{id, title, items}]. An empty row is left out, and so is one whose every game already stands in a row above it: with
 // three games in the Library the same three covers three times over say nothing. open: the id of the game that is open; a
@@ -158,18 +156,17 @@ function hero(x) {
 }
 export function frontOwn(games) { return games.filter(g => g.local && g.songs.length); } // the music he brought, not what the app ships
 export function frontReady() { return songLS.ready(); }
-// → false when he has brought nothing yet: Discover's page stands alone then, with frontBring in it
+// → false when he has brought nothing yet: a free tune and how to bring his own stand here then (./discover.js discoverTryOne);
+// null while the song store has not answered
 export function renderFront(body) {
   S.front.cards = [];
-  if (!frontReady()) { body.appendChild(head("Loading your library…")); return true; } // drawn again once the song store answers (initPlayer1)
+  if (!frontReady()) { body.appendChild(head("Loading your library…")); return null; } // drawn again once the song store answers (initPlayer1)
   const lib = playerGames(), own = frontOwn(lib);
   if (!own.length) return false;
   eyeNew(body);
-  const xs = frontHeard(lib.filter(g => !g.discover).concat(discoverGames()), listenRows(), recentSongs().map(r => r && r.key)); // Discover's sets whole, kept or not
+  const xs = frontHeard(lib.filter(g => !g.discover), listenRows(), recentSongs().map(r => r && r.key)); // the free songs he kept stay in the Library
   const page = frontEl("div", "psfront"), rows = frontEl("div", "psfrows"), today = frontToday(own.map(g => g.id));
-  const find = frontEl("button", "psffind"); find.id = "playerfrontsearch"; find.innerHTML = pico('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>') + "<span>Games, songs, composers</span>"; find.setAttribute("aria-label", "Search games, songs and composers");
-  find.addEventListener("click", () => playerSearchTap()); // the one search there is, the Library's
-  page.append(find, hero(xs.find(x => x.g.id === today)), rows);
+  page.append(hero(xs.find(x => x.g.id === today)), rows);
   const openGame = lib.find(frontIsOpen), shown = new Set();
   for (const r of frontRows(xs, frontAdded(), openGame ? openGame.id : null)) {
     const h = head(r.title), line = frontEl("div", "psfrow"); line.dataset.row = r.id;
@@ -182,7 +179,7 @@ export function renderFront(body) {
     all.addEventListener("click", () => playerLibraryAll());
     rows.appendChild(all);
   }
-  body.append(page, head("MUSIC THAT COMES WITH THE APP"));
+  body.appendChild(page);
   return true;
 }
 // an empty library: how the first files get here (the two taps of help's "open-in"), under the free tune that plays at once

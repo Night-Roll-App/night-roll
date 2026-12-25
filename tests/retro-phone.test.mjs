@@ -48,7 +48,7 @@ test("retro phone: the Library's Playing follows the song while the page stays o
   put(app, C, "open"); assert.deepEqual(said(app), [], "at its end, or stopped");
 });
 
-test("retro phone: a game's page, Up next and Discover say the same", async () => {
+test("retro phone: a game's page and Up next say the same", async () => {
   const app = await player();
   put(app, B, "playing"); app.run('S.player.libGame = "pub:Sky"; playerSheetOpen("library")');
   const rows = () => all(app, "filter(e => __has(e, 'pssong')).map(b => [b.children[0].textContent, /svg/.test(b.children[0].innerHTML || ''), __has(b, 'on'), b.getAttribute('aria-label').split(',')[1] || ''])");
@@ -59,10 +59,6 @@ test("retro phone: a game's page, Up next and Discover say the same", async () =
   put(app, B, "playing"); app.run('playerSheetOpen("queue")');
   const top = () => all(app, "filter(e => __has(e, 'pshead')).map(e => e.textContent)")[0];
   assert.equal(top(), "Now playing"); put(app, B, "paused"); assert.equal(top(), "Paused");
-  const T = app.run("discoverTracks()[0].path");
-  const cards = () => all(app, `filter(e => __has(e, 'psdcard') && __has(e, 'on')).map(e => e.children[2].textContent)`);
-  app.run("S.albumRun = null"); put(app, T, "open"); app.run('playerSheetOpen("discover")'); assert.deepEqual(cards(), []);
-  put(app, T, "playing"); assert.deepEqual(cards(), ["Playing"]); put(app, T, "paused"); assert.deepEqual(cards(), ["Paused"]);
 });
 
 test("retro phone: a song that opens in a list counts as loading until it plays, fails or is overtaken", async () => {
@@ -71,15 +67,6 @@ test("retro phone: a song that opens in a list counts as loading until it plays,
   await app.run(`S.albumRun = {album: "queue", list: [["Dawn", "${A}"], ["Dusk", "${B}"]], idx: 0, passes: 2, gen: 0}; albumPlayIdx(1)`);
   assert.equal(app.run("S.seen[0]"), "loading");
   assert.equal(app.run("S.albumRun.opening"), 0);
-});
-
-test("retro phone: Recently played is there when it says something the shelf under it does not", async () => {
-  const shelves = app => all(app, "filter(e => e.className === 'psdshelf').length");
-  for (const [layout, one, two] of [["phone", 3, 4], ["tablet", 4, 4]]) {
-    const app = await player(layout);
-    app.run('S.currentPath = null; saveRecentSongsRaw([{key: discoverTracks()[0].path}]); playerSheetOpen("discover")'); assert.equal(shelves(app), one, layout);
-    app.run('saveRecentSongsRaw([{key: discoverTracks()[0].path}, {key: discoverTracks()[1].path}]); playerSheetRender()'); assert.equal(shelves(app), two, layout);
-  }
 });
 
 test("retro phone: Recent shows whose song it is; an iPad's Library is as it was", async () => {

@@ -130,6 +130,11 @@ export function coverBoxName(id) {
   const box = nm(r.box);
   return box && box !== shown ? (shown ? shown + " " + box : box) : shown;
 }
+export function coverCountsAs(id) { // the database's own names for a game he has: the box it found and the one it shows (./find.js: is this one his?)
+  const r = S.covers.rows.get(id);
+  if (!r || !COVER_SHOWN.has(r.state)) return [];
+  return [r.box, r.state === "found" || r.source === COVER_SOURCE ? r.file : ""].filter(Boolean).map(f => String(f).split("/").pop().replace(/\.png$/i, ""));
+}
 // The lock screen's picture: a data: URL made once per row (WebKit fetches the artwork itself, and a blob URL the web
 // view dropped after a long background would show nothing there, not even the icon). "" until it is ready; then
 // done() (player.js playerBar) sends it.
@@ -365,14 +370,17 @@ function coverLimit(headers) { // GitHub's own limit (60 calls an hour per addre
 export function coverRawUrl(repo, branch, file) { // built from parts at run time (the store's bundle scan refuses a whole address in the app)
   return "https://" + COVER_RAW_HOST + "/" + COVER_ORG + "/" + encodeURIComponent(repo) + "/" + encodeURIComponent(branch) + "/Named_Boxarts/" + encodeURIComponent(file);
 }
-export async function coverRepoList() { // [{name, default_branch}] for the database's lists, kept 30 days
+// old: a copy past its 30 days is better than nothing when it cannot be asked again (Find a game: names do not go off)
+export async function coverRepoList(old) { // [{name, default_branch}] for the database's lists, kept 30 days
   const c = S.covers, now = Date.now();
   if (c.repos && now - c.repos.at < COVER_LIST_MS) return c.repos.repos;
   const saved = await coverDbGet("lists", "repos").catch(() => null);
   if (saved && Array.isArray(saved.repos) && now - saved.at < COVER_LIST_MS) { c.repos = saved; return saved.repos; }
   const repos = [];
   for (let page = 1; page <= 5; page++) {
-    const got = await coverFetch(COVER_API + "/orgs/" + COVER_ORG + "/repos?per_page=100&page=" + page, "json");
+    let got;
+    try { got = await coverFetch(COVER_API + "/orgs/" + COVER_ORG + "/repos?per_page=100&page=" + page, "json"); }
+    catch (err) { if (old && saved && Array.isArray(saved.repos)) return saved.repos; throw err; }
     if (!Array.isArray(got)) break;
     for (const r of got) if (r && r.name) repos.push({name: r.name, default_branch: r.default_branch || ""});
     if (got.length < 100) break;
@@ -381,10 +389,18 @@ export async function coverRepoList() { // [{name, default_branch}] for the data
   coverDbPut("lists", "repos", c.repos).catch(() => {});
   return repos;
 }
-async function coverListNames(repo) { // one list's picture file names: its root tree, then its Named_Boxarts tree
+function coverListNames(repo, old) { // one list's picture file names. Two who ask at once (a launch's scan and Find a game) share the one download
+  const p = S.covers.listP;
+  if (!p.has(repo.name)) p.set(repo.name, coverListRead(repo, old).finally(() => p.delete(repo.name)));
+  return p.get(repo.name);
+}
+async function coverListRead(repo, old) {
+  const saved = await coverDbGet("lists", "files:" + repo.name).catch(() => null), has = saved && Array.isArray(saved.names);
+  if (has && Date.now() - saved.at < COVER_LIST_MS) return saved.names;
+  try { return await coverListFetch(repo); } catch (err) { if (old && has) return saved.names; throw err; }
+}
+async function coverListFetch(repo) { // its root tree, then its Named_Boxarts tree
   const key = "files:" + repo.name, now = Date.now();
-  const saved = await coverDbGet("lists", key).catch(() => null);
-  if (saved && Array.isArray(saved.names) && now - saved.at < COVER_LIST_MS) return saved.names;
   const base = COVER_API + "/repos/" + COVER_ORG + "/" + encodeURIComponent(repo.name) + "/git/trees/";
   const root = await coverFetch(base + encodeURIComponent(repo.branch), "json");
   const dir = root && Array.isArray(root.tree) ? root.tree.find(e => e && e.path === "Named_Boxarts" && e.type === "tree") : null;
@@ -393,6 +409,19 @@ async function coverListNames(repo) { // one list's picture file names: its root
   const names = sub ? coverTreeNames(sub) : [];
   coverDbPut("lists", key, {at: now, names}).catch(() => {});
   return names;
+}
+export async function coverSystemNames(system) { // → {repos: [{name, branch}], lists: [[file names], …]} or null: Find a game's names (./find.js), the same lists the covers are found in
+  const repos = coverReposFor(system, await coverRepoList(true));
+  if (!repos.length) return null;
+  const lists = [];
+  for (const r of repos) lists.push(await coverListNames(r, true));
+  return {repos, lists};
+}
+export async function coverListsSaved(systems) { // are all of these systems' names on this device already?
+  const saved = await coverDbGet("lists", "repos").catch(() => null);
+  if (!saved || !Array.isArray(saved.repos)) return false;
+  for (const system of systems) for (const r of coverReposFor(system, saved.repos)) if (!await coverDbGet("lists", "files:" + r.name).catch(() => null)) return false;
+  return true;
 }
 export async function coverSystemIndex(system) { // → {repos: [{name, branch}], index} or null (no list for that system)
   const c = S.covers;

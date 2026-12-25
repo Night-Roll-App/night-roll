@@ -19,7 +19,7 @@ async function openDiscover(page, width, height, { games = GAMES, motion = "no-p
   await page.route("**/src/edition.js", async r => { const res = await r.fetch(); await r.fulfill({ contentType: "text/javascript", headers: { "cache-control": "no-store" }, body: (await res.text()).replace('export const EDITION = "web";', 'export const EDITION = "player";') }); });
   await page.route("**/albums/manifest.json*", r => r.fulfill({ json: [{ title: "Starters", songs: [{ title: "Für Elise", path: "albums/starters/fur-elise.mid" }] }] })); // the player's own bundle, not the repo's albums
   await openApp(page); await seeS(page);
-  if (!(await page.locator("#playersheet.on").count())) await page.click("#playerlib");
+  await page.waitForSelector("#playersheet.on"); // a start shows the first page
   await page.click("#ptab-discover");
 }
 const seeS = page => page.evaluate(async () => { window.S = (await import("/src/state.js")).S; }); // devtools.js mirrors S's fields, not S

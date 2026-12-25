@@ -1,4 +1,4 @@
-// The Retro Player's Discover and Settings at the sizes of a big iPad, a small one and a phone (to-do #2848): the page's
+// The Retro Player's Tracks, Settings and list of free songs at the sizes of a big iPad, a small one and a phone (to-do #2848): the page's
 // whole width is used, nothing is cut off, nothing scrolls sideways, and the sliders are 44 px to touch.
 // Run by exact path: npx playwright test tests/e2e/retro-wide.spec.mjs --project=chromium --workers=1
 import { test, expect } from "@playwright/test";
@@ -11,7 +11,7 @@ async function openTab(page, width, height, tab) {
     await r.fulfill({ response: res, body: (await res.text()).replace('export const EDITION = "web";', 'export const EDITION = "player";') });
   });
   await openApp(page);
-  if (!(await page.locator("#playersheet.on").count())) await page.click("#playerlib");
+  await page.waitForSelector("#playersheet.on"); // a start shows the first page
   await page.click("#ptab-" + tab);
 }
 // what the page looks like, in its own coordinates (0 = the left edge of its content, 1 = the right edge)
@@ -23,14 +23,12 @@ const look = page => page.evaluate(() => {
   return { left, right, sideways: b.scrollWidth - b.clientWidth, docSideways: document.documentElement.scrollWidth - innerWidth,
     out: all("button, input, .psdcard, .psdhero, .psrow, .pshead").map(rect).filter(x => x.w && (x.l < left - 4 || x.r > right + 4)).length,
     cut: all(".psdname, .psrowtitle, .psrowmeta, button").filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline").map(e => e.textContent),
-    shelves: all(".psdshelf").map(s => { const c = [...s.children].map(rect); return { n: c.length, r: Math.max(...c.map(x => x.r)), rows: new Set(c.map(x => Math.round(x.t))).size, w: c[0].w }; }),
-    covers: all(".psdcard .pscover, .psdhero .pscover").map(rect).map(x => x.w / x.h),
-    hero: rect(document.querySelector(".psdhero") || b), maker: rect(document.querySelector(".psdmakers .psrow") || b), shelf: rect(document.querySelector(".psdshelf") || b) };
+    lines: all("p, .psrowmeta").map(rect).filter(x => x.w > right - left + 1).length };
 });
 
 for (const [w, h] of [[1366, 1024], [390, 844]]) test(`Tracks ${w}×${h}: a voice's slider never lies over its Mute and Solo`, async ({ page }) => {
   await openTab(page, w, h, "discover");
-  await page.locator(".psdcard").first().click();
+  await page.locator(".psdplay").click();
   if (w > 480) await page.click("#playerqueue"); else await page.click("#playerlib");
   await page.click("#ptab-tracks");
   await expect(page.locator(".pstrack").first()).toBeVisible();
@@ -40,32 +38,15 @@ for (const [w, h] of [[1366, 1024], [390, 844]]) test(`Tracks ${w}×${h}: a voic
 });
 
 for (const [w, h] of [[1366, 1024], [1024, 1366], [820, 1180], [390, 844]]) {
-  test(`Discover ${w}×${h}: the width is used, nothing cut off, no sideways scroll`, async ({ page }) => {
-    await openTab(page, w, h, "discover");
-    await expect(page.locator(".psdshelf")).toHaveCount(3);
-    const v = await look(page), width = v.right - v.left;
-    expect(v.sideways).toBeLessThanOrEqual(0);
-    expect(v.docSideways).toBeLessThanOrEqual(0);
-    expect(v.out, "something past the page's edges").toBe(0);
-    expect(v.cut).toEqual([]);
-    for (const c of v.covers) expect(Math.abs(c - 1), "a cover is square").toBeLessThan(0.02);
-    if (w < 481) { for (const s of v.shelves) expect(Math.round((width + 12) / (s.w + 12)), "a phone's three across").toBe(3); return; }
-    // six covers across fill the line: a shelf of six ends at the right edge, one of five one cover short of it
-    for (const s of v.shelves) {
-      expect(s.rows).toBe(1);
-      expect(v.right - s.r).toBeLessThanOrEqual((6 - s.n) * (s.w + 14) + 2);
-      expect(v.right - s.r, "an empty third").toBeLessThan(width / 3);
-      expect(s.w).toBeGreaterThanOrEqual(92);
-    }
-    expect(v.hero.l - v.left).toBeLessThanOrEqual(1);
-    if (w >= 1100) { // a column at the left, the shelves beside it
-      expect(v.shelf.l).toBeGreaterThan(v.hero.r);
-      expect(v.maker.t).toBeGreaterThan(v.hero.b);
-      expect(v.maker.r).toBeLessThan(v.shelf.l);
-    } else { // side by side over the shelves
-      expect(v.maker.l).toBeGreaterThan(v.hero.r);
-      expect(v.right - v.maker.r).toBeLessThanOrEqual(1);
-      expect(v.shelf.t).toBeGreaterThan(v.maker.b);
+  test(`Composers and licences ${w}×${h}: every song, nothing cut off, no sideways scroll, and its page`, async ({ page }) => {
+    await openTab(page, w, h, "settings");
+    await page.click("#pfreesongs");
+    const all = page.locator("#playerbody .psrowmain"); expect(await all.count()).toBe(await page.evaluate(() => discoverTracks().length));
+    for (const one of [false, true]) {
+      if (one) { await all.first().click(); await expect(page.locator("#playerbody .psdlic")).toBeVisible(); }
+      const v = await look(page);
+      expect(v.sideways).toBeLessThanOrEqual(0); expect(v.docSideways).toBeLessThanOrEqual(0);
+      expect(v.out, "something past the page's edges").toBe(0); expect(v.lines).toBe(0);
     }
   });
 

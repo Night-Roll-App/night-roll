@@ -77,21 +77,15 @@ test("a line in Settings covers no row and moves none; at the page's end the end
   expect(await page.evaluate(() => { const b = document.getElementById("playerbody"); return b.scrollHeight - b.clientHeight - b.scrollTop; })).toBeLessThanOrEqual(1);
 });
 
-for (const [w, h, root] of [[390, 844, 16], [320, 568, 16], [390, 844, 24], [390, 844, 32]]) test(`${w}×${h}, text ${root}: the player's buttons have names and 44 px, and Library and Discover agree with ▶`, async ({ page }) => {
+for (const [w, h, root] of [[390, 844, 16], [320, 568, 16], [390, 844, 24], [390, 844, 32]]) test(`${w}×${h}, text ${root}: the player's buttons have names and 44 px, and the strip agrees with ▶`, async ({ page }) => {
   await open(page, w, h, "discover", root);
   await page.locator(".psdplay").click();
   await page.waitForFunction(() => playing, null, { timeout: 25000 });
   for (const root of ["#playerbar", "#playerdock"]) { const f = await faults(page, root); expect(f, root).toEqual({ small: [], cut: [], out: [] }); }
   expect(await page.evaluate(() => [...document.querySelectorAll("#planehint, .planename, #pcredittitle, #pcreditkeep")].filter(e => e.offsetWidth && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2)).map(e => e.textContent))).toEqual([]);
   const names = () => page.evaluate(() => [...document.querySelectorAll("#playerbar .plbl, #playertrans .plbl")].filter(e => e.offsetWidth).map(e => e.textContent));
-  await expect.poll(names).toEqual(["Discover", "Favorite", "Scopes", "Settings", "Shuffle off", "Repeat all"]);
+  await expect.poll(names).toEqual(["Find", "Favorite", "Scopes", "Settings", "Shuffle off", "Repeat all"]);
   await page.evaluate(() => playerSheetOpen("discover"));
-  const word = page.locator(".psdcard.on .psrowmeta");
-  await expect(word).toHaveText("Playing");
-  await page.locator("#playerstripplay").click(); await expect(word).toHaveText("Paused"); await expect(page.locator("#playerstripplay")).toHaveAttribute("aria-label", "Play");
-  await page.locator("#playerstripplay").click(); await expect(word).toHaveText("Playing"); await expect(page.locator("#playerstripplay")).toHaveAttribute("aria-label", "Pause");
-  await page.evaluate(() => playerNext()); // another song, the page still open
-  await expect.poll(() => page.evaluate(() => { const on = document.querySelector(".psdcard.on .psdname"), t = discoverTrack(currentPath); return !!on && albumRun.idx === 1 && on.textContent === t.title; })).toBe(true);
-  await page.waitForFunction(() => playing && !albumRun.opening, null, { timeout: 25000 });
-  await page.evaluate(async () => { (await import("/src/audio/transport.js")).stop(); playerBar(); }); await expect(word).toHaveCount(0); // stopped, not paused: it has no place to go on from
+  const strip = page.locator("#playerstripplay");
+  await expect(strip).toHaveAttribute("aria-label", "Pause"); await strip.click(); await expect(strip).toHaveAttribute("aria-label", "Play");
 });

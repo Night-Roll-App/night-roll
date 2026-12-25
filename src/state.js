@@ -239,7 +239,7 @@ export const S = {
   listenerMode: false,
   // the Retro Player's box art (src/player/covers.js): rows by game id from IndexedDB "nr-covers", the lookup queue, the
   // Choose a cover page. Memory only; the store is the truth
-  covers: {rows: new Map(), howOpen: false, loaded: false, loadP: null, off: false, dbp: null, queue: [], busy: false, sleeping: false, passDone: 0, passOf: 0,
+  covers: {rows: new Map(), listP: new Map(), howOpen: false, loaded: false, loadP: null, off: false, dbp: null, queue: [], busy: false, sleeping: false, passDone: 0, passOf: 0,
     until: 0, untilTimer: null, retryMs: 0, retryAt: 0, repos: null, index: new Map(), gapMs: 0, shrink: null, pick: null,
     // the open album's region boxes (to-do #408): {id, at, q, items, orig, seq, busy} for one game at a time; view = the full-screen viewer
     alts: null, view: null,
@@ -250,7 +250,7 @@ export const S = {
   // the Retro Player's Scopes view (src/player/scopes.js): the view, the loop, one tap per cell, the last 600 frame costs (ms)
   // the Retro Player's Discover tab (src/player/discover.js): the catalogue once read, the kept paths (device pref
   // nr-player-kept), the credit page open in the tab, the strip's last paint, licence texts read, fresh = a first launch with nothing played yet; and its note lanes (lanes.js)
-  discover: {cat: null, byPath: new Map(), failed: false, kept: [], page: null, strip: null, texts: {}, fresh: false, shelves: []},
+  discover: {cat: null, byPath: new Map(), failed: false, kept: [], page: null, strip: null, texts: {}, fresh: false},
   // the Retro Player's blind test (src/player/blind.js): on = its screen is up; quiet = one of its tunes is open, so nothing is
   // remembered or counted (Recent, last song, address, listening time); secret = the question is open, so nothing names the
   // tune (the bar, the lock screen, the page's title, the status line). np: what the lock screen says instead; back: the
@@ -259,6 +259,10 @@ export const S = {
   // the Retro Player's front page (src/player/front.js): the covers drawn now, the observer that draws one as it comes into
   // view, and the page last written as open
   front: {cards: [], eye: null, at: null},
+  // Find a game (player/find.js): q what is typed, sys the system it is limited to (its folder), page the game whose page is open;
+  // games: system folder → its entries, index: all of them made ready for a search; load: the names on their way; wants: the
+  // games he looked for, links: game id → the one it was filed under (both kept on this device)
+  find: {q: "", sys: "", page: null, games: new Map(), repos: new Map(), index: null, load: {state: "", at: 0, of: 0, first: false, failed: []}, loadP: null, shown: 0, allMine: false, top: 0, eye: null, rest: null, lib: null, at: null, as: new Map(), offer: null, wants: null, links: null, tried: new Set()},
   lanes: {view: "lanes", over: false, sec: 6, song: null, bar: "", key: null, cells: [], raf: 0, size: "", state: "", dpr: 1, w: 0, h: 0, vh: 0, top: 0},
   scope: {view: "roll", running: false, raf: 0, timer: 0, lastT: 0, frames: 0, taps: [], ctx: null, buf: null, bytes: null, cells: [], key: null, size: "", stateKey: "", dpr: 1, drawn: false, cost: []},
   listen: {rows: null, early: {}, cur: null, dirty: false, lastSave: 0},

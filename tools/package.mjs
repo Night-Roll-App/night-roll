@@ -219,11 +219,15 @@ if ((srcEdition.match(/^export const SIMPLE_AI = (true|false);$/gm) || []).lengt
 if (STORE) appEdition = appEdition.replace(SIMPLE_AI_LINE, "export const SIMPLE_AI = true;");
 if ((srcEdition.match(/^export const CONSOLE_NAMES = (true|false);$/gm) || []).length !== 1) fail("src/edition.js must declare CONSOLE_NAMES exactly once, as: " + NAMES_LINE);
 const PLAIN_CHANGES = PLAIN && srcEdition.includes(NAMES_LINE) ? 1 : 0;
+// Find a game's web search (src/player/find.js): off in every store build until the owner decides, on in his own dev install (--held-songs)
+const WEB_FIND_LINE = "export const WEB_FIND = true;", WEB_FIND_OFF = STORE && !HELD_SONGS;
+if (srcEdition.split("\n").filter(l => l === WEB_FIND_LINE).length !== 1) fail("src/edition.js must declare WEB_FIND exactly once, as: " + WEB_FIND_LINE);
+if (WEB_FIND_OFF) appEdition = appEdition.replace(WEB_FIND_LINE, "export const WEB_FIND = false;");
 if (PLAIN) appEdition = appEdition.replace(NAMES_LINE, PLAIN_LINE);
-{ // byte-identical apart from that line (and, for the store, the five SITE_ lines and SIMPLE_AI; CONSOLE_NAMES with --plain-names)
+{ // byte-identical apart from that line (and, for the store, the five SITE_ lines, SIMPLE_AI and WEB_FIND; CONSOLE_NAMES with --plain-names)
   const a = srcEdition.split("\n"), b = appEdition.split("\n");
   const diff = a.map((l, i) => l !== b[i] ? i : -1).filter(i => i >= 0);
-  const want = (STORE ? 1 + SITE_LINES.length + 1 : 1) + PLAIN_CHANGES;
+  const want = (STORE ? 1 + SITE_LINES.length + 1 : 1) + PLAIN_CHANGES + (WEB_FIND_OFF ? 1 : 0);
   if (a.length !== b.length || diff.length !== want) fail("src/edition.js differs from the repo's in " + diff.length + " lines (expected " + want + ")");
 }
 // --store: the one comment in index.html that names the repo (the license's
@@ -247,7 +251,12 @@ function storeIndex(text) {
 // --store: help.html's web-only blocks (the Mac bridge and Tailscale setup) are cut whole
 function storeHelp(text) {
   if (!STORE) return text;
-  const out = text.replace(/<!--web-->\n?[\s\S]*?<!--\/web-->\n?/g, "");
+  let out = text.replace(/<!--web-->\n?[\s\S]*?<!--\/web-->\n?/g, "");
+  if (WEB_FIND_OFF) { // Find a game's web search is off: Help does not promise it
+    const cut = out.replace(/<!--webfind-->[\s\S]*?<!--\/webfind-->/g, "");
+    if (cut === out || /<!--\/?webfind-->/.test(cut)) fail(HELP_FRAGMENT + ": the <!--webfind--> parts are missing or unmatched");
+    out = cut;
+  }
   if (/<!--\/?web-->/.test(out)) fail(HELP_FRAGMENT + ": an unmatched <!--web--> marker");
   return out;
 }
@@ -402,7 +411,7 @@ if (!CHECK_ONLY) {
   if (DISCOVER_SKIP.length) writeFileSync(path.join(OUT, DISCOVER_DIR, "catalogue.json"), JSON.stringify(DISCOVER_FILE, null, 1) + "\n");
   writeFileSync(path.join(OUT, "albums", "manifest.json"), JSON.stringify(shipManifest, null, 1) + "\n");
   let commit = "unknown"; try { commit = execSync("git rev-parse --short HEAD", {cwd: ROOT}).toString().trim(); } catch (err) { /* no git */ }
-  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, ...(PLAYER ? {heldSongs: HELD_SONGS} : {}), consoleNames: !PLAIN, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
+  writeFileSync(path.join(OUT, "BUILD.json"), JSON.stringify({edition: PLAYER ? "player" : "app", store: STORE, player: PLAYER, ...(PLAYER ? {heldSongs: HELD_SONGS, webFind: !WEB_FIND_OFF} : {}), consoleNames: !PLAIN, commit, built: new Date().toISOString(), albums: shipManifest.map(a => a.title)}, null, 2) + "\n");
 }
 
 // 3. the guard, over the OUTPUT (or a dry list in --check mode)

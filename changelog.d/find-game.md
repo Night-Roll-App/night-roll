@@ -1,0 +1,3 @@
+- Retro Player: Discover is now Find a game. Type the name of any game and it answers as you type, with cover, system and year; small spelling mistakes are fine. Your own games come first and one tap plays them. The box no longer jumps to the Library.
+- Retro Player: a game you don't have gets a page with one button that searches the web for its music in your browser. Open the file you downloaded with Retro Player and it comes in under that game, with its cover; "Not this game" undoes that. Nothing you have is renamed. (The button is off in App Store builds for now.)
+- Retro Player: the free songs that come with the app show only while your Library is empty. After that they are in Settings, under Composers and licences. Songs you kept stay in your Library.

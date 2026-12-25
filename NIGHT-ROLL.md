@@ -2643,7 +2643,8 @@ sections are these modules now.
 - `player/cloud-state.js` (layer 4, 2026-12-05) — Settings › iCloud slice 8 (nr docs/plans/2026-12-04-icloud-sync.md §4.5): loop points, Song/Effect marks, a game's sound-effects choice and the prefs that follow him, kept in step through each device's own state journal (the shell's `Cloud.state` → CloudLibrary.stateSync: CloudSync DeviceJournal `state-NNNN-*.jsonl` `set` lines in `Library/devices/<device>/`, written only as this device; every device's read; newest per key wins = CloudSync `Merge.newer`: later `at`, then the larger line id). Keys: `pref|passes|fade|fx|libby`, `fx|<set id>`, `mark|<set id>|<source>`, `loop|<set id>|<source>`; set id from `Cloud.known`'s `ids` (Library folder → set id, the shell's `sent` map), source = `cloudSongSrc(draft.src)` (the file's own name, `cloudName`d, lower-case, `#slot` kept); a song with no `src`, or two songs of one game with one source, is not synced. Device-local (never sent): repeat, shuffle, List/Grid, folded systems, the open game page and list place, Recent, the queue. One `cloudStateSync`: `cloudStateLocal` (this device's values) → `cloudStatePlan` (sends every own value with a date, again each time — the shell writes a line once, by line id — so iCloud data deleted in Settings is rewritten; a change since the last sync is stamped now, his values from before the device joined — or first seen as their game went up (`sets`: set ids an earlier sync saw) — `CLOUD_STATE_UNDATED` = 1, a default pref never changed is not sent) → `Cloud.state({lines})` → `cloudStateDecide` (a winner that differs is applied unless this device's value is its own and the shell's `own` answer does not show it in the journal — waiting, never replaced unlogged; his same value under another time adopts that line's time, an older own line of another value bumps his stamp past it; a winner older than the value known here is never applied — a journal file not down yet; a change he made while the shell answered is left alone and synced next). Loop points: the capture's own `loop:` note never travels (each device's capture is its own reading; bars are that reading's); the first sync that sees a song records its loop as the base (never sent); a loop changed after that goes up as `{loop: "b1:q1>B.Q", base}` (colon: a quarter can be fractional) (base = the capture reading it was changed from) and is applied only onto the same reading (local loop = base, or a line of that base taken before), never on the open song (`S.songKey`), never from a dateless line; `kept` counts the others. Retro has no loop editor: if one is added, an edit before the first sync saw the song has no base and is not sent. Bookkeeping: songLS (IndexedDB `nr-kv` in the Player, not localStorage) `nr-cloud-state` `{v:1, keys: {key: {v, at, own, base?}}, sets}` (device-local; one entry per pref, mark, choice and song with a loop); entries of a game no longer here are dropped, so a re-import takes his marks back from the journal. Runs `CLOUD_STATE_SOON_MS` (2 s) after `cloudStateSoon()`: playerPrefsSave (only when a synced pref or fxGame changed: `S.cloud.statePrefs`), playerMoveTrack, cloudWake, a game answered in, and the 60 s tick; never while it applies (`S.cloud.stateApplying`); only with `S.cloud.status` on + ready and `songLS.ready()`. Report: `cloudStateReport` (counts) under the shell's own line (lines from this device / others).
 - `player/blind-game.js` (layer 4, pure, 2026-12-25) and `player/blind.js` — the Retro Player's **blind test** (retro-player#25): its rules, and its screen, sound and store: see "The blind test".
 - `platform/catalogue.js` (layer 1, 2026-12-25) — reads the shared music catalogue (docs/design/music-catalogue.md); pure.
-- `player/discover.js` (layer 4, 2026-12-24) — the Retro Player's **Discover** tab and credit strip (retro-player#28): see "Discover".
+- `player/find-match.js` (layer 4, pure, 2026-12-25) and `player/find.js` — the Retro Player's **Find a game** (retro-player#28): names, search, a game's page, the way back of its file: see "Find a game".
+- `player/discover.js` (layer 4, 2026-12-24) — the songs that come with the Retro Player, their credits and the credit strip (retro-player#28): see "Music in the app".
 - `player/front.js` (layer 4, 2026-12-25) — the Retro Player's **front page** (retro-player#24): see "The front page".
 - `player/lanes.js` (layer 4, 2026-12-24) — the Retro Player's note lanes, one per voice, for every song, and the switch to the note grid (retro-player#28, #33): see "Lanes".
 - `player/scopes.js` (layer 4, 2026-12-21) — the Retro Player's **Scopes view** (retro-player#16, docs/plans/2026-12-21-retro-scope.md): see "Scopes".
@@ -13487,8 +13488,8 @@ Plan and review: docs/plans/2026-12-14-retro-listening.md. Module `src/player/li
 
 ## The front page (Retro Player, retro-player#24, 2026-12-25)
 
-Module `src/player/front.js`; it draws above Discover's own rows, in Discover's tab (no eighth tab), once the person has
-imported a game (`frontOwn`). Without one Discover stands alone, with "Bring your own game music" under its free tune.
+Module `src/player/front.js`; it draws under the box of Find a game, in that tab (no eighth tab), once the person has
+imported a game (`frontOwn`). Without one the page shows "Try one now" (one free tune) and "Bring your own game music".
 The Library is only read, never changed.
 
 - **Rows** (`frontHeard` → `frontRows`, pure): Recently played, Most played (plays, then time), Newly added; 12 covers each.
@@ -13502,7 +13503,7 @@ The Library is only read, never changed.
 - **A start** (`frontStart`, player.js `tryOpen`) shows the front page, or the Library or Playlists when that page was open as
   the app was left (`nr-player-at`, written by `playerSheetSync`). It waits for the song store and the catalog (4 s at most)
   and stays away when music, a hand-over or an import was first.
-- **Search** is the Library's own (`playerSearchTap`). **Covers** are drawn as they come near the screen (`coverSoon`).
+- **Search** is Find a game's box, which stays on this page. **Covers** are drawn as they come near the screen (`coverSoon`).
 - **On the device only**: none of the three keys is in cloud-state.js or Export all.
 - **Ask**: not applicable (no Ask panel in the Retro Player). **Tests**: tests/retro-front.test.mjs.
 
@@ -13568,14 +13569,14 @@ rips (2026-12-17, ../nsf-archive, 59 games: originals 919 MB, 831 MB as zips, ca
   notes is fitted again; one he zoomed into is left alone; the view from before a column below comes back when it goes.
 - **Widths**: under 820 the buttons lose their names, under 620 Tracks goes (a tab of Up next's column).
 - **Pages and the column** (tablet only, to-do #2828; `playerSheetSync`): `#playersheet` is a page that fills the screen for
-  Discover, Library, Playlists, Settings and Help: one head, the page, and `#playerstrip` along the bottom, which leads back
+  Find a game, Library, Playlists, Settings and Help: one head, the page, and `#playerstrip` along the bottom, which leads back
   to the player. Up next and Tracks are `#playersheet[data-side]`, a column that is not modal: `playerSidePlace` puts it
   beside the notes, below them, or over them in the smallest window, and `#songcenter`'s padding makes the room. A page over an open
   column gives it back; the column reopens after a relaunch (device pref `nr-player-side`). "The sheet is on" no longer means
   "the notes are covered": ask for `data-side` too (lanes.js, scopes.js). The page's rows, covers and orders are the phone's;
   only the frame is an iPad's. `playerPlainHeads` turns "LOOP COUNT · how many…" into a title and a sentence, on a phone too.
 - **Playing, Loading, Paused** (to-do #2969): `playerSongState(path)` is the one source for every page (a game's row and page, a song
-  row, a Discover card, Up next). A row signs up with `playerMark(paint)`; `playerMarksSync` (from `playerBar` and the 500 ms tick)
+  row, Up next). A row signs up with `playerMark(paint)`; `playerMarksSync` (from `playerBar` and the 500 ms tick)
   paints again when the song or its state changes, so an open page never goes stale. A song that is only open says nothing.
   `albumRun.opening` marks a list's song on its way. Do not compare with `S.currentPath` to say Playing.
 - **A phone's pages** (to-do #2969): Settings, Help, Up next and Tracks have the iPad's plain headings and the system font. The tabs show whole words
@@ -13587,9 +13588,33 @@ rips (2026-12-17, ../nsf-archive, 59 games: originals 919 MB, 831 MB as zips, ca
 - **Keys** (`playerKeyFor`, `initPlayerKeys`, before the editor's own): Space plays or pauses, ←/→ previous and next; the
   editor's Return, K, X, Q, R and C do nothing. The scrubber keeps ←/→ for 5 s. Tests: tests/retro-ipad-player.test.mjs.
 
-## Discover: music in the app (Retro Player, retro-player#28, 2026-12-24)
+## Find a game (Retro Player, retro-player#28, 2026-12-25)
 
-Module `src/player/discover.js` (catalogue, tab, Keep, credit strip).
+Modules `src/player/find-match.js` (pure) and `src/player/find.js`; state on `S.find`. The first tab (its id stays `discover`).
+
+- **The names** are the box-art database's own file lists, the ones `covers.js` already reads and keeps (`coverListNames`, 30 days in
+  IndexedDB; an older list serves when there is no connection). Asked for at the first tap in the box, system by system. With covers
+  off nothing is asked for and the page says so.
+- **One entry per game** (`findGames`): region, revision, date and dump marks are cut from a file name and the rest is the key
+  (`findKey`: no accents, no articles, roman numbers as digits). Hacks and pirate copies are left out. A year exists only where a list
+  has one (mostly the NES's). A game sold under two names is two entries.
+- **The search** (`findSearch`) runs on the device over the names; no request carries what he types. A word fits whole, by its start, by the
+  initials, or with one or two wrong letters; a word with a digit never fits loosely. A system's name at the end limits the search (`findSplit`).
+- **His own first** (`findMine`): imported and kept games under IN YOUR LIBRARY, one tap plays; the others under NOT IN YOUR LIBRARY, with a page.
+- **The web search** (`findWebUrl`): a plain link (`target="_blank"`, so the shell opens the system's browser) with the name, the system,
+  "music" and the file kind from `src/systems.js`. No site is named or suggested; the app downloads no music. One switch: `WEB_FIND` in
+  src/edition.js, turned off by `tools/package.mjs` in a store build (not with `--held-songs`), which also cuts Help's `<!--webfind-->` parts.
+- **The way back** (`findArrived`, from `playerImportArrived`): the games whose pages he opened in the last 30 days are remembered
+  (`nr-player-find-want`). A game that comes in is compared by its file names, title and tags (`findSameGame`), on the same system. A match
+  is written in `nr-player-find-links` ({game id: name, key}); `playerGames()` shows that name and the cover look-up uses it. No stored song, id
+  or name changes. **Not this game** (on its page for a week, then in its "…") drops the link. No match: added as always, and for two hours its page offers **This is …** with the game he looked for last (`S.find.offer`).
+- **After a trip to the browser** that ended the app, the words and the page come back for an hour (`nr-player-find`).
+- **Ask**: not applicable (no Ask panel in the Retro Player). **Tests**: tests/find-game.test.mjs, tests/e2e/find-game.spec.mjs.
+
+## Music in the app (Retro Player, retro-player#28, 2026-12-24)
+
+Module `src/player/discover.js` (catalogue, Keep, credits, credit strip). Since 2026-12-25 these songs show only while the Library is
+empty (`discoverTryOne`, one song) and in Settings › Composers and licences (`renderCredits`: all of them, each with its licence page).
 - **The music** is `albums/discover/`: `catalogue.json` (the one list all our apps are to share: docs/design/music-catalogue.md),
   one folder per set (.mid, album.json with `nsf.local`, the chip files), `notices/` (licence texts, shipped, shown in the
   app) and `licences/` (the saved copy of each page that states a licence, not shipped). `node tools/discover/build.mjs
@@ -13600,29 +13625,24 @@ Module `src/player/discover.js` (catalogue, tab, Keep, credit strip).
 - **"No changes"** (retro-player#29 AC3): Night Roll's `loadSong` asks `songNoEdit` for any path under `albums/discover/` and
   opens it only when its licence allows changes; else one sentence, and the open song stays. A link
   (`?song=albums/discover/…`) is the only way there today. Tests: tests/catalogue-no-changes.test.mjs.
-- **Shelves**: a system shows six songs (`DISCOVER_SHELF_MAX`), the composers in turn (`discoverMixed`); **Show all n songs** opens
-  the rest in place (`S.discover.shelves`, until the app closes). A tap lines up the whole shelf either way.
+- **The list** in Settings goes by system, the composers in turn (`discoverMixed`). A tap lines up that system's songs.
 - **Store builds** leave out a song whose `store.ships` is false (the five Tobu Tobu Girl songs, CC BY 4.0: 33 of 38 ship); the
   owner's dev install keeps it (`--player --held-songs`). One field decides: tools/discover/store.mjs, docs/design/music-catalogue.md.
 - **Editions**: only `tools/package.mjs --player` ships the folder. It is not in albums/manifest.json (build_manifest.mjs
   skips it), so Night Roll's song picker never lists it.
 - **The Library is unchanged**: `playerGames()` adds only kept tracks (`S.discover.kept`, localStorage `nr-player-kept`), a
   game per set with its system. `playerGameOf(path)` also knows an unkept track's set (bar, Up next, hearts, playlists).
-- **Search**: the Library's search lists unkept matches under IN DISCOVER (`discoverFind`). A heart keeps the track, taking
-  it out drops the heart, so `discoverKeepTap` (every button that takes a track out) asks first when it has one. The bar's list button returns to Discover for a track started there (`discoverPlays`).
+- **Search**: only kept songs are found, in the Library. A heart keeps the track, taking
+  it out drops the heart, so `discoverKeepTap` (every button that takes a track out) asks first when it has one. The bar's list button returns to the first tab for a track started there (`discoverPlays`).
 - **System names** come from `PLAYER_SYSTEMS` (src/systems.js) by a set's file format; the catalogue and the
   notices ship, so they name no system (tested).
-- **Layout** (to-do #2848): `renderDiscover` makes three parts, `.psdstart`, `.psdshelves`, `.psdmakers`. On a phone they are
-  `display: contents` (one column, as before). On an iPad a shelf is six covers across at every width; the start card and the
-  composers are a column at the left from 1100 px, side by side over the shelves below that.
-  Tests: tests/retro-wide.test.mjs, tests/e2e/retro-wide.spec.mjs.
 - **Sliders** in the player go through `playerRange` (`.psrange`): our colours in light and dark, 44 px to touch.
-- **First launch** opens Discover, not the Library. If the catalogue does not load, the Library opens as before.
+- **First launch** opens the first tab, not the Library. If the catalogue does not load, the Library opens as before.
 - **Game Boy songs** from .mml scores: `tools/discover/mmlgb.mjs`, a port of the maker's own converter and driver (MIT).
 
 ## The blind test (Retro Player, retro-player#25, 2026-12-25)
 
-A card in Discover opens `#playerblind`, one screen over everything (the rest of the page is `inert` meanwhile). A round is ten
+A card in Find a game's tab opens `#playerblind`, one screen over everything (the rest of the page is `inert` meanwhile). A round is ten
 tunes from the person's own library with four games each. `src/player/blind-game.js` holds the rules and is pure;
 `src/player/blind.js` the screen, the sound and the store. Styles: `.pb*` at the end of css/app.css's player part.
 - **What it draws from** (`blindSources`): every game but the app's own starters, one system, Favorites, or a playlist; never a

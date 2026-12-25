@@ -43,15 +43,15 @@ test("the store list: every CC BY song is held, nothing else is, and nothing is 
   assert.equal(c.tracks.length, 38, "the repo's list is not touched");
 });
 
-test("Discover with the store list: its count, shelves, composers, start song and credits", async () => {
+test("the free songs with the store list: their count, systems, composers, start song and credits", async () => {
   const kept = catalogueForStore(cat()), app = await createApp({edition: "player"}), J = e => JSON.parse(app.run("JSON.stringify(" + e + ")"));
   assert.deepEqual(checkCatalogue(kept, {screen: await creditScreens(kept)}), [], "every credit can be read");
   app.context.__cat = JSON.stringify(kept);
-  app.run("discoverCatalogueSet(JSON.parse(__cat)); S.CATALOG = {}; var __b = document.createElement('div'); renderDiscover(__b)");
+  app.run("discoverCatalogueSet(JSON.parse(__cat)); S.CATALOG = {}; var __b = document.createElement('div'); S.discover.page = 'list'; renderCredits(__b); discoverTryOne(__b)");
   const words = e => typeof e === "string" ? e : e ? [e.textContent || e.text, ...(e.children || []).map(words)].filter(Boolean).join("\n") : "";
   const page = words(app.context.__b);
-  assert.match(page, /33 songs written for game machines/);
-  assert.match(page, /Start here\s+City/);
+  assert.equal(app.run("discoverTracks().length"), 33);
+  assert.match(page, /Try one now\s+City/);
   assert.doesNotMatch(page, /potato-tan|Tobu/);
   const shelves = J("discoverBySystem().map(g => g.tracks.length)");
   assert.ok(shelves.every(n => n > 0)); assert.equal(shelves.reduce((a, b) => a + b, 0), 33);
@@ -64,6 +64,8 @@ test("package --player leaves them out; a bundle that holds one is refused", t =
   const {out, list, build} = pack(t), c = cat();
   assert.deepEqual(list, catalogueForStore(c));
   assert.equal(build.heldSongs, false);
+  assert.equal(build.webFind, false, "Find a game's web search is off in a store build"); assert.match(readFileSync(path.join(out, "src/edition.js"), "utf8"), /^export const WEB_FIND = false;$/m);
+  assert.doesNotMatch(readFileSync(path.join(out, "help/help.html"), "utf8"), /webfind|Search the web/, "nor does its Help promise one");
   for (const p of heldPaths(c)) assert.ok(!existsSync(path.join(out, "albums/discover", p)), p);
   assert.deepEqual(checkBundle(c, out), []);
   // the file alone, under another name and outside Discover: found by its bytes
@@ -90,6 +92,7 @@ test("package --player --held-songs keeps them, says so in BUILD.json, and is no
   const {out, list, build} = pack(t, "--held-songs");
   assert.deepEqual(list, cat());
   assert.equal(build.heldSongs, true);
+  assert.equal(build.webFind, true); assert.match(readFileSync(path.join(out, "src/edition.js"), "utf8"), /^export const WEB_FIND = true;$/m);
   for (const x of HELD) for (const f of Object.values(x.files)) assert.ok(existsSync(path.join(out, "albums/discover", f.path)), f.path);
   assert.equal(checkBundle(cat(), out).filter(l => /is in the Discover list/.test(l)).length, HELD.length);
 });

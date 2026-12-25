@@ -1,6 +1,6 @@
-// tests/discover.test.mjs — the Retro Player's Discover tab (retro-player#28, src/player/discover.js, lanes.js): rows by
-// system and by composer, Keep (the Library changes only by it), Recently played, one tap to play, the credit strip, one
-// voice alone, and that a page with nothing imported opens there.
+// tests/discover.test.mjs — the songs that come with the Retro Player (retro-player#28, src/player/discover.js, lanes.js): lists
+// by system and by composer, Keep (the Library changes only by it), one tap to play, the credit strip, one voice alone.
+// Where they show (an empty library, Settings) is tests/find-game.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -50,12 +50,6 @@ test("discover: a track not kept still has its set in the bar and in Up next, an
   assert.equal(app.run(`listsResolve(playerAllGames(), [${JSON.stringify(A.path)}]).length`), 1, "a heart or a playlist keeps showing it");
 });
 
-test("discover: Recently played is Discover's own, newest first; the Library's Recent is not touched", async () => {
-  const app = await page();
-  app.run(`songLS.setItem("ff1roll-recent", JSON.stringify([{key: ${JSON.stringify(B.path)}}, {key: "albums/starters/fur-elise.mid"}, {key: ${JSON.stringify(A.path)}}]))`);
-  assert.deepEqual(J(app, "discoverRecent().map(t => t.path)"), [B.path, A.path]);
-});
-
 test("discover: a tap lines up that row, starting at the track", async () => {
   const app = await page();
   const row = CAT.tracks.filter(t => t.set === A.set), at = row[1];
@@ -96,18 +90,17 @@ test("discover: the lanes show for every song, the credit for a Discover track o
   assert.equal(app.el("playercredit").hidden, true);
 });
 
-test("discover: a heart keeps the song, taking it out takes the heart; the Library finds it by its composer, and points to Discover for the others", async () => {
+test("discover: a heart keeps the song, taking it out takes the heart; the Library finds a kept one by its composer", async () => {
   const app = await page(), maker = CAT.sets.find(s => s.id === A.set).maker, p = JSON.stringify(A.path), q = JSON.stringify(maker.slice(1, 6).toUpperCase());
-  assert.ok(J(app, `discoverFind(${q}).map(t => t.path)`).includes(A.path));
+  assert.deepEqual(J(app, `playerFilter(playerGames(), ${q}).length`), 0, "not kept: the Library's search does not list it");
   app.run(`playerFavSet(${p}, true)`);
   assert.equal(app.run(`discoverKept(${p})`), true);
   assert.deepEqual(J(app, `playerFilter(playerGames(), ${q}).map(g => g.songs.map(s => s[1]))`), [[A.path]], "by its composer");
-  assert.ok(!J(app, `discoverFind(${q}).map(t => t.path)`).includes(A.path), "no longer listed under In Discover");
   app.run(`discoverKeep(${p}, false)`);
   assert.equal(app.run(`listIsFav(${p})`), false);
 });
 
-test("discover: the bar's list button goes back to Discover for a song started there, to the Library for the Library's own", async () => {
+test("discover: the bar's list button goes back to the first tab for a song started there, to the Library for the Library's own", async () => {
   const app = await page();
   app.run(`S.currentPath = ${JSON.stringify(A.path)}; playerLibraryOpen()`);
   assert.equal(app.run("S.player.tab"), "discover");
@@ -131,20 +124,9 @@ test("discover: a first launch shows no now-playing strip for a song nobody chos
   assert.equal(app.el("playerstrip").hidden, false, "from the first tap on it shows");
 });
 
-test("discover: a system's shelf shows six covers, every composer's among them; All shows the rest and a tap lines up the whole shelf", async () => {
+test("discover: a long list starts with one song of every composer", async () => {
   const app = await page();
-  const rows = J(app, "discoverBySystem()"), long = rows.find(r => r.tracks.length > 6 && new Set(r.tracks.map(t => t.maker)).size > 2);
-  assert.ok(long, "the list has such a shelf");
+  const long = J(app, "discoverBySystem()").find(r => r.tracks.length > 6 && new Set(r.tracks.map(t => t.maker)).size > 2);
+  assert.ok(long, "the list has such a system");
   assert.deepEqual(new Set(long.tracks.slice(0, 6).map(t => t.maker)), new Set(long.tracks.map(t => t.maker)));
-  app.context.__label = long.label;
-  const look = () => J(app, `(() => { const all = (e, out = []) => { for (const c of (e && e.children) || []) if (c && typeof c === "object") { out.push(c); all(c, out); } return out; };
-    S.player.tab = "discover"; playerSheetRender(); const els = all(document.getElementById("playerbody"));
-    return {n: els.filter(e => /^psdcard/.test(e.className || "")).length, more: els.filter(e => /psdmore/.test(e.className || "")).map(e => e.textContent)}; })()`);
-  const folded = look(), short = rows.reduce((n, r) => n + Math.min(6, r.tracks.length), 0);
-  assert.equal(folded.n, short);
-  assert.deepEqual(folded.more, rows.filter(r => r.tracks.length > 6).map(r => "Show all " + r.tracks.length + " songs"));
-  app.run("S.discover.shelves = [__label]");
-  const open = look();
-  assert.equal(open.n, short - 6 + long.tracks.length);
-  assert.ok(open.more.includes("Show fewer"));
 });

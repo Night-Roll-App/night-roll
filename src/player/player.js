@@ -52,7 +52,8 @@ import { spaceRefresh, spaceClearCaches, spaceFmt } from "./space.js";
 import { initRating1, ratingTick } from "./rating.js";
 import { initListen1, listenLoaded, listenTick, listenSnap, listenOf, listenRow, listenLine, listenFmt, listenPlaysWord, listenWhen, listenTotal, listenTopGames, listenTopSongs, listenRanked, listenReset } from "./listen.js";
 import { initLists1, listsLoaded, listsView, listIsFav, listsFavToggle, listsFavSet, listsFavPaths, listById, listsSorted, listNameCheck, listCreate, listRename, listDelete, listHas, listAdd, listRemove, listReorder, listDropIndex, listsResolve, LIST_NAME_MAX } from "./lists.js";
-import { renderDiscover, discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverKeepTap, discoverOpenCredit, discoverPlays, discoverFind, discoverBySystem, discoverMaker, discoverPlay } from "./discover.js";
+import { discoverGames, discoverGameOf, discoverKeptGames, discoverTrack, discoverKept, discoverKeep, discoverKeepTap, discoverOpenCredit, discoverPlays, discoverMaker, discoverSettingsBlock, renderCredits } from "./discover.js";
+import { renderFind, findRedraw, findTyping, findClose, findArrived, findTitleOf, findUnlink, findMenuItem, findLandedLine } from "./find.js";
 import { laneNames } from "./lanes.js";
 import { blindYield, blindOpen } from "./blind.js";
 import { frontAddedNote, frontStart, frontLeft, frontLeave } from "./front.js";
@@ -165,7 +166,7 @@ export function playerGames() {
     const id = "loc:" + folder, fxMode = playerFxMode(id);
     const split = playerFxSplit(playerLocalOrder(keys, capture).map(k => [songTitleOf(k), k]), draftIsEffect, fxMode); // his mark, else the import's verdict
     const seg = folder.split("/").pop(), named = segTitle(folder);
-    out.push({id, folder, title: named && named !== titleCaseSlug(seg) ? named : draftAlbumOf(keys[0]) || playerDisplayTitle(seg), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
+    out.push({id, folder, title: findTitleOf(id, named && named !== titleCaseSlug(seg) ? named : draftAlbumOf(keys[0]) || playerDisplayTitle(seg)), system: playerSystemOf(keys[0]), local: true, ordered: localHasOrder(keys), fxMode, ...split});
   }
   out.push(...discoverKeptGames()); // Discover tracks he kept, a game per set
   // a bundled console album the user also imported (the same zip: same folder, or the same title on the same system)
@@ -426,6 +427,7 @@ export function playerImportArrived(q, a, job, over) {
   a.arrived = done.length;
   const folder = folderOf(done[0].key);
   if (done.length > (a.had || 0)) playerAdded(q.id, "loc:" + folder);
+  if (!a.had) findArrived(q.id, "loc:" + folder, [a.label, a.src && a.src.zipKey ? String(a.src.zipKey).split("|")[0] : "", ...(a.src && Array.isArray(a.src.files) && a.src.files.length === 1 ? [a.src.files[0].name] : [])].map(n => String(n || "").replace(/\.[a-z0-9]{2,6}$/i, ""))).catch(() => {}); // new here: the game he looked for? (./find.js)
   if (!q.play) return;
   if (q.run) { if (q.runFolder === folder) playerRunGrow(q.run, folder); return; }
   const first = done.find(x => !draftIsEffect(x.key)) || (over ? done[0] : null); // a set can open with a one-second noise
@@ -725,6 +727,7 @@ export function playerRemoveGame(game) {
   }
   cloudForget(game.folder); // Settings › iCloud: nothing of it starts going up now (what is already in iCloud stays)
   coverForget(game.id); // its picture and its object URL go with it
+  findUnlink(game.id);
   listQueueResync(); // a playlist playing: its songs from this game are hidden now (they come back with the game)
   setInfo("Removed " + game.title + " from this device");
 }
@@ -1180,7 +1183,8 @@ export function playerSheetRender() {
   S.player.sideKey = playerSideKey();
   S.player.hearts = new Map(); // the page's hearts register again as they are made (psHeart)
   const tab = S.player.tab;
-  if (tab === "discover") renderDiscover(body);
+  if (tab === "discover") renderFind(body);
+  else if (tab === "settings" && S.discover.page) renderCredits(body);
   else if (tab === "library" && !songLS.ready()) body.appendChild(head("Loading your library…")); // drawn again once the song store answers (initPlayer1)
   else if (tab === "library") renderLibrary(body);
   else if (tab === "playlists") renderPlaylists(body);
@@ -1256,7 +1260,7 @@ export function head(text) { const h = document.createElement("div"); h.classNam
 // ---- the Library (docs/plans/2026-12-03-retro-ui.md, Josh #1621: titles were cut by three buttons on every row, and
 // opening a game did not help). A row is the whole title, wrapping, a grey "system · songs" line and one "…"; a tap
 // opens the game's own page (Play and Shuffle in words, one tap per song); "…" and a long press open the same list.
-export const PLAYER_TAB_NAMES = {discover: "Discover", library: "Library", playlists: "Playlists", queue: "Up next", tracks: "Tracks", settings: "Settings", help: "Help"};
+export const PLAYER_TAB_NAMES = {discover: "Find a game", library: "Library", playlists: "Playlists", queue: "Up next", tracks: "Tracks", settings: "Settings", help: "Help"};
 export const PLAYER_LONGPRESS_MS = 500, PLAYER_LONGPRESS_SLOP = 10; // fires at 500 ms; a finger that moves 10 px is a scroll
 export function playerDeviceWord() { // the Remove line names the device the songs leave: "this iPhone" / "this iPad"
   const n = typeof navigator !== "undefined" && navigator ? navigator : {};
@@ -1668,7 +1672,7 @@ export function playerGameBack() {
 export function playerLibraryOpen() { // the bar's Library: a song playing opens its game's page with that song in view (#1432, #1454)
   const cur = S.currentPath && !S.player.libToList ? gameOfPath(playerGames(), S.currentPath) : null;
   S.player.libFrom = null;
-  if (!S.player.libToList && discoverPlays()) { S.discover.page = null; playerSheetOpen("discover"); return; } // back to where the song was started
+  if (!S.player.libToList && discoverPlays()) { S.discover.page = null; findClose(); playerSheetOpen("discover"); return; } // back to where the song was started
   if (S.player.libToList) { S.player.libToList = false; S.player.libGame = null; } // the import screen's Done
   else if (cur) { S.player.libGame = cur.id; S.player.libAt = cur.id; S.player.libFocus = true; } // libAt too: ‹ Library lights this game, not the row tapped yesterday (review S7)
   playerPrefsSave();
@@ -1693,6 +1697,7 @@ export function playerMenuItems(g) {
     for (const [mode, label] of [["skip", "Skip"], ["play", "Play with the songs"]]) items.push({label, checked: g.fxMode === mode, run: () => { if (g.fxMode !== mode) playerSetFxGame(g.id, mode); }});
   }
   if (!g.discover) items.push(...coverMenuItems(g)); // Cover: Choose a cover…, Use the drawn cover, Find again (./covers.js)
+  items.push(...findMenuItem(g)); // "Not …": filed under the game he looked for (./find.js)
   if (g.local) items.push({label: "Mark sound effects…", icon: PICO.mark, run: () => playerMarkOpen(g.id)});
   if (listenLoaded() && listenOf(g.all.map(([, p]) => p)).sec > 0) items.push({label: "Reset listening time…", icon: PICO.clock, run: () => playerListenResetGame(g)}); // ./listen.js
   if (g.local) items.push({label: "Remove from this " + playerDeviceWord() + "…", icon: PICO.trash, cls: "danger", run: () => playerMenuRemove(g)});
@@ -1731,7 +1736,7 @@ export function playerMenuOpen(g, from) { // from: the control that opened it �
   S.player.menu = g.id;
   const t = document.createElement("div"); t.className = "psmenutitle"; t.textContent = g.title;
   const id = document.createElement("div"); id.className = "psmenuid"; const tx = document.createElement("div"); tx.className = "psmenutx";
-  tx.append(t, metaLine(g, false, "psmenumeta", true)); id.append(coverEl(g), tx);
+  tx.append(t, metaLine(g, () => "", "psmenumeta", true)); id.append(coverEl(g), tx);
   playerMenuShow([id], playerMenuItems(g), "More for " + g.title, from);
 }
 export function playerMenuShow(headEls, items, label, from) {
@@ -2032,9 +2037,7 @@ function renderLibrary(body) {
   const renderRows = () => {
     const shown = playerFilter(games, S.player.search);
     if (!games.length) { list.appendChild(playerEmpty("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
-    const inDiscover = playerSystemQuery(S.player.search) ? [] : discoverFind(S.player.search); // not in the Library, but one tap away
-    const more = () => { if (!inDiscover.length) return; list.appendChild(head("IN DISCOVER")); for (const t of inDiscover) list.appendChild(psSongRow("", t.title, discoverMaker(t), () => discoverPlay(discoverBySystem().find(g => g.tracks.includes(t)).tracks, t.path), t.path)).classList.add("pshit"); };
-    if (!shown.length) { if (inDiscover.length) more(); else list.appendChild(playerEmpty(sysWord("list.nomatch"), "No match for “" + S.player.search.trim() + "”. Try part of a game, song or composer’s name.")); return; }
+    if (!shown.length) { list.appendChild(playerEmpty(sysWord("list.nomatch"), "No match for “" + S.player.search.trim() + "”. Try part of a game, song or composer’s name.")); return; }
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     // what he brought in last stands on top until something newer comes; it is in its own place below as well
     const added = S.player.search ? [] : ((S.player.added && S.player.added.ids) || []).map(id => byId.get(id)).filter(Boolean);
@@ -2053,7 +2056,7 @@ function renderLibrary(body) {
         list.appendChild(psSongLine(r, g, p, t));
       }
     }
-    if (!S.player.bySystem) { for (const g of shown) gameRow(g); more(); return; }
+    if (!S.player.bySystem) { for (const g of shown) gameRow(g); return; }
     const groups = playerBySystem(shown), searching = !!(S.player.search || "").trim();
     if (!searching) {
       foldNow.ids = groups.map(grp => grp.id); foldNow.all = foldNow.ids.every(playerIsFolded);
@@ -2080,7 +2083,6 @@ function renderLibrary(body) {
       sysHeads.set(id, h); list.append(mark, h);
       if (!folded) for (const g of grp.games) gameRow(g);
     }
-    more();
   };
   let atRow = null;
   const sysHeads = new Map(), sysMarks = new Map();
@@ -2180,7 +2182,7 @@ function renderGamePage(body, g) {
   const heard = listenOf(g.all.map(([, p]) => p));
   const listen = document.createElement("span"); listen.className = "psgamelisten"; listen.id = "playergamelisten"; // ./listen.js: absent until something was heard
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
-  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
+  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
   coverAltsOpen(g);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
@@ -2849,6 +2851,7 @@ function playerSpaceSettings(body) {
   b.addEventListener("click", () => playerClearCachesAsk());
   row.append(t, b);
   body.appendChild(row);
+  discoverSettingsBlock(body); // the free songs' composers and licences (./discover.js)
 }
 export function playerClearCachesAsk() { // a question first: the words say what goes and what stays
   const res = S.player.space && S.player.space.res;
@@ -2899,7 +2902,8 @@ export const PLAYER_HELP_ACTIONS = {
   show_favorites: {gloss: "Show Favorites", run: () => playerFavOpen()}, // Library › Favorites
   show_playlists: {gloss: "Show Playlists", run: () => playerPlaylistsOpen(null)}, // the Playlists tab's list
   show_blind_test: {gloss: "Open the blind test", run: () => blindOpen()},
-  show_discover: {gloss: "Show Discover", run: () => { S.discover.page = null; playerSheetOpen("discover"); }},
+  show_discover: {gloss: "Find a game", run: () => { S.discover.page = null; findClose(); playerSheetOpen("discover"); }},
+  show_free_songs: {gloss: "Songs that come with the app", run: () => { S.discover.page = "list"; playerSheetOpen("settings"); }},
   show_voices: {gloss: "Show the voices", run: () => { if ($("playerview").getAttribute("aria-pressed") === "true") $("playerview").click(); $("pviewlanes").click(); playerSheetClose(); }}, // clicks, as show_scopes below
   show_scopes: {gloss: "Show Scopes", run: () => { if ($("playerview").getAttribute("aria-pressed") !== "true") $("playerview").click(); playerSheetClose(); }}, // a click, not an import: scopes.js imports this module
 };
@@ -3010,7 +3014,7 @@ function renderHelp(body) {
   body.appendChild(p("Chip formats: " + Object.values(CHIPS).map(c => c.label).join(", ") + "."));
   body.appendChild(p("Bundled starters are public-domain piano pieces (Bach, Beethoven, Satie), included so the player has something to play on day one."));
   body.appendChild(p(PLAYER_HOUSE.label + ": Lantern Keep, Pocket Tides and Glass Meridian are Night Roll's own albums, not games: original songs written in Night Roll, played here with the same instruments they were written on."));
-  body.appendChild(p("Discover: every song names its composer, its licence and its source on the player; tap that line for the licence itself."));
+  body.appendChild(p("Songs that come with the app: each one's composer, licence and source are in Settings, and on the player while it plays."));
   body.appendChild(p("Instrument samples: FluidR3_GM, Copyright (c) 2000-2002, 2008 Frank Wen, MIT License, rendered to single notes by Benjamin Gleitzman (midi-js-soundfonts)."));
   body.appendChild(p(ARCHIVE_CREDIT));
   body.appendChild(p("Night Roll, the piano-roll editor these tools come from, is a separate iPad app."));
@@ -3087,7 +3091,7 @@ export function initPlayer1() {
   // not while the "…" list is open: a mouse held on a row (long press) and let go over the list sends its click to
   // their common parent — this sheet — and would close both
   $("playersheet").addEventListener("click", e => { if (e.target === e.currentTarget && !$("playermenu").classList.contains("on")) playerSheetClose(); });
-  for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; S.discover.page = null; if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
+  for (const t of PLAYER_TABS) $("ptab-" + t).addEventListener("click", () => { S.player.tab = t; S.discover.page = null; if (t === "discover") findClose(); if (t === "help") S.player.help.stale = true; $("playerbody").scrollTop = 0; S.player.libAtFocus = t === "library"; playerSheetRender(); }); // Help asks the device again each time it opens: the answer changes when a setting does
   initPlayerHelpModel();
   initListen1(); // listening time and plays: read once the song store answers; written on hide (./listen.js)
   initLists1(() => { playerBar(); if ($("playersheet").classList.contains("on")) playerSheetRender(); }); // favorites and playlists (./lists.js): the dock heart and an open page drawn again once they load
@@ -3102,8 +3106,8 @@ export function initPlayer1() {
   // every game and song button of a sheet nobody could see — the thread was busy and WebKit dropped taps on the
   // import screen as hovers over changing content (Josh, iPad, 2026-11-29: "every fifth or tenth click"). Done
   // opens the Library, which draws it then.
-  const libShown = () => $("playersheet").classList.contains("on") && (S.player.tab === "library" || S.player.tab === "discover" && !S.discover.page); // the front page lists the same games
-  jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if (libShown()) playerSheetRender(); });
+  const libShown = () => $("playersheet").classList.contains("on") && (S.player.tab === "library" || S.player.tab === "discover" && !findTyping()); // the first page lists the same games; never under his keyboard
+  jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if (libShown()) playerSheetRender(); else findRedraw(); });
   window.addEventListener("nr-inbox-changed", () => { if ((!S.impQueue || S.impQueue.done) && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }); // the Import folder's lines
   // the footer (where setInfo writes) is hidden here: its line shows under the bar instead; the same tick keeps the
   // bar and the lock screen current and starts "Capture all" the moment a chip import opens (one tap from Files to music)
