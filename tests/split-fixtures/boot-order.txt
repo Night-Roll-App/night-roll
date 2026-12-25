@@ -538,7 +538,8 @@ initRating1();
 initCloud1();
 nowPlayingHandlers({play: () => { if (!S.playing && !play.waiting) playerToggle(); }, pause: () => { if (S.playing || play.waiting) playerToggle(); }, toggle: playerToggle, next: playerNext, prev: playerPrev, stop: () => { if (S.playing) stop(); playerBar(); }});
 nowPlayingCarPlayHooks({games: playerGames, play: playerCarPlayPlay, lists: playerCarPlayLists});
-jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
+const libShown = () => $("playersheet").classList.contains("on") && (S.player.tab === "library" || S.player.tab === "discover" && !S.discover.page);
+jobsOnChange(() => { if (S.impQueue && !S.impQueue.done) return; if (libShown()) playerSheetRender(); });
 window.addEventListener("nr-inbox-changed", () => { if ((!S.impQueue || S.impQueue.done) && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); });
 let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, infoAt = 0;
 setInterval(() => {
@@ -546,14 +547,15 @@ initPlayerScrub();
 initPlayerKeys();
 playerLayout();
 setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
-const libRedraw = () => { if ($("playersheet").classList.contains("on") && S.player.tab === "library" && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
+const libRedraw = () => { if (libShown() && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
 kvOpen().then(libRedraw);
 initCovers1(kvOpen());
 songLSOnRemote(libRedraw);
 if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", playerLayout); document.addEventListener("visibilitychange", () => { if (!document.hidden) playerLayout(); }); }
-let firstRun = false;
-try { firstRun = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { /* private mode */ }
-if (firstRun) { S.discover.fresh = true;
+try { S.discover.fresh = !localStorage.getItem("ff1roll-lastsong"); } catch (err) { S.discover.fresh = true; }
+const t0 = Date.now(), first = frontStart(S.discover.fresh ? "" : frontLeft());
+const tryOpen = () => {
+setTimeout(tryOpen, 60);
 if (!PLAYER) return;
 const btn = document.getElementById("playerview");
 if (btn) btn.addEventListener("click", () => scopesToggle());

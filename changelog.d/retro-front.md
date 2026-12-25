@@ -1,0 +1,2 @@
+- Retro Player: the app opens on your own covers. Today's pick, Recently played, Most played and Newly added stand at the top of Discover, and one tap on a cover plays the game from the song you heard last. The Library is as it was, and the app opens there when you left it open.
+- Retro Player: with nothing imported yet, Discover says how to bring your own game music, under the free tune that plays at once.
