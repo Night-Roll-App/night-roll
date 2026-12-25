@@ -1,0 +1,48 @@
+{
+ "title": "Spring OST",
+ "artist": "Spring Spring",
+ "composer": "Spring Spring",
+ "songs": {
+  "spring-ost-1": "Spring OST 1",
+  "spring-ost-2": "Spring OST 2",
+  "spring-ost-3": "Spring OST 3",
+  "spring-ost-4": "Spring OST 4",
+  "spring-ost-5": "Spring OST 5"
+ },
+ "nsf": {
+  "local": true,
+  "vault": "discover/spring-ost/spring-ost.nsf",
+  "tracks": {
+   "spring-ost-1": {
+    "n": 1,
+    "secs": 73.597056,
+    "track": 1,
+    "vault": "discover/spring-ost/spring-ost.nsf"
+   },
+   "spring-ost-2": {
+    "n": 2,
+    "secs": 71.197152,
+    "track": 2,
+    "vault": "discover/spring-ost/spring-ost.nsf"
+   },
+   "spring-ost-3": {
+    "n": 3,
+    "secs": 80.846766,
+    "track": 3,
+    "vault": "discover/spring-ost/spring-ost.nsf"
+   },
+   "spring-ost-4": {
+    "n": 4,
+    "secs": 59.41429,
+    "track": 4,
+    "vault": "discover/spring-ost/spring-ost.nsf"
+   },
+   "spring-ost-5": {
+    "n": 5,
+    "secs": 58.697652,
+    "track": 5,
+    "vault": "discover/spring-ost/spring-ost.nsf"
+   }
+  }
+ }
+}

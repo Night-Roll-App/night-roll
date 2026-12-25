@@ -1,347 +1,1512 @@
 {
- "v": 1,
- "start": "albums/discover/tobu-tobu-girl/plains.mid",
+ "format": 2,
+ "version": 2,
+ "date": "2026-12-25",
+ "start": "tobu-tobu-girl/plains",
  "licences": {
   "CC0-1.0": {
    "name": "CC0 1.0 Universal",
    "short": "CC0 1.0",
+   "version": "1.0",
    "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "allows": {
+    "share": true,
+    "sell": true,
+    "change": true
+   },
    "plain": "The composer gave up their rights to this music. Anyone may use it for anything."
   },
   "CC-BY-4.0": {
    "name": "Creative Commons Attribution 4.0 International",
    "short": "CC BY 4.0",
+   "version": "4.0",
    "url": "https://creativecommons.org/licenses/by/4.0/",
+   "allows": {
+    "share": true,
+    "sell": true,
+    "change": true
+   },
    "plain": "Anyone may use and share this music, as long as they name the composer and the licence and say what they changed."
   },
   "MIT": {
    "name": "MIT License",
    "short": "MIT",
+   "version": "MIT",
    "url": "https://opensource.org/license/mit",
+   "allows": {
+    "share": true,
+    "sell": true,
+    "change": true
+   },
    "plain": "Anyone may use and share this music, as long as the notice below stays with it."
+  },
+  "Zlib": {
+   "name": "zlib License",
+   "short": "zlib",
+   "version": "zlib",
+   "url": "https://opensource.org/license/zlib",
+   "allows": {
+    "share": true,
+    "sell": true,
+    "change": true
+   },
+   "plain": "Anyone may use, change and share this music, as long as nobody else claims to have written it and changed copies say so."
   }
  },
  "sets": [
   {
    "id": "warlords-realm",
    "title": "Warlord's Realm",
-   "maker": "TechEmporium",
-   "format": "nsf"
+   "composer": "TechEmporium",
+   "machine": "8-bit"
   },
   {
    "id": "tobu-tobu-girl",
    "title": "Tobu Tobu Girl",
-   "maker": "potato-tan",
-   "format": "gbs"
+   "composer": "potato-tan",
+   "machine": "handheld"
   },
   {
    "id": "free-vgms",
    "title": "Free VGMs",
-   "maker": "Safety Stoat Studios",
-   "format": "vgm"
+   "composer": "Safety Stoat Studios",
+   "machine": "16-bit-fm"
+  },
+  {
+   "id": "ted-kerr",
+   "title": "Loops by Ted Kerr",
+   "composer": "Ted Kerr",
+   "machine": "8-bit"
+  },
+  {
+   "id": "spring-ost",
+   "title": "Spring OST",
+   "composer": "Spring Spring",
+   "machine": "8-bit"
+  },
+  {
+   "id": "pently",
+   "title": "Pently",
+   "composer": "Damian Yerrick",
+   "machine": "8-bit"
   }
  ],
  "tracks": [
   {
-   "path": "albums/discover/warlords-realm/city.mid",
+   "id": "warlords-realm/city",
    "title": "City",
+   "composer": "TechEmporium",
    "set": "warlords-realm",
+   "machine": "8-bit",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
    "licence": "MIT",
    "notice": "notices/warlords-realm-mit.txt",
-   "source": "https://_.tilde.club/~techemporium/warlord/",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/warlords-realm-page.html",
-    "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt",
-    "licences/warlords-realm-about.html",
-    "licences/warlords-realm-note.txt"
-   ],
-   "from": "warlords-realm.nsfe",
-   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
-   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
-   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+   "credit": "City by TechEmporium",
+   "seconds": 38.3,
+   "files": {
+    "notes": {
+     "path": "warlords-realm/city.mid",
+     "bytes": 19965,
+     "sha256": "e3c540e112bb15ce5f94b73a202ecd2138ae4e97ade23628219e79c887acafae"
+    },
+    "chip": {
+     "path": "warlords-realm/warlords-realm.nsf",
+     "bytes": 23414,
+     "sha256": "ce63cfa02b1d9d2db886fcf1fb799c433d4d9cbe9e274c69eba8a801dfe4f785",
+     "kind": "nsf",
+     "song": 5
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/warlords-realm-page.html",
+     "licences/warlords-realm-license.txt",
+     "licences/warlords-realm-credits.txt",
+     "licences/warlords-realm-about.html",
+     "licences/warlords-realm-note.txt"
+    ],
+    "from": "warlords-realm.nsfe",
+    "fromSha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620"
+   }
   },
   {
-   "path": "albums/discover/warlords-realm/forest.mid",
+   "id": "warlords-realm/forest",
    "title": "Forest",
+   "composer": "TechEmporium",
    "set": "warlords-realm",
+   "machine": "8-bit",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
    "licence": "MIT",
    "notice": "notices/warlords-realm-mit.txt",
-   "source": "https://_.tilde.club/~techemporium/warlord/",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/warlords-realm-page.html",
-    "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt",
-    "licences/warlords-realm-about.html",
-    "licences/warlords-realm-note.txt"
-   ],
-   "from": "warlords-realm.nsfe",
-   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
-   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
-   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+   "credit": "Forest by TechEmporium",
+   "seconds": 38.9,
+   "files": {
+    "notes": {
+     "path": "warlords-realm/forest.mid",
+     "bytes": 20839,
+     "sha256": "9484fb0d9ef48bf05e05c6463a454d8d51047e78e434b61ca5947487f9cb6040"
+    },
+    "marks": {
+     "path": "warlords-realm/forest.rollnotes.json",
+     "bytes": 221,
+     "sha256": "fe67096bcc24f62ea7141a0bba4ddd86b5554906c1016d430f51b32ad8812021"
+    },
+    "chip": {
+     "path": "warlords-realm/warlords-realm.nsf",
+     "bytes": 23414,
+     "sha256": "ce63cfa02b1d9d2db886fcf1fb799c433d4d9cbe9e274c69eba8a801dfe4f785",
+     "kind": "nsf",
+     "song": 6
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/warlords-realm-page.html",
+     "licences/warlords-realm-license.txt",
+     "licences/warlords-realm-credits.txt",
+     "licences/warlords-realm-about.html",
+     "licences/warlords-realm-note.txt"
+    ],
+    "from": "warlords-realm.nsfe",
+    "fromSha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620"
+   }
   },
   {
-   "path": "albums/discover/warlords-realm/desert.mid",
+   "id": "warlords-realm/desert",
    "title": "Desert",
+   "composer": "TechEmporium",
    "set": "warlords-realm",
+   "machine": "8-bit",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
    "licence": "MIT",
    "notice": "notices/warlords-realm-mit.txt",
-   "source": "https://_.tilde.club/~techemporium/warlord/",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/warlords-realm-page.html",
-    "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt",
-    "licences/warlords-realm-about.html",
-    "licences/warlords-realm-note.txt"
-   ],
-   "from": "warlords-realm.nsfe",
-   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
-   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
-   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+   "credit": "Desert by TechEmporium",
+   "seconds": 24,
+   "files": {
+    "notes": {
+     "path": "warlords-realm/desert.mid",
+     "bytes": 12407,
+     "sha256": "b2cbd699ea30c6e764cd059866a367807bdd67aec2074017fc67188294ef1452"
+    },
+    "marks": {
+     "path": "warlords-realm/desert.rollnotes.json",
+     "bytes": 215,
+     "sha256": "249a37dffcddceeb35771ad767889774867e90c7870427837eb35a2441597418"
+    },
+    "chip": {
+     "path": "warlords-realm/warlords-realm.nsf",
+     "bytes": 23414,
+     "sha256": "ce63cfa02b1d9d2db886fcf1fb799c433d4d9cbe9e274c69eba8a801dfe4f785",
+     "kind": "nsf",
+     "song": 15
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/warlords-realm-page.html",
+     "licences/warlords-realm-license.txt",
+     "licences/warlords-realm-credits.txt",
+     "licences/warlords-realm-about.html",
+     "licences/warlords-realm-note.txt"
+    ],
+    "from": "warlords-realm.nsfe",
+    "fromSha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620"
+   }
   },
   {
-   "path": "albums/discover/warlords-realm/ice-citadel.mid",
+   "id": "warlords-realm/ice-citadel",
    "title": "Ice Citadel",
+   "composer": "TechEmporium",
    "set": "warlords-realm",
+   "machine": "8-bit",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
    "licence": "MIT",
    "notice": "notices/warlords-realm-mit.txt",
-   "source": "https://_.tilde.club/~techemporium/warlord/",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/warlords-realm-page.html",
-    "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt",
-    "licences/warlords-realm-about.html",
-    "licences/warlords-realm-note.txt"
-   ],
-   "from": "warlords-realm.nsfe",
-   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
-   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
-   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+   "credit": "Ice Citadel by TechEmporium",
+   "seconds": 47.9,
+   "files": {
+    "notes": {
+     "path": "warlords-realm/ice-citadel.mid",
+     "bytes": 44097,
+     "sha256": "22f0bf07a9810960eeb1e5a06922d7e6bb2f233054f49a4471026874f1d5fe96"
+    },
+    "chip": {
+     "path": "warlords-realm/warlords-realm.nsf",
+     "bytes": 23414,
+     "sha256": "ce63cfa02b1d9d2db886fcf1fb799c433d4d9cbe9e274c69eba8a801dfe4f785",
+     "kind": "nsf",
+     "song": 20
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/warlords-realm-page.html",
+     "licences/warlords-realm-license.txt",
+     "licences/warlords-realm-credits.txt",
+     "licences/warlords-realm-about.html",
+     "licences/warlords-realm-note.txt"
+    ],
+    "from": "warlords-realm.nsfe",
+    "fromSha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620"
+   }
   },
   {
-   "path": "albums/discover/warlords-realm/combat-major-boss.mid",
+   "id": "warlords-realm/combat-major-boss",
    "title": "Combat - Major Boss",
+   "composer": "TechEmporium",
    "set": "warlords-realm",
+   "machine": "8-bit",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
    "licence": "MIT",
    "notice": "notices/warlords-realm-mit.txt",
-   "source": "https://_.tilde.club/~techemporium/warlord/",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/warlords-realm-page.html",
-    "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt",
-    "licences/warlords-realm-about.html",
-    "licences/warlords-realm-note.txt"
-   ],
-   "from": "warlords-realm.nsfe",
-   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
-   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
-   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+   "credit": "Combat - Major Boss by TechEmporium",
+   "seconds": 19.2,
+   "files": {
+    "notes": {
+     "path": "warlords-realm/combat-major-boss.mid",
+     "bytes": 17259,
+     "sha256": "195e86f4186de1c68a3a2c473804bcc02d36799333a3441b61e74dec33489f47"
+    },
+    "chip": {
+     "path": "warlords-realm/warlords-realm.nsf",
+     "bytes": 23414,
+     "sha256": "ce63cfa02b1d9d2db886fcf1fb799c433d4d9cbe9e274c69eba8a801dfe4f785",
+     "kind": "nsf",
+     "song": 23
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/warlords-realm-page.html",
+     "licences/warlords-realm-license.txt",
+     "licences/warlords-realm-credits.txt",
+     "licences/warlords-realm-about.html",
+     "licences/warlords-realm-note.txt"
+    ],
+    "from": "warlords-realm.nsfe",
+    "fromSha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620"
+   }
   },
   {
-   "path": "albums/discover/warlords-realm/closing-credits.mid",
+   "id": "warlords-realm/closing-credits",
    "title": "Closing Credits",
+   "composer": "TechEmporium",
    "set": "warlords-realm",
+   "machine": "8-bit",
+   "source": "https://_.tilde.club/~techemporium/warlord/",
    "licence": "MIT",
    "notice": "notices/warlords-realm-mit.txt",
-   "source": "https://_.tilde.club/~techemporium/warlord/",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/warlords-realm-page.html",
-    "licences/warlords-realm-license.txt",
-    "licences/warlords-realm-credits.txt",
-    "licences/warlords-realm-about.html",
-    "licences/warlords-realm-note.txt"
-   ],
-   "from": "warlords-realm.nsfe",
-   "sha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620",
-   "file": "albums/discover/warlords-realm/warlords-realm.nsf",
-   "changes": "The notes on screen were read from the composer's file; the file's container was changed, not its music."
+   "credit": "Closing Credits by TechEmporium",
+   "seconds": 69.7,
+   "files": {
+    "notes": {
+     "path": "warlords-realm/closing-credits.mid",
+     "bytes": 65432,
+     "sha256": "367cb4593343d893c79bcb1512423e3de6819d4e4e342203212212c8449d239a"
+    },
+    "chip": {
+     "path": "warlords-realm/warlords-realm.nsf",
+     "bytes": 23414,
+     "sha256": "ce63cfa02b1d9d2db886fcf1fb799c433d4d9cbe9e274c69eba8a801dfe4f785",
+     "kind": "nsf",
+     "song": 27
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/warlords-realm-page.html",
+     "licences/warlords-realm-license.txt",
+     "licences/warlords-realm-credits.txt",
+     "licences/warlords-realm-about.html",
+     "licences/warlords-realm-note.txt"
+    ],
+    "from": "warlords-realm.nsfe",
+    "fromSha256": "3076ad543839aedd4fcf12c7155450ed308edf23a02a96d7365e84ae90696620"
+   }
   },
   {
-   "path": "albums/discover/tobu-tobu-girl/plains.mid",
+   "id": "tobu-tobu-girl/plains",
    "title": "Plains",
+   "composer": "potato-tan",
    "set": "tobu-tobu-girl",
+   "machine": "handheld",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
-   "source": "https://github.com/SimonLarsen/tobutobugirl",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/tobutobugirl-readme.txt",
-    "licences/tobutobugirl-page.html"
-   ],
-   "from": "plains.mml",
-   "sha256": "3074e0f8f2a2cb6081e404f34a056a2f7fc44788991e6bdd6333780826704319",
-   "file": "albums/discover/tobu-tobu-girl/plains.gbs",
-   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+   "credit": "Plains by potato-tan",
+   "seconds": 59.8,
+   "files": {
+    "notes": {
+     "path": "tobu-tobu-girl/plains.mid",
+     "bytes": 12919,
+     "sha256": "be429c60dbd9c13900a7e4973a00905edad9a107a2b9329dd43bbfdc5906bb2f"
+    },
+    "marks": {
+     "path": "tobu-tobu-girl/plains.rollnotes.json",
+     "bytes": 215,
+     "sha256": "eb06f8eb2f41bb1ce7ab6c312ec601399175a57b25a15c3626003528dd0d28b9"
+    },
+    "chip": {
+     "path": "tobu-tobu-girl/plains.gbs",
+     "bytes": 20279,
+     "sha256": "425d5d5ac9045189745e4533944559a3edc0d14bc78530062e284389d3245569",
+     "kind": "gbs",
+     "song": 1
+    }
+   },
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed.",
+   "proof": {
+    "quote": "All assets (images, text, sound and music) are licensed under the [Creative Commons Attribution 4.0 International License]",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/tobutobugirl-readme.txt",
+     "licences/tobutobugirl-page.html"
+    ],
+    "from": "plains.mml",
+    "fromSha256": "3074e0f8f2a2cb6081e404f34a056a2f7fc44788991e6bdd6333780826704319"
+   }
   },
   {
-   "path": "albums/discover/tobu-tobu-girl/clouds.mid",
+   "id": "tobu-tobu-girl/clouds",
    "title": "Clouds",
+   "composer": "potato-tan",
    "set": "tobu-tobu-girl",
+   "machine": "handheld",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
-   "source": "https://github.com/SimonLarsen/tobutobugirl",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/tobutobugirl-readme.txt",
-    "licences/tobutobugirl-page.html"
-   ],
-   "from": "clouds.mml",
-   "sha256": "69a716f71ea63762fb303c3972a8338cfdc67ec40a0accc2c81f787fc292b4de",
-   "file": "albums/discover/tobu-tobu-girl/clouds.gbs",
-   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+   "credit": "Clouds by potato-tan",
+   "seconds": 62.8,
+   "files": {
+    "notes": {
+     "path": "tobu-tobu-girl/clouds.mid",
+     "bytes": 19749,
+     "sha256": "738b65693b00b9d7a56d46681a50f742d5e4f5b5a3df73fca9f33cf8a3abcb5d"
+    },
+    "marks": {
+     "path": "tobu-tobu-girl/clouds.rollnotes.json",
+     "bytes": 215,
+     "sha256": "fac384c8b2a56bfdeffbc48e0754c35df3488b9cef63c40e2b79a51a38dacb93"
+    },
+    "chip": {
+     "path": "tobu-tobu-girl/clouds.gbs",
+     "bytes": 20345,
+     "sha256": "41b3b905dde4aa7bbe59ca29bede913381144b8e725401c5c9ad3223fe80b29b",
+     "kind": "gbs",
+     "song": 1
+    }
+   },
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed.",
+   "proof": {
+    "quote": "All assets (images, text, sound and music) are licensed under the [Creative Commons Attribution 4.0 International License]",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/tobutobugirl-readme.txt",
+     "licences/tobutobugirl-page.html"
+    ],
+    "from": "clouds.mml",
+    "fromSha256": "69a716f71ea63762fb303c3972a8338cfdc67ec40a0accc2c81f787fc292b4de"
+   }
   },
   {
-   "path": "albums/discover/tobu-tobu-girl/space.mid",
+   "id": "tobu-tobu-girl/space",
    "title": "Space",
+   "composer": "potato-tan",
    "set": "tobu-tobu-girl",
+   "machine": "handheld",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
-   "source": "https://github.com/SimonLarsen/tobutobugirl",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/tobutobugirl-readme.txt",
-    "licences/tobutobugirl-page.html"
-   ],
-   "from": "space.mml",
-   "sha256": "e97fcc25ffb61ed27d3d9ce3edcb8a8b652a487a432a79dcb2dd88aafbcba408",
-   "file": "albums/discover/tobu-tobu-girl/space.gbs",
-   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+   "credit": "Space by potato-tan",
+   "seconds": 35.3,
+   "files": {
+    "notes": {
+     "path": "tobu-tobu-girl/space.mid",
+     "bytes": 14207,
+     "sha256": "2c02fb69cb3b781125562f1b9fc6ddd665b9abe8c7ecfe1ec122715f1fd0892f"
+    },
+    "marks": {
+     "path": "tobu-tobu-girl/space.rollnotes.json",
+     "bytes": 215,
+     "sha256": "33c300323a3244a7941a5fc6599337c86fc02aad000084c4c7f8eae1e29f8e28"
+    },
+    "chip": {
+     "path": "tobu-tobu-girl/space.gbs",
+     "bytes": 16406,
+     "sha256": "9517efc0e0fbb9f925d3a92e53d9b91ec3ee5bf4b1f963b8ad545fd0dab891b3",
+     "kind": "gbs",
+     "song": 1
+    }
+   },
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed.",
+   "proof": {
+    "quote": "All assets (images, text, sound and music) are licensed under the [Creative Commons Attribution 4.0 International License]",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/tobutobugirl-readme.txt",
+     "licences/tobutobugirl-page.html"
+    ],
+    "from": "space.mml",
+    "fromSha256": "e97fcc25ffb61ed27d3d9ce3edcb8a8b652a487a432a79dcb2dd88aafbcba408"
+   }
   },
   {
-   "path": "albums/discover/tobu-tobu-girl/main-menu.mid",
+   "id": "tobu-tobu-girl/main-menu",
    "title": "Main Menu",
+   "composer": "potato-tan",
    "set": "tobu-tobu-girl",
+   "machine": "handheld",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
-   "source": "https://github.com/SimonLarsen/tobutobugirl",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/tobutobugirl-readme.txt",
-    "licences/tobutobugirl-page.html"
-   ],
-   "from": "mainmenu.mml",
-   "sha256": "ddbb25f58101b2482fafd46f795086ed0dd2619b7e5e64a5af2dfc5a5b867bc1",
-   "file": "albums/discover/tobu-tobu-girl/main-menu.gbs",
-   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+   "credit": "Main Menu by potato-tan",
+   "seconds": 56.3,
+   "files": {
+    "notes": {
+     "path": "tobu-tobu-girl/main-menu.mid",
+     "bytes": 18478,
+     "sha256": "bbc4b1e6c45fc7d878c9561976628f16d223a43f0bf53b88c3c785a817aba52f"
+    },
+    "marks": {
+     "path": "tobu-tobu-girl/main-menu.rollnotes.json",
+     "bytes": 215,
+     "sha256": "4ac0fbfef0b54aa80b1b4c69e6783e2c0595a681aac437748fea701e43264242"
+    },
+    "chip": {
+     "path": "tobu-tobu-girl/main-menu.gbs",
+     "bytes": 21100,
+     "sha256": "4704a7d330cd7137a8f73ef928147565051b6043d64f8183cb750ee531ea2cb7",
+     "kind": "gbs",
+     "song": 1
+    }
+   },
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed.",
+   "proof": {
+    "quote": "All assets (images, text, sound and music) are licensed under the [Creative Commons Attribution 4.0 International License]",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/tobutobugirl-readme.txt",
+     "licences/tobutobugirl-page.html"
+    ],
+    "from": "mainmenu.mml",
+    "fromSha256": "ddbb25f58101b2482fafd46f795086ed0dd2619b7e5e64a5af2dfc5a5b867bc1"
+   }
   },
   {
-   "path": "albums/discover/tobu-tobu-girl/minigame.mid",
+   "id": "tobu-tobu-girl/minigame",
    "title": "Minigame",
+   "composer": "potato-tan",
    "set": "tobu-tobu-girl",
+   "machine": "handheld",
+   "source": "https://github.com/SimonLarsen/tobutobugirl",
    "licence": "CC-BY-4.0",
    "notice": "notices/cc-by-4.0.txt",
-   "source": "https://github.com/SimonLarsen/tobutobugirl",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/tobutobugirl-readme.txt",
-    "licences/tobutobugirl-page.html"
-   ],
-   "from": "minigame.mml",
-   "sha256": "5ba7be412d68faa76910a5a85dbbd30076ff86b11db605bc19ded2a97734bd56",
-   "file": "albums/discover/tobu-tobu-girl/minigame.gbs",
-   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed."
+   "credit": "Minigame by potato-tan",
+   "seconds": 32.6,
+   "files": {
+    "notes": {
+     "path": "tobu-tobu-girl/minigame.mid",
+     "bytes": 13266,
+     "sha256": "1afd79add593af3170a31d8bb33c90dc93867c709065263862b59275f0a5f1da"
+    },
+    "chip": {
+     "path": "tobu-tobu-girl/minigame.gbs",
+     "bytes": 13301,
+     "sha256": "383fb877843473f1b6315c9f4f130ea5fa46cc9d3339bb7217b6808e7d82de56",
+     "kind": "gbs",
+     "song": 1
+    }
+   },
+   "changes": "Converted from the composer's own score file for the game to a file this app plays; no note was changed.",
+   "proof": {
+    "quote": "All assets (images, text, sound and music) are licensed under the [Creative Commons Attribution 4.0 International License]",
+    "read": "2026-12-24",
+    "pages": [
+     "licences/tobutobugirl-readme.txt",
+     "licences/tobutobugirl-page.html"
+    ],
+    "from": "minigame.mml",
+    "fromSha256": "5ba7be412d68faa76910a5a85dbbd30076ff86b11db605bc19ded2a97734bd56"
+   }
   },
   {
-   "path": "albums/discover/free-vgms/the-boneyards.mid",
+   "id": "free-vgms/the-boneyards",
    "title": "The Boneyards",
+   "composer": "Safety Stoat Studios",
    "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
    "licence": "CC0-1.0",
    "notice": "notices/cc0-1.0.txt",
-   "source": "https://github.com/jerellsworth/free_vgms",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/free-vgms-license.txt",
-    "licences/free-vgms-page.html"
-   ],
-   "from": "level_4_the_boneyards.vgm",
-   "sha256": "4cc12ce8d966f83ec1241cc08d17c0a63573d991e749fc527f8b98d8cd88a6bc",
-   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+   "credit": "The Boneyards by Safety Stoat Studios",
+   "seconds": 89.6,
+   "files": {
+    "notes": {
+     "path": "free-vgms/the-boneyards.mid",
+     "bytes": 8915,
+     "sha256": "d11a92ed635b3dc78d6abe8bdd28f3b6e6ebe865e517a6bf5cef0d053bf63337"
+    },
+    "marks": {
+     "path": "free-vgms/the-boneyards.rollnotes.json",
+     "bytes": 228,
+     "sha256": "bbab2b57d5822466dc304b0dc458c0ce73895feaaa2095e9d28bde205ea935f3"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "level_4_the_boneyards.vgm",
+    "fromSha256": "4cc12ce8d966f83ec1241cc08d17c0a63573d991e749fc527f8b98d8cd88a6bc"
+   }
   },
   {
-   "path": "albums/discover/free-vgms/body-beats.mid",
+   "id": "free-vgms/body-beats",
    "title": "Body Beats",
+   "composer": "Safety Stoat Studios",
    "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
    "licence": "CC0-1.0",
    "notice": "notices/cc0-1.0.txt",
-   "source": "https://github.com/jerellsworth/free_vgms",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/free-vgms-license.txt",
-    "licences/free-vgms-page.html"
-   ],
-   "from": "level_5_body_beats.vgm",
-   "sha256": "3bc246b508ccfc64b9d2263b35bd69cfbcc9c835899e186c19c11ddc1121932e",
-   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+   "credit": "Body Beats by Safety Stoat Studios",
+   "seconds": 89.6,
+   "files": {
+    "notes": {
+     "path": "free-vgms/body-beats.mid",
+     "bytes": 9063,
+     "sha256": "83f44cf74c1bd2d838d19e1d072685613af1f55bba61dc5d57feb8fcc522fd64"
+    },
+    "marks": {
+     "path": "free-vgms/body-beats.rollnotes.json",
+     "bytes": 225,
+     "sha256": "186ff6b2a87254c3ef66f6baaedbe25023374c5e76228a4bf113bd5b4be0e160"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "level_5_body_beats.vgm",
+    "fromSha256": "3bc246b508ccfc64b9d2263b35bd69cfbcc9c835899e186c19c11ddc1121932e"
+   }
   },
   {
-   "path": "albums/discover/free-vgms/no-kind-of-silence.mid",
+   "id": "free-vgms/no-kind-of-silence",
    "title": "No Kind of Silence",
+   "composer": "Safety Stoat Studios",
    "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
    "licence": "CC0-1.0",
    "notice": "notices/cc0-1.0.txt",
-   "source": "https://github.com/jerellsworth/free_vgms",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/free-vgms-license.txt",
-    "licences/free-vgms-page.html"
-   ],
-   "from": "level_6_no_kind_of_silence.vgm",
-   "sha256": "0e7f818d5bb1229f9862697e11a0543435a16091ce492286decda00d502ff73f",
-   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+   "credit": "No Kind of Silence by Safety Stoat Studios",
+   "seconds": 115.2,
+   "files": {
+    "notes": {
+     "path": "free-vgms/no-kind-of-silence.mid",
+     "bytes": 7327,
+     "sha256": "f1da0659efaf73f99fb9da7352bc354fd884b2be2e4fb0c40902ab72fa280d60"
+    },
+    "marks": {
+     "path": "free-vgms/no-kind-of-silence.rollnotes.json",
+     "bytes": 234,
+     "sha256": "f17a76212308133b845343d025f44b1cee4fbdd52fb0cdb1d3d13004a58ccdd3"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "level_6_no_kind_of_silence.vgm",
+    "fromSha256": "0e7f818d5bb1229f9862697e11a0543435a16091ce492286decda00d502ff73f"
+   }
   },
   {
-   "path": "albums/discover/free-vgms/disco-farm.mid",
+   "id": "free-vgms/disco-farm",
    "title": "Disco Farm",
+   "composer": "Safety Stoat Studios",
    "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
    "licence": "CC0-1.0",
    "notice": "notices/cc0-1.0.txt",
-   "source": "https://github.com/jerellsworth/free_vgms",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/free-vgms-license.txt",
-    "licences/free-vgms-page.html"
-   ],
-   "from": "level_2_disco_farm.vgm",
-   "sha256": "d2ff1352e91bb4d264b55792bc84b5bb94b6e2edd63a2ed73dd405d0638af1c9",
-   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+   "credit": "Disco Farm by Safety Stoat Studios",
+   "seconds": 98.1,
+   "files": {
+    "notes": {
+     "path": "free-vgms/disco-farm.mid",
+     "bytes": 16710,
+     "sha256": "1019a9503585fb72b37acbd67f4921c4b36cafc5921a9b537465b1b5054ea7ad"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "level_2_disco_farm.vgm",
+    "fromSha256": "d2ff1352e91bb4d264b55792bc84b5bb94b6e2edd63a2ed73dd405d0638af1c9"
+   }
   },
   {
-   "path": "albums/discover/free-vgms/salsa-in-space.mid",
+   "id": "free-vgms/salsa-in-space",
    "title": "Salsa in Space",
+   "composer": "Safety Stoat Studios",
    "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
    "licence": "CC0-1.0",
    "notice": "notices/cc0-1.0.txt",
-   "source": "https://github.com/jerellsworth/free_vgms",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/free-vgms-license.txt",
-    "licences/free-vgms-page.html"
-   ],
-   "from": "salsa_in_space.vgm",
-   "sha256": "39b4da3a3bf6f8a5b527ce690cadba866e2acee0ad2cdf323806c1b57bd43540",
-   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+   "credit": "Salsa in Space by Safety Stoat Studios",
+   "seconds": 124.8,
+   "files": {
+    "notes": {
+     "path": "free-vgms/salsa-in-space.mid",
+     "bytes": 9154,
+     "sha256": "c523a66bd4f129ab8160bfe2d28d9f18caadc26a9998b75096594e7872c8a533"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "salsa_in_space.vgm",
+    "fromSha256": "39b4da3a3bf6f8a5b527ce690cadba866e2acee0ad2cdf323806c1b57bd43540"
+   }
   },
   {
-   "path": "albums/discover/free-vgms/town.mid",
+   "id": "free-vgms/town",
    "title": "Town",
+   "composer": "Safety Stoat Studios",
    "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
    "licence": "CC0-1.0",
    "notice": "notices/cc0-1.0.txt",
+   "credit": "Town by Safety Stoat Studios",
+   "seconds": 67.2,
+   "files": {
+    "notes": {
+     "path": "free-vgms/town.mid",
+     "bytes": 7914,
+     "sha256": "a38780da9ff0e25b1bf399b6e25dde1d3b3b18ee3a19b1d580a6ef85585642db"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "town.vgm",
+    "fromSha256": "a273ab9264ac092748d71c095c422cadd2bb09f6eacfdf64b16d120941c75061"
+   }
+  },
+  {
+   "id": "free-vgms/peccant-nostalgia",
+   "title": "Peccant Nostalgia",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
    "source": "https://github.com/jerellsworth/free_vgms",
-   "got": "2026-12-24",
-   "copies": [
-    "licences/free-vgms-license.txt",
-    "licences/free-vgms-page.html"
-   ],
-   "from": "town.vgm",
-   "sha256": "a273ab9264ac092748d71c095c422cadd2bb09f6eacfdf64b16d120941c75061",
-   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original."
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Peccant Nostalgia by Safety Stoat Studios",
+   "seconds": 96,
+   "files": {
+    "notes": {
+     "path": "free-vgms/peccant-nostalgia.mid",
+     "bytes": 10857,
+     "sha256": "e4b5ca12abeb7cd84e8657a1ee8c8f3a6c71e6b53232ee9d8f91cb7dbd50677e"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "level_1_peccant_nostalgia.vgm",
+    "fromSha256": "bab6a0606009a15db61dc00620897a11e96609df9915aae51bb917d0bdcdb9e2"
+   }
+  },
+  {
+   "id": "free-vgms/obscure-parade-of-names",
+   "title": "Obscure Parade of Names",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Obscure Parade of Names by Safety Stoat Studios",
+   "seconds": 102.4,
+   "files": {
+    "notes": {
+     "path": "free-vgms/obscure-parade-of-names.mid",
+     "bytes": 11347,
+     "sha256": "0c3a43f107e587be1851a11b312cf77e5a0a1b65a4c056cd368e27c3cec122db"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "level_3_obscure_parade_of_names.vgm",
+    "fromSha256": "07f71680b1a22dff8ec4350eaa2a7a5f45ffff320990d9e329650d1082a6fdf9"
+   }
+  },
+  {
+   "id": "free-vgms/boss-1",
+   "title": "Boss 1",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Boss 1 by Safety Stoat Studios",
+   "seconds": 68.3,
+   "files": {
+    "notes": {
+     "path": "free-vgms/boss-1.mid",
+     "bytes": 10925,
+     "sha256": "59845c56b184b39778e22ea1e4d54281355d62617b4593c0248737713ddb1de0"
+    },
+    "marks": {
+     "path": "free-vgms/boss-1.rollnotes.json",
+     "bytes": 213,
+     "sha256": "e0950e86ccfda0c6760db4e56a2ae56343e95923fb183eaf9322c0e98edc0306"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "boss_1.vgm",
+    "fromSha256": "bd0bb8e9a62e7673410538156fdca620c876eda114dec71a24c960ac34da38b8"
+   }
+  },
+  {
+   "id": "free-vgms/end-boss",
+   "title": "End Boss",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "End Boss by Safety Stoat Studios",
+   "seconds": 98.1,
+   "files": {
+    "notes": {
+     "path": "free-vgms/end-boss.mid",
+     "bytes": 14354,
+     "sha256": "77e678ae02c4f6c41da51a48105157616f2fe47035f46df9bab41498fc0a36d9"
+    },
+    "marks": {
+     "path": "free-vgms/end-boss.rollnotes.json",
+     "bytes": 215,
+     "sha256": "acfb761ae4e0272fb7662295453d0c7a9fcd12faca4e9463514fcb7563f91886"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "end_boss.vgm",
+    "fromSha256": "f5a3dc5d4eb9f516e43cad4d1ed3fe885437467669ba753707e80abedfdf4f0e"
+   }
+  },
+  {
+   "id": "free-vgms/bicycle-games",
+   "title": "Bicycle Games",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Bicycle Games by Safety Stoat Studios",
+   "seconds": 76.8,
+   "files": {
+    "notes": {
+     "path": "free-vgms/bicycle-games.mid",
+     "bytes": 10429,
+     "sha256": "5747b2f7b0fcbf72ceed9f177fe271201ed160824e41d392fb4c534760fafcd4"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "bicycle_games.vgm",
+    "fromSha256": "47365cd6b64fe605844d225c9b7c152fbdbcd1d0bc188d2969c8e814c20e66f1"
+   }
+  },
+  {
+   "id": "free-vgms/time-for-cake",
+   "title": "Time for Cake",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Time for Cake by Safety Stoat Studios",
+   "seconds": 145.9,
+   "files": {
+    "notes": {
+     "path": "free-vgms/time-for-cake.mid",
+     "bytes": 15047,
+     "sha256": "90c7bf6cd66a75a98b2c32a82f99447503dc595c4589f7214c127453574dcf9e"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "time_for_cake.vgm",
+    "fromSha256": "dc2efb48e85ce005539bba4194189692612dac9c8a8a7c46f053a56de2b2ec4c"
+   }
+  },
+  {
+   "id": "free-vgms/questions",
+   "title": "Questions",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Questions by Safety Stoat Studios",
+   "seconds": 96,
+   "files": {
+    "notes": {
+     "path": "free-vgms/questions.mid",
+     "bytes": 24391,
+     "sha256": "257c2bc2aa3a5149de87e7843562176bb17ff25dee8c0a8d4b3a458d5497b9d6"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "questions.vgm",
+    "fromSha256": "236c9bc0a5d93aa6708fe4eca200332bf989966ac4276aeb93c0b00ecb54f1d2"
+   }
+  },
+  {
+   "id": "free-vgms/responsibility",
+   "title": "Responsibility",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Responsibility by Safety Stoat Studios",
+   "seconds": 122.9,
+   "files": {
+    "notes": {
+     "path": "free-vgms/responsibility.mid",
+     "bytes": 16801,
+     "sha256": "4e977925d2561a710168d17d9aca789fa928e50bd53bf9ea5c934a30e2a2094c"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "responsibility.vgm",
+    "fromSha256": "99ebcc915bcfc6e81362082ec3e701f89d535f1455b57615f9a4de281ccfb75f"
+   }
+  },
+  {
+   "id": "free-vgms/turning-the-tables",
+   "title": "Turning the Tables",
+   "composer": "Safety Stoat Studios",
+   "set": "free-vgms",
+   "machine": "16-bit-fm",
+   "source": "https://github.com/jerellsworth/free_vgms",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Turning the Tables by Safety Stoat Studios",
+   "seconds": 93.6,
+   "files": {
+    "notes": {
+     "path": "free-vgms/turning-the-tables.mid",
+     "bytes": 7556,
+     "sha256": "033b31406965996d56ad00700560909f6ffb9c0da5a09d7cdfeba5069ae344ca"
+    }
+   },
+   "changes": "The notes were read from the composer's file and are played with this app's own voices, so the sound differs from the original.",
+   "proof": {
+    "quote": "This is a pack of CC0-licensed music",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/free-vgms-license.txt",
+     "licences/free-vgms-page.html",
+     "licences/free-vgms-composer-page.html"
+    ],
+    "from": "turning_the_tables.vgm",
+    "fromSha256": "e08622d3a3073c4995dece046c27d54b4199e8bb12102c2ebab4238d7180a455"
+   }
+  },
+  {
+   "id": "ted-kerr/cave",
+   "title": "Cave",
+   "composer": "Ted Kerr",
+   "set": "ted-kerr",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/8-bit-cave-loop",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Cave by Ted Kerr",
+   "seconds": 64.1,
+   "files": {
+    "notes": {
+     "path": "ted-kerr/cave.mid",
+     "bytes": 33360,
+     "sha256": "a79710e049d613d132bb09af728e9b801420416374c22c9dbc870d628d305b91"
+    },
+    "chip": {
+     "path": "ted-kerr/cave.nsf",
+     "bytes": 6630,
+     "sha256": "64769a9cb342b878e36d5f382f2c2f5375a08933743d324c2a9524caf9dd2af8",
+     "kind": "nsf",
+     "song": 1
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/cave-loop-page.html"
+    ],
+    "from": "Cave.nsf",
+    "fromSha256": "64769a9cb342b878e36d5f382f2c2f5375a08933743d324c2a9524caf9dd2af8"
+   }
+  },
+  {
+   "id": "ted-kerr/encounter",
+   "title": "Encounter",
+   "composer": "Ted Kerr",
+   "set": "ted-kerr",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/8-bit-rpg-battleencounter-theme",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Encounter by Ted Kerr",
+   "seconds": 65.3,
+   "files": {
+    "notes": {
+     "path": "ted-kerr/encounter.mid",
+     "bytes": 76628,
+     "sha256": "4acf92c7c9e76496fb021f54d6cd7c6b21ab7414bb97202695e83d40180e3fe7"
+    },
+    "chip": {
+     "path": "ted-kerr/encounter.nsf",
+     "bytes": 8113,
+     "sha256": "0650993d4029b82142f4bb436c7044748a26998ae859f47d5bd858ea85e63ac7",
+     "kind": "nsf",
+     "song": 1
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/encounter-theme-page.html"
+    ],
+    "from": "RPGBattleTheme-Min.nsf",
+    "fromSha256": "0650993d4029b82142f4bb436c7044748a26998ae859f47d5bd858ea85e63ac7"
+   }
+  },
+  {
+   "id": "ted-kerr/battle",
+   "title": "Battle",
+   "composer": "Ted Kerr",
+   "set": "ted-kerr",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/8-bit-battle-loop",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Battle by Ted Kerr",
+   "seconds": 26.7,
+   "files": {
+    "notes": {
+     "path": "ted-kerr/battle.mid",
+     "bytes": 28752,
+     "sha256": "37ec8024ae5c28acc7f7ca69c627285e3f508b20832ea6034ec3312bc7343986"
+    },
+    "chip": {
+     "path": "ted-kerr/battle.nsf",
+     "bytes": 6791,
+     "sha256": "b52a06be5410c32f1f3aa0542111d92aef1a5bbbb1092c1d9b21a7f5a1438f61",
+     "kind": "nsf",
+     "song": 1
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/battle-loop-page.html"
+    ],
+    "from": "BattleTheme.nsf",
+    "fromSha256": "b52a06be5410c32f1f3aa0542111d92aef1a5bbbb1092c1d9b21a7f5a1438f61"
+   }
+  },
+  {
+   "id": "ted-kerr/victory",
+   "title": "Victory",
+   "composer": "Ted Kerr",
+   "set": "ted-kerr",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/8-bit-victory-loop",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Victory by Ted Kerr",
+   "seconds": 53.3,
+   "files": {
+    "notes": {
+     "path": "ted-kerr/victory.mid",
+     "bytes": 50607,
+     "sha256": "889b85751ffb73c64c53bd64962ce02e0619f5b5df8bcb80aecf09f34d5f0c38"
+    },
+    "chip": {
+     "path": "ted-kerr/victory.nsf",
+     "bytes": 6629,
+     "sha256": "ab16cb5ade2677923433d5ffec6ed5725e7707cb34605b30918fc81c286957ed",
+     "kind": "nsf",
+     "song": 1
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/victory-loop-page.html"
+    ],
+    "from": "victory.nsf",
+    "fromSha256": "ab16cb5ade2677923433d5ffec6ed5725e7707cb34605b30918fc81c286957ed"
+   }
+  },
+  {
+   "id": "spring-ost/spring-ost-1",
+   "title": "Spring OST 1",
+   "composer": "Spring Spring",
+   "set": "spring-ost",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/a-few-famitracks",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Produced by Julie Damsgaard/Spring Spring/Spring Enterprises @ https://spring-enterprises.neocities.org",
+   "creditAsked": true,
+   "seconds": 73.6,
+   "files": {
+    "notes": {
+     "path": "spring-ost/spring-ost-1.mid",
+     "bytes": 69638,
+     "sha256": "bd39827d33b3b954083362ebe710c87a59210d31ffbc2372144ac398d4383522"
+    },
+    "chip": {
+     "path": "spring-ost/spring-ost.nsf",
+     "bytes": 36992,
+     "sha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6",
+     "kind": "nsf",
+     "song": 1
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC-BY 3.0 OGA-BY 3.0 CC0 CC-BY-SA 3.0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/spring-ost-page.html"
+    ],
+    "note": "The composer offers a choice of four licences; we take CC0.",
+    "from": "spring-ost.nsf",
+    "fromSha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6"
+   }
+  },
+  {
+   "id": "spring-ost/spring-ost-2",
+   "title": "Spring OST 2",
+   "composer": "Spring Spring",
+   "set": "spring-ost",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/a-few-famitracks",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Produced by Julie Damsgaard/Spring Spring/Spring Enterprises @ https://spring-enterprises.neocities.org",
+   "creditAsked": true,
+   "seconds": 71.2,
+   "files": {
+    "notes": {
+     "path": "spring-ost/spring-ost-2.mid",
+     "bytes": 56342,
+     "sha256": "ac0e8a5425263bb1cafa6d0d63ebb337f817fb02a3ad737f1f21f409d68ee01b"
+    },
+    "chip": {
+     "path": "spring-ost/spring-ost.nsf",
+     "bytes": 36992,
+     "sha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6",
+     "kind": "nsf",
+     "song": 2
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC-BY 3.0 OGA-BY 3.0 CC0 CC-BY-SA 3.0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/spring-ost-page.html"
+    ],
+    "note": "The composer offers a choice of four licences; we take CC0.",
+    "from": "spring-ost.nsf",
+    "fromSha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6"
+   }
+  },
+  {
+   "id": "spring-ost/spring-ost-3",
+   "title": "Spring OST 3",
+   "composer": "Spring Spring",
+   "set": "spring-ost",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/a-few-famitracks",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Produced by Julie Damsgaard/Spring Spring/Spring Enterprises @ https://spring-enterprises.neocities.org",
+   "creditAsked": true,
+   "seconds": 80.8,
+   "files": {
+    "notes": {
+     "path": "spring-ost/spring-ost-3.mid",
+     "bytes": 75504,
+     "sha256": "dfef54f3fa02d0dbd47ca0610d55db882843993f35e5c9ca3c8b561a65b665c2"
+    },
+    "chip": {
+     "path": "spring-ost/spring-ost.nsf",
+     "bytes": 36992,
+     "sha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6",
+     "kind": "nsf",
+     "song": 3
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC-BY 3.0 OGA-BY 3.0 CC0 CC-BY-SA 3.0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/spring-ost-page.html"
+    ],
+    "note": "The composer offers a choice of four licences; we take CC0.",
+    "from": "spring-ost.nsf",
+    "fromSha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6"
+   }
+  },
+  {
+   "id": "spring-ost/spring-ost-4",
+   "title": "Spring OST 4",
+   "composer": "Spring Spring",
+   "set": "spring-ost",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/a-few-famitracks",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Produced by Julie Damsgaard/Spring Spring/Spring Enterprises @ https://spring-enterprises.neocities.org",
+   "creditAsked": true,
+   "seconds": 59.4,
+   "files": {
+    "notes": {
+     "path": "spring-ost/spring-ost-4.mid",
+     "bytes": 36585,
+     "sha256": "1e7d0766ae573a056dd24c4da68c196260732db8e563084ec9824200a4c76ee0"
+    },
+    "marks": {
+     "path": "spring-ost/spring-ost-4.rollnotes.json",
+     "bytes": 215,
+     "sha256": "6c9b2527cc44cc7afce6eaaac9a8aad30d97a00c9f697e3fdb3411d128b696a4"
+    },
+    "chip": {
+     "path": "spring-ost/spring-ost.nsf",
+     "bytes": 36992,
+     "sha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6",
+     "kind": "nsf",
+     "song": 4
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC-BY 3.0 OGA-BY 3.0 CC0 CC-BY-SA 3.0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/spring-ost-page.html"
+    ],
+    "note": "The composer offers a choice of four licences; we take CC0.",
+    "from": "spring-ost.nsf",
+    "fromSha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6"
+   }
+  },
+  {
+   "id": "spring-ost/spring-ost-5",
+   "title": "Spring OST 5",
+   "composer": "Spring Spring",
+   "set": "spring-ost",
+   "machine": "8-bit",
+   "source": "https://opengameart.org/content/a-few-famitracks",
+   "licence": "CC0-1.0",
+   "notice": "notices/cc0-1.0.txt",
+   "credit": "Produced by Julie Damsgaard/Spring Spring/Spring Enterprises @ https://spring-enterprises.neocities.org",
+   "creditAsked": true,
+   "seconds": 58.7,
+   "files": {
+    "notes": {
+     "path": "spring-ost/spring-ost-5.mid",
+     "bytes": 62077,
+     "sha256": "b91c44160984a8f86c5a27b7f740064a73d25967378d2b5a2bc69bfa8b1a7561"
+    },
+    "chip": {
+     "path": "spring-ost/spring-ost.nsf",
+     "bytes": 36992,
+     "sha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6",
+     "kind": "nsf",
+     "song": 5
+    }
+   },
+   "changes": "The music is as the composer made it. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "License(s): CC-BY 3.0 OGA-BY 3.0 CC0 CC-BY-SA 3.0",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/spring-ost-page.html"
+    ],
+    "note": "The composer offers a choice of four licences; we take CC0.",
+    "from": "spring-ost.nsf",
+    "fromSha256": "3a324f9bbeb5bff902bb2515290a6d63085836f4588055f38d61ba40982a21d6"
+   }
+  },
+  {
+   "id": "pently/isometry",
+   "title": "Isometry",
+   "composer": "Damian Yerrick",
+   "set": "pently",
+   "machine": "8-bit",
+   "source": "https://github.com/pinobatch/pently",
+   "licence": "Zlib",
+   "notice": "notices/pently-zlib.txt",
+   "credit": "Isometry by Damian Yerrick",
+   "seconds": 97,
+   "files": {
+    "notes": {
+     "path": "pently/isometry.mid",
+     "bytes": 47817,
+     "sha256": "61f418608592067a42a3da0d3085f4c4ff4d696705908cca79ba22e980f941ac"
+    },
+    "marks": {
+     "path": "pently/isometry.rollnotes.json",
+     "bytes": 219,
+     "sha256": "176f6178b360356f3297ad29f5e5dc70a69c6c88575e78842ee4bbe97e22af76"
+    },
+    "chip": {
+     "path": "pently/pently.nsf",
+     "bytes": 6733,
+     "sha256": "304547347e7ed8869ad567d2f6fd941880ac74316ec93acfad8d8ddb91175015",
+     "kind": "nsf",
+     "song": 2
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/pently-license.txt",
+     "licences/pently-readme.txt",
+     "licences/pently-songs.txt"
+    ],
+    "note": "The same words stand at the head of the composer's own score file, which names who wrote each song.",
+    "from": "pently.nsfe",
+    "fromSha256": "f3214297ecc28fc939c86c54adad66642138913372bdb1dfc6d5a3e09e3b190a"
+   }
+  },
+  {
+   "id": "pently/sticks",
+   "title": "Sticks",
+   "composer": "Damian Yerrick",
+   "set": "pently",
+   "machine": "8-bit",
+   "source": "https://github.com/pinobatch/pently",
+   "licence": "Zlib",
+   "notice": "notices/pently-zlib.txt",
+   "credit": "Sticks by Damian Yerrick",
+   "seconds": 69.6,
+   "files": {
+    "notes": {
+     "path": "pently/sticks.mid",
+     "bytes": 11915,
+     "sha256": "e4369565fda1577ba7158467a7b157c85344971e7029dcf0d498a492a90ccd59"
+    },
+    "marks": {
+     "path": "pently/sticks.rollnotes.json",
+     "bytes": 216,
+     "sha256": "173fd9b22bbc86b4ff26ec85991e28652e1e5c270d15fab8281e9fa60f1ae68c"
+    },
+    "chip": {
+     "path": "pently/pently.nsf",
+     "bytes": 6733,
+     "sha256": "304547347e7ed8869ad567d2f6fd941880ac74316ec93acfad8d8ddb91175015",
+     "kind": "nsf",
+     "song": 3
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/pently-license.txt",
+     "licences/pently-readme.txt",
+     "licences/pently-songs.txt"
+    ],
+    "note": "The same words stand at the head of the composer's own score file, which names who wrote each song.",
+    "from": "pently.nsfe",
+    "fromSha256": "f3214297ecc28fc939c86c54adad66642138913372bdb1dfc6d5a3e09e3b190a"
+   }
+  },
+  {
+   "id": "pently/arpeggio-waltz",
+   "title": "Arpeggio Waltz",
+   "composer": "Damian Yerrick",
+   "set": "pently",
+   "machine": "8-bit",
+   "source": "https://github.com/pinobatch/pently",
+   "licence": "Zlib",
+   "notice": "notices/pently-zlib.txt",
+   "credit": "Arpeggio Waltz by Damian Yerrick",
+   "seconds": 35.8,
+   "files": {
+    "notes": {
+     "path": "pently/arpeggio-waltz.mid",
+     "bytes": 11529,
+     "sha256": "41bfe2907559a48aa8865803500c0bc2f07ac6848b68dc1a243d988c16a14b10"
+    },
+    "marks": {
+     "path": "pently/arpeggio-waltz.rollnotes.json",
+     "bytes": 221,
+     "sha256": "594a5dbc4dec7db78f2958efdb871eb09269f7390d941d117741a1fb4da1ae30"
+    },
+    "chip": {
+     "path": "pently/pently.nsf",
+     "bytes": 6733,
+     "sha256": "304547347e7ed8869ad567d2f6fd941880ac74316ec93acfad8d8ddb91175015",
+     "kind": "nsf",
+     "song": 7
+    }
+   },
+   "changes": "We changed the file's format, not its music. The moving notes the player shows were read from it.",
+   "proof": {
+    "quote": "Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely",
+    "read": "2026-12-25",
+    "pages": [
+     "licences/pently-license.txt",
+     "licences/pently-readme.txt",
+     "licences/pently-songs.txt"
+    ],
+    "note": "The same words stand at the head of the composer's own score file, which names who wrote each song.",
+    "from": "pently.nsfe",
+    "fromSha256": "f3214297ecc28fc939c86c54adad66642138913372bdb1dfc6d5a3e09e3b190a"
+   }
   }
  ]
 }

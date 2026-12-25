@@ -81,8 +81,9 @@ export function boot() {
     // drafts aren't in the manifest but are perfectly loadable (draft-wins path)
     // …and on a read-only old copy (the Player's store failed to open) an imported song missing from it is not gone:
     // it is tried, and a song that cannot open falls back below as any dead link does
-    // …and a Discover song (the Retro Player's, player/discover.js) is in its own catalogue, not the manifest
-    const loadable = p => all.includes(p) || (PLAYER && /^albums\/discover\//.test(p || "")) || (p && songLS.getItem("ff1roll-draft-" + p)) || (p && !songLS.absentIsGone() && /^albums\//.test(p));
+    // …and a Discover song (player/discover.js) is in its own catalogue, not the manifest. Night Roll opens one only by a
+    // link, and only when its licence allows changes (loadSong)
+    const loadable = p => all.includes(p) || /^albums\/discover\//.test(p || "") || (p && songLS.getItem("ff1roll-draft-" + p)) || (p && !songLS.absentIsGone() && /^albums\//.test(p));
     if (folderOnly() && !qsong && !loadable(last)) { // his list, not Overworld: first of his songs, or a fresh one
       if (all.length) S.currentPath = all[0];
       else {
@@ -104,9 +105,9 @@ export function boot() {
     reflectSongURL(S.currentPath); // the address bar is the share link from the first frame: path form, never ?song=
     // a dead link (moved/renamed song in ?song= or a stale last-song) must not
     // strand you on a blank page: warn, then fall back to something that exists
-    const bootFallback = why => {
+    const bootFallback = (why, tail = " (the song may have moved: use Open…)") => {
       const fb = loadable(last) && last !== S.currentPath ? last : homeSong(all);
-      setInfo("⚠ " + why + " — opening " + fb.split("/").pop() + " instead (the song may have moved: use Open…)");
+      setInfo("⚠ " + why + " — opening " + fb.split("/").pop() + " instead" + tail);
       S.currentPath = fb;
       updateSongBtn();
       reflectSongURL(fb);
@@ -115,7 +116,7 @@ export function boot() {
     const first = (qsong && !loadable(S.currentPath))
       ? bootFallback("that link's song isn't in the catalog: " + S.currentPath)
           .catch(e => setInfo("load failed — open via a web server (GitHub Pages): " + e.message))
-      : loadSong(S.currentPath).catch(e => {
+      : loadSong(S.currentPath).then(ok => ok === false && !PLAYER && /^albums\/discover\//.test(S.currentPath) ? bootFallback(String(S.infoFull || "").replace(/\.$/, ""), "") : ok).catch(e => {
           if (/fetch failed/.test(e.message)) return bootFallback("couldn't load " + S.currentPath).catch(() => setInfo("load failed: " + e.message));
           setInfo("load failed — open via a web server (GitHub Pages): " + e.message);
         });

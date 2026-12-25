@@ -1,0 +1,41 @@
+{
+ "title": "Loops by Ted Kerr",
+ "artist": "Ted Kerr",
+ "composer": "Ted Kerr",
+ "songs": {
+  "cave": "Cave",
+  "encounter": "Encounter",
+  "battle": "Battle",
+  "victory": "Victory"
+ },
+ "nsf": {
+  "local": true,
+  "vault": "discover/ted-kerr/cave.nsf",
+  "tracks": {
+   "cave": {
+    "n": 1,
+    "secs": 64.097436,
+    "track": 1,
+    "vault": "discover/ted-kerr/cave.nsf"
+   },
+   "encounter": {
+    "n": 1,
+    "secs": 65.33072,
+    "track": 2,
+    "vault": "discover/ted-kerr/encounter.nsf"
+   },
+   "battle": {
+    "n": 1,
+    "secs": 26.6656,
+    "track": 3,
+    "vault": "discover/ted-kerr/battle.nsf"
+   },
+   "victory": {
+    "n": 1,
+    "secs": 53.3312,
+    "track": 4,
+    "vault": "discover/ted-kerr/victory.nsf"
+   }
+  }
+ }
+}

@@ -2369,6 +2369,7 @@
   .psdlic { font-weight: 600; }
   .psdnote { display: block; margin: 4px 0 0; }
   .psdsource { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); overflow-wrap: anywhere; }
+  .psdcredit a { color: var(--accent); overflow-wrap: anywhere; }
   .psdtext { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--sans); font-size: 0.875rem; line-height: 1.45; color: var(--dim); }
   #playercredit { display: none; }
   body[data-edition="player"] #playercredit { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--grid); }
@@ -2642,7 +2643,7 @@
     .psdpage { display: grid; grid-template: "start makers" auto "shelves shelves" auto / minmax(0, 1fr) minmax(0, 1fr); gap: 16px 28px; align-items: start; }
     .psdpage > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .psdstart { grid-area: start; align-self: stretch; }
-    .psdstart > .psdhero { flex: 1 1 auto; } /* as tall as the composers beside it */
+    .psdstart > .psdhero { flex: 0 0 auto; }
     .psdhero .pscover { width: 45%; max-width: 184px; height: auto; aspect-ratio: 1; }
     .psdshelves { grid-area: shelves; }
     .psdmakers { grid-area: makers; }
@@ -2655,8 +2656,8 @@
     body:not(.psbigtext) .psftoday { flex-direction: column; align-items: stretch; padding: 16px; }
     body:not(.psbigtext) .psftoday .psfheropic .pscover { width: 100%; height: auto; aspect-ratio: 1; }
     body:not(.psbigtext) .psdstart > .psdhero { flex-direction: column; align-items: stretch; padding: 16px; }
-    body:not(.psbigtext) .psdhero .pscover { width: 100%; max-width: none; }
-    body:not(.psbigtext) .psdherotx { align-items: stretch; }
+    body:not(.psbigtext) .psdhero:not(.psdcredithero) .pscover { width: 100%; max-width: none; } /* the licence page keeps its cover beside the name */
+    body:not(.psbigtext) .psdhero:not(.psdcredithero) .psdherotx { align-items: stretch; }
   }
   @media (min-width: 820px) and (min-height: 501px) { /* room for the head on one line: the lit tab is the title */
     body:not(.psbigtext)[data-edition="player"] #playersheet:not([data-side]) > .sheet { grid-template: "tabs head close" auto "body body body" minmax(0, 1fr) "strip strip strip" auto / minmax(0, 1fr) auto auto; }
