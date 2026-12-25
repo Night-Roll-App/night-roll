@@ -97,7 +97,7 @@ export function musicXmlDocument(o) {
   const tuning = (o.tab && o.tab.tuning) || TAB_TUNING, frets = o.tab && o.tab.frets !== undefined ? o.tab.frets : TAB_FRETS;
   const capo = tabCapoOf((o.tab && o.tab.capo) || 0); // frets in <fret> count from the capo (as the tab reads); <staff-tuning> stays the open strings, <capo> says where it sits
   const annos = (o.annotations || []).filter(a => a && a.text).slice().sort((a, b) => a.v - b.v);
-  const K = staves.some(st => st.measures.some(bar => bar.some(e => e.tup))) ? 3 : 1, DIV = MXL_DIVISIONS * K;
+  const K = staves.some(st => [...st.measures, ...(st.measuresFeet || [])].some(bar => bar.some(e => e.tup))) ? 3 : 1, DIV = MXL_DIVISIONS * K;
   const L = [];
   L.push('<?xml version="1.0" encoding="UTF-8"?>');
   L.push('<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">');
@@ -165,22 +165,22 @@ export function musicXmlDocument(o) {
         const out = [];
         let divs = 0;
         const staffTag = staffNo ? "<staff>" + staffNo + "</staff>" : "";
-        const rest = (dur, dots, measureRest, three, inThree = "", mark = "") => {
-          out.push("      <note" + (hidden ? ' print-object="no"' : "") + ">" + (measureRest ? '<rest measure="yes"/>' : "<rest/>") + "<duration>" + (measureRest ? btDiv : three || mxlPieceDivisions(dur, dots) * K) + "</duration><voice>" + v + "</voice>" + (measureRest ? "" : "<type>" + MXL_TYPE_NAME[dur] + "</type>" + (dots ? "<dot/>" : "") + inThree) + staffTag + (mark ? "<notations>" + mark + "</notations>" : "") + "</note>");
+        const rest = (dur, dots, measureRest, three, inThree = "", mark = "", unseen = hidden) => {
+          out.push("      <note" + (unseen ? ' print-object="no"' : "") + ">" + (measureRest ? '<rest measure="yes"/>' : "<rest/>") + "<duration>" + (measureRest ? btDiv : three || mxlPieceDivisions(dur, dots) * K) + "</duration><voice>" + v + "</voice>" + (measureRest ? "" : "<type>" + MXL_TYPE_NAME[dur] + "</type>" + (dots ? "<dot/>" : "") + inThree) + staffTag + (mark ? "<notations>" + mark + "</notations>" : "") + "</note>");
         };
         for (const [ei, e] of events.entries()) {
           const d = mxlPieceDivisions(e.dur, e.dots) * K * (e.tup ? 2 / 3 : 1);
           const inThree = e.tup ? "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" : "";
           const prev = events[ei - 1], next = events[ei + 1];
-          const mark = !e.tup ? "" : (!prev || prev.tup !== e.tup ? '<tuplet type="start"/>' : "") + (!next || next.tup !== e.tup ? '<tuplet type="stop"/>' : "");
+          const mark = !e.tup || e.threeAbove ? "" : (!prev || prev.tup !== e.tup ? '<tuplet type="start"/>' : "") + (!next || next.tup !== e.tup ? '<tuplet type="stop"/>' : "");
           if (divs + d > btDiv + 0.001) break; // never past the bar (the model cuts at barlines; this is the guard)
           divs += d;
-          if (e.rest) { rest(e.dur, e.dots, false, d, inThree, mark); continue; }
+          if (e.rest) { rest(e.dur, e.dots, false, d, inThree, mark, !!e.hidden); continue; }
           const typeDots = "<type>" + MXL_TYPE_NAME[e.dur] + "</type>" + (e.dots ? "<dot/>" : "") + inThree;
           if (st.drums) {
             e.keys.forEach((k, j) => {
               const dk = mxlDrumKey(k);
-              out.push("      <note>" + (j ? "<chord/>" : "") + "<unpitched><display-step>" + dk.step + "</display-step><display-octave>" + dk.octave + "</display-octave></unpitched><duration>" + d + "</duration><voice>" + v + "</voice>" + typeDots + "<stem>" + stemDir + "</stem>" + (dk.x ? "<notehead>x</notehead>" : "") + "</note>");
+              out.push("      <note>" + (j ? "<chord/>" : "") + "<unpitched><display-step>" + dk.step + "</display-step><display-octave>" + dk.octave + "</display-octave></unpitched><duration>" + d + "</duration><voice>" + v + "</voice>" + typeDots + "<stem>" + stemDir + "</stem>" + (dk.x ? "<notehead>x</notehead>" : "") + (!j && mark ? "<notations>" + mark + "</notations>" : "") + "</note>");
             });
             continue;
           }
