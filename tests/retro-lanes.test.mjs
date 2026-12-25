@@ -4,8 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createApp } from "./harness.mjs";
+import { catalogueRead } from "../src/platform/catalogue.js";
 
-const CAT = JSON.parse(readFileSync("albums/discover/catalogue.json", "utf8"));
+const FILE = JSON.parse(readFileSync("albums/discover/catalogue.json", "utf8")), CAT = catalogueRead(FILE, "albums/discover/");
 const J = (app, expr) => JSON.parse(app.run("JSON.stringify(" + expr + ")"));
 const N = (p = 60) => [{t: 0, d: 48, p, v: 80, ch: 0}, {t: 480, d: 48, p: p + 2, v: 80, ch: 0}];
 const page = () => createApp({edition: "player"});
@@ -123,7 +124,7 @@ test("retro lanes: the roll is not drawn while the lanes cover it, nor in a box 
 
 test("retro lanes: taking a Discover song out of the Library asks only when its heart would go too", async () => {
   const app = await page(), p = JSON.stringify(CAT.tracks[0].path);
-  app.context.__cat = JSON.stringify(CAT); app.run("discoverCatalogueSet(JSON.parse(__cat))");
+  app.context.__cat = JSON.stringify(FILE); app.run("discoverCatalogueSet(JSON.parse(__cat))");
   const state = () => [app.run(`discoverKept(${p})`), app.run(`listIsFav(${p})`)], asking = () => app.el("confirmsheet").classList.contains("on");
   const tap = () => app.run(`globalThis.__k = discoverKeepTap(${p}); 0`), done = () => app.run("__k");
   tap(); await done(); assert.deepEqual(state(), [true, false]);

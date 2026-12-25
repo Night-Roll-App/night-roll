@@ -39,6 +39,7 @@ the matching NIGHT-ROLL.md section.
 | [design/local-folder-design.md](design/local-folder-design.md) | Local folder mode — saving without GitHub. |
 | [design/wave-tracks-design.md](design/wave-tracks-design.md) | Audio ("wave") tracks beside the chip voices. |
 | [design/local-llm-design.md](design/local-llm-design.md) | ✦ Ask — in-app AI with local models; Josh's rulings in §10. |
+| [design/music-catalogue.md](design/music-catalogue.md) | The one list of openly licensed music our apps share: its shape, its check, "no changes". |
 | [design/capture-jobs-design.md](design/capture-jobs-design.md) | Background jobs (captures first, then publishes). |
 
 ## plans/ — plans in flight

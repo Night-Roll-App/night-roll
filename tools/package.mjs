@@ -33,6 +33,7 @@
 // vendor/ai/bridge/** (the library's Node-only Mac server) never ships.
 // The same shape is the Capacitor webDir later.
 
+import { catalogueRead } from "../src/platform/catalogue.js";
 import {readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, statSync, copyFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -68,7 +69,8 @@ const GAME_AUDIO = /\.(nsf|nsfe|spc|rsn|psf|minipsf|psf2|minipsf2|usf|miniusf|gb
 // --player: the chip files of Discover (albums/discover/catalogue.json: openly licensed, each with its licence copy; tests/
 // discover-catalogue.test.mjs); no other edition ships them. Night Roll's own albums are .mid + annotations, played by the synth
 const DISCOVER_DIR = "albums/discover";
-const DISCOVER = PLAYER && existsSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json")) ? JSON.parse(readFileSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json"), "utf8")) : {sets: [], tracks: []};
+const DISCOVER_FILE = PLAYER && existsSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json")) ? JSON.parse(readFileSync(path.join(ROOT, DISCOVER_DIR, "catalogue.json"), "utf8")) : null;
+const DISCOVER = catalogueRead(DISCOVER_FILE, DISCOVER_DIR + "/") || {sets: [], tracks: []};
 const DISCOVER_SONGS = new Set(DISCOVER.tracks.map(t => t.path));
 const ALLOWED_AUDIO_PATHS = [...new Set(DISCOVER.tracks.map(t => t.file).filter(Boolean))];
 // Night Roll's own albums (tools/demo-albums/bundle.mjs; Josh, 2026-12-03: his songs ship as the default library)

@@ -5,12 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createApp } from "./harness.mjs";
+import { catalogueRead } from "../src/platform/catalogue.js";
 
-const CAT = JSON.parse(readFileSync("albums/discover/catalogue.json", "utf8"));
+const FILE = JSON.parse(readFileSync("albums/discover/catalogue.json", "utf8")), CAT = catalogueRead(FILE, "albums/discover/");
 const J = (app, expr) => JSON.parse(app.run("JSON.stringify(" + expr + ")"));
 async function page(opts = {}) {
   const app = await createApp({edition: "player", ...opts});
-  app.context.__cat = JSON.stringify(CAT);
+  app.context.__cat = JSON.stringify(FILE);
   app.run(`discoverCatalogueSet(JSON.parse(__cat)); S.CATALOG = {Starters: [["Für Elise", "albums/starters/fur-elise.mid"]]}`);
   return app;
 }
@@ -32,7 +33,7 @@ test("discover: the Library holds only what is kept, under its system; taken out
   const before = lib();
   assert.deepEqual(before, [["Starters", "", ["albums/starters/fur-elise.mid"]]]);
   app.run(`discoverKeep(${JSON.stringify(A.path)}, true)`);
-  const set = CAT.sets.find(s => s.id === A.set), label = J(app, "PLAYER_SYSTEMS").find(s => s.dir === J(app, "CONSOLE_OF")[set.format]).label;
+  const set = CAT.sets.find(s => s.id === A.set), label = J(app, "PLAYER_SYSTEMS").find(s => s.dir === set.machine).label;
   assert.deepEqual(lib().find(g => g[0] === set.title), [set.title, label, [A.path]]);
   assert.ok(J(app, `playerFilter(playerGames(), ${JSON.stringify(label)}).map(g => g.title)`).includes(set.title), "the system's name finds it");
   assert.deepEqual(J(app, "JSON.parse(localStorage.getItem(DISCOVER_KEEP_KEY))"), [A.path]);
@@ -127,4 +128,22 @@ test("discover: a first launch shows no now-playing strip for a song nobody chos
   assert.equal(app.el("playerstrip").hidden, true);
   app.run(`playerStrip(null, true)`);
   assert.equal(app.el("playerstrip").hidden, false, "from the first tap on it shows");
+});
+
+test("discover: a system's shelf shows six covers, every composer's among them; All shows the rest and a tap lines up the whole shelf", async () => {
+  const app = await page();
+  const rows = J(app, "discoverBySystem()"), long = rows.find(r => r.tracks.length > 6 && new Set(r.tracks.map(t => t.maker)).size > 2);
+  assert.ok(long, "the list has such a shelf");
+  assert.deepEqual(new Set(long.tracks.slice(0, 6).map(t => t.maker)), new Set(long.tracks.map(t => t.maker)));
+  app.context.__label = long.label;
+  const look = () => J(app, `(() => { const all = (e, out = []) => { for (const c of (e && e.children) || []) if (c && typeof c === "object") { out.push(c); all(c, out); } return out; };
+    S.player.tab = "discover"; playerSheetRender(); const els = all(document.getElementById("playerbody"));
+    return {n: els.filter(e => /^psdcard/.test(e.className || "")).length, more: els.filter(e => /psdmore/.test(e.className || "")).map(e => e.textContent)}; })()`);
+  const folded = look(), short = rows.reduce((n, r) => n + Math.min(6, r.tracks.length), 0);
+  assert.equal(folded.n, short);
+  assert.deepEqual(folded.more, rows.filter(r => r.tracks.length > 6).map(r => "All " + r.tracks.length + " songs"));
+  app.run("S.discover.shelves = [__label]");
+  const open = look();
+  assert.equal(open.n, short - 6 + long.tracks.length);
+  assert.ok(open.more.includes("Show fewer"));
 });

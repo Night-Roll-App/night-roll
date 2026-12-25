@@ -1,0 +1,3 @@
+- Retro Player: Discover has 21 more songs, 38 in all, from three more composers. Each system shows six, and a button opens the rest.
+- Retro Player: a song's licence page also shows the credit its composer asks for, word for word, and is laid out properly on a big iPad.
+- Night Roll: a song of the shared music list whose composer allows no changes does not open for editing, and Night Roll says why.

@@ -56,6 +56,7 @@ import { songHasAudio } from "../model/song.js";
 import { AUDIO_STRIP_H } from "../render/roll.js";
 import { STRIP_H } from "../render/roll.js";
 import { readData } from "../platform/folder.js";
+import { catalogueRead, catalogueNoEdit, CATALOGUE_DIR } from "../platform/catalogue.js";
 import { notesBase } from "../model/rollnotes.js";
 import { parseRollnotes } from "../model/rollnotes.js";
 import { subtractTombstones } from "../model/rollnotes.js";
@@ -426,7 +427,20 @@ export function songCantPlay(title) { return "“" + title + "” " + SONG_CANT_
 export const SONG_NOT_LOADED = "couldn't be loaded. Try it again."; // never fetched (offline, no answer): nothing is known about its file
 export function songErrLost(err) { return (typeof navigator !== "undefined" && navigator.onLine === false) || /fetch|load failed|network/i.test(err && err.message || ""); }
 export function songErrRaw(err) { return !!err && /^(Type|Range|Reference|Syntax)Error$/.test(err.name || ""); } // the program's own words, never a sentence for the screen
+// Night Roll edits every song it opens, so a song of the shared catalogue opens only when its licence allows changes
+// (retro-player#29 AC3). Every way of opening ends in loadSong, so this is the one gate. → the sentence to show, or "".
+// A list that can not be read is a no: the licence is what allows it, never our not knowing. The Retro Player only plays.
+export async function songNoEdit(path) {
+  if (PLAYER || !String(path || "").startsWith(CATALOGUE_DIR)) return "";
+  let cat = null;
+  try { const r = await readData("songs", CATALOGUE_DIR + "catalogue.json"); cat = r.ok ? catalogueRead(await r.json(), CATALOGUE_DIR) : null; } catch (err) { /* offline: no list */ }
+  return catalogueNoEdit((cat && cat.tracks.find(t => t.path === path)) || null);
+}
 export async function loadSong(path) {
+  if (!PLAYER && String(path || "").startsWith(CATALOGUE_DIR)) { // before anything stops: the song that is open stays as it is
+    const no = await songNoEdit(path);
+    if (no) { setInfo(no); return false; }
+  }
   if (S.gridDiv) { S.gridDiv = null; syncDurSeg(); } // a custom grid is per passage, never per session: it must not follow you to the next song
   stop();
   // an opened song starts at its top (setSong), so the Retro Player's paused spot goes now: its bar read the last

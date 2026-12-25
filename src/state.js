@@ -250,7 +250,7 @@ export const S = {
   // the Retro Player's Scopes view (src/player/scopes.js): the view, the loop, one tap per cell, the last 600 frame costs (ms)
   // the Retro Player's Discover tab (src/player/discover.js): the catalogue once read, the kept paths (device pref
   // nr-player-kept), the credit page open in the tab, the strip's last paint, licence texts read, fresh = a first launch with nothing played yet; and its note lanes (lanes.js)
-  discover: {cat: null, byPath: new Map(), failed: false, kept: [], page: null, strip: null, texts: {}, fresh: false},
+  discover: {cat: null, byPath: new Map(), failed: false, kept: [], page: null, strip: null, texts: {}, fresh: false, shelves: []},
   // the Retro Player's blind test (src/player/blind.js): on = its screen is up; quiet = one of its tunes is open, so nothing is
   // remembered or counted (Recent, last song, address, listening time); secret = the question is open, so nothing names the
   // tune (the bar, the lock screen, the page's title, the status line). np: what the lock screen says instead; back: the
