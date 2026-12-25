@@ -1,0 +1,2 @@
+- Ask the AI to show the roll, the tracks or the score, and one instrument alone: "Show me just the guitar in the score." "Full score" brings the others back. Nothing in the song changes. Whole pages to turn are in the iPad app; the score here scrolls, and the AI says so.
+- Help, Score / Roll: how to see one instrument, make the score bigger and print it.

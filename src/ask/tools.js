@@ -18,7 +18,7 @@ import { applyPickup, applyPickupLen, pickupCheck, pickupOthersCount, pickupDirT
 import { askKeySpellComment } from "./context.js";
 import { trackIsDrums, GM_DRUM_NAMES } from "../model/grid.js";
 import { trackAudible } from "../audio/engine.js";
-import { askBarRow } from "./context.js";
+import { askBarRow, askShownOnly } from "./context.js";
 import { askLastBar } from "./context.js";
 import { askSpanNotesCompact } from "./context.js";
 import { LETTER_PC } from "../theory/chords.js";
@@ -38,6 +38,7 @@ import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { updateSyncBtnImpl as updateSyncBtn } from "../ui/chrome.js";
 import { setBeatSub, renderViewMenu, setTextJump } from "../ui/chrome.js";
 import { setVolBtnShown, setPublishBtnShown } from "../ui/chrome.js";
+import { setViewMode } from "../ui/chrome.js";
 import { dropLocalKeyAt } from "../model/rollnotes.js";
 import { retireEdited } from "../model/edits.js";
 import { buildScoreModelImpl as buildScoreModel } from "../render/score.js";
@@ -1801,6 +1802,46 @@ export function askShowGroup(a) {
   const stepped = S.editUndo.length > undoLen;
   askFoldUndo(undoLen);
   return {ok: true, note: g.name + ": " + notes.join(", ") + (stepped ? " — one undo takes it back" : "")};
+}
+// view (View ▾ › View type, and a track's Show only): what the screen shows, never the song. The iPad app's own registry adds its
+// score pages to this action (AppActions+View.swift); here the score scrolls, and a call for pages says so.
+export function askView(a) {
+  a = a || {};
+  const has = k => askActGiven(a[k]), onlyThere = ["page", "bar", "size", "full_screen", "hide_empty", "colours"].filter(has);
+  if (onlyThere.length) throw new Error("the web version has no score pages, so there is no " + onlyThere.join(", ") + " here: the score scrolls (as: score), and go_to moves it to a bar. Pages are in the iPad app");
+  if (!has("as") && !has("part")) throw new Error("say what to show: as roll, tracks or score, or part an instrument");
+  const as = has("as") ? String(a.as).trim().toLowerCase() : null;
+  const mode = as === null ? null : ({roll: "roll", "piano roll": "roll", tracks: "tracks", "tracks view": "tracks", score: "score", notation: "score", scroll: "score", pages: "score"})[as];
+  if (mode === undefined) throw new Error("as must be roll, tracks or score");
+  const tis = has("part") ? askViewParts(a.part) : null; // checked before anything on the screen moves
+  if (mode && mode !== S.viewMode) {
+    setViewMode(mode);
+    if (S.viewMode !== mode) throw new Error("the score could not be loaded; the view is still " + S.viewMode);
+  }
+  if (tis) { if (tis.length) showOnlyTracks(tis); else showAllTracks(); }
+  const names = askShownOnly();
+  return {ok: true, note: ({roll: "Roll", tracks: "Tracks view", score: "Score"})[S.viewMode] + ": " + (names ? "only " + names + "; the others still play" : "every instrument") +
+    (as === "pages" ? ". The score scrolls here; pages to turn are in the iPad app" : "")};
+}
+// [] = every instrument
+function askViewParts(v) {
+  const shown = S.song.tracks.map((tr, ti) => ti).filter(ti => S.song.tracks[ti].notes.length && !(S.trackState[ti] && S.trackState[ti].hidden));
+  const name = ti => S.song.tracks[ti].name || "track " + (ti + 1), here = () => shown.map(name).join(", ");
+  const one = w0 => {
+    const w = String(w0).trim(), low = w.toLowerCase(), all = S.song.tracks.map((tr, ti) => ti);
+    let hits = all.filter(ti => name(ti).toLowerCase() === low);
+    if (!hits.length) hits = all.filter(ti => askNormChip(name(ti)) === askNormChip(w));
+    if (!hits.length && low) hits = all.filter(ti => name(ti).toLowerCase().includes(low));
+    if (hits.length > 1) throw new Error("more than one instrument matches \"" + w + "\": " + hits.map(name).join(", ") + " — say which");
+    if (!hits.length) throw new Error("no instrument named \"" + w + "\" — this song has: " + here());
+    if (!shown.includes(hits[0])) throw new Error(name(hits[0]) + (S.song.tracks[hits[0]].notes.length ? " is hidden — set_track with hide: no shows it" : " has no notes") + "; there is: " + here());
+    return hits[0];
+  };
+  const taken = w => S.song.tracks.some((tr, ti) => name(ti).toLowerCase() === String(w).trim().toLowerCase());
+  const list = Array.isArray(v) ? v : taken(v) ? [v] : String(v).split(",").map(s => s.trim()).filter(Boolean);
+  const full = w => /^(full|full score|all|every|everything|everyone|every instrument|all instruments|none)$/i.test(String(w).trim());
+  if (list.length === 1 && full(list[0]) && !taken(list[0])) return [];
+  return [...new Set(list.map(one))];
 }
 // hide_drum_tracks (View › Display "Hide drum tracks"): the session switch that
 // hides every drum track (trackIsDrums) from the roll, score and lanes. It sets

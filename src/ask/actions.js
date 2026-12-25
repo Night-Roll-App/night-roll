@@ -49,6 +49,7 @@ import { askMarkDrums } from "./tools.js";
 import { askSelectTrackNotes } from "./tools.js";
 import { askHideDrumTracks } from "./tools.js";
 import { askGroupTracks, askShowGroup } from "./tools.js";
+import { askView } from "./tools.js";
 import { askKeepThat } from "./tools.js";
 import { askRecordAudio } from "./tools.js";
 import { askAlbum } from "./tools.js";
@@ -330,6 +331,10 @@ export const ASK_ACTIONS = [
    example: "Show me just the counter-melody group.", say: "Say the group, and only (the default), hide, or hear it alone; or say show everything.",
    spec: "show_group {group?, only?, hide?, solo?}: acts on a track group by name (an unknown name is an error listing the song's groups). only yes (the default when nothing else is given) shows ONLY that group's tracks in the roll — the others are dimmed and still play, the SAME as the O on the group's chip; it is a view for this session, never saved and never an undo step, and opening a song clears it; only no shows every track again (group may be left out for that). hide yes/no hides or shows just that group's tracks. solo yes hears ONLY that group (its tracks soloed, every other solo off — the chip menu's Hear only); solo no clears the solos. Hidden is never muted. hide and solo are saved on the tracks' track: annotations like H, M and S (one undo step); works on a capture too.",
    run(a) { return askShowGroup(a).note; }},
+  {name: "view", args: "as? part?", gloss: "show the roll, tracks or score; one instrument or all", quiet: true,
+   example: "Show me just the guitar in the score.", say: "Say roll, tracks or score, and which instrument; or say the full score.",
+   spec: "view {as?, part?}: what the screen shows; nothing in the song changes and it is never an undo step. as = roll | tracks | score, the SAME as View ▾ → View type; left out, the view stays. part = one instrument by its track name (or a list of them; an unknown name is an error listing the instruments), or full for every instrument again: the SAME as Show only under Select several tracks, for this session, in the roll and the score. The others still play. To move to a bar use go_to; to print or save the score use export with formats: pages. The score scrolls here: turning pages, staff size, full screen and as: pages are only in the iPad app, so say that when he asks for them.",
+   run(a) { return askView(a).note; }},
   {name: "hide_drum_tracks", args: "on?", gloss: "hide (or show) every drum track for this session",
    example: "Hide the drum tracks.", say: "Say hide or show the drum tracks (or leave it and I flip it).",
    spec: "hide_drum_tracks {on?}: on is yes (hide every drum track from the roll, score and lanes), no (show them again), or left out to flip the switch — the SAME \"Hide drum tracks\" switch as View ▾ → Display. It lasts this session only and covers songs opened later; it writes no annotation and changes nothing in the song (a track's own H, saved with the song, is separate). Drum tracks are the ones the app treats as drums (a kit, channel 10, or the Drums checkbox ticked in its voice menu). Still plays unless a track is muted.",

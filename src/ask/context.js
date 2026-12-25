@@ -370,8 +370,13 @@ export function askAppState() { // what is running: build, install, audio engine
 // bridge's own system prompt (tools/claude-bridge.mjs BRIDGE_SYS_READ/FULL)
 // reads this same convention: no mode line in the context = Learning.
 export function askModeLine() { return appMode() === "normal" ? "mode: normal" : null; }
+// the instruments a Show only leaves on the screen, by name; null = every one
+export function askShownOnly() {
+  return S.viewOnly && S.song ? S.viewOnly.filter(ti => S.song.tracks[ti]).map(ti => S.song.tracks[ti].name || "track " + (ti + 1)).join(", ") : null;
+}
 export function askViewCursorLine(bt, qt, tick) { // shared by the song chat's own line (below) and askOpenSongLine (general/Terminal's compact summary) — one wording, never duplicated
-  return "view: " + S.viewMode + (S.playing ? ", playing" : ", paused") + (S.playRate !== 1 ? " at " + Math.round(S.playRate * 100) + "% speed" : "") +
+  const only = askShownOnly(); // what he sees is not every track the notes below list
+  return "view: " + S.viewMode + (only ? ", showing only " + only : "") + (S.playing ? ", playing" : ", paused") + (S.playRate !== 1 ? " at " + Math.round(S.playRate * 100) + "% speed" : "") +
          "; cursor: bar " + askPosText(tick).replace(".", " beat ");
 }
 // The ruler selection's exact edges (Josh #1142: askSpan rounds it out to whole
