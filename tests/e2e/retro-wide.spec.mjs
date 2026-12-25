@@ -11,6 +11,7 @@ async function openTab(page, width, height, tab) {
     await r.fulfill({ response: res, body: (await res.text()).replace('export const EDITION = "web";', 'export const EDITION = "player";') });
   });
   await openApp(page);
+  await page.waitForFunction(() => discover.cat && lists.data); // a start draws the open page again when each of these has been read
   await page.waitForSelector("#playersheet.on"); // a start shows the first page
   await page.click("#ptab-" + tab);
 }

@@ -284,7 +284,7 @@ export const S = {
     plSaid: "", // Edit mode's live line after a move or a remove ("Town, 3 of 8"), said once by the next draw
     shown: null, // the bar's last drawn spot {key, sec}: a step back or a leap snaps it, a step forward slides (playerProgress)
     libGame: null, // the Library's game page: the game id shown in place of the list (null = the list); device pref nr-player-libgame
-    space: null, spaceSaid: "", // Settings › STORAGE: the last measure {res, busy} (player/space.js spaceRefresh) and what Clear caches did
+    space: null, spaceFill: null, spaceSaid: "", // Settings › STORAGE: the last measure {res, busy} (player/space.js spaceRefresh) and what Clear caches did
     cloudBox: null, // the Library's "IN ICLOUD" section on screen (player.js playerCloudPaint redraws only it)
     added: null, // what was imported last, on top of the Library until something newer comes: {q: its import's id, ids: [game ids]}; device pref nr-player-added
     libAt: null, // the list's place: the game row last opened (‹ Library and an opening list scroll to it); device pref nr-player-libat

@@ -47,7 +47,8 @@ for (const [w, h] of [[390, 844], [820, 1180], [1366, 1024]]) test(`a round of t
   await page.click("#pblindhint"); await expect(page.locator(".pbworth")).toHaveText("Worth 4 points");
   await page.click("#pblindhint"); await expect(page.locator(".pbworth")).toHaveText("Worth 2 points"); await expect(page.locator(".pbhints")).toContainText("Music by Ada Lark");
   expect(await picksAt()).toBe(at);
-  const inked = await page.locator("#pblindcanvas").evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(x => x)); expect(inked, "notes are drawn").toBe(true);
+  // each hint makes a new canvas, drawn in the frame that shows it: WebKit was asked before that frame
+  await expect.poll(() => page.locator("#pblindcanvas").evaluate(c => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some(x => x)), "notes are drawn").toBe(true);
   await answer(page, true); await expect(page.locator("#pblindq")).toHaveText("Right, 2 points"); expect(await look()).toEqual(fine);
   await next(page); await answer(page, false); await expect(page.locator("#pblindq")).toHaveText("Not this one"); await expect(page.locator(".pbpick.good")).toHaveCount(1); expect(await look()).toEqual(fine);
   for (let i = 2; i < 10; i++) { await next(page); await answer(page, true); }
