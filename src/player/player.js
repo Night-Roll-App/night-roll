@@ -1054,9 +1054,9 @@ export const PLAYER_PORTRAIT_PHONE = "(max-width: 480px) and (min-height: 501px)
 export const PLAYER_TABLET = "(min-width: 481px) and (min-height: 501px)";
 // the bar's children in the order they are read and tabbed through, per layout
 export const PLAYER_BAR_ORDER = {
-  tablet: ["playernowbtn", "playercredit", "playerfav", "playerview", "playertracks", "playerqueue", "playerlib", "playersettings", "playerstatus"],
-  phone: ["playerlib", "playernowbtn", "playerfav", "playerview", "playertracks", "playerqueue", "playersettings", "playerstatus"],
-  strip: ["playerlib", "playernowbtn", "playerfav", "playertrans", "playerview", "playertracks", "playerqueue", "playersettings", "playerstatus"],
+  tablet: ["playernowbtn", "playercredit", "playerfav", "playertracks", "playerqueue", "playerlib", "playersettings", "playerstatus"],
+  phone: ["playerlib", "playernowbtn", "playerfav", "playertracks", "playerqueue", "playersettings", "playerstatus"],
+  strip: ["playerlib", "playernowbtn", "playerfav", "playertrans", "playertracks", "playerqueue", "playersettings", "playerstatus"],
 };
 export function playerLayout() {
   const trans = $("playertrans"), dock = $("playerdock"), bar = $("playerbar");
@@ -2915,8 +2915,8 @@ export const PLAYER_HELP_ACTIONS = {
   show_blind_test: {gloss: "Open the blind test", run: () => blindOpen()},
   show_discover: {gloss: "Find a game", run: () => { S.discover.page = null; findClose(); playerSheetOpen("discover"); }},
   show_free_songs: {gloss: "Songs that come with the app", run: () => { S.discover.page = "list"; playerSheetOpen("settings"); }},
-  show_voices: {gloss: "Show the voices", run: () => { if ($("playerview").getAttribute("aria-pressed") === "true") $("playerview").click(); $("pviewlanes").click(); playerSheetClose(); }}, // clicks, as show_scopes below
-  show_scopes: {gloss: "Show Scopes", run: () => { if ($("playerview").getAttribute("aria-pressed") !== "true") $("playerview").click(); playerSheetClose(); }}, // a click, not an import: scopes.js imports this module
+  show_voices: {gloss: "Show the voices", run: () => { $("pviewlanes").click(); playerSheetClose(); }}, // a click, as show_scopes below
+  show_scopes: {gloss: "Show Scopes", run: () => { $("pviewscopes").click(); playerSheetClose(); }}, // a click, not an import: scopes.js imports this module
 };
 // Help opened on one entry (its title as the search, so its text shows): the Import folder's action
 export function playerHelpShowEntry(id) {

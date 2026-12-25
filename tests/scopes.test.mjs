@@ -75,30 +75,29 @@ test("scopeHold and scopeGrid: the peak rises at once and falls slowly; cells by
 
 // ---- the view
 
-test("scopes: the view button switches roll and Scopes; one cell per sounding voice, its name and track colour", async () => {
+test("scopes: the choice over the notes shows Scopes and leaves it; one cell per sounding voice, its name and track colour", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, THREE);
   assert.equal(app.run(`scope.view`), "roll");
   assert.equal(app.el("playerscopes").hidden, true);
-  app.el("playerview").click();
+  app.el("pviewscopes").click();
   assert.equal(app.run(`scope.view`), "scopes");
   assert.equal(app.el("playerscopes").hidden, false);
-  assert.equal(app.el("playerview").getAttribute("aria-pressed"), "true");
-  assert.match(app.el("playerview").getAttribute("aria-label"), /Scopes view: on/);
+  assert.equal(app.el("pviewscopes").getAttribute("aria-pressed"), "true");
   const cells = J(app, `scope.cells.map(c => ({ti: c.ti, name: c.name, color: c.color, label: c.nameEl.textContent}))`);
   assert.deepEqual(cells.map(c => c.ti), [0, 1, 3], "the empty track has no scope");
   assert.deepEqual(cells.map(c => c.label), ["Pulse 1", "Pulse 2", "Triangle"], "the lanes' words");
   for (const c of cells) assert.equal(c.color, app.run(`trackColor(${c.ti})`), "the track's colour");
-  app.el("playerview").click();
+  app.el("pviewlanes").click();
   assert.equal(app.run(`scope.view`), "roll");
   assert.equal(app.el("playerscopes").hidden, true);
-  assert.equal(app.el("playerview").getAttribute("aria-pressed"), "false");
+  assert.equal(app.el("pviewscopes").getAttribute("aria-pressed"), "false");
 });
 
 test("scopes: tapping a scope mutes and unmutes that voice; a solo elsewhere dims it and says so", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, THREE);
-  app.run(`scopesSetView("scopes")`);
+  app.run(`notesSetView("scopes")`);
   const cell = app.run(`scope.cells[1].el`);
   cell.click();
   assert.equal(app.run(`trackState[1].muted`), true, "the tap muted pulse2");
@@ -123,7 +122,7 @@ test("scopes: tapping a scope mutes and unmutes that voice; a solo elsewhere dim
 test("scopes: a song that is one recording shows one scope for the mix and says why; a voiced song does not", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, [{name: "Recording", kind: "audio", notes: []}]);
-  app.run(`scopesSetView("scopes")`);
+  app.run(`notesSetView("scopes")`);
   assert.equal(app.run(`scope.cells.length`), 1);
   assert.equal(app.run(`scope.cells[0].ti`), -1, "the mix cell");
   assert.equal(app.el("pscopenote").hidden, false);
@@ -139,7 +138,7 @@ test("scopes: a song that is one recording shows one scope for the mix and says 
 test("scopes: each tap's delay is the playhead's output latency and follows a route change", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, THREE);
-  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); outLatencyNative = 0.2; scopesSetView("scopes"); scopesEnsureTaps();`);
+  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); outLatencyNative = 0.2; notesSetView("scopes"); scopesEnsureTaps();`);
   assert.equal(app.run(`scope.taps.length`), 3);
   assert.ok(app.run(`scope.taps.every((t, i) => t.srcs[0] === trackGains[scope.cells[i].ti])`), "each tap is on its voice's fader");
   assert.ok(app.run(`scope.taps.every(t => Math.abs(t.delay.delayTime.value - outputLatencySec()) < 1e-9)`), "delay = output latency");
@@ -156,7 +155,7 @@ test("scopes: each tap's delay is the playhead's output latency and follows a ro
 test("scopes: hidden, paused, sheet open or roll view, nothing draws and no tap is left; shown and playing, it runs", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, THREE);
-  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); playing = true; scopesSetView("scopes");`);
+  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); playing = true; notesSetView("scopes");`);
   assert.equal(app.run(`scope.running`), true, "playing in view: running");
   app.run(`scopesFrame(1000); scopesFrame(1040);`);
   assert.equal(app.run(`scope.frames`), 2);
@@ -180,14 +179,14 @@ test("scopes: hidden, paused, sheet open or roll view, nothing draws and no tap 
   assert.equal(app.run(`scope.running`), false, "the sheet over it: stopped");
   app.run(`document.getElementById("playersheet").classList.remove("on"); scopesSync();`);
   assert.equal(app.run(`scope.running`), true);
-  app.run(`scopesSetView("roll")`);
+  app.run(`notesSetView("lanes")`);
   assert.deepEqual([app.run(`scope.running`), app.run(`scope.taps.length`)], [false, 0], "roll view: stopped");
 });
 
 test("scopes: pageshow after a pagehide (the app back from the background) draws again", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, THREE);
-  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); playing = true; scopesSetView("scopes");`);
+  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); playing = true; notesSetView("scopes");`);
   app.run(`window.dispatchEvent({type: "pagehide"})`);
   assert.deepEqual([app.run(`scope.running`), app.run(`scope.taps.length`)], [false, 0], "in the background: stopped, no taps");
   app.run(`scopesFrame(5000)`);
@@ -208,7 +207,7 @@ test("scopes: drawing cost is measured per frame; 8 voices, 300 frames, the same
   const app = await createApp({edition: "player"});
   const EIGHT = Array.from({length: 8}, (_, i) => ({name: "voice" + (i + 1), notes: NOTE}));
   installSong(app, EIGHT);
-  app.run(`ensureAudio(); song.tracks.forEach((t, ti) => trackGain(ti)); playing = true; scopesSetView("scopes");
+  app.run(`ensureAudio(); song.tracks.forEach((t, ti) => trackGain(ti)); playing = true; notesSetView("scopes");
     scope.cells.forEach((c, i) => { c.w = 300; c.h = 60; c.x = 0; c.y = i * 100; });`);
   app.context.performance.now = () => Number(process.hrtime.bigint()) / 1e6;
   // each voice a different wave at its own pitch: square, saw, triangle, sine, noise, so the trigger does real work.
@@ -257,22 +256,25 @@ test("scopes: drawing cost is measured per frame; 8 voices, 300 frames, the same
 
 test("scopes: the view is remembered on this device; a bad value boots in the roll; other editions never touch it", async () => {
   const app = await createApp({edition: "player"});
-  app.run(`scopesSetView("scopes")`);
-  assert.equal(app.store.get("nr-player-view"), "scopes");
-  const storage = {"nr-player-view": "scopes", "ff1roll-mode": "learning"};
+  app.run(`notesSetView("scopes")`);
+  assert.equal(app.store.get("nr-player-notes"), "scopes");
+  const storage = {"nr-player-notes": "scopes", "ff1roll-mode": "learning"};
   const again = await createApp({edition: "player", storage});
-  assert.equal(again.run(`scope.view`), "scopes", "a relaunch comes back in Scopes");
+  installSong(again, THREE); again.run(`scopesSync()`);
+  assert.equal(again.run(`scope.view`), "scopes", "a relaunch comes back in Scopes, with the first song");
   assert.equal(again.el("playerscopes").hidden, false);
-  const bad = await createApp({edition: "player", storage: {"nr-player-view": "weird", "ff1roll-mode": "learning"}});
+  const bad = await createApp({edition: "player", storage: {"nr-player-notes": "weird", "ff1roll-mode": "learning"}});
+  installSong(bad, THREE); bad.run(`scopesSync()`);
   assert.equal(bad.run(`scope.view`), "roll");
-  const web = await createApp({storage: {"nr-player-view": "scopes", "ff1roll-mode": "learning"}});
+  const web = await createApp({storage: {"nr-player-notes": "scopes", "ff1roll-mode": "learning"}});
   assert.equal(web.run(`scope.view`), "roll", "the DAW never reads it");
   web.run(`scopesSync()`);
-  assert.ok(!web.lsWrites.includes("nr-player-view"), "nor writes it");
+  assert.ok(!web.lsWrites.includes("nr-player-notes"), "nor writes it");
 });
 
 test("scopes: Help's show_scopes opens Scopes (never toggles it back) and closes the sheet", async () => {
   const app = await createApp({edition: "player"});
+  installSong(app, THREE);
   app.run(`playerSheetOpen("help"); PLAYER_HELP_ACTIONS.show_scopes.run();`);
   assert.equal(app.run(`scope.view`), "scopes");
   assert.ok(!app.el("playersheet").classList.contains("on"), "the sheet closed");
@@ -283,7 +285,7 @@ test("scopes: Help's show_scopes opens Scopes (never toggles it back) and closes
 test("scopes: the line over the cells says Play first, how to mute while live, and that a pause holds the waves; muting while paused flattens that wave", async () => {
   const app = await createApp({edition: "player"});
   installSong(app, THREE);
-  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); scopesSetView("scopes");`);
+  app.run(`ensureAudio(); [0, 1, 3].forEach(ti => trackGain(ti)); notesSetView("scopes");`);
   assert.equal(app.el("pscopehint").textContent, app.run(`SCOPE_HINT_PLAY`), "nothing played yet");
   app.run(`playing = true; scopesSync(); scopesFrame(1000);`);
   assert.equal(app.el("pscopehint").textContent, app.run(`SCOPE_HINT_LIVE`));

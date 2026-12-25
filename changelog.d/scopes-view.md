@@ -1,0 +1,1 @@
+- Retro Player: Scopes now sits beside Lanes and Note grid over the notes, one choice of three, and is gone from the top bar on iPhone and iPad. What you had chosen before carries over. Reset zoom hides in Scopes, and a song with no voices to show says so. proved by: pictures in a browser at iPhone and iPad sizes, with larger text too.

@@ -5,22 +5,21 @@
 // now, Bluetooth included. Every source of a voice (console render, stream chunk, synth fallback) meets at that
 // fader, so built-in .mid songs, whole renders and streamed songs all draw the same way. No audio-thread code: two
 // native nodes per voice, built only while the view shows and the song plays, gone otherwise (AC5).
-// A tap on a scope mutes or unmutes that voice (player.js playerTrackMute). The choice of view is this device's
-// (localStorage nr-player-view), never the song's. Everything here is a no-op outside the player edition.
+// A tap on a scope mutes or unmutes that voice (player.js playerTrackMute). The choice of view, Lanes, Note grid or Scopes,
+// is this device's (localStorage nr-player-notes), never the song's. Everything here is a no-op outside the player edition.
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
-import { setControl } from "../ui/controls.js";
 import { trackAudible } from "../audio/engine.js";
 import { outputLatencySec, OUT_LATENCY_MAX_SEC } from "../audio/transport.js";
 import { chipActive, chipSourceName, chipHas } from "../audio/chip.js";
 import { trackColor } from "../render/roll.js";
 import { playerTrackMute } from "./player.js";
-import { laneNames, laneSolo, laneVoices, lanesSync } from "./lanes.js";
+import { laneNames, laneSolo, laneVoices, lanesSync, scopesPlace, NOTES_VIEW_KEY } from "./lanes.js";
 
 export const SCOPE_FFT = 2048, SCOPE_WIN = 1024, SCOPE_HYST = 0.1, SCOPE_SILENCE = 0.002;
 export const SCOPE_RELEASE = 0.97, SCOPE_FLOOR = 0.02; // peak hold per drawn frame (about 1 s to a third); the quietest wave drawn full size
 export const SCOPE_FRAME_MS = 33; // 30 frames a second, as the Mixer's meters
-export const SCOPE_VIEW_KEY = "nr-player-view";
+export const SCOPE_VIEW_OLD_KEY = "nr-player-view"; // "scopes" from when Scopes was a switch of its own; read once, then gone
 // the line over the cells (UI review: tap-to-mute was invisible, flat lines before Play looked broken, a paused picture
 // had no cue). Plain words; the state is also in each cell's own label.
 // each fits one row on a 390 px phone, so the grid does not move on play and pause
@@ -105,27 +104,27 @@ export function scopeMixReason(voices = scopeVoices()) {
 
 // ---- the view
 
-export function scopesView() { return S.scope.view; }
-function scopesPrefSave(v) { try { localStorage.setItem(SCOPE_VIEW_KEY, v); } catch (err) { /* private mode: this session only */ } }
-function scopesPrefLoad() { let v = null; try { v = localStorage.getItem(SCOPE_VIEW_KEY); } catch (err) { v = null; } return v === "scopes" ? "scopes" : "roll"; }
-export function scopesSetView(v, save = true) {
-  v = v === "scopes" ? "scopes" : "roll";
-  S.scope.view = v;
-  if (save) scopesPrefSave(v);
-  const on = v === "scopes";
-  const box = document.getElementById("playerscopes"), btn = document.getElementById("playerview");
-  if (box) box.hidden = !on;
-  if (btn) { btn.setAttribute("aria-pressed", String(on)); btn.classList.toggle("on", on); }
-  setControl("playerview", {aria: on ? "Scopes view: on. Back to the notes" : "Scopes view: off. Show each voice's wave"});
+function notesPrefSave(v) { try { if (v === "lanes") localStorage.removeItem(NOTES_VIEW_KEY); else localStorage.setItem(NOTES_VIEW_KEY, v); } catch (err) { /* private mode: this session only */ } }
+function notesPrefLoad() {
+  try {
+    const old = localStorage.getItem(SCOPE_VIEW_OLD_KEY);
+    if (old === "scopes") notesPrefSave("scopes"); // Scopes lay over either of the others: it is what he saw
+    if (old !== null) localStorage.removeItem(SCOPE_VIEW_OLD_KEY);
+    return localStorage.getItem(NOTES_VIEW_KEY);
+  } catch (err) { return null; }
+}
+export function notesSetView(v, save = true) { // the choice of three, for every song: "lanes", "grid" or "scopes"
+  v = v === "grid" || v === "scopes" ? v : "lanes";
+  S.lanes.view = v;
+  if (save) notesPrefSave(v);
   if (S.scope.timer) { clearInterval(S.scope.timer); S.scope.timer = 0; }
-  if (on) {
+  if (v === "scopes") {
     S.scope.key = null; // lay out again: the box had no size while hidden
     S.scope.timer = setInterval(scopesSync, 250);
   }
   scopesSync();
-  lanesSync(); // the notes under them, and the line over those, change with the button
+  lanesSync(); // the lanes or the roll, and the line over them, change with the choice
 }
-export function scopesToggle() { scopesSetView(S.scope.view === "scopes" ? "roll" : "scopes"); }
 
 function scopesSheetOpen() {
   const sh = document.getElementById("playersheet");
@@ -381,6 +380,7 @@ export function scopesFrame(ts) {
 // when the song or its voices change, and repaints labels when mute or solo changed elsewhere (the Tracks tab).
 export function scopesSync() {
   if (!PLAYER) return;
+  scopesPlace(); // a song without voices, or none, has no Scopes to show
   if (S.scope.view !== "scopes") { scopesStop(); return; }
   const voices = scopeVoices();
   scopesHint();
@@ -402,11 +402,10 @@ export function scopesStop() {
 
 export function initScopes1() {
   if (!PLAYER) return;
-  const btn = document.getElementById("playerview");
-  if (btn) btn.addEventListener("click", () => scopesToggle());
+  for (const [id, v] of [["pviewlanes", "lanes"], ["pviewgrid", "grid"], ["pviewscopes", "scopes"]]) document.getElementById(id).addEventListener("click", () => notesSetView(v));
   document.addEventListener("visibilitychange", () => scopesSync()); // hidden: stop drawing and drop the taps; shown: start again
   window.addEventListener("pagehide", () => scopesStop());
   window.addEventListener("pageshow", () => scopesSync());
   window.addEventListener("resize", () => { if (S.scope.view === "scopes") scopesSync(); }); // a rotation: the cells are laid out again
-  scopesSetView(scopesPrefLoad(), false);
+  notesSetView(notesPrefLoad(), false);
 }

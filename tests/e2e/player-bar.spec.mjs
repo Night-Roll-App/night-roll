@@ -1,4 +1,4 @@
-// The Retro Player's bar on a 390 pt phone (to-do #1896): with the heart, Scopes and Settings beside the title, the line
+// The Retro Player's bar on a 390 pt phone (to-do #1896): with the heart and Settings beside the title, the line
 // under it ("Starters · 3 of 4 · 2:03 / 5:06") cut the time to "0:3". The time must show whole; the game gives way.
 // Run by exact path: npx playwright test tests/e2e/player-bar.spec.mjs --project=chromium --workers=1
 import { test, expect } from "@playwright/test";
@@ -35,9 +35,9 @@ async function measure(page, game, pos, time) {
 }
 
 for (const [w, h] of [[390, 844], [375, 667]]) {
-  test(`phone ${w}×${h}: the bar's time line shows whole beside the heart, Scopes and Settings`, async ({ page }) => {
+  test(`phone ${w}×${h}: the bar's time line shows whole beside the heart and Settings`, async ({ page }) => {
     await openPlayer(page, w, h);
-    for (const b of ["#playerlib", "#playerfav", "#playerview", "#playersettings"]) await expect(page.locator(b)).toBeVisible();
+    for (const b of ["#playerlib", "#playerfav", "#playersettings"]) await expect(page.locator(b)).toBeVisible();
     // past what fits (the long case anywhere, the middle one at 375 pt) the game is gone and "12 of 61" gives way too,
     // the time still whole
     for (const [g, p, t, posWhole] of [["Starters", "3 of 4", "2:03 / 5:06", true], ["Chrono Trigger", "12 of 61", "3:41 / 4:07", w >= 390],

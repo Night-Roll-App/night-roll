@@ -22,7 +22,7 @@ test("ipad player: the editor's rows are gone at iPad size too, and the query is
 test("ipad player: the bar and the dock hold every control the story names, in reading order", async () => {
   const app = await createApp({edition: "player"});
   const order = j(app.run("PLAYER_BAR_ORDER"));
-  assert.deepEqual(order.tablet, ["playernowbtn", "playercredit", "playerfav", "playerview", "playertracks", "playerqueue", "playerlib", "playersettings", "playerstatus"]);
+  assert.deepEqual(order.tablet, ["playernowbtn", "playercredit", "playerfav", "playertracks", "playerqueue", "playerlib", "playersettings", "playerstatus"]);
   for (const id of [...order.tablet, ...order.strip, "playernowcover", "playermaker", "playerspeed", "playerspeedpop", "playerdockpos"]) assert.match(html, new RegExp('id="' + id + '"'), id);
   const ipad = block(TABLET), size = (id, prop) => +new RegExp(id + " \\{[^}]*[ ;{]" + prop + ": (\\d+)px").exec(ipad)[1];
   assert.ok(size("#playerprog", "height") >= 44, "a finger's height on the scrubber");

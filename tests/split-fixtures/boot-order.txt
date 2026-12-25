@@ -558,13 +558,12 @@ const t0 = Date.now(), first = frontStart(S.discover.fresh ? "" : frontLeft());
 const tryOpen = () => {
 setTimeout(tryOpen, 60);
 if (!PLAYER) return;
-const btn = document.getElementById("playerview");
-if (btn) btn.addEventListener("click", () => scopesToggle());
+for (const [id, v] of [["pviewlanes", "lanes"], ["pviewgrid", "grid"], ["pviewscopes", "scopes"]]) document.getElementById(id).addEventListener("click", () => notesSetView(v));
 document.addEventListener("visibilitychange", () => scopesSync());
 window.addEventListener("pagehide", () => scopesStop());
 window.addEventListener("pageshow", () => scopesSync());
 window.addEventListener("resize", () => { if (S.scope.view === "scopes") scopesSync(); });
-scopesSetView(scopesPrefLoad(), false);
+notesSetView(notesPrefLoad(), false);
 if (!PLAYER) return;
 const was = findStored(FIND_KEY);
 if (was && Date.now() - was.at < FIND_BACK_MS) {
@@ -578,11 +577,6 @@ setInterval(() => { discoverStrip(); lanesSync(); }, 250);
 if (!PLAYER || typeof window === "undefined" || !window.addEventListener) return;
 window.addEventListener("keydown", e => {
 if (!PLAYER) return;
-let v = null;
-try { v = localStorage.getItem(NOTES_VIEW_KEY); } catch (err) { v = null; }
-S.lanes.view = v === "grid" ? "grid" : "lanes";
-laneEl("pviewlanes").addEventListener("click", () => notesSetView("lanes"));
-laneEl("pviewgrid").addEventListener("click", () => notesSetView("grid"));
 laneEl("pviewreset").addEventListener("click", () => notesZoomReset());
 const box = laneEl("playerlanes");
 box.addEventListener("scroll", () => { S.lanes.top = box.scrollTop; if (!S.lanes.raf) lanesDraw(); }, {passive: true});

@@ -2310,7 +2310,7 @@
   }
   @media (max-width: 360px) and (min-height: 501px) { /* the smallest screen at the largest text: the lanes keep their place, the hint gives up its own */
     body.psbigtext #playertitle { flex: 1 0 100%; }
-    body.psbigtext #pviewbar #planehint { display: none; }
+    body.psbigtext #pviewbar:not(.why) #planehint { display: none; }
     body.psbigtext[data-edition="player"] #playerbar .plbl { font-size: 0.5625rem; }
     body.psbigtext :is(#pcredittitle, .pcreditsub) { white-space: nowrap; }
     body.psbigtext #pcreditkeep { font-size: 0.75rem; }
@@ -2331,7 +2331,6 @@
     #playerbar #playerlib { order: 1; } #playerbar #playerprev { order: 2; } #playerbar #playerplay { order: 3; width: 38px; height: 38px; min-width: 38px; min-height: 38px; margin: 0 2px; }
     #playerbar #playernext { order: 4; } #playerbar #playernowbtn, #playerbar #playerfav { order: 5; } #playerbar #playershuffle { order: 6; } #playerbar #playerrepeat { order: 7; }
     #playerbar #playertracks { order: 9; } #playerbar #playersettings { order: 10; } #playerbar #playerstatus { order: 11; }
-    #playerbar #playerview { order: 8; }
   }
   /* the Scopes view (src/player/scopes.js, retro-player#16): over the roll (which keeps its size underneath), one cell per
      voice, a button that mutes it; the waves are one canvas over the cells, drawn below each cell's label row */
@@ -2426,28 +2425,35 @@
   #playerlanes { display: none; }
   body[data-edition="player"] #playerlanes { display: flex; flex-direction: column; position: absolute; inset: 0; z-index: 5; background: var(--bg); overflow-y: auto; }
   body[data-edition="player"] #playerlanes[hidden] { display: none; }
-  /* the line over the notes: the hint, Reset zoom, Lanes or Note grid. A row of its own above #rollwrap, so it covers no voice */
+  /* the line over the notes: the hint, Reset zoom, and Lanes, Note grid or Scopes. A row of its own above #rollwrap, so it covers no voice.
+     Where they do not all fit (larger text, the smallest phone) the hint goes under the buttons: wrap-reverse puts the last row on top */
   #pviewbar { display: none; }
   body[data-edition="player"] #songcenter { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
   body[data-edition="player"] #songcenter > :not(#pviewbar):not(#rollwrap) { display: none; } /* the editor's docks */
   body[data-edition="player"] #songcenter > #rollwrap { grid-row: 2; }
-  body[data-edition="player"] #pviewbar { grid-row: 1; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--grid); }
+  body[data-edition="player"] #pviewbar { grid-row: 1; display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--grid); }
   body[data-edition="player"] #pviewbar[hidden] { display: none; }
-  #pviewbar.empty > * { visibility: hidden; }
-  #planehint { flex: 1 1 0; min-width: 0; margin: 0; padding: 2px 0; white-space: normal; text-align: left; font-family: var(--sans); font-size: 0.8125rem; line-height: 1.3; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    #planehint { flex: 1 1 7.5rem; min-width: 0; margin: 0; padding: 2px 0; white-space: normal; text-align: left; font-family: var(--sans); font-size: 0.8125rem; line-height: 1.3; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#planehint:empty { flex-basis: 0; padding: 0; }
   #pviewbar button { font-family: var(--sans); font-size: 0.875rem; min-height: 44px; white-space: nowrap; }
-  #pviewbar .seg2 { flex: none; border: 0; border-radius: 0; gap: 2px; }
+  #pviewbar .seg2 { flex: none; margin-left: auto; border: 0; border-radius: 0; gap: 2px; }
   /* 44 to touch, 32 to see */
   #pviewbar .seg2 button, #pviewreset { position: relative; z-index: 0; border: 0; background: none; padding: 4px 12px; }
   #pviewbar .seg2 button::before, #pviewreset::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; border-radius: 8px; border: 1px solid transparent; }
   #pviewbar .seg2 button { color: var(--text); }
   #pviewbar .seg2 button.on { background: none; color: #DCE3FF; }
   #pviewbar .seg2 button.on::before { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: var(--accent); }
+  #pviewbar .seg2 button.off { color: var(--dim); } /* nothing for Scopes to show: the hint says why */
   #pviewreset { flex: none; color: var(--text); }
   #pviewreset[hidden] { display: none; }
   #pviewreset::before { background: var(--panel2); border-color: var(--grid); }
   #pviewbar button:active { transform: none; }
-  @media (max-width: 480px) { #pviewbar { gap: 6px; } #pviewbar.zoomed #planehint { display: none; } #pviewbar .seg2 { margin-left: auto; } } /* a phone upright has room for the hint or the way back, not both */
+  @media (max-width: 480px) { /* a phone upright has room for the hint or the way back, not both */
+    body[data-edition="player"] #pviewbar { gap: 0 6px; }
+    #pviewbar.zoomed:not(.why) #planehint, body.psbigtext #pviewbar.zoomed:not(.why) #planehint { display: none; }
+    #pviewbar button { font-size: min(0.875rem, 6vw); } /* the three stay side by side at the largest text */
+  }
+  @media (max-width: 360px) { body[data-edition="player"] #pviewbar { padding: 0 6px; } #pviewbar .seg2 button, #pviewreset { padding: 4px 7px; } }
   #pviewbar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 10px; }
   #planegrid { position: relative; flex: 1 0 auto; display: flex; flex-direction: column; }
   #playerlanes { touch-action: pan-y; } /* two fingers zoom (lanes.js), one scrolls the voices */
@@ -2479,14 +2485,10 @@
   #pscopegrid button.pscope:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .pscopelbl { position: absolute; left: 10px; right: 10px; top: 4px; max-height: 32px; display: flex; align-items: flex-start; gap: 6px; font-family: var(--mono); font-size: 0.8125rem; line-height: 16px; overflow: hidden; }
   .pscopename { min-width: 0; overflow-wrap: anywhere; } /* a narrow cell wraps "· silent (solo)" to a second line rather than cut the word that says why */
+  body.pslargetext .pscopelbl { line-height: 1.25; max-height: 2.5em; } /* larger text: 16 px lines cut the names */
   .pscopesw { width: 8px; height: 8px; border-radius: 2px; flex: none; margin-top: 4px; }
   #pscopegrid .pscope.muted { border-style: dashed; border-color: var(--dim); } /* muted or silenced by a solo: the label says which */
   #pscopegrid .pscope.muted .pscopesw { opacity: 0.35; }
-  /* the view button's on state on a phone: the accent fill and edge the iPad shows, not the phone bar's gold-only toggle
-     (style guide: accent marks a selected control; a colour never carries the state alone) */
-  @media (max-width: 480px), (max-height: 500px) {
-    body[data-edition="player"] #playerbar #playerview.on { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: var(--accent); color: #DCE3FF; }
-  }
   /* ---- the Retro Player on an iPad (retro-player#33, to-do #2804; player.js PLAYER_TABLET is the same query): the
      player's own screen, no row of Night Roll's above it. One bar: cover, title, game · maker, a Discover song's licence
      and Keep, then the buttons with their names under them; the notes; at the bottom a scrubber made for a finger and the

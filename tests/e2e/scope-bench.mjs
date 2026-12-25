@@ -35,7 +35,7 @@ export async function scopeBench(page, { seconds = 10, scopes = true } = {}) {
   // a fresh profile's first boot opens the player sheet (the library) over the roll; the run is about the view under it
   await page.evaluate(() => playerSheetClose());
   await page.waitForFunction(() => !document.getElementById("playersheet").classList.contains("on"), null, { timeout: 15000 });
-  if (scopes && await page.getAttribute("#playerview", "aria-pressed") !== "true") await page.click("#playerview");
+  if (scopes) await page.click("#pviewscopes");
   if (scopes) await page.waitForFunction(() => scope.running && scope.taps.length > 0, null, { timeout: 15000 });
   await audioFor(page, 2); // past the first notes' setup: measure the steady state
   await page.evaluate(() => {
