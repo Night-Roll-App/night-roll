@@ -69,6 +69,10 @@ export function albumPrev() { if (S.albumRun) albumPlayIdx(albumPrevIdx(S.albumR
 export async function albumPlayIdx(idx) {
   const run = S.albumRun;
   if (!run) return;
+  const mine = run.opening = run.gen + 1; // between two songs of a list nothing sounds, yet the list is playing (player.js playerSongState)
+  try { return await albumOpenIdx(run, idx); } finally { if (run.opening === mine) run.opening = 0; }
+}
+async function albumOpenIdx(run, idx) {
   idx = albumNextIdx(idx, run.list.length); // past either end: wrap
   run.idx = idx;
   const gen = ++run.gen; // any later start/skip supersedes this one

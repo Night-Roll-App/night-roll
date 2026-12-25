@@ -267,7 +267,8 @@ export const S = {
   // before that, as results (["fav", path, on], ["add", id, path] …), replayed onto it when it loads
   lists: {data: null, early: []},
   // the Retro Player edition (src/player/player.js): queue prefs read from the device at init
-  player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, np: null, layout: "", // layout: player.js playerLayout, "tablet" | "phone" | "strip"
+  player: {passes: 2, fade: 1.5, repeat: "all", shuffle: false, bySystem: false, queueOrig: null, tab: "library", search: "", pausedAt: 0, posKey: null, marks: [], markKey: "", now: null, // posKey: the song pausedAt is a place in; marks: what on the open page says Playing or Paused (player.js playerMark), markKey and now: what it said last
+    np: null, layout: "", // layout: player.js playerLayout, "tablet" | "phone" | "strip"
     queueSrc: {kind: "game"}, // where Up next came from (player.js playerQueueStart): {kind: "game" | "list" | "fav" | "one", id?}; device pref nr-player-qsrc
     hearts: new Map(), // path → the heart buttons on screen for it (player.js psHeart): a tap updates each in place
     plOpen: null, // the Playlists tab's open playlist id, or "fav" (null = the list of playlists); device pref nr-player-plopen

@@ -283,6 +283,31 @@ export function playerListOf(g, path) { // the queue a path plays in: its game's
 // the game a playing, recent or listed song belongs to: the Library's, else its Discover set (a track not kept)
 export function playerGameOf(path) { return gameOfPath(playerGames(), path) || discoverGameOf(path); }
 export function playerAllGames() { return playerGames().concat(discoverGames()); } // for lists of paths: a kept track's Library game comes first
+// ---- what plays now, the one source of every Playing and Paused on a page: a game's row and page, a song's row, a Discover
+// card, Up next. "playing": it sounds. "loading": it starts by itself once its file and voices are in. "paused": it has a
+// place to go on from. "": anything else, also a song that is only open (after a relaunch, a first launch, at its end).
+export const PLAYER_STATE_WORD = {playing: "Playing", loading: "Loading", paused: "Paused"};
+export function playerSongState(path) {
+  if (!path || path !== S.currentPath || S.blind.secret) return "";
+  if (S.playing) return "playing";
+  if (play.waiting || S.albumRun && S.albumRun.opening) return "loading";
+  return S.player.pausedAt > 0 && S.player.posKey === path ? "paused" : ""; // posKey: the song pausedAt is a place in; for half a second after a change it is the last one's
+}
+function playerNowMark() { // {path, state, id: the Library game that holds it}
+  const path = S.currentPath || "", state = playerSongState(path);
+  if (!S.player.now || S.player.now.path !== path) { const g = path ? gameOfPath(playerGames(), path) : null; S.player.now = {path, state, id: g ? g.id : null}; }
+  S.player.now.state = state;
+  return S.player.now;
+}
+export function playerMark(paint) { S.player.marks.push(paint); paint(playerNowMark()); } // paint({path, state, id}): called now, and again whenever what plays changes while the page is open
+export function playerMarksSync() { // playerBar and the 500 ms tick call it: nothing is redrawn unless the song or its state changed
+  const key = (S.currentPath || "") + "|" + playerSongState(S.currentPath);
+  if (S.player.markKey === key) return;
+  S.player.markKey = key;
+  if (S.blind.on) return;
+  const now = playerNowMark();
+  for (const paint of S.player.marks) paint(now);
+}
 export function gameOfPath(games, path) { return games.find(g => g.songs.some(([, p]) => p === path) || (g.effects || []).some(([, p]) => p === path)) || null; }
 // After a move or a change of mode the queue follows, without a restart: the track playing plays on (even one just
 // moved out of the list), the rest of Up next becomes the list it was (the songs, or the effects) as it is now —
@@ -640,7 +665,7 @@ function playerPrevNow() {
 export function playerToggle() { // play/pause: inside a run that is pause/resume (the run stays); a paused song keeps its place
   if (!S.currentPath && S.song) return; // a song still loaded but nothing open: its album was removed, so ▶ has nothing to play
   if (play.waiting && !S.playing) { playCancel(); playerBar(); return; } // a play still waiting on the console's voice: this tap is the stop
-  if (S.playing) { S.player.pausedAt = heardSec(); stop(); } // where the ear is, as ■ parks (#1921 follow-up)
+  if (S.playing) { S.player.pausedAt = heardSec(); S.player.posKey = S.currentPath; stop(); } // where the ear is, as ■ parks (#1921 follow-up)
   else { const at = S.player.pausedAt || 0; S.player.pausedAt = 0; play(at, {noCountIn: true}).catch(playerPlayFailed); } // the player has no other ▶ to say why. (pausedAt was zeroed on the pause too, so a resume restarted the song.)
   playerBar();
 }
@@ -712,6 +737,12 @@ export function playerSheetOpen(tab) {
   $("playersheet").classList.add("on");
   playerSheetSync(); // an iPad: page or column, before anything is measured
   playerSheetRender();
+}
+// a phone's line stands under the page, not over a row, and the page's end stays in sight when the line takes its room
+function playerSheetSay(text) {
+  const b = $("playerbody"), end = S.player.layout !== "tablet" && b.scrollTop > 0 && b.scrollTop + b.clientHeight >= b.scrollHeight - 1;
+  $("playersheetstatus").textContent = text;
+  if (end) b.scrollTop = b.scrollHeight;
 }
 export function playerSheetClose() { playerMenuClose(); const el = $("playersheet"); if (el) el.classList.remove("on"); playerSheetSync(); } // the "…" list is inside the sheet: it never outlives it
 // ---- the sheet on an iPad (retro-player#33 AC2, AC3): Discover, Library, Playlists, Settings and Help are a page that
@@ -827,6 +858,8 @@ export function playerBar() {
   const rep = $("playerrepeat");
   rep.classList.toggle("on", S.player.repeat !== "off");
   rep.classList.toggle("one", S.player.repeat === "one");
+  $("playerrepeatlbl").textContent = "Repeat " + (S.player.repeat === "all" ? "all" : S.player.repeat === "one" ? "one" : "off"); // a phone's dock names its buttons
+  $("playershufflelbl").textContent = "Shuffle " + (S.player.shuffle ? "on" : "off");
   setControl("playerrepeat", {aria: "Repeat: " + (S.player.repeat === "all" ? "all" : S.player.repeat === "one" ? "this song" : "off")});
   const pb = $("playerplay");
   const waiting = !S.playing && !!play.waiting; // tapped, still loading the console's voice: shows as started at once (the tap took), and a tap now cancels
@@ -835,6 +868,7 @@ export function playerBar() {
   setControl("playerplay", {aria: S.playing ? "Pause" : waiting ? "Loading — tap to cancel" : "Play"});
   $("playerplayglyph").setAttribute("d", S.playing || waiting ? PAUSE_D : PLAY_D);
   playerStrip(game, waiting);
+  playerMarksSync();
   playerSideRefresh();
   if (secret) { S.player.np = null; nowPlayingUpdate({...S.blind.np, playing: !!S.playing}); return; } // its length would be a hint nobody paid for
   const times = playerNowTimes();
@@ -1023,8 +1057,11 @@ export function playerLayout() {
   const layout = window.matchMedia(PLAYER_TABLET).matches ? "tablet" : window.matchMedia(PLAYER_PORTRAIT_PHONE).matches ? "phone" : "strip";
   // big text (the root size from Settings → Text size, or the system's 150%+ font scale): the floating Library sheet may
   // grow to the window (css/app.css body.psbigtext); at 82% of it the header and tabs left the list a sliver at 200%
-  if (document.body && document.documentElement && window.getComputedStyle)
-    document.body.classList.toggle("psbigtext", parseFloat(window.getComputedStyle(document.documentElement).fontSize) >= 22);
+  // from a step above the usual size a phone's bar gives the song's name a line of its own (body.pslargetext)
+  if (document.body && document.documentElement && window.getComputedStyle) {
+    const px = parseFloat(window.getComputedStyle(document.documentElement).fontSize);
+    document.body.classList.toggle("psbigtext", px >= 22); document.body.classList.toggle("pslargetext", px >= 18);
+  }
   if (S.player.layout === layout) { if (S.player.sheetMode === "side") playerSideMeasure(); return; }
   const from = S.player.layout, sheet = $("playersheet"), up = !!sheet && sheet.classList.contains("on");
   S.player.layout = layout;
@@ -1033,6 +1070,7 @@ export function playerLayout() {
   if (layout !== "strip") dock.insertBefore(trans, $("playerspeed"));
   if (credit && layout !== "tablet") bar.parentNode.insertBefore(credit, bar.nextSibling);
   for (const id of PLAYER_BAR_ORDER[layout]) { const e = $(id); if (e) bar.appendChild(e); }
+  setControl("playerclose", {aria: layout === "tablet" ? "Close" : "Back to the player"}); // a phone's says where it leads: "Close" did not say what it closed
   const page = $("playerpage"), tabs = $("playertabs"), close = $("playerclose"), title = $("playerhead");
   if (page && tabs && close && title && page.insertBefore) { // an iPad's page reads tabs, search, Import, Close; a phone's Close, title, tabs
     if (layout === "tablet") { page.insertBefore(tabs, title); page.insertBefore(close, title.nextSibling); }
@@ -1134,6 +1172,7 @@ export function playerSheetRender() {
   playerTabsInView();
   const title = $("playertitle"); if (title) title.textContent = PLAYER_TAB_NAMES[S.player.tab];
   playerSheetSync();
+  S.player.marks = []; S.player.now = null; // each row and card on the page signs up again (playerMark)
   body.innerHTML = ""; S.player.jumpSync = null; S.player.cloudBox = null; // the Library's list sets them again
   S.player.sideKey = playerSideKey();
   S.player.hearts = new Map(); // the page's hearts register again as they are made (psHeart)
@@ -1148,8 +1187,8 @@ export function playerSheetRender() {
   else renderHelp(body);
   playerPlainHeads(body);
 }
-// An iPad's Settings, Help, Up next and Tracks say their headings in plain words (retro-player#33 AC3): "LOOP COUNT · how many
-// times…" is the title "Loop count" with its sentence under it. The words are the ones the phone shows in capitals.
+// Settings, Help, Up next and Tracks say their headings in plain words, on an iPad (retro-player#33 AC3) and on a phone
+// (to-do #2969): "LOOP COUNT · how many times…" is the title "Loop count" with its sentence under it.
 export function playerPlainHead(text) { // → [title, the line under it or ""]
   const at = text.indexOf(" · "), a = at < 0 ? text : text.slice(0, at), b = at < 0 ? "" : text.slice(at + 3);
   if (a === "TRACKS") return [b, ""]; // the column's tab says Tracks already
@@ -1157,7 +1196,7 @@ export function playerPlainHead(text) { // → [title, the line under it or ""]
   return [plain(a), b && plain(b)];
 }
 function playerPlainHeads(body) {
-  if (S.player.layout !== "tablet" || !["queue", "tracks", "settings", "help"].includes(S.player.tab) || !body.querySelectorAll) return;
+  if (!["queue", "tracks", "settings", "help"].includes(S.player.tab) || !body.querySelectorAll) return;
   for (const h of body.querySelectorAll(".pshead:not(.psplain)")) {
     const [title, note] = playerPlainHead(h.textContent);
     h.classList.add("psplain"); h.setAttribute("role", "heading"); h.setAttribute("aria-level", "3"); h.textContent = title;
@@ -1171,12 +1210,28 @@ export function playerTabsFade() {
   const left = tabs.scrollLeft || 0, room = (tabs.scrollWidth || 0) - (tabs.clientWidth || 0);
   tabs.classList.toggle("psmoreleft", left > 1);
   tabs.classList.toggle("psmoreright", room - left > 1);
+  const [from, to] = playerTabsSeen();
+  for (const t of PLAYER_TABS) { const b = $("ptab-" + t); if (b) b.classList.toggle("pscut", room > 1 && (tabX(b) < from - 1 || tabX(b) + b.offsetWidth > to + 1)); }
+}
+// a phone's row of tabs never shows half a word (to-do #2969: "Setting" read as broken): a tab that is not whole in sight
+// is not drawn (.pscut), and an arrow stands on the side that has more. → [from, to], the row's own x between the arrows
+export const PLAYER_TAB_GO = 44;
+function tabX(b) { return b.offsetLeft - $("playertabs").offsetLeft; }
+function playerTabsSeen() {
+  const tabs = $("playertabs"), left = tabs.scrollLeft || 0, w = tabs.clientWidth || 0, room = (tabs.scrollWidth || 0) - w, go = S.player.layout === "tablet" ? 0 : PLAYER_TAB_GO;
+  return [left + (left > 1 ? go : 0), left + w - (room - left > 1 ? go : 0)];
+}
+export function playerTabsStep(way) { // the arrow: the first tab that is not whole on that side comes to the other edge
+  const tabs = $("playertabs"), all = PLAYER_TABS.map(t => $("ptab-" + t)).filter(b => b && b.offsetWidth), [from, to] = playerTabsSeen();
+  const b = way > 0 ? all.find(b => tabX(b) + b.offsetWidth > to + 1) : all.reverse().find(b => tabX(b) < from - 1);
+  if (b) tabs.scrollLeft = Math.max(0, way > 0 ? tabX(b) - PLAYER_TAB_GO - 2 : tabX(b) + b.offsetWidth - tabs.clientWidth + PLAYER_TAB_GO + 2);
+  playerTabsFade();
 }
 export function playerTabsInView() {
   const tabs = $("playertabs"), b = $("ptab-" + S.player.tab);
-  if (tabs && b && tabs.clientWidth) { // never scrollIntoView: it moves the sheet
-    const l = b.offsetLeft - tabs.offsetLeft, r = l + b.offsetWidth;
-    if (l < tabs.scrollLeft) tabs.scrollLeft = Math.max(0, l - 24); else if (r > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = r - tabs.clientWidth + 24;
+  if (tabs && b && tabs.clientWidth) { // never scrollIntoView: it moves the sheet. The row's own start, where that shows the tab
+    const l = tabX(b), r = l + b.offsetWidth, [from, to] = playerTabsSeen(), more = S.player.layout === "tablet" ? 24 : PLAYER_TAB_GO + 2;
+    if (l < from) tabs.scrollLeft = r <= tabs.clientWidth - more ? 0 : Math.max(0, l - more); else if (r > to) tabs.scrollLeft = r - tabs.clientWidth + more;
   }
   playerTabsFade();
 }
@@ -1192,7 +1247,7 @@ export function playerSearchTap() {
 // the bar's icon shapes (index.html), for buttons this module builds itself
 export const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>', up: '<path d="M12 20V5M6 11l6-6 6 6"/>', down: '<path d="M12 4v15M6 13l6 6 6-6"/>', mark: '<path d="M4 6h10M4 12h10M4 18h7M16 16l2 2 4-4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
-  heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/>', plus: '<path d="M12 5v14M5 12h14"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>', pencil: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>'};
+  heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/>', pause: '<path class="pfill" d="M7 5h3v14H7zM14 5h3v14h-3z"/>', plus: '<path d="M12 5v14M5 12h14"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>', pencil: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>'};
 export function pico(paths) { return '<svg class="pico" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>"; }
 export function head(text) { const h = document.createElement("div"); h.className = "pshead"; h.textContent = text; return h; }
 // ---- the Library (docs/plans/2026-12-03-retro-ui.md, Josh #1621: titles were cut by three buttons on every row, and
@@ -1244,10 +1299,14 @@ export function playerCover(g) {
     `<text class="pscoverini" x="50" y="${ini.length > 2 ? 62 : 64}" text-anchor="middle" font-size="${size}" font-weight="700" fill="#E6EBFA">${ini}</text></svg>`;
 }
 export function coverEl(g, cls) { const s = document.createElement("span"); s.className = "pscover" + (cls ? " " + cls : ""); s.setAttribute("aria-hidden", "true"); return coverFill(s, g); } // initials and system label are letters/digits and our own words: no title text in the markup
-function metaLine(g, playing, cls, full) {
+function metaLine(g, stateOf, cls, full) { // stateOf(now): this line's "playing" | "loading" | "paused" | ""
   const m = document.createElement("span"); m.className = cls;
-  if (playing) { const p = document.createElement("span"); p.className = "psplaying"; p.textContent = "Playing"; m.append(p, document.createTextNode(" · " + playerGameMeta(g, false, full))); }
-  else m.textContent = playerGameMeta(g, false, full);
+  playerMark(now => {
+    const word = PLAYER_STATE_WORD[stateOf(now)];
+    m.innerHTML = "";
+    if (word) { const p = document.createElement("span"); p.className = "psplaying"; p.textContent = word; m.append(p, document.createTextNode(" · " + playerGameMeta(g, false, full))); }
+    else m.textContent = playerGameMeta(g, false, full);
+  });
   return m;
 }
 // ---- composer credits (docs/plans/2026-12-03-retro-composers.md §3, §4): "Music by …" on the game's page, a mixed
@@ -1526,14 +1585,21 @@ function playerLongPress(el, fire) {
 }
 // a song row: number (or ▶ for the playing one, in the same column so nothing moves), the title wrapping, an optional
 // grey line under it
-function psSongRow(num, title, sub, onTap, on, fxTag, spoken) { // fxTag: a small grey EFFECT after the title (an effect among songs, a search hit)
-  const b = document.createElement("button"); b.className = "pssong" + (on ? " on" : "") + (fxTag ? " psisfx" : "");
-  const n = document.createElement("span"); n.className = "psnum"; n.textContent = on ? "▶" : num;
+function psSongRow(num, title, sub, onTap, path, fxTag, spoken) { // num: what stands before the title, or a cover; path: the row says when it plays or is paused (null: never); fxTag: a small grey EFFECT after the title (an effect among songs, a search hit)
+  const b = document.createElement("button"); b.className = "pssong" + (fxTag ? " psisfx" : "");
+  const cover = typeof num === "string" ? null : num; if (cover) num = "";
+  const n = cover || document.createElement("span"); if (!cover) n.className = "psnum";
   const t = document.createElement("span"); t.className = "pssongtitle"; t.textContent = title;
   if (fxTag) { const tg = document.createElement("span"); tg.className = "psfxtag"; tg.textContent = "Effect"; t.appendChild(tg); }
   b.append(n, t);
-  b.psLabel = (num && !on ? num + " " : "") + title + (fxTag ? ", sound effect" : "") + (on ? ", playing" : ""); // spans side by side read as one word to VoiceOver
   psSongSubSet(b, sub, spoken);
+  playerMark(now => {
+    const st = path && now.path === path ? now.state : "";
+    b.classList.toggle("on", !!st);
+    if (!cover) { n.innerHTML = st === "paused" ? pico(PICO.pause) : ""; if (st !== "paused") n.textContent = st ? "▶" : num; }
+    b.psLabel = (num && !st ? num + " " : "") + title + (fxTag ? ", sound effect" : "") + (st ? ", " + st : ""); // spans side by side read as one word to VoiceOver
+    psSongSayRow(b);
+  });
   if (onTap) b.addEventListener("click", onTap);
   return b;
 }
@@ -1541,9 +1607,10 @@ function psSongSubSet(b, sub, spoken) { // the row's grey line under the title (
   let s = b.psSub || null;
   if (sub && !s) { s = document.createElement("span"); s.className = "pssongsub"; b.appendChild(s); b.psSub = s; }
   if (s) { s.textContent = sub || ""; s.style.display = sub ? "" : "none"; }
-  const say = spoken || sub;
-  b.setAttribute("aria-label", b.psLabel + (say ? ", " + say : ""));
+  b.psSay = spoken || sub;
+  psSongSayRow(b);
 }
+function psSongSayRow(b) { b.setAttribute("aria-label", (b.psLabel || "") + (b.psSay ? ", " + b.psSay : "")); }
 // ---- hearts (retro-player#14): Favorites from any song row, Up next and the dock. Shape and aria-pressed say the state,
 // never the colour alone. A tap updates every heart of that song in place (S.player.hearts: no redraw, no scroll jump).
 function playerHeartPaint(b, path, title) {
@@ -1916,15 +1983,15 @@ function renderLibrary(body) {
   const list = document.createElement("div"); list.id = "playerlist"; body.appendChild(list);
   const cloudBox = document.createElement("div"); cloudBox.id = "playercloud"; body.appendChild(cloudBox); // games only in iCloud (Settings › iCloud): playerCloudPaint
   S.player.cloudBox = cloudBox;
-  const cur = S.currentPath ? gameOfPath(games, S.currentPath) : null;
   const byId = new Map(games.map(g => [g.id, g]));
-  const gameRow = (shown, added) => { // added: in JUST ADDED, where "Playing" stands only while it does (opened again tomorrow, it is what to find, not what plays)
-    const g = byId.get(shown.id) || shown, isCur = !!cur && g.id === cur.id; // the whole game, not a search's cut of it
-    const row = document.createElement("div"); row.className = "psrow" + (isCur ? " now" : "");
+  const gameRow = shown => {
+    const g = byId.get(shown.id) || shown, mine = now => now.id === g.id ? now.state : ""; // the whole game, not a search's cut of it
+    const row = document.createElement("div"); row.className = "psrow";
+    playerMark(now => { row.className = "psrow" + (mine(now) ? " now" : ""); });
     if (g.id === S.player.libAt) atRow = atRow || row; // a game just added is listed twice: the one on top
     const main = document.createElement("button"); main.className = "psrowmain";
     const t = document.createElement("span"); t.className = "psrowtitle"; t.textContent = g.title;
-    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, metaLine(g, isCur && (!added || S.playing), "psrowmeta"));
+    const tx = document.createElement("span"); tx.className = "psrowtx"; tx.append(t, metaLine(g, mine, "psrowmeta"));
     if (shown.creditAll) { const why = document.createElement("span"); why.className = "psrowmeta psrowwhy"; why.textContent = "Music by " + shown.creditAll; tx.appendChild(why); } // a search found the whole game by its composer
     main.append(coverEl(g), tx);
     const wasLong = playerLongPress(main, () => playerMenuOpen(g, main));
@@ -1939,14 +2006,14 @@ function renderLibrary(body) {
       if (!title.toLowerCase().includes(q) && !byCredit) continue;
       const i = g.songs.findIndex(([, p]) => p === path);
       const [sub, spoken] = playerSongSub(byCredit ? shown.creditOf[path] : "", "");
-      const r = psSongRow("", title, sub, null, path === S.currentPath, (g.tagged || []).includes(path), spoken);
+      const r = psSongRow("", title, sub, null, path, (g.tagged || []).includes(path), spoken);
       r.classList.add("pshit");
       playerHoldable(r, g, path, () => playerQueueStart(g.songs, i));
       list.appendChild(psSongLine(r, g, path, title));
     }
     if (q && !playerSystemQuery(q)) for (const [title, path] of g.effects || []) { // an effect a search finds: tagged, and a tap plays it alone
       if (!title.toLowerCase().includes(q)) continue;
-      list.appendChild(psSongRow("", title, "", () => playerQueueStart([[title, path]], 0), path === S.currentPath, true)).classList.add("pshit");
+      list.appendChild(psSongRow("", title, "", () => playerQueueStart([[title, path]], 0), path, true)).classList.add("pshit");
     }
   };
   const renderList = () => {
@@ -1961,21 +2028,22 @@ function renderLibrary(body) {
     const shown = playerFilter(games, S.player.search);
     if (!games.length) { list.appendChild(playerEmpty("Nothing here yet — ＋ Import takes " + FORMATS)); return; }
     const inDiscover = playerSystemQuery(S.player.search) ? [] : discoverFind(S.player.search); // not in the Library, but one tap away
-    const more = () => { if (!inDiscover.length) return; list.appendChild(head("IN DISCOVER")); for (const t of inDiscover) list.appendChild(psSongRow("", t.title, discoverMaker(t), () => discoverPlay(discoverBySystem().find(g => g.tracks.includes(t)).tracks, t.path), t.path === S.currentPath)).classList.add("pshit"); };
+    const more = () => { if (!inDiscover.length) return; list.appendChild(head("IN DISCOVER")); for (const t of inDiscover) list.appendChild(psSongRow("", t.title, discoverMaker(t), () => discoverPlay(discoverBySystem().find(g => g.tracks.includes(t)).tracks, t.path), t.path)).classList.add("pshit"); };
     if (!shown.length) { if (inDiscover.length) more(); else list.appendChild(playerEmpty(sysWord("list.nomatch"), "No match for “" + S.player.search.trim() + "”. Try part of a game, song or composer’s name.")); return; }
     const recent = recentSongs().map(r => r && r.key).filter(p => p && gameOfPath(games, p)).slice(0, 5); // rows are {key, …}: compared as objects, Recent never showed
     // what he brought in last stands on top until something newer comes; it is in its own place below as well
     const added = S.player.search ? [] : ((S.player.added && S.player.added.ids) || []).map(id => byId.get(id)).filter(Boolean);
     if (added.length) {
       const h = head(added.length > PLAYER_ADDED_SHOWN ? "JUST ADDED · " + added.length + " GAMES" : "JUST ADDED"); h.id = "playeradded"; list.appendChild(h);
-      for (const g of added.slice(0, PLAYER_ADDED_SHOWN)) gameRow(g, true);
+      for (const g of added.slice(0, PLAYER_ADDED_SHOWN)) gameRow(g);
       if (!recent.length && !S.player.bySystem) list.appendChild(head("ALL GAMES"));
     }
     if (!S.player.search && recent.length) {
       list.appendChild(head("RECENT"));
       for (const p of recent) { // an effect plays in its effects
         const g = gameOfPath(games, p), t = songTitleOf(p);
-        const r = psSongRow("▶", t, g.title, null, false); r.classList.add("psrecent");
+        const phone = S.player.layout === "phone" || S.player.layout === "strip"; // a phone: whose song it is, where a small grey ▶ said nothing
+        const r = psSongRow(phone ? coverEl(g) : "▶", t, g.title, null, null); r.classList.add("psrecent");
         playerHoldable(r, g, p, () => { const l = playerListOf(g, p); playerQueueStart(l, l.findIndex(([, x]) => x === p)); });
         list.appendChild(psSongLine(r, g, p, t));
       }
@@ -2091,7 +2159,7 @@ function renderGamePage(body, g) {
   const pg = document.createElement("div"); pg.className = "psgamepage";
   const side = document.createElement("div"); side.className = "psgameside";
   const t = document.createElement("h3"); t.className = "psgamename"; t.id = "playergamename"; t.textContent = g.title;
-  const playing = !!S.currentPath && g.songs.concat(g.effects || []).some(([, p]) => p === S.currentPath);
+  const all = new Set(g.songs.concat(g.effects || []).map(([, p]) => p));
   const acts = document.createElement("div"); acts.className = "psgameacts";
   const pb = document.createElement("button"); pb.className = "primary"; pb.innerHTML = pico(PICO.play) + "<span>Play</span>"; pb.setAttribute("aria-label", "Play " + g.title);
   pb.addEventListener("click", () => playerQueueStart(g.songs, 0));
@@ -2107,7 +2175,7 @@ function renderGamePage(body, g) {
   const heard = listenOf(g.all.map(([, p]) => p));
   const listen = document.createElement("span"); listen.className = "psgamelisten"; listen.id = "playergamelisten"; // ./listen.js: absent until something was heard
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
-  side.append(coverStripEl(g), t, metaLine(g, playing, "psgamemeta", true), credit, listen, acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
+  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
   coverAltsOpen(g);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
@@ -2127,7 +2195,7 @@ function renderGamePage(body, g) {
     const on = path === S.currentPath, i = ranked ? g.songs.findIndex(([, p]) => p === path) : n;
     const listen = listenLine(listenRow(path));
     const [sub, spoken] = playerSongSub(creditLines[path], listen);
-    const r = psSongRow(String(n + 1), title, sub, null, on, tagged.has(path), spoken);
+    const r = psSongRow(String(n + 1), title, sub, null, path, tagged.has(path), spoken);
     S.player.creditRows.rows.push({path, row: r, listen});
     playerHoldable(r, g, path, () => playerQueueStart(g.songs, i));
     if (on) nowRow = r;
@@ -2147,7 +2215,7 @@ function renderGamePage(body, g) {
     g.effects.forEach(([title, path], i) => {
       const on = path === S.currentPath;
       const row = document.createElement("div"); row.className = "psfxrow";
-      const r = psSongRow("", title, [playerFxReason(g, path), listenLine(listenRow(path))].filter(Boolean).join(" · "), null, on);
+      const r = psSongRow("", title, [playerFxReason(g, path), listenLine(listenRow(path))].filter(Boolean).join(" · "), null, path);
       playerHoldable(r, g, path, () => playerQueueStart(g.effects, i)); // a tapped effect plays: Next walks the effects and stops at the last
       row.appendChild(r);
       if (g.local) { // hiding real music is the worse mistake: its fix is on screen where it is seen (plan §3.4)
@@ -2221,7 +2289,7 @@ function renderListPage(body, id, back) {
   const list = document.createElement("div"); list.className = "pssongs"; list.id = "playerlistsongs"; list.setAttribute("role", "list");
   if (l && S.player.plEdit) { renderListEdit(body, list, l, shown); return; }
   shown.forEach((x, i) => {
-    const r = psSongRow(String(i + 1), x.title, x.g.title, null, x.path === S.currentPath);
+    const r = psSongRow(String(i + 1), x.title, x.g.title, null, x.path);
     playerHoldable(r, x.g, x.path, () => { // by path at the tap: the list may have changed since this draw
       const at = (playerSrcSongs(playerSrcOf(id)) || []).findIndex(([, p]) => p === x.path);
       if (at >= 0) playerPlayList(id, at); else playerSheetRender();
@@ -2500,7 +2568,7 @@ function renderMostPage(body, games) {
   }
   else topSongs.forEach((x, n) => {
     const l = playerListOf(x.g, x.path);
-    const r = psSongRow(String(n + 1), x.title, x.g.title + " · " + listenLine(x), null, x.path === S.currentPath);
+    const r = psSongRow(String(n + 1), x.title, x.g.title + " · " + listenLine(x), null, x.path);
     playerHoldable(r, x.g, x.path, () => playerQueueStart(l, l.findIndex(([, p]) => p === x.path)));
     list.appendChild(psSongLine(r, x.g, x.path, x.title));
   });
@@ -2562,7 +2630,7 @@ function renderMarkPage(body, g) {
   for (const [title, path] of g.all) {
     const isFx = fx.has(path);
     const row = document.createElement("div"); row.className = "psfxrow";
-    const r = psSongRow(isFx ? "" : String(++n), title, "", null, path === S.currentPath, isFx);
+    const r = psSongRow(isFx ? "" : String(++n), title, "", null, path, isFx);
     r.addEventListener("click", () => { const l = playerListOf(g, path); playerQueueStart(l, l.findIndex(([, p]) => p === path)); });
     const b = document.createElement("button"); b.className = "psfxmove";
     b.innerHTML = pico(isFx ? PICO.up : PICO.down) + "<span>" + (isFx ? "Song" : "Effect") + "</span>";
@@ -2597,9 +2665,10 @@ function renderQueue(body) {
   const cur = run.list[run.idx];
   const game = cur ? playerGameOf(cur[1]) : null;
   const next = playerUpNext();
-  body.appendChild(head("NOW PLAYING"));
+  const nowHead = head(""); body.appendChild(nowHead);
   if (cur) { // the playing song, with its heart and "…" (retro-player#14)
-    const now = item("▶ " + cur[0], null, "on");
+    const now = item(cur[0], null, "on");
+    playerMark(m => { const st = m.path === cur[1] ? m.state : ""; now.textContent = (st === "playing" ? "▶ " : "") + cur[0]; nowHead.textContent = st === "playing" ? "Now playing" : PLAYER_STATE_WORD[st] || "This song"; });
     if (game) { const w = psSongLine(now, game, cur[1], cur[0]); w.classList.add("psqnowrow"); body.appendChild(w); } else body.appendChild(now);
   }
   S.player.queueLine = null;
@@ -2641,7 +2710,7 @@ export function playerQueueLineFill(el, g) {
 function renderTracks(body) {
   if (!S.song) { body.appendChild(head("No song open")); return; }
   body.appendChild(head("TRACKS · " + (S.currentPath ? songTitleOf(S.currentPath) : "this song"))); // named, so it is plainly the song that is playing (Josh #1229)
-  const wide = S.player.layout === "tablet"; // an iPad's column: whole words, the slider under them
+  const wide = S.player.layout !== "strip"; // whole words, the slider under them; a phone on its side has no height for that
   const how = document.createElement("p"); how.className = "meta pstatus"; how.textContent = wide ? "Each voice of this song. What you change here lasts for this listen: the song itself is not changed." : "M mutes · S solos · the slider is that track's volume. For this listen only — the song is not changed.";
   body.appendChild(how);
   const names = laneNames(S.song); // the words the lanes and Scopes use
@@ -2968,6 +3037,7 @@ export function initPlayer1() {
   $("playerimport").addEventListener("click", () => playerImportTap());
   $("playersearchbtn").addEventListener("click", () => playerSearchTap());
   $("playertabs").addEventListener("scroll", playerTabsFade, {passive: true});
+  $("playertabs").addEventListener("click", e => { const go = e.target && e.target.closest && e.target.closest(".pstabgo"); if (go) playerTabsStep(go.classList.contains("back") ? -1 : 1); });
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", playerTabsFade);
   $("playermenu").addEventListener("click", e => { if (e.target === e.currentTarget && !(e.detail > 0 && playerHoldLifting())) playerMenuClose(); }); // the hold's own lift over the backdrop is not a dismiss (UI review 2)
   $("playermenuclose").addEventListener("click", () => playerMenuClose());
@@ -3039,9 +3109,10 @@ export function initPlayer1() {
     // the sheet covers that line: a fresh one shows under the sheet's tabs too ("nothing to import in that archive"
     // after a hand-over while the Library is open said nothing at all), then goes
     const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
-    if ($("playersheetstatus").textContent !== sheetLine) $("playersheetstatus").textContent = sheetLine;
+    if ($("playersheetstatus").textContent !== sheetLine) playerSheetSay(sheetLine);
     const moved = S.currentPath !== lastKey;
-    if (moved) { const kept = S.blind.at; S.blind.at = null; S.player.np = null; S.player.pausedAt = kept && kept.path === S.currentPath ? kept.sec : 0; } // before the bar reads it: the last song's spot is not this one's
+    if (moved) { const kept = S.blind.at; S.blind.at = null; S.player.np = null; S.player.pausedAt = kept && kept.path === S.currentPath ? kept.sec : 0; S.player.posKey = S.currentPath; } // before the bar reads it: the last song's spot is not this one's
+    else if (S.playing) S.player.pausedAt = 0; // a seek leaves its spot there: at the song's end it would read as a pause
     playerProgress();
     const snap = listenSnap(playerSongLen()); listenTick(S.blind.quiet ? {...snap, playing: false} : snap); // listening time and plays (./listen.js): only while the song really rolls; a blind test's tune is a question, not a listen
     if (!S.blind.on) ratingTick(!!(S.playing || play.waiting)); // the App Store's rating prompt, after a list played to its end (./rating.js)
@@ -3050,7 +3121,7 @@ export function initPlayer1() {
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
     if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
     else if (!!play.waiting !== lastWaiting || playerNowDrifted()) playerBar();
-    else playerSideRefresh(); // a voice muted in Scopes or in the notes
+    else { playerMarksSync(); playerSideRefresh(); } // a voice muted in Scopes or in the notes
     lastWaiting = !!play.waiting;
     if (S.nsfSess && !S.nsfSess.playerAuto && !(S.impQueue && !S.impQueue.done)) { S.nsfSess.playerAuto = true; const b = $("impall"); if (b && !jobsFind("capture", null, true)) b.click(); }
   }, 500);
