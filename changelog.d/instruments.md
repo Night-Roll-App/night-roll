@@ -1,0 +1,1 @@
+- About, in Night Roll and in the Retro Player: the credit for the instrument samples names the right licence, the MIT License of their author, Frank Wen. It said CC BY 3.0. The sounds are unchanged.
