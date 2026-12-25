@@ -13572,7 +13572,15 @@ rips (2026-12-17, ../nsf-archive, 59 games: originals 919 MB, 831 MB as zips, ca
   beside the notes, below them, or over them in the smallest window, and `#songcenter`'s padding makes the room. A page over an open
   column gives it back; the column reopens after a relaunch (device pref `nr-player-side`). "The sheet is on" no longer means
   "the notes are covered": ask for `data-side` too (lanes.js, scopes.js). The page's rows, covers and orders are the phone's;
-  only the frame is an iPad's. `playerPlainHeads` turns "LOOP COUNT · how many…" into a title and a sentence there.
+  only the frame is an iPad's. `playerPlainHeads` turns "LOOP COUNT · how many…" into a title and a sentence, on a phone too.
+- **Playing, Loading, Paused** (to-do #2969): `playerSongState(path)` is the one source for every page (a game's row and page, a song
+  row, a Discover card, Up next). A row signs up with `playerMark(paint)`; `playerMarksSync` (from `playerBar` and the 500 ms tick)
+  paints again when the song or its state changes, so an open page never goes stale. A song that is only open says nothing.
+  `albumRun.opening` marks a list's song on its way. Do not compare with `S.currentPath` to say Playing.
+- **A phone's pages** (to-do #2969): Settings, Help, Up next and Tracks have the iPad's plain headings and the system font. The tabs show whole words
+  only (`.pscut`) with an arrow for the rest (`playerTabsStep`); the passing line stands between the page and the strip; the bar's
+  buttons have names, and from 18 px text (`body.pslargetext`) or at 360 wide the song's name has a line of its own.
+  Tests: tests/retro-phone.test.mjs, tests/e2e/retro-phone.spec.mjs.
 - **The "…" list** opens at its row on a tablet (`playerMenuPlace`, `playerMenuSpot`), from the bottom on a phone.
   Tests: tests/retro-ipad-library.test.mjs.
 - **Keys** (`playerKeyFor`, `initPlayerKeys`, before the editor's own): Space plays or pauses, ←/→ previous and next; the

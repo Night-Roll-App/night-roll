@@ -1775,7 +1775,7 @@
   #playerbar button.on, #playerdock button.on { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: var(--accent); color: #DCE3FF; }
   #playerbar .plbl { font-size: 0.8125rem; }
   #playertrans { display: contents; }
-  #playernowcover, #playermaker, #playerbar #playerqueue, #playerdockpos, #playerdock #playerspeed, #playerspeedpop, #playerfav .plbl, #playersettings .plbl { display: none; } /* an iPad's own (the media query for it, further down) */
+  #playernowcover, #playermaker, #playerbar #playerqueue, #playerdockpos, #playerdock #playerspeed, #playerspeedpop, #playerfav .plbl, #playersettings .plbl, #playertrans .plbl, .pstabgo { display: none; } /* an iPad's own (the media query for it, further down) */
   #playerbar #playernowbtn { flex: 1 1 160px; min-width: 0; flex-direction: column; align-items: flex-start; gap: 1px; padding: 2px 6px; background: none; border-color: transparent; text-align: left; color: var(--text); }
   #playernow { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.8125rem; color: var(--text); }
   #playernowbtn .psub { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; font-size: 0.6875rem; color: var(--dim); white-space: nowrap; }
@@ -1978,6 +1978,7 @@
   /* a song: number (▶ for the playing one, same column, so nothing moves) · title, wrapping · an optional grey line */
   #playerbody .pssong { display: grid; grid-template-columns: 2em 1fr; column-gap: 10px; align-items: baseline; width: 100%; min-height: 48px; padding: 12px 4px; background: none; border: 0; border-bottom: 1px solid var(--grid); border-radius: 0;
                         text-align: left; font-family: var(--sans); font-size: 1rem; color: var(--text); -webkit-touch-callout: none; }
+  .psnum .pico { display: inline-block; width: 13px; height: 13px; vertical-align: -1px; }
   .pssong .psnum { font-family: var(--mono); font-size: 0.8125rem; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
   .pssongtitle { line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
   .pssongsub { grid-column: 2; font-size: 0.8125rem; color: var(--dim); }
@@ -2109,6 +2110,11 @@
   #playerbody .psspacename .meta { margin-left: 0; white-space: normal; color: var(--dim); } /* .meta pushes itself right (margin-left: auto); here it sits under the name */
   #playerbody .psspacesize { font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
   #playerbody #pspaceclear { min-height: 44px; padding: 8px 14px; flex: none; }
+  /* a heading in plain words with its sentence under it: Settings, Help, Up next, Tracks (player.js playerPlainHeads) */
+  #playerbody .psplain { display: flex; flex-direction: column; gap: 2px; padding: 20px 0 4px; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; line-height: 1.3; color: var(--text); }
+  #playerbody > .psplain:first-child { padding-top: 6px; }
+  .psplainnote { font-size: 0.875rem; font-weight: 400; color: var(--dim); }
+  .psplainnote::first-letter { text-transform: uppercase; }
   .pstrack { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   .pstrack button { min-height: 40px; min-width: 40px; }
   .pstrack button.on { background: var(--accent); color: #fff; }
@@ -2165,7 +2171,7 @@
   @media (min-width: 700px) and (min-height: 501px) and (pointer: coarse) {
     body[data-edition="player"] #playerbar button, body[data-edition="player"] #transport button { min-height: 44px; }
   }
-  #playerclose .xl { display: none; }
+  #playerclose .xl, #playerclose .xp { display: none; }
   /* a phone: the Library sheet is the whole screen like the import sheet — no float, no grip, no stored spot
      (wm.js skips drag/grip/restore there), safe-area padding, a labelled Close */
   @media (max-width: 480px), (max-height: 500px) {
@@ -2176,7 +2182,7 @@
     #playersheet .sheetgrip { display: none; }
     #playersheet > .sheet > h2 { cursor: default; touch-action: auto; }
     #playerclose { min-height: 44px; padding: 4px 12px; font-weight: 600; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 1rem; }
-    #playerclose .xi { display: none; } #playerclose .xl { display: inline; }
+    #playerclose .xi { display: none; } #playerclose .xp { display: inline; }
     #playersheet > .sheet > .sheetx { top: max(12px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
     /* a slim header (Josh #2331): the tab name at headline-ish size, then search and ＋ Import on the same line */
     #playersheet #playerhead { gap: 4px 8px; margin: 0 0 8px; padding-top: 0; padding-bottom: 8px; padding-left: 0; }
@@ -2185,7 +2191,33 @@
     /* the header stays one line at 320 on every tab (review #2331): the tab name gives way (an ellipsis) before Import drops a row; Huge text still wraps */
     body:not(.psbigtext) #playersheet #playerhead { flex-wrap: nowrap; }
     body:not(.psbigtext) #playertitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #playersheet #playerhead { padding-right: 5rem; font-size: min(clamp(1.125rem, 5vw, 1.375rem), max(16px, calc((100vw - 24px - 5rem - 150px) / 4.6))); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6), and at Huge text it keeps to what is left beside Close: a word that cannot fit broke one letter to a line (#1173) */
+    /* ---- a phone's pages for a first-time listener (to-do #2969) */
+    /* the way back to the player says so */
+    #playerclose .xp::after { content: "›"; margin-left: 5px; }
+    /* the row of tabs shows whole words only, and an arrow where there are more (player.js playerTabsFade) */
+    #playertabs.psmoreleft, #playertabs.psmoreright, #playertabs.psmoreleft.psmoreright { -webkit-mask-image: none; mask-image: none; }
+    #playertabs button { min-width: 44px; }
+    #playertabs button.pscut { opacity: 0; }
+    .psdcard .psrowmeta { overflow-wrap: anywhere; }
+    body[data-edition="player"] #playertabs button.pstabgo { position: sticky; z-index: 1; flex: none; width: 44px; min-width: 44px; padding: 0; background: var(--bg); color: var(--accent); align-items: center; justify-content: center; }
+    #playertabs .pstabgo.back { left: -3px; margin-right: -46px; }
+    #playertabs .pstabgo.more { right: -3px; margin-left: -46px; }
+    #playertabs.psmoreleft .pstabgo.back, #playertabs.psmoreright .pstabgo.more { display: inline-flex; }
+    body.psbigtext #playertabs .pstabgo { display: none; }
+    /* Settings, Help, Up next and Tracks: the system font at reading size, as on an iPad; the code font was only what this page began with */
+    #playersheet:is([data-tab="settings"], [data-tab="help"], [data-tab="queue"], [data-tab="tracks"]) #playerbody :is(button, .meta, .pstatus, .psabout, .psold, .psspacename, .psspacesize, .psname, input) { font-family: var(--sans); letter-spacing: 0; }
+    #playersheet:is([data-tab="settings"], [data-tab="help"], [data-tab="queue"], [data-tab="tracks"]) #playerbody :is(button:not(.pssongmore), .psabout, .psspacename, .psspacesize, .psname) { font-size: 1rem; }
+    #playersheet:is([data-tab="settings"], [data-tab="help"], [data-tab="queue"], [data-tab="tracks"]) #playerbody button { min-width: 44px; min-height: 44px; }
+    #playersheet #playerbody :is(.meta, .pstatus, .pshelpfoot) { font-family: var(--sans); font-size: 0.875rem; line-height: 1.4; }
+    /* the passing line stands between the page and the bar of what plays: it covers no row, and none moves */
+    #playersheet > .sheet > #playersheetstatus { order: 1; font-family: var(--sans); font-size: 0.875rem; line-height: 1.35; color: var(--text); background: var(--panel2); }
+    #playersheet > .sheet > #playerstrip { order: 2; }
+    #playersheetstatus::first-letter, #playerstatus::first-letter { text-transform: uppercase; }
+    /* Recent: the song's cover where a small grey ▶ stood */
+    #playerbody .pssong.psrecent { grid-template-columns: 40px 1fr; align-items: center; }
+    .psrecent .pscover { width: 40px; height: 40px; border-radius: 7px; grid-row: 1 / span 2; }
+    .psrecent .pssongtitle:not(:has(+ .pssongsub)) { grid-row: 1 / span 2; }
+    #playersheet #playerhead { padding-right: 5.5rem; font-size: min(clamp(1.125rem, 5vw, 1.375rem), max(16px, calc((100vw - 24px - 5.5rem - 150px) / 4.6))); } /* rem: Close grows with the text size; the tab name shrinks before it would break mid-word (review S6), and at Huge text it keeps to what is left beside Close: a word that cannot fit broke one letter to a line (#1173) */
     #playermenu.on { align-items: flex-end; padding: 0; z-index: 75; }
     #playermenu .sheet { width: 100%; max-width: none; max-height: 85dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   }
@@ -2232,6 +2264,50 @@
     #playerdock .pico { width: 24px; height: 24px; }
     body[data-edition="player"] #playerdock #playerplay { width: 58px; height: 58px; }
     #playerdock #playerplay .pico { width: 28px; height: 28px; }
+    /* every button but the play controls has its name under it, as on an iPad (to-do #2969) */
+    #playerbar #playernowbtn { min-height: 44px; justify-content: center; }
+    body[data-edition="player"] #playerbar button:not(#playernowbtn), #playerdock #playershuffle, #playerdock #playerrepeat { flex-direction: column; gap: 2px; min-width: 48px; min-height: 48px; padding: 4px 2px; }
+    body[data-edition="player"] #playerbar .plbl, #playerdock #playertrans .plbl { display: block; font-family: var(--sans); font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; }
+    #playerdock #playershuffle, #playerdock #playerrepeat { width: min(4.25rem, 23vw); min-width: 0; }
+    #playerdock #playertrans .plbl { white-space: normal; text-align: center; }
+    #playerbar #playerfav { width: auto; height: auto; }
+    #playersheet .pstrack { flex-wrap: wrap; gap: 0 8px; padding: 8px 0 2px; border-bottom: 1px solid var(--grid); }
+    #playersheet .pstrack .psname { flex: 1 1 0; }
+    #playersheet .pstrack button { min-width: 64px; min-height: 44px; padding: 4px 12px; border-radius: 10px; }
+    #playersheet .pstrack input[type=range] { flex: 1 0 100%; margin: 0; }
+  }
+  @media (max-width: 360px) { /* room for the page's whole name beside Import */
+    #playerclose .xp::after { content: none; }
+    #playerclose { padding: 4px 6px; }
+    body #playersheet #playerhead { padding-right: 3.75rem; font-size: 1.0625rem; }
+    body #playersheet #playersearchbtn { padding: 0; }
+    body.pslargetext #playersheet #playerhead { flex-wrap: wrap; }
+    body.pslargetext #playertitle { overflow: visible; }
+    body.pslargetext #playersearchbtn { margin-left: auto; }
+  }
+  @media (max-width: 480px) and (min-height: 501px) {
+    body.pslargetext #playerclose .xp::after { content: none; }
+    body.pslargetext .planelbl { line-height: 1.25; }
+    body.pslargetext #pviewbar #planehint { display: block; }
+    body #pcredittitle, body.psbigtext .pcreditsub { white-space: normal; }
+    body.pslargetext #playersheet #playerhead { padding-right: 4.25rem; }
+    body.pslargetext:not(.psbigtext) #playersheet #playerhead { font-size: 1.0625rem; }
+    /* large text: the song's name on its own line over the buttons, or it would be three letters long */
+    body.pslargetext[data-edition="player"] #playerbar { flex-wrap: wrap; justify-content: space-between; gap: 0 4px; }
+    body.pslargetext #playerbar #playernowbtn { order: -1; flex: 1 0 100%; }
+    body.pslargetext[data-edition="player"] #playerbar .plbl.plbl { display: block; }
+    .psdpage > div > * { flex-shrink: 0; } /* a page taller than the screen: the blind test's card was squeezed to less than its words */
+  }
+  @media (max-width: 360px) and (min-height: 501px) { /* the smallest screen at the largest text: the lanes keep their place, the hint gives up its own */
+    body.psbigtext #playertitle { flex: 1 0 100%; }
+    body.psbigtext #pviewbar #planehint { display: none; }
+    body.psbigtext[data-edition="player"] #playerbar .plbl { font-size: 0.5625rem; }
+    body.psbigtext :is(#pcredittitle, .pcreditsub) { white-space: nowrap; }
+    body.psbigtext #pcreditkeep { font-size: 0.75rem; }
+  }
+  @media (max-width: 360px) and (min-height: 501px) { /* and on a small phone */
+    body[data-edition="player"] #playerbar { flex-wrap: wrap; justify-content: space-between; gap: 0 4px; }
+    #playerbar #playernowbtn { order: -1; flex: 1 0 100%; }
   }
   /* landscape phone: ONE strip — Library ⏮ ▶ ⏭ · title · shuffle repeat · Tracks · Settings */
   @media (max-height: 500px) {
@@ -2509,10 +2585,6 @@
     /* Settings, Help and a licence read as one column of text */
     :is(#playersheet[data-tab="settings"], #playersheet[data-tab="help"], #playersheet:has(.psdtext)) #playerbody > :not(.psgamebar) { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
     body[data-edition="player"] #playersheet > .sheet > #playerbody:not(:has(> .pspin, > .psgamebar)) { padding-top: 12px; }
-    #playerbody .psplain { display: flex; flex-direction: column; gap: 2px; padding: 20px 0 4px; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; line-height: 1.3; color: var(--text); }
-    #playerbody > .psplain:first-child { padding-top: 6px; }
-    .psplainnote { font-size: 0.875rem; font-weight: 400; color: var(--dim); }
-    .psplainnote::first-letter { text-transform: uppercase; }
     :is(#playersheet[data-side], #playersheet[data-tab="settings"], #playersheet[data-tab="help"]) #playerbody :is(button, .meta, .pstatus, .psabout, .psold, .psspacename, .psspacesize, .psname, input) { font-family: var(--sans); letter-spacing: 0; }
     #playersheet #playerbody :is(.meta, .pstatus, .pshelpfoot) { font-family: var(--sans); font-size: 0.875rem; line-height: 1.4; }
     #playersheet #playerbody a { color: var(--accent); }

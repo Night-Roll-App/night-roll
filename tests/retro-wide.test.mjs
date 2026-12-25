@@ -51,10 +51,10 @@ test("Discover: three parts, in the order a phone stacks them, and the parts are
   assert.match(read("css/app.css"), /^  \.psdpage, \.psdpage > div \{ display: contents; \}/m);
 });
 
-test("Discover on an iPad: a shelf that would hold only the song that plays is left out; a phone keeps it", async () => {
+test("Discover on an iPad: a shelf that would hold only the song that plays is left out; so is any single one on a phone", async () => {
   const app = await player(), one = app.run("discoverTracks()[0].path"), shelves = () => page(app, "discover", "filter(e => e.className === 'psdshelf').length");
   app.context.__one = one; app.run("saveRecentSongsRaw([{key: __one}]); S.currentPath = __one");
-  app.run('S.player.layout = "phone"'); assert.equal(shelves(), 4);
+  app.run('S.player.layout = "phone"'); assert.equal(shelves(), 3, "it only repeats the shelf under it (to-do #2969)");
   app.run('S.player.layout = "tablet"'); assert.equal(shelves(), 3);
   app.run("S.currentPath = null"); assert.equal(shelves(), 4, "once it is not the one playing, it is a way back");
 });

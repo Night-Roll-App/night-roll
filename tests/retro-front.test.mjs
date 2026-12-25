@@ -88,8 +88,12 @@ test("the page: own covers above Discover's rows; one tap plays the song heard l
   assert.equal(app.run('document.getElementById("playersheet").classList.contains("on")'), false, "the notes are in view");
   app.run(`S.currentPath = ${JSON.stringify(K("nes/cave", 2))}; playerLibraryOpen()`);
   assert.equal(app.run("S.player.tab"), "discover");
-  app.run("S.playing = true; playerBar(); frontMark()");
+  app.run("S.playing = true; playerBar()");
   assert.equal(app.run("S.front.cards[0].line.textContent"), "Playing");
+  app.run(`S.playing = false; if (S.albumRun) S.albumRun.opening = 0; S.player.pausedAt = 9; S.player.posKey = S.currentPath; playerBar()`);
+  assert.equal(app.run("S.front.cards[0].line.textContent"), "Paused");
+  app.run("S.player.pausedAt = 0; playerBar()");
+  assert.equal(app.run("S.front.cards[0].line.textContent"), "Song 2", "only open: neither plays nor waits (to-do #2969)");
   app.run("S.playing = false; S.albumRun = null; S.player.queueSrc = {kind: 'game'}; frontPlay(S.front.cards[0].x); discoverStrip()");
   assert.deepEqual(J(app, "[S.albumRun.idx, S.albumRun.list.length, S.player.queueSrc.home]"), [1, 3, true], "open since a relaunch: its whole game plays on from it");
   assert.equal(app.run('document.getElementById("playerliblbl").textContent'), "Discover", "the bar's button says where it leads");
