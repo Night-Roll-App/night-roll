@@ -4161,7 +4161,8 @@ re-copy.
 `parity/tests/*.json` are tests both versions must pass, the same bytes in night-roll-ipad; read them in
 `parity/TESTS.md` (made). A step names a control by its row in `parity/list.json`, never by an id. The format, the state
 words and the rules are `tools/shared-tests.mjs` (also the same file in both repos). `tests/shared/driver.mjs` plays them
-here, in the vm harness: `node tools/run-tests.mjs shared`.
+here, in the vm harness: `node tools/run-tests.mjs shared`. On the iPad `Tests/UI/SharedDriver.swift` plays them on a
+simulator: `tools/test.sh ui -only-testing:NightRollNativeUITests/SharedUITests`.
 
 **Rule:** a change people can see needs its row in the list and a test that names the row. `check --range` (the pre-push
 hook on main, CI on a pull request) fails when `src/`, `css/` or `index.html` changed and nothing under `parity/` did.
@@ -4170,7 +4171,7 @@ hook on main, CI on a pull request) fails when `src/`, `css/` or `index.html` ch
 
 A test one version cannot pass yet carries `"fails": {"web": {"todo": n, "since": "date", "why": "..."}}`. It still
 runs, and the run goes red when it passes, so the mark comes out with the fix. After any change in `parity/tests`:
-`node tools/shared-tests.mjs make`, then copy `parity/` to the iPad repo; merge the web's pull request first.
+`node tools/shared-tests.mjs make`, then copy `parity/` to the iPad repo and run `make` there too (it writes the iPad's test class); merge the web's pull request first.
 
 ## Keeping CI green: generated lists, one update command, a pre-push gate (2026-12-11)
 
