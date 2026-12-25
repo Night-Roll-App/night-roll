@@ -428,6 +428,7 @@ test("lists: press and hold or … › Add to playlist picks one or makes a new 
 test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a song; delete asks first in an in-app sheet and no song leaves the Library", async () => {
   const app = await createApp({edition: "player"});
   app.run(CAT); quiet(app); app.run(FIND);
+  app.run("document.querySelector = () => null"); // no other sheet is open (the harness has none, on purpose); the player's own key handler asks
   const X = "albums/nes/not-here/x.mid";
   const id = app.run(`const id = listCreate("Mix"); for (const p of ${JSON.stringify([A, C, D, B, X])}) listAdd(id, p); id`);
   const menuTexts = () => j(app.run(`__byCls("psmenuitem", document.getElementById("playermenubody")).map(b => b.textContent)`));
@@ -471,6 +472,16 @@ test("lists: rename, reorder (drop index, the arrows, the keyboard), remove a so
   app.docDispatch({type: "keydown", key: "Escape"});
   app.run(`__byId("plgrip-0").dispatchEvent({type: "pointerup", pointerId: 2, clientY: 180})`);
   assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "Escape puts it back");
+  // an iPad's page: Escape goes one step back (‹ Playlists), but never while a row is held: it puts the row back and the page stays
+  app.run(lay);
+  app.run(`S.player.sheetMode = "page"; S.__backs = 0; document.getElementById("playerback").click = () => S.__backs++; const g = __byId("plgrip-0"); g.dispatchEvent({type: "pointerdown", pointerId: 4, clientY: 25, button: 0}); g.dispatchEvent({type: "pointermove", pointerId: 4, clientY: 180})`);
+  app.docDispatch({type: "keydown", key: "Escape"});
+  assert.equal(app.run("S.__backs"), 0, "the page stays");
+  app.run(`__byId("plgrip-0").dispatchEvent({type: "pointerup", pointerId: 4, clientY: 180})`);
+  assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "and the row is back");
+  app.docDispatch({type: "keydown", key: "Escape"});
+  assert.equal(app.run("S.__backs"), 1, "with nothing held, Escape goes back");
+  app.run(`S.player.sheetMode = ""`);
   app.run(lay);
   app.run(`const g = __byId("plgrip-1"); g.dispatchEvent({type: "pointerdown", pointerId: 3, clientY: 75, button: 0}); g.dispatchEvent({type: "pointermove", pointerId: 3, clientY: 180}); g.dispatchEvent({type: "pointercancel", pointerId: 3})`);
   assert.deepEqual(titles(), ["Title", "Town", "Cave", "Zone"], "a cancelled touch puts it back");

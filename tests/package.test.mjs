@@ -104,7 +104,10 @@ test("package --store: the TestFlight bundle names no repo, no site, no archive,
   const editionRepo = readFileSync(path.join(root, "src", "edition.js"), "utf8");
   for (const k of SITE) assert.match(editionRepo, new RegExp("^export const " + k + ' = "[^"]+";$', "m"), k + " is set on the web");
   assert.equal(editionRepo.split("\n").length, edition.split("\n").length);
-  assert.equal(editionRepo.split("\n").filter((l, i) => l !== edition.split("\n")[i]).length, 7, "EDITION, the five SITE_ lines and SIMPLE_AI differ, nothing else");
+  const changed = editionRepo.split("\n").filter((l, i) => l !== edition.split("\n")[i]).map(l => (l.match(/^export const (\w+) = /) || [, l])[1]);
+  assert.deepEqual(changed.sort(), ["EDITION", "SIMPLE_AI", "WEB_FIND", ...SITE].sort(), "EDITION, the five SITE_ lines, SIMPLE_AI and WEB_FIND differ, nothing else");
+  // to-do #3075: no store build opens a web search for a game he does not have, until the owner decides
+  assert.ok(edition.includes("export const WEB_FIND = false;"), "WEB_FIND is off in the store build");
   // story nr#5: the store build's Settings → AI is the simple one (no relay), the switch set by this build
   assert.ok(edition.includes("export const SIMPLE_AI = true;"), "SIMPLE_AI is on in the store build");
   assert.ok(editionRepo.includes("export const SIMPLE_AI = false;"), "SIMPLE_AI is off on the web");

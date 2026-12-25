@@ -12,7 +12,7 @@ async function open(page, w, h, tab, root = 16) {
     await r.fulfill({ response: res, body: (await res.text()).replace('export const EDITION = "web";', 'export const EDITION = "player";') });
   });
   await openApp(page);
-  await page.evaluate(px => { document.documentElement.style.fontSize = px + "px"; dispatchEvent(new Event("resize")); }, root);
+  await page.evaluate(px => { document.documentElement.style.fontSize = px + "px"; window.dispatchEvent(new Event("resize")); }, root);
   await page.evaluate(() => new Promise(r => { const f = () => discover.cat ? r() : setTimeout(f, 50); f(); }));
   if (tab) await page.evaluate(t => playerSheetOpen(t), tab);
 }
@@ -31,7 +31,7 @@ for (const [w, h, root] of [[390, 844, 16], [320, 568, 16], [390, 844, 20], [390
   await page.evaluate(() => { currentPath = discoverTracks()[0].path; });
   for (const tab of ["discover", "library", "settings", "queue", "tracks", "help"]) {
     await page.evaluate(t => playerSheetOpen(t), tab);
-    await page.waitForTimeout(60);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))); // laid out, and what waits for the layout has run
     const f = await faults(page, "#playerpage");
     expect(f.cut, tab).toEqual([]);
     expect(f.out, tab).toEqual([]);

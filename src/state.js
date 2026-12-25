@@ -306,6 +306,7 @@ export const S = {
     mostView: "games", // Library › Most played: "games" or "songs" (memory only)
     libFrom: null, // "most" while a game page was opened from Most played: its ‹ goes back there (memory only)
     libAtFocus: false, // one shot: the next list render scrolls libAt's row into view and lights it
+    plDrag: false, // a playlist row is held by its grip (player.js playerListDrag): Escape is the drag's
     libFocus: false, // set by the bar's Library button: the next render scrolls the playing song into view
     libToList: false, // one shot, set by the import screen's Done: the bar's Library opens the list, not the open song's game
     menu: null, // the "…" sheet's game id while it is open (long press or "…")

@@ -13801,8 +13801,13 @@ test("VoiceOver: track-chip Mute/Solo are real toggles (role=button, aria-presse
   const chip = a.el("trackbar").children[0];
   assert.equal(chip.getAttribute("role"), "button");
   assert.ok(chip.getAttribute("aria-label").includes("lead"));
-  assert.equal(chip.children.length, 4, "dot, label, mute, solo — no H while the track isn't hidden");
-  const [, , mute, solo] = chip.children;
+  assert.equal(chip.children.length, 5, "dot, label, mute, solo, ▾ (the selected chip's menu, to-do #2639) — no H while the track isn't hidden");
+  const [, , mute, solo, arrow] = chip.children;
+  assert.equal(arrow.textContent, "▾");
+  assert.equal(arrow.getAttribute("role"), "button");
+  assert.equal(arrow.tabIndex, 0);
+  assert.ok(arrow.getAttribute("aria-label").includes("lead"), "▾ names the track");
+  assert.ok(!chip.children.some(c => c.textContent === "H"), "no H");
   for (const el of [mute, solo]) {
     assert.equal(el.getAttribute("role"), "button", el.textContent);
     assert.equal(el.tabIndex, 0, el.textContent);
@@ -13816,13 +13821,13 @@ test("VoiceOver: track-chip Mute/Solo are real toggles (role=button, aria-presse
   assert.equal(mute2.getAttribute("aria-pressed"), "true", "aria-pressed tracks the .on class trackToggle already drives");
 });
 
-test("VoiceOver: a hidden track's chip grows a 5th toggle — lit H, aria-pressed=true, one tap unhides via the same trackToggle(ti, \"hidden\")", async () => {
+test("VoiceOver: a hidden track's chip grows one more toggle — lit H, aria-pressed=true, one tap unhides via the same trackToggle(ti, \"hidden\")", async () => {
   const a = await createApp();
   const r = (c) => a.run(c);
   installTransportSong(r);
   r(`selTrack = 0; trackState[0].hidden = true; renderTrackbar();`);
   const chip = a.el("trackbar").children[0];
-  assert.equal(chip.children.length, 5, "dot, label, mute, solo, H");
+  assert.equal(chip.children.length, 6, "dot, label, mute, solo, H, ▾");
   const hide = chip.children[4];
   assert.equal(hide.getAttribute("role"), "button");
   assert.equal(hide.tabIndex, 0);
@@ -13830,7 +13835,8 @@ test("VoiceOver: a hidden track's chip grows a 5th toggle — lit H, aria-presse
   assert.equal(hide.getAttribute("aria-pressed"), "true", "lit — the chip only shows H while hidden");
   hide.dispatchEvent({type: "click"});
   r(`renderTrackbar()`);
-  assert.equal(a.el("trackbar").children[0].children.length, 4, "one tap unhides — H drops off the chip again");
+  assert.equal(a.el("trackbar").children[0].children.length, 5, "one tap unhides — H drops off the chip again");
+  assert.ok(!a.el("trackbar").children[0].children.some(c => c.textContent === "H"));
   assert.equal(a.run(`trackState[0].hidden`), false);
 });
 
@@ -13842,10 +13848,9 @@ test("voice menu: #vmhide (chip's voice menu header row) toggles trackState[ti].
   // #vmhide is built fresh by createElement + an id SET in app code, never
   // routed through document.getElementById — the vm harness's getElementById
   // only ever resolves ids it has itself handed out (see tests/harness.mjs),
-  // so (like the chip's own M/S/H spans) it's reached positionally: the
-  // voice menu's title row is [name label, ✕ close] and its action row (#1140)
-  // [▶ Hear sound, Select all notes, #vmhide].
-  const vmhide = () => a.run(`document.getElementById("voicemenu").children[1].children[2]`);
+  // so it's found among the action row's own children (#1140: ▶ Hear sound,
+  // Select all notes, #vmhide), and that row among the menu's.
+  const vmhide = () => a.run(`[...[...document.getElementById("voicemenu").children].find(c => c.id === "vmacts").children].find(c => c.id === "vmhide")`);
   assert.equal(vmhide().getAttribute("aria-pressed"), "false");
   vmhide().dispatchEvent({type: "click"});
   assert.equal(a.run(`trackState[0].hidden`), true, "trackToggle(0, \"hidden\")");
@@ -13869,8 +13874,9 @@ test("#1140 voice menu: Select all notes selects the track's every note as a las
     document.getElementById("voicemenu").classList.add("on"); buildVoiceMenu(0);
   `);
   assert.ok(a.run(`lockedAnnoSong()`), "an albums/ song is locked — the lasso identifies notes there, so does this");
-  const acts = () => a.run(`document.getElementById("voicemenu").children[1]`);
-  assert.equal(a.run(`[...document.getElementById("voicemenu").children[1].children].map(b => b.textContent).join("|")`), "▶ Hear sound|Select all notes|Hide notes", "the action row, in Josh's order");
+  assert.deepEqual(a.run(`JSON.stringify([...document.getElementById("voicemenu").children].slice(1, 4).map(c => c.id))`), JSON.stringify(["vmpick", "vmacts", "vmdrums"]), "under the title: Select several tracks (to-do #2639), the actions, Drums");
+  const acts = () => a.run(`document.getElementById("voicemenu").children[2]`);
+  assert.equal(a.run(`[...document.getElementById("voicemenu").children[2].children].map(b => b.textContent).join("|")`), "▶ Hear sound|Select all notes|Hide notes", "the action row, in Josh's order");
   acts().children[1].dispatchEvent({type: "click"});
   assert.equal(a.run(`lassoMode`), true, "Lasso comes on");
   assert.equal(a.run(`document.getElementById("lassobtn").getAttribute("aria-pressed")`), "true", "the footer's Lasso button shows it");
@@ -13885,8 +13891,8 @@ test("#1140 voice menu: Select all notes selects the track's every note as a las
   assert.equal(a.run(`selectTrackNotes(3)`), 0, "an empty track selects nothing");
   assert.equal(a.run(`selectTrackNotes(2)`), 0, "a recording has no notes to select");
   a.run(`buildVoiceMenu(2)`);
-  assert.equal(a.run(`[...document.getElementById("voicemenu").children[1].children].map(b => b.textContent).join("|")`), "Hide notes", "a recording's action row: Hide notes only");
-  assert.equal(a.run(`document.getElementById("voicemenu").children[2].id === "vmdrums"`), false, "no Drums checkbox on a recording");
+  assert.equal(a.run(`[...document.getElementById("voicemenu").children[2].children].map(b => b.textContent).join("|")`), "Hide notes", "a recording's action row: Hide notes only");
+  assert.equal(a.run(`[...document.getElementById("voicemenu").children].some(c => c.id === "vmdrums")`), false, "no Drums checkbox on a recording");
   // the Ask action is the same path
   assert.match(a.run(`askSelectTrackNotes({track: "voice7"}).note`), /^selected 2 notes on voice7/);
   assert.deepEqual(a.run(`JSON.stringify(multiSel)`), JSON.stringify([{ti: 0, ni: 0}, {ti: 0, ni: 1}]));
@@ -13909,9 +13915,10 @@ test("#1140 voice menu: ONE Drums checkbox shows the track's effective state; a 
     trackState = [{muted: false, solo: false}, {muted: false, solo: false}, {muted: false, solo: false}]; finalizeNotes();
     voiceMenuTi = 0; voiceMenuGroup = null; buildVoiceMenu(0);
   `);
-  const box = () => a.run(`document.getElementById("voicemenu").children[2].children[0]`);
-  const src = () => a.run(`document.getElementById("voicemenu").children[2].children[1].textContent`);
-  assert.equal(a.run(`document.getElementById("voicemenu").children[2].children.length`), 2, "one checkbox and its facts — not two buttons");
+  a.run(`globalThis.__drow = () => [...document.getElementById("voicemenu").children].find(c => c.id === "vmdrums")`);
+  const box = () => a.run(`__drow().children[0]`);
+  const src = () => a.run(`__drow().children[1].textContent`);
+  assert.equal(a.run(`__drow().children.length`), 2, "one checkbox and its facts — not two buttons");
   assert.equal(box().textContent, "☐ Drums", "a melodic G4/D#3 track: unticked");
   assert.equal(box().getAttribute("aria-checked"), "false");
   assert.equal(src(), "what the file says");

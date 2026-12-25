@@ -43,7 +43,12 @@ test("PWA: the stylesheet ships offline — index.html links css/app.css (its on
   assert.ok(existsSync(new URL("css/app.css", root)));
   const css = read("css/app.css");
   assert.match(css, /^\s*:root \{/, "starts with the :root token block index.html's <style> did");
-  assert.match(css, /\.sheet\.help \.hsec\.on\{display:block\}\n(\.hsubtabs[^\n]*\n|\.sheet\.help \.hsub[^\n]*\n)*\s*$/, "ends where the old <style> block ended (plus the analysis guide's .hsubtabs/.hsub rules, a61cff9)");
+  assert.match(css, /\.sheet\.help \.hsec\.on\{display:block\}\n/, "the last rule of the old <style> block is there (the Retro Player's blind test, #110, now follows it)");
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/"[^"\n]*"/g, '""'); // whole, not cut short: every comment and brace closes, and the file ends on one
+  assert.doesNotMatch(rules, /\/\*|\*\//, "every comment closes");
+  let depth = 0; for (const c of rules) { if (c === "{") depth++; else if (c === "}") assert.ok(--depth >= 0, "a } too many"); }
+  assert.equal(depth, 0, "every { closes");
+  assert.match(rules, /\}\s*$/);
   const sw = read("sw.js");
   const list = JSON.parse(sw.match(/const PRECACHE = (\[[\s\S]*?\]);/)[1].replace(/\s+/g, " "));
   assert.ok(list.includes("css/app.css"), "precached, so an offline launch is styled");

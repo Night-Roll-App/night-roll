@@ -1136,7 +1136,7 @@ export function playerKeyFor(e, {tag = "", role = "", sheet = false, modal = fal
 // Escape on an iPad's page goes one step back: the search is emptied, then a game's page goes back to its list; from there
 // it closes the page (wm.js). False: nothing to step back from.
 function playerPageBack() {
-  if (S.player.sheetMode !== "page" || document.querySelector(".overlay.on:not(#playersheet)")) return false;
+  if (S.player.sheetMode !== "page" || S.player.plDrag || document.querySelector(".overlay.on:not(#playersheet)")) return false; // plDrag: Escape puts the held row back (playerListDrag), the page stays
   const q = document.querySelector("#playerbody input[type=search]"), back = $("playerback");
   if (q && q.value) { q.value = ""; q.dispatchEvent(new Event("input", {bubbles: true})); return true; }
   if (!back) return false;
@@ -2440,7 +2440,7 @@ function playerListDrag(grip, row, rows, from, body, drop) {
     for (const r of rows) { r.style.transform = ""; r.classList.remove("psdragging", "psshift"); }
     if (d.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(d.raf);
     document.removeEventListener("keydown", d.esc, true);
-    d = null;
+    d = null; S.player.plDrag = false;
     if (commit) drop(to);
   };
   const place = () => {
@@ -2468,6 +2468,7 @@ function playerListDrag(grip, row, rows, from, body, drop) {
     const tops = rows.map(r => r.getBoundingClientRect().top + s0), hs = rows.map(r => r.getBoundingClientRect().height);
     d = {id: e.pointerId, y0: e.clientY, y: e.clientY, s0, tops, hs, c0: tops[from] + hs[from] / 2, to: from, raf: 0,
       esc: ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }};
+    S.player.plDrag = true;
     document.addEventListener("keydown", d.esc, true);
     row.classList.add("psdragging");
     for (const r of rows) if (r !== row) r.classList.add("psshift");

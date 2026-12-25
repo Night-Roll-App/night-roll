@@ -1,0 +1,2 @@
+- Retro Player on an iPad with a keyboard: Escape while you drag a song in a playlist puts the song back and the playlist stays open; it used to jump back to all playlists.
+- Retro Player: ✕ in Find a game keeps the keyboard while you type, and no longer brings it up when it was away.

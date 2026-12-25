@@ -13,7 +13,7 @@
 import { S } from "../state.js";
 import { PLAYER, WEB_FIND } from "../edition.js";
 import { SYS_DIRS, sysWord } from "../systems.js";
-import { setInfoImpl as setInfo } from "../ui/chrome.js";
+import { setInfoImpl as setInfo, softFocus } from "../ui/chrome.js";
 import { PLAYER_SYSTEMS, playerGames, playerSheetRender, playerSearchTap, playerImportTap, playerGameMenuHold, playerMenuOpen, playerMark, playerDeviceWord, playerBar, PLAYER_STATE_WORD, coverEl, pico, PICO, head } from "./player.js";
 import { coversOn, coversSetOn, coverSystemNames, coverSystemIndex, coverListsSaved, coverRawUrl, coverNamesOf, coverBoxName, coverForget, coversScan, coverUseDrawn, coverCountsAs } from "./covers.js";
 import { coverRuleOf, coverCandidates } from "./covers-match.js";
@@ -147,7 +147,8 @@ export function renderFind(body) {
   input.addEventListener("input", typed);
   input.addEventListener("focus", () => { findLoad(); });
   input.addEventListener("keydown", e => { if (e.key === "Enter") input.blur(); }); // the answers are there already: Search puts the keyboard away
-  clear.addEventListener("click", () => { input.value = ""; typed(); input.focus(); });
+  clear.addEventListener("mousedown", e => e.preventDefault()); // ✕ while he types: the box keeps the focus and its keyboard
+  clear.addEventListener("click", () => { input.value = ""; typed(); if (document.activeElement !== input) softFocus(input); }); // his keyboard was away: it stays away on a touch screen
   if (S.find.q.trim()) findLoad();
   findPaint();
 }

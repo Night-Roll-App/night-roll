@@ -52,7 +52,9 @@ function listenable(el) {
     evt.currentTarget ??= el; // no bubbling in this stub, so it's always the dispatching element — real DOM's meaning for a direct (non-delegated) listener
     evt.preventDefault ??= noop;
     evt.stopPropagation ??= noop;
-    for (const fn of [...(listeners.get(evt.type) || [])]) fn(evt);
+    let stopped = false;
+    evt.stopImmediatePropagation = () => { stopped = true; };
+    for (const fn of [...(listeners.get(evt.type) || [])]) { if (stopped) break; fn(evt); }
   };
   return el;
 }
@@ -87,6 +89,10 @@ function makeStyle() {
     set: (t, k, v) => ((t[k] = v), true),
   });
 }
+
+// the ids whose tag in index.html carries the bare `hidden` attribute
+const HIDDEN_IDS = new Set([...readFileSync(path.join(ROOT, "index.html"), "utf8").matchAll(/<\w+((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*>/g)]
+  .filter(m => /\shidden(?=\s|$)/.test(m[1].replace(/"[^"]*"/g, '""'))).map(m => (m[1].match(/\sid="([^"]+)"/) || [])[1]).filter(Boolean));
 
 function makeEl() {
   // real attribute store (2026-09-30, VoiceOver first pass): aria-label/
@@ -280,7 +286,9 @@ function buildRuntime(opts = {}) {
       // .id matches a real DOM element's own id attribute — the window
       // manager's Phase B tab groups read an element's `.id` back (to match
       // it against wm[side].ids) the same way a real browser would
-      if (!elements.has(id)) { const el = makeEl(); el.id = id; elements.set(id, el); }
+      // `hidden` too: false unless index.html starts it hidden (a popover that
+      // reads as open swallowed the first Escape, 2026-12-26)
+      if (!elements.has(id)) { const el = makeEl(); el.id = id; el.hidden = HIDDEN_IDS.has(id); elements.set(id, el); }
       return elements.get(id);
     },
     createElement: () => makeEl(),
