@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retro game maker mascots, round 2</title>
+<style>
+  :root { color-scheme: dark; --bg:#0D1120; --panel:#161C30; --grid:#242C48; --text:#C7D0E8; --dim:#929CC2; --gold:#E4C36A; --mono: ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
+  * { box-sizing: border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 var(--mono); -webkit-text-size-adjust:100%; overflow-x:hidden; }
+  main { max-width:1240px; margin:0 auto; padding:28px 16px 56px; }
+  h1 { margin:0 0 6px; color:var(--gold); font-size:clamp(22px,5vw,32px); }
+  h2 { margin:32px 0 12px; color:var(--gold); font-size:18px; }
+  p.lede { margin:0 0 24px; color:var(--dim); max-width:70ch; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--grid); border-radius:10px; padding:12px; display:grid; gap:10px; }
+  .lab { font-weight:700; color:var(--gold); font-size:18px; } .lab span { color:var(--text); font-weight:400; font-size:14px; margin-left:8px; }
+  .row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+  img { image-rendering:pixelated; display:block; background:var(--bg); }
+  .big { width:100%; max-width:256px; aspect-ratio:1; border-radius:22.5%; }
+  .small { width:60px; height:60px; border-radius:13.5px; image-rendering:auto; }
+  .card p { margin:0; font-size:13px; color:#AEB8D4; }
+  .strip { display:flex; flex-wrap:wrap; gap:18px; background:#000; border:1px solid var(--grid); border-radius:10px; padding:18px; }
+  .strip figure { margin:0; display:grid; justify-items:center; gap:4px; font-size:12px; color:var(--dim); }
+  .full img { width:100%; max-width:1024px; margin:0 0 6px; border-radius:22.5%; }
+</style>
+<main>
+  <h1>Retro game maker mascots, round 2</h1>
+  <p class="lede">Round 2 of G4, the beaver (Josh #2065): holding a game controller, with bricks or a game-world prop. Each is shown large and at the 60 px home-screen size; the full 1024 px icons are at the bottom of the page. Rules: <a href="../../new-apps.md" style="color:#7D95F0">new-apps.md</a>.</p>
+  <div class="grid">
+    <div class="card"><div class="lab">G4a<span>Builder at play</span></div><div class="row"><a href="G4a-1024.png"><img class="big" src="G4a-1024.png" alt="G4a: the beaver holding a game pad, tongue-in-cheek focus; beside him the level he is building: red, sky and mint bricks under a gold star block"></a><img class="small" src="G4a-1024.png" alt=""></div><p>the beaver holding a game pad, tongue-in-cheek focus; beside him the level he is building: red, sky and mint bricks under a gold star block</p></div>
+    <div class="card"><div class="lab">G4b<span>On the ground row</span></div><div class="row"><a href="G4b-1024.png"><img class="big" src="G4b-1024.png" alt="G4b: the beaver sitting on the brick floor of a platform level, game pad in his paws, a gold coin and a floating block above"></a><img class="small" src="G4b-1024.png" alt=""></div><p>the beaver sitting on the brick floor of a platform level, game pad in his paws, a gold coin and a floating block above</p></div>
+    <div class="card"><div class="lab">G4c<span>Hard hat and flag</span></div><div class="row"><a href="G4c-1024.png"><img class="big" src="G4c-1024.png" alt="G4c: the beaver in round 1's gold hard hat, holding the game pad, next to the level's goal flag planted on a brick"></a><img class="small" src="G4c-1024.png" alt=""></div><p>the beaver in round 1's gold hard hat, holding the game pad, next to the level's goal flag planted on a brick</p></div>
+    <div class="card"><div class="lab">G4d<span>At the TV</span></div><div class="row"><a href="G4d-1024.png"><img class="big" src="G4d-1024.png" alt="G4d: the beaver with his game pad, beside a little TV that shows the level he is making, standing on a brick"></a><img class="small" src="G4d-1024.png" alt=""></div><p>the beaver with his game pad, beside a little TV that shows the level he is making, standing on a brick</p></div>
+  </div>
+  <h2>At 60 px, side by side</h2>
+  <div class="strip">
+    <figure><img class="small" src="G4a-1024.png" alt="G4a at 60 px"><figcaption>G4a</figcaption></figure>
+    <figure><img class="small" src="G4b-1024.png" alt="G4b at 60 px"><figcaption>G4b</figcaption></figure>
+    <figure><img class="small" src="G4c-1024.png" alt="G4c at 60 px"><figcaption>G4c</figcaption></figure>
+    <figure><img class="small" src="G4d-1024.png" alt="G4d at 60 px"><figcaption>G4d</figcaption></figure>
+  </div>
+  <h2>At 1024 px</h2>
+  <div class="full">
+    <div class="lab">G4a</div><img src="G4a-1024.png" alt="G4a at 1024 px" loading="lazy">
+    <div class="lab">G4b</div><img src="G4b-1024.png" alt="G4b at 1024 px" loading="lazy">
+    <div class="lab">G4c</div><img src="G4c-1024.png" alt="G4c at 1024 px" loading="lazy">
+    <div class="lab">G4d</div><img src="G4d-1024.png" alt="G4d at 1024 px" loading="lazy">
+  </div>
+</main>
