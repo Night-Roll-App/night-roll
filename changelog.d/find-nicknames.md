@@ -1,0 +1,3 @@
+- Retro Player: Find a game knows the short names players use, about 135 of them (ff3, sotn, mm2, smb, dkc, "zelda oot"): the game they usually mean comes first, then its series. A title typed in full still wins, and nothing that was found before is gone. "sonic2" and "mmx4" work without a space.
+- Retro Player: a game that was sold under two names or numbers is one entry now and shows both. If you have it, your own title leads; a file named after either one lands under it.
+- Retro Player: at the largest text sizes the line that credits a free song has the whole width of the phone, with "Keep in Library" under it, instead of breaking names in the middle.

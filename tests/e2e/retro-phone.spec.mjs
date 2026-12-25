@@ -83,6 +83,12 @@ for (const [w, h, root] of [[390, 844, 16], [320, 568, 16], [390, 844, 24], [390
   await page.waitForFunction(() => playing, null, { timeout: 25000 });
   for (const root of ["#playerbar", "#playerdock"]) { const f = await faults(page, root); expect(f, root).toEqual({ small: [], cut: [], out: [] }); }
   expect(await page.evaluate(() => [...document.querySelectorAll("#planehint, .planename, #pcredittitle, #pcreditkeep")].filter(e => e.offsetWidth && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2)).map(e => e.textContent))).toEqual([]);
+  if (w > 360) expect(await page.evaluate(() => { // whoever made the song that is open: every song of the app has its credit whole, not only the one a start plays
+    const was = currentPath, cut = [];
+    for (const t of discoverTracks()) { currentPath = t.path; discoverStrip(); if ([...document.querySelectorAll("#pcredittitle, .pcreditsub, #pcreditkeep")].some(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2)) cut.push(document.getElementById("pcreditopen").textContent); }
+    currentPath = was; discoverStrip();
+    return cut;
+  })).toEqual([]);
   const names = () => page.evaluate(() => [...document.querySelectorAll("#playerbar .plbl, #playertrans .plbl")].filter(e => e.offsetWidth).map(e => e.textContent));
   await expect.poll(names).toEqual(["Find", "Favorite", "Scopes", "Settings", "Shuffle off", "Repeat all"]);
   await page.evaluate(() => playerSheetOpen("discover"));

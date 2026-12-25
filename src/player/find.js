@@ -17,7 +17,7 @@ import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { PLAYER_SYSTEMS, playerGames, playerSheetRender, playerSearchTap, playerImportTap, playerGameMenuHold, playerMenuOpen, playerMark, playerDeviceWord, playerBar, PLAYER_STATE_WORD, coverEl, pico, PICO, head } from "./player.js";
 import { coversOn, coversSetOn, coverSystemNames, coverSystemIndex, coverListsSaved, coverRawUrl, coverNamesOf, coverBoxName, coverForget, coversScan, coverUseDrawn, coverCountsAs } from "./covers.js";
 import { coverRuleOf, coverCandidates } from "./covers-match.js";
-import { findKey, findGames, findIndexOf, findSearch, findCut, findSameGame, FIND_LEAST } from "./find-match.js";
+import { findKey, findId, findGames, findIndexOf, findSearch, findCut, findSameGame, FIND_LEAST } from "./find-match.js";
 import { renderFront, frontPlay } from "./front.js";
 import { discoverTryOne } from "./discover.js";
 import { blindCard } from "./blind.js";
@@ -39,7 +39,7 @@ export function findWants(now = Date.now()) { // the games whose page he opened,
   return S.find.wants = S.find.wants.filter(w => w && w.key && now - w.at < FIND_WANT_MS);
 }
 function findWant(g) {
-  S.find.wants = [{key: g.key, short: g.short, name: g.name, dir: g.system, at: Date.now()}, ...findWants().filter(w => !(w.key === g.key && w.dir === g.system))].slice(0, FIND_WANT_MAX);
+  S.find.wants = [{key: g.key, shorts: g.shorts, name: g.name, dir: g.system, at: Date.now()}, ...findWants().filter(w => !(w.key === g.key && w.dir === g.system))].slice(0, FIND_WANT_MAX);
   findStore(FIND_WANT_KEY, S.find.wants);
 }
 function findSave() { findStore(FIND_KEY, {q: S.find.q, sys: S.find.sys, page: S.find.page, at: Date.now()}); } // a trip to the browser can close the app: the page he left is there again
@@ -61,9 +61,9 @@ export function findWebQuery(name, dir) { // what the browser is asked: the game
 export function findWebUrl(query) { return "https://" + ["www", "google", "com"].join(".") + "/search?q=" + encodeURIComponent(query); } // built from parts, as the covers' addresses are
 
 // ---- his own games
-// the keys a game of his is known by: its title, the box it was matched to, the game it was filed under
-function findKeysOf(g) { const l = findLinks()[g.id], out = new Set([findKey(g.title)]); for (const n of coverCountsAs(g.id)) out.add(findKey(n)); if (l) out.add(l.key); return out; }
-export function findOwned(key, dir, games = playerGames()) { return games.find(g => g.local && findSysDir(g.system) === dir && findKeysOf(g).has(key)) || null; }
+// the games (findId) a game of his is known as: by its title, the box it was matched to, the game it was filed under
+function findIdsOf(g) { const l = findLinks()[g.id], out = new Set([findKey(g.title)]), dir = findSysDir(g.system); for (const n of coverCountsAs(g.id)) out.add(findKey(n)); if (l) out.add(l.key); return new Set([...out].map(k => findId(dir, k))); }
+export function findOwned(key, dir, games = playerGames()) { const id = findId(dir, key); return games.find(g => g.local && findSysDir(g.system) === dir && findIdsOf(g).has(id)) || null; }
 const FIND_LIB_MS = 3000;
 function findLibrary() { // his games, read once for a burst of typing: a big library takes a moment to list
   const f = S.find, now = Date.now();
@@ -75,14 +75,17 @@ export function findMine(q, dir, games = findLibrary()) {
   const rows = []; S.find.as = new Map();
   for (const g of games) {
     if (dir && findSysDir(g.system) !== dir) continue;
-    for (const n of new Set([g.title, coverBoxName(g.id)].filter(Boolean))) { const e = findGames([[n + ".png"]], "")[0]; if (e) rows.push({...e, name: n, own: g}); }
+    for (const n of new Set([g.title, coverBoxName(g.id)].filter(Boolean))) { const e = findGames([[n + ".png"]], findSysDir(g.system))[0]; if (e) rows.push({...e, name: n, own: g}); }
   }
   const out = [];
-  for (const h of findCut(findSearch(findIndexOf(rows), q))) if (h.whole && !out.includes(h.g.own)) { out.push(h.g.own); findAs(h.g.own, h.g.name); }
+  for (const h of findCut(findSearch(findIndexOf(rows), q))) if (h.whole && !out.includes(h.g.own)) { out.push(h.g.own); if (findKey(h.g.name) !== findKey(h.g.own.title)) S.find.as.set(h.g.own.id, h.g.name); }
   return out;
 }
 
-function findAs(g, name) { if (findKey(name) !== findKey(g.title)) S.find.as.set(g.id, name); }
+// the names that say something the title does not: neither "Some Collection: Quest" nor "Quest Again" beside "Quest"; "Somebody's Quest" does
+const findSameWords = (a, b) => { const [long, short] = findKey(a).length > findKey(b).length ? [a, b] : [b, a], l = findKey(long), s = findKey(short); return l.startsWith(s) || long.includes(": ") && l.includes(s); };
+function findOtherNames(title, names) { return [...new Set(names)].filter(n => n && !findSameWords(title, n)); }
+function findAs(g, ...names) { const other = findOtherNames(g.title, names)[0]; if (other) S.find.as.set(g.id, other); } // his own title leads; the first name that is not it stands beside it
 
 // ---- the names, system by system
 export function findLoad() { // → true once every system's names are here
@@ -170,8 +173,10 @@ function findPaint() {
     return;
   }
   const [name, sysTyped] = findSplit(q), dir = f.sys || sysTyped, hits = findOthers(name, dir), mine = findMine(name, dir), rest = [], keys = new Map(); // his games' keys once, not once per found game
-  for (const o of findLibrary()) for (const k of findKeysOf(o)) keys.set(findSysDir(o.system) + "|" + k, o);
-  for (const {g} of hits) { const o = keys.get(g.system + "|" + g.key); if (!o) rest.push(g); else if (!mine.includes(o)) { mine.push(o); findAs(o, g.name); } }
+  for (const o of findLibrary()) for (const id of findIdsOf(o)) keys.set(id, o);
+  const at = new Map(); // where his games stand among all of them: a nickname's own order
+  for (const h of hits) { const {g} = h, o = keys.get(g.id); if (!o) { rest.push(h); continue; } if (!at.has(o)) at.set(o, at.size); const had = mine.includes(o); if (!had) mine.push(o); if (!had || g.also.length) findAs(o, h.as, g.name, ...g.also.map(n => n.name)); }
+  if (hits.length && hits[0].rank) mine.sort((a, b) => (at.has(a) ? at.get(a) : 1e6) - (at.has(b) ? at.get(b) : 1e6));
   if (mine.length) {
     out.appendChild(head("IN YOUR LIBRARY · TAP TO PLAY"));
     const list = fel("div", "psfindlist psfindmine"), n = f.allMine ? mine.length : FIND_MINE;
@@ -183,7 +188,8 @@ function findPaint() {
   if (rest.length) {
     out.appendChild(head("NOT IN YOUR LIBRARY · " + (rest.length === 1 ? "1 GAME" : rest.length + " GAMES")));
     const list = fel("div", "psfindlist"), n = Math.max(FIND_SHOWN, f.shown);
-    for (const g of rest.slice(0, n)) list.appendChild(findRow(g));
+    const titles = new Set(rest.slice(0, n).map(h => h.g.name));
+    for (const h of rest.slice(0, n)) list.appendChild(findRow(h.g, h.as, titles));
     out.appendChild(list);
     if (rest.length > n) out.appendChild(findButton("psflib", "Show more", () => { f.shown = n + FIND_SHOWN; findPaint(); }));
   } else if (!mine.length && names && f.load.state !== "busy") {
@@ -245,10 +251,12 @@ function findMineRow(g) {
   return row;
 }
 const findMeta = g => [findSysLabel(g.system), g.year || ""].filter(Boolean).join(" · ");
-function findRow(g) {
+function findRow(g, as, titles) { // as: the name that fits what he typed; a game sold under two names shows both, and if it can not the title of another row
+  const names = findOtherNames(g.name, [as, ...g.also.map(n => n.name)]), other = names.find(n => !titles.has(n)) || names[0] || (as !== g.name ? as : "");
   const b = fel("button", "psrowmain"), row = fel("div", "psrow"), tx = fel("span", "psrowtx"), go = fel("span", "psdgo", "›"); go.setAttribute("aria-hidden", "true");
   tx.append(fel("span", "psrowtitle", g.name), fel("span", "psrowmeta", findMeta(g)));
-  b.append(findCover(g), tx, go); b.setAttribute("aria-label", g.name + ", " + findMeta(g) + ", not in your Library");
+  if (other) tx.append(fel("span", "psrowmeta psfindalso", "Also known as " + other));
+  b.append(findCover(g), tx, go); b.setAttribute("aria-label", g.name + ", " + (other ? "also known as " + other + ", " : "") + findMeta(g) + ", not in your Library");
   b.addEventListener("click", () => findOpen(g));
   row.appendChild(b);
   return row;
@@ -288,7 +296,7 @@ function findPicture(span) { // tries the game's files in turn; none that is a p
 export function findOpen(g) {
   const body = fid("playerbody");
   S.find.top = body ? body.scrollTop : 0;
-  S.find.page = {key: g.key, short: g.short, name: g.name, system: g.system, year: g.year, pics: findPics(g)};
+  S.find.page = {key: g.key, shorts: [g, ...g.also].map(n => n.short), also: g.also.map(n => n.name), name: g.name, system: g.system, year: g.year, pics: findPics(g)};
   findWant(S.find.page); findSave();
   playerSheetRender();
   if (body) body.scrollTop = 0;
@@ -306,6 +314,8 @@ function renderFindPage(body, g) {
   back.addEventListener("click", findBack); bar.appendChild(back);
   const page = fel("div", "psfindpage"), tx = fel("div", "psfindtx"), own = findOwned(g.key, g.system), cover = own ? coverEl(own) : findCover(g, true);
   tx.append(fel("h3", "psgamename", own ? own.title : g.name), fel("span", "psgamemeta", findMeta(g)));
+  const others = findOtherNames(own ? own.title : g.name, [g.name, ...(g.also || [])]);
+  if (others.length) tx.append(fel("span", "psgamemeta psfindalso", "Also known as " + others.slice(0, 3).join(", ")));
   if (own) {
     const play = fel("button", "primary psdplay"); play.innerHTML = pico(PICO.play) + "<span>Play</span>"; play.setAttribute("aria-label", "Play " + own.title); play.addEventListener("click", () => frontPlay({g: own, at: -1}));
     tx.append(fel("span", "psfindhave", "In your Library"), play);
@@ -336,7 +346,7 @@ export async function findArrived(q, id, names) {
   let hit = mine.find(w => findSameGame(all, w, noise)), known = false; // known: its name is another game's
   if (!hit) { // a shorter or a longer title: the cover finder's own rules, which refuse a guess between two games
     const sys = await coverSystemIndex(g.system).catch(() => null);
-    if (sys) for (const n of all) { const c = coverCandidates(n, sys.index)[0]; known = known || !!c; hit = c && mine.find(w => w.key === (findGames([[c.name]], "")[0] || {}).key); if (hit) break; }
+    if (sys) for (const n of all) { const c = coverCandidates(n, sys.index)[0]; known = known || !!c; const e = c && findGames([[c.name]], dir)[0]; hit = e && mine.find(w => findId(dir, w.key) === e.id); if (hit) break; }
   }
   if (!playerGames().some(x => x.id === id)) return false;
   if (!hit) { // a name that says nothing ("download (1)"): not filed, but its page asks once whether it is the game he just looked for
@@ -358,7 +368,7 @@ function findFile(id, hit, title) { // filed under the game he looked for
   playerBar();
 }
 // what a game filed under the one he looked for is called: that game's name, unless its own says the same
-export function findTitleOf(id, title) { const l = findLinks()[id]; return l && findKey(title) !== l.key ? l.name : title; }
+export function findTitleOf(id, title) { const l = findLinks()[id]; return l && findId(l.dir, findKey(title)) !== findId(l.dir, l.key) ? l.name : title; }
 export function findUnlink(id) { // the game left this device
   if (!findLinks()[id]) return;
   const {[id]: gone, ...rest} = S.find.links;
