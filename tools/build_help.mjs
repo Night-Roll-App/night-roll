@@ -26,7 +26,7 @@ function inline(t) {
 }
 
 export function buildHelp(html, helpHtml) {
-  helpHtml = sysText(helpHtml, true); // the manual on GitHub always has the usual names ({{nes}} → src/systems.js)
+  helpHtml = sysText(helpHtml, true).replace(/<!--\/?webfind-->/g, ""); // the manual on GitHub always has the usual names ({{nes}} → src/systems.js)
   const sheet = html.slice(html.indexOf('id="helpsheet"'), html.indexOf('id="filesheet"')) + "\n" + helpHtml;
   const tabs = {};
   // [^>]* (2026-09-30, VoiceOver first pass): the tabs now carry role="tab"

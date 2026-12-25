@@ -419,6 +419,7 @@ function readSrcFile(abs, opts) {
   // the store build's Settings → AI switch (tools/package.mjs --store), on its own: a test may set it with or without an edition
   if (opts.simpleAI !== undefined) source = source.replace(/export const SIMPLE_AI = (true|false);/, `export const SIMPLE_AI = ${!!opts.simpleAI};`);
   // the system-names switch (src/systems.js, tools/package.mjs --plain-names)
+  if (opts.webFind !== undefined) source = source.replace(/export const WEB_FIND = (true|false);/, `export const WEB_FIND = ${!!opts.webFind};`); // Find a game's web search
   if (opts.consoleNames !== undefined) source = source.replace(/export const CONSOLE_NAMES = (true|false);/, `export const CONSOLE_NAMES = ${!!opts.consoleNames};`);
   return source;
 }

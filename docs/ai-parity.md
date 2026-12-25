@@ -104,7 +104,8 @@ Effort: **S** = an afternoon (wraps one existing function), **M** = a day
 |---|---|---|---|---|
 | Blind test (hear a tune, name the game; hints, today's ten, best scores) | — | not applicable: Retro Player feature, and the Ask panel is not in the Retro Player. The player's Help chip `show_blind_test` opens it | — | — |
 | The front page (own covers: today's pick, recently played, most played, newly added) | — | not applicable: Retro Player feature, and the Ask panel is not in the Retro Player. The player's Help chip `show_discover` opens it | — | — |
-| Discover (music in the app; Keep; a lane of notes per voice; licence page) | — | not applicable: Retro Player feature, and the Ask panel is not in the Retro Player. The player's Help chip `show_discover` opens the tab | — | — |
+| Find a game (any game by its name; a web search for its music; the file lands under it) | — | not applicable: Retro Player feature, and the Ask panel is not in the Retro Player. The player's Help chip `show_discover` opens the tab | — | — |
+| The songs in the app (Try one now; Keep; a lane of notes per voice; licence page) | — | not applicable: Retro Player feature, and the Ask panel is not in the Retro Player. The player's Help chip `show_free_songs` opens their list in Settings | — | — |
 | Scopes view (one wave per voice; a tap mutes a voice; the choice remembered) | — | not applicable: Retro Player feature, and the Ask panel is not in the Retro Player. The player's Help chip `show_scopes` (`PLAYER_HELP_ACTIONS`) opens the view | — | — |
 
 #### Retro Player › Settings › iCloud (2026-12-05, nr icloud-sync plan slice 2)

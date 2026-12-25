@@ -2198,7 +2198,6 @@
     #playertabs.psmoreleft, #playertabs.psmoreright, #playertabs.psmoreleft.psmoreright { -webkit-mask-image: none; mask-image: none; }
     #playertabs button { min-width: 44px; }
     #playertabs button.pscut { opacity: 0; }
-    .psdcard .psrowmeta { overflow-wrap: anywhere; }
     body[data-edition="player"] #playertabs button.pstabgo { position: sticky; z-index: 1; flex: none; width: 44px; min-width: 44px; padding: 0; background: var(--bg); color: var(--accent); align-items: center; justify-content: center; }
     #playertabs .pstabgo.back { left: -3px; margin-right: -46px; }
     #playertabs .pstabgo.more { right: -3px; margin-left: -46px; }
@@ -2296,7 +2295,6 @@
     body.pslargetext[data-edition="player"] #playerbar { flex-wrap: wrap; justify-content: space-between; gap: 0 4px; }
     body.pslargetext #playerbar #playernowbtn { order: -1; flex: 1 0 100%; }
     body.pslargetext[data-edition="player"] #playerbar .plbl.plbl { display: block; }
-    .psdpage > div > * { flex-shrink: 0; } /* a page taller than the screen: the blind test's card was squeezed to less than its words */
   }
   @media (max-width: 360px) and (min-height: 501px) { /* the smallest screen at the largest text: the lanes keep their place, the hint gives up its own */
     body.psbigtext #playertitle { flex: 1 0 100%; }
@@ -2324,26 +2322,55 @@
      voice, a button that mutes it; the waves are one canvas over the cells, drawn below each cell's label row */
   /* Discover (src/player/discover.js, retro-player#28): the tab's parts, the credit strip under the bar, the note lanes */
   .psdintro { margin: 4px 0 10px; color: var(--dim); }
-  .psdpage, .psdpage > div { display: contents; } /* a phone: one column, as if the parts were not there */
   .psdhero { display: flex; align-items: center; gap: 14px; padding: 12px; background: var(--panel2); border-radius: 12px; }
   .psdhero .pscover { width: 112px; height: 112px; border-radius: 12px; }
   .psdherotx { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; flex: 1; }
   .psdkicker { font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
   .psdherotitle, #playerbody h3.psdherotitle { margin: 0; letter-spacing: 0; text-transform: none; font-family: var(--sans); font-size: 1.1875rem; font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
   #playerbody .psdplay { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; min-width: 132px; margin-top: 6px; border-radius: 10px; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; }
-  .psdshelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 12px; align-items: start; padding: 6px 0 10px; }
-  #playerbody .psdcard { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; min-height: 0; padding: 0; background: none; border: 0; border-radius: 12px; text-align: left; font-family: var(--sans); color: var(--text); }
-  .psdcard .pscover { width: 100%; height: auto; aspect-ratio: 1; border-radius: 12px; margin-bottom: 3px; }
   .psdname { font-size: 0.9375rem; line-height: 1.25; overflow-wrap: anywhere; }
-  .psdcard .psrowmeta { font-size: 0.8125rem; }
-  .psdcard.on .psdname, .psdcard.on .psrowmeta { color: var(--gold); }
   .psdgo { flex: none; margin-left: auto; padding: 0 8px; color: var(--dim); }
   /* the front page (player/front.js): search, today's pick, then rows of big covers that scroll sideways to the page's edge */
   .psfront { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .psfrows { display: flex; flex-direction: column; min-width: 0; }
-  #playerbody .psffind { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 12px; background: var(--bg); border: 1px solid var(--grid); border-radius: 10px; color: var(--dim); font-family: var(--sans); font-size: 1rem; text-align: left; }
-  .psffind .pico { flex: none; width: 20px; height: 20px; }
-  #playersheet:has(#playerfrontsearch) #playersearchbtn { display: none; } /* the field itself is on the page */
+  /* Find a game (player/find.js): the box stays in reach while its answers scroll; his own games are filled cards with a play sign, the others plain rows that open a page */
+  #playerbody .psfindbar { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 3px 3px 8px; background: var(--panel); }
+  .psfindbox { position: relative; display: flex; align-items: center; }
+  .psfindglass { position: absolute; left: 12px; display: flex; color: var(--dim); pointer-events: none; }
+  .psfindglass .pico { width: 20px; height: 20px; }
+  #playerbody #playerfind { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 48px; padding: 6px 52px 6px 42px; border: 1px solid var(--grid); border-radius: 10px; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 1.0625rem; letter-spacing: 0; -webkit-appearance: none; appearance: none; }
+  #playerbody #playerfind::placeholder { color: var(--dim); }
+  #playerbody #playerfind:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #playerfind::-webkit-search-cancel-button { display: none; } /* ✕ beside it is 44 px to touch */
+  #playerbody .psfindclear { position: absolute; right: 2px; width: 44px; min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--dim); font-size: 1rem; }
+  .psfindsay { padding: 2px 3px 10px; color: var(--dim); font-family: var(--sans); font-size: 0.9375rem; }
+  .psfindout { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .psfindlist { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .psfindlist.psfindmine { gap: 8px; }
+  #playerbody .psfindlist .pscover { flex: none; width: 56px; height: 56px; }
+  .psrow.psfindown { background: var(--panel2); border: 0; border-radius: 12px; padding: 0 4px 0 8px; }
+  .psfindplay { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: auto; border-radius: 50%; background: var(--accent); color: #fff; }
+  .psfindplay .pico { width: 18px; height: 18px; }
+  .psfindlist .psdgo { font-size: 1.375rem; }
+  .psfindnone { padding: 14px 3px; font-family: var(--sans); font-size: 1rem; }
+  .psfindout .psfindsongs { white-space: normal; overflow-wrap: anywhere; }
+  .psfindpage { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px 0 24px; }
+  .psfindpage > .pscover { width: min(62vw, 260px); height: auto; aspect-ratio: 1; border-radius: 12px; }
+  .psfindtx { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 100%; max-width: 440px; }
+  .psfindtx .psgamename, .psfindtx .psgamemeta, .psfindhave { text-align: center; }
+  .psfindhave { font-family: var(--sans); font-size: 0.9375rem; color: var(--gold); }
+  .psfindhave.not { color: var(--dim); }
+  #playerbody a.psfindweb { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--grid); border-radius: 10px; font-family: var(--sans); font-size: 1.0625rem; font-weight: 600; text-decoration: none; text-align: center; color: var(--text); }
+  #playerbody a.psfindweb:not(.primary) { min-height: 44px; margin: 4px 0; background: var(--panel2); color: var(--text); font-weight: 400; font-size: 1rem; }
+  #playerbody a.psfindweb.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .psfindweb:active { filter: brightness(1.12); }
+  .psfindweb .pico { flex: none; width: 20px; height: 20px; }
+  .psfindq { text-align: center; overflow-wrap: anywhere; }
+  .psfindhow { font-family: var(--sans); font-size: 1rem; text-align: center; }
+  .psfindlanded { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; font-size: 0.875rem; color: var(--dim); }
+  #playerbody .psfindlanded button { min-height: 44px; padding: 6px 12px; background: none; border: 0; color: var(--accent); font-family: var(--sans); font-size: 0.9375rem; }
+  .psdacts { display: flex; flex-wrap: wrap; gap: 8px; }
+  #playersheet[data-tab="discover"] #playersearchbtn { display: none; } /* a second magnifier beside this field would open the Library: the very thing that confused (to-do #3075) */
   #playerbody .psfheropic { flex: none; padding: 0; min-height: 0; background: none; border: 0; border-radius: 12px; }
   .psftoday .psfheropic .pscover { width: 132px; height: 132px; }
   .psfront .pshead { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
@@ -2582,13 +2609,14 @@
     #playerlist.psgrid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); } /* the covers' size in the window it was; a wider page has more of them in a row */
     /* Discover: one rule at every width. A shelf is six covers across and fills its line; a cover is never under 5.75rem
        (then fewer fit), so a catalogue that grows, or bigger text, goes on in a second row */
-    #playerbody .psdshelf { --gap: 14px; grid-template-columns: repeat(auto-fill, minmax(max(5.75rem, calc((100% - 5 * var(--gap) - 1px) / 6)), 1fr)); gap: 16px var(--gap); }
     /* Settings, Help and a licence read as one column of text */
     :is(#playersheet[data-tab="settings"], #playersheet[data-tab="help"], #playersheet:has(.psdtext)) #playerbody > :not(.psgamebar) { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
     body[data-edition="player"] #playersheet > .sheet > #playerbody:not(:has(> .pspin, > .psgamebar)) { padding-top: 12px; }
     :is(#playersheet[data-side], #playersheet[data-tab="settings"], #playersheet[data-tab="help"]) #playerbody :is(button, .meta, .pstatus, .psabout, .psold, .psspacename, .psspacesize, .psname, input) { font-family: var(--sans); letter-spacing: 0; }
     #playersheet #playerbody :is(.meta, .pstatus, .pshelpfoot) { font-family: var(--sans); font-size: 0.875rem; line-height: 1.4; }
-    #playersheet #playerbody a { color: var(--accent); }
+    #playersheet #playerbody a:not(.psfindweb) { color: var(--accent); }
+    .psfindlanded { justify-content: flex-start; }
+    #playerbody .psfindlanded button { padding-left: 0; padding-right: 0; }
     :is(#playersheet[data-side], #playersheet[data-tab="settings"], #playersheet[data-tab="help"]) #playerbody :is(button, .psabout, .psspacename, .psspacesize, .psname) { font-size: 1rem; }
     :is(#playersheet[data-tab="settings"], #playersheet[data-tab="help"]) #playerbody button { min-width: 44px; min-height: 44px; }
     #playersheet #playerbody :is(input[type=search], input[type=text]) { min-height: 44px; }
@@ -2640,24 +2668,22 @@
     /* Discover's three parts: Start here and the composers side by side over the shelves (upright, or a small iPad) … */
     #playerbody .psfcard { width: 176px; }
     .psftoday .psfheropic .pscover { width: 168px; height: 168px; }
-    .psdpage { display: grid; grid-template: "start makers" auto "shelves shelves" auto / minmax(0, 1fr) minmax(0, 1fr); gap: 16px 28px; align-items: start; }
-    .psdpage > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-    .psdstart { grid-area: start; align-self: stretch; }
-    .psdstart > .psdhero { flex: 0 0 auto; }
+    .psfindlist { grid-template-columns: repeat(auto-fill, minmax(max(320px, 34%), 1fr)); column-gap: 28px; }
+    .psfindlist.psfindmine { column-gap: 14px; }
+    .psfindout:has(.psdtry) { max-width: 640px; width: 100%; margin: 0 auto; }
+    .psfindpage { flex-direction: row; align-items: flex-start; justify-content: center; gap: 32px; padding-top: 28px; }
+    .psfindpage > .pscover { flex: none; width: min(38vw, 340px); }
+    .psfindtx { flex: 0 1 440px; }
+    .psfindtx .psgamename, .psfindtx .psgamemeta, .psfindhave, .psfindq, .psfindhow { text-align: left; }
     .psdhero .pscover { width: 45%; max-width: 184px; height: auto; aspect-ratio: 1; }
-    .psdshelves { grid-area: shelves; }
-    .psdmakers { grid-area: makers; }
-    #playerbody .psdpage > div > .pshead:first-child { padding-top: 0; }
   }
   @media (min-width: 1100px) and (min-height: 501px) { /* … or in a column at the left, the shelves beside them, as a game's page is */
-    body:not(.psbigtext) .psdpage { grid-template: "start shelves" auto "makers shelves" 1fr / minmax(280px, 25%) minmax(0, 1fr); gap: 16px 32px; }
-    body:not(.psbigtext) .psfront { display: grid; grid-template: "find rows" auto "today rows" 1fr / minmax(280px, 25%) minmax(0, 1fr); gap: 12px 32px; align-items: start; }
+    body:not(.psbigtext) .psfront { display: grid; grid-template: "today rows" auto "blind rows" 1fr / minmax(280px, 25%) minmax(0, 1fr); gap: 12px 32px; align-items: start; }
     body:not(.psbigtext) .psfrows { grid-area: rows; }
+    body:not(.psbigtext) .psfront > .psblindcard { grid-area: blind; margin: 0; }
     body:not(.psbigtext) .psftoday { flex-direction: column; align-items: stretch; padding: 16px; }
     body:not(.psbigtext) .psftoday .psfheropic .pscover { width: 100%; height: auto; aspect-ratio: 1; }
-    body:not(.psbigtext) .psdstart > .psdhero { flex-direction: column; align-items: stretch; padding: 16px; }
-    body:not(.psbigtext) .psdhero:not(.psdcredithero) .pscover { width: 100%; max-width: none; } /* the licence page keeps its cover beside the name */
-    body:not(.psbigtext) .psdhero:not(.psdcredithero) .psdherotx { align-items: stretch; }
+    body:not(.psbigtext) .psftoday .psdherotx { align-items: stretch; }
   }
   @media (min-width: 820px) and (min-height: 501px) { /* room for the head on one line: the lit tab is the title */
     body:not(.psbigtext)[data-edition="player"] #playersheet:not([data-side]) > .sheet { grid-template: "tabs head close" auto "body body body" minmax(0, 1fr) "strip strip strip" auto / minmax(0, 1fr) auto auto; }
@@ -2675,7 +2701,7 @@
     #playersheet > .sheet > #playerstrip { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
   }
   @media (min-width: 481px) and (min-height: 501px) and (any-hover: hover) {
-    #playersheet :is(.psrowmain, .pssong, .psdcard, .psback, .psmore, .pssongmore, .psheart, .pshelptitle, #playerclose):hover, #playersheet[data-side] .fitem:hover, #playermenu .psmenuitem:hover { background: color-mix(in srgb, var(--panel2) 70%, transparent); }
+    #playersheet :is(.psrowmain, .pssong, .psback, .psmore, .pssongmore, .psheart, .pshelptitle, #playerclose):hover, #playersheet[data-side] .fitem:hover, #playermenu .psmenuitem:hover { background: color-mix(in srgb, var(--panel2) 70%, transparent); }
     #playermenu.on[data-at] .psmenuitem:hover { background: color-mix(in srgb, var(--panel2) 84%, white); }
   }
   .pscopeempty { padding: 16px; white-space: normal; text-align: left; margin: 0; }

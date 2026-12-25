@@ -55,7 +55,7 @@ test("help corpus: every tagged entry, parsed from help/help.html; import names 
   const by = Object.fromEntries(entries.map(e => [e.id, e]));
   for (const f of app.run("FORMATS").split(" · ")) assert.ok(by.import.body.includes(f), "the import entry names " + f);
   const actions = j(app.run("Object.keys(PLAYER_HELP_ACTIONS)"));
-  assert.deepEqual(actions, ["open_import", "open_folder_import", "show_up_next", "show_import_folder", "show_settings", "search_library", "library_by_system", "find_covers", "show_cover_settings", "show_most_played", "show_favorites", "show_playlists", "show_blind_test", "show_discover", "show_voices", "show_scopes"]);
+  assert.deepEqual(actions, ["open_import", "open_folder_import", "show_up_next", "show_import_folder", "show_settings", "search_library", "library_by_system", "find_covers", "show_cover_settings", "show_most_played", "show_favorites", "show_playlists", "show_blind_test", "show_discover", "show_free_songs", "show_voices", "show_scopes"]);
   for (const e of entries) {
     assert.ok(e.title.startsWith("Retro Player"), e.id);
     assert.ok(e.body.length > 80 && e.body.length < 1600, e.id + " is " + e.body.length + " chars");

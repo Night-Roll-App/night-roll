@@ -1,5 +1,5 @@
 // tests/retro-wide.test.mjs — the Retro Player on a big iPad (to-do #2848): one Find covers button, sliders in the app's own
-// colours, Discover in three parts, and no console name past the switch. Where things land on the screen at each size is
+// colours, and no console name past the switch. Where things land on the screen at each size is
 // tests/e2e/retro-wide.spec.mjs (a real browser).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -44,25 +44,12 @@ test("sliders: every one in Settings and Tracks carries its place, and is drawn 
   assert.ok(!rule.some(l => /#[0-9a-f]{3,6}\b|white/i.test(l.slice(l.indexOf("{")))), "tokens only: the same in light and dark");
 });
 
-test("Discover: three parts, in the order a phone stacks them, and the parts are nothing to a phone's layout", async () => {
-  const app = await player();
-  const parts = page(app, "discover", "filter(e => /^psd(start|shelves|makers|hero|shelf)$/.test(e.className || '')).map(e => e.className)");
-  assert.deepEqual(parts, ["psdstart", "psdhero", "psdshelves", "psdshelf", "psdshelf", "psdshelf", "psdmakers"]);
-  assert.match(read("css/app.css"), /^  \.psdpage, \.psdpage > div \{ display: contents; \}/m);
-});
-
-test("Discover on an iPad: a shelf that would hold only the song that plays is left out; so is any single one on a phone", async () => {
-  const app = await player(), one = app.run("discoverTracks()[0].path"), shelves = () => page(app, "discover", "filter(e => e.className === 'psdshelf').length");
-  app.context.__one = one; app.run("saveRecentSongsRaw([{key: __one}]); S.currentPath = __one");
-  app.run('S.player.layout = "phone"'); assert.equal(shelves(), 3, "it only repeats the shelf under it (to-do #2969)");
-  app.run('S.player.layout = "tablet"'); assert.equal(shelves(), 3);
-  app.run("S.currentPath = null"); assert.equal(shelves(), 4, "once it is not the one playing, it is a way back");
-});
-
-test("console names: with the switch off, Discover and Settings name none", async () => {
+test("console names: with the switch off, Find a game and Settings name none", async () => {
   const names = [...new Set(SYS_DIRS.flatMap(([k]) => [SYS_WORDS[k][0], SYS_WORDS[k + ".long"][0]]))];
   const said = async (consoleNames, tab) => page(await player({consoleNames}), tab, "flatMap(e => [e.textContent || '', e.getAttribute && e.getAttribute('aria-label') || '', typeof e.innerHTML === 'string' ? e.innerHTML : ''])").join("\n").toLowerCase();
   const found = text => names.filter(n => new RegExp("\\b" + n.toLowerCase() + "\\b").test(text));
   for (const tab of ["discover", "settings"]) assert.deepEqual(found(await said(false, tab)), [], tab);
-  assert.ok(found(await said(true, "discover")).length >= 3, "with it on they are there, so the look above does find them");
+  const list = async consoleNames => { const app = await player({consoleNames}); app.run("S.discover.page = 'list'"); return page(app, "settings", "map(e => e.textContent || '')").join("\n").toLowerCase(); }; // Composers and licences, by system
+  assert.deepEqual(found(await list(false)), []);
+  assert.ok(found(await list(true)).length >= 3, "with it on they are there, so the look above does find them");
 });

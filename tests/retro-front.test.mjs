@@ -77,9 +77,9 @@ test("today's pick is kept on the device: the same after a relaunch", async () =
   assert.notEqual(b.run("frontToday(ids, new Date(2026, 11, 26, 12))"), id);
 });
 
-test("the page: own covers above Discover's rows; one tap plays the song heard last, the notes show, and the bar's button leads back", async () => {
+test("the page: own covers, and none of the app's free songs; one tap plays the song heard last, the notes show, and the bar's button leads back", async () => {
   const app = await player({...stubs({"nes/cave": 3, "snes/moon": 2}), ...heard({[K("nes/cave", 2)]: [90, 3, NOW]}), "nr-player-new": JSON.stringify({"loc:snes/moon": NOW})});
-  assert.deepEqual(draw(app, "filter(e => e.className === 'pshead').map(e => e.textContent).slice(0, 3)"), ["RECENTLY PLAYED", "NEWLY ADDED", "MUSIC THAT COMES WITH THE APP"]);
+  assert.deepEqual(draw(app, "filter(e => e.className === 'pshead').map(e => e.textContent).slice(0, 3)"), ["RECENTLY PLAYED", "NEWLY ADDED"]);
   assert.equal(draw(app, "filter(e => /primary/.test(e.className || '')).length"), 1, "one main button: the day's pick");
   assert.equal(draw(app, "filter(e => e.id === 'playerbring').length"), 0);
   assert.equal(app.run('S.front.cards[0].b.getAttribute("aria-label")'), "Play Cave, Song 2");
@@ -96,7 +96,7 @@ test("the page: own covers above Discover's rows; one tap plays the song heard l
   assert.equal(app.run("S.front.cards[0].line.textContent"), "Song 2", "only open: neither plays nor waits (to-do #2969)");
   app.run("S.playing = false; S.albumRun = null; S.player.queueSrc = {kind: 'game'}; frontPlay(S.front.cards[0].x); discoverStrip()");
   assert.deepEqual(J(app, "[S.albumRun.idx, S.albumRun.list.length, S.player.queueSrc.home]"), [1, 3, true], "open since a relaunch: its whole game plays on from it");
-  assert.equal(app.run('document.getElementById("playerliblbl").textContent'), "Discover", "the bar's button says where it leads");
+  assert.equal(app.run('document.getElementById("playerliblbl").textContent'), "Find", "the bar's button says where it leads");
   app.run("frontPlay(S.front.cards[1].x)");
   assert.deepEqual(J(app, "[S.albumRun.list[S.albumRun.idx][1], S.albumRun.list.length]"), [K("snes/moon", 1), 2], "never heard: its first song");
   app.run(`playerQueueStart([["Song 1", ${JSON.stringify(K("nes/cave", 1))}]], 0); S.currentPath = ${JSON.stringify(K("nes/cave", 1))}; playerLibraryOpen()`);
@@ -109,14 +109,6 @@ test("an empty library: the free tune first, how to bring files, and no row of n
   assert.ok(!heads.some(h => /RECENTLY|MOST PLAYED|NEWLY|COMES WITH/.test(h)), heads.join());
   const order = draw(app, "filter(e => /psdplay|psbringbtn/.test(e.className || '')).map(e => e.className)");
   assert.deepEqual(order, ["primary psdplay", "psbringbtn"]);
-});
-
-test("one search: the front page's field is the Library's, and it finds a game, a song and a composer", async () => {
-  const app = await player(stubs({"nes/cave": 2, "snes/moon": 2}));
-  app.run('playerSheetOpen("discover")');
-  draw(app, "filter(e => e.id === 'playerfrontsearch').map(e => { e.click(); return 1; })");
-  assert.equal(app.run("S.player.tab"), "library");
-  for (const [q, n] of [["moon", 1], ["song 2", 2], ["kessler", 2]]) assert.equal(app.run(`playerFilter(playerGames(), ${JSON.stringify(q)}).length`), n, q);
 });
 
 test("a start: the front page, or the Library or Playlists when it was left open", async () => {
