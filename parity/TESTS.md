@@ -160,8 +160,6 @@ Start from the song "tune".
 14. Tap  Note menu: Delete.
    - Then  note list  does not have  1.2 D4 1/4.
 
-Known to fail on the iPad app since 2026-12-25, to-do #2715: the note menu opens at the top of the screen instead of at the note, and Cut, Copy and Paste are off the screen.
-
 ## Open another song
 
 `open-a-song`
