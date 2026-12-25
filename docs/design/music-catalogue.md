@@ -91,14 +91,15 @@ Read 2026-12-25. We are not lawyers, and neither is this text.
 Spring OST is offered under a choice of licences, CC BY 3.0 among them. We take it under CC0, so the rule does not reach us.
 No other song is in doubt.
 
-One thing that is not a song has the same question: the sampled instruments (FluidR3, CC BY 3.0) that play Night Roll's own
-albums, in the Retro Player and in Night Roll. CC BY 3.0 has a like rule, section 4(a), https://creativecommons.org/licenses/by/3.0/legalcode :
+The sampled instruments (FluidR3) that play Night Roll's own albums looked like the same question, because we credited them
+under CC BY 3.0. Their author released them under MIT, which has no such rule: [instruments-licence.md](instruments-licence.md).
+For the record, the like rule in CC BY 3.0 is section 4(a), https://creativecommons.org/licenses/by/3.0/legalcode :
 
 > When You Distribute or Publicly Perform the Work, You may not impose any effective technological measures on the Work that
 > restrict the ability of a recipient of the Work from You to exercise the rights granted to that recipient under the terms of
 > the License.
 
-Nothing was changed there: the default is to leave it, and it is the owner's to decide.
+The instruments stay; only their credit was corrected.
 
 ### What is clear
 

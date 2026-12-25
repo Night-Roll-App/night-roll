@@ -103,7 +103,7 @@ test("demo albums: each song is Josh's own .mid byte for byte, with every annota
   assert.equal(soundfontFiles()["sf-violin"], "violin");
   for (const v of used) assert.ok(existsSync(path.join(root, "vendor/soundfonts", v.file + ".json")), v.file + ".json");
   const notice = readFileSync(path.join(root, "vendor/soundfonts/LICENSE.md"), "utf8");
-  for (const w of ["FluidR3_GM", "Frank Wen", "midi-js-soundfonts", "Benjamin Gleitzman", "CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/us/", "Changes:"]) assert.ok(notice.includes(w), "the samples' notice names " + w);
+  for (const w of ["FluidR3_GM", "Frank Wen", "midi-js-soundfonts", "Benjamin Gleitzman", "I hereby release Fluid under the MIT license", "Copyright (c) 2000-2002, 2008 Frank Wen", "Permission is hereby granted, free of charge", "Changes:"]) assert.ok(notice.includes(w), "the samples' notice names " + w);
 });
 
 // The proof of "the exact same stuff that I hear in Night Roll": Night Roll (the web edition, his own file) and the

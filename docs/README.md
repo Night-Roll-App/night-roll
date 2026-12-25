@@ -40,6 +40,7 @@ the matching NIGHT-ROLL.md section.
 | [design/wave-tracks-design.md](design/wave-tracks-design.md) | Audio ("wave") tracks beside the chip voices. |
 | [design/local-llm-design.md](design/local-llm-design.md) | ✦ Ask — in-app AI with local models; Josh's rulings in §10. |
 | [design/music-catalogue.md](design/music-catalogue.md) | The one list of openly licensed music our apps share: its shape, its check, "no changes". |
+| [design/instruments-licence.md](design/instruments-licence.md) | The sampled instruments: which app has which, whose they are, and why they may ship in Apple's store. |
 | [design/capture-jobs-design.md](design/capture-jobs-design.md) | Background jobs (captures first, then publishes). |
 
 ## plans/ — plans in flight
