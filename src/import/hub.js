@@ -1467,11 +1467,12 @@ export function nativeIncoming(batch) {
 function handedCard(name, why) { return packFailed(null, name, {archive: true, why}); }
 const HAND_BAD = "Damaged, or not the kind of file its name says, so it can't be played. Try getting the file again.", HAND_KIND = "Not a kind of game music this app plays.";
 const handedPlays = f => isPack(f) || (/\.nsfe$/i.test(f.name) ? String.fromCharCode(...f.bytes.subarray(0, 4)) === "NSFE" : isMusicFile(f)); // an .nsfe goes by its first bytes here: isMusicFile takes the name's word
+// (never "share both": iOS opens an app from Files' share sheet with the first of the files only, seen 2026-12-25)
 export function handedWhy(files) { // files: {name, bytes}. [] = there is something to play, or a MIDI, recording or SoundFont
   const list = files.filter(f => /\.m3u8?$/i.test(f.name)), rest = files.filter(f => !list.includes(f)), libs = rest.filter(f => FOLDER_LIB.test(f.name) && chipKindOf(f.bytes, f.name));
   if (rest.some(f => !libs.includes(f) && handedPlays(f))) return [];
-  return files.map(f => handedCard(f.name, list.includes(f) ? "This is only the list of song names. Select the music file with it, then share both."
-    : libs.includes(f) ? "This only holds the sounds its songs share. Select the songs with it, then share them all."
+  return files.map(f => handedCard(f.name, list.includes(f) ? "This is only the list of song names. Tap Done, then ＋ Import in the Library, and pick it together with the music file."
+    : libs.includes(f) ? "This only holds the sounds its songs share. Tap Done, then ＋ Import in the Library, and pick it together with the songs."
     : FOLDER_IMPORT_EXTS.includes((/\.([a-z0-9]+)$/i.exec(f.name) || [])[1]?.toLowerCase()) ? HAND_BAD : HAND_KIND));
 }
 const HAND_MIDI = "nr-hand-midi"; // {draft key: hash of the MIDI file it came from}: the same file again makes no double, another of that name gets " 2"

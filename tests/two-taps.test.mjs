@@ -148,14 +148,14 @@ test("the Library: what came in last stands on top until something newer comes, 
   const l = library(app); assert.equal(l[0], "# JUST ADDED · 5 GAMES"); assert.equal(l.indexOf("# ALL GAMES"), 5, "four of them, the Library stays in sight");
 });
 
-test("what cannot play says so in plain words; a list or a library alone says what to share with it", async () => {
+test("what cannot play says so in plain words; a list or a library alone says what to pick with it", async () => {
   const app = await handApp();
   const why = files => { app.context.__f = files; return j(app.run("handedWhy(__f).map(c => [c.label, c.failed])")); };
   const nsf = makeTestNSF(), lib = makePSF(new Uint8Array(64), {});
   assert.deepEqual(why([{name: "a.nsf", bytes: nsf}]), []);
   assert.deepEqual(why([{name: "song.m3u", bytes: new Uint8Array(20)}, {name: "a.nsf", bytes: nsf}]), []);
-  assert.match(why([{name: "song.m3u", bytes: new Uint8Array(20)}])[0][1], /^This is only the list of song names/);
-  assert.match(why([{name: "Game.psflib", bytes: lib}])[0][1], /^This only holds the sounds its songs share/);
+  assert.match(why([{name: "song.m3u", bytes: new Uint8Array(20)}])[0][1], /^This is only the list of song names\. Tap Done, then ＋ Import in the Library/);
+  assert.match(why([{name: "Game.psflib", bytes: lib}])[0][1], /^This only holds the sounds its songs share\. Tap Done, then ＋ Import in the Library/);
   assert.deepEqual(why([{name: "x.psf", bytes: makeTestPSF()}]), []);
   for (const e of ["nsf", "nsfe", "gbs", "spc", "vgm", "vgz", "psf", "minipsf"]) assert.match(why([{name: "x." + e, bytes: new Uint8Array(400)}])[0][1], /^Damaged, or not the kind of file/, e);
   assert.match(why([{name: "x.txt", bytes: new Uint8Array(400)}])[0][1], /^Not a kind of game music/);
