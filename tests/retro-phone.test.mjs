@@ -32,6 +32,7 @@ test("retro phone: one source says playing, loading, paused, or nothing", async 
   put(app, A, "paused"); assert.equal(st(A), "paused");
   put(app, A, "open"); assert.equal(st(A), "", "a song that is only open, after a launch or at its end, is not playing");
   app.run(`S.albumRun = {list: [["Dawn", "${A}"]], idx: 0, gen: 1, opening: 1}`); assert.equal(st(A), "loading", "a list's next song on its way");
+  put(app, A, "playing"); app.run("S.albumRun = null; heardSec = () => 0; stop = () => { S.playing = false; }; playerToggle()"); assert.equal(st(A), "paused", "paused before the first sound was heard");
   // the last song's place is not the new song's: half a second after a tap nothing says Paused
   app.run("S.albumRun = null"); put(app, A, "paused"); app.run(`S.currentPath = "${B}"`); assert.equal(st(B), "");
   put(app, A, "playing"); app.run("S.blind.secret = true"); assert.equal(st(A), "", "a blind test's tune is not told");
@@ -92,7 +93,7 @@ test("retro phone: Recent shows whose song it is; an iPad's Library is as it was
 test("retro phone: words. Keep says where, the strip does not repeat the title, buttons have names", async () => {
   const app = await player(), T = app.run("discoverTracks()[0].path"), strip = () => ["pcredittitle", "pcreditkeep"].map(id => app.el(id).textContent);
   app.run(`S.currentPath = ${JSON.stringify(T)}; discoverStrip()`);
-  assert.deepEqual(strip(), ["by " + app.run("discoverMaker(discoverTracks()[0])"), "Keep in Library"]);
+  assert.deepEqual(strip(), [app.run("discoverGameOf(discoverTracks()[0].path).title + ' · ' + discoverMaker(discoverTracks()[0])"), "Keep in Library"]);
   app.run(`discoverKeep(${JSON.stringify(T)}, true)`); assert.equal(strip()[1], "In Library");
   app.run('S.player.layout = "tablet"; discoverStrip()'); assert.equal(strip()[1], "Kept", "an iPad's bar has room for one word");
   app.run('S.player.layout = "phone"');

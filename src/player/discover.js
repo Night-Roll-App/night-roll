@@ -20,6 +20,7 @@ import { listIsFav } from "./lists.js";
 import { CONSOLE_OF } from "../platform/storage.js";
 import { lanesSync } from "./lanes.js";
 import { blindCard } from "./blind.js";
+import { renderFront, frontBring, frontRecentSays } from "./front.js";
 
 export const DISCOVER_DIR = "albums/discover/";
 export const DISCOVER_KEEP_KEY = "nr-player-kept";
@@ -78,6 +79,7 @@ export function discoverFind(q) { // the tracks a Library search can point to: n
   return q ? discoverTracks().filter(t => !discoverKept(t.path) && [t.title, discoverMaker(t), (discoverGameOf(t.path) || {}).title].some(x => String(x).toLowerCase().includes(q))) : [];
 }
 export function discoverPlays() { // the open song was started in Discover, or is only there: the bar's list button goes back there
+  if (S.currentPath && (S.player.queueSrc || {}).home) return true; // started from a cover of the front page (./front.js), which stands on this tab
   return !!discoverTrack(S.currentPath) && (!discoverKept(S.currentPath) || (S.player.queueSrc || {}).kind === "one");
 }
 
@@ -129,12 +131,12 @@ function trackCover(t) { return coverEl({title: t.title, system: (discoverGameOf
 export function discoverOpenCredit(path) { S.discover.page = path; playerSheetOpen("discover"); }
 
 export function renderDiscover(body) {
+  const open = S.discover.page && discoverTrack(S.discover.page), own = !open && renderFront(body); // the person's own covers first (./front.js)
   if (!S.discover.cat) {
     body.appendChild(el("p", "psabout", S.discover.failed ? "Discover did not load. Close the app and open it again." : "Loading Discover…"));
     return;
   }
-  const page = S.discover.page && discoverTrack(S.discover.page);
-  if (page) { renderCredit(body, page); return; }
+  if (open) { renderCredit(body, open); return; }
   const n = discoverTracks().length;
   // three parts: what to start with, the shelves, the composers. A phone stacks them (the wrappers take no part in its
   // layout); an iPad's page sets them side by side so its whole width is used (css/app.css .psdpage)
@@ -143,16 +145,16 @@ export function renderDiscover(body) {
   body.appendChild(el("p", "psabout psdintro", n + " songs written for game machines, ready to play. No download, no connection."));
   const first = discoverStart();
   const hero = el("div", "psdhero"), tx = el("div", "psdherotx");
-  const play = el("button", "primary psdplay"); play.innerHTML = pico(PICO.play) + "<span>Play</span>"; play.setAttribute("aria-label", "Play " + first.title + ", then the rest of Discover");
+  const play = el("button", (own ? "" : "primary ") + "psdplay"); play.innerHTML = pico(PICO.play) + "<span>Play</span>"; play.setAttribute("aria-label", "Play " + first.title + ", then the rest of Discover");
   play.addEventListener("click", () => discoverPlay(startQueue(), first.path));
   tx.append(el("span", "psdkicker", "Start here"), el("span", "psdherotitle", first.title), el("span", "psrowmeta", "by " + discoverMaker(first)), play);
   hero.append(trackCover(first), tx);
   start.append(hero, blindCard());
+  if (!own) start.appendChild(frontBring());
   body.appendChild(parts);
-  const recent = discoverRecent();
-  // a shelf whose one cover is the song that plays would say it a third time on an iPad (its own shelf and the bar do); on a
-  // phone one cover alone only repeats the shelf right under it, so the shelf starts with the second song
-  if (recent.length > 1 || recent.length && S.player.layout === "tablet" && recent[0].path !== S.currentPath) shelf(shelves, "RECENTLY PLAYED", recent);
+  const recent = own ? [] : discoverRecent(); // the front page's own row holds them then
+  // on a phone one cover alone repeats the shelf right under it; on an iPad, where the shelves stand apart, only the song that is open
+  if (frontRecentSays(recent.length, S.player.layout !== "tablet" || recent[0] && recent[0].path === S.currentPath)) shelf(shelves, "RECENTLY PLAYED", recent);
   for (const g of discoverBySystem()) shelf(shelves, (g.label + " · " + songs(g.tracks.length)).toUpperCase(), g.tracks);
   makers.appendChild(head("BY COMPOSER"));
   for (const m of discoverByMaker()) {
@@ -216,7 +218,7 @@ const keepLabel = (t, on) => on ? t.title + " is in your Library. Take it out" :
 export function discoverStrip() {
   const box = discEl("playercredit"); if (!box) return;
   const t = S.blind.secret ? null : discoverTrack(S.currentPath); // a blind test's question is not named here either
-  const key = t ? t.path + "|" + discoverKept(t.path) + "|" + discoverPlays() + "|" + S.player.layout : "";
+  const key = (t ? t.path + "|" + discoverKept(t.path) : "") + "|" + discoverPlays() + "|" + S.player.layout;
   if (S.discover.strip === key) return;
   S.discover.strip = key;
   box.hidden = !t;
@@ -225,7 +227,7 @@ export function discoverStrip() {
   const bar = discEl("playerbar"); if (bar) bar.classList.toggle("psdiscover", !!t);
   if (!t) return;
   const lic = discoverLicence(t), src = t.source.replace(/^https?:\/\/(www\.)?/, "");
-  discEl("pcredittitle").textContent = "by " + discoverMaker(t); // the title is in the bar right over it
+  discEl("pcredittitle").textContent = [(discoverGameOf(t.path) || {}).title, discoverMaker(t)].filter(Boolean).join(" · "); // the title is in the bar right over it; the game is the name the Library files it under
   discEl("pcreditlic").textContent = lic.short;
   discEl("pcreditsrc").textContent = " · " + src;
   setControl("pcreditopen", {aria: t.title + " by " + discoverMaker(t) + ". Licence " + lic.short + ". Source " + src + ". Open the licence"});

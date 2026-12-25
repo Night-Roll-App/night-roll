@@ -16,7 +16,7 @@ const FILES = [
   "n64-rare", "n64-capture-v2", "sounding", "chip-worker", "instruments", "instruments-export",
   "instruments-sf2", "gestures", "bridge", "ai", "annotate", "ask-storage", "pwa", "package", "m3u-real",
   "migrate-rollnotes", "modules", "controls", "boot-order", "quiz", "theory", "ask-forward", "ask-history",
-  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push", "player", "effects", "replace-real", "capture-golden", "capture-worker", "capwork", "import-freeze", "player-help", "lists", "covers-match", "covers", "listen", "player-view", "player-render", "player-starters", "player-demo-albums", "demo-albums", "changelog-check", "store-declare-check", "changelog", "prepush", "no-game-data", "data-safety", "libname", "credit", "fake-idb", "songstore", "starter-import", "part-writer", "own-beat", "tempo-map", "psx-stream", "lint-tests", "relay", "mac-dictation", "mic-record", "connect", "storage-space", "archive-worker", "archive",
+  "theory-harmony", "multi-file-chip", "capture-diff", "spc-rip", "loudness", "export-everything", "empty-track-voice", "usage", "pickup", "push", "player", "effects", "replace-real", "capture-golden", "capture-worker", "capwork", "import-freeze", "player-help", "lists", "covers-match", "covers", "listen", "player-view", "player-render", "player-starters", "player-demo-albums", "demo-albums", "changelog-check", "store-declare-check", "changelog", "prepush", "no-game-data", "data-safety", "libname", "credit", "fake-idb", "songstore", "starter-import", "part-writer", "own-beat", "tempo-map", "capture-tempo", "psx-stream", "lint-tests", "relay", "mac-dictation", "mic-record", "connect", "storage-space", "archive-worker", "archive",
   "mixer-fx", // Mixer effects (night-roll#62)
   "stems", // Stems export (night-roll#60)
   "formats", // one real file per accepted format + the guard (to-do #1993)
@@ -24,6 +24,7 @@ const FILES = [
   "retro-review", // what a new user's walk through the Retro Player found (to-do #2762)
   "blind-test", // the Retro Player's blind test: the round, the points, and no name given away (retro-player#25)
   "discover", "discover-catalogue", // the Retro Player's Discover tab and the licences of its music (retro-player#28)
+  "retro-front", // the Retro Player's front page: its rows, today's pick, what a start shows (retro-player#24)
   "retro-lanes", // every song's voices as lanes in the Retro Player, or the note grid (retro-player#33, to-do #2829)
   "retro-ipad", "retro-ipad-player", "retro-ipad-library", "retro-wide", "retro-phone", // the Retro Player at iPad size: its own rules stay in iPad-only queries (to-do #2684)
   "two-taps", // a file tapped in Files or shared plays by itself, harmful zips, the top of the Library (retro-player#30, to-do #2970)

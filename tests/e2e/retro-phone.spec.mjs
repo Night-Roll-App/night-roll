@@ -64,11 +64,11 @@ test("the row of tabs: the arrow leads to Settings and Help, and back", async ({
 test("a line in Settings covers no row and moves none; at the page's end the end stays", async ({ page }) => {
   await open(page, 390, 844, "settings");
   const at = () => page.locator("#playerbody .row button").first().evaluate(e => e.getBoundingClientRect().top);
-  await expect.poll(at).toBeGreaterThan(0);
-  const before = await at();
+  let before = 0; // the start redraws the page once: a button read in that moment stands nowhere
+  await expect.poll(async () => { const was = before; before = await at(); return before > 0 && before === was; }).toBe(true);
   await page.locator("#playerbody .row button").nth(2).click();
   await expect(page.locator("#playersheetstatus")).toHaveText(/plays 3 loops/);
-  expect(await at()).toBe(before);
+  await expect.poll(at).toBe(before);
   const r = await page.evaluate(() => ["playerbody", "playersheetstatus"].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.top, r.bottom]; }));
   expect(r[0][1]).toBeLessThanOrEqual(r[1][0]);
   await expect(page.locator("#playersheetstatus")).toHaveText("", { timeout: 9000 });
@@ -83,15 +83,15 @@ for (const [w, h, root] of [[390, 844, 16], [320, 568, 16], [390, 844, 24], [390
   await page.waitForFunction(() => playing, null, { timeout: 25000 });
   for (const root of ["#playerbar", "#playerdock"]) { const f = await faults(page, root); expect(f, root).toEqual({ small: [], cut: [], out: [] }); }
   expect(await page.evaluate(() => [...document.querySelectorAll("#planehint, .planename, #pcredittitle, #pcreditkeep")].filter(e => e.offsetWidth && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2)).map(e => e.textContent))).toEqual([]);
-  const names = await page.evaluate(() => [...document.querySelectorAll("#playerbar .plbl, #playertrans .plbl")].filter(e => e.offsetWidth).map(e => e.textContent));
-  expect(names).toEqual(["Discover", "Favorite", "Scopes", "Settings", "Shuffle off", "Repeat all"]);
+  const names = () => page.evaluate(() => [...document.querySelectorAll("#playerbar .plbl, #playertrans .plbl")].filter(e => e.offsetWidth).map(e => e.textContent));
+  await expect.poll(names).toEqual(["Discover", "Favorite", "Scopes", "Settings", "Shuffle off", "Repeat all"]);
   await page.evaluate(() => playerSheetOpen("discover"));
   const word = page.locator(".psdcard.on .psrowmeta");
   await expect(word).toHaveText("Playing");
   await page.locator("#playerstripplay").click(); await expect(word).toHaveText("Paused"); await expect(page.locator("#playerstripplay")).toHaveAttribute("aria-label", "Play");
   await page.locator("#playerstripplay").click(); await expect(word).toHaveText("Playing"); await expect(page.locator("#playerstripplay")).toHaveAttribute("aria-label", "Pause");
   await page.evaluate(() => playerNext()); // another song, the page still open
-  await expect(page.locator(".psdcard.on .psdname")).toHaveText(await page.evaluate(() => discoverTrack(albumRun.list[albumRun.idx][1]).title));
+  await expect.poll(() => page.evaluate(() => { const on = document.querySelector(".psdcard.on .psdname"), t = discoverTrack(currentPath); return !!on && albumRun.idx === 1 && on.textContent === t.title; })).toBe(true);
   await page.waitForFunction(() => playing && !albumRun.opening, null, { timeout: 25000 });
   await page.evaluate(async () => { (await import("/src/audio/transport.js")).stop(); playerBar(); }); await expect(word).toHaveCount(0); // stopped, not paused: it has no place to go on from
 });
