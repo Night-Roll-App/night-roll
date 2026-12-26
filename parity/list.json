@@ -58,7 +58,7 @@
       "CaptureSheet.swift": 20,
       "Challenge.swift": 2,
       "CircleOfFifths.swift": 6,
-      "ChangeNotesPanel.swift": 8,
+      "ChangeNotesPanel.swift": 15,
       "CoachSheet.swift": 6,
       "CompareBar.swift": 3,
       "Dock/Dividers.swift": 6,
@@ -89,7 +89,7 @@
       "InstrumentPanel.swift": 8,
       "InstrumentsBrowser.swift": 16,
       "JobsSheet.swift": 7,
-      "KeyPicker.swift": 4,
+      "KeyPicker.swift": 7,
       "LibraryOps.swift": 3,
       "LibraryViews.swift": 35,
       "MenuControl.swift": 7,
@@ -149,8 +149,8 @@
     {"name":"File menu: a song's other version, 8-bit or 16-bit","state":"ipad-only","ipad":["fm-version","fm-version-why","av-is-\\(e.rawValue)","av-say-note","av-song","av-write","av-copy","av-draft","av-why","av-close","av-none","av-pick-\\(s.title)","av-line-\\(l.what)","av-tracks","av-error","av-refusal","av-go","av-remove-\\(e.rawValue)"],"right":"by-design","differs":"iPad: a song says which version it is, and gets the other one: written by hand, started from a copy, taken from another song of his (what does not fit is said first), or drafted (8-bit only); either one can be taken out. Built in the iPad app only (nr docs/plans/2026-12-26-song-eras.md). Web: plays such a song and keeps its words era= and first on the track lines; it does not make one.","by":"read"},
     {"name":"Transport: 8-bit | 16-bit","state":"both","web":["era8","era16"],"ipad":["era-switch","era-\\(e.rawValue)","tracks-version","mixer-version"],"right":"by-design","differs":"Both: on a song with two versions, which one is heard and shown, also while it plays; a song opens with the version it started as, or the one its link names (?v=8-bit). Not saved. iPad: the roll has the other one faint behind it, the track row and the mixer say which one they list. Web: only the version that is on is drawn.","by":"read"},
     {"name":"A song in two versions: the files","state":"ipad-only","ipad":["da-era-\\(e.rawValue)","fm-mid-8-bit","fm-mid-16-bit","fm-mid-both","fm-mid-note","export-version"],"right":"by-design","differs":"iPad: Download audio and Download .mid ask which version, Export score / tab prints the one the switch is on. Web: the version that is on, except Download .mid, which has both.","by":"read"},
-    {"name":"Edit row: 3rd above","state":"ipad-only","ipad":["harmony","harmony-menu"],"right":"by-design","differs":"iPad: adds a note a third above each selected note, in the key set for the song. Note functions are built in the iPad app only (nr docs/plans/2026-12-26-note-functions.md, section 9).","by":"read"},
-    {"name":"Change notes: seven harmonies, Undo, Keep","state":"ipad-only","ipad":["sheet-change","cn-picked","cn-harmony-\\(steps)","cn-line","cn-undo","cn-keep","cn-close"],"right":"by-design","differs":"iPad: the panel behind the arrow of 3rd above. Note functions are built in the iPad app only (nr docs/plans/2026-12-26-note-functions.md, section 9).","by":"read"},
+    {"name":"Edit row: 3rd above, or the harmony used last","state":"ipad-only","ipad":["harmony","harmony-menu"],"right":"by-design","differs":"iPad: adds a note a third above each selected note, in the key set for the song; after another harmony was used the button does that one. Note functions are built in the iPad app only (nr docs/plans/2026-12-26-note-functions.md, section 9).","by":"read"},
+    {"name":"Change notes: seven harmonies, Hear it, Undo, Keep","state":"ipad-only","ipad":["sheet-change","cn-picked","cn-harmony-\\(steps)","cn-line","cn-undo","cn-keep","cn-close","cn-hear","cn-auto","cn-set-key","cn-wanted"],"right":"by-design","differs":"iPad: the panel behind the arrow of 3rd above; each change is played once, with a switch for it; it says the key at the notes, and Set the key sets one from bar 1. Note functions are built in the iPad app only (nr docs/plans/2026-12-26-note-functions.md, section 9).","by":"read"},
     {"name":"View > Tools: Check chord labels","state":"ipad-only","ipad":["vm-checklabels"],"differs":"iPad lists it in View > Tools and in All notes. Web has it in All notes only.","right":"ipad"},
     {"name":"View > Display: Jump into text boxes","state":"web-only","web":["vwTextJump"],"right":"open","note":"the iPad has no such setting (2026-12-18 pass, S14)","differs":"Web: you choose whether the cursor jumps into the text box. iPad: a new annotation always does, unless its window is docked.","by":"read"},
     {"name":"Instrument panel: Fall","state":"web-only","web":["instfall"],"right":"same","note":"In the web's markup but hidden by css since 2026-09-27; the iPad left it out. Nobody sees it on either."},
@@ -540,7 +540,7 @@
     {"name":"Retro Player: copies in the cloud","state":"web-only","web":["pcloudline","pclouderr","pclouddlall","pcloudreport","pcloudreporttext"],"differs":"Retro Player is an app of its own. Its code lives in the web repo; the Night Roll website never shows it.","right":"by-design","by":"read"},
     {"name":"Game box art (File > Open, Settings)","state":"web-only","web":["pcoverfind","pcoveragain","pcoverregion-","pcoverline","pcoverwrap","pcoverregion","pcoverview","pcoverviewclose","pcoverviewline"],"differs":"Web: a console album shows its box art in File > Open, and Settings > Other picks the region. iPad: no pictures.","right":"open","by":"read"},
     {"name":"Retro Player: library, playlists, queue, search, settings","state":"web-only","web":["playercomposer","playercomposernames","playercomposerhint","playercomposersave","playercomposercancel","playercomposerfile","playersearch","playerpin","playerfoldall","playermost","playerfavs","playerjump","pheld","pheldretry","pheldok","playerlist","playercloud","playerback","playergamename","playergamecredit","playergamelisten","playersongsort","playerfxhead","playerlistmore","playerlistname","playerlistmeta","playerlistplay","playerlistshuffle","playerlistedit","playerlisthidden","playerlistsongs","playerplnew","playerpllist","playerlistlive","plgrip-","playerplname","playerplnamehint","playerplnamego","playerplnamecancel","playeropeninafter","playeropeningo","playeropeninno","playermosttotal","playermostview","playermostlist","playerlistentotal","playerlistenreset","playermarkdone","playerqnow","playerclear","playerqwhy","pinbox","pinboximport","pinboxnote","pinboxcheck","pspace","pspace-","pspaceline","pspaceclear","playerask","playeraskgo","playeranswer","playerhelplist"],"differs":"Retro Player is an app of its own. Its code lives in the web repo; the Night Roll website never shows it.","right":"by-design","by":"read"},
-    {"name":"View > Tools: set the key at this bar","state":"ipad-only","ipad":["keysel","keymode","keyset","keysetest","key-unset","key-tonic-\\($0.element.pc)-\\($0.element.spelling)","keymode-none","keymode-\\($0)"],"differs":"iPad: pick a key, or take the estimate, in View > Tools. Web: that picker is in the page but hidden; there you set a key with a key annotation.","right":"ipad","by":"read"},
+    {"name":"View > Tools: set the key at this bar","state":"ipad-only","ipad":["keysel","keymode","keyset","keysetest","key-unset","key-tonic-\\($0.element.pc)-\\($0.element.spelling)","key-tonic-\\($0.pc)-\\($0.spelling)","keymode-none","keymode-\\($0)"],"differs":"iPad: pick a key, or take the estimate, in View > Tools. Web: that picker is in the page but hidden; there you set a key with a key annotation.","right":"ipad","by":"read"},
     {"name":"Old key picker in the web page (hidden)","state":"web-only","web":["keysel","keymode","keyset","keysetest"],"right":"by-design","by":"read"}
   ]
 }
