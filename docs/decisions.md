@@ -38,3 +38,21 @@ writes them here from its Catch up list; edit or remove an entry freely.
 - Link back: to-do #1998 (the To-do tab's Catch up), https://github.com/Night-Roll-App/night-roll/pull/new/format-tests
 
 <!-- decision 2026-12-22 #1998 -->
+
+## 2026-12-24
+
+### Approve the how-to video lists for Night Roll, Fretworks and Tuner
+
+- Worth knowing: your to-do, done by Claude
+- Why: The videos story can't start recording until you've said yes to what each video must show (its first acceptance check)
+- Link back: to-do #1463 (the To-do tab's Catch up), https://github.com/Night-Roll-App/night-roll/blob/main/docs/plans/2026-12-01-how-to-videos.md, https://github.com/Night-Roll-App/night-roll/issues/31
+
+<!-- decision 2026-12-24 #1463 -->
+
+### Pick mascots: one octopus, one chameleon, one beaver (round 2)
+
+- Worth knowing: your to-do, done by Claude
+- Why: Round 2 of the mascots you picked (#2065). Each row starts with your round-1 pick to compare.
+- Link back: to-do #2400 (the To-do tab's Catch up), https://github.com/Night-Roll-App/night-roll/pull/81
+
+<!-- decision 2026-12-24 #2400 -->
