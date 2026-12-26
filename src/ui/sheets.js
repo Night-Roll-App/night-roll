@@ -1,3 +1,4 @@
+import { hasEras, startedEra } from "../model/eras.js";
 import { undoClear } from "../model/undo-persist.js";
 import { connectOff } from "../ask/connect.js";
 import { connectSettingsLine } from "../ask/connect.js";
@@ -378,6 +379,12 @@ export function cfgCoversRender() {
 }
 // the store build has no public web player to point a link at (SITE_URL is blank there)
 const NO_PUBLIC_PLAYER = "Share links open in the public web player, and this edition has none.";
+const SHARE_VERSIONS = [["shVerSong", null], ["shVer8", "8-bit"], ["shVer16", "16-bit"]];
+function shareVersion(era) { // a song in two versions: its one address, or the same address opening one of them
+  for (const [id, e] of SHARE_VERSIONS) { const b = document.getElementById(id); b.classList.toggle("active", e === era); b.setAttribute("aria-pressed", String(e === era)); }
+  document.getElementById("shVerNote").textContent = era ? "It opens with the " + era + " version on. Whoever opens it can switch." : "The song’s one address. It opens with the version the song started as, " + startedEra() + ". Whoever opens it can switch.";
+  if (S.songKey) document.getElementById("shUrl").value = shareLinkFor(S.songKey, undefined, era);
+}
 export function openShareSheet() { // File → Share link: the link, visible, with Copy and the system share sheet
   const has = !!S.songKey && /^albums\//.test(S.songKey);
   const link = has ? shareLinkFor(S.songKey) : "";
@@ -385,6 +392,8 @@ export function openShareSheet() { // File → Share link: the link, visible, wi
     ? (link ? songTitleOf(S.songKey) + " — anyone with this link can listen:" : NO_PUBLIC_PLAYER)
     : "This song only lives on this device, so it has no link yet — Publish it first (File → Publish…).";
   const url = document.getElementById("shUrl");
+  document.getElementById("shVersion").style.display = link && hasEras() ? "" : "none";
+  shareVersion(null);
   url.value = link; url.style.display = has ? "" : "none";
   document.getElementById("shCopy").style.display = has ? "" : "none";
   document.getElementById("shSend").style.display = has && navigator.share ? "" : "none";
@@ -2154,6 +2163,7 @@ export function initSheets7() {
   });
   document.getElementById("fileshare").addEventListener("click", () => { closeFileMenus(); openShareSheet(); });
   document.getElementById("shClose").addEventListener("click", () => document.getElementById("sharesheet").classList.remove("on"));
+  for (const [id, e] of SHARE_VERSIONS) document.getElementById(id).addEventListener("click", () => shareVersion(e));
   document.getElementById("shUrl").addEventListener("focus", e => e.target.select());
   document.getElementById("shCopy").addEventListener("click", async e => {
     try { await navigator.clipboard.writeText(document.getElementById("shUrl").value); e.target.textContent = "Copied ✓"; }

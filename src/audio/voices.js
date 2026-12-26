@@ -40,12 +40,19 @@ import { parsePatchVoice } from "../model/patch.js";
 import { patchEnvPoints } from "../model/patch.js";
 import { PATCH_VIB_FADE } from "../model/patch.js";
 import { originOf } from "../model/provenance.js";
+import { hasEras, trackEra } from "../model/eras.js";
 
 export function voiceType(ti) {
   if (S.song.tracks[ti] && S.song.tracks[ti].kind === "audio") return "sine"; // never sounds: the clip is the voice
   // "last track = triangle" counts MIDI tracks only, or adding an audio take
   // would silently turn the bass into a pulse
   let last = -1, count = 0;
+  if (hasEras()) { // the place is the one in its own version: a version added later must not change what the first one sounds like
+    let place = -1;
+    const own = trackEra(ti);
+    S.song.tracks.forEach((tr, i) => { if (trackEra(i) !== own) return; if (i <= ti) place++; if (tr.kind !== "audio") { last = i; count++; } });
+    return ti === last && count > 1 ? "triangle" : place % 2 === 0 ? "square" : "square25";
+  }
   S.song.tracks.forEach((tr, i) => { if (tr.kind !== "audio") { last = i; count++; } });
   if (ti === last && count > 1) return "triangle"; // bass-ish
   return ti % 2 === 0 ? "square" : "square25";

@@ -3,6 +3,8 @@ import { countUndoKind } from "../platform/usage.js";
 import { noteToJSON } from "./rollnotes.js";
 import { fileIdentity } from "./rollnotes.js";
 import { rawTwin } from "./rollnotes.js";
+import { trackDirText, resolveNote } from "./rollnotes.js";
+import { newTrackEra } from "./eras.js";
 import { prof } from "../state.js";
 import { notesStoreKey } from "./rollnotes.js";
 import { updateSyncBtn } from "../hooks.js";
@@ -50,6 +52,16 @@ export function pushUndo(entry) { countUndoKind(entry && entry.kind); S.editUndo
 // indexes; LIFO makes that unnecessary — nothing older can be reached until the
 // delete itself is undone, which puts the track back at the same index.
 export function addTrackUndoable(track) { // push a track and return its index; caller records the undo
+  const era = newTrackEra(); // a song with versions: a new track is in the one that is on, and its track: line says so
+  if (era && !track.era) {
+    track.era = era;
+    if (era === "8-bit" && S.song.tracks.some(tr => tr.eraFirst)) track.eraFirst = true;
+    const d = {name: track.name || "tr" + (S.song.tracks.length + 1), era, first: track.eraFirst};
+    if (!S.rollnotes.some(n => n.trackdir && n.trackdir.name.toLowerCase() === d.name.toLowerCase())) {
+      S.rollnotes.push(resolveNote({b1: 1, q1: 1, b2: null, q2: null, text: trackDirText(d), trackdir: d, added: true}));
+      saveLocalNotes();
+    }
+  }
   S.song.tracks.push(track);
   if (S.song.rawNotes) S.song.rawNotes.push([]);
   S.trackState.push({muted: false, solo: false});

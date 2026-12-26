@@ -1,3 +1,4 @@
+import { eraForAddress } from "../model/eras.js";
 import { updateEditButtons } from "../ui/note-editor.js";
 import { undoFlush } from "../model/undo-persist.js";
 import { undoRestore } from "../model/undo-persist.js";
@@ -181,6 +182,7 @@ export function finalizeNotesImpl() {
     S.song.tracks.forEach(tr => {
       delete tr.voice; delete tr.color; delete tr.vol; delete tr.pan; // pan: the directive's; the .mid's own stays in midiPan
       delete tr.drumsMark; delete tr.kitPlay; // These are drums / Not drums: the directive's, re-applied below
+      delete tr.era; delete tr.eraFirst; // which version of the song it is in (model/eras.js)
       delete tr.group; // track groups (model/groups.js): the directive's group=, re-applied below
       delete tr.rev; delete tr.eq; // Mixer effects (#62): the directive's, re-applied below on a song you own only
       if (tr.kitSwapped) for (const n of tr.notes) { n.p = fileKey(tr, n); delete n.pKit; } // "Not drums" showed the captured keys; back to the file's GM keys (a transposed or penciled note's too)
@@ -208,6 +210,9 @@ export function finalizeNotesImpl() {
       const ti = S.song.tracks.findIndex((tr, i) =>
         (tr.name || "tr" + (i + 1)).toLowerCase() === n.trackdir.name.toLowerCase());
       if (ti < 0) continue;
+      if (n.trackdir.era) S.song.tracks.forEach((tr, i) => { // every track of that name: two of one name stay in one version
+        if ((tr.name || "tr" + (i + 1)).toLowerCase() === n.trackdir.name.toLowerCase()) { tr.era = n.trackdir.era; tr.eraFirst = !!n.trackdir.first; }
+      });
       if (n.trackdir.voice) S.song.tracks[ti].voice = n.trackdir.voice;
       if (n.trackdir.color) S.song.tracks[ti].color = n.trackdir.color;
       if (n.trackdir.vol !== undefined) S.song.tracks[ti].vol = n.trackdir.vol;
@@ -414,7 +419,9 @@ export function reflectSongURL(path) { // the address bar always holds a shareab
     const shell = typeof location !== "undefined" && location.protocol === "capacitor:";
     const u = new URL(/^albums\//.test(path) && !shell ? songShareURL(path) : S.APP_BASE); // local/ drafts don't exist for anyone else
     if (shell && /^albums\//.test(path)) u.searchParams.set("song", path);
-    for (const [k, v] of new URL(location.href).searchParams) if (k !== "song" && k !== "album") u.searchParams.set(k, v); // ?perf=1 etc. survive; album is set below, only while a run is actually on (never carried over stale)
+    for (const [k, v] of new URL(location.href).searchParams) if (k !== "song" && k !== "album" && k !== "v") u.searchParams.set(k, v); // ?perf=1 etc. survive; album is set below, only while a run is actually on (never carried over stale)
+    const era = eraForAddress(path);
+    if (era) u.searchParams.set("v", era); // a song in two versions: the address opens the one that is on (never carried to another song)
     if (S.albumRun) u.searchParams.set("album", S.albumRun.album); // a run is on: the link reopens armed to it, not just this song
     u.hash = location.hash;
     history.replaceState(null, "", u);
@@ -629,6 +636,7 @@ export function setSong(parsed, key) {
   S.selTrack = 0;
   S.trackPick = null; // select mode belongs to one song's tracks
   S.viewOnly = null; S.viewOnlyPrev = null; S.viewOnlyGroup = null; // a group's Only view never outlives the song it was tapped in
+  if (keyChanged) { S.era = null; if (S.linkEra && S.linkEra.path !== key) S.linkEra = null; } // the version that was on belongs to the last song
   if (keyChanged) S.groupOpen.clear(); // folders start closed in every song (an automatic "Sample 23" recurs across a game)
   loadEdits();
   // raw snapshot (post-edits) that chop directives carve a view out of

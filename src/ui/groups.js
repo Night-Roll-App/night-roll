@@ -25,6 +25,7 @@ import { trackColor, topRow } from "../render/roll.js";
 import { trackIsDrums } from "../model/grid.js";
 import { saveTrackDirs, renderTrackbarImpl as renderTrackbar } from "./trackbar.js";
 import { songLS } from "../platform/songstore.js";
+import { trackInEra } from "../model/eras.js";
 
 // "none" = taken out of the automatic Drums group on purpose (a drum track
 // with no word at all would fall straight back into it)
@@ -90,13 +91,14 @@ export function songGroups() {
   const by = new Map(), out = [];
   S.song.tracks.forEach((tr, ti) => {
     const g = tr.group;
+    if (!trackInEra(ti)) return; // a song in two versions: the groups of the one that is on
     if (!g || g.toLowerCase() === GROUP_NONE) return;
     const k = g.toLowerCase();
     if (!by.has(k)) { const e = {name: g, tis: [], auto: false}; by.set(k, e); out.push(e); }
     by.get(k).tis.push(ti);
   });
   if (!by.has(GROUP_AUTO_NAME.toLowerCase())) {
-    const tis = S.song.tracks.map((_, ti) => ti).filter(ti => !S.song.tracks[ti].group && trackIsDrums(ti));
+    const tis = S.song.tracks.map((_, ti) => ti).filter(ti => trackInEra(ti) && !S.song.tracks[ti].group && trackIsDrums(ti));
     if (tis.length >= 2) out.push({name: GROUP_AUTO_NAME, tis, auto: true});
   }
   const chip = S.autoGroups ? autoGroupChip(S.songKey) : null;

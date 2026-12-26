@@ -220,6 +220,7 @@
     <button id="rwbtn" aria-label="Back to start"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6l-8.5 6zm6.5 2.14L12.97 12 16 9.86v4.28z"/></svg></button>
     <button class="primary" id="playbtn"><svg class="ico txt" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8.64 15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z"/></svg>Play</button>
     <button id="recbtn" aria-label="Record onto the selected track" style="display:none"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6m0-2c-4.42 0-8 3.58-8 8s3.58 8 8 8 8-3.58 8-8-3.58-8-8-8z"/></svg></button><span id="micmeter" role="img" aria-label="microphone level" title="microphone level"><i></i></span>
+    <span class="seg" id="eraswitch" role="group" aria-label="Version of the song" style="display:none"><button id="era8" aria-pressed="false">8-bit</button><button id="era16" aria-pressed="false">16-bit</button></span>
     <div id="lcd">
       <div class="lcdseg" id="lcdbarseg"><span class="lcdbig" id="lcdbar">1</span><span class="lcdlbl">bar</span></div>
       <div class="lcdseg"><span class="lcdbig" id="lcdbeat">1</span><span class="lcdlbl" id="lcdbeatlbl">beat</span></div>
@@ -1125,6 +1126,10 @@
   <div class="sheet">
     <h2>SHARE LINK</h2>
     <p id="shBody" style="font-size:0.9375rem;line-height:1.45"></p>
+    <div id="shVersion" style="display:none">
+      <div class="seg" role="group" aria-label="Which version the link opens"><button id="shVerSong" aria-pressed="true">The song</button><button id="shVer8" aria-pressed="false">8-bit version</button><button id="shVer16" aria-pressed="false">16-bit version</button></div>
+      <p id="shVerNote"></p>
+    </div>
     <input id="shUrl" readonly style="width:100%;box-sizing:border-box;font-size:0.9375rem">
     <div class="row" style="margin-top:10px">
       <button class="primary" id="shCopy">Copy</button>
@@ -2125,6 +2130,7 @@
 <link rel="modulepreload" href="src/theory/own-beat.js">
 <link rel="modulepreload" href="src/model/tuplets.js">
 <link rel="modulepreload" href="src/model/kit-notes.js">
+<link rel="modulepreload" href="src/model/eras.js">
 <link rel="modulepreload" href="src/model/part-clef.js">
 <link rel="modulepreload" href="src/theory/facts/common.js">
 <link rel="modulepreload" href="src/theory/facts/pattern.js">

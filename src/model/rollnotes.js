@@ -1,3 +1,4 @@
+import { eraWord } from "./eras.js";
 import { beatsPerBarEff } from "./grid.js";
 import { S } from "../state.js";
 import { fileKey } from "../midi/parse.js";
@@ -298,7 +299,7 @@ export function jsonToRawNote(j, bar0 = false) { // schema entry -> the raw shap
     case "key": n.text = "key: " + (j.key || "") + att; break;
     case "timesig": n.text = "timesig: " + (j.timesig || "") + att; break;
     case "tempo": n.text = "tempo: " + j.bpm + att; break;
-    case "track": n.text = trackDirText({name: j.track || "", voice: j.voice, color: j.color, vol: j.vol, pan: j.pan, mute: j.mute, solo: j.solo, hide: j.hide, drums: j.drums === true || j.drums === 1 ? true : j.drums === false || j.drums === 0 ? false : undefined, group: typeof j.group === "string" ? j.group : undefined, rev: fxRevClamp(j.rev), eq: fxEqClamp(j.eq) || undefined}) + att; break;
+    case "track": n.text = trackDirText({name: j.track || "", voice: j.voice, color: j.color, vol: j.vol, pan: j.pan, mute: j.mute, solo: j.solo, hide: j.hide, drums: j.drums === true || j.drums === 1 ? true : j.drums === false || j.drums === 0 ? false : undefined, group: typeof j.group === "string" ? j.group : undefined, rev: fxRevClamp(j.rev), eq: fxEqClamp(j.eq) || undefined, era: eraWord(j.era), first: j.first === true || j.first === 1}) + att; break;
     case "mix": { const t = mixDirText({revsize: j.revsize, limiter: j.limiter === true || j.limiter === 1}); n.text = (t === "mix:" ? "mix: limiter=0" : t) + att; break; } // all defaults still reads back as mix:
     case "loop": n.text = "loop: " + (j.loop || "") + att; break;
     case "audio": n.text = audioDirText({track: j.track || "", file: j.file || "", offset: j.offset || 0, len: j.len || null, local: !!j.local}) + att; break;
@@ -319,7 +320,7 @@ export function jsonToRawNote(j, bar0 = false) { // schema entry -> the raw shap
   const held = heldFrom(j.held); // to-do #848: the true place of an entry waiting before a start chop; anything else under that name rides along below
   if (held) n.held = held;
   for (const k of Object.keys(j)) {
-    if (ROLLNOTES_FIELDS.has(k) || (k === "held" && held)) continue;
+    if (ROLLNOTES_FIELDS.has(k) || (k === "held" && held) || (j.type === "track" && (k === "era" && eraWord(j.era) || k === "first" && (j.first === true || j.first === 1)))) continue; // era: a word this build does not know rides along below
     (n.extra || (n.extra = {}))[k] = JSON.parse(JSON.stringify(j[k])); // a newer build's field (e.g. a future filing tag): carried, written back, never interpreted
   }
   return n;
@@ -423,6 +424,8 @@ export function deriveNoteTypes(out) {
         if (k === "group" && v) d.group = v; // track groups (model/groups.js): one word; "none" = kept out of the automatic Drums group
         if (k === "rev") { const r = fxRevClamp(v); if (r !== undefined) d.rev = r; } // Mixer effects (#62): reverb send 0..1
         if (k === "eq") { const e = fxEqClamp(String(v).split(",")); if (e) d.eq = e; } // low,mid,high dB; not three numbers = ignored
+        if (k === "era" && eraWord(v)) d.era = v; // which version of the song it is in: 8-bit or 16-bit (model/eras.js)
+        if (k === "first" && v === "1") d.first = true; // the song started as this one
       }
       n.trackdir = d;
       n.text = trackDirText(d);
@@ -614,6 +617,8 @@ export function noteToJSONBase(n) {
       if (k === "group" && v) j.group = v;
       if (k === "rev") { const r = fxRevClamp(v); if (r) j.rev = r; }
       if (k === "eq") { const e = fxEqClamp(String(v).split(",")); if (e && e.some(x => x)) j.eq = e; }
+      if (k === "era" && eraWord(v)) j.era = v;
+      if (k === "first" && v === "1") j.first = true;
     }
     return withNote(j);
   }
@@ -731,7 +736,7 @@ export function trackDirText(d) {
     (d.vol !== undefined && isFinite(d.vol) ? " vol=" + d.vol : "") + (d.pan !== undefined && isFinite(d.pan) ? " pan=" + d.pan : "") +
     (d.rev > 0 ? " rev=" + d.rev : "") + (Array.isArray(d.eq) && d.eq.some(x => x) ? " eq=" + d.eq.join(",") : "") +
     (d.mute ? " mute=1" : "") + (d.solo ? " solo=1" : "") + (d.hide ? " hide=1" : "") +
-    (d.drums === true ? " drums=1" : d.drums === false ? " drums=0" : "") + (d.group ? " group=" + (/\s/.test(d.group) ? '"' + d.group + '"' : d.group) : "");
+    (d.drums === true ? " drums=1" : d.drums === false ? " drums=0" : "") + (d.group ? " group=" + (/\s/.test(d.group) ? '"' + d.group + '"' : d.group) : "") + (d.era ? " era=" + d.era : "") + (d.first ? " first=1" : "");
 }
 
 // ---- Mixer effects (night-roll#62, docs/plans/2026-12-21-mixer-fx.md). Per track on track:

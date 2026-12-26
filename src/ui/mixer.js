@@ -1,3 +1,4 @@
+import { trackInEra } from "../model/eras.js";
 import { S } from "../state.js";
 import { setVolBtn } from "./controls.js";
 import { trackGain } from "../audio/engine.js";
@@ -206,6 +207,7 @@ export function renderMixer() {
   const fx = mixerFxState();
   mixerFxHeader(fx);
   S.song.tracks.forEach((tr, ti) => {
+    if (!trackInEra(ti)) return; // a song in two versions: the strips of the one that is on
     const strip = mixerStripEl(tr, ti, canReorder);
     if (fx.rows) strip.appendChild(mixerFxBlock(tr, ti, fx.canEdit));
     S.mixerStripEls[ti] = strip;

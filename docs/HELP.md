@@ -498,6 +498,9 @@ File → Import… opens the **import hub**: one screen, one section per format 
 **Share a song**
 Tap **File → 🔗 Share link…**: it shows the song's web link (always the public site's address, even inside the iPad app) with **Copy** and **Share…** (the system share sheet — Messages, Mail…). Only published songs have a link; a song that lives only on this device says so. The same **🔗 Share link** sits in the Publish sheet. A link is this player plus the song plus where the song lives: songs on this site need nothing more; a song published to another GitHub repo carries songs=owner/repo, so anyone who taps it hears that song from that repo, no setup — and you can open such links too (the breadcrumb then starts with 🔗 and the repo's name; everything is read-only there, your own songs are untouched, and nothing about the link is remembered). Publish also keeps a **song list in the repo's README** — every song as a player link, between two markers the app owns, the rest of the README untouched — so the repo page itself is the share page. The address bar is always a shareable link to the open song, and it is the song's path with no extension — …/night-roll/albums/compositions/nightroll/ambush. **Add .mid to the end and the same link is the MIDI file** (Logic opens it); take it off and it's the player again. Older ?song= links still open the player. The tab title and the link preview in Messages name the song first — "Threnody · Night Roll" — so a pasted link reads as the song, not the app.
 
+**A song in two versions, 8-bit and 16-bit**
+Some songs have two versions: one for an old 8-bit console, with a few single voices, and one with more voices. Such a song shows a switch beside Play, **8-bit | 16-bit**. It picks the version you hear and see, also while the song plays; the tracks, the roll, the score and the mixer hold that one only, and **Download audio** takes it. A song opens with the version it started as. The switch changes nothing in the song. **A link to each version**: **File → 🔗 Share link…** has three choices, **The song** (its one address), **8-bit version** and **16-bit version**: the same address with ?v=8-bit or ?v=16-bit at the end, which opens with that one on. Links from before keep working. The second version is written in the iPad app (File → Add an 8-bit or 16-bit version). The AI can switch it too.
+
 **Stems (one file per track)**
 Tap **File → Download audio…**, then **Stems**, then **Download**: one WAV per track, all in one zip (<song> stems.zip), to take the song into another music app part by part. On a console recording it is **one WAV per chip voice**. Every file starts at the start of the song and has the same length, so they line up; each is named with its track's number and name (03 bass.wav) and carries its volume, pan, EQ and reverb. Played together they are the full mix (which also has a hidden track, unless it is muted). The list shows what goes in: a **muted** or **hidden** track is left out unless you tick **All tracks** (a solo counts too), and a track with nothing on it gets no file. A long song shows a bar and **Cancel**; you can close the window and it goes on, but ▶ and ● wait until it is done. Your song is not changed. **Full mix** in the same window is the whole song as one WAV.
 
@@ -712,6 +715,9 @@ Everything you can tell Ask, one row each — a phrase that works, then how to p
 
 **Ask: the action list, or one action's full text**
 **“What can you do?”** That lists them; "help with drummer" gives one action's details. (act: help name?)
+
+**Ask: switch a song between its 8-bit and 16-bit version**
+**“Play me the 8-bit version.”** Say 8-bit or 16-bit. (act: song_version version)
 
 **Ask: hide (or show) every drum track for this session**
 **“Hide the drum tracks.”** Say hide or show the drum tracks (or leave it and I flip it). (act: hide_drum_tracks on?)

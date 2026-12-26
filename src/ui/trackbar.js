@@ -1,3 +1,6 @@
+import { mixerIsOpen, renderMixer } from "./mixer.js";
+import { heardEra, trackInEra } from "../model/eras.js";
+import { reflectSongURL } from "../session/song.js";
 import { S } from "../state.js";
 import { renderTrackbar } from "../hooks.js";
 import { buildScoreModelImpl as buildScoreModel } from "../render/score.js";
@@ -123,7 +126,7 @@ function writeTrackDir(ti) {
   const fx = fxApplies(), was = fx ? null : S.rollnotes.filter(n => n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()).pop();
   const d = {name, voice: tr.voice, color: tr.color, vol: tr.vol !== 1 ? tr.vol : undefined, pan: tr.pan,
              rev: fx ? tr.rev : was && was.trackdir.rev, eq: fx ? tr.eq : was && was.trackdir.eq,
-             mute: !!st.muted, solo: !!st.solo, hide: !!st.hidden, drums: tr.drumsMark, group: tr.group};
+             mute: !!st.muted, solo: !!st.solo, hide: !!st.hidden, drums: tr.drumsMark, group: tr.group, era: tr.era, first: tr.eraFirst};
   S.rollnotes.forEach(n => { if (n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()) tombstone(n); });
   S.rollnotes = S.rollnotes.filter(n => !(n.trackdir && n.trackdir.name.toLowerCase() === name.toLowerCase()));
   const text = trackDirText(d); // 0 pan is written too: it overrides a .mid's own pan
@@ -272,9 +275,11 @@ export function renderTrackbarImpl() {
     return chip;
   };
   // groups are folders: a group's chip stands where its first member was, its members appear only while it is open
+  renderEraSwitch();
   const groups = songGroups(), placed = new Set();
   if (followOnlyGroup(groups)) return; // its group went (undo, a Drums tick, a sync) or changed: that redraw is the bar
   S.song.tracks.forEach((tr, ti) => {
+    if (!trackInEra(ti)) return;
     const g = groups.find(x => x.tis.includes(ti));
     if (!g) { bar.appendChild(chipFor(tr, ti)); return; }
     if (placed.has(g.name)) return;
@@ -311,7 +316,7 @@ export function renderTrackbarImpl() {
       ], au, "Add audio track"));
       bar.appendChild(au);
     }
-    if (!S.song.tracks.some((_, ti) => trackIsDrums(ti))) { // one kit per song
+    if (!S.song.tracks.some((_, ti) => trackIsDrums(ti) && trackInEra(ti))) { // one kit per song (per version of it)
       const drums = document.createElement("div");
       drums.className = "chip";
       drums.setAttribute("role", "button");
@@ -337,7 +342,31 @@ export function renderTrackbarImpl() {
 }
 renderTrackbarImpl = prof("renderTrackbar", renderTrackbarImpl); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
 
+// ---- a song in two versions (model/eras.js): the switch beside Play. Not saved, not an undo step; the address follows it, so the bar's link opens what is on
+function renderEraSwitch() {
+  const el = document.getElementById("eraswitch"), on = heardEra();
+  el.style.display = on ? "" : "none";
+  document.getElementById("transport").classList.toggle("versions", !!on);
+  for (const [id, e] of [["era8", "8-bit"], ["era16", "16-bit"]]) {
+    const b = document.getElementById(id);
+    b.classList.toggle("active", on === e); b.setAttribute("aria-pressed", String(on === e));
+  }
+  if (on && S.song.tracks[S.selTrack] && !trackInEra(S.selTrack)) S.selTrack = Math.max(0, S.song.tracks.findIndex((_, ti) => trackInEra(ti))); // the selected track is one you see and hear
+}
+export function setSongEra(e) {
+  if (!heardEra() || heardEra() === e) return;
+  if (S.recording) { setInfo("Stop recording first."); return; }
+  S.era = e; S.linkEra = null;
+  S.viewOnly = null; S.viewOnlyPrev = null; S.viewOnlyGroup = null; S.trackPick = null; // both name tracks of the other version
+  S.multiSel = []; S.multiSelKey = new Set(); S.selNote = null; S.selClip = null;
+  renderTrackbar(); buildScoreModel(); updateTrackGains(); clampView(); draw();
+  if (mixerIsOpen()) renderMixer();
+  reflectSongURL(S.currentPath || S.songKey);
+}
+
 export function initTrackbar1() {
+  document.getElementById("era8").addEventListener("click", () => setSongEra("8-bit"));
+  document.getElementById("era16").addEventListener("click", () => setSongEra("16-bit"));
   document.getElementById("trackmore").addEventListener("click", () => {
     S.trackExpand = !S.trackExpand;
     updateTrackMore();
